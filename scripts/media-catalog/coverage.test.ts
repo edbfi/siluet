@@ -51,6 +51,34 @@ const rows = deriveRows();
 const byJson = (a: unknown, b: unknown) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
 const verifiedOptions = optionsOf(rows);
 const result = coverage({ rows });
+test.each(["flux-dev", "flux-schnell"])(
+	"%s covers the text enum and keeps only its custom range open",
+	(model) => {
+		const items = result.items.filter((item) => item.provider === "poyo" && item.model === model);
+		expect(
+			items.filter((item) => !item.option).map(({ operation, state }) => [operation, state]),
+		).toEqual([
+			["text-to-image", "contract-covered"],
+			...(model === "flux-dev" ? [["reference-image-edit", "contract-covered"]] : []),
+		]);
+		expect(items.filter((item) => item.option === "size")).toMatchObject([
+			{ operation: "text-to-image", values: "custom sizes", state: "unknown", question: 11 },
+			{
+				operation: "text-to-image",
+				values: '"1:1", "1:1 HD", "4:3", "3:4", "16:9", "9:16"',
+				state: "contract-covered",
+			},
+		]);
+		expect(result.tag.filter((item) => item.key?.model === model)).toMatchObject([
+			{
+				kind: "C",
+				key: { operation: "text-to-image" },
+				reason: "custom sizes: no documented range",
+			},
+		]);
+	},
+);
+
 test("Queue qualifies Poyo.ai Layerize with only its documented cap above 15 still held", () => {
 	const items = result.items.filter(({ model }) => model === "seedream-5.5-layerize");
 	expect(items.filter(({ state }) => state !== "verified")).toMatchObject([
@@ -809,7 +837,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 - // Kling v2.6 and v3 negative prompts remain under question 6.
 			2 + // G5 covers source and target languages.
 			18 + // Kling 4.0 includes held automatic framing and HDR combinations.
-			24, // HappyWan holds adaptive across three tiers on eight Poyo.ai keys.
+			24 + // HappyWan holds adaptive across three tiers on eight Poyo.ai keys.
+			2, // FLUX.1 custom size ranges.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -949,7 +978,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // G5 covers translation.
 			68 + // Eight Poyo.ai HappyWan operations and their pending options.
 			11 - // Kling 4.0 adds 15 pending options and clears four pending keys.
-			8, // Veo Official pairs and references.
+			8 - // Veo Official pairs and references.
+			3, // FLUX.1 text presets covered and ignored edit size excluded.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1068,7 +1098,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 - // G5 covers translation and both language fields.
 			4 + // Poyo.ai replaces 68 pending items with 40 envelope and 24 adaptive holds.
 			29 - // Kling 4.0 adds 11 net pending and 18 unknown items.
-			8, // Veo Official pairs and references.
+			8 - // Veo Official pairs and references.
+			1, // Two unknown FLUX.1 custom ranges replace three pending sizes.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2754,13 +2785,17 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 		(item) => item.model === "mai-image-2.7" && item.operation === "text-to-image" && !item.option,
 	);
 	expect(key).toMatchObject({ state: "verified", reason: "shipped operation" });
-	// Only Seedream's undocumented custom sizes remain, unknown under question 11.
+	// Seedream and FLUX.1 leave their custom ranges unknown under question 11.
 	const custom = result.items.filter(
 		(item) => item.provider === "poyo" && item.option === "size" && item.values === "custom sizes",
 	);
-	expect(custom.every((item) => item.model.startsWith("seedream-") && item.question === 11)).toBe(
-		true,
-	);
+	expect(
+		custom.every(
+			(item) =>
+				(item.model.startsWith("seedream-") || ["flux-dev", "flux-schnell"].includes(item.model)) &&
+				item.question === 11,
+		),
+	).toBe(true);
 });
 
 test("the release count increases when either G6b registration is removed", () => {
@@ -2858,10 +2893,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1482,
+		pending: 1479,
 		envelope: 235,
-		withoutPath: 740,
-		total: 2457,
+		withoutPath: 742,
+		total: 2456,
 	});
 	// Of 749 keys, 332 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2964,8 +2999,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// G6 Recraft qualifies anyOf and nested object on Poyo.ai images.
 	// Poyo.ai Kling 4.0 moves four keys from A to D. Only reference mode also adds C.
 	// Veo Official pairs move from A to C and D. References move from A to D.
-	expect(result.tagBlocking).toBe(614);
-	expect(result.blocking).toEqual({ A: 353, B: 9, "B-local": 0, C: 122, D: 130, E: 0 });
+	// FLUX.1 Dev and Schnell each leave a custom size range open on text (C +2).
+	expect(result.tagBlocking).toBe(616);
+	expect(result.blocking).toEqual({ A: 353, B: 9, "B-local": 0, C: 124, D: 130, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3056,9 +3092,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 235,
-		pending: 1487,
-		withoutPath: 740,
-		total: 2462,
+		pending: 1484,
+		withoutPath: 742,
+		total: 2461,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3732,14 +3768,16 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				["grok-imagine-image-quality", "reference-image-edit"],
 			].map(([model, operation]) => `${model} ${operation}: \`n\` 2–…: no documented maximum`),
 		);
-		for (const { key } of poyoCounts(result))
-			expect(kindsOf(key.model, key.operation)).not.toContain("C");
+		for (const { key } of poyoCounts(result)) {
+			const custom = key.model.startsWith("flux-") && key.operation === "text-to-image";
+			expect(kindsOf(key.model, key.operation)).toEqual(custom ? ["C"] : []);
+		}
 		// The rule reads the option, not the model. Every bounded count has its Images once S6 and
-		// S7 land, so a synthetic one stands in: flux-schnell's count given a maximum it does not
+		// S7 land, so a synthetic one stands in: Grok Quality’s count given a maximum it does not
 		// offer is an incomplete composer (C), and the same count without it is gap 3 again.
 		const bounded = coverage({
 			rows: rows.map((row) =>
-				row.model === "flux-schnell"
+				row.model === "grok-imagine-image-quality"
 					? {
 							...row,
 							options: row.options.map((option) =>
@@ -3749,11 +3787,15 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 					: row,
 			),
 		});
-		expect(kindsOf("flux-schnell", "text-to-image", bounded)).toEqual(["C"]);
-		expect(kindsOf("flux-schnell", "text-to-image")).toEqual([]);
-		expect(poyoCounts(bounded).some(({ key }) => key.model === "flux-schnell")).toBe(false);
-		expect(poyoCounts(bounded)).toHaveLength(4);
-		expect(bounded.tagBlocking).toBe(result.tagBlocking + 1);
+		for (const operation of ["text-to-image", "reference-image-edit"]) {
+			expect(kindsOf("grok-imagine-image-quality", operation, bounded)).toEqual(["C"]);
+			expect(kindsOf("grok-imagine-image-quality", operation)).toEqual([]);
+		}
+		expect(poyoCounts(bounded).some(({ key }) => key.model === "grok-imagine-image-quality")).toBe(
+			false,
+		);
+		expect(poyoCounts(bounded)).toHaveLength(3);
+		expect(bounded.tagBlocking).toBe(result.tagBlocking + 2);
 		// A family that has not qualified more than one output keeps the class B and lists no gap.
 		const unqualified = coverage({
 			rows,
@@ -4412,7 +4454,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3499 (Poyo.ai 2256, ToAPIs 1243); verified 244, contract-covered 1195, pending 1395, unsupported 0, unknown 665.",
+		"3500 (Poyo.ai 2257, ToAPIs 1243); verified 244, contract-covered 1197, pending 1392, unsupported 0, unknown 667.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

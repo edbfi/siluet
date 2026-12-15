@@ -12,7 +12,11 @@ import { derivedOfflineQuote } from "../../../components/image-studio/offline-qu
 import { reviewGuidance } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft, type DerivedDraft } from "../../../shared/image-studio/derived";
 import { buildDerivedFor } from "../../../shared/image-studio/derived-request";
-import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
+import {
+	fileUploadRoutes,
+	type StageDescriptor,
+	slotPlaceholder,
+} from "../../../shared/image-studio/file-edit";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
@@ -24,8 +28,12 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createPoyoImage } from "../../providers/poyo/image";
+import { imageContract } from "../../providers/poyo/image-contracts";
+import manualPins from "../../providers/poyo/review-manuals.json";
 import { createJobTracking } from "../jobs/tracking";
+import { cleanupRules } from "../media-cleanup/rules";
 import { derivedRows } from "../queue/derived";
+import { reviewSigner } from "../queue/review-signature";
 import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
@@ -63,12 +71,14 @@ let files: Awaited<ReturnType<typeof createFileQueue>> | undefined;
 let stages: Awaited<ReturnType<typeof openTestStages>>;
 let uploads: number;
 let posts: unknown[];
+let submitted: ReturnType<typeof Promise.withResolvers<void>>;
 
 const fetch: CheckFetch = async (url, init) => {
 	if (url.endsWith("/api/user/balance"))
 		return Response.json({ code: 200, data: { credits_amount: 10 } });
 	if (init.method === "POST") {
 		posts.push(JSON.parse(String(init.body)));
+		submitted.resolve();
 		return Response.json({ code: 200, data: { task_id: "edit-prices-task" } });
 	}
 	return Response.json({ code: 200, data: { task_id: "edit-prices-task", status: "running" } });
@@ -78,6 +88,7 @@ beforeEach(async () => {
 	now = Date.parse(feed.confirmedAt) + pricingMaxAgeMs - 60_000;
 	uploads = 0;
 	posts = [];
+	submitted = Promise.withResolvers<void>();
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
 	await claimOwner(installation, scope.owner, scope.session, now);
@@ -230,7 +241,36 @@ test.each([false, true])(
 );
 
 test("a local-file flux-dev edit, whose price stays unknown, requires consent to the unknown edit price", async () => {
-	const { reviewed, click } = await review("flux-dev", 1, [1]);
+	const { row, reviewed, click } = await review("flux-dev", 1, [1]);
+	if (!("wording" in reviewed)) throw new Error("Missing edit terms");
+	const sign = await reviewSigner(installation);
+	const input = {
+		prompt: "Put the lamp on the desk",
+		output_format: "png",
+		image_urls: [slotPlaceholder(1)],
+		n: 1,
+		enable_safety_checker: false,
+	};
+	expect(reviewed.token.split(".")[2]).toBe(
+		sign(
+			"derived-file-terms-v1",
+			{ model: "flux-dev", input },
+			[{ position: 1, kind: "staged image", mime: "image/png" }],
+			imageContract(row.key),
+			reviewed.wording,
+			[[1, cleanupRules.cleaned, "reference.png"]],
+			{ enabled: true, revision: 0 },
+			1,
+			reviewed.editDisclosure,
+			reviewed.quote,
+			feed,
+			feeds.poyoBasis,
+			manualPins["flux-dev"],
+			10_000_000,
+			["POST", fileUploadRoutes.poyo, "Bearer", "multipart/form-data", "file", "default"],
+			true,
+		),
+	);
 	expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
 	expect(reviewed.editDisclosure.join(" ")).not.toMatch(/upload price|retention/i);
 	expect(reviewed.requiresConsent).toBe(true);
@@ -244,6 +284,27 @@ test("a local-file flux-dev edit, whose price stays unknown, requires consent to
 	expect(await imageJobStore(installation).list()).toEqual([]);
 	expect(uploads).toBe(0);
 	expect(posts).toEqual([]);
+	const accepted = click({ acceptUnknown: true });
+	const changed = {
+		...accepted,
+		draft: { ...accepted.draft, options: { ...accepted.draft.options, size: "1:1 HD" } },
+	};
+	expect(await files?.review(scope, parse(changed, "review"))).toEqual({ error: "invalid" });
+	expect(await files?.submit(scope, parse(changed, "submit"))).toEqual({ error: "invalid" });
+	expect(uploads).toBe(0);
+	expect(posts).toEqual([]);
+	const request = parse(accepted, "submit");
+	const claim = await files?.submit(scope, request);
+	expect(claim).toHaveProperty("jobId");
+	expect(await files?.submit(scope, request)).toEqual(claim);
+	await submitted.promise;
+	expect(uploads).toBe(1);
+	expect(posts).toEqual([
+		{
+			model: "flux-dev",
+			input: { ...input, image_urls: ["https://files.poyo.ai/edit-prices-1.png"] },
+		},
+	]);
 });
 
 test.each([

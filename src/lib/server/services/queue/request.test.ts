@@ -238,7 +238,7 @@ describe("derived text-to-image requests", () => {
 		model: "flux-dev",
 		operation: "text-to-image",
 		prompt: "A paper crane on a windowsill",
-		options: { output_format: "png" },
+		options: { size: "1:1", output_format: "png" },
 	};
 	const body = (change: Record<string, unknown> = {}) => ({
 		draft: derivedDraft,
@@ -256,6 +256,7 @@ describe("derived text-to-image requests", () => {
 			model: "flux-dev",
 			input: {
 				prompt: derivedDraft.prompt,
+				size: "1:1",
 				output_format: "png",
 				n: 1,
 				enable_safety_checker: false,
@@ -276,7 +277,9 @@ describe("derived text-to-image requests", () => {
 		expect(parsed).toMatchObject({ key: retired.operationKey, draft: retired.draft, count: 1 });
 		expect(parsed?.row).toBeUndefined();
 		// A draft the current row would refuse still parses for replay.
-		const narrowed = body({ draft: { ...derivedDraft, options: { output_format: "gif" } } });
+		const narrowed = body({
+			draft: { ...derivedDraft, options: { ...derivedDraft.options, output_format: "gif" } },
+		});
 		expect(parseDerivedRequest(narrowed, "review")).toBeNull();
 		expect(parseDerivedRequest(narrowed, "submit")).not.toBeNull();
 	});

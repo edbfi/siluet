@@ -182,7 +182,14 @@ export const reviewedFieldExclusions: readonly ReviewedFieldExclusion[] = [
 			quote: officialOnly,
 		})),
 	),
-	// G6, per operation: these fields do not apply to the edits.
+	// These fields do not apply to the edits.
+	{
+		model: "flux-dev",
+		operation: "reference-image-edit",
+		field: "size",
+		schemaSha256: "1ade6b3e107c3cc81934d8190e321c63d6e5309f3724ecfc86f5751cef32e673",
+		quote: "Output image size for text-to-image generation.",
+	},
 	{
 		model: "minimax-h3-image",
 		operation: "reference-image-edit",

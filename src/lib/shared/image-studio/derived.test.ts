@@ -327,7 +327,7 @@ test("n: 1 is sent only where the row has a count field, and the D4 field always
 		url: "https://api.poyo.ai/api/generate/submit",
 		body: {
 			model: "flux-dev",
-			input: { prompt, output_format: "png", n: 1, enable_safety_checker: false },
+			input: { prompt, size: "1:1", output_format: "png", n: 1, enable_safety_checker: false },
 		},
 	});
 	const flash = valid(row("seedream-5.0-flash"), draft("seedream-5.0-flash"));

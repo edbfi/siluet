@@ -473,7 +473,7 @@ test("flux-3-klein queues with its ratios while its custom size stays unqualifie
 
 test("the pinned n: 1 and the D4 field are fixed, never options: flux-dev queues without booleans or integers", () => {
 	const flux = row("flux-dev");
-	expect(flux?.fields.map((field) => field.wire)).toEqual(["output_format"]);
+	expect(flux?.fields.map((field) => field.wire)).toEqual(["output_format", "size"]);
 	expect(flux).toMatchObject({ count: 1, d4: { d4: "open-absent" } });
 	for (const entry of projection.rows) {
 		// Only an Images admission offers `n` (multi-output image sets spec, S1).

@@ -616,7 +616,7 @@ describe("derived text-to-image Review", () => {
 		const validated = validateDerivedDraft(target, {
 			...createDerivedDraft(target),
 			prompt: "See https://private.example/secret?sig=1",
-			options: { output_format: "jpeg" },
+			options: { size: "1:1 HD", output_format: "jpeg" },
 		});
 		if (!validated.ok) throw new Error("Expected a valid draft.");
 		const request = buildPoyoDerivedTemplate(target, validated.draft);
@@ -630,6 +630,7 @@ describe("derived text-to-image Review", () => {
 			model: "flux-dev",
 			input: {
 				prompt: "See [URL hidden]",
+				size: "1:1 HD",
 				output_format: "jpeg",
 				n: 1,
 				enable_safety_checker: false,

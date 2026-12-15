@@ -1259,6 +1259,75 @@ describe("derived text-to-image rows", () => {
 		sent.length = 0;
 	});
 
+	test.each(["flux-dev", "flux-schnell"] as const)(
+		"%s binds each exact size, unknown cost and disclosure to a single claim",
+		async (model) => {
+			const feed = await loadBundledPricing("poyo");
+			const basis = decodePoyoBasis(bundledBasis);
+			if (feed?.provider !== "poyo" || !basis) throw new Error("Missing bundled pricing");
+			const api = await derivedQueue(
+				{},
+				() => ({ poyo: feed, poyoBasis: basis }),
+				() => poyoConfirmationMs(feed),
+			);
+			const sign = await installationReviewDigest();
+			expect(derivedInput(model).draft.options.size).toBe("1:1");
+			for (const size of ["1:1", "1:1 HD", "4:3", "3:4", "16:9", "9:16"]) {
+				const input = derivedInput(model, derivedPrompt, { size });
+				const review = await api.review("owner", input);
+				if (!("token" in review)) throw new Error("Expected Review.");
+				expect(review.requiresConsent).toBe(true);
+				expect(review.quote).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
+				expect(review.requiresAcknowledgement).toBe(false);
+				expect(review.wording.d4).toEqual([d4Disclosure("poyo")]);
+				expect(review.wording.gallery).toBe(galleryStatement);
+				const body = {
+					model,
+					input: {
+						prompt: derivedPrompt,
+						output_format: "png",
+						size,
+						n: 1,
+						enable_safety_checker: false,
+					},
+				};
+				const manual = currentManualPins[model];
+				expect(review.token.split(".")[1]).toBe(
+					sign(
+						"derived-terms-v1",
+						1,
+						review.quote,
+						true,
+						feed,
+						basis,
+						manual,
+						body,
+						imageContract(input.key),
+						review.wording,
+					),
+				);
+				const changed = derivedInput(model, derivedPrompt, {
+					size: size === "1:1" ? "1:1 HD" : "1:1",
+				});
+				const before = sent.length;
+				expect(await api.submit("owner", click(changed, review.token))).toEqual({
+					error: "invalid",
+				});
+				if (size === "1:1 HD")
+					expect(await api.submit("owner", click(input, review.token, false))).toEqual({
+						error: "invalid",
+					});
+				expect(sent).toHaveLength(before);
+				const accepted = click(input, review.token);
+				const claim = await api.submit("owner", accepted);
+				expect(claim).toHaveProperty("jobId");
+				if (size === "1:1 HD") expect(await api.submit("owner", accepted)).toEqual(claim);
+				expect(sent).toHaveLength(before + 1);
+				expect((sent[before].request as { body: unknown }).body).toEqual(body);
+			}
+		},
+	);
+
 	test("a declared row queues one POST on a balance-verified key and stores its contract", async () => {
 		expect(await providerStore(db).save("poyo", "fixture-poyo", 124, false, 1)).toBe(true);
 		const api = await derivedQueue();
@@ -2122,6 +2191,45 @@ describe("derived URL edits", () => {
 	});
 	beforeEach(() => {
 		sent.length = 0;
+	});
+
+	test("Dev signs one URL without a size and rejects a changed edit before dispatch", async () => {
+		const input = editInput("flux-dev", [referenceUrl]);
+		const api = await editQueue();
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review.");
+		expect(review.requiresConsent).toBe(true);
+		expect(review.wording.d4).toEqual([d4Disclosure("poyo")]);
+		const sign = await installationReviewDigest();
+		expect(review.token.split(".")[1]).toBe(
+			sign(
+				"derived-terms-v1",
+				1,
+				review.quote,
+				true,
+				null,
+				null,
+				currentManualPins["flux-dev"],
+				input.request?.body,
+				imageContract(input.key),
+				review.wording,
+			),
+		);
+		const accepted = click(input, review.token);
+		const draft = { ...accepted.draft, options: { ...accepted.draft.options, size: "1:1 HD" } };
+		expect(await api.submit("owner", { ...accepted, draft })).toEqual({ error: "invalid" });
+		expect(sent).toHaveLength(0);
+		const claim = await api.submit("owner", accepted);
+		expect(claim).toHaveProperty("jobId");
+		expect(await api.submit("owner", accepted)).toEqual(claim);
+		expect(sent).toHaveLength(1);
+		expect(sent[0].request.body.input).toEqual({
+			prompt: editPrompt,
+			output_format: "png",
+			image_urls: [referenceUrl],
+			n: 1,
+			enable_safety_checker: false,
+		});
 	});
 
 	test("a derived link edit Review follows its own manual re-pin and a claimed Review still replays", async () => {
