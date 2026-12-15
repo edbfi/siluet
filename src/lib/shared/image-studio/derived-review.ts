@@ -8,13 +8,11 @@ import {
 	galleryMegapixels,
 	largeStatedPixels,
 	type StatedPixels,
-	statedMiB,
 	statedPixels,
 } from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { d4Wording } from "../media-catalog/filtering";
-import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { imageReviewRepresentatives, multipleOutputsClass } from "../media-catalog/image-verified";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import {
@@ -30,12 +28,13 @@ import {
 	secondRoleClass,
 	toapisAccessNote,
 } from "../media-catalog/review-evidence";
+import { klingSize, setGuidance, setLines } from "./set-review";
 
 /** A row as Review reads it: an image row ships without its contract digest. */
 export type ReviewedRow = Omit<ReadQueueRow, "contract">;
 type GuidanceRow = Pick<
 	ReviewedRow,
-	"key" | "fields" | "page" | "references" | "d4" | "accountRegion"
+	"key" | "fields" | "page" | "references" | "d4" | "accountRegion" | "price" | "saveBound"
 >;
 
 import { canonicalSize } from "../media-catalog/custom-size";
@@ -47,7 +46,7 @@ import {
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
 import { localGifClass } from "./bria-gif";
-import { fieldLabel, withImages } from "./derived";
+import { fieldLabel, optionalHelp, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { localWebpClass } from "./local-webp";
 import { seedreamEligibilityNote } from "./seedream-options";
@@ -226,8 +225,9 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		nanoBanana3Official && row.fields.some(({ wire }) => wire === "metadata.personGeneration")
 			? " Person generation settings depend on your account or region. ToAPIs may reject unsupported choices."
 			: "";
+	const grounding = row.fields.find(({ wire }) => wire === "metadata.grounding");
 	let groundingNote: string | undefined;
-	if (toapis && row.fields.some((field) => field.wire === "metadata.grounding")) {
+	if (toapis && grounding) {
 		// The public model guide's rate, where it lists one (toapis-grounding-rate.ts).
 		const usd = Object.hasOwn(toapisGroundingUsdPerQuery, row.key.model)
 			? toapisGroundingUsdPerQuery[row.key.model]
@@ -268,7 +268,11 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 				unenhancedNote:
 					"With prompt enhancement off, only the first roughly 4,096 tokens take effect.",
 			}),
-		...(groundingNote && { groundingNote }),
+		...(groundingNote && {
+			groundingNote,
+			groundingChoices:
+				grounding?.values?.filter((value) => typeof value === "string" && value !== "none") ?? [],
+		}),
 		...(officialText && {
 			depositNote:
 				"ToAPIs reserves a deposit at submission and settles the charge based on actual token usage.",
@@ -277,6 +281,11 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			!nanoBanana3 && { autoSize: " With Auto size, the first reference sets the shape." }),
 		...(followsAuto &&
 			nanoBanana3 && { autoMatch: " ToAPIs offers automatic aspect ratio matching at Auto size." }),
+		...setGuidance(row),
+		...fieldGuidance(row.fields),
+		...(row.saveBound?.mode === "pixels" && {
+			pixelLimit: `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `,
+		}),
 		...(gifPath && { gifPath }),
 		...(fileLimits && { fileLimits }),
 	};
@@ -329,26 +338,63 @@ function boundsText({ custom }: BilledTier) {
 	return `${bounds.join(", ")}, otherwise ${custom.above}`;
 }
 
+/** Each wire carries its own static tier terms and omission wording, in field order. */
+function fieldGuidance(fields: readonly QueueField[]) {
+	const defaults = fields.flatMap((field) =>
+		field.optional && field.omitted
+			? [
+					{
+						wire: field.wire,
+						note: `${fieldLabel(field.wire).replace(/^./, (first) => first.toUpperCase())} left out: ${field.omitted}.`,
+					},
+				]
+			: [],
+	);
+	const tiers: Record<string, { custom: string; atMost?: string }> = {};
+	for (const { wire, billedTier: rule } of fields) {
+		if (!rule) continue;
+		const bounds = boundsText(rule);
+		const custom =
+			rule.custom.resolution === "higher"
+				? "a custom size is billed by its total pixels, or at the selected resolution if that is higher"
+				: bounds;
+		tiers[wire] = {
+			custom,
+			...(typeof rule.auto === "object" && {
+				atMost: `Poyo.ai prices auto from the source image's area: ${bounds} (${rule.auto.atMost} if Poyo.ai cannot read it), and never charges above its quote.`,
+			}),
+		};
+	}
+	return {
+		help: Object.fromEntries(
+			fields
+				.filter((field) => field.optional || field.kind === "free-text")
+				.map((field) => [field.wire, optionalHelp(field)]),
+		),
+		...(defaults.length && { defaults }),
+		...(Object.keys(tiers).length && { tiers }),
+	};
+}
+
 /**
  * The tier a size is billed at, from `billed-tier.ts`: `auto` and presets at their own tier or the
  * selected resolution, a custom size by its pixels (and the resolution if higher), an Ideogram
  * edit's `auto` as a maximum, and a disputed custom size as unknown.
  */
-export function billedTierSentence(field: QueueField, options: Readonly<Record<string, unknown>>) {
+function billedTierSentence(field: QueueField, options: Options, guidance: ReviewGuidance) {
 	const rule = field.billedTier;
 	const billed = rule && billedTierOf(field, options);
 	if (!rule || !billed) return undefined;
 	const size = String(options[field.wire]);
-	if ("atMost" in billed)
-		return `Poyo.ai prices auto from the source image's area: ${boundsText(rule)} (${billed.atMost} if Poyo.ai cannot read it), and never charges above its quote.`;
+	const notes = guidance.tiers?.[field.wire];
+	if (!notes) throw new Error("Missing billing guidance.");
+	if ("atMost" in billed) return notes.atMost;
 	if ("disputed" in billed)
 		return `Poyo.ai's catalog bills ${size} at the ${rule.disputed?.resolution} tier and its docs at the ${billed.disputed} tier by its pixels, so the price is unknown.`;
 	if (billed.from === "only" && typeof rule.auto === "object" && rule.auto.only)
 		return `Poyo.ai bills auto with ${String(options[rule.auto.only.field])} at the ${billed.tier} tier.`;
 	if (billed.from === "custom")
-		return rule.custom.resolution === "higher"
-			? `Poyo.ai bills ${size} at the ${billed.tier} tier: a custom size is billed by its total pixels, or at the selected resolution if that is higher.`
-			: `Poyo.ai bills ${size} at the ${billed.tier} tier: ${boundsText(rule)}.`;
+		return `Poyo.ai bills ${size} at the ${billed.tier} tier: ${notes.custom}.`;
 	// A fixed tier names auto; the selected resolution, or a preset's fixed tier, names this size.
 	const fixedAuto = billed.from === "auto" && rule.auto !== "resolution";
 	return `Poyo.ai bills ${fixedAuto ? "auto" : "this size"} at the ${billed.tier} tier.`;
@@ -367,15 +413,11 @@ export function draftWording(
 	localGif = false,
 ): DerivedWording {
 	const tier = row.fields
-		.map((field) => billedTierSentence(field, options))
+		.map((field) => billedTierSentence(field, options, guidance))
 		.find((sentence) => sentence !== undefined);
-	const defaults = row.fields.flatMap((field) =>
-		field.optional && field.omitted && !Object.hasOwn(options, field.wire)
-			? [
-					`${fieldLabel(field.wire).replace(/^./, (first) => first.toUpperCase())} left out: ${field.omitted}.`,
-				]
-			: [],
-	);
+	const defaults = guidance.defaults
+		?.filter(({ wire }) => !Object.hasOwn(options, wire))
+		.map(({ note }) => note);
 	// Separate drafts share the projected notes. Append only to a fresh copy.
 	const priceNotes = [...guidance.priceNotes];
 	const positioned = row.key.operation === layerOperation;
@@ -385,37 +427,25 @@ export function draftWording(
 		);
 	// The count the request sends, with a missing `n` at its default (T3).
 	const withCount = withImages(row, options);
-	const images = setLines(row, withCount, references);
+	const { images, estimate } = setLines(row, withCount, references, guidance);
 	// A single Kling image uses the same 8K profile as its independent set (G13b).
 	const single8k =
-		withCount.n === 1 &&
-		row.key.provider === "poyo" &&
-		row.key.model === "kling-4.0-image" &&
-		options.resolution === "8K"
+		withCount.n === 1 && guidance.sizing === "kling" && options.resolution === "8K"
 			? `${klingSize(options, references, true)} `
 			: "";
-	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
-	// The series' rate covers one tier only, so Review states its note beside a known quote.
-	if (images && row.price?.count && !isKlingSet(row.key))
-		priceNotes.push(`The estimate assumes all ${withCount.n} images are delivered.`);
+	if (estimate) priceNotes.push(estimate);
 	if (guidance.depositNote) priceNotes.push(guidance.depositNote);
 	const grounding = options["metadata.grounding"];
 	if (
 		guidance.groundingNote &&
 		typeof grounding === "string" &&
-		grounding !== "none" &&
-		row.fields.some(
-			(field) => field.wire === "metadata.grounding" && field.values?.includes(grounding),
-		)
+		guidance.groundingChoices?.includes(grounding)
 	)
 		priceNotes.push(guidance.groundingNote);
 	const explicitPixels = row.fields.some(
 		(field) => field.custom && canonicalSize(options[field.wire]),
 	);
-	const saveBound =
-		row.saveBound?.mode === "pixels" && explicitPixels
-			? `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `
-			: "";
+	const saveBound = explicitPixels ? (guidance.pixelLimit ?? "") : "";
 	const autoSize =
 		guidance.autoSize ?? (options.size === "auto" ? guidance.autoMatch : undefined) ?? "";
 	const promptNote =
@@ -429,7 +459,7 @@ export function draftWording(
 		...(priceNotes.length && { priceNotes }),
 		...(guidance.priceConsent && { priceConsent: guidance.priceConsent }),
 		...(tier && { tier }),
-		...(defaults.length && { defaults }),
+		...(defaults?.length && { defaults }),
 		...(images && { images }),
 		gallery: single8k + (guidance.held8k ?? "") + saveBound + guidance.gallery,
 		access: guidance.access,
@@ -444,16 +474,6 @@ export function draftWording(
 		}),
 	};
 }
-
-/** The six presets' pixels, the same in both Ideogram 4.6 guides' "## Size" sections. */
-const ideogramPresets: Readonly<Record<string, string>> = {
-	"1:1": "512 × 512",
-	"1:1 HD": "1024 × 1024",
-	"4:3": "1024 × 768",
-	"3:4": "768 × 1024",
-	"16:9": "1024 × 576",
-	"9:16": "576 × 1024",
-};
 
 type Options = Readonly<Record<string, unknown>>;
 
@@ -470,174 +490,6 @@ export function statedOutput(row: ReviewedRow, wire: Options) {
 	)
 		return "png";
 	return row.expected;
-}
-
-const kleinEdges: Readonly<Record<string, number>> = { "1K": 1024, "2K": 2048, "4K": 4096 };
-/**
- * `flux-3-klein.md:59` (2026-12-11 re-pin, both modes): "For an aspect ratio,
- * `resolution` sets the long edge to 1024, 2048, or 4096 pixels. The short edge follows the
- * requested ratio and is rounded to the nearest multiple of 16." The resolution defaults to 1K.
- * `per-image-sets.fixture.ts` cites the 2026-12-08 capture at line 51.
- */
-function kleinSize(options: Options) {
-	const size = String(options.size ?? "1:1");
-	const edge = kleinEdges[String(options.resolution ?? "1K")];
-	const ratio = /^(\d+):(\d+)$/.exec(size);
-	if (!edge || !ratio) return;
-	const [across, down] = [Number(ratio[1]), Number(ratio[2])];
-	const short = (part: number, whole: number) => Math.round((edge * part) / whole / 16) * 16;
-	return across >= down ? `${edge} × ${short(down, across)}` : `${short(across, down)} × ${edge}`;
-}
-
-/**
- * `kling-4-0-image.md:58–62` (2026-12-11 re-pin): each tier's example output,
- * "2048×2048 at `1:1`", "5440×3072 at `16:9`" and "8192×8192 at `1:1`". Size defaults to `auto`
- * and resolution to 2K. Any other pair names its ratio and tier.
- * `kling-images.fixture.ts` cites the 2026-12-08 capture at lines 50–54.
- */
-const klingExamples: Readonly<Record<string, string>> = {
-	"2K 1:1": "2048 × 2048",
-	"4K 16:9": "5440 × 3072",
-	"8K 1:1": "8192 × 8192",
-};
-function klingSize(options: Options, references: number, single = false) {
-	const size = String(options.size ?? "auto");
-	const tier = String(options.resolution ?? "2K");
-	const example = klingExamples[`${tier} ${size}`];
-	if (example) return `Poyo.ai’s ${tier} example at ${size} is ${example}.`;
-	// The pinned OpenAPI size description says auto uses the prompt and reference images.
-	if (size === "auto") {
-		const inputs = references ? "the prompt and reference images" : "the prompt";
-		return `At ${tier}, Poyo.ai chooses the ratio automatically from ${inputs}.`;
-	}
-	return `${single ? "You selected" : "Each image uses"} ${size} at the ${tier} tier.`;
-}
-
-/** Only sizing rules that go beyond a tier, ratio or preset. */
-function poyoSize(model: string, options: Options) {
-	const size = String(options.size ?? "auto");
-	switch (model) {
-		// ideogram-v4-6.md:44–55 and ideogram-v4-6-edit.md:66–69 share presets but differ at auto.
-		case "ideogram-v4.6":
-			return size === "auto" ? "about 2K, which the model picks at auto" : ideogramPresets[size];
-		case "ideogram-v4.6-edit":
-			return size === "auto"
-				? "the source image's geometry, which Poyo.ai keeps at auto"
-				: ideogramPresets[size];
-		case "ideogram-v4.5-edit":
-			if (size === "auto") return "the source image's size, which Poyo.ai keeps at auto";
-			return;
-		case "flux-3-klein":
-		case "flux-3-klein-edit":
-			return kleinSize(options);
-		// Both Wan OpenAPI inputs explicitly route image_urls to edit mode and default size to
-		// 1024x1024 on that shared input (wan-image-sets.fixture.ts and derived-review.test.ts).
-		case "wan-2.7-image":
-		case "wan-2.7-image-pro":
-			return "1024 × 1024, the default Poyo.ai documents when no size is sent";
-	}
-}
-
-// ToAPIs Seedream's "Resolution reference sizes" at 16:9 by tier (`seedream-4.0.md:138–142`,
-// `seedream-4.5.md:138–141`, `seedream-5.0.md:140–143`); at 1:1 each side is the tier × 1024.
-const seedreamWide = "1K1280×720 2K2560×1440 4K5404×3040";
-const seedream50Wide = "2K2848×1600 3K4096×2304";
-const seedreamTiers: Record<string, string> = {
-	"doubao-seedream-4-0": seedreamWide,
-	"doubao-seedream-4-5": seedreamWide.slice(11),
-	"doubao-seedream-5-0": seedream50Wide,
-	"doubao-seedream-5-0-lite": seedream50Wide,
-};
-
-/** A ToAPIs Seedream size its page lists for the request's tier and ratio, or undefined. */
-function seedreamListed(model: string, options: Options) {
-	const tier = String(options["metadata.resolution"]);
-	const wide = seedreamTiers[model]
-		?.split(" ")
-		.find((entry) => entry.startsWith(tier))
-		?.slice(2);
-	if (!wide) return;
-	const side = 1024 * Number.parseInt(tier, 10);
-	return options.size === "1:1"
-		? `${side} × ${side}`
-		: options.size === "16:9"
-			? wide.replace("×", " × ")
-			: undefined;
-}
-
-/** A selected tier, ratio or preset does not imply a particular pixel size (D2). */
-function sizeLine(row: ReviewedRow, options: Options, provider: string, references: number) {
-	const custom = canonicalSize(options.size);
-	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
-	const { model } = row.key;
-	if (row.key.provider === "poyo") {
-		if (model === "kling-4.0-image") return klingSize(options, references);
-		const documented = poyoSize(model, options);
-		if (documented) return `Expected size of each image: ${documented}.`;
-	} else {
-		const listed = seedreamListed(model, options);
-		if (listed) return `Listed reference size of each image: ${listed}.`;
-	}
-
-	// H3 uses aspect_ratio even with size=auto. GPT sends size and a lowercase tier.
-	const size = options.aspect_ratio ?? options.size;
-	const resolution = options.resolution ?? options["metadata.resolution"];
-	const tier = typeof resolution === "string" ? resolution.toUpperCase() : undefined;
-	if (typeof size !== "string" && !tier) return `${provider} chooses the size of each image.`;
-	if (typeof size !== "string" || /^\dK$/.test(size))
-		return `Each image uses the ${size ?? tier} tier.`;
-	const automatic =
-		row.key.provider === "toapis" && options.aspect_ratio === undefined
-			? "automatic sizing"
-			: "an automatic ratio";
-	const shape = size === "auto" ? automatic : size;
-	return `Each image uses ${shape}${tier ? ` at the ${tier} tier` : ""}.`;
-}
-
-/**
- * Review's lines for Images above 1 on a row that offers it (multi-output image sets spec, "Price
- * and Review"), or undefined: independent images in delivery order, each image's size selection and
- * its saved limit, at most N × its byte limit per Save attempt, and a short delivery with its
- * refund. Save retries a failed download, so the bound is per attempt, not per job.
- */
-export function setLines(
-	row: ReviewedRow,
-	options: Readonly<Record<string, unknown>>,
-	references: number,
-	originalMiB?: number,
-) {
-	const n = options.n;
-	const field = imagesField(row);
-	// Outside the field's range the field shows its error, and Review names no set.
-	if (!field || typeof n !== "number" || !Number.isSafeInteger(n) || n < 2) return;
-	if (field.max !== undefined && n > field.max) return;
-	// So does a count above a documented total of references and images (`seedream-4.md:26`).
-	const total = imageCountFor(row.key)?.total;
-	if (total !== undefined && references + n > total) return;
-	const each = originalMiB ?? statedMiB(row.key.provider, row.key.model, row.key.operation);
-	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
-	return [
-		// `kling-4-0-image.md:66`: "An image series is returned in order." Its type is stated once. A
-		// ToAPIs sequential set names no order, so delivery order is the one Siluet can verify (T3).
-		`${
-			isKlingSet(row.key)
-				? `A series of ${n} panels, in order`
-				: row.key.operation === "sequential-image-set"
-					? `A series of ${n} images, in delivery order`
-					: imageCountFor(row.key)?.order === "position"
-						? `${n} independent images, each at its request position`
-						: `${n} independent images, in delivery order`
-		}. Gallery saves them as one set by position.`,
-		sizeLine(row, options, provider, references),
-		originalMiB
-			? `Each Save attempt downloads at most ${n * each} MiB for the set. Save may retry a failed download.`
-			: `Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
-		row.price?.count?.refunded || imageCountFor(row.key)?.refund === "undelivered"
-			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
-			: imageCountFor(row.key)?.refund === "partial"
-				? `${provider} may deliver fewer than ${n} images. It documents a partial refund when it generates fewer, but not the amount.`
-				: `${provider} may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`,
-	];
 }
 
 /** Review's note for a refusal Poyo.ai confirmed for this key; it never blocks Queue. */

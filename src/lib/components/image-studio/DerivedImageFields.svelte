@@ -9,7 +9,6 @@ import {
 	fieldLabel,
 	leftOutLine,
 	linkLineFor,
-	optionalHelp,
 	ratioFor,
 	resetAnnouncement,
 	shapeField,
@@ -496,7 +495,7 @@ function enter(field: QueueField, text: string) {
 					{#if errors[field.wire]}
 						<p class={requestError} role="status">{errors[field.wire]}</p>
 					{:else if field.optional}
-						<p class={requestHelp} id={`${id}-${field.wire}-help`}>{optionalHelp(field)}</p>
+						<p class={requestHelp} id={`${id}-${field.wire}-help`}>{guidance.help[field.wire]}</p>
 					{/if}
 				</div>
 			{:else if field === images || field.wire === "max_images"}
@@ -564,7 +563,7 @@ function enter(field: QueueField, text: string) {
 							class={error ? requestError : requestHelp}
 							role={error ? "status" : undefined}
 						>
-							{error ?? optionalHelp(field)}
+							{error ?? guidance.help[field.wire]}
 						</p>
 					{/if}
 				</div>
