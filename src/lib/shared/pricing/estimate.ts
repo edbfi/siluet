@@ -46,6 +46,7 @@ type UnknownReason =
 	| "invalid-clock"
 	| "rate-unavailable"
 	| "token-usage-unknown"
+	| "delivery-count-unknown"
 	| "billed-seconds-unknown"
 	/** More than one image on a rate that does not read the count (multi-output image sets). */
 	| "count-unpriced"
@@ -125,7 +126,7 @@ export type PriceEstimate =
 				expiresAt: string;
 			};
 			advertisedUnitRate?: {
-				unit: "million-total-tokens";
+				unit: "million-total-tokens" | "delivered-image";
 				usd: string;
 				approximateCredits: string;
 			} & ToapisProvenance;

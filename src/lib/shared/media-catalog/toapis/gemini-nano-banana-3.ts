@@ -3,7 +3,7 @@ import type { AdmittedPage } from "./descriptor";
 /**
  * G10a/G10b use the one-image JSON route (acknowledgement lines 482–498,
  * completed results via the linked image status guide). Both ordinary operations omit task (line 61)
- * and bill one delivered image with no reference surcharge (lines 795–797). Background applies to both
+ * and bill actual deliveries with no reference surcharge (lines 795–797). Background applies to both
  * operations. 8K needs a larger Gallery profile. JPEG and PNG are the qualified local formats.
  */
 export const geminiNanoBanana3Page: AdmittedPage = {

@@ -27,7 +27,7 @@ let {
 	quote: PriceEstimate | null;
 	selectedProvider: PricingProvider | undefined;
 	catalogRow: Pick<ReviewedRow, "price"> | null;
-	wording: Pick<DerivedWording, "priceNotes" | "tier"> | null;
+	wording: Pick<DerivedWording, "priceNotes" | "tier" | "priceConsent"> | null;
 	pngSeries: boolean;
 	maxAttempts: number;
 	uploadCount: number;
@@ -118,10 +118,10 @@ const reserve = $derived(reviewReserve(quote, catalogRow?.price));
 			{/if}
 			{@render rateDates(quote.sourceDate, quote.expiresAt)}
 		{:else if quote?.status === "unknown"}
-			<p>Unknown. {reviewPriceReason(quote)}</p>
-			{#if quote.advertisedUnitRate}
+			<p>{wording?.priceConsent ? "Total unknown." : "Unknown."} {reviewPriceReason(quote)}</p>
+			{#if quote.advertisedUnitRate?.unit === "delivered-image"}
 				{@const rate = quote.advertisedUnitRate}
-				<p>About {rate.approximateCredits} {providerName} credits per million total tokens</p>
+				<a href={rate.source.url} rel="noreferrer">ToAPIs model guide</a>
 				{@render rateDates(rate.sourceDate, rate.expiresAt)}
 			{/if}
 		{:else}

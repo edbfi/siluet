@@ -3241,6 +3241,32 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		]);
 	});
 
+	test("Standard keeps a Gallery delivery hold on both keys even if 8K clears", () => {
+		const model = "gemini-nano-banana-3";
+		const cleared = toapis.map((row) =>
+			row.model !== model
+				? row
+				: {
+						...row,
+						options: row.options.map((option) =>
+							option.field === "metadata.resolution" ? { ...option, held: undefined } : option,
+						),
+					},
+		);
+		const after = coverage({ rows, toapis: [...cleared, ...toapisVideoCoverageRows()] });
+		for (const report of [result, after]) {
+			const holds = report.tag.filter(({ kind, key }) => kind === "D" && key?.model === model);
+			expect(holds.map(({ key }) => key?.operation)).toEqual([
+				"text-to-image",
+				"reference-image-edit",
+			]);
+			for (const { reason } of holds) {
+				expect(reason).toContain("multiple deliveries");
+				expect(reason.includes("8K")).toBe(report === result);
+			}
+		}
+	});
+
 	test("an unknown provider cannot inherit a reference qualification or slice", () => {
 		const key = toapisKey("minimax-h3-image", "reference-image-edit");
 		const unknown = { ...key, provider: "unregistered" } as unknown as typeof key;

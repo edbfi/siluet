@@ -45,6 +45,14 @@ export function hasDisclosure(
 		(catalogRow.d4.d4 !== "declared" && lines.length === 0)
 	)
 		return false;
+	if (
+		bound?.priceConsent &&
+		(!terms.requiresConsent ||
+			terms.quote.status !== "unknown" ||
+			wording.priceConsent !== bound.priceConsent ||
+			!bound.priceNotes?.every((note) => wording.priceNotes?.includes(note)))
+	)
+		return false;
 	if (!catalogRow.references) return true;
 	const edit = wording.edit;
 	return (
@@ -93,6 +101,8 @@ export function costConsent(
 	selectedProvider?: PricingProvider,
 ) {
 	if (!current) return "";
+	const consent = current.wording?.priceConsent;
+	if (consent) return consent;
 	if (count > 1 || retryLimit > 0)
 		return "I accept unknown costs for this batch, including authorized retries and any applicable fallback.";
 	if (

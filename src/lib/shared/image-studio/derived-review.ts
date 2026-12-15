@@ -40,6 +40,7 @@ type GuidanceRow = Pick<
 
 import { canonicalSize } from "../media-catalog/custom-size";
 import type { BilledTier } from "../media-catalog/schema";
+import { nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { toapisPriceScope } from "../pricing/toapis-estimate";
 import {
 	toapisGroundingDepositQueries,
@@ -204,7 +205,11 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		);
 	const nanoBanana3Official = toapis && row.key.model === "gemini-nano-banana-3-official";
 	const officialText = nanoBanana3Official && row.key.operation === "text-to-image";
-	const nanoBanana3 = row.key.model === "gemini-nano-banana-3";
+	const nanoBanana3 = nanoStandardOperation(row.key);
+	if (nanoBanana3)
+		priceNotes.push(
+			"Siluet requests one image. ToAPIs reserves one image’s price and charges for actual delivery. Its guide warns of up to 30 images. If several arrive, you may be charged for all of them and Gallery saves none.",
+		);
 	const delivery = officialText
 		? " Gallery saves one verified image. If several arrive, ToAPIs can still charge you and Gallery saves none. Siluet won’t download them or resubmit automatically. Jobs keeps the result status and billing."
 		: "";
@@ -251,6 +256,10 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		priceNotes,
+		...(nanoBanana3 && {
+			priceConsent:
+				"I accept the unknown total, including charges for multiple images that Gallery cannot save.",
+		}),
 		...(held8k && { held8k }),
 		...(promptNote && { promptNote }),
 		...(row.accountRegion && { d4Notes: [seedreamEligibilityNote] }),
@@ -282,6 +291,7 @@ export type DerivedWording = {
 	readonly promptNote?: string;
 	readonly d4Notes?: readonly string[];
 	readonly priceNotes?: readonly string[];
+	readonly priceConsent?: string;
 	readonly samePath: string;
 	/**
 	 * The D4 wording the row binds: an open-absent row's disclosure, a closed-absent row's
@@ -417,6 +427,7 @@ export function draftWording(
 		...(promptNote && { promptNote }),
 		...(guidance.d4Notes && { d4Notes: guidance.d4Notes }),
 		...(priceNotes.length && { priceNotes }),
+		...(guidance.priceConsent && { priceConsent: guidance.priceConsent }),
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
 		...(images && { images }),
