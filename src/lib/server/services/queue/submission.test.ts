@@ -218,6 +218,34 @@ test("the guarded Seedream Review binds its delivery limits to one nonsecret cla
 	expect(seal).toBe(digest("original-claim-v1", id, job.revision, job.binding, contract));
 });
 
+const reserved = "abcdef01-2345-8678-9abc-def012345678";
+
+test.each(["plain", "original-v1:", "unclaimed", "guarded"])(
+	"current Review signatures cannot claim or replay a reserved ID (%s)",
+	async (route) => {
+		const api = await queue(route === "guarded" ? trial : undefined);
+		const input = makeInput();
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error("Missing Review");
+		const [issued, terms] = review.token.split(".");
+		expect(issued).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+		const digest = await installationReviewDigest();
+		const signed = digest("review-v1", reserved, terms, "owner", "poyo", input.request.body, 1, 0);
+		const token = [reserved, terms, signed].join(".");
+		if (route === "plain" || route === "original-v1:") {
+			const binding = (route === "plain" ? "" : route) + digest("accepted-v1", signed, true);
+			await db.use((tx) =>
+				tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline)
+					VALUES(${reserved},${binding},'poyo',1,'{}','waiting',1,'seedream-5.5',300001)`),
+			);
+		}
+		expect(await api.submit("owner", { ...input, token, acceptUnknown: true })).toEqual({
+			error: "invalid",
+		});
+		expect(posted).toBeEmpty();
+	},
+);
+
 test("a change to the preview ceiling cannot reuse the qualified delivery revision", async () => {
 	const api = await queue(trial);
 	const input = makeInput();

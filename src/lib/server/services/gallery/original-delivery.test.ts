@@ -3,11 +3,91 @@ import { sql } from "drizzle-orm";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { saveIntentStore } from "../../db/save-intent";
+import { originalClaimSql } from "../../db/set-retry";
 import { createJobTracking } from "../jobs/tracking";
+import { hasOriginalClaim, originalClaim } from "../queue/contracts/original-claim";
+import { qualifiedSeedream } from "../queue/contracts/seedream-delivery";
 import { reviewSigner } from "../queue/review-signature";
-import { now, openDelivery, trial } from "./original-delivery.fixture";
+import { delivery, now, openDelivery, trial } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { completedSeedream, completedVideo } from "./single-delivery.fixture";
+
+const reserved = "abcdef01-2345-8678-9abc-def012345678";
+
+test("SQL and services agree on original markers, including unreadable contracts", async () => {
+	await using fixture = await openDelivery();
+	const legacy = crypto.randomUUID();
+	const nested = (n: number) => "[".repeat(n) + "]".repeat(n);
+	const cases = [
+		[legacy, null, false],
+		[legacy, "null", false],
+		[legacy, '{"seal":"other"}', false],
+		[legacy, '{"delivery":null}', true],
+		[legacy, "", true],
+		[legacy, "{", true],
+		[legacy, "{}\0", true],
+		[legacy, nested(500), false],
+		[legacy, JSON.stringify({ text: '"'.repeat(2) + "[".repeat(1000) }), false],
+		[legacy, nested(501), true],
+		[legacy, `{"x":${nested(500)},"x":1}`, true],
+		[reserved, null, true],
+		[reserved + "\0x", null, false],
+		[reserved.toUpperCase(), null, false],
+		[reserved.replace("-9abc", "-7abc"), null, false],
+		[reserved.replace("abcdef", "------"), null, false],
+	] as const;
+	for (const [id, contract, marked] of cases) {
+		const row = await fixture.db.use((tx) =>
+			tx.get<{ marked: number }>(sql`SELECT ${originalClaimSql} AS marked FROM
+				(SELECT ${id} AS id,'plain' AS binding,${contract} AS contract) image_job`),
+		);
+		expect(row?.marked).toBe(Number(marked));
+		expect(hasOriginalClaim({ id, contract, binding: "plain" })).toBe(marked);
+	}
+});
+
+test.each(["null", "base", "sealed trial"])(
+	"Save holds a reserved ID before any read after restart (%s)",
+	async (shape) => {
+		await using fixture = await openDelivery();
+		const job = await completedSeedream(fixture);
+		const profile = qualifiedSeedream();
+		const { delivery: _delivery, ...base } = profile;
+		const trialClaim = shape === "sealed trial";
+		const binding = trialClaim ? job.binding : job.binding.slice("original-v1:".length);
+		const contract = trialClaim
+			? originalClaim(
+					await reviewSigner(fixture.db),
+					reserved,
+					job.revision,
+					binding,
+					profile,
+					"task",
+				)
+			: shape === "null"
+				? null
+				: JSON.stringify(base);
+		await fixture.db.use((tx) =>
+			tx.run(
+				sql`UPDATE image_job SET id=${reserved},binding=${binding},contract=${contract} WHERE id=${job.id}`,
+			),
+		);
+		await fixture.restart();
+		if (trialClaim) fixture.start();
+		else
+			fixture.start(undefined, undefined, null, undefined, () => ({
+				url: delivery.url,
+				fallback: null,
+			}));
+		await fixture.worker?.idle();
+		expect(fixture.calls).toEqual([]);
+		expect(await imageJobStore(fixture.db).get(reserved)).toMatchObject({
+			save_hold: "unsupported",
+			save_due: null,
+			save_tries: 0,
+		});
+	},
+);
 
 test.each([
 	"H3 settings",
@@ -105,16 +185,18 @@ test.each([
 	},
 );
 
-test.each(["stripped claim", "changed H3 task"])(
+test.each(["stripped claim", "reserved ID alone", "changed H3 task"])(
 	"Jobs refuses a %s before refreshing after restart",
 	async (change) => {
 		await using fixture = await openDelivery();
-		const { id } =
-			change === "stripped claim"
-				? await completedSeedream(fixture)
-				: await completedVideo(fixture);
-		const field = change === "stripped claim" ? sql`contract=NULL` : sql`task_id='replacement'`;
-		await fixture.db.use((tx) => tx.run(sql`UPDATE image_job SET ${field} WHERE id=${id}`));
+		const video = change === "changed H3 task";
+		const job = video ? await completedVideo(fixture) : await completedSeedream(fixture);
+		const id = change === "reserved ID alone" ? reserved : job.id;
+		const binding = id === reserved ? "plain" : job.binding;
+		const field = video ? sql`task_id='replacement'` : sql`contract=NULL`;
+		await fixture.db.use((tx) =>
+			tx.run(sql`UPDATE image_job SET id=${id},binding=${binding},${field} WHERE id=${job.id}`),
+		);
 		await fixture.restart();
 		const jobs = createJobTracking(fixture.db, providerStore(fixture.db), {
 			now: () => now + 10_000,

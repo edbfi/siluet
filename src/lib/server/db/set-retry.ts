@@ -7,10 +7,16 @@ export const linksEnd = sql`COALESCE(image_job.expires_at, CASE WHEN image_job.p
 	THEN COALESCE(image_job.submission_recorded_at,image_job.created_at)+${poyoResultWindowMs} END)`;
 export const liveLinks = (now: number) => sql`(${linksEnd} IS NULL OR ${linksEnd}>${now})`;
 
+// Match the reserved UUIDv8 namespace in hasOriginalClaim, including the RFC 9562 variant.
+const hex = "[0-9a-f]";
+const reservedId = `${hex.repeat(8)}-${hex.repeat(4)}-8${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
+
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.
- * Only a missing contract or a readable one without the marker rules it out. */
-export const originalClaimSql = sql`(image_job.binding GLOB 'original-*'
+ * GLOB and json_valid read only the prefix before an embedded NUL. */
+export const originalClaimSql = sql`((image_job.id GLOB ${reservedId} AND instr(image_job.id,char(0))=0)
+	OR image_job.binding GLOB 'original-*'
 	OR CASE WHEN image_job.contract IS NULL THEN 0
+		WHEN instr(image_job.contract,char(0)) THEN 1
 		WHEN json_valid(image_job.contract) THEN json_type(image_job.contract,'$.delivery') IS NOT NULL
 		ELSE 1 END)`;
 

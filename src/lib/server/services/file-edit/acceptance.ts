@@ -7,6 +7,7 @@ import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { toapisPriceScope } from "../../../shared/pricing/toapis-estimate";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { stageIdleMs } from "../media-staging/stages";
+import { reviewIdV4 } from "../queue/review-signature";
 import { type FileIntent, type FileScope, uploadCostAcceptance } from "./draft-review";
 import type { DraftTerms } from "./numbered-copies";
 import type { DispatchSlot } from "./request";
@@ -154,7 +155,7 @@ export function parseReviewToken(token: unknown, prefix: string) {
 		/^([a-z0-9-]+)\.([0-9a-f-]{36})\.([a-f0-9]{64})\.(?:([A-Za-z0-9_-]{1,2048})\.)?([a-f0-9]{64})$/.exec(
 			token,
 		);
-	if (!parsed || parsed[1] !== prefix) return null;
+	if (!parsed || parsed[1] !== prefix || !reviewIdV4.test(parsed[2])) return null;
 	const [, , id, terms, categories, signed] = parsed;
 	return { id, terms, categories, signed, token };
 }
