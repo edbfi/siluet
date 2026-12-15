@@ -6,6 +6,7 @@ import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
+import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import {
 	nearestTier,
 	tierField,
@@ -38,6 +39,7 @@ import {
 	promptProblem,
 } from "./prompt-limit";
 import {
+	seedanceAudioReferenceError,
 	seedanceCrossMediaRepeat,
 	seedanceImageAudioCountError,
 	seedanceReferenceKind,
@@ -165,7 +167,9 @@ export function validateDerivedVideoDraft(
 		!!row.references &&
 		wanGuidance(row.key);
 	const audio =
-		plain(value) && Object.hasOwn(value, "referenceAudio") && isHappyWanReference(row.key);
+		plain(value) &&
+		Object.hasOwn(value, "referenceAudio") &&
+		(isHappyWanReference(row.key) || isToapisHappyWanReference(row.key));
 	const keys = guidance
 		? videoDraftKeys
 		: row.frames
@@ -312,6 +316,11 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
 			if (!referenceAudio || !parseReferenceUrl(referenceAudio))
 				errors.referenceAudio = "Enter a public HTTP or HTTPS audio URL without credentials.";
+			else if (
+				isToapisHappyWanReference(row.key) &&
+				seedanceReferenceProblem("image-audio", 2, referenceAudio)
+			)
+				errors.referenceAudio = seedanceAudioReferenceError;
 			else if (references.includes(referenceAudio))
 				errors.referenceAudio = "Use a different link for audio and images.";
 		}
@@ -432,7 +441,12 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 						})),
 					}),
 		...(isMuseKey(row.key) && row.references && { image_urls: references }),
-		...(isHappyHorseReference(row.key) && row.references && { reference_images: references }),
+		...((isHappyHorseReference(row.key) || isToapisHappyWanReference(row.key)) &&
+			row.references && { reference_images: references }),
+		...(isToapisHappyWanReference(row.key) &&
+			draft.referenceAudio && {
+				audio_with_roles: [{ url: draft.referenceAudio, role: "reference_audio" as const }],
+			}),
 		...(kind === "image" && {
 			image_with_roles: references.map((url) => ({ url, role: "reference_image" as const })),
 		}),

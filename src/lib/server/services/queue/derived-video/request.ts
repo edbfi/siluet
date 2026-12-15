@@ -3,6 +3,10 @@ import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
 import { grokStartKey } from "../../../../shared/media-catalog/grok-frame";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
+import {
+	happyWanReferenceLimit,
+	isToapisHappyWanReference,
+} from "../../../../shared/media-catalog/happywan-reference";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import {
 	happyWanImageLimit,
@@ -117,18 +121,22 @@ export function parseDerivedVideoRequest(
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
-	const referenced = !guidance && (poyoReferences || imageLinks || referenceKind !== null);
+	const happyLinks = plain(key) && isToapisHappyWanReference(key);
+	const referenced =
+		!guidance && (happyLinks || poyoReferences || imageLinks || referenceKind !== null);
 	const standard = plain(key) && isHappyWanReference(key);
-	const audio = standard && plain(draft) && Object.hasOwn(draft, "referenceAudio");
-	const maxReferences = standard
-		? happyWanImageLimit
-		: referenceKind === "video"
-			? miniVideoReferenceLimits.max
-			: referenceKind === "image" || imageLinks
-				? toapisImageLinks.max
-				: referenceKind === "image-audio"
-					? seedanceImageAudioSlots.length
-					: referenceCap;
+	const audio = (happyLinks || standard) && plain(draft) && Object.hasOwn(draft, "referenceAudio");
+	const maxReferences = happyLinks
+		? happyWanReferenceLimit
+		: standard
+			? happyWanImageLimit
+			: referenceKind === "video"
+				? miniVideoReferenceLimits.max
+				: referenceKind === "image" || imageLinks
+					? toapisImageLinks.max
+					: referenceKind === "image-audio"
+						? seedanceImageAudioSlots.length
+						: referenceCap;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
@@ -139,7 +147,11 @@ export function parseDerivedVideoRequest(
 				(key.operation === "text-to-video" || framed || poyoReferences)) ||
 			(key.provider === "toapis" &&
 				key.route === "POST /v1/videos/generations" &&
-				(key.operation === "text-to-video" || framed || imageLinks || referenceKind !== null))
+				(key.operation === "text-to-video" ||
+					framed ||
+					happyLinks ||
+					imageLinks ||
+					referenceKind !== null))
 		) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||

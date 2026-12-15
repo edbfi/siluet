@@ -1360,7 +1360,8 @@ test("Mini binds only the signed scalar choices and terms to unclaimed Review", 
 		},
 	});
 	expect(requests).toEqual([]);
-	if (!("review" in stale)) throw new Error("Missing revised Mini Review.");
+	if (!("review" in stale) || !("token" in stale.review))
+		throw new Error("Missing revised Mini Review.");
 	const refreshed = { ...click, token: stale.review.token };
 	expect(await revised.submit("owner", { ...refreshed, acceptUnknown: false })).toEqual({
 		error: "invalid",

@@ -1,5 +1,6 @@
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
+import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywan-reference";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
@@ -81,7 +82,8 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 			isViduFrame(row.key) ||
 			isMuseKey(row.key) ||
 			isMagiKey(row.key) ||
-			isHappyHorseReference(row.key)
+			isHappyHorseReference(row.key) ||
+			isToapisHappyWanReference(row.key)
 		) ||
 			toapisVideoQueueRowFor(row.key))
 	) {
@@ -119,6 +121,8 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 						? "Kling frame requests are on hold. Your prompt is filled in."
 						: row && isViduFrame(row.key)
 							? "Vidu Q3 frame requests are on hold. Your prompt is filled in."
-							: modelRetired,
+							: row && isToapisHappyWanReference(row.key)
+								? "HappyWan references are on hold. Your prompt is filled in."
+								: modelRetired,
 	};
 }

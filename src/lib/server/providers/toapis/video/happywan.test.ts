@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { canonicalJson } from "../../../../shared/media-catalog/canonical";
+import { videoVerifiedOperations } from "../../../../shared/media-catalog/derived-verified";
 import { happyWanComposers } from "../../../../shared/media-catalog/happywan";
+import { manyReferencesClass } from "../../../../shared/media-catalog/review-evidence";
 import { videoQueueRowFor } from "../../../../shared/media-catalog/video-queue";
 import {
 	buildToapisDerivedVideoBody,
@@ -13,7 +15,12 @@ import { countNoteProblem } from "../count-notes";
 import { toapisVideoQueueRowFor } from "../video-rows";
 import inventory from "../video-rows-inventory.json";
 import { videoStatusGuide } from "../video-status-guide";
-import { happyWanCandidateFor, happyWanCandidates, happyWanEvidenceProblem } from "./happywan";
+import {
+	happyWanCandidateFor,
+	happyWanCandidates,
+	happyWanEvidenceProblem,
+	happyWanReferenceBodyProblem,
+} from "./happywan";
 
 const first = "https://first.example.com/a?Sig=z%2f+1#keep";
 const last = "https://last.example.com/b?Sig=z%2F#crop";
@@ -21,8 +28,8 @@ const page = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
 const digest = (descriptor: unknown) =>
 	createHash("sha256").update(canonicalJson(descriptor)).digest("hex");
 
-test("HappyWan admits only the six reviewed keys in Queue and the composer", () => {
-	expect(happyWanCandidates).toHaveLength(6);
+test("HappyWan admits only the eight reviewed keys in Queue and the composer", () => {
+	expect(happyWanCandidates).toHaveLength(8);
 	for (const { key } of happyWanComposers) {
 		expect(videoQueueRowFor(key)?.key).toEqual(key);
 		expect(toapisVideoQueueRowFor(key)).toEqual(happyWanCandidateFor(key));
@@ -30,6 +37,27 @@ test("HappyWan admits only the six reviewed keys in Queue and the composer", () 
 		expect(
 			happyWanCandidateFor({ ...key, provider: "poyo", route: "POST /api/generate/submit" }),
 		).toBeUndefined();
+	}
+});
+
+test("both reference keys require Standard’s qualification for more than ten images", () => {
+	const standard = videoVerifiedOperations.find(
+		({ key }) =>
+			key.provider === "toapis" &&
+			key.model === "happywan" &&
+			key.operation === "multimodal-reference-to-video",
+	);
+	if (!standard) throw Error("Missing Standard qualification");
+	const { classes } = standard;
+	try {
+		Object.assign(standard, { classes: classes.filter((value) => value !== manyReferencesClass) });
+		for (const row of happyWanCandidates) {
+			const current = toapisVideoQueueRowFor(row.key);
+			if (row.references) expect(current).toBeUndefined();
+			else expect(current).toBeDefined();
+		}
+	} finally {
+		Object.assign(standard, { classes });
 	}
 });
 
@@ -84,41 +112,103 @@ for (const row of happyWanCandidates) {
 	const name = `${key.model} ${key.operation}`;
 	test(`${name} binds its pins independently, including its frame interpretation`, () => {
 		expect(contract).toBe(digest({ key, ...rest }));
-		expect(row.page).toEqual({ sha256: page, accessed: "2026-12-13" });
+		expect(row.page).toEqual({
+			sha256: page,
+			accessed: row.references ? "2026-12-15" : "2026-12-13",
+		});
 		expect(row.catalog).toBe("f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486");
 		expect(row.countNote).toMatchObject({ key, page, statusGuide: videoStatusGuide.sha256 });
 		expect(row.recoveryNote).toMatchObject({ key, page, statusGuide: videoStatusGuide.sha256 });
 		expect(happyWanEvidenceProblem(row)).toBeNull();
 		if (row.frames) {
 			expect(row.ratioNote).toMatchObject({ key, page, lines: [84, 89, 188, 199] });
+		} else if (row.references) {
+			for (const field of ["countNote", "recoveryNote", "ratioNote", "mediaNote"] as const) {
+				const note = row[field];
+				expect(note).toMatchObject({
+					key,
+					page,
+					statusGuide: videoStatusGuide.sha256,
+					reviewed: "2026-12-15",
+				});
+				for (const replacement of [
+					undefined,
+					{ ...note, key: { ...key, model: "other" } },
+					{ ...note, page: "a".repeat(64) },
+					{ ...note, statusGuide: "b".repeat(64) },
+				]) {
+					const descriptor = { key, ...rest, [field]: replacement };
+					expect(
+						happyWanEvidenceProblem({ ...descriptor, contract: digest(descriptor) }),
+					).toBeString();
+				}
+			}
 		} else expect(row.ratioNote).toBeUndefined();
 	});
 	test(`${name} sends one exact body without a business ID`, () => {
-		const framed = key.operation !== "text-to-video";
+		const framed = !!row.frames;
 		const paired = key.operation === "first-and-last-frame-to-video";
 		const images = [
 			{ url: first, role: "first_frame" },
 			...(paired ? [{ url: last, role: "last_frame" }] : []),
 		];
-		for (const prompt of framed ? ["   ", " scene "] : [" scene "]) {
-			const draft = createDerivedVideoDraft(row, prompt, [` ${first} `, last]);
-			const result = validateDerivedVideoDraft(row, draft);
-			if (!result.ok) throw new Error(JSON.stringify(result.errors));
-			expect<Record<string, unknown>>(buildToapisDerivedVideoBody(row, result.draft)).toEqual({
-				model: key.model,
-				...(prompt.trim() && { prompt: "scene" }),
-				reference_task_type: "auto",
-				duration: 5,
-				resolution: "1080p",
-				ratio: "16:9",
-				audio: true,
-				watermark: false,
-				output_format: "mp4",
-				return_last_frame: false,
-				disable_nsfw: false,
-				...(framed && { image_with_roles: images }),
-			});
-		}
+		if (row.references) {
+			const url = "http://audio.example.com/a.wav?Sig=v%2B#cue";
+			for (const cell of row.cells.offered)
+				for (const audio of [true, false])
+					for (const guidance of [true, false]) {
+						const value = createDerivedVideoDraft(
+							row,
+							guidance ? " Image 2, Audio 1 " : " ",
+							undefined,
+							[` ${first} `, last, first],
+						);
+						const draft = {
+							...value,
+							options: { ...value.options, ...cell, audio },
+							...(guidance && { referenceAudio: ` ${url} ` }),
+						};
+						const result = validateDerivedVideoDraft(row, draft);
+						if (!result.ok) throw Error(JSON.stringify(result.errors));
+						const body = buildToapisDerivedVideoBody(row, result.draft);
+						expect(happyWanReferenceBodyProblem(row, body, result.draft)).toBeFalse();
+						expect<Record<string, unknown>>(body).toEqual({
+							model: key.model,
+							...cell,
+							duration: 5,
+							audio,
+							watermark: false,
+							reference_task_type: "reference",
+							output_format: "mp4",
+							return_last_frame: false,
+							disable_nsfw: false,
+							reference_images: [first, last, first],
+							...(guidance && {
+								prompt: "Image 2, Audio 1",
+								audio_with_roles: [{ url, role: "reference_audio" }],
+							}),
+						});
+					}
+		} else
+			for (const prompt of framed ? ["   ", " scene "] : [" scene "]) {
+				const draft = createDerivedVideoDraft(row, prompt, [` ${first} `, last]);
+				const result = validateDerivedVideoDraft(row, draft);
+				if (!result.ok) throw new Error(JSON.stringify(result.errors));
+				expect<Record<string, unknown>>(buildToapisDerivedVideoBody(row, result.draft)).toEqual({
+					model: key.model,
+					...(prompt.trim() && { prompt: "scene" }),
+					reference_task_type: "auto",
+					duration: 5,
+					resolution: "1080p",
+					ratio: "16:9",
+					audio: true,
+					watermark: false,
+					output_format: "mp4",
+					return_last_frame: false,
+					disable_nsfw: false,
+					...(framed && { image_with_roles: images }),
+				});
+			}
 		expect(row.save).toMatchObject({ seconds: 45, basis: "provider" });
 		expect(row.d4).toEqual({ d4: "declared" });
 		expect(row.accountRegion).toBe(true);
@@ -130,15 +220,38 @@ for (const row of happyWanCandidates) {
 			"aspect_ratio",
 			"generate_audio",
 			...(framed ? [] : ["image_with_roles"]),
-			"reference_images",
+			...(row.references ? [] : ["reference_images"]),
 			"video_with_roles",
 			"video_list",
-			"audio_with_roles",
+			...(row.references ? [] : ["audio_with_roles"]),
 			"metadata",
 			"metadata.media",
 			"client_business_id",
 			"callback_url",
 			"trace_id",
 		]);
+	});
+}
+
+for (const row of happyWanCandidates.filter((row) => row.references)) {
+	test(`${row.key.model} refuses altered reference bodies after draft validation`, () => {
+		const draft = {
+			...createDerivedVideoDraft(row, "", undefined, [first, last]),
+			referenceAudio: "http://audio.example.com/take.mp3",
+		};
+		const body = buildToapisDerivedVideoBody(row, draft);
+		for (const change of [
+			{ model: "another" },
+			{ reference_task_type: "auto" },
+			{ reference_images: [last, first] },
+			{ image_with_roles: [] },
+			{ audio_with_roles: undefined },
+			{ audio_with_roles: [{ url: draft.referenceAudio, role: "reference_image" }] },
+			{ disable_nsfw: true },
+			{ client_business_id: "unexpected" },
+			{ prompt: "" },
+			{ metadata: {} },
+		])
+			expect(happyWanReferenceBodyProblem(row, { ...body, ...change }, draft)).toBeTrue();
 	});
 }

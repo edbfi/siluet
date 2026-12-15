@@ -100,7 +100,8 @@ test("a fresh priced prior Mini text Review goes stale and requires renewed cons
 	expect(stale).toMatchObject({ error: "stale" });
 	expect(transfers).toEqual([]);
 	expect(await db.use((c) => c.all(sql`SELECT id FROM image_job`))).toEqual([]);
-	if (!("review" in stale)) throw new Error("The old Review should return the updated terms.");
+	if (!("review" in stale) || !("token" in stale.review))
+		throw new Error("The old Review should return the updated terms.");
 	const { review } = stale;
 	expect(review).toMatchObject({
 		quote: prior.quote,

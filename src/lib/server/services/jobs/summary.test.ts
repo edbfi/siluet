@@ -1039,6 +1039,35 @@ test.each([
 	expect({ frames, references }).toEqual({ frames: undefined, references: undefined });
 });
 
+test("ToAPIs HappyWan Jobs never borrow the roles of a different reference contract", () => {
+	const job = {
+		...h3,
+		provider: "toapis",
+		model: "happywan",
+		operation: "multimodal-reference-to-video",
+	} as const;
+	for (const contract of [
+		toapisVideoJobContract(
+			{ ...miniImageAudioKey, model: "muse-video", operation: "image-reference-to-video" },
+			"f".repeat(64),
+			"fixture",
+			"mp4",
+			{ references: 2 },
+		),
+		toapisVideoJobContract(miniImageAudioKey, "f".repeat(64), "fixture", undefined, {
+			mediaCounts: seedanceImageAudioCounts,
+		}),
+		toapisVideoJobContract(
+			{ ...miniImageAudioKey, model: "happywan", operation: "first-frame-to-video" },
+			"f".repeat(64),
+			"fixture",
+		),
+	]) {
+		const { frames, references } = summarizeJob({ ...job, contract }, true, now);
+		expect({ frames, references }).toEqual({ frames: undefined, references: undefined });
+	}
+});
+
 test("Mini Jobs labels and refuses video references using the stored operation and count", () => {
 	const operation = "video-reference-to-video";
 	const job = {

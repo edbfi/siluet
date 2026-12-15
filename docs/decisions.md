@@ -216,6 +216,10 @@ Retain each ID’s rule 3 MP4 contract under the [origin transition](SPEC-media-
 
 Under [Docs first](#docs-first) and [G8](SPEC-catalog-engine.md#video-save-limits), HappyWan’s own evidence supports explicit framing. It defines `ratio` as the output aspect ratio, recommends `adaptive` for frames, requires it for edits and extensions and gives pixels per ratio (84–89, 187–199). The [Wan 3.0 decision](#wan-30-frame-links-on-toapis) covered input-following frames only through 720p. HappyWan’s table supports 15 fixed choices including 1080p at 16:9, 1:1 and 9:16. Bind a signed warning about unexpected dimensions. Require [per-key evidence and 45 s qualification](SPEC-catalog-engine.md#g11a-and-g11b--toapis-happywan) before admission.
 
+### HappyWan public references on ToAPIs
+
+**Approved for offline implementation, 2026-12-15 (council).** Apply [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c subsets](SPEC-catalog-engine.md#happywan-public-references-on-toapis) on the two existing multimodal keys. Both use the [same HappyWan response and task route](#happywan-text-and-frame-links-on-toapis). The reference rules add no count field or multi-clip promise. Infer one clip with JPEG export off and check the raw count before download. The business-ID claim still lacks a documented lookup path. Accept only a matching `generation.task`, omit the business ID and make no reads on a lost or unexpected reply. Never resubmit. MP4 and the output ratios are explicit for this mode. No paid check or new Gallery allowance.
+
 ### MAGI-2 text and frame links on ToAPIs
 
 **Approved for implementation, 2026-12-14.** Apply [rule 1](#toapis-text-to-video-admission) to MAGI-2 text and extend it to its first-frame and first-and-last-frame operations only. The [generation page](https://docs.toapis.com/docs/en/api-reference/videos/magi-2/generation.md) rejects `n` and describes retrieval of the first item without guaranteeing one output. Bind a separate [count note and warning](SPEC-catalog-engine.md#magi-2-on-toapis) to each key.

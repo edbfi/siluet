@@ -1,6 +1,7 @@
 <script lang="ts">
 import * as style from "#lib/components/studio/review-styles.ts";
 import { fileUploadRoutes } from "#lib/shared/image-studio/file-edit.ts";
+import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
 import { isHappyWanReference } from "#lib/shared/media-catalog/poyo-happywan.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import type { SeedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
@@ -63,7 +64,7 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 					: "Video references"
 				: seedanceReferences === "image-audio"
 					? "Reference image and audio"
-					: isHappyWanReference(operationKey)
+					: isHappyWanReference(operationKey) || isToapisHappyWanReference(operationKey)
 						? "Reference images and optional audio"
 						: "Reference images"}
 	>

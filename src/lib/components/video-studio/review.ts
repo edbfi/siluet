@@ -2,8 +2,12 @@ import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import type { BatchReview } from "../studio/batch.ts";
 import { measuredReview } from "./mp4.ts";
 
-export type VideoReview = BatchReview & {
-	token: string;
+type VideoPermission =
+	| { token: string; inspection?: never }
+	| { inspection: true; token?: never; batch?: never; provisional?: false };
+export type VideoReview = VideoPermission & ReviewDetails;
+
+type ReviewDetails = BatchReview & {
 	quote: PriceEstimate;
 	preview: Record<string, unknown>;
 	frames: string[];
@@ -12,7 +16,7 @@ export type VideoReview = BatchReview & {
 	/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */
 	uploads?: number;
 	uploadEndpoint?: string;
-	files?: { position: number; stage: Record<string, unknown> }[];
+	files?: { position: number; stage: { handle: string; deadline: number } }[];
 	/** An H3 Max local-reference Review's charge-risk acceptance (G8d). */
 	chargeRisk?: string;
 	/** The ToAPIs access line for this exact model; Poyo.ai has none. */

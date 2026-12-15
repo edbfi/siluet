@@ -186,6 +186,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						: "image_with_roles" in body ||
 							"video_with_roles" in body ||
 							(body.model === "muse-video" && "image_urls" in body) ||
+							((body.model === "happywan" || body.model === "happywan-prime") &&
+								business === null &&
+								body.reference_task_type === "reference" &&
+								Array.isArray(body.reference_images) &&
+								body.reference_images.length > 0) ||
 							(body.model === "happyhorse-1.1" &&
 								body.action === "reference-to-video" &&
 								Array.isArray(body.reference_images) &&

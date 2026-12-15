@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { happyWanClips } from "../../../../../tests/fixtures/video/happywan";
-import { locate } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { locate, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { writeTextFrameClip } from "../../../../../tests/fixtures/video/text-frame-mp4";
 import { verifyVideoFile } from "./verify-video";
 
@@ -41,6 +41,28 @@ test("the 45 s profile inherits no exceptions for the three oversized 1080p fram
 			`${frame}-24.mp4`,
 		);
 		await expect(verifyVideoFile(path, 45)).rejects.toThrow("picture size");
+	}
+});
+
+test("HappyWan accepts 46 seconds without audio and refuses one millisecond more", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "happywan-silent-"));
+	try {
+		const source = join(
+			import.meta.dir,
+			"../../../../../tests/fixtures/video/text-frames/1920x1080-24.mp4",
+		);
+		const second = Buffer.from(await Bun.file(source).arrayBuffer());
+		const path = join(directory, "video.mp4");
+		await Bun.write(path, retimeClip(second, 46));
+		await expect(verifyVideoFile(path, 45)).resolves.toMatchObject({
+			duration: 46,
+			tracks: [{ type: "video", samples: 24 }],
+		});
+		await Bun.write(path, retimeClip(second, 46_001, 1_000));
+		await expect(verifyVideoFile(path, 45)).rejects.toThrow("presented duration");
+		await expect(verifyVideoFile(path, 46)).resolves.toMatchObject({ duration: 46.001 });
+	} finally {
+		await rm(directory, { recursive: true, force: true });
 	}
 });
 

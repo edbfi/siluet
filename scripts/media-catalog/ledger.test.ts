@@ -233,7 +233,7 @@ test("ToAPIs lists Flash Global without inheriting Flash and closes MAGI-2's req
 	expect(toapis.rows.find((row) => row.ids.includes("magi-2"))?.d4).toBe("closed-absent");
 });
 
-test("G11c assigns and promotes only standard Mini's exact multimodal key", () => {
+test("G11c assigns and promotes only the three reviewed multimodal keys", () => {
 	const key = {
 		provider: "toapis",
 		model: "seedance-2-mini",
@@ -241,13 +241,18 @@ test("G11c assigns and promotes only standard Mini's exact multimodal key", () =
 		operation: "multimodal-reference-to-video",
 	} as const;
 	const multimodal = expandKeys().filter((entry) => entry.operation === key.operation);
-	expect(multimodal.filter((entry) => assignment(entry) === "G11c")).toEqual([
+	const verified = [
 		{ ...key, verified: true },
-	]);
-	expect(multimodal.filter((entry) => entry.verified)).toEqual([{ ...key, verified: true }]);
+		{ ...key, model: "happywan", verified: true },
+	];
+	expect(multimodal.filter((entry) => assignment(entry) === "G11c")).toEqual(
+		expect.arrayContaining([...verified, { ...key, model: "happywan-prime", verified: false }]),
+	);
+	expect(multimodal.filter((entry) => entry.verified)).toEqual(expect.arrayContaining(verified));
+	expect(multimodal.filter((entry) => entry.verified)).toHaveLength(2);
 	expect(
 		multimodal.filter((entry) => assignment(entry) === p3("video or audio references")),
-	).toHaveLength(multimodal.length - 1);
+	).toHaveLength(multimodal.length - 3);
 	expect(assignment({ ...key, model: "seedance-2-mini-global" })).toBe(
 		p3("video or audio references"),
 	);
@@ -343,16 +348,16 @@ test.each(providers)(
 			// wan3.0-video's, and rule 3 grok-video-1.5's and happyhorse-1.1's, and batch 2 kling-v3's.
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
 			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
-			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
+			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds four modes.
 			// HappyHorse adds ToAPIs image references. MiniMax-H3, Kling v3 and Vidu Q3 Pro verify both frame modes.
 			// G6 verifies Recraft Standard colors.
 			// Poyo.ai HappyWan Standard verifies text generation and image and audio references.
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
 			// Kling 4.0 verifies starting frames and subjects with reference images.
-			review: provider === "poyo" ? 23 : 38,
-			queue: provider === "poyo" ? 23 : 38,
-			partialOptions: provider === "poyo" ? 23 : 38,
-			addedSinceBaseline: provider === "poyo" ? 21 : 36,
+			review: provider === "poyo" ? 23 : 39,
+			queue: provider === "poyo" ? 23 : 39,
+			partialOptions: provider === "poyo" ? 23 : 39,
+			addedSinceBaseline: provider === "poyo" ? 21 : 37,
 		});
 	},
 );

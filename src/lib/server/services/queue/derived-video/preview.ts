@@ -65,7 +65,13 @@ export function redacted(
 
 export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean) {
 	const { row, body, frames, references, provider } = resolved;
-	const audio = provider === "poyo" ? body.input.reference_audio_urls : undefined;
+	const referenceKind = seedanceReferenceKind(row.key);
+	const audio =
+		provider === "poyo"
+			? body.input.reference_audio_urls
+			: !referenceKind
+				? body.audio_with_roles?.map(({ url }) => url)
+				: undefined;
 	const kling = provider === "poyo" && klingReferences(row.key);
 	const frameLabels = poyoFrameLabelsFor(
 		kling && frames.length ? [{ role: "start" }] : (row.frames ?? []),
@@ -76,8 +82,6 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 				group.map((url, j) => `${viewLabel(i, j)} · ${parseReferenceUrl(url)?.hostname}`),
 			)
 		: undefined;
-	const referenceKind = seedanceReferenceKind(row.key);
-
 	return {
 		preview:
 			provider === "poyo"
@@ -121,7 +125,9 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.audio_with_roles && {
 							audio_with_roles: body.audio_with_roles.map(({ role }) => ({
 								role,
-								url: hiddenSeedanceReference("image-audio", 2),
+								url: referenceKind
+									? hiddenSeedanceReference("image-audio", 2)
+									: "[Reference audio 1 URL hidden]",
 							})),
 						}),
 						...(body.video_with_roles && {

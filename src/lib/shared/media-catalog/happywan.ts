@@ -1,10 +1,11 @@
 import { fitsLabelFrame } from "../video-studio/frame-limits";
 import { frameOperations, operationRoles } from "./frame-roles";
+import { happyWanReferenceLimit } from "./happywan-reference";
 import type { VideoComposerRow } from "./queue-row";
 
 // ToAPIs HappyWan generation, lines 11–25, 45–128, 187–199.
 const models = ["happywan", "happywan-prime"] as const;
-const operations = ["text-to-video", ...frameOperations] as const;
+const operations = ["text-to-video", ...frameOperations, "multimodal-reference-to-video"] as const;
 const route = "POST /v1/videos/generations";
 
 export function isHappyWanKey(value: unknown) {
@@ -103,9 +104,19 @@ export const happyWanComposers = models.flatMap((model) =>
 				fields,
 				combinations: [],
 				cells,
-				...(operation !== "text-to-video" && {
-					frames: operationRoles[operation].map((role) => ({ role })),
+				...(operation === "multimodal-reference-to-video" && {
+					references: {
+						min: 1,
+						max: happyWanReferenceLimit,
+						httpsOnly: true,
+						order: { promised: true },
+						hint: { template: "Image {n}", first: 1 },
+					},
 				}),
+				...(operation !== "text-to-video" &&
+					operation !== "multimodal-reference-to-video" && {
+						frames: operationRoles[operation].map((role) => ({ role })),
+					}),
 			}) as const satisfies VideoComposerRow,
 	),
 );

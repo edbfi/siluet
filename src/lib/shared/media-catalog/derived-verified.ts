@@ -179,7 +179,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			}) as const,
 	),
 	// HappyWan Standard exercises each text and public-link path with task-ID-only recovery.
-	...(["text-to-video", ...frameOperations] as const).map(
+	...(["text-to-video", ...frameOperations, "multimodal-reference-to-video"] as const).map(
 		(operation) =>
 			({
 				key: {
@@ -192,7 +192,11 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 					"enum",
 					"integer",
 					"boolean",
-					...(operation === "text-to-video" ? [] : ["frames"]),
+					...(operation === "multimodal-reference-to-video"
+						? ["image references", "reference audio", manyReferencesClass]
+						: operation === "text-to-video"
+							? []
+							: ["frames"]),
 				],
 				profile: "toapis-happywan",
 				evidence: { d4: "declared" },

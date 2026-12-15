@@ -49,19 +49,24 @@ export function createQueueDrafts(
 			const status = await db.use(async () => drafts.batches.observe({ ...editor, owner }));
 			return status === "ok" ? null : status === "busy" ? "busy" : "stale";
 		},
-		async issue<T extends { token: string }>(
+		async issue<T extends { token: string } | { inspection: true }>(
 			owner: string,
 			editor: Editor | undefined,
 			draft: RequestDraft | ((digest: string) => RequestDraft),
-			display: T | (() => T | typeof invalid),
+			display:
+				| T
+				| ((
+						tx: Pick<InstallationTransaction, "get">,
+				  ) => T | typeof invalid | Promise<T | typeof invalid>),
 		) {
-			const render = () => (typeof display === "function" ? display() : display);
-			if (!editor) return render();
+			const render = async (tx: Pick<InstallationTransaction, "get">) =>
+				typeof display === "function" ? display(tx) : display;
+			if (!editor) return db.use(render);
 			if (!review || editor.attachments.length) return invalid;
 			return db.use(async (tx) => {
 				const cleaning = await readCleaningIn(tx);
-				const shown = render();
-				if ("error" in shown) return shown;
+				const shown = await render(tx);
+				if (!("token" in shown)) return shown;
 				const [id, digest, signature] = shown.token.split(".");
 				// Flash binds the terms signed after the cleaning read into its draft identity.
 				const resolved = resolveDraft(

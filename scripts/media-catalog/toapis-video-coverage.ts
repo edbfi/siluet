@@ -23,6 +23,7 @@ import {
 import { isH3Frame } from "../../src/lib/shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../src/lib/shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
+import { isToapisHappyWanReference } from "../../src/lib/shared/media-catalog/happywan-reference";
 import { isLegacyKlingFrame } from "../../src/lib/shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
 import { isMuseKey } from "../../src/lib/shared/media-catalog/muse";
@@ -216,6 +217,48 @@ function happyWanOptions(): DerivedOption[] {
 			held: { values: ["mov"], slice: "G11a", reason: "Gallery saves only MP4", envelope: true },
 		},
 		sharedOptions[0],
+	];
+}
+
+// Generation 16, 54–67, 121–154 and 189. Keep the unoffered combinations visible independently.
+function happyWanReferenceOptions(): DerivedOption[] {
+	const optional = unresolved("optional with image guidance");
+	return [
+		...happyWanOptions().map((option) =>
+			option.field === "prompt" ? { ...option, default: optional } : option,
+		),
+		roleCount("reference_images", 50),
+		{
+			field: "audio_with_roles",
+			kind: "integer",
+			domain: { values: integers(0, 10) },
+			default: optional,
+			held: {
+				values: integers(2, 10),
+				slice: "G11c",
+				reason: "Siluet cannot measure the 45-second total across links",
+				envelope: false,
+			},
+		},
+		{ ...roleCount("video_with_roles", 10), default: optional },
+		{
+			field: "reference_task_type",
+			kind: "enum",
+			domain: { values: ["reference", "auto"] },
+			default: resolved("auto"),
+			held: {
+				values: ["auto"],
+				slice: "G11c",
+				reason: "Siluet specifies reference mode explicitly",
+				envelope: false,
+			},
+		},
+		{
+			field: "reference combinations",
+			kind: "enum",
+			domain: { values: ["audio alone", "explicit cross-modal ordering", "local inputs"] },
+			default: optional,
+		},
 	];
 }
 
@@ -1026,18 +1069,20 @@ export function toapisVideoCoverageRows(
 	statusGuide: string = videoStatusGuide.sha256,
 ): DerivedRow[] {
 	const coverage = rows.map((row): DerivedRow => {
-		const admitted = isMuseKey(row.key)
-			? museOptions(!!row.references)
-			: isHappyHorseReference(row.key)
-				? [...admittedOptions[row.key.model], ...referenceCounts(row)]
-				: isH3Frame(row.key) || isLegacyKlingFrame(row.key)
-					? admittedOptions[row.key.model].filter(
-							(option) =>
-								option.field !== "aspect_ratio" &&
-								// v2.6 audio forces pro. Its 1080p hold is already counted under the tier.
-								!(row.key.model === "kling-v2-6" && option.field === "audio"),
-						)
-					: admittedOptions[row.key.model];
+		const admitted = isToapisHappyWanReference(row.key)
+			? happyWanReferenceOptions()
+			: isMuseKey(row.key)
+				? museOptions(!!row.references)
+				: isHappyHorseReference(row.key)
+					? [...admittedOptions[row.key.model], ...referenceCounts(row)]
+					: isH3Frame(row.key) || isLegacyKlingFrame(row.key)
+						? admittedOptions[row.key.model].filter(
+								(option) =>
+									option.field !== "aspect_ratio" &&
+									// v2.6 audio forces pro. Its 1080p hold is already counted under the tier.
+									!(row.key.model === "kling-v2-6" && option.field === "audio"),
+							)
+						: admittedOptions[row.key.model];
 		const stale = noteProblem(row, statusGuide);
 		if (admitted)
 			return {
@@ -1045,8 +1090,8 @@ export function toapisVideoCoverageRows(
 				pending: stale ? [`G11a: ${stale}`] : [],
 				...(stale && { countHeld: true as const }),
 				options: admitted.map((option) =>
-					row.frames && option.held && isHappyWanKey(row.key)
-						? { ...option, held: { ...option.held, slice: "G11b" } }
+					(row.frames || row.references) && option.held && isHappyWanKey(row.key)
+						? { ...option, held: { ...option.held, slice: row.frames ? "G11b" : "G11c" } }
 						: row.frames && row.prompt.optional && option.field === "prompt"
 							? {
 									...option,
