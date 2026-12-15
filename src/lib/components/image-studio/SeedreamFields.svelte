@@ -4,7 +4,8 @@ import {
 	createReferenceDraft,
 	type ReferenceDraft,
 } from "#lib/shared/image-studio/composer-draft.ts";
-import { referenceCap, referenceFileHelp } from "#lib/shared/image-studio/references.ts";
+import { referenceCap } from "#lib/shared/image-studio/references.ts";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import {
 	type SeedreamDraft,
 	type SeedreamOperation,
@@ -81,6 +82,7 @@ const providerRadio = css({
 });
 
 let {
+	guidance,
 	eligibleProviders,
 	onEdit,
 	unavailableProviders,
@@ -95,6 +97,7 @@ let {
 	ratioSource = $bindable(),
 	validation,
 }: {
+	guidance: ImageReviewGuidance["seedream"];
 	eligibleProviders: readonly SeedreamProvider[];
 	onEdit: () => void;
 	unavailableProviders: readonly string[];
@@ -136,8 +139,6 @@ const rememberedOptions = new Map<
 let selectionStatus = $state("");
 
 const errors = $derived(validation.ok ? {} : validation.errors);
-// What Siluet does with each attached JPEG or PNG under the current setting.
-const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
 
 $effect(() => {
 	if (keepProvider && draft.provider) return;
@@ -243,18 +244,11 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 		<fieldset class={requestFieldset} aria-describedby={`${id}-reference-help`}>
 			<legend class={requestLegend}>Reference images</legend>
 			<p class={requestHelp} id={`${id}-reference-help`}>
-				{#if provider}
-					Queue supports 1–{referenceCap} references in order: public image URLs or local JPEG and
-					PNG files that Siluet {preparation} before upload. Other formats stay available for
-					offline Review ({referenceFileHelp(provider)} each).
-				{:else}
-					Queue needs a connected provider. For offline Review, Siluet
-					{localCopies.cleaned ? "cleans a local copy of" : "checks"} each
-					{referenceFileHelp(provider)} when you attach it.
-				{/if}
+				{guidance.files[provider ?? "offline"][localCopies.cleaned ? "cleaned" : "original"]}
 			</p>
 			{#if provider}
 				<ImageReferenceGuidance
+					{guidance}
 					{provider}
 					autoFraming={draft.references.length > 1 && draft.options.aspectRatio === "auto"}
 				/>
@@ -367,7 +361,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 						<option value="standard">Standard</option>
 					</select>
 					<p id={`${id}-optimization-help`} class={requestHelp}>
-						Model default leaves this option out. ToAPIs does not document the default.
+						{guidance.optimization}
 					</p>
 				</div>
 			{/if}
@@ -384,8 +378,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 				Visible watermark</label
 			>
 			<p class={requestHelp}>
-				ToAPIs may use a fallback when your account and region are eligible. Fallback is unavailable
-				in mainland China and China sales regions.
+				{guidance.restriction}
 			</p>
 		{/if}
 	</details>

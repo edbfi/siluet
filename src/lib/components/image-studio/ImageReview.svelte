@@ -39,7 +39,6 @@ import {
 	watchReviewExpiry,
 } from "#lib/shared/image-studio/review-price.ts";
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
-import { seedreamEligibilityNote } from "#lib/shared/image-studio/seedream-options.ts";
 import type { ZImageDraft } from "#lib/shared/image-studio/z-image.ts";
 import type { expandImageComposer } from "#lib/shared/media-catalog/image-queue-row.ts";
 import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
@@ -126,6 +125,7 @@ let {
 	/** The Review or Queue in flight. */
 	pending?: "review" | "queue" | null;
 } = $props();
+const notes = $derived(catalog.review);
 const briaCopy = $derived(catalogRow && offersBriaGif(catalogRow.key) ? localCopies.at(1) : null);
 // What a derived Review states and binds, shown offline before any Review request: with the
 // draft's options, the billed tier and each omitted optional field's default. Its references count
@@ -225,9 +225,8 @@ const unavailable = $derived.by(() => {
 	if (filtering?.unavailable) return filtering.unavailable;
 	if (isEdit && duplicateWarning) return duplicateWarning;
 	if (localFiles) {
-		if (!connected) return "Connect Poyo.ai or ToAPIs in Settings to queue.";
-		if (count !== 1 || retryLimit !== 0)
-			return "Local-file Queue supports one request and zero additional attempts.";
+		if (!connected) return notes.connect;
+		if (count !== 1 || retryLimit !== 0) return notes.localLimit;
 		return fileAvailability(
 			localCopies,
 			localFileTotal,
@@ -236,10 +235,8 @@ const unavailable = $derived.by(() => {
 			sources,
 		);
 	}
-	if (modelId === zImageModel.id && (count !== 1 || retryLimit !== 0))
-		return "Z-Image Queue supports one request and zero additional attempts.";
-	if (modelId === zImageModel.id && isEdit && references.length !== 1)
-		return "Add one public image URL to review this edit.";
+	if (modelId === zImageModel.id && (count !== 1 || retryLimit !== 0)) return notes.zImageLimit;
+	if (modelId === zImageModel.id && isEdit && references.length !== 1) return notes.zImageSource;
 	if (
 		isEdit &&
 		(references.length < referenceRange.min ||
@@ -358,7 +355,9 @@ const current = $derived(!expired ? terms : null);
 const quote = $derived(current?.quote ?? offlineQuote);
 // Once authorised, Review shows what the server bound, which is what Queue claims.
 const wording = $derived(bound && (current?.wording ?? bound));
-const disclosure = $derived(providerDisclosure(wording, current, isEdit, modelId, operation));
+const disclosure = $derived(
+	providerDisclosure(wording, current, isEdit, modelId, operation, notes.zImage),
+);
 // A ToAPIs Review's access line, shown once; any blocker keeps Queue disabled.
 const access = $derived(reviewAccess(current));
 const missing = $derived({
@@ -395,9 +394,9 @@ async function checkAgain() {
 			await inspect();
 			return;
 		}
-		checkMessage = answer?.message ?? "The model check is unavailable. Try again.";
+		checkMessage = answer?.message ?? notes.check;
 	} catch {
-		checkMessage = "The model check is unavailable. Try again.";
+		checkMessage = notes.check;
 	} finally {
 		checking = false;
 	}
@@ -410,7 +409,7 @@ const uploadCount = $derived(
 );
 const uploadLabel = $derived(uploadCount === 1 ? "upload" : "uploads");
 const costAcceptance = $derived(
-	costConsent(current, batch, catalogRow, fileCount, selectedProvider),
+	costConsent(current, batch, catalogRow, fileCount, notes.consent, selectedProvider),
 );
 // The redacted preview body, with each file position naming its hosted upload instead.
 const outgoingBody = $derived(
@@ -443,7 +442,7 @@ function renewFiles(input: QueueInput, positions: readonly number[]) {
 	else
 		feedback = {
 			request: input,
-			message: "The terms changed. Review again before queuing.",
+			message: notes.changed,
 		};
 }
 
@@ -459,7 +458,7 @@ function applyTerms(input: QueueInput, terms: ReviewTerms, editor?: Editor) {
 		authorized = null;
 		feedback = {
 			request: input,
-			message: "Provider disclosure is unavailable. Review again before queuing.",
+			message: notes.disclosure,
 		};
 		return false;
 	}
@@ -550,7 +549,7 @@ async function inspect() {
 		if (valid())
 			feedback = {
 				request: request ?? input,
-				message: "Review is unavailable. Check the provider connection and try again.",
+				message: notes.unavailable,
 			};
 		return false;
 	} finally {
@@ -589,7 +588,7 @@ async function submit(sent: Submission, input: QueueInput | null) {
 	};
 	const refused = () => {
 		if (!input) submitted = null;
-		tell("The earlier request was not queued. Nothing was sent for it.");
+		tell(notes.refused);
 	};
 	try {
 		const { files } = sent;
@@ -650,14 +649,14 @@ async function submit(sent: Submission, input: QueueInput | null) {
 			tell(
 				files
 					? `Review the ${fileCount === 1 ? "file" : "files"} again before queuing.`
-					: "Review is unavailable for these terms. Check the provider connection and review again.",
+					: notes.invalidated,
 			);
 		tabValue = "review";
 		await focusReview("queue");
 	} catch {
 		submitted = sent;
 		if (input) clearTerms();
-		tell("Queue confirmation is unavailable. Check Jobs, or Retry to send the same request again.");
+		tell(notes.retry);
 	} finally {
 		pending = null;
 	}
@@ -711,13 +710,11 @@ $effect(() => {
 	const watch = watchReviewExpiry(expiresAt, (time) => {
 		browserNow = time;
 		if (reviewed && input && expiresAt !== undefined && time >= expiresAt) {
-			composer.cancel("Review expired. Review the request again before queuing.");
+			composer.cancel(notes.expired);
 			clearTerms();
 			feedback = {
 				request: input,
-				message: reviewed.files?.length
-					? "File Review expired. Review the request again before queuing."
-					: "The reviewed rates expired. Review the request again before queuing.",
+				message: reviewed.files?.length ? notes.fileExpired : notes.ratesExpired,
 			};
 		}
 	});
@@ -865,6 +862,7 @@ $effect(() => {
 					{/if}
 					{#if isEdit && selectedProvider && "aspectRatio" in draft.options}
 						<ImageReferenceGuidance
+							guidance={notes.seedream}
 							provider={selectedProvider}
 							autoFraming={references.length > 1 && draft.options.aspectRatio === "auto"}
 						/>
@@ -906,8 +904,7 @@ $effect(() => {
 						{/if}
 						{#if !positioned}
 							<p class={styles.note}>
-								{current?.deliveryNotice ??
-									"Save records the type Gallery verifies: PNG, JPEG or still WebP. Any other type stays in Jobs."}
+								{current?.deliveryNotice ?? notes.delivery}
 							</p>
 						{/if}
 					{/if}
@@ -941,18 +938,15 @@ $effect(() => {
 		{#if modelId !== zImageModel.id && (count > 1 || retryLimit > 0)}
 			<p class={styles.note}>
 				{count} requests · {retryLimit} extra attempts per request · up to
-				{maxAttempts} potentially charged submissions. Queue authorizes these retries. Each attempt
-				sends the same prompt, options{isEdit ? " and full ordered reference URLs" : ""}
-				and can incur a new charge. Dispatch can continue for two minutes if you leave this page.
+				{maxAttempts} {isEdit ? notes.attempts.edit : notes.attempts.generate}
 			</p>
 			<p class={styles.note}>
-				{selectedProvider === "toapis"
-					? "Maximum spend including fallback is unknown."
-					: "The provider does not enforce the estimated spend as a cap."}
+				{selectedProvider === "toapis" ? notes.fallbackSpend : notes.estimate}
 			</p>
 		{/if}
 		{#each localFiles ?? [] as { position, key, copy } (key)}
 			<LocalCopyDetails
+				guidance={notes.localCopy}
 				{copy}
 				headingId={`${headingId}-file-${key}`}
 				status={localCopies.statusAt(position) ?? ""}
@@ -1013,11 +1007,7 @@ $effect(() => {
 			</label>
 		</div>
 		<p class={styles.note}>
-			{catalogRow
-				? "This model queues one request with zero additional attempts."
-				: modelId === zImageModel.id
-					? "Z-Image batches are available for offline estimates. Queue supports one request with zero retries."
-					: "Each request runs independently. Initial batch estimates exclude retries."}
+			{catalogRow ? notes.single : modelId === zImageModel.id ? notes.zImageBatch : notes.batch}
 		</p>
 	</div>
 
@@ -1065,18 +1055,16 @@ $effect(() => {
 			</div>
 		{:else}
 			<p class={styles.note}>
-				{selectedProvider
-					? "Complete the request to preview its JSON."
-					: "Connect an API provider to preview this request."}
+				{selectedProvider ? notes.preview : notes.previewConnect}
 			</p>
 		{/if}
 	</div>
 
 	{#if !catalogRow && selectedProvider === "toapis"}
 		<p class={styles.note}>
-			ToAPIs may use a fallback for eligible accounts and regions. Fallback pricing is unknown.
+			{notes.fallback}
 		</p>
-		<p class={styles.note}>{seedreamEligibilityNote}</p>
+		<p class={styles.note}>{notes.eligibility}</p>
 	{/if}
 	{#if !dispatch && (tabValue === "review" || (!current && !unavailable))}
 		<BatchPlan
@@ -1183,12 +1171,10 @@ $effect(() => {
 		{:else if current && tabValue !== "review"}
 			Open the Review tab to queue this request.
 		{:else if current && access.blocked}
-			{access.blockers.length
-				? access.blockers.join(" ")
-				: "Queue needs the model access shown under Route evidence."}
+			{access.blockers.length ? access.blockers.join(" ") : notes.access}
 		{:else if current && !composer.waiting && !reviewOnly}
 			{current.batch?.terms.requiresUploadConsent && !acceptUploadCost
-				? "Accept the new upload cost to queue."
+				? notes.uploadCost
 				: canQueue
 					? "Ready to queue."
 					: queueHint(missing)}

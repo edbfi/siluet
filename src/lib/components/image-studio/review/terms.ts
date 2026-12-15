@@ -1,7 +1,7 @@
 import type { DerivedWording, ReviewedRow } from "#lib/shared/image-studio/derived-review.ts";
 import type { ReviewOperation } from "#lib/shared/image-studio/review.ts";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import { reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
-import { zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
 import { zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import type { PricingProvider } from "#lib/shared/pricing/feeds.ts";
@@ -80,6 +80,7 @@ export function providerDisclosure(
 	isEdit: boolean,
 	modelId: string,
 	operation: ReviewOperation,
+	zImage: ImageReviewGuidance["zImage"],
 ) {
 	if (wording) {
 		// A derived edit shows its signed upload instructions for files and link requirements for URLs.
@@ -89,7 +90,7 @@ export function providerDisclosure(
 		return lines.length ? lines : undefined;
 	}
 	return modelId === zImageModel.id
-		? (current?.disclosure ?? zImageDisclosure(operation))
+		? (current?.disclosure ?? zImage[operation])
 		: current?.editDisclosure;
 }
 
@@ -98,23 +99,20 @@ export function costConsent(
 	{ count, retryLimit }: Pick<QueueInput, "count" | "retryLimit">,
 	catalogRow: ReviewedRow | null,
 	fileCount: number,
+	labels: ImageReviewGuidance["consent"],
 	selectedProvider?: PricingProvider,
 ) {
 	if (!current) return "";
 	const consent = current.wording?.priceConsent;
 	if (consent) return consent;
-	if (count > 1 || retryLimit > 0)
-		return "I accept unknown costs for this batch, including authorized retries and any applicable fallback.";
+	if (count > 1 || retryLimit > 0) return labels.batch;
 	if (
 		catalogRow &&
 		fileCount &&
 		selectedProvider === "toapis" &&
 		current.quote.status !== "unknown"
 	)
-		return "I accept the edit estimate. The total cost is unknown.";
-	if (catalogRow || selectedProvider !== "toapis")
-		return "I accept the unknown cost of this request.";
-	return current.quote.status === "known"
-		? "I accept the unknown cost if ToAPIs uses a fallback."
-		: "I accept the unknown cost on the standard route or a fallback.";
+		return labels.edit;
+	if (catalogRow || selectedProvider !== "toapis") return labels.unknown;
+	return current.quote.status === "known" ? labels.fallback : labels.standard;
 }

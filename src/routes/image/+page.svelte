@@ -492,6 +492,7 @@ $effect(() => {
 				{#key draftVersion}
 					{#if composer.model === "seedream-5.5" && seedream}
 						<SeedreamFields
+							guidance={reviewCatalog.review.seedream}
 							onEdit={editDraft}
 							{keepProvider}
 							eligibleProviders={data.eligibleProviders}

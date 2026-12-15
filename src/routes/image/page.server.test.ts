@@ -10,6 +10,8 @@ import {
 } from "#lib/shared/image-studio/derived.ts";
 import { draftWording } from "#lib/shared/image-studio/derived-review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
+import { seedreamEligibilityNote } from "#lib/shared/image-studio/seedream-options.ts";
+import { zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
 import { imageCountFor, imagesField } from "#lib/shared/media-catalog/image-counts.ts";
 import * as imageQueue from "#lib/shared/media-catalog/image-queue.ts";
@@ -197,4 +199,29 @@ test("packed reference guidance keeps file formats, optional ranges and guide ro
 			}
 		}
 	}
+});
+
+test("Image Review packs its offline disclosures and leaves missing terms unavailable", async () => {
+	const data = await decodeProjection(prepareImageComposer(imageQueue).imageComposer);
+	const { review } = expandImageComposer(data);
+	expect(review.zImage.generate).toEqual(zImageDisclosure("generate"));
+	expect(review.zImage.edit).toEqual(zImageDisclosure("edit"));
+	expect(review.eligibility).toBe(seedreamEligibilityNote);
+	expect(review.localCopy.kept).toContain("an embedded ICC color profile");
+	expect(review.consent.batch).toContain("authorized retries");
+	expect(review.attempts.edit).toContain("and full ordered reference URLs");
+	expect(review.attempts.generate).not.toContain("reference URLs");
+	const { poyo, toapis, offline } = review.seedream.files;
+	expect(poyo.cleaned).toContain("Siluet cleans before upload.");
+	expect(poyo.original).toContain("Siluet checks and sends unchanged before upload.");
+	for (const mode of ["cleaned", "original"] as const) {
+		expect(poyo[mode]).toContain("WebP up to 10 MB");
+		expect(toapis[mode]).toContain("WebP or GIF up to 30 MB");
+		expect(offline[mode]).toStartWith("Queue needs a connected provider.");
+	}
+	expect(offline.cleaned).toContain("cleans a local copy of each");
+	expect(offline.original).toContain("checks each");
+	expect(() => expandImageComposer({ ...data, review: undefined })).toThrow(
+		"Incomplete Image Review guidance.",
+	);
 });

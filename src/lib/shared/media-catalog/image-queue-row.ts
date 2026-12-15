@@ -1,5 +1,6 @@
 import type { ReviewGuidance } from "../image-studio/derived-review";
 import type { imageReviewFiltering } from "../image-studio/review-filtering";
+import type { ImageReviewGuidance } from "../image-studio/review-guidance";
 import { imagesField } from "./image-counts";
 import { expandRows, type Tabulated } from "./projection-tables";
 import { expandQueueRows, type TabulatedQueue } from "./queue-fields-projection";
@@ -19,6 +20,7 @@ export function expandImageComposer(catalog: {
 	poyoImageComposer: TabulatedQueue;
 	toapisImageComposer: TabulatedQueue;
 	positionedLayer: ImageQueueRow;
+	review: ImageReviewGuidance;
 	seedreamRequirement: string;
 	guidance: Tabulated;
 }) {
@@ -33,6 +35,7 @@ export function expandImageComposer(catalog: {
 		({ filtering, ...terms }) => ({ filtering, terms }),
 	);
 	if (
+		!catalog.review ||
 		!catalog.seedreamRequirement ||
 		guidance.length !== entries.length ||
 		guidance.some(({ filtering }) => !filtering) ||
@@ -50,6 +53,7 @@ export function expandImageComposer(catalog: {
 		throw new Error("Incomplete Image Review guidance.");
 	return {
 		rows,
+		review: catalog.review,
 		seedreamRequirement: catalog.seedreamRequirement,
 		filteringFor(key: QueueKey | ReleasedImageOperation["key"]) {
 			const index = entries.findIndex(
