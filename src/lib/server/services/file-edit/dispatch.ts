@@ -1,3 +1,4 @@
+import { elementLabel } from "../../../shared/image-studio/references";
 import {
 	type FileStop,
 	fileAttemptStore,
@@ -73,7 +74,7 @@ export function fileDispatcher(
 		random = Math.random,
 		pin = pinPost,
 		progress = createUploadProgress(),
-		record = (_event: RecordInput) => {},
+		record: write = (_event: RecordInput) => {},
 		sleep = waitFor,
 		shutdown,
 		...senders
@@ -107,6 +108,10 @@ export function fileDispatcher(
 				: (shutdown ?? queueSignal);
 		const closing = () => closingQueue() || signal?.aborted === true;
 		const provider = live.input.provider;
+		const record = (event: RecordInput) => {
+			const role = live.elements && elementLabel(Number(event.detail?.position), live.elements);
+			write(role ? { ...event, detail: { ...event.detail, role } } : event);
+		};
 		const finishWallet = async (job: ImageJob | undefined) => {
 			if (!job?.wallet_open || job.state === "unknown") return;
 			const readable = await jobs.canReadFileWallet(id, owner, now());

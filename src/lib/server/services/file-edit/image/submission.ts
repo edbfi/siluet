@@ -1,5 +1,7 @@
 import { fillTemplate } from "../../../../shared/image-studio/derived-request";
-import { slotPlaceholder } from "../../../../shared/image-studio/file-edit";
+import { isPublicReferenceUrl, slotPlaceholder } from "../../../../shared/image-studio/file-edit";
+import { poyoImageUrl } from "../../../../shared/image-studio/poyo-derived";
+import { slotLabel } from "../../../../shared/image-studio/references";
 import { bodySnapshot, fieldSnapshot } from "../../prompts/snapshot";
 import { derivedImageOutput, imageJobContract } from "../../queue/contract";
 import { validDerivedBody } from "../../queue/derived";
@@ -37,11 +39,22 @@ export function derivedIntent(live: DerivedFileRequest, resolved: ResolvedImage)
 	return {
 		key: live.key,
 		roles: live.slots.map((_, i) =>
-			i < (live.draft.references?.length ?? 0) ? "reference" : "guide",
+			live.draft.elementViews
+				? slotLabel(i + 1, resolved.sources)
+				: i < (live.draft.references?.length ?? 0)
+					? "reference"
+					: "guide",
 		),
 		contract: positioned
 			? JSON.stringify(positioned)
-			: imageJobContract(resolved.row.key, resolved.row.contract, format, resolved.sources, count),
+			: imageJobContract(
+					resolved.row.key,
+					resolved.row.contract,
+					format,
+					resolved.sources,
+					count,
+					live.slots.length,
+				),
 		snapshot: () =>
 			fieldSnapshot(
 				"image",
@@ -59,8 +72,9 @@ export function derivedIntent(live: DerivedFileRequest, resolved: ResolvedImage)
  */
 export function derivedSend(
 	live: DerivedFileRequest,
-	{ schemas, template }: ResolvedImage,
+	{ schemas, template, sources }: ResolvedImage,
 ): FileDispatch {
+	const elements = sources && "elementViews" in sources ? sources : undefined;
 	const filled = (uploaded: (position: number) => string) => {
 		const request = fillTemplate(
 			template,
@@ -69,11 +83,38 @@ export function derivedSend(
 		return request && validDerivedBody(live.key, schemas, request) ? request : null;
 	};
 	return {
+		...(elements && { elements }),
 		input: live.input,
 		slots: live.slots,
 		files: live.files,
-		build: (urls) => filled((position) => urls[position - 1]),
+		build: (urls) => {
+			const request = filled((position) => urls[position - 1]);
+			if (!elements) return request;
+			if (!request || request.url !== poyoImageUrl || urls.length !== live.slots.length)
+				return null;
+			const { image_urls, kling_elements } = request.body.input;
+			if (
+				image_urls?.length !== elements.references ||
+				kling_elements?.length !== elements.elementViews.length ||
+				kling_elements.some(
+					(group, i) => group.element_input_urls.length !== elements.elementViews[i],
+				)
+			)
+				return null;
+			const actual = [
+				...image_urls,
+				...kling_elements.flatMap((group) => group.element_input_urls),
+			];
+			if (
+				actual.length !== urls.length ||
+				actual.some((url, i) => url !== urls[i] || !isPublicReferenceUrl(url))
+			)
+				return null;
+			return request;
+		},
 		accepts: (current, url) =>
+			(!elements ||
+				(live.files.some((file) => file.position === current) && isPublicReferenceUrl(url))) &&
 			filled((position) => (position === current ? url : slotPlaceholder(position))) !== null,
 	};
 }

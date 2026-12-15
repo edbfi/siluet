@@ -4,7 +4,8 @@
 // and never looks the row up: its signature is checked first, then a claimed Review replays
 // from storage, and only a new claim resolves the row and re-validates the exact body.
 
-import { isKlingSet, klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { createHash } from "node:crypto";
+import { isKlingImageEdit, isKlingSet, klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { layerOperation, poyoLayerModel } from "../../../shared/gallery/positioned-layers";
 import { type DerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { buildDerivedFor, type ImageTemplate } from "../../../shared/image-studio/derived-request";
@@ -13,8 +14,13 @@ import {
 	isRecraftRaster,
 	normalizeColorOptions,
 } from "../../../shared/image-studio/recraft-colors";
-import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
+import {
+	elementSources,
+	maxReferenceSlots,
+	parseReferenceUrl,
+} from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isWanImage } from "../../../shared/media-catalog/image-counts";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
@@ -28,6 +34,7 @@ import { type RowSchemas, validateBody } from "../../../shared/media-catalog/sch
 import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
+import { klingSchema } from "../../providers/poyo/catalog/image/kling";
 import { translator } from "../../providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { imageContract } from "../../providers/poyo/image-contracts";
@@ -198,6 +205,16 @@ export function derivedShape(
 		(!orderedSet || (plain(draft) && Object.hasOwn(draft, "references")));
 	// An edit may carry a guides list beside its references; only its row decides whether it may.
 	const keys = edit ? [...draftKeys, "references"] : draftKeys;
+	if (plain(draft) && Object.hasOwn(draft, "elementViews")) {
+		if (
+			!isKlingImageEdit(key as QueueKey) ||
+			!Array.isArray(draft.references) ||
+			!elementSources(draft.references.length, draft.elementViews) ||
+			Object.hasOwn(draft, "guides")
+		)
+			return null;
+		keys.push("elementViews");
+	}
 	const guided = edit && !orderedSet && plain(draft) && Object.hasOwn(draft, "guides");
 	if (
 		!plain(draft) ||
@@ -266,8 +283,10 @@ export function resolveDerived(
 	if (!validated.ok) return null;
 	const request = buildDerivedFor(row, validated.draft);
 	// `options` are the reviewed values, with any count validation supplied, for the saved draft.
+	const total = validated.draft.references?.length ?? 0;
+	const sources = elementSources(total, validated.draft.elementViews);
 	return validDerivedBody(live.key, schemas, request)
-		? { row, schemas, request, options: validated.draft.options }
+		? { row, schemas, request, options: validated.draft.options, sources }
 		: null;
 }
 
@@ -283,6 +302,27 @@ export function validDerivedBody(
 	if (key.provider === "poyo") {
 		if (request.url !== poyoImageUrl || "top" in schemas) return false;
 		const { input } = request.body;
+		if (!plain(input)) return false;
+		// The shared input schema alone cannot determine the operation selected by image_urls.
+		if (key.model === klingSetKey.model) {
+			if (key.route !== klingSetKey.route || input.enable_sequential !== isKlingSet(key))
+				return false;
+			if (key.operation === "text-to-image" && Object.hasOwn(input, "image_urls")) return false;
+			if (isKlingImageEdit(key) && !Array.isArray(input.image_urls)) return false;
+		}
+		if (
+			Object.hasOwn(input, "kling_elements") &&
+			(!isKlingImageEdit(key) ||
+				request.method !== "POST" ||
+				!exactly(request.body, ["model", "input"]) ||
+				![schemas.catalog, schemas.rest].every(
+					(source) =>
+						source?.sha256 === klingSchema &&
+						source.schema &&
+						createHash("sha256").update(canonicalJson(source.schema)).digest("hex") === klingSchema,
+				))
+		)
+			return false;
 		// Both Wan inputs make size optional and route by image_urls. New requests
 		// always send the reviewed preset and must stay in the reviewed mode.
 		if (isWanImage(key)) {
@@ -305,12 +345,6 @@ export function validDerivedBody(
 			)
 				return false;
 		}
-		// A series always requests a sequence, including after filling local references.
-		if (
-			isKlingSet(key) &&
-			(input.enable_sequential !== true || Object.hasOwn(input, "kling_elements"))
-		)
-			return false;
 		return !validateBody(schemas, input, reviewedRules, target).length;
 	}
 	if (key.provider !== "toapis" || request.url !== toapisImageUrl || !("top" in schemas))

@@ -50,7 +50,7 @@ export function prepareImageComposer({
 				"setTransfer",
 				"setRefund",
 				"setEstimate",
-				"sizing",
+				"autoWithReferences",
 				"groundingChoices",
 				"setSizes",
 				"singleSizes",

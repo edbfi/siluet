@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { deriveRows } from "./derive";
-import { verifiedTiers } from "./domains";
+import { excludedOn, verifiedTiers } from "./domains";
 
 const rows = deriveRows();
 const catalogOf = (model: string) => {
@@ -23,4 +23,17 @@ test("a tier documented without a size, or on a stale schema, verifies no cell",
 	expect(verifiedTiers("kling-4.0-image", "text-to-video", catalogOf("kling-4.0-image"))).toEqual(
 		{},
 	);
+});
+
+test("Kling text excludes elements only on the two reviewed schema pins", () => {
+	const model = "kling-4.0-image";
+	const catalog = catalogOf(model);
+	const key = { model, catalog, rest: catalog };
+	expect(excludedOn(key, "text-to-image").has("kling_elements")).toBeTrue();
+	for (const source of ["catalog", "rest"])
+		expect(
+			excludedOn({ ...key, [source]: "changed" }, "text-to-image").has("kling_elements"),
+		).toBeFalse();
+	for (const operation of ["reference-image-edit", "sequential-image-set"])
+		expect(excludedOn(key, operation).has("kling_elements")).toBeFalse();
 });

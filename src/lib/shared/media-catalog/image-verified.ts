@@ -69,6 +69,16 @@ export const imageRepresentatives = {
 		classes: ["positioned layers"],
 		recordingFixture: true,
 	},
+	klingElements: {
+		key: {
+			provider: "poyo",
+			model: "kling-4.0-image",
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		},
+		classes: ["elements"],
+		recordingFixture: true,
+	},
 	klingSet: {
 		key: klingSetKey,
 		classes: [multipleOutputsClass],

@@ -7,7 +7,7 @@ import type { Provider } from "./keys";
 type CoveragePolicy = {
 	name: string;
 	manyReferencesSlice: string;
-	imageClasses(): readonly string[];
+	imageClasses(rows: readonly DerivedRow[]): readonly string[];
 	videoClasses(): readonly string[];
 	localKinds: Record<"image" | "video", readonly string[]>;
 	indexRows(rows: readonly DerivedRow[]): (key: Key) => DerivedRow | undefined;
@@ -37,7 +37,7 @@ export function coverageSource(
 		name: policy.name,
 		localKinds: policy.localKinds,
 		rowFor: policy.indexRows(rows),
-		image: qualified ?? policy.imageClasses(),
+		image: qualified ?? policy.imageClasses(rows),
 		video: policy.videoClasses(),
 	};
 }

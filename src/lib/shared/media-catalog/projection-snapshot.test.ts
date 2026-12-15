@@ -99,9 +99,10 @@ test("the image queue rows keep today's values and property order", () => {
 	// G6 adds the preferred palette and background to the three Recraft raster rows.
 	// FLUX.1 Dev and Schnell add six size presets on text requests only.
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
+	// Kling Image 4.0 records element availability on the edit reference input.
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"732a5fae6648a83d9e00c0f24b16d76664ca38c0bdac68e18052b9e5877dc4a3",
+		"04402c9c7a03084444fb625c59c8f502c48167f343cb1875eae5cbb43ac1debf",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -112,7 +113,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
 	// Banana 3's two rows (`f88a284d…` before) and their transparent-JPEG combination (`139778fc…`
 	// before).
-	expect(order(queueRows)).toBe("ab07fbc035f1d9470652f47d2b795489a3a423df707153a8f1db36ab734c4051");
+	expect(order(queueRows)).toBe("3657c1eddceaa5245e5311a1bfcd648c36278815360ae2d629556ae9a7e53d70");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

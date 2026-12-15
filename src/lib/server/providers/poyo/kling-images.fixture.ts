@@ -25,9 +25,11 @@ export const klingImagesPrompt =
 	"Three product shots of one copper kettle, each from another side.";
 export const klingImagesSource = "https://93.184.216.34/kettle-source.png";
 
+export const viewLinks = Array.from({ length: 5 }, (_, i) => `https://93.184.216.34/view-${i}.png`);
 const route = "POST /api/generate/submit";
 type Row = {
 	readonly label: string;
+	readonly elementViews?: number[];
 	readonly key: QueueKey;
 	/** The exact submit body for `n` images at the composer's preselected 8K 1:1. */
 	readonly body: (n: number) => unknown;
@@ -58,6 +60,26 @@ export const klingImagesRows: readonly Row[] = [
 		}),
 		each: "32",
 		references: { count: 1, each: "1" },
+	},
+	{
+		label: "elements",
+		key: { provider: "poyo", model: "kling-4.0-image", route, operation: "reference-image-edit" },
+		elementViews: [2, 3],
+		body: (n) => ({
+			model: "kling-4.0-image",
+			input: {
+				prompt: klingImagesPrompt,
+				...options,
+				image_urls: [klingImagesSource],
+				kling_elements: [
+					{ element_input_urls: viewLinks.slice(0, 2) },
+					{ element_input_urls: viewLinks.slice(2) },
+				],
+				n,
+			},
+		}),
+		each: "32",
+		references: { count: 3, each: "1" },
 	},
 ];
 

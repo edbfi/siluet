@@ -59,11 +59,14 @@ export function fillTemplate(
 	template: ImageTemplate,
 	uploads: Readonly<Record<number, string>>,
 ): ImageTemplate | null {
+	const remaining = new Set(Object.keys(uploads));
 	const fill = (list: readonly string[], offset: number) => {
 		const filled: string[] = [];
 		for (const [index, url] of list.entries()) {
 			const position = offset + index + 1;
-			const hosted = url === slotPlaceholder(position) ? uploads[position] : url;
+			const local = url === slotPlaceholder(position);
+			if (local && !remaining.delete(String(position))) return null;
+			const hosted = local ? uploads[position] : url;
 			if (typeof hosted !== "string") return null;
 			filled.push(hosted);
 		}
@@ -81,6 +84,18 @@ export function fillTemplate(
 			const image_urls = fill(urls, 0);
 			const reference_image_urls = guides && fill(guides, urls.length);
 			if (!image_urls || reference_image_urls === null) return null;
+			const elements = template.body.input.kling_elements;
+			const filled = [];
+			if (elements) {
+				let offset = urls.length;
+				for (const element of elements) {
+					const list = fill(element.element_input_urls, offset);
+					if (!list) return null;
+					filled.push({ ...element, element_input_urls: list });
+					offset += list.length;
+				}
+				if (remaining.size) return null;
+			}
 			return {
 				...template,
 				body: {
@@ -89,6 +104,7 @@ export function fillTemplate(
 						...template.body.input,
 						image_urls,
 						...(reference_image_urls && { reference_image_urls }),
+						...(elements && { kling_elements: filled }),
 					},
 				},
 			};

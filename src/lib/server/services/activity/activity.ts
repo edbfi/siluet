@@ -19,6 +19,7 @@ import type { JobCredentialScope } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import type { UploadProgressMap } from "../file-edit/upload-progress";
 import type { JobSummary } from "../jobs/summary";
+import { uploadRole } from "../queue/contract";
 
 // `uploaded` follows each receipt: the job submits only once no file is left to upload.
 const uploadPhase = (phase: FilePhase, unsent: number): UploadPhase | undefined =>
@@ -93,6 +94,7 @@ export function createActivity(
 				name: job.modelDisplay.name,
 				since: assigned?.grantedAt ?? job.updatedAt,
 				files: job.file.slots.length,
+				...(job.file.sources && "elementViews" in job.file.sources && { role: next.label }),
 				ahead: job.ahead ?? null,
 				...(assigned && { file: assigned.file, copy: assigned.copy }),
 				phase,
@@ -141,6 +143,7 @@ export function createActivity(
 									ahead: transfer.ahead,
 									...(current ?? idle),
 									file: transfer.file,
+									...uploadRole(row.contract, transfer.file, row.file_references),
 									since: transfer.granted_at ?? transfer.created_at,
 								}
 							: { phase, ...(row.files > 0 && { hasUploads: true as const }) };
@@ -225,6 +228,7 @@ export function createActivity(
 					files: row.files,
 					ahead: row.ahead,
 					...(file ?? idle),
+					...(file && uploadRole(row.contract, file.position, row.file_references)),
 				});
 			}
 			const recent = rows.recent.map((row): RecentActivity => {

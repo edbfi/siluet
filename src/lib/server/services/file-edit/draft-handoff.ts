@@ -1,5 +1,8 @@
-import { filePlaceholder } from "../../../shared/image-studio/file-edit";
-import { parseReferenceUrl } from "../../../shared/image-studio/references";
+import {
+	isFilePlaceholderHost,
+	isPublicReferenceUrl,
+} from "../../../shared/image-studio/file-edit";
+import { slotLabel } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
@@ -20,6 +23,7 @@ import { usableUploadUrl } from "../../providers/file-upload";
 import type { Submission } from "../../providers/image-job";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { pollCadence } from "../jobs/providers/cadence";
+import { contractSources } from "../queue/contract";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
@@ -43,10 +47,19 @@ export type DraftHandoff = {
 	live: FileDispatch;
 };
 
-const placeholderHost = new URL(filePlaceholder).hostname;
 const unusable = { reason: "unusable" } as const;
 
 export function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
+	const roles = contractSources(draft.contract, draft.slots.length);
+	if (live.elements || (roles && "elementViews" in roles)) {
+		if (
+			!live.elements ||
+			!roles ||
+			canonicalJson(roles) !== canonicalJson(live.elements) ||
+			draft.slots.some(({ role }, i) => role !== slotLabel(i + 1, roles))
+		)
+			return false;
+	}
 	if (
 		draft.model === flashEditOperation.key.model &&
 		draft.operation === flashEditOperation.key.operation
@@ -75,11 +88,6 @@ export function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
 				: accepted.kind === "file" && canonicalJson(slot.stage) === canonicalJson(accepted.stage);
 		})
 	);
-}
-
-function publicLink(url: string) {
-	const parsed = parseReferenceUrl(url);
-	return parsed && parsed.url === url && parsed.hostname.replace(/\.$/, "") !== placeholderHost;
 }
 
 function fill(
@@ -114,7 +122,7 @@ function fill(
 	const seen = new Map<string, number>();
 	for (const [i, slot] of live.slots.entries()) {
 		if (slot.kind !== "url") continue;
-		if (!publicLink(slot.url)) return unusable;
+		if (!isPublicReferenceUrl(slot.url)) return unusable;
 		const other = seen.get(slot.url);
 		if (other === undefined) seen.set(slot.url, i + 1);
 		else if (!h3) return { reason: "duplicate", slot: i + 1, other };
@@ -151,7 +159,7 @@ function fill(
 		const { url } = receipt;
 		if (
 			!usableUploadUrl(url, file.stage.mime) ||
-			new URL(url).hostname.replace(/\.$/, "") === placeholderHost ||
+			isFilePlaceholderHost(new URL(url).hostname) ||
 			(live.accepts && !live.accepts(position, url))
 		)
 			return { ...unusable, slot: position };

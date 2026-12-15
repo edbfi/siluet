@@ -28,6 +28,10 @@ const slices: Record<string, string> = {
 // One plain sentence for each kind of pending reason the deriver or the Queue projection records.
 // poyo-rows.json keeps the technical detail.
 const pendingReasons: [kind: RegExp, reason: string][] = [
+	[
+		/^Kling image edit evidence changed$/,
+		"Siluet needs to review the changed Kling Image 4.0 edit requirements",
+	],
 	[/^not in the pinned catalog$/, "Siluet's copy of Poyo.ai's catalog does not list it"],
 	[/^service /, "Poyo.ai runs it as a service Siluet does not call yet"],
 	[/^schema uses /, "Poyo.ai's input schema uses forms Siluet does not read yet"],

@@ -43,6 +43,12 @@ const seconds = (value: number) => `${(value / 1000).toFixed(1)} s`;
 
 // SPEC-diagnostics "Upload events"; SPEC-upload-activity §6 owns when they fire.
 const uploadDetail = {
+	role: set(
+		...Array.from({ length: 9 }, (_, i) => `@Image${i + 1}`),
+		...Array.from({ length: 7 }, (_, i) =>
+			["frontal view", "angle 1", "angle 2", "angle 3"].map((view) => `@Element${i + 1} ${view}`),
+		).flat(),
+	),
 	mime: set("image/jpeg", "image/png", "image/webp", "image/gif", "audio/wav", "video/mp4"),
 	phase: set("connect", "send", "receipt", "validate"),
 	outcome: set("unsent", "stored", "unusable", "unknown", "rejected"),
@@ -103,6 +109,7 @@ const uploadDetail = {
 function file({ detail }: SummaryInput) {
 	// URL slots can precede a file, so its slot is not its upload ordinal.
 	const parts = [`File in slot ${count(detail.position)}`];
+	if (typeof detail.role === "string") parts.push(detail.role);
 	if (typeof detail.copy === "number") parts.push(`copy ${count(detail.copy)}`);
 	if (typeof detail.mime === "string") parts.push(detail.mime);
 	if (typeof detail.bytes === "number") parts.push(`${count(detail.bytes)} bytes`);
@@ -122,6 +129,8 @@ function attempt(input: SummaryInput, ending: string) {
 	];
 	if ((attempt || detail.sent === false) && typeof detail.copy === "number")
 		parts.push(`slot ${count(detail.position)} · copy ${count(detail.copy)}`);
+	if ((attempt || detail.sent === false) && typeof detail.role === "string")
+		parts.push(detail.role);
 	if (http?.status != null) parts.push(`HTTP ${http.status} after ${seconds(http.ms)}`);
 	else if (http) parts.push(`no response after ${seconds(http.ms)}`);
 	if (typeof detail.reason === "string") parts.push(detail.reason);

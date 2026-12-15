@@ -1,6 +1,6 @@
 import { sentAttemptLimit, type UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityStatus, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
-import { capitalised } from "#lib/shared/image-studio/references.ts";
+import { capitalised, type SlotSources } from "#lib/shared/image-studio/references.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import type { Job } from "./presentation";
 
@@ -153,15 +153,19 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 export function fileCountLabel(file: {
 	readonly references: number;
 	readonly slots: { readonly length: number };
-	readonly sources?:
-		| { readonly references: number; readonly guides: number }
-		| { readonly frames: readonly ("start" | "end")[] };
+	readonly sources?: SlotSources | { readonly frames: readonly ("start" | "end")[] };
 }) {
 	const files = plural(file.slots.length, "file");
 	if (!file.sources) return `${plural(file.references, "reference")} · ${files}`;
 	if ("frames" in file.sources)
 		return [
 			...file.sources.frames.map((role) => (role === "start" ? "Starting frame" : "Ending frame")),
+			files,
+		].join(" · ");
+	if ("elementViews" in file.sources)
+		return [
+			plural(file.sources.references, "image"),
+			...file.sources.elementViews.map((n, i) => `@Element${i + 1} · ${n} views`),
 			files,
 		].join(" · ");
 	const { references, guides } = file.sources;

@@ -1,7 +1,10 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
-import type { ReferenceDraft } from "#lib/shared/image-studio/composer-draft.ts";
+import type {
+	ReferenceDraft,
+	ReferenceSlotDraft,
+} from "#lib/shared/image-studio/composer-draft.ts";
 import { decimalOption } from "#lib/shared/image-studio/decimal.ts";
 import {
 	chooseOption,
@@ -54,6 +57,7 @@ import {
 import ImageCount from "./ImageCount.svelte";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
+import { reserveIdentity } from "./reference-slots.ts";
 
 let {
 	draft = $bindable(),
@@ -135,6 +139,7 @@ const hint = $derived(
 const providerName = $derived(providerNames[row.key.provider]);
 const references = $derived(row.references);
 const guides = $derived(row.guides);
+const kling = $derived(references?.elements);
 // On a row with guides, each slot is named by its role: "Source image", "Reference image k".
 const sourceLabel = (index: number) =>
 	references && references.max > 1 ? `Source image ${index + 1}` : "Source image";
@@ -276,7 +281,51 @@ function enter(field: QueueField, text: string) {
 			? rest
 			: { ...rest, [field.wire]: !isText && /^-?\d+$/.test(value) ? Number(value) : value };
 }
+const groups = $derived(referenceDraft.elements ?? []);
+const offset = (index: number) =>
+	sources.length + groups.slice(0, index).reduce((sum, g) => sum + g.views.length, 0);
+function add() {
+	onEdit();
+	const key = reserveIdentity(referenceDraft);
+	referenceDraft.elements = [
+		...groups,
+		{ key, slots: [{ key, identity: key, privateName: "" }], views: [] },
+	];
+}
+function change(index: number, by?: number) {
+	onEdit();
+	const [group] = groups.splice(index, 1);
+	if (by) groups.splice(index + by, 0, group);
+	previewIndex = 0;
+	selectionStatus = "Element numbers changed. Check the tags in your prompt.";
+}
 </script>
+{#snippet slots(
+	items: SeedreamReference[],
+	max: number,
+	group: string,
+	rows: ReferenceSlotDraft[],
+	offset: number,
+	labelOf?: (i: number) => string,
+)}
+	<ImageReferenceSlots
+		{id}
+		{group}
+		provider={row.key.provider}
+		{onEdit}
+		{focusPreview}
+		{localCopies}
+		{referenceDraft}
+		references={items}
+		slots={rows}
+		{max}
+		{offset}
+		bind:previewIndex
+		bind:status={selectionStatus}
+		{labelOf}
+		gif={offersBriaGif(row.key)}
+	/>
+{/snippet}
 <div class={requestFields}>
 	<div class={requestField}>
 		<span class={requestLabel}>API provider</span>
@@ -340,22 +389,66 @@ function enter(field: QueueField, text: string) {
 		{:else if errors.references}
 			<p class={requestError} role="status">{errors.references}</p>
 		{/if}
-		<ImageReferenceSlots
-			{onEdit}
-			provider={row.key.provider}
-			{id}
-			{group}
-			gif={offersBriaGif(row.key)}
-			labelOf={guided ? sourceLabel : undefined}
-			bind:references={sources}
-			bind:referenceDraft
-			max={references.max}
-			bind:previewIndex
-			bind:status={selectionStatus}
-			{localCopies}
-			{focusPreview}
-		/>
+		{@render slots(
+			sources,
+			references.max,
+			group,
+			referenceDraft.slots,
+			0,
+			guided
+				? sourceLabel
+				: kling
+					? (index) => `Reference image ${index + 1} · @Image${index + 1}`
+					: undefined,
+		)}
 	</fieldset>
+	{#if kling}
+		{#each groups as group, index (group.key)}
+			<fieldset class={requestFieldset}>
+				<legend class={requestLegend}>@Element{index + 1}</legend>
+				<p class={requestHelp} id={`${id}-element-${group.key}-help`}>
+					Add a frontal view and 1–3 other angles of the same subject.
+				</p>
+				{@render slots(
+					group.views,
+					4,
+					`element-${group.key}`,
+					group.slots,
+					offset(index),
+					(i) => `@Element${index + 1} ${i ? `angle ${i}` : "frontal view"}`,
+				)}
+				<button
+					class={referenceAction}
+					type="button"
+					disabled={!index}
+					onclick={() => change(index, -1)}
+				>
+					Move element {index + 1} up
+				</button>
+				<button
+					class={referenceAction}
+					type="button"
+					disabled={index === groups.length - 1}
+					onclick={() => change(index, 1)}
+				>
+					Move element {index + 1} down
+				</button>
+				<button class={referenceAction} type="button" onclick={() => change(index)}>
+					Remove element {index + 1}
+				</button>
+			</fieldset>
+		{/each}
+		<button
+			class={referenceAction}
+			type="button"
+			disabled={groups.length >= 7 ||
+				sources.length + groups.length >= 10 ||
+				offset(groups.length) > 14}
+			onclick={add}
+		>
+			Add element
+		</button>
+	{/if}
 	{#if guides && referenceDraft.guides}
 		<fieldset class={requestFieldset} aria-describedby={`${id}-guide-help`}>
 			<legend class={requestLegend}>Reference images, up to {guides.max} (optional)</legend>
@@ -365,21 +458,13 @@ function enter(field: QueueField, text: string) {
 			{#if !duplicateWarning && errors.guides}
 				<p class={requestError} role="status">{errors.guides}</p>
 			{/if}
-			<ImageReferenceSlots
-				{onEdit}
-				provider={row.key.provider}
-				{id}
-				group="guide"
-				bind:references={guideSources}
-				bind:referenceDraft
-				slots={referenceDraft.guides}
-				max={guides.max}
-				offset={referenceDraft.slots.length}
-				bind:previewIndex
-				bind:status={selectionStatus}
-				{localCopies}
-				{focusPreview}
-			/>
+			{@render slots(
+				guideSources,
+				guides.max,
+				"guide",
+				referenceDraft.guides,
+				referenceDraft.slots.length,
+			)}
 		</fieldset>
 	{/if}
 	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">

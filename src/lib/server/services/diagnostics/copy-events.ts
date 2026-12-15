@@ -1,5 +1,6 @@
 import type { DiagnosticProvider } from "../../../shared/diagnostics/event";
 import type { CopyKey } from "../../db/draft-batch";
+import { uploadRole } from "../queue/contract";
 import { unsafeUploadText } from "./links";
 import type { RecordEvent } from "./recorder";
 import { limits, type ProviderResponse } from "./redaction";
@@ -10,6 +11,7 @@ type Actor = {
 	model?: string | null;
 	operation?: string | null;
 	files?: number;
+	contract?: string | null;
 };
 
 type Copy = Pick<CopyKey, "file" | "copy">;
@@ -17,7 +19,7 @@ type Copy = Pick<CopyKey, "file" | "copy">;
 /** Call once per committed reservation or cancellation, including cascades. */
 export function recordCopyLine(
 	record: RecordEvent,
-	{ id, provider, model, operation, files }: Actor,
+	{ id, provider, model, operation, files, contract }: Actor,
 	{ file, copy }: Copy,
 	type: "upload.waiting" | "upload.failed",
 ) {
@@ -30,6 +32,7 @@ export function recordCopyLine(
 		attempt: null,
 		http: null,
 		detail: {
+			...uploadRole(contract, file),
 			position: file,
 			copy,
 			...(files && { files }),
@@ -49,7 +52,7 @@ function unsafeResponse({ body, withhold }: ProviderResponse) {
  * expiry, even if the initiating member stops. A replacement gets a new sink. */
 export function copyRecorder(
 	record: RecordEvent,
-	{ id, provider, model, operation, files }: Actor,
+	{ id, provider, model, operation, files, contract }: Actor,
 	{ file, copy }: Copy,
 ): RecordEvent {
 	let withheld = false;
@@ -71,6 +74,7 @@ export function copyRecorder(
 			operation: operation ?? event.operation,
 			detail: {
 				...detail,
+				...uploadRole(contract, file),
 				position: file,
 				copy,
 				...(files && { files }),

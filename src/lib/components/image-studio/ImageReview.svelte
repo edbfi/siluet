@@ -22,6 +22,7 @@ import {
 import { isRecraftRaster, normalizeColorOptions } from "#lib/shared/image-studio/recraft-colors.ts";
 import {
 	capitalised,
+	elementSources,
 	isGifReference,
 	localReferenceLimit,
 	referenceCap,
@@ -150,7 +151,9 @@ const guides = $derived(("guides" in draft ? draft.guides : undefined) ?? []);
 const slots = $derived([...references, ...guides]);
 // Its role counts name each slot by role; without them every name is today's.
 const sources = $derived<SlotSources | undefined>(
-	catalogRow?.guides ? { references: references.length, guides: guides.length } : undefined,
+	catalogRow?.guides
+		? { references: references.length, guides: guides.length }
+		: elementSources(references.length, "elementViews" in draft ? draft.elementViews : undefined),
 );
 const nameOf = (position: number) => slotLabel(position, sources);
 // Every local file the draft holds, counted from the draft itself: the staged copies are empty
@@ -239,7 +242,7 @@ const unavailable = $derived.by(() => {
 	if (
 		isEdit &&
 		(references.length < referenceRange.min ||
-			references.length > referenceRange.max ||
+			(sources?.references ?? references.length) > referenceRange.max ||
 			// A file that cannot be staged, in either role, never reaches the URL-only route.
 			slots.some((reference) => reference.kind !== "url"))
 	) {
@@ -727,6 +730,12 @@ $effect(() => {
 });
 </script>
 
+{#snippet fact(term: string, value: string)}
+	<div class={styles.fact}>
+		<dt class={styles.term}>{term}</dt>
+		<dd class={styles.detail}>{value}</dd>
+	</div>
+{/snippet}
 {#snippet inventoryStatus()}
 	{#if access.line}
 		<span id={`${headingId}-access`}>{access.line}</span>
@@ -777,19 +786,19 @@ $effect(() => {
 		hidden={tabValue !== "review"}
 	>
 		<dl class={styles.facts}>
-			<div class={styles.fact}>
-				<dt class={styles.term}>API provider</dt>
-				<dd class={styles.detail}>{providerName ?? "None connected"}</dd>
-			</div>
-			{#if wording}
-				<!-- Shown offline: what Siluet checked, and the path this model shares. -->
+			{@render fact("API provider", providerName ?? "None connected")}
+			{#if wording || (entry && connected)}
 				<div class={styles.fact}>
 					<dt class={styles.term}>Route evidence</dt>
-					<dd class={styles.detail} data-studio-route-evidence>
-						<p>{wording.access}</p>
-						{#each wording.d4Notes ?? [] as note (note)}
-							<p>{note}</p>
-						{/each}
+					<dd class={styles.detail} data-studio-route-evidence={wording ? "" : undefined}>
+						{#if wording}
+							<p>{wording.access}</p>
+							{#each wording.d4Notes ?? [] as note (note)}
+								<p>{note}</p>
+							{/each}
+						{:else if entry?.key.provider === "poyo"}
+							The balance check accepted this key. Access to this model is unconfirmed.
+						{/if}
 						{#if connected && selectedProvider === "toapis"}
 							{@render inventoryStatus()}
 						{/if}
@@ -801,42 +810,25 @@ $effect(() => {
 						{/if}
 					</dd>
 				</div>
+			{/if}
+			{#if wording}
 				<div class={styles.fact}>
 					<dt class={styles.term}>Contract</dt>
 					<dd class={styles.detail} data-studio-contract>{wording.samePath}</dd>
 				</div>
-			{:else if entry && connected}
-				<div class={styles.fact}>
-					<dt class={styles.term}>Route evidence</dt>
-					<dd class={styles.detail}>
-						{#if entry.key.provider === "poyo"}
-							The balance check accepted this key. Access to this model is unconfirmed.
-						{:else}
-							{@render inventoryStatus()}
-						{/if}
-						{#if filtering?.declaredField}
-							The model contract declares <code>{filtering.declaredField}: false</code>.
-						{/if}
-						{#if refusedAt}
-							<p data-studio-refusal>{refusalNote(refusedAt)}</p>
-						{/if}
-					</dd>
-				</div>
 			{/if}
-			<div class={styles.fact}>
-				<dt class={styles.term}>Operation</dt>
-				<dd class={styles.detail}>
-					{positioned
-						? "Decompose image"
-						: seriesKey?.operation === "sequential-image-set"
-							? "Image series"
-							: seriesKey?.operation === "image-translation"
-								? "Translate image"
-								: isEdit
-									? "Reference-guided image edit"
-									: "Text to image"}
-				</dd>
-			</div>
+			{@render fact(
+				"Operation",
+				positioned
+					? "Decompose image"
+					: seriesKey?.operation === "sequential-image-set"
+						? "Image series"
+						: seriesKey?.operation === "image-translation"
+							? "Translate image"
+							: isEdit
+								? "Reference-guided image edit"
+								: "Text to image",
+			)}
 			<div class={styles.fact}>
 				<dt class={styles.term}>{isEdit ? "Reference images" : "Media on submission"}</dt>
 				<dd class={styles.detail}>
@@ -879,10 +871,7 @@ $effect(() => {
 				</dd>
 			</div>
 			{#if positioned}
-				<div class={styles.fact}>
-					<dt class={styles.term}>Separation</dt>
-					<dd class={styles.detail}>{draft.prompt.trim() || "Automatic"}</dd>
-				</div>
+				{@render fact("Separation", draft.prompt.trim() || "Automatic")}
 				<div class={styles.fact}>
 					<dt class={styles.term}>Output</dt>
 					<dd class={styles.detail}>
@@ -894,16 +883,10 @@ $effect(() => {
 					</dd>
 				</div>
 			{:else if wording?.promptNote}
-				<div class={styles.fact}>
-					<dt class={styles.term}>Prompt limit</dt>
-					<dd class={styles.detail}>{wording.promptNote}</dd>
-				</div>
+				{@render fact("Prompt limit", wording.promptNote)}
 			{/if}
 			{#if review?.framing}
-				<div class={styles.fact}>
-					<dt class={styles.term}>Framing</dt>
-					<dd class={styles.detail}>{review.framing}</dd>
-				</div>
+				{@render fact("Framing", review.framing)}
 			{/if}
 			<div class={styles.fact}>
 				<dt class={styles.term}>Expected type</dt>

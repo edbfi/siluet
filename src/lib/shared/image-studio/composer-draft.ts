@@ -13,6 +13,7 @@ export type ReferenceSlotDraft = { key: number; identity: number; privateName: s
 export type ReferenceDraft = {
 	slots: ReferenceSlotDraft[];
 	guides?: ReferenceSlotDraft[];
+	elements?: { key: number; slots: ReferenceSlotDraft[]; views: SeedreamReference[] }[];
 	nextIdentity: number;
 };
 

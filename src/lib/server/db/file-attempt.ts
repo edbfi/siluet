@@ -43,7 +43,9 @@ type Tx = Pick<InstallationTransaction, "get" | "run" | "all">;
 const live = (id: string, owner: string) =>
 	sql`id=${id} AND file_owner=${owner} AND state='submitting'`;
 
-export type FileLineJob = Pick<ImageJob, "id" | "provider" | "model" | "operation">;
+export type FileLineJob = Pick<ImageJob, "id" | "provider" | "model" | "operation"> & {
+	contract?: string | null;
+};
 export type PreGrantStop = Extract<FileStop, "cancelled" | "key-changed" | "interrupted">;
 type StoppedLineJob = { job: FileLineJob; positions: number[] };
 

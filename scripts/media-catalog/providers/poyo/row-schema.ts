@@ -118,6 +118,14 @@ export function bindSchemas(
 			quoteSite(catalogSchema, exclusion),
 			`The ${model} ${exclusion.field} exclusion`,
 		);
+		if (exclusion.paired) {
+			if (api?.input !== exclusion.schemaSha256 || !apiSchema) continue;
+			quoted(
+				exclusion.quote,
+				quoteSite(apiSchema, exclusion),
+				`The ${model} ${exclusion.field} OpenAPI exclusion`,
+			);
+		}
 		const covered = fieldExclusions.filter(
 			(other) =>
 				other.model === model &&

@@ -33,6 +33,7 @@ import {
 import {
 	capitalised,
 	duplicateReferenceSlots,
+	elementLabel,
 	isWebpReferenceFile,
 	labelList,
 	repeatMessage,
@@ -108,33 +109,35 @@ const freshComposer = (): ComposerDraft => ({
 	references: createReferenceDraft(),
 });
 let composer = $state<ComposerDraft>(untrack(() => initialMemory.draft ?? freshComposer()));
-// The references an edit composer holds, with their files, in position order: Seedream 5.5's, or
-// a derived edit's, followed by its guides on a row with a second-role input (G6b).
-const editSources = (): readonly SeedreamReference[] | null =>
-	composer.model === "seedream-5.5"
-		? composer.request.operation === "edit"
-			? composer.request.references
-			: null
-		: composer.model === "derived" && composer.request.references
-			? [...composer.sources, ...(composer.request.guides ? composer.guideSources : [])]
-			: null;
-/**
- * The slots behind `editSources()`, in the same order. A second-role row lists only each group's
- * filled slots, so a guide attached beside an empty source slot keeps its own slot's key.
- */
-const editSlots = () =>
-	composer.model === "z-image"
-		? []
-		: composer.model === "derived" && composer.request.guides
-			? [
-					...composer.references.slots.slice(0, composer.sources.length),
-					...(composer.references.guides ?? []).slice(0, composer.guideSources.length),
-				]
-			: [...composer.references.slots, ...(composer.references.guides ?? [])];
-// A second-role edit's role counts, which name each slot by role (G6b).
+// Keep each group's filled slots in exactly the same order as its media.
+const elements = $derived(composer.model === "derived" ? composer.references.elements : undefined);
+const editSources = (): readonly SeedreamReference[] | null => {
+	if (composer.model === "seedream-5.5")
+		return composer.request.operation === "edit" ? composer.request.references : null;
+	if (composer.model !== "derived" || !composer.request.references) return null;
+	return [
+		...composer.sources,
+		...(elements?.flatMap((group) => group.views) ?? composer.guideSources),
+	];
+};
+const editSlots = () => {
+	if (composer.model === "z-image") return [];
+	const { slots, guides } = composer.references;
+	if (composer.model !== "derived" || (!elements && !guides)) return slots;
+	return [
+		...slots.slice(0, composer.sources.length),
+		...(elements?.flatMap((g) => g.slots.slice(0, g.views.length)) ??
+			guides?.slice(0, composer.guideSources.length) ??
+			[]),
+	];
+};
+const elementViews = $derived(elements?.length ? elements.map((g) => g.views.length) : undefined);
 const roleCounts = $derived(
-	composer.model === "derived" && composer.request.guides
-		? { references: composer.sources.length, guides: composer.guideSources.length }
+	composer.model === "derived" && (elementViews || composer.request.guides)
+		? {
+				references: composer.sources.length,
+				...(elementViews ? { elementViews } : { guides: composer.guideSources.length }),
+			}
 		: undefined,
 );
 const qwenWebp = () => !!derivedRow && isQwenWebpKey(derivedRow.key);
@@ -314,7 +317,8 @@ const derivedDraft = $derived.by((): DerivedDraft | null => {
 		);
 	return {
 		...composer.request,
-		references: signed(composer.sources),
+		references: signed(elementViews ? (editSources() ?? []) : composer.sources),
+		...(elementViews && { elementViews }),
 		...(composer.request.guides && { guides: signed(composer.guideSources) }),
 	};
 });
@@ -422,7 +426,10 @@ const active = $derived.by(() => {
 // positions follow the source slots, filled or not.
 const preview = $derived.by(() => {
 	if (composer.model !== "derived" || !composer.request.guides)
-		return { reference: editSources()?.[previewIndex], name: undefined };
+		return {
+			reference: editSources()?.[previewIndex],
+			name: elementLabel(previewIndex + 1, roleCounts),
+		};
 	const offset = composer.references.slots.length;
 	return previewIndex < offset
 		? { reference: composer.sources[previewIndex], name: "Source image" }

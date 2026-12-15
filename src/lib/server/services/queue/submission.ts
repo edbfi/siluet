@@ -353,7 +353,14 @@ export async function createSubmissionQueue(
 					? originalClaim(digest, id, saved.revision, storedBinding, reviewed.original)
 					: positioned
 						? JSON.stringify(positioned)
-						: imageJobContract(row.key, row.contract, format, undefined, count);
+						: imageJobContract(
+								row.key,
+								row.contract,
+								format,
+								resolved.sources,
+								count,
+								live.draft.references?.length,
+							);
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
 						VALUES(${id},${storedBinding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);
 				return {
@@ -361,7 +368,7 @@ export async function createSubmissionQueue(
 					listedAt: access?.checkedAt ?? undefined,
 					storage: prompts && (await readPromptStorageIn(tx)),
 					quoteExpiry:
-						reviewed.original || nanoStandardOperation(row.key)
+						reviewed.original || nanoStandardOperation(row.key) || resolved.sources
 							? reviewPriceExpiry(reviewed.quote)
 							: undefined,
 				};

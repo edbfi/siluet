@@ -347,10 +347,10 @@ test.each(providers)(
 			// G6 verifies Recraft Standard colors.
 			// Poyo.ai HappyWan Standard verifies text generation.
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
-			review: provider === "poyo" ? 20 : 38,
-			queue: provider === "poyo" ? 20 : 38,
-			partialOptions: provider === "poyo" ? 20 : 38,
-			addedSinceBaseline: provider === "poyo" ? 18 : 36,
+			review: provider === "poyo" ? 21 : 38,
+			queue: provider === "poyo" ? 21 : 38,
+			partialOptions: provider === "poyo" ? 21 : 38,
+			addedSinceBaseline: provider === "poyo" ? 19 : 36,
 		});
 	},
 );

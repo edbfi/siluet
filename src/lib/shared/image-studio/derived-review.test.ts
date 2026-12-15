@@ -371,7 +371,14 @@ test("Kling 4.0's independent images state each tier's documented example, the 8
 			"Poyo.ai may deliver fewer than 9 images. A refund for an image it does not deliver is not documented.",
 		]);
 		expect(wording.gallery).toBe(largeGalleryStatement);
-		expect(wording.priceNotes).toEqual(["The estimate assumes all 9 images are delivered."]);
+		expect(wording.priceNotes).toEqual([
+			...(operation === "reference-image-edit"
+				? [
+						"Poyo.ai expects PNG output. Each ordinary image and each element adds one credit per request, regardless of the number of views.",
+					]
+				: []),
+			"The estimate assumes all 9 images are delivered.",
+		]);
 		// `kling-4-0-image.md:58–62`: one example per tier; every other pair names ratio and tier.
 		const automatic =
 			operation === "reference-image-edit" ? "the prompt and reference images" : "the prompt";

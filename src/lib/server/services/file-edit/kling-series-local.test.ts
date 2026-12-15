@@ -3,17 +3,22 @@
 // slot order, then sends one series with `image_urls` in slot order, and the series saves in order
 // on the 8K profile. A reference-driven series quotes unknown. A local reference outside the page's
 // bounds is refused before any upload. Offline fixtures only.
-import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import sharp from "sharp";
+import { bundledPoyoTime } from "../../../../../tests/fixtures/derived-pricing";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
+import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import * as attempts from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
@@ -39,9 +44,11 @@ import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
-import { derivedRows } from "../queue/derived";
+import { derivedImageContract, derivedRows } from "../queue/derived";
 import { createSubmissionQueue } from "../queue/submission";
 import { fileDispatcher } from "./dispatch";
+import { resolveImage } from "./image/resolution";
+import { derivedSend } from "./image/submission";
 import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
@@ -90,7 +97,7 @@ beforeAll(async () => {
 	pngs = await klingSeriesPngs();
 });
 beforeEach(async () => {
-	now = Date.parse("2026-12-08T10:00:00Z");
+	now = bundledPoyoTime + pricingMaxAgeMs - 1;
 	const { poyo, poyoBasis } = await loadStudioPricingFeeds(now, "/nonexistent/fixture");
 	feeds = { poyo, poyoBasis };
 	posts = [];
@@ -337,3 +344,112 @@ test.each([
 		expect(posts).toEqual([]);
 	},
 );
+
+test("Kling elements price expiring during the file slot write rolls back before upload", async () => {
+	runtime = await open();
+	const operationKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
+	const edit = queueRowFor(operationKey) as ImageQueueRow;
+	const input = (stage: StageDescriptor, extra = {}) =>
+		body(stage, {
+			operationKey,
+			draft: {
+				...createDerivedDraft(edit, klingSeriesPrompt),
+				elementViews: [2],
+				references: [
+					{ kind: "url", url: klingSeriesReferences[0] },
+					{ kind: "file", stage },
+					{ kind: "url", url: klingSeriesReferences[1] },
+				],
+			},
+			...extra,
+		});
+	const review = await runtime.files.review(scope, parse(input(await stagePng(conforming))));
+	if (!("token" in review) || review.quote.status !== "known")
+		throw new Error("Missing priced Review");
+	const expiry = Date.parse(review.quote.expiresAt);
+	const claim = attempts.claimFileSlots;
+	using write = spyOn(attempts, "claimFileSlots").mockImplementationOnce(async (...args) => {
+		await claim(...args);
+		now = expiry;
+	});
+	const click = parse(
+		input(review.files[0].stage, { token: review.token, acknowledgeD4: true }),
+		"submit",
+	);
+	expect(await runtime.files.submit(scope, click)).toMatchObject({ error: "stale" });
+	expect(write).toHaveBeenCalledTimes(1);
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(uploads).toBe(0);
+	expect(posts).toEqual([]);
+});
+
+test("mixed elements bind each view to its position across Review, substitution and replay", async () => {
+	runtime = await open();
+	feeds = {};
+	const operationKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
+	const edit = queueRowFor(operationKey) as ImageQueueRow;
+	const links = Array.from({ length: 6 }, (_, i) => ({
+		kind: "url",
+		url: `https://example.org/ref${i}`,
+	}));
+	const input = (stage: StageDescriptor, elementViews = [2, 3], extra = {}) => ({
+		...body(stage),
+		operationKey,
+		draft: {
+			...createDerivedDraft(edit, klingSeriesPrompt),
+			elementViews,
+			references: links.map((link, i) => (i === 3 ? { kind: "file", stage } : link)),
+		},
+		...extra,
+	});
+	expect(
+		await runtime.files.review(scope, parse(input(await stagePng({ width: 299, height: 500 })))),
+	).toMatchObject({ error: "invalid", position: 4 });
+	const live = parse(input(await stagePng(conforming)));
+	const resolved = resolveImage(live, derivedRows, derivedImageContract, derivedWording);
+	if (!resolved || resolved === "blocked") throw new Error("Missing file edit.");
+	const send = derivedSend(live, resolved);
+	const urls = links.map((x) => x.url);
+	urls[3] = uploaded(1);
+	expect(send.build(urls)).not.toBeNull();
+	for (const url of [
+		urls[0],
+		slotPlaceholder(4),
+		slotPlaceholder(6),
+		"https://upload-placeholder.example.org./reference#4",
+		"http://localhost/",
+	]) {
+		expect(send.accepts?.(4, url)).toBeFalse();
+		expect(send.build(urls.with(3, url))).toBeNull();
+	}
+	expect(send.build(urls.toReversed())).toBeNull();
+	expect(send.build(urls.slice(1))).toBeNull();
+	expect(send.build([...urls, uploaded(2)])).toBeNull();
+	const review = await runtime.files.review(scope, live);
+	if (!("token" in review)) throw new Error("No Review");
+	expect(review.quote.status).toBe("unknown");
+	const click = (views = [2, 3], acceptUnknown = true) =>
+		parse(
+			input(review.files[0].stage, views, {
+				token: review.token,
+				acceptUnknown,
+				acknowledgeD4: true,
+			}),
+			"submit",
+		);
+	for (const bad of [click([3, 2]), click([2, 3], false)])
+		expect(await runtime.files.submit(scope, bad)).not.toHaveProperty("jobId");
+	expect(uploads).toBe(0);
+	const accepted = await runtime.files.submit(scope, click());
+	if (!("jobId" in accepted)) throw new Error("No claim");
+	await runtime.edited;
+	expect(await runtime.files.submit(scope, click())).toEqual(accepted);
+	expect(uploads).toBe(1);
+	expect(posts).toEqual([send.build(urls)?.body]);
+	expect(await summary(accepted.jobId as string)).toMatchObject({
+		file: {
+			sources: { references: 1, elementViews: [2, 3] },
+			slots: [{ position: 4, label: "@Element2 frontal view" }],
+		},
+	});
+});

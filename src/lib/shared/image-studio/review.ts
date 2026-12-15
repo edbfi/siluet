@@ -23,12 +23,13 @@ type ReviewInput = Readonly<{
 }>;
 
 // A background removal may omit its prompt.
-type ImageFields = Readonly<
+export type ImageFields = Readonly<
 	{
 		prompt?: string;
 		metadata?: Readonly<Record<string, unknown>>;
 		image_urls?: readonly string[];
 		reference_image_urls?: readonly string[];
+		kling_elements?: readonly { element_input_urls: readonly string[] }[];
 	} & Record<string, unknown>
 >;
 
@@ -49,6 +50,24 @@ export const redactPrompt = (prompt: string) =>
 		urlSpans(prompt).map((span) => ({ ...span, label: "[URL hidden]" })),
 	);
 
+/** Both previews number media in upload order. Never copy other fields from an element. */
+export function mapPreviewMedia(
+	{ image_urls, reference_image_urls, kling_elements }: ImageFields,
+	label: (position: number, value: string) => string,
+) {
+	let position = 0;
+	const replace = (url: string) => label(++position, url);
+	return {
+		...(image_urls && { image_urls: image_urls.map(replace) }),
+		...(kling_elements && {
+			kling_elements: kling_elements.map((group) => ({
+				element_input_urls: group.element_input_urls.map(replace),
+			})),
+		}),
+		...(reference_image_urls && { reference_image_urls: reference_image_urls.map(replace) }),
+	};
+}
+
 /** Build the presentation from the validated wire request before it receives any credentials. */
 export function createImageReview(
 	{ provider, operation, references, outputFormat, stated }: ReviewInput,
@@ -63,10 +82,13 @@ export function createImageReview(
 		fields = request.body.input;
 	}
 	// Guide URLs (G6b) are media, like image_urls: redacted by slot and never priced as options.
-	const { prompt, image_urls: urls, reference_image_urls: guides, ...options } = fields;
-	const slot = (index: number) =>
-		references[index]?.kind === "file" ? "[local image]" : "[remote URL hidden]";
-	const offset = urls?.length ?? 0;
+	const {
+		prompt,
+		image_urls: urls,
+		reference_image_urls: guides,
+		kling_elements: elements,
+		...options
+	} = fields;
 	const metadata = fields.metadata && { ...fields.metadata };
 	if (metadata)
 		for (const key of ["negative_prompt", "systemInstruction"])
@@ -75,8 +97,11 @@ export function createImageReview(
 		...fields,
 		...(prompt !== undefined && { prompt: redactPrompt(prompt) }),
 		...(metadata && { metadata }),
-		...(urls && { image_urls: urls.map((_, index) => slot(index)) }),
-		...(guides && { reference_image_urls: guides.map((_, index) => slot(offset + index)) }),
+		...mapPreviewMedia(
+			{ image_urls: urls, reference_image_urls: guides, kling_elements: elements },
+			(position) =>
+				references[position - 1]?.kind === "file" ? "[local image]" : "[remote URL hidden]",
+		),
 	};
 	const body = request.body.input ? { model, input: safeFields } : { model, ...safeFields };
 	const pricing: ReviewPricingInput = {

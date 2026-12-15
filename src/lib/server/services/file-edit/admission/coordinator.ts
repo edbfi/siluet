@@ -160,6 +160,7 @@ export function createFileAdmission({
 									provider,
 									model,
 									operation: plan.key.operation,
+									contract: resolved.contract,
 									files,
 								};
 								for (const key of keys) recordCopyLine(record, actor, key, "upload.waiting");
