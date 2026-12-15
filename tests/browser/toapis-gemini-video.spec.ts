@@ -72,7 +72,8 @@ test("Gemini Omni Flash signs independent decimal choices and reopens the saved 
 		await temperature.fill("0");
 		await topP.fill("0.67890");
 		await expect(topP).toHaveValue("0.67890");
-		await topP.clear();
+		await topP.fill("  ");
+		await expect(review).toBeEnabled();
 		await review.click();
 		await expect(panel).toContainText("Temperature 0.");
 		await expect(panel).toContainText("Top P omitted (default unknown).");
@@ -80,7 +81,8 @@ test("Gemini Omni Flash signs independent decimal choices and reopens the saved 
 		await consent.check();
 		await temperature.clear();
 		await expect(consent).not.toBeVisible();
-		await topP.fill("0.6789");
+		await topP.fill(" 0.6789 ");
+		await expect(topP).toHaveValue(" 0.6789 ");
 		await temperature.fill("1.2345");
 		const reviewing = page.waitForResponse("**/video/review");
 		await review.click();

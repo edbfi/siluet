@@ -144,7 +144,7 @@ function enter(field: QueueField, text: string) {
 	const { [field.wire]: _previous, ...rest } = options;
 	if (field.kind === "number") {
 		decimalText[field.wire] = text;
-		const decimal = decimalOption(text);
+		const decimal = decimalOption(text.trim());
 		options = decimal === undefined ? rest : { ...rest, [field.wire]: decimal };
 		return;
 	}
