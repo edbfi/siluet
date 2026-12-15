@@ -21,7 +21,7 @@ test("Jobs lets one upload leave while the next waiter reaches Gallery", async (
 		page,
 		"poyo",
 		"completed",
-		async ({ origin, fixtures }) => {
+		async ({ origin, fixtures, assertPrivate }) => {
 			try {
 				const queue = async (label: string) => {
 					await page.goto(`${origin}/image`);
@@ -123,6 +123,18 @@ test("Jobs lets one upload leave while the next waiter reaches Gallery", async (
 					{ input: { prompt: "Next upload" } },
 				]);
 				expect(fixtures.mediaStatuses).toEqual([200, 200]);
+				await expect(
+					page.locator(`[id="job-${id}"]`).getByRole("link", { name: "Report problem" }),
+				).toHaveCount(0);
+				await page.goto(`${origin}/settings/diagnostics?job=${id}&report=latest`);
+				await expect(page.getByText("No provider problem to report for this job.")).toBeVisible();
+				const log = page.getByRole("list", { name: "Diagnostic log" });
+				await expect(log.getByRole("listitem")).toHaveCount(2);
+				for (const name of [/copy 1.*waiting in line/, /copy 1.*cancelled before upload/])
+					await log.getByRole("button", { name }).press("Enter");
+				await expect(log.getByRole("button", { name: "Copy error" })).toHaveCount(2);
+				await expect(log.getByRole("link", { name: "Report problem" })).toHaveCount(0);
+				await assertPrivate();
 			} finally {
 				held.resolve();
 			}
@@ -130,6 +142,7 @@ test("Jobs lets one upload leave while the next waiter reaches Gallery", async (
 		undefined,
 		undefined,
 		{
+			privateMarkers: ["Leave this upload"],
 			provider: {
 				beforeUploadReceipt: (upload) => (upload === 1 ? held.promise : Promise.resolve()),
 			},
