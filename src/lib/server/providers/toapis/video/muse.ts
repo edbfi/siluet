@@ -1,22 +1,22 @@
-// Offline qualification only. No production resolver registers either Muse key.
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
-import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { museCombinedMiB, museComposers, museRatios } from "../../../shared/media-catalog/muse";
+import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
+import { canonicalJson } from "../../../../shared/media-catalog/canonical";
+import { museCombinedMiB, museComposers, museRatios } from "../../../../shared/media-catalog/muse";
 import {
 	type QueueKey,
 	type RecordedVideoField,
 	sameQueueKey,
 	type VideoQueueRow,
-} from "../../../shared/media-catalog/queue-row";
-import { rectangular } from "../../../shared/video-studio/cells";
+} from "../../../../shared/media-catalog/queue-row";
+import { rectangular } from "../../../../shared/video-studio/cells";
 import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
-} from "../../../shared/video-studio/derived-video";
-import inventory from "./video-rows-inventory.json";
-import { videoStatusGuide } from "./video-status-guide";
+} from "../../../../shared/video-studio/derived-video";
+import { errorGuide } from "../error-guide";
+import inventory from "../video-rows-inventory.json";
+import { videoStatusGuide } from "../video-status-guide";
 
 // Reviewed independently of the drift pins on 2026-12-13. Public models.md:212
 // lists muse-video under openai-video. The generation guide links video-status.md
@@ -24,6 +24,9 @@ import { videoStatusGuide } from "./video-status-guide";
 const catalog = "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486";
 const generation = "bf1cf11749188eb566c02dfc4914a2d2c8cc23b2b5935abf0487c9975189201e";
 const statusGuide = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
+
+// errors.md:59 documents invalid_private_assets for a media reference.
+const errors = "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/muse-video/generation.md
 // Lines 33–105. Compatible names inherit the canonical field's domain. Never
@@ -117,6 +120,7 @@ export const museCandidates = museComposers.map(({ references, ...composer }) =>
 		catalog,
 		page: { sha256: generation, accessed: "2026-12-13" },
 		statusGuide,
+		errorGuide: errors,
 		count: 1,
 		fixed: { resolution: "720p", n: 1, disable_nsfw: false },
 		cells: rectangular({ aspect_ratio: museRatios }),
@@ -143,32 +147,42 @@ export const museCandidates = museComposers.map(({ references, ...composer }) =>
 	return Object.freeze({ ...descriptor, contract: digest(descriptor) });
 }) satisfies readonly VideoQueueRow[];
 
-export function museEvidenceProblem(row: VideoQueueRow) {
+// Review still needs the descriptor to explain a hold when a source changes.
+export function museDescriptorFor(key: QueueKey) {
+	return museCandidates.find((item) => sameQueueKey(item.key, key));
+}
+
+export function museEvidenceProblem(
+	row: VideoQueueRow,
+	currentStatus: string = videoStatusGuide.sha256,
+) {
 	const { contract, ...descriptor } = row;
-	const candidate = museCandidates.find((item) => sameQueueKey(item.key, row.key));
+	const candidate = museDescriptorFor(row.key);
 	const current = inventory.text.find((entry) => entry.model === row.key.model);
-	if (
-		!candidate ||
-		current?.sha256 !== generation ||
-		sources.pages.catalog.sha256 !== catalog ||
-		videoStatusGuide.sha256 !== statusGuide ||
-		contract !== candidate.contract ||
-		digest(descriptor) !== contract
-	)
+	const pending = (source: string) =>
+		`Queue is blocked for Muse Video until Siluet reviews the ToAPIs ${source}.`;
+	if (current?.disposition !== "covered" || current.sha256 !== generation)
+		return pending("generation page");
+	if (sources.pages.catalog.sha256 !== catalog) return pending("model catalog");
+	if (currentStatus !== statusGuide) return pending("video status guide");
+	if (errorGuide.sha256 !== errors) return pending("error guide");
+	if (!candidate || contract !== candidate.contract || digest(descriptor) !== contract)
 		return "Muse Video requires current evidence for this operation.";
 	return null;
 }
 
-export function museCandidateFor(key: QueueKey) {
-	const row = museCandidates.find((item) => sameQueueKey(item.key, key));
-	return row && !museEvidenceProblem(row) ? row : undefined;
-}
-
 // Reconstruct the draft from the materialized JSON, then compare the entire
 // rebuilt request. This rejects aliases, text image_urls: [], and untrimmed links.
-export function museBodyProblem(row: VideoQueueRow, body: unknown) {
-	const problem = museEvidenceProblem(row);
-	if (problem) return problem;
+export function museBodyProblem(
+	row: VideoQueueRow,
+	body: unknown,
+	purpose: "review" | "submit" = "submit",
+) {
+	// Review reports stale evidence as a blocker but must still reject a malformed body.
+	if (purpose === "submit") {
+		const problem = museEvidenceProblem(row);
+		if (problem) return problem;
+	}
 	const invalid = "The request does not match the reviewed Muse Video operation.";
 	if (!body || typeof body !== "object" || Array.isArray(body)) return invalid;
 	const { model, prompt, duration, aspect_ratio, image_urls } = body as Record<string, unknown>;

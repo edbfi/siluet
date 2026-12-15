@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
+import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -32,6 +33,7 @@ import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
 import { happyWanEvidenceProblem } from "../../providers/toapis/video/happywan";
+import { museEvidenceProblem } from "../../providers/toapis/video/muse";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { fieldSnapshot } from "../prompts/snapshot";
@@ -149,6 +151,7 @@ export async function createDerivedVideoQueue(
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
 			// so does a container note bound to a stale record or digest (rule 3).
 			isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : countNoteProblem(row),
+			isMuseKey(row.key) ? museEvidenceProblem(row) : null,
 			containerNoteProblem(row),
 			hailuoEvidenceProblem(row),
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
@@ -291,7 +294,7 @@ export async function createDerivedVideoQueue(
 				// A re-pin, withdrawal or removal during the asynchronous checks also stales
 				// all settings on these keys. Claimed replay has already returned.
 				if (
-					(sameQueueKey(live.key, c2Key) || isHappyWanKey(live.key)) &&
+					(sameQueueKey(live.key, c2Key) || isHappyWanKey(live.key) || isMuseKey(live.key)) &&
 					resolveQueueVideo(live, rows)?.row.contract !== row.contract
 				)
 					return stale;

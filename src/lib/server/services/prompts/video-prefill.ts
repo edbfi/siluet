@@ -1,3 +1,4 @@
+import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
 	flashEditOperation,
 	releasedVideoOperations,
@@ -15,6 +16,7 @@ import {
 	videoDefaults,
 	videoRatios,
 } from "../../../shared/video-studio/seedance";
+import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { modelRetired, prefillMessage, restoreOptions, sameModel } from "./restore-options";
 import type { PromptDraft } from "./snapshot";
 
@@ -66,7 +68,7 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		};
 	}
 	const row = videoComposerRows.find(matches);
-	if (row) {
+	if (row && (!isMuseKey(row.key) || toapisVideoQueueRowFor(row.key))) {
 		const request = createDerivedVideoDraft(row, prompt);
 		const { options, changed } = restoreOptions(
 			row.fields,

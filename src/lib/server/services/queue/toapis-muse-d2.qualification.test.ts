@@ -1,15 +1,20 @@
-// Only the fixture can issue a signed Review for these held keys. All provider and
-// delivery responses are synthetic. Record every transport call, including DNS.
+// Exercise the ordinary Queue and record every synthetic transport call, including DNS.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
 import {
 	h264Aac,
 	payload,
 	retimeClip,
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	decodeToapisPricingFeed,
+	type ToapisPricingFeed,
+} from "../../../shared/pricing/toapis-feed";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { videoByteLimit } from "../../../shared/video-studio/frame-limits";
@@ -18,7 +23,10 @@ import { writePromptStorageIn } from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff } from "../../db/save-intent";
-import { museCandidateFor, museCandidates } from "../../providers/toapis/muse";
+import { errorGuide } from "../../providers/toapis/error-guide";
+import { museCandidates } from "../../providers/toapis/video/muse";
+import videoInventory from "../../providers/toapis/video-rows-inventory.json";
+import { videoStatusGuide } from "../../providers/toapis/video-status-guide";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
@@ -37,7 +45,6 @@ import { derivedVideoWording } from "./derived-video/review";
 const credential = "offline-muse";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
 const [text, reference] = museCandidates;
-const candidates = { ...derivedVideoRows, row: museCandidateFor };
 const first = "https://first.example.org/pier.png?sig=X%2b+Y#crop";
 const second = "https://second.example.org/boat.jpg?Sig=%2F";
 const links = [first, second, first];
@@ -63,6 +70,7 @@ const download = `download ${item.url}`;
 const clip = () => new Response(h264Aac());
 const stale = "a".repeat(64);
 
+let cached: ToapisPricingFeed | undefined;
 let directory: string;
 let db: RuntimeInstallation;
 let app: Awaited<ReturnType<typeof open>>;
@@ -113,7 +121,7 @@ async function open() {
 			rows,
 			wording,
 			now: () => now,
-			feeds: async () => ({}),
+			feeds: async () => ({ toapis: cached }),
 			prompts: promptClaims(createClaimAdmission(), prompts),
 		});
 	await jobs.resume();
@@ -123,7 +131,7 @@ async function open() {
 		saves,
 		prompts,
 		queueFor,
-		queue: await queueFor(candidates),
+		queue: await queueFor(),
 		async close() {
 			await prompts.close();
 			await jobs.close();
@@ -134,6 +142,7 @@ async function open() {
 }
 
 beforeEach(async () => {
+	cached = undefined;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
 	now = Date.parse("2026-12-13T12:00:00Z");
@@ -175,7 +184,7 @@ async function review(row = reference) {
 	expect(reviewed).toMatchObject({
 		access: { state: "listed" },
 		blockers: [],
-		quote: { status: "unknown" },
+		quote: { status: "unknown", reason: "unsupported-model", maxAttempts: 1 },
 		requiresConsent: true,
 		acceptUnknown: false,
 	});
@@ -243,6 +252,7 @@ test("Muse sends ordered reference links once and saves 10 s plus 1 s on a 2 s c
 	});
 	expect(JSON.parse(stored.video_terms ?? "[]")).toEqual(
 		expect.arrayContaining([
+			reviewed.wording.samePath,
 			...reviewed.wording.d4,
 			...(reviewed.wording.references ?? []),
 			reviewed.wording.routing,
@@ -335,6 +345,28 @@ test("Muse treats HTTP 400 with a task as uncertain and recovers only by exact b
 	expect(calls).toEqual([post, ...Array(conflicts.length + 1).fill(lookup), poll, poll]);
 });
 
+test.each([
+	["video acknowledgement", { ...task, object: "video" }],
+	["wrong model", { ...task, model: "other" }],
+	["bad id", { ...task, id: "" }],
+	["conflicting task ID", { ...task, task_id: "other" }],
+] as const)("Muse holds a %s as uncertain", async (_, reply) => {
+	submit = () => Response.json(reply);
+	await claim();
+	expect(await job()).toMatchObject(uncertain);
+	expect(calls).toEqual([post]);
+});
+
+test("Muse holds a conflicting business ID and never looks up under another revision", async () => {
+	submit = () => Response.json({ ...task, client_business_id: "other" });
+	const { id } = await claim();
+	expect(await job()).toMatchObject(uncertain);
+	expect(await providerStore(db).save("toapis", "rotated-offline-key", now, false, 1)).toBe(true);
+	now += 15_000;
+	await app.jobs.lookup(id);
+	expect(calls).toEqual([post]);
+});
+
 test("Muse honors submit throttling without another POST", async () => {
 	submit = () =>
 		Response.json(
@@ -383,6 +415,39 @@ test("Muse retains the charge after failed downloads and saves from the fallback
 	expect(calls).toEqual([post, poll, ...attempts, ...attempts, ...attempts, poll, ...attempts]);
 });
 
+const evidenceBlocker = "Muse Video requires current evidence for this operation.";
+
+test("Muse Review identifies both held modes when a reviewed source changes", async () => {
+	const generation = videoInventory.text.find((item) => item.model === text.key.model);
+	if (!generation?.sha256) throw new Error("Missing generation page");
+	const pins: [{ sha256: string }, string][] = [
+		[sources.pages.catalog, "model catalog"],
+		[generation, "generation page"],
+		[videoStatusGuide, "video status guide"],
+		[errorGuide, "error guide"],
+	];
+	for (const row of museCandidates) {
+		const { click } = await review(row);
+		for (const [pin, source] of pins) {
+			const previous = pin.sha256;
+			try {
+				pin.sha256 = stale;
+				const held = await app.queue.review("owner", click);
+				expect(held).toMatchObject({ blockers: [expect.stringContaining(source)] });
+				expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+				if (!("token" in held)) throw new Error(JSON.stringify(held));
+				expect(await app.queue.submit("owner", { ...click, token: held.token })).toMatchObject({
+					error: "stale",
+				});
+			} finally {
+				pin.sha256 = previous;
+			}
+		}
+	}
+	expect(calls).toEqual([]);
+	expect(await imageJobStore(db).list()).toEqual([]);
+});
+
 test("Muse replays a lost reply after restart and re-pin using the stored claim", async () => {
 	submit = () => new Response(null, { status: 502 });
 	const { id, click, stored, business } = await claim();
@@ -391,10 +456,10 @@ test("Muse replays a lost reply after restart and re-pin using the stored claim"
 	db = await openRuntimeInstallation(directory);
 	app = await open();
 	const repinned = await app.queueFor({
-		...candidates,
+		...derivedVideoRows,
 		row: () => ({ ...reference, page: { ...reference.page, sha256: stale } }),
 	});
-	expect(await repinned.review("owner", click)).toEqual({ error: "invalid" });
+	expect(await repinned.review("owner", click)).toMatchObject({ blockers: [evidenceBlocker] });
 	expect(await repinned.submit("owner", click)).toEqual({ jobId: id });
 	expect(await repinned.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 		error: "invalid",
@@ -424,15 +489,25 @@ test("Muse text omits all references and cannot confirm a media refusal", async 
 });
 
 for (const row of museCandidates) {
-	test(`Muse ${row.key.operation} needs unknown-price consent and stays held in production`, async () => {
+	test(`Muse ${row.key.operation} needs unknown-price consent even when a cached feed lists a rate`, async () => {
 		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
+		const { model } = row.key;
+		cached = decodeToapisPricingFeed(
+			toapisFeed({
+				...toapisSnapshot,
+				observedAt: "2026-12-13T11:00:00Z",
+				models: {
+					...toapisSnapshot.models,
+					[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
+				},
+				rates: [...toapisSnapshot.rates, { model, tier: { resolution: "720p" }, usd: "5" }],
+			}),
+		);
+		if (!cached) throw Error("Invalid Muse Video feed fixture");
 		const { click } = await review(row);
 		expect(await app.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 			error: "invalid",
 		});
-		const production = await app.queueFor();
-		expect(await production.review("owner", click)).toEqual({ error: "invalid" });
-		expect(await production.submit("owner", click)).toEqual({ error: "stale" });
 		expect(await imageJobStore(db).list()).toEqual([]);
 		expect(calls).toEqual([]);
 		expect(direct).not.toHaveBeenCalled();
@@ -458,7 +533,8 @@ test("Muse signs every reference slot including its query and fragment", async (
 	}
 	for (const change of [
 		{ references: [first.replace("https:", "http:")] },
-		{ options: { ...draft.options, duration: "2" } },
+		...[1, 11, 2.1, "2"].map((duration) => ({ options: { ...draft.options, duration } })),
+		{ options: { ...draft.options, aspect_ratio: "21:9" } },
 		{ options: { ...draft.options, resolution: "1080p" } },
 	]) {
 		expect(await app.queue.review("owner", { ...click, draft: { ...draft, ...change } })).toEqual({
@@ -469,14 +545,40 @@ test("Muse signs every reference slot including its query and fragment", async (
 	expect(calls).toEqual([]);
 });
 
+test("Muse cannot claim with a fresh listing from the legacy origin", async () => {
+	const { click } = await review();
+	await db.use((tx) =>
+		tx.run(sql`UPDATE provider_inventory SET origin='https://toapis.com' WHERE scope='video'`),
+	);
+	expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(await imageJobStore(db).list()).toEqual([]);
+	expect(calls).toEqual([]);
+});
+
+test("Muse closes the claim if its descriptor changes during validation", async () => {
+	const { click } = await review();
+	let current = true;
+	const changed = await app.queueFor({
+		...derivedVideoRows,
+		row: (key) => {
+			const selected = current ? derivedVideoRows.row(key) : undefined;
+			current = false;
+			return selected;
+		},
+	});
+	expect(await changed.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(await imageJobStore(db).list()).toEqual([]);
+	expect(calls).toEqual([]);
+});
+
 test("Muse refuses a new claim after a pin, disclosure, listing or credential changes", async () => {
 	const { click } = await review();
 	const changed = await app.queueFor({
-		...candidates,
+		...derivedVideoRows,
 		row: () => ({ ...reference, catalog: stale }),
 	});
 	expect(await changed.submit("owner", click)).toEqual({ error: "stale" });
-	const revised = await app.queueFor(candidates, (row, body) => ({
+	const revised = await app.queueFor(derivedVideoRows, (row, body) => ({
 		...derivedVideoWording(row, body),
 		references: ["Revised combined image limit."],
 	}));
@@ -497,6 +599,8 @@ test("Muse refuses a new claim after a pin, disclosure, listing or credential ch
 });
 
 test.each([
+	["no results", { type: "video", data: [] }],
+	["two valid items", { type: "video", data: [item, item] }],
 	["a malformed second item", { type: "video", data: [item, null] }],
 	["a missing result type", { data: [item] }],
 	["only a fallback URL", { type: "video", data: [{ fallback_url: item.fallback_url }] }],

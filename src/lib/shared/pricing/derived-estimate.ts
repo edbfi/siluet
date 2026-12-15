@@ -12,6 +12,7 @@ import {
 } from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
+import { isMuseKey, museImageReferences } from "../media-catalog/muse";
 import {
 	type PricedKey,
 	type QueuePrice,
@@ -21,6 +22,7 @@ import {
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { type FrameRole, readFrames } from "../video-studio/keyframes";
+import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, QuotedImages } from "./estimate";
@@ -340,6 +342,24 @@ export function estimateDerivedPrice(
 			return unknown("unsupported-input");
 		priceMode = operation === "first-frame-to-video" ? "animate" : "interpolate";
 		sourceKinds = parsed.frames.map(() => "image");
+	} else if (operation === "image-reference-to-video" && isMuseKey(row.key)) {
+		// Muse sends plain HTTPS links. Let the usual model lookup report its missing rate.
+		const urls = options.image_urls;
+		if (
+			image_with_roles !== undefined ||
+			video_with_roles !== undefined ||
+			!Array.isArray(urls) ||
+			urls.length < museImageReferences.min ||
+			urls.length > museImageReferences.max ||
+			!Array.from(urls).every(
+				(url, i) =>
+					typeof url === "string" &&
+					url === url.trim() &&
+					!seedanceReferenceProblem("image", i + 1, url),
+			)
+		)
+			return unknown("unsupported-input");
+		sourceKinds = urls.map(() => "image");
 	} else if (operation === "image-reference-to-video" || operation === "video-reference-to-video") {
 		const video = operation === "video-reference-to-video";
 		const slots = video ? video_with_roles : image_with_roles;
@@ -359,6 +379,7 @@ export function estimateDerivedPrice(
 		sourceKinds = slots.map(() => (video ? "video" : "image"));
 	} else if (
 		operation !== "text-to-video" ||
+		(isMuseKey(row.key) && options.image_urls !== undefined) ||
 		image_with_roles !== undefined ||
 		video_with_roles !== undefined
 	) {

@@ -223,10 +223,9 @@
 		{
 			"model": "muse-video",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/muse-video/generation",
-			"accessed": "2026-12-12",
+			"accessed": "2026-12-13",
 			"sha256": "bf1cf11749188eb566c02dfc4914a2d2c8cc23b2b5935abf0487c9975189201e",
-			"disposition": "request",
-			"firstMissing": "request: offline descriptor only; the documented API origin differs from the shipped origin"
+			"disposition": "covered"
 		},
 		{
 			"model": "seedance-2",

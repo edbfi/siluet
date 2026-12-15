@@ -18,8 +18,8 @@ import { reviewedRules } from "../../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
-import { museBodyProblem } from "../../../providers/toapis/muse";
 import { happyWanEvidenceProblem } from "../../../providers/toapis/video/happywan";
+import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { toapisVideoDescriptorFor } from "../../../providers/toapis/video-rows";
 import type { DerivedVideoRequest } from "./request";
 
@@ -104,7 +104,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
-	if (isMuseKey(row.key) && museBodyProblem(row, body)) return null;
+	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
 	return {
 		row,
 		body,

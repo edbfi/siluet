@@ -6,6 +6,7 @@ import {
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
+import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
@@ -14,6 +15,7 @@ import {
 	localMp4Qualified,
 } from "../../src/lib/server/services/file-edit/mp4-qualification";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
+import { isMuseKey } from "../../src/lib/shared/media-catalog/muse";
 import type { QueueField, VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import {
@@ -43,7 +45,8 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
-	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null);
+	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
+	(isMuseKey(row.key) ? museEvidenceProblem(row, statusGuide) : null);
 
 /**
  * The Queue rows' composer choices, with the frame cells a row offers and holds. A row held by a
@@ -232,6 +235,44 @@ function hailuoOptions(tiers: string[]): DerivedOption[] {
 		metadata("prompt_optimizer", true),
 		metadata("fast_pretreatment", false),
 		metadata("aigc_watermark", false),
+	];
+}
+
+// Muse generation 39–98. Only a reference request can omit the ratio to follow the image.
+function museOptions(references: boolean): DerivedOption[] {
+	return [
+		envelopePrompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(2, 10) },
+			default: resolved(10),
+		},
+		{ field: "resolution", kind: "enum", domain: { values: ["720p"] }, default: resolved("720p") },
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "21:9"] },
+			default: resolved("16:9"),
+			...(references && {
+				unlisted: {
+					values: "omitted",
+					state: "unknown",
+					reason: "following a reference gives no documented frame bound",
+					question: 11,
+				},
+			}),
+		},
+		...(references ? [roleCount("image_urls", 9)] : []),
+		...["metadata.nsfw_check", "metadata.language"].map(
+			(field): DerivedOption => ({
+				field,
+				kind: "construct",
+				domain: {},
+				default: unresolved("optional metadata may be omitted"),
+				gap: { state: "pending", reason: "uses nested object" },
+			}),
+		),
 	];
 }
 
@@ -930,7 +971,9 @@ export function toapisVideoCoverageRows(
 	statusGuide: string = videoStatusGuide.sha256,
 ): DerivedRow[] {
 	const coverage = rows.map((row): DerivedRow => {
-		const admitted = admittedOptions[row.key.model];
+		const admitted = isMuseKey(row.key)
+			? museOptions(!!row.references)
+			: admittedOptions[row.key.model];
 		const stale = noteProblem(row, statusGuide);
 		if (admitted)
 			return {
