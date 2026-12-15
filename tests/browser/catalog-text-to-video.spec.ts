@@ -734,3 +734,75 @@ for (const ratio of seedanceQualificationRatios) {
 		}
 	});
 }
+
+for (const [model, estimate] of [
+	["magi-2", "70"],
+	["kling-3.0-turbo/standard", "85"],
+	["kling-3.0-turbo/pro", "110"],
+] as const) {
+	test(`Poyo.ai quotes requested seconds for ${model} and queues only after Save acceptance`, async ({
+		page,
+	}) => {
+		const directory = await createOwnerDirectory();
+		const sent: unknown[] = [];
+		const fixture = poyoFixtures(h3MaxShape(), sent);
+		const env = await pricedEnv(fixture.env);
+		let server: Studio | undefined;
+		try {
+			server = await startStudio(directory, "0", false, env);
+			await signInWithPoyo(page, server);
+			const review = page.getByRole("region", { name: "Review", exact: true });
+			await page.goto(`${server.origin.origin}/video`);
+			await page.getByLabel("Video model and provider").selectOption(model);
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("Sunrise over a lake");
+			const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/video/review");
+			await page.getByRole("button", { name: "Review request" }).press("Enter");
+			const terms = await (await response).json();
+			expect(terms.quote).toMatchObject({ status: "known", perRequest: estimate });
+			expect(terms.requiresConsent).toBe(false);
+			expect(terms.requiresTerms).toBe(true);
+			expect(terms.preview.input.duration).toBe(5);
+			await expect(review).toContainText(`Estimated ${estimate} Poyo.ai credits`);
+			await expect(review.getByRole("checkbox", { name: /unknown price/ })).toHaveCount(0);
+			const submit = review.getByRole("button", { name: "Queue 1 request" });
+			const save = review.getByRole("checkbox", {
+				name: "I accept the estimate and Gallery Save limitations.",
+			});
+			await expect(save).not.toBeChecked();
+			if (model === "magi-2") {
+				expect(terms.preview.input).not.toHaveProperty("enable_safety_checker");
+				await save.check();
+				await expect(submit).toBeDisabled();
+				await save.uncheck();
+				await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
+			} else {
+				expect(terms.preview.input.enable_safety_checker).toBe(false);
+				await expect(review).toContainText(
+					"Poyo.ai does not document enable_safety_checker for this model.",
+				);
+			}
+			await expect(submit).toBeDisabled();
+			await save.check();
+			await expect(submit).toBeEnabled();
+			expect(sent).toEqual([]);
+			// Intercept once so Chromium retains the signed request body.
+			const queueUrl = `${server.origin.origin}/video/queue`;
+			await page.route(queueUrl, (route) => route.continue(), { times: 1 });
+			const queuing = page.waitForResponse(queueUrl);
+			await submit.press("Enter");
+			const queued = await queuing;
+			expect(queued.ok()).toBe(true);
+			expect(queued.request().postDataJSON()).toMatchObject({
+				acceptTerms: true,
+				acceptUnknown: false,
+				...(model === "magi-2" && { acknowledgeD4: true }),
+			});
+			await expect.poll(() => sent).toMatchObject([{ model, input: { duration: 5 } }]);
+		} finally {
+			await server?.stop();
+			await fixture.stop();
+			await rm(directory, { recursive: true, force: true });
+			await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
+		}
+	});
+}

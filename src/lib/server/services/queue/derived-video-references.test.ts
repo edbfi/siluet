@@ -425,7 +425,7 @@ describe("MAGI-2 public image references", () => {
 				links.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`),
 			);
 			expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
-			expect(review.wording.price).toContain("one rate per second");
+			expect(review.wording.price).toContain("hasn’t verified the price estimate");
 			const terms = review.wording.references?.join(" ");
 			expect(terms).toContain(
 				`1080p · ${ratio} · ${links.length} reference image${links.length === 1 ? "" : "s"}`,

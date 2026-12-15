@@ -35,8 +35,11 @@ export type PriceForm = {
 	readonly model: string;
 	/** The operation it prices. An omitted operation uses the model’s bare text key. */
 	readonly operation?: QueueOperation;
+	/** Requested-second rates bind the reviewed billing and input schema together. */
+	readonly basis?: string;
 	readonly kind:
 		| "per-request"
+		| "per-second"
 		| "per-image-by-resolution"
 		| "per-request-table"
 		| "per-second-table"
@@ -49,7 +52,7 @@ export type PriceForm = {
 		readonly field: string;
 		readonly steps: readonly FormStep[];
 		/** Unit-only rates may require exact values as well as table keys. */
-		readonly expected?: Rule;
+		readonly expected?: Rule | number;
 	};
 	/** A per-second rate's billed seconds: the request field that sends them. */
 	readonly seconds?: "duration";

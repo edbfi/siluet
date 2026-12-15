@@ -10,6 +10,8 @@ const rateKind = /^[a-z][a-z0-9-]{0,63}$/;
 const wholeSecond = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 export type Unavailable = Readonly<{ kind: "unavailable" }>;
+/** One rate per second of the requested duration, independent of resolution. */
+export type RequestedSecondRate = Readonly<{ kind: "per-second"; credits: string }>;
 export type FixedRate = Readonly<{ kind: "per-request"; credits: string }>;
 export type ReferenceRate = Readonly<{
 	kind: "per-image-with-references";
@@ -58,9 +60,10 @@ export type ReferenceTableRate = Readonly<{
 	table: PriceTable;
 	perReference: string;
 }>;
-/** A rate the collector emits for a derived row: a fixed charge, a resolution tier or a table. */
-export type DerivedRate = FixedRate | TierRate | TableRate;
+/** A rate the collector emits for a derived row: a fixed charge, a requested-second rate, a resolution tier or a table. */
+export type DerivedRate = FixedRate | RequestedSecondRate | TierRate | TableRate;
 export type PoyoRate =
+	| RequestedSecondRate
 	| FixedRate
 	| ReferenceRate
 	| PerSecondRate
@@ -118,6 +121,17 @@ function decodeFixedRate(value: unknown): FixedRate | Unavailable | undefined {
 	if (!hasKeys(value, ["kind", "credits"]) || value.kind !== "per-request") return;
 	if (!isCreditRate(value.credits)) return;
 	return { kind: value.kind, credits: value.credits };
+}
+
+/** A future rate can share the name without sharing this exact shape. */
+export function isRequestedSecondRate(
+	value: Record<string, unknown>,
+): value is RequestedSecondRate {
+	return (
+		value.kind === "per-second" &&
+		hasKeys(value, ["kind", "credits"]) &&
+		isCreditRate(value.credits)
+	);
 }
 
 function decodeReferenceRate(value: unknown): ReferenceRate | Unavailable | undefined {
@@ -228,6 +242,10 @@ export function decodePoyoRate(value: unknown): PoyoRate | undefined {
 	switch (value.kind) {
 		case "unavailable":
 			return isUnavailable(value) ? { kind: "unavailable" } : undefined;
+		case "per-second":
+			return isRequestedSecondRate(value)
+				? { kind: value.kind, credits: value.credits }
+				: decodeUnfamiliarRate(value);
 		case "per-request":
 			return decodeFixedRate(value);
 		case "per-image-with-references":

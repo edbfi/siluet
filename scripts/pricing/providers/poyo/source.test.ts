@@ -9,7 +9,10 @@ import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-cat
 import { poyoLayerRow } from "../../../../src/lib/shared/media-catalog/poyo-layer.ts";
 import { estimateDerivedPrice } from "../../../../src/lib/shared/pricing/derived-estimate.ts";
 import { estimatePrice } from "../../../../src/lib/shared/pricing/estimate.ts";
-import { decodePoyoPricingFeed } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
+import {
+	decodePoyoPricingFeed,
+	decodeUnfamiliarRate,
+} from "../../../../src/lib/shared/pricing/poyo-feed.ts";
 import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys.ts";
@@ -22,6 +25,11 @@ import h3Contract from "./h3-max-contract.json";
 import { collectPoyoPricing } from "./source.ts";
 import { unpricedFor } from "./unpriced.ts";
 
+const secondRates: Readonly<Record<string, unknown>> = {
+	"magi-2": { kind: "per-second", credits: "14" },
+	"kling-3.0-turbo/standard": { kind: "per-second", credits: "17" },
+	"kling-3.0-turbo/pro": { kind: "per-second", credits: "22" },
+};
 const layerRate = {
 	"seedream-5.5-layerize:image-layer-decomposition": {
 		kind: "per-request-reference-table",
@@ -783,11 +791,7 @@ const unknownForGood: readonly DerivedOperation[] = [
 	{ model: "h3-max", operation: "reference-to-video" },
 	{ model: "grok-imagine-video-1.5", operation: "reference-to-video" },
 	{ model: "grok-imagine-video-1.5", operation: "first-frame-to-video" },
-	// MAGI-2 and Kling 3.0 Turbo bill one flat rate per second, a kind Siluet does not ship yet.
 	{ model: "magi-2", operation: "reference-to-video" },
-	...["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"].map(
-		(model): DerivedOperation => ({ model, operation: "text-to-video" }),
-	),
 	// Nano Banana 3's catalog and model page disagree on its 4K and 8K rates (2026-12-10).
 	{ model: "nano-banana-3", operation: "text-to-image" },
 	{ model: "nano-banana-3", operation: "reference-image-edit" },
@@ -845,6 +849,7 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		...klingSetRate,
 		...klingTextRates,
 		...kling4Rates,
+		...secondRates,
 		...flux31TextRates,
 		"flux-3-klein": {
 			kind: "per-image-by-resolution",
@@ -1044,6 +1049,135 @@ describe("reviewed price forms", () => {
 		});
 	});
 
+	test.each([
+		["magi-2", "text-to-video", 4, 30, ["56", "70", "420"]],
+		["kling-3.0-turbo/standard", "text-to-video", 3, 15, ["51", "85", "255"]],
+		["kling-3.0-turbo/pro", "text-to-video", 3, 15, ["66", "110", "330"]],
+	] as const)(
+		"requested seconds for %s %s bind the sent duration alone",
+		async (model, operation, min, max, totals) => {
+			expect(priceFormFor(model, "text-to-image")).toBeUndefined();
+			for (const other of [
+				"reference-to-video",
+				"first-frame-to-video",
+				"first-and-last-frame-to-video",
+			] as const)
+				expect(priceFormFor(model, other)).toBeUndefined();
+			const key = { model, operation };
+			const rateKey = keyOf(key);
+			const row = videoQueueRows.find((r) => r.rateKey === rateKey);
+			if (!row) throw new Error(rateKey);
+			const { feed, basis } = await collect([pinnedEntry(model)], [key]);
+			expect<unknown>(decodeUnfamiliarRate(feed.rates[rateKey])).toEqual(secondRates[rateKey]);
+			expect(row.price).toEqual({ dims: [], seconds: "duration" });
+			const feeds = { poyo: feed, poyoBasis: basis };
+			for (const [i, duration] of [min, 5, max].entries()) {
+				for (const audio of model === "magi-2" ? [true, false] : [undefined]) {
+					const input = {
+						duration,
+						aspect_ratio: "16:9",
+						...(audio !== undefined
+							? { generate_audio: audio, resolution: "1080p" }
+							: { enable_safety_checker: false }),
+					};
+					expect(estimateDerivedPrice(feeds, row, input, clock())).toMatchObject({
+						status: "known",
+						perRequest: totals[i],
+					});
+				}
+			}
+			expect(estimateDerivedPrice(feeds, row, {}, clock()).status).toBe("unknown");
+			for (const duration of [null, "5", 0, min - 1, 5.5, max + 1])
+				expect(estimateDerivedPrice(feeds, row, { duration }, clock()).status).toBe("unknown");
+			const entry = pinnedEntry(model);
+			const field = model === "magi-2" ? "credits_per_second" : "credits_per_unit";
+			for (const changed of [
+				{ ...entry, input_schema: { ...entry.input_schema, title: "Changed" } },
+				drifted(model, (b) => {
+					b[field] = 23;
+				}),
+				drifted(model, (b) => {
+					b.formula = "duration * 23";
+					b[field] = 23;
+				}),
+				drifted(model, (b) => {
+					b.extra = null;
+				}),
+				drifted(model, (b) => {
+					delete b.input_credits;
+				}),
+				drifted(model, (b) => {
+					b.unit = "request";
+				}),
+			]) {
+				const drift = await collect([changed], [key]);
+				expect(drift.feed.rates[rateKey]).toBeUndefined();
+				expect(drift.basis.digests[rateKey]).toBeUndefined();
+			}
+		},
+	);
+
+	test("requested seconds reject an unbound, mismatched or unfamiliar rate", async () => {
+		const model = "magi-2";
+		const row = videoQueueRows.find((r) => r.rateKey === model);
+		if (!row) throw new Error(model);
+		const { feed, basis } = await collect(
+			[pinnedEntry(model)],
+			[{ model, operation: "text-to-video" }],
+		);
+		const feeds = { poyo: feed, poyoBasis: basis };
+		const input = { duration: 5 };
+		expect(estimateDerivedPrice(feeds, row, input, clock()).status).toBe("known");
+		for (const target of [
+			{ ...row, price: undefined },
+			{ ...row, price: { dims: [], seconds: "other" } },
+			{ ...row, price: { dims: [], seconds: "duration", references: [] } },
+			{ ...row, price: { dims: ["resolution"], seconds: "duration" } },
+			{ ...row, key: { ...row.key, model: "kling-3.0-turbo/pro" } },
+			{ ...row, rateKey: `${model}:reference-to-video` },
+			{ ...row, key: { ...row.key, operation: "text-to-image" as const } },
+			{ ...row, key: { ...row.key, operation: "reference-to-video" as const } },
+			{ ...row, key: { ...row.key, operation: "first-frame-to-video" as const } },
+			{ ...row, basis: "changed" },
+		])
+			expect(estimateDerivedPrice(feeds, target, input, clock()).status).toBe("unknown");
+		for (const wire of [
+			"image_urls",
+			"reference_image_urls",
+			"video_urls",
+			"reference_audio_urls",
+			"multi_prompt",
+		])
+			expect(
+				estimateDerivedPrice(feeds, row, { ...input, [wire]: ["unexpected"] }, clock()).status,
+			).toBe("unknown");
+		for (const rate of [
+			{ kind: "per-second", credits: "0" },
+			{ kind: "per-second", credits: "14", extra: "1" },
+			{ kind: "per-second", credits: { value: "14" } },
+			{ kind: "per-request", credits: "14" },
+			{ kind: "per-second-table", table: { "720p": "14" } },
+		]) {
+			const decoded = decodePoyoPricingFeed({ ...feed, rates: { ...feed.rates, [model]: rate } });
+			expect<unknown>(decoded?.rates[model]).toEqual(rate);
+			// A fixed rate could otherwise fall through to ordinary pricing on an unbound row.
+			if (rate.kind === "per-request")
+				expect(
+					estimateDerivedPrice(
+						{ ...feeds, poyo: decoded },
+						{ ...row, price: undefined },
+						input,
+						clock(),
+					).status,
+				).toBe("unknown");
+			expect(estimateDerivedPrice({ ...feeds, poyo: decoded }, row, input, clock()).status).toBe(
+				"unknown",
+			);
+		}
+		expect(estimateDerivedPrice({ poyo: feed }, row, input, clock()).status).toBe("unknown");
+		expect(estimateDerivedPrice(feeds, row, input, clock() + 30 * 86400000).status).toBe("unknown");
+	});
+
 	test("M7 quotes the layer cap with one input charge while the settlement rule matches", async () => {
 		const { key, rateKey } = poyoLayerRow;
 		const { feed, basis } = await collect([pinnedEntry(key.model)], [key]);
@@ -1071,15 +1205,15 @@ describe("reviewed price forms", () => {
 		expect(drift.basis.digests[rateKey]).toBeUndefined();
 	});
 
-	test("each of the 126 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 129 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(126);
-		expect(new Set(formKeys).size).toBe(126);
+		expect(formOperations).toHaveLength(129);
+		expect(new Set(formKeys).size).toBe(129);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1091,6 +1225,7 @@ describe("reviewed price forms", () => {
 			...klingSetRate,
 			...klingTextRates,
 			...kling4Rates,
+			...secondRates,
 			...flux31TextRates,
 			...g7cForms,
 			...g8Rates,
@@ -1141,8 +1276,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(160);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(157);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(163);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(160);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1488,8 +1623,8 @@ describe("reviewed price forms", () => {
 		}
 	});
 
-	test("each of the 21 queued operations left unpriced reports its named disposition", async () => {
-		expect(unknownForGood).toHaveLength(21);
+	test("each of the 18 queued operations left unpriced reports its named disposition", async () => {
+		expect(unknownForGood).toHaveLength(18);
 		const gaps = await gapsOf(entriesOf(unknownForGood), unknownForGood);
 		expect(gaps).toEqual(unknownForGood.map(namedGap));
 	});

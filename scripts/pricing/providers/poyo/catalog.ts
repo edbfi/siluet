@@ -479,9 +479,9 @@ export function formRate(
 			"Its price table would need more than three levels, which older builds reject.",
 		);
 	const projected = projectTable(prices, form.prices.steps);
-	if (form.prices.expected && !reviewed(prices, form.prices.expected))
+	if (form.prices.expected !== undefined && !reviewed(prices, form.prices.expected))
 		throw new ModelDrift("A reviewed billing value changed.");
-	if (form.kind === "per-request") {
+	if (form.kind === "per-request" || form.kind === "per-second") {
 		if (typeof projected !== "string") throw new ModelDrift(unfit);
 		return { kind: form.kind, credits: projected };
 	}
@@ -616,8 +616,13 @@ export function normalizeRates(
 		if (Object.hasOwn(rates, key)) continue;
 		const rate = rateFor(model, (row) => derivedRate(row, operation), undefined, key);
 		if (rate.kind === "unavailable") continue;
+		const digest = entryDigest(plain.get(model) as Record<string, unknown>);
+		if (rate.kind === "per-second" && priceFormFor(model, operation)?.basis !== digest) {
+			reportGap?.(key, "Its reviewed per-second billing or input schema changed.");
+			continue;
+		}
 		rates[key] = rate;
-		digests[key] = entryDigest(plain.get(model) as Record<string, unknown>);
+		digests[key] = digest;
 	}
 	return { rates, digests };
 }

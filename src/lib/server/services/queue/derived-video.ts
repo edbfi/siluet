@@ -31,7 +31,6 @@ import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
-import { isPoyoKling4 } from "../../providers/poyo/catalog/video/kling4";
 import {
 	type ReviewManualPins,
 	reviewManualProblem,
@@ -65,7 +64,7 @@ import {
 import { c2Contract } from "./c2-contract";
 import { toapisVideoJobContract, videoJobContract } from "./contract";
 import { videoPreview } from "./derived-video/preview";
-import type { DerivedVideoRequest } from "./derived-video/request";
+import { type DerivedVideoRequest, usesEstimateTerms } from "./derived-video/request";
 import { derivedVideoWording } from "./derived-video/review";
 import type { DerivedVideoWording } from "./derived-video/review/common";
 import {
@@ -149,7 +148,7 @@ export async function createDerivedVideoQueue(
 		// The evidence and feed reads can cross the quote deadline.
 		const quote = estimateDerivedPrice(pricing, row, input, now());
 		const requiresConsent = isPoyoHappyWan(row.key) || quote.status === "unknown";
-		const estimateTerms = isPoyoKling4(row.key) && quote.status === "known";
+		const estimateTerms = usesEstimateTerms(row.key) && quote.status === "known";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
 		const line = evidence.provider === "toapis" ? accessLine(evidence.access, row.key.model) : null;
 		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
@@ -264,7 +263,7 @@ export async function createDerivedVideoQueue(
 				requiresConsent,
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(row.d4),
-				// Kling’s estimate and Save share one checkbox. G11c transfer terms are separate.
+				// The estimate and Save share one checkbox. G11c transfer terms are separate.
 				...((bound.terms || estimateTerms) && { requiresTerms: true, acceptTerms: false }),
 				wording: bound,
 				blockers,
@@ -299,11 +298,11 @@ export async function createDerivedVideoQueue(
 		if (d4Blocked(row.d4, written.d4, provider, row.key)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
-		// Transfer terms need both acceptances. Kling’s estimate depends on the rechecked quote.
+		// Transfer terms need both acceptances. Estimate acceptance depends on the rechecked quote.
 		if (
 			written.terms
 				? live.acceptTerms !== true || !live.acceptUnknown
-				: live.acceptTerms !== undefined && (!isPoyoKling4(row.key) || live.acceptUnknown)
+				: live.acceptTerms !== undefined && (!usesEstimateTerms(row.key) || live.acceptUnknown)
 		)
 			return invalid;
 		const context = await access.current(provider);
@@ -334,7 +333,7 @@ export async function createDerivedVideoQueue(
 					(sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isPoyoHappyWan(live.key) ||
-						isPoyoKling4(live.key) ||
+						usesEstimateTerms(live.key) ||
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
 						isH3Frame(live.key) ||

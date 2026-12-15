@@ -262,6 +262,9 @@ test("MAGI-2 sends three public references in order once and reopens its saved c
 		const text = await (await reviewing).text();
 		for (const secret of secrets) expect(text).not.toContain(secret);
 		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review).toContainText(
+			"Siluet hasn’t verified the price estimate for MAGI-2 videos made with reference images yet.",
+		);
 		await expect(review.getByText("1080p · 3:4 · 3 reference images")).toBeVisible();
 		await expect(review.getByText("does not say whether order matters")).toBeVisible();
 		await expect(

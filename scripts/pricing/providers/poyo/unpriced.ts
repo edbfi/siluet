@@ -6,10 +6,17 @@ import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/qu
 
 export type Disposition = {
 	/**
-	 * Permanently unknown, question 7, unknown until Poyo.ai publishes a usable rate (G8b), or until
-	 * Siluet ships the rate kind its billing fits.
+	 * "until reviewed" means Poyo.ai lists a rate, but Siluet still needs to verify
+	 * the operation's own rate key and test its estimates, as for MAGI-2 references.
+	 * "until published" awaits usable provider pricing and "until its kind ships"
+	 * awaits support for the billing formula.
 	 */
-	readonly slice: "permanent" | "question 7" | "until published" | "until its kind ships";
+	readonly slice:
+		| "permanent"
+		| "question 7"
+		| "until published"
+		| "until its kind ships"
+		| "until reviewed";
 	readonly reason: string;
 };
 
@@ -19,12 +26,6 @@ type Entry = Disposition & {
 };
 
 const mai = ["mai-image-2.6", "mai-image-2.6-flash", "mai-image-2.7", "mai-image-2.7-flash"];
-
-const flatSecond: Disposition = {
-	slice: "until its kind ships",
-	reason:
-		"Poyo.ai's catalog bills it at one rate per second of video, with no resolution table for Siluet to read, so its price is unknown.",
-};
 
 export const unpriced: readonly Entry[] = [
 	{
@@ -82,16 +83,12 @@ export const unpriced: readonly Entry[] = [
 			"Its billing charges input image credits beside a per-second rate, and states no formula for how reference images add to it, so its price has no exact value.",
 	},
 	{
-		// MAGI-2: `parameterized`, "duration * credits_per_second" with `credits_per_second: 14`.
+		// The catalog charges the same 14 credits per second as text generation.
 		models: ["magi-2"],
-		operations: ["text-to-video", "reference-to-video"],
-		...flatSecond,
-	},
-	{
-		// Kling 3.0 Turbo: `dynamic`, "duration * 17" and "duration * 22" with `credits_per_unit`.
-		models: ["kling-3.0-turbo/standard", "kling-3.0-turbo/pro"],
-		operations: ["text-to-video"],
-		...flatSecond,
+		operations: ["reference-to-video"],
+		slice: "until reviewed",
+		reason:
+			"Siluet hasn’t verified the price estimate for MAGI-2 videos made with reference images yet.",
 	},
 	{
 		// `tiered` per image: the pinned catalog (ecfa180, sha256 75893a2f…) bills

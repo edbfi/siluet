@@ -8,6 +8,7 @@ import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
 import { toapisImageLinks } from "../../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../../shared/media-catalog/toapis-mini";
 import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
+import { isRequestedSecondKey } from "../../../../shared/pricing/requested-second";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import {
 	seedanceImageAudioSlots,
@@ -16,6 +17,11 @@ import {
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";
+
+/** Operations whose known estimate and Gallery Save limitations share a signed acceptance. */
+export function usesEstimateTerms(key: QueueKey) {
+	return isPoyoKling4(key) || isRequestedSecondKey(key);
+}
 
 /** A derived video Queue request: the draft exactly as submitted, at one request and no retry. */
 export type DerivedVideoRequest = {
@@ -165,7 +171,9 @@ export function parseDerivedVideoRequest(
 	if (
 		Object.hasOwn(value, "acceptTerms") &&
 		(action !== "submit" ||
-			(referenceKind !== "image-audio" && !isHappyWanKey(key) && !isPoyoKling4(operationKey)) ||
+			(referenceKind !== "image-audio" &&
+				!isHappyWanKey(key) &&
+				!usesEstimateTerms(operationKey)) ||
 			typeof value.acceptTerms !== "boolean")
 	)
 		return null;
