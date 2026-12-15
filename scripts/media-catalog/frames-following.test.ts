@@ -1,8 +1,6 @@
 // G8: the input-following frame rows queue with their records, each record's quote bound where it
 // stands, within each tier's shape bound. T5: the rows without a ratio.
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
 import {
 	followingRecord,
@@ -13,7 +11,7 @@ import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { deriveRows, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
 import { frameRecordBinds } from "./providers/poyo/frames";
-import { composerRow, queuePath, queueProjection } from "./queue";
+import { composerRow, queueProjection } from "./queue";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
 
@@ -163,7 +161,7 @@ describe("T5: the input-following rows without a ratio", () => {
 		expect(composerRow(kling as never).cells).toBeUndefined();
 	});
 
-	test("the five shipped single-value rows and the 25 text rows keep their projections and digests", () => {
+	test("text-to-video rows keep their fixed values and Kling 4.0 Flash keeps its single resolution", () => {
 		// No text-to-video or image row carries a fixed value from G8. Kling 3.0's Standard and Pro text
 		// rows, queued on their model page (2026-12-10), send the required `multi_shots` as `false`
 		// under their reviewed exclusion ("When false, use prompt string."), and so do Kling O3's,
@@ -184,24 +182,6 @@ describe("T5: the input-following rows without a ratio", () => {
 			({ key }) => key.model === "kling-4.0-flash" && key.operation === "text-to-video",
 		);
 		expect(kling?.fields.find(({ wire }) => wire === "resolution")?.values).toEqual(["720p"]);
-		// The image projection is unchanged by G8 (`ideogram-v4.6-edit` keeps its one-value enum).
-		// G16 T0 then moved its contract digests to the server's `image-contracts.json`, and T3
-		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
-		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
-		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
-		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) Wan 2.7's (S7) and the Kling series' (S9), then Seedream 5.0 Pro's model-page note, changed it on purpose.
-		// At 31c3c39 Recraft V4.1's three rows read both schemas for D4, then their spec's WebP, and
-		// the rows ship their `expected` type for Review. Writing each row as an array of its columns
-		// changed the bytes but not the rows (`2d1ce86a…` before). Nano Banana 3's text and edit rows
-		// then queued on its docs page, its 8K held (`ffaedbe8…` before), and refused a transparent
-		// JPEG (`1207fa6f…` before). The c7d4ccd re-pin moves only its revision and date
-		// (`10d0ca07…` before).
-		// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
-		// ecfa180 updates the file’s revision and date; image rows and contract digests stand.
-		// G6 adds the preferred palette and background to the three Recraft raster rows.
-		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"a378d86feb9e4b11751c93db3e2889186f11a23608a1dbd55352b26492426604",
-		);
 	});
 });
 

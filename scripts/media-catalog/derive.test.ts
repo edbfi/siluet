@@ -527,6 +527,31 @@ test("derivation reproduces the committed rows byte for byte, canonical and unde
 });
 
 const documented = ledger.providers.poyo.rows.filter((row) => row.contract === "documented");
+test.each(["flux-dev", "flux-schnell"])(
+	"%s sizes require the pinned manual and its exact statements",
+	(model) => {
+		const url = `https://docs.poyo.ai/api-manual/image-series/${model}.md`;
+		const page = pinned.pages?.[url];
+		const row = documented.find((candidate) => candidate.ids.includes(model));
+		const entry = catalogSource.entries.find(
+			(candidate) => candidate.model_id === model,
+		) as unknown as CatalogEntry;
+		const text = page?.constraints?.[model]?.size;
+		if (!page || !row || !entry || !text) throw new Error(model);
+		for (const change of [
+			{ sha256: "drift" },
+			{ constraints: { [model]: { size: text.replace("1:1 HD", "1:1") } } },
+			...(model === "flux-dev"
+				? [{ constraints: { [model]: { size: text.replace("is ignored", "applies") } } }]
+				: []),
+		]) {
+			const pages = { ...pinned.pages, [url]: { ...page, ...change } };
+			expect(() => deriveRow(row, model, entry, { ...pinned, pages })).toThrow(
+				"quotes page text its pinned review lacks",
+			);
+		}
+	},
+);
 
 test("each documented Poyo.ai ID has one row whose D4 state is the ledger's", () => {
 	expect(rows.map(({ model }) => model).sort()).toEqual(
@@ -786,7 +811,7 @@ test("derived rows record constructs, contradictions and unknowns, and nothing q
 		api: { minimum: 1, maximum: 6 },
 	});
 	expect(option("flux-3-klein", "size")?.kind).toBe("rule");
-	expect(option("flux-dev", "size")?.gap).toEqual({ state: "pending", reason: "uses oneOf" });
+	expect(option("wan-2.7-image", "size")?.gap).toEqual({ state: "pending", reason: "uses oneOf" });
 	// G6's rules type mai-image-2.7's patterned size and minimax-h3-image's prose size.
 	expect(option("mai-image-2.7", "size")?.kind).toBe("rule");
 	expect(option("minimax-h3-image", "size")?.kind).toBe("rule");

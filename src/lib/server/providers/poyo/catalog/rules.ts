@@ -1,5 +1,6 @@
 import type { ReviewedRule } from "../../../../shared/media-catalog/schema";
 import { flareImageRules } from "./image/flare";
+import { flux1Rules } from "./image/flux-1";
 import { fluxKleinRules } from "./image/flux-klein";
 import { gptImage2Rules } from "./image/gpt-image-2";
 import { ideogramImageRules } from "./image/ideogram";
@@ -39,6 +40,7 @@ const named = (rule: ReviewedRule): ReviewedRule =>
 const imageRules: readonly ReviewedRule[] = [
 	...translationRules,
 	...recraftRules,
+	...flux1Rules,
 	...fluxKleinRules,
 	...seedreamRules,
 	...gptImage2Rules,

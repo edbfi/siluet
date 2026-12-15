@@ -87,6 +87,11 @@
 			"accessed": "2026-12-11",
 			"silent": {
 				"flux-dev": ["prompt"]
+			},
+			"constraints": {
+				"flux-dev": {
+					"size": "Supported size values are `1:1`, `1:1 HD`, `4:3`, `3:4`, `16:9`, and `9:16`; `1:1 HD` is the high-definition square option. Custom `WIDTHxHEIGHT` values such as `1024x1536` are also supported. For image-to-image tasks, the source image guides the output and `input.size` is ignored."
+				}
 			}
 		},
 		{
@@ -115,6 +120,11 @@
 			"accessed": "2026-12-11",
 			"silent": {
 				"flux-schnell": ["prompt"]
+			},
+			"constraints": {
+				"flux-schnell": {
+					"size": "Supported size values are `1:1`, `1:1 HD`, `4:3`, `3:4`, `16:9`, and `9:16`; `1:1 HD` is the high-definition square option. Custom `WIDTHxHEIGHT` values such as `1024x1536` are also supported."
+				}
 			}
 		},
 		{

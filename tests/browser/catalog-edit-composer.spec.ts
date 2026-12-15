@@ -98,6 +98,7 @@ test("an edit-only row queues its edit, and a one-reference row keeps one slot t
 
 		// flux-dev's edit takes exactly one reference: filling it adds no slot.
 		await model.selectOption("poyo:flux-dev");
+		await expect(page.getByLabel("Size", { exact: true })).toHaveCount(0);
 		const operation = page.getByLabel("Operation", { exact: true });
 		await expect(operation).toHaveValue("reference-image-edit");
 		await expect(references(page)).toContainText("This model takes exactly 1 reference.");

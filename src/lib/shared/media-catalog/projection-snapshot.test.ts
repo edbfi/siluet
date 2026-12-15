@@ -97,9 +97,10 @@ test("the image queue rows keep today's values and property order", () => {
 	// The c7d4ccd re-pin moves the revision and date alone (`75b25cff…` before; the order stands).
 	// ecfa180 moves only the revision and date. G5 adds image translation, preserving prior rows.
 	// G6 adds the preferred palette and background to the three Recraft raster rows.
+	// FLUX.1 Dev and Schnell add six size presets on text requests only.
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"a365ebf7b0c370d88981326f550f1abafbbca4b2bf6eb6e92b705889b3480fa3",
+		"4137d06a19947c1cb26f077a41fa7daf7079882024fdd41cc6a19af1a68e0213",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -110,7 +111,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
 	// Banana 3's two rows (`f88a284d…` before) and their transparent-JPEG combination (`139778fc…`
 	// before).
-	expect(order(queueRows)).toBe("41eff4056a304b83533f3ff73e74b8b95d9f6dc28587952db1e5801532b2df3b");
+	expect(order(queueRows)).toBe("0b4ddcf623046129ef44a0944ed708f5c0562867aeb7de2f23095ce4258434c0");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

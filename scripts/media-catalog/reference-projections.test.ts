@@ -98,11 +98,12 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
 	// ecfa180 updates the file’s revision and date; image rows and contract digests stand.
 	// G6 adds the preferred palette and background to the three Recraft raster rows.
+	// FLUX.1 Dev and Schnell add six size presets on text requests only.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"a378d86feb9e4b11751c93db3e2889186f11a23608a1dbd55352b26492426604",
+		"0d52eb113d78ac728618d5988dbe618192e26f6cb790656b4c4e83fbc9cd43c9",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"3c6ee89dd5708e990e679125cdfe2c3b7c29280c39dbe9dde9edcc6177549076",
+		"0f0b164e3dec7e04186a35f8a93b84645c4a9d0adf6a9fe811570c505d63002b",
 	);
 });
 

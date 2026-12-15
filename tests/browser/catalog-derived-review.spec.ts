@@ -109,6 +109,7 @@ test("a Queue-eligible derived row composes from its row and Review states what 
 			model: "flux-dev",
 			input: {
 				prompt: "A paper crane on a windowsill",
+				size: "1:1",
 				output_format: "png",
 				n: 1,
 				enable_safety_checker: false,
@@ -155,6 +156,7 @@ test("a Queue-eligible derived row composes from its row and Review states what 
 				model: "flux-schnell",
 				input: {
 					prompt: "A paper crane on a windowsill",
+					size: "1:1",
 					output_format: "png",
 					n: 1,
 					enable_safety_checker: false,

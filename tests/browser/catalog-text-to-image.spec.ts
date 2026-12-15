@@ -196,6 +196,17 @@ test("flux-dev queues once after its disclosure, access note and unknown-price c
 		prompt,
 		async () => {
 			const review = page.getByRole("region", { name: "Review request" });
+			const size = page.getByLabel("Size", { exact: true });
+			await expect(size).toHaveValue("1:1");
+			await expect(size.locator("option")).toHaveText([
+				"1:1",
+				"1:1 HD",
+				"4:3",
+				"3:4",
+				"16:9",
+				"9:16",
+			]);
+			await size.selectOption("1:1 HD");
 			// Open-absent: Review binds the disclosure and says nothing about a declared field.
 			await expect(review.getByRole("list", { name: "Provider disclosure" })).toHaveText(
 				d4Disclosure("poyo"),
@@ -210,7 +221,7 @@ test("flux-dev queues once after its disclosure, access note and unknown-price c
 	);
 	expect(body).toEqual({
 		model: "flux-dev",
-		input: { prompt, output_format: "png", n: 1, enable_safety_checker: false },
+		input: { prompt, size: "1:1 HD", output_format: "png", n: 1, enable_safety_checker: false },
 	});
 });
 
