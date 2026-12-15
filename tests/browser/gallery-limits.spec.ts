@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import {
 	type Response as BrowserResponse,
 	expect,
@@ -26,10 +26,10 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { recordBrowserMemory } from "./browser-memory";
 import { startStudio } from "./built-studio";
-import { claimOwner, ownerRequest, signedInPage } from "./owner-session";
+import { exportImage, mixedGallery } from "./mixed-gallery";
+import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { savedClip } from "./saved-clip";
-import { loadSavedVideo, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { peakEnv, readPeak } from "./text-frame-studio";
 
@@ -56,15 +56,6 @@ const bytesOf = async (fixture: GalleryFixture) => new Uint8Array(await readFile
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 /** What a download is checked by: its SHA-256 and length, against the fixture's. */
 const identity = (bytes: Uint8Array) => ({ sha256: digest(bytes), size: bytes.length });
-async function fileIdentity(path: string) {
-	const hash = createHash("sha256");
-	let size = 0;
-	for await (const chunk of Bun.file(path).stream()) {
-		hash.update(chunk);
-		size += chunk.length;
-	}
-	return { sha256: hash.digest("hex"), size };
-}
 const expected = (fixture: GalleryFixture) => ({ sha256: fixture.sha256, size: fixture.size });
 
 /** One job's image: its bytes and type, and for a paced body the milliseconds per MiB. */
@@ -242,19 +233,6 @@ async function library(page: Page, origin: string, jobId: string, text: string, 
 async function download(page: Page, link: Locator) {
 	const [file] = await Promise.all([page.waitForEvent("download"), link.press("Enter")]);
 	return identity(await readFile(await file.path()));
-}
-
-async function exportImage(page: Page, dir: string, jobId: string) {
-	const response = page.waitForResponse(
-		(r) => new URL(r.url()).pathname === `/gallery/${jobId}/export`,
-	);
-	await page.getByRole("button", { name: "Export on this machine" }).click();
-	const result = await response;
-	expect(result.status()).toBe(200);
-	const { path } = await result.json();
-	expect(path.startsWith(`${dir}/exports/siluet-image-${jobId.slice(0, 8)}-`)).toBe(true);
-	await expect(page.getByText(`Exported to ${path}`, { exact: true })).toBeVisible();
-	return fileIdentity(path);
 }
 
 /** Restart the Studio with the provider stopped, so only Siluet's own data remains. */
@@ -564,15 +542,26 @@ async function holdDownloads(page: Page, origin: string, count: number) {
 	// End any lazy reads from Jobs before observing requests on the grid.
 	await page.goto("about:blank");
 	const held: { path: string; release: () => void }[] = [];
-	await page.route(
-		(url) => url.pathname.endsWith("/media"),
-		async (route) => {
-			const { promise, resolve } = Promise.withResolvers<void>();
-			held.push({ path: new URL(route.request().url()).pathname, release: resolve });
-			await promise;
-			return route.fallback();
-		},
-	);
+	// WebKit can deliver a service-worker-controlled page's fetch without
+	// Playwright routing it. Hold the call before sending the unchanged request.
+	await page.exposeFunction("holdGalleryRead", (path: string) => {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		held.push({ path, release: resolve });
+		return promise;
+	});
+	await page.addInitScript(() => {
+		const tab: Window = window;
+		const send = tab.fetch.bind(tab);
+		const { holdGalleryRead } = tab as Window & {
+			holdGalleryRead(path: string): Promise<void>;
+		};
+		tab.fetch = async (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : input, location.href);
+			if (url.origin === location.origin && url.pathname.endsWith("/media"))
+				await holdGalleryRead(url.pathname);
+			return send(input, init);
+		};
+	});
 	await page.goto(`${origin}/gallery`);
 	await expect(page.locator("[data-read-cap]")).toHaveAttribute("data-read-cap", String(594 * MiB));
 	await expect(
@@ -778,70 +767,6 @@ test("on Kling's 8K profile, a PNG over 8192², up to 1.25 ×, and a JPEG over 2
 	}
 });
 
-/** Pause a real 257 MiB response after the first chunk, through the WebP encode and decode. */
-async function mixedRead(page: Page, id: string, dir: string, releaseSave: () => void) {
-	const session = await signedInPage(page, "resume", "/owner/resume", {}, "key");
-	expect(session.status).toBe(200);
-	const paused = await page.evaluateHandle(
-		async ({ id, bearer }) => {
-			const headers = { authorization: `Bearer ${bearer}` };
-			const original = await fetch(`/gallery/${id}/media`, { headers });
-			const reader = original.body?.getReader();
-			if (!original.ok || !reader) throw new Error("Missing original");
-			const first = await reader.read();
-			if (first.done) throw new Error("Empty original");
-			const preview = await fetch(`/gallery/${id}/thumbnail`, { headers });
-			const tile = await preview.blob();
-			const bitmap = await createImageBitmap(tile);
-			const dimensions = [bitmap.width, bitmap.height];
-			bitmap.close();
-			const started = performance.now();
-			const exporting = fetch(`/gallery/${id}/export`, { method: "POST", headers }).then(
-				async (copy) => {
-					if (!copy.ok) throw new Error("Missing export");
-					const { path } = await copy.json();
-					return { path, exportMs: Math.round(performance.now() - started) };
-				},
-			);
-			return {
-				reader,
-				exporting,
-				first: first.value,
-				tileBytes: tile.size,
-				type: tile.type,
-				dimensions,
-			};
-		},
-		{ id, bearer: session.body.bearer },
-	);
-	// Release Save only after the export has actually started copying the original.
-	const folder = `${dir}/exports`;
-	await expect
-		.poll(
-			async () => {
-				const part = (await readdir(folder).catch(() => [])).find((name) => name.endsWith(".part"));
-				return part ? Bun.file(`${folder}/${part}`).size : 0;
-			},
-			{ intervals: [10], timeout: 5000 },
-		)
-		.toBeGreaterThan(0);
-	releaseSave();
-	return paused.evaluate(async ({ reader, first, exporting, ...tile }) => {
-		const chunks = [first];
-		for (;;) {
-			const next = await reader.read();
-			if (next.done) break;
-			chunks.push(next.value);
-		}
-		return {
-			...(await exporting),
-			readAtPreview: first.byteLength,
-			originalBytes: new Blob(chunks).size,
-			...tile,
-		};
-	});
-}
-
 test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8K download waits for the first link", async ({
 	page,
 	browserName,
@@ -876,56 +801,15 @@ test("on /gallery, a held 80 MiB download never blocks an 8K one, and a second 8
 		});
 		jobs.push(await queueKling8K(page, origin));
 		await expect.poll(() => saveBytesSent, { timeout: 60_000 }).toBe(256 * MiB);
-		await page.goto(`${origin}/gallery`);
-		await expect(page.locator(`a[href="/gallery/${jobs[0]}"] img`)).toHaveAttribute(
-			"src",
-			/^blob:/,
+		const { detail, decoding, exportAtVerify, ...overlap } = await mixedGallery(
+			page,
+			dir,
+			origin,
+			clip,
+			jobs[0],
+			png67,
+			releaseSave,
 		);
-		const detail = await page.context().newPage();
-		await detail.goto(origin + clip);
-		await expect(detail.getByRole("button", { name: "Load video" })).toBeVisible();
-
-		// Start playback while the export is copying and Save is verifying. Keep the
-		// poster upload behind the first sharp operation so only Save can trip the probe.
-		const probe = `${dir}/copy-at-verify`;
-		const endpoint = `${origin}${clip}/poster`;
-		let posterStatus: number | undefined;
-		detail.on("response", (response) => {
-			if (response.url() === endpoint) posterStatus = response.status();
-		});
-		await detail.route(endpoint, async (route) => {
-			await expect.poll(() => Bun.file(probe).exists(), { timeout: 15_000 }).toBe(true);
-			await route.continue();
-		});
-		const [{ path, ...overlap }, decoding] = await Promise.all([
-			mixedRead(page, jobs[0], dir, releaseSave.resolve),
-			releaseSave.promise.then(async () => {
-				const player = await loadSavedVideo(detail);
-				await expect(player).toHaveAttribute("src", `${clip}/playback`);
-				if (!(await playsH264(player))) {
-					await expect(
-						detail.getByText("This browser can't play this video.", { exact: false }),
-					).toBeVisible();
-					return false;
-				}
-				await player.evaluate(async (video: HTMLVideoElement) => {
-					video.muted = true;
-					await video.play();
-				});
-				await expect.poll(() => posterStatus, { timeout: 15_000 }).toBe(204);
-				return true;
-			}),
-		]);
-		expect(await fileIdentity(path)).toEqual(expected(png67));
-		const exportAtVerify = Number(await readFile(probe, "utf8"));
-		expect(exportAtVerify).toBeGreaterThan(0);
-		expect(exportAtVerify).toBeLessThan(png67.size);
-		expect(overlap.readAtPreview).toBeGreaterThan(0);
-		expect(overlap.readAtPreview).toBeLessThan(png67.size);
-		expect(overlap.originalBytes).toBe(png67.size);
-		expect(overlap.tileBytes).toBeLessThanOrEqual(256 * 1024);
-		expect(overlap.type).toBe("image/webp");
-		expect(overlap.dimensions).toEqual([640, 480]);
 		await library(page, origin, jobs[1], "Saved", 120_000);
 		const browserPeaksMiB = browserName === "webkit" ? null : await recordBrowserMemory();
 		if (browserPeaksMiB) expect(browserPeaksMiB.length).toBeGreaterThan(0);

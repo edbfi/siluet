@@ -11,6 +11,7 @@ export const providerFixtureAccount = "fixture-poyo-account@example.test";
 
 export function startProviderFixtures(
 	jobResponse?: (request: Request, path: string) => Response | Promise<Response | null> | null,
+	idleTimeout?: number,
 ) {
 	const requests: { path: string; method: string; key: string | null }[] = [];
 	const slowStarted = Promise.withResolvers<void>();
@@ -18,6 +19,7 @@ export function startProviderFixtures(
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
+		...(idleTimeout && { idleTimeout }),
 		async fetch(request) {
 			const { pathname: path } = new URL(request.url);
 			const authorization = request.headers.get("authorization");

@@ -19,11 +19,15 @@ bun tests/browser/prepare-capture-fixture-build.ts "$SILUET_CAPTURE_FIXTURE_BUIL
 # 512 MiB transfers and their restart/export measurements isolated from other tests.
 projects=()
 for browser in "$@"; do projects+=("--project=$browser"); done
-SILUET_WEBKIT=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$scratch/report.json" \
-  bun run --bun test:browser tests/browser/gallery-{capture,set-capture,layer-capture}.spec.ts \
-    "${projects[@]}" --workers=1 --forbid-only --reporter=list,json --output=test-results/gallery-capture
-bun -e '
-  const { stats } = await Bun.file(Bun.argv[1]).json();
-  // Seedream Review, one resource trial, one ordered set and two positioned-layer cases per engine.
-  if (stats.skipped || stats.expected < 5 * Number(Bun.argv[2])) throw new Error("Missing Gallery capture journeys.");
-' "$scratch/report.json" "$#"
+# Each measurement gets a fresh worker and browser, including on macOS WebKit.
+journeys() {
+  local group="$1"
+  shift
+  SILUET_WEBKIT=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$scratch/$group.json" \
+    bun run --bun test:browser "$@" "${projects[@]}" --workers=1 --forbid-only \
+      --reporter=list,json --output="test-results/gallery-$group"
+}
+journeys capture tests/browser/gallery-{capture,set-capture,layer-capture}.spec.ts
+journeys ordinary tests/browser/gallery-seedream.spec.ts --grep 'on ordinary Save$'
+journeys guarded tests/browser/gallery-seedream.spec.ts --grep 'under guarded capture$'
+bun scripts/ci/gallery-results.ts "$scratch" "$@"
