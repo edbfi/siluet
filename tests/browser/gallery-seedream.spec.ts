@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { report } from "../../scripts/gallery/measure-video-save";
+import { checkSeedreamMemory } from "../../scripts/gallery/seedream-memory";
 import { rssUnit, runner } from "../../scripts/gallery/text-frame-measurement";
 import { g13bBounds, galleryBoundsDirectory } from "../fixtures/gallery-bounds";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -202,8 +203,6 @@ for (const guarded of [false, true]) {
 				await studio.stop();
 				studio = undefined;
 				const serverPeakBytes = await readPeak(directory, unit);
-				expect(Number.isSafeInteger(serverPeakBytes)).toBe(true);
-				expect(serverPeakBytes).toBeGreaterThan(0);
 				await rm(peakPath(directory));
 				await provider.checkClaims(directory, ids);
 				const restart = performance.now();
@@ -227,8 +226,6 @@ for (const guarded of [false, true]) {
 				studio = undefined;
 				const offlineMs = Math.round(performance.now() - restart);
 				const offlinePeakBytes = await readPeak(directory, unit);
-				expect(Number.isSafeInteger(offlinePeakBytes)).toBe(true);
-				expect(offlinePeakBytes).toBeGreaterThan(0);
 				expect(provider.requests).toHaveLength(requests);
 				expect(outbound).toEqual([]);
 				const commit = (await Bun.$`git rev-parse HEAD`.text()).trim();
@@ -261,6 +258,7 @@ for (const guarded of [false, true]) {
 					browserRSS,
 				};
 				await report(`seedream-mixed ${JSON.stringify(measurements)}`);
+				checkSeedreamMemory(guarded ? "guarded" : "ordinary", measurements);
 			} finally {
 				await provider.stop();
 				await studio?.stop();

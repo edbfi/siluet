@@ -53,6 +53,17 @@ Run the [development checks](../README.md#development) and [D8 qualification](de
 3. Exercise oversized stills, unfamiliar codecs, damaged media, mixed sets and incomplete layers. Check exact bytes, independent status, safe names, no inline unverified media and no false verified claim.
 4. Check range seeks, browser playback refusal, native and fallback export, new tabs, abort, sign-out, another loopback port and removal during reads. Verify no private links, bytes or credentials leak into URLs, logs or persistent browser caches.
 
+### Seedream memory budgets
+
+Use [Linux Qualification 49432497777](https://github.com/edbfi/siluet/actions/runs/49432497777) on [#350](https://github.com/edbfi/siluet/pull/350) head `128760ccf05f74c4e568709fc0e02004529bb092` as the baseline for the two [mixed journeys](../tests/browser/gallery-seedream.spec.ts). Keep the eight readings, fixture identities and runner versions with the tests. For each column and workload, take the highest exact byte reading across both Linux architectures and all required engines. Apply the [Gallery budget rule](decisions.md#gallery-image-limits-g13) of 1.5 times that peak, rounded up to 32 MiB. Verify the ceilings from the readings.
+
+| PNG transfers | Mixed server MiB | Offline server MiB | Linux browser sum MiB |
+| --- | ---: | ---: | ---: |
+| Ordinary, 80 + 80 MiB | 1504 | 960 | 3968 |
+| Guarded, 80 + 512 MiB | 1344 | 608 | 3424 |
+
+Keep the [per-engine checks](../scripts/ci/gallery-results.ts). Fail each journey on a missing or invalid required reading or a peak above its own ceiling. Record measured values even on an overrun. At release, apply both Linux-derived server ceilings on Apple Silicon. Keep browser sampling Linux-only. The 100 ms samples can miss brief peaks and count shared pages more than once. Keep the two workloads distinct. These ceilings cover the mixed journeys alone. They grant no admission and leave the other budgets, stress tests and release checks in force.
+
 ### First Seedream measurement
 
 Use the [guarded build](../tests/browser/prepare-capture-fixture-build.ts) and an ordinary control at the same commit, in fresh server and browser processes. Production, limits and coverage stay unchanged. Use offline providers throughout.
