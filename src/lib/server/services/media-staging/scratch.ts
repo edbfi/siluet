@@ -1,6 +1,10 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { isRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import {
+	isRuntimeInstallation,
+	type RuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 import { reserveDisk, ScratchFull } from "./disk-space";
 
 export { ScratchFull, scratchFullMessage } from "./disk-space";
@@ -47,7 +51,11 @@ export function scratchRemovals(
 	};
 }
 
-function scratchBudget(bytes: number, claim: (size: number) => ReturnType<typeof reserveDisk>) {
+function scratchBudget(
+	bytes: number,
+	claim: (size: number) => ReturnType<typeof reserveDisk>,
+	removed: () => void,
+) {
 	let used = 0;
 	function reserve(upperBound: number): ScratchReservation {
 		if (!Number.isSafeInteger(upperBound) || upperBound < 1) throw new RangeError("Invalid size.");
@@ -55,6 +63,7 @@ function scratchBudget(bytes: number, claim: (size: number) => ReturnType<typeof
 		const disk = claim(upperBound);
 		used += upperBound;
 		let held = upperBound;
+		let committed = false;
 		return {
 			commit(actual) {
 				if (!Number.isSafeInteger(actual) || actual < 0 || actual > held)
@@ -63,9 +72,13 @@ function scratchBudget(bytes: number, claim: (size: number) => ReturnType<typeof
 				disk.release();
 				used -= held - actual;
 				held = actual;
+				committed = true;
 			},
 			release() {
-				disk.release();
+				if (!held) return;
+				// Once committed, only removal frees space for an export's waiting writers.
+				if (committed) removed();
+				else disk.release();
 				used -= held;
 				held = 0;
 			},
@@ -98,8 +111,11 @@ export function createScratchPool(
 ) {
 	const root = join(installation.directory, "scratch");
 	const claim = (size: number) => reserveDisk(installation, root, size, { readFreeBytes });
-	const buffered = scratchBudget(bytes, claim);
-	const streamed = scratchBudget(streamedBytes, claim);
+	const removed = () => {
+		if (isRuntimeInstallation(installation)) runtimeEntry(installation).onDiskRelease?.();
+	};
+	const buffered = scratchBudget(bytes, claim, removed);
+	const streamed = scratchBudget(streamedBytes, claim, removed);
 	let reclaimed = false;
 	async function directoryFor(kind: string) {
 		if (!reclaimed) throw new Error("Reclaim scratch before use.");

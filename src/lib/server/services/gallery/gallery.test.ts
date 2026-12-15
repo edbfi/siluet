@@ -19,6 +19,7 @@ import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { standardProfile } from "../../../shared/gallery/limits";
 import { providerStore } from "../../db/provider-store";
 import {
 	openRuntimeInstallation,
@@ -26,6 +27,7 @@ import {
 	runtimeEntry,
 } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
+import { freeSpaceFloor, reserveDisk } from "../media-staging/disk-space";
 import { createScratchPool, ScratchFull } from "../media-staging/scratch";
 import { videoByteLimit } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
@@ -639,8 +641,10 @@ test("aborting or removing during a bounded export never commits a partial copy"
 		else await gallery.remove(jobId);
 	});
 	await expect(gallery.exportOriginal(jobId, abort.signal)).rejects.toThrow();
+	expect(runtimeEntry(installation).pendingDisk).toBe(0n);
 	expect(await readdir(root)).toEqual([]);
 	expect(await gallery.exportOriginal(jobId, live())).toBeNull();
+	expect(runtimeEntry(installation).pendingDisk).toBe(0n);
 	expect(await readdir(root)).toEqual([]);
 });
 
@@ -977,4 +981,58 @@ test("shutdown drains the export before reopening the installation", async () =>
 	await closing;
 	expect(await stopped).toBe(true);
 	expect(await readdir(join(directory, "exports"))).toEqual([]);
+});
+
+test("export counts legacy images and video alongside physical capture and both upload pools", async () => {
+	await publishImage(await claim());
+	const entry = runtimeEntry(installation);
+	const capture = await claim("capture");
+	const legacy = await claim("legacy");
+	if (!capture || !legacy) throw new Error("Missing claims");
+	entry.captureWriters.add(capture);
+	const allowance = standardProfile.bytes;
+	await installation.use((db) =>
+		db.run(sql`INSERT INTO gallery_staging(job_id,attempt,bytes)
+		VALUES ('legacy',${legacy},${allowance}),('capture',${capture},${allowance}),(${jobId},NULL,20)`),
+	);
+	const pool = createScratchPool(installation);
+	await pool.reclaim();
+	const av = (await pool.streamed()).reserve(2);
+	const buffered = (await pool.scope("image")).reserve(3);
+	using known = reserveDisk(installation, directory, 7);
+	using unknown = reserveDisk(installation, directory, 20, { initial: 0 });
+	unknown.grow(5);
+	const exact = {
+		...disk.statfsSync(directory, { bigint: true }),
+		bsize: 1n,
+		bavail: freeSpaceFloor + BigInt(videoByteLimit + allowance + referencePng.length + 17),
+	};
+	using space = spyOn(disk, "statfsSync").mockReturnValue({ ...exact, bavail: exact.bavail - 1n });
+	try {
+		expect((await requestExport()).status).toBe(507);
+		expect(await readdir(join(directory, "exports"))).toEqual([]);
+		expect(entry.pendingDisk).toBe(17n);
+		space.mockReturnValue(exact);
+		const openFile = fs.open;
+		using _open = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+			if (String(path).endsWith(".part") && args[0] === "wx") {
+				expect(entry.pendingDisk).toBe(exact.bavail - freeSpaceFloor);
+				expect(() => unknown.grow(6)).toThrow(ScratchFull);
+				space.mockReturnValue({ ...exact, bavail: exact.bavail - 3n });
+				unknown.written(3);
+				expect(() => unknown.grow(6)).toThrow(ScratchFull);
+				buffered.release();
+				unknown.grow(8);
+			}
+			return openFile(path, ...args);
+		});
+		expect((await requestExport()).status).toBe(200);
+		expect(entry.pendingDisk).toBe(14n);
+	} finally {
+		av.release();
+		buffered.release();
+		known.release();
+		unknown.release();
+	}
+	expect(entry.pendingDisk).toBe(0n);
 });

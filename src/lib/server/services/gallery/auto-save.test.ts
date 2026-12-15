@@ -27,12 +27,16 @@ import {
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createJobTracking } from "../jobs/tracking";
+import { freeSpaceFloor, reserveDisk } from "../media-staging/disk-space";
+import { createScratchPool, ScratchFull } from "../media-staging/scratch";
 import { videoJobContract } from "../queue/contract";
 import { downloadVideo } from "../video-media/download";
+import { videoByteLimit } from "../video-media/limits";
 import { createAutoSave } from "./auto-save";
 import { downloadImage, type Transport } from "./download";
 import { createGallery } from "./gallery";
 import { originalStorage } from "./original-storage";
+import { pausedExport } from "./paused-export.fixture";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
 import { verifyImage } from "./verify-image";
@@ -2397,3 +2401,210 @@ test.each(["shutdown", "remove"])(
 		}
 	},
 );
+
+const exportBytes = BigInt(videoByteLimit + referencePng.length);
+
+function exportSource() {
+	if (!runtime) throw new Error("Missing runtime");
+	return runtime.gallery.exportOriginal("source", new AbortController().signal);
+}
+
+test("a late image waits one byte short, then saves during export when a scratch claim releases", async () => {
+	runtime = open();
+	await runtime.start();
+	await complete("source");
+	const entry = runtimeEntry(installation);
+	const pool = createScratchPool(installation);
+	await pool.reclaim();
+	const av = await pool.streamed();
+	const image = await pool.scope("image");
+	const exact = freeSpaceFloor + exportBytes + BigInt(standardProfile.bytes) + 9n;
+	using _space = spyOn(disk, "statfsSync").mockReturnValue({
+		...disk.statfsSync(directory, { bigint: true }),
+		bsize: 1n,
+		bavail: exact,
+	});
+	const streamed = av.reserve(1);
+	const buffered = image.reserve(2);
+	using physical = reserveDisk(installation, directory, 7);
+	try {
+		await pausedExport(exportSource, async () => {
+			await complete("late");
+			expect(transfers).toEqual(["source"]);
+			expect(await job("late")).toMatchObject({ save_attempt: null, save_tries: 0, save_due: now });
+			expect(entry.pendingDisk).toBe(exportBytes + 10n);
+			media = () => {
+				expect(entry.pendingDisk).toBe(exact - freeSpaceFloor);
+				return new Response(referencePng);
+			};
+			streamed.release();
+			await runtime?.autoSave.idle();
+			expect((await summary("late"))?.library).toBe("saved");
+			expect(entry.pendingDisk).toBe(exportBytes + 9n);
+		});
+	} finally {
+		streamed.release();
+		buffered.release();
+		physical.release();
+	}
+	expect(entry.pendingDisk).toBe(0n);
+	expect(posts).toBe(0);
+});
+
+test("removing a committed upload wakes a waiting Save during export", async () => {
+	runtime = open();
+	await runtime.start();
+	await complete("source");
+	const pool = createScratchPool(installation);
+	await pool.reclaim();
+	const scope = await pool.streamed();
+	const stage = scope.reserve(1);
+	const file = join(scope.directory, "staged");
+	await writeFile(file, "x");
+	stage.commit(1);
+	const exact = {
+		...disk.statfsSync(directory, { bigint: true }),
+		bsize: 1n,
+		bavail: freeSpaceFloor + exportBytes + BigInt(standardProfile.bytes),
+	};
+	using space = spyOn(disk, "statfsSync").mockReturnValue({ ...exact, bavail: exact.bavail - 1n });
+	await pausedExport(exportSource, async () => {
+		await complete("late");
+		expect(await job("late")).toMatchObject({ save_attempt: null, save_tries: 0 });
+		await rm(file);
+		space.mockReturnValue(exact);
+		stage.release();
+		await runtime?.autoSave.idle();
+		expect((await summary("late"))?.library).toBe("saved");
+	});
+});
+
+test("back-to-back videos recheck the one allowance during export and resume on release", async () => {
+	runtime = open();
+	await runtime.start();
+	await complete("source");
+	const exact = {
+		...disk.statfsSync(directory, { bigint: true }),
+		bsize: 1n,
+		bavail: freeSpaceFloor + exportBytes,
+	};
+	using space = spyOn(disk, "statfsSync").mockReturnValue(exact);
+	await pausedExport(exportSource, async () => {
+		await complete("video-one");
+		expect((await summary("video-one"))?.library).toBe("saved");
+		space.mockReturnValue({ ...exact, bavail: exact.bavail - BigInt(video.length) });
+		now += 60_000;
+		await complete("video-two");
+		expect(await job("video-two")).toMatchObject({
+			save_attempt: null,
+			save_tries: 0,
+			save_due: now,
+		});
+		expect(transfers).toEqual(["source", "video-one"]);
+		expect(runtimeEntry(installation).pendingDisk).toBe(exportBytes);
+	});
+	await runtime.autoSave.idle();
+	expect((await summary("video-two"))?.library).toBe("saved");
+	expect(transfers).toEqual(["source", "video-one", "video-two"]);
+	expect(reads).toEqual(transfers);
+	expect(posts).toBe(0);
+	expect(runtimeEntry(installation).pendingDisk).toBe(0n);
+});
+
+test("Remove leaves a running writer charged until it settles and releases room for the oldest waiter", async () => {
+	runtime = open();
+	await runtime.start();
+	await complete("source");
+	const entry = runtimeEntry(installation);
+	const held = Promise.withResolvers<Response>();
+	media = (id) => (id === "running" ? held.promise : new Response(referencePng));
+	const exact = freeSpaceFloor + exportBytes + BigInt(standardProfile.bytes);
+	using _space = spyOn(disk, "statfsSync").mockReturnValue({
+		...disk.statfsSync(directory, { bigint: true }),
+		bsize: 1n,
+		bavail: exact,
+	});
+	await insert("running");
+	await runtime.jobs.refresh("running");
+	await until(() => transfers.includes("running"));
+	try {
+		await pausedExport(exportSource, async () => {
+			expect(entry.pendingDisk).toBe(exact - freeSpaceFloor);
+			await runtime?.gallery.remove("running");
+			expect(entry.pendingDisk).toBe(exact - freeSpaceFloor);
+			now += 60_000;
+			await insert("waiting");
+			await runtime?.jobs.refresh("waiting");
+			await until(() => !!entry.onDiskRelease);
+			expect(transfers).toEqual(["source", "running"]);
+			held.resolve(new Response(referencePng));
+			await runtime?.autoSave.idle();
+			expect(await job("running")).toMatchObject({ save_hold: "removed", save_tries: 0 });
+			expect((await summary("waiting"))?.library).toBe("saved");
+			expect(entry.pendingDisk).toBe(exportBytes);
+		});
+	} finally {
+		held.resolve(new Response(referencePng));
+	}
+	expect(entry.pendingDisk).toBe(0n);
+});
+
+test("a queued second export lets a blocked Save claim first without waiting for its transfer", async () => {
+	runtime = open();
+	await runtime.start();
+	await complete("source");
+	using _space = spyOn(disk, "statfsSync").mockReturnValue({
+		...disk.statfsSync(directory, { bigint: true }),
+		bsize: 1n,
+		bavail: freeSpaceFloor + exportBytes,
+	});
+	const held = Promise.withResolvers<Response>();
+	media = () => held.promise;
+	let second: Promise<unknown> | undefined;
+	try {
+		await pausedExport(exportSource, async () => {
+			await complete("waiting");
+			expect(transfers).toEqual(["source"]);
+			second = exportSource().catch((error) => error);
+		});
+		expect(await second).toBeInstanceOf(ScratchFull);
+		await until(() => transfers.includes("waiting"));
+		expect(runtimeEntry(installation).pendingDisk).toBe(0n);
+	} finally {
+		held.resolve(new Response(referencePng));
+	}
+	await runtime.autoSave.idle();
+	expect((await summary("waiting"))?.library).toBe("saved");
+});
+
+test("a rolled-back legacy claim releases its export allowance and keeps the original retry", async () => {
+	runtime = open();
+	await runtime.start();
+	await complete("source");
+	const entry = runtimeEntry(installation);
+	using _space = spyOn(disk, "statfsSync").mockReturnValue({
+		...disk.statfsSync(directory, { bigint: true }),
+		bsize: 1n,
+		bavail: freeSpaceFloor + exportBytes + BigInt(standardProfile.bytes),
+	});
+	await pausedExport(exportSource, async () => {
+		await insert("retry", "completed");
+		await installation.use(async (db) => {
+			await db.run(sql`UPDATE image_job SET save_due=${now},save_tries=1 WHERE id='retry'`);
+			await db.run(sql`CREATE TRIGGER refuse_charge BEFORE UPDATE OF attempt ON gallery_staging
+				WHEN NEW.attempt IS NOT NULL BEGIN SELECT RAISE(ABORT,'fixture refusal'); END`);
+		});
+		runtime?.autoSave.deliver("retry", { url: signed("retry"), fallback: null });
+		await runtime?.autoSave.idle();
+		expect(await job("retry")).toMatchObject({ save_tries: 1, save_due: now, save_attempt: null });
+		expect(transfers).toEqual(["source"]);
+		expect(entry.pendingDisk).toBe(exportBytes);
+		await installation.use((db) => db.run(sql`DROP TRIGGER refuse_charge`));
+		runtime?.autoSave.recheck();
+		await runtime?.autoSave.idle();
+		expect(transfers).toEqual(["source", "retry"]);
+		expect((await summary("retry"))?.library).toBe("saved");
+		expect(entry.pendingDisk).toBe(exportBytes);
+	});
+	expect(entry.pendingDisk).toBe(0n);
+});

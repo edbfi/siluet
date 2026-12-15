@@ -21,6 +21,7 @@ import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent
 import type { RecordEvent } from "../diagnostics/recorder";
 import { linksExpireAt, saveExpiresAt } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
+import { diskFull } from "../media-staging/disk-space";
 import { contractC2Colour } from "../queue/c2-contract";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
 import { hasOriginalClaim } from "../queue/contracts/original-claim";
@@ -147,7 +148,7 @@ export function createAutoSave(
 			now,
 			backoff,
 		});
-	const writers = captures ? new Set<string>() : undefined;
+	const entry = runtimeEntry(installation);
 	const recovery = captureRecovery(now, settleRetryDelay);
 	const capturedSets =
 		captures &&
@@ -187,6 +188,31 @@ export function createAutoSave(
 	};
 	const running = (video: boolean) =>
 		[...active.values()].filter((attempt) => attempt.transfer && attempt.video === video).length;
+
+	// A capacity wait owns no Save claim or transfer slot. A release wakes a fresh
+	// eligibility scan, even if the previous pass is still finishing.
+	function reserveLegacyWriter(writer: "video" | { token: string; bytes: number }) {
+		const exporting = entry.exportWriters;
+		if (!exporting) return true;
+		try {
+			if (writer === "video") exporting.checkVideo();
+			else exporting.reserveImage(writer.token, writer.bytes);
+			return true;
+		} catch (error) {
+			if (!diskFull(error)) throw error;
+			entry.onDiskRelease = () => {
+				entry.onDiskRelease = undefined;
+				wake();
+				entry.saveRecheck = pass;
+			};
+			return false;
+		}
+	}
+
+	function releaseWriter(token: string) {
+		entry.captureWriters.delete(token);
+		entry.exportWriters?.releaseImage(token);
+	}
 
 	function retryFill() {
 		if (shutdown.signal.aborted) return;
@@ -585,7 +611,7 @@ export function createAutoSave(
 					bytes,
 				)
 			) {
-				if (charge.attempt) writers?.delete(charge.attempt);
+				if (charge.attempt) releaseWriter(charge.attempt);
 				cleanupDue.delete(id);
 				return false;
 			}
@@ -718,7 +744,7 @@ export function createAutoSave(
 				: [];
 		const pendingRows = (await captures?.pending()) ?? [];
 		// After restart a candidate is already on disk. Export must not reserve it again.
-		for (const row of pendingRows) if (row.candidate) writers?.add(row.writing_attempt);
+		for (const row of pendingRows) if (row.candidate) entry.captureWriters.add(row.writing_attempt);
 		await verifyNext(waiting, pendingSets, pendingRows);
 		for (const charge of await staging.reconcilable()) {
 			if (shutdown.signal.aborted) return;
@@ -735,6 +761,7 @@ export function createAutoSave(
 		const staged = new Map<string, { job: ImageJob; revision?: string }>();
 		let nextEligibility = (await saves.nextDue(time)) ?? Infinity;
 		if (shutdown.signal.aborted) return;
+		let videoWaiting = false;
 		for (const job of due) {
 			if (active.has(job.id) || recovery.has(job.id)) continue;
 			if (expired(job, time)) {
@@ -746,7 +773,11 @@ export function createAutoSave(
 				if (captures || !isVideoJob(job)) staged.set(job.id, { job });
 				else if (running(true) >= caps.video) {
 					capped = true;
-				} else begin(job);
+				} else if (!videoWaiting && reserveLegacyWriter("video")) begin(job);
+				else {
+					videoWaiting = true;
+					if (job.expires_at !== null) nextEligibility = Math.min(nextEligibility, job.expires_at);
+				}
 			}
 		}
 		for (const job of manual) {
@@ -808,23 +839,26 @@ export function createAutoSave(
 				}
 				continue;
 			}
-			// Export must distinguish physical reservations from legacy staging
-			// allowances for the entire lifetime of each logical staging charge.
-			writers?.add(token);
 			const admitted = await saves
 				.claimStaged(id, token, {
 					bytes,
 					limit: stagingLimit,
 					clock: now,
 					canSchedule,
+					// Register the actual writer under the claim fence through reconciliation.
+					reserveWriter() {
+						if (!captures) return reserveLegacyWriter({ token, bytes });
+						entry.captureWriters.add(token);
+						return true;
+					},
 					revision,
 					refresh,
 				})
 				.catch((error) => {
-					writers?.delete(token);
+					releaseWriter(token);
 					throw error;
 				});
-			if (!admitted || typeof admitted === "string") writers?.delete(token);
+			if (!admitted || typeof admitted === "string") releaseWriter(token);
 			if (admitted === "refresh") {
 				again = true;
 				return;
@@ -865,7 +899,7 @@ export function createAutoSave(
 	return {
 		/** Start (or look again) after startup recovery counted crashed attempts. */
 		start() {
-			if (writers) runtimeEntry(installation).captureWriters = writers;
+			entry.captureOnly = !!captures;
 			started = true;
 			wake();
 		},
@@ -1001,7 +1035,7 @@ export function createAutoSave(
 			}
 			deliveries.clear();
 			await sets.close();
-			if (writers) runtimeEntry(installation).captureWriters = undefined;
+			entry.captureOnly = undefined;
 			await recovery.close();
 			// A refused cleanup leaves its durable charge for the next startup.
 			for (const charge of await staging.charged().catch(() => [])) {

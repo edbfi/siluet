@@ -26,12 +26,15 @@ import { saveIntentStore } from "../../db/save-intent";
 import type { SetEntry } from "../../providers/image-job";
 import { summarizeJob } from "../jobs/summary";
 import { createJobTracking, type SaveRead } from "../jobs/tracking";
+import { freeSpaceFloor } from "../media-staging/disk-space";
 import { imageJobContract } from "../queue/contract";
+import { videoByteLimit } from "../video-media/limits";
 import { createAutoSave } from "./auto-save";
 import { direct, downloadImage, type Transport } from "./download";
 import { createGallery } from "./gallery";
 import { memberName, memberPath } from "./image-set";
 import { originalStorage } from "./original-storage";
+import { pausedExport } from "./paused-export.fixture";
 import { createSetSave } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
@@ -600,11 +603,23 @@ for (const phase of ["full attempt", "retained bytes"] as const) {
 		await run();
 		expect(await charge()).toMatchObject({ bytes });
 		expect((await galleryStorage(install).read(id))?.bytes).toEqual(small);
-		refuseUnlink = false;
-		time += 30_000;
-		await run();
-		expect(await staged()).toEqual([]);
-		expect(await charge()).toBeUndefined();
+		const gallery = createGallery(install);
+		const copy = BigInt(videoByteLimit + small.length);
+		const entry = runtimeEntry(install);
+		await pausedExport(
+			() => gallery.exportOriginal(id, new AbortController().signal, 1),
+			async () => {
+				// A full attempt remains charged through failed cleanup. Retained bytes are on disk.
+				expect(entry.pendingDisk).toBe(copy + (retaining ? 0n : BigInt(full)));
+				refuseUnlink = false;
+				time += 30_000;
+				await run();
+				expect(await staged()).toEqual([]);
+				expect(await charge()).toBeUndefined();
+				expect(entry.pendingDisk).toBe(copy);
+			},
+		);
+		expect(entry.pendingDisk).toBe(0n);
 		expect(reads).toEqual([id]);
 	});
 }
@@ -3292,5 +3307,65 @@ test.each(["verified", "failed"])(
 		});
 		expect(transfers).toEqual(partial ? [link("0"), link("1")] : [link("1")]);
 		expect(reads).toEqual([id]);
+	},
+);
+
+test.each(["exact", "wait", "expire"])(
+	"export preserves FIFO and the entire Retry missing positions allowance (%s)",
+	async (mode) => {
+		const expiry = start + 180_000;
+		await single("source");
+		saves.deliver("source", { url: link("0"), fallback: null });
+		await run();
+		await partial("missing", expiry);
+		const entry = runtimeEntry(install);
+		const gallery = createGallery(install);
+		const size = BigInt(videoByteLimit + pngs[0].length);
+		const full = 2n * BigInt(largeProfile.bytes);
+		using _space = spyOn(disk, "statfsSync").mockReturnValue({
+			...disk.statfsSync(directory, { bigint: true }),
+			bsize: 1n,
+			bavail: freeSpaceFloor + size + full - (mode === "exact" ? 0n : 1n),
+		});
+		let pending: bigint | undefined;
+		await pausedExport(
+			() => gallery.exportOriginal("source", new AbortController().signal),
+			async () => {
+				const realOpen = fs.open;
+				using _open = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+					if (String(path).includes("/gallery-set-") && args[0] === "wx")
+						pending = entry.pendingDisk;
+					return realOpen(path, ...args);
+				});
+				expect(await saves.retryMissing("missing")).toBe(true);
+				await saves.idle();
+				if (mode === "exact") {
+					expect(pending).toBe(size + full);
+					expect(transfers).toEqual([link("1")]);
+					expect(reads).toEqual(["missing"]);
+				} else {
+					await single("younger");
+					await run();
+					expect(await saves.missingRetries()).toEqual(new Set(["missing"]));
+					expect(await job("younger")).toMatchObject({ save_attempt: null, save_tries: 0 });
+					expect([reads, transfers]).toEqual([[], []]);
+					if (mode === "expire") {
+						time = expiry;
+						await run();
+						expect(await saves.missingRetries()).toEqual(new Set());
+						expect(reads).toEqual(["younger"]);
+					}
+				}
+				expect(entry.pendingDisk).toBe(size);
+			},
+		);
+		await saves.idle();
+		expect(entry.pendingDisk).toBe(0n);
+		if (mode === "wait") expect(reads.sort()).toEqual(["missing", "younger"]);
+		expect(transfers).toEqual(mode === "expire" ? [] : [link("1")]);
+		expect(await members("missing")).toMatchObject([
+			{ state: "saved" },
+			{ state: mode === "expire" ? "unavailable" : "saved" },
+		]);
 	},
 );

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Installation, InstallationTransaction } from "./installation";
+import type { Installation, InstallationTransaction, StudioDatabase } from "./installation";
 
 /** Shared staging ceiling for images, sets and private captures, including video. */
 export const imageStagingLimit = 6_340 * 1024 * 1024;
@@ -78,6 +78,14 @@ export function canReconcileStaging(tx: InstallationTransaction, charge: Staging
 /** Lower the charge in the same transaction that reconciles the files. */
 export function reconcileStagingCharge(tx: InstallationTransaction, id: string, retained: number) {
 	return tx.run(sql`UPDATE gallery_staging SET attempt=NULL, bytes=${retained} WHERE job_id=${id}`);
+}
+
+/** Retained files and already captured originals, including candidates recovered
+ * before the worker's first scan, do not need another write allowance. */
+export function stagingWriters(db: StudioDatabase) {
+	return db.all<{ attempt: string; bytes: number }>(sql`SELECT s.attempt,s.bytes
+		FROM gallery_staging s WHERE s.attempt IS NOT NULL AND NOT EXISTS (
+			SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.writing_attempt=s.attempt)`);
 }
 
 export function galleryStagingStore({ use }: Installation) {

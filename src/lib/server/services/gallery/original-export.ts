@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { layerFileName, mediaFileName } from "../../../shared/gallery/file-name";
 import type { SetPosition } from "../../../shared/gallery/image-set";
 import { largestImageBytes } from "../../../shared/gallery/limits";
-import { galleryStagingStore } from "../../db/gallery-staging";
+import { stagingWriters } from "../../db/gallery-staging";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { closeAfterFailure, diskFull, reserveDisk } from "../media-staging/disk-space";
 import { videoByteLimit } from "../video-media/limits";
@@ -61,20 +61,61 @@ async function removePartial(entry: ReturnType<typeof runtimeEntry>) {
 	entry.exportCleanup = undefined;
 }
 
+/** Only the copy can outlive an export, while its unpublished partial awaits cleanup. */
+function reserveExport(
+	installation: RuntimeInstallation,
+	folder: string,
+	size: number,
+	writers: { attempt: string; bytes: number }[],
+) {
+	const entry = runtimeEntry(installation);
+	const reserve = (bytes: number) => reserveDisk(installation, folder, bytes);
+	const video = entry.captureOnly ? undefined : reserve(videoByteLimit);
+	const images = new Map<string, ReturnType<typeof reserveDisk>>();
+	function release() {
+		video?.release();
+		for (const image of images.values()) image.release();
+	}
+	function reserveImage(attempt: string, bytes: number) {
+		images.set(attempt, reserve(bytes));
+	}
+	try {
+		for (const { attempt, bytes } of writers)
+			if (!entry.captureWriters.has(attempt)) reserveImage(attempt, bytes);
+		const disk = reserve(size);
+		entry.exportWriters = {
+			reserveImage,
+			releaseImage(attempt) {
+				images.get(attempt)?.release();
+				images.delete(attempt);
+			},
+			// A previous clip may have consumed space. Re-sample without adding a second slot.
+			checkVideo: () => video?.grow(videoByteLimit),
+		};
+		return {
+			disk,
+			[Symbol.dispose]() {
+				entry.exportWriters = undefined;
+				release();
+			},
+		};
+	} catch (error) {
+		release();
+		throw error;
+	}
+}
+
 async function copy(
 	installation: RuntimeInstallation,
 	source: NonNullable<Awaited<ReturnType<typeof exportSource>>>,
 	folder: string,
 	signal: AbortSignal,
-	allowance: number,
+	disk: ReturnType<typeof reserveDisk>,
 ) {
 	const nonce = crypto.randomUUID();
 	const temp = join(folder, `.siluet-${nonce}.part`);
 	const target = join(folder, source.name.replace(".", `-${nonce}.`));
 	const entry = runtimeEntry(installation);
-	// A stale partial can retain its own reservation, never the allowance for other writers.
-	using _legacy = allowance === 0 ? null : reserveDisk(installation, folder, allowance);
-	const disk = reserveDisk(installation, folder, source.size);
 	const file = await open(temp, "wx", 0o600).catch((error) => {
 		disk.release();
 		throw error;
@@ -158,7 +199,6 @@ export function originalExports(
 ) {
 	const folder = join(installation.directory, "exports");
 	const slots = createSlots(1);
-	const staging = galleryStagingStore(installation);
 	return {
 		async recover() {
 			try {
@@ -185,20 +225,15 @@ export function originalExports(
 					if (!(await privateFolder(folder)))
 						throw new Error("The exports directory must be private.");
 					await removePartial(entry);
-					// Legacy Save writers do not reserve disk directly. Leave room for
-					// active image attempts (including sets) and the one video writer.
-					const images = (await staging.charged()).reduce(
-						(sum, c) => sum + (c.attempt && !entry.captureWriters?.has(c.attempt) ? c.bytes : 0),
-						0,
-					);
-					signal.throwIfAborted();
-					return await copy(
-						installation,
-						source,
-						folder,
-						signal,
-						images + (entry.captureWriters ? 0 : videoByteLimit),
-					);
+					// Give the last export's waiters their admission scan outside the DB queue.
+					await entry.saveRecheck;
+					// Keep the snapshot and reservations in claimStaged's connection queue.
+					using space = await installation.use(async (db) => {
+						const writers = await stagingWriters(db);
+						signal.throwIfAborted();
+						return reserveExport(installation, folder, source.size, writers);
+					});
+					return await copy(installation, source, folder, signal, space.disk);
 				} finally {
 					entry.exporting = undefined;
 					done.resolve();
