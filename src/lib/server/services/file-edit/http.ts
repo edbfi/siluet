@@ -3,6 +3,7 @@ import { isRecord } from "../../providers/connection-check";
 import { privateMediaResponse } from "../media/private-response";
 import { ownerScope, scopeFor } from "../media-staging/http";
 import { opaqueId } from "../media-staging/opaque-id";
+import { readDraft } from "../queue/draft-http";
 import { type FileScope, parseComposer } from "./draft-review";
 import { parseLocalMp4 } from "./local-mp4";
 import { parseMiniMp4 } from "./mini-mp4";
@@ -47,7 +48,7 @@ export async function fileAction(
 ) {
 	if (event.request.headers.get("content-type")?.split(";")[0] !== "application/json")
 		return json({ error: "invalid" }, { status: 415 });
-	const value: unknown = await event.request.json().catch(() => null);
+	const value = await readDraft(event.request, media);
 	const owner = ownerScope(event);
 	// Positions are answered only to the signed-in owner's session.
 	if (!owner || !isRecord(value)) return json({ error: "invalid" }, { status: 400 });
