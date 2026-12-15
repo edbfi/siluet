@@ -935,16 +935,16 @@ test("wan2.5 is verified for free text: offered alone, its silent fields keep th
 });
 
 describe("price bindings", () => {
-	const tableKinds = ["per-request-table", "per-second-table"];
+	const boundKinds = ["per-request-table", "per-second-table", "per-second"];
 	const alwaysSent = (entry: (typeof queued)[number], wire: string) =>
 		Object.hasOwn(entry.fixed ?? {}, wire) ||
 		entry.fields.some((field) => field.wire === wire && !field.optional);
 
-	test("each table-kind row binds its form's levels, and the request always sends each one", () => {
+	test("each row binds and sends its form’s dimensions and requested seconds", () => {
 		expect(queued.length).toBeGreaterThan(0);
 		for (const entry of queued) {
 			const form = priceFormFor(entry.key.model, entry.key.operation);
-			if (!form || !tableKinds.includes(form.kind)) {
+			if (!form || !boundKinds.includes(form.kind)) {
 				expect([entry.key.model, entry.price]).toEqual([entry.key.model, undefined]);
 				continue;
 			}

@@ -621,14 +621,103 @@ for (const [model, limit] of [
 				expect([posts.length, transfers]).toEqual([1, 1]);
 			});
 
-const happyWanPair = { poyo: decodePoyoPricingFeed(bundledFeed), poyoBasis };
+const bundledPair = { poyo: decodePoyoPricingFeed(bundledFeed), poyoBasis };
+
+test.each([
+	["magi-2", "70"],
+	["kling-3.0-turbo/standard", "85"],
+	["kling-3.0-turbo/pro", "110"],
+] as const)(
+	"Poyo.ai %s signs requested seconds and requires fresh terms only until claim",
+	async (model, total) => {
+		key = keyOf(model);
+		now = Date.parse(bundledFeed.confirmedAt) + pricingMaxAgeMs - 1000;
+		let feeds: PricingFeeds = bundledPair;
+		runtime = await open({ feeds: async () => feeds });
+		const options = createDerivedVideoDraft(row(), prompt).options;
+		const live = parseDerivedVideoRequest(request(options), "review");
+		if (!live) throw new Error("Invalid text draft");
+		const { queue } = runtime;
+		const review = await queue.review("owner", live);
+		if (!("token" in review)) throw new Error("Missing text Review");
+		const magi = model === "magi-2";
+		expect(review).toMatchObject({
+			quote: { status: "known", perRequest: total },
+			requiresConsent: false,
+			requiresTerms: true,
+			acceptTerms: false,
+			requiresAcknowledgement: magi,
+			wording: { price: null, d4: [magi ? d4Acknowledgement("both") : d4Disclosure("poyo")] },
+			blockers: [],
+		});
+		const click = parseDerivedVideoRequest(
+			{ ...request(options, review.token), acceptUnknown: false, acceptTerms: true },
+			"submit",
+		);
+		if (!click) throw new Error("Invalid text click");
+		const { acceptTerms: _unchecked, ...withoutTerms } = click;
+		for (const declined of [
+			withoutTerms,
+			{ ...click, acceptTerms: false },
+			{ ...click, acknowledgeD4: !magi },
+			{ ...withoutTerms, acceptUnknown: true },
+		])
+			expect(await queue.submit("owner", declined)).toEqual({ error: "invalid" });
+		const changed = structuredClone(bundledFeed);
+		changed.rates[model].credits = "1.234567";
+		const poyo = decodePoyoPricingFeed(changed);
+		if (!poyo) throw new Error("Invalid changed rate");
+		feeds = { poyo, poyoBasis: { ...poyoBasis, feedSha256: poyoFeedSha256(poyo) } };
+		expect(await queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: {
+				requiresTerms: true,
+				acceptTerms: false,
+				quote: { status: "known", perRequest: "6.172835" },
+			},
+		});
+		feeds = {};
+		expect(await queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { requiresConsent: true, quote: { status: "unknown" } },
+		});
+		feeds = bundledPair;
+		now += 1000;
+		expect(await queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { requiresConsent: true, quote: { status: "unknown", reason: "expired-feed" } },
+		});
+		expect(posts).toHaveLength(0);
+		now -= 1000;
+		const accepted = await queue.submit("owner", click);
+		if (!("jobId" in accepted)) throw new Error("Missing text claim");
+		now += 1000;
+		expect(await queue.submit("owner", click)).toEqual(accepted);
+		expect(await queue.submit("owner", withoutTerms)).toEqual({ error: "invalid" });
+		expect(posts).toEqual([body(options)]);
+		expect(options.duration).toBe(5);
+	},
+);
+
+test("an unknown MAGI-2 claim still replays when a requested-second rate appears", async () => {
+	key = keyOf("magi-2");
+	now = Date.parse(bundledFeed.confirmedAt);
+	let feeds: PricingFeeds = {};
+	runtime = await open({ feeds: async () => feeds });
+	const { id, click, review } = await queueOnce(createDerivedVideoDraft(row(), prompt).options);
+	expect(review.requiresConsent).toBe(true);
+	expect(review).not.toHaveProperty("requiresTerms");
+	feeds = bundledPair;
+	expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(posts).toHaveLength(1);
+});
 
 test.each(["appears", "disappears", "changes", "expires"])(
 	"Poyo HappyWan makes an unused Review stale if the rate %s",
 	async (change) => {
 		key = keyOf("happywan-prime");
 		now = Date.parse(bundledFeed.confirmedAt) + pricingMaxAgeMs - 1000;
-		let pricing: PricingFeeds = change === "appears" ? {} : happyWanPair;
+		let pricing: PricingFeeds = change === "appears" ? {} : bundledPair;
 		runtime = await open({ feeds: async () => pricing });
 		const options = createDerivedVideoDraft(row(), prompt).options;
 		const value = parseDerivedVideoRequest(request(options), "review");
@@ -642,7 +731,7 @@ test.each(["appears", "disappears", "changes", "expires"])(
 		expect(review.quote.advertisedSecondRate?.credits).toBe(
 			change === "appears" ? undefined : "50.4",
 		);
-		if (change === "appears") pricing = happyWanPair;
+		if (change === "appears") pricing = bundledPair;
 		if (change === "disappears") pricing = {};
 		if (change === "expires") now += 1000;
 		if (change === "changes") {
@@ -684,7 +773,7 @@ for (const model of poyoHappyWanModels)
 			let active = true;
 			const manualPins = { [model]: happyWanManual.sha256 };
 			now = Date.parse(bundledFeed.confirmedAt);
-			runtime = await open({ active: () => active, manualPins, feeds: async () => happyWanPair });
+			runtime = await open({ active: () => active, manualPins, feeds: async () => bundledPair });
 			const review = await runtime.queue.review("owner", request);
 			if (!("token" in review)) throw new Error(JSON.stringify(review));
 			expect(review).toMatchObject({

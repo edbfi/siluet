@@ -216,7 +216,7 @@ export type QueueCombination = {
 };
 
 /**
- * Which request fields a table rate reads (catalog engine spec, "Pricing"): one dimension per
+ * Which request fields a rate reads (catalog engine spec, "Pricing"): one dimension per
  * table level, a sent field or `{tier}`, the tier its size field's billed-tier rule computes; a
  * per-second rate's billed seconds; the reference arrays a per-reference charge counts; and
  * `maximum` where the table holds the reserve Poyo.ai charges at most.
@@ -393,8 +393,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	/** The SHA-256 of the row's billing and input schema, as the price basis binds it. */
 	readonly basis: string;
 	/**
-	 * A price table's binding: the request field each table level reads, outermost first, and a
-	 * per-second rate's billed seconds. Its form's reviewed levels; the request always sends each.
+	 * The request fields the rate reads. A flat per-second rate binds the duration
+	 * with no table dimensions. A table binds one dimension per level, outermost first.
 	 */
 	readonly price?: QueuePrice;
 	/** Review shows the Gallery size statement: no derived image request bounds its output. Image rows only. */

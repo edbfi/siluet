@@ -389,7 +389,8 @@ type BindingRow = Pick<QueueRow, "key" | "fields" | "references" | "guides"> & {
 	readonly fixed?: Readonly<Record<string, Json>>;
 };
 
-const tableKinds: readonly PriceForm["kind"][] = [
+const boundKinds: readonly PriceForm["kind"][] = [
+	"per-second",
 	"per-request-table",
 	"per-second-table",
 	"per-request-maximum-table",
@@ -397,7 +398,7 @@ const tableKinds: readonly PriceForm["kind"][] = [
 ];
 
 /**
- * A table rate's binding (decision 4): the request fields its form's levels read, a per-second
+ * A rate's binding (decision 4): the request fields its form's levels read, a per-second
  * rate's billed seconds, the reference arrays a per-reference charge counts, and a maximum's
  * reserve. The form must price the row's own operation; each level's field, a tier's size
  * included, must always be sent, preselected or fixed, as must every field its billed-tier rule
@@ -520,13 +521,13 @@ function perImageCount(form: PriceForm): QueuePrice | undefined {
 }
 
 /**
- * The price binding of a row whose operation's form reads a table. A shipped kind needs none,
+ * The price binding of a row whose form reads a duration or a table. A shipped kind needs none,
  * except the count a per-image tier or form reads on a row that offers Images.
  */
 function rowPrice(row: BindingRow) {
 	const form = priceFormFor(row.key.model, row.key.operation);
 	if (!form) return imagesField(row) ? shippedCount(row) : undefined;
-	if (!tableKinds.includes(form.kind)) return imagesField(row) ? perImageCount(form) : undefined;
+	if (!boundKinds.includes(form.kind)) return imagesField(row) ? perImageCount(form) : undefined;
 	const binding = priceBinding(form, row);
 	return typeof binding === "string" ? undefined : binding;
 }

@@ -48,6 +48,7 @@ import {
 	priceTableLevels,
 } from "./poyo-feed";
 
+import { requestedSecondCredits } from "./requested-second";
 import { estimateToapis, estimateToapisImage } from "./toapis-estimate";
 import { type ToapisPricingFeed, toapisModelRates } from "./toapis-feed";
 
@@ -153,8 +154,7 @@ function requestCredits(
 	input: Readonly<Record<string, unknown>>,
 	count: number,
 ): Credits | Reason {
-	// A row's price binding and its rate's kind must agree: a table needs one, other kinds none; a
-	// maximum table needs `maximum`, and a reference table its counted arrays.
+	// A maximum table needs `maximum`, and a reference table its counted arrays.
 	if (isPriceTableRate(rate)) {
 		const { price } = row;
 		const perSecond = rate.kind === "per-second-table";
@@ -526,6 +526,7 @@ const advertisedRate = (
 });
 
 const videoPricing = {
+	credits: requestedSecondCredits,
 	outputSeconds(
 		rate: PoyoRate,
 		row: PricedRow,
@@ -639,7 +640,8 @@ function catalogPrice(
 	}
 	// A count is a billed quantity: only a rate that reads `n` quotes more than one image.
 	if (count > 1 && !readsCount(rate, row)) return unknown("count-unpriced");
-	const priced = requestCredits(rate, row, input, count);
+	const priced: Credits | Reason =
+		video?.credits(rate, row, input) ?? requestCredits(rate, row, input, count);
 	if (typeof priced === "string") return unknown(priced);
 	const sourceRate = video?.sourceSeconds(rate, row, input, feed, expiresAt, priced);
 	if (sourceRate) return sourceRate;

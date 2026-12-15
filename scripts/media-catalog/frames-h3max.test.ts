@@ -124,11 +124,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// The Runware re-pin changes only the Seedance 2.5 text contract.
 		// HappyWan adds Standard and Prime, bound to the reviewed Alibaba sections.
 		// Kling 4.0 adds SDR text with provider and maker guidance (9a780b07… before).
+		// MAGI-2 and both Kling Turbo text contracts bind requested seconds (4ab221b2… before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("4ab221b207610a72cbe945db127e3ed08e785f049ff28b936fb9d3e4e6336100");
+		).toBe("cd6fd230c602be1d07a9ab87a9f12172748f7d222206aa27c6d61d6b22e30998");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

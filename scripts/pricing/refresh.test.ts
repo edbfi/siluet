@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import poyoBundle from "../../pricing/v1/poyo.json";
+import poyoBundleBasis from "../../pricing/v1/poyo-basis.json";
+import { videoQueueRows } from "../../src/lib/server/providers/poyo/video-queue";
 import { poyoQueueRows as queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { estimateDerivedPrice } from "../../src/lib/shared/pricing/derived-estimate";
 import { estimatePrice } from "../../src/lib/shared/pricing/estimate";
@@ -707,6 +710,27 @@ describe("confirmed PoYo refresh", () => {
 				bundledPath,
 				JSON.stringify({ ...pair.feed, confirmedAt: pair.feed.sourceDate }),
 			);
+		});
+
+		test("the paired refresh prices requested seconds after a restart", async () => {
+			const at = Date.parse(poyoBundle.confirmedAt);
+			expect(await refreshFeed(poyoBundle, at, poyoBundleBasis).result).toMatchObject({
+				status: "updated",
+			});
+			const pricing = await loadLocalPoyoPricing(at, poyoPaths());
+			const feeds = { poyo: pricing.feed, poyoBasis: pricing.basis };
+			for (const [model, perRequest] of [
+				["magi-2", "70"],
+				["kling-3.0-turbo/standard", "85"],
+				["kling-3.0-turbo/pro", "110"],
+			]) {
+				const row = videoQueueRows.find(({ rateKey }) => rateKey === model);
+				if (!row) throw new Error(model);
+				expect(estimateDerivedPrice(feeds, row, { duration: 5 }, at)).toMatchObject({
+					status: "known",
+					perRequest,
+				});
+			}
 		});
 
 		test("fetches both files, caches the pair and quotes a derived row after a restart", async () => {
