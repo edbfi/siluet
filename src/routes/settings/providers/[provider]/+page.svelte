@@ -185,6 +185,7 @@ function save(
 						<div class={setting.title}><h3 id="remove-title">Remove key</h3></div>
 						<p class={setting.para}>
 							Siluet deletes the stored key from this machine. Connect again with any valid key.
+							Removing or replacing a key leaves existing provider links in Jobs until they expire.
 						</p>
 					</div>
 					<form

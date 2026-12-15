@@ -1,6 +1,7 @@
 import type { JobSummary } from "#lib/server/services/jobs/summary.ts";
 import { dispatchAttempt, jobLabel, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
 import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
+import { layerOperation } from "#lib/shared/gallery/positioned-layers.ts";
 import { fileStateLabel } from "./file-state";
 
 export type Job = JobSummary;
@@ -55,7 +56,7 @@ export function active(job: Job, retrying: boolean) {
 }
 
 // What automatic Save has done with a completed result (D9).
-type LibraryJob = Pick<Job, "video" | "library" | "set" | "unsupportedImageResult">;
+type LibraryJob = Pick<Job, "video" | "library" | "operation" | "set" | "unsupportedImageResult">;
 type OutcomeJob = LibraryJob &
 	Pick<Job, "state" | "filePhase" | "ahead" | "file" | "throttled" | "batchId" | "tracking">;
 
@@ -84,11 +85,13 @@ export function libraryText(job: LibraryJob, progress?: { saved: number; request
 		case "webm":
 			return "Not saved · WebM or Matroska. Gallery keeps MP4 files only.";
 		case "expired":
-			return "Not saved · the provider link has expired";
+			return job.operation === layerOperation
+				? "Not saved · the Gallery download window has expired"
+				: "Not saved · the provider link has expired";
 		case "needs-key":
 			return "Download waits for the original API key";
 		case "paused":
-			return "Download paused until status is refreshed";
+			return "Download paused";
 		default:
 			return "";
 	}

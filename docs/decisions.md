@@ -340,6 +340,10 @@ The 31-position edit uses fresh layout v12. Offline startup and recovery checks 
 
 If combined with [Seedream delivery by job](SPEC-gallery-originals.md#seedream-delivery-by-job), seed the unmarked UUIDv4 twin on the same fresh layout as the matching marked UUIDv8 request. Prove legacy Save and production capture side by side outside the measurements. Preserve all three measured journeys, guards and ceilings on the combined candidate.
 
+### Private result links
+
+[Provider results in Jobs](SPEC-job-result-links.md) use fresh layout v13. The fingerprint includes the link, window and cutoff tables and the job’s separate link deadline. Startup and recovery refuse v12 before locking or opening it. Keep the old directory and choose a new one.
+
 ### Image polling window (G13c)
 
 Agreed with the council on 2026-12-01. The initial automatic tracking window was 300 s for ToAPIs and 120 s for Poyo.ai. 300 s is twice Kling Image 4.0's "one 8K image about 2.5 minutes", the same 2× the 600 s video window gives Poyo.ai's "Videos: 90-300 seconds". The decision relied on the ToAPIs guide then describing image queries across models and channels as free. Poyo.ai's documentation was silent, so its window stayed at 120 s pending the owner's decision.

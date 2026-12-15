@@ -46,6 +46,7 @@ export const endpointRoutes: ReadonlySet<string> = new Set([
 	"/jobs/[jobId]/prompt",
 	"/jobs/batch/prompt",
 	"/jobs/prompts/state",
+	"/jobs/result-link",
 	"/owner/challenge",
 	"/owner/claim",
 	"/owner/composer",
@@ -96,7 +97,7 @@ export function classify(method: string, route: string | null, isDataRequest: bo
 /** A form action, as SvelteKit's `enhance` posts it. */
 const isAction = (event: RequestEvent) =>
 	event.request.method === "POST" && event.route.id !== null && pageRoutes.has(event.route.id);
-const bearerOf = (request: Request) => {
+export const bearerOf = (request: Request) => {
 	const header = request.headers.get("authorization");
 	return header?.startsWith("Bearer ") ? header.slice(7) : null;
 };

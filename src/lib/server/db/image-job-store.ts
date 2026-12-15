@@ -12,6 +12,7 @@ import {
 	type TaskState,
 } from "../providers/image-job";
 import { resultExpiresAt } from "../services/jobs/result-window";
+import { recoverableSavePause } from "../services/jobs/state";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { isProductionH3, isProductionOriginal } from "../services/queue/review-signature";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
@@ -24,6 +25,7 @@ import {
 } from "./image-credential-access";
 import type { Installation, InstallationTransaction, StudioDatabase } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { type ResultObservation, resultLinkStore } from "./job-result-links";
 import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
@@ -241,6 +243,9 @@ async function authenticStatus(
 }
 
 type StatusUpdate = {
+	linksOnly?: boolean;
+	matchingFailure?: boolean;
+	result?: Pick<ResultObservation, "origin" | "links" | "gaps">;
 	/** Refresh can still settle an expired production task without arming retrieval. */
 	statusOnly?: boolean;
 	/** Only an approved production URL starts the link clock. Never store the URL. */
@@ -364,7 +369,9 @@ export async function skipImageSend(
 		submission_recorded_at=${now},wallet_open=0,retry_state=NULL WHERE id=${id} AND file_phase IS NULL AND state='submitting' AND submission_recorded_at IS NULL`);
 }
 
-export function imageJobStore({ use }: Installation) {
+export function imageJobStore(installation: Installation, clock: () => number = Date.now) {
+	const { use } = installation;
+	const links = resultLinkStore(installation, clock);
 	const byId = (id: string) => sql`SELECT * FROM image_job WHERE id=${id}`;
 
 	return {
@@ -706,12 +713,59 @@ export function imageJobStore({ use }: Installation) {
 					await tx.run(
 						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
 					);
+				const h3 = isProductionH3(id);
 				if (production && !(await authenticStatus(tx, job))) {
-					// Only pause the same reservation. Discard all provider evidence.
+					// Only pause the same reservation. A revoked H3 attempt cannot
+					// resume if the installation key returns while the writer exits.
+					const revoke = sql`${Number(h3)} AND ${identity} AND ${authority}`;
 					await tx.run(sql`UPDATE image_job SET read_token=NULL,
+						save_attempt=CASE WHEN ${revoke} THEN NULL ELSE save_attempt END,
+						save_claimed_at=CASE WHEN ${revoke} THEN NULL ELSE save_claimed_at END,
 						pause_reason=CASE WHEN ${identity} AND ${authority} THEN 'held-contract' ELSE pause_reason END
 						WHERE id=${id} AND read_token=${token}`);
 					return;
+				}
+				// An H3 identity conflict fences the writer. Malformed files in a matching completion do not.
+				const pauseTransfer = h3 && isReadPaused(update.note);
+				if (update.linksOnly && (!pauseTransfer || update.completedObservation)) {
+					const current = await tx.get<ImageJob>(sql`UPDATE image_job SET read_token=NULL,
+						next_read_at=${update.nextReadAt} WHERE read_token=${token}
+						AND ${sameStatusJob(job)} AND state='completed' AND ${currentCredential} RETURNING *`);
+					if (!current) {
+						await tx.run(
+							sql`UPDATE image_job SET read_token=NULL WHERE id=${id} AND read_token=${token}`,
+						);
+						return;
+					}
+					// With no pending Save, clear only the read pause so the owner can
+					// choose Retry or Download again. Keep the existing download hold.
+					if (
+						update.result &&
+						current.save_attempt === null &&
+						current.save_due === null &&
+						recoverableSavePause(current.pause_reason)
+					) {
+						await tx.run(sql`UPDATE image_job SET pause_reason=NULL WHERE id=${id}`);
+						current.pause_reason = null;
+					}
+					// A matching failure can dispute settlement without replacing the
+					// completed result or changing any Save or automatic retry state.
+					if (update.result || update.matchingFailure) {
+						const billing = update.billing && JSON.stringify(update.billing);
+						if (billing && billing !== current.billing) {
+							await tx.run(sql`UPDATE image_job SET billing=${billing} WHERE id=${id}`);
+							current.billing = billing;
+						}
+					}
+					if (update.result)
+						await links.record(tx, {
+							...update.result,
+							job: current,
+							observedAt: now,
+							firstCompletion: false,
+							expiresAt: update.expiresAt,
+						});
+					return { job: current, armed: false, pending: false, resumed: false, stoppedSet: false };
 				}
 				// The first transition into completed records the intent to save, or its hold (D9).
 				const first = sql`${Number(!update.statusOnly)} AND state<>'completed' AND ${update.state}='completed' AND save_hold IS NULL
@@ -733,17 +787,18 @@ export function imageJobStore({ use }: Installation) {
 				// Preserve the work marker until every committed original is classified.
 				const stopSet = sql`(${captured} AND ((${unsupported}) OR ${cancelMissing}))`;
 				const previous = await tx.get<
-					Pick<ImageJob, "state" | "save_due" | "pause_reason"> & {
+					Pick<ImageJob, "state" | "save_due" | "pause_reason" | "completion_seen"> & {
+						sameResult: number;
 						stoppedSet: number;
 						cancelMissing: number;
 					}
 				>(
-					sql`SELECT state, save_due, pause_reason, ${stopSet} AS stoppedSet, ${cancelMissing} AS cancelMissing FROM image_job WHERE id=${id}`,
+					sql`SELECT state, save_due, pause_reason, completion_seen,
+						${update.result ? sql`(${sameStatusJob(job)} AND ${currentCredential})` : sql`0`} AS sameResult, ${stopSet} AS stoppedSet, ${cancelMissing} AS cancelMissing FROM image_job WHERE id=${id}`,
 				);
 				// Revoke the H3 attempt in the pause transaction. Every hop and capture
 				// commit checks that token. Even a quick resume cannot revive it or
 				// charge a failure to it. Leave staging charged until the writer exits.
-				const pauseTransfer = isProductionH3(id) && isReadPaused(update.note);
 				const cancelTransfer = Number(
 					Boolean(previous?.stoppedSet || previous?.cancelMissing || pauseTransfer),
 				);
@@ -822,6 +877,17 @@ export function imageJobStore({ use }: Installation) {
 					);
 				const resumed =
 					pending && isReadPaused(previous.pause_reason) && !isReadPaused(saved.pause_reason);
+				// Bind the newly recovered task ID and the original reservation in the
+				// same transaction as completion, billing and the first Save intent.
+				if (previous.sameResult && update.result && saved.state === "completed") {
+					await links.record(tx, {
+						...update.result,
+						job: saved,
+						observedAt: now,
+						firstCompletion: !previous.completion_seen,
+						expiresAt: job.expires_at,
+					});
+				}
 				return { job: saved, armed, pending, resumed, stoppedSet: Boolean(previous.stoppedSet) };
 			});
 		},

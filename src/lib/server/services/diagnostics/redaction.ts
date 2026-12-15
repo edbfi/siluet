@@ -5,14 +5,16 @@ import {
 	type ProviderRequestSource,
 	type StoredEvent,
 } from "../../../shared/diagnostics/event";
+import { urlSpans } from "../../../shared/diagnostics/patterns";
 import { pickerRows, queuedVideoChoices } from "../../../shared/media-catalog/picker";
 import { releasedOperations } from "../../../shared/media-catalog/registry";
-import { type Allowlist, endpoints, type FieldKind } from "./endpoints";
+import { type Allowlist, endpoints, type FieldKind, isRegisteredEndpoint } from "./endpoints";
 import { unsafeUploadText } from "./links";
 import {
 	codeShape,
 	providerValue,
 	redactText,
+	resultLinkForms,
 	type Secrets,
 	type Sensitive,
 	secrets,
@@ -26,7 +28,7 @@ export type ProviderResponse = {
 	/** The body as read; only its first 64 KiB is parsed. */
 	body?: string | Uint8Array | null;
 	/**
-	 * This upload response keeps no provider-derived field or header request ID. This can
+	 * This response keeps no provider-derived field or header request ID. This can
 	 * also reflect an unsafe earlier response for the same file (SPEC-upload-activity §6).
 	 */
 	withhold?: boolean;
@@ -115,12 +117,73 @@ function flatten(body: unknown, allowlist: Allowlist) {
 	return { entries, truncated };
 }
 
-function readBody(body: string | Uint8Array) {
-	const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
-	return {
-		length: bytes.byteLength,
-		text: new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, limits.body)),
-	};
+/**
+ * Scan string tokens of the already validated, bounded JSON. JSON.parse only
+ * retains the last of two identical keys. A discarded URL can still be echoed
+ * in another field. The colon distinguishes keys from string values.
+ */
+function resultLinks(text: string) {
+	const urls = new Set<string>();
+	// Include malformed objects in result arrays, even in an overwritten array.
+	// A rejected file can contain spaces before the signed query. Prose boundaries
+	// are unsafe for those entries, so inspect their complete decoded values.
+	const containers: ("entries" | "nested" | null)[] = [];
+	let field: string | undefined;
+	for (const token of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[[\]{}]/gsu)) {
+		if (!token[1]) {
+			if (token[0] === "[" || token[0] === "{") {
+				const entries = token[0] === "[" && (field === "files" || field === "data");
+				containers.push(entries ? "entries" : containers.at(-1) ? "nested" : null);
+			} else containers.pop();
+			field = undefined;
+			continue;
+		}
+		const value: string = JSON.parse(token[1]);
+		const parent = containers.at(-1);
+		if (!token[2] && (parent === "entries" || (field && resultFields.has(field)))) urls.add(value);
+		// A rejected entry can itself be prose around a URL. Check its embedded
+		// links too so trailing punctuation cannot become part of a signature.
+		const forms = resultLinkForms(value);
+		if (!forms) return null;
+		for (const form of forms) {
+			const signed = form.includes("?") || form.includes("#");
+			if (!signed && !form.includes("//")) continue;
+			if (!token[2] && parent === "nested" && signed) urls.add(value);
+			for (const { start, end } of urlSpans(form)) {
+				const url = form.slice(start, end);
+				if (!isRegisteredEndpoint(url)) urls.add(url);
+			}
+		}
+		field = token[2] ? value : undefined;
+	}
+	return [...urls];
+}
+
+const resultFields = new Set(["file_url", "fallback_url", "url", "last_frame_url"]);
+
+type ResponseRead =
+	| { kind: "unsafe" }
+	| { kind: "json"; parsed: unknown; urls: string[] }
+	| { kind: "other"; length: number; contentType?: string | null };
+
+function readResponse(response: ProviderResponse | undefined, task: boolean): ResponseRead | null {
+	if (response?.withhold) return { kind: "unsafe" };
+	const body = response?.body;
+	if (body == null) return task ? { kind: "unsafe" } : null;
+	if (body.length > limits.body || Buffer.byteLength(body) > limits.body) return { kind: "unsafe" };
+	const text = typeof body === "string" ? body : new TextDecoder().decode(body);
+	// SPEC-upload-activity §6 withholds the whole upload response, including headers.
+	if (!task && unsafeUploadText(text)) return { kind: "unsafe" };
+	try {
+		const parsed: unknown = JSON.parse(text);
+		const urls = task ? resultLinks(text) : [];
+		return urls ? { kind: "json", parsed, urls } : { kind: "unsafe" };
+	} catch {
+		// An unreadable task response could conceal a link echoed by a header or ID.
+		return task
+			? { kind: "unsafe" }
+			: { kind: "other", length: Buffer.byteLength(body), contentType: response?.contentType };
+	}
 }
 
 const contentType = (value: string | null | undefined) => {
@@ -133,47 +196,25 @@ type Excerpt = {
 	providerCode: string | null;
 	requestId: string | null;
 	withheld: boolean;
-	/** An unsafe upload response: header request IDs are withheld too. */
-	unsafe: boolean;
 	truncated: boolean;
 	rejected: number;
 };
 
 function excerptOf(
-	response: ProviderResponse,
+	response: Exclude<ResponseRead, { kind: "unsafe" }>,
 	allowlist: Allowlist,
 	secret: Secrets,
 	excerpts: boolean,
-	upload: boolean,
 ): Excerpt {
 	const result: Excerpt = {
 		excerpt: null,
 		providerCode: null,
 		requestId: null,
 		withheld: false,
-		unsafe: false,
 		truncated: false,
 		rejected: 0,
 	};
-	// SPEC-upload-activity §6: a provider may echo a signed upload link anywhere in its reply,
-	// so an upload response whose read holds a link or an escape that could spell one, or that
-	// follows such a response for the same file, keeps no provider-derived field: no text, code,
-	// type, `detail` item, content type or header request ID.
-	if (response.withhold) {
-		result.withheld = result.unsafe = true;
-		return result;
-	}
-	if (response.body == null) return result;
-	const { length, text } = readBody(response.body);
-	if (upload && unsafeUploadText(text)) {
-		result.withheld = result.unsafe = true;
-		return result;
-	}
-	let parsed: unknown;
-	try {
-		if (length > limits.body) throw new Error("over the read limit");
-		parsed = JSON.parse(text);
-	} catch {
+	if (response.kind === "other") {
 		// The provider controls the type too; keep it only when no check would change it, and
 		// withhold it, as provider text, once the free-text inputs have left memory.
 		let type = contentType(response.contentType);
@@ -183,10 +224,10 @@ function excerptOf(
 		}
 		const checked = type ? redactText(type, secret, { excerpts }) : null;
 		if (checked && (checked.withheld || checked.text !== type)) type = null;
-		result.excerpt = { bytes: String(length), ...(type && { contentType: type }) };
+		result.excerpt = { bytes: String(response.length), ...(type && { contentType: type }) };
 		return result;
 	}
-	const { entries, truncated } = flatten(parsed, allowlist);
+	const { entries, truncated } = flatten(response.parsed, allowlist);
 	result.truncated = truncated;
 	const excerpt: Record<string, string | boolean> = {};
 	const codes = new Map<string, string>();
@@ -281,7 +322,26 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 		if (value !== null && value !== undefined) rejected++;
 		return null;
 	};
-	const secret = secrets(input.sensitive, context.dataDirectory);
+	const h = input.http;
+	const endpoint = h ? endpoints.get(h.endpoint) : undefined;
+	const task = endpoint?.kind === "task";
+	const response =
+		input.response && !endpoint ? { kind: "unsafe" as const } : readResponse(input.response, task);
+	const secret = secrets(
+		task && response?.kind === "json" && input.sensitive?.resultUrls !== null
+			? {
+					...input.sensitive,
+					// Before resultUrls was split out, urls could contain result links too.
+					resultUrls: [
+						...(input.sensitive?.resultUrls ?? input.sensitive?.urls ?? []),
+						...response.urls,
+					],
+					urls: input.sensitive?.resultUrls ? input.sensitive.urls : [],
+				}
+			: input.sensitive,
+		context.dataDirectory,
+	);
+	const unsafe = response?.kind === "unsafe" || !secret.resultsHeld;
 	const upload = type.category === "upload";
 	const excerpts = !upload;
 
@@ -298,7 +358,7 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 			? input.ids.request
 			: reject(input.ids?.request);
 	const providerTask =
-		input.ids?.providerTask == null
+		unsafe || input.ids?.providerTask == null
 			? null
 			: (providerValue(input.ids.providerTask, "id", secret, excerpts) ??
 				reject(input.ids.providerTask));
@@ -312,8 +372,6 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 		a.of <= 100
 			? { n: a.n, of: a.of }
 			: reject(a);
-	const h = input.http;
-	const endpoint = h ? endpoints.get(h.endpoint) : undefined;
 	const http =
 		h &&
 		endpoint &&
@@ -341,13 +399,12 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 		return { event: null, type, rejected };
 
 	let excerpt: Excerpt | null = null;
-	if (input.response) {
-		if (endpoint) excerpt = excerptOf(input.response, endpoint.excerpt, secret, excerpts, upload);
-		else rejected++;
-	}
+	if (input.response && !endpoint) rejected++;
+	if (response && endpoint && !unsafe)
+		excerpt = excerptOf(response, endpoint.excerpt, secret, excerpts);
 	let providerRequest: StoredEvent["ids"]["providerRequest"] = null;
-	// A withheld upload response keeps no header request ID: it may echo the link's signature.
-	const headers = excerpt?.unsafe || input.response?.withhold ? undefined : input.response?.headers;
+	// An unsafe response may also echo the signature in a request ID header.
+	const headers = unsafe ? undefined : input.response?.headers;
 	for (const from of headerSources) {
 		const value = header(headers, from);
 		if (value === null) continue;
@@ -362,11 +419,15 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 		providerRequest = { from: "request_id", id: excerpt.requestId };
 	let truncated = excerpt?.truncated ?? false;
 	if (excerpt) rejected += excerpt.rejected;
-	if (excerpt?.withheld && "providerTextWithheld" in type.detail)
+	if ((unsafe || excerpt?.withheld) && "providerTextWithheld" in type.detail)
 		detail.providerTextWithheld = true;
 
 	const template = type.summary({ detail, attempt, http });
-	const summary = redactText(template, secret, { excerpts, chars: limits.summary });
+	const summary = redactText(template, secret, {
+		excerpts,
+		chars: limits.summary,
+		provider: false,
+	});
 	if (summary.withheld || summary.cut) truncated = true;
 
 	const event: StoredEvent = {

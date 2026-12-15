@@ -22,6 +22,8 @@ test("public assets admit regular media and exclude linked directories and owner
 		expect(() => checkPublicAssets(assets)).toThrow("Public assets");
 		await rm(join(assets, "linked"));
 		for (const name of [
+			"studio.db",
+			"studio.db-journal",
 			"studio.db-wal",
 			"owner-recovery.sqlite",
 			"owner-recovery.sqlite-journal",

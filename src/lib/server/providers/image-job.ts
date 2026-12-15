@@ -78,7 +78,25 @@ export const statusTimeoutMs = 5_000;
 export const maxImageResponseBytes = 256 * 1024;
 const oversizedBody = Symbol("oversized response");
 
-async function boundedJson(response: Response, maxBytes: number): Promise<unknown> {
+// JSON.parse keeps the last value of a repeated member. Keep that behavior for
+// tracking and Save, but never retain a link from an ambiguous status document.
+// Scan only valid, byte-bounded JSON. Decode escaped names in their own object scope.
+function repeatedMember(json: string) {
+	const objects: Set<string>[] = [];
+	for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}]/g)) {
+		if (token === "{") objects.push(new Set());
+		else if (token === "}") objects.pop();
+		else if (token.endsWith(":")) {
+			const name: string = JSON.parse(token.slice(0, -1));
+			const keys = objects.at(-1);
+			if (!keys || keys.has(name)) return true;
+			keys.add(name);
+		}
+	}
+	return false;
+}
+
+async function boundedJson(response: Response, maxBytes: number, checkMembers: boolean) {
 	if (!response.body) return null;
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder();
@@ -87,7 +105,12 @@ async function boundedJson(response: Response, maxBytes: number): Promise<unknow
 	try {
 		for (;;) {
 			const { done, value } = await reader.read();
-			if (done) return size === 0 ? null : JSON.parse(json + decoder.decode());
+			if (done) {
+				if (!size) return null;
+				json += decoder.decode();
+				const body: unknown = JSON.parse(json);
+				return { body, ambiguous: checkMembers && repeatedMember(json) };
+			}
 			size += value.byteLength;
 			if (size > maxBytes) {
 				void reader.cancel().catch(() => {});
@@ -118,8 +141,8 @@ export async function requestImageJson(
 			signal: AbortSignal.timeout(request ? 30_000 : statusTimeoutMs),
 		});
 		// Empty replies and JSON null have no body. A failed read or decode can conceal task data.
-		const body = await boundedJson(response, maxResponseBytes).catch(() => undefined);
-		const unreadable = body === undefined || body === oversizedBody;
+		const decoded = await boundedJson(response, maxResponseBytes, !request).catch(() => undefined);
+		const unreadable = decoded === undefined || decoded === oversizedBody;
 		return {
 			ok: response.ok,
 			status: response.status,
@@ -127,9 +150,10 @@ export async function requestImageJson(
 			remaining: response.headers.get("X-RateLimit-Remaining"),
 			reset: response.headers.get("X-RateLimit-Reset"),
 			retryAfter: response.headers.get("Retry-After"),
-			body: unreadable ? null : body,
+			body: unreadable ? null : (decoded?.body ?? null),
+			ambiguous: !unreadable && decoded?.ambiguous === true,
 			unreadable,
-			oversized: body === oversizedBody,
+			oversized: decoded === oversizedBody,
 		};
 	} catch {
 		return {
@@ -141,6 +165,7 @@ export async function requestImageJson(
 			retryAfter: null,
 			body: null,
 			unreadable: false,
+			ambiguous: false,
 			oversized: false,
 		};
 	}

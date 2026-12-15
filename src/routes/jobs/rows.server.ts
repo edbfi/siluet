@@ -1,3 +1,4 @@
+import type { ResultMetadata } from "#lib/server/db/job-result-links.ts";
 import {
 	capturedPositions,
 	type Original,
@@ -291,7 +292,8 @@ function jobActions(job: Job, cooldown: boolean, retryRemoval: boolean, retrying
 	else if (job.retryable)
 		actions.push({
 			action: "download",
-			label: job.library === "failed" ? "Retry download" : "Download again",
+			label:
+				job.library === "failed" || job.library === "paused" ? "Retry download" : "Download again",
 			held: job.library === "paused" && cooldown,
 		});
 	if (job.canRefresh) actions.push({ action: "refresh", label: "Refresh status", held: cooldown });
@@ -310,12 +312,16 @@ export function jobDetails(
 		now,
 		saving,
 		originals = [],
+		links,
+		layerCount,
 		detail,
 		retryRemoval,
 	}: {
 		now: number;
 		saving?: { saved: number; requested: number };
 		originals?: Original[];
+		links?: ResultMetadata[];
+		layerCount?: number;
 		detail: boolean;
 		retryRemoval: boolean;
 	},
@@ -337,6 +343,58 @@ export function jobDetails(
 	const cooldown = readCooldown(job, now);
 	const notes: string[] = [];
 	const layers = job.operation === layerOperation;
+	const completed = detail && taskId && job.state === "completed";
+	const files: ResultMetadata[] = links?.length
+		? links
+		: [{ position: 1, role: "primary", state: "unavailable", deadline: 0, kind: "retention" }];
+	const multiple = !!job.set || files.some((file) => file.position > 1);
+	function localStatus(position: number) {
+		if (job.library === "removed") return "Removed";
+		const original = originals.find((file) => file.position === position);
+		if (original && !original.available) return "File missing";
+		if (job.library === "saved") {
+			const published = layers
+				? layerCount !== undefined && position <= layerCount + 1
+				: job.set
+					? job.set.members.some(
+							(member) => member.position === position && member.state === "saved",
+						)
+					: position === 1;
+			if (published) return "Saved";
+		}
+		if (original) return originalStatus(original);
+		return job.library === "unavailable" ? "File missing" : "Preview unavailable";
+	}
+	const resultLinks = completed
+		? files
+				.map(({ position, role, state, deadline, kind, revision }) => ({
+					revision,
+					position,
+					role,
+					state,
+					deadline,
+					kind,
+					local: role === "primary" ? localStatus(position) : undefined,
+					label: layers
+						? position === 1
+							? "Base image"
+							: `Layer ${position - 1}`
+						: video
+							? "Video"
+							: multiple
+								? `Image ${position}`
+								: "Image",
+				}))
+				.sort(
+					(a, b) =>
+						a.position - b.position ||
+						Number(a.role === "alternate") - Number(b.role === "alternate"),
+				)
+		: undefined;
+	if (resultLinks?.some((file) => file.state !== "available"))
+		notes.push(
+			`${job.canRefresh ? "Refresh status checks for a new link without downloading the file. " : ""}If a link is unavailable, check ${provider} history with task ID ${taskId}.`,
+		);
 	const available = originals.filter((file) => file.available).length;
 	const summary =
 		originals.length === 1 && !layers
@@ -379,7 +437,11 @@ export function jobDetails(
 		job.message &&
 		!(originals.length && job.library === "unsupported" && (layers || job.unsupportedImageResult))
 	)
-		notes.push((tracking === "paused" ? "Tracking paused. " : "") + job.message);
+		notes.push(
+			(tracking === "paused" && job.library !== "paused" ? "Tracking paused. " : "") + job.message,
+		);
+	if (job.library === "paused" && job.retryable)
+		notes.push("Retry download checks the task again and resumes saving if possible.");
 	if (originals.length) {
 		// A partial set can keep more originals than it has Gallery previews.
 		if (job.library === "saved") notes.push(summary);
@@ -391,7 +453,11 @@ export function jobDetails(
 			);
 		if (job.library === "failed" && !job.diskFull) notes.push("Download failed.");
 		if (job.library === "expired" || job.linksExpired || (expiresAt !== null && expiresAt <= now))
-			notes.push("The provider link has expired. You can still export available originals.");
+			notes.push(
+				layers
+					? "The Gallery download window has expired. You can still export available originals."
+					: "The provider result has expired. You can still export available originals.",
+			);
 		if (!detail) notes.push("Open the job to manage its originals.");
 	}
 	if (job.filePhase && ["unknown", "rejected", "failed", "unsent"].includes(job.state)) {
@@ -420,7 +486,11 @@ export function jobDetails(
 		expiresAt !== null &&
 		(!originals.length || expiresAt > now)
 	)
-		notes.push(`Provider result expires ${date(expiresAt)}.`);
+		notes.push(
+			layers
+				? `Gallery download window ends ${date(expiresAt)}.`
+				: `Provider result expires ${date(expiresAt)}.`,
+		);
 	else if (job.library === "failed" && job.retryable)
 		notes.push(
 			(job.provider === "poyo"
@@ -439,6 +509,7 @@ export function jobDetails(
 		state: stateText(job),
 		update: originals.length || retryRemoval ? library : jobUpdate(job),
 		retryRemoval,
+		resultLinks,
 		library,
 		captured,
 		// Complete sets omit the originals lookup. Their saved members already passed verification.

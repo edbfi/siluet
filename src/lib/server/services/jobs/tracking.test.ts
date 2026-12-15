@@ -29,6 +29,7 @@ import {
 } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
+import { resultLinkStore } from "../../db/job-result-links";
 import {
 	imagePollWindowMs,
 	videoClaimWindowMs,
@@ -42,6 +43,8 @@ import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { galleryStorage } from "../gallery/storage";
 import { imageJobContract, toapisVideoJobContract } from "../queue/contract";
+import { positionedContract } from "../queue/positioned-contract";
+import { createResultExpiry } from "./result-expiry";
 import { createJobTracking, type DeliveryHandoff } from "./tracking";
 
 const start = 1_799_000_000_000;
@@ -134,6 +137,335 @@ const completedToapis = () =>
 		result: { type: "image", data: [{ url: signedUrl }] },
 		billing: { status: "settled", credits: "1.007", cost_usd: "0.0215" },
 	});
+
+function retainedLink(id: string, role: "primary" | "alternate" = "primary") {
+	const links = resultLinkStore(installation, () => now);
+	return installation.use((db) =>
+		db.transaction((tx) => links.disclose(tx, id, { position: 1, role })),
+	);
+}
+
+test("lookup stores the recovered task's links independently of a failed video preview", async () => {
+	const backup = "https://cdn.example.net/fallback.mov?sig=backup#one";
+	const jobs = makeTracking(async (_url, init) => {
+		if (init.method === "POST") return Response.json({}, { status: 503 });
+		return Response.json({
+			...completedEdit(),
+			result: { type: "video", data: [{ url: signedUrl, fallback_url: backup, format: "mov" }] },
+		});
+	});
+	await insertEdit();
+	await jobs.dispatchVideo("edit", credential, editTarget());
+	now += 5000;
+	await jobs.lookup("edit");
+	expect(await imageJobStore(installation).get("edit")).toMatchObject({
+		state: "completed",
+		task_id: "task_edit",
+		completion_seen: 1,
+	});
+	await reopen(async () => {
+		throw new Error("No extra status read");
+	});
+	expect(await retainedLink("edit")).toMatchObject({ url: signedUrl });
+	expect(await retainedLink("edit", "alternate")).toMatchObject({ url: backup });
+	expect(JSON.stringify(await latest("edit"))).not.toContain("signed-result-sentinel");
+});
+
+test("link-only Refresh after restart cannot resume Save or share a replacement URL with Save", async () => {
+	const calls: string[] = [];
+	const ready = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	const jobs = makeTracking(async (_url, init) =>
+		init.method === "POST" ? acceptToapis() : completedToapis(),
+	);
+	await insert();
+	await dispatch("toapis");
+	now += 5000;
+	await jobs.refresh("job");
+	const earlier = await imageJobStore(installation).get("job");
+	if (!earlier) throw new Error("Missing completed job");
+	expect(earlier).toMatchObject({ state: "completed", save_due: now, save_tries: 0 });
+	const fresh = "https://cdn.example.net/renewed.png#signed";
+	await reopen(async () => {
+		throw new Error("No startup requests");
+	});
+	expect(await retainedLink("job")).toMatchObject({ url: signedUrl });
+	tracker?.close();
+	const restarted = makeTracking(
+		async (url, init) => {
+			calls.push(`${init.method} ${url}`);
+			ready.resolve();
+			await finish.promise;
+			return Response.json({
+				id: taskId,
+				status: "completed",
+				expires_at: (start + 600_000) / 1000,
+				result: { type: "image", data: [{ url: fresh }] },
+			});
+		},
+		() => calls.push("Save handoff"),
+	);
+	now += 10_000;
+	const refresh = restarted.refresh("job", "status");
+	await ready.promise;
+	const saving = restarted.readForSave("job");
+	finish.resolve();
+	await refresh;
+	expect(await saving).toMatchObject({ kind: "cooldown" });
+	expect(calls).toEqual([`GET https://api.toapis.com/v1/images/generations/${taskId}`]);
+	expect(await retainedLink("job")).toMatchObject({ url: fresh, deadline: start + 300_000 });
+	expect(await imageJobStore(installation).get("job")).toEqual({
+		...earlier,
+		next_read_at: expect.any(Number),
+	});
+});
+
+test("Refresh of a paused download settles billing only for a matching completion", async () => {
+	let response = () =>
+		Response.json({
+			id: taskId,
+			status: "completed",
+			expires_at: (start + 300_000) / 1_000,
+			billing: { status: "pending" },
+			result: { type: "image", data: [{ url: signedUrl }] },
+		});
+	let deliveries = 0;
+	const jobs = makeTracking(
+		async (_url, init) => (init.method === "POST" ? acceptToapis() : response()),
+		() => deliveries++,
+	);
+	await insert();
+	await dispatch("toapis");
+	now += 5000;
+	await jobs.refresh("job");
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET pause_reason='status-size' WHERE id='job'`),
+	);
+	const store = imageJobStore(installation);
+	const paused = await store.get("job");
+	if (!paused) throw new Error("Missing paused job");
+	expect(paused.billing).toEqual(JSON.stringify({ status: "unknown" }));
+	expect(deliveries).toBe(1);
+	response = () =>
+		Response.json({
+			id: taskId,
+			model: "other",
+			status: "completed",
+			billing: { status: "settled", credits: "5", cost_usd: "1" },
+			result: { type: "image", data: [{ url: signedUrl }] },
+		});
+	now += 10_000;
+	await jobs.refresh("job", "status");
+	expect((await store.get("job"))?.billing).toEqual(paused.billing);
+	response = completedToapis;
+	now += 10_000;
+	await jobs.refresh("job", "status");
+	expect(await store.get("job")).toEqual({
+		...paused,
+		next_read_at: expect.any(Number),
+		billing: JSON.stringify({ status: "settled", credits: "1.007", usd: "0.0215" }),
+	});
+	for (const model of ["other", undefined]) {
+		response = () =>
+			Response.json({ id: taskId, model, status: "failed", error: { reason: "service_busy" } });
+		now += 10_000;
+		await jobs.refresh("job", "status");
+		expect(await store.get("job")).toEqual({
+			...paused,
+			next_read_at: expect.any(Number),
+			billing: JSON.stringify(
+				model ? { status: "settled", credits: "1.007", usd: "0.0215" } : { status: "conflicting" },
+			),
+		});
+	}
+	expect(deliveries).toBe(1);
+});
+
+test.each(["status", undefined] as const)(
+	"a conflicting ToAPIs model cannot expire or replace a retained link on %s",
+	async (action) => {
+		let response = completedToapis;
+		const jobs = makeTracking(async (_url, init) =>
+			init.method === "POST" ? acceptToapis() : response(),
+		);
+		await insert();
+		await dispatch("toapis");
+		now += 5000;
+		await jobs.refresh("job");
+		const before = await retainedLink("job");
+		expect(before).toMatchObject({ url: signedUrl, deadline: start + 300_000 });
+		const file = { url: "https://cdn.example.net/other.png" };
+		for (const conflict of [
+			{ model: "wrong", result: { data: [file] } },
+			{ model_id: "wrong", result: { data: [] } },
+			{ result: { model: "wrong", data: [file] } },
+			{ result: { data: [{ ...file, model: "wrong" }] } },
+			{ result: { data: [{ ...file, model: "wrong", role: "input" }] } },
+		]) {
+			now += 10_000;
+			response = () =>
+				Response.json({
+					id: taskId,
+					status: "completed",
+					expires_at: now / 1000,
+					...conflict,
+				});
+			await jobs.refresh("job", action);
+			expect((await imageJobStore(installation).get("job"))?.expires_at).toBe(start + 300_000);
+			expect(await retainedLink("job")).toEqual(before);
+		}
+	},
+);
+
+async function completeLayer(read: CheckFetch, onDelivery?: DeliveryHandoff) {
+	const contract = positionedContract(2, "image/png", false);
+	await insert("job", "poyo", contract.operationKey.model);
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET operation=${contract.operationKey.operation},
+			contract=${JSON.stringify(contract)}, state='waiting', task_id=${taskId},
+			submission_recorded_at=${now} WHERE id='job'`),
+	);
+	const jobs = makeTracking(read, onDelivery);
+	now += 5000;
+	await jobs.refresh("job");
+	expect(await retainedLink("job")).toMatchObject({ url: signedUrl, deadline: now + 86_400_000 });
+	return jobs;
+}
+
+function layerResult(url: string) {
+	return Response.json({
+		code: 200,
+		data: {
+			task_id: taskId,
+			status: "finished",
+			credits_amount: 5,
+			files: [{ file_type: "image", file_url: url, layer: { z_index: 0 } }],
+		},
+	});
+}
+
+test("a fresh layer URL gets its own day after Save expires within the three-day window", async () => {
+	const day = 86_400_000;
+	await completeLayer(async () => layerResult(signedUrl));
+	const before = await imageJobStore(installation).get("job");
+	if (!before) throw new Error("Missing completed layer job");
+	expect(before).toMatchObject({ expires_at: now + day, save_due: now });
+	now += day + 1;
+	await resultLinkStore(installation, () => now).sweep();
+	let url = signedUrl;
+	let reads = 0;
+	const jobs = await reopen(async () => {
+		reads++;
+		return layerResult(url);
+	});
+	await jobs.refresh("job", "status");
+	expect(await retainedLink("job")).toBeNull();
+	now += 10_000;
+	url = "https://cdn.example.net/layer.png?sig=second";
+	await jobs.refresh("job", "status");
+	expect(reads).toBe(2);
+	expect(await retainedLink("job")).toMatchObject({ url, deadline: now + day });
+	now += day;
+	expect(await retainedLink("job")).toBeNull();
+	url = "https://cdn.example.net/layer.png?sig=third";
+	await jobs.refresh("job", "status");
+	expect(await retainedLink("job")).toMatchObject({ url, deadline: start + 3 * day });
+	expect(await imageJobStore(installation).get("job")).toEqual({
+		...before,
+		next_read_at: expect.any(Number),
+	});
+	now = start + 3 * day;
+	expect(await retainedLink("job")).toBeNull();
+});
+
+test("Retry download cannot claim success from a concurrent layer link Refresh", async () => {
+	const ready = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	let reads = 0;
+	let deliveries = 0;
+	const jobs = await completeLayer(
+		async () => {
+			reads++;
+			if (reads === 2) return new Response(" ".repeat(256 * 1024 + 1));
+			if (reads === 3) {
+				ready.resolve();
+				await finish.promise;
+			}
+			return layerResult(signedUrl);
+		},
+		() => deliveries++,
+	);
+	now += 10_000;
+	expect(await jobs.readForSave("job")).toEqual({ kind: "paused", note: "status-size" });
+	const paused = await imageJobStore(installation).get("job");
+	if (!paused) throw new Error("Missing paused layer job");
+	now += 10_000;
+	const refresh = jobs.refresh("job", "status");
+	await ready.promise;
+	const retry = jobs.refreshPausedSave("job");
+	// Queue behind Retry’s eligibility check before releasing the held read.
+	expect((await imageJobStore(installation).get("job"))?.pause_reason).toBe("status-size");
+	finish.resolve();
+	await refresh;
+	expect(await retry).toBe(false);
+	expect(reads).toBe(3);
+	expect(deliveries).toBe(1);
+	expect(await imageJobStore(installation).get("job")).toEqual({
+		...paused,
+		next_read_at: expect.any(Number),
+	});
+	now += 10_000;
+	expect(await jobs.refreshPausedSave("job")).toBe(true);
+	expect(reads).toBe(4);
+	expect(deliveries).toBe(2);
+	expect((await imageJobStore(installation).get("job"))?.pause_reason).toBeNull();
+});
+
+test("an empty Refresh can shorten Jobs retention without affecting the Save clock", async () => {
+	let response = completedToapis;
+	const timers = manualTimers();
+	const expiry = createResultExpiry(installation, () => now, timers.scheduleRead);
+	await expiry.start();
+	let rechecking: Promise<void> | undefined;
+	tracker = createJobTracking(installation, providerStore(installation), {
+		fetch: async (_url, init) => (init.method === "POST" ? acceptToapis() : response()),
+		now: () => now,
+		random: () => 0,
+		onResultLinksChanged: () => {
+			rechecking = expiry.changed();
+		},
+	});
+	await insert();
+	await dispatch("toapis");
+	now += 5000;
+	await tracker.refresh("job");
+	await rechecking;
+	expect(timers.due.at(-1)?.delay).toBe(295_000);
+	const cutoff = start + 30_000;
+	response = () =>
+		Response.json({
+			id: taskId,
+			status: "completed",
+			expires_at: cutoff / 1000,
+			result: { type: "image", data: [] },
+		});
+	now += 10_000;
+	await tracker.refresh("job", "status");
+	await rechecking;
+	expect(timers.due.at(-1)?.delay).toBe(15_000);
+	expect((await imageJobStore(installation).get("job"))?.expires_at).toBe(start + 300_000);
+	expect((await retainedLink("job"))?.deadline).toBe(cutoff);
+	now = cutoff;
+	await timers.fire();
+	await expiry.close();
+	expect(await installation.use((db) => db.all(sql`SELECT job_id FROM job_result_window`))).toEqual(
+		[],
+	);
+	const restarted = await reopen(async () => completedToapis());
+	await restarted.refresh("job", "status");
+	expect(await retainedLink("job")).toBeNull();
+	expect((await imageJobStore(installation).get("job"))?.expires_at).toBe(start + 300_000);
+});
 
 test("startup keeps an orphaned claim uncertain and never sends its reserved attempt", async () => {
 	await insert();
@@ -2511,7 +2843,7 @@ test("a 25-day Retry-After on a ToAPIs job arms the longest timer, whose early w
 	expect(timers.due.at(-1)?.delay).toBe(held - now);
 });
 
-test("a batch attempt whose transient failure appears in its second span keeps retry_state empty and submits nothing", async () => {
+async function insertBatchAttempt() {
 	await installation.use(async (db) => {
 		await db.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,accepted_unknown,model,operation,
 			terms_digest,disclosure_version,request_count,retry_limit,created_at,deadline)
@@ -2521,6 +2853,61 @@ test("a batch attempt whose transient failure appears in its second span keeps r
 			VALUES ('attempt','attempt-binding','toapis',1,${JSON.stringify(quote)},'waiting',${start},'doubao-seedream-5-5',
 				${imageD0},'batch',1,1,${taskId},${start},${start + 5_000})`);
 	});
+}
+
+test("a poll joining Refresh on a completed batch attempt still checks settlement", async () => {
+	await insertBatchAttempt();
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET retry_state='watch' WHERE id='attempt'`),
+	);
+	const timers = manualTimers();
+	const started = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	let reads = 0;
+	let saves = 0;
+	const jobs = makeTracking(
+		async () => {
+			if (++reads === 2) {
+				started.resolve();
+				await finish.promise;
+			}
+			if (reads === 3) return completedToapis();
+			return Response.json({
+				id: taskId,
+				status: "completed",
+				expires_at: (start + 300_000) / 1000,
+				result: { type: "image", data: [{ url: signedUrl }] },
+				billing: { status: "pending" },
+			});
+		},
+		() => saves++,
+		timers.scheduleRead,
+	);
+	now += 5000;
+	await jobs.refresh("attempt", "status");
+	expect(saves).toBe(1);
+	expect(timers.due).toHaveLength(1);
+	now += timers.due[0].delay;
+	const refresh = jobs.refresh("attempt", "status");
+	await started.promise;
+	const joined = timers.fire();
+	finish.resolve();
+	await Promise.all([refresh, joined]);
+	expect(reads).toBe(2);
+	expect(saves).toBe(1);
+	expect(timers.due).toHaveLength(1);
+	now += timers.due[0].delay;
+	await timers.fire();
+	expect(reads).toBe(3);
+	expect(saves).toBe(1);
+	expect(await imageJobStore(installation).get("attempt")).toMatchObject({
+		retry_state: "done",
+		billing: JSON.stringify({ status: "settled", credits: "1.007", usd: "0.0215" }),
+	});
+});
+
+test("a batch attempt whose transient failure appears in its second span keeps retry_state empty and submits nothing", async () => {
+	await insertBatchAttempt();
 	const counter = { reads: 0, posts: 0 };
 	const timers = manualTimers();
 	const jobs = makeTracking(

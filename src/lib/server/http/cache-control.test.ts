@@ -13,6 +13,7 @@ test("private media, staged copies, activity, Jobs and Studio page data are priv
 		"/jobs/batch/[batchId]",
 		"/jobs/[jobId]/prompt",
 		"/jobs/prompts/state",
+		"/jobs/result-link",
 	])
 		expect(cacheControl(route)).toBe("private, no-store");
 	for (const route of ["/image", "/video"]) {

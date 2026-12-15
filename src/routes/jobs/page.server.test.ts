@@ -3,10 +3,21 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { originalName } from "#lib/server/db/gallery-original.ts";
+import { imageJobStore } from "#lib/server/db/image-job-store.ts";
+import { providerStore } from "#lib/server/db/provider-store.ts";
 import { openRuntimeInstallation } from "#lib/server/db/runtime-installation.ts";
+import { createAutoSave } from "#lib/server/services/gallery/auto-save.ts";
 import { createGallery } from "#lib/server/services/gallery/gallery.ts";
+import {
+	type DeliveryFixture,
+	openDelivery,
+	now as start,
+} from "#lib/server/services/gallery/original-delivery.fixture.ts";
+import { createJobTracking } from "#lib/server/services/jobs/tracking.ts";
+import { positionedContract } from "#lib/server/services/queue/positioned-contract.ts";
 import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
 import { createOwnerDirectory } from "../../../tests/fixtures/owner-directory";
+import { referencePng } from "../../../tests/fixtures/reference-image";
 import { actions, load as loadHistory } from "./+page.server";
 import { jobAnnouncement } from "./presentation";
 
@@ -799,6 +810,265 @@ test("Jobs sends the dispatch lines instead of the raw price and balance reading
 	expect(active?.requests[0].usage).toBe("1 of 3 attempts used");
 });
 
+test("a missing provider link offers a read without restarting Save and points to provider history", async () => {
+	const data = await open(
+		{
+			detail: () => ({
+				job: {
+					...job("a"),
+					taskId: "task-10",
+					canRefresh: true,
+					library: "failed",
+					retryable: true,
+				},
+			}),
+			resultMetadata: async () => new Map(),
+		},
+		{ jobId: "a" },
+	);
+	const view = data.views.a;
+	expect(view.resultLinks).toMatchObject([{ state: "unavailable", label: "Image" }]);
+	expect(view.notes.join(" ")).toContain("Poyo.ai history with task ID task-10");
+	expect(view.actions.map((a) => a.action)).toEqual(["download", "refresh"]);
+	const overview = await open(
+		{
+			overview: () => ({
+				items: [
+					{
+						...group("a"),
+						anchor: {
+							...job("a"),
+							taskId: "task-10",
+							canRefresh: true,
+							library: "paused",
+							retryable: true,
+						},
+					},
+				],
+				total: 1,
+			}),
+		},
+		{},
+	);
+	expect(overview.views.a.resultLinks).toBeUndefined();
+	expect(overview.views.a.actions.map((a) => a.action)).toEqual(["download", "refresh"]);
+	const calls: unknown[] = [];
+	await actions.refresh({
+		locals: { studio: { jobs: { refresh: (...args: unknown[]) => calls.push(args) } } },
+		request: new Request("http://localhost/jobs?/refresh", {
+			method: "POST",
+			body: new URLSearchParams({ id: "a" }),
+		}),
+	} as never);
+	expect(calls).toEqual([["a", "status"]]);
+});
+
+const day = 86_400_000;
+
+function completedImage(link: string) {
+	return Response.json({
+		code: 200,
+		data: {
+			task_id: "task",
+			status: "finished",
+			files: [
+				{ file_type: "image", file_url: `https://cdn.example.net/${link}`, layer: { z_index: 0 } },
+			],
+		},
+	});
+}
+
+async function submittedImage(f: DeliveryFixture, layers = false) {
+	const contract = layers ? positionedContract(2, "image/png", false) : null;
+	await f.db.use((db) =>
+		db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,operation,contract,task_id,submission_recorded_at)
+			VALUES('original','binding','poyo',1,'{}','waiting',${start},
+			${contract?.operationKey.model ?? "seedream-5.5"},${contract?.operationKey.operation ?? "text-to-image"},
+			${contract && JSON.stringify(contract)},'task',${start})`),
+	);
+}
+
+function jobAction(
+	action: "refresh" | "download",
+	jobs: ReturnType<typeof createJobTracking>,
+	autoSave?: DeliveryFixture["worker"],
+) {
+	return actions[action]({
+		locals: { studio: { jobs, autoSave } },
+		request: new Request(`http://localhost/jobs?/${action}`, {
+			method: "POST",
+			body: new URLSearchParams({ id: "original" }),
+		}),
+	} as never);
+}
+
+test.each([
+	["authorization", () => new Response(null, { status: 401 })],
+	["missing-task", () => new Response(null, { status: 404 })],
+	[
+		"unknown-status",
+		() => Response.json({ code: 200, data: { task_id: "task", status: "unrecognized" } }),
+	],
+] as const)(
+	"only Retry download resumes Save after link expiry (pause reason %s)",
+	async (reason, pause) => {
+		await using f = await openDelivery();
+		await submittedImage(f);
+		let now = start + 5000;
+		using _clock = spyOn(Date, "now").mockImplementation(() => now);
+		const credentials = providerStore(f.db);
+		const reads: string[] = [];
+		const downloads: string[] = [];
+		const jobs = createJobTracking(f.db, credentials, {
+			fetch: async (url, init) => {
+				reads.push(`${init.method} ${new URL(url).pathname}`);
+				return reads.length === 2 ? pause() : completedImage(`read-${reads.length}`);
+			},
+			onDelivery: (id, delivery) => f.worker?.deliver(id, delivery),
+		});
+		try {
+			await jobs.refresh("original");
+			// Start the worker without the initial handoff, as on restart after one failed transfer.
+			await f.db.use((db) => db.run(sql`UPDATE image_job SET save_tries=1 WHERE id='original'`));
+			now += 10_000;
+			const worker = createAutoSave(f.db, {
+				readability: credentials.jobReadability,
+				readForSave: jobs.readForSave,
+				transferImage: async (link) => {
+					downloads.push(link);
+					return referencePng;
+				},
+			});
+			f.worker = worker;
+			worker.start();
+			await worker.idle();
+			const get = () => imageJobStore(f.db).get("original");
+			const paused = await get();
+			if (!paused) throw new Error("Missing paused job");
+			expect(paused).toMatchObject({
+				pause_reason: reason,
+				save_tries: 1,
+				save_attempt: null,
+				save_due: start + 5000,
+			});
+			const page = async () => (await open(jobs, { jobId: "original" })).views.original;
+			const visible = await page();
+			expect(visible.resultLinks?.[0]).toMatchObject({
+				state: "available",
+				deadline: start + 5000 + day,
+			});
+			now = start + 5000 + day;
+			const expired = await page();
+			expect(expired.resultLinks?.[0].state).toBe("expired");
+			expect(expired.actions.map(({ label }) => label)).toEqual([
+				"Retry download",
+				"Refresh status",
+			]);
+			await jobAction("refresh", jobs);
+			await worker.idle();
+			expect(await get()).toEqual({ ...paused, next_read_at: expect.any(Number) });
+			expect(downloads).toEqual([]);
+			expect(await jobAction("download", jobs, worker)).toMatchObject({ status: 409 });
+			expect(reads).toHaveLength(3);
+			expect((await page()).actions.map(({ held }) => held)).toEqual([true, true]);
+			now += 10_000;
+			const renewed = await page();
+			expect(renewed.resultLinks?.[0].state).toBe("available");
+			expect(renewed.actions).toEqual([
+				{ action: "download", label: "Retry download", held: false },
+				{ action: "refresh", label: "Refresh status", held: false },
+			]);
+			expect(renewed.library).toBe("Download paused");
+			expect(renewed.notes.join(" ")).toContain("Retry download checks the task again");
+			expect(renewed.notes.join(" ")).not.toContain("Refresh status to check again");
+			expect(await jobAction("download", jobs, worker)).toMatchObject({
+				message: "Download requested.",
+			});
+			await worker.idle();
+			expect(reads).toEqual(Array(4).fill("GET /api/generate/status/task"));
+			expect(downloads).toEqual(["https://cdn.example.net/read-4"]);
+			expect((await jobs.detail("original"))?.job.library).toBe("saved");
+		} finally {
+			await jobs.close();
+		}
+	},
+);
+
+test("a renewed layer link stays available after the Gallery download deadline", async () => {
+	await using f = await openDelivery();
+	await submittedImage(f, true);
+	let now = start + 5000;
+	using _clock = spyOn(Date, "now").mockImplementation(() => now);
+	let reads = 0;
+	const jobs = createJobTracking(f.db, providerStore(f.db), {
+		fetch: async () => completedImage(`layers-${++reads}`),
+	});
+	try {
+		await jobs.refresh("original");
+		now += day;
+		await jobAction("refresh", jobs);
+		const view = (await open(jobs, { jobId: "original" })).views.original;
+		expect(view.resultLinks?.[0]).toMatchObject({ state: "available", deadline: now + day });
+		expect(view.actions.map((a) => a.action)).toEqual(["refresh"]);
+		expect(view.library).toBe("Not saved · the Gallery download window has expired");
+		expect(view.update.text).toBe(view.library);
+		expect(view.notes).toContain("New layer links cannot restart the Gallery download.");
+		const partial = await open(jobs, { jobId: "original" }, "", async () => [
+			capture(1, "verified", null),
+		]);
+		const notes = partial.views.original.notes.join(" ");
+		expect(notes).toContain("You can still export available originals.");
+		expect(notes).not.toMatch(/link (has expired|expiry)/i);
+		expect(reads).toBe(2);
+	} finally {
+		await jobs.close();
+	}
+});
+
+test("Jobs keeps an attempt's base and layer numbers and refreshes local metadata at expiry", async () => {
+	const deadline = Date.now() + 60_000;
+	const data = await open(
+		{
+			overview: () => ({
+				items: [
+					dispatch([
+						{
+							...job("attempt"),
+							taskId: "t",
+							batchId: "batch",
+							operation: "image-layer-decomposition",
+						},
+					]),
+				],
+				total: 1,
+			}),
+			resultMetadata: async (ids: string[]) => {
+				expect(ids).toEqual(["attempt"]);
+				return new Map([
+					[
+						"attempt",
+						["available", "invalid", "failed", "available"].map((state, i) => ({
+							state,
+							role: "primary",
+							position: i + 1,
+							deadline,
+							kind: "retention",
+						})),
+					],
+				]);
+			},
+		},
+		{},
+	);
+	expect(data.views.attempt.resultLinks?.map((m) => m.label)).toEqual([
+		"Base image",
+		"Layer 1",
+		"Layer 2",
+		"Layer 3",
+	]);
+	expect(data.historyDelay).toBe(deadline - data.now + 50);
+});
+
 test("Jobs keeps status and recovery actions ordered and holds only the affected buttons", async () => {
 	const read = async (facts: object) => {
 		const data = await open({ detail: () => ({ job: { ...job("a"), ...facts } }) }, { jobId: "a" });
@@ -807,7 +1077,7 @@ test("Jobs keeps status and recovery actions ordered and holds only the affected
 	const cooldown = { canRefresh: true, nextReadAt: Date.now() + 60_000 };
 	const paused = await read({ ...cooldown, library: "paused", retryable: true });
 	expect(paused.actions).toEqual([
-		{ action: "download", label: "Download again", held: true },
+		{ action: "download", label: "Retry download", held: true },
 		{ action: "refresh", label: "Refresh status", held: true },
 	]);
 	const preview = await read({
@@ -865,4 +1135,124 @@ test("Jobs omits the prompt disclosure for image translation", async () => {
 	const detail = () => ({ job: { ...job("a"), operation: "image-translation" } });
 	const data = await open({ detail }, { jobId: "a" });
 	expect(data.rows[0].showPrompt).toBe(false);
+});
+
+async function resultPreview(
+	fields: Record<string, unknown>,
+	tile: Record<string, unknown> | null,
+	states = ["available"],
+	originals: ReturnType<typeof capture>[] = [],
+) {
+	const id = "original";
+	const studio = historyStudio(
+		{
+			detail: () => ({ job: { ...job(id), taskId: "provider-task", library: "saved", ...fields } }),
+			resultMetadata: async () =>
+				new Map([
+					[
+						id,
+						states.map((state, index) => ({
+							position: index + 1,
+							role: "primary",
+							state,
+							kind: "retention",
+							deadline: Date.now() + 60_000,
+						})),
+					],
+				]),
+		},
+		async () => originals,
+	);
+	const data = await load({
+		locals: {
+			studio: {
+				...studio,
+				gallery: {
+					...studio.gallery,
+					pendingRemovals: async () => [],
+					get: async (jobId: string, view: string) => {
+						expect([jobId, view]).toEqual([id, "tile"]);
+						if (!tile) throw new Error("Unpublished results have no Gallery tile");
+						return { jobId, mime: "image/png", savedAt: 75, available: true, ...tile };
+					},
+				},
+			},
+		},
+		params: { jobId: id },
+		request: jobsRequest(),
+		depends() {},
+	} as never);
+	return {
+		covers: data.rows[0].thumbnails,
+		links: data.views.original.resultLinks,
+		posters: data.posters,
+	};
+}
+
+test("Job detail uses one Gallery cover without assigning it to the first result of a partial set", async () => {
+	const members = [
+		{ position: 1, state: "failed", reason: "provider" },
+		{ position: 2, state: "saved" },
+	];
+	const { covers, links } = await resultPreview(
+		{ set: { requested: 2, delivered: 1, saved: 1, members } },
+		{ members, digest: "private" },
+		["failed", "available"],
+	);
+	expect(covers).toEqual([
+		{ jobId: "original", mime: "image/png", revision: 75, caption: "Gallery cover" },
+	]);
+	expect(links?.map((file) => [file.label, file.local])).toEqual([
+		["Image 1", "Preview unavailable"],
+		["Image 2", "Saved"],
+	]);
+});
+
+test("incomplete layers show local status by exact position without a composition cover", async () => {
+	const { covers, links } = await resultPreview(
+		{ operation: "image-layer-decomposition", library: "unsupported" },
+		null,
+		["available", "failed", "available"],
+		[capture(1, "verified", null), { ...capture(3), available: false }],
+	);
+	expect(covers).toBeUndefined();
+	expect(links?.map((file) => [file.label, file.local])).toEqual([
+		["Base image", "Original saved · Verified"],
+		["Layer 1", "Preview unavailable"],
+		["Layer 2", "File missing"],
+	]);
+	const full = await resultPreview({ operation: "image-layer-decomposition" }, { layerCount: 1 }, [
+		"available",
+		"available",
+		"failed",
+	]);
+	expect(full.covers).toHaveLength(1);
+	expect(full.links?.map((file) => file.local)).toEqual(["Saved", "Saved", "Preview unavailable"]);
+});
+
+test("verified video keeps its play tile with or without a private poster", async () => {
+	for (const poster of [false, true]) {
+		const { covers, posters } = await resultPreview({ video: true }, { mime: "video/mp4", poster });
+		expect(covers).toEqual([
+			{
+				jobId: "original",
+				mime: "video/mp4",
+				revision: 75,
+				caption: poster ? "Video preview" : "Preview unavailable",
+			},
+		]);
+		expect(posters).toEqual(poster ? ["original"] : []);
+	}
+});
+
+test("no local preview is published for a missing, removed or refused file", async () => {
+	for (const [library, local] of [
+		["removed", "Removed"],
+		["unavailable", "File missing"],
+		["unsupported", "Preview unavailable"],
+	]) {
+		const { covers, links } = await resultPreview({ library }, null);
+		expect(covers).toBeUndefined();
+		expect(links?.[0]).toMatchObject({ state: "available", local });
+	}
 });

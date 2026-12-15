@@ -60,12 +60,16 @@ const toapisTask: Allowlist = {
 	"error.message": "text",
 };
 
-export type Endpoint = { provider: DiagnosticProvider; excerpt: Allowlist };
+export type Endpoint = {
+	kind: "task" | "upload";
+	provider: DiagnosticProvider;
+	excerpt: Allowlist;
+};
 
 // Historical reports keep their original templates, as do reads for pre-transition jobs.
 const toapisEndpoints = [legacyToapisOrigin, toapisOrigin].flatMap((origin) => {
-	const upload: Endpoint = { provider: "toapis", excerpt: toapisUpload };
-	const task: Endpoint = { provider: "toapis", excerpt: toapisTask };
+	const upload: Endpoint = { kind: "upload", provider: "toapis", excerpt: toapisUpload };
+	const task: Endpoint = { kind: "task", provider: "toapis", excerpt: toapisTask };
 	return [
 		[`${origin}/v1/uploads/images`, upload],
 		[`${origin}/v1/uploads/audios`, upload],
@@ -79,9 +83,12 @@ const toapisEndpoints = [legacyToapisOrigin, toapisOrigin].flatMap((origin) => {
 
 /** Registered origin and path templates, each with its excerpt allowlist. */
 export const endpoints: ReadonlyMap<string, Endpoint> = new Map<string, Endpoint>([
-	[fileUploadRoutes.poyo, { provider: "poyo", excerpt: poyoUpload }],
-	[poyoVideoSubmitUrl, { provider: "poyo", excerpt: poyoTask }],
-	["https://api.poyo.ai/api/generate/status/{task_id}", { provider: "poyo", excerpt: poyoTask }],
+	[fileUploadRoutes.poyo, { kind: "upload", provider: "poyo", excerpt: poyoUpload }],
+	[poyoVideoSubmitUrl, { kind: "task", provider: "poyo", excerpt: poyoTask }],
+	[
+		"https://api.poyo.ai/api/generate/status/{task_id}",
+		{ kind: "task", provider: "poyo", excerpt: poyoTask },
+	],
 	...toapisEndpoints,
 ]);
 

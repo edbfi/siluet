@@ -101,6 +101,43 @@ export function urlSpans(text: string): { start: number; end: number }[] {
 	return spans;
 }
 
+/**
+ * A rejected result entry can be prose around one malformed URL. A space
+ * in the decoded path need not end that URL. Only a paired wrapper gives
+ * the signed suffix a boundary inside prose. Null means the provider fields
+ * must be withheld. Ordinary prompt links keep their token-based matching.
+ */
+export function resultEntryUrl(value: string) {
+	const text = value.trim();
+	const suffix = text.search(/[?#]/u);
+	if (suffix < 0) return text;
+	const links = urlSpans(text);
+	if (links.length > 1) return null;
+	const trailing = sentencePunctuation.test(text.at(-1) ?? "") || text.endsWith(">");
+	let start = links[0]?.start ?? -1;
+	if (start === 0) {
+		// In an unwrapped file value the field itself is the boundary.
+		// A second clause or trailing prose can make it unknowable.
+		if (/\s/u.test(text.slice(0, suffix)) && (/\s/u.test(text.slice(suffix)) || trailing))
+			return null;
+		return text;
+	}
+	if (start < 0) {
+		// A malformed host may never match the link pattern.
+		let opening = suffix - 1;
+		while (opening >= 0 && !closingWrapper.has(text[opening])) opening--;
+		if (opening < 0) return trailing || /\s/u.test(text) ? null : text;
+		start = opening + 1;
+	}
+	const close = closingWrapper.get(text[start - 1]);
+	if (!close) return null;
+	const end = text.indexOf(close, start + (ipv6Authority.exec(text.slice(start))?.[0].length ?? 0));
+	if (end <= suffix) return null;
+	const tail = text.slice(end + 1);
+	if (tail.includes(close) || /[?#]/u.test(tail) || /^[\p{L}\p{N}_]/u.test(tail)) return null;
+	return text.slice(start, end).trim();
+}
+
 /** A placeholder this pass or the diagnostics redactor wrote. */
 export const placeholder =
 	/\[(?:URL|host|path|key|prompt|file name|token|email|number) hidden\]|Bearer \[hidden\]/gu;

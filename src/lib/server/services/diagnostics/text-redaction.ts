@@ -3,6 +3,7 @@ import {
 	applySpans,
 	findPatternSpans,
 	mergeSpans,
+	resultEntryUrl,
 	type Span,
 	truncate,
 } from "../../../shared/diagnostics/patterns";
@@ -14,8 +15,10 @@ export type Sensitive = {
 	credential?: string | null;
 	/** Every free-text input: prompt, negative prompt and any other text field. */
 	texts?: readonly string[];
-	/** Every user, hosted and result URL. */
+	/** Every user and hosted URL. */
 	urls?: readonly string[];
+	/** Every result link, including rejected files and alternates. Null if unavailable. */
+	resultUrls?: readonly string[] | null;
 	filenames?: readonly string[];
 	/**
 	 * False when the call sent free text the redactor no longer holds, as for a status
@@ -154,7 +157,50 @@ function rawHost(raw: string, hostname: string) {
 	}
 }
 
-function urlParts(raw: string): Known[] {
+/**
+ * Start from the wire spelling, even if URL validation failed. A fragment can
+ * itself contain parameters. Check both literal plus and form-decoded space.
+ */
+function resultParts(raw: string, short: Set<string>) {
+	const values = new Set<string>();
+	const bare = (value: string) => {
+		if (!value) return true;
+		// Classify after decoding. Otherwise %51%37%39 would add Q79 as a
+		// replacement, even though its bare echo must withhold the field.
+		const forms = anyEscape.test(value) ? projections(value)?.map((p) => p.text) : [value];
+		if (!forms) return false;
+		const target = forms.some((form) => [...form].length < 8) ? short : values;
+		for (const form of forms) target.add(form);
+		return true;
+	};
+	const suffix = (part: string) => {
+		if (part.length < 2) return true;
+		values.add(part);
+		const body = part.slice(1);
+		if (/[=&]/u.test(body)) values.add(body);
+		for (const pair of body.split("&")) {
+			const equal = pair.indexOf("=");
+			if (equal >= 0) values.add(pair);
+			if (!bare(pair.slice(equal + 1))) return false;
+		}
+		return true;
+	};
+	const hash = raw.indexOf("#");
+	const before = hash < 0 ? raw : raw.slice(0, hash);
+	const query = before.indexOf("?");
+	const fragment = hash < 0 ? "" : raw.slice(hash);
+	const inner = fragment.indexOf("?");
+	for (const part of [
+		query < 0 ? "" : before.slice(query),
+		fragment,
+		inner < 0 ? "" : fragment.slice(inner),
+	]) {
+		if (!suffix(part) || (part.includes("+") && !suffix(part.replaceAll("+", " ")))) return null;
+	}
+	return values;
+}
+
+function urlParts(raw: string, result: boolean): Known[] {
 	let url: URL;
 	try {
 		url = new URL(raw);
@@ -185,6 +231,7 @@ function urlParts(raw: string): Known[] {
 	}
 	if (url.username) parts.push({ value: url.username, label: "[URL hidden]", boundary: "none" });
 	if (url.password) parts.push({ value: url.password, label: "[URL hidden]", boundary: "none" });
+	if (result) return parts;
 	// Like the fragment, a query value carries a credential only from 8 characters; a
 	// shorter one, such as `v=1`, would hide every matching digit in the event.
 	for (const value of url.searchParams.values())
@@ -201,6 +248,8 @@ function urlParts(raw: string): Known[] {
  */
 export type Secrets = {
 	known: { needle: string; label: string; boundary: Boundary }[];
+	short: string[];
+	resultsHeld: boolean;
 	inputs: Input[];
 	held: boolean;
 	verified: ReadonlySet<string>;
@@ -208,22 +257,67 @@ export type Secrets = {
 	escapable: boolean;
 };
 
+/** Discover links and their delimiters using the same two decoding passes as provider text. */
+export function resultLinkForms(value: string) {
+	if (!anyEscape.test(value) && !control.test(value)) return [value];
+	return projections(value)?.map(({ text }) => text) ?? null;
+}
+
 export function secrets(sensitive: Sensitive = {}, dataDirectory?: string | null): Secrets {
 	const known: Known[] = [];
 	const add = (value: string | null | undefined, label: string, boundary: Boundary = "none") => {
 		if (value) known.push({ value, label, boundary });
 	};
 	add(sensitive.credential, "[key hidden]");
-	for (const url of sensitive.urls ?? []) known.push(...urlParts(url));
+	const short = new Set<string>();
+	for (const url of sensitive.urls ?? []) known.push(...urlParts(url, false));
+	let resultsHeld = sensitive.resultUrls !== null;
+	const results = new Set(sensitive.resultUrls);
+	for (const url of results) {
+		// Encoded delimiters can occur alongside literal ones in a rejected field.
+		const decodedUrls = resultLinkForms(url);
+		if (!decodedUrls) {
+			resultsHeld = false;
+			break;
+		}
+		// Keep the full spelling as well as a bounded embedded URL. Otherwise
+		// punctuation after the URL becomes part of the final bare value.
+		const candidates = new Set(decodedUrls);
+		for (const form of decodedUrls) {
+			const embedded = resultEntryUrl(form);
+			if (embedded === null) {
+				resultsHeld = false;
+				break;
+			}
+			candidates.add(embedded);
+		}
+		if (!resultsHeld) break;
+		for (const raw of candidates) {
+			const parts = resultParts(raw, short);
+			if (!parts) {
+				resultsHeld = false;
+				break;
+			}
+			known.push(...urlParts(raw, true));
+			for (const part of parts) add(part, "[URL hidden]");
+		}
+	}
 	for (const name of sensitive.filenames ?? []) add(name, "[file name hidden]");
 	add(dataDirectory, "[path hidden]");
 	const texts = (sensitive.texts ?? []).filter((text) => text.trim().length > 0);
 	const fold = (values: string[]) =>
 		[...new Set(values.map((value) => normalize(value).text.trim()))].filter(Boolean);
+	// A repeated signature or host contributes one search regardless of the file count.
+	const needles = new Map<string, Secrets["known"][number]>();
+	for (const { value, label, boundary } of known)
+		for (const needle of fold(spellings(value))) {
+			const key = `${boundary}:${needle}`;
+			if (!needles.has(key)) needles.set(key, { needle, label, boundary });
+		}
 	return {
-		known: known.flatMap(({ value, label, boundary }) =>
-			fold(spellings(value)).map((needle) => ({ needle, label, boundary })),
-		),
+		known: [...needles.values()],
+		resultsHeld,
+		short: fold([...short].flatMap(spellings)),
 		inputs: texts.flatMap((text) => fold(spellings(text)).map((input) => ({ input }))),
 		held: sensitive.textHeld ?? true,
 		verified: sensitive.verifiedIds ?? new Set(),
@@ -232,10 +326,17 @@ export function secrets(sensitive: Sensitive = {}, dataDirectory?: string | null
 }
 
 /** Each exact occurrence of a known value; only a URL's slashless path needs a boundary. */
-function knownSpans(view: View, secret: Secrets) {
+function knownSpans(view: View, secret: Secrets): Found[] {
 	const found: Found[] = [];
-	for (const { needle, label, boundary } of secret.known)
-		found.push(...occurrences(view, needle, label, boundary));
+	// Distinct, heavily overlapping signatures can produce more spans than
+	// characters many times over. Treat that field as ambiguous, keeping
+	// temporary storage proportional to the read.
+	for (const { needle, label, boundary } of secret.known) {
+		for (const match of occurrences(view, needle, label, boundary)) {
+			found.push(match);
+			if (found.length > 2 * view.text.length) return ["ambiguous"];
+		}
+	}
 	return found;
 }
 
@@ -562,10 +663,16 @@ type TextResult = { text: string; withheld: false; cut: boolean } | { withheld: 
 export function redactText(
 	text: string,
 	secret: Secrets,
-	{ excerpts, bytes, chars }: { excerpts: boolean; bytes?: number; chars?: number },
+	{
+		excerpts,
+		bytes,
+		chars,
+		provider = true,
+	}: { excerpts: boolean; bytes?: number; chars?: number; provider?: boolean },
 ): TextResult {
 	// Every pass runs on the text with control characters stripped, and again on it
 	// decoded twice, each mapped back to the original.
+	if (provider && !secret.resultsHeld) return { withheld: true };
 	const projected = projections(text);
 	if (!projected) return { withheld: true };
 	const spans: Span[] = [];
@@ -614,6 +721,15 @@ export function redactText(
 		anyEscape.test(applySpans(text, mergeSpans(text, accounted)).replace(/\p{Cc}/gu, ""))
 	)
 		return { withheld: true };
+	// A short value in a complete link or pair is already protected. Check only
+	// what's left, before inserting placeholders or cutting the field. Never
+	// replace a digit in a Siluet-authored summary because a link held v=1.
+	if (provider && secret.short.length) {
+		const hidden = mergeSpans(text, accounted).map((span) => ({ ...span, label: " " }));
+		const visible = hidden.length ? projections(applySpans(text, hidden)) : projected;
+		if (!visible || visible.some(({ text }) => hasShortValue(normalize(text).text, secret)))
+			return { withheld: true };
+	}
 	const applied = applySpans(text, mergeSpans(text, spans));
 	const replaced = applied.replace(/[\t\n\v\f\r]/gu, " ").replace(/\p{Cc}/gu, "");
 	const result = truncate(replaced, { bytes, chars });
@@ -623,18 +739,23 @@ export function redactText(
 // ---------------------------------------------------------------------------------------------
 // Provider IDs and codes.
 
+function hasShortValue(text: string, secret: Secrets) {
+	return secret.short.some((value) => text.includes(value));
+}
+
 export function providerValue(
 	value: unknown,
 	kind: "id" | "code",
 	secret: Secrets,
 	excerpts: boolean,
 ) {
+	if (!secret.resultsHeld) return null;
 	const text = typeof value === "number" && Number.isSafeInteger(value) ? String(value) : value;
 	if (typeof text !== "string") return null;
 	if (kind === "id" ? !isTaskId(text) : !codeShape.test(text)) return null;
 	// A verified ID or recognized code still passes the known-value and pattern checks.
 	const view = normalize(text);
-	if (knownSpans(view, secret).length > 0) return null;
+	if (hasShortValue(view.text, secret) || knownSpans(view, secret).length > 0) return null;
 	if (secret.held && echoSpans(view, secret, excerpts).length > 0) return null;
 	const leaks = findPatternSpans(text).some(
 		(span) =>

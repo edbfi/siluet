@@ -8,6 +8,7 @@ const foreign = (route: string | null, headers: Record<string, string>, isDataRe
 describe("reads private to this origin", () => {
 	const routes = [
 		"/settings/diagnostics",
+		"/jobs/result-link",
 		"/image/files/[draft]/[handle]",
 		"/video/files/[draft]/audio",
 		"/video/files/[draft]/video",

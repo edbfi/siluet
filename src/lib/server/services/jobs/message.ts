@@ -129,10 +129,8 @@ const statusNotes: Record<StatusNote, string> = {
 		"The provider denied access to this task. Check the original API key and its permissions.",
 	"missing-task":
 		"The provider could not find this task. Check provider history before reviewing another request.",
-	"unknown-status":
-		"The provider returned an unrecognized task status. Refresh status to check again.",
-	"status-size":
-		"The provider result details exceeded the supported size. Refresh status to check again.",
+	"unknown-status": "The provider returned an unrecognized task status.",
+	"status-size": "The provider result details exceeded the supported size.",
 	"held-contract":
 		"A newer version of Siluet recorded this job. Update Siluet to check its status.",
 	"credential-changed":
@@ -201,6 +199,8 @@ export function jobMessage(
 			: note
 				? statusNotes[note]
 				: null;
+	if ((note === "unknown-status" || note === "status-size") && job.state !== "completed")
+		message += " Refresh status to check again.";
 	if (note === "unsupported-image-result" && job.save_hold !== "unsupported")
 		message =
 			"The latest status did not include a single image. Refresh the job before retrying the download.";
@@ -275,7 +275,7 @@ export function jobMessage(
 	if ((!message || video) && expired)
 		message =
 			job.operation === layerOperation
-				? "The estimated layer link expiry has passed."
+				? "New layer links cannot restart the Gallery download."
 				: `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
 
 	return savedLayers === undefined ? message : layerCountText(savedLayers);

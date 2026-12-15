@@ -22,6 +22,8 @@ import { createAutoSave } from "../gallery/auto-save";
 import type { CaptureBudget } from "../gallery/capture";
 import { createGallery } from "../gallery/gallery";
 import { createSlots } from "../gallery/slots";
+import { createResultExpiry } from "../jobs/result-expiry";
+import { createResultLinkDisclosure } from "../jobs/result-link-disclosure";
 import { createJobTracking } from "../jobs/tracking";
 import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
 import { createMediaPreparation } from "../media-cleanup/preparation";
@@ -93,7 +95,10 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 	});
 	const { record } = diagnostics;
 	let started: PromptStore | undefined;
+	const resultExpiry = createResultExpiry(installation);
 	try {
+		// Expiry also runs when owner recovery prevents the other workers from starting.
+		await resultExpiry.start();
 		// Only this runtime holds the registry entry and Turso's lock, so leftovers
 		// from an interrupted process can be reclaimed before any staging.
 		const scratch = createScratchPool(installation);
@@ -180,6 +185,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 		const jobs = createJobTracking(installation, store, {
 			captureLimits,
 			commitUnreadable: files.commitUnreadable,
+			onResultLinksChanged: resultExpiry.changed,
 			onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
 		});
 		// Save and grid thumbnails share one raster decode across all tabs.
@@ -283,7 +289,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 					// No seam admits a new claim, and each admitted one has queued its prompt or skipped it.
 					await claimAdmission.close();
 					// File Queue stops admitting at once; claimed file and job dispatches drain together.
-					await Promise.all([files.close(), jobs.close()]);
+					await Promise.all([files.close(), jobs.close(), resultExpiry.close()]);
 					await Promise.all(runtimeEntry(installation).sourceReceives);
 					await runtimeEntry(installation).preparation?.settled;
 					await stages.close();
@@ -354,6 +360,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			videoQueue,
 			derivedVideoQueue,
 			jobs,
+			discloseResultLink: createResultLinkDisclosure(ownerInstallation, bearers),
 			gallery,
 			autoSave,
 			queue,
@@ -377,6 +384,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 	} catch (e) {
 		try {
 			// A connection that fails to close stays registered for the next store to close.
+			await resultExpiry.close();
 			await started?.close().catch(() => {});
 			await installation.close();
 		} finally {

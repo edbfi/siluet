@@ -27,6 +27,7 @@ import {
 	type SetEntry,
 	statusTimeoutMs,
 } from "../../providers/image-job";
+import { matchesFailedTask, observedResultLinks } from "../../providers/result-links";
 import type { CaptureBudget } from "../gallery/capture";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
 import { imageDispatchCheck } from "../queue/contracts/image-dispatch";
@@ -49,7 +50,7 @@ import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
 import { held } from "./providers/status";
 import { originalLinkExpiresAt, originalRetryUntil, saveExpired } from "./result-window";
-import { isActive, jobSummaryState } from "./state";
+import { isActive, jobSummaryState, recoverableSavePause } from "./state";
 
 export type { JobSummary } from "./summary";
 
@@ -96,6 +97,7 @@ type TrackingDependencies = {
 	sleep?: (delay: number) => Promise<void>;
 	scheduleRead?: typeof scheduleReadTimer;
 	onDelivery?: DeliveryHandoff;
+	onResultLinksChanged?: () => void;
 	commitUnreadable?: StatusCommit;
 };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
@@ -138,9 +140,10 @@ export function createJobTracking(
 		scheduleRead = scheduleReadTimer,
 		commitUnreadable,
 		onDelivery,
+		onResultLinksChanged,
 	}: TrackingDependencies = {},
 ) {
-	const store = imageJobStore(installation);
+	const store = imageJobStore(installation, now);
 	const batches = imageBatchStore(installation);
 	const gatedSend = createSubmitGate(installation, now, random);
 	const adapters = jobAdapters(read);
@@ -178,7 +181,7 @@ export function createJobTracking(
 		await store.finishWallet(reviewed ? job : job.id, balance, now());
 	}
 
-	// Signed links stay in memory: the handoff never waits for Save and never persists them.
+	// Save receives only this transient handoff. It never uses the private Jobs copy.
 	function handOff(id: string, delivery: ResultDelivery | null) {
 		if (closed || !onDelivery) return;
 		queueMicrotask(() => {
@@ -192,8 +195,9 @@ export function createJobTracking(
 		id: string,
 		automatic: boolean,
 		lookup: boolean,
-		save?: { attempt?: string },
+		purpose?: "status" | { attempt?: string },
 	): Promise<Observed> {
+		const save = purpose === "status" ? undefined : purpose;
 		const job = await store.get(id);
 		if (
 			closed ||
@@ -209,7 +213,8 @@ export function createJobTracking(
 		if (closed) return null;
 		const observeTask = credential?.key ? adapters[job.provider].statusReader(credential) : null;
 		if (!observeTask) {
-			await store.recordMissingCredential(id);
+			if (purpose !== "status" || job.state !== "completed")
+				await store.recordMissingCredential(id);
 			return null;
 		}
 
@@ -228,6 +233,9 @@ export function createJobTracking(
 			save?.attempt,
 		);
 		if (closed || !reserved) return null;
+		// A Jobs form can outlive the transition to completed. Only an explicit
+		// download action may resume a paused Save after that transition.
+		const linksOnly = purpose === "status" && reserved.state === "completed";
 		// The span open when an automatic read was reserved bounds its ordinary delay, even if the
 		// read ends later. Refresh, Check submission and Save reads keep their own interval.
 		const cycle = automatic ? cycleAt(cycleSpan(reserved), reservedAt) : null;
@@ -249,19 +257,21 @@ export function createJobTracking(
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
-		const current = reviewed
-			? await store.currentRead(reserved, token)
-			: { ...reserved, authorized: true };
+		const current =
+			reviewed || linksOnly
+				? await store.currentRead(reserved, token)
+				: { ...reserved, authorized: true };
 		const guardedImage = reviewed && !isVideoJob(reserved);
 		// Expired links stop Save. Refresh and polling still record status and billing.
 		const at = now();
 		if (
 			!current ||
+			reserved.provider !== job.provider ||
+			reserved.revision !== credential?.revision ||
+			reserved.task_id !== job.task_id ||
+			(linksOnly && closed) ||
 			(production &&
 				(closed ||
-					reserved.provider !== job.provider ||
-					reserved.revision !== credential?.revision ||
-					reserved.task_id !== job.task_id ||
 					(save && (!ownsAttempt(reserved, save.attempt) || at >= originalRetryUntil(current))) ||
 					(automatic && ended(reserved)))) ||
 			(save?.attempt !== undefined && current.save_attempt !== save.attempt) ||
@@ -297,12 +307,38 @@ export function createJobTracking(
 			automatic && reserved.retry_state
 				? retryEvidence(reserved, observation, update.billing, finished, random)
 				: null;
+		const origin = reserved.provider === "poyo" ? "https://api.poyo.ai" : credential?.origin;
+		const taskId = reserved.task_id ?? (lookup ? observation.taskId : null);
+		const expected = taskId && { provider: reserved.provider, model: reserved.model, taskId };
+		const resultLinks =
+			origin && expected && update.completedObservation && update.state === "completed"
+				? observedResultLinks(observation, expected)
+				: null;
+		// Ordinary Refresh also writes expires_at, which bounds retained links at
+		// disclosure. A rejected completion cannot replace a prior task's deadline.
+		if (
+			reserved.provider === "toapis" &&
+			reserved.state === "completed" &&
+			update.completedObservation &&
+			resultLinks === null
+		)
+			update.expiresAt = reserved.expires_at;
 		const recorded = await store.recordStatus(
 			reserved,
 			token,
 			finished,
 			{
 				...update,
+				linksOnly,
+				matchingFailure: !!expected && matchesFailedTask(observation, expected),
+				result:
+					origin && resultLinks
+						? {
+								origin,
+								links: resultLinks.filter((link) => link.state === "available"),
+								gaps: resultLinks.filter((link) => link.state !== "available"),
+							}
+						: undefined,
 				statusOnly: production && saveExpired(reserved, finished),
 				originalLinkDeadline:
 					production && resultUrl ? originalLinkExpiresAt(reserved, finished) : undefined,
@@ -331,7 +367,14 @@ export function createJobTracking(
 			if (lookup && observation.taskId) await store.identityConflict(id, observation.taskId);
 			return null;
 		}
+		// Even an empty completion can shorten retention. Save never waits for cleanup.
+		if (resultLinks) onResultLinksChanged?.();
 		const { job: saved, armed, pending, resumed, stoppedSet } = recorded;
+		// A settlement poll can still detect conflicting billing. It owns no Save handoff.
+		if (linksOnly || (automatic && reserved.state === "completed")) {
+			if (stoppedSet) handOff(id, null);
+			return { delivery: null, job: saved, statusOnly: true };
+		}
 		const result: ResultDelivery | null = production
 			? productionDelivery(saved, resultUrl, finished, now())
 			: positionedLayers
@@ -370,12 +413,14 @@ export function createJobTracking(
 		id: string,
 		automatic: boolean,
 		lookup: boolean,
-		save?: { attempt?: string },
+		purpose?: "status" | { attempt?: string },
 	) {
 		const active = inFlight.get(id);
 		if (active) return active;
-		const operation = observe(id, automatic, lookup, save)
+		const operation = observe(id, automatic, lookup, purpose)
 			.then(async (observed) => {
+				// A scheduled settlement poll may have joined this read and consumed its timer.
+				const save = purpose === "status" ? undefined : purpose;
 				const job = await store.get(id);
 				if (job) schedule(job);
 				if (!observed && save?.attempt !== undefined && job?.save_attempt !== save.attempt)
@@ -387,14 +432,14 @@ export function createJobTracking(
 		return operation;
 	}
 
-	async function refreshStatus(id: string) {
+	async function refreshStatus(id: string, purpose?: "status") {
 		// A Refresh sharing a cancelled Save still needs its own read under the usual gate.
 		const shared = inFlight.get(id);
 		if (shared) {
 			const result = await shared;
 			if (result !== "save-cancelled") return result;
 		}
-		const result = await readStatus(id, false, false);
+		const result = await readStatus(id, false, false, purpose);
 		return result === "save-cancelled" ? null : result;
 	}
 
@@ -709,16 +754,26 @@ export function createJobTracking(
 			const job = await store.get(id);
 			if (
 				job?.state !== "completed" ||
-				job.pause_reason !== "status-size" ||
+				!recoverableSavePause(job.pause_reason) ||
+				job.save_attempt !== null ||
+				job.save_hold !== null ||
 				job.save_due === null ||
 				saveExpired(job, now())
 			)
 				return false;
-			return Boolean(await refreshStatus(id));
+			// A shared Jobs Refresh leaves the pause intact. H3 can resume with
+			// its original delivery even when this read supplies no new handoff.
+			const read = await refreshStatus(id);
+			return (
+				!!read &&
+				read.job.save_hold === null &&
+				read.job.save_due !== null &&
+				!isReadPaused(read.job.pause_reason)
+			);
 		},
 
-		async refresh(id: string) {
-			await refreshStatus(id);
+		async refresh(id: string, purpose?: "status") {
+			await refreshStatus(id, purpose);
 		},
 
 		needsCredential: (provider: ProviderId) => store.needsCredential(provider, now()),
