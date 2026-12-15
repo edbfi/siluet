@@ -16,23 +16,27 @@ export const captureTrial = {
 	totalMs: 600_000,
 } satisfies CaptureBudget;
 
+export function paddedChunks(png: Buffer, bytes: number, tailMiB = 1) {
+	const ihdrEnd = 8 + 8 + png.readUInt32BE(8) + 4;
+	const chunk = padPng(png, png.length + MiB).subarray(ihdrEnd, ihdrEnd + MiB);
+	return [
+		png.subarray(0, ihdrEnd),
+		...Array<Buffer>(bytes / MiB - tailMiB).fill(chunk),
+		padPng(png, tailMiB * MiB).subarray(ihdrEnd),
+	];
+}
+
 // Each body hits the trial ceiling without allocating a full-size buffer.
 // Reuse a complete private PNG chunk after IHDR and append one MP4 free box.
 async function bodies() {
 	const repeat = (chunk: Buffer) => Array<Buffer>(captureTrial.bytes / MiB - 1).fill(chunk);
 	const png = await uprightPng();
-	const ihdrEnd = 8 + 8 + png.readUInt32BE(8) + 4;
-	const chunk = padPng(png, png.length + MiB).subarray(ihdrEnd, ihdrEnd + MiB);
 	const video = h3MaxShape();
 	const header = box("free");
 	header.writeUInt32BE(captureTrial.bytes - video.length);
 	return {
-		image: [png.subarray(0, ihdrEnd), ...repeat(chunk), padPng(png, MiB).subarray(ihdrEnd)],
-		second: [
-			png.subarray(0, ihdrEnd),
-			...repeat(chunk).slice(1),
-			padPng(png, 2 * MiB).subarray(ihdrEnd),
-		],
+		image: paddedChunks(png, captureTrial.bytes),
+		second: paddedChunks(png, captureTrial.bytes, 2),
 		video: [Buffer.concat([video, header], MiB), ...repeat(Buffer.alloc(MiB, 0x53))],
 	};
 }

@@ -97,6 +97,12 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 			path = `/media/reference-edit.png${url.search}`;
 		if (path) {
 			const response = await read(new URL(path, fixtureOrigin), init);
+			if (
+				process.env.SILUET_SEEDREAM_OVERLAP &&
+				path.startsWith("/media/image?") &&
+				response.headers.has("content-length")
+			)
+				throw new Error("Mixed Seedream must exercise unknown-length transfers.");
 			if (response.headers.get("x-siluet-fixture-exit") === "yes") process.exit(79);
 			if (response.headers.has("x-siluet-fixture-timeout"))
 				throw new DOMException(await response.text(), "TimeoutError");
