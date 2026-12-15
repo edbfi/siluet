@@ -200,6 +200,14 @@ Retain each ID’s rule 3 MP4 contract under the [origin transition](SPEC-media-
 
 Under [Docs first](#docs-first) and [G8](SPEC-catalog-engine.md#video-save-limits), HappyWan’s own evidence supports explicit framing. It defines `ratio` as the output aspect ratio, recommends `adaptive` for frames, requires it for edits and extensions and gives pixels per ratio (84–89, 187–199). The [Wan 3.0 decision](#wan-30-frame-links-on-toapis) covered input-following frames only through 720p. HappyWan’s table supports 15 fixed choices including 1080p at 16:9, 1:1 and 9:16. Bind a signed warning about unexpected dimensions. Require [per-key evidence and 45 s qualification](SPEC-catalog-engine.md#g11a-and-g11b--toapis-happywan) before admission.
 
+### MAGI-2 text and frame links on ToAPIs
+
+**Approved for implementation, 2026-12-14.** Apply [rule 1](#toapis-text-to-video-admission) to MAGI-2 text and extend it to its first-frame and first-and-last-frame operations only. The [generation page](https://docs.toapis.com/docs/en/api-reference/videos/magi-2/generation.md) rejects `n` and describes retrieval of the first item without guaranteeing one output. Bind a separate [count note and warning](SPEC-catalog-engine.md#magi-2-on-toapis) to each key.
+
+The page explicitly forbids unknown fields and excludes `disable_nsfw` from its complete list. Apply [D4’s acknowledged omission](#d4--optional-filtering-on-media-requests) only to those three keys. Filtering and fallback eligibility remain unknown.
+
+Under [D2](#docs-first), trust the documented 1080p tier and explicit output ratio (25–26, 72–88). Offer 4:3 and 3:4 alongside 16:9, 1:1 and 9:16. A different provider’s frame cannot establish a size or an area limit for ToAPIs. Keep 21:9 held under the [G11a delivery check](SPEC-catalog-engine.md#video-save-limits) because the nominal setting exceeds the ordinary D6 edge limit and no MAGI-2 exception applies. Never present the nominal check as a pixel prediction. Keep the 30 s Save limit and verify the actual clip under D6.
+
 ### H3 Max local reference charge risk
 
 **Owner decision, 2026-12-07.** On the exact Poyo.ai H3 Max local-reference operation, the creator must check an initially unchecked acceptance on the current Review before Queue can send anything. It states that Poyo.ai may charge for the generation and that the result may exceed Gallery’s Save limits. This applies at every quote. An unknown generation price requires its own acceptance. G8d enables local Queue on that key after fixture qualification. [G8d spec](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d)

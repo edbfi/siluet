@@ -1,4 +1,4 @@
-// The closed-absent acknowledgement (D4) of a derived Poyo.ai Queue request (G6, docs/decisions.md
+// The closed-absent acknowledgement (D4) of a derived Queue request (G6, docs/decisions.md
 // D4): how a request carries it, what a claim binds, and when a new claim needs it. Derived image,
 // file and video requests share it, so every path keeps one contract.
 import { queueingD4 } from "../../../shared/media-catalog/eligibility";
@@ -49,4 +49,7 @@ export const d4Blocked = (
 	evidence: FilteringEvidence,
 	bound: readonly string[],
 	provider: FilteringProvider,
-) => !queueingD4.includes(evidence.d4) || queueEvidenceProblem(evidence, provider, bound) !== null;
+	key?: unknown,
+) =>
+	!queueingD4.includes(evidence.d4) ||
+	queueEvidenceProblem(evidence, provider, bound, key) !== null;

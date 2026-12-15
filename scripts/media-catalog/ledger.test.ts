@@ -268,14 +268,15 @@ test.each(providers)(
 				// disclosure (G7), as are seedance-2-ext (G11a admission review), happyhorse-1.1 (rule 3)
 				// and kling-v3 (rule 6).
 				expect(row.d4).toBe(
-					provider === "poyo" &&
-						[
-							"mai-image-2.7",
-							"minimax-h3-image",
-							"ideogram-v4.6-edit",
-							"bria-rmbg-3.0",
-							"kling-4.0-image",
-						].some((id) => row.ids.includes(id))
+					(provider === "toapis" && row.ids.includes("magi-2")) ||
+						(provider === "poyo" &&
+							[
+								"mai-image-2.7",
+								"minimax-h3-image",
+								"ideogram-v4.6-edit",
+								"bria-rmbg-3.0",
+								"kling-4.0-image",
+							].some((id) => row.ids.includes(id)))
 						? "closed-absent"
 						: row.ids.includes("wan2.5-text-to-video") ||
 								(provider === "toapis" &&
@@ -301,7 +302,9 @@ test.each(providers)(
 						key: { provider, model, route: row.route, operation },
 						profile,
 						evidence:
-							row.d4 === "closed-absent" ? { d4: row.d4, closedBy: "both" } : { d4: row.d4 },
+							row.d4 === "closed-absent"
+								? { d4: row.d4, closedBy: provider === "toapis" ? "api" : "both" }
+								: { d4: row.d4 },
 					});
 				}
 			}
@@ -335,10 +338,10 @@ test.each(providers)(
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
 			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
 			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
-			review: provider === "poyo" ? 17 : 27,
-			queue: provider === "poyo" ? 17 : 27,
-			partialOptions: provider === "poyo" ? 17 : 27,
-			addedSinceBaseline: provider === "poyo" ? 15 : 25,
+			review: provider === "poyo" ? 17 : 29,
+			queue: provider === "poyo" ? 17 : 29,
+			partialOptions: provider === "poyo" ? 17 : 29,
+			addedSinceBaseline: provider === "poyo" ? 15 : 27,
 		});
 	},
 );

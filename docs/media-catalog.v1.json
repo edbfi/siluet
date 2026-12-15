@@ -127,6 +127,12 @@
 			"queue": "one signed request with the ordered links at 480p or 720p, disable_nsfw false and unknown-total consent, no business ID or retries, read only by its acknowledged task ID under the submitting key",
 			"optionCoverage": "partial"
 		},
+		"toapis-magi": {
+			"addedSinceBaseline": true,
+			"review": "required prompt with optional distinct public HTTPS frame links, explicit mode and 1080p ratio, optional seed and audio, acknowledged omission of disable_nsfw, unstated count, unknown charge and Gallery limits",
+			"queue": "one signed generation with unknown-total consent and independent filtering acknowledgement, business-ID recovery and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-happywan": {
 			"addedSinceBaseline": true,
 			"review": "text or public HTTPS frames by role and host, fixed output dimensions, duration, audio, watermark, eligibility, no lookup, unstated count, unknown charge and Gallery limits",
@@ -4176,9 +4182,13 @@
 						"multimodal-reference-to-video"
 					],
 					"contract": "documented",
+					"support": {
+						"text-to-video": "toapis-magi",
+						"first-and-last-frame-to-video": "toapis-magi"
+					},
 					"sources": ["magi-2"],
 					"d4": "closed-absent",
-					"variant": "Set video_generation_mode for media. First-frame mode takes an optional last_frame_url. References combine images, video and audio, including audio alone (21–27, 141). The “strict flat top-level JSON parameter whitelist” rejects unknown parameters (19); disable_nsfw is absent. Qualify ToAPIs omission and acknowledgement before Queue."
+					"variant": "Set video_generation_mode for media. First-frame mode takes an optional last_frame_url. References combine images, video and audio, including audio alone (21–27, 141). The “strict flat top-level JSON parameter whitelist” rejects unknown parameters (19); disable_nsfw is absent. Text and public frames require an acknowledged omission. Multimodal requests stay held."
 				},
 				{
 					"ids": ["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"],

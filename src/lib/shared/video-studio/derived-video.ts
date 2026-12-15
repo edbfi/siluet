@@ -12,6 +12,7 @@ import {
 	verifiedCell,
 	verifiedRatio,
 } from "../media-catalog/largest-output";
+import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/queue-row";
 import {
@@ -351,13 +352,15 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		model: row.key.model,
 		...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
 		...(typeof negative === "string" && { metadata: { negative_prompt: negative } }),
-		...(row.frames &&
-			frames && {
-				image_with_roles: row.frames.map(({ role }, i) => ({
-					role: toapisFrameRole[role],
-					url: frames[i],
-				})),
-			}),
+		...(isMagiKey(row.key) && frames
+			? { image_urls: [frames[0]], ...(frames.length === 2 && { last_frame_url: frames[1] }) }
+			: row.frames &&
+				frames && {
+					image_with_roles: row.frames.map(({ role }, i) => ({
+						role: toapisFrameRole[role],
+						url: frames[i],
+					})),
+				}),
 		...(isMuseKey(row.key) && row.references && { image_urls: references }),
 		...(kind === "image" && {
 			image_with_roles: references.map((url) => ({ url, role: "reference_image" as const })),

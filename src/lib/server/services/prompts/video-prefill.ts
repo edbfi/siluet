@@ -1,3 +1,4 @@
+import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
 	flashEditOperation,
@@ -68,7 +69,7 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		};
 	}
 	const row = videoComposerRows.find(matches);
-	if (row && (!isMuseKey(row.key) || toapisVideoQueueRowFor(row.key))) {
+	if (row && (!(isMuseKey(row.key) || isMagiKey(row.key)) || toapisVideoQueueRowFor(row.key))) {
 		const request = createDerivedVideoDraft(row, prompt);
 		const { options, changed } = restoreOptions(
 			row.fields,

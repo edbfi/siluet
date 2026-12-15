@@ -28,6 +28,7 @@ import {
 import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
+import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
@@ -297,7 +298,9 @@ export function contractRecovery(contract: string | null) {
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),
-			...(isMuseKey(stored.operationKey) && { strictMp4: "allow-fallback" as const }),
+			...((isMuseKey(stored.operationKey) || isMagiKey(stored.operationKey)) && {
+				strictMp4: "allow-fallback" as const,
+			}),
 		};
 	} catch {
 		return null;

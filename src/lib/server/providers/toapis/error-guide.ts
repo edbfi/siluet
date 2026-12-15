@@ -1,4 +1,4 @@
-/** Shared ToAPIs error guide. Line 59 covers invalid media references. */
+/** Shared ToAPIs error guide. Lines 55–59 and 70 cover validation, media and filtering refusals. */
 export const errorGuide = {
 	url: "https://docs.toapis.com/docs/en/api-reference/errors.md",
 	accessed: "2026-12-14",

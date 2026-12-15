@@ -12,6 +12,7 @@ import {
 } from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
+import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey, museImageReferences } from "../media-catalog/muse";
 import {
 	type PricedKey,
@@ -21,7 +22,7 @@ import {
 } from "../media-catalog/queue-row";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
-import { type FrameRole, readFrames } from "../video-studio/keyframes";
+import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
@@ -292,6 +293,41 @@ const miniFrameRoles = {
 	"first-and-last-frame-to-video": ["first_frame", "last_frame"],
 } as const satisfies Record<string, readonly FrameRole[]>;
 
+// MAGI-2 sends one starting link in an array and a scalar ending link only for paired frames.
+function magiSourceCount(
+	operation: PricedKey["operation"],
+	input: Readonly<Record<string, unknown>>,
+) {
+	const { video_generation_mode: mode, image_urls: links, last_frame_url: end } = input;
+	if (
+		["image_with_roles", "video_with_roles", "audio_with_roles", "video_urls", "audio_urls"].some(
+			(wire) => wire in input,
+		)
+	)
+		return null;
+	if (operation === "text-to-video")
+		return mode === "text_to_video" && !("image_urls" in input || "last_frame_url" in input)
+			? 0
+			: null;
+	if (mode !== "first_frame_image_to_video" || !Array.isArray(links) || links.length !== 1)
+		return null;
+	const [start] = links;
+	if (
+		typeof start !== "string" ||
+		start !== start.trim() ||
+		frameUrlProblem("first_frame", start, "https")
+	)
+		return null;
+	if (operation === "first-frame-to-video") return "last_frame_url" in input ? null : 1;
+	if (operation !== "first-and-last-frame-to-video") return null;
+	return typeof end === "string" &&
+		end === end.trim() &&
+		end !== start &&
+		!frameUrlProblem("last_frame", end, "https")
+		? 2
+		: null;
+}
+
 /** Exactly one `{url, role}` entry with this role. */
 const oneSlot = (slots: unknown, role: string) =>
 	Array.isArray(slots) &&
@@ -325,8 +361,13 @@ export function estimateDerivedPrice(
 	} = input;
 	let priceMode = "generate";
 	let sourceKinds: Array<"image" | "video" | "audio"> = [];
-	// Only the image-and-audio key sends audio, and it sends exactly one image and one audio clip.
-	if (operation === "multimodal-reference-to-video") {
+	if (isMagiKey(row.key)) {
+		const count = magiSourceCount(operation, input);
+		if (count === null) return unknown("unsupported-input");
+		priceMode = count === 0 ? "generate" : count === 1 ? "animate" : "interpolate";
+		sourceKinds = Array(count).fill("image");
+	} else if (operation === "multimodal-reference-to-video") {
+		// Only the image-and-audio key sends audio, and it sends exactly one image and one audio clip.
 		if (
 			model !== "seedance-2-mini" ||
 			video_with_roles !== undefined ||

@@ -1,5 +1,6 @@
 import { parseReferenceUrl } from "../../../../shared/image-studio/references";
 import { redactPrompt } from "../../../../shared/image-studio/review";
+import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../../shared/video-studio/poyo-frames";
 import {
@@ -60,8 +61,11 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 							metadata: { negative_prompt: redactPrompt(body.metadata.negative_prompt) },
 						}),
 						...(body.image_urls && {
-							image_urls: body.image_urls.map((_, i) => hiddenReference(i + 1)),
+							image_urls: body.image_urls.map((_, i) =>
+								isMagiKey(row.key) ? "[Starting frame URL hidden]" : hiddenReference(i + 1),
+							),
 						}),
+						...("last_frame_url" in body && { last_frame_url: "[Ending frame URL hidden]" }),
 						...(body.image_with_roles && {
 							image_with_roles: body.image_with_roles.map(({ role }, i) => ({
 								role,

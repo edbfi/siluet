@@ -165,9 +165,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			return refusal(
 				response.status,
 				response.body,
-				"image_with_roles" in body ||
-					"video_with_roles" in body ||
-					(body.model === "muse-video" && "image_urls" in body),
+				body.model === "magi-2"
+					? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
+					: "image_with_roles" in body ||
+							"video_with_roles" in body ||
+							(body.model === "muse-video" && "image_urls" in body),
 			);
 		},
 		/**

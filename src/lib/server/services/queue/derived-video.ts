@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
+import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
@@ -33,6 +34,7 @@ import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
 import { happyWanEvidenceProblem } from "../../providers/toapis/video/happywan";
+import { magiEvidenceProblem } from "../../providers/toapis/video/magi";
 import { museEvidenceProblem } from "../../providers/toapis/video/muse";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
@@ -150,7 +152,11 @@ export async function createDerivedVideoQueue(
 			saveLimitProblem({ save: row.save ?? null }),
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
 			// so does a container note bound to a stale record or digest (rule 3).
-			isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : countNoteProblem(row),
+			isHappyWanKey(row.key)
+				? happyWanEvidenceProblem(row)
+				: isMagiKey(row.key)
+					? magiEvidenceProblem(row)
+					: countNoteProblem(row),
 			isMuseKey(row.key) ? museEvidenceProblem(row) : null,
 			containerNoteProblem(row),
 			hailuoEvidenceProblem(row),
@@ -221,7 +227,7 @@ export async function createDerivedVideoQueue(
 				evidence,
 				pricing,
 			);
-			if (d4Blocked(row.d4, bound.d4, provider)) return invalid;
+			if (d4Blocked(row.d4, bound.d4, provider, row.key)) return invalid;
 			const line =
 				evidence.provider === "toapis"
 					? accessLine(evidence.access, row.key.model, evidence.skipped)
@@ -265,7 +271,7 @@ export async function createDerivedVideoQueue(
 		if (!resolved) return stale;
 		const { row, body, references, provider, options } = resolved;
 		const written = wording(row, resolved.input);
-		if (d4Blocked(row.d4, written.d4, provider)) return invalid;
+		if (d4Blocked(row.d4, written.d4, provider, row.key)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		// A row with transfer terms claims only with both acceptances; another row takes neither.
@@ -294,7 +300,10 @@ export async function createDerivedVideoQueue(
 				// A re-pin, withdrawal or removal during the asynchronous checks also stales
 				// all settings on these keys. Claimed replay has already returned.
 				if (
-					(sameQueueKey(live.key, c2Key) || isHappyWanKey(live.key) || isMuseKey(live.key)) &&
+					(sameQueueKey(live.key, c2Key) ||
+						isHappyWanKey(live.key) ||
+						isMuseKey(live.key) ||
+						isMagiKey(live.key)) &&
 					resolveQueueVideo(live, rows)?.row.contract !== row.contract
 				)
 					return stale;

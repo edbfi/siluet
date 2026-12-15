@@ -1,6 +1,7 @@
 import { seedreamEligibilityNote } from "../../../../../../shared/image-studio/seedream-options";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
 import { isHappyWanKey } from "../../../../../../shared/media-catalog/happywan";
+import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
@@ -11,6 +12,7 @@ import { fallbackPriceDisclosure } from "../../../../../../shared/video-studio/s
 import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { admittedVideoWording } from "./admission";
 import { happyWanWording } from "./happywan";
+import { magiWording } from "./magi";
 import { museWording } from "./muse";
 import {
 	miniFrameStatement,
@@ -25,6 +27,7 @@ export function toapisWording(
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
 	if (isHappyWanKey(row.key)) return happyWanWording(row, input);
+	if (isMagiKey(row.key)) return magiWording(row, input);
 	if (isMuseKey(row.key)) return museWording(row, input);
 	const referenceKind = seedanceReferenceKind(row.key);
 	return {

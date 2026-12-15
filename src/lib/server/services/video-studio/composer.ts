@@ -5,6 +5,7 @@ import {
 	firstFrameShapeLimit,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
+import { magiCandidates, magiEvidenceProblem } from "#lib/server/providers/toapis/video/magi.ts";
 import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
 import {
 	localFlashMp4Qualified,
@@ -12,6 +13,7 @@ import {
 	localMp4AudioQualified,
 	localMp4Qualified,
 } from "#lib/server/services/file-edit/mp4-qualification.ts";
+import { magiFrameNote } from "#lib/server/services/queue/derived-video/review/toapis/magi.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
 import {
 	parsePickerToken,
@@ -19,7 +21,7 @@ import {
 	type ReviewOnlyRow,
 	reviewOnlyVideoRows,
 } from "#lib/shared/media-catalog/picker.ts";
-import type { VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
+import type { VideoQueueOperation, VideoQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
 import type * as videoQueue from "#lib/shared/media-catalog/video-queue.ts";
 import {
@@ -114,20 +116,27 @@ const routes = ledger.families
 		),
 	}));
 
-// The two Muse modes share all four source pins. Keep the compact descriptors
-// for Review, but do not advertise Queue while those sources need review.
-function museHold(): ReviewOnlyRow | undefined {
-	for (const row of museCandidates) {
-		const reason = museEvidenceProblem(row);
-		if (reason)
-			return {
+// A changed shared source holds the whole model. A stale per-key note leaves its siblings live.
+function sourceHolds(
+	rows: readonly VideoQueueRow[],
+	problem: (row: VideoQueueRow) => string | null,
+) {
+	const holds: ReviewOnlyRow[] = [];
+	for (const row of rows) {
+		const reason = problem(row)?.replace(/\.$/, "");
+		if (!reason) continue;
+		const existing = holds.find((hold) => hold.reason === reason);
+		if (existing) existing.operations.push(row.key.operation);
+		else
+			holds.push({
 				provider: row.key.provider,
 				model: row.key.model,
 				media: "video",
-				operations: museCandidates.map(({ key }) => key.operation),
-				reason: reason.replace(/\.$/, ""),
-			};
+				operations: [row.key.operation],
+				reason,
+			});
 	}
+	return holds;
 }
 
 /** Select the requested model on the server and send only the compact projections to the page. */
@@ -142,15 +151,32 @@ export function prepareVideoComposer(
 			key.model === (selected?.model ?? requested) &&
 			(!selected || key.provider === selected.provider),
 	);
-	const held = museHold();
-	const selectedHold =
-		held && selected?.provider === held.provider && selected.model === held.model
-			? held
-			: undefined;
+	const held: ReviewOnlyRow[] = [];
+	const operationHolds: ReviewOnlyRow[] = [];
+	for (const [rows, problem] of [
+		[museCandidates, museEvidenceProblem],
+		[magiCandidates, magiEvidenceProblem],
+	] as const) {
+		const holds = sourceHolds(rows, problem);
+		const [first] = holds;
+		if (first && first.operations.length === rows.length) held.push(first);
+		else operationHolds.push(...holds);
+	}
+	const selectedHold = held.find(
+		({ provider, model }) => selected?.provider === provider && selected.model === model,
+	);
 	const initialDerived =
 		selected && !initialReleased && !selectedHold
 			? videoComposerRows.find(
-					({ key }) => key.provider === selected.provider && key.model === selected.model,
+					({ key }) =>
+						key.provider === selected.provider &&
+						key.model === selected.model &&
+						!operationHolds.some(
+							(hold) =>
+								hold.provider === key.provider &&
+								hold.model === key.model &&
+								hold.operations.includes(key.operation),
+						),
 				)?.key
 			: undefined;
 	const initialReviewOnly =
@@ -165,11 +191,15 @@ export function prepareVideoComposer(
 			: undefined);
 	return {
 		operationNames,
+		operationHolds,
 		referenceHints,
 		frameHints: {
 			poyoFrameHint,
 			imageFrameHints,
 			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,
+			magiNote: magiFrameNote,
+			magiLink:
+				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs lists JPEG, PNG and WebP. Siluet never opens the link.",
 			miniNote:
 				"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
 		},
@@ -198,9 +228,10 @@ export function prepareVideoComposer(
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
 		initialReviewOnly,
-		queueVideoModels: held
+		queueVideoModels: held.length
 			? videoChoices.filter(
-					({ provider, model }) => provider !== held.provider || model !== held.model,
+					({ provider, model }) =>
+						!held.some((row) => row.provider === provider && row.model === model),
 				)
 			: videoChoices,
 		// Serve each compact composer projection with the authenticated Video page.
@@ -209,6 +240,6 @@ export function prepareVideoComposer(
 		poyoSeedance,
 		extensionHolds,
 		firstFrameGuidance,
-		reviewOnlyVideoRows: held ? [...reviewRows, held] : reviewRows,
+		reviewOnlyVideoRows: held.length ? [...reviewRows, ...held] : reviewRows,
 	};
 }

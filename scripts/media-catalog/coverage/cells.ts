@@ -1,4 +1,5 @@
 import { isHailuoText } from "../../../src/lib/shared/media-catalog/hailuo";
+import { isMagiKey } from "../../../src/lib/shared/media-catalog/magi";
 import {
 	type HeldCell,
 	type OfferedCells,
@@ -22,7 +23,8 @@ export function cellItems(
 ): CoverageItem[] {
 	return cells.held.map((held) => ({
 		...key,
-		slice,
+		// The 21:9 delivery hold belongs to G11a check 8, including on the G11b frame keys.
+		slice: isMagiKey(key) && held.cell.aspect_ratio === "21:9" ? "G11a" : slice,
 		option: cells.fields.join(" × "),
 		values: cells.fields
 			.map((field) =>

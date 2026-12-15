@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
+import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
 	type QueueKey,
@@ -15,6 +16,7 @@ import { hailuoContracts } from "./video/hailuo";
 import { happyhorseContracts } from "./video/happyhorse";
 import { happyWanDescriptorFor, happyWanEvidenceProblem } from "./video/happywan";
 import { klingContracts } from "./video/kling";
+import { magiDescriptorFor, magiEvidenceProblem } from "./video/magi";
 import { h3Contracts } from "./video/minimax-h3";
 import { museDescriptorFor, museEvidenceProblem } from "./video/muse";
 import { seedanceContracts } from "./video/seedance";
@@ -71,8 +73,9 @@ const rows = toapisBaseVideoRows.flatMap<VideoQueueRow>((option) => {
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
-	if (isHappyWanKey(key) || isMuseKey(key)) {
+	if (isHappyWanKey(key) || isMagiKey(key) || isMuseKey(key)) {
 		if (key.operation === "text-to-video" && textContracts.has(key.model)) return;
+		if (isMagiKey(key)) return magiDescriptorFor(key);
 		return isMuseKey(key) ? museDescriptorFor(key) : happyWanDescriptorFor(key);
 	}
 	return rows.find((row) => sameQueueKey(key, row.key));
@@ -81,6 +84,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
 	const row = toapisVideoDescriptorFor(key);
 	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
+	if (row && isMagiKey(key) && magiEvidenceProblem(row)) return;
 	if (row && isMuseKey(key) && museEvidenceProblem(row)) return;
 	return row;
 }

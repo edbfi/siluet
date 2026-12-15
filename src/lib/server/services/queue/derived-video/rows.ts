@@ -1,4 +1,5 @@
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
+import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
@@ -19,6 +20,7 @@ import { videoDispositions } from "../../../providers/poyo/catalog/video/disposi
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { happyWanEvidenceProblem } from "../../../providers/toapis/video/happywan";
+import { magiBodyProblem, magiEvidenceProblem } from "../../../providers/toapis/video/magi";
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { toapisVideoDescriptorFor } from "../../../providers/toapis/video-rows";
 import type { DerivedVideoRequest } from "./request";
@@ -98,13 +100,15 @@ export function resolveQueueVideo(
 	if (
 		!row ||
 		!sameQueueKey(row.key, live.key) ||
-		(purpose === "submit" && isHappyWanKey(row.key) && happyWanEvidenceProblem(row))
+		(purpose === "submit" && isHappyWanKey(row.key) && happyWanEvidenceProblem(row)) ||
+		(purpose === "submit" && isMagiKey(row.key) && magiEvidenceProblem(row))
 	)
 		return null;
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
+	if (isMagiKey(row.key) && magiBodyProblem(row, body, validated.draft)) return null;
 	return {
 		row,
 		body,
