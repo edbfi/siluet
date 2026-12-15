@@ -87,7 +87,9 @@ for (const local of [false, true]) {
 					await expect(review).toContainText("20 megapixels");
 					await expect(review).toContainText("16,384 pixels per edge");
 					await expect(review).toContainText("up to 50 MB");
-					await expect(review).toContainText("Target language: ja");
+					await expect(review).toContainText(
+						`Source language: ${local ? "Detect automatically" : "French"}. Target language: Japanese.`,
+					);
 					await expect(uploadConsent(page)).toHaveCount(0);
 					await expect(queue).toBeDisabled();
 					await review.getByLabel(d4Acknowledgement("api"), { exact: true }).check();

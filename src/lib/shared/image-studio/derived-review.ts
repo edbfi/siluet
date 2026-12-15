@@ -259,6 +259,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		samePath,
 		...(row.references && {
 			reference: {
+				// For translation, draftWording supplies the selected languages in place of input order.
 				order: translation ? "" : orderSentence(row.references, row.key.provider),
 				limit:
 					referenceLimitSentence(row.references, row.key.provider) +
@@ -417,6 +418,11 @@ function billedTierSentence(field: QueueField, options: Options, guidance: Revie
 	return `Poyo.ai bills ${fixedAuto ? "auto" : "this size"} at the ${billed.tier} tier.`;
 }
 
+const displayLanguage = new Intl.DisplayNames("en", { type: "language" });
+export function languageLabel(value: unknown) {
+	return value === "auto" ? "Detect automatically" : displayLanguage.of(String(value));
+}
+
 /**
  * Everything a derived Review shows and binds besides the request and its price. Given the
  * draft's options, it also states the billed tier and each omitted optional field's default; given
@@ -485,7 +491,7 @@ export function draftWording(
 				disclosure: editDisclosure(row.key.provider),
 				order:
 					row.key.operation === "image-translation"
-						? `Source language: ${!options.source_language || options.source_language === "auto" ? "automatic detection" : options.source_language}. Target language: ${options.target_language ?? "choose a language"}.`
+						? `Source language: ${languageLabel(options.source_language ?? "auto")}. Target language: ${options.target_language ? languageLabel(options.target_language) : "choose a language"}.`
 						: guidance.reference.order + autoSize,
 				limit: guidance.reference.limit,
 				...(guidance.fileLimits && { fileLimits: guidance.fileLimits }),

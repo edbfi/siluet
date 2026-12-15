@@ -15,6 +15,7 @@ import {
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	guidesCaveat,
+	languageLabel,
 	type ReviewGuidance,
 	refusedValues,
 } from "#lib/shared/image-studio/derived-review.ts";
@@ -121,12 +122,9 @@ const operationNames: Record<ImageQueueOperation, string> = {
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const displayLanguage = new Intl.DisplayNames("en", { type: "language" });
 const valueLabel = (field: QueueField, value: unknown) =>
 	field.wire === "source_language" || field.wire === "target_language"
-		? value === "auto"
-			? "Detect automatically"
-			: displayLanguage.of(String(value))
+		? languageLabel(value)
 		: field.wire === "output_format"
 			? String(value).toUpperCase()
 			: field.wire === promptOptimizationWire
