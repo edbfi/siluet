@@ -16,7 +16,10 @@ export function deliveryIdentity(job: ImageJob & { binding?: string }) {
 		save_seconds: job.save_seconds,
 		business_id: job.business_id,
 		batch_id: job.batch_id,
+		slot: job.slot,
+		attempt: job.attempt,
 		file_phase: job.file_phase,
+		file_references: job.file_references,
 	};
 }
 

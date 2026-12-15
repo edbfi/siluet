@@ -21,11 +21,15 @@ import { derivedImageOutput, orderedSetFor } from "./contract";
 import { klingImagesDeliveryContract } from "./contracts/kling-images-delivery";
 import { layerDeliveryContract } from "./contracts/layer-delivery";
 import { MiB } from "./contracts/original-delivery";
-import { seedreamDeliveryContract } from "./contracts/seedream-delivery";
+import {
+	productionSeedreamContract,
+	seedreamDeliveryContract,
+	seedreamIssuer,
+} from "./contracts/seedream-delivery";
 import type { DerivedLiveRequest } from "./derived";
 import { positionedContractFor } from "./positioned-contract";
 import type { LiveRequest } from "./request";
-import type { reviewSigner } from "./review-signature";
+import { isProductionSeedream, type reviewSigner } from "./review-signature";
 
 export const batchDisclosureVersion = "batch-terms-v1";
 
@@ -43,6 +47,17 @@ export function reviewBinding(
 		live: LiveRequest,
 		endpoint: "current" | "legacy" = "current",
 	) {
+		if (isProductionSeedream(id))
+			return digest(
+				seedreamIssuer,
+				id,
+				terms,
+				owner,
+				live.input.provider,
+				live.request,
+				live.count,
+				live.retryLimit,
+			);
 		if (live.entry.modelId === "z-image")
 			return digest("z-image-review-v1", id, terms, owner, live.entry.key, live.request, 1, 0);
 		// The former URL exists only in the signed bytes, never in a dispatchable request.
@@ -97,7 +112,9 @@ export function reviewBinding(
 			time,
 		);
 		const requiresConsent = quote.status === "unknown" || provider === "toapis";
-		const original = captureLimits && seedreamDeliveryContract(live, captureLimits);
+		const original = captureLimits
+			? seedreamDeliveryContract(live, captureLimits)
+			: productionSeedreamContract(live);
 		const common = {
 			quote,
 			requiresConsent,

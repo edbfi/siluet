@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { isFresh } from "../../../shared/providers/inventory";
-import { claimDraftMember, DraftDispatchFull } from "../../db/draft-batch";
+import { claimDraftMember, DraftContractChanged, DraftDispatchFull } from "../../db/draft-batch";
 import { finishDraftSend } from "../../db/draft-send";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { readCleaningIn } from "../../db/media-cleaning";
@@ -157,7 +157,7 @@ export function createQueueDrafts(
 					plan?.commit();
 					return result;
 				} catch (error) {
-					if (error instanceof Changed) return stale;
+					if (error instanceof Changed || error instanceof DraftContractChanged) return stale;
 					if (error instanceof DraftDispatchFull) return { error: "dispatch-full" } as const;
 					throw error;
 				} finally {

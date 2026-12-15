@@ -47,6 +47,7 @@ import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
 import { createProviderConnections } from "../providers/connections";
+import { imageJobContract } from "./contract";
 import { derivedRows, parseDerivedRequest, validDerivedBody } from "./derived";
 import { type LiveRequest, parseQueueRequest } from "./request";
 import { createSubmissionQueue } from "./submission";
@@ -134,6 +135,10 @@ test("a claimed Poyo.ai image job stores its recoverable contract; a ToAPIs job 
 	}
 	expect(contracts.toapis).toBeNull();
 	expect(contracts.poyo).toEqual({
+		issuer: "seedream-production-v1",
+		submit: "POST https://api.poyo.ai/api/generate/submit",
+		delivery: expect.objectContaining({ revision: "seedream-original-v1" }),
+		seal: expect.stringMatching(/^[0-9a-f]{64}$/),
 		v: 1,
 		operationKey: {
 			provider: "poyo",
@@ -169,7 +174,8 @@ test("the guarded Seedream Review binds its delivery limits to one nonsecret cla
 	}
 	const previous = await ordinary.review("owner", input);
 	if (!("token" in previous)) throw new Error("Expected ordinary Review");
-	expect(previous).not.toHaveProperty("deliveryNotice");
+	expect(previous.deliveryNotice).toContain("64 MiB");
+	expect(review.deliveryNotice).not.toContain("64 MiB");
 	expect(await guarded.submit("owner", { ...submit, token: previous.token })).toMatchObject({
 		error: "stale",
 	});
@@ -219,33 +225,21 @@ test("the guarded Seedream Review binds its delivery limits to one nonsecret cla
 	expect(seal).toBe(digest("original-claim-v1", id, job.revision, job.binding, contract));
 });
 
-const reserved = "abcdef01-2345-8678-9abc-def012345678";
-
-test.each(["plain", "original-v1:", "unclaimed", "guarded"])(
-	"current Review signatures cannot claim or replay a reserved ID (%s)",
-	async (route) => {
-		const api = await queue(route === "guarded" ? trial : undefined);
-		const input = makeInput();
-		const review = await api.review("owner", input);
-		if (!("token" in review)) throw new Error("Missing Review");
-		const [issued, terms] = review.token.split(".");
-		expect(issued).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-		const digest = await installationReviewDigest();
-		const signed = digest("review-v1", reserved, terms, "owner", "poyo", input.request.body, 1, 0);
-		const token = [reserved, terms, signed].join(".");
-		if (route === "plain" || route === "original-v1:") {
-			const binding = (route === "plain" ? "" : route) + digest("accepted-v1", signed, true);
-			await db.use((tx) =>
-				tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline)
-					VALUES(${reserved},${binding},'poyo',1,'{}','waiting',1,'seedream-5.5',300001)`),
-			);
-		}
-		expect(await api.submit("owner", { ...input, token, acceptUnknown: true })).toEqual({
-			error: "invalid",
-		});
-		expect(posted).toBeEmpty();
-	},
-);
+test("a legacy Review signature cannot claim a production Seedream ID", async () => {
+	const api = await queue();
+	const input = makeInput();
+	const review = await api.review("owner", input);
+	if (!("token" in review)) throw new Error("Missing Review");
+	const [id, terms] = review.token.split(".");
+	expect(id[14]).toBe("8");
+	const digest = await installationReviewDigest();
+	const signed = digest("review-v1", id, terms, "owner", "poyo", input.request.body, 1, 0);
+	const token = [id, terms, signed].join(".");
+	expect(await api.submit("owner", { ...input, token, acceptUnknown: true })).toEqual({
+		error: "invalid",
+	});
+	expect(posted).toBeEmpty();
+});
 
 test("a change to the preview ceiling cannot reuse the qualified delivery revision", async () => {
 	const api = await queue(trial);
@@ -259,62 +253,69 @@ test("a change to the preview ceiling cannot reuse the qualified delivery revisi
 	}
 });
 
-test("the guarded price must still be current when the claim commits", async () => {
-	const poyo = await loadBundledPricing("poyo");
-	if (poyo?.provider !== "poyo") throw new Error("Missing Poyo rates");
-	const expires = poyoFeedExpiryMs(poyo);
-	// Review and Queue each sample twice. The final transaction check crosses expiry.
-	let time = expires - 4;
-	const api = await queue(trial, { poyo }, () => time++);
-	const input = makeInput();
-	const review = await api.review("owner", input);
-	if (!("token" in review)) throw new Error("Missing Review");
-	expect(review.quote.status).toBe("known");
-	expect(await api.submit("owner", { ...input, token: review.token })).toMatchObject({
-		error: "stale",
-		review: { requiresConsent: true, quote: { reason: "expired-feed" } },
-	});
-	expect(posted).toBeEmpty();
-	expect(await db.use((tx) => tx.get(sql`SELECT 1 FROM image_job`))).toBeUndefined();
-});
-
-test("guarded delivery excludes other Seedream requests, batches, retries and providers", async () => {
-	const api = await queue(trial);
-	const input = makeInput();
-	const draft = createSeedreamDraft("poyo");
-	const changed = [
-		{ aspectRatio: "16:9" },
-		{ resolution: "1K" },
-		{ background: "transparent" },
-		{ outputFormat: "jpeg" },
-	].map((options) => {
-		const parsed = parseQueueRequest({
-			draft: { ...draft, prompt, options: { ...draft.options, ...options } },
-			count: 1,
-			retryLimit: 0,
-			acceptUnknown: false,
+test.each(["guarded", "production"])(
+	"the %s price must still be current when the claim commits",
+	async (route) => {
+		const poyo = await loadBundledPricing("poyo");
+		if (poyo?.provider !== "poyo") throw new Error("Missing Poyo rates");
+		const expires = poyoFeedExpiryMs(poyo);
+		// Review and Queue each sample twice. The final transaction check crosses expiry.
+		let time = expires - 4;
+		const api = await queue(route === "guarded" ? trial : undefined, { poyo }, () => time++);
+		const input = makeInput();
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error("Missing Review");
+		expect(review.quote.status).toBe("known");
+		expect(await api.submit("owner", { ...input, token: review.token })).toMatchObject({
+			error: "stale",
+			review: { requiresConsent: true, quote: { reason: "expired-feed" } },
 		});
-		if (!parsed) throw new Error(`Invalid option ${JSON.stringify(options)}`);
-		return parsed;
-	});
-	const review = await api.review("owner", input);
-	if (!("token" in review)) throw new Error("Expected Review");
-	for (const live of [
-		makeInput("toapis"),
-		makeInput("poyo", referenceUrl),
-		{ ...input, count: 2 },
-		{ ...input, retryLimit: 1 },
-		...changed,
-	]) {
-		const result = await api.review("owner", live);
-		expect(result).toHaveProperty("token");
-		expect(result).not.toHaveProperty("deliveryNotice");
-		expect(
-			await api.submit("owner", { ...live, token: review.token, acceptUnknown: true }),
-		).toEqual({ error: "invalid" });
-	}
-	expect(posted).toBeEmpty();
-});
+		expect(posted).toBeEmpty();
+		expect(await db.use((tx) => tx.get(sql`SELECT 1 FROM image_job`))).toBeUndefined();
+	},
+);
+
+test.each(["guarded", "production"])(
+	"%s delivery excludes other Seedream requests, batches, retries and providers",
+	async (route) => {
+		const api = await queue(route === "guarded" ? trial : undefined);
+		const input = makeInput();
+		const draft = createSeedreamDraft("poyo");
+		const changed = [
+			{ aspectRatio: "16:9" },
+			{ resolution: "1K" },
+			{ background: "transparent" },
+			{ outputFormat: "jpeg" },
+		].map((options) => {
+			const parsed = parseQueueRequest({
+				draft: { ...draft, prompt, options: { ...draft.options, ...options } },
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			});
+			if (!parsed) throw new Error(`Invalid option ${JSON.stringify(options)}`);
+			return parsed;
+		});
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review");
+		for (const live of [
+			makeInput("toapis"),
+			makeInput("poyo", referenceUrl),
+			{ ...input, count: 2 },
+			{ ...input, retryLimit: 1 },
+			...changed,
+		]) {
+			const result = await api.review("owner", live);
+			expect(result).toHaveProperty("token");
+			expect(result).not.toHaveProperty("deliveryNotice");
+			if ("token" in result) expect(result.token[14]).toBe("4");
+			expect(
+				await api.submit("owner", { ...live, token: review.token, acceptUnknown: true }),
+			).toEqual({ error: "invalid" });
+		}
+		expect(posted).toBeEmpty();
+	},
+);
 
 test("each claim records its provider's image window: 300 s for each provider", async () => {
 	const api = await queue();
@@ -447,26 +448,35 @@ test("a ToAPIs prompt above the current limit can replay only its previously sig
 	expect(posted).toBeEmpty();
 });
 
-test("legacy generation Review tokens and accepted bindings remain compatible", async () => {
-	const input = makeInput();
-	const api = await queue();
-	const review = await api.review("owner", input);
-	if ("error" in review) throw new Error("Expected Review.");
-	const digest = await installationReviewDigest();
-	const id = review.token.split(".")[0];
-	const terms = digest("review-terms-v1", 1, review.quote, true, null);
-	const signature = digest("review-v1", id, terms, "owner", "poyo", input.request.body, 1, 0);
-	expect(review.token).toBe(`${id}.${terms}.${signature}`);
-	expect(await api.submit("owner", { ...input, token: review.token, acceptUnknown: true })).toEqual(
-		{
-			jobId: id,
-		},
-	);
-	const job = await db.use((conn) =>
-		conn.get<{ binding: string }>(sql`SELECT binding FROM image_job WHERE id=${id}`),
-	);
-	expect(job?.binding).toBe(digest("accepted-v1", signature, true));
-});
+test.each(["null", "image"])(
+	"an identical legacy generation replays but unused terms become stale (%s contract)",
+	async (shape) => {
+		const input = makeInput();
+		const api = await queue();
+		const review = await api.review("owner", input);
+		if ("error" in review) throw new Error("Expected Review.");
+		const digest = await installationReviewDigest();
+		const id = crypto.randomUUID();
+		const terms = digest("review-terms-v1", 1, review.quote, true, null);
+		const signature = digest("review-v1", id, terms, "owner", "poyo", input.request.body, 1, 0);
+		const click = { ...input, token: [id, terms, signature].join("."), acceptUnknown: true };
+		expect(await api.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { deliveryNotice: expect.stringContaining("64 MiB") },
+		});
+		const binding = digest("accepted-v1", signature, true);
+		const contract = shape === "null" ? null : imageJobContract(input.entry.key, null, "png");
+		await db.use((tx) =>
+			tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline,contract)
+	VALUES(${id},${binding},'poyo',1,'{}','waiting',1,'seedream-5.5',300001,${contract})`),
+		);
+		await providerStore(db).remove("poyo");
+		await db.close();
+		db = await openInstallation(dir);
+		expect(await (await queue()).submit("owner", click)).toEqual({ jobId: id });
+		expect(posted).toBeEmpty();
+	},
+);
 
 test.each(["poyo", "toapis"] as const)(
 	"a %s multi-reference edit binds the ordered provider payload and replays after restart",
@@ -2727,4 +2737,36 @@ describe("stored prompts at the image claim seams (SPEC-stored-prompts)", () => 
 		expect(failing.lines).toEqual(["Prompt not saved."]);
 		expect(jobId).toBeString();
 	});
+});
+
+test("a trial ticket cannot replay under a plain binding when its guarded contract is still present", async () => {
+	const api = await queue(trial);
+	const live = makeInput();
+	const review = await api.review("owner", live);
+	if ("error" in review) throw new Error("Missing trial");
+	const click = { ...live, token: review.token, acceptUnknown: true };
+	const result = await api.submit("owner", click);
+	if (!("jobId" in result)) throw new Error("Missing trial claim");
+	await db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET binding=substr(binding,13) WHERE id=${result.jobId}`),
+	);
+	expect(await (await queue()).submit("owner", click)).toEqual({ error: "invalid" });
+	expect(posted).toHaveLength(1);
+});
+
+test("production Seedream at a known price accepts once, then replays after feed expiry", async () => {
+	const poyo = await loadBundledPricing("poyo");
+	if (poyo?.provider !== "poyo") throw new Error("Missing Poyo rates");
+	const expires = poyoFeedExpiryMs(poyo);
+	const api = await queue(undefined, { poyo }, () => expires - 1000);
+	const live = makeInput();
+	const review = await api.review("owner", live);
+	if ("error" in review) throw new Error("Missing Review");
+	expect(review).toMatchObject({ requiresConsent: false, quote: { status: "known" } });
+	const click = { ...live, token: review.token };
+	const result = await api.submit("owner", click);
+	expect(result).toEqual({ jobId: review.token.split(".")[0] });
+	const expired = await queue(undefined, { poyo }, () => expires);
+	expect(await expired.submit("owner", click)).toEqual(result);
+	expect(posted).toEqual(["fixture-poyo"]);
 });

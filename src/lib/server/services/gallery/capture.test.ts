@@ -376,6 +376,7 @@ test("after EOF only the total deadline applies to local sync", async () => {
 
 test("DNS, stalled reads, cancellation and total work stay bounded even when the stream ignores abort", async () => {
 	const dns = Promise.withResolvers<string>();
+	let checks = 0;
 	let requests = 0;
 	const stalled = captureOriginal(
 		db,
@@ -389,10 +390,15 @@ test("DNS, stalled reads, cancellation and total work stay bounded even when the
 		},
 		new AbortController().signal,
 		{ ...limits, headersMs: 30 },
+		async () => {
+			checks++;
+			return false;
+		},
 	);
 	await expect(stalled).rejects.toThrow("timed out");
 	dns.resolve("93.184.216.34");
-	await Promise.resolve();
+	await Bun.sleep(0);
+	expect(checks).toBe(1);
 	expect(requests).toBe(0);
 	for (const reason of ["stall", "cancel", "total"]) {
 		const controller = new AbortController();

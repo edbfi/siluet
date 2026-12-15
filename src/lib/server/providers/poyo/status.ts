@@ -1,4 +1,5 @@
 import { poyoLayerModel } from "../../../shared/gallery/positioned-layers";
+import { parseReferenceUrl } from "../../../shared/image-studio/references";
 import { poyoHappyWanModels } from "../../../shared/media-catalog/poyo-happywan";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
@@ -32,7 +33,8 @@ export function poyoAmount(value: unknown) {
 
 /** An ordered set of up to `count` images, saved by position. */
 export type PoyoSetResult = { kind: "ordered-image-set"; count: number };
-export type PoyoMedia = "image" | "video" | PoyoSetResult | PoyoLayerResult;
+type SeedreamOriginal = { kind: "seedream-original"; model: string };
+export type PoyoMedia = "image" | "video" | PoyoSetResult | PoyoLayerResult | SeedreamOriginal;
 
 // `data.files[]` carries `file_url` and `file_type` in delivery order (task-management/status.md).
 // k ≤ N image entries publish by position; more than N or a non-image entry holds the whole
@@ -113,6 +115,22 @@ function matchesModel(fields: Record<string, unknown>, expected: string) {
 	);
 }
 
+// Count the raw files before filtering. The production single cannot select one
+// image from a mixed result. Gallery checks DNS and each redirect at transfer.
+function seedreamUrl(files: unknown, task: string, model: string) {
+	if (!Array.isArray(files) || files.length !== 1) return null;
+	const [file] = files;
+	if (
+		!isRecord(file) ||
+		file.file_type !== "image" ||
+		("task_id" in file && file.task_id !== task) ||
+		!matchesModel(file, model)
+	)
+		return null;
+	const url = imageResultUrl(file.file_url);
+	return url && parseReferenceUrl(url)?.url === url ? url : null;
+}
+
 export async function readPoyoStatus(
 	read: CheckFetch,
 	key: string,
@@ -149,13 +167,15 @@ export async function readPoyoStatus(
 	if (!ok || !isRecord(body) || code !== 200 || body.error != null || !isRecord(body.data))
 		return { kind: "temporary", retryAfter };
 	const { data } = body;
-	const expectedModel = layers ? poyoLayerModel : (sealedModel ?? mp4Model);
+	const single = typeof media === "object" && media.kind === "seedream-original" ? media : null;
+	const sealed = single?.model ?? sealedModel;
+	const expectedModel = layers ? poyoLayerModel : (sealed ?? mp4Model);
 	const modelMatches =
 		(expectedModel === undefined || matchesModel(data, expectedModel)) &&
-		(sealedModel === undefined || matchesModel(body, sealedModel));
+		(sealed === undefined || matchesModel(body, sealed));
 	const taskMatches =
 		data.task_id === taskId &&
-		(sealedModel === undefined || !Object.hasOwn(body, "task_id") || body.task_id === taskId);
+		(sealed === undefined || !Object.hasOwn(body, "task_id") || body.task_id === taskId);
 	const state = taskMatches && modelMatches ? states.get(data.status) : undefined;
 	if (!state) return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);
@@ -166,7 +186,7 @@ export async function readPoyoStatus(
 		state,
 		failureReason: null,
 		...(heldVideo && { unsupportedVideoResult: true as const }),
-		...(media === "image" &&
+		...((media === "image" || single) &&
 			completed &&
 			multipleImages(data.files) && { multipleImageResult: true as const }),
 		billing: credits === null ? null : { status: "reported", credits },
@@ -176,7 +196,11 @@ export async function readPoyoStatus(
 			media.kind === "ordered-image-set" &&
 			orderedSet(data.files, media.count)),
 		resultUrl:
-			completed && !heldVideo && typeof media === "string" ? resultUrl(data.files, media) : null,
+			completed && single
+				? seedreamUrl(data.files, taskId, single.model)
+				: completed && !heldVideo && typeof media === "string"
+					? resultUrl(data.files, media)
+					: null,
 		expiresAt: null,
 		retryAfter,
 	};

@@ -14,7 +14,6 @@ import {
 	galleryStatement,
 	largeGalleryStatement,
 } from "../../src/lib/shared/image-studio/derived-review";
-import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { queueRowFor } from "../../src/lib/shared/media-catalog/image-queue";
 import {
@@ -26,6 +25,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { recordBrowserMemory } from "./browser-memory";
 import { startStudio } from "./built-studio";
+import { queueLegacySeedream } from "./legacy-seedream";
 import { exportImage, mixedGallery } from "./mixed-gallery";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
@@ -160,22 +160,7 @@ async function openStudio(
 
 /** Queue one Seedream request through Review, as the composer would, and return its job ID. */
 async function queueSeedream(page: Page, origin: string) {
-	const input = {
-		draft: { ...createSeedreamDraft("poyo"), prompt: "A lighthouse in heavy fog." },
-		count: 1,
-		retryLimit: 0,
-		acceptUnknown: false,
-	};
-	const post = (path: string, data: unknown) =>
-		ownerRequest(page).post(origin + path, { data, headers: { origin } });
-	const review = await (await post("/image/review", input)).json();
-	const queued = await post("/image/queue", {
-		...input,
-		token: review.token,
-		acceptUnknown: review.requiresConsent,
-	});
-	expect(queued.ok()).toBe(true);
-	return ((await queued.json()) as { jobId: string }).jobId;
+	return queueLegacySeedream(page, origin, "A lighthouse in heavy fog.");
 }
 
 /** Queue a derived row from the composer at `resolution`, checking Review's Gallery statement. */

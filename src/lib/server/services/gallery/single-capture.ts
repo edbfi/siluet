@@ -1,10 +1,16 @@
 import { type GalleryProfile, galleryProfile, largeProfile } from "../../../shared/gallery/limits";
-import { type Classification, currentDelivery } from "../../db/gallery-original";
+import { type Classification, currentDelivery, currentSeedream } from "../../db/gallery-original";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { finishSingleCapture, holdSinglePreview } from "../../db/save-intent";
-import { saveExpired } from "../jobs/result-window";
-import { hasOriginalClaim, permitsCapture } from "../queue/contracts/original-claim";
+import { saveExpired, seedreamLinkExpiresAt } from "../jobs/result-window";
+import type { SeedreamDelivery } from "../jobs/tracking";
+import {
+	hasOriginalClaim,
+	isProductionSeedream,
+	permitsCapture,
+} from "../queue/contracts/original-claim";
+import { seedreamPreview } from "../queue/contracts/seedream-delivery";
 import { reviewSigner } from "../queue/review-signature";
 import type { VideoDelivery } from "../video-media/download";
 import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
@@ -18,6 +24,8 @@ import { deliveryRevision, originalStorage } from "./original-storage";
 import type { createSlots } from "./slots";
 import type { galleryStorage } from "./storage";
 import { UnsupportedGalleryImage, type verifyImage } from "./verify-image";
+
+export class StaleResultLink extends Error {}
 
 type Preview =
 	Awaited<ReturnType<typeof verifyImage>> | Awaited<ReturnType<typeof verifyVideoFile>>;
@@ -57,7 +65,11 @@ export function singleCaptures(
 ) {
 	const { signal, storage, videoProfile, verification, verify } = options;
 	const originals = originalStorage(installation);
-	const permits = (job: ImageJob) => permitsCapture(job, limits, () => reviewSigner(installation));
+	const signer = () => reviewSigner(installation);
+	const permits = (job: ImageJob) =>
+		isProductionSeedream(job.id)
+			? installation.use(async (db) => !!(await currentSeedream(db, job)))
+			: permitsCapture(job, limits, signer);
 	// A missing read is conclusive only if the file is still absent at settlement.
 	function assertRead(result: { signature?: string | null }, signature: string) {
 		signal.throwIfAborted();
@@ -66,7 +78,13 @@ export function singleCaptures(
 	}
 	// The claim may have changed while waiting for the decoder or reading the file.
 	async function checkReview(reviewed: ImageJob) {
-		if (!(await installation.use((db) => currentDelivery(db, reviewed))))
+		if (
+			!(await installation.use(
+				async (db) =>
+					(await currentDelivery(db, reviewed)) &&
+					(!isProductionSeedream(reviewed.id) || !!(await currentSeedream(db, reviewed))),
+			))
+		)
 			throw new Error("The reviewed delivery changed before verification.");
 	}
 	async function classify(
@@ -108,7 +126,10 @@ export function singleCaptures(
 				? { ...checked.result, signature: fileIdentity(checked.identity) }
 				: { classification: "damaged", reason: "container", signature: null };
 		}
-		return image(row, galleryProfile(job.provider, job.model, job.operation), reviewed);
+		const profile = isProductionSeedream(job.id)
+			? seedreamPreview
+			: galleryProfile(job.provider, job.model, job.operation);
+		return image(row, profile, reviewed);
 	}
 
 	async function image(
@@ -142,7 +163,7 @@ export function singleCaptures(
 		async transfer(
 			job: ImageJob,
 			attempt: string,
-			delivery: VideoDelivery & { expiresAt?: number },
+			delivery: (VideoDelivery & { expiresAt?: number }) | SeedreamDelivery,
 			transferSignal: AbortSignal,
 			member?: { position: number; previousRevision?: string },
 		) {
@@ -155,29 +176,71 @@ export function singleCaptures(
 				? { kind: "video" as const, ...delivery }
 				: { kind: "image" as const, url: delivery.url };
 			const reviewed = hasOriginalClaim(job) ? job : undefined;
-			if (reviewed && !(await installation.use((db) => currentDelivery(db, reviewed, attempt))))
-				throw new UnsupportedGalleryImage();
-			// DNS, redirects and the primary response can all yield before another request.
-			const transport: Transport = reviewed
-				? {
-						resolve: options.transport.resolve,
-						async request(url, init) {
-							if (!(await installation.use((db) => currentDelivery(db, reviewed, attempt))))
-								throw new UnsupportedGalleryImage();
-							if (member && saveExpired(reviewed, options.now()))
-								throw new UnsupportedGalleryImage();
-							return options.transport.request(url, init);
-						},
-					}
-				: options.transport;
+			const production = isProductionSeedream(job.id);
+			async function authorize() {
+				if (!reviewed) return;
+				if (production) {
+					const current = await installation.use((db) => currentSeedream(db, job, attempt));
+					if (
+						!current ||
+						!("jobId" in delivery) ||
+						delivery.observedAt < (current.submission_recorded_at ?? current.created_at)
+					)
+						throw new UnsupportedGalleryImage();
+					const time = options.now();
+					if (
+						time < delivery.observedAt ||
+						time >=
+							Math.min(
+								seedreamLinkExpiresAt(current, delivery.observedAt),
+								seedreamLinkExpiresAt(job, delivery.observedAt),
+							)
+					)
+						throw new StaleResultLink();
+				} else if (
+					!(await installation.use((db) => currentDelivery(db, reviewed, attempt))) ||
+					(member && saveExpired(reviewed, options.now()))
+				)
+					throw new UnsupportedGalleryImage();
+			}
+			await authorize();
+			// Check production before each lookup and again after DNS. The downloader
+			// masks transport errors, so retain the reason for a local refusal.
+			let refused: unknown;
+			async function stopped() {
+				try {
+					await authorize();
+					return false;
+				} catch (error) {
+					refused = error;
+					return true;
+				}
+			}
+			const transport: Transport =
+				reviewed && !production
+					? {
+							resolve: options.transport.resolve,
+							async request(url, init) {
+								await authorize();
+								init.signal?.throwIfAborted();
+								return options.transport.request(url, init);
+							},
+						}
+					: options.transport;
 			const file = await captureOriginal(
 				installation,
 				source,
 				transport,
 				transferSignal,
 				limits,
-				video ? () => options.videoStopped(job.id, attempt, delivery.expiresAt) : undefined,
-			);
+				production
+					? stopped
+					: video && !("jobId" in delivery)
+						? () => options.videoStopped(job.id, attempt, delivery.expiresAt)
+						: undefined,
+			).catch((error: unknown) => {
+				throw refused ?? error;
+			});
 			return originals.publish(
 				{
 					jobId: job.id,
@@ -185,6 +248,10 @@ export function singleCaptures(
 					kind: source.kind,
 					position: member?.position ?? 1,
 					single: member === undefined,
+					retryUntil:
+						production && "jobId" in delivery
+							? seedreamLinkExpiresAt(job, delivery.observedAt)
+							: undefined,
 					previousRevision,
 					reviewed,
 				},
@@ -205,6 +272,12 @@ export function singleCaptures(
 					if (!publicationFull) assertRead(result, signature);
 					if (hasOriginalClaim(job) && !(await currentDelivery(tx, job)))
 						throw new Error("The reviewed delivery changed during verification.");
+					if (
+						result.classification !== "unsupported" &&
+						isProductionSeedream(job.id) &&
+						!(await currentSeedream(tx, job))
+					)
+						throw new Error("The verified claim is no longer current.");
 					retry = await finishSingleCapture(
 						tx,
 						job,

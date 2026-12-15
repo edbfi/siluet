@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import type { ProviderId } from "../../shared/providers/connections";
 import {
+	isTaskId,
 	type Rejection,
 	type StatusPause,
 	type Submission,
@@ -10,6 +11,9 @@ import {
 	type TaskFailureReason,
 	type TaskState,
 } from "../providers/image-job";
+import { resultExpiresAt } from "../services/jobs/result-window";
+import { authenticSeedreamClaim } from "../services/queue/contracts/seedream-claim";
+import { isProductionSeedream } from "../services/queue/review-signature";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
 import { enqueueImageSave } from "./gallery-staging";
 import { markWalletOverlap, readJobHistory, uncertainUpload } from "./image-batch-store";
@@ -23,7 +27,7 @@ import { sameDelivery } from "./job-delivery";
 import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
-import { bindOriginalTask } from "./review-signature";
+import { availableReviewSignerIn, bindOriginalTask, reviewSignerIn } from "./review-signature";
 import { expiredSave, liveLinks, missingPositions, originalSet } from "./set-retry";
 import { type CycleSpan, cycleOpenSql } from "./status-cycle";
 import { legacyToapisSlot } from "./toapis-credential";
@@ -170,13 +174,13 @@ export function jobPollDeadline(job: DeadlineScope): number | null {
 
 /** What the status-check cycle reads from a job (G13e): `d0` is its first span's end. */
 export function cycleSpan(
-	job: DeadlineScope & Pick<ImageJob, "provider" | "expires_at">,
+	job: DeadlineScope & Pick<ImageJob, "id" | "created_at" | "provider" | "expires_at">,
 ): CycleSpan {
 	return {
 		d0: jobPollDeadline(job),
 		provider: job.provider,
 		acknowledgedAt: job.submission_recorded_at,
-		expiresAt: job.expires_at,
+		expiresAt: resultExpiresAt(job),
 	};
 }
 
@@ -209,7 +213,38 @@ export type StatusCommit = (
 	write: (tx: InstallationTransaction) => Promise<RecordedStatus | undefined>,
 ) => Promise<RecordedStatus | undefined>;
 
+// Include the state and time bounds. An older
+// observation must never overwrite a newly shortened deadline.
+function sameStatusJob(job: ImageJob) {
+	return sql`${sameDelivery(job)} AND state=${job.state}
+		AND created_at=${job.created_at} AND submission_recorded_at IS ${job.submission_recorded_at}
+		AND expires_at IS ${job.expires_at}`;
+}
+
+function sameStatusRead(job: ImageJob) {
+	return isProductionSeedream(job.id)
+		? sql`${sameStatusJob(job)} AND save_attempt IS ${job.save_attempt} AND save_hold IS ${job.save_hold} AND save_due IS ${job.save_due}`
+		: sameDelivery(job);
+}
+
+// sameStatusJob binds every signed field to the snapshot. The installation
+// key can change independently, so read it again in the same transaction.
+async function authenticStatus(
+	tx: InstallationTransaction,
+	job: ImageJob,
+	purpose: "task" | "wallet" = "task",
+) {
+	// A confirmed rejection closes the wallet with a claim seal but no provider task.
+	if (job.task_id === null && !(purpose === "wallet" && job.state === "rejected")) return false;
+	const sign = await availableReviewSignerIn(tx);
+	return !!sign && authenticSeedreamClaim(job, async () => sign);
+}
+
 type StatusUpdate = {
+	/** Refresh can still settle an expired production task without arming retrieval. */
+	statusOnly?: boolean;
+	/** Only an approved production URL starts the link clock. Never store the URL. */
+	seedreamLinkDeadline?: number;
 	completedObservation: boolean;
 	transientFailure: ImageJob["transient_failure"];
 	retry: { state: ImageJob["retry_state"]; at: number | null } | null;
@@ -373,7 +408,12 @@ export function imageJobStore({ use }: Installation) {
 			);
 		},
 
-		beginDispatch(id: string, provider: ProviderId, now: number) {
+		beginDispatch(
+			id: string,
+			provider: ProviderId,
+			now: number,
+			check?: (tx: InstallationTransaction) => Promise<boolean>,
+		) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
@@ -382,7 +422,12 @@ export function imageJobStore({ use }: Installation) {
 						WHERE id=${id} AND provider=${provider} AND state='submitting' AND dispatch_started_at IS NULL
 						AND file_phase IS NULL
 						RETURNING id`);
-						if (!job || provider !== "poyo") return job;
+						if (!job) return;
+						if (check && !(await check(tx))) {
+							await skipImageSend(tx, id, "interrupted", now, null);
+							return;
+						}
+						if (provider !== "poyo") return job;
 						// Replacement keys can still debit the same wallet. An uncertain send
 						// stays open because the provider's terminal outcome is unverified.
 						await markWalletOverlap(tx, now);
@@ -409,6 +454,7 @@ export function imageJobStore({ use }: Installation) {
 			initialWait: number,
 			throttleUntil = 0,
 			fileOwner?: string,
+			check?: (tx: InstallationTransaction) => Promise<boolean>,
 		) {
 			return use((db) =>
 				db.transaction(
@@ -417,6 +463,17 @@ export function imageJobStore({ use }: Installation) {
 							sql`SELECT * FROM image_job WHERE id=${id}`,
 						);
 						if (!job) return;
+						if (
+							(check && !(await check(tx))) ||
+							(isProductionSeedream(id) &&
+								((result.kind === "accepted" && !isTaskId(result.taskId)) ||
+									!(await authenticSeedreamClaim(job, () => reviewSignerIn(tx)))))
+						) {
+							// The POST may have reached the provider. Never attach a task to a changed claim.
+							await tx.run(sql`UPDATE image_job SET state='unknown',updated_at=${now},phase_changed_at=${now}
+								WHERE id=${id} AND state='submitting' AND submission_recorded_at IS NULL AND task_id IS NULL`);
+							return;
+						}
 
 						const state: JobState =
 							result.kind === "accepted"
@@ -472,14 +529,46 @@ export function imageJobStore({ use }: Installation) {
 			);
 		},
 
-		finishWallet(id: string, balance: string | null, now: number, fileOwner?: string) {
+		/** A reviewed status read may yield again before delivering a link or reading the wallet. */
+		currentStatus(job: ImageJob, purpose: "wallet" | { attempt: string }) {
+			const pending =
+				purpose === "wallet"
+					? sql`wallet_open=1 AND wallet_finish_by IS ${job.wallet_finish_by}`
+					: sql`save_attempt=${purpose.attempt} AND save_hold IS NULL AND save_due IS NOT NULL`;
 			return use((db) =>
+				db.transaction(async (tx) => {
+					const row = await tx.get<ImageJob>(
+						sql`SELECT * FROM image_job WHERE ${sameStatusJob(job)} AND ${currentCredential} AND ${pending}`,
+					);
+					return !!row && authenticStatus(tx, row, purpose === "wallet" ? "wallet" : "task");
+				}),
+			);
+		},
+
+		finishWallet(
+			target: string | ImageJob,
+			balance: string | null,
+			now: number,
+			fileOwner?: string,
+		) {
+			const id = typeof target === "string" ? target : target.id;
+			const current =
+				typeof target === "string"
+					? currentCredential
+					: sql`${currentCredential} AND ${sameStatusJob(target)} AND wallet_finish_by IS ${target.wallet_finish_by}`;
+			const close = (db: Pick<StudioDatabase, "run">, sample: string | null) =>
 				db.run(sql`UPDATE image_job SET wallet_open=0,
-				wallet_after=CASE WHEN ${currentCredential} AND wallet_finish_by>${now} THEN ${balance} END,
-				wallet_after_at=CASE WHEN ${currentCredential} AND wallet_finish_by>${now} AND ${balance} IS NOT NULL THEN ${now} END
+				wallet_after=CASE WHEN ${current} AND wallet_finish_by>${now} THEN ${sample} END,
+				wallet_after_at=CASE WHEN ${current} AND wallet_finish_by>${now} AND ${sample} IS NOT NULL THEN ${now} END
 				WHERE id=${id} AND wallet_open=1 ${fileOwner ? sql`AND file_owner=${fileOwner}` : sql.empty()}
 					AND NOT EXISTS(SELECT 1 FROM draft_copy WHERE granted_to=${id}
-						AND outcome IN ('granted','uploading','retrying'))`),
+						AND outcome IN ('granted','uploading','retrying'))`);
+			if (typeof target === "string" || balance === null) return use((db) => close(db, balance));
+			return use((db) =>
+				db.transaction(
+					async (tx) => close(tx, (await authenticStatus(tx, target, "wallet")) ? balance : null),
+					{ behavior: "immediate" },
+				),
 			);
 		},
 
@@ -542,9 +631,18 @@ export function imageJobStore({ use }: Installation) {
 			);
 		},
 		currentRead(job: ImageJob, token: string) {
+			const select = sql`SELECT * FROM image_job WHERE ${sameStatusRead(job)}
+				AND read_token=${token} AND ${currentCredential}`;
 			return use((db) =>
-				db.get<ImageJob>(sql`SELECT * FROM image_job WHERE ${sameDelivery(job)}
-				AND read_token=${token} AND ${currentCredential}`),
+				db.transaction(async (tx) => {
+					const row = await tx.get<ImageJob>(select);
+					return (
+						row && {
+							...row,
+							authorized: !isProductionSeedream(job.id) || (await authenticStatus(tx, job)),
+						}
+					);
+				}),
 			);
 		},
 		releaseUnread(id: string, token: string, nextReadAt: number) {
@@ -563,16 +661,19 @@ export function imageJobStore({ use }: Installation) {
 				use((db) => db.transaction(write, { behavior: "immediate" })),
 		) {
 			const { id, provider, task_id } = job;
+			const production = isProductionSeedream(id);
 			// Only a business-ID lookup may learn a task ID during the read.
-			const fenced = update.reviewed || job.operation === layerOperation;
-			const identity = update.lookup
-				? sql`((state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null})`
-				: fenced
-					? sameDelivery(job)
-					: sql`task_id IS ${task_id} AND operation IS NOT ${layerOperation}`;
-			const authority = update.reviewed
-				? currentCredential
-				: sql`(NOT ${videoJobSql} OR ${currentCredential})`;
+			const fenced = production || update.reviewed || job.operation === layerOperation;
+			const identity =
+				update.lookup && !production
+					? sql`((state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null})`
+					: fenced
+						? sameStatusRead(job)
+						: sql`task_id IS ${task_id} AND operation IS NOT ${layerOperation}`;
+			const authority =
+				production || update.reviewed
+					? currentCredential
+					: sql`(NOT ${videoJobSql} OR ${currentCredential})`;
 			// A guarded image status cannot renew a deadline shortened during the read.
 			// Keep NULL when neither side has an explicit expiry (the set uses its fallback).
 			const expiresAt =
@@ -585,8 +686,20 @@ export function imageJobStore({ use }: Installation) {
 					THEN ${update.retry.state} END, retry_at=${update.retry.at},`
 				: sql``;
 			return commit(async (tx) => {
+				// A provider hold applies even if this job lost its authority during the GET.
+				if (update.queryAfter > now)
+					await tx.run(
+						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
+					);
+				if (production && !(await authenticStatus(tx, job))) {
+					// Only pause the same reservation. Discard all provider evidence.
+					await tx.run(sql`UPDATE image_job SET read_token=NULL,
+						pause_reason=CASE WHEN ${identity} AND ${authority} THEN 'held-contract' ELSE pause_reason END
+						WHERE id=${id} AND read_token=${token}`);
+					return;
+				}
 				// The first transition into completed records the intent to save, or its hold (D9).
-				const first = sql`state<>'completed' AND ${update.state}='completed' AND save_hold IS NULL
+				const first = sql`${Number(!update.statusOnly)} AND state<>'completed' AND ${update.state}='completed' AND save_hold IS NULL
 					AND ${noGalleryItemSql}`;
 				// A later malformed result stops an outstanding Save. Set transfer clears
 				// save_due when it starts, retaining the attempt until verification.
@@ -619,18 +732,32 @@ export function imageJobStore({ use }: Installation) {
 					update.note === "unsupported-image-result" && update.saveHold === "unsupported"
 						? sql`WHEN (${first}) OR (${unsupported}) THEN ${unsupportedImageOutcome}`
 						: sql.empty();
+				// A restart can lose the URL even before the first transfer begins.
+				const cutoff =
+					production && update.seedreamLinkDeadline !== undefined
+						? sql`WHEN save_outcome IS NULL AND ((${first}) OR save_due IS NOT NULL)
+							THEN ${JSON.stringify({ retryUntil: update.seedreamLinkDeadline })}`
+						: sql.empty();
+				// A link-less Refresh that ends a recovery pause has already used the
+				// status read. Offer Retry instead of leaving Save asleep or reading again.
+				const failedResume =
+					production && !update.statusOnly && update.saveHold === "failed"
+						? sql`state='completed' AND NOT ${unpausedSql} AND save_due IS NOT NULL
+							AND save_hold IS NULL AND save_attempt IS NULL AND ${noGalleryItemSql}`
+						: sql`0`;
 				// Waiting and running are both tracking; Save's hold is its own ending.
 				const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
-					AND ${update.state} IN ('waiting','running'))) OR ${unsupported})`;
+					AND ${update.state} IN ('waiting','running'))) OR ${unsupported} OR (${failedResume}))`;
 				const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
 				save_due=CASE WHEN ${first} THEN CASE WHEN ${update.saveHold} IS NULL THEN ${now} END
-					WHEN ${unsupported} THEN NULL ELSE save_due END,
-				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${unsupported} AND NOT ${captured} THEN 'unsupported'
+					WHEN (${failedResume}) OR (${unsupported}) THEN NULL ELSE save_due END,
+				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${failedResume} THEN 'failed'
+					WHEN ${unsupported} AND NOT ${captured} THEN 'unsupported'
 					ELSE save_hold END,
 				save_attempt=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_attempt END,
 				save_claimed_at=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_claimed_at END,
 				save_outcome=CASE WHEN ${previous?.stoppedSet ?? 0} THEN json_set(save_outcome,'$.stop',json('true'))
-					${imageOutcome} ELSE save_outcome END,
+					${imageOutcome} ${cutoff} ELSE save_outcome END,
 				task_id=COALESCE(task_id,${update.recoveredTask ?? null}),
 				file_phase=CASE WHEN file_phase='edit-unknown' AND ${update.recoveredTask ?? null} IS NOT NULL THEN 'edit-recorded' ELSE file_phase END,
 				submission_recorded_at=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now} ELSE submission_recorded_at END,
@@ -648,12 +775,8 @@ export function imageJobStore({ use }: Installation) {
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
 				wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
 				WHERE id=${id} AND read_token=${token} AND ${authority} AND ${identity} RETURNING *`);
-				if (update.queryAfter > now)
-					await tx.run(
-						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
-					);
-				if (!saved && job.operation === layerOperation) {
-					// Discard this layer observation without clearing any newer reservation.
+				if (!saved && (production || job.operation === layerOperation)) {
+					// Discard this observation without clearing any newer reservation.
 					await tx.run(
 						sql`UPDATE image_job SET read_token=NULL WHERE id=${id} AND read_token=${token}`,
 					);

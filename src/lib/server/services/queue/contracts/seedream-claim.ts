@@ -1,0 +1,83 @@
+import { timingSafeEqual } from "node:crypto";
+import type { ImageJob } from "../../../db/image-job-store";
+import { isTaskId } from "../../../providers/image-job";
+import { isProductionSeedream, reviewIdV4, type reviewSigner } from "../review-signature";
+import type { qualifiedH3 } from "./h3-delivery";
+import type { qualifiedKlingImages } from "./kling-images-delivery";
+import type { qualifiedLayers } from "./layer-delivery";
+import { productionSeedream, qualifiedSeedream } from "./seedream-delivery";
+
+export type Claim = ImageJob & { binding?: string };
+export type Signer = () => ReturnType<typeof reviewSigner>;
+
+export function originalClaim(
+	sign: Awaited<ReturnType<typeof reviewSigner>>,
+	id: string,
+	revision: number,
+	binding: string,
+	contract: NonNullable<
+		ReturnType<
+			| typeof qualifiedSeedream
+			| typeof productionSeedream
+			| typeof qualifiedH3
+			| typeof qualifiedKlingImages
+			| typeof qualifiedLayers
+		>
+	>,
+	taskId?: string,
+) {
+	const seal = sign("original-claim-v1", id, revision, binding, contract);
+	return JSON.stringify({
+		...contract,
+		seal,
+		...(taskId && { taskSeal: sign("original-task-v1", seal, taskId) }),
+	});
+}
+
+export function sameContract(stored: string, expected: string) {
+	const bytes = Buffer.from(stored);
+	const signed = Buffer.from(expected);
+	return bytes.length === signed.length && timingSafeEqual(bytes, signed);
+}
+
+/** Authenticate an issued job without consulting today's catalog, key or trial limits.
+ * Dispatch, draft membership and replay can also check an unacknowledged claim. */
+export async function authenticSeedreamClaim(job: Claim, signer: Signer) {
+	return isProductionSeedream(job.id) && matchesSeedream(job, signer, productionSeedream());
+}
+
+// Accepted trial tickets replay without enabling the fixture guard. No delivery authority.
+export function authenticTrialReplay(job: Claim, signer: Signer) {
+	return reviewIdV4.test(job.id) && matchesSeedream(job, signer, qualifiedSeedream());
+}
+
+async function matchesSeedream(
+	job: Claim,
+	signer: Signer,
+	profile: ReturnType<typeof qualifiedSeedream>,
+) {
+	const { id, binding, contract, task_id: task } = job;
+	if (!binding || !/^original-v1:[0-9a-f]{64}$/.test(binding) || !contract) return false;
+	const key = profile.operationKey;
+	if (
+		job.provider !== key.provider ||
+		job.model !== key.model ||
+		job.operation !== key.operation ||
+		job.batch_id !== null ||
+		job.slot !== null ||
+		job.attempt !== null ||
+		job.file_phase !== null ||
+		job.file_references !== null ||
+		job.business_id !== null ||
+		job.video_terms !== null ||
+		job.save_seconds !== null ||
+		(task === null
+			? !["submitting", "unknown", "rejected"].includes(job.state)
+			: !isTaskId(task) || !["waiting", "running", "completed", "failed"].includes(job.state))
+	)
+		return false;
+	return sameContract(
+		contract,
+		originalClaim(await signer(), id, job.revision, binding, profile, task ?? undefined),
+	);
+}

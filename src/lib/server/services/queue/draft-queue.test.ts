@@ -902,3 +902,53 @@ test("claimed Review replays after restart without the credential, unused Review
 	]);
 	expect(posts).toHaveLength(1);
 });
+
+test("production Seedream draft members retain only the key authorized at claim", async () => {
+	const review = await image("review", seedream);
+	const click = {
+		...seedream,
+		token: review.token,
+		acceptUnknown: true,
+		batch: { ...batch, terms: review.batch.terms, acceptUploadCost: false },
+	};
+	beforeBalance = async () => {
+		await providerStore(db).save("poyo", "updated", now(), true, 1);
+	};
+	const claimed = await image("submit", click);
+	expect(posts).toHaveLength(1);
+	expect(await image("submit", click)).toEqual(claimed);
+	expect(
+		await db.use((tx) =>
+			tx.get(
+				sql`SELECT live,handoff_at,revision,state,task_id FROM draft_member JOIN image_job ON id=job_id`,
+			),
+		),
+	).toEqual({
+		live: 0,
+		handoff_at: now(),
+		revision: 1,
+		state: "waiting",
+		task_id: "task_1",
+	});
+});
+
+test("a stripped first production member rolls back the next claim in the same draft", async () => {
+	const first = await image("review", seedream);
+	const second = await image("review", seedream);
+	const click = (token: string) => ({
+		...seedream,
+		token,
+		acceptUnknown: true,
+		batch: { ...batch, terms: first.batch.terms, acceptUploadCost: false },
+	});
+	const claimed = await image("submit", click(first.token));
+	await db.use((tx) => tx.run(sql`UPDATE image_job SET contract=NULL WHERE id=${claimed.jobId}`));
+	await image("submit", click(second.token), 409);
+	expect(posts).toHaveLength(1);
+	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([
+		{ id: claimed.jobId },
+	]);
+	expect(await db.use((tx) => draftMembers(tx, first.batch.terms.batch))).toEqual([
+		{ job_id: claimed.jobId, position: 1 },
+	]);
+});

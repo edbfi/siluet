@@ -2,6 +2,7 @@ import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import sharp from "sharp";
+import manifest from "../../package.json";
 import { report } from "../../scripts/gallery/measure-video-save";
 import { checkSeedreamMemory } from "../../scripts/gallery/seedream-memory";
 import { rssUnit, runner } from "../../scripts/gallery/text-frame-measurement";
@@ -38,11 +39,11 @@ async function checkView(image: Locator, index: number, thumbnail: boolean) {
 		expect(Math.abs(pixel[channel] - value)).toBeLessThanOrEqual(thumbnail ? 5 : 0);
 }
 
-async function checkLibrary(page: Page, origin: string, ids: string[], guarded: boolean) {
+async function checkLibrary(page: Page, origin: string, ids: string[], captures: boolean) {
 	await page.goto(`${origin}/jobs`);
 	for (const [i, id] of ids.entries()) {
 		await expect(page.locator(`#job-${id}-library`)).toHaveText(
-			guarded && i === 1 ? oversized : "Saved",
+			captures && i === 1 ? oversized : "Saved",
 			{ timeout: 60_000 },
 		);
 	}
@@ -54,14 +55,14 @@ async function checkLibrary(page: Page, origin: string, ids: string[], guarded: 
 	};
 	page.on("request", record);
 	await page.goto(`${origin}/gallery`);
-	const verified = guarded ? ids.slice(0, 1) : ids;
+	const verified = captures ? ids.slice(0, 1) : ids;
 	for (const [i, id] of verified.entries()) {
 		const tile = page.locator(`a[href="/gallery/${id}"] img`);
 		await expect(tile).toHaveAttribute("src", /^blob:/, { timeout: 30_000 });
 		await checkView(tile, i, true);
 		expect(reads).toContain(`/gallery/${id}/thumbnail`);
 	}
-	if (guarded) await expect(page.locator(`a[href^="/gallery/${ids[1]}"]`)).toHaveCount(0);
+	if (captures) await expect(page.locator(`a[href^="/gallery/${ids[1]}"]`)).toHaveCount(0);
 	expect(reads.filter((path) => path.endsWith("/media"))).toEqual([]);
 	page.off("request", record);
 }
@@ -99,11 +100,12 @@ async function exportUnchecked(
 	directory: string,
 	id: string,
 	source: Identity,
+	status = oversized,
 ) {
 	await page.goto(`${origin}/jobs/${id}`);
 	const row = page.locator(`#job-${id}`);
 	const files = row.getByRole("list", { name: "Original files" });
-	await expect(files).toContainText(oversized);
+	await expect(files).toContainText(status);
 	await expect(row).toContainText("may be unsafe");
 	await expect(row.locator("img,video,a[href*='/original/'],a[href*='/gallery/']")).toHaveCount(0);
 	await files.getByRole("button", { name: "Export on this machine" }).click();
@@ -118,13 +120,18 @@ async function exportUnchecked(
 	expect(await fileIdentity(join(folder, names[0]))).toEqual(source);
 }
 
-const fixture = process.env.SILUET_CAPTURE_FIXTURE_BUILD;
-test.skip(!fixture, "Run the paired offline Gallery qualification.");
-for (const guarded of [false, true]) {
+const guarded = process.env.SILUET_CAPTURE_FIXTURE_BUILD;
+const ordinary = process.env.SILUET_ORDINARY_FIXTURE_BUILD;
+test.skip(!guarded || !ordinary, "Run the offline Gallery qualification.");
+for (const route of ["ordinary", "guarded", "production"] as const) {
+	const captures = route !== "ordinary";
+	const build = { ordinary, guarded, production: undefined }[route];
 	test(
-		guarded
-			? "Seedream mixed delivery under guarded capture"
-			: "Seedream mixed delivery on ordinary Save",
+		{
+			ordinary: "Seedream mixed delivery on ordinary Save",
+			guarded: "Seedream mixed delivery under guarded capture",
+			production: "Seedream mixed delivery on production Save",
+		}[route],
 		async ({ page, browserName, browser }) => {
 			test.setTimeout(240_000);
 			page.setDefaultTimeout(30_000);
@@ -132,10 +139,9 @@ for (const guarded of [false, true]) {
 			const unit = await rssUnit();
 			const directory = await createOwnerDirectory();
 			const bounds = await galleryBoundsDirectory();
-			const provider = await seedreamProvider(guarded);
+			const provider = await seedreamProvider(route);
 			const { images } = provider;
 			const password = crypto.randomUUID();
-			const build = guarded ? fixture : undefined;
 			const env = peakEnv(directory, provider.env);
 			let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 			try {
@@ -161,11 +167,13 @@ for (const guarded of [false, true]) {
 				await claimOwner(page, studio, password);
 				await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
 				const started = performance.now();
-				const ids = await provider.queue(page, origin);
+				const ids: string[] = [];
+				for (const i of images.keys()) ids.push((await provider.queue(page, origin, i)).jobId);
+				expect(new Set(ids).size).toBe(2);
 				const accesses: string[] = [];
 				page.context().on("request", (request) => {
 					const path = new URL(request.url()).pathname;
-					if (guarded && (path.includes("/original/") || path.startsWith(`/gallery/${ids[1]}`)))
+					if (captures && (path.includes("/original/") || path.startsWith(`/gallery/${ids[1]}`)))
 						accesses.push(`${request.method()} ${path}`);
 				});
 				const workload = async () => {
@@ -187,7 +195,7 @@ for (const guarded of [false, true]) {
 					expect(images[1].sent()).toBe(heldBytes[1]);
 					images[1].release.resolve();
 					await detail.close();
-					await checkLibrary(page, origin, ids, guarded);
+					await checkLibrary(page, origin, ids, captures);
 					return {
 						heldBytes,
 						playback: decoding ? "frame presented" : "explicit refusal",
@@ -209,15 +217,15 @@ for (const guarded of [false, true]) {
 				studio = await startStudio(directory, "0", false, env, build);
 				origin = studio.origin.origin;
 				await signInOwner(page, origin, password);
-				await checkLibrary(page, origin, ids, guarded);
+				await checkLibrary(page, origin, ids, captures);
 				for (const [i, id] of ids.entries()) {
 					const source = images[i].identity();
-					if (guarded && i === 1) {
+					if (captures && i === 1) {
 						expect(accesses).toEqual([]);
 						await exportUnchecked(page, origin, directory, id, source);
 					} else await verifiedImage(page, origin, directory, id, i, source);
 				}
-				if (guarded)
+				if (captures)
 					expect(accesses).toEqual([
 						expect.stringMatching(new RegExp(`^POST /jobs/${ids[1]}/original/1/[a-f0-9]{32}$`)),
 					]);
@@ -238,13 +246,15 @@ for (const guarded of [false, true]) {
 						: null,
 					browserName,
 					browserVersion: browser.version(),
+					playwright: manifest.devDependencies["@playwright/test"],
+					turso: manifest.dependencies["@tursodatabase/database"],
 					sharp: sharp.versions.sharp,
 					vips: sharp.versions.vips,
 					journey: test.info().title,
 					images: images.map((img, i) => ({
 						...img.identity(),
 						unknownLength: true,
-						verified: !guarded || i === 0,
+						verified: !captures || i === 0,
 					})),
 					clipBytes,
 					exportBytes: png67.size,
@@ -258,7 +268,7 @@ for (const guarded of [false, true]) {
 					browserRSS,
 				};
 				await report(`seedream-mixed ${JSON.stringify(measurements)}`);
-				checkSeedreamMemory(guarded ? "guarded" : "ordinary", measurements);
+				checkSeedreamMemory(route, measurements);
 			} finally {
 				await provider.stop();
 				await studio?.stop();
@@ -268,3 +278,74 @@ for (const guarded of [false, true]) {
 		},
 	);
 }
+
+test("Seedream production Save preserves an original beside an identical legacy request", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	const directory = await createOwnerDirectory();
+	const provider = await seedreamProvider("twins");
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		// Keep the first poll in the future until the candidate restarts with a live clock.
+		const frozen = { ...provider.env, SILUET_TEST_PROVIDER_FIXED_TIME: String(Date.now()) };
+		studio = await startStudio(directory, "0", false, frozen, ordinary);
+		const { origin, port } = studio.origin;
+		const outbound = await restrictToStudio(page, () => origin);
+		await claimOwner(page, studio, crypto.randomUUID());
+		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+		const legacy = await provider.queue(page, origin, 0);
+		await studio.stop();
+		studio = undefined;
+		expect(
+			provider.requests
+				.map(({ path }) => path)
+				.filter(
+					(path) =>
+						path === "/poyo/submit" || path.startsWith("/poyo/status/") || path === "/media/image",
+				),
+		).toEqual(["/poyo/submit"]);
+
+		studio = await startStudio(directory, port, false, provider.env);
+		await legacy.replay();
+		const marked = await provider.queue(page, origin, 1);
+		expect(marked.jobId).not.toBe(legacy.jobId);
+		await expect
+			.poll(() => provider.images.map((image) => image.sent()), { timeout: 30_000 })
+			.toEqual(provider.images.map((image) => image.heldBytes));
+		for (const image of provider.images) image.release.resolve();
+		await page.goto(`${origin}/jobs`);
+		const unsupported = "Original saved · Preview unavailable · Unsupported dimensions";
+		await expect(page.locator(`#job-${legacy.jobId}-library`)).toHaveText(
+			"Not saved · this image is outside the Gallery profile",
+			{ timeout: 30_000 },
+		);
+		await expect(page.locator(`#job-${marked.jobId}-library`)).toHaveText(unsupported, {
+			timeout: 30_000,
+		});
+		await removeFixtureKey(page, origin);
+		const count = provider.goOffline();
+		await exportUnchecked(
+			page,
+			origin,
+			directory,
+			marked.jobId,
+			provider.images[1].identity(),
+			unsupported,
+		);
+		await page.goto(`${origin}/jobs/${legacy.jobId}`);
+		await expect(page.locator(`#job-${legacy.jobId}-library`)).toHaveText(
+			"Not saved · this image is outside the Gallery profile",
+		);
+		await expect(page.getByRole("list", { name: "Original files" })).toHaveCount(0);
+		await studio.stop();
+		studio = undefined;
+		expect(provider.requests).toHaveLength(count);
+		expect(outbound).toEqual([]);
+		await provider.checkClaims(directory, [legacy.jobId, marked.jobId]);
+	} finally {
+		await provider.stop();
+		await studio?.stop();
+		await rm(directory, { force: true, recursive: true });
+	}
+});

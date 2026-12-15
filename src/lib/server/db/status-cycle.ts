@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { ProviderId } from "../../shared/providers/connections";
+import { resultEnd } from "./set-retry";
 
 const day = 86_400_000;
 
@@ -91,7 +92,7 @@ export function readsInSpan(span: CycleSpan, nextReadAt: number | null, now: num
 
 // image_job.provider is CHECKed to poyo or toapis, so the ELSE branch is ToAPIs.
 const retentionSql = sql`(image_job.submission_recorded_at+CASE image_job.provider WHEN 'poyo' THEN ${statusCycle.endMs.poyo} ELSE ${statusCycle.endMs.toapis} END)`;
-const endSql = sql`MIN(${retentionSql},COALESCE(image_job.expires_at,${retentionSql}))`;
+const endSql = sql`MIN(${retentionSql},COALESCE(${resultEnd},${retentionSql}))`;
 
 /** The SQL twin of `cycleAt(span, now)?.open` over image_job, given its deadline expression. */
 export function cycleOpenSql(deadlineSql: SQL, now: number) {

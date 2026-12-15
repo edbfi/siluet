@@ -29,7 +29,12 @@ import {
 } from "../../providers/image-job";
 import type { CaptureBudget } from "../gallery/capture";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
-import { hasOriginalClaim, permitsCapture } from "../queue/contracts/original-claim";
+import { imageDispatchCheck } from "../queue/contracts/image-dispatch";
+import {
+	hasOriginalClaim,
+	isProductionSeedream,
+	permitsCapture,
+} from "../queue/contracts/original-claim";
 import { reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
@@ -42,7 +47,7 @@ import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./pol
 import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
 import { held } from "./providers/status";
-import { saveExpired } from "./result-window";
+import { saveExpired, seedreamLinkExpiresAt, seedreamRetryUntil } from "./result-window";
 import { isActive, jobSummaryState } from "./state";
 
 export type { JobSummary } from "./summary";
@@ -53,8 +58,19 @@ export type PositionedDelivery = {
 	layers: readonly PositionedEntry[];
 	owner?: ReturnType<typeof deliveryIdentity>;
 };
+/** Server memory only. Recheck job, task and link age before each retrieval. */
+export type SeedreamDelivery = Readonly<{
+	jobId: string;
+	taskId: string;
+	observedAt: number;
+	url: string;
+	fallback: null;
+}>;
 export type ResultDelivery =
-	(VideoDelivery & { taskId?: string; expiresAt?: number }) | SetDelivery | PositionedDelivery;
+	| SeedreamDelivery
+	| (VideoDelivery & { taskId?: string; expiresAt?: number })
+	| SetDelivery
+	| PositionedDelivery;
 
 /** What a status read for automatic Save found (D9). `failed` ends in Download failed. */
 export type SaveRead =
@@ -82,7 +98,27 @@ type TrackingDependencies = {
 	commitUnreadable?: StatusCommit;
 };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
-type Observed = { delivery: ResultDelivery | null } | null;
+type Observed = { delivery: ResultDelivery | null; job: ImageJob } | null;
+
+function productionDelivery(
+	job: ImageJob,
+	url: string | null,
+	observedAt: number,
+	now: number,
+): SeedreamDelivery | null {
+	if (!url || !job.task_id || now >= seedreamLinkExpiresAt(job, observedAt)) return null;
+	return Object.freeze({ jobId: job.id, taskId: job.task_id, observedAt, url, fallback: null });
+}
+
+function ownsAttempt(job: ImageJob, attempt?: string): attempt is string {
+	return (
+		!!attempt &&
+		job.state === "completed" &&
+		job.save_attempt === attempt &&
+		job.save_hold === null &&
+		job.save_due !== null
+	);
+}
 
 // A refused automatic Save read can try again after the query gate's span.
 const saveReadRetryMs = 1_000;
@@ -130,11 +166,15 @@ export function createJobTracking(
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
 		const key = (await originalCredential(job))?.key;
+		const reviewed = isProductionSeedream(job.id);
 		const balance =
-			key && job.wallet_finish_by !== null && now() < job.wallet_finish_by
+			key &&
+			(!reviewed || (await store.currentStatus(job, "wallet"))) &&
+			job.wallet_finish_by !== null &&
+			now() < job.wallet_finish_by
 				? await adapters.poyo.image.balance(key)
 				: null;
-		await store.finishWallet(job.id, balance, now());
+		await store.finishWallet(reviewed ? job : job.id, balance, now());
 	}
 
 	// Signed links stay in memory: the handoff never waits for Save and never persists them.
@@ -201,26 +241,36 @@ export function createJobTracking(
 
 		// Refresh and automatic polling can reach the provider before Save gets a handoff.
 		const reviewed = hasOriginalClaim(reserved);
-		const authorized =
+		const production = isProductionSeedream(id);
+		const trialAllowed =
 			!reviewed ||
+			production ||
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
-		const current = reviewed ? await store.currentRead(reserved, token) : reserved;
+		const current = reviewed
+			? await store.currentRead(reserved, token)
+			: { ...reserved, authorized: true };
 		const guardedImage = reviewed && !isVideoJob(reserved);
 		// Expired links stop Save. Refresh and polling still record status and billing.
 		const at = now();
 		if (
 			!current ||
+			(production &&
+				(closed ||
+					reserved.provider !== job.provider ||
+					reserved.revision !== credential?.revision ||
+					reserved.task_id !== job.task_id ||
+					(save && (!ownsAttempt(reserved, save.attempt) || at >= seedreamRetryUntil(current))) ||
+					(automatic && ended(reserved)))) ||
 			(save?.attempt !== undefined && current.save_attempt !== save.attempt) ||
 			(save && (saveExpired(reserved, at) || saveExpired(current, at)))
 		) {
 			await store.releaseUnread(id, token, job.next_read_at ?? reservedAt);
 			return null;
 		}
-		const observation: Awaited<ReturnType<typeof observeTask>> = authorized
-			? await observeTask(reserved)
-			: held;
+		const observation: Awaited<ReturnType<typeof observeTask>> =
+			trialAllowed && current.authorized ? await observeTask(reserved) : held;
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.limited === true;
@@ -252,6 +302,9 @@ export function createJobTracking(
 			finished,
 			{
 				...update,
+				statusOnly: production && saveExpired(reserved, finished),
+				seedreamLinkDeadline:
+					production && resultUrl ? seedreamLinkExpiresAt(reserved, finished) : undefined,
 				reviewed,
 				retry,
 				lookup,
@@ -278,27 +331,35 @@ export function createJobTracking(
 			return null;
 		}
 		const { job: saved, armed, pending, resumed, stoppedSet } = recorded;
-		const result = positionedLayers
-			? { layers: positionedLayers, owner: deliveryIdentity(saved) }
-			: resultSet
-				? { set: resultSet, ...(reviewed && saved.task_id && { taskId: saved.task_id }) }
-				: resultUrl
-					? {
-							url: resultUrl,
-							fallback: observation.fallback ?? null,
-							...(reviewed && saved.task_id && { taskId: saved.task_id }),
-							...(isVideoJob(saved) &&
-								saved.expires_at !== null && { expiresAt: saved.expires_at }),
-						}
-					: null;
+		const result: ResultDelivery | null = production
+			? productionDelivery(saved, resultUrl, finished, now())
+			: positionedLayers
+				? { layers: positionedLayers, owner: deliveryIdentity(saved) }
+				: resultSet
+					? { set: resultSet, ...(reviewed && saved.task_id && { taskId: saved.task_id }) }
+					: resultUrl
+						? {
+								url: resultUrl,
+								fallback: observation.fallback ?? null,
+								...(reviewed && saved.task_id && { taskId: saved.task_id }),
+								...(isVideoJob(saved) &&
+									saved.expires_at !== null && { expiresAt: saved.expires_at }),
+							}
+						: null;
 		// A shorter deadline may have won the race with this response.
 		const delivery = guardedImage && saveExpired(saved, now()) ? null : result;
 		// A stopped set loses its timer. Wake local verification without a provider link.
 		if (stoppedSet) handOff(id, null);
-		else if (!save && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
+		// A later Refresh cannot renew a cached production URL. A paused Save
+		// can resume from Refresh without another status request.
+		else if (!save && production) {
+			if (delivery && (armed || resumed)) handOff(id, delivery);
+			// A paused worker must also wake to offer Retry after the original link expired.
+			else if (resumed && now() >= seedreamRetryUntil(saved)) handOff(id, null);
+		} else if (!save && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
 		if (isActive(reserved) && (saved.state === "completed" || saved.state === "failed"))
 			await finishBalance(saved);
-		return { delivery };
+		return { delivery, job: saved };
 	}
 
 	function readStatus(
@@ -349,6 +410,7 @@ export function createJobTracking(
 		attempt: number,
 		before: boolean,
 		auth?: BatchAuthorization,
+		check?: ReturnType<typeof imageDispatchCheck>,
 	): Promise<BatchStop | undefined> {
 		if (before) await store.recordBefore(id, await adapters.poyo.image.balance(key), now());
 		const deadline = auth?.deadline ?? Infinity;
@@ -364,7 +426,7 @@ export function createJobTracking(
 					job: id,
 					allowed: async (tx) => {
 						if (closed) return false;
-						if (!auth) return true;
+						if (!auth) return !!check && check(tx);
 						if (
 							!(await tx.get(
 								sql`SELECT 1 FROM image_batch WHERE id=${auth.id} AND closed_reason IS NULL`,
@@ -394,6 +456,8 @@ export function createJobTracking(
 				now(),
 				pollCadence[provider].initial,
 				response.retryAt,
+				undefined,
+				check,
 			);
 			if (job) {
 				if (job.state === "rejected") await finishBalance(job);
@@ -503,6 +567,11 @@ export function createJobTracking(
 				const job = await store.get(id);
 				if (job?.state !== "completed") return { kind: "failed" };
 				if (saveExpired(job, now())) return { kind: "expired" };
+				if (
+					isProductionSeedream(id) &&
+					(!ownsAttempt(job, attempt) || now() >= seedreamRetryUntil(job))
+				)
+					return { kind: "failed" };
 				if (isReadPaused(job.pause_reason)) return { kind: "paused", note: job.pause_reason };
 				if (!(await credentials.jobReadability())(job))
 					return { kind: "paused", note: "credential-changed" };
@@ -517,18 +586,40 @@ export function createJobTracking(
 			if (closed) return { kind: "cooldown", until: now() };
 			const observed = await (sharing ?? readStatus(id, false, false, { attempt }));
 			if (observed === "save-cancelled") return { kind: "cooldown", until: now() };
-			if (observed?.delivery) return { kind: "delivered", delivery: observed.delivery };
+			if (observed?.delivery) {
+				const { delivery, job } = observed;
+				if (isProductionSeedream(id)) {
+					// Even when sharing Refresh, require the same authenticated row
+					// and Save attempt at observation and again after the key check.
+					if (!ownsAttempt(job, attempt) || !("jobId" in delivery)) return { kind: "failed" };
+					if (!(await credentials.jobReadability())(job))
+						return { kind: "paused", note: "credential-changed" };
+					if (!(await store.currentStatus(job, { attempt }))) return { kind: "failed" };
+					if (saveExpired(job, now())) return { kind: "expired" };
+					if (now() >= seedreamLinkExpiresAt(job, delivery.observedAt)) return { kind: "failed" };
+				}
+				return { kind: "delivered", delivery };
+			}
 			const after = await blocker();
 			// A read that ran without a usable link fails, even inside its new cooldown.
 			if (observed) return !after || after.kind === "cooldown" ? { kind: "failed" } : after;
 			// No read ran (the provider gate refused it, even if it has opened since): wait without a try.
 			return after ?? { kind: "cooldown", until: now() + saveReadRetryMs };
 		},
-		dispatch: (id: string, provider: ProviderId, key: string, request: ReviewedImageRequest) =>
+		dispatch: (
+			id: string,
+			provider: ProviderId,
+			key: string,
+			request: ReviewedImageRequest,
+			proof?: string,
+		) =>
 			supervise(
 				(async () => {
-					if (closed || !(await store.beginDispatch(id, provider, now()))) return;
-					await send(id, provider, key, request, 1, provider === "poyo");
+					const wire = structuredClone(request);
+					const started = now();
+					const check = imageDispatchCheck(id, provider, key, wire, started, captureLimits, proof);
+					if (closed || !(await store.beginDispatch(id, provider, started, check))) return;
+					await send(id, provider, key, wire, 1, provider === "poyo", undefined, check);
 				})(),
 			),
 		dispatchBatch: (auth: BatchAuthorization) => supervise(dispatchAll(auth)),

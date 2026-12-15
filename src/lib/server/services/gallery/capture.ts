@@ -262,8 +262,8 @@ export async function captureOriginal(
 		});
 	} catch (error) {
 		if (error instanceof CaptureCleanupFailed || error instanceof DeliveryPolicyError) throw error;
-		if (stopped && (error instanceof DeliveryStopped || error instanceof DeliveryUnavailable))
-			throw error;
+		if (stopped && error instanceof DeliveryStopped) throw error;
+		if (stopped && source.kind === "video" && error instanceof DeliveryUnavailable) throw error;
 		if (captureDiskFull(error)) throw new ScratchFull();
 		if (timeout.signal.aborted) throw new Error("The result transfer timed out.");
 		if (signal.aborted) throw new Error("The result transfer was cancelled.");

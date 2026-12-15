@@ -1,7 +1,9 @@
 import { type SQL, sql, TransactionRollbackError } from "drizzle-orm";
 import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
-import { pendingOriginalRemovals, queueSinglePreview } from "./gallery-original";
+import { seedreamCapture } from "../services/queue/contracts/seedream-delivery";
+import { isProductionSeedream } from "../services/queue/review-signature";
+import { currentSeedream, pendingOriginalRemovals, queueSinglePreview } from "./gallery-original";
 import {
 	cancelMissingRetry,
 	chargeStagedSave,
@@ -28,6 +30,7 @@ import {
 	liveLinks,
 	missingPositions,
 	originalClaimSql,
+	productionId,
 	saveEnd,
 } from "./set-retry";
 
@@ -105,12 +108,22 @@ export async function finishSingleCapture(
 	backoff: readonly [number, number],
 ) {
 	// A local retry can discover file damage but cannot authorize a download.
-	const local = job.save_outcome !== null && JSON.parse(job.save_outcome).preview === true;
+	const outcome = job.save_outcome === null ? null : JSON.parse(job.save_outcome);
+	const local = outcome?.preview === true;
+	// Expiry can discard the cached URL while the committed file waits for a decoder.
+	// A refused replacement can also leave a damaged primary behind.
+	const blocked =
+		damaged &&
+		isProductionSeedream(job.id) &&
+		(!Number.isSafeInteger(outcome?.retryUntil) ||
+			outcome.retryUntil <= now ||
+			!(await currentSeedream(tx, job)));
 	const tries = damaged && !local ? Math.min(saveTryLimit, job.save_tries + 1) : 0;
-	const later = tries && tries < saveTryLimit ? now + backoff[tries - 1] : null;
+	const later = !blocked && tries && tries < saveTryLimit ? now + backoff[tries - 1] : null;
 	const row = await tx.get<{
 		save_due: number | null;
-	}>(sql`UPDATE image_job SET save_tries=${tries},save_outcome=NULL,phase_changed_at=${now},
+	}>(sql`UPDATE image_job SET save_tries=${tries},
+		save_outcome=CASE WHEN ${later} IS NOT NULL AND ${productionId} THEN save_outcome END,phase_changed_at=${now},
 		save_due=CASE WHEN ${currentCredential} AND ${retryableSql(now)} THEN ${later} END,
 		save_hold=CASE WHEN ${damaged} AND (${later} IS NULL OR NOT ${currentCredential} OR NOT (${retryableSql(now)})) THEN 'failed' END
 		WHERE id=${job.id} AND state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND save_due IS NULL
@@ -150,6 +163,14 @@ export function saveIntentStore({ use }: Installation) {
 		return (row ? "done" : "fenced") satisfies SaveOutcome;
 	}
 	return {
+		/** The same Save may still be in backoff or waiting for a slot. Losing
+		 * its URL must never turn it into a recovery read. */
+		async staleLink(id: string, task: string, now: number) {
+			return use((db) =>
+				db.run(sql`UPDATE image_job SET save_due=NULL,save_hold='failed',phase_changed_at=${now}
+					WHERE id=${id} AND task_id=${task} AND ${waiting} AND NOT ${expired(now)}`),
+			);
+		},
 		/** Due, unclaimed intents and expired waiters, oldest first. */
 		pendingSaves(now: number) {
 			return use((db) =>
@@ -171,10 +192,11 @@ export function saveIntentStore({ use }: Installation) {
 			);
 			return row?.due ?? null;
 		},
-		claim(id: string, token: string, now: number) {
+		claim(target: string | ImageJob, token: string, now: number) {
+			const { current } = saveTarget(target);
 			return use((db) =>
 				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, save_claimed_at=${now}
-					WHERE id=${id} AND ${claimable(now)} RETURNING *`),
+					WHERE ${current} AND ${claimable(now)} RETURNING *`),
 			);
 		},
 		/** A staging reservation and its Save fence become durable together, before any transfer. */
@@ -182,6 +204,7 @@ export function saveIntentStore({ use }: Installation) {
 			id: string,
 			token: string,
 			{
+				expected,
 				bytes,
 				limit,
 				clock,
@@ -190,6 +213,7 @@ export function saveIntentStore({ use }: Installation) {
 				revision,
 				refresh,
 			}: {
+				expected?: ImageJob;
 				bytes: number;
 				limit: number;
 				clock: () => number;
@@ -209,7 +233,27 @@ export function saveIntentStore({ use }: Installation) {
 						const job = await tx.get<ImageJob>(
 							sql`SELECT * FROM image_job WHERE id=${id} AND ${eligible}`,
 						);
-						if (!job || !canSchedule(job)) return;
+						if (!job) return;
+						// Recheck the identity used to size this reservation before taking a slot.
+						if (
+							expected &&
+							!(await tx.get(
+								sql`SELECT 1 FROM image_job WHERE id=${id} AND ${sameDelivery(expected)}`,
+							))
+						)
+							return "refresh" as const;
+						if (
+							!canSchedule(job) ||
+							(isProductionSeedream(id) &&
+								(revision !== undefined || bytes !== seedreamCapture.bytes))
+						)
+							return;
+						if (isProductionSeedream(id) && !(await currentSeedream(tx, job))) {
+							await tx.run(
+								sql`UPDATE image_job SET save_due=NULL,save_hold='unsupported',phase_changed_at=${now} WHERE id=${id}`,
+							);
+							return "refused" as const;
+						}
 						// Refresh and cooldown can make an older job eligible after the worker's scan.
 						// No other status write can intervene between this check and the reservation.
 						const earlier = await tx.all<ImageJob>(sql`SELECT image_job.* FROM gallery_staging s
@@ -240,8 +284,22 @@ export function saveIntentStore({ use }: Installation) {
 			);
 		},
 		/** Try again at `until` with `tries` failures counted. */
-		defer(target: string | ImageJob, token: string, until: number, tries: number) {
-			return settle(target, token, sql`save_due=MAX(save_due,${until}), save_tries=${tries}`);
+		defer(
+			target: string | ImageJob,
+			token: string,
+			until: number,
+			tries: number,
+			retryUntil?: number,
+		) {
+			const cutoff =
+				retryUntil === undefined
+					? sql.empty()
+					: sql`, save_outcome=COALESCE(save_outcome,${JSON.stringify({ retryUntil })})`;
+			return settle(
+				target,
+				token,
+				sql`save_due=MAX(save_due,${until}), save_tries=${tries}${cutoff}`,
+			);
 		},
 		/**
 		 * Save ends without a file at `now`. `outcome` records a set that saved no member: its
@@ -382,7 +440,8 @@ export function saveIntentStore({ use }: Installation) {
 						// A new transfer replaces it. If the limit or expiry sends it to local
 						// classification instead, stop prevents charging the same try twice.
 						await tx.run(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL, save_tries=${tries},
-							save_outcome=CASE WHEN ${captured} THEN json_set(save_outcome,'$.stop',json('true')) END,
+							save_outcome=CASE WHEN ${captured} THEN json_set(save_outcome,'$.stop',json('true'))
+								WHEN ${productionId} THEN save_outcome END,
 							save_hold=CASE WHEN ${failed} THEN 'failed' END,
 							phase_changed_at=CASE WHEN ${failed} THEN ${now} ELSE phase_changed_at END,
 							save_due=CASE WHEN ${tries}>=${saveTryLimit} THEN NULL
@@ -429,6 +488,7 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
+						if (isProductionSeedream(id) && !(await currentSeedream(tx, id))) return false;
 						if (revision === undefined) return queueSinglePreview(tx, id, now, "retry");
 						const missing = await tx.get<UnavailableFile>(sql`SELECT job_id,mime,saved_at,digest
 							FROM gallery_image WHERE job_id=${id} AND (${previewRevisionSql})=${revision}`);
@@ -451,7 +511,7 @@ export function saveIntentStore({ use }: Installation) {
 		 */
 		retry(
 			target: string | ImageJob,
-			now: number,
+			clock: number | (() => number),
 			retireUnavailableFile: (row: UnavailableFile) => Promise<boolean>,
 			verified?: { revision: string; digest: string },
 		) {
@@ -459,13 +519,16 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						if (
+						if (isProductionSeedream(id)) {
+							if (!(await currentSeedream(tx, target))) return false;
+						} else if (
 							typeof target !== "string" &&
 							!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${current}`))
 						)
 							return false;
 						// A stale Download again action must not clear an unfinished Remove.
 						if ((await pendingOriginalRemovals(tx, [id])).length) return false;
+						const now = typeof clock === "function" ? clock() : clock;
 						const eligible = sql`image_job.id=${id} AND ${retryableSql(now)} AND ${currentCredential}
 							AND save_attempt IS NULL AND NOT ${finalSetOutcomeSql}
 							AND json_type(save_outcome,'$.captureSet') IS NULL

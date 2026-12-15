@@ -134,6 +134,7 @@ export async function mediaResponse(
 		const hostname = url.hostname.replace(/^\[|\]$/g, "");
 		let address = hostname;
 		if (!isIP(hostname)) {
+			signal.throwIfAborted();
 			if (stopped && (await stopped())) throw new DeliveryStopped();
 			signal.throwIfAborted();
 			address = await transport.resolve(hostname).catch(() => {
@@ -144,6 +145,7 @@ export async function mediaResponse(
 		const literal = family === 6 ? `[${address}]` : address;
 		if (!family || !parseReferenceUrl(`https://${literal}/`)) throw refuse();
 		// A Refresh or the deadline can invalidate a result during DNS, redirects or fallback.
+		signal.throwIfAborted();
 		if (stopped && (await stopped())) throw new DeliveryStopped();
 		signal.throwIfAborted();
 		// Bun dials the numeric URL and uses serverName for SNI and certificate checks.

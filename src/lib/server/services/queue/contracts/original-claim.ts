@@ -1,9 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
 import { type ImageJob, isVideoJob } from "../../../db/image-job-store";
 import type { CaptureBudget } from "../../gallery/capture";
 import { contractSetSave } from "../contract";
 import { contractPositionedSave } from "../positioned-contract";
-import { reviewIdV4, type reviewSigner } from "../review-signature";
+import { isProductionSeedream, reviewIdV4 } from "../review-signature";
 import { compatibleH3, matchesH3Review, qualifiedH3 } from "./h3-delivery";
 import { compatibleKlingImages, qualifiedKlingImages } from "./kling-images-delivery";
 import { qualifiedLayers } from "./layer-delivery";
@@ -14,30 +13,14 @@ import {
 	originalLayerPrefix,
 	originalSetPrefix,
 } from "./original-set-binding";
+import {
+	authenticSeedreamClaim,
+	type Claim,
+	originalClaim,
+	type Signer,
+	sameContract,
+} from "./seedream-claim";
 import { compatibleSeedream, qualifiedSeedream } from "./seedream-delivery";
-
-export function originalClaim(
-	sign: Awaited<ReturnType<typeof reviewSigner>>,
-	id: string,
-	revision: number,
-	binding: string,
-	contract: NonNullable<
-		ReturnType<
-			| typeof qualifiedSeedream
-			| typeof qualifiedH3
-			| typeof qualifiedKlingImages
-			| typeof qualifiedLayers
-		>
-	>,
-	taskId?: string,
-) {
-	const seal = sign("original-claim-v1", id, revision, binding, contract);
-	return JSON.stringify({
-		...contract,
-		seal,
-		...(taskId && { taskSeal: sign("original-task-v1", seal, taskId) }),
-	});
-}
 
 // A missing or stripped contract must not look like a legacy measurement job.
 const singlePrefix = "original-v1:";
@@ -46,10 +29,7 @@ export const originalSetBinding = (binding: string) => originalSetPrefix + bindi
 
 export const originalLayerBinding = (binding: string) => originalLayerPrefix + binding;
 
-type Claim = ImageJob & { binding?: string };
-
-// A stable ID still marks a stripped claim. Match originalClaimSql in db/set-retry.ts.
-const reservedId = /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export { authenticSeedreamClaim, isProductionSeedream, originalClaim };
 
 /** Turso json_valid rejects more than 500 nested containers. Count outside strings
  * in the source so a duplicate key cannot hide a deep value after JSON.parse. */
@@ -75,7 +55,7 @@ export function hasOriginalClaim({
 	binding,
 	contract,
 }: Pick<Claim, "id" | "binding" | "contract">) {
-	if (reservedId.test(id) || binding?.startsWith("original-")) return true;
+	if (isProductionSeedream(id) || binding?.startsWith("original-")) return true;
 	if (contract === null) return false;
 	try {
 		const parsed = JSON.parse(contract);
@@ -85,13 +65,29 @@ export function hasOriginalClaim({
 	}
 }
 
+export async function permitsProductionSeedream(job: Claim, signer: Signer) {
+	return job.task_id !== null && authenticSeedreamClaim(job, signer);
+}
+
+export function permitsTrialDispatch(
+	job: Claim,
+	limits: CaptureBudget | undefined,
+	signer: Signer,
+) {
+	return job.task_id === null && authenticTrial(job, limits, signer);
+}
+
 /** The offline guard still measures unrelated paths. A qualified claim
  * needs the persisted profile, authenticated without the provider credential. */
 export async function permitsCapture(
 	job: Claim,
 	limits: CaptureBudget | undefined,
-	signer: () => ReturnType<typeof reviewSigner>,
+	signer: Signer,
 ) {
+	return !!job.task_id && authenticTrial(job, limits, signer);
+}
+
+async function authenticTrial(job: Claim, limits: CaptureBudget | undefined, signer: Signer) {
 	const { binding, contract } = job;
 	const set = hasSetBinding(job);
 	const layer = hasLayerBinding(job);
@@ -103,8 +99,7 @@ export async function permitsCapture(
 		!/^[0-9a-f]{64}$/.test(binding.slice(prefix.length)) ||
 		job.business_id !== null ||
 		job.batch_id !== null ||
-		job.file_phase !== null ||
-		!job.task_id
+		job.file_phase !== null
 	)
 		return false;
 	// Reconstruct from the qualified pin, even after a later catalog refresh.
@@ -126,11 +121,10 @@ export async function permitsCapture(
 		(video && !matchesH3Review(job.save_seconds, job.video_terms, profile.delivery.notice))
 	)
 		return false;
-	const expected = Buffer.from(
-		originalClaim(await signer(), job.id, job.revision, binding, profile, job.task_id),
+	return sameContract(
+		contract,
+		originalClaim(await signer(), job.id, job.revision, binding, profile, job.task_id ?? undefined),
 	);
-	const stored = Buffer.from(contract);
-	return stored.length === expected.length && timingSafeEqual(stored, expected);
 }
 
 // Reading a versioned legacy profile is separate from authorizing a sealed one.

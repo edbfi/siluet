@@ -474,7 +474,7 @@ On 2026-12-13 the owner approved [separate original capture and previews](SPEC-g
 
 As each path qualifies, this supersedes D5 and D6 refusal solely for preview limits, and D2 and D11's requirement to predict maximum output sizes for that path. D5 and D6 still govern verification. Existing limits and coverage holds stay in force until the corresponding built-app and resource checks pass.
 
-**Seedream delivery by job, 2026-12-15.** Use a distinct random UUIDv8 for [new production claims](SPEC-gallery-originals.md#seedream-delivery-by-job). Earlier jobs can request identical settings. A stable job ID lets Save recognize a new claim even if both delivery markers are lost. This detects partial corruption and mistakes in code. It cannot detect replacement of the entire local record including its identity. Require the installation seals for authority. Keep global capture confined to fixtures. Admission still requires the separate D8 proof.
+**Seedream delivery by job, 2026-12-15.** Use a distinct random UUIDv8 for [new production claims](SPEC-gallery-originals.md#seedream-delivery-by-job). Earlier jobs can request identical settings. A stable job ID lets Save recognize a new claim even if both delivery markers are lost. This detects partial corruption and mistakes in code. It cannot detect replacement of the entire local record including its identity. Require the installation seals for authority. Keep global capture confined to fixtures. Record both [D8](#d8--linux-and-macos-only) runs, tool versions and measurements on the admission PR before merging.
 
 ## D10 · Cleaning is a standing opt-out
 
