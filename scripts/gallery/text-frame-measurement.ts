@@ -22,6 +22,14 @@ if (import.meta.main) {
 	process.stdout.write(String(calibrate()));
 }
 
+// The server writes String(process.resourceUsage().maxRSS) with no whitespace.
+export function serverPeakBytes(raw: string, unit: number) {
+	if (!/^[1-9][0-9]*$/u.test(raw)) throw new Error("Invalid server maxRSS reading.");
+	const bytes = Number(raw) * unit;
+	if (!Number.isSafeInteger(bytes) || bytes <= 0) throw new Error("Invalid server maxRSS bytes.");
+	return bytes;
+}
+
 export async function rssUnit() {
 	const answer = await isolated(import.meta.path, "--calibrate");
 	const unit = Number(answer);

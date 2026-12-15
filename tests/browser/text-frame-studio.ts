@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { serverPeakBytes } from "../../scripts/gallery/text-frame-measurement";
 import { deriveRows } from "../../scripts/media-catalog/derive";
 import { textFrameCandidate } from "../../scripts/media-catalog/queue-build";
 import type { TextFrameModel } from "../../src/lib/server/providers/poyo/text-frame-qualification";
@@ -27,7 +28,7 @@ export function peakEnv(directory: string, env: Record<string, string>) {
 }
 
 export const readPeak = async (directory: string, unit: number) =>
-	Number(await readFile(peakPath(directory), "utf8")) * unit;
+	serverPeakBytes(await readFile(peakPath(directory), "utf8"), unit);
 
 const rows = deriveRows();
 export function candidateFor(model: TextFrameModel) {
