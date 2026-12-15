@@ -1,13 +1,15 @@
 // A ToAPIs Seedream file edit queues only on a fresh listing (docs/SPEC-catalog-engine.md, Check 11).
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { installLegacyToapis } from "../../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
-import { inventoryFreshMs } from "../../../shared/providers/inventory";
+import { inventoryFreshMs, staleText } from "../../../shared/providers/inventory";
+import * as snapshots from "../../db/inventory-store";
 import { claimOwner } from "../../db/owner-session.fixture";
+import * as gate from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
@@ -128,6 +130,62 @@ test.each([
 	clock += age;
 	expect(await click()).toEqual({ error: "stale" });
 	if (age === 0) expect(review.blockers).toEqual([String(review.access?.text)]);
+	expect(sent).toEqual([]);
+	await api.close();
+});
+
+test("file Review binds a stale listing after stage validation crosses expiry", async () => {
+	const { api, inventory, reviewed } = await setup();
+	await inventory.check("image");
+	clock += inventoryFreshMs - 1;
+	const validate = stages.reviewAll;
+	stages.reviewAll = async (...args) => {
+		const result = await validate(...args);
+		clock++;
+		return result;
+	};
+	const { review, click } = await reviewed();
+	expect(review.access).toEqual({ state: "stale", text: staleText });
+	expect(review.blockers).toEqual([staleText]);
+	expect(await click()).toEqual({ error: "stale" });
+	expect(sent).toEqual([]);
+	await api.close();
+});
+
+test("expiry during the cooldown read makes a signed file Review stale", async () => {
+	const { api, reviewed } = await setup(true);
+	clock += inventoryFreshMs - 1;
+	const { click } = await reviewed();
+	await db.use((tx) =>
+		tx.run(sql`UPDATE provider_gate SET submit_after=${clock + 5000} WHERE provider='toapis'`),
+	);
+	const cooldown = gate.submitCooldown;
+	using _gate = spyOn(gate, "submitCooldown").mockImplementationOnce(async (...args) => {
+		const until = await cooldown(...args);
+		clock++;
+		return until;
+	});
+	expect(await click()).toEqual({ error: "stale" });
+	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
+	expect(sent).toEqual([]);
+	await api.close();
+});
+
+test("expiry during the listing read precedes missing file price consent", async () => {
+	const { api, reviewed, request } = await setup(true);
+	clock += inventoryFreshMs - 1;
+	const { review } = await reviewed();
+	expect(review.requiresConsent).toBe(true);
+	const click = { ...clickFor(request, review), acceptUnknown: false };
+	expect(await api.submit(scope, click)).toEqual({ error: "invalid" });
+	const read = snapshots.inventoryAccess;
+	using _read = spyOn(snapshots, "inventoryAccess").mockImplementationOnce(async (...args) => {
+		const access = await read(...args);
+		clock++;
+		return access;
+	});
+	expect(await api.submit(scope, click)).toEqual({ error: "stale" });
+	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
 	expect(sent).toEqual([]);
 	await api.close();
 });

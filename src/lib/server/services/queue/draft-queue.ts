@@ -112,8 +112,8 @@ export function createQueueDrafts(
 					const result = await connection.transaction(
 						async (tx) => {
 							const value = await insert(tx);
-							if (!("key" in value) || !draft) return value;
-							// Price and inventory evidence can expire during the final draft writes. Refuse before commit.
+							if (!("key" in value)) return value;
+							// Price and inventory evidence can expire during the final writes. Refuse before commit.
 							const checked = () => {
 								const at = now();
 								if (
@@ -123,6 +123,8 @@ export function createQueueDrafts(
 									throw new Changed();
 								return value;
 							};
+							// A live batch claims its listing once, without a draft member.
+							if (!draft) return checked();
 							if (!editor) {
 								// A tab without a composer can only create an isolated single job.
 								// Its signed job ID fixes the batch and it still takes a dispatch place.

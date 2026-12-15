@@ -164,6 +164,10 @@ export function createFileClaim(
 			listedAt = access?.checkedAt ?? null;
 			quoteExpiry = reviewPriceExpiry(termsNow.quote);
 			if (proof && proof.deadline <= now()) return false;
+			// A stale image Review needs new terms before consent or a cooldown retry.
+			const imageListingExpired = () =>
+				inventoryScope === "image" && listedAt !== null && !isFresh(listedAt, now());
+			if (imageListingExpired()) return false;
 			// Replay precedes admission. Check consent against the current signed terms.
 			if (
 				(plan.video && !plan.video.acceptTerms) ||
@@ -179,6 +183,7 @@ export function createFileClaim(
 			}
 			if (!valid()) return false;
 			if (until > now()) {
+				if (imageListingExpired()) return false;
 				refused = { error: "cooldown", until };
 				return false;
 			}

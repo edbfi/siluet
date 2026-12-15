@@ -11,6 +11,7 @@ import {
 	miniLocalFrameKey,
 } from "../../../shared/media-catalog/toapis-video-rows";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { h3LocalReferenceKey } from "../../../shared/video-studio/h3-local-references";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner } from "../../db/owner-session.fixture";
@@ -140,6 +141,7 @@ async function open(mode?: "drafts" | "expiring") {
 	}
 	return {
 		post,
+		batches,
 		discard: (draft: string) => stages.discardDraft({ ...scope, draft }),
 		feeds,
 		store,
@@ -535,6 +537,48 @@ test("a new quote changes price and consent, even with no change to the request"
 	).toMatchObject({ status: 409, error: "changed", categories: ["price", "consent"] });
 	expect(api.sent()).toBe(0);
 });
+
+test.each(["shipped", "derived"])(
+	"ToAPIs %s file Review expires during batch issuance",
+	async (path) => {
+		await using api = await open("drafts");
+		const key = {
+			provider: "toapis",
+			model: "doubao-seedream-4-5",
+			operation: "reference-image-edit",
+			route: "POST /v1/images/generations",
+		} as const;
+		const row = queueRowFor(key);
+		if (!row) throw new Error("Missing Seedream fixture.");
+		await api.store.save("toapis", "fixture", api.now(), true, 1, false, [
+			"doubao-seedream-5-5",
+			key.model,
+		]);
+		api.advance(inventoryFreshMs - 1);
+		const batch = {
+			composer: crypto.randomUUID(),
+			revision: 1,
+			attachments: [crypto.randomUUID()],
+		};
+		const references = [await api.stage(pending(), 1)];
+		const request = {
+			...body(),
+			batch,
+			...(path === "shipped"
+				? { draft: { ...createSeedreamDraft("toapis", "edit"), prompt: "Meadow", references } }
+				: { operationKey: key, draft: { ...createDerivedDraft(row, "Meadow"), references } }),
+		};
+		const review = api.batches.review;
+		api.batches.review = (...args) => {
+			const result = review(...args);
+			api.advance(1);
+			return result;
+		};
+		expect(await api.post(request)).toMatchObject({ status: 409, error: "stale" });
+		expect(await api.post(request)).toMatchObject({ status: 200, access: { state: "stale" } });
+		expect(api.uploads).toEqual([]);
+	},
+);
 
 test("ToAPIs auto framing defers, a fixed ratio queues only with upload cost consent", async () => {
 	await using api = await open("drafts");
