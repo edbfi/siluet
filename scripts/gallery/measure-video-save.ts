@@ -1,4 +1,4 @@
-// Run with `bun scripts/gallery/measure-video-save.ts`. Creates a 64 MiB fixture in a
+// Run with `bun scripts/gallery/measure-video-save.ts [--seedance | --m8a]`. Creates a 64 MiB fixture in a
 // temporary directory and runs the transfer and verifier in a fresh Bun process.
 import { appendFile, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -206,13 +206,27 @@ async function measureSeedance() {
 }
 
 if (import.meta.main) {
-	const [mode, path, unit, ratio] = Bun.argv.slice(2);
+	const [mode, path, unit, parameter] = Bun.argv.slice(2);
 	if (mode === "--calibrate") {
 		console.log(calibrate());
 	} else if (mode === "--measure" && path && (unit === "1" || unit === "1024")) {
+		const ratio = parameter;
 		if (ratio !== undefined && ratio !== "4:3" && ratio !== "3:4")
 			throw new Error("Unknown Seedance frame orientation.");
 		console.log(JSON.stringify(await measure(path, unit === "1" ? 1 : 1024, ratio)));
+	} else if (mode === "--m8a") {
+		const { measureM8a } = await import("./measure-m8a");
+		await measureM8a(import.meta.path);
+	} else if (
+		mode === "--measure-m8a" &&
+		path &&
+		(unit === "1" || unit === "1024") &&
+		parameter === "30"
+	) {
+		const { measureTransfer } = await import("./measure-transfer");
+		const { saveProfile } = await import("../../src/lib/server/services/video-media/limits");
+		const observed = await measureTransfer(path, Number(unit), saveProfile(Number(parameter)));
+		console.log(JSON.stringify({ pid: process.pid, ...observed }));
 	} else if (mode === "--seedance") {
 		await measureSeedance();
 	} else if (mode === undefined) {
@@ -227,6 +241,6 @@ if (import.meta.main) {
 			);
 		await report(prefix + JSON.stringify({ ...observed, budgetMiB: h3BudgetMiB }));
 	} else {
-		throw new Error("Run measure-video-save.ts with no arguments or --seedance.");
+		throw new Error("Run measure-video-save.ts with no arguments, --seedance or --m8a.");
 	}
 }
