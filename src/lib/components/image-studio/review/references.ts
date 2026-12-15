@@ -45,14 +45,3 @@ export function fileAvailability(
 		? `${capitalised(slotLabel(waiting.position, sources))}: ${status}`
 		: "Preparing the attached files…";
 }
-
-export function referenceRequirement({ min, max }: { min: number; max: number }) {
-	const offline = "Other formats stay available for offline Review.";
-	// Optional references: Queue requires none, so it states what it takes.
-	if (!min)
-		return max === 1
-			? `Queue takes one optional reference, a public image URL or a local JPEG or PNG file. ${offline}`
-			: `Queue takes up to ${max} references, each a public image URL or a local JPEG or PNG file. ${offline}`;
-	const range = min === max ? `${max}` : `${min}–${max}`;
-	return `Queue requires ${range} public image ${max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. ${offline}`;
-}

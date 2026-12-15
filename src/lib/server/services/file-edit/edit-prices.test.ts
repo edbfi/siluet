@@ -9,6 +9,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import g7cFixture from "../../../../../tests/fixtures/poyo-g7c.json";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { derivedOfflineQuote } from "../../../components/image-studio/offline-quote";
+import { reviewGuidance } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft, type DerivedDraft } from "../../../shared/image-studio/derived";
 import { buildDerivedFor } from "../../../shared/image-studio/derived-request";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
@@ -187,8 +188,11 @@ async function review(model: string, total: number, filePositions: readonly numb
 test("a MiniMax edit with 10 files and 6 URLs at 4K quotes 19.2 offline, at Review and at the claim, without upload consent", async () => {
 	const local = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 	const { row, reviewed, offline, click } = await review("minimax-h3-image", 16, local);
+	const request = buildDerivedFor(row, offline);
 	// 4K, its largest tier (G16), at 11.2 credits plus 16 references at 0.5 each.
-	expect(derivedOfflineQuote(feeds, row, buildDerivedFor(row, offline), now)).toMatchObject({
+	expect(
+		derivedOfflineQuote(feeds, row, request, now, reviewGuidance(row).imageCount),
+	).toMatchObject({
 		status: "known",
 		perRequest: "19.2",
 	});

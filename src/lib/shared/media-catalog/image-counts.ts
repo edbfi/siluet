@@ -37,13 +37,16 @@ export type ImageCount = {
 	readonly order?: "position";
 };
 
+/** The draft needs bounds and settlement. The key and delivery order stay in the registry. */
+export type ImageCountRule = Pick<ImageCount, "min" | "max" | "total" | "refund">;
+
 const route = "POST /api/generate/submit" as const;
 const toapisRoute = "POST /v1/images/generations" as const;
 const text = "text-to-image";
 const edit = "reference-image-edit";
 type Operation = typeof text | typeof edit | "sequential-image-set";
 
-// Each entry through a builder, so the browser bundle repeats no key object (client budget).
+// Each provider uses one route for these operations.
 const poyo = (
 	model: string,
 	operation: Operation,
@@ -61,7 +64,7 @@ const toapis = (
 	...more,
 });
 
-export const imageCounts: readonly ImageCount[] = [
+const buildImageCounts = (): readonly ImageCount[] => [
 	// `flux-3-klein.md:31, 53` (both modes): `n` is 1 through 4.
 	poyo("flux-3-klein", text, 4),
 	poyo("flux-3-klein-edit", edit, 4),
@@ -141,6 +144,9 @@ export const imageCounts: readonly ImageCount[] = [
 		toapis(`doubao-seedream-${version}`, "sequential-image-set", 15, { min: 2, total: 15 }),
 	),
 ];
+
+// The composer receives only each operation's count rule with its packed guidance.
+export const imageCounts = /* @__PURE__ */ buildImageCounts();
 
 /** The Images admission of an exact operation, or undefined when it queues one image. */
 export function imageCountFor(key: {

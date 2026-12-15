@@ -13,7 +13,7 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "../media-catalog/custom-size";
-import { imageCountFor, imagesField } from "../media-catalog/image-counts";
+import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import type {
@@ -156,10 +156,10 @@ export function createDerivedDraft(row: ComposerRow, prompt = ""): DerivedDraft 
  * both read it, so Review states the count the request sends. An explicit count stays as typed.
  */
 export function withImages<Options extends Readonly<Record<string, unknown>>>(
-	row: Parameters<typeof imagesField>[0] & { readonly key: Parameters<typeof imageCountFor>[0] },
+	row: Parameters<typeof imagesField>[0],
 	options: Options,
+	admission: ImageCountRule | undefined,
 ): Options {
-	const admission = imageCountFor(row.key);
 	const images = admission && imagesField(row);
 	return images && !Object.hasOwn(options, images.wire)
 		? { ...options, [images.wire]: admission.min ?? 1 }
@@ -283,8 +283,17 @@ function fieldError(field: QueueField, value: unknown) {
 		: `Use a whole number from ${field.min ?? "any"} to ${field.max ?? "any"} for ${label}.`;
 }
 
-/** Validates a draft for one queue row, in the browser and on the server alike. */
+/** Server checks always use the current registry for this exact operation. */
 export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedValidation {
+	return validateImageDraft(row, value, imageCountFor(row.key));
+}
+
+/** The composer uses the same rules with its packed count limits. */
+export function validateImageDraft(
+	row: ComposerRow,
+	value: unknown,
+	admission: ImageCountRule | undefined,
+): DerivedValidation {
 	// A row whose references may be left out (the Kling series, S9) takes a draft without them.
 	const unreferenced = row.references?.min === 0;
 	const keys = row.references && !unreferenced ? [...draftKeys, "references"] : draftKeys;
@@ -304,9 +313,8 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		!plain(value.options)
 	)
 		return { ok: false, errors: { draft: "Choose an image model and its options again." } };
-	const admission = imageCountFor(row.key);
 	const images = admission && imagesField(row);
-	const options = withImages(row, value.options);
+	const options = withImages(row, value.options, admission);
 	const wires = row.fields.map((field) => field.wire);
 	if (Object.keys(options).some((key) => !wires.includes(key)))
 		return { ok: false, errors: { options: "Use only this model's options." } };

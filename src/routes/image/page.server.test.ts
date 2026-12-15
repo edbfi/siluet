@@ -1,20 +1,26 @@
 import { expect, test } from "bun:test";
+import { prepareImageComposer } from "#lib/server/services/image-studio/composer.ts";
 import { derivedWording, reviewGuidance } from "#lib/shared/image-studio/catalog-review.ts";
-import { createDerivedDraft, optionalHelp } from "#lib/shared/image-studio/derived.ts";
+import {
+	createDerivedDraft,
+	optionalHelp,
+	validateDerivedDraft,
+	validateImageDraft,
+} from "#lib/shared/image-studio/derived.ts";
 import { draftWording } from "#lib/shared/image-studio/derived-review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
-import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
-import {
-	poyoImageComposer,
-	queueRows,
-	toapisImageComposer,
-} from "#lib/shared/media-catalog/image-queue.ts";
+import { imageCountFor, imagesField } from "#lib/shared/media-catalog/image-counts.ts";
+import * as imageQueue from "#lib/shared/media-catalog/image-queue.ts";
 import {
 	expandImageComposer,
 	imageQueueRowFor,
 } from "#lib/shared/media-catalog/image-queue-row.ts";
 import { releasedImageOperations } from "#lib/shared/media-catalog/registry.ts";
+import {
+	estimateCatalogPrice,
+	estimateDerivedPrice,
+} from "#lib/shared/pricing/derived-estimate.ts";
 import { load } from "./+page.server";
 
 test("Image Studio loads key refusals and expands its packed composer projections", async () => {
@@ -39,6 +45,7 @@ test("Image Studio loads key refusals and expands its packed composer projection
 	expect(data).not.toHaveProperty("poyoImageComposer");
 	expect(data).not.toHaveProperty("toapisImageComposer");
 	const decoded = await decodeProjection(data.imageComposer);
+	const { poyoImageComposer, queueRows, toapisImageComposer } = imageQueue;
 	expect(JSON.stringify(decoded.poyoImageComposer)).toBe(JSON.stringify(poyoImageComposer));
 	expect(JSON.stringify(decoded.toapisImageComposer)).toBe(JSON.stringify(toapisImageComposer));
 	const { rows, guidanceFor, filteringFor } = expandImageComposer(decoded);
@@ -93,8 +100,78 @@ test("Image Studio loads key refusals and expands its packed composer projection
 	for (const guidance of [
 		{ ...decoded.guidance, rows: notes.slice(0, -1) },
 		{ ...decoded.guidance, tables: { ...tables, filtering: [] } },
+		{ ...decoded.guidance, tables: { ...tables, imageCount: [] } },
+		{ ...decoded.guidance, tables: { ...tables, reference: [] } },
 	])
 		expect(() => expandImageComposer({ ...decoded, guidance })).toThrow(
 			"Incomplete Image Review guidance",
 		);
+});
+
+test("the packed composer carries the count rules for each exact operation", async () => {
+	const { imageComposer } = prepareImageComposer(imageQueue);
+	const { rows, guidanceFor } = expandImageComposer(await decodeProjection(imageComposer));
+	for (const row of rows) {
+		const admission = imageCountFor(row.key);
+		const { imageCount } = guidanceFor(row.key);
+		if (!admission) {
+			expect(imageCount).toBeUndefined();
+			continue;
+		}
+		const { key: _key, order: _order, ...rule } = admission;
+		expect(imageCount).toStrictEqual(rule);
+		const current = imageQueueRowFor(rows, row.key);
+		if (!current) throw new Error("Missing Images row.");
+		const draft = createDerivedDraft(current, "A quiet harbor at dusk");
+		if (row.references)
+			draft.references = Array.from({ length: row.references.max }, (_, i) => ({
+				kind: "url",
+				url: `https://example.com/image-${i}.png`,
+			}));
+		for (const n of [undefined, rule.max, rule.max + 1]) {
+			const options = { ...draft.options };
+			if (n === undefined) delete options.n;
+			else options.n = n;
+			const input = { ...draft, options };
+			expect(validateImageDraft(current, input, imageCount)).toStrictEqual(
+				validateDerivedDraft(current, input),
+			);
+			expect(estimateCatalogPrice({}, current, options, 0, imageCount)).toStrictEqual(
+				estimateDerivedPrice({}, current, options, 0),
+			);
+		}
+	}
+});
+
+test("packed reference guidance keeps file formats, optional ranges and guide roles distinct", async () => {
+	const { imageComposer } = prepareImageComposer(imageQueue);
+	const catalog = expandImageComposer(await decodeProjection(imageComposer));
+	expect(catalog.seedreamRequirement).toBe(
+		"Queue requires 1–10 public image URLs or local JPEG and PNG files. Other formats stay available for offline Review.",
+	);
+	for (const { key, references, guides } of catalog.rows) {
+		const note = catalog.guidanceFor(key).reference;
+		if (!references) {
+			expect(note).toBeUndefined();
+			continue;
+		}
+		if (guides) {
+			expect(note?.intro).toStartWith("Queue supports");
+			expect(note?.sourceIntro).toBe(
+				"Queue edits one source image: a public image URL or a local JPEG or PNG file",
+			);
+			expect(note?.guideHelp).toContain("10 files Poyo.ai uploads");
+			if (guides.role) expect(note?.guideHelp).toStartWith(guides.role);
+		} else {
+			expect(note?.guideHelp).toBeUndefined();
+			expect(note?.intro.includes("single-frame GIF")).toBe(key.model === "bria-rmbg-3.0");
+			expect(!!note?.webp).toBe(key.model === "qwen-image-3.0");
+			if (!references.min) {
+				expect(note?.intro).toStartWith(
+					`Queue supports up to ${references.max} references in order`,
+				);
+				expect(note?.requirement).toStartWith(`Queue takes up to ${references.max} references`);
+			}
+		}
+	}
 });
