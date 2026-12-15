@@ -24,6 +24,28 @@ const savedImage: PromptDraft = {
 	text: {},
 };
 
+test("restores a positioned layer request without its source", () => {
+	const options = {
+		resolution: "1.5K",
+		max_images: 15,
+		output_format: "jpeg",
+		text_recognition: true,
+	};
+	const model = "seedream-5.5-layerize";
+	const { composer, message } = imagePrefill(
+		{ ...savedImage, provider: "poyo", model, operation: "image-layer-decomposition", options },
+		prompt,
+		"poyo",
+	);
+	expect(composer).toMatchObject({
+		model: "derived",
+		provider: "poyo",
+		request: { model, prompt, options },
+		sources: [],
+	});
+	expect(message).toBe("Attach the files or links again. Siluet doesn't keep them.");
+});
+
 test("restores a custom ratio and the reviewed output count", () => {
 	const { composer, message } = imagePrefill(savedImage, prompt, "poyo");
 	expect(composer.model).toBe("derived");

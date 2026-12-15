@@ -1,6 +1,7 @@
 // The server reads these compact rows for Queue and sends them with authenticated Image data.
 // The deriver writes these projections independently; released operations stay in the registry.
 import { imageQueueRowFor } from "./image-queue-row";
+import { poyoLayerRow } from "./poyo-layer";
 import projection from "./poyo-queue.json";
 import { expandQueueRows, type TabulatedQueue } from "./queue-fields-projection";
 import type {
@@ -30,7 +31,11 @@ export const poyoQueueRows: readonly ImageQueueRow[] =
 	expandQueueRows<ImageQueueRow>(poyoImageComposer);
 
 export const toapisQueueRows = expandQueueRows<ToapisImageRow>(toapisImageComposer);
-export const queueRows = [...poyoQueueRows, ...toapisQueueRows] as const;
+export const queueRows: readonly (ImageQueueRow | ToapisImageRow)[] = [
+	...poyoQueueRows,
+	...toapisQueueRows,
+	poyoLayerRow,
+];
 
 /** The current Queue row for an exact operation key, or undefined when none is eligible. */
 export function queueRowFor(key: QueueKey) {

@@ -132,18 +132,19 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// remaining modes name their next missing fact (`ac07fc6b…` and order `1f2392f7…` before; without
 	// the provider, `b6a815b7…` and `c94196b9…`).
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
+	// M7 adds the exact Layerize key to Queue.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"ba9f5cd03b265c4df2a49e1f36896835129e4ac9e1217b6ad653c5929b0f2db8",
+		"67c5745094a3de20ed846865b51846d140712104fbba16c5ce1df5c48f9a99f6",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"593f711524e2d40422ab107502ba40a941f8428f5273e842b731e9b02468cfb5",
+		"646293ca44026b239f0e313d7eb8b89f1b65f59f637b928e0d9e36a060a76011",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"e5aac4fd327238a11129140cb0e5f1187486df6567b359b8f368b412fc557496",
+		"dce3ade824c2a2cb315b0082516a196d69ca9f9152f704294ab4162ed565d7bb",
 	);
-	expect(order(rows)).toBe("5386dfcf59b976362ee7e3c81ed12992504c231457b597ab1449187039184af8");
+	expect(order(rows)).toBe("93dc83533f2594d01fc2d5c674fe44ff13786b6fced61e1638d4142537760cc3");
 });

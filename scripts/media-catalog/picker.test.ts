@@ -345,8 +345,8 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1), and
 	// 29 once Seedream 5.0 Pro's text and edit queue on their model page; 30 with Nano Banana 3
 	// (31c3c39), and 29 again once Nano Banana 3's docs page binds its one image (2026-12-10).
-	// ecfa180 adds ten Midjourney image rows.
-	expect(reviewOnly).toHaveLength(39);
+	// ecfa180 adds ten Midjourney image rows. M7 moves Layerize to Queue.
+	expect(reviewOnly).toHaveLength(38);
 });
 
 test("a reference operation's refusals read plainly (G8b)", () => {

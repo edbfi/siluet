@@ -3,9 +3,9 @@
 // named entry in unpriced.ts. A queued operation with neither fails here. ToAPIs rows belong to
 // G10 and G11.
 import { expect, test } from "bun:test";
-import { poyoLayerRow } from "../../../../src/lib/server/providers/poyo/layer-admission.ts";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
+import { poyoLayerRow } from "../../../../src/lib/shared/media-catalog/poyo-layer.ts";
 import type { ReadQueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import pinned from "../../../media-catalog/sources/poyo-ecfa180.json";
 import { derivedOperations, normalizeRates } from "./catalog.ts";
@@ -68,7 +68,11 @@ function undisposed(rows: readonly Omit<ReadQueueRow, "contract">[]) {
 	});
 }
 
-const queued: readonly Omit<ReadQueueRow, "contract">[] = [...queueRows, ...videoQueueRows];
+const queued: readonly Omit<ReadQueueRow, "contract">[] = [
+	...queueRows,
+	...videoQueueRows,
+	poyoLayerRow,
+];
 
 test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// G8 T4 queues H3 Max's two frame operations, T5 six more, T6 21 and T7 seven, each priced by
@@ -93,14 +97,14 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// Wan 2.2 Fast and both Flux 3.1 text keys, both Seedance 2.5 frame keys and the
 	// Flux 3.1 starting frame and reference mode each have an operation-specific rate.
 	// MAGI-2 adds its unpriced reference operation.
-	expect(queued.length).toBe(164);
-	// Layerize has its own collected rate while it waits for Queue admission.
-	expect(derivedOperations).toHaveLength(queued.length + 1);
+	// Layerize adds one operation with its own maximum price.
+	expect(queued.length).toBe(165);
+	expect(derivedOperations).toHaveLength(queued.length);
 	expect(collected(poyoLayerRow)).toBe(true);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(143);
+	expect(queued.filter(collected)).toHaveLength(144);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(21);
 });
 

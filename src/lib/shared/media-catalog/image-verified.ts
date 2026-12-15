@@ -2,7 +2,9 @@
 // admission"): each passed the seven D2 fixtures and a built-app journey for the classes it
 // qualifies. Unlike released operations, they keep no hand-written descriptor; their composer
 // and request come from their queue row.
+
 import { klingSetKey } from "../gallery/kling-image-set";
+import { poyoLayerKey } from "../gallery/positioned-layers";
 import { localGifClass } from "../image-studio/bria-gif";
 import { briaWebpKey, localWebpClass, qwenWebpKey } from "../image-studio/local-webp";
 import { qwenNegativePromptKey } from "../image-studio/qwen-negative-prompt";
@@ -40,6 +42,11 @@ export const imageRepresentatives = {
 			operation: "text-to-image",
 		},
 		classes: ["nested object"],
+		recordingFixture: true,
+	},
+	layers: {
+		key: poyoLayerKey,
+		classes: ["positioned layers"],
 		recordingFixture: true,
 	},
 	klingSet: {

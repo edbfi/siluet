@@ -3,8 +3,10 @@
 // beside poyo-rows.json, in the compact format of projection-tables.ts, so the client never ships
 // the whole rows file.
 import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
+import { qualifiedLayerMembers } from "../../src/lib/shared/gallery/positioned-layers";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
+import { poyoLayerRow } from "../../src/lib/shared/media-catalog/poyo-layer";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { assignment } from "./assignment";
@@ -80,6 +82,8 @@ export function reviewOnlyReason(
 	if (retired.has(row.model)) return "Poyo.ai retired this model";
 	const operation =
 		row.operations.find((candidate) => !queued.includes(candidate)) ?? row.operations[0];
+	if (operation === poyoLayerRow.key.operation && queued.includes(operation))
+		return `Siluet supports caps up to ${qualifiedLayerMembers} images, including the base`;
 	const queue = pending.find((entry) => entry.operation === operation);
 	const hold = firstHold(holds(row, operation));
 	const ahead = row.pending[0] ?? row.operationPending?.[operation]?.[0] ?? hold;
@@ -135,6 +139,13 @@ export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
 		const queue = eligible
 			.filter(({ key }) => key.model === row.model)
 			.map(({ key }) => key.operation);
+		const layer = poyoLayerRow.key;
+		if (
+			row.model === layer.model &&
+			row.route === layer.route &&
+			operations.includes(layer.operation)
+		)
+			queue.push(layer.operation);
 		return [
 			{
 				provider: "poyo" as const,

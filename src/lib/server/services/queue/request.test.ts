@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { poyoLayerKey } from "../../../shared/gallery/positioned-layers";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
@@ -516,3 +517,20 @@ test.each(["generate", "edit"] as const)(
 		expect(parse("poyo", { promptOptimization: "standard" })).toBeNull();
 	},
 );
+
+test("Layerize always sends the selected 2–15 image cap and never uses the provider default", () => {
+	const row = queueRowFor(poyoLayerKey);
+	if (!row) throw new Error("Missing Layerize queue row");
+	const draft = { ...createDerivedDraft(row), references: [{ kind: "url", url: editUrl }] };
+	const parse = (options: Record<string, unknown>) =>
+		parseDerivedRequest({
+			...request,
+			operationKey: poyoLayerKey,
+			draft: { ...draft, options },
+		});
+	expect(parse(draft.options)?.request?.body).toHaveProperty("input.max_images", 2);
+	const { max_images, ...rest } = draft.options;
+	expect(parse(rest)).toBeNull();
+	expect(parse({ ...rest, max_images: 15 })?.request?.body).toHaveProperty("input.max_images", 15);
+	for (const cap of [1, 16, 100]) expect(parse({ ...rest, max_images: cap })).toBeNull();
+});

@@ -15,7 +15,12 @@ import {
 import { zImagePromptCharacters, zImageSizes } from "../../src/lib/shared/image-studio/z-image";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
-import type { QueueKey, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
+import { poyoLayerRow } from "../../src/lib/shared/media-catalog/poyo-layer";
+import {
+	type QueueKey,
+	type QueueRow,
+	sameQueueKey,
+} from "../../src/lib/shared/media-catalog/queue-row";
 import {
 	type flashEditOperation,
 	h3MaxOperation,
@@ -220,6 +225,7 @@ export function queueRowOffered(
  * row's frame cells. A row that no longer queues offers none.
  */
 export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
+	if (sameQueueKey(key, poyoLayerRow.key)) return { offered: queueRowOffered(poyoLayerRow) };
 	if (key.provider === "toapis") {
 		const video = toapisVideoQueueRowFor(key);
 		// A row that holds frame cells (Wan 3.0) names them, as a Poyo.ai row does.

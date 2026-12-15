@@ -12,6 +12,7 @@ import { isRecord } from "../../providers/connection-check";
 import { maxImageResponseBytes } from "../../providers/image-job";
 import { poyoLayerContractDigest } from "../../providers/poyo/layer-admission";
 import { poyoLayerEvidence } from "../../providers/poyo/layer-evidence";
+import { poyoLayerOcrStatusBytes } from "../../providers/poyo/layers";
 
 const digest = createHash("sha256").update(JSON.stringify(poyoLayerEvidence)).digest("hex");
 const limits = {
@@ -25,6 +26,8 @@ const limits = {
 	statusBytes: maxImageResponseBytes,
 };
 
+const ocrLimits = { ...limits, statusBytes: poyoLayerOcrStatusBytes };
+
 export function positionedContract(count: number, base: "image/png" | "image/jpeg", ocr: boolean) {
 	if (!Number.isInteger(count) || count < 2 || count > qualifiedLayerMembers)
 		throw new Error("Unsupported positioned layer count.");
@@ -35,7 +38,14 @@ export function positionedContract(count: number, base: "image/png" | "image/jpe
 		statusRoute: "GET /api/generate/status/{task_id}",
 		evidence: digest,
 		rowDigest: poyoLayerContractDigest,
-		save: { version: 1, kind: "positioned-layers", count, base, ocr, limits },
+		save: {
+			version: 1,
+			kind: "positioned-layers",
+			count,
+			base,
+			ocr,
+			limits: ocr ? ocrLimits : limits,
+		},
 	} as const;
 }
 
@@ -67,8 +77,15 @@ export function contractPositionedSave(
 			typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 		if (!validDigest(parsed.evidence) || !validDigest(parsed.rowDigest)) return null;
 		// A versioned contract keeps its original source pins after a re-pin.
-		const stored = { ...expected, evidence: parsed.evidence, rowDigest: parsed.rowDigest };
-		return JSON.stringify(parsed) === JSON.stringify(stored) ? expected.save : null;
+		// Earlier OCR requests used the ordinary response bound. Keep it on every read.
+		const save =
+			ocr &&
+			isRecord(parsed.save.limits) &&
+			parsed.save.limits.statusBytes === maxImageResponseBytes
+				? { ...expected.save, limits }
+				: expected.save;
+		const stored = { ...expected, save, evidence: parsed.evidence, rowDigest: parsed.rowDigest };
+		return JSON.stringify(parsed) === JSON.stringify(stored) ? save : null;
 	} catch {
 		return null;
 	}

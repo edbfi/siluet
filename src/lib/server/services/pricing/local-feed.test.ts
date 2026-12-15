@@ -13,13 +13,13 @@ import { validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { buildPoyoDerivedTemplate } from "../../../shared/image-studio/poyo-derived";
 import { queueRowFor, poyoQueueRows as queueRows } from "../../../shared/media-catalog/image-queue";
+import { poyoLayerRow } from "../../../shared/media-catalog/poyo-layer";
 import type { ImageQueueOperation, ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import { estimatePrice } from "../../../shared/pricing/estimate";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
-import { poyoLayerRow } from "../../providers/poyo/layer-admission";
 import { videoQueueRows } from "../../providers/poyo/video-queue";
 import {
 	loadLocalPoyoPricing,
@@ -478,7 +478,6 @@ describe("the Poyo.ai price basis", () => {
 		const at = Date.parse(poyoBundle.confirmedAt);
 		const studio = await loadStudioPricingFeeds(at, directory);
 		const digests: Readonly<Record<string, string>> = poyoBasisBundle.digests;
-		// M7 collects its operation rate while production Queue remains held.
 		const derived = [...queueRows.concat(poyoLayerRow), ...videoQueueRows];
 		const bound = derived.filter(
 			(row) =>

@@ -14,6 +14,7 @@ import {
 	poyoQueueRows,
 } from "../../src/lib/shared/media-catalog/image-queue";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
+import { poyoLayerRow } from "../../src/lib/shared/media-catalog/poyo-layer";
 import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import {
 	expandQueueRows,
@@ -39,9 +40,9 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 76 ToAPIs page rows after the 67 Poyo rows", () => {
+test("the composer reads the 76 ToAPIs page rows between the 67 generated Poyo rows and Layerize", () => {
 	expect(poyoQueueRows).toHaveLength(67);
-	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows())]);
+	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows()), poyoLayerRow]);
 });
 
 test("the Muse Image contract requires both reviewed lifecycle and catalog sources", () => {

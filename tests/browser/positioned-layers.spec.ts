@@ -20,7 +20,6 @@ import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
-const buildRoot = process.env.SILUET_POSITIONED_FIXTURE_BUILD;
 const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 for (const local of [false, true]) {
@@ -29,7 +28,6 @@ for (const local of [false, true]) {
 		browser,
 		browserName,
 	}) => {
-		test.skip(!buildRoot, "Requires the isolated positioned-layer fixture build.");
 		test.setTimeout(55_000);
 		page.setDefaultTimeout(10_000);
 		const directory = await createOwnerDirectory("siluet-positioned-");
@@ -43,7 +41,7 @@ for (const local of [false, true]) {
 		const env = { ...fixture.env, XDG_CACHE_HOME: cacheHome };
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
-			studio = await startStudio(directory, "0", false, env, buildRoot);
+			studio = await startStudio(directory, "0", false, env);
 			const { origin, port } = studio.origin;
 			const external: string[] = [];
 			await page.route("https://**", async (route) => {
@@ -154,7 +152,7 @@ for (const local of [false, true]) {
 			await studio.stop();
 			studio = undefined;
 			await fixture.stop();
-			studio = await startStudio(directory, port, false, env, buildRoot);
+			studio = await startStudio(directory, port, false, env);
 			const clean = await browser.newContext({ viewport: { width: 320, height: 830 } });
 			try {
 				const offline = await clean.newPage();

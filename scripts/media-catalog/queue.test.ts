@@ -779,9 +779,14 @@ test("the picker separates Queue-eligible operations from Review-only rows", () 
 	expect(picker.find(({ model }) => model === "flux-2-pro")?.queue).toBeUndefined();
 	expect(picker.find(({ model }) => model === "nano-banana-2-edit")?.queue).toEqual([edit]);
 	// Image and, from T7, text-to-video rows: every projected model lists its queue.
-	expect(picker.filter(({ queue }) => queue).map(({ model }) => model)).toEqual([
-		...new Set(projected.rows.map(({ key }) => key.model)),
-	]);
+	const layer = "seedream-5.5-layerize";
+	expect(
+		picker.filter(({ queue, model }) => queue && model !== layer).map(({ model }) => model),
+	).toEqual([...new Set(projected.rows.map(({ key }) => key.model))]);
+	expect(picker.find(({ model }) => model === layer)).toMatchObject({
+		queue: ["image-layer-decomposition"],
+		reason: "Siluet supports caps up to 15 images, including the base",
+	});
 	expect(picker.find(({ model }) => model === "nano-banana-pro")?.queue).toEqual(["text-to-image"]);
 });
 
