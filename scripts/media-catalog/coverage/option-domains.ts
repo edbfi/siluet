@@ -20,6 +20,8 @@ export function offerGap(
 	aliases = false,
 ) {
 	if (!offered) return "not offered by the composer";
+	if (kind === "number" && !("decimal" in offered && offered.decimal))
+		return "composer does not offer decimals";
 	if (kind === "color" || "rgb" in offered)
 		return kind === "color" && "rgb" in offered
 			? null

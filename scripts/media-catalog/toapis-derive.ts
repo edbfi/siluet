@@ -31,6 +31,7 @@ import {
 	toapisAdmittedPages,
 	toapisPages,
 } from "../../src/lib/shared/media-catalog/toapis/descriptors";
+import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import type { DerivedOption, DerivedRow } from "./derive";
 import sources from "./sources/toapis-pages.json";
@@ -125,7 +126,7 @@ function operationFields(
 	operation: ToapisImageRow["key"]["operation"],
 ) {
 	const edit = operation === "reference-image-edit" ? page.edit : undefined;
-	return fieldsOf(page, model)
+	const fields = fieldsOf(page, model)
 		.filter(
 			({ wire, editOnly }) =>
 				(!editOnly || edit !== undefined) && !Object.hasOwn(edit?.fixed ?? {}, wire),
@@ -145,6 +146,7 @@ function operationFields(
 				};
 			return field;
 		});
+	return samplingFields(page, model, operation, fields);
 }
 
 /** A descriptor field as coverage reads a derived option. */
@@ -168,9 +170,6 @@ export function descriptorOption(field: DescriptorField): DerivedOption {
 				? { state: "unresolved", reason: "missing" }
 				: { state: "resolved", value: field.default },
 		...(field.gap && { gap: field.gap }),
-		...(field.kind === "number" && {
-			gap: { state: "pending" as const, reason: "number: question 3" },
-		}),
 		...(custom && { custom }),
 		...(field.unlisted && {
 			unlisted: { state: "unknown", question: 11, ...field.unlisted },
@@ -235,7 +234,7 @@ export function toapisRows(): DerivedRow[] {
 					...root,
 					inputs: ["image_urls"],
 					operations: ["sequential-image-set"],
-					options: fieldsOf(page, model).map(descriptorOption),
+					options: operationFields(page, model, "sequential-image-set").map(descriptorOption),
 					references: {
 						wire: "image_urls",
 						min: 0,
@@ -258,6 +257,7 @@ const offers = (field: DescriptorField) =>
 	(field.kind === "enum" ||
 		field.kind === "boolean" ||
 		field.kind === "integer" ||
+		field.kind === "number" ||
 		(field.kind === "free-text" && field.wire !== "prompt" && field.optional));
 
 /**
@@ -303,6 +303,9 @@ export function toapisContractRow(
 			...(field.max !== undefined && { max: field.max }),
 			...(field.kind === "free-text" && { maxLength: field.maxLength ?? imageTextEnvelope }),
 			...(optional && { optional: true as const }),
+			...(field.kind === "number" && {
+				omitted: `model default ${field.default ?? "undocumented"}`,
+			}),
 			...(range && { custom: range }),
 			...(followsAuto && { follows: "auto" as const }),
 			...(field.customRatio && {
@@ -441,9 +444,9 @@ function declaration(field: QueueField, quote: string): Schema {
 	if (field.kind === "boolean") return { type: "boolean" };
 	if (field.kind === "free-text")
 		return { type: "string", minLength: 1, maxLength: field.maxLength };
-	if (field.kind === "integer")
+	if (field.kind === "integer" || field.kind === "number")
 		return {
-			type: "integer",
+			type: field.kind,
 			...(field.min !== undefined && { minimum: field.min }),
 			...(field.max !== undefined && { maximum: field.max }),
 		};

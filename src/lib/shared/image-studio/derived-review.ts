@@ -81,9 +81,11 @@ function toapisSamePath(row: GuidanceRow) {
 	const path = set
 		? "doubao-seedream-4-0's fixture-verified sequential set"
 		: "verified minimax-h3-image";
-	const evidence = row.fields.some(({ wire }) => wire === promptOptimizationWire)
-		? "Prompt optimization was verified with recording-provider fixtures on doubao-seedream-4-5 text-to-image. This operation was not tested individually."
-		: "This model was not tested individually.";
+	const evidence = row.fields.some(({ wire }) => wire === "metadata.temperature")
+		? "Temperature and Top P use the contract verified with recording-provider fixtures on gemini-3.1-flash-image-official text-to-image. This operation was not tested individually."
+		: row.fields.some(({ wire }) => wire === promptOptimizationWire)
+			? "Prompt optimization was verified with recording-provider fixtures on doubao-seedream-4-5 text-to-image. This operation was not tested individually."
+			: "This model was not tested individually.";
 	return `${page} Same request path as ${path} on ToAPIs. ${evidence}`;
 }
 
@@ -371,7 +373,7 @@ export type DerivedWording = {
 	readonly d4: readonly string[];
 	/** The tier Poyo.ai bills this draft at, on a row whose size states its billed tier. */
 	readonly tier?: string;
-	/** What the provider does for each optional field the draft leaves out, where it says so. */
+	/** Optional field defaults and explicit sampling values. */
 	readonly defaults?: readonly string[];
 	readonly colorNote?: string;
 	/**
@@ -403,16 +405,17 @@ function boundsText({ custom }: BilledTier) {
 
 /** Each wire carries its own static tier terms and omission wording, in field order. */
 function fieldGuidance(fields: readonly QueueField[]) {
-	const defaults = fields.flatMap((field) =>
-		field.optional && field.omitted
-			? [
-					{
-						wire: field.wire,
-						note: `${fieldLabel(field.wire).replace(/^./, (first) => first.toUpperCase())} left out: ${field.omitted}.`,
-					},
-				]
-			: [],
-	);
+	const defaults = fields.flatMap((field) => {
+		if (!field.optional || !field.omitted) return [];
+		const label = fieldLabel(field.wire).replace(/^./, (first) => first.toUpperCase());
+		return [
+			{
+				wire: field.wire,
+				...(field.kind === "number" && { sent: label }),
+				note: `${label} left out: ${field.omitted}.`,
+			},
+		];
+	});
 	const tiers: Record<string, { custom: string; atMost?: string }> = {};
 	for (const { wire, billedTier: rule } of fields) {
 		if (!rule) continue;
@@ -483,9 +486,10 @@ export function draftWording(
 	const tier = row.fields
 		.map((field) => billedTierSentence(field, options, guidance))
 		.find((sentence) => sentence !== undefined);
-	const defaults = guidance.defaults
-		?.filter(({ wire }) => !Object.hasOwn(options, wire))
-		.map(({ note }) => note);
+	const defaults = guidance.defaults?.flatMap(({ wire, note, sent }) => {
+		if (!Object.hasOwn(options, wire)) return [note];
+		return sent && typeof options[wire] === "number" ? [`${sent} set to ${options[wire]}.`] : [];
+	});
 	// Separate drafts share the projected notes. Append only to a fresh copy.
 	const priceNotes = [...guidance.priceNotes];
 	const positioned = row.key.operation === layerOperation;

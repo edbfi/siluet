@@ -291,6 +291,7 @@ test.each(providers)(
 										"wan2.6",
 										"MiniMax-Hailuo-02",
 										"qwen-image-3.0",
+										"gemini-3.1-flash-image-official",
 									].some((id) => row.ids.includes(id)))
 							? "open-absent"
 							: "declared",
@@ -344,10 +345,11 @@ test.each(providers)(
 			// HappyHorse adds ToAPIs image references. MiniMax-H3, Kling v3 and Vidu Q3 Pro verify both frame modes.
 			// G6 verifies Recraft Standard colors.
 			// Poyo.ai HappyWan Standard verifies text generation.
-			review: provider === "poyo" ? 20 : 36,
-			queue: provider === "poyo" ? 20 : 36,
-			partialOptions: provider === "poyo" ? 20 : 36,
-			addedSinceBaseline: provider === "poyo" ? 18 : 34,
+			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
+			review: provider === "poyo" ? 20 : 37,
+			queue: provider === "poyo" ? 20 : 37,
+			partialOptions: provider === "poyo" ? 20 : 37,
+			addedSinceBaseline: provider === "poyo" ? 18 : 35,
 		});
 	},
 );

@@ -25,6 +25,7 @@ import type {
 } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
+import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { translator } from "../../providers/poyo/catalog/image/translator";
@@ -315,6 +316,15 @@ export function validDerivedBody(
 	if (key.provider !== "toapis" || request.url !== toapisImageUrl || !("top" in schemas))
 		return false;
 	const { metadata = {}, ...top } = request.body;
+	if (!plain(metadata)) return false;
+	if (
+		(Object.hasOwn(metadata, "temperature") || Object.hasOwn(metadata, "topP")) &&
+		(key.route !== "POST /v1/images/generations" ||
+			schemas.top.catalog.sha256 !== schemas.metadata.catalog.sha256 ||
+			(key.operation === "reference-image-edit") !== Object.hasOwn(top, "image_urls") ||
+			!samplingPage(key.model, key.operation, schemas.metadata.catalog.sha256))
+	)
+		return false;
 	// A sequential set asks for its N images twice: `n` and `max_images` must agree (T3).
 	if (
 		key.operation === "sequential-image-set" &&

@@ -61,6 +61,12 @@
 			"queue": "one reviewed generation with the chosen RGB objects and one WebP output",
 			"optionCoverage": "partial"
 		},
+		"toapis-gemini-image-sampling": {
+			"addedSinceBaseline": true,
+			"review": "Gemini 3.1 Flash Official text-to-image with optional Temperature and Top P, omission defaults, unknown cost and unverified filtering",
+			"queue": "one reviewed image request with each supplied decimal in metadata, followed by task polling and automatic Save",
+			"optionCoverage": "partial"
+		},
 		"toapis-seedream-prompt-optimization": {
 			"addedSinceBaseline": true,
 			"review": "Seedream 4.5 text-to-image with optional Standard prompt optimization and the model page",
@@ -3250,7 +3256,9 @@
 					"route": "POST /v1/images/generations",
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
-					"sources": ["gem31o"]
+					"sources": ["gem31o", "imageStatus"],
+					"support": { "text-to-image": "toapis-gemini-image-sampling" },
+					"d4": "open-absent"
 				},
 				{
 					"ids": ["gemini-3.1-flash-image-preview"],

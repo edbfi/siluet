@@ -84,6 +84,7 @@ export const gemini3ProImageOfficialPage: AdmittedPage = {
 		{
 			wire: "metadata.temperature",
 			kind: "number",
+			optional: true,
 			quote: {
 				line: 105,
 				quote: "Range: `0.0` - `2.0`",
@@ -94,6 +95,8 @@ export const gemini3ProImageOfficialPage: AdmittedPage = {
 		{
 			wire: "metadata.topP",
 			kind: "number",
+			optional: true,
+			default: 0.95,
 			quote: {
 				line: 111,
 				quote: "Range: `0.0` - `1.0`, default `0.95`",

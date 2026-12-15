@@ -99,6 +99,8 @@ export const gemini31FlashOfficialPage: AdmittedPage = {
 		{
 			wire: "metadata.temperature",
 			kind: "number",
+			optional: true,
+			default: 1,
 			quote: {
 				line: 100,
 				quote: "Range: `0.0` - `2.0`, default `1.0`",
@@ -109,6 +111,8 @@ export const gemini31FlashOfficialPage: AdmittedPage = {
 		{
 			wire: "metadata.topP",
 			kind: "number",
+			optional: true,
+			default: 0.95,
 			quote: {
 				line: 106,
 				quote: "Range: `0.0` - `1.0`, default `0.95`",

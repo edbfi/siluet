@@ -46,7 +46,7 @@ import { toapisQueueRows } from "./toapis-derive";
 export type Offered =
 	/** Listed values, and `custom` where a documented custom range is offered beside them. */
 	| { readonly values: readonly unknown[]; readonly custom?: true }
-	| { readonly minimum: number; readonly maximum: number }
+	| { readonly minimum: number; readonly maximum: number; readonly decimal?: true }
 	| { readonly maxCodePoints: number }
 	| { readonly rgb: true }
 	| { readonly maxBytes: number };
@@ -205,8 +205,10 @@ function fieldOffer(field: QueueField): Offered {
 				: { maxCodePoints: field.maxLength };
 		case "boolean":
 			return { values: [false, true] };
+		case "number":
 		case "integer":
 			return {
+				...(field.kind === "number" && { decimal: true as const }),
 				minimum: field.min ?? Number.MIN_SAFE_INTEGER,
 				maximum: field.max ?? Number.MAX_SAFE_INTEGER,
 			};

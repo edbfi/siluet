@@ -2,6 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import {
+	samplingCases,
+	samplingModels,
+	samplingRequest,
+} from "../../../../../tests/fixtures/gemini-sampling";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
@@ -599,6 +604,88 @@ describe("derived file edits", () => {
 			expect(JSON.stringify({ job, page, report })).not.toContain(secret);
 	}
 
+	for (const model of samplingModels)
+		test.each(samplingCases)(
+			`${model} binds sampling %j before uploading mixed references`,
+			async (selection) => {
+				// Only the two distinctive fractions also exercise refusal, replay and redaction.
+				const fractions = "temperature" in selection && selection.temperature === 0.12345;
+				let diagnostics: Diagnostics | undefined;
+				const h = await harness({}, false, { record: (event) => diagnostics?.record(event) });
+				if (fractions) diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+				try {
+					const row = toapis(model);
+					const list = (generation: number, models: string[]) =>
+						h.db.use((tx) =>
+							recordSnapshot(tx, {
+								origin: "https://api.toapis.com",
+								scope: "image",
+								revision: 1,
+								generation,
+								checkedAt: Date.now(),
+								result: { outcome: "succeeded", models },
+							}),
+						);
+					await list(2, [model]);
+					const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
+					const expected = samplingRequest(model, selection);
+					const request = (review?: Reviewed, change: Record<string, number | string> = {}) => {
+						const raw = body(
+							row,
+							[remote, review?.files[0].stage ?? stage],
+							review && { token: review.token, acceptUnknown: true },
+						);
+						Object.assign(raw.draft.options, expected.options, change);
+						return parse(raw);
+					};
+					const review = await h.api.review(h.scope, request());
+					if (!("token" in review)) throw new Error("Expected Gemini Review");
+					expect(review.requiresConsent).toBe(true);
+					let submit = request(review);
+					if (fractions) {
+						expect(await h.api.submit(h.scope, { ...submit, acceptUnknown: false })).toEqual({
+							error: "invalid",
+						});
+						for (const value of [0.4532, "0.5", 3])
+							expect(
+								await h.api.submit(h.scope, request(review, { "metadata.temperature": value })),
+							).toEqual({ error: "invalid" });
+						await list(
+							3,
+							samplingModels.filter((id) => id !== model),
+						);
+						expect(await h.api.submit(h.scope, submit)).toMatchObject({ error: "stale" });
+						expect(h.uploads).toEqual([]);
+						expect(h.posts).toEqual([]);
+						await list(4, [model]);
+						const fresh = await h.api.review(h.scope, request());
+						if (!("token" in fresh)) throw new Error("Missing renewed Review");
+						submit = request(fresh);
+					}
+					const claim = await h.api.submit(h.scope, submit);
+					if (!("jobId" in claim)) throw new Error("Missing Gemini claim");
+					const { job } = await h.settled(claim.jobId);
+					if (fractions) expect(await h.api.submit(h.scope, submit)).toEqual(claim);
+					expect(h.uploads).toEqual([1]);
+					expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([
+						{
+							model,
+							prompt,
+							size: "1:1",
+							n: 1,
+							disable_nsfw: false,
+							image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
+							...expected.wire,
+						},
+					]);
+					if (diagnostics)
+						await expectPrivateUpload(diagnostics, claim.jobId, model, job, "0.12345", "0.67891");
+				} finally {
+					await diagnostics?.close();
+					await h.close();
+				}
+			},
+		);
 	const seedreamCases = [
 		["doubao-seedream-4-5", "reference-image-edit", "4K"],
 		["doubao-seedream-4-5", "sequential-image-set", "4K"],
