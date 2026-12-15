@@ -11,6 +11,7 @@ import { offersCell } from "./cells";
 import {
 	buildDerivedVideoBody,
 	buildToapisDerivedVideoBody,
+	checkVideoFields,
 	chooseVideoOption,
 	createDerivedVideoDraft,
 	frameValueLabel,
@@ -62,6 +63,18 @@ test("every projected row starts on an offered cell and sends each frame field e
 		const body = buildDerivedVideoBody(server, validated.draft);
 		for (const wire of row.cells?.fields ?? []) expect(body.input).toHaveProperty(wire);
 	}
+});
+
+test("the composer and server both reject options from another video row", () => {
+	const row = rowOf("veo3.1-lite");
+	const draft = createDerivedVideoDraft(row, "A kite over dunes");
+	draft.options.unrelated = true;
+	const errors = { options: "Use only this model's options." };
+	expect(validateDerivedVideoDraft(serverRowOf(row.key.model), draft)).toEqual({
+		ok: false,
+		errors,
+	});
+	expect(checkVideoFields(row, draft).errors).toEqual(errors);
 });
 
 test("only offered cells are selectable: a held ratio is disabled beside its tier, and a held tier never", () => {

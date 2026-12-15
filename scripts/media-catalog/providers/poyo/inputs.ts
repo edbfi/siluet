@@ -3,6 +3,7 @@ import {
 	isHappyWanReference,
 	isPoyoHappyWan,
 } from "../../../../src/lib/shared/media-catalog/poyo-happywan";
+import { klingReferences } from "../../../../src/lib/shared/video-studio/kling-references";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import { wanGuidance } from "../../../../src/lib/shared/video-studio/wan-guidance";
 import { type Key, p3, q } from "../../assignment";
@@ -14,8 +15,7 @@ const fileReferences = q("file and webpage references (accepted types, who fetch
 
 /**
  * Reference modes that also document a start frame beside their references (G8b), each
- * with the words of its catalog `image_urls` description. G8b sends no frame beside references, so
- * each is one Phase 3 item.
+ * with the words of its catalog `image_urls` description. The bounded Kling 4.0 offer keeps a pending tail.
  */
 export const framesWithReferences: Readonly<Record<string, string>> = {
 	"kling-4.0": "Reference generation allows only one first frame",
@@ -127,8 +127,29 @@ export function referenceObligations(
 		input("video_urls", p3("source-video operations on Poyo.ai"), "pending");
 	for (const option of ["reference_file_urls", "reference_link_urls"])
 		if (row.inputs.includes(option)) input(option, fileReferences, "unknown");
-	if (Object.hasOwn(framesWithReferences, row.model) && row.inputs.includes("image_urls"))
-		input("image_urls", p3("frames with image references"), "pending");
+	if (Object.hasOwn(framesWithReferences, row.model) && row.inputs.includes("image_urls")) {
+		const slice = p3("frames with image references");
+		if (covered === "verified" && klingReferences(key)) {
+			items.push(
+				{
+					...key,
+					slice,
+					option: "image_urls",
+					values: "one start with references, up to ten links including views",
+					state: "verified",
+					reason: "Kling 4.0 reference fixtures",
+				},
+				{
+					...key,
+					slice,
+					option: "image_urls",
+					values: "start with references above ten links or with video",
+					state: "pending",
+					reason: slice,
+				},
+			);
+		} else input("image_urls", slice, "pending");
+	}
 	return items;
 }
 

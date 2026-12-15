@@ -89,18 +89,20 @@ import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
+	checkVideoFields,
 	createDerivedVideoDraft,
 	frameErrorKey,
 	rowPromptLimit,
-	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
 import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references.ts";
 import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
+import { klingLink, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
 import {
 	frameLimitNote,
 	poyoFrameLabels,
 	poyoFrameNote,
 } from "#lib/shared/video-studio/poyo-frames.ts";
+import { referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
 import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
 import { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
@@ -141,6 +143,16 @@ let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
 let referenceType = $state("image");
 let referenceVideo = $state("");
 let referenceAudio = $state("");
+// The first list holds the optional start. Each subsequent list holds one subject's ordered views.
+let groups = $state<string[][]>([[]]);
+const extra = $derived(
+	derivedRow && sameQueueKey(derivedRow.key, klingReferenceKey)
+		? {
+				...(groups[0].length && { startImage: groups[0][0] }),
+				...(groups.length > 1 && { subjects: groups.slice(1) }),
+			}
+		: undefined,
+);
 const canGuide = $derived(!!derivedRow?.references && wanGuidance(derivedRow.key));
 const guidance = $derived(canGuide && referenceType === "video");
 let derivedReferences = $state<string[]>(
@@ -381,8 +393,15 @@ const derivedErrors = $derived.by(() => {
 		delete template.references;
 		template.referenceVideo = referenceVideo;
 	} else if (referenceAudio) template.referenceAudio = referenceAudio;
-	const checked = validateDerivedVideoDraft(derivedRow, { ...template, options: derivedOptions });
-	const errors = checked.ok ? {} : checked.errors;
+	const { errors } = checkVideoFields(derivedRow, { ...template, options: derivedOptions });
+	if (extra) {
+		const { klingError } = data.referenceHints;
+		for (const [index, url] of derivedReferences.entries())
+			if (!klingLink(url)) errors[referenceErrorKey(index + 1)] = klingError;
+		// Empty required slots block Review silently until there is a link to correct.
+		for (const url of groups.flat())
+			if (!klingLink(url)) errors[url ? "kling" : "draft"] = klingError;
+	}
 	return localVideo && overMiniDuration(localCopies.files)
 		? { ...errors, references: "The videos exceed 15 seconds in total. Choose shorter clips." }
 		: errors;
@@ -497,6 +516,7 @@ function chooseDerived(provider: QueueKey["provider"], model: string, chosen: Vi
 	referenceType = "image";
 	referenceVideo = "";
 	referenceAudio = "";
+	groups = [[]];
 	derivedReferences = derivedRow?.references
 		? Array.from({ length: derivedRow.references.min }, () => "")
 		: [];
@@ -582,6 +602,7 @@ const composer = studioComposer(
 			derivedFrames,
 			derivedReferences,
 			referenceType,
+			extra,
 			referenceVideo,
 			referenceAudio,
 		];
@@ -778,6 +799,7 @@ async function act(
 						frames: derivedFrames,
 						frameFiles,
 						references: derivedReferences,
+						extra,
 						referenceFiles: localReferenceFiles ? referenceFiles : [],
 						localVideo,
 						referenceVideo: guidance ? referenceVideo : undefined,
@@ -1161,6 +1183,8 @@ const frame = css({
 									references={derivedRow.references}
 									kind={seedanceReferences}
 									bind:values={derivedReferences}
+									bind:groups
+									kling={!!extra}
 									bind:files={referenceFiles}
 									copies={localReferenceFiles ? localCopies : undefined}
 									{localWav}
@@ -1342,7 +1366,7 @@ const frame = css({
 					...(guidance
 						? ["wan-clip"]
 						: derivedRow?.references
-							? referenceHelpIds(derivedReferences.length)
+							? referenceHelpIds(derivedReferences.length, !!extra)
 							: []),
 				].join(" ")}
 			>

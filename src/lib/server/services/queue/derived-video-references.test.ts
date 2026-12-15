@@ -17,8 +17,10 @@ import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
 } from "../../../shared/media-catalog/video-queue";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { klingReferenceKey } from "../../../shared/video-studio/kling-references";
 import { hintDisplay } from "../../../shared/video-studio/poyo-references";
 import { unknownVideoPriceAcceptance } from "../../../shared/video-studio/seedance-review";
 import { providerStore } from "../../db/provider-store";
@@ -29,13 +31,21 @@ import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import currentManualPins from "../../providers/poyo/review-manuals.json";
+import { createPoyoVideo } from "../../providers/poyo/video";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { sentinelPrompts } from "../prompts/sentinel.fixture";
+import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
-import { contractReferences } from "./contract";
+import {
+	contractFrames,
+	contractReader,
+	contractReferences,
+	contractSubjectViews,
+} from "./contract";
 import { createDerivedVideoQueue, parseDerivedVideoRequest, statements } from "./derived-video";
 import { derivedVideoWording } from "./derived-video/review";
 
@@ -120,7 +130,12 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open(priced = false, removed = false, manualPins?: Record<string, string>) {
+async function open(
+	priced = false,
+	removed = false,
+	manualPins?: Record<string, string>,
+	prompts?: ReturnType<typeof sentinelPrompts>["claims"],
+) {
 	const store = providerStore(installation);
 	const jobs = createJobTracking(installation, store, {
 		fetch,
@@ -142,6 +157,7 @@ async function open(priced = false, removed = false, manualPins?: Record<string,
 		jobs.dispatchVideo,
 		{
 			now: () => now,
+			prompts,
 			manualPins,
 			rows: removed ? { row: () => undefined, schemas: () => undefined } : undefined,
 			feeds: async () => (priced ? { poyo: decodePoyoPricingFeed(poyo), poyoBasis } : {}),
@@ -1236,3 +1252,340 @@ test.each([1, 10])(
 		expect(transfers).toBe(0);
 	},
 );
+
+const opening = "https://opening.example.org/first?sig=private-opening#frame";
+const cast = ["front", "left", "front", "right", "back"].map(
+	(name) => `http://cast.example.org/${name}?sig=private-view#${name}`,
+);
+const grouped = [cast.slice(0, 2), cast.slice(2)];
+const klingPrompt = "Move @Element1 past @Element2 in @Image1 and @image_1";
+function klingRequest(start: boolean, subjects: boolean, resolution = "1080p") {
+	const composer = composerRowFor(klingReferenceKey);
+	if (!composer) throw new Error("Missing Kling reference composer");
+	const draft = createDerivedVideoDraft(composer, klingPrompt, undefined, references);
+	draft.options.resolution = resolution;
+	if (start) draft.startImage = ` ${opening} `;
+	if (subjects) draft.subjects = grouped.map((group) => group.map((url) => ` ${url} `));
+	return { draft, operationKey: klingReferenceKey, count: 1, retryLimit: 0, acceptUnknown: false };
+}
+
+for (const [start, subjects, priced] of [
+	[true, false, true],
+	[false, true, false],
+	[true, true, true],
+	[true, true, false],
+] as const)
+	test(`Kling reference Review and replay with start=${start} subjects=${subjects} fresh rate=${priced}`, async () => {
+		now = Date.parse(poyo.confirmedAt);
+		const value = klingRequest(start, subjects, start && subjects ? "1080p" : "720p");
+		const { draft } = value;
+		const flat = draft.subjects?.flat() ?? [];
+		const sentinel = sentinelPrompts(installation);
+		const privateMedia = [
+			"opening.example.org",
+			"cast.example.org",
+			"private-opening",
+			"private-view",
+			"signed-reference-sentinel",
+			"images.example.com",
+			"media.example.org",
+		];
+		try {
+			if (!priced) await sentinel.turnOffAndExpectNone(privateMedia);
+			runtime = await open(priced, false, undefined, sentinel.claims);
+			const { queue } = runtime;
+			const review = await queue.review("owner", parse(value, "review"));
+			if (!("token" in review)) throw new Error("No Kling Review");
+			expect(review).toMatchObject({
+				blockers: [],
+				requiresAcknowledgement: true,
+				requiresConsent: !priced,
+				quote: priced
+					? { status: "known", perRequest: start && subjects ? "212.5" : "142.5" }
+					: { status: "unknown" },
+				frames: start ? ["Starting frame · opening.example.org"] : [],
+				references: [
+					"Reference image 1 · images.example.com",
+					"Reference image 2 · media.example.org",
+					...(subjects
+						? [
+								"@Element1 · view 1 (front) · cast.example.org",
+								"@Element1 · view 2 · cast.example.org",
+								"@Element2 · view 1 (front) · cast.example.org",
+								"@Element2 · view 2 · cast.example.org",
+								"@Element2 · view 3 · cast.example.org",
+							]
+						: []),
+				],
+			});
+			expect(JSON.stringify(review)).not.toMatch(
+				/private-opening|private-view|signed-reference-sentinel|#frame/,
+			);
+			if (subjects)
+				expect(review.preview).toMatchObject({
+					input: {
+						kling_elements: grouped.map((urls, i) => ({
+							element_input_urls: urls.map(
+								(_, j) => `[@Element${i + 1} · view ${j + 1}${j ? "" : " (front)"} URL hidden]`,
+							),
+						})),
+					},
+				});
+			const signed = statements(review.wording).join(" ");
+			for (const part of [
+				videoQueueRevisionDate,
+				"Offline fixtures",
+				"balance endpoint",
+				"per-key model access",
+				"full links",
+				"30 MB",
+				"selected ratio",
+				"30 seconds",
+				`${2 + Number(start) + (subjects ? 5 : 0)} of 10 public links`,
+				`${2 + Number(start) + (subjects ? 2 : 0)} of 15 provider assets`,
+			])
+				expect(signed).toContain(part);
+			const click = parse(
+				{
+					...value,
+					token: review.token,
+					acknowledgeD4: true,
+					acceptUnknown: !priced,
+					...(priced && { acceptTerms: true }),
+				},
+				"submit",
+			);
+			for (const altered of [
+				{ ...click, acknowledgeD4: false },
+				priced ? { ...click, acceptTerms: false } : { ...click, acceptUnknown: false },
+				{ ...click, draft: { ...draft, references: [...references].reverse() } },
+				...(start
+					? [
+							{
+								...click,
+								draft: {
+									...draft,
+									startImage: references[0],
+									references: [opening, references[1]],
+								},
+							},
+						]
+					: []),
+				...(subjects
+					? [
+							[...(draft.subjects ?? [])].reverse(),
+							[flat.slice(0, 3), flat.slice(3)],
+							[[cast[1], cast[0]], grouped[1]],
+							[[cast[0], `${cast[1]}edited`], grouped[1]],
+						].map((subjects) => ({ ...click, draft: { ...draft, subjects } }))
+					: []),
+			])
+				expect(await queue.submit("owner", altered)).toEqual({ error: "invalid" });
+			expect(posts).toEqual([]);
+			const claim = await queue.submit("owner", click);
+			if (!("jobId" in claim)) throw new Error("No Kling claim");
+			const stored = await installation.use((db) =>
+				db.get<{ contract: string; video_terms: string }>(
+					sql`SELECT contract,video_terms FROM image_job WHERE id=${claim.jobId}`,
+				),
+			);
+			if (!stored) throw new Error("Missing claim");
+			expect(JSON.parse(stored.video_terms)).toEqual(statements(review.wording));
+			expect(contractReader(stored.contract, "video", "poyo", klingReferenceKey)).toBe("current");
+			expect(contractReferences(stored.contract)).toBe(2);
+			expect(contractFrames(stored.contract)).toEqual(start ? ["start"] : undefined);
+			expect(contractSubjectViews(stored.contract)).toEqual(subjects ? [2, 3] : undefined);
+			if (start && subjects && priced)
+				for (const patch of [
+					{ frames: ["end"] },
+					{ frames: ["start", "end"] },
+					{ statusRoute: null },
+					{ result: null },
+					{ rowDigest: null },
+					{ rowDigest: "invalid" },
+					{ revision: "invalid" },
+					{ subjectViews: [] },
+					{ subjectViews: [1, 2] },
+					{ subjectViews: [2, 5] },
+					{ subjectViews: [4, 4] },
+					{ referenceAudio: false },
+					{ shared: { "2": 1 } },
+					{ mediaCounts: { video: 1 } },
+					{ references: 0 },
+					{ referenceVideo: true },
+					{ operationKey: { ...klingReferenceKey, model: "kling-4.0-flash" } },
+				]) {
+					const bad = JSON.stringify({ ...JSON.parse(stored.contract), ...patch });
+					expect(contractReader(bad, "video", "poyo", klingReferenceKey)).toBe("held");
+					expect([contractReferences(bad), contractSubjectViews(bad), contractFrames(bad)]).toEqual(
+						[undefined, undefined, undefined],
+					);
+				}
+			expect(posts).toEqual([
+				{
+					model: "kling-4.0",
+					input: {
+						prompt: klingPrompt,
+						...draft.options,
+						dynamic_range: "sdr",
+						reference_image_urls: references,
+						...(start && { image_urls: [opening] }),
+						...(subjects && {
+							kling_elements: grouped.map((element_input_urls) => ({ element_input_urls })),
+						}),
+					},
+				},
+			]);
+			await sentinel.settle();
+			if (priced) {
+				const saved = await sentinel.store.read(claim.jobId);
+				expect(saved?.prompt).toBe(klingPrompt);
+				const snapshot = JSON.parse(saved?.draft ?? "null");
+				expect(snapshot).toEqual({
+					v: 1,
+					provider: "poyo",
+					model: "kling-4.0",
+					operation: "reference-to-video",
+					options: draft.options,
+					text: {},
+				});
+				const next = videoPrefill(snapshot, klingPrompt);
+				expect(next).toMatchObject({
+					derived: klingReferenceKey,
+					options: draft.options,
+					message: expect.stringContaining("Attach"),
+				});
+				const composer = composerRowFor(klingReferenceKey);
+				if (!composer) throw new Error("Missing composer");
+				expect(createDerivedVideoDraft(composer, next.draft.prompt)).toEqual({
+					model: klingReferenceKey.model,
+					operation: klingReferenceKey.operation,
+					prompt: klingPrompt,
+					references: [""],
+					options: expect.anything(),
+				});
+				await sentinel.turnOffAndExpectNone([...privateMedia, klingPrompt]);
+			} else await sentinel.expectNone([...privateMedia, klingPrompt]);
+			sentinel.expectQuiet(privateMedia);
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open(false, true);
+			expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+			const job = await summary(claim.jobId);
+			expect(job?.references).toEqual([
+				"Reference image 1",
+				"Reference image 2",
+				...(subjects ? ["@Element1 · 2 views", "@Element2 · 3 views"] : []),
+			]);
+			for (const marker of privateMedia)
+				expect(JSON.stringify({ stored, job })).not.toContain(marker);
+			expect(posts).toHaveLength(1);
+			expect(transfers).toBe(0);
+		} finally {
+			await sentinel.close();
+		}
+	});
+
+test.each(["price", "manual", "key"] as const)(
+	"Kling mixed references stale on %s change before claim",
+	async (change) => {
+		now = Date.parse(poyo.confirmedAt);
+		const pins: Record<string, string> = { "kling-4.0": currentManualPins["kling-4.0"] };
+		runtime = await open(true, false, pins);
+		const value = klingRequest(true, true);
+		const review = await runtime.queue.review("owner", parse(value, "review"));
+		if (!("token" in review)) throw new Error("Review failed");
+		const click = parse(
+			{ ...value, token: review.token, acknowledgeD4: true, acceptTerms: true },
+			"submit",
+		);
+		if (change === "price") now += pricingMaxAgeMs + 1;
+		if (change === "manual") pins["kling-4.0"] = "0".repeat(64);
+		if (change === "key")
+			await providerStore(installation).save("poyo", "replacement", now, false, 1);
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(posts).toEqual([]);
+	},
+);
+
+test("Kling additions reject local slots, malformed subjects, private links and other keys before dispatch", async () => {
+	const value = klingRequest(true, true);
+	const { draft } = value;
+	for (const link of [
+		null,
+		1,
+		"",
+		{},
+		{ kind: "file", stage: "secret" },
+		"HTTP://host.example.org/",
+		"data:image/png,abc",
+		"https://user@public.example.org/a",
+		"http://127.0.0.1/x",
+		opening.padEnd(8193),
+	]) {
+		for (const patch of [
+			{ startImage: link },
+			{ references: [link] },
+			{ subjects: [[cast[1], link]] },
+		])
+			expect(parseDerivedVideoRequest({ ...value, draft: { ...draft, ...patch } })).toBeNull();
+	}
+	for (const patch of [
+		{ subjects: [] },
+		{ subjects: [[]] },
+		{ subjects: [cast] },
+		{ subjects: [{ id: 1 }] },
+		{ subjects: [{ element_input_urls: cast }] },
+		{ startImage: [opening] },
+		{ frames: [opening] },
+		{ references: Array(5).fill(opening) },
+		{ subjects: Array(5).fill(cast.slice(0, 2)) },
+		{ references: [] },
+		{ referenceVideo: opening },
+		{ audio: opening },
+		{ referenceAudio: opening },
+	]) {
+		expect(parseDerivedVideoRequest({ ...value, draft: { ...draft, ...patch } })).toBeNull();
+	}
+	for (const model of ["kling-4.0-flash", "kling-o3/4K", "h3-max", "happywan"])
+		expect(
+			parseDerivedVideoRequest({
+				...value,
+				operationKey: { ...klingReferenceKey, model },
+				draft: { ...draft, model },
+			}),
+		).toBeNull();
+	const adapter = createPoyoVideo(fetch);
+	expect(
+		await adapter.submit(
+			"fixture",
+			{ model: "kling-4.0", input: null } as never,
+			klingReferenceKey,
+		),
+	).toEqual({ kind: "rejected", reason: "validation" });
+	const input = {
+		prompt: klingPrompt,
+		...draft.options,
+		dynamic_range: "sdr",
+		reference_image_urls: references,
+		image_urls: [opening],
+		kling_elements: grouped.map((element_input_urls) => ({ element_input_urls })),
+	};
+	for (const patch of [
+		{ image_urls: [opening, opening] },
+		{ kling_elements: [{ id: 1 }] },
+		{ kling_elements: [{ element_input_urls: [opening, ` ${opening}`] }] },
+		{ aspect_ratio: "auto" },
+		{ enable_safety_checker: false },
+		{ reference_image_urls: [] },
+	])
+		expect(
+			await adapter.submit(
+				"fixture",
+				{ model: "kling-4.0", input: { ...input, ...patch } } as never,
+				klingReferenceKey,
+			),
+		).toEqual({ kind: "rejected", reason: "validation" });
+	expect(posts).toEqual([]);
+});

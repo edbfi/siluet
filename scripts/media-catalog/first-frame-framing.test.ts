@@ -13,7 +13,7 @@ import { firstFrameEvidence, firstFrameEvidenceBinds } from "./first-frame-evide
 import { holds, sentOptions, videoCells } from "./holds";
 import { pickerRows } from "./picker";
 import { sha256 } from "./project";
-import { kling4Evidence } from "./providers/poyo/kling4";
+import { kling4Evidence, klingEvidenceFor } from "./providers/poyo/kling4";
 import { queueRow, shippedRow } from "./queue-build";
 import firstFramePages from "./sources/first-frame-pages.json";
 
@@ -259,6 +259,31 @@ test("Kling 4.0 watches its eight sources and binds the provider Save ceiling ac
 			quote: "Output duration from 3 to 30 seconds.",
 		});
 		expect(queueRow({ ...source, rest: "stale" }, mode)).toContain("evidence changed");
+	}
+});
+
+test("Kling 4.0 holds changed subject evidence even with refreshed page hashes", () => {
+	const baseline = committedBaseline();
+	const bound = klingEvidenceFor("reference-to-video");
+	if (!("referenceQuotes" in bound)) throw new Error("Missing subject evidence");
+	for (const source of ["manual", "api"] as const) {
+		const evidence = kling4Evidence[source];
+		const page = baseline.pages.find((p) => p.url === evidence.url);
+		if (!page) throw new Error(evidence.url);
+		const text = [...evidence.quotes, ...bound.referenceQuotes[source].slice(0, -1)].join("\n");
+		const result = drift({ ...baseline, pages: [{ ...page, sha256: sha256(text) }] }, (path) =>
+			path === mirrorPath(page.url) ? text : undefined,
+		);
+		expect(result.findings).toContainEqual(
+			expect.objectContaining({ subject: page.url, detail: "Kling 4.0 evidence quote missing" }),
+		);
+	}
+	const source = row("kling-4.0");
+	for (const changed of [
+		{ catalog: "changed" },
+		{ inputs: source.inputs.filter((input) => input !== "kling_elements") },
+	]) {
+		expect(queueRow({ ...source, ...changed }, "reference-to-video")).toEqual(expect.any(String));
 	}
 });
 

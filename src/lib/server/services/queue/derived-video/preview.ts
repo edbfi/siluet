@@ -5,6 +5,7 @@ import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-klin
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
+import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
 import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../../shared/video-studio/poyo-frames";
 import {
 	hiddenReference,
@@ -44,6 +45,18 @@ export function redacted(
 		input.reference_audio_urls = ["[Reference audio 1 URL hidden]"];
 	if (Array.isArray(input.reference_video_urls))
 		input.reference_video_urls = ["[Reference video URL hidden]"];
+	if (
+		body.model === "kling-4.0" &&
+		row?.references?.wire === "reference_image_urls" &&
+		Array.isArray(input.image_urls)
+	)
+		input.image_urls = ["[Starting frame URL hidden]"];
+	if (Array.isArray(input.kling_elements))
+		input.kling_elements = input.kling_elements.map(({ element_input_urls }, i) => ({
+			element_input_urls: element_input_urls.map(
+				(_: unknown, j: number) => `[${viewLabel(i, j)} URL hidden]`,
+			),
+		}));
 	const wire = row?.references?.wire;
 	if (wire && Array.isArray(input[wire]))
 		input[wire] = (input[wire] as unknown[]).map((_, index) => hiddenReference(index + 1));
@@ -53,7 +66,16 @@ export function redacted(
 export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean) {
 	const { row, body, frames, references, provider } = resolved;
 	const audio = provider === "poyo" ? body.input.reference_audio_urls : undefined;
-	const frameLabels = poyoFrameLabelsFor(row.frames ?? [], frames);
+	const kling = provider === "poyo" && klingReferences(row.key);
+	const frameLabels = poyoFrameLabelsFor(
+		kling && frames.length ? [{ role: "start" }] : (row.frames ?? []),
+		frames,
+	);
+	const views = kling
+		? resolved.subjects?.flatMap((group, i) =>
+				group.map((url, j) => `${viewLabel(i, j)} · ${parseReferenceUrl(url)?.hostname}`),
+			)
+		: undefined;
 	const referenceKind = seedanceReferenceKind(row.key);
 
 	return {
@@ -121,6 +143,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 					? seedanceReferenceLabelsFor(referenceKind, references)
 					: [
 							...poyoReferenceLabelsFor(references),
+							...(views ?? []),
 							...(Array.isArray(audio)
 								? [`Reference audio 1 · ${parseReferenceUrl(audio[0])?.hostname}`]
 								: []),

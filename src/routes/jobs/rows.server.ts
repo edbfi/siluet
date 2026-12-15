@@ -112,7 +112,8 @@ export function batchSummary({ counts, cost }: GroupTotals) {
 function inputSummary(job: Job) {
 	if (job.file || job.frames || job.references)
 		return join([
-			job.frames && !job.file ? job.frames.join(" · ") : job.references?.join(" · "),
+			!job.file && job.frames?.join(" · "),
+			job.references?.join(" · "),
 			job.file && fileCountLabel(job.file),
 		]);
 	switch (job.operation) {

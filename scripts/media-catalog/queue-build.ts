@@ -49,6 +49,7 @@ import {
 import { isKlingImageEdit, klingSetKey } from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { missingKlingReferenceClass } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	customSizeClass,
 	manyReferencesClass,
@@ -84,6 +85,7 @@ import type {
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
+import { klingReferences } from "../../src/lib/shared/video-studio/kling-references";
 import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import {
@@ -555,8 +557,8 @@ export const localFramesClass = "local frames";
 export const imageReferencesClass = "image references";
 
 /**
- * Why a reference operation cannot queue, or null (G8b): a reference role no note quotes, the
- * `image references` class not yet qualified, or no offered cell. A reference row has frame fields,
+ * Why a reference operation cannot queue, or null (G8b): a reference role no note quotes, an
+ * unqualified input class, or no offered cell. A reference row has frame fields,
  * so unlike a frame row an empty offer alone refuses it. Other operations take none of these.
  */
 export function referenceRefusal(
@@ -568,9 +570,14 @@ export function referenceRefusal(
 	if (operation !== "reference-to-video") return null;
 	if (!row.references) return "reference role not quoted";
 	if (!classes.includes(imageReferencesClass)) return unqualifiedClass(imageReferencesClass);
-	if (isHappyWanReference({ provider: "poyo", route: row.route, model: row.model, operation })) {
+	const key = { provider: "poyo", route: row.route, model: row.model, operation };
+	if (isHappyWanReference(key)) {
 		for (const name of [manyReferencesClass, "reference audio"])
 			if (!classes.includes(name)) return unqualifiedClass(name);
+	}
+	if (klingReferences(key)) {
+		const missing = missingKlingReferenceClass(classes);
+		if (missing) return unqualifiedClass(missing);
 	}
 	if (!videoCells(row, operation, records).offered.length) return "no offered cell";
 	return null;

@@ -109,7 +109,10 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		scope,
 		// The reviewed values, an optional field left empty dropped, for the saved draft.
 		options: validated.draft.options,
-		frames: validated.draft.frames ?? [],
+		frames: validated.draft.startImage
+			? [validated.draft.startImage]
+			: (validated.draft.frames ?? []),
+		subjects: validated.draft.subjects,
 		references: validated.draft.referenceVideo
 			? [validated.draft.referenceVideo]
 			: (validated.draft.references ?? []),

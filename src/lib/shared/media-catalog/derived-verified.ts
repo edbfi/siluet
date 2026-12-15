@@ -1,3 +1,4 @@
+import { klingReferenceKey, klingReferences } from "../video-studio/kling-references";
 import type { FilteringEvidence } from "./filtering";
 import { frameOperations } from "./frame-roles";
 import { hailuo02Key } from "./hailuo";
@@ -324,6 +325,13 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "declared" },
 	},
 	{
+		key: klingReferenceKey,
+		classes: ["frames beside references", "elements"],
+		classOptionsOnly: true,
+		profile: "kling-4.0-reference-images",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
 		// Only G8e's one-clip choice is verified. G8b image drafts retain their contract coverage.
 		key: {
 			provider: "poyo",
@@ -386,6 +394,14 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "declared" },
 	},
 ];
+
+/** The mixed reference fixture must qualify both additions on this exact operation. */
+export function missingKlingReferenceClass(classes?: readonly string[]) {
+	const entry = videoVerifiedOperations.find(({ key }) => klingReferences(key));
+	return ["frames beside references", "elements"].find(
+		(name) => !entry?.classes.includes(name) || (classes && !classes.includes(name)),
+	);
+}
 
 export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] =
 	/* @__PURE__ */ imageVerifiedOperations.concat(videoVerifiedOperations);

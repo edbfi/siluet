@@ -23,7 +23,7 @@ export function submitVideo(
 ): Promise<Submission> {
 	switch (target.provider) {
 		case "poyo":
-			return adapters.poyo.video.submit(key, target.body);
+			return adapters.poyo.video.submit(key, target.body, target.referenceKey);
 		case "toapis":
 			return adapters.toapis.video.submit(
 				key,

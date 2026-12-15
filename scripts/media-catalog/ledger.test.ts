@@ -278,6 +278,7 @@ test.each(providers)(
 								"ideogram-v4.6-edit",
 								"bria-rmbg-3.0",
 								"kling-4.0-image",
+								"kling-4.0",
 							].some((id) => row.ids.includes(id)))
 						? "closed-absent"
 						: row.ids.includes("wan2.5-text-to-video") ||
@@ -347,10 +348,11 @@ test.each(providers)(
 			// G6 verifies Recraft Standard colors.
 			// Poyo.ai HappyWan Standard verifies text generation and image and audio references.
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
-			review: provider === "poyo" ? 22 : 38,
-			queue: provider === "poyo" ? 22 : 38,
-			partialOptions: provider === "poyo" ? 22 : 38,
-			addedSinceBaseline: provider === "poyo" ? 20 : 36,
+			// Kling 4.0 verifies starting frames and subjects with reference images.
+			review: provider === "poyo" ? 23 : 38,
+			queue: provider === "poyo" ? 23 : 38,
+			partialOptions: provider === "poyo" ? 23 : 38,
+			addedSinceBaseline: provider === "poyo" ? 21 : 36,
 		});
 	},
 );

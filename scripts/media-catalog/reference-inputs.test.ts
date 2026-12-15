@@ -138,7 +138,9 @@ describe("G8b reference input items", () => {
 	test("a start frame documented beside references: Kling 4.0, Kling 4.0 Flash and Kling O3 ×3", () => {
 		expect(
 			items
-				.filter((item) => item.slice === "P3 · frames with image references")
+				.filter(
+					(item) => item.slice === "P3 · frames with image references" && item.state === "pending",
+				)
 				.map(({ model, operation, option }) => [model, operation, option]),
 		).toEqual([
 			["kling-4.0", "reference-to-video", "image_urls"],
@@ -156,7 +158,7 @@ describe("G8b reference input items", () => {
 		// their keys queue. Omni 1.1’s seventh reference now adds one disputed item.
 		// Flux 3.1’s, MAGI-2’s and both Veo Official image counts leave. Audio and video remain pending.
 		// HappyWan Standard clears the 11–50 image tail.
-		expect(items).toHaveLength(52);
+		expect(items.filter((item) => item.state !== "verified")).toHaveLength(52);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

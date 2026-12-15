@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
+import { klingReferenceKey } from "../../../shared/video-studio/kling-references";
 import { seedanceImageAudioCounts } from "../../../shared/video-studio/seedance-references";
 import type { ImageJob } from "../../db/image-job-store";
 import { imagePollWindowMs } from "../../db/poll-windows";
-import { imageJobContract, toapisVideoJobContract } from "../queue/contract";
+import { imageJobContract, toapisVideoJobContract, videoJobContract } from "../queue/contract";
 import { summarizeJob } from "./summary";
 
 const now = 1_000_000;
@@ -1021,6 +1022,21 @@ test("an unreadable Poyo.ai frame names a local file or a link (G8c)", () => {
 	expect(rejected({ operation: "text-to-video", contract: null })).toBe(
 		"The provider rejected the request's media input.",
 	);
+});
+
+test.each([
+	{ operation: "first-frame-to-video" },
+	{ model: "kling-4.0-flash" },
+	{ provider: "toapis" },
+] as const)("Jobs omits all Kling reference roles on a different job %j", (change) => {
+	const contract = videoJobContract(klingReferenceKey, "b".repeat(64), {
+		frames: ["start"],
+		references: 2,
+		subjectViews: [2, 3],
+	});
+	const job = { ...h3, ...klingReferenceKey, ...change, contract };
+	const { frames, references } = summarizeJob(job, true, now);
+	expect({ frames, references }).toEqual({ frames: undefined, references: undefined });
 });
 
 test("Mini Jobs labels and refuses video references using the stored operation and count", () => {

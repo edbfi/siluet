@@ -12,6 +12,10 @@ import { wanClipLimits, wanIntentWarning } from "#lib/shared/video-studio/wan-gu
 
 // Resolve the static guidance once in the Video page load. Only the active slots render it.
 export const referenceHints = {
+	klingError:
+		"Enter public links starting with lowercase http:// or https:// and without credentials.",
+	kling:
+		"A starting frame is optional. Use 2–4 public images of each subject, front first. Each subject counts as one asset. Check prompt tags after moving or removing images.",
 	image: seedanceReferenceHint("image"),
 	video: seedanceReferenceHint("video"),
 	pair: [seedanceReferenceHint("image-audio", 1), seedanceReferenceHint("image-audio", 2)],

@@ -4,9 +4,10 @@
 const id = "video-references";
 const inputId = (index: number) => `${id}-reference-${index}`;
 
-/** The count line, which carries the list's own error, then each reference's help, in order. */
-export const referenceHelpIds = (count: number) => [
+/** The count line, optional Kling group guidance and each reference's help in order. */
+export const referenceHelpIds = (count: number, kling: boolean) => [
 	`${id}-count`,
+	...(kling ? ["kling-help"] : []),
 	...Array.from({ length: count }, (_, index) => `${inputId(index)}-help`),
 ];
 </script>
@@ -27,6 +28,7 @@ import * as style from "#lib/components/studio/review-styles.ts";
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
+import { klingLink, viewLabel } from "#lib/shared/video-studio/kling-references.ts";
 import {
 	hintDisplay,
 	poyoReferenceLabel,
@@ -48,6 +50,8 @@ let {
 	references,
 	kind,
 	values = $bindable(),
+	groups = $bindable(),
+	kling,
 	files = $bindable([]),
 	copies,
 	localWav = false,
@@ -59,6 +63,8 @@ let {
 	references: NonNullable<VideoComposerRow["references"]>;
 	kind: SeedanceReferenceKind | null;
 	values: string[];
+	groups: string[][];
+	kling: boolean;
 	files?: (File | null)[];
 	copies?: LocalCopies;
 	localWav?: boolean;
@@ -86,13 +92,28 @@ const urlHint = (index: number) =>
 			? hints.pair[index]
 			: hints[kind ?? "poyo"];
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
+const total = $derived(values.length + groups.flat().length);
+const byId = (id: string) => document.getElementById(id);
+// With no index, append a slot and focus it, even when its Add button disappears.
+async function change(list: unknown[], index = list.length, move = false) {
+	if (index === list.length) list.push(list === groups ? ["", ""] : "");
+	else {
+		const [item] = list.splice(index, 1);
+		if (move) list.splice(index - 1, 0, item);
+	}
+	onchange();
+	await tick();
+	if (list === groups[0] && !list.length) return byId("add-start")?.focus();
+	const at = Math.min(index - Number(move), list.length - 1);
+	const subject = list === groups ? at : groups.indexOf(list as string[]);
+	const view = list === groups ? 0 : at;
+	(byId(`view-${subject}-${view}`) ?? byId("add-subject"))?.focus();
+}
 const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
 
 async function focusInput(index: number) {
 	await tick();
-	(
-		document.getElementById(inputId(index)) ?? document.getElementById(`${inputId(index)}-file`)
-	)?.focus();
+	(byId(inputId(index)) ?? byId(`${inputId(index)}-file`) ?? add)?.focus();
 }
 async function append() {
 	values = [...values, ""];
@@ -114,9 +135,7 @@ async function remove(index: number) {
 	status = `${label} removed.`;
 	onchange();
 	// Focus stays on the list: the reference that took its place, the one before it, or Add.
-	await tick();
-	const next = inputId(Math.min(index, values.length - 1));
-	(document.getElementById(next) ?? document.getElementById(`${next}-file`) ?? add)?.focus();
+	await focusInput(Math.min(index, values.length - 1));
 }
 async function move(index: number, by: -1 | 1) {
 	const target = index + by;
@@ -133,10 +152,10 @@ async function move(index: number, by: -1 | 1) {
 	status = `${labelFor(index)} moved to position ${target + 1} of ${values.length}.`;
 	onchange();
 	await tick();
-	const preferred = document.getElementById(
+	const preferred = byId(
 		`${inputId(target)}-${by === -1 ? "up" : "down"}`,
 	) as HTMLButtonElement | null;
-	const alternate = document.getElementById(
+	const alternate = byId(
 		`${inputId(target)}-${by === -1 ? "down" : "up"}`,
 	) as HTMLButtonElement | null;
 	(preferred && !preferred.disabled ? preferred : (alternate ?? null))?.focus();
@@ -335,7 +354,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			{/if}
 		</div>
 	{/each}
-	{#if !fixed && values.length < references.max}
+	{#if !fixed && total < references.max}
 		<button
 			class={referenceAction}
 			type="button"
@@ -346,7 +365,78 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			Add a reference {media}
 		</button>
 	{/if}
-	{#if kind === "video"}
+	{#if kling}
+		<p class={style.note} role="status" id="kling-help">
+			{total}/10 links · {values.length + groups[0].length + groups.length - 1}/15 assets.
+			{hints.kling} {errors.kling ?? ""}
+		</p>
+		{#snippet controls(list: unknown[], i: number, name: string, min: number)}
+			<div class={actions}>
+				{#if min}
+					<button
+						class={referenceAction}
+						type="button"
+						disabled={i <= Number(list === groups)}
+						onclick={() => change(list, i, true)}
+					>
+						Move up {name}
+					</button>
+				{/if}
+				<button
+					class={referenceAction}
+					type="button"
+					disabled={list.length <= min}
+					onclick={() => change(list, i)}
+				>
+					Remove {name}
+				</button>
+			</div>
+		{/snippet}
+		{#each groups as group, i (i)}
+			{#if i}
+				{@render controls(groups, i, `@Element${i}`, 1)}
+			{/if}
+			{#each group as _, j (j)}
+				{@const name = i ? viewLabel(i - 1, j) : "Starting frame"}
+				{@const invalid = !!group[j] && !klingLink(group[j])}
+				<label class={requestField}
+					><span class={requestLabel}>{name}</span>
+					<input
+						id={`view-${i}-${j}`}
+						aria-invalid={invalid}
+						class={requestControl}
+						inputmode="url"
+						autocomplete="off"
+						spellcheck="false"
+						required
+						bind:value={group[j]}
+						aria-describedby={invalid ? "kling-help" : undefined}
+					></label
+				>
+				{@render controls(group, j, name, i ? 2 : 0)}
+			{/each}
+			{#if group.length < (i ? 4 : 1)}
+				<button
+					id={i ? undefined : "add-start"}
+					type="button"
+					class={referenceAction}
+					disabled={total >= 10}
+					onclick={() => change(group)}
+				>
+					{i ? `Add view to @Element${i}` : "Add starting frame"}
+				</button>
+			{/if}
+		{/each}
+		<button
+			id="add-subject"
+			type="button"
+			class={referenceAction}
+			disabled={total > 8}
+			onclick={() => change(groups)}
+		>
+			Add subject
+		</button>
+	{:else if kind === "video"}
 		<p class={style.note}>{values.length > 1 ? hints.videosPrompt : hints.videoPrompt}</p>
 	{:else if fixed}
 		<p class={style.note}>{hints.pairPrompt}</p>

@@ -295,6 +295,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, one upload per local file, zero retries",
 			"optionCoverage": "partial"
 		},
+		"kling-4.0-reference-images": {
+			"addedSinceBaseline": true,
+			"review": "Offline fixtures cover a starting frame and ordered image subjects beside public image references. Up to ten links including all views, explicit ratio and SDR. Larger combinations, subjects alone and video subjects remain pending.",
+			"queue": "One request with a balance-checked Poyo key, independent D4 and price with Save acceptance, zero uploads and zero retries",
+			"optionCoverage": "partial"
+		},
 		"wan3.0-video-guidance": {
 			"addedSinceBaseline": true,
 			"review": "One public video for motion guidance, 2–15 seconds at 480p or 720p on the five fixed ratios. The provider’s billed duration is unknown.",
@@ -2083,6 +2089,7 @@
 						"multi-shot-video-generation"
 					],
 					"contract": "documented",
+					"support": { "reference-to-video": "kling-4.0-reference-images" },
 					"sources": ["kling-4-0"],
 					"catalogCategory": "video",
 					"d4": "closed-absent"

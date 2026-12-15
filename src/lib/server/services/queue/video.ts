@@ -5,6 +5,7 @@ import {
 	filteringFields,
 	queueEvidenceProblem,
 } from "../../../shared/media-catalog/filtering";
+import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { accessLine } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
@@ -76,7 +77,7 @@ export type VideoTarget =
 			/** A rule 6 row's acknowledgement statuses; with them, no `error` member is allowed. */
 			statuses?: readonly string[];
 	  }
-	| { provider: "poyo"; body: PoyoVideoBody };
+	| { provider: "poyo"; body: PoyoVideoBody; referenceKey?: QueueKey };
 
 function target(input: VideoRequest, business: string | null): VideoTarget | null {
 	if ("input" in input.body)

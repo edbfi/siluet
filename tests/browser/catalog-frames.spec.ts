@@ -1301,3 +1301,174 @@ for (const [model, pairPrice, referencePrice] of [
 		});
 	}
 }
+
+test("Kling 4.0 saves a starting frame and ordered subjects beside reference images", async ({
+	page,
+}) => {
+	test.setTimeout(120000);
+	page.setDefaultTimeout(12000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [],
+		uploads: File[] = [];
+	const fixture = poyoFixtures(bytes, sent, uploads);
+	const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, env);
+		const { origin, port } = server.origin;
+		const external: string[] = [];
+		await page.route("**/*", (route) => {
+			const url = route.request().url();
+			if (new URL(url).origin === origin) return route.continue();
+			external.push(url);
+			return route.abort();
+		});
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("kling-4.0");
+		await page.getByRole("radio", { name: "Guide with reference images" }).check();
+		const prompt = "Follow @Element1 past @Element2 in @Image1 and @image_1.";
+		const field = (name: string) => page.getByRole("textbox", { name, exact: true });
+		const press = (name: string) => page.getByRole("button", { name, exact: true }).press("Enter");
+		await field("Prompt").fill(prompt);
+		const ref = "https://guide.example.org/street?sig=ref-secret";
+		const front = "https://actor.example.org/face?sig=subject-secret";
+		const side = "http://actor.example.org/portrait#left";
+		const button = page.getByRole("button", { name: "Review request" });
+		const problem = /Enter public links starting with lowercase/;
+		const fillLink = async (name: string, value: string) => {
+			const link = field(name);
+			await expect(link).not.toHaveAccessibleDescription(/Enter public links/);
+			await expect(button).toBeDisabled();
+			for (const bad of ["not a link", "HTTPS://example.org/view"]) {
+				await link.fill(bad);
+				await expect(link).toHaveAttribute("aria-invalid", "true");
+				await expect(link).toHaveAccessibleDescription(problem);
+				await expect(button).toHaveAccessibleDescription(problem);
+				if (name.startsWith("@Element"))
+					await expect(field("Starting frame")).not.toHaveAccessibleDescription(problem);
+				await expect(button).toBeDisabled();
+			}
+			await link.fill(value);
+			await expect(link).toHaveAttribute("aria-invalid", "false");
+			await expect(link).not.toHaveAccessibleDescription(problem);
+		};
+		await fillLink("Reference image 1 · prompt name @Image1", ref);
+		await press("Add starting frame");
+		await expect(field("Starting frame")).toBeFocused();
+		await fillLink("Starting frame", start);
+		await press("Add subject");
+		await expect(field("@Element1 · view 1 (front)")).toBeFocused();
+		await fillLink("@Element1 · view 1 (front)", side);
+		await field("@Element1 · view 2").fill(front);
+		await press("Move up @Element1 · view 2");
+		await expect(field("@Element1 · view 1 (front)")).toBeFocused();
+		await press("Add view to @Element1");
+		await field("@Element1 · view 3").fill(side);
+		await press("Add view to @Element1");
+		await expect(field("@Element1 · view 4")).toBeFocused();
+		await press("Remove @Element1 · view 4");
+		await press("Add subject");
+		await field("@Element2 · view 1 (front)").fill(end);
+		await field("@Element2 · view 2").fill(start);
+		await press("Move up @Element2");
+		await expect(field("@Element1 · view 1 (front)")).toBeFocused();
+		await press("Add subject");
+		await press("Add view to @Element3");
+		await expect(page.getByText(/10\/10 links.*5\/15 assets/)).toBeVisible();
+		await expect(page.getByRole("button", { name: "Add subject", exact: true })).toBeDisabled();
+		await expect(page.getByRole("button", { name: "Add a reference image" })).toHaveCount(0);
+		await press("Remove Starting frame");
+		await expect(page.getByRole("button", { name: "Add starting frame" })).toBeFocused();
+		await press("Add starting frame");
+		await field("Starting frame").fill(start);
+		await press("Remove @Element3 · view 3");
+		await press("Remove @Element3");
+		await expect(field("@Element2 · view 1 (front)")).toHaveValue(front);
+		await expect(field("Prompt")).toHaveValue(prompt);
+		await expect(page.getByText(/7\/10 links.*4\/15 assets/)).toBeVisible();
+		await expect(page.getByText(/Check prompt tags/)).toBeVisible();
+		await expect(
+			page.getByRole("group", { name: "Reference images" }).locator('input[type="file"]'),
+		).toHaveCount(0);
+		const reviewing = page.waitForResponse(`${origin}/video/review`);
+		await press("Review request");
+		const answer = await (await reviewing).json();
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		for (const secret of [...secrets, "ref-secret", "subject-secret", "#left"])
+			expect(JSON.stringify(answer)).not.toContain(secret);
+		await expect(
+			review.locator("details").filter({ hasText: "Outgoing request" }),
+		).toHaveJSProperty("open", false);
+		for (const text of [
+			"1080p · 16:9 · 1 reference image",
+			"7 of 10 public links",
+			"4 of 15 provider assets",
+			"Offline fixtures",
+			"balance endpoint",
+			"212.5",
+			"Starting frame · frames.example.com",
+			"@Element2 · view 1 (front) · actor.example.org",
+			"Siluet sends the full links",
+		])
+			await expect(review).toContainText(text);
+		await expect(review.getByRole("checkbox")).toHaveCount(2);
+		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeDisabled();
+		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
+		await queue.press("Enter");
+		await viewQueuedJob(page);
+		const open = page.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 25000 });
+		await expect(page.locator("body")).toContainText(
+			"Starting frame · Reference image 1 · @Element1 · 2 views · @Element2 · 3 views",
+		);
+		for (const secret of [
+			...secrets,
+			frameHost,
+			"guide.example.org",
+			"actor.example.org",
+			"subject-secret",
+		]) {
+			expect(await page.content()).not.toContain(secret);
+			expect(server.diagnostics()).not.toContain(secret);
+		}
+		expect(sent).toEqual([
+			{
+				model: "kling-4.0",
+				input: {
+					duration: 5,
+					resolution: "1080p",
+					aspect_ratio: "16:9",
+					dynamic_range: "sdr",
+					prompt,
+					image_urls: [start],
+					reference_image_urls: [ref],
+					kling_elements: [
+						{ element_input_urls: [end, start] },
+						{ element_input_urls: [front, side, side] },
+					],
+				},
+			},
+		]);
+		expect(uploads).toEqual([]);
+		await open.press("Enter");
+		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+		const gallery = page.url();
+		fixture.goOffline();
+		const count = fixture.requests.length;
+		await server.stop();
+		server = await startStudio(directory, port, false, env);
+		await removePoyoKey(page, origin);
+		await expectOfflineGallery(page, gallery, bytes);
+		expect(fixture.requests).toHaveLength(count);
+		expect(external).toEqual([]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
+		await rm(directory, { recursive: true, force: true });
+	}
+});
