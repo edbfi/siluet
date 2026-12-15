@@ -1,5 +1,5 @@
 <script lang="ts">
-import { Dialog } from "@ark-ui/svelte/dialog";
+import { useDialog } from "@ark-ui/svelte/dialog";
 import type { Snippet } from "svelte";
 import { dangerButton, dialog, secondaryButton } from "#lib/components/settings/settings-styles.ts";
 
@@ -54,33 +54,45 @@ let {
 	children: Snippet;
 } = $props();
 let cancel = $state<HTMLButtonElement>();
+
+const id = $props.id();
+const control = useDialog(() => ({
+	id,
+	open,
+	role: "alertdialog",
+	initialFocusEl: () => cancel ?? null,
+	finalFocusEl: () =>
+		returnFocus?.() ?? (disabled && fallback ? document.getElementById(fallback) : null),
+	onOpenChange: ({ open: opened }) => {
+		if (!opened && !pending) onCancel?.();
+		open = opened;
+	},
+	closeOnEscape: !pending,
+	closeOnInteractOutside: !pending,
+}));
+const triggerProps = $derived(control().getTriggerProps());
 </script>
 
-<!-- While pending, Escape and outside clicks are off and Cancel does nothing. -->
-<Dialog.Root
-	bind:open
-	role="alertdialog"
-	initialFocusEl={() => cancel ?? null}
-	finalFocusEl={() =>
-		returnFocus?.() ?? (disabled && fallback ? document.getElementById(fallback) : null)}
-	onOpenChange={({ open: opened }) => {
-		if (!opened && !pending) onCancel?.();
-	}}
-	closeOnEscape={!pending}
-	closeOnInteractOutside={!pending}
-	lazyMount
-	unmountOnExit
->
-	{#if trigger}
-		<Dialog.Trigger type="button" class={triggerClass} {disabled} aria-describedby={describedBy}
-			>{trigger}</Dialog.Trigger
-		>
-	{/if}
-	<Dialog.Backdrop class={dialog.backdrop} />
-	<Dialog.Positioner class={dialog.positioner}>
-		<Dialog.Content class={dialog.content}>
-			<Dialog.Title class={dialog.title}>{title}</Dialog.Title>
-			<Dialog.Description class={dialog.description}>{@render children()}</Dialog.Description>
+{#if trigger}
+	<button
+		{...triggerProps}
+		aria-controls={control().open ? triggerProps["aria-controls"] : undefined}
+		type="button"
+		class={triggerClass}
+		{disabled}
+		aria-describedby={describedBy}
+	>
+		{trigger}
+	</button>
+{/if}
+{#if control().open}
+	<div {...control().getBackdropProps()} class={dialog.backdrop}></div>
+	<div {...control().getPositionerProps()} class={dialog.positioner}>
+		<div {...control().getContentProps()} class={dialog.content}>
+			<h2 {...control().getTitleProps()} class={dialog.title}>{title}</h2>
+			<div {...control().getDescriptionProps()} class={dialog.description}>
+				{@render children()}
+			</div>
 			{#if error}
 				<p class={dialog.error} role="alert">{error}</p>
 			{/if}
@@ -103,6 +115,6 @@ let cancel = $state<HTMLButtonElement>();
 					{pending ? pendingLabel : confirm}
 				</button>
 			</div>
-		</Dialog.Content>
-	</Dialog.Positioner>
-</Dialog.Root>
+		</div>
+	</div>
+{/if}
