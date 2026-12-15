@@ -108,6 +108,7 @@ export function fieldLabel(wire: string) {
 	if (wire === "max_images") return "maximum images";
 	if (wire === "text_recognition") return "recognize text";
 	if (wire === promptOptimizationWire) return "prompt optimization";
+	if (wire === "metadata.topP") return "top P";
 	if (wire === "metadata.systemInstruction") return "system instruction";
 	if (wire === "metadata.personGeneration") return "person generation";
 	return wire.replace(/^metadata\./, "").replaceAll("_", " ");
@@ -272,12 +273,14 @@ function fieldError(field: QueueField, value: unknown) {
 		return typeof value === "string" && [...value].length <= field.maxLength
 			? null
 			: `Use up to ${field.maxLength} characters for ${label}.`;
-	const whole =
+	const numeric =
 		typeof value === "number" &&
-		Number.isSafeInteger(value) &&
+		(field.kind === "number" ? Number.isFinite(value) : Number.isSafeInteger(value)) &&
 		(field.min === undefined || value >= field.min) &&
 		(field.max === undefined || value <= field.max);
-	if (whole) return null;
+	if (numeric) return null;
+	if (field.kind === "number")
+		return `Use a decimal from ${field.min} to ${field.max} for ${label} that can be sent without rounding, or leave it empty.`;
 	return field.wire === "seed"
 		? "Use a whole number seed, or leave it empty."
 		: `Use a whole number from ${field.min ?? "any"} to ${field.max ?? "any"} for ${label}.`;
@@ -743,6 +746,15 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
+	if (field.kind === "number") {
+		const label =
+			field.wire === "metadata.temperature"
+				? "Randomness"
+				: field.wire === "metadata.topP"
+					? "Sampling"
+					: "Range";
+		return `${label} from ${field.min} to ${field.max} inclusive. Leave blank to omit. ${field.omitted?.replace(/^./, (first) => first.toUpperCase())}.`;
+	}
 	if (field.kind === "color")
 		return field.wire === "colors"
 			? `Enter up to 10 #RRGGBB colors separated by commas. ${colorPreference}`

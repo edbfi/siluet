@@ -2,6 +2,7 @@
 import { onMount, tick } from "svelte";
 import { offersBriaGif } from "#lib/shared/image-studio/bria-gif.ts";
 import type { ReferenceDraft } from "#lib/shared/image-studio/composer-draft.ts";
+import { decimalOption } from "#lib/shared/image-studio/decimal.ts";
 import {
 	chooseOption,
 	type DerivedDraft,
@@ -259,8 +260,13 @@ function chooseImages(wire: string, details: { value: string; valueAsNumber: num
 		[wire]: n,
 	};
 }
-// Text keeps its whitespace. Numeric fields are checked as whole numbers.
+// Preserve the spelling through each keystroke, including trailing zeros and partial edits.
+const decimalText = $state<Record<string, string>>({});
 function enter(field: QueueField, text: string) {
+	if (field.kind === "number") {
+		decimalText[field.wire] = text;
+		return apply(field, decimalOption(text.trim()));
+	}
 	const { [field.wire]: _previous, ...rest } = draft.options;
 	const isText = field.kind === "free-text" || field.kind === "color";
 	const value = isText ? text : text.trim();
@@ -513,10 +519,11 @@ function enter(field: QueueField, text: string) {
 						<input
 							class={requestControl}
 							id={fieldId}
-							inputmode="numeric"
+							inputmode={field.kind === "number" ? "decimal" : "numeric"}
+							aria-describedby={field.optional || error ? `${fieldId}-help` : undefined}
 							autocomplete="off"
 							disabled={refusedBy(refused[field.wire], 0)}
-							value={String(draft.options[field.wire] ?? "")}
+							value={decimalText[field.wire] ?? String(draft.options[field.wire] ?? "")}
 							aria-invalid={!!error}
 							oninput={(event) => enter(field, event.currentTarget.value)}
 						>

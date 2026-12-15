@@ -161,7 +161,7 @@ export type QueueGuides = {
 /** One creator option the composer offers and the request sends. */
 export type QueueField = {
 	readonly wire: string;
-	readonly kind: "enum" | "boolean" | "integer" | "free-text" | "color";
+	readonly kind: "enum" | "boolean" | "integer" | "number" | "free-text" | "color";
 	/** Free text's documented limit in Unicode code points. */
 	readonly maxLength?: number;
 	/** Free text's UTF-8 byte limit: 4 bytes per documented code point, else the 4,000-byte envelope. */

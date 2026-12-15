@@ -44,6 +44,11 @@ const imageVerification = {
 		profile: "toapis-qwen-image-negative-prompt",
 		evidence: { d4: "open-absent" },
 	},
+	geminiSampling: {
+		classOptionsOnly: true,
+		profile: "toapis-gemini-image-sampling",
+		evidence: { d4: "open-absent" },
+	},
 	seedreamOptimization: {
 		classOptionsOnly: true,
 		profile: "toapis-seedream-prompt-optimization",

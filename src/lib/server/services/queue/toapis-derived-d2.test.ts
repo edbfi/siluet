@@ -4,6 +4,12 @@ import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { toapisQueueRows, toapisSchemas } from "../../../../../scripts/media-catalog/toapis-derive";
+import {
+	samplingCases,
+	samplingModels,
+	samplingRepresentative,
+	samplingRequest,
+} from "../../../../../tests/fixtures/gemini-sampling";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
@@ -13,6 +19,7 @@ import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
+import { gemini31FlashOfficialPage } from "../../../shared/media-catalog/toapis/gemini-3.1-flash-official";
 import { seedream45Page } from "../../../shared/media-catalog/toapis/seedream-4.5";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { toapisRateExpiryMs } from "../../../shared/pricing/toapis-feed";
@@ -55,6 +62,7 @@ const negative = `  Avoid ${negativeMarker}\nand grain.  `;
 const negativeWire = "metadata.negative_prompt";
 
 describe.each([
+	...samplingModels.map((model) => [model, "text-to-image"] as const),
 	["minimax-h3-image", "text-to-image"],
 	["minimax-h3-image", "reference-image-edit"],
 	[qwenNegativePromptKey.model, qwenNegativePromptKey.operation],
@@ -66,9 +74,12 @@ describe.each([
 	["doubao-seedream-5-0-pro", "text-to-image"],
 	["doubao-seedream-5-0-pro-global", "text-to-image"],
 ] as const)("%s %s", (model, operation) => {
+	const gemini = model.startsWith("gemini-");
+	const sampling = samplingRequest(model, samplingCases[0]);
 	const qwen = model.startsWith("qwen-");
 	const seedream = model.startsWith("doubao-seedream-");
 	const representative = model === "doubao-seedream-4-5";
+	const fullTask = qwen || seedream || gemini;
 	const key = {
 		provider: "toapis",
 		model,
@@ -100,11 +111,13 @@ describe.each([
 		watermark: false,
 		...(!representative && { output_format: "png" }),
 	};
-	const options: Record<string, string | boolean | number> = seedream
-		? { ...defaults, [optimization]: "standard" }
-		: qwen
-			? qwenOptions
-			: h3Options;
+	const options: Record<string, string | boolean | number> = gemini
+		? { size: "1:1", ...sampling.options }
+		: seedream
+			? { ...defaults, [optimization]: "standard" }
+			: qwen
+				? qwenOptions
+				: h3Options;
 	const links = Array.from(
 		{ length: 16 },
 		(_, index) => `https://media.example.net/ref-${index}.png`,
@@ -116,16 +129,18 @@ describe.each([
 	const body = {
 		model: key.model,
 		prompt,
-		...(seedream
-			? { size: "1:1", metadata: { ...metadata, optimize_prompt_options: { mode: "standard" } } }
-			: qwen
-				? {
-						size: "1:1",
-						resolution: "2K",
-						watermark: false,
-						metadata: { prompt_extend: true, negative_prompt: negative },
-					}
-				: h3Options),
+		...(gemini
+			? { size: "1:1", ...sampling.wire }
+			: seedream
+				? { size: "1:1", metadata: { ...metadata, optimize_prompt_options: { mode: "standard" } } }
+				: qwen
+					? {
+							size: "1:1",
+							resolution: "2K",
+							watermark: false,
+							metadata: { prompt_extend: true, negative_prompt: negative },
+						}
+					: h3Options),
 		n: 1,
 		disable_nsfw: false,
 		...(operation === "reference-image-edit" && {
@@ -182,7 +197,7 @@ describe.each([
 		transfers = 0;
 		submit = () =>
 			Response.json(
-				qwen || seedream
+				fullTask
 					? {
 							id: taskId,
 							object: "generation.task",
@@ -383,6 +398,119 @@ describe.each([
 			expect(await runtime.queue.submit("owner", other)).toEqual({ error: "invalid" });
 			expect(posts).toEqual([]);
 		});
+	if (gemini) {
+		test.each(samplingCases.slice(1))(
+			"sampling %j preserves presence and numbers through Run again",
+			async (selection) => {
+				sentinel = sentinelPrompts(installation);
+				submit = () =>
+					Response.json({ error: { code: "invalid_params", message: prompt } }, { status: 400 });
+				runtime = await open();
+				const expected = samplingRequest(model, selection);
+				const chosen = { size: "1:1", ...expected.options };
+				const { id } = await queueOnce(chosen);
+				await sentinel.expectOnlyInPrompts([prompt]);
+				const saved = await sentinel.store.read(id);
+				if (!saved?.prompt) throw new Error("Missing Gemini draft");
+				const draft = JSON.parse(saved.draft);
+				expect(draft.options).toEqual(chosen);
+				expect(imagePrefill(draft, saved.prompt, "toapis")).toMatchObject({
+					composer: { request: { options: chosen } },
+				});
+				expect(posts).toEqual([
+					{ model, prompt, size: "1:1", n: 1, disable_nsfw: false, ...expected.wire },
+				]);
+				if (
+					model === samplingRepresentative &&
+					"temperature" in selection &&
+					selection.temperature === 0
+				) {
+					await sentinel.turnOffAndExpectNone([prompt]);
+					const next = await queueOnce(chosen);
+					expect(await sentinel.store.read(next.id)).toBeNull();
+					await sentinel.expectNone([prompt]);
+				}
+				sentinel.expectQuiet([prompt]);
+			},
+		);
+		test("Review distinguishes omission from explicit defaults and requires exact access and consent", async () => {
+			const bundled = await loadBundledPricing("toapis");
+			if (bundled?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
+			const toapis = { ...bundled, observedAt: new Date(now).toISOString().replace(".000Z", "Z") };
+			runtime = await open({}, async () => ({ toapis }));
+			const omitted = { size: "1:1", ...samplingRequest(model, {}).options };
+			const input = parseDerivedRequest(request(undefined, omitted), "review");
+			if (!input) throw new Error("Missing Gemini draft");
+			const review = await runtime.queue.review("owner", input);
+			if (!("token" in review)) throw new Error("Missing Gemini Review");
+			expect(review).toMatchObject({
+				quote: { status: "unknown" },
+				requiresConsent: true,
+				access: { state: "listed" },
+			});
+			for (const [wire, value] of [
+				["metadata.temperature", 1],
+				["metadata.topP", 0.95],
+				["metadata.topP", 0],
+			] as const) {
+				const click = parseDerivedRequest(
+					request(review.token, { ...omitted, [wire]: value }),
+					"submit",
+				);
+				if (!click) throw new Error("Missing modified click");
+				expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+			}
+			const click = parseDerivedRequest(request(review.token, omitted), "submit");
+			if (!click) throw new Error("Missing original click");
+			expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+				error: "invalid",
+			});
+			await installation.use((conn) =>
+				recordSnapshot(conn, {
+					origin: "https://api.toapis.com",
+					scope: "image",
+					revision: 1,
+					generation: 2,
+					checkedAt: now,
+					result: { outcome: "succeeded", models: samplingModels.filter((id) => id !== model) },
+				}),
+			);
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			expect(posts).toEqual([]);
+		});
+		if (model !== samplingRepresentative) return;
+		test("after the sampling upgrade only an already claimed pre-upgrade Review replays", async () => {
+			const current = toapisQueueRows([gemini31FlashOfficialPage])[0];
+			const row = { ...current, fields: current.fields.filter((field) => field.kind !== "number") };
+			const schemas = toapisSchemas(row, gemini31FlashOfficialPage);
+			const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
+			expect(contract).toBe("bd809621f38eae473b98ee3af7c28cf0c14d29d87aaf03740f843cc07ceb3ce9");
+			runtime = await open({
+				rows: { row: () => imageQueueRowFor([row], row.key), schemas: () => schemas },
+				contracts: () => contract,
+				wording: (row, options) => ({
+					...derivedWording(row, options),
+					samePath:
+						"Options from ToAPIs' model page read 2026-12-09 (6de977f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
+				}),
+			});
+			const omitted = { size: "1:1", ...samplingRequest(model, {}).options };
+			const input = parseDerivedRequest(request(undefined, omitted), "review");
+			if (!input) throw new Error("Missing Gemini draft");
+			const review = await runtime.queue.review("owner", input);
+			if (!("token" in review)) throw new Error("Missing Gemini Review");
+			const unused = parseDerivedRequest(request(review.token, omitted), "submit");
+			if (!unused) throw new Error("Missing Gemini click");
+			const { click, id } = await queueOnce(omitted);
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open();
+			expect(await runtime.queue.submit("owner", unused)).toMatchObject({ error: "stale" });
+			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+			expect(posts).toEqual([{ ...body, metadata: { resolution: "4K", grounding: "none" } }]);
+		});
+	}
 	// Siblings share the representative's recovery path.
 	if (model === "qwen-image-3.0-pro" || (seedream && !representative)) return;
 
@@ -444,15 +572,15 @@ describe.each([
 		await runtime.jobs.resume();
 		expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
 		expect(reads).toBe(0);
-		status = qwen || seedream ? () => finished(start) : finished;
+		status = fullTask ? () => finished(start) : finished;
 		await runtime.jobs.refresh(id);
 		await settle();
 		expect(reads).toBe(1);
 		expect(await summary(id)).toMatchObject({
 			state: "completed",
-			library: qwen || seedream ? "expired" : "saved",
+			library: fullTask ? "expired" : "saved",
 		});
-		if (qwen || seedream) expect(transfers).toBe(0);
+		if (fullTask) expect(transfers).toBe(0);
 		expect(posts).toHaveLength(1);
 	});
 

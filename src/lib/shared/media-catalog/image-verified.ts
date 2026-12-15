@@ -44,6 +44,16 @@ export const imageRepresentatives = {
 		classes: ["free text"],
 		recordingFixture: true,
 	},
+	geminiSampling: {
+		key: {
+			provider: "toapis",
+			model: "gemini-3.1-flash-image-official",
+			route: "POST /v1/images/generations",
+			operation: "text-to-image",
+		},
+		classes: ["number"],
+		recordingFixture: true,
+	},
 	seedreamOptimization: {
 		key: {
 			provider: "toapis",
