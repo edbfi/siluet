@@ -137,7 +137,10 @@ export async function readPoyoStatus(
 	const modelMatches =
 		(expectedModel === undefined || matchesModel(data, expectedModel)) &&
 		(sealedModel === undefined || matchesModel(body, sealedModel));
-	const state = data.task_id === taskId && modelMatches ? states.get(data.status) : undefined;
+	const taskMatches =
+		data.task_id === taskId &&
+		(sealedModel === undefined || !Object.hasOwn(body, "task_id") || body.task_id === taskId);
+	const state = taskMatches && modelMatches ? states.get(data.status) : undefined;
 	if (!state) return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);
 	const completed = state === "completed";

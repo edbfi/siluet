@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
 import type { MemberReason, SetSummary } from "../../shared/gallery/image-set";
 import type { Classification } from "./gallery-original";
-import { currentCredential, type ImageJob, sameDelivery, unpausedSql } from "./image-job-store";
+import { currentCredential, type ImageJob, unpausedSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
+import { sameDelivery } from "./job-delivery";
 import { expiredSave, liveLinks, originalSet } from "./set-retry";
 
 /** Link-free work left after transfer. A captured position supersedes its provisional gap. */

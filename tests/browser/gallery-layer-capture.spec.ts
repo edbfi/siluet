@@ -1,12 +1,9 @@
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { expect } from "@playwright/test";
-import { sql } from "drizzle-orm";
+import { expect, type Page } from "@playwright/test";
 import sharp from "sharp";
-import { providerStore } from "../../src/lib/server/db/provider-store";
-import { openRuntimeInstallation } from "../../src/lib/server/db/runtime-installation";
-import { positionedContract } from "../../src/lib/server/services/queue/positioned-contract";
 import { poyoLayerKey } from "../../src/lib/shared/gallery/positioned-layers";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import {
 	layerNameSentinel,
@@ -14,39 +11,53 @@ import {
 	linkSentinel,
 	positionedFixtures,
 	positionedImages,
-	taskId,
+	sourceLink,
 } from "../fixtures/positioned-layers";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { removeFixtureKey, restrictToStudio } from "./gallery-capture-session";
-import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
+import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-session";
+import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const build = process.env.SILUET_CAPTURE_FIXTURE_BUILD;
 test.skip(!build, "Run prepare-capture-fixture-build.ts for the offline capture trial.");
 
-// Resume a completed task with its original policy and an outstanding Save.
-// New submissions stay held. The built worker must recover the delivery itself.
-async function interruptedSave(directory: string) {
-	const db = await openRuntimeInstallation(directory);
-	try {
-		const id = crypto.randomUUID();
-		const now = Date.now();
-		// The completed task is already past its initial five-second status cooldown.
-		const created = now - 10_000;
-		await providerStore(db).save("poyo", providerFixtureKeys.poyo, now, true, 0);
-		const contract = JSON.stringify(positionedContract(3, "image/png", true));
-		const quote = '{"status":"unknown","reason":"missing-feed"}';
-		await db.use((tx) =>
-			tx.run(sql`INSERT INTO image_job
-				(id,binding,provider,revision,quote,state,model,operation,created_at,save_due,contract,task_id,expires_at)
-				VALUES(${id},${id},'poyo',1,${quote},'completed',${poyoLayerKey.model},${poyoLayerKey.operation},
-				${created},${now},${contract},${taskId},${now + 3_600_000})`),
-		);
-		return id;
-	} finally {
-		await db.close();
-	}
+async function queueLayer(page: Page, origin: string) {
+	await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+	await page.goto(`${origin}/image`);
+	await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${poyoLayerKey.model}`);
+	await page.getByText("Use a URL", { exact: true }).press("Enter");
+	const field = page.getByRole("textbox", { name: /url|link/i });
+	await field.fill(sourceLink);
+	await field.press("Enter");
+	await page.getByRole("spinbutton", { name: "Maximum images" }).fill("3");
+	await page.getByRole("checkbox", { name: "Recognize text" }).check();
+	const review = page.getByRole("region", { name: "Review request", exact: true });
+	await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+	await expect(review).toContainText("At most 22.6 Poyo.ai credits per request");
+	for (const detail of [
+		"up to 3 PNG files",
+		"1536 MiB",
+		"512 MiB for each local export",
+		"80 MiB",
+		"individual files",
+	])
+		await expect(review).toContainText(detail);
+	await expect(review).not.toContainText(linkSentinel);
+	const receipt = page.waitForResponse(`${origin}/image/queue`);
+	await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+	const response = await receipt;
+	expect(response.ok()).toBe(true);
+	const { jobId } = await response.json();
+	await viewQueuedJob(page, jobId);
+	const replay = await ownerRequest(page).post(response.url(), {
+		headers: { origin },
+		data: response.request().postDataJSON(),
+	});
+	expect(replay.ok()).toBe(true);
+	expect(await replay.json()).toMatchObject({ jobId });
+	return String(jobId);
 }
 
 for (const complete of [false, true]) {
@@ -55,7 +66,7 @@ for (const complete of [false, true]) {
 			? "a complete layer capture reopens as one ordered composition without a key"
 			: "an unsupported middle layer keeps all three files in Jobs only after a keyless restart",
 		async ({ page }) => {
-			test.setTimeout(45_000);
+			test.setTimeout(65_000);
 			const directory = await createOwnerDirectory();
 			const password = crypto.randomUUID();
 			const bytes = await positionedImages();
@@ -67,14 +78,31 @@ for (const complete of [false, true]) {
 					.png()
 					.toBuffer();
 			const provider = positionedFixtures(bytes, 3);
-			const start = () => startStudio(directory, "0", false, provider.env, build);
+			const env = { ...provider.env, XDG_CACHE_HOME: await bundledPricingHome() };
+			const start = () => startStudio(directory, "0", false, env, build);
 			let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 			try {
-				const id = await interruptedSave(directory);
 				studio = await start();
 				let { origin } = studio.origin;
 				const reads: string[] = [];
 				const outbound = await restrictToStudio(page, () => origin);
+				await claimOwner(page, studio, password);
+				const id = await queueLayer(page, origin);
+				await expect.poll(() => provider.submissions.length).toBe(1);
+				expect(provider.submissions).toEqual([
+					{
+						model: poyoLayerKey.model,
+						input: {
+							resolution: "2K",
+							max_images: 3,
+							output_format: "png",
+							text_recognition: true,
+							enable_safety_checker: false,
+							image_urls: [sourceLink],
+						},
+					},
+				]);
+				expect(provider.uploads).toEqual([]);
 				page.on("request", (request) => {
 					const path = new URL(request.url()).pathname;
 					if (
@@ -83,7 +111,14 @@ for (const complete of [false, true]) {
 					)
 						reads.push(path);
 				});
-				await claimOwner(page, studio, password);
+				// Recover the actual claim before Save, then reopen once more without the key.
+				await page.goto("about:blank");
+				ownerRequest(page).reset();
+				await studio.stop();
+				expect(studio.diagnostics()).not.toContain(linkSentinel);
+				studio = await start();
+				origin = studio.origin.origin;
+				await signInOwner(page, origin, password);
 				await page.goto(`${origin}/jobs/${id}`);
 				const row = page.locator(`#job-${id}`);
 				const files = row.getByRole("list", { name: "Original files" });
@@ -187,12 +222,13 @@ for (const complete of [false, true]) {
 					expect(studio.diagnostics()).not.toContain(marker);
 				studio = undefined;
 				expect(provider.requests).toHaveLength(before);
-				expect(provider.submissions).toEqual([]);
+				expect(provider.submissions).toHaveLength(1);
 				expect(provider.requests.some((r) => r.path === "/unexpected")).toBe(false);
 				expect(outbound).toEqual([]);
 			} finally {
 				await studio?.stop();
 				await provider.stop();
+				await rm(env.XDG_CACHE_HOME, { force: true, recursive: true });
 				await rm(directory, { force: true, recursive: true });
 			}
 		},

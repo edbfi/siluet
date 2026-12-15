@@ -4,6 +4,7 @@ import type { SetSave } from "../../../shared/gallery/image-set";
 import * as items from "../../db/gallery-items";
 import {
 	canRemoveOriginals,
+	currentDelivery,
 	identifyCapture,
 	originalName,
 	retiringOriginals,
@@ -27,6 +28,7 @@ import {
 	reconcileStagingCharge,
 	type StagingCharge,
 } from "../../db/gallery-staging";
+import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction as Write } from "../../db/installation";
 import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
@@ -318,7 +320,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		scratchPath: (token: string) => join(directory, `video-${token}.part`),
 		...galleryEntries(installation, sets),
 		...galleryReads(installation, sets, verified),
-		positionedAttempt(id: string, token: string, count: number) {
+		positionedAttempt(id: string, token: string, count: number, reviewed?: ImageJob) {
 			const save = positionedAttempt(directory, id, token, count);
 			return {
 				signal: save.signal,
@@ -328,6 +330,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 					const { header, members } = await save.finish();
 					await syncDirectory(directory);
 					return locked<Publication>(async (tx) => {
+						if (reviewed && !(await currentDelivery(tx, reviewed, token))) return "fenced";
 						if (!(await items.fence(tx, id, token))) return "fenced";
 						const previous = await items.galleryWithPosition(tx, id);
 						if (

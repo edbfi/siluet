@@ -24,11 +24,12 @@ export function originalDelivery(
 	preview: object,
 	expected: string,
 	requirement: string,
-	outputs = 1,
+	count: number | { maximum: number } = 1,
 ) {
+	const outputs = typeof count === "number" ? count : count.maximum;
 	const file = capture.bytes / MiB;
 	const notice = [
-		`Expect ${outputs === 1 ? "one" : outputs} ${expected}. Poyo.ai may charge even if Save fails.`,
+		`Expect ${typeof count === "object" ? "up to " : ""}${outputs === 1 ? "one" : outputs} ${expected}. Poyo.ai may charge even if Save fails.`,
 		`Allow up to ${file} MiB ${outputs === 1 ? "for the original" : `per file (${outputs * file} MiB for all originals)`} and another ${file} MiB for each local export. Keep an additional ${freeBytes / MiB} MiB free.`,
 		`Preview requires a verified ${requirement}. You can export the saved original from Jobs even if the preview is unavailable.`,
 	].join(" ");

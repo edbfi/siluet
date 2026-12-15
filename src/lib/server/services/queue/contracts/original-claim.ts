@@ -2,10 +2,18 @@ import { timingSafeEqual } from "node:crypto";
 import { type ImageJob, isVideoJob } from "../../../db/image-job-store";
 import type { CaptureBudget } from "../../gallery/capture";
 import { contractSetSave } from "../contract";
+import { contractPositionedSave } from "../positioned-contract";
 import { reviewIdV4, type reviewSigner } from "../review-signature";
 import { compatibleH3, matchesH3Review, qualifiedH3 } from "./h3-delivery";
 import { compatibleKlingImages, qualifiedKlingImages } from "./kling-images-delivery";
-import { hasSetBinding, originalSetPrefix } from "./original-set-binding";
+import { qualifiedLayers } from "./layer-delivery";
+import { qualifiedBudget } from "./original-delivery";
+import {
+	hasLayerBinding,
+	hasSetBinding,
+	originalLayerPrefix,
+	originalSetPrefix,
+} from "./original-set-binding";
 import { compatibleSeedream, qualifiedSeedream } from "./seedream-delivery";
 
 export function originalClaim(
@@ -14,7 +22,12 @@ export function originalClaim(
 	revision: number,
 	binding: string,
 	contract: NonNullable<
-		ReturnType<typeof qualifiedSeedream | typeof qualifiedH3 | typeof qualifiedKlingImages>
+		ReturnType<
+			| typeof qualifiedSeedream
+			| typeof qualifiedH3
+			| typeof qualifiedKlingImages
+			| typeof qualifiedLayers
+		>
 	>,
 	taskId?: string,
 ) {
@@ -30,6 +43,8 @@ export function originalClaim(
 const singlePrefix = "original-v1:";
 export const originalBinding = (binding: string) => singlePrefix + binding;
 export const originalSetBinding = (binding: string) => originalSetPrefix + binding;
+
+export const originalLayerBinding = (binding: string) => originalLayerPrefix + binding;
 
 type Claim = ImageJob & { binding?: string };
 
@@ -79,7 +94,8 @@ export async function permitsCapture(
 ) {
 	const { binding, contract } = job;
 	const set = hasSetBinding(job);
-	const prefix = set ? originalSetPrefix : singlePrefix;
+	const layer = hasLayerBinding(job);
+	const prefix = layer ? originalLayerPrefix : set ? originalSetPrefix : singlePrefix;
 	if (
 		!reviewIdV4.test(job.id) ||
 		!contract ||
@@ -93,16 +109,18 @@ export async function permitsCapture(
 		return false;
 	// Reconstruct from the qualified pin, even after a later catalog refresh.
 	const video = isVideoJob(job);
-	const profile = set
-		? compatibleKlingImages(limits) && qualifiedKlingImages(contractSetSave(contract)?.count)
-		: video
-			? compatibleH3(limits) && qualifiedH3()
-			: compatibleSeedream(limits) && qualifiedSeedream();
+	const profile = layer
+		? qualifiedBudget(limits) && qualifiedLayers()
+		: set
+			? compatibleKlingImages(limits) && qualifiedKlingImages(contractSetSave(contract)?.count)
+			: video
+				? compatibleH3(limits) && qualifiedH3()
+				: compatibleSeedream(limits) && qualifiedSeedream();
 	if (!profile) return false;
 	const key = profile.operationKey;
 	if (
 		job.provider !== key.provider ||
-		(set && (job.save_seconds !== null || job.video_terms !== null)) ||
+		((set || layer) && (job.save_seconds !== null || job.video_terms !== null)) ||
 		job.model !== key.model ||
 		job.operation !== key.operation ||
 		(video && !matchesH3Review(job.save_seconds, job.video_terms, profile.delivery.notice))
@@ -113,4 +131,12 @@ export async function permitsCapture(
 	);
 	const stored = Buffer.from(contract);
 	return stored.length === expected.length && timingSafeEqual(stored, expected);
+}
+
+// Reading a versioned legacy profile is separate from authorizing a sealed one.
+// Never fall back to the legacy reader for a damaged or unrecognized claim.
+export type CapturePermission = (job: ImageJob) => Promise<boolean>;
+export async function permittedLayerSave(job: ImageJob, permits?: CapturePermission) {
+	if (!hasOriginalClaim(job)) return contractPositionedSave(job.contract, job);
+	return hasLayerBinding(job) && (await permits?.(job)) ? qualifiedLayers().save : null;
 }

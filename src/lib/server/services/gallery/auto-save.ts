@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { basename } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { galleryProfile, largeProfile, namedProfile } from "../../../shared/gallery/limits";
@@ -16,6 +17,7 @@ import {
 	isVideoJob,
 	type SaveHold,
 } from "../../db/image-job-store";
+import { deliveryIdentity } from "../../db/job-delivery";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
@@ -24,8 +26,9 @@ import type { ResultDelivery, SaveRead } from "../jobs/tracking";
 import { diskFull } from "../media-staging/disk-space";
 import { contractC2Colour } from "../queue/c2-contract";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
-import { hasOriginalClaim } from "../queue/contracts/original-claim";
-import { hasSetBinding } from "../queue/contracts/original-set-binding";
+import { qualifiedLayers } from "../queue/contracts/layer-delivery";
+import { hasOriginalClaim, permittedLayerSave } from "../queue/contracts/original-claim";
+import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import { reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
@@ -309,7 +312,11 @@ export function createAutoSave(
 		const marked = hasOriginalClaim(job);
 		const target = marked ? job : id;
 		const taken = deliveries.get(id);
-		let delivery = taken;
+		// A completion may wait for a staging slot or a retry after the task changed.
+		const belongs = (delivery: ResultDelivery) =>
+			!("layers" in delivery) ||
+			(delivery.owner ? isDeepStrictEqual(delivery.owner, deliveryIdentity(job)) : !marked);
+		let delivery = taken && belongs(taken) ? taken : undefined;
 		// The link a try deferred under this claim keeps for the next one.
 		let keep: ResultDelivery | undefined;
 		let contract: SetSave | null = null;
@@ -319,12 +326,16 @@ export function createAutoSave(
 			shutdown.signal.throwIfAborted();
 			// Select the guarded delivery shape only after authenticating its claim.
 			contract = marked ? null : setContract(job);
-			const positioned = marked ? null : contractPositionedSave(job.contract, job);
-			if (!marked && job.operation === layerOperation && !positioned)
-				throw new UnsupportedGalleryImage();
+			const layer = job.operation === layerOperation || hasLayerBinding(job);
+			const positioned = layer ? await permittedLayerSave(job, captures?.permits) : null;
 			// Remove can finish while Download again is still waiting for its status read.
 			if (positioned) {
-				positionedSave = storage.positionedAttempt(id, token, positioned.count);
+				positionedSave = storage.positionedAttempt(
+					id,
+					token,
+					positioned.count,
+					marked ? job : undefined,
+				);
 				positionedAttempts.set(id, positionedSave);
 			}
 			const stop = captures && !positioned ? new AbortController() : undefined;
@@ -337,10 +348,12 @@ export function createAutoSave(
 				const finished = contract && (await sets.expire(id, token));
 				if (finished?.kind === "published")
 					await settlePublication(id, token, finished.publication);
-				else await settling(saves.expire(id, token, now()));
+				else await settling(saves.expire(target, token, now()));
 				return true;
 			}
-			if (marked) {
+			// Expiry can settle without a key. An unsupported hold requires a current credential.
+			if (layer && !positioned) throw new UnsupportedGalleryImage();
+			if (marked && !positioned) {
 				if (!(await captures?.permits(job))) throw new UnsupportedGalleryImage();
 				signal.throwIfAborted();
 				if (hasSetBinding(job)) contract = setContract(job);
@@ -348,8 +361,8 @@ export function createAutoSave(
 			if (!delivery) {
 				const read = await readForSave(id, token);
 				signal.throwIfAborted();
-				if (hasSetBinding(job) && expired(job)) {
-					await settling(saves.expire(id, token, now()));
+				if ((hasSetBinding(job) || hasLayerBinding(job)) && expired(job)) {
+					await settling(saves.expire(target, token, now()));
 					return true;
 				}
 				if (
@@ -372,13 +385,22 @@ export function createAutoSave(
 				if (read.kind === "cooldown")
 					await settling(saves.defer(target, token, read.until, job.save_tries));
 				else if (read.kind === "paused") await settling(saves.release(id, token));
-				else if (read.kind === "expired") await settling(saves.expire(id, token, now()));
+				else if (read.kind === "expired") await settling(saves.expire(target, token, now()));
 				else if (read.kind === "failed") await settling(saves.hold(target, token, "failed", now()));
 				if (read.kind !== "delivered") return true;
+				if (!belongs(read.delivery)) {
+					// A shared read for another task cannot settle this one. An unbound
+					// result from our own recovery read supplies no usable link (D9).
+					if ("layers" in read.delivery && read.delivery.owner)
+						await settling(saves.release(id, token));
+					else await settling(saves.hold(target, token, "failed", now()));
+					return true;
+				}
 				delivery = read.delivery;
 			}
 			// A Refresh handoff or a retained retry may predate this claim.
-			if (!matchesTask(job, delivery)) throw new UnsupportedGalleryImage();
+			if (!("layers" in delivery) && !matchesTask(job, delivery))
+				throw new UnsupportedGalleryImage();
 			if (contract) {
 				if (!("set" in delivery)) throw new UnsupportedGalleryImage();
 				const tries = job.save_tries + 1;
@@ -408,7 +430,7 @@ export function createAutoSave(
 					() => latest !== null && latest <= now(),
 				);
 				if (result.kind === "published") await settlePublication(id, token, result.publication);
-				else if (result.kind === "expired") await settling(saves.expire(id, token, now()));
+				else if (result.kind === "expired") await settling(saves.expire(target, token, now()));
 				else if (result.kind === "failed")
 					await settling(saves.hold(id, token, "failed", now(), tries, result.outcome));
 				else if ((await saves.defer(id, token, now() + backoff[tries - 1], tries)) === "done")
@@ -424,6 +446,7 @@ export function createAutoSave(
 					token,
 					await savePositioned(positionedSave, positioned, layers, {
 						capture: captureLimits && {
+							reviewed: marked ? job : undefined,
 							installation,
 							limits: captureLimits,
 							id,
@@ -438,7 +461,7 @@ export function createAutoSave(
 						transferImage,
 						transport,
 						verification,
-						expired: () => expired(job),
+						expired: (deadline) => (deadline != null && deadline <= now()) || expired(job),
 					}),
 				);
 			} else if (captures) {
@@ -500,7 +523,7 @@ export function createAutoSave(
 				error instanceof DeliveryStopped ||
 				stoppedAfterFailure
 			)
-				await settling(saves.expire(id, token, now()));
+				await settling(saves.expire(target, token, now()));
 			else {
 				const hold = refusal(error);
 				const tries = job.save_tries + 1;
@@ -714,22 +737,21 @@ export function createAutoSave(
 				hasSetBinding(job)
 			)
 				continue;
-			// A sealed single must reach its own validator even if the contract now claims a set.
-			if (!hasOriginalClaim(job)) {
-				const positioned = contractPositionedSave(job.contract, job);
-				if (positioned) {
-					start(
-						job,
-						classifyLayer(installation, positioned, row, {
-							signal: shutdown.signal,
-							verification,
-						}).then(() => true),
-					);
-					return;
-				}
-				if (job.operation === layerOperation || isKlingSet(job) || contractSetSave(job.contract))
-					continue;
+			if (job.operation === layerOperation || hasLayerBinding(job)) {
+				const positioned = await permittedLayerSave(job, captures.permits);
+				const reviewed = hasOriginalClaim(job) ? job : undefined;
+				if (!positioned && !reviewed) continue;
+				start(
+					job,
+					classifyLayer(installation, positioned, row, {
+						signal: shutdown.signal,
+						verification,
+						reviewed,
+					}).then(() => true),
+				);
+				return;
 			}
+			if (!hasOriginalClaim(job) && (isKlingSet(job) || contractSetSave(job.contract))) continue;
 			if (row.position !== 1 || job.save_due !== null || job.save_hold) continue;
 			start(job, captures.finish(job, row));
 			break;
@@ -828,7 +850,7 @@ export function createAutoSave(
 			else await saves.cancelMissing(job.id, job.retry_revision);
 		}
 		const charges = await staging.queued([...staged.keys()]);
-		const refresh = () => now() >= nextEligibility;
+
 		const canSchedule = (job: ImageJob) => {
 			if (active.has(job.id) || cleaning.has(job.id) || !canRead(job)) return false;
 			const video = isVideoJob(job);
@@ -857,7 +879,12 @@ export function createAutoSave(
 				: 1 + prior.filter((row) => row.position < count).length;
 			const captureBytes = captureLimits && captureLimits.bytes * slots;
 			let bytes: number;
-			if (positioned) {
+			if (hasLayerBinding(job)) {
+				// All originals may coexist with the complete Gallery copy.
+				const { save, delivery } = qualifiedLayers();
+				bytes =
+					save.count * (delivery.capture.bytes + save.limits.bytes) + save.limits.metadataBytes;
+			} else if (positioned) {
 				// Each layer becomes a staged copy only after its candidate retires.
 				// Larger candidates can coexist with earlier copies during verification.
 				const { bytes: layer, metadataBytes } = positioned.limits;
@@ -889,7 +916,8 @@ export function createAutoSave(
 						return true;
 					},
 					revision,
-					refresh,
+					refresh: (current) =>
+						now() >= nextEligibility || hasLayerBinding(job) !== hasLayerBinding(current),
 				})
 				.catch((error) => {
 					releaseWriter(token);
@@ -1030,7 +1058,10 @@ export function createAutoSave(
 		async linksExpired(id: string) {
 			const job = await jobs.get(id);
 			const end =
-				job && (contractSetSave(job.contract) || contractPositionedSave(job.contract, job))
+				job &&
+				(contractSetSave(job.contract) ||
+					hasLayerBinding(job) ||
+					contractPositionedSave(job.contract, job))
 					? linksExpireAt(job)
 					: null;
 			return end !== null && end <= now();

@@ -1,5 +1,6 @@
 import { standardProfile } from "../../../shared/gallery/limits";
-import type { Classification, LayerReport } from "../../db/gallery-original";
+import { type Classification, currentDelivery, type LayerReport } from "../../db/gallery-original";
+import type { ImageJob } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { setCaptureStore } from "../../db/set-capture";
 import type { PositionedEntry } from "../../providers/image-job";
@@ -8,7 +9,7 @@ import { type CaptureBudget, captureOriginal } from "./capture";
 import { DeliveryPolicyError, type Transport } from "./download";
 import { checkMember, fileIdentity } from "./file-integrity";
 import { imageRefusal } from "./image-refusal";
-import { originalStorage } from "./original-storage";
+import { deliveryRevision, originalStorage } from "./original-storage";
 import type { createSlots } from "./slots";
 import {
 	DamagedGalleryImage,
@@ -53,6 +54,7 @@ export function checkReported(report: LayerReport, image: { width: number; heigh
 }
 
 export type LayerCapture = {
+	reviewed?: ImageJob;
 	installation: RuntimeInstallation;
 	limits: CaptureBudget;
 	id: string;
@@ -69,12 +71,19 @@ export async function captureLayers(
 		signal,
 		transport,
 		expired,
-	}: { signal: AbortSignal; transport: Transport; expired: () => boolean },
+	}: { signal: AbortSignal; transport: Transport; expired: (deadline?: number | null) => boolean },
 ) {
-	const { installation, limits, id, token } = capture;
+	const { installation, limits, id, token, reviewed } = capture;
 	const originals = originalStorage(installation);
 	const queue = setCaptureStore(installation);
 	const previous = new Map((await originals.list(id)).map((row) => [row.position, row.revision]));
+	// A recovery read, DNS lookup or redirect can outlast the original link.
+	const stopped = reviewed
+		? async () => {
+				const current = await installation.use((db) => currentDelivery(db, reviewed, token));
+				return !current || expired(current.deadline);
+			}
+		: undefined;
 	for (const entry of entries) {
 		const { index, url } = entry;
 		if (!(await queue.authorized(id, token, limits.bytes))) return null;
@@ -87,6 +96,7 @@ export async function captureLayers(
 			transport,
 			signal,
 			limits,
+			stopped,
 		).catch((error) => {
 			if (error instanceof DeliveryPolicyError) throw new UnsupportedGalleryImage();
 			throw error;
@@ -94,6 +104,7 @@ export async function captureLayers(
 		const result = await originals.publish(
 			{
 				jobId: id,
+				reviewed,
 				attempt: token,
 				position,
 				kind: "image",
@@ -123,6 +134,7 @@ async function checkLayer(
 	contract: PositionedSave,
 	row: Original,
 	signal: AbortSignal,
+	beforeDecode: () => Promise<void>,
 ): Promise<Checked & { signature?: string | null }> {
 	if (row.size > standardProfile.bytes) return { classification: "unsupported", reason: "size" };
 	Bun.gc(true);
@@ -130,6 +142,7 @@ async function checkLayer(
 	if (!checked?.bytes) return { classification: "damaged", reason: "decode", signature: null };
 	const image = checked.bytes;
 	const signature = fileIdentity(checked.identity);
+	await beforeDecode();
 	try {
 		const layer = row.position > 1;
 		const verified = await verifyPositionedImage(image, layer ? "image/png" : contract.base, layer);
@@ -143,19 +156,39 @@ async function checkLayer(
 /** Only a complete live delivery has placement and private OCR for staging. */
 export async function classifyLayer(
 	installation: RuntimeInstallation,
-	contract: PositionedSave,
+	contract: PositionedSave | null,
 	row: Original,
-	{ signal, verification }: { signal: AbortSignal; verification: ReturnType<typeof createSlots> },
+	{
+		signal,
+		verification,
+		reviewed,
+	}: { signal: AbortSignal; verification: ReturnType<typeof createSlots>; reviewed?: ImageJob },
 	stage?: (file: VerifiedLayer) => Promise<void>,
 ) {
+	const attempt = stage ? row.writing_attempt : undefined;
+	async function checkReview(db: Parameters<typeof currentDelivery>[0]) {
+		if (reviewed && !(await currentDelivery(db, reviewed, attempt)))
+			throw new Error("The layer claim changed during verification.");
+	}
 	// Keep the full-size buffer inside the permit, including the staging write.
 	return verification.run(signal, async () => {
-		const result = await checkLayer(contract, row, signal);
+		const result: Awaited<ReturnType<typeof checkLayer>> =
+			contract &&
+			row.kind === "image" &&
+			row.position <= contract.count &&
+			(!reviewed ||
+				row.revision === deliveryRevision(reviewed, row.writing_attempt, row.position, row.digest))
+				? await checkLayer(contract, row, signal, async () => {
+						if (reviewed) await installation.use(checkReview);
+						signal.throwIfAborted();
+					})
+				: { classification: "unsupported", reason: "profile" };
 		signal.throwIfAborted();
 		const current = await originalStorage(installation).classify(
 			row.revision,
 			result,
-			async (_tx, _retained, signature) => {
+			async (tx, _retained, signature) => {
+				await checkReview(tx);
 				signal.throwIfAborted();
 				// Retry locally if the file changed or reappeared after the verification read.
 				if (result.signature !== undefined && result.signature !== signature)

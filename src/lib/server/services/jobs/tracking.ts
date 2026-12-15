@@ -16,6 +16,7 @@ import {
 	skipImageSend,
 } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
+import { deliveryIdentity } from "../../db/job-delivery";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { cycleAt } from "../../db/status-cycle";
@@ -48,7 +49,10 @@ export type { JobSummary } from "./summary";
 
 /** A set's delivered entries by position (multi-output image sets spec). */
 export type SetDelivery = { set: readonly SetEntry[]; taskId?: string };
-export type PositionedDelivery = { layers: readonly PositionedEntry[] };
+export type PositionedDelivery = {
+	layers: readonly PositionedEntry[];
+	owner?: ReturnType<typeof deliveryIdentity>;
+};
 export type ResultDelivery =
 	(VideoDelivery & { taskId?: string; expiresAt?: number }) | SetDelivery | PositionedDelivery;
 
@@ -203,10 +207,13 @@ export function createJobTracking(
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
 		const current = reviewed ? await store.currentRead(reserved, token) : reserved;
+		const guardedImage = reviewed && !isVideoJob(reserved);
+		// Expired links stop Save. Refresh and polling still record status and billing.
+		const at = now();
 		if (
 			!current ||
 			(save?.attempt !== undefined && current.save_attempt !== save.attempt) ||
-			(save && saveExpired(reserved, now()))
+			(save && (saveExpired(reserved, at) || saveExpired(current, at)))
 		) {
 			await store.releaseUnread(id, token, job.next_read_at ?? reservedAt);
 			return null;
@@ -271,8 +278,8 @@ export function createJobTracking(
 			return null;
 		}
 		const { job: saved, armed, pending, resumed, stoppedSet } = recorded;
-		const delivery = positionedLayers
-			? { layers: positionedLayers }
+		const result = positionedLayers
+			? { layers: positionedLayers, owner: deliveryIdentity(saved) }
 			: resultSet
 				? { set: resultSet, ...(reviewed && saved.task_id && { taskId: saved.task_id }) }
 				: resultUrl
@@ -284,6 +291,8 @@ export function createJobTracking(
 								saved.expires_at !== null && { expiresAt: saved.expires_at }),
 						}
 					: null;
+		// A shorter deadline may have won the race with this response.
+		const delivery = guardedImage && saveExpired(saved, now()) ? null : result;
 		// A stopped set loses its timer. Wake local verification without a provider link.
 		if (stoppedSet) handOff(id, null);
 		else if (!save && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
