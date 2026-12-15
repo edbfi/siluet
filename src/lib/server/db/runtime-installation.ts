@@ -14,7 +14,17 @@ type Entry = {
 	exportCleanup?: { path: string; release: () => void };
 	pendingDisk: bigint;
 	/** Image Save attempts reserving physical space directly, including sets and layers. */
-	captureWriters?: Set<string>;
+	readonly captureWriters: Set<string>;
+	/** Only the all-capture fixture has no legacy video writer. */
+	captureOnly?: boolean;
+	exportWriters?: {
+		reserveImage(attempt: string, bytes: number): void;
+		releaseImage(attempt: string): void;
+		checkVideo(): void;
+	};
+	/** A blocked Save gets the next capacity change and a turn before the next export. */
+	onDiskRelease?: () => void;
+	saveRecheck?: Promise<void>;
 	sourceReceive?: symbol;
 };
 
@@ -70,6 +80,7 @@ export async function openRuntimeInstallation(
 		sourceReceives: new Set(),
 		sourceSweeps: [],
 		pendingDisk: 0n,
+		captureWriters: new Set(),
 	};
 	active.set(identity, entry);
 	try {

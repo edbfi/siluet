@@ -186,6 +186,7 @@ export function saveIntentStore({ use }: Installation) {
 				limit,
 				clock,
 				canSchedule,
+				reserveWriter,
 				revision,
 				refresh,
 			}: {
@@ -193,6 +194,7 @@ export function saveIntentStore({ use }: Installation) {
 				limit: number;
 				clock: () => number;
 				canSchedule: (job: ImageJob) => boolean;
+				reserveWriter?: () => boolean;
 				revision?: string;
 				refresh?: () => boolean;
 			},
@@ -215,7 +217,7 @@ export function saveIntentStore({ use }: Installation) {
 							WHERE s.position<(SELECT position FROM gallery_staging WHERE job_id=${id})
 								AND s.attempt IS NULL AND (${automaticStaged(now)} OR ${queuedMissing(now)})`);
 						if (refresh?.() || earlier.some(canSchedule)) return "refresh" as const;
-						if (!room) return "capacity" as const;
+						if (!room || (reserveWriter && !reserveWriter())) return "capacity" as const;
 						const claimed = await tx.get<ImageJob>(sql`UPDATE image_job
 							SET save_attempt=${token}, save_claimed_at=${now} WHERE id=${id} RETURNING *`);
 						await chargeStagedSave(tx, id, token, bytes);

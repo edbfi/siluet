@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as disk from "node:fs";
 import * as fs from "node:fs/promises";
 import { readFile, rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
@@ -10,7 +11,9 @@ import { galleryStagingStore } from "../../db/gallery-staging";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
+import { freeSpaceFloor } from "../media-staging/disk-space";
 import { imageJobContract } from "../queue/contract";
+import { videoByteLimit } from "../video-media/limits";
 import * as video from "../video-media/verify-video";
 import { createAutoSave } from "./auto-save";
 import { createGallery } from "./gallery";
@@ -98,7 +101,23 @@ const charges = () => galleryStagingStore(installation).charged();
 test("a private replacement waiting for verification keeps its staging charge across restart", async () => {
 	await damagedSingles();
 	for (const restarted of [false, true]) {
-		if (restarted) await restart();
+		if (restarted) {
+			await restart();
+			// Before Save starts, only the copy and legacy video need new space.
+			const prior = await originalStorage(installation).get("a", 1);
+			if (!prior) throw new Error("Missing primary");
+			using _space = spyOn(disk, "statfsSync").mockReturnValue({
+				...disk.statfsSync(installation.directory, { bigint: true }),
+				bsize: 1n,
+				bavail: freeSpaceFloor + BigInt(videoByteLimit + prior.size),
+			});
+			const exported = await createGallery(installation).exportOriginal(
+				"a",
+				new AbortController().signal,
+				{ position: 1, revision: prior.revision },
+			);
+			expect(await readFile(exported?.path ?? "")).toEqual(broken);
+		}
 		const verification = createSlots(1);
 		const release = await verification.take(new AbortController().signal);
 		try {

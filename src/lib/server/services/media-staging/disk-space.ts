@@ -71,6 +71,7 @@ export function reserveDisk(
 		if (closed) return;
 		closed = true;
 		entry.pendingDisk -= BigInt(reserved - written);
+		if (reserved > written) entry.onDiskRelease?.();
 	}
 	grow(initial);
 	return {

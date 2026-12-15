@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as disk from "node:fs";
 import * as fs from "node:fs/promises";
 import { readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -39,12 +40,15 @@ import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { originalStorage } from "../gallery/original-storage";
+import { pausedExport } from "../gallery/paused-export.fixture";
 import { createSlots } from "../gallery/slots";
 import { galleryStorage } from "../gallery/storage";
 import * as tracking from "../jobs/tracking";
 import { createJobTracking } from "../jobs/tracking";
+import { freeSpaceFloor, reserveDisk } from "../media-staging/disk-space";
 import { initializeOwner, type StudioRuntime } from "../owner/runtime";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import { videoByteLimit } from "../video-media/limits";
 import { parseDerivedRequest } from "./derived";
 import { positionedContract } from "./positioned-contract";
 import { createSubmissionQueue } from "./submission";
@@ -1059,6 +1063,18 @@ test.each(["success", "retry", "rejected", "unpaired"] as const)(
 	},
 );
 
+async function waitingLayers() {
+	const waiting = crypto.randomUUID();
+	const contract = JSON.stringify(positionedContract(2, "image/png", false));
+	await installation.use((db) =>
+		db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,
+		model,operation,created_at,save_due,contract,task_id,expires_at) VALUES
+		(${waiting},'fixture','poyo',1,'{}','completed',${poyoLayerKey.model},${poyoLayerKey.operation},
+		${now},${now},${contract},${taskId},${now + 50_000})`),
+	);
+	return waiting;
+}
+
 test("a failed layer unlink keeps the full reservation through restart until verified cleanup", async () => {
 	const reserve = (count: number) => count * standardProfile.bytes + layerMetadataBytes;
 	const full = reserve(15);
@@ -1091,14 +1107,7 @@ test("a failed layer unlink keeps the full reservation through restart until ver
 	const charge = () => galleryStagingStore(installation).charged();
 	expect(await charge()).toMatchObject([{ job_id: failed, bytes: full }]);
 	expect(await layerFiles()).toHaveLength(1);
-	const waiting = crypto.randomUUID();
-	const contract = JSON.stringify(positionedContract(2, "image/png", false));
-	await installation.use((db) =>
-		db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,
-		model,operation,created_at,save_due,contract,task_id,expires_at) VALUES
-		(${waiting},'fixture','poyo',1,'{}','completed',${poyoLayerKey.model},${poyoLayerKey.operation},
-		${now},${now},${contract},${taskId},${now + 50_000})`),
-	);
+	const waiting = await waitingLayers();
 	await restart();
 	await active.saves.idle();
 	expect(await job(waiting)).toMatchObject({ save_tries: 0, save_attempt: null });
@@ -1631,3 +1640,43 @@ test.each(["restart", "Remove"])(
 		}
 	},
 );
+
+test("late legacy layers wait for the last metadata byte and stay charged through sidecar publication", async () => {
+	const { id } = await queue();
+	await refresh(id);
+	const entry = runtimeInstallation.runtimeEntry(installation);
+	const copy = BigInt(videoByteLimit + bytes[0].length);
+	const full = BigInt(2 * standardProfile.bytes + layerMetadataBytes);
+	using _space = spyOn(disk, "statfsSync").mockReturnValue({
+		...disk.statfsSync(directory, { bigint: true }),
+		bsize: 1n,
+		bavail: freeSpaceFloor + copy + full,
+	});
+	using lastByte = reserveDisk(installation, directory, 1);
+	await pausedExport(
+		() => active.gallery.exportOriginal(id, new AbortController().signal, 1),
+		async () => {
+			const waiting = await waitingLayers();
+			now += 8_000;
+			active.saves.recheck();
+			await active.saves.idle();
+			expect(await job(waiting)).toMatchObject({ save_attempt: null, save_tries: 0 });
+			expect(transfers).toEqual([0, 1]);
+			expect(entry.pendingDisk).toBe(copy + 1n);
+			const observed: bigint[] = [];
+			const openFile = fs.open;
+			using _writes = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+				if (args[0] === "wx" && basename(String(path)).startsWith("gallery-layer-"))
+					observed.push(entry.pendingDisk);
+				return openFile(path, ...args);
+			});
+			lastByte.release();
+			await active.saves.idle();
+			expect(observed).toEqual([copy + full, copy + full, copy + full]);
+			expect(await active.gallery.get(waiting)).toMatchObject({ available: true, layerCount: 1 });
+			expect(entry.pendingDisk).toBe(copy);
+		},
+	);
+	expect(posts).toHaveLength(1);
+	expect(entry.pendingDisk).toBe(0n);
+});
