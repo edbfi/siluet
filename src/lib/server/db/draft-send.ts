@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { authenticSeedreamClaim } from "../services/queue/contracts/seedream-claim";
+import { authenticSeedreamClaim } from "../services/queue/contracts/single-claim";
 import { isProductionSeedream } from "../services/queue/review-signature";
 import { releaseDraftMember } from "./draft-batch";
 import { startDraftHandoff } from "./draft-copy";

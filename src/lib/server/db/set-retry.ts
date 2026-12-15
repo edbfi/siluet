@@ -10,9 +10,9 @@ export const linksEnd = sql`COALESCE(image_job.expires_at, CASE WHEN image_job.p
 	THEN COALESCE(image_job.submission_recorded_at,image_job.created_at)+${poyoResultWindowMs} END)`;
 export const liveLinks = (now: number) => sql`(${linksEnd} IS NULL OR ${linksEnd}>${now})`;
 
-// Match the reserved UUIDv8 namespace in hasOriginalClaim, including the RFC 9562 variant.
+// Match the reserved UUIDv5 and UUIDv8 namespaces in hasOriginalClaim, including the RFC 9562 variant.
 const hex = "[0-9a-f]";
-const reservedId = `${hex.repeat(8)}-${hex.repeat(4)}-8${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
+const reservedId = `${hex.repeat(8)}-${hex.repeat(4)}-[58]${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
 
 export const productionId = sql`(image_job.id GLOB ${reservedId} AND instr(image_job.id,char(0))=0)`;
 
@@ -33,12 +33,12 @@ export const originalSet = sql`(NOT ${productionId} AND image_job.binding GLOB $
 // numbers in arithmetic or compare text as later than every timestamp.
 const from = sql`COALESCE(image_job.submission_recorded_at,image_job.created_at)`;
 const retention = sql`(${from}+${poyoResultWindowMs})`;
-const seedreamEnd = sql`CASE WHEN typeof(${from})='integer'
+const originalEnd = sql`CASE WHEN typeof(${from})='integer'
 	AND ${retention} BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}
 	AND (image_job.expires_at IS NULL OR (typeof(image_job.expires_at)='integer'
 	AND image_job.expires_at BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}))
 	THEN MIN(${retention},COALESCE(image_job.expires_at,${retention})) ELSE 0 END`;
-export const resultEnd = sql`(CASE WHEN ${productionId} THEN ${seedreamEnd} ELSE image_job.expires_at END)`;
+export const resultEnd = sql`(CASE WHEN ${productionId} THEN ${originalEnd} ELSE image_job.expires_at END)`;
 
 // Keep in step with saveExpiresAt, including already claimed sets with NULL expires_at.
 const originalLayer = sql`(NOT ${productionId} AND image_job.binding GLOB ${`${originalLayerPrefix}*`})`;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readPoyoStatus } from "./status";
 import { createPoyoVideo } from "./video";
 
 // Fresh fixtures from the H3 Max, status and error-code pages:
@@ -311,3 +312,35 @@ test("a file_format_error on a body with frames is a media rejection; a text bod
 		}),
 	).toEqual({ kind: "rejected", reason: "validation" });
 });
+
+test.each(["running", "failed", "finished"])(
+	"conflicting H3 file identity pauses a %s task before recording billing",
+	async (status) => {
+		const task_id = "task",
+			model = "h3-max";
+		const file = { file_type: "video", file_url: "https://cdn.example.net/clip" };
+		for (const field of ["task_id", "model", "model_id"])
+			for (const level of ["root", "data", "file"]) {
+				const conflict = { [field]: "other" };
+				const response = {
+					code: 200,
+					...(level === "root" && conflict),
+					data: {
+						status,
+						task_id,
+						model,
+						credits_amount: 20,
+						...(level === "data" && conflict),
+						files: [file, { ...file, ...(level === "file" && conflict) }],
+					},
+				};
+				const result = await readPoyoStatus(
+					async () => Response.json(response),
+					"fixture",
+					task_id,
+					{ kind: "h3-original", model },
+				);
+				expect(result).toEqual({ kind: "paused", reason: "unknown-status", retryAfter: null });
+			}
+	},
+);

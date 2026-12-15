@@ -20,10 +20,11 @@ export function submitVideo(
 	adapters: JobAdapters,
 	key: string,
 	target: VideoTarget,
+	issuer?: "h3-max-production-v1",
 ): Promise<Submission> {
 	switch (target.provider) {
 		case "poyo":
-			return adapters.poyo.video.submit(key, target.body, target.referenceKey);
+			return adapters.poyo.video.submit(key, target.body, target.referenceKey, issuer);
 		case "toapis":
 			return adapters.toapis.video.submit(
 				key,

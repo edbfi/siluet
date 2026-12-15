@@ -1,9 +1,9 @@
 import { type SQL, sql, TransactionRollbackError } from "drizzle-orm";
 import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
-import { seedreamCapture } from "../services/queue/contracts/seedream-delivery";
-import { isProductionSeedream } from "../services/queue/review-signature";
-import { currentSeedream, pendingOriginalRemovals, queueSinglePreview } from "./gallery-original";
+import { capture } from "../services/queue/contracts/original-delivery";
+import { isProductionOriginal } from "../services/queue/review-signature";
+import { currentOriginal, pendingOriginalRemovals, queueSinglePreview } from "./gallery-original";
 import {
 	cancelMissingRetry,
 	chargeStagedSave,
@@ -52,6 +52,11 @@ const waiting = sql`image_job.state='completed' AND image_job.save_due IS NOT NU
 		SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND classification='pending' AND available=1))`;
 const claimable = (now: number) => sql`${waiting} AND image_job.save_due<=${now}`;
 const watchExpiry = sql`(NOT ${videoJobSql} OR ${originalClaimSql})`;
+
+// A cached URL can expire before a deferred transfer is eligible. Keep
+// this timer after a restart loses the in-memory handoff.
+const linkCutoff = sql`(CASE WHEN ${productionId} AND json_type(save_outcome,'$.retryUntil')='integer'
+	THEN json_extract(save_outcome,'$.retryUntil') END)`;
 
 const automaticStaged = (now: number) =>
 	sql`${claimable(now)} AND NOT ${expired(now)}
@@ -114,10 +119,10 @@ export async function finishSingleCapture(
 	// A refused replacement can also leave a damaged primary behind.
 	const blocked =
 		damaged &&
-		isProductionSeedream(job.id) &&
+		isProductionOriginal(job.id) &&
 		(!Number.isSafeInteger(outcome?.retryUntil) ||
 			outcome.retryUntil <= now ||
-			!(await currentSeedream(tx, job)));
+			!(await currentOriginal(tx, job)));
 	const tries = damaged && !local ? Math.min(saveTryLimit, job.save_tries + 1) : 0;
 	const later = !blocked && tries && tries < saveTryLimit ? now + backoff[tries - 1] : null;
 	const row = await tx.get<{
@@ -163,12 +168,32 @@ export function saveIntentStore({ use }: Installation) {
 		return (row ? "done" : "fenced") satisfies SaveOutcome;
 	}
 	return {
+		/** A pause can release the claim before its writer stops. Keep the link
+		 * only for the same pending intent, even if Refresh already resumed it.
+		 * A recovery read can set the first cutoff after the claim. Retry
+		 * starts another phase even if Refresh already set its cutoff. */
+		interrupted(job: ImageJob, token: string) {
+			return use((db) =>
+				db.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
+				AND ${waiting} AND ${currentCredential} AND phase_changed_at IS ${job.phase_changed_at}
+				AND ${linkCutoff} IS NOT NULL
+				AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND attempt=${token})`),
+			);
+		},
 		/** The same Save may still be in backoff or waiting for a slot. Losing
 		 * its URL must never turn it into a recovery read. */
-		async staleLink(id: string, task: string, now: number) {
+		async staleLink(id: string, task: string, now: number, observed?: ImageJob) {
+			if (!isProductionOriginal(id)) return;
 			return use((db) =>
-				db.run(sql`UPDATE image_job SET save_due=NULL,save_hold='failed',phase_changed_at=${now}
-					WHERE id=${id} AND task_id=${task} AND ${waiting} AND NOT ${expired(now)}`),
+				db.transaction(
+					async (tx) => {
+						const hold = (await currentOriginal(tx, id)) ? "failed" : "unsupported";
+						await tx.run(sql`UPDATE image_job SET save_due=NULL,save_hold=${hold},phase_changed_at=${now}
+							WHERE id=${id} AND task_id=${task} AND ${waiting} AND NOT ${expired(now)}
+							${observed ? sql`AND ${sameDelivery(observed)} AND save_outcome IS ${observed.save_outcome}` : sql.empty()}`);
+					},
+					{ behavior: "immediate" },
+				),
 			);
 		},
 		/** Due, unclaimed intents and expired waiters, oldest first. */
@@ -176,7 +201,7 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.all<ImageJob>(
 					sql`SELECT * FROM image_job WHERE ${waiting} AND NOT COALESCE((${localSetWork(now)}),0)
-						AND (save_due<=${now} OR (${watchExpiry} AND ${expired(now)})) ORDER BY save_due, created_at, id`,
+						AND (save_due<=${now} OR ${linkCutoff}<=${now} OR (${watchExpiry} AND ${expired(now)})) ORDER BY save_due, created_at, id`,
 				),
 			);
 		},
@@ -185,6 +210,8 @@ export function saveIntentStore({ use }: Installation) {
 			const row = await use((db) =>
 				db.get<{ due: number | null }>(sql`SELECT MIN(due) AS due FROM (
 					SELECT save_due AS due FROM image_job WHERE ${waiting} AND save_due>${now}
+					UNION ALL
+					SELECT ${linkCutoff} AS due FROM image_job WHERE ${waiting} AND ${linkCutoff}>${now}
 					UNION ALL
 					SELECT ${saveEnd} AS due FROM image_job WHERE ${waiting}
 						AND ${watchExpiry} AND ${saveEnd}>${now}
@@ -244,11 +271,10 @@ export function saveIntentStore({ use }: Installation) {
 							return "refresh" as const;
 						if (
 							!canSchedule(job) ||
-							(isProductionSeedream(id) &&
-								(revision !== undefined || bytes !== seedreamCapture.bytes))
+							(isProductionOriginal(id) && (revision !== undefined || bytes !== capture.bytes))
 						)
 							return;
-						if (isProductionSeedream(id) && !(await currentSeedream(tx, job))) {
+						if (isProductionOriginal(id) && !(await currentOriginal(tx, job))) {
 							await tx.run(
 								sql`UPDATE image_job SET save_due=NULL,save_hold='unsupported',phase_changed_at=${now} WHERE id=${id}`,
 							);
@@ -488,7 +514,7 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						if (isProductionSeedream(id) && !(await currentSeedream(tx, id))) return false;
+						if (isProductionOriginal(id) && !(await currentOriginal(tx, id))) return false;
 						if (revision === undefined) return queueSinglePreview(tx, id, now, "retry");
 						const missing = await tx.get<UnavailableFile>(sql`SELECT job_id,mime,saved_at,digest
 							FROM gallery_image WHERE job_id=${id} AND (${previewRevisionSql})=${revision}`);
@@ -519,8 +545,8 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						if (isProductionSeedream(id)) {
-							if (!(await currentSeedream(tx, target))) return false;
+						if (isProductionOriginal(id)) {
+							if (!(await currentOriginal(tx, target))) return false;
 						} else if (
 							typeof target !== "string" &&
 							!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${current}`))
@@ -562,7 +588,7 @@ export function saveIntentStore({ use }: Installation) {
 							WHERE ${eligible} AND ${noGalleryItemSql}
 								AND (save_hold IN ('failed','removed') OR ${!!missing})
 							RETURNING *`);
-						if (armed && !isVideoJob(armed)) {
+						if (armed && (isProductionOriginal(id) || !isVideoJob(armed))) {
 							await cancelMissingRetry(tx, id);
 							await enqueueImageSave(tx, id);
 						}

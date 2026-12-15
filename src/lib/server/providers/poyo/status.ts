@@ -33,8 +33,8 @@ export function poyoAmount(value: unknown) {
 
 /** An ordered set of up to `count` images, saved by position. */
 export type PoyoSetResult = { kind: "ordered-image-set"; count: number };
-type SeedreamOriginal = { kind: "seedream-original"; model: string };
-export type PoyoMedia = "image" | "video" | PoyoSetResult | PoyoLayerResult | SeedreamOriginal;
+type OriginalResult = { kind: "seedream-original" | "h3-original"; model: string };
+export type PoyoMedia = "image" | "video" | PoyoSetResult | PoyoLayerResult | OriginalResult;
 
 // `data.files[]` carries `file_url` and `file_type` in delivery order (task-management/status.md).
 // k ≤ N image entries publish by position; more than N or a non-image entry holds the whole
@@ -117,14 +117,13 @@ function matchesModel(fields: Record<string, unknown>, expected: string) {
 
 // Count the raw files before filtering. The production single cannot select one
 // image from a mixed result. Gallery checks DNS and each redirect at transfer.
-function seedreamUrl(files: unknown, task: string, model: string) {
+function originalUrl(files: unknown, task: string, { kind, model }: OriginalResult) {
 	if (!Array.isArray(files) || files.length !== 1) return null;
 	const [file] = files;
 	if (
 		!isRecord(file) ||
-		file.file_type !== "image" ||
-		("task_id" in file && file.task_id !== task) ||
-		!matchesModel(file, model)
+		file.file_type !== (kind === "h3-original" ? "video" : "image") ||
+		!matchesPoyoIdentity(file, task, model)
 	)
 		return null;
 	const url = imageResultUrl(file.file_url);
@@ -158,6 +157,29 @@ export async function readPoyoStatus(
 			...(status === 429 && { limited: true }),
 		};
 	const code = isRecord(body) ? body.code : null;
+	const single =
+		typeof media === "object" &&
+		(media.kind === "seedream-original" || media.kind === "h3-original")
+			? media
+			: null;
+	const h3 = single?.kind === "h3-original";
+	// Check identity before interpreting status, credits or even an unsupported result.
+	if (h3 && isRecord(body)) {
+		const data = isRecord(body.data) ? body.data : null;
+		const conflict = (value: unknown) =>
+			isRecord(value) && !matchesPoyoIdentity(value, taskId, single.model);
+		if (
+			conflict(body) ||
+			conflict(data) ||
+			(Array.isArray(data?.files) && data.files.some(conflict))
+		)
+			return {
+				kind: "paused",
+				reason: "unknown-status",
+				retryAfter,
+				...((status === 429 || (ok && code === 429)) && { limited: true }),
+			};
+	}
 	if (status === 401 || status === 403 || (ok && (code === 401 || code === 403)))
 		return { kind: "paused", reason: "authorization", retryAfter };
 	if (status === 404 || (ok && code === 404))
@@ -167,7 +189,7 @@ export async function readPoyoStatus(
 	if (!ok || !isRecord(body) || code !== 200 || body.error != null || !isRecord(body.data))
 		return { kind: "temporary", retryAfter };
 	const { data } = body;
-	const single = typeof media === "object" && media.kind === "seedream-original" ? media : null;
+
 	const sealed = single?.model ?? sealedModel;
 	const expectedModel = layers ? poyoLayerModel : (sealed ?? mp4Model);
 	const modelMatches =
@@ -180,13 +202,14 @@ export async function readPoyoStatus(
 	if (!state) return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);
 	const completed = state === "completed";
-	const heldVideo = media === "video" && completed && unsupportedVideo(data.files, mp4Model);
+	const heldVideo =
+		(media === "video" || h3) && completed && unsupportedVideo(data.files, mp4Model);
 	return {
 		kind: "observed",
 		state,
 		failureReason: null,
 		...(heldVideo && { unsupportedVideoResult: true as const }),
-		...((media === "image" || single) &&
+		...((media === "image" || single?.kind === "seedream-original") &&
 			completed &&
 			multipleImages(data.files) && { multipleImageResult: true as const }),
 		billing: credits === null ? null : { status: "reported", credits },
@@ -197,7 +220,7 @@ export async function readPoyoStatus(
 			orderedSet(data.files, media.count)),
 		resultUrl:
 			completed && single
-				? seedreamUrl(data.files, taskId, single.model)
+				? originalUrl(data.files, taskId, single)
 				: completed && !heldVideo && typeof media === "string"
 					? resultUrl(data.files, media)
 					: null,
@@ -228,5 +251,11 @@ export function isPoyoSubmitLimit(status: number, body: unknown) {
 		isPoyoErrorEnvelope(body) &&
 		body.code === 429 &&
 		body.error.type === "rate_limit_error"
+	);
+}
+
+export function matchesPoyoIdentity(fields: Record<string, unknown>, task: string, model: string) {
+	return (
+		(!Object.hasOwn(fields, "task_id") || fields.task_id === task) && matchesModel(fields, model)
 	);
 }

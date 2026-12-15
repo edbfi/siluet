@@ -23,10 +23,10 @@ import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent
 import type { RecordEvent } from "../diagnostics/recorder";
 import {
 	linksExpireAt,
+	originalLinkExpiresAt,
+	originalLinkLifetimeMs,
+	originalRetryUntil,
 	saveExpiresAt,
-	seedreamLinkExpiresAt,
-	seedreamLinkLifetimeMs,
-	seedreamRetryUntil,
 } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
 import { diskFull } from "../media-staging/disk-space";
@@ -35,13 +35,13 @@ import { contractFrameAllowance, contractReader, contractSetSave } from "../queu
 import { qualifiedLayers } from "../queue/contracts/layer-delivery";
 import {
 	hasOriginalClaim,
-	isProductionSeedream,
+	isProductionOriginal,
 	permittedLayerSave,
 } from "../queue/contracts/original-claim";
+import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
-import { seedreamCapture } from "../queue/contracts/seedream-delivery";
 import { contractPositionedSave } from "../queue/positioned-contract";
-import { reviewSigner } from "../queue/review-signature";
+import { isProductionH3, reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import type { C2Colour } from "../video-media/hevc-vui";
@@ -153,7 +153,14 @@ export function createAutoSave(
 	const deliveries = new Map<string, ResultDelivery>();
 	const active = new Map<
 		string,
-		{ video: boolean; token: string; done: Promise<void>; missing: boolean; transfer: boolean }
+		{
+			video: boolean;
+			token: string;
+			done: Promise<void>;
+			missing: boolean;
+			transfer: boolean;
+			superseded?: boolean;
+		}
 	>();
 	const shutdown = new AbortController();
 	const singles = (limits: CaptureBudget) =>
@@ -168,9 +175,9 @@ export function createAutoSave(
 			now,
 			backoff,
 		});
-	const production = singles(seedreamCapture);
+	const production = singles(capture);
 	const trial = captureLimits && singles(captureLimits);
-	const capturesFor = (id: string) => (isProductionSeedream(id) ? production : trial);
+	const capturesFor = (id: string) => (isProductionOriginal(id) ? production : trial);
 	const entry = runtimeEntry(installation);
 	const recovery = captureRecovery(now, settleRetryDelay);
 	const capturedSets =
@@ -271,6 +278,7 @@ export function createAutoSave(
 	}
 
 	async function videoProfile(job: ImageJob) {
+		if (isProductionH3(job.id)) return saveProfile(15);
 		// A malformed stored limit fails before any transfer, not after a download.
 		const c2Colour =
 			job.provider === "poyo" && job.model === "seedance-2.5" && job.operation === "text-to-video"
@@ -331,7 +339,7 @@ export function createAutoSave(
 		const taken = deliveries.get(id);
 		// A completion may wait for a staging slot or a retry after the task changed.
 		const belongs = (delivery: ResultDelivery) =>
-			isProductionSeedream(id) ||
+			isProductionOriginal(id) ||
 			!("layers" in delivery) ||
 			(delivery.owner ? isDeepStrictEqual(delivery.owner, deliveryIdentity(job)) : !marked);
 		let delivery = taken && belongs(taken) ? taken : undefined;
@@ -340,6 +348,11 @@ export function createAutoSave(
 		let contract: SetSave | null = null;
 		let positionedSave: PositionedAttempt | undefined;
 		let signal = shutdown.signal;
+		const interrupted = () =>
+			!signal.aborted &&
+			delivery &&
+			matchesTask(job, delivery) &&
+			saves.interrupted(job, token).catch(nothing);
 		try {
 			shutdown.signal.throwIfAborted();
 			// Select the guarded delivery shape only after authenticating its claim.
@@ -377,7 +390,7 @@ export function createAutoSave(
 				if (hasSetBinding(job)) contract = setContract(job);
 			}
 			if (!delivery) {
-				if (isProductionSeedream(id) && now() >= seedreamRetryUntil(job))
+				if (isProductionOriginal(id) && now() >= originalRetryUntil(job))
 					throw new StaleResultLink();
 				const read = await readForSave(id, token);
 				signal.throwIfAborted();
@@ -528,11 +541,16 @@ export function createAutoSave(
 									job.save_tries,
 									'{"reason":"disk"}',
 								);
-							if (
-								shortage ||
-								!(await deferFailure(target, token, job.save_tries, failedAt, delivery))
-							)
-								deliveries.delete(id);
+							const deferred =
+								!shortage &&
+								(await deferFailure(target, token, job.save_tries, failedAt, delivery));
+							if (deferred) return;
+							// Retry may have received its own handoff while cleanup waited.
+							if (isProductionH3(id)) {
+								if (await interrupted()) return;
+								if (deliveries.get(id) !== delivery) return;
+							}
+							deliveries.delete(id);
 						},
 					},
 				});
@@ -560,12 +578,13 @@ export function createAutoSave(
 					keep = delivery;
 			}
 		} finally {
+			if (!keep && isProductionH3(id) && (await interrupted())) keep = delivery;
 			captureStops.delete(id);
 			positionedAttempts.delete(id);
-			// A saved, held, expired or fenced attempt forgets its signed link, so a fenced one
-			// cannot hand it to Download again. A newer handoff's link stays.
+			// Only the same pending intent keeps its link across a pause or
+			// backoff. Never pass it to Download again or erase a newer handoff.
 			if (deliveries.get(id) === taken) deliveries.delete(id);
-			if (signal.aborted) keep = undefined;
+			if (signal.aborted || active.get(id)?.superseded) keep = undefined;
 			if (keep && !deliveries.has(id)) deliveries.set(id, keep);
 			// Only a set waiting for its next try keeps verified members.
 			if (!keep) await sets.discard(id);
@@ -580,7 +599,7 @@ export function createAutoSave(
 	}
 
 	function matchesTask(job: ImageJob, delivery: ResultDelivery) {
-		if (isProductionSeedream(job.id))
+		if (isProductionOriginal(job.id))
 			return (
 				"jobId" in delivery &&
 				delivery.jobId === job.id &&
@@ -779,11 +798,11 @@ export function createAutoSave(
 				job?.state !== "completed" ||
 				job.save_attempt ||
 				job.save_hold === "removed" ||
-				(hasSetBinding(job) && !isProductionSeedream(job.id))
+				(hasSetBinding(job) && !isProductionOriginal(job.id))
 			)
 				continue;
 			if (
-				!isProductionSeedream(job.id) &&
+				!isProductionOriginal(job.id) &&
 				(job.operation === layerOperation || hasLayerBinding(job))
 			) {
 				const positioned = await permittedLayerSave(job, captures.permits);
@@ -821,8 +840,8 @@ export function createAutoSave(
 			typeof target !== "string" &&
 			delivery &&
 			"jobId" in delivery &&
-			isProductionSeedream(target.id)
-				? seedreamLinkExpiresAt(target, delivery.observedAt)
+			isProductionOriginal(target.id)
+				? originalLinkExpiresAt(target, delivery.observedAt)
 				: undefined;
 		return (
 			(await saves.defer(target, token, failedAt + backoff[tries], tries + 1, cutoff)) === "done"
@@ -873,14 +892,14 @@ export function createAutoSave(
 		// response or a committed file can still finish. Both wake another pass.
 		for (const [id, link] of deliveries) {
 			if (
-				!isProductionSeedream(id) ||
+				!isProductionOriginal(id) ||
 				!("jobId" in link) ||
 				link.jobId !== id ||
 				typeof link.taskId !== "string" ||
 				!Number.isSafeInteger(link.observedAt)
 			)
 				continue;
-			const end = link.observedAt + seedreamLinkLifetimeMs;
+			const end = link.observedAt + originalLinkLifetimeMs;
 			if (end > time) waiting.push(end);
 			else if (!active.has(id) && !recovery.has(id)) {
 				// Refresh may already have stopped Save. Its cached link still expires.
@@ -897,21 +916,34 @@ export function createAutoSave(
 		const staged = new Map<string, { job: ImageJob; revision?: string }>();
 		let nextEligibility = (await saves.nextDue(time)) ?? Infinity;
 		if (shutdown.signal.aborted) return;
-		let videoWaiting = false;
+		// pendingSaves is ordered by due, creation and ID. Merge its ordinary
+		// video head with the first eligible staged video, retaining staging FIFO.
+		let ordinary: ImageJob | undefined;
+		let videoTaken = running(true) >= caps.video;
+		function startOrdinary() {
+			if (!ordinary || videoTaken) return;
+			const job = ordinary;
+			ordinary = undefined;
+			if (reserveLegacyWriter("video")) {
+				videoTaken = true;
+				begin(job);
+			}
+		}
 		for (const job of due) {
 			if (active.has(job.id) || recovery.has(job.id)) continue;
 			if (expired(job, time)) {
 				if (!sets.deferred(job.id) || (job.save_due !== null && job.save_due <= time))
 					begin(job, true);
+			} else if (job.task_id && originalRetryUntil(job) <= time) {
+				await saves.staleLink(job.id, job.task_id, time, job);
+				deliveries.delete(job.id);
 			} else {
 				// Paused and key-less jobs wait for Refresh or stay as they are; nothing polls.
 				if (isReadPaused(job.pause_reason) || !canRead(job)) continue;
 				if (capturesFor(job.id) || !isVideoJob(job)) staged.set(job.id, { job });
-				else if (running(true) >= caps.video) {
-					capped = true;
-				} else if (!videoWaiting && reserveLegacyWriter("video")) begin(job);
 				else {
-					videoWaiting = true;
+					if (videoTaken || ordinary) capped = true;
+					ordinary ??= job;
 					if (job.expires_at !== null) nextEligibility = Math.min(nextEligibility, job.expires_at);
 				}
 			}
@@ -932,7 +964,7 @@ export function createAutoSave(
 			if (active.has(job.id) || cleaning.has(job.id) || !canRead(job)) return false;
 			const video = isVideoJob(job);
 			if (video && !capturesFor(job.id)) return false;
-			if (running(video) < (video ? caps.video : caps.image)) return true;
+			if (video ? !videoTaken : running(false) < caps.image) return true;
 			capped = true;
 			return false;
 		};
@@ -940,9 +972,20 @@ export function createAutoSave(
 			if (shutdown.signal.aborted) return;
 			const candidate = staged.get(id);
 			if (!candidate || !canSchedule(candidate.job)) continue;
+			if (
+				isVideoJob(candidate.job) &&
+				ordinary &&
+				due.indexOf(ordinary) < due.indexOf(candidate.job)
+			) {
+				startOrdinary();
+				if (videoTaken) {
+					capped = true;
+					continue;
+				}
+			}
 			const { job, revision } = candidate;
 			const captures = capturesFor(id);
-			const single = isProductionSeedream(id);
+			const single = isProductionOriginal(id);
 			const set = single ? null : contractSetSave(job.contract);
 			const positioned = single ? null : contractPositionedSave(job.contract, job);
 			// Positions transfer in order. Only replacements still need staging
@@ -1014,8 +1057,13 @@ export function createAutoSave(
 			}
 			// Leave room for the oldest eligible waiter. A smaller request cannot overtake it.
 			if (admitted === "capacity") break;
-			if (admitted) begin(admitted, false, { token, revision });
+			if (admitted) {
+				if (isVideoJob(admitted)) videoTaken = true;
+				begin(admitted, false, { token, revision });
+			}
 		}
+		// A staged capacity wait must not consume the independent video allowance.
+		if (!shutdown.signal.aborted) startOrdinary();
 		await staging.prune();
 		clearTimeout(timer);
 		const next = Math.min(nextEligibility, ...waiting);
@@ -1058,7 +1106,7 @@ export function createAutoSave(
 			// Each set handoff merges into the pending one, keeping the newest usable link per position.
 			const pending = deliveries.get(id);
 			// A later Refresh cannot renew the completion URL during a deferred Save.
-			if (delivery && !(isProductionSeedream(id) && pending))
+			if (delivery && !(isProductionOriginal(id) && pending))
 				deliveries.set(
 					id,
 					pending && "set" in pending && "set" in delivery
@@ -1106,6 +1154,10 @@ export function createAutoSave(
 			const verified =
 				original?.available && original.classification === "verified" ? original : undefined;
 			if (!(await saves.retry(job, now, storage.retireUnavailableFile, verified))) return false;
+			// A paused H3 writer can outlive its claim, even with no cached URL.
+			// Fence it on commit even if the two phases share a timestamp.
+			const writer = active.get(id);
+			if (writer && isProductionH3(id)) writer.superseded = true;
 			deliveries.delete(id);
 			await sets.discard(id);
 			wake();

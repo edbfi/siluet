@@ -18,10 +18,12 @@ import {
 	flashSourceAcceptance,
 	flashTotalAcceptance,
 } from "../../../shared/video-studio/source-edit";
+import type { ImageJob } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
+import { availableReviewSignerIn } from "../../db/review-signature";
 import { reviewManualTerms } from "../../providers/poyo/review-manuals";
 import {
 	flashEditAdmission,
@@ -58,10 +60,12 @@ import {
 	toapisVideoJobContract,
 	videoJobContract,
 } from "./contract";
-import { h3DeliveryContract, h3Disclosures } from "./contracts/h3-delivery";
-import { originalBinding, originalClaim } from "./contracts/original-claim";
+import { h3DeliveryContract, h3Disclosures, productionH3Contract } from "./contracts/h3-delivery";
+import { hasOriginalClaim, originalBinding, originalClaim } from "./contracts/original-claim";
+import { authenticH3Claim, authenticH3TrialReplay } from "./contracts/single-claim";
+import { videoDispatchProof } from "./contracts/video-dispatch";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
-import { reviewSigner, tokenFormat } from "./review-signature";
+import { h3ReviewId, h3Token, isProductionH3, reviewSigner, tokenFormat } from "./review-signature";
 import { videoSelection } from "./video-selection";
 
 /**
@@ -121,7 +125,7 @@ function videoAccessLine(input: VideoRequest, evidence: VideoAccessEvidence) {
 export async function createVideoQueue(
 	installation: Installation,
 	access: ReturnType<typeof createVideoAccess>,
-	dispatch: (id: string, key: string, target: VideoTarget) => Promise<void>,
+	dispatch: (id: string, key: string, target: VideoTarget, proof?: string) => Promise<void>,
 	feeds = loadStudioPricingFeeds,
 	now = Date.now,
 	/** Runs a Review's automatic check on a stale snapshot. Without it, Review only reads. */
@@ -131,6 +135,8 @@ export async function createVideoQueue(
 	readFlashEditAdmission = () => flashEditAdmission,
 	drafts?: QueueDrafts,
 	captureLimits?: CaptureBudget,
+	// Only the guarded offline archive enables new production-profile Reviews.
+	issueH3Originals = false,
 ) {
 	const sign = await reviewSigner(installation);
 	const members = createQueueDrafts(installation, sign, drafts, now);
@@ -146,8 +152,8 @@ export async function createVideoQueue(
 	/** Shutdown has stopped admission; nothing was claimed or sent. */
 	const closing = { error: "closing" } as const;
 	// Each operation signs its own exact key; text-to-video keeps its original signature bytes.
-	function signature(id: string, terms: string, owner: string, input: VideoRequest) {
-		return sign("video-review-v1", id, terms, owner, input.operation.key, input.body, 1, 0);
+	function signature(id: string, terms: string, owner: string, input: VideoRequest, signer = sign) {
+		return signer("video-review-v1", id, terms, owner, input.operation.key, input.body, 1, 0);
 	}
 	function terms(
 		input: VideoRequest,
@@ -159,7 +165,11 @@ export async function createVideoQueue(
 		const flash = input.operation === flashEditOperation ? readFlashEditAdmission() : null;
 		const flashProvenance = flash && !flashEditEvidenceProblem(flash) ? flashEditProvenance : null;
 		const allowance = frameAllowance(input);
-		const original = captureLimits && h3DeliveryContract(input, captureLimits);
+		const original = captureLimits
+			? h3DeliveryContract(input, captureLimits)
+			: issueH3Originals
+				? productionH3Contract(input)
+				: undefined;
 		const selection = videoSelection(input.operation.key.operation, input.options);
 		const disclosures = original
 			? h3Disclosures(original.delivery.notice)
@@ -267,13 +277,13 @@ export async function createVideoQueue(
 		const pricing = await feeds(now());
 		const render = () => {
 			const time = now();
-			const { quote, blockers, digest, line, disclosures, flashProvenance } = terms(
+			const { quote, blockers, digest, line, disclosures, flashProvenance, original } = terms(
 				input,
 				accessAt(snapshot, time),
 				pricing,
 				time,
 			);
-			const id = crypto.randomUUID();
+			const id = original && "issuer" in original ? h3ReviewId() : crypto.randomUUID();
 			return {
 				token: [id, digest, signature(id, digest, owner, input)].join("."),
 				quote,
@@ -310,7 +320,9 @@ export async function createVideoQueue(
 		async submit(owner: string, input: VideoRequest, editor?: Editor) {
 			const flash = input.operation === flashEditOperation;
 			const acceptUnknown = "acceptUnknown" in input && input.acceptUnknown === true;
-			const match = typeof input.token === "string" && tokenFormat.exec(input.token);
+			const match =
+				typeof input.token === "string" &&
+				(tokenFormat.exec(input.token) ?? h3Token.exec(input.token));
 			if (!match || !input.acceptTerms || (flash && !acceptUnknown)) return invalid;
 			const [, id, reviewed, signed] = match;
 			const accepted = sign(
@@ -326,13 +338,21 @@ export async function createVideoQueue(
 				accepted,
 			);
 			if (!binding) return invalid;
-			const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
-			const replay = (row: { binding: string }) =>
-				row.binding === binding || row.binding === originalBinding(binding)
-					? { jobId: id }
-					: invalid;
-			const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
-			if (prior) return replay(prior);
+			const existing = sql`SELECT * FROM image_job WHERE id=${id}`;
+			type Stored = ImageJob & { binding: string };
+			const production = isProductionH3(id);
+			const replay = async (row: Stored, tx: Parameters<typeof availableReviewSignerIn>[0]) => {
+				if (!hasOriginalClaim(row)) return row.binding === binding ? { jobId: id } : invalid;
+				if (row.binding !== originalBinding(binding)) return invalid;
+				const authenticate = production ? authenticH3Claim : authenticH3TrialReplay;
+				const signer = await availableReviewSignerIn(tx);
+				return signer && (await authenticate(row, async () => signer)) ? { jobId: id } : invalid;
+			};
+			const prior = await installation.use(async (db) => {
+				const row = await db.get<Stored>(existing);
+				return row && replay(row, db);
+			});
+			if (prior) return prior;
 			const context = await access.current(input.operation.key.provider);
 			const { provider, operation } = input.operation.key;
 			const stale = { error: "stale" } as const;
@@ -345,8 +365,8 @@ export async function createVideoQueue(
 					id,
 					draft(input, context.saved?.revision ?? 0, reviewed),
 					async (tx) => {
-						const competing = await tx.get<{ binding: string }>(existing);
-						if (competing) return replay(competing);
+						const competing = await tx.get<Stored>(existing);
+						if (competing) return replay(competing, tx);
 						const snapshot = await readVideoAccess(
 							tx,
 							input.operation.key,
@@ -355,6 +375,7 @@ export async function createVideoQueue(
 						);
 						const pricing = await feeds(now());
 						const until = await nextProviderStart(tx, provider, "submit", now());
+						const currentSigner = production ? await availableReviewSignerIn(tx) : sign;
 						const time = now();
 						const evidence = accessAt(snapshot, time);
 						const revision = videoAccessRevision(evidence);
@@ -363,12 +384,24 @@ export async function createVideoQueue(
 							!context.saved ||
 							revision !== context.saved.revision ||
 							(flash && (evidence.provider !== "toapis" || evidence.access.state !== "listed")) ||
+							production !== !!(termsNow.original && "issuer" in termsNow.original) ||
 							termsNow.digest !== reviewed ||
 							termsNow.blockers.length
 						)
 							return stale;
 						if (until > time) return { error: "cooldown" as const, until };
 						const business = provider === "toapis" ? `siluet-${crypto.randomUUID()}` : null;
+						if (
+							production &&
+							(!currentSigner ||
+								members.verify(
+									editor,
+									signed,
+									signature(id, reviewed, owner, input, currentSigner),
+									accepted,
+								) !== binding)
+						)
+							return invalid;
 						const send = target(input, business);
 						if (!send) return invalid;
 						// No blocker means the operation has a valid Save limit; the job keeps it.
@@ -394,10 +427,27 @@ export async function createVideoQueue(
 							contract = videoJobContract(input.operation.key, null, {
 								frameAllowance: termsNow.allowance,
 							});
+						const quote = JSON.stringify(termsNow.quote);
+						const accepted_unknown = Number(termsNow.quote.status === "unknown");
+						const proof = production
+							? videoDispatchProof(
+									sign,
+									{
+										id,
+										revision: context.saved.revision,
+										binding: storedBinding,
+										quote,
+										accepted_unknown,
+									},
+									context.saved.key,
+									send,
+								)
+							: undefined;
 						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds,contract)
-					VALUES(${id},${storedBinding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(termsNow.disclosures)},${save},${contract})`);
+					VALUES(${id},${storedBinding},${provider},${context.saved.revision},${input.body.model},${operation},${quote},${accepted_unknown},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(termsNow.disclosures)},${save},${contract})`);
 						return {
 							send,
+							proof,
 							key: context.saved.key,
 							quoteExpiry: termsNow.original && reviewPriceExpiry(termsNow.quote),
 							storage: prompts && (await readPromptStorageIn(tx)),
@@ -427,7 +477,7 @@ export async function createVideoQueue(
 				return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
 			}
 			if (!("send" in claim) || !claim.send || typeof claim.key !== "string") return claim;
-			await members.dispatch(id, () => dispatch(id, claim.key, claim.send));
+			await members.dispatch(id, () => dispatch(id, claim.key, claim.send, claim.proof));
 			return { jobId: id };
 		},
 	};

@@ -1,0 +1,65 @@
+import { sql } from "drizzle-orm";
+import type { ImageJob } from "../../../db/image-job-store";
+import type { InstallationTransaction } from "../../../db/installation";
+import { availableReviewSignerIn } from "../../../db/review-signature";
+import type { CaptureBudget } from "../../gallery/capture";
+import { isProductionH3 } from "../review-signature";
+import type { VideoTarget } from "../video";
+import { hasOriginalClaim, permitsTrialDispatch } from "./original-claim";
+import { authenticH3Claim, type Signer } from "./single-claim";
+
+type DispatchJob = ImageJob & {
+	binding: string;
+	accepted_unknown: number;
+	dispatch_started_at: number | null;
+};
+
+// Covers the actual request and key in memory. Persist only the accepted binding and quote.
+export function videoDispatchProof(
+	sign: Awaited<ReturnType<Signer>>,
+	job: Pick<DispatchJob, "id" | "revision" | "binding" | "quote" | "accepted_unknown">,
+	key: string,
+	target: VideoTarget,
+) {
+	return sign(
+		"h3-max-dispatch-v1",
+		job.id,
+		job.revision,
+		job.binding,
+		job.quote,
+		job.accepted_unknown,
+		key,
+		target,
+	);
+}
+
+export function videoDispatchCheck(
+	id: string,
+	key: string,
+	target: VideoTarget,
+	started: number,
+	limits?: CaptureBudget,
+	proof?: string,
+) {
+	return async (tx: InstallationTransaction) => {
+		const job = await tx.get<DispatchJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
+		if (!job || job.provider !== target.provider) return false;
+		if (!hasOriginalClaim(job)) return !proof;
+		if (
+			target.provider !== "poyo" ||
+			job.video_terms === null ||
+			job.task_id !== null ||
+			job.state !== "submitting" ||
+			job.dispatch_started_at !== started ||
+			job.submission_recorded_at !== null
+		)
+			return false;
+		const sign = await availableReviewSignerIn(tx);
+		if (!sign) return false;
+		if (!isProductionH3(id)) return !proof && permitsTrialDispatch(job, limits, async () => sign);
+		return (
+			proof === videoDispatchProof(sign, job, key, target) &&
+			authenticH3Claim(job, async () => sign)
+		);
+	};
+}

@@ -952,3 +952,45 @@ test("a stripped first production member rolls back the next claim in the same d
 		{ job_id: claimed.jobId, position: 1 },
 	]);
 });
+
+test("H3 draft members have independent task seals and a changed middle member stops a later claim", async () => {
+	studio.videoQueue = await createVideoQueue(
+		db,
+		createVideoAccess(db, providerStore(db)),
+		jobs.dispatchVideo,
+		async () => ({}),
+		now,
+		undefined,
+		undefined,
+		undefined,
+		{ batches, runtime: "runtime" },
+		undefined,
+		true,
+	);
+	async function next(status = 200) {
+		const review = await request("review", video);
+		return request(
+			"submit",
+			{
+				...video,
+				token: review.token,
+				acceptTerms: true,
+				batch: { ...batch, terms: review.batch.terms, acceptUploadCost: false },
+			},
+			"session",
+			status,
+		);
+	}
+	const first = await next();
+	const second = await next();
+	expect(first.jobId[14]).toBe("5");
+	expect(second.jobId).not.toBe(first.jobId);
+	await db.use((tx) =>
+		tx.run(
+			sql`UPDATE image_job SET contract=(SELECT contract FROM image_job WHERE id=${first.jobId}) WHERE id=${second.jobId}`,
+		),
+	);
+	expect(await next(409)).toMatchObject({ error: "stale" });
+	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toHaveLength(2);
+	expect(posts).toHaveLength(2);
+});

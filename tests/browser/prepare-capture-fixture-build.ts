@@ -1,11 +1,20 @@
-import { readdir } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { captureTrial } from "./gallery-capture-fixture";
 import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture";
 
-// Only the guarded archive opts into capture. Fail if production already opts in.
+// Only the global trial opts into capture for every profile.
 const { root, mode, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
-if (mode === "ordinary") {
+if (mode === "h3-ordinary" || mode === "h3-candidate") {
+	// Both archives retain production Seedream. Only the candidate issues H3 originals.
+	if (!/^[a-f0-9]{40}$/.test(Bun.argv[3])) throw new Error("Pass the full H3 source object ID.");
+	const off = "issueH3Originals = false,";
+	await replaceOnce(
+		"src/lib/server/services/queue/video.ts",
+		off,
+		mode === "h3-candidate" ? "issueH3Originals = true," : off,
+	);
+} else if (mode === "ordinary") {
 	// Keep global capture off. Disable only new production claims in this archive.
 	await replaceOnce(
 		"src/lib/server/services/queue/review-binding.ts",
@@ -44,3 +53,6 @@ if (code === 0 || !error.includes(offlineRefusal) || (await readdir(root)).inclu
 	throw new Error(
 		"The built Gallery fixture did not refuse startup without the offline transport.",
 	);
+
+if (mode === "h3-ordinary" || mode === "h3-candidate")
+	await writeFile(join(root, "h3-source"), Bun.argv[3]);

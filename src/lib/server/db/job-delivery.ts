@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { isProductionH3 } from "../services/queue/review-signature";
 import type { ImageJob } from "./image-job-store";
 
 /** Immutable fields that bind a status result to its reviewed task, including while queued. */
@@ -20,6 +21,16 @@ export function deliveryIdentity(job: ImageJob & { binding?: string }) {
 		attempt: job.attempt,
 		file_phase: job.file_phase,
 		file_references: job.file_references,
+		...(isProductionH3(job.id) && {
+			file_owner: job.file_owner,
+			file_stop: job.file_stop,
+			file_stop_slot: job.file_stop_slot,
+			file_other_slot: job.file_other_slot,
+			uncertain_from: job.uncertain_from,
+			uncertain_until: job.uncertain_until,
+			retry_state: job.retry_state,
+			transient_failure: job.transient_failure,
+		}),
 	};
 }
 
