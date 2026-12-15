@@ -7,7 +7,7 @@ import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
-import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
+import { isViduModel } from "../../../../shared/media-catalog/vidu-frames";
 import {
 	buildDerivedVideoBody,
 	buildToapisDerivedVideoBody,
@@ -44,8 +44,8 @@ import {
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
 import {
+	viduEvidenceProblem,
 	viduFrameBodyProblem,
-	viduFrameEvidenceProblem,
 } from "../../../providers/toapis/video/vidu-frames";
 import { toapisVideoDescriptorFor } from "../../../providers/toapis/video-rows";
 import type { DerivedVideoRequest } from "./request";
@@ -126,11 +126,10 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 // Undefined leaves the ordinary count-note check in place.
 export function videoEvidenceProblem(row: VideoQueueRow) {
 	if (row.key.provider === "toapis") {
-		const problem = h3EvidenceProblem(row);
-		if (problem || usesH3Evidence(row.key)) return problem;
+		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
+		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
 	}
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
-	if (isViduFrame(row.key)) return viduFrameEvidenceProblem(row);
 	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
 	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
 	if (isHappyHorseReference(row.key)) return happyHorseEvidenceProblem(row);
@@ -163,7 +162,7 @@ export function resolveQueueVideo(
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
 	if (usesH3Evidence(row.key) && h3BodyProblem(row, body, validated.draft)) return null;
 	if (isLegacyKlingFrame(row.key) && klingFrameBodyProblem(row, body, validated.draft)) return null;
-	if (isViduFrame(row.key) && viduFrameBodyProblem(row, body, validated.draft)) return null;
+	if (isViduModel(row.key.model) && viduFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isMagiKey(row.key) && magiBodyProblem(row, body, validated.draft)) return null;
 	return {
 		row,

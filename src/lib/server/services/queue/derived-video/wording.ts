@@ -1,5 +1,6 @@
 import { fieldLabel } from "../../../../shared/image-studio/derived";
 import { isHailuoText } from "../../../../shared/media-catalog/hailuo";
+import { frameValueLabel } from "../../../../shared/video-studio/derived-video";
 import type { c2Profile } from "../../../providers/poyo/c2-qualification";
 import {
 	type TextFrameIssuer,
@@ -100,6 +101,8 @@ export function reviewWording(
 	const settings = row.fields.filter(
 		(field) =>
 			field.kind === "number" ||
+			field.wire === "metadata.movement_amplitude" ||
+			field.wire === "metadata.audio_type" ||
 			field.wire === "metadata.extra.prompt_expansion_mode" ||
 			(hailuo && field.kind === "boolean"),
 	);
@@ -116,7 +119,11 @@ export function reviewWording(
 					...settings.map(({ wire, omitted }) => {
 						const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
 						const value = resolved.options[wire];
+						if (wire === "metadata.audio_type" && resolved.options.audio === false)
+							return "Audio type omitted because audio is off.";
 						if (value === undefined) return `${label} omitted (${omitted}).`;
+						if (wire === "metadata.audio_type")
+							return `Audio type ${value} (${frameValueLabel(wire, value).toLowerCase()}).`;
 						if (wire === "metadata.extra.prompt_expansion_mode") {
 							const effect =
 								value === "quality"

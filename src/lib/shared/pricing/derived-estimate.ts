@@ -30,7 +30,7 @@ import {
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
-import { isViduFrame } from "../media-catalog/vidu-frames";
+import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
@@ -397,7 +397,9 @@ export function estimateDerivedPrice(
 				(wire) =>
 					wire !== "image_urls" &&
 					wire !== "disable_nsfw" &&
-					!row.fields.some((field) => field.wire === wire),
+					(wire === "metadata"
+						? !viduMetadataOptions(options.metadata, options.audio)
+						: wire.includes(".") || !row.fields.some((field) => field.wire === wire)),
 			)
 		)
 			return unknown("unsupported-input");

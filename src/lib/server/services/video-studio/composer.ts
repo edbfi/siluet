@@ -21,13 +21,8 @@ import { magiCandidates, magiEvidenceProblem } from "#lib/server/providers/toapi
 import {
 	h3FrameCandidates,
 	h3FrameEvidenceProblem,
-	usesH3Evidence,
 } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
-import {
-	viduFrameCandidates,
-	viduFrameEvidenceProblem,
-} from "#lib/server/providers/toapis/video/vidu-frames.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import {
 	localFlashMp4Qualified,
@@ -47,6 +42,7 @@ import {
 import type { VideoQueueOperation, VideoQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
 import type * as videoQueue from "#lib/shared/media-catalog/video-queue.ts";
+import { viduModels } from "#lib/shared/media-catalog/vidu-frames.ts";
 import {
 	localImageLimit,
 	maxMp4AttachedBytes,
@@ -141,9 +137,9 @@ const routes = ledger.families
 	}));
 
 // A changed shared source holds the whole model. A stale per-key note leaves its siblings live.
-function sourceHolds(
-	rows: readonly VideoQueueRow[],
-	problem: (row: VideoQueueRow) => string | null,
+function sourceHolds<Row extends Pick<VideoQueueRow, "key">>(
+	rows: readonly Row[],
+	problem: (row: Row) => string | null,
 ) {
 	const holds: ReviewOnlyRow[] = [];
 	for (const row of rows) {
@@ -188,31 +184,28 @@ export function prepareVideoComposer(
 			h3FrameEvidenceProblem,
 		),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
-		...sourceHolds(viduFrameCandidates, viduFrameEvidenceProblem),
 	];
-	for (const [rows, problem] of [
-		[museCandidates, museEvidenceProblem],
-		[magiCandidates, magiEvidenceProblem],
-	] as const) {
+	function checkModel<Row extends Pick<VideoQueueRow, "key">>(
+		rows: readonly Row[],
+		problem: (row: Row) => string | null,
+	) {
 		const holds = sourceHolds(rows, problem);
 		const [first] = holds;
 		if (first && first.operations.length === rows.length) held.push(first);
 		else operationHolds.push(...holds);
 	}
-	// Max text and frames share the guide but carry independent descriptor pins.
-	const max = videoComposerRows.filter(
-		({ key }) => usesH3Evidence(key) && key.model === "MiniMax-H3-Max",
-	);
-	const unavailable = max.filter(({ key }) => !toapisVideoQueueRowFor(key));
-	if (unavailable.length) {
-		const { provider, model } = unavailable[0].key;
-		(unavailable.length === max.length ? held : operationHolds).push({
-			provider,
-			model,
-			media: "video",
-			operations: unavailable.map(({ key }) => key.operation),
-			reason: "MiniMax H3 Max requests require current evidence for these operations",
-		});
+	checkModel(museCandidates, museEvidenceProblem);
+	checkModel(magiCandidates, magiEvidenceProblem);
+	// Text and frames share each guide but carry independent descriptor pins.
+	for (const model of ["MiniMax-H3-Max", ...viduModels]) {
+		const label = model === "MiniMax-H3-Max" ? "MiniMax H3 Max" : "Vidu Q3";
+		checkModel(
+			videoComposerRows.filter(({ key }) => key.provider === "toapis" && key.model === model),
+			({ key }) =>
+				toapisVideoQueueRowFor(key)
+					? null
+					: `${label} requests require current evidence for these operations`,
+		);
 	}
 	const selectedHold = held.find(
 		({ provider, model }) => selected?.provider === provider && selected.model === model,

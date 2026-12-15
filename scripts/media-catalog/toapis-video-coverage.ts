@@ -12,7 +12,7 @@ import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
-import { viduFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
+import { viduEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
@@ -38,7 +38,6 @@ import {
 	toapisVideoRows,
 	wan26Sizes,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
-import { isViduFrame } from "../../src/lib/shared/media-catalog/vidu-frames";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { descriptorOption } from "./toapis-derive";
@@ -60,7 +59,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
-	(isViduFrame(row.key) ? viduFrameEvidenceProblem(row, statusGuide) : null) ??
+	viduEvidenceProblem(row, statusGuide) ??
 	(isHappyHorseReference(row.key) ? happyHorseEvidenceProblem(row) : null) ??
 	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
 	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null) ??
@@ -809,7 +808,7 @@ function geminiOptions(tiers: string[], seconds: number | null): DerivedOption[]
  * Vidu Q3 Pro's and Turbo's text options (rule 5, batch 2): a prompt of up to 5,000 characters
  * (45), 1–16 s from 5 s (51–57), 540p–1080p from 720p (60–67), the ratios it lists as common values
  * from 16:9 (70–76), audio on by default (93–97), a seed with no stated bounds (101–103) and
- * `metadata`, a nested object the family has not qualified (105–169).
+ * six optional metadata settings (132–165). Generation 89, 113, 117 and 181 exclude base-only inputs.
  */
 function viduOptions(): DerivedOption[] {
 	return [
@@ -844,12 +843,50 @@ function viduOptions(): DerivedOption[] {
 			domain: {},
 			default: unresolved("optional; omitted when unset"),
 		},
+
 		{
-			field: "metadata",
-			kind: "construct",
-			domain: { values: ["subjects", "videos", "movement_amplitude", "bgm", "voice_id"] },
-			default: unresolved("optional extended parameters may be omitted"),
-			gap: { state: "pending", reason: "uses nested object" },
+			field: "metadata.auto_subjects",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(false),
+			gap: { state: "pending", reason: "entity library scope is unclear" },
+		},
+		{
+			field: "metadata.movement_amplitude",
+			kind: "enum",
+			domain: { values: ["auto", "small", "medium", "large"] },
+			default: resolved("auto"),
+		},
+		{
+			field: "metadata.bgm",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: unresolved("no documented default"),
+			gap: { state: "pending", reason: "interaction with audio is unspecified" },
+		},
+		{
+			field: "metadata.voice_id",
+			kind: "free-text",
+			domain: {},
+			default: unresolved("no documented default"),
+			gap: { state: "pending", reason: "interaction with audio is unspecified" },
+		},
+		{
+			field: "metadata.audio_type",
+			kind: "enum",
+			domain: { values: ["all", "speech_only", "sound-effect_only"] },
+			default: resolved("all"),
+		},
+		{
+			field: "metadata.off_peak",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(false),
+			gap: {
+				state: "pending",
+				reason:
+					"requires audio and separate review of pricing, 48-hour completion, cancellation and refunds",
+			},
 		},
 	];
 }

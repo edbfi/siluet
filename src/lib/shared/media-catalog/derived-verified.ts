@@ -256,6 +256,18 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "toapis-happyhorse-image-references",
 		evidence: { d4: "open-absent" },
 	},
+	{
+		key: {
+			provider: "toapis",
+			model: "viduq3-pro",
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		},
+		classes: ["enum"],
+		classOptionsOnly: true,
+		profile: "toapis-vidu-text",
+		evidence: { d4: "open-absent" },
+	},
 	...frameOperations.map(
 		(operation) =>
 			({

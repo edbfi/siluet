@@ -16,7 +16,7 @@ import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { isHappyWanReference, isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
-import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
+import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, accessLine } from "../../../shared/providers/inventory";
@@ -167,7 +167,7 @@ export async function createDerivedVideoQueue(
 			isHappyHorseReference(row.key) ||
 			usesH3Evidence(row.key) ||
 			isLegacyKlingFrame(row.key) ||
-			isViduFrame(row.key)
+			(row.key.provider === "toapis" && isViduModel(row.key.model))
 				? null
 				: containerNoteProblem(row);
 		const countProblem = evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem;
@@ -373,7 +373,7 @@ export async function createDerivedVideoQueue(
 						isHailuoText(live.key) ||
 						row.fields.some((field) => field.kind === "number") ||
 						isLegacyKlingFrame(live.key) ||
-						isViduFrame(live.key) ||
+						(live.key.provider === "toapis" && isViduModel(live.key.model)) ||
 						isHappyHorseReference(live.key)) &&
 					resolveQueueVideo(live, rows)?.row.contract !== row.contract
 				)

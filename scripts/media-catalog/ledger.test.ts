@@ -353,11 +353,12 @@ test.each(providers)(
 			// G6 verifies Recraft Standard colors.
 			// Poyo.ai HappyWan Standard verifies text generation and image and audio references.
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
+			// Vidu Q3 Pro also verifies the text metadata controls.
 			// Kling 4.0 verifies starting frames and subjects with reference images.
-			review: provider === "poyo" ? 23 : 39,
-			queue: provider === "poyo" ? 23 : 39,
-			partialOptions: provider === "poyo" ? 23 : 39,
-			addedSinceBaseline: provider === "poyo" ? 21 : 37,
+			review: provider === "poyo" ? 23 : 40,
+			queue: provider === "poyo" ? 23 : 40,
+			partialOptions: provider === "poyo" ? 23 : 40,
+			addedSinceBaseline: provider === "poyo" ? 21 : 38,
 		});
 	},
 );

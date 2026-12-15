@@ -60,7 +60,7 @@ function clipProvider(model: string, bytes: Buffer) {
 	};
 }
 
-for (const [model, operation, ratio, mode, frames] of [
+for (const [model, operation, ratio, mode, frames, audioType] of [
 	["magi-2", "text-to-video", "4:3", "Text to video", []],
 	["magi-2", "first-frame-to-video", "1:1", "Animate a still", [first]],
 	["magi-2", "first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
@@ -71,11 +71,23 @@ for (const [model, operation, ratio, mode, frames] of [
 	["MiniMax-H3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 	["kling-v3", "first-frame-to-video", null, "Animate a still", [first]],
 	["kling-v3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
+	["viduq3-pro", "text-to-video", "3:4", "Text to video", []],
 	["viduq3-pro", "first-frame-to-video", "9:16", "Animate a still", [first]],
 	["viduq3-pro", "first-and-last-frame-to-video", "4:3", "First and last frame", [first, last]],
+	["viduq3-pro", "text-to-video", "3:4", "Text to video", [], "all"],
+	["viduq3-pro", "first-frame-to-video", "9:16", "Animate a still", [first], "speech_only"],
+	[
+		"viduq3-pro",
+		"first-and-last-frame-to-video",
+		"4:3",
+		"First and last frame",
+		[first, last],
+		"sound-effect_only",
+	],
 ] as const) {
 	const vidu = model === "viduq3-pro";
-	const tier = frames.length === 1 ? "540p" : "720p";
+	const tier = frames.length === 0 ? "1080p" : frames.length === 1 ? "540p" : "720p";
+	const movement = frames.length === 0 ? "auto" : frames.length === 1 ? "small" : "large";
 	const magi = model === "magi-2";
 	const automatic = ratio === null;
 	const kling = model === "kling-v3";
@@ -96,7 +108,7 @@ for (const [model, operation, ratio, mode, frames] of [
 					? { duration: 5, resolution: "768p", watermark: false }
 					: { duration: 5, aspect_ratio: ratio, generate_audio: true };
 	const reviewOnly = magi && frames.length === 1;
-	test(`${model} ${operation} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
+	test(`${model} ${operation}${vidu ? (audioType ? " audio type" : " movement") : ""} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
 		browserName,
 	}) => {
@@ -170,7 +182,7 @@ for (const [model, operation, ratio, mode, frames] of [
 				const choice = page.getByRole("radio", { name: ratio, exact: true });
 				if (vidu) {
 					const resolution = page.getByRole("combobox", { name: "Resolution" });
-					await expect(resolution).toHaveValue("720p");
+					await expect(resolution).toHaveValue(frames.length ? "720p" : "1080p");
 					if (tier === "540p") await resolution.selectOption(tier);
 					await choice.press("Space");
 					await expect(choice).toBeChecked();
@@ -184,7 +196,7 @@ for (const [model, operation, ratio, mode, frames] of [
 				"Match the starting frame to the selected ratio. If the ratios differ, the video may depart from the starting frame.";
 			await expect(
 				page.getByText("ToAPIs does not say whether the selected ratio", { exact: false }),
-			).toHaveCount(vidu ? 1 : 0);
+			).toHaveCount(vidu && frames.length ? 1 : 0);
 			await expect(page.getByText(matchStart, { exact: true })).toHaveCount(
 				magi && frames.length ? 1 : 0,
 			);
@@ -202,6 +214,44 @@ for (const [model, operation, ratio, mode, frames] of [
 				await expect(reviewPanel.locator("pre")).not.toBeVisible();
 				await reviewPanel.getByRole("checkbox").check();
 				await control.selectOption(expansion);
+				await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
+			}
+			if (vidu) {
+				const amplitude = page.getByRole("combobox", { name: "Movement amplitude" });
+				await expect(amplitude).toHaveValue("");
+				const type = page.getByRole("combobox", { name: "Audio type" });
+				const audio = page.getByRole("checkbox", { name: "Audio", exact: true });
+				await expect(audio).toBeChecked();
+				await expect(type).toHaveValue("");
+				await expect(type.getByRole("option")).toHaveText([
+					"Leave unset (provider default all)",
+					"Speech and sound effects",
+					"Speech only",
+					"Sound effects only",
+				]);
+				await amplitude.selectOption("medium");
+				await type.selectOption("speech_only");
+				await audio.press("Space");
+				await expect(type).toBeDisabled();
+				await expect(type).toHaveValue("");
+				await expect(amplitude).toHaveValue("medium");
+				await reviewButton.click();
+				const off = page.getByRole("region", { name: "Review", exact: true });
+				await expect(off).toContainText("Audio type omitted because audio is off.");
+				await audio.press("Space");
+				await expect(type).toBeEnabled();
+				await expect(type).toHaveValue("");
+				await type.selectOption("all");
+				await type.selectOption("");
+				await amplitude.selectOption("");
+				await reviewButton.click();
+				const panel = page.getByRole("region", { name: "Review", exact: true });
+				await expect(panel).toContainText("Movement amplitude omitted (provider default auto).");
+				await expect(panel).toContainText("Audio type omitted (provider default all).");
+				await expect(panel.locator("pre")).not.toBeVisible();
+				await panel.getByRole("checkbox").check();
+				if (audioType) await type.selectOption(audioType);
+				else await amplitude.selectOption(movement);
 				await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
 			}
 			if (kling) await page.getByLabel("Prompt adherence (optional)").fill("0.6789");
@@ -227,11 +277,15 @@ for (const [model, operation, ratio, mode, frames] of [
 					model,
 					operation,
 					prompt: ` ${prompt} `,
-					options: max
-						? { ...options, "metadata.extra.prompt_expansion_mode": expansion }
-						: kling
-							? { ...options, "metadata.cfg_scale": 0.6789 }
-							: options,
+					options: vidu
+						? audioType
+							? { ...options, "metadata.audio_type": audioType }
+							: { ...options, "metadata.movement_amplitude": movement }
+						: max
+							? { ...options, "metadata.extra.prompt_expansion_mode": expansion }
+							: kling
+								? { ...options, "metadata.cfg_scale": 0.6789 }
+								: options,
 					...(frames.length && { frames }),
 				},
 				count: 1,
@@ -273,7 +327,7 @@ for (const [model, operation, ratio, mode, frames] of [
 			} else if (!magi) {
 				await expectVideoOutput(panel, vidu ? `${tier} · ${ratio}` : kling ? "Mode std" : "768p");
 				for (const text of [
-					...(vidu
+					...(vidu && frames.length
 						? [
 								`viduq3-pro · 5 seconds · audio on · ${frames.length} frame`,
 								"Seed unset",
@@ -285,29 +339,43 @@ for (const [model, operation, ratio, mode, frames] of [
 								"a charged job untracked",
 								"disable_nsfw: false",
 							]
-						: kling
-							? [
-									`kling-v3 · ${operation} · 5 seconds`,
-									"This mode requests 720p.",
-									"Siluet infers automatic framing",
-									"Audio is off",
-									"Sound rate",
-									"Watermark is off",
-									"disable_nsfw: false",
-									"Siluet expects one clip",
-									"ab1fdbf",
-								]
-							: ["MiniMax-H3 Standard", "ToAPIs automatically follows the input shape", "82b777c"]),
+						: vidu
+							? ["Seed unset", "Vidu Q3 Pro", "4580b5c", "disable_nsfw: false"]
+							: kling
+								? [
+										`kling-v3 · ${operation} · 5 seconds`,
+										"This mode requests 720p.",
+										"Siluet infers automatic framing",
+										"Audio is off",
+										"Sound rate",
+										"Watermark is off",
+										"disable_nsfw: false",
+										"Siluet expects one clip",
+										"ab1fdbf",
+									]
+								: [
+										"MiniMax-H3 Standard",
+										"ToAPIs automatically follows the input shape",
+										"82b777c",
+									]),
 					vidu ? "16 seconds" : "15 seconds",
 					"64 MiB",
-					"2026-12-14",
+					vidu && !frames.length ? "2026-12-09" : "2026-12-14",
 					"api.toapis.com",
 					"1 potentially billable submission",
 				]) {
 					await expect(panel.getByText(text, { exact: false }).first()).toBeVisible();
 				}
 				await expect(panel).not.toContainText(/×|margin|dimensions|starting frame sets/i);
-				await expect(panel).not.toContainText(prompt);
+				if (frames.length) await expect(panel).not.toContainText(prompt);
+				if (vidu) {
+					await expect(panel.locator("pre")).not.toBeVisible();
+					await expect(panel).toContainText(
+						audioType ? `Audio type ${audioType} (` : `Movement amplitude ${movement}.`,
+					);
+					await expect(panel).toContainText("MiniMax-Hailuo-02");
+					await expect(panel).toContainText("not tested individually");
+				}
 				if (kling && frames.length === 2)
 					await expect(panel).toContainText("pair example uses pro");
 				if (frames.length === 2) await expect(panel).toContainText("matching shapes");
@@ -341,6 +409,9 @@ for (const [model, operation, ratio, mode, frames] of [
 						prompt,
 						...options,
 						disable_nsfw: false,
+						...(vidu && {
+							metadata: audioType ? { audio_type: audioType } : { movement_amplitude: movement },
+						}),
 						...(max && { metadata: { extra: { prompt_expansion_mode: expansion } } }),
 						...(kling && { metadata: { cfg_scale: 0.6789 } }),
 					}
@@ -356,7 +427,7 @@ for (const [model, operation, ratio, mode, frames] of [
 			expect(reply.preview).toEqual({
 				...outgoing,
 				...(vidu
-					? { prompt: "[Prompt hidden]", image_urls: labels }
+					? frames.length && { prompt: "[Prompt hidden]", image_urls: labels }
 					: { client_business_id: "[Siluet assigns a correlation ID at Queue]" }),
 				...(automatic
 					? {
@@ -432,29 +503,34 @@ for (const [model, operation, ratio, mode, frames] of [
 				`/gallery/${jobId}`,
 				{ timeout: 30_000 },
 			);
-			if (vidu) await expect(job).not.toContainText(/fallback pricing|standard route/i);
+			if (vidu && frames.length)
+				await expect(job).not.toContainText(/fallback pricing|standard route/i);
 			expect(provider.bodies).toEqual([
 				{
 					...outgoing,
 					...(automatic
 						? { image_with_roles: roles }
 						: magi && frames.length && { image_urls: [first], last_frame_url: last }),
-					...(vidu ? { image_urls: frames } : { client_business_id: `siluet-${jobId}` }),
+					...(vidu
+						? frames.length && { image_urls: frames }
+						: { client_business_id: `siluet-${jobId}` }),
 				},
 			]);
 			expect(await page.content()).not.toMatch(privateData);
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
-			if (max) {
+			if (max || vidu) {
 				const report = await ownerRequest(page).get(
 					`${origin}/settings/diagnostics/__data.json?job=${jobId}&report=latest`,
 				);
 				expect(report.ok()).toBe(true);
-				await expect(job).not.toContainText(/prompt_expansion_mode|Prompt expansion (set|omitted)/);
+				await expect(job).not.toContainText(
+					/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)/,
+				);
 				for (const text of [server.diagnostics(), await report.text()]) {
 					expect(text).not.toMatch(
-						/prompt_expansion_mode|Prompt expansion (set|omitted)|private-first|private-last/,
+						/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)|private-first|private-last/,
 					);
 					expect(text).not.toContain(prompt);
 				}

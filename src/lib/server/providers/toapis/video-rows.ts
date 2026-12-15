@@ -31,7 +31,7 @@ import { museDescriptorFor, museEvidenceProblem } from "./video/muse";
 import { videoNumberProblem } from "./video/numbers";
 import { seedanceContracts } from "./video/seedance";
 import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
-import { viduFrameDescriptorFor, viduFrameEvidenceProblem } from "./video/vidu-frames";
+import { viduEvidenceProblem, viduFrameDescriptorFor } from "./video/vidu-frames";
 import { viduContracts } from "./video/vidu-q3";
 import { wanContracts, wanFrameContract } from "./video/wan";
 
@@ -101,7 +101,7 @@ export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined
 	if (row && (videoNumberProblem(row) || hailuoEvidenceProblem(row) || h3EvidenceProblem(row)))
 		return;
 	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
-	if (row && isViduFrame(key) && viduFrameEvidenceProblem(row)) return;
+	if (row && viduEvidenceProblem(row)) return;
 	if (row && isHappyHorseReference(key) && happyHorseEvidenceProblem(row)) return;
 	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
 	if (row && isMagiKey(key) && magiEvidenceProblem(row)) return;

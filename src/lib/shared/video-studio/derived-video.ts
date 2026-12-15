@@ -398,6 +398,8 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
 	// Only reviewed scalars can create metadata. Never expand arbitrary dotted paths.
 	const {
+		"metadata.movement_amplitude": movement_amplitude,
+		"metadata.audio_type": audio_type,
 		"metadata.extra.prompt_expansion_mode": expansion,
 		"metadata.negative_prompt": negative,
 		"metadata.temperature": temperature,
@@ -413,6 +415,8 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 			.map(({ wire }) => [wire, draft.options[wire]]),
 	);
 	const metadata = {
+		...(typeof movement_amplitude === "string" && { movement_amplitude }),
+		...(typeof audio_type === "string" && { audio_type }),
 		...(typeof expansion === "string" && { extra: { prompt_expansion_mode: expansion } }),
 		...(typeof negative === "string" && { negative_prompt: negative }),
 		...(typeof temperature === "number" && { temperature }),
@@ -468,6 +472,11 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
  * or off.
  */
 export function frameValueLabel(wire: string, value: Value) {
+	if (wire === "metadata.audio_type") {
+		if (value === "all") return "Speech and sound effects";
+		if (value === "speech_only") return "Speech only";
+		if (value === "sound-effect_only") return "Sound effects only";
+	}
 	if (typeof value === "boolean") return value ? "on" : "off";
 	const frame =
 		(wire === "aspect_ratio" || wire === "size") && /^(\d+)\*(\d+)$/.exec(String(value));
@@ -616,6 +625,7 @@ export function chooseVideoOption(
 			continue;
 		const to = pick(field, (candidate) => !refusedBeside(row, next, field.wire, candidate));
 		if (to !== undefined) move(field.wire, to as Value);
+		else if (field.wire === "metadata.audio_type") delete next[field.wire];
 	}
 	// A matched ratio follows the starting frame at the new options (G15), before the cell check,
 	// so an already-offered cell is matched again too; any change to it is one entry.

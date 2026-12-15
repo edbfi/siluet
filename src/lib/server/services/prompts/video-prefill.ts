@@ -9,7 +9,7 @@ import {
 	seedanceOperation,
 } from "../../../shared/media-catalog/registry";
 import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
-import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
+import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { offersCell } from "../../../shared/video-studio/cells";
 import {
 	chooseVideoOption,
@@ -74,12 +74,13 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		};
 	}
 	const row = videoComposerRows.find(matches);
+	const vidu = row?.key.provider === "toapis" && isViduModel(row.key.model);
 	if (
 		row &&
 		(!(
 			usesH3Evidence(row.key) ||
 			isLegacyKlingFrame(row.key) ||
-			isViduFrame(row.key) ||
+			vidu ||
 			isMuseKey(row.key) ||
 			isMagiKey(row.key) ||
 			isHappyHorseReference(row.key) ||
@@ -119,8 +120,8 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 					? "MiniMax H3 requests for this mode are on hold. Your prompt is filled in."
 					: row && isLegacyKlingFrame(row.key)
 						? "Kling frame requests are on hold. Your prompt is filled in."
-						: row && isViduFrame(row.key)
-							? "Vidu Q3 frame requests are on hold. Your prompt is filled in."
+						: vidu
+							? "Vidu Q3 requests for this mode are on hold. Your prompt is filled in."
 							: row && isToapisHappyWanReference(row.key)
 								? "HappyWan references are on hold. Your prompt is filled in."
 								: modelRetired,

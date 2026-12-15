@@ -1,8 +1,10 @@
-import { toapisVideoPage } from "./disclosures";
+import { toapisVideoPage, uncorrelatedDisclosure } from "./disclosures";
 
 // Generation 166–205. The December 9 request omitted metadata.
 export const h3MaxExpansionDisclosure =
 	"MiniMax-Hailuo-02 is the offline representative for nested settings. This option was not tested individually with ToAPIs. Siluet infers a nested extra object from the guide’s field path. Siluet sends disable_nsfw as false. ToAPIs disables expansion if disable_nsfw is true or omitted. Account or region restrictions can still apply, and their effect on expansion is unknown. Input review always applies. Expanded prompts undergo a second review and can be refused. Siluet never changes expansion or filtering after refusal.";
+export const viduMetadataDisclosure =
+	"MiniMax-Hailuo-02 is the offline representative for nested settings. These options were not tested individually with ToAPIs.";
 const hailuoChecks =
 	"The earlier checks on toapis.com sent all three defaults explicitly and omitted disable_nsfw. The charges do not establish a rate. Those checks did not test other settings.";
 const samplingNote =
@@ -161,6 +163,7 @@ export const admittedText: Readonly<
 			{
 				page: `${toapisVideoPage}/viduq3/generation`,
 				title: "Vidu Q3 API reference",
+				routing: `${uncorrelatedDisclosure} Vidu Q3 Pro is the offline representative for these text settings.${model === "viduq3-turbo" ? " Turbo is contract-covered." : ""} ${viduMetadataDisclosure}`,
 				representative: "wan3.0-video",
 				ownCheck,
 			},
