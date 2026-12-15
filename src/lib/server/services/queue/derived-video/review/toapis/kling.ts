@@ -1,0 +1,65 @@
+import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
+import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
+import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
+import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
+import type { DerivedVideoWording } from "../common";
+import {
+	checkedContainerDisclosure,
+	scalarWording,
+	unstatedCountDisclosure,
+	videoLimits,
+} from "./disclosures";
+import { admittedText } from "./model-pages";
+
+export function klingFrameHints(model: string) {
+	const turbo = model === "kling-3.0-turbo";
+	const size =
+		model === "kling-v3"
+			? "The guide gives an unclear maximum of 10–50 MB per image. Use at most 10 MB."
+			: `Use at most ${turbo ? 50 : 10} MB per image.`;
+	const link = `Public HTTPS link, up to 2,048 UTF-8 bytes. Use JPEG or PNG, at least 300 px per side and a ratio from 2:5 to 5:2. ${size}`;
+	const note = turbo
+		? "ToAPIs automatically follows the starting frame’s shape."
+		: "Siluet infers automatic framing from the input shape because ToAPIs specifies this for image-to-video.";
+	return { link, note };
+}
+
+export function klingFrameWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+): DerivedVideoWording {
+	const { model, operation } = row.key;
+	const admitted = admittedText[model];
+	const { link, note } = klingFrameHints(model);
+	const turbo = model === "kling-3.0-turbo";
+	const pair =
+		operation === "first-and-last-frame-to-video"
+			? " Use matching shapes. ToAPIs does not say which frame takes precedence or how it handles different shapes. Its pair example uses pro."
+			: "";
+	const sound =
+		model === "kling-v3"
+			? `Audio is ${input?.audio ? "on" : "off"}. ToAPIs bills enabled audio at the Sound rate.`
+			: turbo
+				? "Turbo offers no audio setting. Siluet omits audio and mode. The text check returned an audio track. Silence is not guaranteed. ToAPIs recommends prompts up to 2,500 characters."
+				: "Audio is off. Enabling it would force pro (1080p).";
+	const tier = turbo ? "" : " This mode requests 720p.";
+	const duration = input?.duration === undefined ? "" : ` · ${input.duration} seconds`;
+	return {
+		samePath: `${model} · ${operation}${duration}.${tier} ${sound}`,
+		evidence: row.page && { url: admitted.page, date: row.page.accessed, title: admitted.title },
+		routing: `kling-v3 is the offline representative for ${operation}.${model === "kling-v3" ? "" : " This operation is contract-covered and was not tested individually."} ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}). Only this model’s December 9 text check at toapis.com supports the inferred MP4 and acknowledgement. These frames and the new host api.toapis.com were untested in that check. The hosts may differ.`,
+		output: `Siluet expects one clip. ${unstatedCountDisclosure} ${checkedContainerDisclosure}`,
+		save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits} Gallery checks for SDR AVC with optional AAC-LC and limits the MP4 metadata (moov) to 4 MiB.`,
+		framing: `${note} ToAPIs chooses the pixels.${pair}`,
+		scalarOptions: scalarWording(row, input),
+		d4: d4Wording("toapis", row.d4) ?? [],
+		access: toapisAccessNote,
+		references: [
+			link,
+			"ToAPIs receives the full links, including queries and fragments. Siluet never opens them and cannot verify their contents or continued availability.",
+		],
+		price: "The bundled price list has no rate for these Kling frame requests.",
+		acceptance: unknownVideoPriceAcceptance,
+	};
+}

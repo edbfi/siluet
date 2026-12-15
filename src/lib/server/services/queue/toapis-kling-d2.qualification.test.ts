@@ -7,12 +7,21 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
+import { installLegacyToapis } from "../../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	h264Aac,
+	payload,
+	retimeClip,
+	setField,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
 import { d4Disclosure } from "../../../shared/media-catalog/filtering";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { containerNoteBlocker } from "../../providers/toapis/container-notes";
@@ -21,6 +30,7 @@ import turboCheck from "../../providers/toapis/kling-3.0-turbo.check.json";
 import v26Check from "../../providers/toapis/kling-v2-6.check.json";
 import v3Check from "../../providers/toapis/kling-v3.check.json";
 import omniCheck from "../../providers/toapis/kling-v3-omni.check.json";
+import inventory from "../../providers/toapis/video-rows-inventory.json";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
@@ -101,6 +111,35 @@ const pages: Record<Model, { path: string; title: string; sha256: string }> = {
 };
 const taskId = v3Check.acknowledgement.body.id;
 type Request = ReturnType<typeof textRequest>;
+const first = "https://first.example.org/image?sig=x%2By#crop";
+const last = "https://second.example.org/last?sig=z";
+const privateData = /first\.example|second\.example|sig=|#crop|private-echo/;
+const start = "first-frame-to-video";
+const pair = "first-and-last-frame-to-video";
+function frameRequest(target: Model, operation: typeof start | typeof pair) {
+	const frames = operation === start ? [first] : [first, last];
+	const base = textRequest(target, {
+		duration: 5,
+		...(target === turbo ? { resolution: "720p" } : { mode: "std" }),
+		...(target === v3 && { audio: true }),
+		watermark: true,
+	});
+	return {
+		...base,
+		operationKey: { ...base.operationKey, operation },
+		draft: { ...base.draft, operation, frames: frames.map((f) => ` ${f} `) },
+	};
+}
+
+// Reuse the same D2 scenarios on all three representative operations.
+function representative(name: string, run: (request: Request) => Promise<void>) {
+	for (const request of [
+		textRequest(v3, starts[v3]),
+		frameRequest(v3, start),
+		frameRequest(v3, pair),
+	])
+		test(`${request.operationKey.operation} · ${name}`, () => run(request));
+}
 
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
 let now: number;
@@ -111,12 +150,12 @@ let posts: Record<string, unknown>[];
 let rawPosts: string[];
 let reads: string[];
 let requests: string[];
-let transfers: number;
+let transfers: string[];
 let model: Model;
 let business: string;
 let submit: () => Response;
 let status: () => Response;
-let media: () => Response;
+let media: () => Response | Promise<Response>;
 const clip = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
 /** The model's recorded acknowledgement: `video`, a matching `task_id` and an empty status. */
 const acknowledged = (edit: Record<string, unknown> = {}) =>
@@ -144,7 +183,7 @@ beforeEach(async () => {
 	rawPosts = [];
 	reads = [];
 	requests = [];
-	transfers = 0;
+	transfers = [];
 	model = v3;
 	business = "";
 	submit = () => acknowledged();
@@ -193,9 +232,8 @@ async function open(rows = derivedVideoRows) {
 		transport: {
 			resolve: async () => "93.184.216.34",
 			request: async (url, init) => {
-				transfers++;
+				transfers.push(url.pathname + url.search);
 				expect(new Headers(init.headers).get("host")).toBe(cdnHost);
-				expect(url.pathname + url.search).toBe(resultPath);
 				return media();
 			},
 		},
@@ -345,53 +383,59 @@ test.each(models)(
 		});
 		expect(await createGallery(db).list()).toHaveLength(1);
 		expect(reads).toEqual([taskId]);
-		expect(transfers).toBe(1);
+		expect(transfers).toEqual([resultPath]);
 		expect(posts).toHaveLength(1);
 	},
 );
 
 // 2. Confirmed rejection: the open-absent `disable_nsfw` refused after one POST.
-test("a disable_nsfw rejection is confirmed after one POST and replays without a second", async () => {
-	submit = () =>
-		Response.json(
-			{
-				error: {
-					code: "invalid_request",
-					type: "invalid_request_error",
-					param: "disable_nsfw",
-					message: "Unknown parameter: disable_nsfw",
+representative(
+	"a disable_nsfw rejection is confirmed after one POST and replays without a second",
+	async (request) => {
+		submit = () =>
+			Response.json(
+				{
+					error: {
+						code: "invalid_request",
+						type: "invalid_request_error",
+						param: "disable_nsfw",
+						message: "Unknown parameter: disable_nsfw",
+					},
 				},
-			},
-			{ status: 400 },
-		);
-	const { jobs, queue, id, click } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
-	expect(posts).toEqual([expect.objectContaining({ disable_nsfw: false })]);
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(posts).toHaveLength(1);
-	expect(reads).toEqual([]);
-	expect(transfers).toBe(0);
-});
+				{ status: 400 },
+			);
+		const { jobs, queue, id, click } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
+		expect(posts).toEqual([expect.objectContaining({ disable_nsfw: false })]);
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toHaveLength(1);
+		expect(reads).toEqual([]);
+		expect(transfers).toEqual([]);
+	},
+);
 
 // 3. Uncertain submission: a lost reply, or one that misses the settled shape.
-test("a lost acknowledgement recovers only by the matching business ID, never resubmitted", async () => {
-	submit = () => new Response(null, { status: 502 });
-	const { jobs, id, click, queue } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
-	// Another business ID's task is not this request.
-	status = () => recordedRead(0, { client_business_id: "siluet-other" });
-	now += 10_000;
-	await jobs.lookup(id);
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
-	status = () => recordedRead(0);
-	now += 10_000;
-	await jobs.lookup(id);
-	expect(reads).toEqual([`siluet-${id}`, `siluet-${id}`]);
-	// The recorded first read is in progress.
-	expect((await jobs.list())[0]).toMatchObject({ state: "running", taskId });
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(posts).toHaveLength(1);
-});
+representative(
+	"a lost acknowledgement recovers only by the matching business ID, never resubmitted",
+	async (request) => {
+		submit = () => new Response(null, { status: 502 });
+		const { jobs, id, click, queue } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+		// Another business ID's task is not this request.
+		status = () => recordedRead(0, { client_business_id: "siluet-other" });
+		now += 10_000;
+		await jobs.lookup(id);
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+		status = () => recordedRead(0);
+		now += 10_000;
+		await jobs.lookup(id);
+		expect(reads).toEqual([`siluet-${id}`, `siluet-${id}`]);
+		// The recorded first read is in progress.
+		expect((await jobs.list())[0]).toMatchObject({ state: "running", taskId });
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toHaveLength(1);
+	},
+);
 
 test.each([
 	// Rule 6 settled `video` for kling-v3; `generation.task` is outside its submit rule.
@@ -416,13 +460,13 @@ test.each([
 });
 
 // 4. Throttling.
-test("async-submit throttling records a provider cooldown", async () => {
+representative("async-submit throttling records a provider cooldown", async (request) => {
 	submit = () =>
 		Response.json(
 			{ error: { code: "rate_limit_exceeded" } },
 			{ status: 429, headers: { "retry-after": "30", "x-ratelimit-category": "async_submit" } },
 		);
-	const { jobs } = await queueOnce();
+	const { jobs } = await queueOnce(request);
 	expect((await jobs.list())[0]).toMatchObject({ throttled: true });
 	const gate = await db.use((c) =>
 		c.get<{ submit_after: number }>(
@@ -435,58 +479,64 @@ test("async-submit throttling records a provider cooldown", async () => {
 });
 
 // 5. Expiry.
-test("an expired result makes no download request", async () => {
-	const api = await queueOnce();
+representative("an expired result makes no download request", async (request) => {
+	const api = await queueOnce(request);
 	now += 10_000;
 	status = () => finished({ expired: true });
 	await api.jobs.refresh(api.id);
 	await settle(api);
 	expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "expired" });
-	expect(transfers).toBe(0);
+	expect(transfers).toEqual([]);
 	expect(reads).toEqual([taskId]);
 });
 
 // 6. Failed download.
-test("a failed CDN transfer retries on the same task and saves once the clip is reachable", async () => {
-	media = () => new Response(null, { status: 404 });
-	const api = await queueOnce();
-	status = () => finished();
-	now += 10_000;
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	for (const wait of [30_000, 120_000]) {
-		now += wait;
-		api.autoSave.start();
+representative(
+	"a failed CDN transfer retries on the same task and saves once the clip is reachable",
+	async (request) => {
+		media = () => new Response(null, { status: 404 });
+		const api = await queueOnce(request);
+		status = () => finished();
+		now += 10_000;
+		await api.jobs.refresh(api.id);
 		await settle(api);
-	}
-	expect(transfers).toBe(3);
-	expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
-	media = clip;
-	expect(await api.autoSave.retry(api.id)).toBe(true);
-	await settle(api);
-	expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
-	expect(transfers).toBe(4);
-	expect(reads).toEqual([taskId, taskId]);
-	expect(posts).toHaveLength(1);
-});
+		for (const wait of [30_000, 120_000]) {
+			now += wait;
+			api.autoSave.start();
+			await settle(api);
+		}
+		expect(transfers).toEqual(Array(3).fill(resultPath));
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
+		media = clip;
+		expect(await api.autoSave.retry(api.id)).toBe(true);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
+		expect(transfers).toEqual(Array(4).fill(resultPath));
+		expect(reads).toEqual([taskId, taskId]);
+		expect(posts).toHaveLength(1);
+	},
+);
 
 // 7. Replay across restart.
-test("a claimed request replays after restart without its credential or row", async () => {
-	const { id, click, jobs } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
-	await providerStore(db).remove("toapis");
-	const reopened = await restart();
-	const queue = await createDerivedVideoQueue(
-		db,
-		createVideoAccess(db, providerStore(db)),
-		reopened.jobs.dispatchVideo,
-		{ rows: { row: () => undefined, schemas: () => undefined }, now: () => now },
-	);
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(posts).toEqual([expect.objectContaining({ client_business_id: `siluet-${id}` })]);
-	expect(reads).toEqual([]);
-	expect(transfers).toBe(0);
-});
+representative(
+	"a claimed request replays after restart without its credential or row",
+	async (request) => {
+		const { id, click, jobs } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
+		await providerStore(db).remove("toapis");
+		const reopened = await restart();
+		const queue = await createDerivedVideoQueue(
+			db,
+			createVideoAccess(db, providerStore(db)),
+			reopened.jobs.dispatchVideo,
+			{ rows: { row: () => undefined, schemas: () => undefined }, now: () => now },
+		);
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toEqual([expect.objectContaining({ client_business_id: `siluet-${id}` })]);
+		expect(reads).toEqual([]);
+		expect(transfers).toEqual([]);
+	},
+);
 
 test.each([
 	["mov", "mov"],
@@ -502,7 +552,7 @@ test.each([
 		library: "unsupported",
 		billing: { status: "settled", credits: "36" },
 	});
-	expect(transfers).toBe(0);
+	expect(transfers).toEqual([]);
 	expect(await createGallery(db).list()).toHaveLength(0);
 });
 
@@ -519,7 +569,7 @@ test("a two-clip result is held: nothing downloads or saves", async () => {
 	await api.jobs.refresh(api.id);
 	await settle(api);
 	expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "unsupported" });
-	expect(transfers).toBe(0);
+	expect(transfers).toEqual([]);
 });
 
 // Rule 5: Kling v3 Omni's page says "typically" generation.task, so either label is accepted.
@@ -669,3 +719,546 @@ test("a stale container or count note leaves the row Review-only, and Queue send
 	}
 	expect(requests).toEqual([]);
 });
+
+// G11b. Each frame key replays only its own historical response record.
+for (const [target, operation] of [
+	[v3, start],
+	[v3, pair],
+	[v26, start],
+	[turbo, start],
+] as const) {
+	test(`${target} ${operation} signs the charge, evidence and Save limits and sends only the reviewed roles`, async () => {
+		runtime = await open();
+		const request = frameRequest(target, operation);
+		const { click, reviewed } = await review(runtime, request);
+		expect(reviewed).toMatchObject({
+			access: { state: "listed" },
+			quote: { status: "unknown" },
+			requiresConsent: true,
+			acceptUnknown: false,
+			requiresAcknowledgement: false,
+			blockers: [],
+		});
+		const { wording } = reviewed;
+		expect(wording.d4).toEqual([d4Disclosure("toapis")]);
+		expect(wording.output).toContain(unstatedCountDisclosure);
+		expect(wording.output).toContain(checkedContainerDisclosure);
+		expect(wording.routing).toContain(pages[target].sha256);
+		expect(wording.routing).toContain("kling-v3");
+		expect(wording.routing?.includes("not tested individually")).toBe(target !== v3);
+		expect(wording.routing).toMatch(
+			/2026-12-14.*December 9.*toapis\.com.*MP4.*acknowledgement.*api\.toapis\.com/,
+		);
+		expect(wording.selection).toBe(
+			target === turbo ? "Selected output · 720p" : "Selected output · Mode std",
+		);
+		expect(wording.samePath).toContain(`${target} · ${operation} · 5 seconds`);
+		if (target !== turbo) expect(wording.samePath).toContain("This mode requests 720p.");
+		expect(wording.scalarOptions?.join(" ")).toContain("Watermark is on");
+		expect(wording.references?.join(" ")).toMatch(/JPEG.*PNG.*300.*2:5.*5:2/);
+		expect(wording.references?.join(" ")).toContain(
+			target === turbo ? "50 MB" : target === v26 ? "10 MB" : "10–50 MB",
+		);
+		expect(wording.framing).toContain(
+			target === turbo
+				? "automatically follows the starting frame"
+				: "Siluet infers automatic framing",
+		);
+		expect(JSON.stringify(wording)).not.toMatch(/×|dimensions|higher tier/);
+		if (target === turbo)
+			expect(wording.samePath).toMatch(
+				/no audio setting.*text check returned an audio track.*silence is not guaranteed.*2,500 characters/i,
+			);
+		if (target === v3) expect(wording.samePath).toMatch(/Audio is on.*Sound rate/);
+		if (target === v26) expect(wording.samePath).toContain("Audio is off");
+		if (operation === pair) expect(wording.framing).toMatch(/matching shapes.*pro/);
+		expect(reviewed.preview).toMatchObject({ prompt: "[Prompt hidden]" });
+		expect(wording.save).toMatch(
+			new RegExp(
+				`${target === v26 ? 10 : 15} seconds.*1 second.*64 MiB.*1,920.*2,073,600.*AVC.*AAC-LC`,
+			),
+		);
+		expect(reviewed.frames).toEqual(
+			["Starting frame · first.example.org", "Ending frame · second.example.org"].slice(
+				0,
+				request.draft.frames.length,
+			),
+		);
+		expect(JSON.stringify(reviewed.preview)).not.toMatch(/sig=|#crop/);
+		expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+			error: "invalid",
+		});
+		expect(requests).toEqual([]);
+		const claim = await runtime.queue.submit("owner", click);
+		if (!("jobId" in claim)) throw Error("Missing claim.");
+		const id = claim.jobId;
+		expect(posts).toEqual([
+			{
+				model: target,
+				prompt,
+				...request.draft.options,
+				...(target === v26 && { audio: false }),
+				disable_nsfw: false,
+				client_business_id: `siluet-${id}`,
+				image_with_roles: request.draft.frames.map((f, i) => ({
+					url: f.trim(),
+					role: i === 0 ? "first_frame" : "last_frame",
+				})),
+			},
+		]);
+		const job = await db.use((c) =>
+			c.get<{ video_terms: string; contract: string; save_seconds: number }>(
+				sql`SELECT * FROM image_job WHERE id=${id}`,
+			),
+		);
+		expect(JSON.stringify(job)).not.toMatch(privateData);
+		expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
+			expect.arrayContaining([
+				wording.samePath,
+				wording.routing,
+				wording.framing,
+				wording.output,
+				wording.save,
+				d4Disclosure("toapis"),
+			]),
+		);
+		expect(job?.save_seconds).toBe(target === v26 ? 10 : 15);
+		expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
+			operationKey: request.operationKey,
+			frames: operation === start ? ["start"] : ["start", "end"],
+			submitObjects: ["video"],
+			container: "checked",
+		});
+		now += 15000;
+		status = () => finished();
+		await runtime.jobs.refresh(id);
+		await settle(runtime);
+		expect((await runtime.jobs.list())[0]).toMatchObject({
+			state: "completed",
+			library: "saved",
+			billing: { status: "settled", credits: checks[target].reads.at(-1)?.billing.credits },
+		});
+		expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+		expect(transfers).toEqual([resultPath]);
+	});
+}
+
+for (const operation of [start, pair] as const) {
+	const request = frameRequest(v3, operation);
+	test(`${operation} rejects changed links, stale access, withdrawal and legacy credentials before dispatch`, async () => {
+		runtime = await open();
+		const { click } = await review(runtime, request);
+		for (const draft of [
+			{ ...click.draft, prompt: " " },
+			{ ...click.draft, frames: [last, first] },
+			{ ...click.draft, frames: request.draft.frames.map((f) => `${f.trim()}different`) },
+			{ ...click.draft, options: { ...click.draft.options, mode: "pro" } },
+			{ ...click.draft, options: { ...click.draft.options, audio: false } },
+		])
+			expect(await runtime.queue.submit("owner", { ...click, draft })).toHaveProperty("error");
+		expect(await runtime.queue.submit("owner", { ...click, acknowledgeD4: true })).toMatchObject({
+			error: "invalid",
+		});
+		const candidate = derivedVideoRows.row(click.key);
+		let lookups = 0;
+		const withdrawn = await createDerivedVideoQueue(
+			db,
+			createVideoAccess(db, providerStore(db)),
+			runtime.jobs.dispatchVideo,
+			{
+				rows: { ...derivedVideoRows, row: () => (lookups++ === 0 ? candidate : undefined) },
+				now: () => now,
+				feeds: async () => price,
+			},
+		);
+		expect(await withdrawn.submit("owner", click)).toMatchObject({ error: "stale" });
+		now += inventoryFreshMs;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		now -= inventoryFreshMs;
+		await db.use((c) =>
+			c.run(sql`UPDATE provider_inventory SET models='["kling-v3-omni"]' WHERE scope='video'`),
+		);
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		await db.use((c) =>
+			c.run(sql`UPDATE provider_credential SET revision=0 WHERE provider='toapis'`),
+		);
+		await installLegacyToapis(db, credential, now);
+		await db.use((c) =>
+			c.run(
+				sql`UPDATE provider_inventory SET models=${JSON.stringify(models)},origin='https://toapis.com' WHERE scope='video'`,
+			),
+		);
+		expect((await review(runtime, request)).reviewed.blockers.length).toBeGreaterThan(0);
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(await runtime.jobs.list()).toEqual([]);
+		expect(requests).toEqual([]);
+	});
+	test(`${operation} checks the guide and catalog again after asynchronous pricing at Review and claim`, async () => {
+		runtime = await open();
+		const { click } = await review(runtime, request);
+		const guide = inventory.text.find((row) => row.model === v3);
+		if (!guide) throw Error(v3);
+		const original = { ...guide };
+		const catalog = sources.pages.catalog.sha256;
+		for (const change of [
+			() => {
+				guide.source += ".stale";
+			},
+			() => {
+				guide.sha256 = "0".repeat(64);
+			},
+			() => {
+				sources.pages.catalog.sha256 = "0".repeat(64);
+			},
+		]) {
+			const queue = await createDerivedVideoQueue(
+				db,
+				createVideoAccess(db, providerStore(db)),
+				runtime.jobs.dispatchVideo,
+				{
+					now: () => now,
+					feeds: async () => {
+						change();
+						return price;
+					},
+				},
+			);
+			const restore = () => {
+				Object.assign(guide, original);
+				sources.pages.catalog.sha256 = catalog;
+			};
+			try {
+				expect(await queue.review("owner", click)).toMatchObject({
+					blockers: [expect.stringContaining("current evidence")],
+				});
+				restore();
+				expect(await queue.submit("owner", click)).toMatchObject({
+					error: "stale",
+					review: { blockers: [expect.stringContaining("current evidence")] },
+				});
+			} finally {
+				restore();
+			}
+		}
+		expect(await runtime.jobs.list()).toEqual([]);
+		expect(requests).toEqual([]);
+	});
+	test(`${operation} keeps the submitted result contract and status cooldown after restart and re-pin`, async () => {
+		const api = await queueOnce(request);
+		now += 15000;
+		status = () => new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+		await api.jobs.refresh(api.id);
+		const saved = sources.pages.catalog.sha256;
+		try {
+			sources.pages.catalog.sha256 = "a".repeat(64);
+			const reopened = await restart();
+			expect(await reopened.queue.submit("owner", api.click)).toEqual({ jobId: api.id });
+			status = () => finished({ data: [{}] });
+			now += 30000;
+			await reopened.jobs.refresh(api.id);
+			expect(reads).toEqual([taskId]);
+			now += 31000;
+			await reopened.jobs.refresh(api.id);
+			await settle(reopened);
+			expect((await reopened.jobs.list())[0]).toMatchObject({
+				library: "unsupported",
+				retryable: false,
+			});
+			expect(reads).toEqual([taskId, taskId]);
+			expect(posts).toHaveLength(1);
+			expect(transfers).toEqual([]);
+		} finally {
+			sources.pages.catalog.sha256 = saved;
+		}
+	});
+	test(`${operation} refuses an error member even if null and cannot recover on another revision`, async () => {
+		submit = () => acknowledged({ error: null });
+		const { id, jobs } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+		await providerStore(db).save("toapis", "rotated", now, false, 1);
+		now += 15000;
+		await jobs.lookup(id);
+		expect(reads).toEqual([]);
+		expect(posts).toHaveLength(1);
+	});
+	test(`${operation} recovers by exact echo after restart and pauses on a conflicting read`, async () => {
+		submit = () => acknowledged({ object: "generation.task" });
+		const { id, click } = await queueOnce(request);
+		const { jobs, queue } = await restart();
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		for (const client_business_id of [undefined, "other", business]) {
+			now += 15000;
+			status = () => recordedRead(0, { client_business_id });
+			await Promise.all([jobs.lookup(id), jobs.lookup(id)]);
+			expect((await jobs.list())[0].state).toBe(
+				client_business_id === business ? "running" : "unknown",
+			);
+		}
+		now += 15000;
+		status = () => recordedRead(0, { object: "video" });
+		await jobs.refresh(id);
+		expect((await jobs.list())[0]).toMatchObject({ tracking: "paused" });
+		expect(reads).toEqual([business, business, business, taskId]);
+		expect(posts).toHaveLength(1);
+	});
+
+	// Both v3 frame operations share the refusal and result readers.
+	if (operation !== start) continue;
+
+	test.each([
+		["invalid_private_assets", 400, false],
+		["unsupported_value", 400, false],
+		["content_policy_violation", 400, false],
+		["invalid_private_assets", 400, true],
+		["insufficient_quota", 429, false],
+	] as const)(
+		`${operation} classifies %s on HTTP %d (task conflict %p)`,
+		async (code, http, conflict) => {
+			submit = () =>
+				Response.json(
+					{
+						error: { code, message: first },
+						...(conflict && { id: taskId }),
+					},
+					{ status: http },
+				);
+			const { jobs } = await queueOnce(request);
+			const job = (await jobs.list())[0];
+			const uncertain = conflict || http !== 400;
+			expect(job).toMatchObject({
+				state: uncertain ? "unknown" : "rejected",
+				canLookup: uncertain,
+			});
+			expect(JSON.stringify(job)).not.toMatch(privateData);
+			expect(requests).toEqual([`POST ${endpoint}`]);
+		},
+	);
+	const backupPath = "/alternate.mp4";
+	const backup = `https://${cdnHost}${backupPath}`;
+	test.each([
+		["missing", { format: "mp4" }],
+		["unusable", { url: "http://cdn.example.net/kling.mp4", format: "mp4" }],
+		["missing with a fallback", { fallback_url: backup, format: "MP4" }],
+	] as const)(`${operation} offers Retry when the primary URL is %s`, async (_, item) => {
+		const api = await queueOnce(request);
+		now += 15000;
+		status = () => finished({ data: [item] });
+		await api.jobs.refresh(api.id);
+		await api.autoSave.idle();
+		expect((await api.jobs.list())[0]).toMatchObject({
+			state: "completed",
+			library: "failed",
+			retryable: true,
+			billing: { status: "settled", credits: "36" },
+		});
+		expect(transfers).toEqual([]);
+		expect(await createGallery(db).list()).toHaveLength(0);
+		now += 15000;
+		status = () => finished();
+		expect(await api.autoSave.retry(api.id)).toBe(true);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
+		expect(transfers).toEqual([resultPath]);
+		expect(reads).toEqual([taskId, taskId]);
+		expect(posts).toHaveLength(1);
+	});
+	test(`${operation} saves through the same item’s fallback only after a failed primary transfer`, async () => {
+		const api = await queueOnce(request);
+		now += 15000;
+		status = () => finished({ data: [{ url: resultUrl, format: "mp4", fallback_url: backup }] });
+		media = () => (transfers.length === 1 ? new Response(null, { status: 404 }) : clip());
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
+		expect(transfers).toEqual([resultPath, backupPath]);
+		expect(reads).toEqual([taskId]);
+		expect(posts).toHaveLength(1);
+	});
+
+	test("an expired malformed Kling result ends Retry even after a later valid Refresh", async () => {
+		const api = await queueOnce(request);
+		now += 15000;
+		status = () => finished({ data: [{ format: "mp4" }] });
+		await api.jobs.refresh(api.id);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
+		now += 15000;
+		status = () => finished({ expired: true, data: [{}] });
+		await api.jobs.refresh(api.id);
+		now += 15000;
+		status = () => finished({ data: [{ format: "mp4" }] });
+		await api.jobs.refresh(api.id);
+		expect((await api.jobs.list())[0]).toMatchObject({
+			library: "unsupported",
+			retryable: false,
+			message:
+				"The provider did not return a video result Gallery can save. Check provider history.",
+		});
+		now += 15000;
+		status = () => finished();
+		await api.jobs.refresh(api.id);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "unsupported", retryable: false });
+		expect(await api.autoSave.retry(api.id)).toBe(false);
+		expect(transfers).toEqual([]);
+		expect(posts).toHaveLength(1);
+	});
+
+	test("a malformed Refresh stops a Kling Save during the primary GET", async () => {
+		const api = await queueOnce(request);
+		const started = Promise.withResolvers<void>();
+		const primary = Promise.withResolvers<Response>();
+		media = () => {
+			started.resolve();
+			return transfers.length === 1 ? primary.promise : clip();
+		};
+		status = () => finished({ data: [{ url: resultUrl, fallback_url: backup }] });
+		now += 15000;
+		await api.jobs.refresh(api.id);
+		await started.promise;
+		try {
+			now += 15000;
+			status = () => finished({ data: [{ fallback_url: "invalid" }] });
+			await api.jobs.refresh(api.id);
+		} finally {
+			primary.resolve(new Response(null, { status: 404 }));
+		}
+		await api.autoSave.idle();
+		expect(transfers).toEqual([resultPath]);
+		expect(await imageJobStore(db).get(api.id)).toMatchObject({
+			save_hold: "unsupported",
+			save_due: null,
+			save_attempt: null,
+			save_tries: 0,
+		});
+		expect(await createGallery(db).list()).toHaveLength(0);
+	});
+
+	test.each(["before expiry", "at status completion", "during primary GET"])(
+		"Retry keeps the original Kling deadline (%s)",
+		async (timing) => {
+			const api = await queueOnce(request);
+			now += 15000;
+			const expires = now + 16000;
+			status = () =>
+				recordedRead(-1, {
+					expires_at: expires / 1000,
+					result: { type: "video", data: [{ format: "mp4" }] },
+				});
+			await api.jobs.refresh(api.id);
+			now = expires - 1;
+			status = () => {
+				if (timing === "at status completion") now = expires;
+				return finished({ data: [{ url: resultUrl, fallback_url: backup }] });
+			};
+			media = () => {
+				if (timing !== "during primary GET" || transfers.length > 1) return clip();
+				now = expires;
+				return new Response(null, { status: 404 });
+			};
+			expect(await api.autoSave.retry(api.id)).toBe(true);
+			await settle(api);
+			expect(reads).toEqual([taskId, taskId]);
+			expect(transfers).toEqual(timing === "at status completion" ? [] : [resultPath]);
+			expect((await api.jobs.list())[0]).toMatchObject({
+				library: timing === "before expiry" ? "saved" : "expired",
+				expiresAt: expires,
+				retryable: false,
+				billing: { status: "settled", credits: "36" },
+			});
+			expect(posts).toHaveLength(1);
+		},
+	);
+
+	test.each(
+		[
+			[],
+			[null],
+			[[]],
+			["malformed"],
+			[{}],
+			[{ bad: true }],
+			[{ fallback_url: "invalid" }],
+			[{ format: "mp4", fallback_url: "http://cdn.example.net/alternate" }],
+			[{ url: 42, format: "mp4" }],
+			[{ url: resultUrl, fallback_url: 42 }],
+			[{ url: resultUrl, format: "mp4" }, { url: backup }],
+			[{ url: resultUrl, format: "mp4" }, null],
+			[{ url: resultUrl, format: "mov" }],
+			[{ format: "mov", fallback_url: backup }],
+			[{ url: resultUrl, format: " mp4" }],
+			[{ url: resultUrl, format: 1 }],
+		]
+			.map((data): Record<string, unknown> => ({ type: "video", data }))
+			.concat([{ type: "image", data: [{ url: resultUrl }] }, { data: [{ url: resultUrl }] }]),
+	)(`${operation} blocks download before inspecting unsupported results %p`, async (result) => {
+		const api = await queueOnce(request);
+		now += 15000;
+		status = () => recordedRead(-1, { result });
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({
+			retryable: false,
+			library: "unsupported",
+			billing: { status: "settled", credits: "36" },
+		});
+		expect(transfers).toEqual([]);
+		expect(posts).toHaveLength(1);
+	});
+}
+
+for (const [target, seconds, operation] of [
+	[v26, 11, start],
+	[v3, 16, start],
+	[v3, 16, pair],
+	[turbo, 16, start],
+] as const)
+	test.each([true, false])(
+		`${target} ${operation} accepts exactly ${seconds}s including rounding, one tick over=%p`,
+		async (over) => {
+			const path = "moov/trak#0/edts/elst";
+			const edge = retimeClip(h264Aac(), seconds, 2);
+			media = () =>
+				new Response(
+					over ? setField(edge, path, 8, payload(edge, path).readUInt32BE(8) + 1) : edge,
+				);
+			const draft = frameRequest(target, operation);
+			if (target !== v26) draft.draft.options.duration = 3;
+			if (target === v3) draft.draft.options.audio = operation === pair;
+			const api = await queueOnce(draft);
+			now += 15000;
+			status = () => finished({ data: [{ url: resultUrl, format: null }] });
+			await api.jobs.refresh(api.id);
+			await settle(api);
+			expect((await api.jobs.list())[0]).toMatchObject({
+				library: over ? "unsupported" : "saved",
+				billing: { status: "settled" },
+			});
+			expect(transfers).toEqual([resultPath]);
+		},
+	);
+
+test.each([
+	[undefined, "unknown"],
+	[{ status: "settled", credits: "2" }, "settled"],
+	[{ status: "settled", cost_usd: "0.02" }, "settled"],
+	[{ status: "refunded", credits: "0" }, "unknown"],
+	[{ status: "refunded", credits: "0", cost_usd: "0.01" }, "unknown"],
+	[{ status: "refunded", credits: "0", cost_usd: "0.00" }, "refunded"],
+] as const)(
+	"Kling keeps settlement separate from a failed task and requires both zero amounts for refund (%p)",
+	async (billing, expected) => {
+		const api = await queueOnce(frameRequest(v3, pair));
+		now += 15000;
+		status = () =>
+			recordedRead(0, {
+				status: "failed",
+				billing,
+				error: { reason: "reference_media_unreadable", message: first },
+			});
+		await api.jobs.refresh(api.id);
+		const job = (await api.jobs.list())[0];
+		expect(job).toMatchObject({ state: "failed", billing: { status: expected } });
+		expect(JSON.stringify(job)).not.toMatch(privateData);
+		expect(JSON.stringify(job)).not.toContain("reference_media_unreadable");
+		expect(transfers).toEqual([]);
+	},
+);

@@ -200,6 +200,15 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "toapis-happyhorse-image-references",
 		evidence: { d4: "open-absent" },
 	},
+	...frameOperations.map(
+		(operation) =>
+			({
+				key: { ...klingV3TextKey, operation },
+				classes: ["frames", "enum", "integer", "boolean"],
+				profile: "toapis-kling-frames",
+				evidence: { d4: "open-absent" },
+			}) as const,
+	),
 	{
 		// Kling's `mode` on the `aspect_ratio` wire with business-ID recovery and the legacy Kling
 		// acknowledgement its paid check settled (rule 6): `video` with an empty status, open-absent D4.

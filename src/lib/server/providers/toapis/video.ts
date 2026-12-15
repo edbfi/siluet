@@ -64,6 +64,15 @@ const heldFormat = (item: unknown) =>
 	isRecord(item) &&
 	item.format != null &&
 	(typeof item.format !== "string" || item.format.toLowerCase() !== "mp4");
+// A recognizable video item can lack a usable primary. An empty object,
+// unrelated metadata or a malformed link field cannot establish that case.
+function malformedKlingItem(item: Record<string, unknown>) {
+	return (
+		(item.url == null && item.fallback_url == null && item.format == null) ||
+		(item.url != null && typeof item.url !== "string") ||
+		(item.fallback_url != null && !imageResultUrl(item.fallback_url))
+	);
+}
 function videoBilling(value: unknown): TaskBilling {
 	if (isRecord(value) && value.status === "pending") return { status: "pending" };
 	if (!isRecord(value) || (value.status !== "settled" && value.status !== "refunded"))
@@ -192,7 +201,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			}: {
 				container?: boolean;
 				flashEdit?: boolean;
-				strictMp4?: "primary" | "allow-fallback" | "retry-missing-primary";
+				strictMp4?: "primary" | "allow-fallback" | "retry-missing-primary" | "kling-frame";
 			} = {},
 		): Promise<Observation> {
 			const id = taskId ?? business;
@@ -238,7 +247,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const unsupportedVideoResult =
 				completed &&
 				(strictEdit || strictMp4
-					? !item || heldFormat(item) || (!resultUrl && strictMp4 !== "retry-missing-primary")
+					? !item ||
+						heldFormat(item) ||
+						(strictMp4 === "kling-frame"
+							? malformedKlingItem(item)
+							: !resultUrl && strictMp4 !== "retry-missing-primary")
 					: media != null &&
 						(!isRecord(media) ||
 							(media.type != null && media.type !== "video") ||

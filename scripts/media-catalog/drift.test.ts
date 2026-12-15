@@ -11,6 +11,7 @@ import {
 	type KlingOperationEvidence,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { klingFrameCandidates } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { h3FrameCandidates } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
@@ -376,19 +377,21 @@ test("a changed REST page, ToAPIs descriptor page, model list, public catalog or
 	}
 });
 
-test("drift watches the four H3 frame guides at the signed digests", () => {
+test("drift watches the H3 and legacy Kling frame guides at the signed digests", () => {
 	const pages = committedBaseline().pages;
-	const row = h3FrameCandidates[0];
-	for (const [path, pin] of [
-		["videos/minimax-h3/generation.md", row.followingNote.page],
-		["tasks/video-status.md", row.countNote.statusGuide],
-		["errors.md", row.errors],
-		["models.md", row.catalog],
-	] as const) {
-		const watched = pages.filter(
-			(page) => page.url === `https://docs.toapis.com/docs/en/api-reference/${path}`,
-		);
-		expect(watched.map((page) => page.sha256)).toEqual([pin]);
+	for (const row of [h3FrameCandidates[0], ...klingFrameCandidates]) {
+		const id = row.key.model === "kling-v2-6" ? "kling-2-6" : row.key.model.toLowerCase();
+		for (const [path, pin] of [
+			[`videos/${id}/generation.md`, row.followingNote.page],
+			["tasks/video-status.md", row.countNote.statusGuide],
+			["errors.md", row.errors],
+			["models.md", row.catalog],
+		] as const) {
+			const watched = pages.filter(
+				(page) => page.url === `https://docs.toapis.com/docs/en/api-reference/${path}`,
+			);
+			expect(watched.map((page) => page.sha256)).toEqual([pin]);
+		}
 	}
 });
 

@@ -3,6 +3,7 @@ import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
 import { isH3Frame } from "../../../../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../../../shared/media-catalog/happywan";
+import { isLegacyKlingFrame } from "../../../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
@@ -15,6 +16,7 @@ import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { admittedVideoWording } from "./admission";
 import { happyHorseReferenceWording } from "./happyhorse";
 import { happyWanWording } from "./happywan";
+import { klingFrameWording } from "./kling";
 import { magiWording } from "./magi";
 import { h3FrameWording } from "./minimax-h3";
 import { museWording } from "./muse";
@@ -31,6 +33,7 @@ export function toapisWording(
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
 	if (isH3Frame(row.key)) return h3FrameWording(row, input);
+	if (isLegacyKlingFrame(row.key)) return klingFrameWording(row, input);
 	if (isHappyHorseReference(row.key)) return happyHorseReferenceWording(row, input);
 	if (isHappyWanKey(row.key)) return happyWanWording(row, input);
 	if (isMagiKey(row.key)) return magiWording(row, input);

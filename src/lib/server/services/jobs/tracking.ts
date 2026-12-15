@@ -187,7 +187,10 @@ export function createJobTracking(
 		// read ends later. Refresh, Check submission and Save reads keep their own interval.
 		const cycle = automatic ? cycleAt(cycleSpan(reserved), reservedAt) : null;
 		const closesAt = cycle?.open ? cycle.closesAt : Infinity;
-		if (automatic && ended(reserved)) {
+		// Save can shorten the claimed video window, never extend it. A separate
+		// Refresh can supply a renewed delivery with its own deadline.
+		const saveDeadline = save && isVideoJob(reserved) ? reserved.expires_at : null;
+		if ((automatic && ended(reserved)) || (saveDeadline !== null && saveDeadline <= now())) {
 			await store.releaseUnread(id, token, job.next_read_at ?? now() + holdMs);
 			return null;
 		}
@@ -222,7 +225,12 @@ export function createJobTracking(
 			: 0;
 		const { update, resultUrl, resultSet, positionedLayers } = statusUpdate(
 			reserved,
-			observation,
+			saveDeadline !== null &&
+				observation.kind === "observed" &&
+				observation.expiresAt !== null &&
+				observation.expiresAt > saveDeadline
+				? { ...observation, expiresAt: saveDeadline }
+				: observation,
 			finished,
 			interval,
 			closesAt,

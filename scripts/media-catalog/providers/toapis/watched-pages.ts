@@ -60,7 +60,7 @@ export function toapisWatchedPages() {
 			kind: "toapis-guide",
 			url: errorGuide.url,
 			sha256: errorGuide.sha256,
-			note: "Muse Video, MAGI-2, HappyHorse reference and MiniMax H3 frame request refusals",
+			note: "Muse Video, MAGI-2, HappyHorse reference, MiniMax H3 and legacy Kling frame request refusals",
 		},
 		{
 			kind: "toapis-guide",

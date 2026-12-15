@@ -4,6 +4,7 @@ import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
+import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
@@ -22,6 +23,7 @@ import {
 } from "./video/happyhorse";
 import { happyWanDescriptorFor, happyWanEvidenceProblem } from "./video/happywan";
 import { klingContracts } from "./video/kling";
+import { klingFrameDescriptorFor, klingFrameEvidenceProblem } from "./video/kling-frames";
 import { magiDescriptorFor, magiEvidenceProblem } from "./video/magi";
 import { h3Contracts, h3FrameDescriptorFor, h3FrameEvidenceProblem } from "./video/minimax-h3";
 import { museDescriptorFor, museEvidenceProblem } from "./video/muse";
@@ -80,6 +82,7 @@ const rows = toapisBaseVideoRows.flatMap<VideoQueueRow>((option) => {
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
 	if (isH3Frame(key)) return h3FrameDescriptorFor(key);
+	if (isLegacyKlingFrame(key)) return klingFrameDescriptorFor(key);
 	if (isHappyHorseReference(key)) return happyHorseCandidate;
 	if (isHappyWanKey(key) || isMagiKey(key) || isMuseKey(key)) {
 		if (key.operation === "text-to-video" && textContracts.has(key.model)) return;
@@ -92,6 +95,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
 	const row = toapisVideoDescriptorFor(key);
 	if (row && isH3Frame(key) && h3FrameEvidenceProblem(row)) return;
+	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
 	if (row && isHappyHorseReference(key) && happyHorseEvidenceProblem(row)) return;
 	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
 	if (row && isMagiKey(key) && magiEvidenceProblem(row)) return;

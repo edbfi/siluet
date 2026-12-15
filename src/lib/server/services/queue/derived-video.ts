@@ -9,6 +9,7 @@ import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
+import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
@@ -157,7 +158,9 @@ export async function createDerivedVideoQueue(
 			// so does a container note bound to a stale record or digest (rule 3).
 			evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem,
 			isMuseKey(row.key) ? museEvidenceProblem(row) : null,
-			isHappyHorseReference(row.key) || isH3Frame(row.key) ? null : containerNoteProblem(row),
+			isHappyHorseReference(row.key) || isH3Frame(row.key) || isLegacyKlingFrame(row.key)
+				? null
+				: containerNoteProblem(row),
 			hailuoEvidenceProblem(row),
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
@@ -311,6 +314,7 @@ export async function createDerivedVideoQueue(
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
 						isH3Frame(live.key) ||
+						isLegacyKlingFrame(live.key) ||
 						isHappyHorseReference(live.key)) &&
 					resolveQueueVideo(live, rows)?.row.contract !== row.contract
 				)

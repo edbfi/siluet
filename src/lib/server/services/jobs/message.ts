@@ -7,6 +7,7 @@ import {
 	type SlotSources,
 	slotLabel,
 } from "../../../shared/image-studio/references";
+import { isLegacyKlingFrameJob } from "../../../shared/media-catalog/legacy-kling-frames";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
 import { hasModelHandoff, type ImageJob, type StatusNote } from "../../db/image-job-store";
@@ -152,7 +153,7 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 	if (job.provider === "poyo" && kind === "frame") return poyoFrameRejection(job);
 	if (job.provider === "toapis" && job.model === "magi-2" && kind === "frame")
 		return "ToAPIs refused a frame before creating a task. Check that each link is public and points to a readable JPEG, PNG or WebP image without requiring credentials.";
-	if (toapisWanFrame(job))
+	if (toapisWanFrame(job) || isLegacyKlingFrameJob(job))
 		return "ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.";
 	if (
 		job.provider === "toapis" &&
@@ -209,7 +210,10 @@ export function jobMessage(
 	if (video && note === "unknown-status")
 		message = "Task identity or status could not be verified. Check provider history.";
 	if (video && note === "result-unavailable")
-		message = "No usable video result was available. Check provider history or Retry download.";
+		message =
+			job.save_hold === "unsupported" || job.save_hold === "webm"
+				? statusNotes["unsupported-video-result"]
+				: "No usable video result was available. Check provider history or Retry download.";
 	// Upload-only attempts have no model charge to check.
 	if (job.state === "unknown" && hasModelHandoff(job)) {
 		if (note === "missing-task") message = "The provider could not find this task.";

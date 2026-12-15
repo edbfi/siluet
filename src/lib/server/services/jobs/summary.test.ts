@@ -303,6 +303,12 @@ test("every video job uses the video window, retry gate and expiry wording", () 
 	expect(summarizeJob({ ...h3, pause_reason: "result-unavailable" }, true, now).message).toBe(
 		"No usable video result was available. Check provider history or Retry download.",
 	);
+	expect(
+		summarizeJob({ ...h3, save_hold: "webm", pause_reason: "result-unavailable" }, true, now),
+	).toMatchObject({
+		retryable: false,
+		message: "The provider did not return a video result Gallery can save. Check provider history.",
+	});
 	expect(summarizeJob({ ...h3, model: "seedream-5.5", video_terms: null }, true, now).video).toBe(
 		false,
 	);
@@ -753,16 +759,19 @@ test("media input wording follows the job's operation", () => {
 		model: "doubao-seedream-5-5",
 		video_terms: null,
 	} as const;
+	const publicFrame =
+		"ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.";
 	const frame =
 		"ToAPIs refused a frame before creating a task. Check that each URL is publicly reachable, points to a readable still image within 30 MB, and has no credentials.";
 	const reference =
 		"The provider refused a reference image before creating a task. Check that each URL is public and readable.";
 	const generic = "The provider rejected the request's media input.";
 	for (const [job, expected] of [
-		[
-			{ ...seedance, model: "happywan", operation: "first-frame-to-video" },
-			"ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.",
-		],
+		[{ ...seedance, model: "happywan", operation: "first-frame-to-video" }, publicFrame],
+		[{ ...seedance, model: "kling-v2-6", operation: "first-frame-to-video" }, publicFrame],
+		[{ ...seedance, model: "kling-v3", operation: "first-frame-to-video" }, publicFrame],
+		[{ ...seedance, model: "kling-v3", operation: "first-and-last-frame-to-video" }, publicFrame],
+		[{ ...seedance, model: "kling-3.0-turbo", operation: "first-frame-to-video" }, publicFrame],
 		[{ ...seedance, operation: "first-frame-to-video" }, frame],
 		[{ ...seedance, operation: "first-and-last-frame-to-video" }, frame],
 		[{ ...seedance, operation: "text-to-video" }, generic],
