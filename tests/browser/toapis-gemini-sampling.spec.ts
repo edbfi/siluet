@@ -71,7 +71,8 @@ test("Gemini Official sampling stays editable through Review, Save and offline r
 			await expect(review).toContainText("Top P set to 0.");
 			await topP.fill("");
 			await expect(review).toContainText("Top P left out: model default 0.95.");
-			await topP.fill("0.67891");
+			await topP.fill(" 0.67891 ");
+			await expect(topP).toHaveValue(" 0.67891 ");
 			await expect(review).toContainText("Temperature set to 0.12345.");
 			await expect(review).toContainText("Top P set to 0.67891.");
 			await expect(review).toContainText(d4Disclosure("toapis"));

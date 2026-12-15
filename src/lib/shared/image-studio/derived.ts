@@ -746,8 +746,15 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
-	if (field.kind === "number")
-		return `${field.wire === "metadata.temperature" ? "Randomness" : "Sampling"} from ${field.min} to ${field.max} inclusive. Leave blank to omit. ${field.omitted?.replace(/^./, (first) => first.toUpperCase())}.`;
+	if (field.kind === "number") {
+		const label =
+			field.wire === "metadata.temperature"
+				? "Randomness"
+				: field.wire === "metadata.topP"
+					? "Sampling"
+					: "Range";
+		return `${label} from ${field.min} to ${field.max} inclusive. Leave blank to omit. ${field.omitted?.replace(/^./, (first) => first.toUpperCase())}.`;
+	}
 	if (field.kind === "color")
 		return field.wire === "colors"
 			? `Enter up to 10 #RRGGBB colors separated by commas. ${colorPreference}`

@@ -265,7 +265,7 @@ const decimalText = $state<Record<string, string>>({});
 function enter(field: QueueField, text: string) {
 	if (field.kind === "number") {
 		decimalText[field.wire] = text;
-		return apply(field, decimalOption(text));
+		return apply(field, decimalOption(text.trim()));
 	}
 	const { [field.wire]: _previous, ...rest } = draft.options;
 	const isText = field.kind === "free-text" || field.kind === "color";

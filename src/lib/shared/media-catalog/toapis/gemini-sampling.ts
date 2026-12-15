@@ -6,7 +6,8 @@ const evidence = new Map([
 		"gemini-2.5-flash-image-official",
 		{
 			digest: "d45eb6eab3249276a07d6a6d694d88b5ab545dc10c1c195d4838851dc6452254",
-			line: 97,
+			temperatureLine: 97,
+			topPLine: 103,
 			temperature: 1,
 		},
 	],
@@ -14,7 +15,8 @@ const evidence = new Map([
 		"gemini-3-pro-image-official",
 		{
 			digest: "0135fb6feaa60c4b1724d98299e374d95836c2d8033a467d17d511b55485097e",
-			line: 105,
+			temperatureLine: 105,
+			topPLine: 111,
 			temperature: undefined,
 		},
 	],
@@ -22,7 +24,8 @@ const evidence = new Map([
 		"gemini-3.1-flash-image-official",
 		{
 			digest: "6de977fb52a139f8413f60f2a7365569a934edbffb8590c4670990129cc8f10e",
-			line: 100,
+			temperatureLine: 100,
+			topPLine: 106,
 			temperature: 1,
 		},
 	],
@@ -74,8 +77,8 @@ export function samplingFields(
 			!page.models.includes(model) ||
 			!samplingPage(model, operation, page.markdownSha256) ||
 			sampling.length !== 2 ||
-			!matches("metadata.temperature", pin.line, 2, pin.temperature) ||
-			!matches("metadata.topP", pin.line + 6, 1, 0.95)
+			!matches("metadata.temperature", pin.temperatureLine, 2, pin.temperature) ||
+			!matches("metadata.topP", pin.topPLine, 1, 0.95)
 		)
 			throw new Error(`Revalidate sampling evidence for ${model} ${operation}.`);
 	}
