@@ -26,7 +26,7 @@ export const referenceCap = 10;
 export const localReferenceCap = 10;
 /** The most ordinary reference and guide positions across roles (G6b). */
 export const maxReferenceSlots = 16;
-/** D3 storage capacity for the Kling edit with grouped views (3 + 7 × 4). */
+/** D3 storage capacity for Kling edits and series with grouped views (3 + 7 × 4). */
 export const maxInputPositions = 31;
 
 /** Review's sentence for a request with more than `localReferenceCap` local files (S:59). */

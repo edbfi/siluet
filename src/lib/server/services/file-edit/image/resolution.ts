@@ -1,6 +1,7 @@
 import { allowsBriaGif } from "../../../../shared/image-studio/bria-gif";
 import type { derivedWording } from "../../../../shared/image-studio/catalog-review";
 import { isBriaWebpKey, isQwenWebpKey } from "../../../../shared/image-studio/local-webp";
+import type { ReviewManualPins } from "../../../providers/poyo/review-manuals";
 import { d4Blocked } from "../../queue/acknowledgement";
 import { type DerivedRows, type ImageContracts, resolveDerived } from "../../queue/derived";
 import type { DerivedFileRequest } from "../request";
@@ -14,6 +15,7 @@ export function resolveImage(
 	rows: DerivedRows,
 	contracts: ImageContracts,
 	wording: typeof derivedWording,
+	manualPins?: ReviewManualPins,
 ) {
 	const webp = live.files.some(({ stage }) => stage.mime === "image/webp");
 	if (webp && (live.slots.length !== 1 || !(isBriaWebpKey(live.key) || isQwenWebpKey(live.key))))
@@ -25,14 +27,20 @@ export function resolveImage(
 		)
 	)
 		return null;
-	const resolved = resolveDerived(live, rows, contracts);
+	const resolved = resolveDerived(live, rows, contracts, manualPins);
 	if (!resolved) return null;
 	const { row, schemas, request: template, options } = resolved;
 
 	// A blocked disclosure invalidates even a signed request. A missing row instead
 	// makes an unused Review stale, so Queue distinguishes the two.
 	const gif = live.files.some(({ stage }) => stage.mime === "image/gif");
-	const bound = wording(row, live.draft.options, live.draft.references?.length ?? 0, gif);
+	const bound = wording(
+		row,
+		live.draft.options,
+		live.draft.references?.length ?? 0,
+		gif,
+		live.draft.elementViews,
+	);
 	if (d4Blocked(row.d4, bound.d4, row.key.provider)) return "blocked" as const;
 	return {
 		row,

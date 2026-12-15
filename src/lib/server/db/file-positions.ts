@@ -1,4 +1,10 @@
-import { isKlingImageEdit, klingSetKey } from "../../shared/gallery/kling-image-set";
+import { readSetSave, sameSetSave } from "../../shared/gallery/image-set";
+import {
+	isKlingElementKey,
+	isKlingSet,
+	klingSeriesSave,
+	klingSetKey,
+} from "../../shared/gallery/kling-image-set";
 import {
 	elementSources,
 	localReferenceLimit,
@@ -23,7 +29,11 @@ export type FileOperation = {
  * references. File jobs also check image_job.file_references. Link-only edits use the total
  * from the signed draft at claim. Jobs falls back to positions for unreadable counts.
  */
-export function contractSources(contract: string | null, total: number | null) {
+export function contractSources(
+	contract: string | null,
+	total: number | null,
+	operation?: string | null,
+) {
 	if (contract === null) return undefined;
 	try {
 		const stored = JSON.parse(contract) as {
@@ -31,6 +41,7 @@ export function contractSources(contract: string | null, total: number | null) {
 			adapter?: unknown;
 			operationKey?: InventoryKey;
 			references?: unknown;
+			save?: unknown;
 			sources?: Record<string, unknown>;
 		};
 		if (stored.sources && "elementViews" in stored.sources) {
@@ -40,12 +51,18 @@ export function contractSources(contract: string | null, total: number | null) {
 				stored.adapter !== poyoImageAdapter ||
 				!key ||
 				Object.keys(key).length !== 4 ||
-				!isKlingImageEdit(key) ||
+				!isKlingElementKey(key) ||
+				(operation !== undefined && key.operation !== operation) ||
 				typeof references !== "number" ||
 				(total !== null && total !== references) ||
 				Object.keys(stored.sources).length !== 2
 			)
 				return undefined;
+			if (isKlingSet(key)) {
+				const save = readSetSave(stored.save);
+				if (!save || save.count > 10 || !sameSetSave(save, klingSeriesSave(save.count)))
+					return undefined;
+			}
 			const roles = elementSources(references, stored.sources.elementViews);
 			return roles && roles.references === stored.sources.references ? roles : undefined;
 		}
@@ -56,17 +73,17 @@ export function contractSources(contract: string | null, total: number | null) {
 	}
 }
 
-/** Count local slots before copy sharing. Only a grouped edit can use the extended layout. */
+/** Count local slots before copy sharing. Only a grouped edit or series can use the extended layout. */
 export function validFilePositions(job: FileOperation, total: number, files: number) {
 	if (!Number.isSafeInteger(total) || total < 1 || files > localReferenceLimit(job.provider))
 		return false;
 	if (
 		job.provider !== klingSetKey.provider ||
 		job.model !== klingSetKey.model ||
-		job.operation !== "reference-image-edit"
+		(job.operation !== "reference-image-edit" && job.operation !== klingSetKey.operation)
 	)
 		return total <= maxReferenceSlots;
 	if (total <= referenceCap) return true;
-	const sources = contractSources(job.contract, total);
+	const sources = contractSources(job.contract, total, job.operation);
 	return !!sources && "elementViews" in sources;
 }

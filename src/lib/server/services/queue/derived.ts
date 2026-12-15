@@ -5,7 +5,12 @@
 // from storage, and only a new claim resolves the row and re-validates the exact body.
 
 import { createHash } from "node:crypto";
-import { isKlingImageEdit, isKlingSet, klingSetKey } from "../../../shared/gallery/kling-image-set";
+import {
+	isKlingElementKey,
+	isKlingImageEdit,
+	isKlingSet,
+	klingSetKey,
+} from "../../../shared/gallery/kling-image-set";
 import { layerOperation, poyoLayerModel } from "../../../shared/gallery/positioned-layers";
 import { type DerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { buildDerivedFor, type ImageTemplate } from "../../../shared/image-studio/derived-request";
@@ -29,17 +34,19 @@ import type {
 	ImageQueueRow,
 	QueueKey,
 } from "../../../shared/media-catalog/queue-row";
+import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
-import { klingSchema } from "../../providers/poyo/catalog/image/kling";
+import { klingElementEvidence, klingSchema } from "../../providers/poyo/catalog/image/kling";
 import { translator } from "../../providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { imageContract } from "../../providers/poyo/image-contracts";
 import { poyoLayerAdmission } from "../../providers/poyo/layer-admission";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import {
 	type ToapisRowSchemas,
 	toapisImageContract,
@@ -205,7 +212,7 @@ export function derivedShape(
 	const keys = edit ? [...draftKeys, "references"] : draftKeys;
 	if (Object.hasOwn(draft, "elementViews")) {
 		if (
-			!isKlingImageEdit(key as QueueKey) ||
+			!isKlingElementKey(key as QueueKey) ||
 			!Array.isArray(draft.references) ||
 			!elementSources(draft.references.length, draft.elementViews) ||
 			Object.hasOwn(draft, "guides")
@@ -276,11 +283,28 @@ export function resolveDerived(
 	live: { key: QueueKey; draft: DerivedDraft },
 	rows: DerivedRows = derivedRows,
 	contracts: ImageContracts = derivedImageContract,
+	manualPins?: ReviewManualPins,
 ) {
 	const found = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
 	const contract = contracts(live.key);
 	if (!found || !schemas || !contract) return null;
+	if (live.draft.elementViews && isKlingSet(live.key)) {
+		// A claim must still resolve both the edit representative and the ordered series.
+		const editKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
+		const edit = rows.row(editKey);
+		if (
+			!sameQueueKey(found.key, live.key) ||
+			found.basis !== klingElementEvidence.basis ||
+			found.d4.d4 !== "closed-absent" ||
+			found.d4.closedBy !== "both" ||
+			reviewManualTerms(live.key, manualPins)[0] !== klingElementEvidence.manual ||
+			!edit?.references?.elements ||
+			!sameQueueKey(edit.key, editKey) ||
+			!contracts(editKey)
+		)
+			return null;
+	}
 	const row: ContractedImageRow = { ...found, contract };
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
@@ -315,7 +339,7 @@ export function validDerivedBody(
 		}
 		if (
 			Object.hasOwn(input, "kling_elements") &&
-			(!isKlingImageEdit(key) ||
+			(!isKlingElementKey(key) ||
 				request.method !== "POST" ||
 				!exactly(request.body, ["model", "input"]) ||
 				![schemas.catalog, schemas.rest].every(
@@ -324,6 +348,16 @@ export function validDerivedBody(
 						source.schema &&
 						createHash("sha256").update(canonicalJson(source.schema)).digest("hex") === klingSchema,
 				))
+		)
+			return false;
+		// Series elements rely on the same grouping passing the independent edit rules.
+		if (
+			isKlingSet(key) &&
+			Object.hasOwn(input, "kling_elements") &&
+			validateBody(schemas, { ...input, enable_sequential: false, n: 1 }, reviewedRules, {
+				model: key.model,
+				operation: "reference-image-edit",
+			}).length
 		)
 			return false;
 		// Both Wan inputs make size optional and route by image_urls. New requests

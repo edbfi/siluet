@@ -49,14 +49,21 @@ const row = queueRowFor(klingSetKey) as ImageQueueRow;
 
 type Draft = {
 	readonly n?: number;
+	readonly elementViews?: readonly number[];
 	readonly options?: Readonly<Record<string, unknown>>;
 	readonly references?: readonly string[];
 };
-const request = ({ n = 4, options = klingSeriesStart, references = [] }: Draft = {}) => ({
+const request = ({
+	n = 4,
+	options = klingSeriesStart,
+	references = [],
+	elementViews,
+}: Draft = {}) => ({
 	draft: {
 		model: klingSetKey.model,
 		operation: klingSetKey.operation,
 		prompt: klingSeriesPrompt,
+		...(elementViews && { elementViews }),
 		options: { ...options, n },
 		references: references.map((url) => ({ kind: "url", url })),
 	},
@@ -265,7 +272,8 @@ test("a new series starts at 8K 1:1 and two panels, with every size, every tier 
 		max: 10,
 		file: { maxBytes: 30_000_000, minSide: 300, maxAspect: 2.5 },
 	});
-	// Elements stay with their own family.
+	// Element groups are media, never free-form options.
+	expect(row.references?.elements).toBeTrue();
 	expect(row.fields.map(({ wire }) => wire)).not.toContain("kling_elements");
 });
 
@@ -289,7 +297,7 @@ test("Review builds the exact body at both ends of N, with none, one or ten refe
 			request({ references: [...klingSeriesReferences, "https://93.184.216.34/eleven.png"] }),
 		),
 	).toBeNull();
-	// No elements, guides or unknown option.
+	// No raw wire groups, guides or unknown option.
 	for (const extra of [{ kling_elements: [] }, { guides: [] }])
 		expect(
 			parseDerivedRequest({ ...request(), draft: { ...request().draft, ...extra } }),
@@ -369,6 +377,9 @@ test("ten panels, the most a series takes, save in order", async () => {
 test("the 2K series rate prices any size and count without references, and Review names it", async () => {
 	const options = { resolution: "2K", size: "3:2" };
 	const reviewed = await review({ n: 4, options });
+	expect(reviewed.wording.samePath).toStartWith(
+		"kling-4.0-image is verified on Poyo.ai for more than one output.",
+	);
 	expect(reviewed.quote).toMatchObject({
 		status: "known",
 		perRequest: "52",
@@ -391,6 +402,7 @@ describe("a reference-driven series", () => {
 		const references = klingSeriesReferences.slice(0, 3);
 		const options = { ...klingSeriesStart, size: "auto" };
 		const reviewed = await review({ options, references });
+		expect(reviewed.wording.samePath).not.toContain("elements");
 		expect(reviewed.wording.images?.[1]).toBe(
 			"At 8K, Poyo.ai chooses the ratio automatically from the prompt and reference images.",
 		);
@@ -398,7 +410,7 @@ describe("a reference-driven series", () => {
 		expect(reviewed.requiresConsent).toBe(true);
 		expect(reviewed.wording.edit).toMatchObject({
 			order: "Poyo.ai uses the references in this order.",
-			limit: "This model takes up to 10 references, or none.",
+			limit: expect.stringContaining("This model takes up to 10 references, or none."),
 			// `kling-4-0-image.md:49`. Siluet never opens a link, so Review states the limits.
 			fileLimits: [
 				"Poyo.ai reference limits are up to 30 MB per image, at least 300 pixels per side, and a long-to-short side ratio up to 2.5:1.",
@@ -414,83 +426,6 @@ describe("a reference-driven series", () => {
 		});
 		sentOnce(klingSeriesBody(4, options, references));
 	});
-});
-
-test.each([
-	["confirmed rejection", klingSeriesRejected, { state: "rejected", rejection: "validation" }],
-	["lost acknowledgement", klingSeriesUncertain, { state: "unknown", task_id: null }],
-	["throttling", klingSeriesThrottled, { throttle: 1, task_id: null }],
-] as const)(
-	"D2 %s never sends a second POST on replay and restart",
-	async (_label, reply, expected) => {
-		submit = reply;
-		const { id, token } = await queue();
-		expect(await dbJob(id)).toMatchObject(expected);
-		await restart();
-		expect(await claim(token)).toEqual({ jobId: id });
-		await refresh(id);
-		expect(reads()).toEqual([]);
-		sentOnce();
-	},
-);
-
-test.each([
-	["provider failure", () => klingSeriesStatus(undefined, "failed"), { state: "failed" }],
-	[
-		"mismatched task ID",
-		() => klingSeriesStatus(undefined, "finished", "unrelated"),
-		{ state: "waiting", pause_reason: "unknown-status" },
-	],
-	[
-		"status unavailable",
-		klingSeriesUnavailable,
-		{ state: "waiting", pause_reason: "missing-task" },
-	],
-	[
-		"more panels than requested",
-		() => klingSeriesStatus(klingSeriesFiles.slice(0, 5)),
-		{ state: "completed", save_hold: "unsupported" },
-	],
-	[
-		"a non-image entry",
-		() =>
-			klingSeriesStatus([
-				klingSeriesFiles[0],
-				{ ...klingSeriesFiles[1], file_type: "video" },
-				klingSeriesFiles[2],
-				klingSeriesFiles[3],
-			]),
-		{ state: "completed", save_hold: "unsupported" },
-	],
-] as const)(
-	"%s preserves the one-POST boundary and publishes nothing",
-	async (_label, reply, expected) => {
-		status = reply;
-		const { id } = await queue();
-		await refresh(id);
-		expect(await dbJob(id)).toMatchObject(expected);
-		expect(transfers).toEqual([]);
-		expect(await setFiles()).toEqual([]);
-		sentOnce();
-	},
-);
-
-test("a short delivery, 3 of 4, publishes three panels with position 4 undelivered", async () => {
-	status = () => klingSeriesStatus(klingSeriesFiles.slice(0, 3));
-	const { id } = await queue();
-	await refresh(id);
-	expect(await studio().gallery.get(id)).toMatchObject({
-		available: true,
-		set: { requested: 4, delivered: 3, saved: 3 },
-		members: [
-			{ position: 1, state: "saved" },
-			{ position: 2, state: "saved" },
-			{ position: 3, state: "saved" },
-			{ position: 4, state: "undelivered", reason: "undelivered" },
-		],
-	});
-	expect(transfers).toEqual([0, 1, 2]);
-	sentOnce();
 });
 
 test("the 8K profile saves a PNG panel over 20 megapixels and refuses a JPEG panel outside the series' type", async () => {
@@ -520,24 +455,206 @@ test("the 8K profile saves a PNG panel over 20 megapixels and refuses a JPEG pan
 	sentOnce();
 });
 
-test("a failed download at the last panel retries only it, then publishes the rest after the last try", async () => {
-	deliver = (position) =>
-		position === 3 ? new Response(null, { status: 503 }) : png(pngs[position]);
-	const { id } = await queue();
-	await refresh(id);
-	expect(await studio().gallery.get(id)).toBeNull();
-	await settle();
-	expect(transfers).toEqual([0, 1, 2, 3, 3, 3]);
-	expect(await studio().gallery.get(id)).toMatchObject({
-		set: { requested: 4, delivered: 4, saved: 3 },
-		members: [
-			{ position: 1, state: "saved" },
-			{ position: 2, state: "saved" },
-			{ position: 3, state: "saved" },
-			{ position: 4, state: "unavailable", reason: "transfer" },
+// Both examples in kling-4-0-image.md:85–129 are separate. The combination is inferred.
+// Exercise the same provider outcomes through all 31 positions with a fresh 2K feed.
+const links = Array.from({ length: 31 }, (_, i) => `https://example.org/ref-${i}.png`);
+const elements = {
+	options: { resolution: "2K", size: "1:1" },
+	references: links,
+	elementViews: [4, 4, 4, 4, 4, 4, 4],
+};
+const elementBody = (n: number) => ({
+	model: klingSetKey.model,
+	input: {
+		prompt: klingSeriesPrompt,
+		...elements.options,
+		n,
+		enable_sequential: true,
+		image_urls: links.slice(0, 3),
+		kling_elements: Array.from({ length: 7 }, (_, i) => ({
+			element_input_urls: links.slice(3 + i * 4, 7 + i * 4),
+		})),
+	},
+});
+test("a direct or stale series claim sends nothing before renewed consent", async () => {
+	expect(await claim("", elements)).toEqual({ error: "invalid" });
+	const reviewed = await review(elements);
+	feeds = {};
+	expect(await claim(reviewed.token, elements)).toMatchObject({ error: "stale" });
+	expect(requests).toEqual([]);
+});
+test.each([2, 10])(
+	"D2 series with elements, %i panels: separate consents, one claim, automatic Save and offline replay",
+	async (n) => {
+		const draft = { ...elements, n };
+		const reviewed = await review(draft);
+		expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "unsupported-input" });
+		expect(reviewed.requiresConsent).toBeTrue();
+		expect(reviewed.wording.samePath).toMatch(/edits with elements.*inferred.*schema dated/);
+		expect(reviewed.wording.priceNotes).toEqual([
+			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
+		]);
+		if (n === 2) {
+			const submitWithoutD4 = parseDerivedRequest(
+				{ ...request(draft), token: reviewed.token, acceptUnknown: true },
+				"submit",
+			);
+			if (!submitWithoutD4) throw new Error("Missing submit");
+			expect(await studio().queue.submit(owner, submitWithoutD4)).not.toHaveProperty("jobId");
+			expect(await claim(reviewed.token, draft, false)).not.toHaveProperty("jobId");
+			expect(await claim(reviewed.token, { ...draft, n: 3 })).not.toHaveProperty("jobId");
+			expect(
+				await claim(reviewed.token, { ...draft, references: links.toReversed() }),
+			).not.toHaveProperty("jobId");
+			expect(requests).toEqual([]);
+		}
+		status = () => klingSeriesStatus(klingSeriesFiles.slice(0, n));
+		const result = await claim(reviewed.token, draft);
+		if (!("jobId" in result)) throw new Error("Missing element claim");
+		const id = result.jobId as string;
+		expect(JSON.parse((await dbJob(id))?.contract ?? "null")).toMatchObject({
+			operationKey: klingSetKey,
+			references: 31,
+			sources: { references: 3, elementViews: elements.elementViews },
+			save: seriesSave(n),
+		});
+		await refresh(id);
+		expect(transfers).toEqual(Array.from({ length: n }, (_, i) => i));
+		await restart();
+		expect(await claim(reviewed.token, draft)).toEqual({ jobId: id });
+		for (const [i, bytes] of pngs.slice(0, n).entries()) {
+			const opened = await studio().gallery.openImage(id, new AbortController().signal, i + 1);
+			try {
+				expect(opened?.bytes).toEqual(bytes);
+			} finally {
+				opened?.release();
+			}
+		}
+		sentOnce(elementBody(n));
+		expect(reads()).toHaveLength(1);
+	},
+);
+
+describe.each([
+	["plain", {}, klingSeriesBody(4)],
+	["with elements", elements, elementBody(4)],
+] as const)("series %s", (_label, draft, expectedBody) => {
+	test.each([
+		["confirmed rejection", klingSeriesRejected, { state: "rejected", rejection: "validation" }],
+		["lost acknowledgement", klingSeriesUncertain, { state: "unknown", task_id: null }],
+		["throttling", klingSeriesThrottled, { throttle: 1, task_id: null }],
+	] as const)(
+		"D2 %s never sends a second POST on replay and restart",
+		async (_label, reply, expected) => {
+			submit = reply;
+			const { id, token } = await queue(draft);
+			expect(await dbJob(id)).toMatchObject(expected);
+			await restart();
+			expect(await claim(token, draft)).toEqual({ jobId: id });
+			await refresh(id);
+			expect(reads()).toEqual([]);
+			sentOnce(expectedBody);
+		},
+	);
+
+	test.each([
+		["provider failure", () => klingSeriesStatus(undefined, "failed"), { state: "failed" }],
+		[
+			"mismatched task ID",
+			() => klingSeriesStatus(undefined, "finished", "unrelated"),
+			{ state: "waiting", pause_reason: "unknown-status" },
 		],
+		[
+			"status unavailable",
+			klingSeriesUnavailable,
+			{ state: "waiting", pause_reason: "missing-task" },
+		],
+		[
+			"more panels than requested",
+			() => klingSeriesStatus(klingSeriesFiles.slice(0, 5)),
+			{ state: "completed", save_hold: "unsupported" },
+		],
+		[
+			"a non-image entry",
+			() =>
+				klingSeriesStatus([
+					klingSeriesFiles[0],
+					{ ...klingSeriesFiles[1], file_type: "video" },
+					klingSeriesFiles[2],
+					klingSeriesFiles[3],
+				]),
+			{ state: "completed", save_hold: "unsupported" },
+		],
+	] as const)(
+		"%s preserves the one-POST boundary and publishes nothing",
+		async (_label, reply, expected) => {
+			status = reply;
+			const { id } = await queue(draft);
+			await refresh(id);
+			expect(await dbJob(id)).toMatchObject(expected);
+			expect(transfers).toEqual([]);
+			expect(await setFiles()).toEqual([]);
+			sentOnce(expectedBody);
+		},
+	);
+
+	test("a short delivery, 3 of 4, publishes three panels with position 4 undelivered", async () => {
+		status = () => klingSeriesStatus(klingSeriesFiles.slice(0, 3));
+		const { id } = await queue(draft);
+		await refresh(id);
+		expect(await studio().gallery.get(id)).toMatchObject({
+			available: true,
+			set: { requested: 4, delivered: 3, saved: 3 },
+			members: [
+				{ position: 1, state: "saved" },
+				{ position: 2, state: "saved" },
+				{ position: 3, state: "saved" },
+				{ position: 4, state: "undelivered", reason: "undelivered" },
+			],
+		});
+		expect(transfers).toEqual([0, 1, 2]);
+		sentOnce(expectedBody);
 	});
-	expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: true }]);
-	expect(reads()).toHaveLength(1);
-	sentOnce();
+
+	test("a failed download at the last panel retries only it, then publishes the rest after the last try", async () => {
+		deliver = (position) =>
+			position === 3 ? new Response(null, { status: 503 }) : png(pngs[position]);
+		const { id } = await queue(draft);
+		await refresh(id);
+		expect(await studio().gallery.get(id)).toBeNull();
+		await settle();
+		expect(transfers).toEqual([0, 1, 2, 3, 3, 3]);
+		expect(await studio().gallery.get(id)).toMatchObject({
+			set: { requested: 4, delivered: 4, saved: 3 },
+			members: [
+				{ position: 1, state: "saved" },
+				{ position: 2, state: "saved" },
+				{ position: 3, state: "saved" },
+				{ position: 4, state: "unavailable", reason: "transfer" },
+			],
+		});
+		expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: true }]);
+		expect(reads()).toHaveLength(1);
+		sentOnce(expectedBody);
+	});
+
+	test.each(["expired", "corrupt"])(
+		"D2 %s member fences publication until retry of that position",
+		async (failure) => {
+			deliver = (position) =>
+				position !== 1
+					? png(pngs[position])
+					: failure === "expired"
+						? new Response(null, { status: 410 })
+						: png(Buffer.from("invalid PNG"));
+			const { id } = await queue(draft);
+			await refresh(id);
+			expect(await studio().gallery.get(id)).toBeNull();
+			deliver = (position) => png(pngs[position]);
+			await settle();
+			expect(transfers).toEqual([0, 1, 2, 3, 1]);
+			expect(await studio().gallery.get(id)).toMatchObject({ set: { saved: 4 } });
+			sentOnce(expectedBody);
+		},
+	);
 });

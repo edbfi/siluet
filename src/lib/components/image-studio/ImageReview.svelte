@@ -140,6 +140,7 @@ const bound = $derived(
 				("references" in draft ? draft.references : undefined)?.length ?? 0,
 				!!briaCopy &&
 					(briaCopy.stage ? briaCopy.stage.mime === "image/gif" : isGifReference(briaCopy.file)),
+				"elementViews" in draft ? draft.elementViews : undefined,
 			)
 		: null,
 );

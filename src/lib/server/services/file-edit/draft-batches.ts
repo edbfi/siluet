@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { fileDispatchLimit } from "../../../shared/activity/activity";
-import { isKlingImageEdit } from "../../../shared/gallery/kling-image-set";
+import { isKlingElementKey } from "../../../shared/gallery/kling-image-set";
 import { slotLabel } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFlashEditKey } from "../../../shared/media-catalog/registry";
@@ -52,9 +52,11 @@ function validSlots(draft: DraftInput) {
 	if (!slots.length) return true;
 	if (!validFilePositions(draft, slots.length, slots.filter((slot) => slot.kind === "file").length))
 		return false;
-	const roles = contractSources(draft.contract, slots.length);
+	const roles = contractSources(draft.contract, slots.length, draft.operation);
 	if (!roles || !("elementViews" in roles)) return true;
-	return isKlingImageEdit(draft) && slots.every((slot, i) => slot.role === slotLabel(i + 1, roles));
+	return (
+		isKlingElementKey(draft) && slots.every((slot, i) => slot.role === slotLabel(i + 1, roles))
+	);
 }
 
 /** A provisional target has no bytes, copies or membership. Only a final Review

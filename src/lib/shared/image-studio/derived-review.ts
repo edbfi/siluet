@@ -249,7 +249,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 		: undefined;
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
-	if (row.references?.elements)
+	if (isKlingImageEdit(row.key) && row.references?.elements)
 		priceNotes.push(
 			"Poyo.ai expects PNG output. Each ordinary image and each element adds one credit per request, regardless of the number of views.",
 		);
@@ -362,6 +362,10 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			pixelLimit: `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `,
 		}),
 		...(gifPath && { gifPath }),
+		...(series &&
+			row.references?.elements && {
+				elementPath: `Kling Image 4.0 edits with elements were verified offline on Poyo.ai. Support for combining elements with an ordered series is inferred from separate examples. Elements require at least one ordinary image. ${schemaSentence}`,
+			}),
 		...(fileLimits && { fileLimits }),
 	};
 }
@@ -493,6 +497,7 @@ export function draftWording(
 	options: Readonly<Record<string, unknown>> = {},
 	references = 0,
 	localGif = false,
+	elementViews?: readonly number[],
 ): DerivedWording {
 	const tier = row.fields
 		.map((field) => billedTierSentence(field, options, guidance))
@@ -539,7 +544,12 @@ export function draftWording(
 		guidance.promptNote ??
 		(options.disable_prompt_enhanced === true ? guidance.unenhancedNote : undefined);
 	return {
-		samePath: localGif && guidance.gifPath ? guidance.gifPath : guidance.samePath,
+		samePath:
+			elementViews?.length && guidance.elementPath
+				? guidance.elementPath
+				: localGif && guidance.gifPath
+					? guidance.gifPath
+					: guidance.samePath,
 		d4: guidance.d4,
 		...(promptNote && { promptNote }),
 		...(guidance.d4Notes && { d4Notes: guidance.d4Notes }),

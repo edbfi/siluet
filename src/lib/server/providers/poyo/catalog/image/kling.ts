@@ -45,7 +45,7 @@ const klingIndependent = (["catalog", "rest"] as const).map(
 );
 
 // Pinned catalog ecfa180:22439–22495,22589–22608 and OpenAPI :143–201,229–238.
-// Only independent edits have an example. Series remain held.
+// The manual (40–54, 66, 85–129) illustrates edits with elements and series separately.
 const documentDigest = "798fd5e252a871e54a12b22ae7146914c39926ba3bc8fd258b5e7f8a3480470b";
 export const klingElementEvidence = {
 	spec: "/api-manual/image-series/kling-4-0-image.json",
@@ -59,64 +59,75 @@ export const klingElementEvidence = {
 	manualQuote: "at least one image in `image_urls`",
 };
 export const elementQuote = klingElementEvidence.schemaQuote;
-const klingElements = (["catalog", "rest"] as const).map(
-	(source): ReviewedRule => ({
-		id: `kling-4.0-image-elements-${source}`,
-		model: "kling-4.0-image",
-		operations: ["reference-image-edit"],
-		source,
-		schemaSha256: klingSchema,
-		field: "kling_elements",
-		constructs: ["nested object"],
-		quote: elementQuote,
-		page: {
-			url: klingElementEvidence.manualUrl,
-			sha256: klingElementEvidence.manual,
-			quotes: [klingElementEvidence.manualQuote],
-		},
-		check(value, body) {
-			const { image_urls, enable_sequential, prompt, n, size, resolution } = body as Body;
-			if (
-				!Array.isArray(image_urls) ||
-				!Array.isArray(value) ||
-				value.length > 7 ||
-				image_urls.length > 9 ||
-				enable_sequential !== false ||
-				typeof prompt !== "string" ||
-				!prompt.trim() ||
-				typeof n !== "number" ||
-				typeof size !== "string" ||
-				typeof resolution !== "string"
-			)
-				return "needs an independent edit";
-			const urls = [...image_urls],
-				views = [];
-			for (const item of value) {
+export const klingSeriesInference = {
+	quotes: [
+		"Selects image-to-image mode.",
+		"`true` generates a coherent image series of `n` images, returned in order.",
+		"Images are returned in `files` as PNG. An image series is returned in order.",
+	],
+	combination:
+		"Editing follows image_urls independently of enable_sequential. Combining elements and ordered output is inferred.",
+};
+const klingElements = (series: boolean) =>
+	(["catalog", "rest"] as const).map(
+		(source): ReviewedRule => ({
+			id: `kling-4.0-image-${series ? "series-" : ""}elements-${source}`,
+			model: "kling-4.0-image",
+			operations: [series ? "sequential-image-set" : "reference-image-edit"],
+			source,
+			schemaSha256: klingSchema,
+			field: "kling_elements",
+			constructs: ["nested object"],
+			quote: elementQuote,
+			page: {
+				url: klingElementEvidence.manualUrl,
+				sha256: klingElementEvidence.manual,
+				quotes: [klingElementEvidence.manualQuote, ...(series ? klingSeriesInference.quotes : [])],
+			},
+			check(value, body) {
+				const { image_urls, enable_sequential, prompt, n, size, resolution } = body as Body;
 				if (
-					!item ||
-					typeof item !== "object" ||
-					Object.keys(item).length !== 1 ||
-					!Object.hasOwn(item, "element_input_urls") ||
-					!Array.isArray(item.element_input_urls) ||
-					item.element_input_urls.length > 4
+					!Array.isArray(image_urls) ||
+					!Array.isArray(value) ||
+					value.length > 7 ||
+					image_urls.length > 9 ||
+					enable_sequential !== series ||
+					typeof prompt !== "string" ||
+					!prompt.trim() ||
+					typeof n !== "number" ||
+					typeof size !== "string" ||
+					typeof resolution !== "string"
 				)
-					return "invalid element views";
-				views.push(item.element_input_urls.length);
-				urls.push(...item.element_input_urls);
-			}
-			const roles = elementSources(urls.length, views);
-			if (
-				!roles ||
-				new Set(urls).size !== urls.length ||
-				urls.some((url) => typeof url !== "string" || parseReferenceUrl(url)?.url !== url)
-			)
-				return "needs distinct public image URLs within the edit limits";
-			return null;
-		},
-	}),
-);
+					return "needs a reference image and the selected output mode";
+				const urls = [...image_urls],
+					views = [];
+				for (const item of value) {
+					if (
+						!item ||
+						typeof item !== "object" ||
+						Object.keys(item).length !== 1 ||
+						!Object.hasOwn(item, "element_input_urls") ||
+						!Array.isArray(item.element_input_urls) ||
+						item.element_input_urls.length > 4
+					)
+						return "invalid element views";
+					views.push(item.element_input_urls.length);
+					urls.push(...item.element_input_urls);
+				}
+				const roles = elementSources(urls.length, views);
+				if (
+					!roles ||
+					new Set(urls).size !== urls.length ||
+					urls.some((url) => typeof url !== "string" || parseReferenceUrl(url)?.url !== url)
+				)
+					return "needs distinct public image URLs within the edit limits";
+				return null;
+			},
+		}),
+	);
 export const klingImageRules: readonly ReviewedRule[] = [
 	...klingSequential,
 	...klingIndependent,
-	...klingElements,
+	...klingElements(false),
+	...klingElements(true),
 ];

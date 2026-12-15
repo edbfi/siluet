@@ -124,8 +124,11 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 	const sources: SlotSources | FrameSources | undefined = roles
 		? { frames: roles }
 		: job.file_phase ||
-				(!video && job.model === "kling-4.0-image" && job.operation === "reference-image-edit")
-			? contractSources(job.contract, job.file_references)
+				(!video &&
+					job.provider === "poyo" &&
+					job.model === "kling-4.0-image" &&
+					(job.operation === "reference-image-edit" || job.operation === "sequential-image-set"))
+			? contractSources(job.contract, job.file_references, job.operation)
 			: undefined;
 	// One upload fills every frame its file fills, so its slot names them all.
 	const shared =

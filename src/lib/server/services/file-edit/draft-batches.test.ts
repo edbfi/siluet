@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { klingSeriesSave, klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { slotLabel } from "../../../shared/image-studio/references";
 import { createDraftBatches, type DraftScope } from "./draft-batches";
 import type { ResolvedDraft } from "./draft-identity";
@@ -523,46 +523,48 @@ test("a retired Mini receipt cannot return through a later replacement in the sa
 	batches.shutdown();
 });
 
-test("one local attachment at 31 stays at 31 through provisional Review, reuse and expiry", () => {
-	const { batches, review, prepare, advance } = fixture();
-	const operationKey = { ...klingSetKey, operation: "reference-image-edit" };
-	const sources = { references: 3, elementViews: [4, 4, 4, 4, 4, 4, 4] };
-	const contract = JSON.stringify({
-		v: 1,
-		adapter: "poyo-image-v1",
-		operationKey,
-		references: 31,
-		sources,
+for (const operation of ["reference-image-edit", klingSetKey.operation])
+	test(`one local attachment at 31 stays at 31 through provisional Review, reuse and expiry (${operation})`, () => {
+		const { batches, review, prepare, advance } = fixture();
+		const operationKey = { ...klingSetKey, operation };
+		const sources = { references: 3, elementViews: [4, 4, 4, 4, 4, 4, 4] };
+		const contract = JSON.stringify({
+			v: 1,
+			adapter: "poyo-image-v1",
+			...(operation === klingSetKey.operation && { save: klingSeriesSave(2) }),
+			operationKey,
+			references: 31,
+			sources,
+		});
+		const slots = Array.from({ length: 31 }, (_, i) => ({
+			...(i === 30 ? file : { ...link, url: link.url + i }),
+			role: slotLabel(i + 1, sources),
+		}));
+		const draft = { ...text, ...operationKey, contract, slots };
+		const first = { position: 31, copy: 1, transfer: "first" } as const;
+		expect(batches.provisional(scope, draft)).toMatchObject({ terms: { slots: [first] } });
+		const plan = review(draft);
+		expect(plan.terms.slots).toEqual([first]);
+		const a = prepare("a", draft);
+		expect(a.assignments).toEqual([{ ...first, file: 31 }]);
+		a.commit();
+		const key = { batch: plan.terms.batch, file: 31, copy: 1 };
+		expect(batches.store(key, "a", { ...hosted, expiresAt: 200 })).toBeTrue();
+		const shared = review(draft);
+		expect(shared.terms.slots).toEqual([{ ...first, transfer: "share" }]);
+		const b = prepare("b", draft);
+		expect(b.reservations).toEqual([]);
+		b.commit();
+		advance(100);
+		expect(batches.prepare(scope, draft, shared.terms, "stale")).toBe("changed");
+		expect(review(draft).terms.slots).toEqual([{ position: 31, copy: 2, transfer: "expired" }]);
+		for (const bad of [
+			{ ...draft, contract: null },
+			{ ...draft, route: "other" },
+			{ ...draft, slots: slots.with(30, file) },
+			{ ...draft, slots: slots.map((slot, i) => (i < 10 ? { ...file, role: slot.role } : slot)) },
+		]) {
+			expect(batches.provisional(scope, bad)).toBe("changed");
+			expect(batches.review(scope, bad)).toBe("changed");
+		}
 	});
-	const slots = Array.from({ length: 31 }, (_, i) => ({
-		...(i === 30 ? file : { ...link, url: link.url + i }),
-		role: slotLabel(i + 1, sources),
-	}));
-	const draft = { ...text, ...operationKey, contract, slots };
-	const first = { position: 31, copy: 1, transfer: "first" } as const;
-	expect(batches.provisional(scope, draft)).toMatchObject({ terms: { slots: [first] } });
-	const plan = review(draft);
-	expect(plan.terms.slots).toEqual([first]);
-	const a = prepare("a", draft);
-	expect(a.assignments).toEqual([{ ...first, file: 31 }]);
-	a.commit();
-	const key = { batch: plan.terms.batch, file: 31, copy: 1 };
-	expect(batches.store(key, "a", { ...hosted, expiresAt: 200 })).toBeTrue();
-	const shared = review(draft);
-	expect(shared.terms.slots).toEqual([{ ...first, transfer: "share" }]);
-	const b = prepare("b", draft);
-	expect(b.reservations).toEqual([]);
-	b.commit();
-	advance(100);
-	expect(batches.prepare(scope, draft, shared.terms, "stale")).toBe("changed");
-	expect(review(draft).terms.slots).toEqual([{ position: 31, copy: 2, transfer: "expired" }]);
-	for (const bad of [
-		{ ...draft, contract: null },
-		{ ...draft, route: "other" },
-		{ ...draft, slots: slots.with(30, file) },
-		{ ...draft, slots: slots.map((slot, i) => (i < 10 ? { ...file, role: slot.role } : slot)) },
-	]) {
-		expect(batches.provisional(scope, bad)).toBe("changed");
-		expect(batches.review(scope, bad)).toBe("changed");
-	}
-});

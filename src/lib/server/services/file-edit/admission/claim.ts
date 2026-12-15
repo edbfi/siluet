@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { isKlingImageEdit } from "../../../../shared/gallery/kling-image-set";
+import { isKlingElementKey, isKlingImageEdit } from "../../../../shared/gallery/kling-image-set";
 import { localReferenceLimit, slotLabel } from "../../../../shared/image-studio/references";
 import { reviewPriceExpiry } from "../../../../shared/image-studio/review-price";
 import { seedreamRoutes } from "../../../../shared/media-catalog/registry";
@@ -99,9 +99,9 @@ export function createFileClaim(
 			const time = now();
 			if (plan.send.elements) {
 				const { slots, elements } = plan.send;
-				const roles = contractSources(plan.contract, slots.length);
+				const roles = contractSources(plan.contract, slots.length, plan.key.operation);
 				if (
-					!isKlingImageEdit(plan.key) ||
+					!isKlingElementKey(plan.key) ||
 					!roles ||
 					!("elementViews" in roles) ||
 					plan.roles?.length !== slots.length ||

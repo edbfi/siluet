@@ -32,7 +32,7 @@ export function recordCopyLine(
 		attempt: null,
 		http: null,
 		detail: {
-			...uploadRole(contract, file),
+			...uploadRole(contract, file, null, operation),
 			position: file,
 			copy,
 			...(files && { files }),
@@ -74,7 +74,7 @@ export function copyRecorder(
 			operation: operation ?? event.operation,
 			detail: {
 				...detail,
-				...uploadRole(contract, file),
+				...uploadRole(contract, file, null, operation ?? event.operation),
 				position: file,
 				copy,
 				...(files && { files }),

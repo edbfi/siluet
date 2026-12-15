@@ -418,6 +418,36 @@ test("the Kling series stores N PNGs on the 8K profile from 2 to 10, and a pair 
 	expect(contractReader(JSON.stringify({ ...parsed, save: pair }), "image", "poyo", job)).toBe(
 		"current",
 	);
+	const sources = { references: 1, elementViews: [2, 3] };
+	for (const count of [1, 11])
+		expect(() => imageJobContract(series, digest, undefined, sources, count, 6)).toThrow();
+	expect(() => imageJobContract(series, digest, "jpeg", sources, 2, 6)).toThrow();
+	const grouped = JSON.parse(imageJobContract(series, digest, undefined, sources, 2, 6));
+	const read = (patch: object, file_references: number | null = null) =>
+		contractReader(JSON.stringify({ ...grouped, ...patch }), "image", "poyo", {
+			...job,
+			file_references,
+		});
+	expect(read({})).toBe("current");
+	expect(read({}, 6)).toBe("current");
+	expect(read({}, 5)).toBe("held");
+	for (const save of [
+		undefined,
+		null,
+		pair,
+		{ ...png8k(2), version: 1 },
+		png8k(11),
+		{ ...png8k(2), mimes: ["image/jpeg"] },
+	])
+		expect(read({ save })).toBe("held");
+	for (const patch of [
+		{ sources: undefined },
+		{ formats: { sent: "jpeg", expected: "image/jpeg" } },
+		{ references: 7 },
+		{ operationKey: { ...series, route: "other" } },
+		{ operationKey: { ...series, operation: "reference-image-edit" } },
+	])
+		expect(read(patch)).toBe("held");
 	// Any other standard-profile series, or another type, is held.
 	for (const changed of [
 		{ ...pair, count: 3 },
