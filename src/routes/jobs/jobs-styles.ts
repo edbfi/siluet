@@ -2,7 +2,6 @@ import { css, cx } from "#styled-system/css";
 import { studioPanel } from "#styled-system/recipes";
 
 export const styles = {
-	page: css({ maxWidth: "64rem" }),
 	uploads: css({ marginBlockStart: "1.5rem" }),
 	thumbnails: css({
 		display: "flex",

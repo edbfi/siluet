@@ -633,6 +633,15 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await expect
 				.poll(() => localPreview.evaluate((image) => (image as HTMLImageElement).naturalWidth))
 				.toBe(1);
+			// A phone rotated during editing still shows the whole local preview and its caption.
+			await page.setViewportSize({ width: 667, height: 320 });
+			await expect(localPreview).toHaveCSS("object-fit", "contain");
+			expect(
+				await page
+					.getByRole("figure", { name: "fixture-reference.png" })
+					.evaluate((figure) => figure.getBoundingClientRect().height),
+			).toBeLessThanOrEqual(320);
+			await page.setViewportSize({ width: 1200, height: 850 });
 			// One local PNG queues through its staged copy once it is ready.
 			await expect(
 				review.getByRole("button", { name: "Review request", exact: true }),

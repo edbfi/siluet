@@ -11,12 +11,21 @@ let {
 	unavailable,
 }: {
 	src: string;
-	clip: { revision?: string; size: number; poster?: boolean; codec?: string };
+	clip: {
+		revision?: string;
+		size: number;
+		width: number;
+		height: number;
+		poster?: boolean;
+		codec?: string;
+	};
 	unavailable: () => void;
 } = $props();
 
 const hevc = $derived(clip.codec === "hevc-main10");
 let opened = $state(false);
+// Reserve the verified frame only until the player reports its own display dimensions.
+let readyState = $state(0);
 let issue = $state<PlaybackIssue>(null);
 const attach: Attachment<HTMLVideoElement> = (video) => {
 	const { revision } = clip;
@@ -62,6 +71,11 @@ const attach: Attachment<HTMLVideoElement> = (video) => {
 			preload="metadata"
 			aria-label="Saved video playback"
 			class={viewer}
+			bind:readyState
+			style:width={readyState
+				? undefined
+				: `min(100%, ${clip.width}px, ${(75 * clip.width) / clip.height}dvh)`}
+			style:aspect-ratio={readyState ? undefined : `${clip.width} / ${clip.height}`}
 			{@attach attach}
 		></video>
 	{/if}

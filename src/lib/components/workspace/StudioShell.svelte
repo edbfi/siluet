@@ -134,7 +134,16 @@ onMount(() => {
 {/snippet}
 
 <a class={skipLink} href="#workspace-main">Skip to workspace</a>
-<div class={shell.root}>
+<div
+	class={shell.root}
+	style:--workspace-width={gallery
+		? "100%"
+		: settings
+			? "calc(60rem + 2 * var(--gutter))"
+			: jobs || pathname === "/"
+				? "calc(64rem + 2 * var(--gutter))"
+				: "96rem"}
+>
 	<aside class={cx(shell.rail, shell.sidebar)} aria-label="Studio sidebar">
 		<span class={shell.identity}><img src={icon} alt="" width="40" height="40">Siluet</span>
 		{@render navigation()}

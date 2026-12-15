@@ -18,6 +18,7 @@ import { checkVideoDownload } from "./gallery-video-download";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
+	checkViewerFit,
 	framesShown,
 	loadSavedVideo,
 	noteShown,
@@ -335,6 +336,7 @@ test("H3 Max 1080p 21:9 saves a widescreen clip, reopens offline and downloads i
 					video.evaluate((element: HTMLVideoElement) => [element.videoWidth, element.videoHeight]),
 				)
 				.toEqual([2200, 942]);
+			await checkViewerFit(page, video);
 			await watchNote(video);
 			await startPlayback(video);
 			await expect

@@ -15,6 +15,7 @@ import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
+	checkViewerFit,
 	framesShown,
 	loadSavedVideo,
 	noteShown,
@@ -320,6 +321,66 @@ async function openSavedClip(page: Page, directory: string, bytes: Buffer) {
 	}
 }
 
+// Hold this tab's authenticated range just before it reaches the server.
+async function holdVideoRead(page: Page) {
+	await page.addInitScript(() => {
+		const browser: Window = window;
+		const native = browser.fetch;
+		browser.fetch = async (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+			if (url.pathname.endsWith("/media") && new Headers(init?.headers).has("range")) {
+				const state = document.documentElement.dataset;
+				state.videoRead = "waiting";
+				await new Promise<void>((resolve, reject) => {
+					window.addEventListener("release-video", () => resolve(), { once: true });
+					init?.signal?.addEventListener(
+						"abort",
+						() => {
+							state.videoRead = "aborted";
+							reject(init?.signal?.reason);
+						},
+						{ once: true },
+					);
+				});
+				browser.fetch = native;
+			}
+			return native(input, init);
+		};
+	});
+}
+
+for (const [width, height, file] of [
+	[96, 64, "h264-aac.mp4"],
+	[1080, 1920, "text-frames/1080x1920-24.mp4"],
+] as const) {
+	test(`Gallery fits a ${width} × ${height} video while the first read is pending`, async ({
+		page,
+	}) => {
+		test.setTimeout(60_000);
+		const directory = await createOwnerDirectory();
+		let opened: Awaited<ReturnType<typeof openSavedClip>> | undefined;
+		try {
+			const bytes = await readFile(`tests/fixtures/video/${file}`);
+			await holdVideoRead(page);
+			opened = await openSavedClip(page, directory, bytes);
+			const { video } = opened;
+			await expect(page.locator("html")).toHaveAttribute("data-video-read", "waiting");
+			expect(await video.evaluate((v: HTMLVideoElement) => v.readyState)).toBe(0);
+			await checkViewerFit(page, video, [width, height]);
+			await page.evaluate(() => window.dispatchEvent(new Event("release-video")));
+			if (await playsH264(video)) {
+				await expect
+					.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState))
+					.toBeGreaterThan(0);
+				await checkViewerFit(page, video);
+			}
+		} finally {
+			await opened?.close();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
+
 test("Gallery says when this browser cannot play a saved clip and keeps Download", async ({
 	page,
 }) => {
@@ -507,30 +568,7 @@ test("Gallery private video ranges abort on leave and never retry a removed orig
 	let opened: Awaited<ReturnType<typeof openSavedClip>> | undefined;
 	try {
 		opened = await openSavedClip(page, directory, h264Aac());
-		// Hold this tab's authenticated range just before it reaches the server.
-		await other.addInitScript(() => {
-			const browser: Window = window;
-			const native = browser.fetch;
-			browser.fetch = async (input, init) => {
-				const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-				if (url.pathname.endsWith("/media") && new Headers(init?.headers).has("range")) {
-					const state = document.documentElement.dataset;
-					state.videoRead = "waiting";
-					await new Promise<void>((resolve, reject) => {
-						window.addEventListener("release-video", () => resolve(), { once: true });
-						init?.signal?.addEventListener(
-							"abort",
-							() => {
-								state.videoRead = "aborted";
-								reject(init?.signal?.reason);
-							},
-							{ once: true },
-						);
-					});
-				}
-				return native(input, init);
-			};
-		});
+		await holdVideoRead(other);
 		const html = other.locator("html");
 		const held = async () => {
 			await other.goto(page.url());

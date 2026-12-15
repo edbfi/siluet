@@ -117,7 +117,7 @@ function unavailable(permanent = true) {
 	{:else if base}
 		<div
 			class={layerCanvas}
-			style:max-width={`min(100%, ${base.width}px, ${(70 * base.width) / base.height}vh)`}
+			style:max-width={`min(100%, ${base.width}px, ${(75 * base.width) / base.height}dvh)`}
 		>
 			<img
 				alt="Decomposition base"

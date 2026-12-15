@@ -40,7 +40,7 @@ onMount(() => {
 });
 </script>
 <svelte:head><title>Studio home · Siluet</title></svelte:head>
-<div class={css({ width: "min(100%, 65rem)" })}>
+<div>
 	<h1>Studio home</h1>
 	<section class={panel} aria-labelledby="account">
 		<h2 id="account">Your workspace</h2>

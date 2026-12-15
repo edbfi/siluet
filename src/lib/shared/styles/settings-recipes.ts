@@ -74,7 +74,6 @@ export const settingsSlotRecipes = {
 	settings: defineSlotRecipe({
 		className: "settings",
 		slots: [
-			"page",
 			"heading",
 			"panel",
 			"head",
@@ -91,7 +90,6 @@ export const settingsSlotRecipes = {
 			"toggle",
 		],
 		base: {
-			page: { maxInlineSize: "60rem" },
 			heading: { marginBlockEnd: "1.25rem", fontSize: "clamp(2.2rem, 5vw, 3.125rem)" },
 			panel: {
 				"--pad": "clamp(1rem, 3vw, 1.5rem)",
