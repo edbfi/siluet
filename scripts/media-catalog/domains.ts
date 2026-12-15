@@ -15,11 +15,33 @@ import {
 } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import type { VerifiedTiers } from "../../src/lib/shared/media-catalog/largest-output";
+import { happyWanInputs, isPoyoHappyWan } from "../../src/lib/shared/media-catalog/poyo-happywan";
 import { bindsTarget, type ReviewedRule } from "../../src/lib/shared/media-catalog/schema";
 import type { DerivedOption, DerivedRow, Domain } from "./derive";
 import pageReviews from "./sources/page-reviews.json";
 
 const pageDigests = new Map(pageReviews.pages.map((page) => [page.url, page.sha256]));
+
+// Only generation can narrow HappyWan’s duration union. The original source
+// domain remains visible to the held edit, extension and last-frame operations.
+export function operationOptions(row: DerivedRow, operation: string) {
+	if (
+		!isPoyoHappyWan({ provider: "poyo", model: row.model, route: row.route, operation }) ||
+		row.catalog !== happyWanInputs.catalog ||
+		row.rest !== happyWanInputs.rest
+	)
+		return row.options;
+	return row.options.map(
+		(option): DerivedOption =>
+			option.field === "duration" && option.kind === "rule"
+				? {
+						...option,
+						kind: "integer",
+						domain: narrowedDomain(row, { ...option, kind: "integer" }, operation),
+					}
+				: option,
+	);
+}
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 

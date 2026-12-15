@@ -1,6 +1,7 @@
 import ledger from "../../../docs/media-catalog.v1.json";
+import { poyoFrameAdmissions } from "../providers/poyo/happywan-coverage";
 import { poyoLinkOnlyVideoReferences } from "../providers/poyo/inputs";
-import { toapisFrameAdmissionsTable } from "../providers/toapis/frame-admissions";
+import { toapisFrameAdmissions } from "../providers/toapis/frame-admissions";
 import { evidenceText, type operationAliases } from "../providers/toapis/kling-coverage";
 import { referenceFormats } from "../reference-formats";
 import {
@@ -243,7 +244,8 @@ export function inventorySections(
 		summary: summary(result),
 		operations: operationsTable(items),
 		"reference-formats": referenceFormats(items),
-		"toapis-frame-admissions": toapisFrameAdmissionsTable(items),
+		"toapis-frame-admissions": frameAdmissionsTable(toapisFrameAdmissions(items)),
+		"poyo-frame-admissions": frameAdmissionsTable(poyoFrameAdmissions(items)),
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
 		"disputed-combinations": disputedCombinations(items),
@@ -253,4 +255,17 @@ export function inventorySections(
 			.map((model) => `- \`${model}\``)
 			.join("\n"),
 	};
+}
+
+function frameAdmissionsTable(
+	rows: ReturnType<typeof toapisFrameAdmissions> | ReturnType<typeof poyoFrameAdmissions>,
+) {
+	return [
+		"| Model | Route | Operation | Slot | Public link | Local file |",
+		"| --- | --- | --- | --- | --- | --- |",
+		...rows.map(
+			({ model, route, operation, slot, links, files }) =>
+				`| \`${model}\` | \`${route}\` | \`${operation}\` | ${slot === "start" ? "Starting frame" : "Ending frame"} | ${links} | ${files} |`,
+		),
+	].join("\n");
 }

@@ -5,6 +5,7 @@ import {
 import { optionClass } from "../../../src/lib/shared/media-catalog/eligibility";
 import { q, sameKey } from "../assignment";
 import { type DerivedRow, excludedOn } from "../derive";
+import { operationOptions } from "../domains";
 import { holdSentences } from "../holds";
 import { poyoActionFields } from "../providers/poyo/inputs";
 import { queueProjection } from "../queue";
@@ -71,7 +72,9 @@ export function operationObligations(
 				)
 			: undefined;
 		const actionField = poyoActionFields(key, slice);
-		for (const option of row.options.filter(({ field }) => !excluded.has(field))) {
+		for (const option of operationOptions(row, key.operation).filter(
+			({ field }) => !excluded.has(field),
+		)) {
 			if (actionField && !actionField(option.field)) continue;
 			// An edit verified for local WebP doesn't verify a new free-text field. Only
 			// the representative for that class verifies it; siblings inherit the contract.

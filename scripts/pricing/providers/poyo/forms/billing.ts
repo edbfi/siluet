@@ -31,13 +31,10 @@ export type FormStep =
 	| { readonly tier: string; readonly keys: readonly string[] }
 	| { readonly fixed: string; readonly keys: readonly string[] };
 
-/** The operations a form prices besides text, whose rows carry `<model>:<operation>` keys. */
-type ScopedOperation = Exclude<QueueOperation, "text-to-image" | "text-to-video">;
-
 export type PriceForm = {
 	readonly model: string;
-	/** The operation it prices; absent for text-to-image and text-to-video. */
-	readonly operation?: ScopedOperation;
+	/** The operation it prices. An omitted operation uses the model’s bare text key. */
+	readonly operation?: QueueOperation;
 	readonly kind:
 		| "per-request"
 		| "per-image-by-resolution"
@@ -48,7 +45,12 @@ export type PriceForm = {
 	/** Every billing field but the priced one, exactly: type, unit, formula and parameter texts. */
 	readonly rule: Rule;
 	/** The billing field that holds the prices, and its levels. */
-	readonly prices: { readonly field: string; readonly steps: readonly FormStep[] };
+	readonly prices: {
+		readonly field: string;
+		readonly steps: readonly FormStep[];
+		/** Unit-only rates may require exact values as well as table keys. */
+		readonly expected?: Rule;
+	};
 	/** A per-second rate's billed seconds: the request field that sends them. */
 	readonly seconds?: "duration";
 	/** The reviewed page a fixed selection or a value map rests on. */

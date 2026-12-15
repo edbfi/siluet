@@ -1,4 +1,5 @@
 import { isFrameOperation } from "../../../../../../shared/media-catalog/frame-roles";
+import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
@@ -108,7 +109,12 @@ export function documentedFrame(
 	if (row.key.operation !== "text-to-video" && !frames) return null;
 	const details: string[] = [];
 	if (frames) {
-		details.push("Poyo.ai uses the selected ratio for this clip.", startingFrame(frame));
+		details.push(
+			isPoyoHappyWan(row.key)
+				? "Siluet infers that Alibaba’s fixed ratios apply to this Poyo.ai frame request. The frame examples use adaptive."
+				: "Poyo.ai uses the selected ratio for this clip.",
+			startingFrame(frame),
+		);
 	}
 	const verdict = inputVerdict(row, input);
 	if (verdict.state === "offered") {

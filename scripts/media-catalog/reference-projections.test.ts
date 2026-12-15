@@ -19,6 +19,7 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 	rows.filter(
 		({ key }) =>
 			key.operation !== "reference-to-video" &&
+			!["happywan", "happywan-prime"].includes(key.model) &&
 			!(key.model === "seedance-2.5" && key.operation.endsWith("frame-to-video")) &&
 			!(
 				key.operation === "text-to-video" &&
@@ -44,6 +45,8 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
  * closed-absent rows after the D4 acknowledgement.
  */
 const queued = [
+	"happywan",
+	"happywan-prime",
 	"h3-max",
 	"grok-imagine-video-1.5",
 	"happy-horse",

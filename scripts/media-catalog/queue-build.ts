@@ -54,6 +54,7 @@ import {
 	type VerifiedTiers,
 	verifiedCell,
 } from "../../src/lib/shared/media-catalog/largest-output";
+import { isPoyoHappyWan } from "../../src/lib/shared/media-catalog/poyo-happywan";
 import type {
 	QueueCombination,
 	QueueField,
@@ -78,7 +79,13 @@ import {
 } from "../pricing/providers/poyo/forms";
 import { unpricedFor } from "../pricing/providers/poyo/unpriced";
 import type { DerivedOption, DerivedRow } from "./derive";
-import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./domains";
+import {
+	excludedOn,
+	narrowedDomain,
+	offeredDomain,
+	operationOptions,
+	verifiedTiers,
+} from "./domains";
 import {
 	firstHold,
 	holds,
@@ -89,6 +96,7 @@ import {
 	videoClass,
 } from "./holds";
 import { sha256 } from "./project";
+import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-ecfa180.json";
 import openapi from "./sources/poyo-openapi-2026-12-14.json";
@@ -732,6 +740,13 @@ function buildQueueRow(
 	allowances: readonly TextFrameAllowance[] = [],
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
+	const happy = isPoyoHappyWan({
+		provider: "poyo",
+		route: row.route,
+		model: row.model,
+		operation,
+	});
+	if (happy && !happyWanRowReady(row, operation)) return "HappyWan generation evidence is stale";
 	const orderedSet = operation === klingSetKey.operation;
 	if (
 		orderedSet &&
@@ -799,7 +814,7 @@ function buildQueueRow(
 	// envelope, once its class is qualified.
 	const enveloped = (option: DerivedOption) =>
 		row.media === "video" && option.kind === "free-text" && option.gap?.question === 10;
-	const sent = row.options.filter(
+	const sent = operationOptions(row, operation).filter(
 		(option) =>
 			option.field !== "prompt" &&
 			option.kind !== "count" &&
@@ -807,7 +822,15 @@ function buildQueueRow(
 			!excluded.has(option.field),
 	);
 	const video = row.media === "video";
-	const unqualified = sent
+	const fixed: Record<string, Json> = happy
+		? {
+				output_format: "mp4",
+				return_last_frame: false,
+				reference_task_type: operation === "reference-to-video" ? "reference" : "auto",
+			}
+		: {};
+	const configurable = sent.filter((option) => !Object.hasOwn(fixed, option.field));
+	const unqualified = configurable
 		.map((option) =>
 			video
 				? videoClass(option, row, operation)
@@ -816,8 +839,7 @@ function buildQueueRow(
 		.find((name) => !(video ? classes : qualifiedClasses()).includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
-	const fixed: Record<string, Json> = {};
-	for (const option of sent) {
+	for (const option of configurable) {
 		const made = queueField(row, option, operation);
 		if (typeof made === "string") return made;
 		if ("fixed" in made) fixed[option.field] = made.fixed;
@@ -836,7 +858,9 @@ function buildQueueRow(
 	// caps holds with the envelope.
 	if (cells && !cells.offered.length) return "no offered cell";
 	if (cells?.fields.length) {
-		const start = startingCell(cells, fields);
+		const start = happy
+			? { resolution: "1080p", aspect_ratio: "16:9" }
+			: startingCell(cells, fields);
 		for (const item of fields)
 			if (cells.fields.includes(item.wire))
 				Object.assign(item, { preselect: start[item.wire] as Json });
@@ -989,10 +1013,14 @@ function buildQueueRow(
 			(followingRecord(row.model, operation) || firstFrameFramingFor(row.model, operation)) && {
 				following: true as const,
 			}),
-		...(slots && classes.includes(localFramesClass) && { localFrames: true as const }),
+		...(slots && !happy && classes.includes(localFramesClass) && { localFrames: true as const }),
 	};
 	return {
 		...contract,
-		contract: sha256(canonicalJson(translating ? { contract, translator } : contract)),
+		contract: sha256(
+			canonicalJson(
+				happy ? { contract, happyWanEvidence } : translating ? { contract, translator } : contract,
+			),
+		),
 	};
 }

@@ -61,8 +61,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"kling-2.1/pro": { [ff]: scalars(false), [flf]: scalars(true) },
 	"kling-2.1/standard": { [ff]: scalars(false) },
 	"kling-2.5-turbo-pro": { [ff]: scalars(false), [flf]: scalars(true) },
-	happywan: { [ff]: null, [flf]: null },
-	"happywan-prime": { [ff]: null, [flf]: null },
+	happywan: pair,
+	"happywan-prime": pair,
 	"kling-2.6": { [ff]: null, [flf]: null },
 	"kling-3.0-turbo/pro": { [ff]: urls("s") },
 	"kling-3.0-turbo/standard": { [ff]: urls("s") },
@@ -138,7 +138,7 @@ describe("frame slots come from reviewed role notes", () => {
 		deriveRow(ledgerRow(model), model, entryOf(model), { ...pinned, frameRoleNotes: notes });
 
 	test("each role note passes, fails on a changed quote and is stale on a changed hash", () => {
-		expect(frameRoleNotes).toHaveLength(72);
+		expect(frameRoleNotes).toHaveLength(76);
 		for (const note of frameRoleNotes) {
 			const swap = (next: FrameRoleNote) =>
 				derive(

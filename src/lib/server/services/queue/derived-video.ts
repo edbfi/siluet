@@ -12,6 +12,7 @@ import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
+import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
@@ -30,6 +31,7 @@ import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
+import { happyWanManual } from "../../providers/poyo/catalog/video/happywan";
 import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
 import type { TextFrameIssuer } from "../../providers/poyo/text-frame-qualification";
@@ -142,7 +144,7 @@ export async function createDerivedVideoQueue(
 		const { row, body, input } = resolved;
 		// The evidence and feed reads can cross the quote deadline.
 		const quote = estimateDerivedPrice(pricing, row, input, now());
-		const requiresConsent = quote.status === "unknown";
+		const requiresConsent = isPoyoHappyWan(row.key) || quote.status === "unknown";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
 		const line = evidence.provider === "toapis" ? accessLine(evidence.access, row.key.model) : null;
 		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
@@ -153,6 +155,9 @@ export async function createDerivedVideoQueue(
 		);
 		const evidenceProblem = videoEvidenceProblem(row);
 		const blockers = [
+			isPoyoHappyWan(row.key) && reviewManualTerms(row.key, manualPins)[0] !== happyWanManual.sha256
+				? "HappyWan documentation changed. Review is required."
+				: null,
 			frameProblem,
 			saveLimitProblem({ save: row.save ?? null }),
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
@@ -315,6 +320,7 @@ export async function createDerivedVideoQueue(
 				if (
 					(sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
+						isPoyoHappyWan(live.key) ||
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
 						isH3Frame(live.key) ||

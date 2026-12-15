@@ -22,7 +22,7 @@ export function isHappyWanKey(value: unknown) {
 	);
 }
 
-// The provider specifies dimensions directly, including rounding at the lower tiers.
+// ToAPIs and Alibaba publish the same dimensions, including the lower-tier rounding.
 const pixels = {
 	"480p": {
 		"16:9": [854, 480],
@@ -49,22 +49,23 @@ const pixels = {
 		"21:9": [2206, 946],
 	},
 } as const;
-const frames = Object.entries(pixels).flatMap(([resolution, ratios]) =>
+export const happyWanDimensions = Object.entries(pixels).flatMap(([resolution, ratios]) =>
 	Object.entries(ratios).map(([ratio, [width, height]]) => ({
 		cell: { resolution, ratio },
 		width,
 		height,
 	})),
 );
+
 export function happyWanFrame(input?: Readonly<Record<string, unknown>>) {
-	return frames.find(
+	return happyWanDimensions.find(
 		({ cell }) => cell.resolution === input?.resolution && cell.ratio === input?.ratio,
 	);
 }
 const cells = {
 	fields: ["resolution", "ratio"],
-	offered: frames.filter(fitsLabelFrame).map(({ cell }) => cell),
-	held: frames
+	offered: happyWanDimensions.filter(fitsLabelFrame).map(({ cell }) => cell),
+	held: happyWanDimensions
 		.filter((frame) => !fitsLabelFrame(frame))
 		.map(({ cell, width, height }) => ({
 			cell,

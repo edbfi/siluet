@@ -577,7 +577,8 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// MAGI-2's, Kling 3.0's, 3.0 Turbo's, O3's and 4.0's joined on 2026-12-10, and Nano Banana 3's,
 	// watched for its disputed rates (its rendered page is watched as a REST page, by quoted sections).
 	// Image Translator adds the public source limits.
-	expect(models).toHaveLength(42);
+	// HappyWan Standard and Prime share one model page.
+	expect(models).toHaveLength(43);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -611,6 +612,13 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			url: translator.guide.url,
 			sha256: translator.guide.sha256,
 			note: 'one output: poyo-ai/image-translator image-translation "A finished task returns one translated image in `files` with `file_type: image`."',
+		},
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/happywan.md",
+			sha256: "f9930c26b9464ffc44cd2faefaa441fc170250d740f7f3060cd2ec8725c848a2",
+			note: expect.stringMatching(
+				/^one output: happywan text-to-video .*happywan-prime first-and-last-frame-to-video/,
+			),
 		},
 		{
 			url: `${image}/flux-2.md`,
@@ -1822,6 +1830,8 @@ describe("frame source pages", () => {
 			"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
 			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
 			"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api",
+			"https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-api-reference",
+			"https://www.alibabacloud.com/help/en/model-studio/happywan-guide",
 			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference",
 			"https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial",
 		]);

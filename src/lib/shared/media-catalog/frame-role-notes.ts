@@ -2,6 +2,7 @@
 // the deriver reads them; the browser reads the slots each queue row carries, so this data never
 // ships to it.
 import type { FrameOperation, FrameRoleNote } from "./frame-roles";
+import { happyWanInputs, poyoHappyWanModels } from "./poyo-happywan";
 
 const ff = "first-frame-to-video" as const;
 const flf = "first-and-last-frame-to-video" as const;
@@ -73,6 +74,14 @@ export const pixversePage = {
  * `image_urls` reads as references, so their start slot is unquoted.
  */
 export const frameRoleNotes: readonly FrameRoleNote[] = [
+	...poyoHappyWanModels.flatMap((model) =>
+		ordered(
+			model,
+			happyWanInputs.catalog,
+			"One image sets the opening frame",
+			"two images set the opening and closing frames",
+		),
+	),
 	...ordered(
 		"flux-3-max/image-to-video",
 		"64722df30e44256420636bed523ffbc3a08afe3d5ee76dc36128ec35b811e1ff",

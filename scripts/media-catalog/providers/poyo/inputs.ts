@@ -1,4 +1,5 @@
 import { isKlingSet } from "../../../../src/lib/shared/gallery/kling-image-set";
+import { isPoyoHappyWan } from "../../../../src/lib/shared/media-catalog/poyo-happywan";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import { wanGuidance } from "../../../../src/lib/shared/video-studio/wan-guidance";
 import { type Key, p3, q } from "../../assignment";
@@ -37,6 +38,16 @@ export function referenceObligations(
 	covered: "verified" | "contract-covered" | null,
 ): CoverageItem[] {
 	const { references } = row;
+	if (covered && isPoyoHappyWan(key) && key.operation === "first-and-last-frame-to-video")
+		return [
+			{
+				...key,
+				slice,
+				option: "last_frame_url",
+				state: "pending",
+				reason: "Alternative paired wire held. Send both images in image_urls.",
+			},
+		];
 	// A covered series offers its references whole (S9).
 	if (isKlingSet(key) && references && !covered)
 		return [

@@ -1,4 +1,5 @@
 import { poyoLayerModel } from "../../../shared/gallery/positioned-layers";
+import { poyoHappyWanModels } from "../../../shared/media-catalog/poyo-happywan";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
 	decimalText,
@@ -79,7 +80,21 @@ function conflictingMp4(file: Record<string, unknown>) {
 	);
 }
 
-function unsupportedVideo(files: unknown, c2: boolean) {
+// Poyo.ai HappyWan manual, line 70. Even a mislabeled JPEG or a second
+// malformed entry makes this result unsupported before any download.
+function conflictingHappyWan(file: Record<string, unknown>) {
+	return (
+		file.file_type !== "video" ||
+		("file_name" in file &&
+			(typeof file.file_name !== "string" || !file.file_name.toLowerCase().endsWith(".mp4"))) ||
+		("label" in file &&
+			(typeof file.label !== "string" ||
+				!file.label.trim() ||
+				file.label.trim().toLowerCase() === "last_frame"))
+	);
+}
+
+function unsupportedVideo(files: unknown, model?: string) {
 	return (
 		files != null &&
 		(!Array.isArray(files) ||
@@ -87,7 +102,8 @@ function unsupportedVideo(files: unknown, c2: boolean) {
 			(files.length === 1 &&
 				(!isRecord(files[0]) ||
 					(files[0].file_type != null && files[0].file_type !== "video") ||
-					(c2 && conflictingMp4(files[0])))))
+					(model !== undefined && conflictingMp4(files[0])) ||
+					(poyoHappyWanModels.some((id) => id === model) && conflictingHappyWan(files[0])))))
 	);
 }
 
@@ -102,7 +118,7 @@ export async function readPoyoStatus(
 	key: string,
 	taskId: string,
 	media: PoyoMedia,
-	c2Model?: string,
+	mp4Model?: string,
 	sealedModel?: string,
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
@@ -133,7 +149,7 @@ export async function readPoyoStatus(
 	if (!ok || !isRecord(body) || code !== 200 || body.error != null || !isRecord(body.data))
 		return { kind: "temporary", retryAfter };
 	const { data } = body;
-	const expectedModel = layers ? poyoLayerModel : (sealedModel ?? c2Model);
+	const expectedModel = layers ? poyoLayerModel : (sealedModel ?? mp4Model);
 	const modelMatches =
 		(expectedModel === undefined || matchesModel(data, expectedModel)) &&
 		(sealedModel === undefined || matchesModel(body, sealedModel));
@@ -144,8 +160,7 @@ export async function readPoyoStatus(
 	if (!state) return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);
 	const completed = state === "completed";
-	const heldVideo =
-		media === "video" && completed && unsupportedVideo(data.files, c2Model !== undefined);
+	const heldVideo = media === "video" && completed && unsupportedVideo(data.files, mp4Model);
 	return {
 		kind: "observed",
 		state,

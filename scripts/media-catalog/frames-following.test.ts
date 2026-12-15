@@ -172,7 +172,11 @@ describe("T5: the input-following rows without a ratio", () => {
 		for (const entry of queued.filter(({ key }) => key.operation === "text-to-video"))
 			expect([entry.key.model, entry.fixed]).toEqual([
 				entry.key.model,
-				multiShot.includes(entry.key.model) ? { multi_shots: false } : undefined,
+				["happywan", "happywan-prime"].includes(entry.key.model)
+					? { reference_task_type: "auto", output_format: "mp4", return_last_frame: false }
+					: multiShot.includes(entry.key.model)
+						? { multi_shots: false }
+						: undefined,
 			]);
 		const kling = videoQueueRows.find(
 			({ key }) => key.model === "kling-4.0-flash" && key.operation === "text-to-video",

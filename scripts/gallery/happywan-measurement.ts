@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import { textFrameBudget } from "../../src/lib/server/providers/poyo/text-frame-calibrations";
+import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queue";
 import { happyWanCandidateFor } from "../../src/lib/server/providers/toapis/video/happywan";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
@@ -8,12 +9,23 @@ import type { writeTextFrameClip } from "../../tests/fixtures/video/text-frame-m
 import { report } from "./measure-video-save";
 import { runner, type Scenario } from "./text-frame-measurement";
 
-export const happyWanControlKey = {
-	provider: "toapis",
-	model: "happywan",
-	route: "POST /v1/videos/generations",
-	operation: "text-to-video",
-} as const;
+const provider = process.env.SILUET_HAPPYWAN_PROVIDER ?? "toapis";
+if (provider !== "toapis" && provider !== "poyo")
+	throw new Error("Unknown HappyWan control provider.");
+export const happyWanControlKey =
+	provider === "poyo"
+		? ({
+				provider: "poyo",
+				model: "happywan",
+				route: "POST /api/generate/submit",
+				operation: "text-to-video",
+			} as const)
+		: ({
+				provider: "toapis",
+				model: "happywan",
+				route: "POST /v1/videos/generations",
+				operation: "text-to-video",
+			} as const);
 
 // GALLERY-HAPPYWAN, attempt 1, Bun 1.4.5, 24dbc01a190fc35ae3759cb1fde8483d707532f4.
 // https://github.com/edbfi/siluet/actions/runs/49123617746
@@ -23,7 +35,19 @@ export const happyWanControlKey = {
 // the measured descriptor. Bind this run separately to the production row.
 const calibrationDigest = "4c103db123e7b8eacb3930b1979c4cb2d9850d7c26a9fb4a2d354c339e2b93fe";
 const digest = "0a0f8772428b97d92f3e9dcc4be6d0a6c38da6b199c3b61342625c506712fe8b";
+// Bind the separate Poyo.ai run to its exact Standard text contract under the same ceilings.
+const poyoDigest = "971dd5620502610c3b8da99844e2d1ceefb8cdd7f82728eb29269287e47d0eab";
 export function happyWanControl() {
+	if (happyWanControlKey.provider === "poyo") {
+		const row = videoQueueRowFor(happyWanControlKey);
+		if (
+			row?.contract !== poyoDigest ||
+			row.save?.seconds !== 45 ||
+			row.fixed?.output_format !== "mp4"
+		)
+			throw new Error("Missing Poyo.ai HappyWan MP4 qualification control.");
+		return row;
+	}
 	const candidate = happyWanCandidateFor(happyWanControlKey);
 	if (!candidate) throw new Error("Missing HappyWan Standard qualification candidate.");
 	const {
@@ -120,8 +144,9 @@ export async function reportHappyWan(
 			...record,
 			runner: runner(),
 			commit: process.env.GITHUB_SHA ?? null,
+			provider,
 			model: happyWanControlKey.model,
-			digest,
+			digest: happyWanControl().contract,
 			calibrationDigest,
 			scenario,
 			kind,

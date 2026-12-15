@@ -10,6 +10,7 @@ import { rssUnit } from "../../scripts/gallery/text-frame-measurement";
 import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
 import { generateGalleryBounds } from "../fixtures/gallery-bounds";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { poyoVideoProvider, task } from "../fixtures/poyo-video";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { seedanceProvider } from "../fixtures/seedance-provider";
 import { happyWanClips } from "../fixtures/video/happywan";
@@ -26,13 +27,14 @@ import { verifyGalleryTab } from "./text-frame-tab";
 
 test.skip(!process.env.SILUET_HAPPYWAN_PASSED, "Run the guarded HappyWan measurement suite.");
 const { model, provider } = happyWanControlKey;
-const key = providerFixtureKeys.restricted;
+const poyo = provider === "poyo";
+const key = poyo ? providerFixtureKeys.poyo : providerFixtureKeys.restricted;
 
 async function queueControl(page: Page, origin: string) {
 	await connectProvider(page, origin, provider, key);
 	const post = (path: string, data: unknown) =>
 		ownerRequest(page).post(origin + path, { data, headers: { origin } });
-	expect((await post("/providers/inventory", { scope: "video" })).ok()).toBe(true);
+	if (!poyo) expect((await post("/providers/inventory", { scope: "video" })).ok()).toBe(true);
 	const draft = createDerivedVideoDraft(happyWanControl(), "A cloud crosses a lake.");
 	draft.options.duration = 45;
 	const input = {
@@ -53,7 +55,7 @@ async function queueControl(page: Page, origin: string) {
 		batch: { ...input.batch, terms: reviewed.batch.terms, acceptUploadCost: false },
 		token: reviewed.token,
 		acceptUnknown: true,
-		acceptTerms: true,
+		...(poyo ? { acknowledgeD4: true } : { acceptTerms: true }),
 	});
 	expect(queued.ok()).toBe(true);
 	const { jobId } = await queued.json();
@@ -72,7 +74,7 @@ async function resume(page: Page) {
 	return session.body.bearer;
 }
 
-test("HappyWan 46 s control measures automatic Save and offline four-stream and mixed delivery", async ({
+test(`${provider} HappyWan 46 s control measures automatic Save and offline four-stream and mixed delivery`, async ({
 	page,
 }) => {
 	test.setTimeout(240_000);
@@ -80,15 +82,17 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 	const directory = join(scratch, "studio");
 	const path = join(scratch, "control.mp4");
 	const submissions: unknown[] = [];
-	const respond = seedanceProvider(
-		Bun.file(path),
-		async (request) => {
-			const body = await request.json();
-			submissions.push(body);
-			return body.client_business_id;
-		},
-		model,
-	);
+	const respond = poyo
+		? poyoVideoProvider(Bun.file(path), submissions)
+		: seedanceProvider(
+				Bun.file(path),
+				async (request) => {
+					const body = await request.json();
+					submissions.push(body);
+					return body.client_business_id;
+				},
+				model,
+			);
 	let offline = false;
 	const fixture = startProviderFixtures((request, route) =>
 		offline ? new Response(null, { status: 503 }) : respond(request, route),
@@ -115,15 +119,30 @@ test("HappyWan 46 s control measures automatic Save and offline four-stream and 
 		const savePeak = await readPeak(directory, unit);
 		expect(submissions[0]).not.toHaveProperty("client_business_id");
 		expect(submissions).toEqual([
-			expect.objectContaining({ model, duration: 45, resolution: "1080p", ratio: "16:9" }),
+			poyo
+				? {
+						model,
+						input: {
+							duration: 45,
+							resolution: "1080p",
+							aspect_ratio: "16:9",
+							generate_audio: true,
+							return_last_frame: false,
+							output_format: "mp4",
+							reference_task_type: "auto",
+							prompt: "A cloud crosses a lake.",
+						},
+					}
+				: expect.objectContaining({ model, duration: 45, resolution: "1080p", ratio: "16:9" }),
 		]);
 		expect(
 			fixture.requests.filter(
-				({ path }) => !["/toapis/models", "/toapis/video-models"].includes(path),
+				({ path }) =>
+					!(poyo ? ["/poyo/balance"] : ["/toapis/models", "/toapis/video-models"]).includes(path),
 			),
 		).toEqual([
-			{ path: "/toapis/video-submit", method: "POST", key },
-			{ path: "/toapis/video-status/clip_1", method: "GET", key },
+			{ path: poyo ? "/poyo/submit" : "/toapis/video-submit", method: "POST", key },
+			{ path: poyo ? `/poyo/status/${task}` : "/toapis/video-status/clip_1", method: "GET", key },
 			{ path: "/media/video", method: "GET", key: null },
 		]);
 		const outbound = fixture.requests.length;

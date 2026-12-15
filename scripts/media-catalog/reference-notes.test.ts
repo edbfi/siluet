@@ -43,6 +43,8 @@ type Expected = [
 ];
 const flux = "flux-3.1/reference-to-video";
 const expected: Record<string, Expected> = {
+	happywan: [r2v, [1, 10], 50, "promised", ["Image{n}", 1]],
+	"happywan-prime": [r2v, [1, 10], 50, "promised", ["Image{n}", 1]],
 	[flux]: [r2v, [1, 8], 8, "caveat", null],
 	"gemini-omni-1.1-flash": [r2v, [1, 6], 6, "caveat", null],
 	"gemini-omni-1.2-flash": [r2v, [1, 10], 10, "caveat", null],
@@ -75,8 +77,6 @@ const expected: Record<string, Expected> = {
  * its reference key.
  */
 const unquoted = ["omni-flash", "veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"];
-/** The reference keys added at 31c3c39, whose reference_image_urls no note has reviewed yet. */
-const unreviewed = ["happywan", "happywan-prime"];
 
 const referenceRows = rows.filter((candidate) =>
 	candidate.operations.some((operation) => referenceOperations.includes(operation)),
@@ -86,10 +86,10 @@ const videoNotes = reviewedReferenceNotes.filter((note) =>
 );
 
 describe("reference rows are typed from reviewed reference notes", () => {
-	test("the 29 reference keys: 23 typed, 4 without a quoted role, 2 unreviewed", () => {
+	test("the 29 reference keys: 25 typed, 4 without a quoted role", () => {
 		expect(referenceRows).toHaveLength(29);
 		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
-			[...Object.keys(expected), ...unquoted, ...unreviewed].sort(),
+			[...Object.keys(expected), ...unquoted].sort(),
 		);
 		for (const [model, [operation, [min, max], documentedMax, order, hint]] of Object.entries(
 			expected,
@@ -114,7 +114,7 @@ describe("reference rows are typed from reviewed reference notes", () => {
 				hint,
 			]);
 		}
-		for (const model of [...unquoted, ...unreviewed])
+		for (const model of unquoted)
 			expect([model, row(model).references]).toEqual([model, undefined]);
 	});
 
@@ -219,6 +219,8 @@ describe("each video reference note binds its source and quotes it", () => {
 			"grok-imagine-video-1.5",
 			"h3-max",
 			"happy-horse",
+			"happywan",
+			"happywan-prime",
 			"magi-2",
 			"seedance-2.5",
 			"seedance-2.5-flash",

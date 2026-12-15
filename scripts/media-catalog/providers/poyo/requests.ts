@@ -8,6 +8,7 @@ import {
 } from "../../../../src/lib/shared/media-catalog/schema";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import type { Json } from "../../derived-row";
+import { happyWanSchemaProblem } from "./happywan";
 import type { BoundSchemas } from "./row-schema";
 import { constructNames, isSchema } from "./schema-fields";
 
@@ -95,6 +96,8 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 		),
 	] as string[];
 	const pending: string[] = [];
+	if (happyWanSchemaProblem(bound))
+		pending.push("HappyWan requires its two reviewed generation schemas");
 	// A docs page's retirement notice outranks a pinned catalog that still lists the ID.
 	if (retiredPoyoIds.has(model)) pending.push(retiredReason);
 	if (!entry) pending.push("not in the pinned catalog");

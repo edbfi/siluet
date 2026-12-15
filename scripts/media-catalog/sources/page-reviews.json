@@ -14,6 +14,34 @@
 			}
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/happywan.md",
+			"sha256": "f9930c26b9464ffc44cd2faefaa441fc170250d740f7f3060cd2ec8725c848a2",
+			"accessed": "2026-12-14",
+			"silent": {},
+			"references": {
+				"happywan": {
+					"reference_image_urls": "Reference labels count independently per media type (`Image1`, `Video1`, `Audio1`) in array order."
+				},
+				"happywan-prime": {
+					"reference_image_urls": "Reference labels count independently per media type (`Image1`, `Video1`, `Audio1`) in array order."
+				}
+			},
+			"outputs": {
+				"happywan": {
+					"text-to-video": "A finished task returns one 24 fps video file in `mp4` or `mov` format with synchronized audio when `generate_audio` is `true`. When `return_last_frame` is `true`, `files` includes an additional JPEG image labeled `last_frame` matching the generated video dimensions.",
+					"first-frame-to-video": "A finished task returns one 24 fps video file in `mp4` or `mov` format with synchronized audio when `generate_audio` is `true`. When `return_last_frame` is `true`, `files` includes an additional JPEG image labeled `last_frame` matching the generated video dimensions.",
+					"first-and-last-frame-to-video": "A finished task returns one 24 fps video file in `mp4` or `mov` format with synchronized audio when `generate_audio` is `true`. When `return_last_frame` is `true`, `files` includes an additional JPEG image labeled `last_frame` matching the generated video dimensions.",
+					"reference-to-video": "A finished task returns one 24 fps video file in `mp4` or `mov` format with synchronized audio when `generate_audio` is `true`. When `return_last_frame` is `true`, `files` includes an additional JPEG image labeled `last_frame` matching the generated video dimensions."
+				},
+				"happywan-prime": {
+					"text-to-video": "A finished task returns one 24 fps video file in `mp4` or `mov` format with synchronized audio when `generate_audio` is `true`. When `return_last_frame` is `true`, `files` includes an additional JPEG image labeled `last_frame` matching the generated video dimensions.",
+					"first-frame-to-video": "A finished task returns one 24 fps video file in `mp4` or `mov` format with synchronized audio when `generate_audio` is `true`. When `return_last_frame` is `true`, `files` includes an additional JPEG image labeled `last_frame` matching the generated video dimensions.",
+					"first-and-last-frame-to-video": "A finished task returns one 24 fps video file in `mp4` or `mov` format with synchronized audio when `generate_audio` is `true`. When `return_last_frame` is `true`, `files` includes an additional JPEG image labeled `last_frame` matching the generated video dimensions.",
+					"reference-to-video": "A finished task returns one 24 fps video file in `mp4` or `mov` format with synchronized audio when `generate_audio` is `true`. When `return_last_frame` is `true`, `files` includes an additional JPEG image labeled `last_frame` matching the generated video dimensions."
+				}
+			}
+		},
+		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 			"sha256": "e445ce3996cb10e2e52b677357f531a358903c2d0c59f253ce392501e7f96249",
 			"accessed": "2026-12-11",
@@ -613,6 +641,13 @@
 				}
 			],
 			"note": "The rendered model page, read anonymously. Its feature bullet \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and its comparison table's Nano Banana 3 price, \"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)\", against the catalog's 10 and 30 for 4K and 8K, which keeps its rows unpriced. The first section watches the size statement. The second watches the complete model comparison, including the header, row and column spans, and every price cell. The page is watched by these sections rather than its digest because every site deploy changes its build hashes: it moved four times on 2026-12-10 with its visible text unchanged. Both fact sections read the same twice on 2026-12-10 at body ffcd0e33…, and the complete comparison was verified against the later capture."
+		},
+		{
+			"url": "https://poyo.ai/models/happywan/llms.txt",
+			"sha256": "1b2558bb25c78c704a3108e473b3236919a071ed688451cc308032de8fdf319b",
+			"accessed": "2026-12-14",
+			"silent": {},
+			"watched": "HappyWan model IDs and MP4 output, lines 7–28, 97–160 and 163–204."
 		},
 		{
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",

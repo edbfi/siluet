@@ -16,13 +16,18 @@ esac
 scratch="$(mktemp -d /var/tmp/agent.XXXXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch"
-export SILUET_HAPPYWAN_PASSED="$scratch/passed"
-bun scripts/gallery/measure-happywan-verifier.ts
-
-# HappyWan measures the ordinary build with the offline transport.
-bun run --bun test:browser tests/browser/happywan-resources.spec.ts --project="$browser" \
-  --workers=1 --reporter=list --output=test-results/happywan-resources
-bun scripts/gallery/happywan-measurement.ts
+# Require seven independent records per provider with the same bytes and ceilings.
+for provider in toapis poyo; do
+  export SILUET_HAPPYWAN_PROVIDER="$provider"
+  export SILUET_HAPPYWAN_PASSED="$scratch/$provider-passed"
+  bun scripts/gallery/measure-happywan-verifier.ts
+  bun run --bun test:browser tests/browser/happywan-resources.spec.ts --project="$browser" \
+    --workers=1 --reporter=list --output="test-results/$provider-happywan-resources"
+  bun scripts/gallery/happywan-measurement.ts
+done
+unset SILUET_HAPPYWAN_PROVIDER SILUET_HAPPYWAN_PASSED
+bun run --bun test:browser tests/browser/poyo-happywan.spec.ts --grep "Poyo HappyWan" \
+  --project="$browser" --workers=1 --reporter=list --output=test-results/poyo-happywan
 
 # These journeys exercise the ordinary production composer and resolver.
 journeys() {

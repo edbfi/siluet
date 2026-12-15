@@ -58,6 +58,8 @@ const priceReasons = {
 
 export function reviewPriceReason(estimate: PriceEstimate): string | undefined {
 	if (estimate.status !== "unknown") return;
+	if (estimate.advertisedSecondRate?.unit === "output-second")
+		return "Poyo.ai publishes a rate per output second.";
 	const rate = estimate.advertisedUnitRate;
 	if (rate?.unit === "delivered-image")
 		return `The global rate is $${rate.usd} (about ${rate.approximateCredits} ToAPIs credits) per delivered image.`;

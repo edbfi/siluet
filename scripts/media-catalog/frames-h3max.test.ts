@@ -87,19 +87,21 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// Quality's first and last frames left at theirs (2026-12-10).
 		const projected = queueProjection(rows).rows;
 		const framed = projected.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(38);
-		expect(projected.filter(({ localFrames }) => localFrames)).toEqual(framed);
+		expect(framed).toHaveLength(42);
+		expect(projected.filter(({ localFrames }) => localFrames)).toEqual(
+			framed.filter((row) => !["happywan", "happywan-prime"].includes(row.key.model)),
+		);
 		const built = queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) });
 		expect(typeof built === "object" && built.localFrames).toBeFalsy();
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 42 text-to-video contract digests include G14c and C2", () => {
+	test("the 44 text-to-video contract digests include G14c, C2 and HappyWan", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(42);
+		expect(text).toHaveLength(44);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -120,11 +122,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// C2 changes the Seedance 2.5 text contract (94e9bf53… before).
 		// MAGI-2 now offers 1080p 4:3 and 3:4 alongside its other fixed settings.
 		// The Runware re-pin changes only the Seedance 2.5 text contract.
+		// HappyWan adds Standard and Prime, bound to the reviewed Alibaba sections.
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("ccdaaefbb3b76086cf36f632df583f80bb67a3573a807be27ae62549826e8d5d");
+		).toBe("9a780b07108a4cd865fe5dfc17108b883fa316b67c06d59757c6783798682cef");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

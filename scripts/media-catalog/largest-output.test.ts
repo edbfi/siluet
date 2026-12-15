@@ -177,8 +177,18 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 };
 
-/** The 54 video rows G16 leaves, with the reason (plan §1). */
+/** The 62 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
+	...Object.fromEntries(
+		["happywan", "happywan-prime"].flatMap((model) =>
+			[
+				"text-to-video",
+				"first-frame-to-video",
+				"first-and-last-frame-to-video",
+				"reference-to-video",
+			].map((operation) => [`${model} ${operation}`, "already at the documented 1080p default"]),
+		),
+	),
 	"grok-imagine-video-1.5 first-frame-to-video": "its preselected 720p is already qualified",
 	"happy-horse first-frame-to-video": "720p is the only qualified tier",
 	"happy-horse-1.1 first-frame-to-video": "720p is the only qualified tier",
@@ -397,10 +407,10 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 43 listed video rows change, each as listed; the 54 others keep their start", () => {
-		expect(video).toHaveLength(97);
+	test("exactly the 43 listed video rows change, each as listed; the 62 others keep their start", () => {
+		expect(video).toHaveLength(105);
 		expect(Object.keys(changedVideo)).toHaveLength(43);
-		expect(Object.keys(unchangedVideo)).toHaveLength(54);
+		expect(Object.keys(unchangedVideo)).toHaveLength(62);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

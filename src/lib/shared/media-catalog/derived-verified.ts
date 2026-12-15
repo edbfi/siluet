@@ -92,6 +92,17 @@ export const imageVerifiedOperations: readonly DerivedVerifiedOperation[] = (
 
 export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
+		key: {
+			provider: "poyo",
+			model: "happywan",
+			route: "POST /api/generate/submit",
+			operation: "text-to-video",
+		},
+		classes: ["enum", "integer", "boolean"],
+		profile: "poyo-happywan",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
 		// Optional seed and watermark on standard Mini text-to-video (G11a).
 		key: miniTextKey,
 		classes: ["integer", "boolean"],

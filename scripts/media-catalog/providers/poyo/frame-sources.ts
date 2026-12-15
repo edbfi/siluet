@@ -2,8 +2,10 @@ import { frameBounds } from "../../../../src/lib/server/providers/poyo/catalog/f
 import { explicitRatios } from "../../../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
 import { inputFollowing } from "../../../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { statedFrames } from "../../../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
+import { happyWanMaker } from "../../../../src/lib/server/providers/poyo/catalog/video/happywan";
 import { wanGuidanceMaker } from "../../../../src/lib/server/providers/poyo/wan-guidance";
 import type { Quoted, WatchedPage } from "../../drift/sources";
+import happyWan from "../../sources/poyo-happywan.json";
 
 /**
  * How to read a frame source whose body does not reproduce. BytePlus' pricing page repeats the
@@ -12,6 +14,8 @@ import type { Quoted, WatchedPage } from "../../drift/sources";
  * so a frame appended to a list is drift as much as one removed or changed.
  */
 const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "sections">>> = {
+	[happyWanMaker.api]: { sections: happyWan.api.sections },
+	[happyWanMaker.guide]: { sections: happyWan.guide.sections },
 	"https://docs.byteplus.com/en/docs/modelark/model-pricing": {
 		section: { from: "#### Seedance\\\\-1.0\\\\-pro\\n", to: "####" },
 		lists: [
