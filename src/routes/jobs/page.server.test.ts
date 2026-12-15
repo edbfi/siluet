@@ -616,7 +616,8 @@ test("Jobs separates Gallery counts from captured originals, including when none
 		job: {
 			...job("original"),
 			library: "unsupported",
-			unsupportedSet: true,
+			unsupportedImageResult: true,
+			message: "Gallery saved nothing from this result.",
 			set: {
 				requested: 3,
 				delivered: 2,
@@ -635,6 +636,7 @@ test("Jobs separates Gallery counts from captured originals, including when none
 	]);
 	const view = data.views.original;
 	expect(view.library).toBe("2 originals saved");
+	expect(view.notes.join(" ")).not.toContain("Gallery saved nothing");
 	expect(view.setCounts).toBe("Requested 3 · delivered 2 · in Gallery 0");
 	expect(view.positions).toMatchObject({
 		2: "undelivered · The provider did not deliver this image.",
