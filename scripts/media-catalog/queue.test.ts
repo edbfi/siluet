@@ -596,6 +596,19 @@ test("each Images row offers its documented minimum to its maximum, and both end
 	);
 });
 
+test("Kling Image 4.0 edits bind the series' file limits to both schemas and still require an image", () => {
+	const model = "kling-4.0-image";
+	const file = { maxBytes: 30_000_000, minSide: 300, maxAspect: 2.5 };
+	expect(row(model, edit)?.references).toMatchObject({ min: 1, max: 10, file });
+	expect(row(model, "sequential-image-set")?.references).toMatchObject({ min: 0, max: 10, file });
+	expect(row(model)?.references).toBeUndefined();
+	const kling = rows.find((entry) => entry.model === model) as DerivedRow;
+	for (const source of ["catalog", "rest"])
+		expect(queueRow({ ...kling, [source]: "0".repeat(64) }, edit)).toBe(
+			"Kling image edit evidence changed",
+		);
+});
+
 test("each row carries its prompt limits, formats, combinations, rate key and contract digest", () => {
 	expect(row("gpt-4o-image")?.prompt).toEqual({ min: 1, max: 1000, documented: true });
 	// Undocumented limits take Siluet's 5,000-code-point image envelope.

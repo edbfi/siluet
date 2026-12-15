@@ -13,6 +13,7 @@ import {
 } from "../../src/lib/server/providers/poyo/kling-images.fixture";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
+import { markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
@@ -89,10 +90,25 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 		await size.selectOption("auto");
 		await page.getByRole("button", { name: "Review request" }).click();
 		await expect(page.getByLabel(d4Acknowledgement("both"), { exact: true })).toBeVisible();
+		await expect(page.locator("[data-studio-reference-file-limit]")).toHaveText([
+			"Poyo.ai reference limits are up to 30 MB per image, at least 300 pixels per side, and a long-to-short side ratio up to 2.5:1.",
+			"Siluet checks prepared local files. Check linked images against these limits before queuing.",
+		]);
 		await expect(page.locator("[data-studio-gallery]")).toContainText(
 			"At 8K, Poyo.ai chooses the ratio automatically from the prompt and reference images.",
 		);
 		await size.selectOption("1:1");
+		// A prepared second image must satisfy the same limits as the linked first image.
+		await page
+			.getByLabel("Reference image 2", { exact: true })
+			.setInputFiles(await markedFile("jpeg"));
+		await expect(
+			page.getByText("Reference 2 has a side under 300 pixels. Choose another image."),
+		).toBeVisible();
+		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+		expect(provider.requests.filter(({ path }) => path === "/poyo/upload")).toEqual([]);
+		expect(posts).toEqual([]);
+		await page.getByRole("button", { name: /^Remove reference image 2/ }).click();
 		await count.fill("10");
 		await count.blur();
 		await expect(count).toHaveValue("9");

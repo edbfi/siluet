@@ -1,3 +1,4 @@
+import type { InventoryKey } from "../providers/inventory";
 import { orderedSetSave } from "./image-set";
 
 /** Poyo.ai Kling Image 4.0's ordered image series, saved as one ordered set. */
@@ -7,6 +8,16 @@ export const klingSetKey = {
 	route: "POST /api/generate/submit",
 	operation: "sequential-image-set",
 } as const;
+
+/** Independent edits share the series' reference limits, but always need an image. */
+export function isKlingImageEdit(key: InventoryKey) {
+	return (
+		key.provider === klingSetKey.provider &&
+		key.model === klingSetKey.model &&
+		key.route === klingSetKey.route &&
+		key.operation === "reference-image-edit"
+	);
+}
 
 export function isKlingSet(key: {
 	provider?: string;
