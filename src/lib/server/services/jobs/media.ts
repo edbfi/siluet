@@ -26,6 +26,7 @@ import {
 	contractSeedanceReferenceKind,
 	contractShared,
 	contractSources,
+	contractSubjectViews,
 	contractWanVideo,
 } from "../queue/contract";
 
@@ -56,6 +57,7 @@ function videoInputs(job: ImageJob) {
 		frames: contractFrames(contract, job),
 		referenceCount: media?.references,
 		referenceAudio: media?.referenceAudio,
+		subjectViews: contractSubjectViews(contract, job),
 		referenceKind: contractSeedanceReferenceKind(contract),
 		wanVideo: contractWanVideo(contract),
 	};
@@ -66,7 +68,7 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 	if (inputs.referenceAudio) return "happywan-audio";
 	if (job.provider === "poyo" && inputs.wanVideo) return "wan-video";
 	if (job.provider !== "toapis")
-		return inputs.frames ? "frame" : inputs.referenceCount ? "reference" : "other";
+		return inputs.referenceCount ? "reference" : inputs.frames ? "frame" : "other";
 	const { referenceKind } = inputs;
 	if (
 		(job.model === "muse-video" || job.model === "happyhorse-1.1") &&
@@ -173,6 +175,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 							: poyoReferenceLabel(index + 1),
 				),
 				...(inputs?.referenceAudio ? ["Reference audio 1"] : []),
+				...(inputs?.subjectViews?.map((n, i) => `@Element${i + 1} · ${n} views`) ?? []),
 			],
 		}),
 		...(mediaCounts && {

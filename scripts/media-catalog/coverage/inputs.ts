@@ -3,6 +3,7 @@ import {
 	manyReferencesClass,
 	secondRoleClass,
 } from "../../../src/lib/shared/media-catalog/eligibility";
+import { klingReferences } from "../../../src/lib/shared/video-studio/kling-references";
 import type { Key } from "../assignment";
 import { type DerivedRow, excludedOn } from "../derive";
 import { poyoActionFields, referenceObligations } from "../providers/poyo/inputs";
@@ -85,11 +86,21 @@ export function inputObligations(
 	const excluded = excludedOn(row, key.operation);
 	for (const input of row.inputs.filter(
 		(name) => /^(kling_)?elements$/.test(name) && !excluded.has(name),
-	))
+	)) {
+		const base = { ...key, slice, option: input };
+		const kling = covered === "verified" && klingReferences(key);
+		if (kling)
+			items.push({
+				...base,
+				values: "1–4 image subjects with references, 2–4 views each, up to ten links",
+				state: "verified",
+				reason: "Kling 4.0 reference fixtures",
+			});
 		items.push({
-			...key,
-			slice,
-			option: input,
+			...base,
+			...(kling && {
+				values: "above ten links, without ordinary references or with video subjects or references",
+			}),
 			state: "pending",
 			reason: elementsFamily,
 			...(key.model === "kling-4.0-image" &&
@@ -97,5 +108,6 @@ export function inputObligations(
 				covered &&
 				qualified.includes("elements") && { values: "17–31 positions" }),
 		});
+	}
 	return items;
 }

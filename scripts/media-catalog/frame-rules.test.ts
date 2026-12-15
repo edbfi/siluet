@@ -14,6 +14,7 @@ import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/v
 import { frameRoleNotes } from "../../src/lib/shared/media-catalog/frame-role-notes";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { validateBody } from "../../src/lib/shared/media-catalog/schema";
+import { providerCounts } from "../../src/lib/shared/video-studio/kling-references";
 import { coverage, optionObligations } from "./coverage";
 import {
 	type CatalogEntry,
@@ -569,11 +570,12 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		}
 	});
 
-	test("21 video kling_elements items remain in coverage", () => {
+	test("21 pending video kling_elements items remain in coverage", () => {
 		const result = coverage({ rows });
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&
+				item.state === "pending" &&
 				rows.find((candidate) => candidate.model === item.model)?.media === "video",
 		);
 		expect(elements).toHaveLength(21);
@@ -628,7 +630,9 @@ test("Kling 4.0 replaces only generation allOf with an exact one-prompt media ch
 			{ prompt: " " },
 			{ callback_url: link },
 			{ enable_safety_checker: false },
-			{ image_urls: operation === ff ? [link, link] : [link] },
+			{
+				image_urls: operation === ff || operation === "reference-to-video" ? [link, link] : [link],
+			},
 			{ reference_image_urls: [] },
 			{ reference_image_urls: Array(11).fill(link) },
 			{ aspect_ratio: "4:3" },
@@ -638,7 +642,7 @@ test("Kling 4.0 replaces only generation allOf with an exact one-prompt media ch
 			{ duration: 4.5 },
 			{ dynamic_range: "hdr", resolution: "1080p" },
 			{ dynamic_range: "hdr", resolution: "720p" },
-			{ image_urls: [link], reference_image_urls: [link] },
+			{ image_urls: [link, link], reference_image_urls: [link] },
 		])
 			expect(
 				validateBody(schemas, { ...minimal, ...extra }, reviewedRules, target).length,
@@ -659,4 +663,101 @@ test("Kling 4.0 replaces only generation allOf with an exact one-prompt media ch
 			).length,
 		).toBeGreaterThan(0);
 	}
+});
+
+test("Kling 4.0 keeps an explicit ratio with a starting frame and image subjects beside references", () => {
+	const model = "kling-4.0";
+	const schemas = rowSchemas(row(model));
+	const target = { model, operation: "reference-to-video", dispositions: videoDispositions };
+	const link = "https://images.example.org/front?signed=1";
+	const body = {
+		prompt: "move",
+		duration: 5,
+		resolution: "1080p",
+		dynamic_range: "sdr",
+		aspect_ratio: "16:9",
+		reference_image_urls: [link],
+		image_urls: [link],
+		kling_elements: [{ element_input_urls: [link, link] }],
+	};
+	expect(validateBody(schemas, body, reviewedRules, target)).toEqual([]);
+	const views = (n: number) => ({ element_input_urls: Array(n).fill(link) });
+	for (const [refs, start, subjects, allowed] of [
+		[0, 0, [], false],
+		[1, 0, [], true],
+		[9, 1, [], true],
+		[10, 0, [], true],
+		[10, 1, [], false],
+		[11, 0, [], false],
+		[1, 2, [], false],
+		[1, 1, [2, 2, 2, 2], true],
+		[1, 0, [2, 2, 2, 2, 2], true],
+		[7, 1, Array(7).fill(4), true],
+		[8, 1, Array(7).fill(2), false],
+		[1, 0, Array(8).fill(2), false],
+		[1, 1, [1], false],
+		[1, 1, [5], false],
+	] as const)
+		expect(providerCounts(refs, start, subjects)).toBe(allowed);
+	for (const patch of [
+		{ image_urls: [] },
+		{ image_urls: [link, link] },
+		{ image_urls: null },
+		{ image_urls: ["https://localhost/a"] },
+		{ reference_image_urls: Array(10).fill(link) },
+		{ reference_image_urls: [] },
+		{ reference_image_urls: ["HTTP://images.example.org/1"] },
+		...[
+			null,
+			[],
+			[null],
+			[{}],
+			[views(1)],
+			[views(5)],
+			Array(5).fill(views(2)),
+			Array(7).fill(views(2)),
+			Array(8).fill(views(2)),
+			[{ element_input_video_urls: [link] }],
+			...[
+				"id",
+				"name",
+				"element_id",
+				"element_input_video_urls",
+				"audio_url",
+				"file",
+				"stage",
+				"extra",
+			].map((name) => [{ ...views(2), [name]: link }]),
+			...[
+				null,
+				{},
+				1,
+				"https://127.0.0.1/a",
+				"HTTPS://images.example.com/front",
+				"https://user@images.example.org/",
+				"data:image/jpeg;base64,abc",
+			].map((value) => [{ element_input_urls: [value, link] }]),
+		].map((kling_elements) => ({ kling_elements })),
+		{ aspect_ratio: "auto" },
+		{ resolution: "1080p", aspect_ratio: "21:9" },
+		{ reference_video_urls: [link] },
+		{ video_url: link },
+		{ audio_url: link },
+		{ multi_prompt: [] },
+		{ enable_safety_checker: false },
+	])
+		expect(validateBody(schemas, { ...body, ...patch }, reviewedRules, target)).not.toEqual([]);
+	for (const operation of [ff, flf, "text-to-video", "video-edit"])
+		expect(validateBody(schemas, body, reviewedRules, { ...target, operation })).not.toEqual([]);
+	expect(
+		validateBody(schemas, { ...body, kling_elements: [views(4)] }, reviewedRules, target),
+	).toEqual([]);
+	expect(
+		validateBody(
+			schemas,
+			{ ...body, kling_elements: Array(4).fill(views(2)) },
+			reviewedRules,
+			target,
+		),
+	).toEqual([]);
 });

@@ -23,22 +23,38 @@ export const kling4Evidence = {
 	status: { ...poyoLayerEvidence.status, quotes: pages.klingStatusQuotes },
 };
 
+const referenceQuotes = {
+	manual: ["Images inside a subject count as one subject."],
+	api: [
+		'"image-subject": {',
+		'"@Element1 walks through the city square shown in @Image1."',
+		'"https://example.com/square.png"',
+		'"https://example.com/character-front.png"',
+		'"https://example.com/character-side.png"',
+	],
+};
 // Refreshing a watched page cannot qualify a new reading of these rules.
 const qualifiedEvidence = {
 	text: "3c28ef10a95bfb5056ec4ef44b9d02209559c59ebe3434f512164420a0422d5a",
 	frames: "4084f77c5ed414e1472617d386b00612531b7e916a4eac91fd378b1a12572be6",
-	references: "ae6b8f691931cad09f602a3c8e3847980bdf4b31a6e45b22e90a0c624554e4e9",
+	references: "930567ba92418d981288edaf3a85fbfe72c42ae1efeb2a75e0db905773bd0060",
 };
 export function klingEvidenceFor(operation: string) {
 	const { model, manual, api, status, guide, frames, references, prompt } = kling4Evidence;
 	const common = { model, manual, api, status, catalog: record.catalog.upstreamSha256 };
 	if (operation === "text-to-video") return { ...common, prompt };
-	if (operation === "reference-to-video") return { ...common, references };
+	if (operation === "reference-to-video") return { ...common, references, referenceQuotes };
 	return { ...common, guide, frames };
 }
 export function klingEvidenceProblem(url: string, text: string) {
 	const page = Object.values(kling4Evidence).find((page) => page.url === url);
-	return page?.quotes.some((quote) => !text.includes(quote));
+	const extra =
+		page === kling4Evidence.manual
+			? referenceQuotes.manual
+			: page === kling4Evidence.api
+				? referenceQuotes.api
+				: [];
+	return page?.quotes.concat(extra).some((quote) => !text.includes(quote));
 }
 
 export function kling4SchemaProblem({ model, api, apiSchema, evidence, sources }: BoundSchemas) {
@@ -67,7 +83,9 @@ export function kling4RowReady(row: DerivedRow, operation: string) {
 				: "frames";
 	if (
 		kind === "references" &&
-		(refs?.wire !== "reference_image_urls" ||
+		(!row.inputs.includes("kling_elements") ||
+			!row.inputs.includes("image_urls") ||
+			refs?.wire !== "reference_image_urls" ||
 			refs.min !== 1 ||
 			refs.max !== 10 ||
 			refs.documentedMax !== 10 ||

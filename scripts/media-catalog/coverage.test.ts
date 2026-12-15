@@ -216,7 +216,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Gemini Omni Flash qualifies ToAPIs video numbers.
 	// The Kling edit qualifies image elements.
 	// Standard adds one verified Poyo.ai reference operation.
-	expect(shipped).toHaveLength(60);
+	// Kling 4.0 adds a verified video reference operation.
+	expect(shipped).toHaveLength(61);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -2702,7 +2703,7 @@ test("Kling image elements leave the edit tail, the series and three O keys pend
 			.filter((item) => item.values !== undefined)
 			.map((item) => [item.operation, item.values]),
 	).toEqual([["reference-image-edit", "17–31 positions"]]);
-	const video = all.filter((item) => !elements.includes(item));
+	const video = all.filter((item) => !elements.includes(item) && item.state !== "verified");
 	// Each source limits elements to other modes on text-to-video, so the 8 text keys emit none.
 	expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
 	// Kling O3's six frame keys and Kling 4.0's three across base and Flash narrow them too.
@@ -3071,8 +3072,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Hailuo qualifies video nested objects. Twelve other keys now count once each in C.
 	// B loses image elements. C gains the 16-position edit tail, the series and three O keys.
 	// Standard qualifies reference audio and more than ten images together (B −2).
-	expect(result.tagBlocking).toBe(630);
-	expect(result.blocking).toEqual({ A: 353, B: 2, "B-local": 0, C: 145, D: 130, E: 0 });
+	// Kling 4.0 covers two Poyo video classes. Both reference models already count under C.
+	expect(result.tagBlocking).toBe(628);
+	expect(result.blocking).toEqual({ A: 353, B: 0, "B-local": 0, C: 145, D: 130, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3419,9 +3421,50 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		);
 	});
 
-	test("exactly 30 video kling_elements items, none on the eight narrowed text keys", () => {
+	test("Kling 4.0 verifies just the two reference subsets and keeps the remaining holds", () => {
+		const references = result.items.filter(
+			(i) => i.provider === "poyo" && i.operation === "reference-to-video",
+		);
+		const standard = references.filter((i) => i.model === "kling-4.0");
+		expect(
+			standard.filter((i) => i.option && i.state === "verified").map((i) => [i.option, i.values]),
+		).toEqual([
+			["image_urls", "one start with references, up to ten links including views"],
+			["kling_elements", "1–4 image subjects with references, 2–4 views each, up to ten links"],
+		]);
+		expect(standard.filter((i) => i.state === "contract-covered").map((i) => i.option)).toEqual([
+			"aspect_ratio",
+			"duration",
+			"prompt",
+			"resolution",
+		]);
+		for (const model of ["kling-4.0", "kling-4.0-flash"]) {
+			for (const option of ["image_urls", "kling_elements", "reference_video_urls"])
+				expect(references).toContainEqual(
+					expect.objectContaining({ model, option, state: "pending" }),
+				);
+		}
+		expect(
+			references.filter(
+				(i) => i.model.startsWith("kling-") && i.model !== "kling-4.0" && i.state === "verified",
+			),
+		).toEqual([]);
+		expect(
+			result.tag
+				.filter((t) => t.key?.model === "kling-4.0" && t.key.operation === "reference-to-video")
+				.map((t) => [t.kind, t.reason]),
+		).toEqual([
+			["C", "P3 · video or audio references"],
+			["D", "1080p × auto: no stated frame"],
+		]);
+	});
+
+	test("exactly 21 pending video kling_elements items, none on the eight narrowed text keys", () => {
 		const elements = result.items.filter(
-			(item) => item.option === "kling_elements" && item.operation !== "text-to-image",
+			(item) =>
+				item.option === "kling_elements" &&
+				item.state === "pending" &&
+				item.operation !== "text-to-image",
 		);
 		const video = elements.filter(
 			(item) => rows.find((row) => row.model === item.model)?.media === "video",
@@ -4086,11 +4129,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("B: an untested class counts once per family, and C once its family qualifies it", () => {
-		expect(
-			ofKind(result, "B")
-				.map((item) => `${item.family}: ${item.class}`)
-				.sort(),
-		).toEqual(["Poyo.ai video: elements", "Poyo.ai video: frames beside references"].sort());
+		expect(ofKind(result, "B")).toEqual([]);
 		// Without G6b's registration, more than 10 references is one B item for both edits.
 		const unregistered = coverage({
 			rows,
@@ -4576,7 +4615,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 60, contract-covered 272, pending 322, unsupported 20, unknown 75.",
+		"Keys: verified 61, contract-covered 271, pending 322, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4634,7 +4673,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3502 (Poyo.ai 2259, ToAPIs 1243); verified 254, contract-covered 1218, pending 1359, unsupported 0, unknown 671.",
+		"3504 (Poyo.ai 2261, ToAPIs 1243); verified 256, contract-covered 1218, pending 1359, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

@@ -36,6 +36,7 @@ type Derived = {
 	localVideo: boolean;
 	referenceVideo?: string;
 	referenceAudio?: string;
+	extra?: Pick<DerivedVideoDraft, "startImage" | "subjects">;
 };
 
 /** Queue reuses the copy signed at Review, even if a newer stage is now ready. */
@@ -74,6 +75,7 @@ export function videoBody(
 			...envelope,
 			...(ratioChosen !== undefined && { ratioChosen }),
 			draft: {
+				...selection.extra,
 				model: row.key.model,
 				operation: row.key.operation,
 				prompt,

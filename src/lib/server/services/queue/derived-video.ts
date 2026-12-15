@@ -21,6 +21,7 @@ import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, accessLine } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
+import { klingReferences } from "../../../shared/video-studio/kling-references";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import {
 	seedanceImageAudioCounts,
@@ -197,6 +198,16 @@ export async function createDerivedVideoQueue(
 						pricing.poyo ?? null,
 						pricing.poyoBasis ?? null,
 						...reviewManualTerms(row.key, manualPins),
+						...(resolved.provider === "poyo" && klingReferences(row.key)
+							? [
+									videoPreview(resolved, false),
+									[
+										...resolved.frames,
+										...resolved.references,
+										...(resolved.subjects?.flat() ?? []),
+									].map((url) => sign("kling-link-v1", url)),
+								]
+							: []),
 						...(Object.hasOwn(input, "reference_video_urls") && wanGuidance(row.key)
 							? [wanGuidancePins[row.key.model], wanGuidanceMaker]
 							: []),
@@ -397,7 +408,14 @@ export async function createDerivedVideoQueue(
 									resolved.body,
 								)
 							: videoJobContract(row.key, row.contract, {
-									frames: row.frames?.map(({ role }) => role),
+									frames:
+										klingReferences(row.key) && resolved.frames.length
+											? ["start"]
+											: row.frames?.map(({ role }) => role),
+									subjectViews:
+										resolved.provider === "poyo"
+											? resolved.subjects?.map((group) => group.length)
+											: undefined,
 									references: row.references ? references.length : undefined,
 									referenceVideo: live.draft.referenceVideo !== undefined,
 									...(isHappyWanReference(row.key) && {
@@ -433,7 +451,12 @@ export async function createDerivedVideoQueue(
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.
 		await members.dispatch(id, async () => {
-			if (provider === "poyo") await dispatch(id, claim.key, { provider, body });
+			if (provider === "poyo")
+				await dispatch(id, claim.key, {
+					provider,
+					body,
+					...(klingReferences(row.key) && { referenceKey: row.key }),
+				});
 			else if (business !== null || uncorrelated)
 				await dispatch(id, claim.key, {
 					provider,

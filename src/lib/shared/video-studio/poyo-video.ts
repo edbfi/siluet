@@ -33,7 +33,10 @@ export type PoyoVideoDescriptor = Readonly<{
 /** A Poyo.ai video body; a frame request also sends its frame URLs as an array (G8). */
 export type PoyoVideoBody = {
 	model: string;
-	input: Record<string, PoyoInputValue | readonly string[]>;
+	input: Record<
+		string,
+		PoyoInputValue | readonly string[] | readonly { element_input_urls: readonly string[] }[]
+	>;
 };
 
 function accepts(field: PoyoVideoField, value: unknown) {

@@ -83,6 +83,10 @@ const keyOf = (
 		route: "POST /api/generate/submit",
 		operation,
 	}) as const;
+const mixedOptions = { aspect_ratio: "9:16", resolution: "1080p", duration: 5 } as const;
+const startImage = "https://scene.example.org/start";
+const references = ["https://scene.example.org/street"];
+const subjects = [["https://cast.example.org/front", "https://cast.example.org/side"]];
 let key = keyOf("wan3.0-text-to-video");
 let seedanceRatio: SeedanceFixtureRatio | undefined;
 const seedanceQualified = qualifiedSeedance2FixtureRow();
@@ -243,10 +247,13 @@ const request = (options: Record<string, string | number | boolean>, token?: str
 	draft: {
 		...createDerivedVideoDraft(row(), prompt),
 		options,
-		...(key.operation === "reference-to-video" && {
-			references: happyImages,
-			referenceAudio: happyAudio,
-		}),
+		...(key.model === "happywan" &&
+			key.operation === "reference-to-video" && {
+				references: happyImages,
+				referenceAudio: happyAudio,
+			}),
+		...(key.model === "kling-4.0" &&
+			key.operation === "reference-to-video" && { startImage, references, subjects }),
 	},
 	operationKey: key,
 	count: 1,
@@ -275,6 +282,12 @@ const body = (options: Record<string, unknown>) => ({
 		prompt,
 		...options,
 		...(key.model === "kling-4.0" && { dynamic_range: "sdr" }),
+		...(key.model === "kling-4.0" &&
+			key.operation === "reference-to-video" && {
+				image_urls: [startImage],
+				reference_image_urls: references,
+				kling_elements: [{ element_input_urls: subjects[0] }],
+			}),
 		...(key.model === "happywan" && {
 			...(key.operation === "reference-to-video"
 				? {
@@ -375,6 +388,7 @@ describe.each([
 		"happywan",
 		{ aspect_ratio: "16:9", duration: 45, generate_audio: false, resolution: "1080p" },
 	],
+	["Kling 4.0, references with start and subject", "kling-4.0", mixedOptions, "reference-to-video"],
 	["Kling 4.0, fixed SDR", "kling-4.0", { aspect_ratio: "16:9", resolution: "1080p", duration: 5 }],
 	["wan3.0, seed set", "wan3.0-text-to-video", withSeed],
 	["wan3.0, seed empty", "wan3.0-text-to-video", withoutSeed],
@@ -402,7 +416,7 @@ describe.each([
 		runtime = await open();
 		const { id } = await queueOnce(options);
 		expect(posts).toEqual([body(options)]);
-		if (operation === "reference-to-video") {
+		if (model === "happywan" && operation === "reference-to-video") {
 			const job = await summary(id);
 			expect(job?.references).toEqual([
 				...happyImages.map((_, i) => `Reference image ${i + 1}`),
@@ -544,7 +558,7 @@ describe.each([
 		await runtime.close();
 		await installation.close();
 		installation = await openRuntimeInstallation(directory);
-		runtime = await open();
+		runtime = await open(operation === "reference-to-video" ? { active: () => false } : {});
 		if (seedanceRatio) await providerStore(installation).remove("poyo");
 		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(await runtime.queue.submit("other", click)).toEqual({ error: "invalid" });
@@ -631,6 +645,7 @@ describe("ltx-2.5-fast failure fixtures", () => {
 // Even a short request uses the model's Save ceiling plus one second of rounding.
 for (const [model, limit, operation] of [
 	["happywan", 45, "reference-to-video"],
+	["kling-4.0", 30, "reference-to-video"],
 	["happywan", 45],
 	["kling-4.0", 30],
 ] as const)

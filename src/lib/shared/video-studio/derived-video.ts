@@ -1,8 +1,6 @@
-// The composer draft and wire request of a Queue-eligible derived Poyo.ai text-to-video row. The
-// browser validates against its composer row (poyo-video-queue.json) and the server against the
-// whole row (providers/poyo/video-queue.json), by the same rules: strict keys, offered values only,
-// the row's combinations and offered frame cells (the server also refuses its held cells), and its
-// prompt limit. The server then re-validates the body against both pinned schemas.
+// Derived video drafts share field, prompt and offered-cell checks between composer and server.
+// The server also checks the untrusted envelope, roles and keys against the full row before
+// validating the materialized Poyo.ai request against both pinned schemas.
 import { decimalError } from "../image-studio/decimal";
 import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
@@ -29,6 +27,7 @@ import { miniTextKey } from "../media-catalog/toapis-mini";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
+import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
@@ -51,7 +50,7 @@ export const isMiniTextVideo = (key: QueueKey) => sameQueueKey(key, miniTextKey)
 
 type Value = string | number | boolean;
 
-export type DerivedVideoDraft = {
+export type DerivedVideoDraft = KlingImages & {
 	model: string;
 	operation: VideoQueueOperation;
 	prompt: string;
@@ -155,7 +154,7 @@ function fieldError(field: QueueField, value: unknown) {
 		: `Use a whole number from ${field.min ?? "any"} to ${field.max ?? "any"} for ${label}.`;
 }
 
-/** Validates a draft for one video queue row, in the browser and on the server alike. */
+/** Validate the untrusted envelope before checking the same values the composer shows. */
 export function validateDerivedVideoDraft(
 	row: VideoComposerRow,
 	value: unknown,
@@ -174,7 +173,9 @@ export function validateDerivedVideoDraft(
 			: row.references
 				? audio
 					? [...referenceDraftKeys, "referenceAudio"]
-					: referenceDraftKeys
+					: plain(value) && klingReferences(row.key)
+						? klingDraftKeys(referenceDraftKeys, value)
+						: referenceDraftKeys
 				: draftKeys;
 	if (
 		!plain(value) ||
@@ -186,11 +187,46 @@ export function validateDerivedVideoDraft(
 		!plain(value.options)
 	)
 		return { ok: false, errors: { draft: "Choose a video model and its options again." } };
-	const options = value.options;
-	const wires = row.fields.map((field) => field.wire);
-	if (Object.keys(options).some((key) => !wires.includes(key)))
-		return { ok: false, errors: { options: "Use only this model's options." } };
+	const strings = (items: unknown): items is string[] =>
+		Array.isArray(items) && Array.from(items).every((item) => typeof item === "string");
+	if (row.frames && (!strings(value.frames) || value.frames.length !== row.frames.length))
+		return { ok: false, errors: { draft: "Enter this operation's frames again." } };
+	if (row.references && !guidance && !strings(value.references))
+		return { ok: false, errors: { draft: "Enter this operation's references again." } };
+	if (guidance && typeof value.referenceVideo !== "string")
+		return {
+			ok: false,
+			errors: { referenceVideo: "Enter a public HTTP or HTTPS video URL without credentials." },
+		};
+	const draft = value as DerivedVideoDraft;
+	const extra =
+		klingReferences(row.key) && draft.references ? klingImages(value, draft.references) : {};
+	const { errors, chosen, prompt, frames, references, referenceVideo, referenceAudio } =
+		checkVideoFields(row, draft);
+	if (!extra) errors.references = "Invalid starting frame, reference images or subject views.";
+	if (Object.keys(errors).length) return { ok: false, errors };
+	return {
+		ok: true,
+		draft: {
+			model: row.key.model,
+			operation: row.key.operation,
+			prompt,
+			options: chosen,
+			...(frames && { frames }),
+			...(references && { references }),
+			...extra,
+			...(referenceVideo && { referenceVideo }),
+			...(referenceAudio && { referenceAudio }),
+		},
+	};
+}
+
+/** The composer already has typed slots. Check their values without shipping the wire parser. */
+export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft) {
+	const { options } = value;
 	const errors: Errors = {};
+	if (Object.keys(options).some((key) => !row.fields.some((field) => field.wire === key)))
+		errors.options = "Use only this model's options.";
 	const prompt = value.prompt.trim();
 	const limit = rowPromptLimit(row, prompt);
 	const problem = promptProblem(limit, prompt);
@@ -241,15 +277,8 @@ export function validateDerivedVideoDraft(
 			`This model does not offer ${frame.map((wire) => String({ ...chosen, ...fixed }[wire])).join(" × ")} yet.`;
 	// A frame row's URLs, one per slot in role order: trimmed and sent exactly, never opened (G8).
 	let frames: string[] | undefined;
-	if (row.frames) {
-		const given = value.frames;
-		if (
-			!Array.isArray(given) ||
-			given.length !== row.frames.length ||
-			!row.frames.every((_, index) => typeof given[index] === "string")
-		)
-			return { ok: false, errors: { draft: "Enter this operation's frames again." } };
-		frames = given.map((entry: string) => entry.trim());
+	if (row.frames && value.frames) {
+		frames = value.frames.map((entry) => entry.trim());
 		for (const [index, slot] of row.frames.entries()) {
 			const problem =
 				row.key.provider === "toapis"
@@ -270,19 +299,16 @@ export function validateDerivedVideoDraft(
 	let references: string[] | undefined;
 	let referenceVideo: string | undefined;
 	let referenceAudio: string | undefined;
-	if (guidance) {
-		if (typeof value.referenceVideo === "string") referenceVideo = value.referenceVideo.trim();
+	if (value.referenceVideo !== undefined) {
+		referenceVideo = value.referenceVideo.trim();
 		if (!referenceVideo || !parseReferenceUrl(referenceVideo))
 			errors.referenceVideo = "Enter a public HTTP or HTTPS video URL without credentials.";
 		if (Number(chosen.duration) > 15) errors.duration = "Choose 2–15 seconds for video guidance.";
-	} else if (row.references) {
-		const given = value.references;
+	} else if (row.references && value.references) {
 		const kind = row.references.httpsOnly ? "image" : seedanceReferenceKind(row.key);
-		if (!Array.isArray(given) || !Array.from(given).every((entry) => typeof entry === "string"))
-			return { ok: false, errors: { draft: "Enter this operation's references again." } };
-		references = given.map((entry: string) => entry.trim());
+		references = value.references.map((entry) => entry.trim());
 		const { min, max } = row.references;
-		if (audio) {
+		if (Object.hasOwn(value, "referenceAudio")) {
 			if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
 			if (!referenceAudio || !parseReferenceUrl(referenceAudio))
 				errors.referenceAudio = "Enter a public HTTP or HTTPS audio URL without credentials.";
@@ -291,7 +317,7 @@ export function validateDerivedVideoDraft(
 		}
 		if (isHappyWanReference(row.key)) {
 			const tooLong = "Shorten each link to 8,192 characters or fewer.";
-			if (given.some((link) => link.length > 8192)) errors.references = tooLong;
+			if (value.references.some((link) => link.length > 8192)) errors.references = tooLong;
 			if (typeof value.referenceAudio === "string" && value.referenceAudio.length > 8192)
 				errors.referenceAudio = tooLong;
 		}
@@ -319,20 +345,7 @@ export function validateDerivedVideoDraft(
 		)
 			errors[referenceErrorKey(2)] = seedanceCrossMediaRepeat;
 	}
-	if (Object.keys(errors).length) return { ok: false, errors };
-	return {
-		ok: true,
-		draft: {
-			model: row.key.model,
-			operation: row.key.operation,
-			prompt,
-			options: chosen,
-			...(frames && { frames }),
-			...(references && { references }),
-			...(referenceVideo && { referenceVideo }),
-			...(referenceAudio && { referenceAudio }),
-		},
-	};
+	return { errors, chosen, prompt, frames, references, referenceVideo, referenceAudio };
 }
 
 /**
@@ -359,6 +372,12 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 				: row.references && { [row.references.wire]: draft.references ?? [] }),
 			...(isHappyWanReference(row.key) &&
 				draft.referenceAudio && { reference_audio_urls: [draft.referenceAudio] }),
+			...(klingReferences(row.key) && {
+				...(draft.startImage && { image_urls: [draft.startImage] }),
+				...(draft.subjects && {
+					kling_elements: draft.subjects.map((element_input_urls) => ({ element_input_urls })),
+				}),
+			}),
 			...(row.fixed as Record<string, Value> | undefined),
 			// A closed-absent row omits the field after its acknowledgement (spec, D4).
 			...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),

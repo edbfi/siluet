@@ -1081,8 +1081,27 @@ test("Kling 4.0 admits four single-prompt SDR generation modes only", () => {
 		const links = ["https://images.example.com/one.png", "https://images.example.com/two.png"];
 		const slots = links.slice(0, item.frames?.length ?? 1);
 		const draft = createDerivedVideoDraft(item, "Dawn", slots, slots);
+		const mixed = { startImage: links[1], subjects: [links] };
+		expect(validateDerivedVideoDraft(item, { ...draft, ...mixed }).ok).toBe(references);
 		for (const cell of item.cells?.offered ?? []) {
 			const { dynamic_range, ...selection } = cell;
+			if (references) {
+				const active = validateDerivedVideoDraft(item, {
+					...draft,
+					...mixed,
+					options: { duration: 3, ...selection },
+				});
+				if (!active.ok) throw new Error(JSON.stringify(active));
+				expect(buildDerivedVideoBody(item, active.draft).input).toEqual({
+					prompt: "Dawn",
+					duration: 3,
+					...selection,
+					dynamic_range: "sdr",
+					image_urls: [links[1]],
+					reference_image_urls: slots,
+					kling_elements: [{ element_input_urls: links }],
+				});
+			}
 			const checked = validateDerivedVideoDraft(item, {
 				...draft,
 				options: { duration: 5, ...selection },
@@ -1109,6 +1128,8 @@ test("Kling 4.0 admits four single-prompt SDR generation modes only", () => {
 			const options: Record<string, unknown> = { ...draft.options, ...cell };
 			if (options.dynamic_range === "sdr") delete options.dynamic_range;
 			expect(validateDerivedVideoDraft(item, { ...draft, options }).ok).toBe(false);
+			if (references)
+				expect(validateDerivedVideoDraft(item, { ...draft, ...mixed, options }).ok).toBe(false);
 		}
 	}
 });
@@ -1141,6 +1162,12 @@ test("Kling 4.0 holds only the affected modes when a starting rule or an OpenAPI
 		"first-and-last-frame-to-video",
 	] as const)
 		expect(typeof queueRow({ ...row(model), basis: "changed" }, mode)).toBe("string");
+	for (const source of ["catalog", "rest"]) {
+		const missing = derive(model, without(`kling-4.0-image-subjects-${source}`));
+		expect(typeof queueRow(missing, "reference-to-video")).toBe("string");
+		expect(typeof queueRow(missing, "first-frame-to-video")).toBe("object");
+		expect(typeof queueRow(missing, "text-to-video")).toBe("object");
+	}
 	const text = derive(model, without("kling-4.0-text-ratio"));
 	expect(typeof queueRow(text, "text-to-video")).toBe("string");
 	expect(typeof queueRow(text, "first-frame-to-video")).toBe("object");

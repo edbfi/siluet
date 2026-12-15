@@ -20,6 +20,11 @@ import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
 import { isRequestedSecondKey } from "../../../../shared/pricing/requested-second";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import {
+	klingDraftKeys,
+	klingImages,
+	klingReferences,
+} from "../../../../shared/video-studio/kling-references";
+import {
 	seedanceImageAudioSlots,
 	seedanceReferenceKind,
 } from "../../../../shared/video-studio/seedance-references";
@@ -101,7 +106,7 @@ export function parseDerivedVideoRequest(
 	const acknowledgeD4 = parseAcknowledgement(value, action);
 	const key = value.operationKey;
 	const draft = value.draft;
-	// A frame operation's draft carries its frame URLs, and only a frame operation's (G8).
+	// Only a frame operation accepts frames. Kling references use a separate optional start.
 	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
 	// The exact ToAPIs operation selects its reference kind and slot limit.
 	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
@@ -156,13 +161,16 @@ export function parseDerivedVideoRequest(
 					: referenced
 						? audio
 							? audioDraftKeys
-							: referenceDraftKeys
+							: klingReferences(key)
+								? klingDraftKeys(referenceDraftKeys, draft)
+								: referenceDraftKeys
 						: draftKeys,
 		) ||
 		(referenced &&
 			(!Array.isArray(draft.references) ||
 				draft.references.length < 1 ||
 				draft.references.length > maxReferences ||
+				(klingReferences(key) && !klingImages(draft, draft.references)) ||
 				!Array.from(draft.references).every(
 					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
 				))) ||

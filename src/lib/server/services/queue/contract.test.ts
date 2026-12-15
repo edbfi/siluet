@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { klingReferenceKey } from "../../../shared/video-studio/kling-references";
 import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
 	contractFrameAllowance,
@@ -51,6 +52,18 @@ test("contractReader reads image and video contracts separately and holds any ot
 		"not json",
 	])
 		expect(contractReader(unknown, "video")).toBe("held");
+});
+
+test("Kling references require a contract and retain count-only claims across re-pins", () => {
+	const read = (contract: string | null) =>
+		contractReader(contract, "video", "poyo", klingReferenceKey);
+	const legacy = videoJobContract(klingReferenceKey, "b".repeat(64), { references: 10 });
+	expect(read(legacy)).toBe("current");
+	expect(read(JSON.stringify({ ...JSON.parse(legacy), revision: "f".repeat(40) }))).toBe("current");
+	expect(
+		contractReader(null, "video", "poyo", { ...klingReferenceKey, operation: "text-to-video" }),
+	).toBe("shipped");
+	expect(read(null)).toBe("held");
 });
 
 test("an edit with a second-role input stores its role counts last; contractSources reads them defensively", () => {
@@ -587,6 +600,7 @@ test("Only the pre-audio HappyWan Standard row can omit the role flag", () => {
 		{ references: 2.5 },
 		{ referenceAudio: "true" },
 		{ referenceAudio: null },
+		{ subjectViews: [2] },
 		{ frames: ["start"] },
 		{ referenceVideo: true },
 		{ mediaCounts: { audio: 1 } },

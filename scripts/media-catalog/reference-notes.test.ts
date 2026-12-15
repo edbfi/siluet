@@ -9,7 +9,17 @@ import {
 	type ReferenceNote,
 	reviewedReferenceNotes,
 } from "../../src/lib/server/providers/poyo/catalog/references";
+import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queue";
+import {
+	poyoWording,
+	videoSamePathSentence,
+} from "../../src/lib/server/services/queue/derived-video/review/poyo/terms";
+import { videoVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
+import {
+	klingReferenceKey,
+	klingReferences,
+} from "../../src/lib/shared/video-studio/kling-references";
 import {
 	type CatalogEntry,
 	deriveRow,
@@ -311,6 +321,45 @@ describe("queueRow refuses a reference operation before it can queue", () => {
 		expect(referenceRefusal(row("h3-max"), r2v, withImageReferences, { explicit: [] })).toBe(
 			"no offered cell",
 		);
+	});
+
+	test.each(["elements", "frames beside references"])(
+		"Kling requires the %s class beside image references",
+		(name) => {
+			const classes = videoQualifiedClasses().filter((item) => item !== name);
+			expect(queueRow(row("kling-4.0"), r2v, { classes })).toBe(`class not yet qualified: ${name}`);
+			expect(typeof queueRow(row("h3-max"), r2v, { classes })).toBe("object");
+		},
+	);
+
+	test("Kling Review cannot borrow the verified classes on another route", () => {
+		const projected = videoQueueRowFor(klingReferenceKey);
+		if (!projected) throw new Error("Missing Kling reference projection");
+		const other = structuredClone(projected);
+		Object.assign(other.key, { route: "POST /other" });
+		expect(poyoWording(other).samePath).toBe(videoSamePathSentence);
+	});
+
+	test.each([
+		{ classes: ["elements"] },
+		{ classes: ["frames beside references"] },
+		{ key: { ...klingReferenceKey, route: "POST /other" } },
+	])("Kling Queue and Review require both classes on this exact key after %j", (change) => {
+		const entry = videoVerifiedOperations.find(({ key }) => klingReferences(key));
+		const projected = videoQueueRowFor(klingReferenceKey);
+		if (!entry || !projected) throw new Error("Missing Kling reference registration");
+		const original = { ...entry };
+		// Family classes alone cannot stand in for the exact representative.
+		const classes = videoQualifiedClasses();
+		try {
+			Object.assign(entry, change);
+			expect({
+				queued: typeof queueRow(row("kling-4.0"), r2v, { classes }) === "object",
+				wording: poyoWording(projected).samePath,
+			}).toEqual({ queued: false, wording: videoSamePathSentence });
+		} finally {
+			Object.assign(entry, original);
+		}
 	});
 
 	test("the other image_urls reference keys: reference role not quoted", () => {

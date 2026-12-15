@@ -126,6 +126,8 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 	const perOperation = new Map(
 		row.operations.map((operation) => [operation, schemaReasons(uncoveredOn(operation))]),
 	);
+	if (model === "kling-4.0" && uncoveredOn(r2v).some(({ field }) => field === "kling_elements"))
+		perOperation.get(r2v)?.push("Missing Kling image-subject rules");
 	if (veoReferenceProblem(bound)) perOperation.get(r2v)?.push("Veo reference evidence changed");
 	if (veoSchemaProblem(bound))
 		for (const op of [flf, r2v]) perOperation.get(op)?.push("Veo image evidence changed");
@@ -159,6 +161,14 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 				if (model === "kling-4.0" && klingGeneration.some((mode) => mode === operation)) {
 					Object.assign(body, { duration: 5, resolution: "720p", dynamic_range: "sdr" });
 					if (!isFrameOperation(operation)) body.aspect_ratio = "16:9";
+					if (operation === r2v && body.reference_image_urls) {
+						const link = "https://images.example.org/front";
+						Object.assign(body, {
+							reference_image_urls: [link],
+							image_urls: [link],
+							kling_elements: [{ element_input_urls: [link, link] }],
+						});
+					}
 					if (operation === "first-and-last-frame-to-video" && Array.isArray(body.image_urls))
 						body.image_urls.push("https://media.example/1.png");
 				}

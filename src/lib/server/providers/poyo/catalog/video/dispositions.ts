@@ -36,7 +36,7 @@ const framePriority = {
 	reason: "With image_urls and no other media, the request selects image mode.",
 };
 const frameMedia = (reason: string) => ({ applies: false, reason });
-/** G8b: the same keys read for reference mode, which sends `reference_image_urls` alone. */
+/** G8b: reference images select reference mode even with a Kling 4.0 start and subjects. */
 const referenceFields = {
 	applies: true,
 	reason: "Siluet sends only the fields reference mode takes.",
@@ -77,7 +77,7 @@ export const videoDispositions: readonly ConstructDisposition[] = [
 						? {
 								applies: true,
 								reason: refs
-									? "At most ten reference images, without a starting frame or subjects."
+									? "The optional start and ordinary references total at most ten images."
 									: "Only the start counts. No references.",
 								quote: "must total at most 10 images",
 							}
@@ -87,7 +87,7 @@ export const videoDispositions: readonly ConstructDisposition[] = [
 						? {
 								applies: true,
 								reason: refs
-									? "At most ten reference images, without a starting frame or subjects."
+									? "Count the optional start, each reference and each image subject once, up to 15 assets."
 									: "Only the start counts. No references or subjects.",
 								quote: "must total at most 15 assets",
 							}

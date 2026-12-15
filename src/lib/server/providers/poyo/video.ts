@@ -1,7 +1,15 @@
+import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import { validateBody } from "../../../shared/media-catalog/schema";
+import { klingReferences } from "../../../shared/video-studio/kling-references";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { type CheckFetch, isRecord } from "../connection-check";
 import { isTaskId, type Rejection, requestImageJson, type Submission } from "../image-job";
+import { reviewedRules } from "./catalog/rules";
+import { videoDispositions } from "./catalog/video/dispositions";
+import { klingGenerationMatches } from "./catalog/video/kling4";
+import { queueSchemas } from "./queue-schemas";
 import { isPoyoErrorEnvelope, isPoyoSubmitLimit, readPoyoStatus } from "./status";
+import { videoQueueRowFor } from "./video-queue";
 
 /** Poyo.ai's submit route, the one address a video submission is sent to. */
 export const poyoVideoSubmitUrl = "https://api.poyo.ai/api/generate/submit";
@@ -31,7 +39,33 @@ const clearOfErrors = (value: Record<string, unknown>) =>
 // https://docs.poyo.ai/api-manual/error-codes
 export function createPoyoVideo(read: CheckFetch = fetch) {
 	return {
-		async submit(key: string, body: PoyoVideoBody): Promise<Submission> {
+		async submit(key: string, body: PoyoVideoBody, referenceKey?: QueueKey): Promise<Submission> {
+			if (!isRecord(body.input)) return { kind: "rejected", reason: "validation" };
+			if (
+				referenceKey ||
+				Object.hasOwn(body.input, "kling_elements") ||
+				(body.model === "kling-4.0" && Object.hasOwn(body.input, "reference_image_urls"))
+			) {
+				if (
+					!referenceKey ||
+					!klingReferences(referenceKey) ||
+					body.model !== referenceKey.model ||
+					Object.keys(body).length !== 2
+				)
+					return { kind: "rejected", reason: "validation" };
+				const row = videoQueueRowFor(referenceKey);
+				const schemas = queueSchemas(referenceKey);
+				if (
+					!row ||
+					!schemas ||
+					!klingGenerationMatches(row, schemas) ||
+					validateBody(schemas, body.input, reviewedRules, {
+						...referenceKey,
+						dispositions: videoDispositions,
+					}).length
+				)
+					return { kind: "rejected", reason: "validation" };
+			}
 			const response = await requestImageJson(read, poyoVideoSubmitUrl, key, {
 				method: "POST",
 				body,

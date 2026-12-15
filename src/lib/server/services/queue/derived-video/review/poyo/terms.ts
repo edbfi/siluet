@@ -1,4 +1,7 @@
-import { videoVerifiedOperations } from "../../../../../../shared/media-catalog/derived-verified";
+import {
+	missingKlingReferenceClass,
+	videoVerifiedOperations,
+} from "../../../../../../shared/media-catalog/derived-verified";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
 import { grokStartKey } from "../../../../../../shared/media-catalog/grok-frame";
 import {
@@ -11,6 +14,10 @@ import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
 } from "../../../../../../shared/media-catalog/video-queue";
+import {
+	klingCounts,
+	klingReferences,
+} from "../../../../../../shared/video-studio/kling-references";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
 import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
@@ -33,12 +40,11 @@ const videoOutputSentence =
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: VideoQueueRow) {
-	const verified = videoVerifiedOperations.find(
-		({ key }) =>
-			key.provider === row.key.provider &&
-			key.model === row.key.model &&
-			key.operation === row.key.operation,
-	);
+	if (klingReferences(row.key))
+		return missingKlingReferenceClass()
+			? null
+			: `Offline fixtures cover Kling 4.0 with a starting frame and image subjects beside public reference images. Live acceptance is unverified. ${schemaSentence}`;
+	const verified = videoVerifiedOperations.find(({ key }) => sameQueueKey(key, row.key));
 	if (!verified || verified.classes.includes("reference video")) return null;
 	if (isHappyWanReference(row.key))
 		return `HappyWan Standard is verified with fixtures for up to 50 public image links and one optional audio link on Poyo.ai. ${schemaSentence}`;
@@ -63,6 +69,24 @@ function billingNote(row: VideoQueueRow, happy: boolean, guidance: boolean) {
 	return row.unpriced ?? null;
 }
 
+function klingRoles(input?: Readonly<Record<string, unknown>>) {
+	if (!Array.isArray(input?.reference_image_urls)) return;
+	const start = Array.isArray(input.image_urls);
+	const views = Array.isArray(input.kling_elements)
+		? input.kling_elements.map((subject) => subject.element_input_urls.length)
+		: [];
+	const { links, assets } = klingCounts(input.reference_image_urls.length, Number(start), views);
+	return [
+		start && "One starting frame.",
+		...views.map((n, i) => `@Element${i + 1} · ${n} views, frontal view first.`),
+		`${links} of 10 public links · ${assets} of 15 provider assets. Each subject counts once.`,
+		views.length && "Poyo.ai gives no separate size or dimension limits for subject views.",
+		"Reference images guide content. Your selected ratio sets the framing. Siluet sends the full links to Poyo.ai without opening them.",
+	]
+		.filter(Boolean)
+		.join(" ");
+}
+
 export function poyoWording(
 	row: VideoQueueRow,
 	input?: Readonly<Record<string, unknown>>,
@@ -83,7 +107,9 @@ export function poyoWording(
 		d4: d4Wording("poyo", row.d4) ?? [],
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: row.outputNote ? `${videoOutputSentence} ${row.outputNote}` : videoOutputSentence,
-		access: poyoAccessNote,
+		access: klingReferences(row.key)
+			? "Siluet checks the key against Poyo.ai’s balance endpoint. Poyo.ai does not publish per-key model access."
+			: poyoAccessNote,
 		framing: framingStatement(row, input, frame) ?? documentedFrame(row, input, frame),
 		references: referenceStatements(row, input),
 		...(isPoyoKling4(row.key) && {
@@ -95,9 +121,8 @@ export function poyoWording(
 						: "Two frames, starting frame first and ending frame second."),
 				"Kling’s direct API sets a prompt budget of English characters / 26,000 + other characters / 11,000 ≤ 1. Poyo.ai allows 26,000 characters.",
 				(row.frames || row.references) &&
-					"Kling recommends JPEG or PNG up to 30 MB, at least 300 px per edge and an aspect ratio between 2:5 and 5:2. Siluet cannot check linked files.",
-				row.references &&
-					"Reference images guide content. Your selected ratio sets the framing. Siluet sends the full links to Poyo.ai without opening them.",
+					`Kling recommends JPEG or PNG up to 30 MB, at least 300 px per edge and an aspect ratio between 2:5 and 5:2${row.references ? " for frames and reference images" : ""}. Siluet cannot check linked files.`,
+				row.references && klingRoles(input),
 			]
 				.filter(Boolean)
 				.join(" "),
