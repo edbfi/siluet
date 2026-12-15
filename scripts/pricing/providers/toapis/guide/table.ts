@@ -1,6 +1,6 @@
 import { byTag, evidenceText, findAll, type Node, visibleText } from "./tree.ts";
 
-export type PriceRow = { label: string; price: string; group: string | undefined };
+export type PriceRow = { label: string; credits: string; price: string; group: string | undefined };
 
 /**
  * The rows of the one table headed by Item / Spec, below any group headings, and the pricing
@@ -38,11 +38,16 @@ export function readPriceTable(root: Node, title: string) {
 		if (!cells.length) continue;
 		if (cells.length === 1) group = tableText(cells[0]);
 		else if (cells.length === 5)
-			rows.push({ label: tableText(cells[0]), price: tableText(cells[2]), group });
+			rows.push({
+				label: tableText(cells[0]),
+				credits: tableText(cells[1]),
+				price: tableText(cells[2]),
+				group,
+			});
 		else throw changed;
 	}
 	if (!rows.length) throw changed;
-	return { rows, section: sections[0], table: tables[0] };
+	return { rows, section: sections[0], table: tables[0], priceColumn: head[2] };
 }
 
 /** The cost each Common Cost Examples card shows, by its spec line. */
@@ -99,6 +104,12 @@ const ordinaryTaskModes = [
 function showsOrdinaryTask(card: Node, changed: Error): boolean {
 	const buttons = selectorButtons(labelledControls(card, "Task Mode"));
 	if (buttons.length !== ordinaryTaskModes.length) return false;
+	// Only the reviewed mode buttons may select a pricing state on this card.
+	if (
+		card.pressed != null ||
+		findAll(card, (node) => node.pressed != null && !buttons.includes(node)).length
+	)
+		return false;
 	const states = buttons.map((button) => ({
 		label: evidenceText(button, changed),
 		pressed: button.pressed,
@@ -124,6 +135,12 @@ export function checkOrdinarySelector(
 		throw changed("an ambiguous or missing pricing card");
 	const changedSelector = changed("an ambiguous or conflicting task selector");
 	if (
+		// This pricing card uses direct labels. An indirect label can override
+		// aria-label or introduce a competing selector we cannot identify.
+		card.indirectLabel ||
+		card.label === "Reference images" ||
+		card.label === "Task Mode" ||
+		findAll(card, (node) => node.indirectLabel === true).length ||
 		labelledControls(card, "Reference images").length ||
 		!showsOrdinaryTask(card, changedSelector)
 	)

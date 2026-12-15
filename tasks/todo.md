@@ -58,7 +58,7 @@ Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for
   git show origin/pricing-data:pricing/v1/poyo.json > /tmp/poyo.json
   git show origin/pricing-data:pricing/v1/poyo-basis.json > /tmp/poyo-basis.json
   git show origin/pricing-data-toapis:pricing/v1/toapis.json > /tmp/toapis.json
-  bun scripts/pricing/freshness.ts --fail-within-days 14 --poyo /tmp/poyo.json \
+  bun scripts/pricing/freshness.ts --fail-within-days 14 --require-nano-banana-3 --poyo /tmp/poyo.json \
     --poyo-basis /tmp/poyo-basis.json --toapis /tmp/toapis.json \
     --bundled-poyo pricing/v1/poyo.json --bundled-poyo-basis pricing/v1/poyo-basis.json \
     --bundled-toapis pricing/v1/toapis.json

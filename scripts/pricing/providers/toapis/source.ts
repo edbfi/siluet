@@ -176,7 +176,12 @@ export async function collectToapisPricing(
 	const snapshot = (guides: readonly Guide[], gapsNow: Readonly<Record<string, Gap>>) => {
 		const { rows, tables } = tabulate(
 			guides.flatMap(({ spec, read }) =>
-				read.rates.map(({ tier, usd }) => ({ model: spec.model, tier, usd })),
+				read.rates.map(({ tier, usd }) => ({
+					model: spec.model,
+					// Feed-only dimension. Resolution-only readers must miss this unit price.
+					tier: spec.ordinaryTask ? { ...tier, basis: "delivered" } : tier,
+					usd,
+				})),
 			),
 			{ tables: ["model", "tier"] },
 		);

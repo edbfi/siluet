@@ -13,7 +13,10 @@ export function decimal(value: unknown): string | undefined {
 	return /^\d+(?:\.\d+)?$/.test(text) && isCreditRate(text) ? text : undefined;
 }
 
-/** The Standard guide embeds ordinary, upscale and layer rows under a single pricing card. */
+const deliveryNotice =
+	"Billed per actual output image; 1 image pre-authorized on submit, settled by actual output count if multiple images are generated (up to 30 images)";
+
+/** Match the entire Standard grid by key and parameters, then select only Generate / Edit. */
 export function ordinaryRows(
 	rows: readonly unknown[],
 	shown: readonly PriceRow[],
@@ -21,6 +24,12 @@ export function ordinaryRows(
 	changed: (what: string) => Error,
 ) {
 	const ordinary = new Map<string, Record<string, unknown>>();
+	const excluded = new Set(
+		resolutions.flatMap((resolution) => [
+			`resolution=${resolution}|task=layer`,
+			...(resolution === "1K" ? [] : [`resolution=${resolution}|task=upscale`]),
+		]),
+	);
 	for (const row of rows) {
 		if (!isRecord(row) || !isRecord(row.params)) throw changed("unreadable task parameters");
 		const { resolution, task } = row.params;
@@ -32,50 +41,49 @@ export function ordinaryRows(
 		)
 			throw changed("unexpected task parameters");
 		const resolutionKey = `resolution=${resolution}`;
+		if ((row.is_default ?? false) !== (!hasTask && resolution === "1K"))
+			throw changed("a conflicting default tier");
 		if (hasTask) {
 			if (task !== "upscale" && task !== "layer") throw changed("unknown task mode");
-			if (
-				row.key !== `${resolutionKey}|task=${task}` &&
-				row.key !== `task=${task}|${resolutionKey}`
-			)
+			const key = `${resolutionKey}|task=${task}`;
+			if (row.key !== key && row.key !== `task=${task}|${resolutionKey}`)
 				throw changed("the row key and task parameters disagree");
+			if (!excluded.delete(key)) throw changed("an unexpected or repeated task tier");
 			continue;
 		}
 		if (row.key !== resolutionKey) throw changed("the row key and task parameters disagree");
-		if (ordinary.has(resolution)) throw changed("an ordinary tier appears twice");
-		ordinary.set(resolution, row);
+		const label = resolution + deliveryNotice;
+		if (ordinary.has(label)) throw changed("an ordinary tier appears twice");
+		ordinary.set(label, row);
 	}
+	if (excluded.size) throw changed("missing upscale or layer tiers");
 	if (ordinary.size !== resolutions.length || shown.length !== resolutions.length)
 		throw changed("missing ordinary tiers or a visible table for another mode");
-	const seen = new Set<string>();
 	return shown.map(({ label, group }) => {
-		const tier = label.toUpperCase();
-		const row = ordinary.get(tier);
-		if (group || !row || seen.has(tier))
-			throw changed("the visible table differs from the ordinary tiers");
-		seen.add(tier);
+		const row = ordinary.get(label);
+		if (group !== undefined || !row)
+			throw changed("the visible tier or its delivery notice differs");
+		ordinary.delete(label);
 		return row;
 	});
 }
 
 /**
- * Whether a delivered-image rate covers the one-result request at the quoted rate.
- * The Seedream 5.5 API page says "Billing uses the per-delivered-image mode (`per_image`)",
- * "Each output image is billed by its resolution tier", and "Ordinary generation returns one
- * image" (2026-12-09).
- * With `requireFullTier`, Nano Banana 3 Standard requires the default result conditions
- * to match every quoted tier parameter.
+ * Seedream 5.5 documents one ordinary result (generation reference, 2026-12-09).
+ * Only Standard's reviewed reservation can quote a unit without fixing the result count.
  */
-function chargesForOneImage(
+function matchesImageBilling(
 	quote: Record<string, unknown>,
 	params: Record<string, unknown>,
-	requireFullTier = false,
+	standard: boolean,
 ): boolean {
 	if (
 		quote.charge_type !== "per_image" ||
 		quote.price_basis !== "results" ||
 		quote.unit !== "image" ||
-		quote.max_results !== 1
+		(standard
+			? quote.max_results !== 30 || quote.estimated_price_type !== "maximum_reservation"
+			: quote.max_results !== 1)
 	)
 		return false;
 	const results = quote.result_rates;
@@ -87,7 +95,7 @@ function chargesForOneImage(
 	return (
 		result.unit_price === quote.unit_price &&
 		isRecord(conditions) &&
-		(!requireFullTier || Object.keys(conditions).length === Object.keys(params).length) &&
+		(!standard || Object.keys(conditions).length === Object.keys(params).length) &&
 		Object.entries(conditions).every(
 			([key, value]) => Object.hasOwn(params, key) && params[key] === value,
 		)
@@ -110,13 +118,13 @@ export function readQuote(row: unknown, spec: GuideSpec, changed: (what: string)
 				quote.price_basis !== "total_tokens" ||
 				quote.unit !== "1m_tokens"
 			: (ordinaryTask || quote.charge_type !== "per_request") &&
-				!chargesForOneImage(quote, params, ordinaryTask !== undefined)
+				!matchesImageBilling(quote, params, ordinaryTask !== undefined)
 	)
 		throw changed("another charge type");
 	const usd = decimal(quote.unit_price);
 	if (!usd) throw changed("an unreadable rate");
-	// A quote whose estimate adds to its rate charges something this rate does not show.
-	if (quote.estimated_price !== quote.unit_price) throw changed("an estimate above the rate");
+	if (quote.estimated_price !== quote.unit_price)
+		throw changed("an estimate differing from the rate");
 
 	// The billed parameters: the spec's tier, its fixed values, and a reference count.
 	const tier: Record<string, string> = {};
