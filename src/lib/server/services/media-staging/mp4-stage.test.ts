@@ -494,7 +494,7 @@ test("MP4 limits apply independently to the attachment and the staged copy", asy
 test.each([true, false])(
 	"Flash stages a distinct video-only profile with cleaning %s",
 	async (clean) => {
-		await using fixture = await setup(clean, { audio: true, mini: true, flash: true });
+		await using fixture = await setup(clean);
 		const stage = (source: Buffer, flash = "1", mini?: string) =>
 			fixture.stage(source, undefined, mini, flash);
 		expect((await stage(m2Clip())).status).toBe(422);

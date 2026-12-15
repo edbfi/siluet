@@ -22,7 +22,6 @@ import {
 	flashModel,
 	flashPrompt,
 	listFlash,
-	refuseFlashStaging,
 	refusePublicFlash,
 	timedSource,
 } from "./flash-mp4";
@@ -100,37 +99,6 @@ test("Standard and Mini offer optional AAC-LC and refuse malformed audio", async
 		}
 		expect(await readdir(join(directory, "scratch", "av"))).toEqual([]);
 		expect(fixture.requests).toEqual([]);
-	} finally {
-		await server?.stop();
-		await fixture.stop();
-		await rm(directory, { recursive: true, force: true });
-	}
-});
-
-test("G11d production refuses Flash staging and public Queue with fresh access and all consents", async ({
-	page,
-}) => {
-	test.skip(!!build, "Check the Flash hold on the ordinary build.");
-	const directory = await createOwnerDirectory();
-	const fixture = mp4Fixture(m1Clip(), flashModel);
-	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
-	try {
-		server = await startStudio(directory, "0", false, fixture.env);
-		const { origin } = server.origin;
-		await claimOwner(page, server, crypto.randomUUID());
-		await listFlash(page, origin);
-		const before = fixture.requests.length;
-		await refusePublicFlash(page, origin);
-		await refuseFlashStaging(page, origin);
-		await server.stop();
-		server = undefined;
-		expect(fixture.requests).toHaveLength(before);
-		const db = await openInstallation(directory);
-		try {
-			expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
-		} finally {
-			await db.close();
-		}
 	} finally {
 		await server?.stop();
 		await fixture.stop();
@@ -245,13 +213,13 @@ for (const scenario of [
 		source: "flash",
 		seconds: 15,
 		flashWidth: 1100,
-		journey: "G11d fixture MP4 Flash keyboard edit at 1100px · 720p cleaned",
+		journey: "G11d MP4 Flash keyboard edit at 1100px · 720p cleaned",
 	},
 	{
 		source: "original",
 		seconds: 4,
 		flashWidth: 320,
-		journey: "G11d fixture MP4 Flash keyboard edit at 320px · 480p original",
+		journey: "G11d MP4 Flash keyboard edit at 320px · 480p original",
 	},
 	{ source: "limit", seconds: 15, journey: "M1b MP4 cleaned at 60 MB" },
 	{ source: "original", seconds: 4, journey: "M1b MP4 original with Review when ready" },
@@ -269,10 +237,7 @@ for (const scenario of [
 	const audio = source === "aac";
 	const generateAudio = !audio && flashWidth !== 320;
 	test(`${journey} reaches verified Save and reopens offline`, async ({ page }) => {
-		test.skip(
-			!!build !== !!flashWidth,
-			"Exercise Standard in production and Flash in the isolated build.",
-		);
+		test.skip(!!build && !flashWidth, "Exercise Standard on the ordinary build.");
 		test.setTimeout(120_000);
 		const root = await createOwnerDirectory();
 		const directory = join(root, "studio");
@@ -309,7 +274,7 @@ for (const scenario of [
 			}
 			let preflight = fixture.requests.length;
 			if (flashWidth) {
-				await refusePublicFlash(page, origin);
+				if (flashWidth === 1100) await refusePublicFlash(page, origin);
 				expect(fixture.requests).toHaveLength(preflight);
 				await flashComposer(page, origin, flashWidth);
 			} else await edit(page, origin);
@@ -649,7 +614,7 @@ for (const scenario of [
 test("M3 MP4 uploads two Mini references in order, repeats the first and reopens offline", async ({
 	page,
 }) => {
-	test.skip(!!build, "Exercise Mini in production and Flash in the isolated build.");
+	test.skip(!!build, "The guarded build only exercises measured Flash edits.");
 	test.setTimeout(120_000);
 	const root = await createOwnerDirectory();
 	const directory = join(root, "studio");

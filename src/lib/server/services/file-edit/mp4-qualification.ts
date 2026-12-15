@@ -6,5 +6,5 @@ export const localMp4AudioQualified: boolean = true;
 // Mini references also require both local source prerequisites above.
 export const localMiniMp4Qualified: boolean = true;
 
-// G11d requires M1b and its own qualification. Public Flash links have a separate hold.
-export const localFlashMp4Qualified: boolean = false;
+// Only the measured video-only Flash profile qualifies. Public links stay held.
+export const localFlashMp4Qualified: boolean = true;
