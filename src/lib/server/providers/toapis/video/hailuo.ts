@@ -72,7 +72,7 @@ export function hailuoEvidenceProblem(row: VideoQueueRow, guide: string = videoS
 	return blocker;
 }
 
-function contract(model: keyof typeof pages) {
+function hailuoContract(model: keyof typeof pages) {
 	const standard = model === hailuo02Key.model;
 	const callbackLine = standard ? 124 : 111;
 	const recorded: RecordedVideoField[] = [
@@ -111,6 +111,6 @@ function contract(model: keyof typeof pages) {
 }
 
 export const hailuoContracts = {
-	[hailuo02Key.model]: { ...contract(hailuo02Key.model), refusedTier: refusal },
-	[hailuo23Key.model]: contract(hailuo23Key.model),
+	[hailuo02Key.model]: { ...hailuoContract(hailuo02Key.model), refusedTier: refusal },
+	[hailuo23Key.model]: hailuoContract(hailuo23Key.model),
 };

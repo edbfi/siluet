@@ -253,7 +253,9 @@ test("2.3 names 02 as representative and uses only its own recorded acknowledgem
 	expect(sibling.acknowledgement.body.status).toBe("");
 	const result = await runtime.queue.submit("owner", click);
 	expect(result).toHaveProperty("jobId");
-	expect(sibling.model).toBe(hailuo23Key.model);
+	expect(posts).toEqual([
+		JSON.stringify({ ...options, disable_nsfw: false, model: sibling.model, prompt }),
+	]);
 	expect(await runtime.jobs.list()).toMatchObject([
 		{ state: "waiting", taskId: sibling.acknowledgement.body.id },
 	]);
