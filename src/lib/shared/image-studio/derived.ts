@@ -122,7 +122,7 @@ const refusesAny = (matches: readonly ValueMatch[] | undefined) =>
 export function createDerivedDraft(row: ComposerRow, prompt = ""): DerivedDraft {
 	const options: Record<string, Json> = Object.fromEntries(
 		row.fields
-			.filter((field) => !field.optional)
+			.filter((field) => !field.optional && field.preselect !== undefined)
 			.map((field) => [field.wire, field.preselect as Json]),
 	);
 	for (let pass = 0; pass <= row.fields.length; pass++) {
@@ -140,7 +140,7 @@ export function createDerivedDraft(row: ComposerRow, prompt = ""): DerivedDraft 
 	return {
 		model: row.key.model,
 		operation: row.key.operation,
-		prompt,
+		prompt: row.key.operation === "image-translation" ? "" : prompt,
 		options,
 		...(row.references && { references: [] }),
 		...(row.guides && { guides: [] }),
@@ -315,7 +315,9 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		row,
 		Array.isArray(value.references) ? value.references.length : 0,
 	);
-	if (optional && length > max)
+	if (row.key.operation === "image-translation" && value.prompt !== "")
+		errors.prompt = "Translation takes no prompt.";
+	else if (optional && length > max)
 		errors.prompt = `Use up to ${max.toLocaleString("en-US")} characters for this model, or leave the prompt empty.`;
 	else if (!optional && (!prompt || length < min || length > max))
 		errors.prompt = `Use ${min.toLocaleString("en-US")}–${max.toLocaleString("en-US")} characters for this model.`;

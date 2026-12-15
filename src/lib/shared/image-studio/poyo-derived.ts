@@ -28,6 +28,8 @@ export function buildPoyoDerivedTemplate(row: ComposerRow, draft: DerivedDraft) 
 			.filter((field) => field !== images && Object.hasOwn(draft.options, field.wire))
 			.map((field) => [field.wire, draft.options[field.wire]]),
 	);
+	if (row.key.operation === "image-translation" && options.source_language === "auto")
+		delete options.source_language;
 	const count = images ? draft.options[images.wire] : row.count;
 	const references = draft.references?.map((reference, index) =>
 		reference.kind === "url" ? reference.url : slotPlaceholder(index + 1),

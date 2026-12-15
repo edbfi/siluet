@@ -15,6 +15,7 @@ import {
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	guidesCaveat,
+	languageLabel,
 	type ReviewGuidance,
 	refusedValues,
 } from "#lib/shared/image-studio/derived-review.ts";
@@ -114,6 +115,7 @@ const operationNames: Record<ImageQueueOperation, string> = {
 	"text-to-image": "Create image",
 	"reference-image-edit": "Edit with references",
 	"image-background-removal": "Remove background",
+	"image-translation": "Translate image",
 	"sequential-image-set": "Create image series",
 	"image-layer-decomposition": "Decompose image",
 };
@@ -121,11 +123,13 @@ const operationNames: Record<ImageQueueOperation, string> = {
 const refused = $derived(refusedValues(row, draft.options));
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const valueLabel = (field: QueueField, value: unknown) =>
-	field.wire === "output_format"
-		? String(value).toUpperCase()
-		: field.wire === promptOptimizationWire
-			? sentence(String(value))
-			: String(value);
+	field.wire === "source_language" || field.wire === "target_language"
+		? languageLabel(value)
+		: field.wire === "output_format"
+			? String(value).toUpperCase()
+			: field.wire === promptOptimizationWire
+				? sentence(String(value))
+				: String(value);
 const hint = $derived(
 	`${row.prompt.min.toLocaleString("en-US")}–${derivedPromptLimit(row, sources.length).toLocaleString("en-US")} characters`,
 );
@@ -420,18 +424,20 @@ function enter(field: QueueField, text: string) {
 		{selectionStatus}
 	</p>
 {/if}
-<ImagePrompt
-	bind:prompt={draft.prompt}
-	{onEdit}
-	operation={references && (references.min || sources.length) ? "edit" : "generate"}
-	error={errors.prompt}
-	{hint}
-/>
-{#if !row.prompt.documented}
-	<p class={requestHelp}>
-		{providerName} documents no character limit for this model, so Siluet keeps its own
-		{row.prompt.max.toLocaleString("en-US")}-character limit.
-	</p>
+{#if row.key.operation !== "image-translation"}
+	<ImagePrompt
+		bind:prompt={draft.prompt}
+		{onEdit}
+		operation={references && (references.min || sources.length) ? "edit" : "generate"}
+		error={errors.prompt}
+		{hint}
+	/>
+	{#if !row.prompt.documented}
+		<p class={requestHelp}>
+			{providerName} documents no character limit for this model, so Siluet keeps its own
+			{row.prompt.max.toLocaleString("en-US")}-character limit.
+		</p>
+	{/if}
 {/if}
 {#if row.fields.length}
 	<div class={requestFields} data-derived-fields>
@@ -464,6 +470,8 @@ function enter(field: QueueField, text: string) {
 					>
 						{#if field.optional}
 							<option value="">Model default</option>
+						{:else if field.wire === "target_language"}
+							<option value="" disabled>Choose a target language</option>
 						{/if}
 						{#each field.values ?? [] as value (String(value))}
 							<option value={String(value)} disabled={refusedBy(refused[field.wire], value)}>

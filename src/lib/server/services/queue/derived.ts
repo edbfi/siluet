@@ -22,6 +22,7 @@ import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
+import { translator } from "../../providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { imageContract } from "../../providers/poyo/image-contracts";
 import { poyoLayerAdmission } from "../../providers/poyo/layer-admission";
@@ -97,6 +98,7 @@ const operations = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
+	"image-translation",
 	klingSetKey.operation,
 	layerOperation,
 ];
@@ -173,6 +175,7 @@ export function derivedShape(
 		!operations.includes(key.operation) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||
+		(key.operation === translator.operation && key.model !== translator.model) ||
 		(key.operation === layerOperation &&
 			(key.model !== poyoLayerModel || key.provider !== "poyo")) ||
 		key.model.includes("..") ||
@@ -266,9 +269,25 @@ export function validDerivedBody(
 ) {
 	const target = { model: key.model, operation: key.operation };
 	if (request.body.model !== key.model) return false;
+	if (key.operation === translator.operation && key.provider !== "poyo") return false;
 	if (key.provider === "poyo") {
 		if (request.url !== poyoImageUrl || "top" in schemas) return false;
 		const { input } = request.body;
+		if (key.operation === translator.operation) {
+			const urls = input?.image_urls;
+			if (
+				key.model !== translator.model ||
+				key.route !== "POST /api/generate/submit" ||
+				request.method !== "POST" ||
+				!exactly(request.body, ["model", "input"]) ||
+				!schemas.rest ||
+				!Array.isArray(urls) ||
+				urls.length !== 1 ||
+				typeof urls[0] !== "string" ||
+				parseReferenceUrl(urls[0])?.url !== urls[0]
+			)
+				return false;
+		}
 		// A series always requests a sequence, including after filling local references.
 		if (
 			isKlingSet(key) &&

@@ -329,6 +329,7 @@ function submit(id: string, action: Action): SubmitFunction {
 			</header>
 			{@render thumbnails(row?.thumbnails)}
 			{#if !job.batchId &&
+				job.operation !== "image-translation" &&
 				(job.operation !== "image-background-removal" ||
 					(prompts && Object.hasOwn(prompts.previews, job.id)))}
 				{@render prompt(job.id)}

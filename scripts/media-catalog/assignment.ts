@@ -19,7 +19,7 @@ const assignments: Record<Provider, Record<string, string>> = {
 		"text-to-image": "G4",
 		"text-to-long-image": "G4 within G13's 20 MP, else a later slice · Q: documented output bound",
 		"reference-image-edit": "G5",
-		"image-translation": "G5 · Q: target-language option",
+		"image-translation": "G5",
 		"image-background-removal": "G5",
 		"reference-guided-long-image-generation":
 			"G5 within G13's 20 MP, else a later slice · Q: documented output bound",
@@ -123,5 +123,10 @@ export function assignment({ provider, model, route, operation }: Key, d4?: D4St
 		return "G11c";
 	const label = assignments[provider][operation];
 	if (!label) throw new Error(`No assignment for ${provider} ${operation}.`);
-	return provider === "poyo" && d4 === "closed-absent" && /^G[45]$/.test(label) ? "G6" : label;
+	return provider === "poyo" &&
+		operation !== "image-translation" &&
+		d4 === "closed-absent" &&
+		/^G[45]$/.test(label)
+		? "G6"
+		: label;
 }

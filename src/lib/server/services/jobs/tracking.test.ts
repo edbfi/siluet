@@ -37,10 +37,11 @@ import {
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
+import { imageContract } from "../../providers/poyo/image-contracts";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { galleryStorage } from "../gallery/storage";
-import { toapisVideoJobContract } from "../queue/contract";
+import { imageJobContract, toapisVideoJobContract } from "../queue/contract";
 import { createJobTracking, type DeliveryHandoff } from "./tracking";
 
 const start = 1_799_000_000_000;
@@ -552,6 +553,81 @@ test("a derived job whose row a re-pin removed dispatches, recovers and delivers
 	});
 	expect(posts).toHaveLength(1);
 });
+
+for (const [label, file_url] of [
+	["the model guide’s empty file placeholder", ""],
+	["a file placeholder with a valid URL", signedUrl],
+]) {
+	test(`Poyo.ai Image Translator never downloads or publishes ${label}`, async () => {
+		const key = {
+			provider: "poyo",
+			model: "poyo-ai/image-translator",
+			route: "POST /api/generate/submit",
+			operation: "image-translation",
+		} as const;
+		const contract = imageJobContract(key, imageContract(key) ?? null, undefined);
+		const jobs = makeTracking(
+			async (url, request) => {
+				if (url.endsWith("/api/user/balance"))
+					return Response.json({ code: 200, data: { credits_amount: 20 } });
+				if (request.method === "POST")
+					return Response.json({ code: 200, data: { task_id: taskId } });
+				expect(url).toBe(`https://api.poyo.ai/api/generate/status/${taskId}`);
+				return Response.json({
+					code: 200,
+					data: {
+						task_id: taskId,
+						status: "finished",
+						credits_amount: 10,
+						files: [{ file_type: "file", file_url }],
+					},
+				});
+			},
+			(id, delivery) => saves.deliver(id, delivery),
+			() => () => {},
+		);
+		let downloads = 0;
+		const saves = createAutoSave(installation, {
+			readForSave: jobs.readForSave,
+			readability: providerStore(installation).jobReadability,
+			now: () => now,
+			transferImage: async () => {
+				downloads++;
+				return referencePng;
+			},
+		});
+		try {
+			await jobs.resume();
+			saves.start();
+			await insert("job", "poyo", key.model);
+			await installation.use((db) =>
+				db.run(
+					sql`UPDATE image_job SET operation=${key.operation}, contract=${contract} WHERE id='job'`,
+				),
+			);
+			await jobs.dispatch("job", "poyo", credential, {
+				method: "POST",
+				url: "https://api.poyo.ai/api/generate/submit",
+				body: {
+					model: key.model,
+					input: { image_urls: ["https://example.net/poster.png"], target_language: "ja" },
+				},
+			});
+			now += 10_000;
+			await jobs.refresh("job");
+			await saves.idle();
+			expect(await latest()).toMatchObject({
+				state: "completed",
+				library: "failed",
+				billing: { status: "reported", credits: "10" },
+			});
+			expect(downloads).toBe(0);
+			expect(await createGallery(installation).list()).toEqual([]);
+		} finally {
+			await saves.close();
+		}
+	});
+}
 
 test("a Poyo.ai permission refusal rejects one job, keeps the key and records the refusal", async () => {
 	let posts = 0;

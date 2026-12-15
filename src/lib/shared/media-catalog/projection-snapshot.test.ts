@@ -83,10 +83,10 @@ test("the image queue rows keep today's values and property order", () => {
 	// rows their spec's WebP (`438a17a8…` before). Nano Banana 3's text and edit then queued on its
 	// docs page, its 8K held (`54d5f7a2…` before), and refused a transparent JPEG (`6033886c…` before).
 	// The c7d4ccd re-pin moves the revision and date alone (`75b25cff…` before; the order stands).
-	// ecfa180 moves only the revision and date. The rows and their order stand.
+	// ecfa180 moves only the revision and date. G5 adds image translation, preserving prior rows.
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"39c4bf8c5f266e2de48ac95bd20abc9e5076bdbeeb55c9e157f3cbddcaa9a85d",
+		"d40049934136c87b1990d1758ac2c039deb0b15938ed33cc12770a7b5f5af01f",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -97,7 +97,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
 	// Banana 3's two rows (`f88a284d…` before) and their transparent-JPEG combination (`139778fc…`
 	// before).
-	expect(order(queueRows)).toBe("f7de8400c10a638786b917009aee6d0129ce7c6b02e531d2b9c101e2d6b2a40f");
+	expect(order(queueRows)).toBe("ac7206d2de252d77c1325779ba52e88c0b7cce6be638153c6d4d315cacd3e972");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
@@ -132,19 +132,19 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// remaining modes name their next missing fact (`ac07fc6b…` and order `1f2392f7…` before; without
 	// the provider, `b6a815b7…` and `c94196b9…`).
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
-	// M7 adds the exact Layerize key to Queue.
+	// M7 adds Layerize to Queue, followed by G5 image translation.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"67c5745094a3de20ed846865b51846d140712104fbba16c5ce1df5c48f9a99f6",
+		"1455d69db153cad08cfa077654089271d8c91421b3fb7c76e411a7addb9df563",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"646293ca44026b239f0e313d7eb8b89f1b65f59f637b928e0d9e36a060a76011",
+		"d6986a96cf440428afbd853df24a129d845ffd31f55fc05e881c6e31e5883e33",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"dce3ade824c2a2cb315b0082516a196d69ca9f9152f704294ab4162ed565d7bb",
+		"55c284af21adb5510a789291ea0bdb5c9370abdf58bf5cf638344308d7cbb2f7",
 	);
-	expect(order(rows)).toBe("93dc83533f2594d01fc2d5c674fe44ff13786b6fced61e1638d4142537760cc3");
+	expect(order(rows)).toBe("a99288bbbe0a354d02d61ecc32cf28a1242c80e881e7ff1c23ad122fe94bdcc5");
 });

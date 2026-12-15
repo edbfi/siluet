@@ -204,6 +204,7 @@ const derivedOperations: readonly ImageQueueOperation[] = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
+	"image-translation",
 	"sequential-image-set",
 	"image-layer-decomposition",
 ];
@@ -233,6 +234,7 @@ function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: 
 		model: "derived" as const,
 		provider: row.key.provider,
 		request: createDerivedDraft(row, prompt),
+		...(row.key.operation === "image-translation" && { priorPrompt: prompt }),
 		references: row.guides ? createGuideDraft() : createReferenceDraft(),
 		sources: [],
 		guideSources: [],
@@ -244,7 +246,10 @@ function switchModel(id: string) {
 		cancelPrefill();
 		return;
 	}
-	const { prompt } = composer.request;
+	const prompt =
+		composer.model === "derived"
+			? (composer.priorPrompt ?? composer.request.prompt)
+			: composer.request.prompt;
 	const operation = editing ? "edit" : "generate";
 	// The same kind of request where the model offers it, else the model's first.
 	const preferred = editing ? "reference-image-edit" : "text-to-image";

@@ -674,8 +674,10 @@ function startingBodies(target: ImageQueueRow) {
 	const counts = target.references ? [target.references.min, target.references.max] : [undefined];
 	return counts.map((count) => {
 		const value = {
-			...createDerivedDraft(target),
-			prompt,
+			...createDerivedDraft(target, prompt),
+			...(target.key.operation === "image-translation" && {
+				options: { source_language: "auto", target_language: "ja" },
+			}),
 			...(count !== undefined && { references: urls(count) }),
 		};
 		const result = validateDerivedDraft(target, value);

@@ -817,7 +817,8 @@ describe("every G7c operation quotes its pinned billing at each offered combinat
 	function oracle(model: string, operation: string, input: Input): Expected {
 		const b = billingOf(model);
 		const fixed = () => total("known", units(at(b, "credits")));
-		if (operation === "image-background-removal") return fixed();
+		if (operation === "image-background-removal" || operation === "image-translation")
+			return fixed();
 		switch (model) {
 			case "gpt-image-2.5-flare":
 			case "gpt-image-2.5-sunburst":

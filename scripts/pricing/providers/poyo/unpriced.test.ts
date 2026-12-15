@@ -98,13 +98,14 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// Flux 3.1 starting frame and reference mode each have an operation-specific rate.
 	// MAGI-2 adds its unpriced reference operation.
 	// Layerize adds one operation with its own maximum price.
-	expect(queued.length).toBe(165);
+	// Image Translator adds one fixed price per request.
+	expect(queued.length).toBe(166);
 	expect(derivedOperations).toHaveLength(queued.length);
 	expect(collected(poyoLayerRow)).toBe(true);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(144);
+	expect(queued.filter(collected)).toHaveLength(145);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(21);
 });
 

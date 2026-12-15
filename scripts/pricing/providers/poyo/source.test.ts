@@ -806,7 +806,12 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		keys.flatMap((key) => (key in fixtureRates ? [[key, fixtureRates[key]]] : [])),
 	);
 	expect(Object.keys(formed).length).toBeGreaterThan(0);
+	const translatorKey = "poyo-ai/image-translator:image-translation";
+	expect(basis.digests[translatorKey]).toBe(
+		"81b8ddc10139cbd3e4750dc7d5a2ccd3f862b6ab3ab784bb62f350481e61c9ac",
+	);
 	expect(derived).toEqual({
+		[translatorKey]: perRequest("10"),
 		...formed,
 		...layerRate,
 		...klingSetRate,
@@ -992,6 +997,24 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
+	test("a changed translation price no longer matches the reviewed billing digest", async () => {
+		const row = queueRows.find(({ key }) => key.operation === "image-translation");
+		if (!row?.rateKey) throw new Error("Missing translator rate");
+		const changed = drifted(row.key.model, (billing) => {
+			billing.credits = 11;
+		});
+		const { feed, basis } = await collect([changed], [row.key]);
+		expect(feed.rates[row.rateKey]).toEqual({ kind: "per-request", credits: "11" });
+		expect(basis.digests[row.rateKey]).not.toBe(row.basis);
+		const input = { image_urls: ["https://example.com/image.png"], target_language: "ja" };
+		expect(
+			estimateDerivedPrice({ poyo: feed, poyoBasis: basis }, row, input, clock()),
+		).toMatchObject({
+			status: "unknown",
+			reason: "rate-unavailable",
+		});
+	});
+
 	test("M7 quotes the layer cap with one input charge while the settlement rule matches", async () => {
 		const { key, rateKey } = poyoLayerRow;
 		const { feed, basis } = await collect([pinnedEntry(key.model)], [key]);
@@ -1088,8 +1111,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(147);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(144);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(148);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(145);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

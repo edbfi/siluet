@@ -28,6 +28,8 @@ export type ComposerDraft =
 			model: "derived";
 			provider: PickerProvider;
 			request: DerivedDraft;
+			/** Retain the previous model’s prompt outside the prompt-free translation request. */
+			priorPrompt?: string;
 			references: ReferenceDraft;
 			sources: SeedreamReference[];
 			/** The second-role references as chosen, on a row that takes them (G6b). */

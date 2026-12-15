@@ -11,6 +11,10 @@ import {
 import type { FrameRecords } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
 import { firstFrameFramingFor } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
 import { followingRecord } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
+import {
+	translator,
+	translatorCatalogSchema,
+} from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import {
@@ -768,9 +772,21 @@ function buildQueueRow(
 	const guides = operation === "reference-image-edit" ? row.guides : undefined;
 	const schemas = rowSchemas(row);
 	const prompt = row.options.find((option) => option.field === "prompt");
-	if (prompt?.kind !== "free-text") return "no prompt field";
+	const translating = operation === translator.operation;
+	if (
+		translating &&
+		(row.model !== translator.model ||
+			row.route !== route ||
+			row.catalog !== translatorCatalogSchema ||
+			row.rest !== translator.input ||
+			row.basis !== translator.basis ||
+			row.d4.d4 !== "closed-absent" ||
+			row.d4.closedBy !== "api")
+	)
+		return "no reviewed translation contract";
+	if (!translating && prompt?.kind !== "free-text") return "no prompt field";
 	// An unreviewed prompt limit keeps the row Review-only, rather than queueing on the envelope.
-	if (prompt.gap?.state === "pending") return prompt.gap.reason;
+	if (prompt?.gap?.state === "pending") return prompt.gap.reason;
 	// A format Siluet cannot offer refuses the row: dropping it would leave the type to Poyo.ai.
 	const format = row.options.find((option) => option.field === "output_format")?.gap;
 	if (format) return format.reason;
@@ -833,16 +849,20 @@ function buildQueueRow(
 			: lifted && exampleContainerCheckScope(lifted, row.model, operation);
 	// A video prompt: its documented code points and 4 bytes each, else the 4,000-byte envelope.
 	// A shorter limit a reviewed rule states for this operation applies (PixVerse's 2,048, G8).
-	const promptLength = narrowedDomain(row, prompt, operation).maxLength;
+	const promptLength = prompt ? narrowedDomain(row, prompt, operation).maxLength : 0;
 	const max = promptLength ?? (video ? videoPromptBytes : imagePromptEnvelope);
-	const min = promptMinLength(schemas);
+	const min = translating ? 0 : promptMinLength(schemas);
 	// Text-to-video always sends its prompt, which three rows require only inside `allOf`; a frame
 	// operation leaves it out only where a reviewed rule says it is optional there (G8).
-	const optional = video ? !!prompt.optional?.includes(operation) : promptOptional(schemas);
+	const optional = video ? !!prompt?.optional?.includes(operation) : promptOptional(schemas);
 	// The request Review starts from must validate against both schemas, with no defaults added:
 	// an edit's template with its fewest and its most reference placeholders, and an optional
 	// prompt both omitted and given.
-	const prompts = optional ? [undefined, "A".repeat(min)] : ["A".repeat(min)];
+	const prompts = translating
+		? [undefined]
+		: optional
+			? [undefined, "A".repeat(min)]
+			: ["A".repeat(min)];
 	// With guides, each count again with none and with the most (an empty list is never sent).
 	const guideCounts = guides ? [...new Set([guides.min, guides.max])] : [0];
 	// With Images, each again at one image and at the most that many references allow: a documented
@@ -914,6 +934,18 @@ function buildQueueRow(
 		);
 	const error = invalid();
 	if (error) return `the preselected request does not validate: ${error}`;
+	// The representative request above uses a valid target. A creator must choose their own.
+	if (translating) {
+		const index = fields.findIndex((field) => field.wire === "target_language");
+		if (
+			index < 0 ||
+			fields.length !== 2 ||
+			!fields.some((field) => field.wire === "source_language" && field.preselect === "auto")
+		)
+			return "missing language rule";
+		const { preselect: _default, ...target } = fields[index];
+		fields[index] = target;
+	}
 	const formatField = fields.find((item) => item.wire === "output_format");
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
 	const expected = orderedSet ? "png" : row.expected?.[operation];
@@ -957,5 +989,8 @@ function buildQueueRow(
 			}),
 		...(slots && classes.includes(localFramesClass) && { localFrames: true as const }),
 	};
-	return { ...contract, contract: sha256(canonicalJson(contract)) };
+	return {
+		...contract,
+		contract: sha256(canonicalJson(translating ? { contract, translator } : contract)),
+	};
 }

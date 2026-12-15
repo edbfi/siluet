@@ -103,8 +103,8 @@ test("the image composer's and Review's helpers never write to a row", () => {
 		),
 	);
 	expect(rows).toStrictEqual([...queueRows]);
-	// 67 with Nano Banana 3's text and edit (2026-12-10).
-	expect(rows).toHaveLength(67);
+	// 68 with G5 translation.
+	expect(rows).toHaveLength(68);
 	const links = (count = 0) =>
 		Array.from({ length: count }, (_, index) => ({
 			kind: "url" as const,
@@ -114,6 +114,9 @@ test("the image composer's and Review's helpers never write to a row", () => {
 		const empty = createDerivedDraft(row, "A quiet harbor at dawn");
 		const draft: DerivedDraft = {
 			...empty,
+			...(row.key.operation === "image-translation" && {
+				options: { ...empty.options, target_language: "ja" },
+			}),
 			...(row.references && { references: links(row.references.min) }),
 			...(row.guides && { guides: links(row.guides.min) }),
 		};

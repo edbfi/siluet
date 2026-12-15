@@ -1,3 +1,4 @@
+import { translator } from "../../../../src/lib/server/providers/poyo/catalog/image/translator";
 import type { WatchedPage } from "../../drift/sources";
 import { type OutputMode, outputSchemaProblems } from "../../output-schema";
 
@@ -6,6 +7,10 @@ import { type OutputMode, outputSchemaProblems } from "../../output-schema";
 // (G8b) prose. A problem its recorded verdict already names stays quiet (G8b): a held page,
 // or a reference-mode sentence on a page whose reference keys are held.
 export function modelPageProblems(page: WatchedPage, text: string) {
+	// G5 uses this guide for input limits. Its generic file placeholder makes no output
+	// claim. comparePage still checks the entire guide against the reviewed digest.
+	if (page.url === translator.page.url && page.sha256 === translator.page.sha256)
+		return new Set<string>();
 	const recorded = page.verdict;
 	const image = recorded?.media === "image";
 	const modes: [OutputMode, readonly string[]][] = [

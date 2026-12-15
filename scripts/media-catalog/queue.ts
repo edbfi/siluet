@@ -44,6 +44,7 @@ const operations = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
+	"image-translation",
 	"sequential-image-set",
 	...videoQueueOperations,
 ] as const;

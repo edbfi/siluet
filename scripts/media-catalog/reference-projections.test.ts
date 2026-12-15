@@ -87,10 +87,10 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// Tabulating field descriptors changes only the encoded bytes (`35ca8fdc…` before).
 	// ecfa180 updates the file’s revision and date; image rows and contract digests stand.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"3328f62432c830eb19e41b36d0810a4216f6c604e6bb7bb7ea11848e94ccd79f",
+		"4638c550faf0416e1aa7b44b78f73abd9ca804e1ec03eb3281a7484bbbe2bdfe",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"e8d7b5e96200c3053eaf9c51e65f72257aeb18d61aac4da46bd138289eccba2b",
+		"c06610754b69294e7b46c6955cc406a77ee08bc87cc574e11b844ff6dd1ebd05",
 	);
 });
 

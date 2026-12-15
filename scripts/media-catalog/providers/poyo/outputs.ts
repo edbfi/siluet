@@ -1,3 +1,4 @@
+import { translator } from "../../../../src/lib/server/providers/poyo/catalog/image/translator";
 import {
 	type OutputNote,
 	outputQuestions,
@@ -25,11 +26,11 @@ const queueing = new Set(queueingD4);
 /**
  * The operations whose output count derive evaluates: text-to-image, reference edits,
  * text-to-video (G7), the frame operations (G8) and reference-to-video (G8b) on a queueing D4 state
- * (closed-absent since G6), and background removal whatever its D4 state. Mask edits, image sets,
+ * (closed-absent since G6), and background removal or translation in any D4 state. Mask edits, image sets,
  * SVG, GIF and the other video modes wait for their own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
-	if (operation === "image-background-removal") return true;
+	if (operation === "image-background-removal" || operation === "image-translation") return true;
 	return (
 		(operation === "text-to-image" ||
 			operation === "reference-image-edit" ||
@@ -133,7 +134,7 @@ function pageCondition(model: string, operation: string, sources: RowSources) {
 }
 
 export function deriveOutputs(
-	{ row, model, d4, sources, evidence }: BoundSchemas,
+	{ row, model, d4, sources, evidence, api }: BoundSchemas,
 	options: readonly DerivedOption[],
 ) {
 	// One output per request (spec), per operation: `n: 1` where a documented count field accepts
@@ -155,6 +156,18 @@ export function deriveOutputs(
 				continue;
 			const key = `${model} ${operation}`;
 			const note = accepts ? undefined : noted(model, operation, sources, evidence);
+			if (
+				model === translator.model &&
+				operation === translator.operation &&
+				(!api ||
+					sources.manifest?.[api.spec] !== translator.openapi.sha256 ||
+					[translator.guide, translator.page, translator.status].some(
+						({ url, sha256 }) => sources.pages?.[url]?.sha256 !== sha256,
+					))
+			) {
+				outputPending[operation] = "translation API contract needs review";
+				continue;
+			}
 			if (note?.expected) expected[operation] = note.expected;
 			const container = note && exampleContainer(note);
 			if (container) examples[operation] = container;
