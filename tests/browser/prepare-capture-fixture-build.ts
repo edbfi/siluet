@@ -4,12 +4,22 @@ import { captureTrial } from "./gallery-capture-fixture";
 import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture";
 
 // Only the guarded archive opts into capture. Fail if production already opts in.
-const { root, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
-await replaceOnce(
-	"src/hooks.server.ts",
-	"studio = await initializeOwner(dev);",
-	`studio = await initializeOwner(dev, ${JSON.stringify(captureTrial)});`,
-);
+const { root, mode, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
+if (mode === "ordinary") {
+	// Keep global capture off. Disable only new production claims in this archive.
+	await replaceOnce(
+		"src/lib/server/services/queue/review-binding.ts",
+		": productionSeedreamContract(live);",
+		": undefined;",
+	);
+} else {
+	if (mode !== undefined) throw new Error("Unknown Gallery fixture mode.");
+	await replaceOnce(
+		"src/hooks.server.ts",
+		"studio = await initializeOwner(dev);",
+		`studio = await initializeOwner(dev, ${JSON.stringify(captureTrial)});`,
+	);
+}
 await build();
 
 // Exercise the compiled hook directly. With no fixture preload it must refuse
@@ -32,5 +42,5 @@ const probe = Bun.spawn([process.execPath, join(root, "scripts/start.ts"), "--se
 const [code, error] = await Promise.all([probe.exited, new Response(probe.stderr).text()]);
 if (code === 0 || !error.includes(offlineRefusal) || (await readdir(root)).includes("guard-check"))
 	throw new Error(
-		"The built capture fixture did not refuse startup without the offline transport.",
+		"The built Gallery fixture did not refuse startup without the offline transport.",
 	);

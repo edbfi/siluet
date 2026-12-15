@@ -3,11 +3,17 @@ import { sql } from "drizzle-orm";
 import type { InstallationTransaction } from "./installation";
 
 export async function reviewSignerIn(db: Pick<InstallationTransaction, "get">) {
+	const sign = await availableReviewSignerIn(db);
+	if (!sign) throw new Error("Review signing key unavailable.");
+	return sign;
+}
+
+/** Missing or malformed key material cannot authenticate a claim. Query failures propagate. */
+export async function availableReviewSignerIn(db: Pick<InstallationTransaction, "get">) {
 	const stored = await db.get<{ secret: string }>(
 		sql`SELECT secret FROM image_review_key WHERE singleton=1`,
 	);
-	if (!stored || !/^[0-9a-f]{64}$/i.test(stored.secret))
-		throw new Error("Review signing key unavailable.");
+	if (typeof stored?.secret !== "string" || !/^[0-9a-f]{64}$/i.test(stored.secret)) return;
 	const key = Buffer.from(stored.secret, "hex");
 	return (...fields: unknown[]) =>
 		createHmac("sha256", key).update(JSON.stringify(fields)).digest("hex");

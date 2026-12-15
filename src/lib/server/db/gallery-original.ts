@@ -1,36 +1,16 @@
 import { sql } from "drizzle-orm";
 import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
+import {
+	isProductionSeedream,
+	permitsProductionSeedream,
+} from "../services/queue/contracts/original-claim";
+import { seedreamCapture } from "../services/queue/contracts/seedream-delivery";
 import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { availableReviewSignerIn } from "./review-signature";
 import { saveEnd } from "./set-retry";
-
-/** Capture is independent of preview publication, including incomplete layer sets. */
-export const galleryOriginalSchema = `CREATE TABLE gallery_original (
-	job_id TEXT NOT NULL REFERENCES image_job (id),
-	position INTEGER NOT NULL CHECK (typeof(position)='integer' AND position BETWEEN 1 AND 100),
-	revision TEXT PRIMARY KEY NOT NULL CHECK (length(revision)=32 AND revision NOT GLOB '*[^0-9a-f]*'),
-	writing_attempt TEXT NOT NULL CHECK (length(writing_attempt)=36 AND writing_attempt NOT GLOB '*[^0-9a-f-]*'),
-	kind TEXT NOT NULL CHECK (kind='image' OR (kind='video' AND position=1)),
-	size INTEGER NOT NULL CHECK (typeof(size)='integer' AND size BETWEEN 1 AND 9007199254740991),
-	file_identity TEXT NOT NULL CHECK (length(file_identity) BETWEEN 5 AND 128 AND file_identity NOT GLOB '*[^0-9/]*'),
-	digest TEXT NOT NULL CHECK (length(digest)=64 AND digest NOT GLOB '*[^0-9a-f]*'),
-	classification TEXT NOT NULL CHECK (classification IN ('pending','verified','unsupported','damaged')),
-	reason TEXT,
-	available INTEGER NOT NULL CHECK (available IN (0,1)),
-	candidate INTEGER NOT NULL CHECK (candidate=0 OR (candidate=1 AND classification='pending')),
-	reported_width INTEGER CHECK (reported_width IS NULL OR (typeof(reported_width)='integer' AND reported_width BETWEEN 1 AND 16384)),
-	reported_height INTEGER CHECK (reported_height IS NULL OR (typeof(reported_height)='integer' AND reported_height BETWEEN 1 AND 16384)),
-	report_mismatch INTEGER NOT NULL DEFAULT 0 CHECK (report_mismatch IN (0,1)),
-	CHECK ((kind='image' AND classification='pending' AND available=1)
-		OR (reported_width IS NULL AND reported_height IS NULL AND report_mismatch=0)),
-	CHECK (CASE classification
-		WHEN 'unsupported' THEN reason IS NOT NULL AND reason IN ('format','codec','duration','dimensions','size','profile')
-		WHEN 'damaged' THEN reason IS NOT NULL AND reason IN ('container','decode')
-		ELSE reason IS NULL END),
-	UNIQUE (job_id,position,candidate)
-)`;
 
 /** Only facts needed to check an interrupted layer after a restart. */
 export type LayerReport = {
@@ -40,6 +20,28 @@ export type LayerReport = {
 };
 
 type ReviewedJob = ImageJob & { binding?: string };
+
+/** Authenticate the full row under the installation lock. A committed capture
+ * can be classified locally without a provider key, deadline or staging charge. */
+export async function currentSeedream(
+	db: Pick<InstallationTransaction, "get">,
+	job: ReviewedJob | string,
+	attempt?: string,
+) {
+	const identity = typeof job === "string" ? sql`id=${job}` : sameDelivery(job);
+	const transfer =
+		attempt === undefined
+			? sql.empty()
+			: sql`AND save_hold IS NULL AND save_due IS NOT NULL
+				AND save_attempt=${attempt} AND ${currentCredential}
+				AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND attempt=${attempt}
+					AND bytes=${seedreamCapture.bytes})`;
+	const row = await db.get<ReviewedJob>(sql`SELECT * FROM image_job WHERE ${identity}
+		AND state='completed' ${transfer}`);
+	if (!row) return;
+	const sign = await availableReviewSignerIn(db);
+	return sign && (await permitsProductionSeedream(row, async () => sign)) ? row : undefined;
+}
 
 export function currentDelivery(
 	db: Pick<InstallationTransaction, "get">,
@@ -67,6 +69,8 @@ export type OriginalClaim = {
 	report?: LayerReport;
 	/** A single capture completes the transfer phase atomically. */
 	single?: boolean;
+	/** Keep only the retry cutoff while classification is pending, never the signed URL. */
+	retryUntil?: number;
 	reviewed?: ReviewedJob;
 };
 export type Classification =
@@ -92,13 +96,6 @@ export function originalName(revision: string) {
 	if (!/^[a-f0-9]{32}$/.test(revision)) throw new Error("Invalid original revision.");
 	return `original-${revision}`;
 }
-
-// A removed revision must disappear from Jobs immediately, even when unlink
-// needs another try. Keep its file name until the directory sync commits.
-export const galleryOriginalRemovalSchema = `CREATE TABLE gallery_original_removal (
-	job_id TEXT NOT NULL REFERENCES image_job (id),
-	revision TEXT PRIMARY KEY NOT NULL CHECK (length(revision)=32 AND revision NOT GLOB '*[^0-9a-f]*')
-)`;
 
 /** Retired replacements alone never authorize removing the job's current files. */
 export async function pendingOriginalRemovals(
@@ -241,13 +238,22 @@ export function originalRecords({ use }: Installation) {
 				),
 			),
 		async publish(claim: OriginalClaim, file: Identity, unchanged: () => Promise<boolean>) {
-			const { jobId, position, attempt, kind, previousRevision, report } = claim;
+			const { jobId, position, attempt, kind, previousRevision, report, retryUntil } = claim;
 			return write(async (tx) => {
 				const authority =
 					await tx.get(sql`SELECT 1 FROM image_job WHERE id=${jobId} AND state='completed'
 					AND save_attempt=${attempt} AND save_hold IS NULL AND ${currentCredential}
 					AND (CASE WHEN ${videoJobSql} THEN 'video' ELSE 'image' END)=${kind}`);
 				if (!authority || (claim.reviewed && !(await currentDelivery(tx, claim.reviewed, attempt))))
+					return false;
+				if (
+					isProductionSeedream(jobId) &&
+					(!claim.single ||
+						position !== 1 ||
+						!attempt ||
+						claim.reviewed?.id !== jobId ||
+						!(await currentSeedream(tx, claim.reviewed, attempt)))
+				)
 					return false;
 				const current = await tx.get<Row>(primary(jobId, position));
 				if (
@@ -268,7 +274,8 @@ export function originalRecords({ use }: Installation) {
 					VALUES(${jobId},${position},${file.revision},${attempt},${kind},${file.size},${file.file_identity},${file.digest},
 						'pending',1,${current ? 1 : 0},${report?.reported_width ?? null},${report?.reported_height ?? null},${report?.report_mismatch ?? 0})`);
 				if (claim.single)
-					await tx.run(sql`UPDATE image_job SET save_attempt=NULL,save_claimed_at=NULL,save_due=NULL
+					await tx.run(sql`UPDATE image_job SET save_attempt=NULL,save_claimed_at=NULL,save_due=NULL,
+					save_outcome=${retryUntil === undefined ? sql`save_outcome` : JSON.stringify({ retryUntil })}
 					WHERE id=${jobId} AND save_attempt=${attempt}`);
 				return true;
 			});

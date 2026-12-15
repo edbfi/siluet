@@ -18,7 +18,8 @@ import {
 	modelAccessAt,
 } from "../../../shared/providers/inventory";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
-import type { Installation } from "../../db/installation";
+import type { ImageJob } from "../../db/image-job-store";
+import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { imagePollWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
@@ -40,12 +41,16 @@ import {
 } from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { derivedImageOutput, imageJobContract } from "./contract";
+import { dispatchProof } from "./contracts/image-dispatch";
 import {
+	authenticSeedreamClaim,
+	hasOriginalClaim,
 	originalBinding,
 	originalClaim,
 	originalLayerBinding,
 	originalSetBinding,
 } from "./contracts/original-claim";
+import { authenticTrialReplay } from "./contracts/seedream-claim";
 import {
 	type DerivedLiveRequest,
 	type DerivedRows,
@@ -58,7 +63,13 @@ import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue"
 import { positionedContractFor } from "./positioned-contract";
 import type { LiveRequest } from "./request";
 import { batchDisclosureVersion, reviewBinding } from "./review-binding";
-import { reviewSigner, tokenFormat } from "./review-signature";
+import {
+	isProductionSeedream,
+	productionReviewId,
+	productionToken,
+	reviewSigner,
+	tokenFormat,
+} from "./review-signature";
 
 const invalid = { error: "invalid" } as const;
 const stale = { error: "stale" } as const;
@@ -70,6 +81,7 @@ type SingleDispatch = (
 	provider: ProviderId,
 	key: string,
 	request: ReviewedImageRequest,
+	proof?: string,
 ) => Promise<void>;
 
 /** Where derived rows resolve and what their Review binds; tests stand in for a re-pin here. */
@@ -177,13 +189,15 @@ export async function createSubmissionQueue(
 		const pricedAt = now();
 		const answer = await members.issue(owner, editor, shippedDraft(live, saved.revision), () => {
 			const access = evidence && modelAccessAt(evidence.access, now());
-			const {
-				terms,
-				original: _original,
-				...display
-			} = reviewTerms(live, feeds, saved.revision, pricedAt, access);
+			const { terms, original, ...display } = reviewTerms(
+				live,
+				feeds,
+				saved.revision,
+				pricedAt,
+				access,
+			);
 			const line = access && accessLine(access, live.input.model, evidence?.skipped);
-			const id = crypto.randomUUID();
+			const id = original && "issuer" in original ? productionReviewId() : crypto.randomUUID();
 			return {
 				token: [id, terms, signature(id, terms, owner, live)].join("."),
 				...display,
@@ -436,10 +450,21 @@ export async function createSubmissionQueue(
 
 	async function submitShipped(owner: string, input: LiveRequest, editor?: Editor) {
 		const live = structuredClone(input);
-		const match = typeof live.token === "string" && tokenFormat.exec(live.token);
+		const match =
+			typeof live.token === "string" &&
+			(tokenFormat.exec(live.token) ?? productionToken.exec(live.token));
 		if (!match) return invalid;
 		const [, id, terms, signed] = match;
+		const production = isProductionSeedream(id);
 		const batch = live.count !== 1 || live.retryLimit !== 0;
+		if (
+			production &&
+			(batch ||
+				live.input.provider !== "poyo" ||
+				live.input.operation !== "generate" ||
+				live.entry.modelId !== "seedream-5.5")
+		)
+			return invalid;
 		const accepted = digest("accepted-v1", signed, live.acceptUnknown);
 		const currentBinding = members.verify(
 			editor,
@@ -447,7 +472,7 @@ export async function createSubmissionQueue(
 			signature(id, terms, owner, live),
 			accepted,
 		);
-		// Only Seedream edits and batches signed the endpoint. A former signature can
+		// Only earlier ToAPIs edits and batches signed the former endpoint. Their signatures can
 		// authenticate an existing claim, but must never reach admission.
 		const binding =
 			currentBinding ??
@@ -455,16 +480,26 @@ export async function createSubmissionQueue(
 				? members.verify(editor, signed, signature(id, terms, owner, live, "legacy"), accepted)
 				: null);
 		if (!binding) return invalid;
-		const existing = batch
-			? sql`SELECT binding FROM image_batch WHERE id=${id}`
-			: sql`SELECT binding FROM image_job WHERE id=${id}`;
-		const replay = (row: { binding: string }) =>
-			row.binding === binding || (!batch && row.binding === originalBinding(binding))
-				? { jobId: id }
-				: invalid;
-		// An accepted Review keeps its original binding when disclosures or credentials change.
-		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
-		if (prior) return replay(prior);
+		// Check accepted requests before current catalog, key, and quote eligibility.
+		const replay = async (tx: Pick<InstallationTransaction, "get">) => {
+			if (batch) {
+				const row = await tx.get<{ binding: string }>(
+					sql`SELECT binding FROM image_batch WHERE id=${id}`,
+				);
+				if (!row) return;
+				return row.binding === binding ? { jobId: id } : invalid;
+			}
+			const job = await tx.get<ImageJob & { binding: string }>(
+				sql`SELECT * FROM image_job WHERE id=${id}`,
+			);
+			if (!job) return;
+			if (!hasOriginalClaim(job)) return job.binding === binding ? { jobId: id } : invalid;
+			if (job.binding !== originalBinding(binding)) return invalid;
+			const authenticate = production ? authenticSeedreamClaim : authenticTrialReplay;
+			return (await authenticate(job, async () => digest)) ? { jobId: id } : invalid;
+		};
+		const prior = await installation.use(replay);
+		if (prior) return prior;
 		if (!currentBinding) {
 			const fresh = await reviewShipped(owner, live, editor, false);
 			return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
@@ -481,8 +516,8 @@ export async function createSubmissionQueue(
 		const draft = batch ? null : shippedDraft(live, saved?.revision ?? 0);
 		const claimed = await members
 			.claim(owner, editor, id, draft, async (tx) => {
-				const concurrent = await tx.get<{ binding: string }>(existing);
-				if (concurrent) return replay(concurrent);
+				const concurrent = await replay(tx);
+				if (concurrent) return concurrent;
 				if (!saved) return stale;
 				const current = await tx.get<{
 					revision: number;
@@ -506,7 +541,11 @@ export async function createSubmissionQueue(
 						: null;
 				if (listingUnavailable(access)) return stale;
 				const reviewed = reviewTerms(live, feeds, saved.revision, time, access);
-				if (reviewed.terms !== terms) return stale;
+				if (
+					reviewed.terms !== terms ||
+					production !== !!(reviewed.original && "issuer" in reviewed.original)
+				)
+					return stale;
 				if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
 				if (batch) {
 					if (!dispatchBatch || live.entry.modelId !== "seedream-5.5") return invalid;
@@ -535,6 +574,20 @@ export async function createSubmissionQueue(
 				return {
 					key: saved.key,
 					listedAt: access?.checkedAt ?? undefined,
+					proof: production
+						? dispatchProof(
+								digest,
+								{
+									id,
+									revision: saved.revision,
+									binding: originalBinding(binding),
+									quote: JSON.stringify(reviewed.quote),
+									accepted_unknown: Number(live.acceptUnknown),
+								},
+								saved.key,
+								live.request,
+							)
+						: undefined,
 					quoteExpiry: reviewed.original && reviewPriceExpiry(reviewed.quote),
 					revision: saved.revision,
 					deadline: time + 120_000,
@@ -586,7 +639,10 @@ export async function createSubmissionQueue(
 						reviewTerms(live, feeds, claimed.revision, now(), claimed.access).terms === terms;
 				},
 			}).catch(reportInterruption);
-		} else await members.dispatch(id, () => dispatch(id, provider, claimed.key, live.request));
+		} else
+			await members.dispatch(id, () =>
+				dispatch(id, provider, claimed.key, live.request, claimed.proof),
+			);
 		return { jobId: id };
 	}
 }

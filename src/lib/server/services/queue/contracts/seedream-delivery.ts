@@ -1,11 +1,21 @@
 import { isDeepStrictEqual } from "node:util";
 import { galleryProfile } from "../../../../shared/gallery/limits";
 import { queueRevision } from "../../../../shared/media-catalog/image-queue";
+import { videoByteLimit } from "../../../../shared/video-studio/frame-limits";
 import type { CaptureBudget } from "../../gallery/capture";
 import { imageJobTerms } from "../contract";
 import type { LiveRequest } from "../request";
-import { MiB, originalDelivery, qualifiedBudget, qualifiedRevision } from "./original-delivery";
+import {
+	capture,
+	MiB,
+	originalDelivery,
+	qualifiedBudget,
+	qualifiedRevision,
+} from "./original-delivery";
 
+export const seedreamCapture = capture;
+export const seedreamIssuer = "seedream-production-v1";
+const submit = "POST https://api.poyo.ai/api/generate/submit";
 const key = {
 	provider: "poyo",
 	model: "seedream-5.5",
@@ -31,6 +41,12 @@ const preview = {
 	verifySeconds: 5,
 };
 
+export const seedreamPreview = Object.freeze({
+	...preview,
+	headersMs: capture.headersMs,
+	totalMs: capture.totalMs,
+});
+
 export function compatibleSeedream(limits?: CaptureBudget) {
 	const {
 		headersMs: _headers,
@@ -47,7 +63,12 @@ export function seedreamDeliveryContract(live: LiveRequest, limits: CaptureBudge
 		live.count !== 1 ||
 		live.retryLimit !== 0 ||
 		!compatibleSeedream(limits) ||
+		live.input.provider !== key.provider ||
+		live.input.operation !== "generate" ||
+		live.input.model !== key.model ||
+		`${live.request.method} ${live.request.url}` !== submit ||
 		!isDeepStrictEqual(live.entry.key, key) ||
+		!isDeepStrictEqual(imageJobTerms(key, null, settings.output_format), imageProfile()) ||
 		!isDeepStrictEqual(live.request.body, {
 			model: key.model,
 			input: { prompt: live.input.prompt, ...settings },
@@ -57,16 +78,50 @@ export function seedreamDeliveryContract(live: LiveRequest, limits: CaptureBudge
 	return qualifiedSeedream();
 }
 
-export function qualifiedSeedream() {
+function delivery() {
+	return originalDelivery(
+		"seedream-original-v1",
+		settings,
+		preview,
+		"2K square PNG",
+		`image up to ${preview.bytes / MiB} MiB and ${preview.pngPixels / 1_000_000} megapixels`,
+	);
+}
+
+// Pin the historical bytes independently of current catalog and adapter lookups.
+function imageProfile() {
 	return {
-		...imageJobTerms(key, null, settings.output_format),
+		v: 1,
+		operationKey: key,
 		revision: qualifiedRevision,
-		delivery: originalDelivery(
-			"seedream-original-v1",
-			settings,
-			preview,
-			"2K square PNG",
-			`image up to ${preview.bytes / MiB} MiB and ${preview.pngPixels / 1_000_000} megapixels`,
-		),
+		rowDigest: null,
+		adapter: "poyo-image-v1",
+		statusRoute: "GET /api/generate/status/{task_id}",
+		result: { envelope: "poyo-image-v1", responseModel: "none" },
+		formats: { sent: "png", expected: "image/png" },
 	};
+}
+
+export function qualifiedSeedream() {
+	return { ...imageProfile(), delivery: delivery() };
+}
+
+export function productionSeedream() {
+	const profile = delivery();
+	return {
+		...imageProfile(),
+		issuer: seedreamIssuer,
+		submit,
+		delivery: {
+			...profile,
+			notice:
+				profile.notice +
+				" During export, also allow 64 MiB for a video plus space for other saves and uploads in progress.",
+		},
+	};
+}
+
+export function productionSeedreamContract(live: LiveRequest) {
+	if (videoByteLimit !== 64 * MiB || !seedreamDeliveryContract(live, seedreamCapture)) return;
+	return productionSeedream();
 }

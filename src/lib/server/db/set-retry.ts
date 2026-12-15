@@ -14,9 +14,11 @@ export const liveLinks = (now: number) => sql`(${linksEnd} IS NULL OR ${linksEnd
 const hex = "[0-9a-f]";
 const reservedId = `${hex.repeat(8)}-${hex.repeat(4)}-8${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
 
+export const productionId = sql`(image_job.id GLOB ${reservedId} AND instr(image_job.id,char(0))=0)`;
+
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.
  * GLOB and json_valid read only the prefix before an embedded NUL. */
-export const originalClaimSql = sql`((image_job.id GLOB ${reservedId} AND instr(image_job.id,char(0))=0)
+export const originalClaimSql = sql`(${productionId}
 	OR image_job.binding GLOB 'original-*'
 	OR CASE WHEN image_job.contract IS NULL THEN 0
 		WHEN instr(image_job.contract,char(0)) THEN 1
@@ -25,10 +27,22 @@ export const originalClaimSql = sql`((image_job.id GLOB ${reservedId} AND instr(
 
 // This prefix lets the SQL queue consider a set. Save authenticates the
 // complete claim again before queuing a retry and before the status read.
-export const originalSet = sql`image_job.binding GLOB ${`${originalSetPrefix}*`}`;
+export const originalSet = sql`(NOT ${productionId} AND image_job.binding GLOB ${`${originalSetPrefix}*`})`;
+
+// SQL twin of resultExpiresAt. SQLite would coerce malformed dates to
+// numbers in arithmetic or compare text as later than every timestamp.
+const from = sql`COALESCE(image_job.submission_recorded_at,image_job.created_at)`;
+const retention = sql`(${from}+${poyoResultWindowMs})`;
+const seedreamEnd = sql`CASE WHEN typeof(${from})='integer'
+	AND ${retention} BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}
+	AND (image_job.expires_at IS NULL OR (typeof(image_job.expires_at)='integer'
+	AND image_job.expires_at BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}))
+	THEN MIN(${retention},COALESCE(image_job.expires_at,${retention})) ELSE 0 END`;
+export const resultEnd = sql`(CASE WHEN ${productionId} THEN ${seedreamEnd} ELSE image_job.expires_at END)`;
+
 // Keep in step with saveExpiresAt, including already claimed sets with NULL expires_at.
-const originalLayer = sql`image_job.binding GLOB ${`${originalLayerPrefix}*`}`;
-export const saveEnd = sql`(CASE WHEN ${originalSet} OR ${originalLayer} THEN ${linksEnd} ELSE image_job.expires_at END)`;
+const originalLayer = sql`(NOT ${productionId} AND image_job.binding GLOB ${`${originalLayerPrefix}*`})`;
+export const saveEnd = sql`(CASE WHEN ${originalSet} OR ${originalLayer} THEN ${linksEnd} ELSE ${resultEnd} END)`;
 export const expiredSave = (now: number) => sql`COALESCE(${saveEnd}<=${now},0)`;
 
 /** The unavailable position must still belong to the exact saved revision the owner asked for. */

@@ -14,6 +14,7 @@ import {
 import { referenceGif, referencePng } from "../fixtures/reference-image";
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
+import { queueLegacySeedream } from "./legacy-seedream";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
@@ -161,6 +162,13 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 			const inspect = page.getByRole("button", { name: /^(Review request|Reviewing…)$/ });
 			await inspect.press("Enter");
 			await expect(inspect).toHaveCount(0);
+			if (provider === "poyo" && !zImage) {
+				const notice = page.locator("[data-studio-expected-type]");
+				await expect(notice).toContainText("512 MiB for the original");
+				await expect(notice).toContainText(
+					"64 MiB for a video plus space for other saves and uploads in progress.",
+				);
+			}
 			if (zImage) {
 				await expect(page.getByText(/Whether Z-Image accepts or honors it/)).toBeVisible();
 				expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -348,21 +356,7 @@ test("a complete image outside the profile stays not saved across restart and Re
 		server = await startStudio(dir, "0", false, fixtures.env);
 		await connect(page, server, "poyo");
 		const origin = server.origin.origin;
-		const input = {
-			draft: { ...createSeedreamDraft("poyo"), prompt },
-			count: 1,
-			retryLimit: 0,
-			acceptUnknown: false,
-		};
-		const post = (path: string, data: unknown) =>
-			ownerRequest(page).post(origin + path, { data, headers: { origin } });
-		const review = await (await post("/image/review", input)).json();
-		const queued = await post("/image/queue", {
-			...input,
-			token: review.token,
-			acceptUnknown: review.requiresConsent,
-		});
-		expect(queued.status()).toBe(200);
+		await queueLegacySeedream(page, origin, prompt);
 		await page.goto(`${origin}/jobs`);
 		const article = page.getByRole("article");
 		const library = article.locator("[data-library]");

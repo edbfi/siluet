@@ -20,7 +20,7 @@ import {
 } from "./image-job-store";
 import type { StudioDatabase as Tx } from "./installation";
 import { localSetWork } from "./set-capture";
-import { expiredSave, liveLinks, originalSet, saveEnd } from "./set-retry";
+import { expiredSave, liveLinks, originalSet, productionId, resultEnd, saveEnd } from "./set-retry";
 import { cycleBoundarySql, readsInSpanSql } from "./status-cycle";
 
 export type HistoryGroup = { id: string; type: "dispatch" | "draft" | "job" };
@@ -50,7 +50,7 @@ export async function historyState(
 	const saving = sql`(${unheld} AND (image_job.save_due IS NOT NULL
  AND ${unpausedSql} AND ${credential} AND NOT ${expiredSave(now)})
  OR ((${unheld} AND image_job.save_attempt IS NOT NULL OR ${retry})
- AND (NOT ${originalSet} OR ${liveLinks(now)})))`;
+ AND (NOT ${originalSet} OR ${liveLinks(now)}) AND (NOT ${productionId} OR NOT ${expiredSave(now)})))`;
 
 	return {
 		now,
@@ -263,7 +263,7 @@ export function memberAmounts(
 	const query = dialect.sqlToQuery(sql`SELECT ${position} AS position, ${verifying} AS verifying,
  image_job.provider,image_job.quote,image_job.billing,image_job.state,image_job.file_phase,
  image_job.task_id,image_job.business_id,image_job.skipped,${videoJobSql} AS video,
- image_job.submission_recorded_at,image_job.expires_at,image_job.next_read_at,${pollDeadlineSql} AS deadline,
+ image_job.submission_recorded_at,${resultEnd} AS expires_at,image_job.next_read_at,${pollDeadlineSql} AS deadline,
  CASE WHEN image_job.skipped IS NOT NULL OR image_job.file_phase IN ('unsent','stored','upload-unknown','upload-rejected') THEN 'unsent'
  WHEN image_job.state='unknown' THEN 'uncertain'
  WHEN image_job.state IN ('rejected','failed') THEN image_job.state

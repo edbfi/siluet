@@ -21,14 +21,25 @@ import { deliveryIdentity } from "../../db/job-delivery";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
-import { linksExpireAt, saveExpiresAt } from "../jobs/result-window";
+import {
+	linksExpireAt,
+	saveExpiresAt,
+	seedreamLinkExpiresAt,
+	seedreamLinkLifetimeMs,
+	seedreamRetryUntil,
+} from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
 import { diskFull } from "../media-staging/disk-space";
 import { contractC2Colour } from "../queue/c2-contract";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
 import { qualifiedLayers } from "../queue/contracts/layer-delivery";
-import { hasOriginalClaim, permittedLayerSave } from "../queue/contracts/original-claim";
+import {
+	hasOriginalClaim,
+	isProductionSeedream,
+	permittedLayerSave,
+} from "../queue/contracts/original-claim";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
+import { seedreamCapture } from "../queue/contracts/seedream-delivery";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import { reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
@@ -49,7 +60,7 @@ import { classifyLayer, PositionedLinksExpired } from "./positioned-capture";
 import { savePositioned } from "./positioned-save";
 import { setCaptureSlots, setCaptures } from "./set-capture";
 import { createSetSave, observed, retentionLimit } from "./set-save";
-import { singleCaptures } from "./single-capture";
+import { StaleResultLink, singleCaptures } from "./single-capture";
 import { createSlots } from "./slots";
 import { galleryStorage, type Publication, unremovedScratch } from "./storage";
 import { UnsupportedGalleryImage, verifyImage } from "./verify-image";
@@ -145,9 +156,8 @@ export function createAutoSave(
 		{ video: boolean; token: string; done: Promise<void>; missing: boolean; transfer: boolean }
 	>();
 	const shutdown = new AbortController();
-	const captures =
-		captureLimits &&
-		singleCaptures(installation, captureLimits, {
+	const singles = (limits: CaptureBudget) =>
+		singleCaptures(installation, limits, {
 			signal: shutdown.signal,
 			transport,
 			storage,
@@ -158,11 +168,14 @@ export function createAutoSave(
 			now,
 			backoff,
 		});
+	const production = singles(seedreamCapture);
+	const trial = captureLimits && singles(captureLimits);
+	const capturesFor = (id: string) => (isProductionSeedream(id) ? production : trial);
 	const entry = runtimeEntry(installation);
 	const recovery = captureRecovery(now, settleRetryDelay);
 	const capturedSets =
-		captures &&
-		setCaptures(installation, captures, storage, shutdown.signal, now, backoff, recovery.keep);
+		trial &&
+		setCaptures(installation, trial, storage, shutdown.signal, now, backoff, recovery.keep);
 	let classifying: Promise<void> | undefined;
 	const verifyAfter = new Map<string, number>();
 	const captureStops = new Map<string, AbortController>();
@@ -269,7 +282,7 @@ export function createAutoSave(
 	async function publish(job: ImageJob, token: string, delivery: ResultDelivery) {
 		const { signal } = shutdown;
 		// A one-image job is never saved from a set delivery.
-		if (!("url" in delivery)) throw new UnsupportedGalleryImage();
+		if (!("url" in delivery) || "jobId" in delivery) throw new UnsupportedGalleryImage();
 		if (!isVideoJob(job)) {
 			// Poyo.ai kling-4.0-image's 8K profile, or the standard one (G13b).
 			const profile = galleryProfile(job.provider, job.model, job.operation);
@@ -304,16 +317,21 @@ export function createAutoSave(
 	 * Resolves false when the intent was no longer claimable, so nothing changed. `expiring` claims
 	 * a set whose links expired before its due time, to publish what it kept.
 	 */
-	async function attempt(id: string, token: string, expiring = false, admitted?: ImageJob) {
+	async function attempt(scanned: ImageJob, token: string, expiring = false, admitted?: ImageJob) {
+		const { id } = scanned;
+		const captures = capturesFor(id);
 		const job =
 			admitted ??
-			(expiring ? await saves.claimExpired(id, token, now()) : await saves.claim(id, token, now()));
+			(expiring
+				? await saves.claimExpired(id, token, now())
+				: await saves.claim(scanned, token, now()));
 		if (!job) return false;
 		const marked = hasOriginalClaim(job);
 		const target = marked ? job : id;
 		const taken = deliveries.get(id);
 		// A completion may wait for a staging slot or a retry after the task changed.
 		const belongs = (delivery: ResultDelivery) =>
+			isProductionSeedream(id) ||
 			!("layers" in delivery) ||
 			(delivery.owner ? isDeepStrictEqual(delivery.owner, deliveryIdentity(job)) : !marked);
 		let delivery = taken && belongs(taken) ? taken : undefined;
@@ -359,6 +377,8 @@ export function createAutoSave(
 				if (hasSetBinding(job)) contract = setContract(job);
 			}
 			if (!delivery) {
+				if (isProductionSeedream(id) && now() >= seedreamRetryUntil(job))
+					throw new StaleResultLink();
 				const read = await readForSave(id, token);
 				signal.throwIfAborted();
 				if ((hasSetBinding(job) || hasLayerBinding(job)) && expired(job)) {
@@ -399,8 +419,7 @@ export function createAutoSave(
 				delivery = read.delivery;
 			}
 			// A Refresh handoff or a retained retry may predate this claim.
-			if (!("layers" in delivery) && !matchesTask(job, delivery))
-				throw new UnsupportedGalleryImage();
+			if (!matchesTask(job, delivery)) throw new UnsupportedGalleryImage();
 			if (contract) {
 				if (!("set" in delivery)) throw new UnsupportedGalleryImage();
 				const tries = job.save_tries + 1;
@@ -481,7 +500,7 @@ export function createAutoSave(
 				(await videoStopped(
 					id,
 					token,
-					delivery && "url" in delivery ? delivery.expiresAt : undefined,
+					delivery && "expiresAt" in delivery ? delivery.expiresAt : undefined,
 				));
 			// Shutdown and Remove can also happen during the expiry read. Neither spends a try.
 			const stopped = signal.aborted;
@@ -509,7 +528,10 @@ export function createAutoSave(
 									job.save_tries,
 									'{"reason":"disk"}',
 								);
-							if (shortage || !(await deferFailure(target, token, job.save_tries, failedAt)))
+							if (
+								shortage ||
+								!(await deferFailure(target, token, job.save_tries, failedAt, delivery))
+							)
 								deliveries.delete(id);
 						},
 					},
@@ -517,6 +539,11 @@ export function createAutoSave(
 				if (!stopped && !disk && job.save_tries + 1 < saveTryLimit) keep = delivery;
 			} else if (stopped) await saves.release(id, token).catch(() => {});
 			else if (error instanceof SettleFailure) throw error;
+			else if (error instanceof StaleResultLink) {
+				const latest = await jobs.get(id);
+				if (latest && expired(latest)) await settling(saves.expire(target, token, now()));
+				else await settling(saves.hold(target, token, "failed", now()));
+			}
 			// expire only clears a due time for confirmed expiry. Otherwise it releases this claim.
 			else if (
 				error instanceof PositionedLinksExpired ||
@@ -529,7 +556,8 @@ export function createAutoSave(
 				const tries = job.save_tries + 1;
 				if (hold)
 					await saves.hold(target, token, hold, now(), contract && !marked ? tries : undefined);
-				else if (await deferFailure(target, token, job.save_tries, now())) keep = delivery;
+				else if (await deferFailure(target, token, job.save_tries, now(), delivery))
+					keep = delivery;
 			}
 		} finally {
 			captureStops.delete(id);
@@ -552,13 +580,29 @@ export function createAutoSave(
 	}
 
 	function matchesTask(job: ImageJob, delivery: ResultDelivery) {
+		if (isProductionSeedream(job.id))
+			return (
+				"jobId" in delivery &&
+				delivery.jobId === job.id &&
+				delivery.taskId === job.task_id &&
+				typeof delivery.url === "string" &&
+				delivery.url.length > 0 &&
+				delivery.fallback === null &&
+				!("set" in delivery) &&
+				!("layers" in delivery) &&
+				Number.isSafeInteger(delivery.observedAt) &&
+				delivery.observedAt >= (job.submission_recorded_at ?? job.created_at) &&
+				delivery.observedAt <= now()
+			);
+		if ("jobId" in delivery) return false;
+		if ("layers" in delivery) return true; // The layer owner was checked before use.
 		return hasOriginalClaim(job)
 			? "taskId" in delivery && delivery.taskId === job.task_id
 			: !("taskId" in delivery);
 	}
 
 	async function permitsSet(job: ImageJob) {
-		return !hasOriginalClaim(job) || (hasSetBinding(job) && (await captures?.permits(job)));
+		return !hasOriginalClaim(job) || (hasSetBinding(job) && (await trial?.permits(job)));
 	}
 	/** Retry missing positions: one status read, then only the unavailable positions. */
 	async function attemptMissing(job: ImageJob, token: string, asked: string) {
@@ -624,7 +668,7 @@ export function createAutoSave(
 		const done = (
 			revision !== undefined
 				? attemptMissing(job, token, revision)
-				: attempt(job.id, token, expiring, admission && job)
+				: attempt(job, token, expiring, admission && job)
 		)
 			// A failed database write gives the claim back so the intent is claimable or retryable
 			// again; if this write fails too, the next pass clears it, or startup counts it as a try.
@@ -663,7 +707,7 @@ export function createAutoSave(
 			return true;
 		}
 		try {
-			await captures?.originals.retryRetired(id);
+			await capturesFor(id)?.originals.retryRetired(id);
 			if (
 				await storage.reconcileImageStaging(
 					charge,
@@ -689,9 +733,9 @@ export function createAutoSave(
 	async function verifyNext(
 		waiting: number[],
 		pendingSets: ImageJob[],
-		pendingRows: Awaited<ReturnType<NonNullable<typeof captures>["pending"]>>,
+		pendingRows: Awaited<ReturnType<(typeof production)["pending"]>>,
 	) {
-		if (!captures || classifying) return;
+		if (classifying) return;
 		const ready = (id: string) => {
 			if (active.has(id)) return false;
 			const due = verifyAfter.get(id);
@@ -728,16 +772,20 @@ export function createAutoSave(
 				return;
 			}
 		for (const row of pendingRows) {
-			if (!ready(row.job_id)) continue;
+			const captures = capturesFor(row.job_id);
+			if (!captures || !ready(row.job_id)) continue;
 			const job = await jobs.get(row.job_id);
 			if (
 				job?.state !== "completed" ||
 				job.save_attempt ||
 				job.save_hold === "removed" ||
-				hasSetBinding(job)
+				(hasSetBinding(job) && !isProductionSeedream(job.id))
 			)
 				continue;
-			if (job.operation === layerOperation || hasLayerBinding(job)) {
+			if (
+				!isProductionSeedream(job.id) &&
+				(job.operation === layerOperation || hasLayerBinding(job))
+			) {
 				const positioned = await permittedLayerSave(job, captures.permits);
 				const reviewed = hasOriginalClaim(job) ? job : undefined;
 				if (!positioned && !reviewed) continue;
@@ -763,12 +811,22 @@ export function createAutoSave(
 		token: string,
 		tries: number,
 		failedAt: number,
+		delivery?: ResultDelivery,
 	) {
 		if (tries + 1 >= saveTryLimit) {
 			await saves.hold(target, token, "failed", failedAt, saveTryLimit);
 			return false;
 		}
-		return (await saves.defer(target, token, failedAt + backoff[tries], tries + 1)) === "done";
+		const cutoff =
+			typeof target !== "string" &&
+			delivery &&
+			"jobId" in delivery &&
+			isProductionSeedream(target.id)
+				? seedreamLinkExpiresAt(target, delivery.observedAt)
+				: undefined;
+		return (
+			(await saves.defer(target, token, failedAt + backoff[tries], tries + 1, cutoff)) === "done"
+		);
 	}
 
 	async function fill() {
@@ -801,7 +859,7 @@ export function createAutoSave(
 						return readable(job);
 					})
 				: [];
-		const pendingRows = (await captures?.pending()) ?? [];
+		const pendingRows = await production.pending();
 		// After restart a candidate is already on disk. Export must not reserve it again.
 		for (const row of pendingRows) if (row.candidate) entry.captureWriters.add(row.writing_attempt);
 		await verifyNext(waiting, pendingSets, pendingRows);
@@ -811,6 +869,25 @@ export function createAutoSave(
 				cleaning.add(charge.job_id);
 		}
 
+		// A cached URL can expire during backoff or a capacity wait. A running
+		// response or a committed file can still finish. Both wake another pass.
+		for (const [id, link] of deliveries) {
+			if (
+				!isProductionSeedream(id) ||
+				!("jobId" in link) ||
+				link.jobId !== id ||
+				typeof link.taskId !== "string" ||
+				!Number.isSafeInteger(link.observedAt)
+			)
+				continue;
+			const end = link.observedAt + seedreamLinkLifetimeMs;
+			if (end > time) waiting.push(end);
+			else if (!active.has(id) && !recovery.has(id)) {
+				// Refresh may already have stopped Save. Its cached link still expires.
+				await saves.staleLink(id, link.taskId, time);
+				if (deliveries.get(id) === link) deliveries.delete(id);
+			}
+		}
 		const due = await saves.pendingSaves(time);
 		const manual = await saves.missingRequests(time);
 		if (shutdown.signal.aborted) return;
@@ -829,7 +906,7 @@ export function createAutoSave(
 			} else {
 				// Paused and key-less jobs wait for Refresh or stay as they are; nothing polls.
 				if (isReadPaused(job.pause_reason) || !canRead(job)) continue;
-				if (captures || !isVideoJob(job)) staged.set(job.id, { job });
+				if (capturesFor(job.id) || !isVideoJob(job)) staged.set(job.id, { job });
 				else if (running(true) >= caps.video) {
 					capped = true;
 				} else if (!videoWaiting && reserveLegacyWriter("video")) begin(job);
@@ -854,7 +931,7 @@ export function createAutoSave(
 		const canSchedule = (job: ImageJob) => {
 			if (active.has(job.id) || cleaning.has(job.id) || !canRead(job)) return false;
 			const video = isVideoJob(job);
-			if (video && !captures) return false;
+			if (video && !capturesFor(job.id)) return false;
 			if (running(video) < (video ? caps.video : caps.image)) return true;
 			capped = true;
 			return false;
@@ -864,8 +941,10 @@ export function createAutoSave(
 			const candidate = staged.get(id);
 			if (!candidate || !canSchedule(candidate.job)) continue;
 			const { job, revision } = candidate;
-			const set = contractSetSave(job.contract);
-			const positioned = contractPositionedSave(job.contract, job);
+			const captures = capturesFor(id);
+			const single = isProductionSeedream(id);
+			const set = single ? null : contractSetSave(job.contract);
+			const positioned = single ? null : contractPositionedSave(job.contract, job);
 			// Positions transfer in order. Only replacements still need staging
 			// when the next body starts. First captures already own their bytes.
 			const count = positioned?.count ?? set?.count ?? 1;
@@ -877,9 +956,9 @@ export function createAutoSave(
 						revision === undefined ? undefined : await storage.setMembers(id, revision),
 					)
 				: 1 + prior.filter((row) => row.position < count).length;
-			const captureBytes = captureLimits && captureLimits.bytes * slots;
+			const captureBytes = captures && captures.transferBytes * slots;
 			let bytes: number;
-			if (hasLayerBinding(job)) {
+			if (!single && hasLayerBinding(job)) {
 				// All originals may coexist with the complete Gallery copy.
 				const { save, delivery } = qualifiedLayers();
 				bytes =
@@ -896,7 +975,7 @@ export function createAutoSave(
 			if (bytes > stagingLimit) {
 				// A request that can never fit cannot block the queue or start a provider read.
 				if (revision !== undefined) await saves.cancelMissing(id, revision);
-				else if (await saves.claim(id, token, time)) {
+				else if (await saves.claim(job, token, time)) {
 					// A retry that cannot fit still owes publication of earlier captures.
 					if (set && (await capturedSets?.stop(job, token))) again = true;
 					else await saves.hold(id, token, "unsupported", time);
@@ -905,6 +984,7 @@ export function createAutoSave(
 			}
 			const admitted = await saves
 				.claimStaged(id, token, {
+					expected: job,
 					bytes,
 					limit: stagingLimit,
 					clock: now,
@@ -924,6 +1004,10 @@ export function createAutoSave(
 					throw error;
 				});
 			if (!admitted || typeof admitted === "string") releaseWriter(token);
+			if (admitted === "refused") {
+				deliveries.delete(id);
+				continue;
+			}
 			if (admitted === "refresh") {
 				again = true;
 				return;
@@ -964,7 +1048,7 @@ export function createAutoSave(
 	return {
 		/** Start (or look again) after startup recovery counted crashed attempts. */
 		start() {
-			entry.captureOnly = !!captures;
+			entry.captureOnly = !!trial;
 			started = true;
 			wake();
 		},
@@ -973,14 +1057,20 @@ export function createAutoSave(
 			if (shutdown.signal.aborted) return;
 			// Each set handoff merges into the pending one, keeping the newest usable link per position.
 			const pending = deliveries.get(id);
-			if (delivery)
+			// A later Refresh cannot renew the completion URL during a deferred Save.
+			if (delivery && !(isProductionSeedream(id) && pending))
 				deliveries.set(
 					id,
-					pending && "set" in pending && "set" in delivery ? observed(pending, delivery) : delivery,
+					pending && "set" in pending && "set" in delivery
+						? observed(pending, delivery)
+						: "jobId" in delivery
+							? Object.freeze({ ...delivery })
+							: delivery,
 				);
 			wake();
 		},
 		async retryPreview(id: string, revision?: string) {
+			const captures = capturesFor(id);
 			if (!captures || shutdown.signal.aborted) return false;
 			if (revision !== undefined) {
 				const original = await captures.originals.get(id, 1, shutdown.signal, revision);
@@ -1001,6 +1091,7 @@ export function createAutoSave(
 			const job = await jobs.get(id);
 			if (!job || !(await readability())(job)) return false;
 			const reviewed = hasOriginalClaim(job);
+			const captures = capturesFor(id);
 			if (reviewed && !(await captures?.permits(job))) return false;
 			// Inspect changed identities outside the retry transaction. Its revision
 			// fence and the local classifier recheck the selected copy before use.
@@ -1014,8 +1105,7 @@ export function createAutoSave(
 					: null;
 			const verified =
 				original?.available && original.classification === "verified" ? original : undefined;
-			if (!(await saves.retry(reviewed ? job : id, now(), storage.retireUnavailableFile, verified)))
-				return false;
+			if (!(await saves.retry(job, now, storage.retireUnavailableFile, verified))) return false;
 			deliveries.delete(id);
 			await sets.discard(id);
 			wake();

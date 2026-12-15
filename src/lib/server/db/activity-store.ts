@@ -12,13 +12,14 @@ import {
 	videoJobSql,
 } from "./image-job-store";
 import type { Installation } from "./installation";
+import { expiredSave } from "./set-retry";
 import { readsInSpanSql, statusCycle } from "./status-cycle";
 
 /** An unclaimed Save whose links have not expired: AutoSave runs it only if it can read the key. */
 const waitingSave = (
 	now: number,
 ) => sql`image_job.state='completed' AND image_job.save_attempt IS NULL
-	AND (image_job.expires_at IS NULL OR image_job.expires_at>${now})`;
+	AND NOT ${expiredSave(now)}`;
 /** The credential scope AutoSave's readability check reads: `isVideoJob` needs only the flag. */
 type Scope = Pick<JobCredentialScope, "provider" | "revision" | "model"> & { video: 0 | 1 };
 const scopeSql = (scope: Scope) => sql`(image_job.provider=${scope.provider}
@@ -37,7 +38,7 @@ const untracked = (now: number, unreadable: readonly Scope[]) => sql`(image_job.
 	OR (image_job.state='completed' AND image_job.save_hold IS NULL
 		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))
 	AND (image_job.state<>'completed' OR image_job.save_attempt IS NOT NULL
-		OR (image_job.expires_at IS NOT NULL AND image_job.expires_at<=${now})
+		OR ${expiredSave(now)}
 		OR (${unpausedSql} AND ${currentCredential}${readableSql(unreadable)}))`;
 /**
  * Tracked jobs, one provider at a time from the `image_job_tracking` index: only those

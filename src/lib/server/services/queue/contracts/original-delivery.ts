@@ -5,7 +5,7 @@ import { freeSpaceFloor } from "../../media-staging/disk-space";
 // Match the offline Gallery trial exactly. Changing a measurement budget does not qualify it.
 export const qualifiedRevision = "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
 export const MiB = 1024 * 1024;
-const capture = Object.freeze({
+export const capture = Object.freeze({
 	bytes: 512 * MiB,
 	headersMs: 60_000,
 	stallMs: 30_000,

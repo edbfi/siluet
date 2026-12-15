@@ -16,10 +16,10 @@ type Measurement = {
 };
 
 export function checkSeedreamMemory(
-	workload: keyof typeof seedreamCeilingsMiB,
+	workload: keyof typeof seedreamCeilingsMiB | "production",
 	{ platform, serverPeakBytes, offlinePeakBytes, browserRSS }: Measurement,
 ) {
-	const limits = seedreamCeilingsMiB[workload];
+	const limits = seedreamCeilingsMiB[workload === "production" ? "guarded" : workload];
 	function checkPeak(name: string, bytes: number, ceilingMiB: number) {
 		if (!Number.isSafeInteger(bytes) || bytes <= 0)
 			throw new Error(`Invalid ${workload} ${name} RSS peak: ${bytes}.`);

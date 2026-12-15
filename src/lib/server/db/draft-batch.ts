@@ -1,8 +1,12 @@
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
 import { maxReferenceSlots } from "../../shared/image-studio/references";
+import { authenticSeedreamClaim } from "../services/queue/contracts/seedream-claim";
+import { isProductionSeedream } from "../services/queue/review-signature";
 import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
+import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
+import { reviewSignerIn } from "./review-signature";
 
 type Reader = Pick<InstallationTransaction, "all" | "get">;
 export type CopyKey = { batch: string; file: number; copy: number };
@@ -139,6 +143,7 @@ async function reserve(
 	return Infinity;
 }
 
+export class DraftContractChanged extends Error {}
 export class DraftDispatchFull extends Error {}
 export class DraftReceiptExpired extends Error {}
 
@@ -178,12 +183,27 @@ export async function claimDraftMember(
 		WHERE batch_id=${batch} ORDER BY position DESC LIMIT 1`);
 	const position = (latest?.position ?? 0) + 1;
 	if (latest) {
-		const first = await tx.get<{ job_id: string }>(sql`SELECT m.job_id FROM draft_member m
+		const first = await tx.get<{
+			job_id: string;
+			same: number;
+		}>(sql`SELECT m.job_id,(a.contract IS b.contract) AS same FROM draft_member m
 			JOIN image_job a ON a.id=m.job_id JOIN image_job b ON b.id=${job}
 			WHERE m.batch_id=${batch} AND m.position=1 AND m.owner=${owner}
 			AND a.provider=b.provider AND a.revision=b.revision AND a.model=b.model
-			AND a.operation IS b.operation AND a.contract IS b.contract AND a.file_references IS b.file_references`);
+			AND a.operation IS b.operation AND a.file_references IS b.file_references`);
 		if (!first) invalid();
+		if (isProductionSeedream(job) || isProductionSeedream(first.job_id)) {
+			// Production members carry different seals even on identical requests.
+			// Both must authenticate as the one pinned profile in this transaction.
+			const rows = await tx.all<ImageJob>(
+				sql`SELECT * FROM image_job WHERE id IN (${first.job_id},${job})`,
+			);
+			if (rows.length !== 2) throw new DraftContractChanged();
+			const sign = await reviewSignerIn(tx);
+			for (const row of rows)
+				if (!(await authenticSeedreamClaim(row, async () => sign)))
+					throw new DraftContractChanged();
+		} else if (!first.same) invalid();
 		const previous = await draftAssignments(tx, first.job_id);
 		if (
 			previous.length !== slots.length ||

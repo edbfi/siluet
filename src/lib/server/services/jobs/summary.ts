@@ -27,7 +27,7 @@ import type { TaskBilling } from "../../providers/image-job";
 import { contractSetSave } from "../queue/contract";
 import { type FileSlotSummary, jobMedia } from "./media";
 import { jobMessage } from "./message";
-import { linksExpireAt, saveExpired } from "./result-window";
+import { linksExpireAt, resultExpiresAt, saveExpired } from "./result-window";
 import { displayedBilling, storedBilling } from "./settlement";
 import { isActive, jobSummaryState } from "./state";
 
@@ -359,7 +359,7 @@ export function summarizeJob(
 			(job.batch_id && (job.slot !== 1 || job.attempt !== 1))
 				? null
 				: walletSummary(job),
-		expiresAt: job.expires_at,
+		expiresAt: resultExpiresAt(job),
 		canRefresh,
 		canLookup: lookupPending && readable,
 		progress: job.video_progress ?? null,

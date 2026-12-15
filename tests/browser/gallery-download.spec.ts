@@ -2,12 +2,12 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import sharp from "sharp";
-import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
 import { jobResponses } from "../fixtures/job-responses";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { referencePng } from "../fixtures/reference-image";
 import { startStudio } from "./built-studio";
+import { queueLegacySeedream } from "./legacy-seedream";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
@@ -44,21 +44,7 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		server = await startStudio(dir, "0", false, fixtures.env);
 		await claimWithPoyo(page, server);
 		const origin = server.origin.origin;
-		const input = {
-			draft: { ...createSeedreamDraft("poyo"), prompt: "A lantern on a quiet pier." },
-			count: 1,
-			retryLimit: 0,
-			acceptUnknown: false,
-		};
-		const post = (path: string, data: unknown) =>
-			ownerRequest(page).post(origin + path, { data, headers: { origin } });
-		const review = await (await post("/image/review", input)).json();
-		const queued = await post("/image/queue", {
-			...input,
-			token: review.token,
-			acceptUnknown: review.requiresConsent,
-		});
-		const { jobId } = (await queued.json()) as { jobId: string };
+		const jobId = await queueLegacySeedream(page, origin, "A lantern on a quiet pier.");
 		const short = jobId.slice(0, 8);
 		const name = `siluet-image-${short}.png`;
 		const media = () => fixtures.requests.filter((row) => row.path === "/media/image").length;

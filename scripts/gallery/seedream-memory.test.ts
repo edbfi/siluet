@@ -8,7 +8,6 @@ const ceiling = (bytes: number[]) => Math.ceil((Math.max(...bytes) * 1.5) / (32 
 
 for (const workload of ["ordinary", "guarded"] as const) {
 	const { readings, images } = figures[workload];
-	const limits = seedreamCeilingsMiB[workload];
 	test(`Seedream ${workload} ceilings use the highest exact bytes per column from #350`, () => {
 		expect(images.map((image) => image.size)).toEqual([
 			80 * MiB,
@@ -22,16 +21,23 @@ for (const workload of ["ordinary", "guarded"] as const) {
 		]);
 		for (const row of readings)
 			checkSeedreamMemory(workload, { platform: figures.platform, ...row });
-		expect(limits).toEqual({
+		expect(seedreamCeilingsMiB[workload]).toEqual({
 			server: ceiling(readings.map((row) => row.serverPeakBytes)),
 			offline: ceiling(readings.map((row) => row.offlinePeakBytes)),
 			browser: ceiling(readings.map((row) => row.browserRSS.peakBytes)),
 		});
 	});
+}
 
+for (const workload of ["ordinary", "guarded", "production"] as const) {
+	const baseline = workload === "production" ? "guarded" : workload;
+	const limits = seedreamCeilingsMiB[baseline];
 	const serverPeakBytes = limits.server * MiB;
 	const offlinePeakBytes = limits.offline * MiB;
-	const browserRSS = { ...readings[0].browserRSS, peakBytes: limits.browser * MiB };
+	const browserRSS = {
+		...figures[baseline].readings[0].browserRSS,
+		peakBytes: limits.browser * MiB,
+	};
 	for (const platform of ["linux", "darwin"]) {
 		const atLimit = {
 			platform,

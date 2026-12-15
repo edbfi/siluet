@@ -557,7 +557,11 @@ test("expiry shortened during DNS stops the layer before its request", async () 
 			await db.use((tx) => tx.run(sql`UPDATE image_job SET expires_at=${now} WHERE id=${id}`));
 	});
 	expect(calls).toEqual(["status"]);
-	expect(await imageJobStore(db).get(id)).toMatchObject({ save_due: null, save_attempt: null });
+	expect(await imageJobStore(db).get(id)).toMatchObject({
+		save_tries: 0,
+		save_due: null,
+		save_attempt: null,
+	});
 });
 
 test("a matching task still delivers the base within a shortened layer window", async () => {

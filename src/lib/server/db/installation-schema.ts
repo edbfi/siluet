@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { draftSchema } from "./draft-schema";
-import { galleryOriginalRemovalSchema, galleryOriginalSchema } from "./gallery-original";
+import { galleryOriginalRemovalSchema, galleryOriginalSchema } from "./gallery-original-schema";
 import { galleryLayerMemberSchema, galleryPositionedSchema } from "./gallery-positioned";
 import { galleryMissingRetrySchema, galleryStagingSchema } from "./gallery-staging";
 import type { StudioDatabase } from "./installation";

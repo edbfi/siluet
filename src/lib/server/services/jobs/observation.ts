@@ -129,8 +129,8 @@ export function statusUpdate(
 						(job.submission_recorded_at ?? job.created_at) + poyoResultWindowMs,
 					);
 				}
-				// A guarded Poyo set can reach its cutoff during this read without a provider timestamp.
-				const deadline = expiresAt ?? saveExpiresAt(job);
+				// Poyo can reach its retention cutoff during the read, even with a later stored expiry.
+				const deadline = saveExpiresAt({ ...job, expires_at: expiresAt });
 				const expired = deadline !== null && deadline <= now;
 				resultUrl = expired ? null : observation.resultUrl;
 				resultSet = expired ? undefined : observation.resultSet;

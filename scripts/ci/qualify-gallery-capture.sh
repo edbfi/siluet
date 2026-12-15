@@ -12,10 +12,12 @@ fi
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 export SILUET_CAPTURE_FIXTURE_BUILD="$scratch/fixture"
-mkdir "$SILUET_CAPTURE_FIXTURE_BUILD"
+export SILUET_ORDINARY_FIXTURE_BUILD="$scratch/ordinary"
+mkdir "$SILUET_CAPTURE_FIXTURE_BUILD" "$SILUET_ORDINARY_FIXTURE_BUILD"
 bun tests/browser/prepare-capture-fixture-build.ts "$SILUET_CAPTURE_FIXTURE_BUILD" "$tree"
+bun tests/browser/prepare-capture-fixture-build.ts "$SILUET_ORDINARY_FIXTURE_BUILD" "$tree" ordinary
 
-# Reuse one guarded build across the runner's installed browsers. Keep the three
+# Reuse the two offline builds across the runner's installed browsers. Keep the three
 # 512 MiB transfers and their restart/export measurements isolated from other tests.
 projects=()
 for browser in "$@"; do projects+=("--project=$browser"); done
@@ -30,4 +32,6 @@ journeys() {
 journeys capture tests/browser/gallery-{capture,set-capture,layer-capture}.spec.ts
 journeys ordinary tests/browser/gallery-seedream.spec.ts --grep 'on ordinary Save$'
 journeys guarded tests/browser/gallery-seedream.spec.ts --grep 'under guarded capture$'
+journeys production tests/browser/gallery-seedream.spec.ts --grep 'on production Save$'
+journeys twin tests/browser/gallery-seedream.spec.ts --grep 'identical legacy request$'
 bun scripts/ci/gallery-results.ts "$scratch" "$@"

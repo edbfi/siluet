@@ -84,12 +84,17 @@ async function exportSet(page: Page, origin: string, id: string, bodies: Buffer[
 	for (const [i, body] of bodies.entries()) {
 		const position = i + 1;
 		await page.goto(`${origin}/gallery/${id}?position=${position}`);
+		// Each full navigation remounts the shell. Activate the export by keyboard
+		// once the page is interactive, independent of preview layout changes.
+		await expect(
+			page.getByRole("button", { name: "Menu", exact: true, includeHidden: true }),
+		).toBeEnabled();
 		const exported = page.waitForResponse(
 			(r) =>
 				new URL(r.url()).pathname === `/gallery/${id}/export/${position}` &&
 				r.request().method() === "POST",
 		);
-		await page.getByRole("button", { name: "Export on this machine" }).click();
+		await page.getByRole("button", { name: "Export on this machine" }).press("Enter");
 		const result = await exported;
 		expect(result.status()).toBe(200);
 		const { path } = await result.json();

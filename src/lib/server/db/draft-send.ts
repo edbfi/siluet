@@ -1,7 +1,11 @@
 import { sql } from "drizzle-orm";
+import { authenticSeedreamClaim } from "../services/queue/contracts/seedream-claim";
+import { isProductionSeedream } from "../services/queue/review-signature";
 import { releaseDraftMember } from "./draft-batch";
 import { startDraftHandoff } from "./draft-copy";
+import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
+import { reviewSignerIn } from "./review-signature";
 
 /** Single jobs share the submit gate. Only a draft member needs a handoff marker.
  * A balance read may have opened its wallet earlier, before the final key and gate checks. */
@@ -11,7 +15,14 @@ export async function reserveDraftSend(tx: InstallationTransaction, job: string,
 			AND c.ciphertext IS NOT NULL) AS current FROM draft_member m JOIN image_job j ON j.id=m.job_id
 		WHERE m.job_id=${job}`);
 	if (!member) return true;
-	return !!member.current && startDraftHandoff(tx, member.owner, job, now);
+	if (!member.current) {
+		// D9 authorizes a single send on the key accepted at claim. The submit
+		// gate also verifies that exact key and wire request in this transaction.
+		if (!isProductionSeedream(job)) return false;
+		const row = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${job}`);
+		if (!row || !(await authenticSeedreamClaim(row, () => reviewSignerIn(tx)))) return false;
+	}
+	return startDraftHandoff(tx, member.owner, job, now);
 }
 
 /** After the runner returns, throws, or is abandoned on restart, never resend. The gate
