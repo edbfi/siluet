@@ -53,7 +53,7 @@ export function prepareImageComposer({
 				"sizing",
 				"groundingChoices",
 				"setSizes",
-				"fixedSize",
+				"singleSizes",
 				"defaults",
 				"tiers",
 				"pixelLimit",

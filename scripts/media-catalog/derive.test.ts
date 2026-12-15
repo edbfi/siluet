@@ -527,6 +527,37 @@ test("derivation reproduces the committed rows byte for byte, canonical and unde
 });
 
 const documented = ledger.providers.poyo.rows.filter((row) => row.contract === "documented");
+test.each(["wan-2.7-image", "wan-2.7-image-pro"])(
+	"%s sizes bind routing, presets, default and custom branch to the exact manual",
+	(model) => {
+		const url = `https://docs.poyo.ai/api-manual/image-series/${model.replace("2.7", "2-7")}.md`;
+		const page = pinned.pages?.[url];
+		const row = documented.find((candidate) => candidate.ids.includes(model));
+		const entry = catalogSource.entries.find(
+			(candidate) => candidate.model_id === model,
+		) as unknown as CatalogEntry;
+		const text = page?.constraints?.[model]?.size;
+		if (!page || !row || !entry || !text) throw new Error(model);
+		for (const source of ["catalog", "rest"] as const) {
+			const changed = rows.map((row) =>
+				row.model === model ? { ...row, [source]: "drift" } : row,
+			);
+			expect(staleBindings(changed)).toContain(`${model} size (${source} rule)`);
+		}
+		for (const change of [
+			{ sha256: "drift" },
+			...["is omitted", "is provided", "512x512", "Default value", "as an object"].map(
+				(fragment) => ({ constraints: { [model]: { size: text.replace(fragment, "changed") } } }),
+			),
+		]) {
+			const pages = { ...pinned.pages, [url]: { ...page, ...change } };
+			expect(() => deriveRow(row, model, entry, { ...pinned, pages })).toThrow(
+				"quotes page text its pinned review lacks",
+			);
+		}
+	},
+);
+
 test.each(["flux-dev", "flux-schnell"])(
 	"%s sizes require the pinned manual and its exact statements",
 	(model) => {
@@ -811,7 +842,7 @@ test("derived rows record constructs, contradictions and unknowns, and nothing q
 		api: { minimum: 1, maximum: 6 },
 	});
 	expect(option("flux-3-klein", "size")?.kind).toBe("rule");
-	expect(option("wan-2.7-image", "size")?.gap).toEqual({ state: "pending", reason: "uses oneOf" });
+	expect(option("wan-2.7-image", "size")?.kind).toBe("rule");
 	// G6's rules type mai-image-2.7's patterned size and minimax-h3-image's prose size.
 	expect(option("mai-image-2.7", "size")?.kind).toBe("rule");
 	expect(option("minimax-h3-image", "size")?.kind).toBe("rule");

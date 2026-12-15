@@ -7,7 +7,15 @@ const pages = committedBaseline().pages;
 const h3 = "https://docs.poyo.ai/api-manual/video-series/h3-max.md";
 const flux = "https://docs.poyo.ai/api-manual/image-series/flux-3-klein.md";
 const retirement = "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md";
-const models = ["h3-max", "h3-max-turbo", "flux-3-klein", "flux-3-klein-edit", "seedance-1.5-pro"];
+const models = [
+	"h3-max",
+	"h3-max-turbo",
+	"flux-3-klein",
+	"flux-3-klein-edit",
+	"seedance-1.5-pro",
+	"wan-2.7-image",
+	"wan-2.7-image-pro",
+];
 
 test("the server Review pins derive from the exact OpenAPI model IDs and watched manuals", () => {
 	expect(readFileSync(reviewManualsPath, "utf8")).toBe(renderReviewManuals());
@@ -16,6 +24,8 @@ test("the server Review pins derive from the exact OpenAPI model IDs and watched
 		"h3-max-turbo": "725226b2f29c0e567028c4ddf3d5c60500d98cc5650938bfa29fd5c87e6775df",
 		"flux-3-klein": "687add0f05de4fb6415b92dc477a7c9c2ec9b9674693648935609e9cfa0b14be",
 		"flux-3-klein-edit": "687add0f05de4fb6415b92dc477a7c9c2ec9b9674693648935609e9cfa0b14be",
+		"wan-2.7-image": "aa6e227dd3d2908ba12d5e546ab88d70c6c446ddaed77ef2576cf06d019a8b6f",
+		"wan-2.7-image-pro": "3b617373a06ad8859f87cb5952594323fa3bc16b4ada93bd7aac28affebd9a96",
 	});
 });
 

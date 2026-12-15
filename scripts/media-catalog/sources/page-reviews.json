@@ -216,6 +216,28 @@
 			}
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/wan-2-7-image.md",
+			"sha256": "aa6e227dd3d2908ba12d5e546ab88d70c6c446ddaed77ef2576cf06d019a8b6f",
+			"accessed": "2026-12-15",
+			"silent": {},
+			"constraints": {
+				"wan-2.7-image": {
+					"size": "* If `input.image_urls` is omitted, the request is handled as text-to-image\n* If `input.image_urls` is provided, the request is handled as edit mode automatically\n`input.size` supports these preset values:\n\n* `512x512`\n* `1024x1024`\n* `768x1024`\n* `1024x768`\n* `576x1024`\n* `1024x576`\n\nDefault value: `1024x1024`\n\n### Custom Size\n\nFor custom image sizes, you can pass `width` and `height` as an object:"
+				}
+			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/wan-2-7-image-pro.md",
+			"sha256": "3b617373a06ad8859f87cb5952594323fa3bc16b4ada93bd7aac28affebd9a96",
+			"accessed": "2026-12-15",
+			"silent": {},
+			"constraints": {
+				"wan-2.7-image-pro": {
+					"size": "* If `input.image_urls` is omitted, the request is handled as text-to-image\n* If `input.image_urls` is provided, the request is handled as edit mode automatically\n`input.size` supports these preset values:\n\n* `512x512`\n* `1024x1024`\n* `768x1024`\n* `1024x768`\n* `576x1024`\n* `1024x576`\n\nDefault value: `1024x1024`\n\n### Custom Size\n\nFor custom image sizes, you can pass `width` and `height` as an object:"
+				}
+			}
+		},
+		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3-max.md",
 			"sha256": "c9d40619ee14b58c4a2aefb3bc70f2f497718ff2d691d51153ef9dda784ce150",
 			"accessed": "2026-12-11",

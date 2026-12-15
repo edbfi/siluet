@@ -1,7 +1,12 @@
 import { isKlingSet } from "../gallery/kling-image-set";
 import { statedMiB } from "../gallery/limits";
 import { canonicalSize } from "../media-catalog/custom-size";
-import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
+import {
+	type ImageCountRule,
+	imageCountFor,
+	imagesField,
+	isWanImage,
+} from "../media-catalog/image-counts";
 import type { ReadQueueRow } from "../media-catalog/queue-row";
 
 type Row = Pick<ReadQueueRow, "key" | "fields" | "price">;
@@ -55,11 +60,6 @@ function poyoSize(model: string, options: Options) {
 		case "ideogram-v4.5-edit":
 			if (size === "auto") return "the source image's size, which Poyo.ai keeps at auto";
 			return;
-		// Both Wan OpenAPI inputs explicitly route image_urls to edit mode and default size to
-		// 1024x1024 on that shared input (wan-image-sets.fixture.ts and derived-review.test.ts).
-		case "wan-2.7-image":
-		case "wan-2.7-image-pro":
-			return "1024 × 1024, the default Poyo.ai documents when no size is sent";
 	}
 }
 
@@ -102,19 +102,20 @@ function preset(row: Row, options: Options) {
 	}
 }
 
+const resolutionOf = (options: Options) => options.resolution ?? options["metadata.resolution"];
+
 function selectedSize(row: Row, options: Options) {
+	const toapis = row.key.provider === "toapis";
 	// H3 uses aspect_ratio even with size=auto. GPT sends size and a lowercase tier.
 	const size = options.aspect_ratio ?? options.size;
-	const resolution = options.resolution ?? options["metadata.resolution"];
+	const resolution = resolutionOf(options);
 	const tier = typeof resolution === "string" ? resolution.toUpperCase() : undefined;
 	if (typeof size !== "string" && !tier)
-		return `${row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai"} chooses the size of each image.`;
+		return `${toapis ? "ToAPIs" : "Poyo.ai"} chooses the size of each image.`;
 	if (typeof size !== "string" || /^\dK$/.test(size))
 		return `Each image uses the ${size ?? tier} tier.`;
 	const automatic =
-		row.key.provider === "toapis" && options.aspect_ratio === undefined
-			? "automatic sizing"
-			: "an automatic ratio";
+		toapis && options.aspect_ratio === undefined ? "automatic sizing" : "an automatic ratio";
 	const shape = size === "auto" ? automatic : size;
 	return `Each image uses ${shape}${tier ? ` at the ${tier} tier` : ""}.`;
 }
@@ -176,13 +177,13 @@ function countGuidance(row: Row, max: number, originalMiB?: number) {
 
 type SetGuidance = Partial<ReturnType<typeof countGuidance>> & {
 	readonly setSizes?: Readonly<Record<string, string>>;
-	readonly fixedSize?: string;
+	readonly singleSizes?: Readonly<Record<string, string>>;
 	readonly sizing?: "kling" | "klein";
 };
 
 /** Omitted size and a partially typed empty size must not share a preset. */
-function sizeKey(options: Options) {
-	return JSON.stringify([options.resolution ?? options["metadata.resolution"], options.size]);
+export function sizeKey(options: Options) {
+	return JSON.stringify([resolutionOf(options), options.size]);
 }
 
 /**
@@ -199,12 +200,19 @@ export function setGuidance(row: Row, originalMiB?: number): SetGuidance {
 		if (row.key.model === "flux-3-klein" || row.key.model === "flux-3-klein-edit")
 			return { ...counts, sizing: "klein" };
 	}
-	const setSizes: Record<string, string> = {};
 	const sizes = row.fields.find(({ wire }) => wire === "size")?.values;
-	if (!sizes) {
-		const fixedSize = preset(row, {});
-		return { ...counts, ...(fixedSize && { fixedSize }) };
+	if (!sizes) return counts;
+	// Sets already render canonical pixel sizes. Singles state the chosen preset before Gallery's limit.
+	if (isWanImage(row.key)) {
+		const singleSizes: Record<string, string> = {};
+		for (const size of sizes) {
+			const pixels = canonicalSize(size);
+			if (!pixels) throw new Error("Missing Wan preset dimensions.");
+			singleSizes[sizeKey({ size })] = `Selected size: ${pixels.width} × ${pixels.height}. `;
+		}
+		return { ...counts, singleSizes };
 	}
+	const setSizes: Record<string, string> = {};
 	const tier = row.fields.find(
 		({ wire }) => wire === "resolution" || wire === "metadata.resolution",
 	);
@@ -245,7 +253,7 @@ function sizeLine(row: Row, options: Options, references: number, guidance: SetG
 		: guidance.sizing === "klein" && kleinSize(options);
 	if (pixels) return `Expected size of each image: ${pixels}.`;
 	if (guidance.sizing === "kling") return klingSize(options, references);
-	return guidance.fixedSize ?? guidance.setSizes?.[sizeKey(options)] ?? selectedSize(row, options);
+	return guidance.setSizes?.[sizeKey(options)] ?? selectedSize(row, options);
 }
 
 /** Review names no set outside the field's range or above the shared reference and output cap. */

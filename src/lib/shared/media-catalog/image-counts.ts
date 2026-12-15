@@ -46,6 +46,13 @@ const text = "text-to-image";
 const edit = "reference-image-edit";
 type Operation = typeof text | typeof edit | "sequential-image-set";
 
+/** Wan 2.7 shares the same size presets across both S7 modes. */
+export const isWanImage = (key: QueueKey) =>
+	key.provider === "poyo" &&
+	key.route === route &&
+	(key.model === "wan-2.7-image" || key.model === "wan-2.7-image-pro") &&
+	(key.operation === text || key.operation === edit);
+
 // Each provider uses one route for these operations.
 const poyo = (
 	model: string,

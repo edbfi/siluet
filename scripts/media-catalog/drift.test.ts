@@ -651,6 +651,16 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "26469f91178257db381b0172d46d15526cd26ca04a310bc26ce54b0328a90af5",
 			note: "one output: nano-banana text-to-image silent, nano-banana-edit reference-image-edit silent",
 		},
+		{
+			url: `${image}/wan-2-7-image.md`,
+			sha256: "aa6e227dd3d2908ba12d5e546ab88d70c6c446ddaed77ef2576cf06d019a8b6f",
+			note: "rule constraints: wan-2.7-image size",
+		},
+		{
+			url: `${image}/wan-2-7-image-pro.md`,
+			sha256: "3b617373a06ad8859f87cb5952594323fa3bc16b4ada93bd7aac28affebd9a96",
+			note: "rule constraints: wan-2.7-image-pro size",
+		},
 		// G8b: Seedance 2's docs page, whose Seedance 2 Fast reference example binds its ratio.
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.md",

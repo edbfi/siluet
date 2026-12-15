@@ -15,6 +15,7 @@ import {
 } from "../../../shared/image-studio/recraft-colors";
 import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
+import { isWanImage } from "../../../shared/media-catalog/image-counts";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
 	ContractedImageRow,
@@ -281,6 +282,13 @@ export function validDerivedBody(
 	if (key.provider === "poyo") {
 		if (request.url !== poyoImageUrl || "top" in schemas) return false;
 		const { input } = request.body;
+		// Both Wan inputs make size optional and route by image_urls. New requests
+		// always send the reviewed preset and must stay in the reviewed mode.
+		if (isWanImage(key)) {
+			if (!schemas.rest || !Object.hasOwn(input, "size")) return false;
+			if (Object.hasOwn(input, "image_urls") !== (key.operation === "reference-image-edit"))
+				return false;
+		}
 		if (key.operation === translator.operation) {
 			const urls = input?.image_urls;
 			if (

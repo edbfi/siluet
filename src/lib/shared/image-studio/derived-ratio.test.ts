@@ -212,3 +212,17 @@ test("the Kling series matches a local reference 1 as the Kling edit does, and k
 	);
 	expect(linkLineFor(series, { resolution: "8K", size: "1:1", n: 2 }, link)).toBe("");
 });
+
+test.each(["wan-2.7-image", "wan-2.7-image-pro"])(
+	"%s matches a local first reference even at a smaller area",
+	(model) => {
+		const row = edit(model);
+		expect(match(model, 1, 1)).toBe("1024x1024");
+		expect(match(model, 3, 4)).toBe("768x1024");
+		expect(match(model, 4, 3)).toBe("1024x768");
+		expect(match(model, 9, 16)).toBe("576x1024");
+		expect(match(model, 16, 9)).toBe("1024x576");
+		expect(ratioFor(row, start(row), null)).toBeNull();
+		expect(linkLineFor(row, start(row), { kind: "link" })).toContain("Siluet does not open links");
+	},
+);

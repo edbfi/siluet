@@ -51,6 +51,28 @@ const rows = deriveRows();
 const byJson = (a: unknown, b: unknown) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
 const verifiedOptions = optionsOf(rows);
 const result = coverage({ rows });
+test.each(["wan-2.7-image", "wan-2.7-image-pro"])(
+	"%s covers both preset enums and holds only the custom ranges under C",
+	(model) => {
+		for (const operation of ["text-to-image", "reference-image-edit"]) {
+			const items = result.items.filter(
+				(item) => item.provider === "poyo" && item.model === model && item.operation === operation,
+			);
+			expect(items.find((item) => !item.option)?.state).toBe("contract-covered");
+			expect(items.filter((item) => item.option === "size")).toMatchObject([
+				{ values: "custom sizes", state: "unknown", question: 11 },
+				{
+					values: '"512x512", "1024x1024", "768x1024", "1024x768", "576x1024", "1024x576"',
+					state: "contract-covered",
+				},
+			]);
+			expect(
+				result.tag.filter((item) => item.key?.model === model && item.key.operation === operation),
+			).toMatchObject([{ kind: "C", reason: "custom sizes: no documented range" }]);
+		}
+	},
+);
+
 test.each(["flux-dev", "flux-schnell"])(
 	"%s covers the text enum and keeps only its custom range open",
 	(model) => {
@@ -838,7 +860,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // G5 covers source and target languages.
 			18 + // Kling 4.0 includes held automatic framing and HDR combinations.
 			24 + // HappyWan holds adaptive across three tiers on eight Poyo.ai keys.
-			2, // FLUX.1 custom size ranges.
+			2 + // FLUX.1 custom size ranges.
+			4, // Wan 2.7 Image and Pro custom size ranges.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -979,7 +1002,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			68 + // Eight Poyo.ai HappyWan operations and their pending options.
 			11 - // Kling 4.0 adds 15 pending options and clears four pending keys.
 			8 - // Veo Official pairs and references.
-			3, // FLUX.1 text presets covered and ignored edit size excluded.
+			3 - // FLUX.1 text presets covered and ignored edit size excluded.
+			4, // Wan 2.7 presets covered on text and edit.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1947,6 +1971,11 @@ test("a covered option states an offered undocumented 4K tier under question 11 
 	const ratios = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"];
 	const listed = ["2K", "4K", ...ratios];
 	const quoted = (values: string[]) => values.map((value) => JSON.stringify(value)).join(", ");
+	const wan = ["512x512", "1024x1024", "768x1024", "1024x768", "576x1024", "1024x576"];
+	expect(items("wan-2.7-image", wan.slice(1))).toEqual([
+		["custom sizes", "unknown", "custom sizes: no documented range", 11, undefined],
+		[quoted(wan), "pending", 'composer omits "512x512"', undefined, undefined],
+	]);
 	const undocumented = "4K: output size not documented; Review states Gallery's limit";
 	expect(items("seedream-4.5", listed)).toEqual([
 		['"4K"', "unknown", undocumented, 11, undefined],
@@ -2785,14 +2814,17 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 		(item) => item.model === "mai-image-2.7" && item.operation === "text-to-image" && !item.option,
 	);
 	expect(key).toMatchObject({ state: "verified", reason: "shipped operation" });
-	// Seedream and FLUX.1 leave their custom ranges unknown under question 11.
+	// Seedream, FLUX.1 and Wan 2.7 leave their custom ranges unknown under question 11.
 	const custom = result.items.filter(
 		(item) => item.provider === "poyo" && item.option === "size" && item.values === "custom sizes",
 	);
 	expect(
 		custom.every(
 			(item) =>
-				(item.model.startsWith("seedream-") || ["flux-dev", "flux-schnell"].includes(item.model)) &&
+				(item.model.startsWith("seedream-") ||
+					["flux-dev", "flux-schnell", "wan-2.7-image", "wan-2.7-image-pro"].includes(
+						item.model,
+					)) &&
 				item.question === 11,
 		),
 	).toBe(true);
@@ -2893,9 +2925,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1479,
+		pending: 1475,
 		envelope: 235,
-		withoutPath: 742,
+		withoutPath: 746,
 		total: 2456,
 	});
 	// Of 749 keys, 332 can queue, 20 are provider-unsupported and 44 are listed gaps.
@@ -3000,8 +3032,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Poyo.ai Kling 4.0 moves four keys from A to D. Only reference mode also adds C.
 	// Veo Official pairs move from A to C and D. References move from A to D.
 	// FLUX.1 Dev and Schnell each leave a custom size range open on text (C +2).
-	expect(result.tagBlocking).toBe(616);
-	expect(result.blocking).toEqual({ A: 353, B: 9, "B-local": 0, C: 124, D: 130, E: 0 });
+	// Wan 2.7 leaves no queueable image oneOf and four custom ranges (B −1, C +4).
+	expect(result.tagBlocking).toBe(619);
+	expect(result.blocking).toEqual({ A: 353, B: 8, "B-local": 0, C: 128, D: 130, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3092,8 +3125,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 235,
-		pending: 1484,
-		withoutPath: 742,
+		pending: 1480,
+		withoutPath: 746,
 		total: 2461,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -3892,7 +3925,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		).toEqual(
 			[
 				"Poyo.ai image: elements",
-				"Poyo.ai image: oneOf",
 				"Poyo.ai video: elements",
 				"Poyo.ai video: frames beside references",
 				// Seedance 2.5's reference mode documents up to 30 images (2026-12-10).
@@ -4454,7 +4486,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3500 (Poyo.ai 2257, ToAPIs 1243); verified 244, contract-covered 1197, pending 1392, unsupported 0, unknown 667.",
+		"3504 (Poyo.ai 2261, ToAPIs 1243); verified 244, contract-covered 1201, pending 1388, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

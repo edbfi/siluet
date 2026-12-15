@@ -30,7 +30,17 @@ test("wan-2.7-image edits with a URL and a local PNG in order: one upload, one P
 			const attached = await markedFile("png");
 			await file.setInputFiles(attached);
 			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
+			const size = page.getByLabel("Size", { exact: true });
+			await expect(size).toHaveValue("1024x1024");
+			await expect(page.getByText(/Siluet does not open links, so it cannot match/)).toBeVisible();
+			const swap = page.getByRole("button", { name: "Move up reference image 2" });
+			await swap.press("Enter");
+			await expect(size).toHaveValue("1024x768");
+			await size.selectOption("512x512");
+			await swap.press("Enter");
+			await expect(size).toHaveValue("512x512");
 			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+			await expect(review).toContainText("Selected size: 512 × 512.");
 			const disclosure = review.getByRole("list", { name: "Provider disclosure" });
 			await expect(disclosure).toContainText(d4Disclosure("poyo"));
 			await expect(disclosure).toContainText("then submits one potentially billable edit");
@@ -61,6 +71,7 @@ test("wan-2.7-image edits with a URL and a local PNG in order: one upload, one P
 				model: "wan-2.7-image",
 				input: {
 					image_urls: [signedReference, fixtures.hostedFor(1)],
+					size: "512x512",
 					n: 1,
 					enable_safety_checker: false,
 				},

@@ -489,7 +489,7 @@ test("Kling O Images above 1 names each ratio at its tier without pixels, the st
 		);
 });
 
-test("Wan 2.7 Images above 1 state the default size every request takes, the standard bound and no refund (S7)", () => {
+test("Wan 2.7 single images and sets state the selected size, the standard bound and no refund (S7)", () => {
 	const route = "POST /api/generate/submit";
 	const of = (model: string, operation: "text-to-image" | "reference-image-edit") =>
 		queueRowFor({ provider: "poyo", model, route, operation }) as ImageQueueRow;
@@ -504,14 +504,18 @@ test("Wan 2.7 Images above 1 state the default size every request takes, the sta
 		expect(schema.properties).toMatchObject({ size: { default: "1024x1024" } });
 		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
 			const row = of(model, operation);
-			// The composer offers no size: every request takes `wan-2-7-image.md:47`'s default.
-			expect(row.fields.map(({ wire }) => wire)).toEqual(["seed", "n"]);
-			expect(derivedWording(row, { n: 1 }).images).toBeUndefined();
-			expect(derivedWording(row, { n: 5 }).images).toBeUndefined();
-			const wording = derivedWording(row, { n: 4 }, operation === "text-to-image" ? 0 : 4);
+			const single = derivedWording(row, { n: 1, size: "1024x1024" });
+			expect(single.images).toBeUndefined();
+			expect(single.gallery).toContain("Selected size: 1024 × 1024.");
+			expect(derivedWording(row, { n: 5, size: "512x512" }).images).toBeUndefined();
+			const wording = derivedWording(
+				row,
+				{ n: 4, size: "768x1024" },
+				operation === "text-to-image" ? 0 : 4,
+			);
 			expect(wording.images).toEqual([
 				"4 independent images, in delivery order. Gallery saves them as one set by position.",
-				"Expected size of each image: 1024 × 1024, the default Poyo.ai documents when no size is sent.",
+				"Expected size of each image: 768 × 1024.",
 				"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 				"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 			]);
