@@ -20,6 +20,10 @@ import {
 } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
 import {
+	viduFrameCandidates,
+	viduFrameEvidenceProblem,
+} from "#lib/server/providers/toapis/video/vidu-frames.ts";
+import {
 	localFlashMp4Qualified,
 	localMiniMp4Qualified,
 	localMp4AudioQualified,
@@ -170,6 +174,7 @@ export function prepareVideoComposer(
 		...sourceHolds([happyHorseCandidate], happyHorseEvidenceProblem),
 		...sourceHolds(h3FrameCandidates, h3FrameEvidenceProblem),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
+		...sourceHolds(viduFrameCandidates, viduFrameEvidenceProblem),
 	];
 	for (const [rows, problem] of [
 		[museCandidates, museEvidenceProblem],
@@ -222,6 +227,8 @@ export function prepareVideoComposer(
 			followingNote: "ToAPIs automatically follows the input shape.",
 			h3Link:
 				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF. Siluet never opens the link.",
+			viduLink:
+				"Public HTTPS link to a still image, up to 2,048 UTF-8 bytes. Siluet never opens it.",
 			magiLink:
 				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs lists JPEG, PNG and WebP. Siluet never opens the link.",
 			miniNote:

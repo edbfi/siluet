@@ -14,6 +14,7 @@ import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
+import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, accessLine } from "../../../shared/providers/inventory";
@@ -158,7 +159,10 @@ export async function createDerivedVideoQueue(
 			// so does a container note bound to a stale record or digest (rule 3).
 			evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem,
 			isMuseKey(row.key) ? museEvidenceProblem(row) : null,
-			isHappyHorseReference(row.key) || isH3Frame(row.key) || isLegacyKlingFrame(row.key)
+			isHappyHorseReference(row.key) ||
+			isH3Frame(row.key) ||
+			isLegacyKlingFrame(row.key) ||
+			isViduFrame(row.key)
 				? null
 				: containerNoteProblem(row),
 			hailuoEvidenceProblem(row),
@@ -315,6 +319,7 @@ export async function createDerivedVideoQueue(
 						isMagiKey(live.key) ||
 						isH3Frame(live.key) ||
 						isLegacyKlingFrame(live.key) ||
+						isViduFrame(live.key) ||
 						isHappyHorseReference(live.key)) &&
 					resolveQueueVideo(live, rows)?.row.contract !== row.contract
 				)

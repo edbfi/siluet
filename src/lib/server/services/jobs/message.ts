@@ -9,6 +9,7 @@ import {
 } from "../../../shared/image-studio/references";
 import { isLegacyKlingFrameJob } from "../../../shared/media-catalog/legacy-kling-frames";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
+import { isViduFrameJob } from "../../../shared/media-catalog/vidu-frames";
 import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
 import { hasModelHandoff, type ImageJob, type StatusNote } from "../../db/image-job-store";
 import type { Rejection } from "../../providers/image-job";
@@ -153,7 +154,7 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 	if (job.provider === "poyo" && kind === "frame") return poyoFrameRejection(job);
 	if (job.provider === "toapis" && job.model === "magi-2" && kind === "frame")
 		return "ToAPIs refused a frame before creating a task. Check that each link is public and points to a readable JPEG, PNG or WebP image without requiring credentials.";
-	if (toapisWanFrame(job) || isLegacyKlingFrameJob(job))
+	if (toapisWanFrame(job) || isLegacyKlingFrameJob(job) || isViduFrameJob(job))
 		return "ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.";
 	if (
 		job.provider === "toapis" &&

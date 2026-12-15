@@ -115,6 +115,12 @@
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-vidu-frames": {
+			"addedSinceBaseline": true,
+			"review": "public HTTPS frames by role and host, tier and requested ratio with uncertain framing, audio and optional seed, filtering uncertainty, inferred count and MP4, unknown price and Gallery limits",
+			"queue": "one signed submission with ordered image_urls at 540p or 720p, disable_nsfw false and unknown-total consent, no resubmission or business ID, reads only by acknowledged task ID",
+			"optionCoverage": "partial"
+		},
 		"toapis-kling-frames": {
 			"addedSinceBaseline": true,
 			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, 720p std mode and optional Sound billing, undocumented filtering controls, inferred count and MP4, unknown charge and Gallery limits",
@@ -4639,14 +4645,28 @@
 					]
 				},
 				{
-					"ids": ["viduq3-pro", "viduq3-turbo"],
+					"ids": ["viduq3-pro"],
+					"support": {
+						"first-frame-to-video": "toapis-vidu-frames",
+						"first-and-last-frame-to-video": "toapis-vidu-frames"
+					},
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
 					"contract": "documented",
 					"sources": ["viduq3"],
 					"d4": "open-absent",
-					"variant": "Pro quality/audio/storyboard vs Turbo speed/scene switching; zero, one or two images, 540p/720p/1080p, 1–16s."
+					"variant": "Pro quality, audio and storyboard generation, zero, one or two images, 540p/720p/1080p, 1–16s."
+				},
+				{
+					"ids": ["viduq3-turbo"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
+					"contract": "documented",
+					"sources": ["viduq3"],
+					"d4": "open-absent",
+					"variant": "Turbo speed and scene switching, zero, one or two images, 540p/720p/1080p, 1–16s."
 				},
 				{
 					"ids": ["viduq3-pro-fast"],

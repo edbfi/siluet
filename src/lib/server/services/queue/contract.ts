@@ -37,6 +37,7 @@ import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalo
 import { toapisImageLinks } from "../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
+import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import {
 	h3ReferenceLimit,
 	isH3LocalReference,
@@ -303,7 +304,9 @@ export function contractRecovery(contract: string | null) {
 				strictMp4: "primary" as const,
 			}),
 			...(isH3Frame(stored.operationKey) && { strictMp4: "retry-missing-primary" as const }),
-			...(isLegacyKlingFrame(stored.operationKey) && { strictMp4: "kling-frame" as const }),
+			...((isLegacyKlingFrame(stored.operationKey) || isViduFrame(stored.operationKey)) && {
+				strictMp4: "strict-frame" as const,
+			}),
 			...((isMuseKey(stored.operationKey) ||
 				isMagiKey(stored.operationKey) ||
 				isHappyHorseReference(stored.operationKey)) && {

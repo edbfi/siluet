@@ -11,6 +11,7 @@ import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/revie
 import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
 import { isHailuoModel } from "#lib/shared/media-catalog/hailuo.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
+import { isViduFrameJob } from "#lib/shared/media-catalog/vidu-frames.ts";
 import { toapisPriceScope } from "#lib/shared/pricing/toapis-estimate.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { toapisWanFrame } from "#lib/shared/video-studio/wan-frames.ts";
@@ -144,6 +145,7 @@ function billing(job: Job, provider: string) {
 	const fallback =
 		job.provider === "toapis" &&
 		!toapisWanFrame(job) &&
+		!isViduFrameJob(job) &&
 		!(job.operation === "text-to-video" && isHailuoModel(job.model));
 	const rows: { label: string; value: string; notes?: string[] }[] = [];
 	const notes = [];

@@ -286,6 +286,7 @@ test.each(providers)(
 										"seedance-2-ext",
 										"happyhorse-1.1",
 										"kling-v3",
+										"viduq3-pro",
 										"wan2.6",
 										"MiniMax-Hailuo-02",
 										"qwen-image-3.0",
@@ -339,12 +340,12 @@ test.each(providers)(
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
 			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
 			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
-			// HappyHorse adds ToAPIs image references. MiniMax-H3 and Kling v3 verify both frame modes.
+			// HappyHorse adds ToAPIs image references. MiniMax-H3, Kling v3 and Vidu Q3 Pro verify both frame modes.
 			// G6 verifies Recraft Standard colors.
-			review: provider === "poyo" ? 19 : 34,
-			queue: provider === "poyo" ? 19 : 34,
-			partialOptions: provider === "poyo" ? 19 : 34,
-			addedSinceBaseline: provider === "poyo" ? 17 : 32,
+			review: provider === "poyo" ? 19 : 36,
+			queue: provider === "poyo" ? 19 : 36,
+			partialOptions: provider === "poyo" ? 19 : 36,
+			addedSinceBaseline: provider === "poyo" ? 17 : 34,
 		});
 	},
 );

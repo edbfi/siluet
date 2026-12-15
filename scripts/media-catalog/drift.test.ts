@@ -14,6 +14,7 @@ import {
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { klingFrameCandidates } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { h3FrameCandidates } from "../../src/lib/server/providers/toapis/video/minimax-h3";
+import { viduFrameCandidates } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
@@ -378,12 +379,20 @@ test("a changed REST page, ToAPIs descriptor page, model list, public catalog or
 	}
 });
 
-test("drift watches the H3 and legacy Kling frame guides at the signed digests", () => {
+test("drift watches the H3, legacy Kling and Vidu Q3 frame guides at the signed digests", () => {
 	const pages = committedBaseline().pages;
-	for (const row of [h3FrameCandidates[0], ...klingFrameCandidates]) {
-		const id = row.key.model === "kling-v2-6" ? "kling-2-6" : row.key.model.toLowerCase();
+	for (const row of [h3FrameCandidates[0], ...klingFrameCandidates, ...viduFrameCandidates]) {
+		const id =
+			"framingNote" in row
+				? "viduq3"
+				: row.key.model === "kling-v2-6"
+					? "kling-2-6"
+					: row.key.model.toLowerCase();
 		for (const [path, pin] of [
-			[`videos/${id}/generation.md`, row.followingNote.page],
+			[
+				`videos/${id}/generation.md`,
+				"framingNote" in row ? row.framingNote.page : row.followingNote.page,
+			],
 			["tasks/video-status.md", row.countNote.statusGuide],
 			["errors.md", row.errors],
 			["models.md", row.catalog],

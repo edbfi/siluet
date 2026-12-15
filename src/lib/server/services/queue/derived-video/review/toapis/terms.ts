@@ -8,6 +8,7 @@ import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
+import { isViduFrame } from "../../../../../../shared/media-catalog/vidu-frames";
 import { isMiniTextVideo } from "../../../../../../shared/video-studio/derived-video";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { seedanceReferenceKind } from "../../../../../../shared/video-studio/seedance-references";
@@ -26,6 +27,7 @@ import {
 	miniReferenceWording,
 	miniTextScalarWording,
 } from "./seedance-mini";
+import { viduFrameWording } from "./vidu";
 
 export function toapisWording(
 	row: VideoQueueRow,
@@ -34,6 +36,7 @@ export function toapisWording(
 ): DerivedVideoWording {
 	if (isH3Frame(row.key)) return h3FrameWording(row, input);
 	if (isLegacyKlingFrame(row.key)) return klingFrameWording(row, input);
+	if (isViduFrame(row.key)) return viduFrameWording(row, input);
 	if (isHappyHorseReference(row.key)) return happyHorseReferenceWording(row, input);
 	if (isHappyWanKey(row.key)) return happyWanWording(row, input);
 	if (isMagiKey(row.key)) return magiWording(row, input);

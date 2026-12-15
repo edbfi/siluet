@@ -24,6 +24,7 @@ import {
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import { miniTextKey } from "../media-catalog/toapis-mini";
+import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
@@ -353,15 +354,17 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		model: row.key.model,
 		...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
 		...(typeof negative === "string" && { metadata: { negative_prompt: negative } }),
-		...(isMagiKey(row.key) && frames
-			? { image_urls: [frames[0]], ...(frames.length === 2 && { last_frame_url: frames[1] }) }
-			: row.frames &&
-				frames && {
-					image_with_roles: row.frames.map(({ role }, i) => ({
-						role: toapisFrameRole[role],
-						url: frames[i],
-					})),
-				}),
+		...(isViduFrame(row.key) && frames
+			? { image_urls: frames }
+			: isMagiKey(row.key) && frames
+				? { image_urls: [frames[0]], ...(frames.length === 2 && { last_frame_url: frames[1] }) }
+				: row.frames &&
+					frames && {
+						image_with_roles: row.frames.map(({ role }, i) => ({
+							role: toapisFrameRole[role],
+							url: frames[i],
+						})),
+					}),
 		...(isMuseKey(row.key) && row.references && { image_urls: references }),
 		...(isHappyHorseReference(row.key) && row.references && { reference_images: references }),
 		...(kind === "image" && {

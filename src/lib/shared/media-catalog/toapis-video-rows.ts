@@ -1,4 +1,4 @@
-import type { OfferedCells } from "../video-studio/cells";
+import { type OfferedCells, rectangular } from "../video-studio/cells";
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
 import { hailuoTextRows } from "./hailuo";
@@ -11,6 +11,7 @@ import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
 import { toapisImageLinks } from "./toapis-image-links";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
+import { viduModels } from "./vidu-frames";
 
 const miniFields = [
 	{ wire: "duration", kind: "integer", min: 4, max: 15, preselect: 10 },
@@ -399,6 +400,33 @@ const vidu = (model: string) =>
 		cells: aspectCells(viduTiers, viduRatios, []),
 	}) as const satisfies VideoComposerRow;
 
+// G11b, generation 70–87 and 179–180. Both frame modes request the named
+// ratio. The input may set the shape, so the G8 tier hold covers every ratio.
+const frameTiers = ["540p", "720p"] as const;
+export const viduFrameComposers = viduModels.flatMap((model) =>
+	frameOperations.map((operation) => {
+		const text = vidu(model);
+		return {
+			...text,
+			key: { ...text.key, model, operation },
+			fields: text.fields.map((field) =>
+				field.wire === "resolution"
+					? { ...field, values: frameTiers, preselect: "720p" as const }
+					: field,
+			),
+			frames: operationRoles[operation].map((role) => ({ role })),
+			cells: {
+				...rectangular({ resolution: frameTiers, aspect_ratio: viduRatios }),
+				held: viduRatios.map((aspect_ratio) => ({
+					cell: { resolution: "1080p", aspect_ratio },
+					state: "pending" as const,
+					envelope: true as const,
+					reason: "1080p has no qualified starting-frame range covering 2:5 to 5:2.",
+				})),
+			},
+		} as const satisfies VideoComposerRow;
+	}),
+);
 const klingRatios = ["16:9", "9:16", "1:1"] as const;
 const klingModes = ["std", "pro", "4k"] as const;
 
@@ -624,6 +652,7 @@ export const toapisBaseVideoRows = [
 export const toapisVideoRows = [
 	...toapisBaseVideoRows,
 	...klingFrameComposers,
+	...viduFrameComposers,
 	...h3FrameComposers,
 	...happyWanComposers,
 	...museComposers,

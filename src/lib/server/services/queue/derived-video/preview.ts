@@ -4,6 +4,7 @@ import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
+import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../../shared/video-studio/poyo-frames";
 import {
 	hiddenReference,
@@ -60,7 +61,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...body,
 						...(body.prompt !== undefined && {
 							prompt:
-								isH3Frame(row.key) || isLegacyKlingFrame(row.key)
+								isH3Frame(row.key) || isLegacyKlingFrame(row.key) || isViduFrame(row.key)
 									? "[Prompt hidden]"
 									: redactPrompt(body.prompt),
 						}),
@@ -72,7 +73,11 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 						...(body.image_urls && {
 							image_urls: body.image_urls.map((_, i) =>
-								isMagiKey(row.key) ? "[Starting frame URL hidden]" : hiddenReference(i + 1),
+								isViduFrame(row.key)
+									? frameLabels[i]
+									: isMagiKey(row.key)
+										? "[Starting frame URL hidden]"
+										: hiddenReference(i + 1),
 							),
 						}),
 						...("last_frame_url" in body && { last_frame_url: "[Ending frame URL hidden]" }),
