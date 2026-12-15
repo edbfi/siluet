@@ -42,3 +42,9 @@ export const gemini12 = {
 	rest: "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba",
 };
 export const kling30 = "f852ca467199b1b66f484e41a65210bbddae2722ccbe1db856fae81557652a0f";
+
+export const kling4Schemas = {
+	catalog: "cc88ed1db96333ec4fe3061f3a4298184dd67bc6c6dc5f4866f23e8d78bbc276",
+	rest: "39ca5c0be13ead8075ad2239feae328beabbe66a1157f7acbc8b6acdfa3195d4",
+};
+export const klingGeneration = [...text, ...frames, r2v] as const;

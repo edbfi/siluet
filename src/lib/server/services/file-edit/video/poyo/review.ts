@@ -1,6 +1,7 @@
 import type { StageDescriptor } from "../../../../../shared/image-studio/file-edit";
 import { videoRatioFor } from "../../../../../shared/video-studio/derived-video";
 import { h3LocalReferenceRisk } from "../../../../../shared/video-studio/h3-local-references";
+import { isPoyoKling4 } from "../../../../providers/poyo/catalog/video/kling4";
 import type { StageMode } from "../../../media-staging/stages";
 import type { FileScope } from "../../draft-review";
 import {
@@ -28,6 +29,12 @@ export function renewFrames(
 	if (pending && live.uploads.length > 1) pending.unresolved.push("upload count");
 	const pendingFrame = pendingStart && !!row.frames;
 	if (pendingFrame) pending.unresolved.push("starting frame dimensions");
+	if (
+		isPoyoKling4(row.key) &&
+		live.slots[1]?.kind === "file" &&
+		pending?.handles.has(live.slots[1].stage.handle)
+	)
+		pending.unresolved.push("ending frame dimensions");
 	if (
 		pendingStart &&
 		!pending.ratioChosen &&

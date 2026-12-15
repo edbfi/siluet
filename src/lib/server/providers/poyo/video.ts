@@ -20,6 +20,12 @@ const reasons = new Map<string, Rejection>([
 /** The documented `code:error.type` pairs, which diagnostics keeps without free-text inputs. */
 export const poyoErrorCodes: readonly string[] = [...reasons.keys()];
 
+// An error alongside a task ID leaves submission uncertain at either envelope level.
+const clearOfErrors = (value: Record<string, unknown>) =>
+	value.error == null &&
+	(value.error_message == null || value.error_message === "") &&
+	value.status !== "failed";
+
 // The Poyo video family: one Bearer JSON {model, input} submission per reviewed request.
 // https://docs.poyo.ai/api-manual/video-series/h3-max.md
 // https://docs.poyo.ai/api-manual/error-codes
@@ -37,10 +43,9 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 			if (
 				response.ok &&
 				value.code === 200 &&
-				value.error == null &&
+				clearOfErrors(value) &&
 				isRecord(value.data) &&
-				value.data.error == null &&
-				(value.data.error_message == null || value.data.error_message === "") &&
+				clearOfErrors(value.data) &&
 				isTaskId(value.data.task_id)
 			)
 				return { kind: "accepted", taskId: value.data.task_id };

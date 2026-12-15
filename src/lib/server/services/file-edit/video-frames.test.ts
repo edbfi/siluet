@@ -95,11 +95,13 @@ afterEach(async () => {
 async function open({
 	cacheKey = false,
 	feeds = {},
+	afterPricing,
 	manualPins,
 	prompts,
 }: {
 	cacheKey?: boolean;
 	feeds?: PricingFeeds;
+	afterPricing?: () => void;
 	manualPins?: FileQueueOptions["manualPins"];
 	prompts?: PromptClaims;
 } = {}) {
@@ -136,7 +138,16 @@ async function open({
 				return submitVideo(request.body);
 			},
 		}),
-		{ loadFeeds: async () => feeds, now: () => now, videoRows: rows, manualPins, prompts },
+		{
+			loadFeeds: async () => {
+				afterPricing?.();
+				return feeds;
+			},
+			now: () => now,
+			videoRows: rows,
+			manualPins,
+			prompts,
+		},
 	);
 	return {
 		stages,
@@ -493,6 +504,133 @@ describe("claim and dispatch", () => {
 			await Bun.sleep(5);
 		}
 	}
+
+	const kling = "kling-4.0";
+	const klingOptions = { resolution: "720p", duration: 5 };
+
+	test("Kling 4.0 checks only the oriented starting shape, including both exact boundaries", async () => {
+		runtime = await open();
+		for (const [width, height] of [
+			[751, 300],
+			[300, 751],
+			[750, 300],
+			[300, 750],
+			[299, 299],
+		]) {
+			const frame = await staged(width, height);
+			const result = await review(body(kling, [frame], klingOptions));
+			if (width === 751 || height === 751)
+				expect(result).toMatchObject({
+					error: "frame-shape",
+					position: 1,
+					width,
+					height,
+					tier: "720p",
+				});
+			else expect(result).toHaveProperty("token");
+		}
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("Kling 4.0 rechecks the staged contract after the price read", async () => {
+		let withdraw = false;
+		runtime = await open({
+			afterPricing: () => {
+				if (withdraw) override = () => undefined;
+			},
+		});
+		const start = await staged(299, 299);
+		const click = await reviewClick(kling, [start], klingOptions);
+		withdraw = true;
+		expect(
+			await runtime.files.frames.submit(
+				scope,
+				parsed({ ...click, acceptTerms: true, acknowledgeD4: true }, "submit"),
+			),
+		).toMatchObject({ error: "stale" });
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test.each(["missing", "changed"] as const)(
+		"Kling 4.0 blocks fresh and pending file Reviews with a %s manual",
+		async (kind) => {
+			override = (row) => row;
+			const manualPins: Record<string, string> = { [kling]: currentManualPins[kling] };
+			runtime = await open({ manualPins });
+			const frame = await staged(300, 750);
+			const slots = kind === "missing" ? [frame] : [link, frame];
+			const { frames } = runtime.files;
+			const click = async () =>
+				parsed(
+					{
+						...(await reviewClick(kling, slots, klingOptions)),
+						acceptTerms: true,
+						acknowledgeD4: true,
+					},
+					"submit",
+				);
+			const pending = await click();
+			if (kind === "missing") delete manualPins[kling];
+			else manualPins[kling] = "0".repeat(64);
+			const blocked = await review(body(kling, slots, klingOptions));
+			expect(await frames.submit(scope, await click())).toMatchObject({ error: "stale" });
+			expect(blocked.blockers).toEqual([expect.stringContaining("Kling 4.0")]);
+			expect(await frames.submit(scope, pending)).toMatchObject({ error: "stale" });
+			expect([uploads, posts]).toEqual([0, 0]);
+		},
+	);
+
+	test.each(["mixed", "shared"] as const)(
+		"Kling 4.0 checks and signs %s slots with one upload",
+		async (kind) => {
+			override = (row) => row;
+			const manualPins: Record<string, string> = { [kling]: currentManualPins[kling] };
+			runtime = await open({ manualPins });
+			const end = kind === "mixed" ? await staged(299, 751) : await staged(299, 299);
+			const slots = [kind === "mixed" ? link : end, end];
+			const answer = await review(body(kling, slots, klingOptions));
+			const wording = answer.wording as { framing: string };
+			expect(wording.framing).toContain("Ending frame");
+			expect(wording.framing).toContain(kind === "mixed" ? "299 × 751" : "299 × 299");
+			expect(JSON.stringify(answer)).toContain("300 px");
+			if (kind === "shared") expect(wording.framing).toContain("Starting frame");
+			else expect(JSON.stringify(answer)).toContain("linked files");
+			expect(JSON.stringify(answer)).not.toContain("frame-sentinel");
+			const click = {
+				...(await reviewClick(kling, slots, klingOptions)),
+				acceptTerms: true,
+				acknowledgeD4: true,
+			};
+			const { frames } = runtime.files;
+			const submit = (value: unknown) => frames.submit(scope, parsed(value, "submit"));
+			expect(click.acceptUnknown).toBe(true);
+			const { acknowledgeD4: _ack, ...withoutD4 } = click;
+			for (const bad of [{ ...click, acceptUnknown: false }, withoutD4]) {
+				expect(await submit(bad)).toMatchObject({ error: "invalid" });
+			}
+			expect([uploads, posts]).toEqual([0, 0]);
+			const result = await submit(click);
+			if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+			await dispatched(result.jobId);
+			expect(sent.uploads).toEqual([end.digest]);
+			const remote = "https://files.poyo.ai/frame-1.jpg";
+			expect(sent.videos).toEqual([
+				{
+					model: kling,
+					input: {
+						prompt,
+						...klingOptions,
+						dynamic_range: "sdr",
+						image_urls: [kind === "mixed" ? link : remote, remote],
+					},
+				},
+			]);
+			expect(await job(result.jobId)).toMatchObject({ save_seconds: 30 });
+			delete manualPins[kling];
+			expect(await submit(click)).toEqual(result);
+			expect([uploads, posts]).toEqual([1, 1]);
+		},
+	);
 
 	test("Flux 3.1 uploads one starting frame only after D4 acknowledgement", async () => {
 		override = (row) => row;

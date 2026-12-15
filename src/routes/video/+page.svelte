@@ -262,7 +262,14 @@ const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
 function frameGuidance(row: VideoComposerRow) {
 	const hints = data.frameHints;
-	if (row.key.provider === "poyo") return { link: hints.poyoFrameHint, note: poyoFrameNote(row) };
+	if (row.key.provider === "poyo")
+		return {
+			link: hints.poyoFrameHint,
+			note:
+				firstFrame?.kling4 && firstFrame.reviewDetail
+					? firstFrame.reviewDetail
+					: poyoFrameNote(row),
+		};
 	if (isViduFrame(row.key)) return { link: hints.viduLink, note: hints.miniNote };
 	if (isMagiKey(row.key)) return { link: hints.magiLink, note: hints.magiNote };
 	const kling = hints.kling[row.key.model];
@@ -520,10 +527,12 @@ const heldMode = $derived(
 	derivedRow && operationHold(provider, currentModel, derivedRow.key.operation),
 );
 const heldReview = $derived(extensionReview ?? reviewOnly ?? heldMode);
-const firstFrame = $derived(data.firstFrameGuidance.get(reviewOnly?.model ?? currentModel));
-const reviewOnlyFraming = $derived(
-	reviewOnly?.provider === "poyo" ? firstFrame?.reviewDetail : undefined,
+const firstFrame = $derived(
+	(reviewOnly?.provider ?? provider) === "poyo"
+		? data.firstFrameGuidance.get(reviewOnly?.model ?? currentModel)
+		: undefined,
 );
+const reviewOnlyFraming = $derived(reviewOnly ? firstFrame?.reviewDetail : undefined);
 const flashModel = $derived(
 	offersFlashEdit &&
 		provider === flashEditOperation.key.provider &&
@@ -706,6 +715,7 @@ async function act(
 		acceptUploadCost,
 		acceptUnknown: acceptTerms && reviewed?.quote.status === "unknown",
 		...((usesFiles && (reviewed?.chargeRisk ? acceptChargeRisk : acceptTerms)) ||
+		(reviewed?.requiresTerms && !reviewed.terms && acceptTerms) ||
 		(reviewed?.terms && acceptTransfer)
 			? { acceptTerms: true }
 			: {}),

@@ -1,7 +1,7 @@
 import { cooldownMessage, fileUnavailableMessage } from "#lib/shared/image-studio/file-edit.ts";
 import { labelList } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
-import { frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
+import { frameRatio, frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
 import { frameLimitMessage } from "#lib/shared/video-studio/poyo-frames.ts";
 
 type VideoFiles = {
@@ -16,7 +16,7 @@ type VideoFiles = {
 type Guidance = {
 	firstFrameGuidance: ReadonlyMap<
 		string,
-		{ shapeLimits: ReadonlyMap<string, readonly [number, number]> }
+		{ kling4?: true; shapeLimits: ReadonlyMap<string, readonly [number, number]> }
 	>;
 	referenceHints: { h3CombinedMediaMessage: string };
 };
@@ -112,10 +112,16 @@ function fileProblem(
 		if (derivedRow.key.provider === "toapis")
 			return `The Starting frame is ${width} × ${height} px. Choose a file with an aspect ratio between 2:5 and 5:2.`;
 		const { model, operation } = derivedRow.key;
+		const guidance = data.firstFrameGuidance.get(model);
 		const shape =
-			operation === "first-frame-to-video"
-				? data.firstFrameGuidance.get(model)?.shapeLimits.get(tier.toLowerCase())
+			operation === "first-frame-to-video" ||
+			(guidance?.kling4 && operation === "first-and-last-frame-to-video")
+				? guidance?.shapeLimits.get(tier.toLowerCase())
 				: undefined;
+		if (guidance?.kling4 && shape) {
+			const [p, q] = shape;
+			return `At ${tier} Siluet accepts a starting frame between ${q}:${p} and ${p}:${q}. Kling recommends this range. Crop your ${width} × ${height} frame (${frameRatio(width, height)}) to fit.`;
+		}
 		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow), shape);
 	}
 	if (status === 400 && answer.error === "combined-media")

@@ -75,6 +75,7 @@ const exclusions = [
 		[ff, flf].map((operation) => [model, "kling_elements", operation]),
 	),
 	["kling-4.0-flash", "kling_elements", ff],
+	...[ff, flf].map((operation) => ["kling-4.0", "kling_elements", operation]),
 	["happy-horse", "audio_setting", ff],
 	...[ff, flf].map((operation) => ["hailuo-02-pro", "resolution", operation]),
 	...[ff, flf].map((operation) => ["wan2.7-image-to-video", "audio_setting", operation]),
@@ -89,14 +90,14 @@ const frameOverrides = reviewedOverrides.filter(
 );
 
 describe("frame narrowings", () => {
-	test("the 43 frame exclusions, each bound to its row", () => {
+	test("the 45 frame exclusions, each bound to its row", () => {
 		const g8 = frameExclusions.filter(
 			(entry) => !(entry.model === "hailuo-02-pro" && entry.field === "duration"),
 		);
 		expect(g8.map(({ model, field, operation }) => [model, field, operation]).sort()).toEqual(
 			exclusions,
 		);
-		expect(exclusions).toHaveLength(43);
+		expect(exclusions).toHaveLength(45);
 	});
 
 	test("each frame exclusion passes, fails on a changed quote and is stale on a changed hash", () => {
@@ -465,12 +466,14 @@ describe("frame rules", () => {
 		}
 	});
 
-	test("x-server-validation has first-frame and first-and-last-frame dispositions on its four rows", () => {
+	test("x-server-validation has first-frame and first-and-last-frame dispositions on its five rows", () => {
 		const frames = videoDispositions.filter((entry) => entry.operations.some(isFrameOperation));
 		expect(
 			frames.map(({ models, operations }) => `${models[0]} ${operations.join(",")}`).sort(),
 		).toEqual([
 			`gemini-omni-1.2-flash ${ff},${flf}`,
+			`kling-4.0 ${flf}`,
+			`kling-4.0 ${ff}`,
 			`kling-4.0-flash ${ff}`,
 			`ltx-2.5-fast ${ff},${flf}`,
 			`ltx-2.5-pro ${ff},${flf}`,
@@ -564,13 +567,94 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		}
 	});
 
-	test("23 video kling_elements items remain in coverage", () => {
+	test("21 video kling_elements items remain in coverage", () => {
 		const result = coverage({ rows });
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&
 				rows.find((candidate) => candidate.model === item.model)?.media === "video",
 		);
-		expect(elements).toHaveLength(23);
+		expect(elements).toHaveLength(21);
+		expect(
+			elements.filter(
+				(item) => item.model === "kling-4.0" && [ff, flf, "text-to-video"].includes(item.operation),
+			),
+		).toEqual([]);
+		expect(
+			elements.some(
+				(item) => item.model === "kling-4.0" && item.operation === "reference-to-video",
+			),
+		).toBe(true);
 	});
+});
+
+test("Kling 4.0 replaces only generation allOf with an exact one-prompt media choice", () => {
+	const model = "kling-4.0";
+	const schemas = rowSchemas(row(model));
+	const link = "https://images.example.org/1";
+	for (const operation of ["text-to-video", "reference-to-video", ff, flf]) {
+		const target = { model, operation, dispositions: videoDispositions };
+		const media =
+			operation === ff || operation === flf
+				? { image_urls: operation === ff ? [link] : [link, link] }
+				: {
+						aspect_ratio: "16:9",
+						...(operation === "reference-to-video" && { reference_image_urls: [link] }),
+					};
+		const minimal = {
+			prompt: "hello",
+			...media,
+			duration: 5,
+			resolution: "720p",
+			dynamic_range: "sdr",
+		};
+		for (const wire of Object.keys(minimal)) {
+			const partial = Object.fromEntries(Object.entries(minimal).filter(([name]) => name !== wire));
+			expect(
+				validateBody(schemas, { ...minimal, [wire]: null }, reviewedRules, target),
+			).not.toEqual([]);
+			expect(validateBody(schemas, partial, reviewedRules, target).length).toBeGreaterThan(0);
+		}
+		expect(validateBody(schemas, minimal, reviewedRules, target)).toEqual([]);
+		for (const extra of [
+			{ multi_prompt: [] },
+			{ video_url: link },
+			{ kling_elements: [] },
+			{ reference_video_urls: [link] },
+			{ other: true },
+			{ prompt: null },
+			{ prompt: " " },
+			{ callback_url: link },
+			{ enable_safety_checker: false },
+			{ image_urls: operation === ff ? [link, link] : [link] },
+			{ reference_image_urls: [] },
+			{ reference_image_urls: Array(11).fill(link) },
+			{ aspect_ratio: "4:3" },
+			{ resolution: "4k" },
+			{ duration: 2 },
+			{ duration: 31 },
+			{ duration: 4.5 },
+			{ dynamic_range: "hdr", resolution: "1080p" },
+			{ dynamic_range: "hdr", resolution: "720p" },
+			{ image_urls: [link], reference_image_urls: [link] },
+		])
+			expect(
+				validateBody(schemas, { ...minimal, ...extra }, reviewedRules, target).length,
+			).toBeGreaterThan(0);
+		expect(
+			validateBody(schemas, { ...minimal, prompt: undefined }, reviewedRules, target).length,
+		).toBeGreaterThan(0);
+		expect(
+			validateBody(schemas, minimal, reviewedRules, { ...target, dispositions: [] }).length,
+		).toBeGreaterThan(0);
+		expect(validateBody(schemas, minimal, [], target).length).toBeGreaterThan(0);
+		expect(
+			validateBody(
+				{ ...schemas, catalog: { ...schemas.catalog, sha256: "changed" } },
+				minimal,
+				reviewedRules,
+				target,
+			).length,
+		).toBeGreaterThan(0);
+	}
 });

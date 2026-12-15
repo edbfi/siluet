@@ -23,6 +23,7 @@ import {
 import { reviewedRules } from "../../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../providers/poyo/catalog/video/dispositions";
 import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video/happywan";
+import { isPoyoKling4, klingGenerationMatches } from "../../../providers/poyo/catalog/video/kling4";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
@@ -81,6 +82,11 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
+	if (
+		isPoyoKling4(live.key) &&
+		(row.contract !== videoQueueRowFor(live.key)?.contract || !klingGenerationMatches(row, schemas))
+	)
+		return null;
 	if (scope && !c2BodyMatches(body, scope === "literal")) return null;
 	if (
 		isPoyoHappyWan(live.key) &&

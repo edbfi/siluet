@@ -614,6 +614,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			note: 'one output: poyo-ai/image-translator image-translation "A finished task returns one translated image in `files` with `file_type: image`."',
 		},
 		{
+			url: "https://docs.poyo.ai/api-manual/video-series/kling-4-0.md",
+			sha256: "1ad2a061eed40744ec4874e58d13b6d6a0795e11e6df4ce1525e31f37d71a193",
+			note: "references: kling-4.0 reference_image_urls",
+		},
+		{
 			url: "https://docs.poyo.ai/api-manual/video-series/happywan.md",
 			sha256: "f9930c26b9464ffc44cd2faefaa441fc170250d740f7f3060cd2ec8725c848a2",
 			note: expect.stringMatching(

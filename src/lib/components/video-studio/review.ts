@@ -24,6 +24,8 @@ export type VideoReview = BatchReview & {
 	/** Why a derived row's price is unknown, beside the consent (G8b). */
 	price?: string | null;
 	acceptance?: string;
+	/** Queue binds either the estimate and Save together or separate transfer terms. */
+	requiresTerms?: boolean;
 	/** A transfer acknowledgement Queue needs beside the price consent (G11c). */
 	terms?: string;
 	evidence?: { url: string; date: string; title?: string };

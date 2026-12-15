@@ -70,7 +70,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 	});
 
-	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 38 queued frame keys (G8c)", () => {
+	test("local frames: registered in place on H3 Max's two frame entries, and on 40 of the 44 queued frame keys (G8c)", () => {
 		const h3 = derivedVerifiedOperations.filter(
 			({ key }) => key.model === "h3-max" && key.operation !== "reference-to-video",
 		);
@@ -87,7 +87,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// Quality's first and last frames left at theirs (2026-12-10).
 		const projected = queueProjection(rows).rows;
 		const framed = projected.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(42);
+		expect(framed).toHaveLength(44);
 		expect(projected.filter(({ localFrames }) => localFrames)).toEqual(
 			framed.filter((row) => !["happywan", "happywan-prime"].includes(row.key.model)),
 		);
@@ -96,12 +96,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 44 text-to-video contract digests include G14c, C2 and HappyWan", () => {
+	test("the 45 text-to-video contract digests include G14c, C2, HappyWan and Kling 4.0", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(44);
+		expect(text).toHaveLength(45);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -123,11 +123,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// MAGI-2 now offers 1080p 4:3 and 3:4 alongside its other fixed settings.
 		// The Runware re-pin changes only the Seedance 2.5 text contract.
 		// HappyWan adds Standard and Prime, bound to the reviewed Alibaba sections.
+		// Kling 4.0 adds SDR text with provider and maker guidance (9a780b07… before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("9a780b07108a4cd865fe5dfc17108b883fa316b67c06d59757c6783798682cef");
+		).toBe("4ab221b207610a72cbe945db127e3ed08e785f049ff28b936fb9d3e4e6336100");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

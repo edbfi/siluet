@@ -221,6 +221,7 @@ describe("each video reference note binds its source and quotes it", () => {
 			"happy-horse",
 			"happywan",
 			"happywan-prime",
+			"kling-4.0",
 			"magi-2",
 			"seedance-2.5",
 			"seedance-2.5-flash",

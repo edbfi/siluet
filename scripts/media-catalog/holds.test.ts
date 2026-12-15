@@ -160,7 +160,9 @@ describe("pending is per operation", () => {
 			for (const operation of derived.operations.filter((op) => read.includes(op)))
 				expect(derived.operationPending?.[operation]).toBeUndefined();
 		}
-		expect(row("kling-4.0").pending[0]).toMatch(/^schema uses oneOf in allOf/);
+		expect(row("kling-4.0").operationPending?.["video-edit"]?.[0]).toMatch(
+			/^schema uses oneOf in allOf/,
+		);
 	});
 	test("queueRow refuses an operation with its own pending reason, and still queues another", () => {
 		const image = rows.find(

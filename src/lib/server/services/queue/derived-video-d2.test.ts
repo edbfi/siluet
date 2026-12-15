@@ -252,6 +252,7 @@ const body = (options: Record<string, unknown>) => ({
 	input: {
 		prompt,
 		...options,
+		...(key.model === "kling-4.0" && { dynamic_range: "sdr" }),
 		...(key.model === "happywan" && {
 			reference_task_type: "auto",
 			output_format: "mp4",
@@ -340,6 +341,7 @@ describe.each([
 		"happywan",
 		{ aspect_ratio: "16:9", duration: 45, generate_audio: false, resolution: "1080p" },
 	],
+	["Kling 4.0, fixed SDR", "kling-4.0", { aspect_ratio: "16:9", resolution: "1080p", duration: 5 }],
 	["wan3.0, seed set", "wan3.0-text-to-video", withSeed],
 	["wan3.0, seed empty", "wan3.0-text-to-video", withoutSeed],
 	["wan2.5, negative prompt", "wan2.5-text-to-video", negative],
@@ -385,8 +387,8 @@ describe.each([
 		expect(posts).toHaveLength(1);
 	});
 
-	if (model === "seedance-2")
-		test("the transposed over-area result is held once with its reported charge", async () => {
+	if (model === "seedance-2" || model === "kling-4.0")
+		test("the over-area result is held once with its reported charge", async () => {
 			const opposite = seedanceRatio === "4:3" ? "3:4" : "4:3";
 			media = () => new Response(seedanceFixture(opposite));
 			runtime = await open();
@@ -584,36 +586,40 @@ describe("ltx-2.5-fast failure fixtures", () => {
 	});
 });
 
-// Poyo.ai's two editions bind the same 45 s Save maximum (one second of rounding).
-for (const audio of [true, false])
-	for (const over of [true, false])
-		test(`Poyo.ai HappyWan Standard Save at 46 s, audio=${audio}, one tick over=${over}`, async () => {
-			key = keyOf("happywan");
-			runtime = await open();
-			const { id } = await queueOnce({
-				...createDerivedVideoDraft(row(), prompt).options,
-				duration: 45,
-				generate_audio: audio,
+// Even a short request uses the model's Save ceiling plus one second of rounding.
+for (const [model, limit] of [
+	["happywan", 45],
+	["kling-4.0", 30],
+] as const)
+	for (const audio of [true, false])
+		for (const over of [true, false])
+			test(`Poyo.ai ${model} Save at ${limit + 1} s, audio=${audio}, one tick over=${over}`, async () => {
+				key = keyOf(model);
+				runtime = await open();
+				const { id } = await queueOnce({
+					...createDerivedVideoDraft(row(), prompt).options,
+					...(model === "kling-4.0" ? { duration: 3 } : { duration: limit, generate_audio: audio }),
+				});
+				if (model === "kling-4.0") expect(posts[0]).toMatchObject({ input: { duration: 3 } });
+				const clip = retimeClip(h264Aac(), limit + 1, 2);
+				const edge = audio ? clip : replaceBox(clip, "moov/trak#1", null);
+				const edit = "moov/trak#0/edts/elst";
+				media = () =>
+					new Response(
+						over ? setField(edge, edit, 8, payload(edge, edit).readUInt32BE(8) + 1) : edge,
+						{ headers: { "content-type": "video/mp4" } },
+					);
+				status = () => finished(19);
+				now += 10000;
+				await runtime.jobs.refresh(id);
+				await settle();
+				expect(await summary(id)).toMatchObject({
+					state: "completed",
+					library: over ? "unsupported" : "saved",
+					billing: { status: "reported", credits: "19" },
+				});
+				expect([posts.length, transfers]).toEqual([1, 1]);
 			});
-			const clip = retimeClip(h264Aac(), 23);
-			const edge = audio ? clip : replaceBox(clip, "moov/trak#1", null);
-			const edit = "moov/trak#0/edts/elst";
-			media = () =>
-				new Response(
-					over ? setField(edge, edit, 8, payload(edge, edit).readUInt32BE(8) + 1) : edge,
-					{ headers: { "content-type": "video/mp4" } },
-				);
-			status = () => finished(19);
-			now += 10000;
-			await runtime.jobs.refresh(id);
-			await settle();
-			expect(await summary(id)).toMatchObject({
-				state: "completed",
-				library: over ? "unsupported" : "saved",
-				billing: { status: "reported", credits: "19" },
-			});
-			expect([posts.length, transfers]).toEqual([1, 1]);
-		});
 
 const happyWanPair = { poyo: decodePoyoPricingFeed(bundledFeed), poyoBasis };
 

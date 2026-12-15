@@ -268,6 +268,18 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		}),
 	),
 	{
+		model: "kling-4.0",
+		operations: reference,
+		rule: "prose",
+		source: {
+			kind: "schema",
+			source: "catalog",
+			field: "aspect_ratio",
+			sha256: "cc88ed1db96333ec4fe3061f3a4298184dd67bc6c6dc5f4866f23e8d78bbc276",
+			quote: "Output aspect ratio for text or reference generation only.",
+		},
+	},
+	{
 		model: "kling-4.0-flash",
 		operations: reference,
 		rule: "prose",

@@ -7,21 +7,38 @@ import {
 	firstFrameOperation,
 	firstFrameShape,
 } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
+import { kling4Schemas } from "../../src/lib/server/providers/poyo/catalog/video/schemas";
 import type { DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
 import type { QuotedSection, WatchedPage } from "./drift/sources";
 import pages from "./sources/first-frame-pages.json";
+import {
+	klingAPI,
+	klingFrames,
+	klingGuide,
+	klingManual,
+	klingModel,
+} from "./sources/poyo-kling4.json";
 
 type EvidencePage = {
 	readonly url: string;
 	readonly sha256?: string;
 	readonly sections?: readonly QuotedSection[];
+	readonly quotes?: readonly string[];
 };
 
-const reviewedPages: Readonly<Record<string, EvidencePage>> = pages;
+const reviewedPages: Readonly<Record<string, EvidencePage>> = {
+	...pages,
+	klingFrames,
+	klingModel,
+	klingManual,
+	klingAPI,
+	klingGuide,
+};
 
 type FrameEvidence = {
 	readonly model: string;
+	readonly operation?: "first-and-last-frame-to-video";
 	readonly catalog: string;
 	readonly rest?: string;
 	readonly tiers: readonly string[];
@@ -31,7 +48,21 @@ type FrameEvidence = {
 	readonly framing?: readonly [page: string, model: string, rule: string];
 };
 
+const kling4Frame = {
+	model: "kling-4.0",
+	...kling4Schemas,
+	tiers: ["720p", "1080p", "4k"],
+	support: ["720p"],
+	pages: ["klingModel", "klingManual", "klingAPI", "klingGuide", "klingFrames"],
+	framing: [
+		"klingGuide",
+		"/image-to-video/kling-4.0",
+		"The output video uses the same aspect ratio as the first input image.",
+	],
+} as const;
 export const firstFrameEvidence: readonly FrameEvidence[] = [
+	kling4Frame,
+	{ ...kling4Frame, operation: "first-and-last-frame-to-video" },
 	{
 		model: "grok-imagine-video-1.5",
 		catalog: "2ce8f7e1cae03236586697aab234a4bf2a7d3af28a71afe4d07a9f4a8a1b0748",
@@ -103,7 +134,7 @@ export const firstFrameEvidence: readonly FrameEvidence[] = [
 
 export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) {
 	const { model, catalog, rest = catalog, tiers, support } = record;
-	const operation = firstFrameOperation;
+	const operation = record.operation ?? firstFrameOperation;
 	const framing = firstFrameFramingFor(model, operation);
 	if (
 		row.model !== model ||
@@ -129,13 +160,19 @@ export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) 
 	const [page, name, rule] = record.framing ?? [];
 	const follows =
 		page &&
+		name &&
+		rule &&
 		record.pages.includes(page) &&
-		reviewedPages[page]?.sections?.some(
-			({ from, quotes = [] }) =>
-				[from, ...quotes].some((quote) => name && quote.includes(name)) &&
-				rule &&
-				quotes.includes(rule),
-		);
+		((reviewedPages[page]?.sha256 &&
+			reviewedPages[page]?.quotes?.includes(name) &&
+			reviewedPages[page]?.quotes?.includes(rule) &&
+			(!record.operation || reviewedPages[page]?.quotes?.includes("**Last frame**: last_frame"))) ||
+			reviewedPages[page]?.sections?.some(
+				({ from, quotes = [] }) =>
+					[from, ...quotes].some((quote) => name && quote.includes(name)) &&
+					rule &&
+					quotes.includes(rule),
+			));
 	return (
 		values?.length === tiers.length &&
 		tiers.every((tier) => values.includes(tier)) &&
@@ -148,7 +185,7 @@ export function firstFrameEvidenceProblems(rows: readonly DerivedRow[]) {
 	return firstFrameEvidence.flatMap((record) =>
 		rows.some((row) => firstFrameEvidenceBinds(row, record))
 			? []
-			: [`${record.model} ${firstFrameOperation} (C1 schema or tier evidence)`],
+			: [`${record.model} ${record.operation ?? firstFrameOperation} (C1 schema or tier evidence)`],
 	);
 }
 
@@ -161,14 +198,14 @@ export function firstFrameSourcePages(watched: readonly WatchedPage[]): WatchedP
 				throw new Error(`C1 evidence for ${page.url} disagrees with its existing watch.`);
 			return [];
 		}
-		const models = firstFrameEvidence
-			.filter(({ pages }) => pages.includes(id))
-			.map(({ model }) => model);
+		const models = new Set(
+			firstFrameEvidence.filter(({ pages }) => pages.includes(id)).map(({ model }) => model),
+		);
 		return [
 			{
 				kind: "frame-source",
 				url: page.url,
-				note: `C1 first frame: ${models.join(", ")}`,
+				note: `C1 first frame: ${[...models].join(", ")}`,
 				...(page.sha256 && { sha256: page.sha256 }),
 				...(page.sections && { quoted: { quotes: [], sections: page.sections } }),
 			},

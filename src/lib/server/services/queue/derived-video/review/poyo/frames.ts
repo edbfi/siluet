@@ -10,6 +10,7 @@ import {
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
+import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
 import { type CheckedFrame, count } from "../common";
 
 /** A request's frame cell, read from the materialized input on the row's frame fields. */
@@ -59,12 +60,19 @@ export function framingStatement(
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ) {
-	if (!row.following) return null;
+	if (!row.following || row.key.provider !== "poyo") return null;
 	const tier = typeof input?.resolution === "string" ? input.resolution : null;
 	const { model, operation } = row.key;
 	const c1 = firstFrameFramingFor(model, operation);
 	const shape = tier ? firstFrameShape(c1, tier) : null;
 	if (!tier || !shape) return null;
+	if (c1?.kling4)
+		return [
+			firstFrameBasis(c1),
+			"Siluet checks the shape of a local starting frame at 720p.",
+			galleryLimits,
+			staysWithPoyo,
+		].join(" ");
 	return [
 		c1?.source ? firstFrameBasis(c1) : followingBasis(row, input?.aspect_ratio),
 		c1?.happyHorse
@@ -108,6 +116,9 @@ export function documentedFrame(
 	const frames = isFrameOperation(row.key.operation);
 	if (row.key.operation !== "text-to-video" && !frames) return null;
 	const details: string[] = [];
+	const kling = isPoyoKling4(row.key);
+	if (kling && input?.aspect_ratio === "auto")
+		details.push("Poyo.ai treats auto as 16:9 for text generation.");
 	if (frames) {
 		details.push(
 			isPoyoHappyWan(row.key)
@@ -139,7 +150,7 @@ export function documentedFrame(
 			details.push("Poyo.ai takes the selected pixel dimensions directly.");
 		}
 	}
-	return details.length ? [...details, galleryLimits, staysWithPoyo].join(" ") : null;
+	return details.length || kling ? [...details, galleryLimits, staysWithPoyo].join(" ") : null;
 }
 
 function publisher(source: { readonly url: string }) {

@@ -11,8 +11,10 @@ import type { PricingFeeds } from "../../../../../shared/pricing/feeds";
 import { h3LocalReferenceRisk } from "../../../../../shared/video-studio/h3-local-references";
 import type { PoyoVideoBody } from "../../../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../../../shared/video-studio/save-profile";
+import { isPoyoKling4 } from "../../../../providers/poyo/catalog/video/kling4";
 import {
 	type ReviewManualPins,
+	reviewManualProblem,
 	reviewManualTerms,
 } from "../../../../providers/poyo/review-manuals";
 import { cleanupRules } from "../../../media-cleanup/rules";
@@ -36,18 +38,6 @@ import {
 import type { referenceFileDisclosure } from "../../video-references";
 import type { ResolvedVideoFile } from "./request";
 
-/** The blockers a frame Review binds, as a link frame Review does (G8). */
-export const videoBlockers = (
-	row: VideoQueueRow,
-	body: PoyoVideoBody,
-	record: PoyoVideoAccess | null,
-) =>
-	[
-		saveLimitProblem({ save: row.save ?? null }),
-		closedAbsentProblem(row.d4, filteringFields.poyo, body.input),
-		record ? null : poyoAccessMessage,
-	].filter((blocker): blocker is string => !!blocker);
-
 export function poyoReviewTerms(
 	mac: (...parts: unknown[]) => string,
 	now: () => number,
@@ -56,13 +46,37 @@ export function poyoReviewTerms(
 	batch: boolean,
 	manualPins?: ReviewManualPins,
 ) {
+	/** The blockers a frame Review binds, as a link frame Review does (G8). */
+	const videoBlockers = (row: VideoQueueRow, body: PoyoVideoBody, record: PoyoVideoAccess | null) =>
+		[
+			reviewManualProblem(row.key, manualPins),
+			saveLimitProblem({ save: row.save ?? null }),
+			closedAbsentProblem(row.d4, filteringFields.poyo, body.input),
+			record ? null : poyoAccessMessage,
+		].filter((blocker): blocker is string => !!blocker);
+
 	function localVideoWording(
 		row: VideoQueueRow,
 		body: PoyoVideoBody,
-		frame?: CheckedFrame,
-		pendingFrame = false,
+		frame: CheckedFrame | undefined,
+		pendingFrame: boolean | undefined,
+		live: StagedVideoRequest,
+		modes: readonly StageMode[],
+		pending?: ReadonlySet<string>,
 	): DerivedVideoWording {
 		const wording = videoWording(row, body.input, frame);
+		if (isPoyoKling4(row.key)) {
+			const sizes = live.handles.flatMap(({ positions, stage }, index) =>
+				positions.map((position) => {
+					const role = position === 1 ? "Starting" : "Ending";
+					const { width, height } = modes[index];
+					return pending?.has(stage.handle)
+						? `${role} frame dimensions pending.`
+						: `${role} frame ${width} × ${height} px.`;
+				}),
+			);
+			return { ...wording, framing: [wording.framing, ...sizes].join(" ") };
+		}
 		return pendingFrame
 			? {
 					...wording,
@@ -162,12 +176,13 @@ export function poyoReviewTerms(
 	) {
 		const { row, body } = resolved;
 		const frame = row.frames ? startSize(live, modes) : undefined;
-		const bound = localVideoWording(row, body, frame);
+		const bound = localVideoWording(row, body, frame, false, live, modes);
+		const blockers = videoBlockers(row, body, record);
 		const current = videoTermsFor(
 			live,
 			resolved,
 			bound,
-			videoBlockers(row, body, record),
+			blockers,
 			record,
 			revision,
 			feeds,
@@ -177,6 +192,7 @@ export function poyoReviewTerms(
 		return (
 			current && {
 				...current,
+				blockers,
 				statements: [
 					...statements(bound),
 					...(live.referenceFiles ? [...current.disclosure, h3LocalReferenceRisk] : []),
@@ -184,5 +200,5 @@ export function poyoReviewTerms(
 			}
 		);
 	}
-	return { localVideoWording, videoTermsFor, frameTermsNow };
+	return { localVideoWording, videoTermsFor, frameTermsNow, videoBlockers };
 }

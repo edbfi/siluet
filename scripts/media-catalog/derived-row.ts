@@ -44,7 +44,7 @@ export type DerivedOption = {
 	/** What the provider does when the optional field is left out. */
 	omitted?: string;
 	/** The documented value a reviewed rule says the composer starts on. */
-	preselect?: string;
+	preselect?: string | number;
 	/**
 	 * Pairs a reviewed rule refuses while Poyo.ai's sources dispute them, each unknown with
 	 * question 8 and both quotes once the key has a covered path.

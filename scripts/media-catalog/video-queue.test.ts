@@ -13,6 +13,7 @@ import type {
 	VideoQueueRow,
 } from "../../src/lib/shared/media-catalog/video-queue";
 import {
+	buildDerivedVideoBody,
 	createDerivedVideoDraft,
 	selectableValue,
 	validateDerivedVideoDraft,
@@ -195,6 +196,7 @@ describe("one output per request: per-row model-page evidence", () => {
 			"flux-3.1/text-to-video",
 			"gemini-omni-1.1-flash",
 			"gemini-omni-1.2-flash",
+			"kling-4.0",
 			"kling-4.0-flash",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
@@ -231,6 +233,7 @@ describe("the video queue projection", () => {
 			"kling-3.0-turbo/standard",
 			"kling-3.0/pro",
 			"kling-3.0/standard",
+			"kling-4.0",
 			"kling-4.0-flash",
 			"kling-o3/pro",
 			"kling-o3/standard",
@@ -317,6 +320,7 @@ describe("the video queue projection", () => {
 			"gemini-omni-1.2-flash",
 			"happywan",
 			"happywan-prime",
+			"kling-4.0",
 			"kling-4.0-flash",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
@@ -602,7 +606,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
 		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
 		// documentation's frame sizes the same day.
-		expect(queued).toHaveLength(44);
+		expect(queued).toHaveLength(45);
 		for (const entry of queued) {
 			if (["happywan", "happywan-prime"].includes(entry.key.model)) {
 				expect(entry.fixed?.output_format).toBe("mp4");
@@ -1029,4 +1033,111 @@ test("video cell compaction rejects combinations that cannot round-trip", () => 
 	expect(() => compactVideoCells([{ fields: ["resolution"], offered: [{}] }])).toThrow(
 		"resolution",
 	);
+});
+
+test("Kling 4.0 admits four single-prompt SDR generation modes only", () => {
+	const kling = projection.rows.filter(({ key }) => key.model === "kling-4.0") as VideoQueueRow[];
+	expect(kling.map(({ key }) => key.operation).sort()).toEqual([
+		"first-and-last-frame-to-video",
+		"first-frame-to-video",
+		"reference-to-video",
+		"text-to-video",
+	]);
+	for (const item of kling) {
+		const frames = item.key.operation.startsWith("first-");
+		expect(item).toMatchObject({
+			d4: { d4: "closed-absent", closedBy: "both" },
+			prompt: { min: 1, max: 26000, maxBytes: 104000 },
+			save: { seconds: 30 },
+		});
+		const start = Object.fromEntries(item.fields.map(({ wire, preselect }) => [wire, preselect]));
+		expect({ ...item.fixed, ...start }).toEqual({
+			...(frames ? {} : { aspect_ratio: "16:9" }),
+			dynamic_range: "sdr",
+			duration: 5,
+			resolution: frames ? "720p" : "1080p",
+		});
+		const references = item.key.operation === "reference-to-video";
+		if (references)
+			expect(item.references).toMatchObject({ wire: "reference_image_urls", min: 1, max: 10 });
+		else expect(item.references).toBeUndefined();
+		const ratios = ["16:9", "9:16", "1:1", ...(references ? [] : ["auto"])];
+		const expected = frames
+			? ["720p"]
+			: ["720p 21:9", ...ratios.flatMap((ratio) => [`720p ${ratio}`, `1080p ${ratio}`])];
+		expect(
+			item.cells?.offered
+				.map((cell) => [cell.resolution, cell.aspect_ratio].filter(Boolean).join(" "))
+				.sort(),
+		).toEqual(expected.sort());
+		expect(item.cells?.offered.every((cell) => cell.dynamic_range === "sdr")).toBe(true);
+		expect(item.cells?.held.some(({ cell }) => cell.dynamic_range === "hdr")).toBe(true);
+		expect(item.cells?.held.some(({ cell }) => cell.resolution === "4k")).toBe(true);
+		const links = ["https://images.example.com/one.png", "https://images.example.com/two.png"];
+		const slots = links.slice(0, item.frames?.length ?? 1);
+		const draft = createDerivedVideoDraft(item, "Dawn", slots, slots);
+		for (const cell of item.cells?.offered ?? []) {
+			const { dynamic_range, ...selection } = cell;
+			const checked = validateDerivedVideoDraft(item, {
+				...draft,
+				options: { duration: 5, ...selection },
+			});
+			if (!checked.ok) throw new Error(JSON.stringify(checked));
+			expect(buildDerivedVideoBody(item, checked.draft)).toEqual({
+				model: "kling-4.0",
+				input: {
+					prompt: "Dawn",
+					duration: 5,
+					...selection,
+					dynamic_range: "sdr",
+					...(frames && { image_urls: slots }),
+					...(references && { reference_image_urls: slots }),
+				},
+			});
+		}
+		for (const cell of [
+			...(item.cells?.held.map(({ cell }) => cell) ?? []),
+			{ resolution: "1440p" },
+			{ aspect_ratio: "2:1" },
+			{ dynamic_range: "dolby" },
+		]) {
+			const options: Record<string, unknown> = { ...draft.options, ...cell };
+			if (options.dynamic_range === "sdr") delete options.dynamic_range;
+			expect(validateDerivedVideoDraft(item, { ...draft, options }).ok).toBe(false);
+		}
+	}
+});
+
+test("Kling 4.0 holds only the affected modes when a starting rule or an OpenAPI binding disappears", () => {
+	const model = "kling-4.0";
+	const { input, spec } = pinned.models[model];
+	const schema = structuredClone(pinned.schemas[input]);
+	const { duration } = schema.properties as { duration: { maximum: number } };
+	duration.maximum = 31;
+	const without = (id: string) => ({ rules: pinned.rules.filter((rule) => rule.id !== id) });
+	for (const changes of [
+		{ manifest: { ...pinned.manifest, [spec]: "changed" } },
+		{ schemas: { ...pinned.schemas, [input]: schema } },
+		without("kling-4.0-duration"),
+	]) {
+		const altered = derive(model, changes);
+		for (const mode of [
+			"text-to-video",
+			"reference-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+		] as const)
+			expect(typeof queueRow(altered, mode)).toBe("string");
+	}
+	for (const mode of [
+		"text-to-video",
+		"reference-to-video",
+		"first-frame-to-video",
+		"first-and-last-frame-to-video",
+	] as const)
+		expect(typeof queueRow({ ...row(model), basis: "changed" }, mode)).toBe("string");
+	const text = derive(model, without("kling-4.0-text-ratio"));
+	expect(typeof queueRow(text, "text-to-video")).toBe("string");
+	expect(typeof queueRow(text, "first-frame-to-video")).toBe("object");
+	expect(typeof queueRow(text, "reference-to-video")).toBe("object");
 });

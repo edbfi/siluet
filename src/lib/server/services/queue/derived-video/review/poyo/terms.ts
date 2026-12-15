@@ -10,6 +10,7 @@ import {
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
 import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
+import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
 import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { documentedFrame, framingStatement } from "./frames";
 import { referenceStatements } from "./references";
@@ -64,6 +65,22 @@ export function poyoWording(
 		access: poyoAccessNote,
 		framing: framingStatement(row, input, frame) ?? documentedFrame(row, input, frame),
 		references: referenceStatements(row, input),
+		...(isPoyoKling4(row.key) && {
+			routing: [
+				input && `${input.duration} seconds · SDR.`,
+				row.frames &&
+					(row.frames.length === 1
+						? "One starting frame."
+						: "Two frames, starting frame first and ending frame second."),
+				"Kling’s direct API sets a prompt budget of English characters / 26,000 + other characters / 11,000 ≤ 1. Poyo.ai allows 26,000 characters.",
+				(row.frames || row.references) &&
+					"Kling recommends JPEG or PNG up to 30 MB, at least 300 px per edge and an aspect ratio between 2:5 and 5:2. Siluet cannot check linked files.",
+				row.references &&
+					"Reference images guide content. Your selected ratio sets the framing. Siluet sends the full links to Poyo.ai without opening them.",
+			]
+				.filter(Boolean)
+				.join(" "),
+		}),
 		...(happy && {
 			routing: [
 				"Queue sends one potentially billable request to Poyo.ai with no uploads.",

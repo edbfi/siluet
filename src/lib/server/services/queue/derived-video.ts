@@ -31,8 +31,12 @@ import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
-import { happyWanManual } from "../../providers/poyo/catalog/video/happywan";
-import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
+import { isPoyoKling4 } from "../../providers/poyo/catalog/video/kling4";
+import {
+	type ReviewManualPins,
+	reviewManualProblem,
+	reviewManualTerms,
+} from "../../providers/poyo/review-manuals";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
 import type { TextFrameIssuer } from "../../providers/poyo/text-frame-qualification";
 import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guidance";
@@ -145,6 +149,7 @@ export async function createDerivedVideoQueue(
 		// The evidence and feed reads can cross the quote deadline.
 		const quote = estimateDerivedPrice(pricing, row, input, now());
 		const requiresConsent = isPoyoHappyWan(row.key) || quote.status === "unknown";
+		const estimateTerms = isPoyoKling4(row.key) && quote.status === "known";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
 		const line = evidence.provider === "toapis" ? accessLine(evidence.access, row.key.model) : null;
 		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
@@ -155,9 +160,7 @@ export async function createDerivedVideoQueue(
 		);
 		const evidenceProblem = videoEvidenceProblem(row);
 		const blockers = [
-			isPoyoHappyWan(row.key) && reviewManualTerms(row.key, manualPins)[0] !== happyWanManual.sha256
-				? "HappyWan documentation changed. Review is required."
-				: null,
+			reviewManualProblem(row.key, manualPins),
 			frameProblem,
 			saveLimitProblem({ save: row.save ?? null }),
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
@@ -209,7 +212,17 @@ export async function createDerivedVideoQueue(
 						bound,
 						blockers,
 					);
-		return { blockers, bound, jobWording, digest, quote, requiresConsent, allowance, frameCell };
+		return {
+			blockers,
+			bound,
+			jobWording,
+			digest,
+			quote,
+			requiresConsent,
+			estimateTerms,
+			allowance,
+			frameCell,
+		};
 	}
 
 	async function review(
@@ -234,7 +247,7 @@ export async function createDerivedVideoQueue(
 		// Sign only after the composer has also finished reading the cleaning settings.
 		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), () => {
 			const evidence = accessAt(snapshot, now());
-			const { blockers, bound, digest, quote, requiresConsent } = terms(
+			const { blockers, bound, digest, quote, requiresConsent, estimateTerms } = terms(
 				resolved,
 				evidence,
 				pricing,
@@ -251,8 +264,8 @@ export async function createDerivedVideoQueue(
 				requiresConsent,
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(row.d4),
-				// A transfer acknowledgement starts unchecked beside the unknown-total consent (G11c).
-				...(bound.terms && { requiresTerms: true, acceptTerms: false }),
+				// Kling’s estimate and Save share one checkbox. G11c transfer terms are separate.
+				...((bound.terms || estimateTerms) && { requiresTerms: true, acceptTerms: false }),
 				wording: bound,
 				blockers,
 				...(line && { access: { state: line.state, text: line.text } }),
@@ -267,7 +280,7 @@ export async function createDerivedVideoQueue(
 		if (!match) return invalid;
 		const [, id, reviewed, signed] = match;
 		const accepted = acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4);
-		// A transfer acknowledgement binds its own claim, so claims without one replay unchanged.
+		// Claims without a separate terms flag keep their original binding for replay.
 		const consent =
 			live.acceptTerms === undefined
 				? accepted
@@ -286,11 +299,11 @@ export async function createDerivedVideoQueue(
 		if (d4Blocked(row.d4, written.d4, provider, row.key)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
-		// A row with transfer terms claims only with both acceptances; another row takes neither.
+		// Transfer terms need both acceptances. Kling’s estimate depends on the rechecked quote.
 		if (
 			written.terms
 				? live.acceptTerms !== true || !live.acceptUnknown
-				: live.acceptTerms !== undefined
+				: live.acceptTerms !== undefined && (!isPoyoKling4(row.key) || live.acceptUnknown)
 		)
 			return invalid;
 		const context = await access.current(provider);
@@ -321,6 +334,7 @@ export async function createDerivedVideoQueue(
 					(sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isPoyoHappyWan(live.key) ||
+						isPoyoKling4(live.key) ||
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
 						isH3Frame(live.key) ||
@@ -340,6 +354,7 @@ export async function createDerivedVideoQueue(
 					return stale;
 				// Consent is checked after the digest, so an expired known price is stale, not invalid.
 				if (current.requiresConsent && !live.acceptUnknown) return invalid;
+				if (current.estimateTerms && live.acceptTerms !== true) return invalid;
 				if (until > time) return { error: "cooldown" as const, until };
 				const save = row.save?.seconds ?? null;
 				const contract =

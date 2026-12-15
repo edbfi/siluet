@@ -46,6 +46,18 @@ const klingSetRate = {
 		resolutions: { "2K": "13" },
 	},
 };
+// The four SDR operations share the table without video input. Only the two lower tiers queue.
+const kling4Rates = Object.fromEntries(
+	[
+		"kling-4.0",
+		"kling-4.0:first-frame-to-video",
+		"kling-4.0:first-and-last-frame-to-video",
+		"kling-4.0:reference-to-video",
+	].map((key) => [
+		key,
+		{ kind: "per-second-table", table: { "720p": "28.5", "1080p": "42.5", "4k": "99" } },
+	]),
+);
 // Kling 2.5 Turbo Pro and 2.6 queue their text once their model pages show one output. Their
 // pinned billing: `duration_credits` {"5": 42, "10": 84}, and `duration * sound_credits[sound]`
 // with {"false": 13, "true": 24}.
@@ -832,6 +844,7 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		...layerRate,
 		...klingSetRate,
 		...klingTextRates,
+		...kling4Rates,
 		...flux31TextRates,
 		"flux-3-klein": {
 			kind: "per-image-by-resolution",
@@ -1058,15 +1071,15 @@ describe("reviewed price forms", () => {
 		expect(drift.basis.digests[rateKey]).toBeUndefined();
 	});
 
-	test("each of the 122 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 126 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(122);
-		expect(new Set(formKeys).size).toBe(122);
+		expect(formOperations).toHaveLength(126);
+		expect(new Set(formKeys).size).toBe(126);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1077,6 +1090,7 @@ describe("reviewed price forms", () => {
 			...layerRate,
 			...klingSetRate,
 			...klingTextRates,
+			...kling4Rates,
 			...flux31TextRates,
 			...g7cForms,
 			...g8Rates,
@@ -1127,8 +1141,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(156);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(153);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(160);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(157);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1184,6 +1198,28 @@ describe("reviewed price forms", () => {
 		change(entry.billing);
 		return entry;
 	};
+	test("Kling 4.0 pricing binds the held HDR and video rules on all four operations", async () => {
+		const model = "kling-4.0";
+		const keys = derivedOperations.filter((k) => k.model === model);
+		expect(keys).toHaveLength(4);
+		for (const entry of [
+			drifted(model, (billing) => {
+				billing.hdr_credit_rules = { "1080p": 8.5, "4k": 15 };
+			}),
+			drifted(model, (billing) => {
+				parameters(billing).video_input_mode = "changed";
+			}),
+			drifted(model, (billing) => {
+				delete (billing.credit_rules as Record<string, unknown>)["4k"];
+			}),
+		]) {
+			const { feed, basis } = await collect([entry], keys);
+			for (const key of Object.keys(kling4Rates)) {
+				expect(feed.rates[key]).toBeUndefined();
+				expect(basis.digests[key]).toBeUndefined();
+			}
+		}
+	});
 	test("HappyWan Prime rejects swapped tables or missing tiers for every generation operation", async () => {
 		const model = "happywan-prime";
 		const keys = derivedOperations.filter((k) => k.model === model);
