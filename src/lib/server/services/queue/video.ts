@@ -36,6 +36,7 @@ import type { PromptClaims } from "../prompts/claims";
 import { bodySnapshot } from "../prompts/snapshot";
 import type { Inventory } from "../providers/inventory";
 import {
+	accessAt,
 	type createVideoAccess,
 	poyoAccessMessage,
 	readVideoAccess,
@@ -254,40 +255,47 @@ export async function createVideoQueue(
 	async function review(owner: string, input: VideoRequest, editor?: Editor, automatic = true) {
 		const { provider } = input.operation.key;
 		const { record, saved } = await access.current(provider);
-		let evidence: VideoAccessEvidence;
-		if (provider === "poyo") evidence = { provider, record };
-		else if (inventory && automatic && saved) {
-			const reviewed = await inventory.review(input.operation.key, "video");
-			evidence = { provider, ...reviewed };
-		} else {
+		const snapshot: VideoAccessEvidence =
+			provider === "poyo"
+				? { provider, record }
+				: inventory && automatic && saved
+					? { provider, ...(await inventory.review(input.operation.key, "video")) }
+					: await installation.use((db) =>
+							readVideoAccess(db, input.operation.key, saved?.revision ?? null, now()),
+						);
+		const pricing = await feeds(now());
+		const render = () => {
 			const time = now();
-			evidence = await installation.use((db) =>
-				readVideoAccess(db, input.operation.key, saved?.revision ?? null, time),
+			const { quote, blockers, digest, line, disclosures, flashProvenance } = terms(
+				input,
+				accessAt(snapshot, time),
+				pricing,
+				time,
 			);
-		}
-		const { quote, blockers, digest, line, disclosures, flashProvenance } = terms(
-			input,
-			evidence,
-			await feeds(now()),
-			now(),
+			const id = crypto.randomUUID();
+			return {
+				token: [id, digest, signature(id, digest, owner, input)].join("."),
+				quote,
+				blockers,
+				access: line && { state: line.state, text: line.text },
+				disclosures,
+				frames: frameReviewLabels(input.frames),
+				preview: previewVideo(input),
+				// An open tab may still have the previous edit consent when Queue refreshes a stale Review.
+				...(input.operation === seedanceEditOperation && { acceptance: editAcceptance }),
+				...(flashProvenance && {
+					evidence: flashPricingReference,
+					terms: flashSourceAcceptance,
+					acceptance: flashTotalAcceptance,
+				}),
+			};
+		};
+		return members.issue(
+			owner,
+			editor,
+			(digest) => draft(input, saved?.revision ?? 0, digest),
+			render,
 		);
-		const id = crypto.randomUUID();
-		return members.issue(owner, editor, draft(input, saved?.revision ?? 0, digest), {
-			token: [id, digest, signature(id, digest, owner, input)].join("."),
-			quote,
-			blockers,
-			access: line && { state: line.state, text: line.text },
-			disclosures,
-			frames: frameReviewLabels(input.frames),
-			preview: previewVideo(input),
-			// An open tab may still have the previous edit consent when Queue refreshes a stale Review.
-			...(input.operation === seedanceEditOperation && { acceptance: editAcceptance }),
-			...(flashProvenance && {
-				evidence: flashPricingReference,
-				terms: flashSourceAcceptance,
-				acceptance: flashTotalAcceptance,
-			}),
-		});
 	}
 	type Review = Awaited<ReturnType<typeof review>>;
 	function open(owner: string, input: VideoRequest): Promise<Extract<Review, { token: string }>>;
@@ -338,15 +346,16 @@ export async function createVideoQueue(
 					async (tx) => {
 						const competing = await tx.get<{ binding: string }>(existing);
 						if (competing) return replay(competing);
-						const pricing = await feeds(now());
-						const time = now();
-						// Freshness and the credential revision are re-read in this transaction.
-						const evidence = await readVideoAccess(
+						const snapshot = await readVideoAccess(
 							tx,
 							input.operation.key,
 							context.saved?.revision ?? null,
-							time,
+							now(),
 						);
+						const pricing = await feeds(now());
+						const until = await nextProviderStart(tx, provider, "submit", now());
+						const time = now();
+						const evidence = accessAt(snapshot, time);
 						const revision = videoAccessRevision(evidence);
 						const termsNow = terms(input, evidence, pricing, time);
 						if (
@@ -357,7 +366,6 @@ export async function createVideoQueue(
 							termsNow.blockers.length
 						)
 							return stale;
-						const until = await nextProviderStart(tx, provider, "submit", time);
 						if (until > time) return { error: "cooldown" as const, until };
 						const business = provider === "toapis" ? `siluet-${crypto.randomUUID()}` : null;
 						const send = target(input, business);
@@ -392,6 +400,10 @@ export async function createVideoQueue(
 							key: context.saved.key,
 							quoteExpiry: termsNow.original && reviewPriceExpiry(termsNow.quote),
 							storage: prompts && (await readPromptStorageIn(tx)),
+							listedAt:
+								evidence.provider === "toapis"
+									? (evidence.access.checkedAt ?? undefined)
+									: undefined,
 						};
 					},
 				)

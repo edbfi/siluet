@@ -6,14 +6,20 @@ import poyo from "../../../../../pricing/v1/poyo.json";
 import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
-import { h3MaxOperation, seedanceKeyframeOperations } from "../../../shared/media-catalog/registry";
+import {
+	flashEditOperation,
+	h3MaxOperation,
+	seedanceKeyframeOperations,
+} from "../../../shared/media-catalog/registry";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
+import { inventoryFreshMs, staleText } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { claimDraftMember, draftMembers } from "../../db/draft-batch";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { flashEditAdmission } from "../../providers/toapis/flash-edit";
 import { createDraftBatches } from "../file-edit/draft-batches";
 import { createJobTracking } from "../jobs/tracking";
 import { createInventory } from "../providers/inventory";
@@ -450,6 +456,83 @@ test("a changed cleaning revision rolls the first claim back and returns newly s
 	await db.use((tx) => tx.run(sql`UPDATE media_cleaning SET revision=revision+1`));
 	const stale = await image("submit", click, 409);
 	expect(stale.review.batch.terms.batch).not.toBe(review.batch.terms.batch);
+	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
+	expect(posts).toHaveLength(0);
+});
+
+test.each(["cleaning read", "membership"])("Flash inventory expires during %s", async (phase) => {
+	const store = providerStore(db);
+	const key = flashEditOperation.key;
+	await store.save("toapis", "fixture", now(), false, 0);
+	const inventory = createInventory(db, store, {
+		now,
+		read: async () => Response.json({ success: true, object: "list", data: [{ id: key.model }] }),
+	});
+	await inventory.check("video");
+	const input = {
+		...video,
+		operationKey: key,
+		draft: {
+			prompt: "A floating seed",
+			resolution: "720p",
+			generate_audio: true,
+			frames: [{ role: "reference_video", url: "https://source.example.com/take.mp4" }],
+		},
+	};
+	const expiry = now() + inventoryFreshMs;
+	let time = expiry - 1;
+	let loaded = false;
+	studio.videoQueue = await createVideoQueue(
+		{
+			...db,
+			use: (work) =>
+				db.use(async (tx) => {
+					if (loaded && phase === "cleaning read") time = expiry;
+					return work(tx);
+				}),
+		},
+		createVideoAccess(db, store),
+		jobs.dispatchVideo,
+		async () => {
+			loaded = true;
+			return {};
+		},
+		() => time,
+		undefined,
+		undefined,
+		() => ({ ...flashEditAdmission, qualified: true }),
+		{ batches, runtime: "runtime" },
+	);
+	const offered = await request("review", input);
+	const expired = { access: { state: "stale" }, blockers: [staleText] };
+	if (phase === "cleaning read") {
+		expect(offered).toMatchObject(expired);
+		// The draft must bind the same digest as a Review opened after expiry.
+		const reopened = await request("review", input);
+		expect(offered.token.split(".")[1]).toBe(reopened.token.split(".")[1]);
+		expect(offered.batch.terms).toEqual(reopened.batch.terms);
+		return;
+	}
+	expect(offered.blockers).toEqual([]);
+	const prepare = batches.prepare;
+	batches.prepare = (...args) => {
+		const plan = prepare(...args);
+		queueMicrotask(() => {
+			time = expiry;
+		});
+		return plan;
+	};
+	const click = {
+		...input,
+		token: offered.token,
+		acceptTerms: true,
+		acceptUnknown: true,
+		batch: { ...batch, terms: offered.batch.terms, acceptUploadCost: false },
+	};
+	const answer = await request("submit", click, "session", 409);
+	expect(answer).toMatchObject({ error: "stale", review: expired });
+	expect(answer.review.batch.terms.batch).not.toBe(offered.batch.terms.batch);
+	expect(await db.use((tx) => draftMembers(tx, offered.batch.terms.batch))).toEqual([]);
 	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toEqual([]);
 	expect(posts).toHaveLength(0);
 });
