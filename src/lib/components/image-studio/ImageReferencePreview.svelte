@@ -82,6 +82,8 @@ export function focus() {
 		class={css({
 			display: "grid",
 			aspectRatio: "3 / 2",
+			width: "100%",
+			maxHeight: "60dvh",
 			placeItems: "center",
 			overflow: "hidden",
 			backgroundColor: "color-mix(in srgb, {colors.canvas} 55%, {colors.line})",

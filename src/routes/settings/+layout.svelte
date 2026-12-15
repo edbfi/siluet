@@ -53,7 +53,7 @@ const keepCurrentInView =
 	};
 </script>
 
-<div class={setting.page}>
+<div>
 	<h1 class={setting.heading}>Settings</h1>
 	<nav class={categoryTabs.nav} aria-label="Settings">
 		<ul class={categoryTabs.list} {@attach keepCurrentInView(current?.id)}>

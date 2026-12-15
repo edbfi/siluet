@@ -14,6 +14,10 @@ export const requestFields = css({
 	display: "grid",
 	gridTemplateColumns: "repeat(auto-fit, minmax(min(8rem, 100%), 1fr))",
 	gap: "0.75rem",
+	// Allow both touch targets, the count and the two gaps in ImageCount.
+	"&:has(> [data-scope='number-input'])": {
+		gridTemplateColumns: "repeat(auto-fit, minmax(min(88px + 4.2rem, 100%), 1fr))",
+	},
 });
 export const requestField = css({ display: "grid", minWidth: 0, gap: "0.35rem" });
 export const requestLabel = css({ fontSize: "0.85rem", fontWeight: 650 });

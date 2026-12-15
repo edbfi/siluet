@@ -477,7 +477,7 @@ function submit(id: string, action: Action): SubmitFunction {
 	{/if}
 {/snippet}
 
-<div class={styles.page}>
+<div>
 	<h1>{data.selected ? "Jobs" : data.title}</h1>
 	<div
 		class={shell.screenReaderText}

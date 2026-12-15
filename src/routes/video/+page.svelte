@@ -936,7 +936,7 @@ const columns = css({
 	gap: "1rem",
 	alignItems: "start",
 	gridTemplateColumns: "minmax(0,1fr)",
-	"@media(min-width: 980px)": { gridTemplateColumns: "minmax(0,1.25fr) minmax(0,1fr)" },
+	"@container (min-width: 41rem)": { gridTemplateColumns: "minmax(0,1.25fr) minmax(0,1fr)" },
 });
 const frame = css({
 	marginInline: "auto",

@@ -76,7 +76,7 @@ export const shell = {
 		background: "surface",
 	}),
 	frame: css({
-		width: "min(100%, 96rem)",
+		width: "min(100%, var(--workspace-width))",
 		marginInline: "auto",
 		paddingInline: "var(--gutter)",
 	}),
@@ -94,6 +94,7 @@ export const shell = {
 	}),
 	locationCurrent: css({ fontWeight: 650 }),
 	content: css({
+		containerType: "inline-size",
 		paddingBlock: "2rem",
 		"@media (max-width: 760px)": { paddingBlock: "1.5rem" },
 	}),

@@ -20,6 +20,7 @@ import { checkVideoDownload } from "./gallery-video-download";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
+	checkViewerFit,
 	framesShown,
 	loadSavedVideo,
 	noteShown,
@@ -699,6 +700,7 @@ for (const ratio of seedanceQualificationRatios) {
 						]),
 					)
 					.toEqual([width, height]);
+				if (ratio === "3:4") await checkViewerFit(page, video);
 				await watchNote(video);
 				await startPlayback(video);
 				await expect.poll(() => framesShown(video)).toBeGreaterThan(0);

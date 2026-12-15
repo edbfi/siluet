@@ -76,6 +76,14 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 		// Images starts on 1 and offers the independent 1–9; 10 belongs to the series.
 		const count = page.getByRole("spinbutton", { name: "Images", exact: true });
 		await expect(count).toHaveValue("1");
+		const more = page.getByRole("button", { name: "More images", exact: true });
+		expect(
+			await more.evaluate((button) => {
+				const field = button.closest('[data-scope="number-input"][data-part="root"]');
+				if (!field) throw new Error("Missing Images field");
+				return button.getBoundingClientRect().right - field.getBoundingClientRect().right;
+			}),
+		).toBeLessThanOrEqual(1);
 		// The acknowledgement appears only after the signed Review replaces the draft preview.
 		const size = page.getByLabel("Size", { exact: true });
 		await size.selectOption("auto");

@@ -1,6 +1,12 @@
 import { css } from "#styled-system/css";
 
-export const page = css({ display: "grid", gap: "1.25rem", minWidth: 0, alignContent: "start" });
+export const page = css({
+	display: "grid",
+	gridTemplateColumns: "minmax(0, 1fr)",
+	gap: "1.25rem",
+	minWidth: 0,
+	alignContent: "start",
+});
 export const meta = css({ color: "muted", fontSize: "0.9rem", fontVariantNumeric: "tabular-nums" });
 export const link = css({ color: "accent", textUnderlineOffset: "0.2em", width: "fit-content" });
 export const actions = css({
@@ -50,7 +56,8 @@ export const caption = css({ display: "grid", gap: "0.15rem", padding: "0.75rem 
 export const viewer = css({
 	display: "block",
 	objectFit: "contain",
-	maxHeight: "70vh",
+	maxHeight: "75dvh",
+	marginInline: "auto",
 	maxWidth: "100%",
 	width: "auto",
 	height: "auto",
@@ -93,7 +100,7 @@ export const layerCanvas = css({
 	position: "relative",
 	display: "grid",
 	width: "100%",
-	maxWidth: "min(100%, 56rem)",
+	marginInline: "auto",
 	background: "canvas",
 	overflow: "hidden",
 	borderRadius: "8px",

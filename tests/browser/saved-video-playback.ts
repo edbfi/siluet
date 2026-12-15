@@ -141,3 +141,54 @@ export async function playAfterSeek(video: Locator, target: number) {
 	expect(await noteShown(video)).toBe(false);
 	await video.evaluate((v: HTMLVideoElement) => v.pause());
 }
+
+/** Resizing the workspace must not change the file or move controls off the screen. */
+export async function checkViewerFit(
+	page: Page,
+	video: Locator,
+	loadingSize?: readonly [number, number],
+) {
+	const initial = page.viewportSize();
+	const source = await video.evaluate(
+		(v: HTMLVideoElement) => [v.currentSrc, v.videoWidth, v.videoHeight] as const,
+	);
+	const [nativeWidth, nativeHeight] = loadingSize ?? [source[1], source[2]];
+	try {
+		for (const [width, height] of [
+			[320, 740],
+			[900, 360],
+			[2560, 1440],
+		]) {
+			await page.setViewportSize({ width, height });
+			const size = await video.evaluate((v: HTMLVideoElement) => {
+				const frame = v.closest("section")?.getBoundingClientRect();
+				if (!frame) throw new Error("Missing Gallery viewer");
+				const box = v.getBoundingClientRect();
+				return {
+					source: [v.currentSrc, v.videoWidth, v.videoHeight] as const,
+					fit: getComputedStyle(v).objectFit,
+					overflow: document.documentElement.scrollWidth - innerWidth,
+					offset: Math.abs(box.left + box.right - frame.left - frame.right) / 2,
+					width: box.width,
+					height: box.height,
+					space: frame.width,
+				};
+			});
+			expect(size.source).toEqual(source);
+			expect(size.fit).toBe("contain");
+			expect(size.overflow).toBeLessThanOrEqual(1);
+			expect(size.height).toBeLessThan(height);
+			expect(size.width).toBeLessThanOrEqual(size.space + 1);
+			expect(size.offset).toBeLessThan(2);
+			const expected = Math.min(
+				nativeWidth,
+				size.space,
+				(height * 0.75 * nativeWidth) / nativeHeight,
+			);
+			expect(Math.abs(size.width - expected)).toBeLessThan(2);
+			expect(Math.abs(size.height - (expected * nativeHeight) / nativeWidth)).toBeLessThan(2);
+		}
+	} finally {
+		if (initial) await page.setViewportSize(initial);
+	}
+}
