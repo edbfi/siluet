@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import { preparing } from "#lib/shared/activity/queue-intent.ts";
 import type { CleaningSetting } from "#lib/shared/media-staging/cleaning.ts";
 import {
+	extensionMp4Profile,
 	type Mp4Facts,
 	parseMp4StageDescriptor,
 	parseStageDescriptor,
@@ -113,10 +114,20 @@ const stageKinds = {
 };
 type StageKind = keyof typeof stageKinds;
 
-function mp4Facts(value: unknown): Mp4Facts | null {
-	const { duration, codec, width, height, audio } = record(value);
-	const { numerator, denominator, longer } = record(record(value).miniDuration);
+function fraction(value: unknown) {
+	const { numerator, denominator, longer } = record(value);
 	const positive = (n: unknown): n is string => typeof n === "string" && /^[1-9]\d{0,39}$/.test(n);
+	return positive(numerator) && positive(denominator)
+		? { numerator, denominator, ...(longer === true && { longer: true as const }) }
+		: null;
+}
+
+function mp4Facts(value: unknown): Mp4Facts | null {
+	const { duration, codec, width, height, audio, extension, miniDuration } = record(value);
+	const mini = fraction(miniDuration);
+	const { profile, model, counted, displayRatio } = record(extension);
+	const measured = fraction(counted);
+	const ratio = fraction(displayRatio);
 	const shape = parseStageShape({ width, height });
 	return shape &&
 		codec === "avc1" &&
@@ -129,14 +140,11 @@ function mp4Facts(value: unknown): Mp4Facts | null {
 				codec,
 				duration,
 				...(audio && { audio }),
-				...(positive(numerator) &&
-					positive(denominator) && {
-						miniDuration: {
-							numerator,
-							denominator,
-							...(longer === true && { longer: true as const }),
-						},
-					}),
+				...(mini && { miniDuration: mini }),
+				...(profile === extensionMp4Profile &&
+					(model === "seedance-2-5" || model === "seedance-2-5-flash") &&
+					measured &&
+					ratio && { extension: { profile, model, counted: measured, displayRatio: ratio } }),
 			}
 		: null;
 }

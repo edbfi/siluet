@@ -73,3 +73,15 @@ test("Flash requires current evidence and both edit acceptances before offering 
 test("a pending Flash clip can open measured Review without final terms", () => {
 	expect(flashEditBlocked({ provisional: true, blockers: [] })).toBeFalse();
 });
+
+test("the source duration stays below the selected four-second extension total", () => {
+	const extension = {
+		profile: "extension-mp4-avc1-optional-aac-lc-v1",
+		model: "seedance-2-5",
+		counted: { numerator: "39999", denominator: "10000" },
+		displayRatio: { numerator: "16", denominator: "9" },
+	} as const;
+	expect(
+		mp4Summary({ duration: 3.9999, width: 1280, height: 720, codec: "avc1", extension }, 5000),
+	).toContain("3.9999 seconds");
+});

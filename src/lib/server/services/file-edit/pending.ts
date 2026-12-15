@@ -53,7 +53,8 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 				isRecord(body.operationKey) &&
 				((name === "frames" &&
 					index === 0 &&
-					body.operationKey.operation === seedanceEditOperation.key.operation) ||
+					(body.operationKey.operation === seedanceEditOperation.key.operation ||
+						body.operationKey.operation === "video-extension")) ||
 					(name === "references" && seedanceReferenceKind(body.operationKey) === "video"));
 			let stage = projected.get(id);
 			if (!stage) {

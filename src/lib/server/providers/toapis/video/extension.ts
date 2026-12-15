@@ -1,7 +1,11 @@
 import { slotPlaceholder } from "../../../../shared/image-studio/file-edit";
 import { promptEnvelope, promptProblem } from "../../../../shared/video-studio/prompt-limit";
 import { seedanceResolutions } from "../../../../shared/video-studio/seedance";
-import type { ExtensionModel } from "../../../../shared/video-studio/seedance-extension";
+import {
+	type ExtensionModel,
+	extensionDuration,
+	extensionSeed,
+} from "../../../../shared/video-studio/seedance-extension";
 import { isRecord } from "../../connection-check";
 import { usableUploadUrl } from "../../file-upload";
 
@@ -11,7 +15,7 @@ const placeholderHost = new URL(placeholder).hostname;
 // Both generation pages, lines 34–159. The prompt limit is local. General
 // controls (96–116) are inferred for extension. No media aliases, other
 // roles, avatars, tools, callbacks, traces, draft or caller business IDs.
-export function extensionDraft(input: unknown) {
+export function pendingExtensionDraft(input: unknown) {
 	if (!isRecord(input)) return null;
 	const { prompt, duration, resolution, generate_audio, watermark, seed, ...rest } = input;
 	const text = typeof prompt === "string" && prompt.trim();
@@ -23,19 +27,20 @@ export function extensionDraft(input: unknown) {
 		!text ||
 		promptProblem(promptEnvelope, text) ||
 		!tier ||
-		typeof duration !== "number" ||
-		!Number.isInteger(duration) ||
-		duration < 4 ||
-		duration > 30 ||
+		(duration !== null && !extensionDuration(duration)) ||
 		typeof generate_audio !== "boolean" ||
 		typeof watermark !== "boolean"
 	)
 		return null;
 	const draft = { prompt: text, duration, resolution: tier, generate_audio, watermark };
 	if (!Object.hasOwn(input, "seed")) return draft;
-	return typeof seed === "number" && Number.isInteger(seed) && seed >= -1 && seed <= 0xffffffff
-		? { ...draft, seed }
-		: null;
+	return extensionSeed(seed) ? { ...draft, seed } : null;
+}
+
+// Only a pending Review may leave the total unselected. A wire body always requires it.
+export function extensionDraft(input: unknown) {
+	const draft = pendingExtensionDraft(input);
+	return draft && draft.duration !== null ? { ...draft, duration: draft.duration } : null;
 }
 
 export function extensionBody(model: ExtensionModel, input: unknown, assigned?: readonly string[]) {

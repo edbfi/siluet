@@ -23,12 +23,19 @@ export type MediaDescriptor<P extends StageProfile = ImageStageProfile> = P & {
 };
 export const stageGenerationHeader = "x-siluet-stage-generation";
 export const flashMp4ProfileHeader = "x-siluet-flash-mp4";
+export const extensionMp4ProfileHeader = "x-siluet-extension-mp4";
 export const miniMp4ProfileHeader = "x-siluet-mini-mp4";
 export const isStageGeneration = (value: unknown): value is number =>
 	typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 export type StagedMediaDescriptor = MediaDescriptor<StageProfile>;
 export type WavStageDescriptor = MediaDescriptor<WavStageProfile>;
 export type Mp4StageDescriptor = MediaDescriptor<Mp4StageProfile>;
+// Rounding an extension source up to the selected total hides the added time.
+export function clipSeconds({ duration, extension }: Mp4Facts) {
+	const rounded = duration.toFixed(3);
+	return extension && Number(rounded) >= Math.floor(duration) + 1 ? String(duration) : rounded;
+}
+
 export const extensionMp4Profile = "extension-mp4-avc1-optional-aac-lc-v1";
 export type Mp4Facts = {
 	/** Offline M8a. These facts come only from the prepared extension source. */

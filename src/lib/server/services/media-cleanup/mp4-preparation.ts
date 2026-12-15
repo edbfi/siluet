@@ -3,6 +3,7 @@ import type { FileHandle } from "node:fs/promises";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
 	extensionMp4Profile,
+	extensionMp4ProfileHeader,
 	flashMp4ProfileHeader,
 	type Mp4StageProfile,
 	miniMp4ProfileHeader,
@@ -11,6 +12,7 @@ import { maxMp4AttachedBytes, maxMp4SentBytes } from "../../../shared/media-stag
 import type { ExtensionModel } from "../../../shared/video-studio/seedance-extension";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import {
+	localExtensionQualified,
 	localFlashMp4Qualified,
 	localMiniMp4Qualified,
 	localMp4AudioQualified,
@@ -158,13 +160,13 @@ export function createStreamedMp4Preparation(
 		audio = localMp4Qualified && localMp4AudioQualified,
 		flash = localMp4Qualified && localFlashMp4Qualified,
 		mini = localMp4Qualified && localMp4AudioQualified && localMiniMp4Qualified,
-		extension,
+		extension = localExtensionQualified ? "header" : undefined,
 		...options
 	}: StreamedPreparationOptions & {
 		audio?: boolean;
 		mini?: boolean;
 		flash?: boolean;
-		extension?: ExtensionModel;
+		extension?: ExtensionModel | "header";
 	} = {},
 ) {
 	return createStreamedPreparation<
@@ -179,14 +181,17 @@ export function createStreamedMp4Preparation(
 			select(headers) {
 				const requested = headers.get(miniMp4ProfileHeader);
 				const edit = headers.get(flashMp4ProfileHeader);
-				// Only an offline caller can select M8a. No request header enables it.
-				if (extension !== undefined) {
+				const header = headers.get(extensionMp4ProfileHeader);
+				// The guarded archive selects per request. A fixed test profile accepts no override.
+				const model = extension === "header" ? header : extension;
+				if (header !== null || model != null) {
 					if (
 						requested === null &&
 						edit === null &&
-						(extension === "seedance-2-5" || extension === "seedance-2-5-flash")
+						(header === null || extension === "header") &&
+						(model === "seedance-2-5" || model === "seedance-2-5-flash")
 					)
-						return extension;
+						return model;
 				} else {
 					if (requested === null && edit === null) return undefined;
 					if (edit === null && requested === "1" && audio && mini) return "mini";

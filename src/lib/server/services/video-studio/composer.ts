@@ -25,6 +25,7 @@ import {
 import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import {
+	localExtensionQualified,
 	localFlashMp4Qualified,
 	localMiniMp4Qualified,
 	localMp4AudioQualified,
@@ -271,6 +272,9 @@ export function prepareVideoComposer(
 		localMiniMp4Qualified: miniMp4,
 		localFlashMp4Qualified: flashMp4,
 		mp4Hints: {
+			extension: localExtensionQualified
+				? `Source clip · Choose a 2–15 second H.264 MP4 with optional AAC-LC audio at 24–60 fps. ${mp4Limits}`
+				: "",
 			source: localMp4Qualified
 				? `Attaching a file clears the link. Choose H.264 video ${localMp4AudioQualified ? "with optional AAC-LC audio" : "without audio"}, 4–15 seconds at 24–60 fps. ${mp4Limits}`
 				: "",

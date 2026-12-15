@@ -9,7 +9,7 @@ export type VideoReview = VideoPermission & ReviewDetails;
 
 type ReviewDetails = BatchReview & {
 	quote: PriceEstimate;
-	preview: Record<string, unknown>;
+	preview?: Record<string, unknown>;
 	frames: string[];
 	disclosures: string[];
 	blockers: string[];
@@ -61,15 +61,18 @@ export function shownReview(
 	},
 	{
 		usesMp4,
+		extending,
 		localVideo,
 		localFlash,
-	}: { usesMp4: boolean; localVideo: boolean; localFlash: boolean },
+	}: { extending?: boolean; usesMp4: boolean; localVideo: boolean; localFlash: boolean },
 ): VideoReview {
 	if (usesMp4 || localVideo) {
 		// A stale Flash Review can withdraw its terms. Show the blocker instead.
 		if (
 			!(localFlash && result.blockers.length) &&
 			(!result.uploadEndpoint ||
+				(extending &&
+					(result.quote.status !== "unknown" || (!result.provisional && !result.terms?.trim()))) ||
 				(localVideo && (!result.wording || result.quote.status !== "unknown")) ||
 				(!result.provisional &&
 					(!(localVideo ? result.wording : result)?.acceptance?.trim() ||

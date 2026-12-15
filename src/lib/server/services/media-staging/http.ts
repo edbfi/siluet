@@ -2,6 +2,7 @@ import { json, type RequestEvent } from "@sveltejs/kit";
 import { qwenWebpProfile, qwenWebpProfileHeader } from "../../../shared/image-studio/local-webp";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
+	extensionMp4ProfileHeader,
 	isStageGeneration,
 	type Mp4Facts,
 	type Mp4StageProfile,
@@ -53,6 +54,11 @@ export async function stageFile(event: RequestEvent, kind: keyof typeof formats 
 	const generation = header === null ? undefined : Number(header);
 	if (header !== null && (!isStageGeneration(generation) || String(generation) !== header))
 		return json({ error: "Unavailable." }, { status: 400 });
+	if (
+		request.headers.has(extensionMp4ProfileHeader) &&
+		(kind !== "video" || request.headers.has(qwenWebpProfileHeader))
+	)
+		return json({ error: "MP4 preparation profile unavailable." }, { status: 400 });
 	const profile = kind === "image" ? request.headers.get(qwenWebpProfileHeader) : null;
 	if (profile !== null && profile !== qwenWebpProfile)
 		return json({ error: "Image preparation profile unavailable." }, { status: 400 });

@@ -26,12 +26,64 @@ import {
 	videoDefaults,
 	videoRatios,
 } from "../../../shared/video-studio/seedance";
+import { extensionDuration, extensionSeed } from "../../../shared/video-studio/seedance-extension";
+import {
+	extensionCountNote,
+	extensionEvidence,
+} from "../../providers/toapis/video/extension-evidence";
 import { usesH3Evidence } from "../../providers/toapis/video/minimax-h3";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
+import { localExtensionQualified } from "../file-edit/mp4-qualification";
 import { modelRetired, prefillMessage, restoreOptions, sameModel } from "./restore-options";
 import type { PromptDraft } from "./snapshot";
 
-export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvailable = false) {
+export function videoPrefill(
+	saved: PromptDraft,
+	prompt: string,
+	flashEditAvailable = false,
+	evidenceFor: typeof extensionEvidence | undefined = localExtensionQualified
+		? extensionEvidence
+		: undefined,
+) {
+	if (
+		saved.operation === "video-extension" &&
+		saved.provider === "toapis" &&
+		(saved.model === "seedance-2-5" || saved.model === "seedance-2-5-flash") &&
+		evidenceFor &&
+		extensionCountNote(saved.model, evidenceFor(saved.model))
+	) {
+		const { options } = saved;
+		const resolution = seedanceResolutions.find(
+			(value) =>
+				typeof options.resolution === "string" && value === options.resolution.toLowerCase(),
+		);
+		const audio = typeof options.generate_audio === "boolean" ? options.generate_audio : undefined;
+		const watermark = typeof options.watermark === "boolean" ? options.watermark : undefined;
+		// The saved total is a preference until the new source has been measured.
+		const duration = extensionDuration(options.duration) ? options.duration : undefined;
+		const seed = extensionSeed(options.seed) ? options.seed : undefined;
+		const changed =
+			!resolution ||
+			audio === undefined ||
+			watermark === undefined ||
+			duration === undefined ||
+			(options.seed !== undefined && seed === undefined);
+		return {
+			model: { ...seedanceOperation.key, model: saved.model, operation: saved.operation } as const,
+			draft: {
+				...videoDefaults,
+				prompt,
+				resolution: resolution ?? videoDefaults.resolution,
+				generate_audio: audio ?? videoDefaults.generate_audio,
+			},
+			extension: {
+				watermark: watermark ?? false,
+				...(duration !== undefined && { duration }),
+				...(seed !== undefined && { seed }),
+			},
+			message: prefillMessage(changed, true),
+		};
+	}
 	const matches = sameModel(saved);
 	const shipped =
 		flashEditAvailable && matches(flashEditOperation)

@@ -30,7 +30,7 @@ import { clipDisclosure, mp4Slots } from "../../local-mp4";
 import type { FileDispatch } from "../../request";
 import { videoReviewTokens } from "../review-token";
 
-export function parseExtensionRequest(value: unknown, action: "review" | "submit") {
+export function extensionInput(value: unknown, action: "review" | "submit") {
 	if (!isRecord(value)) return null;
 	const {
 		operationKey,
@@ -68,19 +68,32 @@ export function parseExtensionRequest(value: unknown, action: "review" | "submit
 	const [slot] = frames;
 	if (!isRecord(slot) || slot.kind !== "file" || Object.keys(slot).length !== 2) return null;
 	const stage = parseMp4StageDescriptor(slot.stage);
-	const draft = extensionDraft(options);
-	const body = extensionBody(model, draft);
-	if (!stage?.generation || !draft || !body) return null;
+	if (!stage?.generation) return null;
 	return {
-		extension: true,
 		key: { provider, model, route, operation },
-		input: { provider, model },
-		draft,
-		body,
-		...mp4Slots(stage),
+		stage,
+		options,
 		acceptTerms,
 		acceptUnknown,
 		token: submit ? token : null,
+	} as const;
+}
+
+export function parseExtensionRequest(value: unknown, action: "review" | "submit") {
+	const input = extensionInput(value, action);
+	if (!input) return null;
+	const { key, options, stage, ...flags } = input;
+	const draft = extensionDraft(options);
+	const body = extensionBody(key.model, draft);
+	if (!draft || !body) return null;
+	return {
+		extension: true,
+		key,
+		input: { provider: key.provider, model: key.model },
+		draft,
+		body,
+		...mp4Slots(stage),
+		...flags,
 	} as const;
 }
 export type ExtensionRequest = NonNullable<ReturnType<typeof parseExtensionRequest>>;
@@ -170,6 +183,12 @@ type Context = {
 	evidence: ReturnType<typeof extensionEvidence>;
 };
 const save = { seconds: 30, basis: "provider" } as const;
+// There is no validated extension mapping for either edition. Never use an edit rate.
+export const extensionQuote = {
+	status: "unknown",
+	reason: "token-usage-unknown",
+	maxAttempts: 1,
+} as const;
 const consent = {
 	terms:
 		"I agree to send this clip to ToAPIs. I accept the risk of a charge if Gallery cannot save the result, including when ToAPIs returns multiple clips.",
@@ -225,8 +244,7 @@ export function extensionReviewTerms(
 		"Any new or replacement MP4 upload has an unknown cost. ToAPIs applies account retention and promises no minimum link lifetime. The receipt cannot prove the hosted bytes or duration.",
 		retryStatement("toapis", key.model),
 	];
-	// There is no validated extension mapping for either edition. Never use an edit rate.
-	const quote = { status: "unknown", reason: "token-usage-unknown", maxAttempts: 1 } as const;
+	const quote = extensionQuote;
 	const wording = {
 		...consent,
 		statements,

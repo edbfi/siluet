@@ -20,16 +20,19 @@ function measuredSeconds(source: CountedDuration) {
 	return den <= 0xffffffffn && num >= 2n * den && num <= 15n * den ? { num, den } : null;
 }
 
+export function extensionDuration(value: unknown): value is number {
+	return (
+		typeof value === "number" && Number.isInteger(value) && value >= 4 && value <= maximumTotal
+	);
+}
+
+export function extensionSeed(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= -1 && value <= 0xffffffff;
+}
+
 export function validExtensionTotal(source: CountedDuration, total: unknown): total is number {
 	const seconds = measuredSeconds(source);
-	return (
-		!!seconds &&
-		typeof total === "number" &&
-		Number.isInteger(total) &&
-		total >= 4 &&
-		total <= maximumTotal &&
-		BigInt(total) * seconds.den > seconds.num
-	);
+	return !!seconds && extensionDuration(total) && BigInt(total) * seconds.den > seconds.num;
 }
 
 /** Pass the old selection on replacement. Null requires an explicit new choice. */
