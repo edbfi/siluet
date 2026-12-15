@@ -7,6 +7,7 @@ export type Node = {
 	rel?: string | null;
 	role?: string | null;
 	label?: string | null;
+	indirectLabel?: boolean;
 	pressed?: string | null;
 	pricingCard?: boolean;
 	visibility?: Visibility;
@@ -36,12 +37,13 @@ export function readTree(html: string, checkVisibility: boolean): Node {
 				}
 				node.role = element.getAttribute("role");
 				node.label = element.getAttribute("aria-label");
+				node.indirectLabel = element.hasAttribute("aria-labelledby");
 				node.pricingCard = element.hasAttribute("data-single-model-pricing-card");
 				if (element.tagName === "link") {
 					node.rel = element.getAttribute("rel");
 					node.href = element.getAttribute("href");
 				} else if (element.tagName === "section") node.id = element.getAttribute("id");
-				else if (element.tagName === "button") node.pressed = element.getAttribute("aria-pressed");
+				node.pressed = element.getAttribute("aria-pressed");
 				parent.children.push(node);
 				if (!element.canHaveContent || element.selfClosing) return;
 				stack.push(node);
@@ -64,6 +66,17 @@ export function readTree(html: string, checkVisibility: boolean): Node {
 // Read explicit hiding in the markup without resolving stylesheets.
 function explicitVisibility(element: HTMLRewriterTypes.Element): Visibility | undefined {
 	if (element.tagName === "template") return "hidden";
+	// The reviewed table headers appear on desktop. Treat hiding utilities on
+	// other evidence as ambiguous without resolving the guide's stylesheets.
+	const classes = element.getAttribute("class");
+	const responsiveHeader =
+		element.tagName === "thead" && classes === "hidden md:table-header-group";
+	if (
+		!responsiveHeader &&
+		classes &&
+		/(?:^|[\s:])!?(?:hidden|invisible|sr-only|opacity-0)!?(?:\s|$)/.test(classes)
+	)
+		return "uncertain";
 	const style = element.getAttribute("style");
 	if (style !== null) {
 		// HTMLRewriter returns raw attributes, including entities and CSS escapes.
@@ -74,7 +87,11 @@ function explicitVisibility(element: HTMLRewriterTypes.Element): Visibility | un
 			.replace(/[\t\n\f\r ]+/g, " ");
 		if (/^ *display *: *none *(?:! *important *)?;? *$/i.test(declarations)) return "hidden";
 		// An overriding declaration or a descendant can restore visibility.
-		if (/(?:^|;) *(?:display|visibility|content-visibility) *:/i.test(declarations))
+		if (
+			/(?:^|;) *(?:display|visibility|content-visibility|opacity|font(?:-size)?) *:/i.test(
+				declarations,
+			)
+		)
 			return "uncertain";
 	}
 	if (

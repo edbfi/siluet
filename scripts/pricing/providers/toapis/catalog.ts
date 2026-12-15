@@ -4,7 +4,7 @@
 import { geminiNanoBanana3Page } from "../../../../src/lib/shared/media-catalog/toapis/gemini-nano-banana-3.ts";
 
 export const conversionSourceUrl = "https://toapis.com/pricing";
-const creditsPerUsd = "200";
+export const creditsPerUsd = "200";
 
 export type PricingPage = { html: string; cacheAgeSeconds: number | null };
 
@@ -30,8 +30,8 @@ export type GuideSpec = Readonly<{
 }>;
 
 const standardBillingSha256 = "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f";
-// Generation Markdown lines 61, 90, 121 and 795–797 establish that the task-omitted rate
-// covers one delivered image and up to fourteen input references. Recheck on every re-pin.
+// Generation Markdown lines 61, 90, 121 and 791–797 distinguish requested n from billed
+// deliveries. The ordinary rate includes up to fourteen references. Recheck on every re-pin.
 const nanoBanana3Guide: GuideSpec = {
 	...guide("gemini-nano-banana-3", "gemini-nano-banana-3", "Gemini Nano Banana 3"),
 	ordinaryTask: {

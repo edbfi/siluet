@@ -41,6 +41,7 @@ export function readReferences(
 			!agreesWithIncludedReferences(capability, included) ||
 			!isRecord(count) ||
 			count.type !== "integer" ||
+			count.default !== 0 ||
 			count.min !== 0 ||
 			count.max !== included ||
 			!Array.isArray(count.affects) ||

@@ -1,5 +1,5 @@
-import { creditUnits } from "../../../../../src/lib/shared/pricing/decimal.ts";
-import type { GuideSpec } from "../catalog.ts";
+import { creditUnits, isCreditRate } from "../../../../../src/lib/shared/pricing/decimal.ts";
+import { creditsPerUsd, type GuideSpec } from "../catalog.ts";
 import type { GuideRate } from "../guide.ts";
 import { decimal, readQuote } from "./quotes.ts";
 import { type PriceRow, readCostExamples, type readReferenceToggle } from "./table.ts";
@@ -13,6 +13,8 @@ function roundsTo(usd: string, shown: string): boolean {
 
 const referenceNote = "Includes 1 reference image.";
 const quotingPrice = /^Quoting…\s*\/\s*req\b/;
+// Standard may append a budget example (e.g. "~500 image / $10") to its USD rate.
+const standardPrice = /^\$(\d+(?:\.\d+)?)\s*\/\s*image(?:~\d+ image \/ \$10)?$/;
 
 function tierParts(tier: Readonly<Record<string, string>>): string[] {
 	return Object.values(tier)
@@ -65,7 +67,7 @@ export function reconcileRows(
 		if (!display || !roundsTo(usd, display[1]) || Boolean(display[2]) !== tokens) {
 			throw changed("the display price does not match the rate");
 		}
-		const { label, price, group } = shown[index];
+		const { label, credits, price, group } = shown[index];
 		if (
 			tokens &&
 			!(
@@ -77,7 +79,12 @@ export function reconcileRows(
 		const note = label.endsWith(referenceNote);
 		if (note) noted++;
 		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
-		if (!sameParts(plain, tier)) throw changed(`a visible label for another tier`);
+		// ordinaryRows already matched the full label, including the delivery notice.
+		if (ordinaryTask) {
+			const amount = /^(\d+(?:\.\d+)?) credits \/ image$/.exec(credits)?.[1];
+			if (!isCreditRate(amount) || creditUnits(amount) !== creditUnits(usd) * BigInt(creditsPerUsd))
+				throw changed("the estimated credits per image differ from the rate");
+		} else if (!sameParts(plain, tier)) throw changed("a visible label for another tier");
 		// The table shows base rates only without references, which a per-image table must state.
 		if (
 			!ordinaryTask &&
@@ -92,7 +99,9 @@ export function reconcileRows(
 		// The page shows each rate per unit of its charge: a request, a delivered image or tokens.
 		// Only a per-request row may show "Quoting…" in place of its price.
 		const unit = tokens ? "1M total tokens" : quote.charge_type === "per_image" ? "image" : "req";
-		const visible = new RegExp(`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${unit}(?=~|$)`).exec(price);
+		const visible = ordinaryTask
+			? standardPrice.exec(price)
+			: new RegExp(`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${unit}(?=~|$)`).exec(price);
 		if (visible) {
 			if (!roundsTo(usd, visible[1])) throw changed("a visible price the rate does not round to");
 		} else if (unit !== "req" || !quotingPrice.test(price)) {

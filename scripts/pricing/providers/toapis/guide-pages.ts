@@ -11,6 +11,7 @@ export type GuideTier = {
 	group?: string;
 	/** The price shown, e.g. `$0.016`, or `Quoting…`. */
 	shown: string;
+	credits?: string;
 	params: Record<string, string | number | boolean> | null;
 	/** The embedded `unit_price`. */
 	unitPrice: number;
@@ -143,8 +144,8 @@ export function guidePage(page: GuidePage): string {
 	const referenceToggle = pressed ? [pressed].flat().map(referenceToggleHtml).join("") : "";
 	const rows = page.tiers
 		.map(
-			({ label, note, group, shown }) =>
-				`${group ? `<tr><td colspan="5">${group}</td></tr>` : ""}<tr><td>${label}${note ? `<span>${note}</span>` : ""}</td><td data-label="Credit Price (Est.)">1 credits / ${unit}</td>${priceCell(shown, unit)}<td data-label="Official API">—</td><td>—</td></tr>`,
+			({ label, note, group, shown, credits = "1" }) =>
+				`${group ? `<tr><td colspan="5">${group}</td></tr>` : ""}<tr><td>${label}${note ? `<span>${note}</span>` : ""}</td><td data-label="Credit Price (Est.)">${credits} credits / ${unit}</td>${priceCell(shown, unit)}<td data-label="Official API">—</td><td>—</td></tr>`,
 		)
 		.join("");
 	const costs = page.costs
@@ -406,7 +407,12 @@ const bananaTiers = bananaRates.map(([resolution, unitPrice]) => ({
 	unitPrice,
 }));
 
-/** Mixed-mode Standard card, with same-tier upscale quotes and a four-result layer deposit. */
+// https://toapis.com/model-guide/gemini-nano-banana-3, 2026-12-15 02:08 UTC
+// SHA-256 355fcdc7f6d37e27aa47fda35f6a617c51245c142258cf3f562c16ebdceb2d48.
+// Generate / Edit reserves one unit. Upscale quotes one result and layer reserves four.
+export const bananaNotice =
+	"Billed per actual output image; 1 image pre-authorized on submit, settled by actual output count if multiple images are generated (up to 30 images)";
+const reservation = { max_results: 30, estimated_price_type: "maximum_reservation" };
 export const bananaGuide = {
 	model: "gemini-nano-banana-3",
 	slug: "gemini-nano-banana-3",
@@ -414,7 +420,12 @@ export const bananaGuide = {
 	charge: "per_image",
 	referenceToggle: false,
 	controls: taskModeSelector(),
-	tiers: bananaTiers,
+	tiers: bananaTiers.map((tier, index) => ({
+		...tier,
+		note: bananaNotice,
+		credits: ["4", "5", "8", "12"][index],
+		quote: reservation,
+	})),
 	hiddenTiers: [
 		...bananaTiers.slice(1).map((tier) => ({
 			...tier,
@@ -423,7 +434,8 @@ export const bananaGuide = {
 		...bananaTiers.map((tier) => ({
 			...tier,
 			params: { ...tier.params, task: "layer" },
-			quote: { max_results: 30, estimated_price: tier.unitPrice * 4 },
+			quote: { ...reservation, estimated_price: tier.unitPrice * 4 },
+			display: (tier.unitPrice * 4).toFixed(4),
 		})),
 	],
 	record: (record) => ({

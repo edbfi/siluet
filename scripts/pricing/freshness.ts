@@ -11,6 +11,7 @@ import {
 import {
 	decodeToapisPricingFeed,
 	toapisFeedExpiryMs,
+	toapisModelRates,
 } from "../../src/lib/shared/pricing/toapis-feed";
 import { poyoBasisPairs } from "./local-feed";
 
@@ -27,6 +28,8 @@ export type FreshnessOptions = {
 	toapis?: string;
 	bundledPoyo?: string;
 	bundledToapis?: string;
+	/** D11 release check only. Scheduled freshness checks allow best-effort gaps. */
+	requireNanoBanana3?: boolean;
 	/** The price basis beside the published Poyo.ai feed, and beside the bundled feed on main. */
 	poyoBasis?: string;
 	bundledPoyoBasis?: string;
@@ -155,6 +158,33 @@ async function checkBasis(
 	};
 }
 
+/** A fresh best-effort feed can still omit Standard or carry legacy request rates. */
+function checkStandardRates(label: string, value: unknown): FreshnessCheck {
+	const model = "gemini-nano-banana-3";
+	const feed = decodeToapisPricingFeed(value);
+	const guide = feed?.models[model];
+	const tiers = feed ? toapisModelRates(feed, model).map(({ tier }) => tier) : [];
+	const resolutions = ["1K", "2K", "4K", "8K"];
+	const complete =
+		guide?.source === model &&
+		guide.unit === "request" &&
+		guide.references?.covered === 14 &&
+		guide.references.usdEach === undefined &&
+		tiers.length === resolutions.length &&
+		resolutions.every((resolution) =>
+			tiers.some(
+				(tier) =>
+					Object.keys(tier).length === 2 &&
+					tier.resolution === resolution &&
+					tier.basis === "delivered",
+			),
+		);
+	return {
+		level: complete ? "notice" : "error",
+		message: `${label} ${complete ? "include" : "must include"} all four Nano Banana 3 Standard per-delivered-image tiers and 14 covered references without a surcharge.`,
+	};
+}
+
 /** Check every requested feed before deciding the combined result. */
 export async function checkPricingFreshness(
 	options: FreshnessOptions,
@@ -164,6 +194,8 @@ export async function checkPricingFreshness(
 	const check = async (feed: Feed, path: string, value?: unknown) => {
 		const json = value === undefined ? await readJson(path, feed.byteLimit) : value;
 		checks.push(classify(feed, json === undefined ? undefined : feed.read(json), nowMs, options));
+		if (options.requireNanoBanana3 && (feed === feeds.toapis || feed === feeds.bundledToapis))
+			checks.push(checkStandardRates(feed.label, json));
 	};
 	if (options.poyo !== undefined) {
 		const published = await readJson(options.poyo, feeds.poyo.byteLimit);
@@ -197,6 +229,7 @@ export function readFreshnessArgs(args: string[]): FreshnessOptions {
 			toapis: { type: "string" },
 			"bundled-poyo": { type: "string" },
 			"bundled-toapis": { type: "string" },
+			"require-nano-banana-3": { type: "boolean" },
 			"poyo-basis": { type: "string" },
 			"bundled-poyo-basis": { type: "string" },
 			"warn-within-days": { type: "string", default: "14" },
@@ -208,6 +241,7 @@ export function readFreshnessArgs(args: string[]): FreshnessOptions {
 		toapis: values.toapis,
 		bundledPoyo: values["bundled-poyo"],
 		bundledToapis: values["bundled-toapis"],
+		requireNanoBanana3: values["require-nano-banana-3"],
 		poyoBasis: values["poyo-basis"],
 		bundledPoyoBasis: values["bundled-poyo-basis"],
 		warnWithinDays: days(values["warn-within-days"], "warn-within-days"),
@@ -217,6 +251,8 @@ export function readFreshnessArgs(args: string[]): FreshnessOptions {
 	if (!files.some(Boolean)) {
 		throw new Error("Choose at least one of --poyo, --toapis, --bundled-poyo or --bundled-toapis.");
 	}
+	if (options.requireNanoBanana3 && (!options.toapis || !options.bundledToapis))
+		throw new Error("--require-nano-banana-3 needs both --toapis and --bundled-toapis.");
 	// A basis is checked only as one half of a pair.
 	if (options.poyoBasis !== undefined && options.poyo === undefined)
 		throw new Error("--poyo-basis needs --poyo.");

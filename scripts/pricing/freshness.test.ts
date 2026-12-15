@@ -152,6 +152,103 @@ describe("ToAPIs freshness", () => {
 	});
 });
 
+describe("D11 Standard completeness", () => {
+	const model = "gemini-nano-banana-3";
+	const at = Date.parse(toapisRates.observedAt) + day;
+	const release = () =>
+		readFreshnessArgs([
+			"--require-nano-banana-3",
+			"--fail-within-days",
+			"14",
+			"--toapis",
+			path("published"),
+			"--bundled-toapis",
+			path("bundled"),
+		]);
+	const rates = ["1K", "2K", "4K", "8K"].map((resolution) => ({
+		model,
+		tier: { resolution, basis: "delivered" },
+		usd: "0.02",
+	}));
+	const page = {
+		source: model,
+		unit: "request",
+		cacheAgeSeconds: null,
+		receiptDelaySeconds: 0,
+		references: { covered: 14 },
+	};
+	function snapshot(
+		rows: typeof toapisSnapshot.rates = rates,
+		terms: (typeof toapisSnapshot.models)[string] = page,
+	) {
+		return toapisFeed({
+			...toapisSnapshot,
+			models: { ...toapisSnapshot.models, [model]: terms },
+			rates: [...toapisSnapshot.rates, ...rows],
+		});
+	}
+	beforeEach(() => {
+		for (const file of ["published", "bundled"])
+			writeFileSync(path(file), JSON.stringify(snapshot()));
+	});
+
+	test("requires both paths and checks both files independently of age", async () => {
+		for (const flag of ["--toapis", "--bundled-toapis"])
+			expect(() => readFreshnessArgs(["--require-nano-banana-3", flag, "file"])).toThrow(
+				/needs both/,
+			);
+		const results = await checkPricingFreshness(release(), at);
+		expect(results.filter(({ message }) => message.includes("Nano Banana 3"))).toHaveLength(2);
+		expect(results.every(({ level }) => level === "notice")).toBe(true);
+		const stale = await checkPricingFreshness(release(), at + 16 * day);
+		expect(stale.filter(({ level }) => level === "error")).toHaveLength(2);
+	});
+
+	test.each([
+		["a Standard gap", toapisRates],
+		["no 8K", snapshot(rates.slice(0, 3))],
+		[
+			"an unreviewed resolution",
+			snapshot([...rates, { ...rates[0], tier: { resolution: "3K", basis: "delivered" } }]),
+		],
+		[
+			"an unmarked feed",
+			snapshot(
+				rates.map(({ tier, ...row }) => ({ ...row, tier: { resolution: tier.resolution } })),
+			),
+		],
+		[
+			"one wrong marker",
+			snapshot(
+				rates.map((row, i) => (i ? row : { ...row, tier: { ...row.tier, basis: "request" } })),
+			),
+		],
+		[
+			"a forced task",
+			snapshot(rates.map((row) => ({ ...row, tier: { ...row.tier, task: "layer" } }))),
+		],
+		["another guide", snapshot(rates, { ...page, source: `${model}-official` })],
+		["a smaller allowance", snapshot(rates, { ...page, references: { covered: 13 } })],
+		[
+			"a surcharge",
+			snapshot(rates, { ...page, references: { ...page.references, usdEach: "0.01" } }),
+		],
+	] as const)("fails only the affected release check for %s", async (_, feed) => {
+		expect(decodeToapisPricingFeed(feed)).toBeDefined();
+		for (const file of ["published", "bundled"]) {
+			writeFileSync(path(file), JSON.stringify(feed));
+			const results = await checkPricingFreshness(release(), at);
+			expect(results.filter(({ level }) => level === "error")).toEqual([
+				{
+					level: "error",
+					message: expect.stringMatching(new RegExp(`^${file} .*Nano Banana 3`, "i")),
+				},
+			]);
+			writeFileSync(path(file), JSON.stringify(snapshot()));
+		}
+	});
+});
+
 test("ToAPIs expires with the earliest page observation across the models present", async () => {
 	const aged = toapisFeed({
 		...toapisSnapshot,

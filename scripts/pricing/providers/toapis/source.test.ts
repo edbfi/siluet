@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
-import type { ToapisPricingFeed } from "../../../../src/lib/shared/pricing/toapis-feed.ts";
+import {
+	decodeToapisPricingFeed,
+	findToapisRate,
+	type ToapisPricingFeed,
+} from "../../../../src/lib/shared/pricing/toapis-feed.ts";
 import { bestEffortGuides, type GuideSpec } from "./catalog.ts";
 import { readGuide } from "./guide.ts";
 import {
@@ -93,7 +97,7 @@ if (!bananaSpec || !("ordinaryTask" in bananaSpec) || !bananaSpec.ordinaryTask)
 const generationUrl =
 	"https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation.md";
 const generation =
-	"# Fixture generation contract\nOrdinary mode delivers one image and includes up to fourteen input references.\n";
+	"# Fixture generation contract\nRequest one image with up to fourteen references. Pay per image delivered.\n";
 const fixtureBananaSpec = {
 	...bananaSpec,
 	ordinaryTask: {
@@ -120,7 +124,14 @@ test("collects Nano Banana 3 Standard's four ordinary tiers with fourteen refere
 		if (url === bananaUrl) return html(guidePage(bananaGuide), { Age: "120" });
 		return html(shipped.get(url) ?? "");
 	};
-	const feed = await collectToapisPricing(fetchSource, observed, [fixtureBananaSpec]);
+	const collected = await collectFeed(fetchSource, observed, [fixtureBananaSpec]);
+	const decoded = decodeToapisPricingFeed(JSON.parse(JSON.stringify(collected)));
+	if (!decoded) throw new Error("The generated v1 feed does not decode.");
+	for (const [resolution] of bananaRates) {
+		// Older readers look up the resolution alone and must miss every unit rate.
+		expect(findToapisRate(decoded, bananaModel, { resolution })).toBeUndefined();
+	}
+	const feed = expand(decoded);
 	expect(feed.models[bananaModel]).toMatchObject({
 		source: bananaModel,
 		unit: "request",
@@ -130,10 +141,24 @@ test("collects Nano Banana 3 Standard's four ordinary tiers with fourteen refere
 	expect(feed.rates.filter(({ model }) => model === bananaModel)).toEqual(
 		bananaRates.map(([resolution, usd]) => ({
 			model: bananaModel,
-			tier: { resolution },
+			tier: { resolution, basis: "delivered" },
 			usd: String(usd),
 		})),
 	);
+});
+
+test("a changed Standard notice drops all four rates and leaves other guides intact", async () => {
+	const feed = await collectToapisPricing(
+		async (url) =>
+			url === bananaUrl
+				? html(guidePage(bananaGuide).replace("30 images", "20 images"))
+				: fixturePage(url),
+		observed,
+		fixtureGuides,
+	);
+	expect(feed.gaps).toEqual({ [bananaModel]: "changed" });
+	expect(feed.models).not.toHaveProperty(bananaModel);
+	expect(feed.rates.some(({ model }) => model === bananaModel)).toBe(false);
 });
 
 test.each([
@@ -143,6 +168,11 @@ test.each([
 		"changed",
 	],
 	["unavailable Markdown", () => new Response(null, { status: 503 }), "unavailable"],
+	[
+		"a byte order mark before matching text",
+		() => new Response(`\uFEFF${generation}`, { headers: { "content-type": "text/markdown" } }),
+		"changed",
+	],
 	["rate-limited documentation", () => new Response(null, { status: 429 }), "unavailable"],
 	["wrong content type", () => html(generation), "unavailable"],
 	["no reviewed pin", () => null, "changed"],
@@ -361,6 +391,9 @@ test("reads each best-effort model guide at its own slug", async () => {
 		fixtureGuides,
 	);
 	expect(feed.gaps).toEqual({});
+	expect(feed.rates.filter(({ tier }) => "basis" in tier).map(({ model }) => model)).toEqual(
+		Array(4).fill(bananaModel),
+	);
 	expect(Object.keys(feed.models)).toEqual([
 		"doubao-seedream-5-5",
 		"seedance-2-5",

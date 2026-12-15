@@ -38,10 +38,13 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		throw changedTitle;
 	}
 
-	const { rows: shown, section, table } = readPriceTable(main[0], title);
+	const { rows: shown, section, table, priceColumn } = readPriceTable(main[0], title);
 	const changed = (what: string) =>
 		new Error(`The ToAPIs ${title} quote data has changed: ${what}.`);
-	if (ordinaryTask) checkOrdinarySelector(root, section, table, changed);
+	if (ordinaryTask) {
+		if (priceColumn !== "ToAPIs Price") throw changed("a request total column");
+		checkOrdinarySelector(root, section, table, changed);
+	}
 	const data = readQuoteData(html, root, title, ordinaryTask !== undefined);
 	const record = Object.hasOwn(data, model) ? data[model] : undefined;
 	if (!isRecord(record) || record.model !== model) {
@@ -51,6 +54,8 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 	if (record.currency !== "USD") throw changed("not in USD");
 	const dataRows = record.rows;
 	if (!Array.isArray(dataRows)) throw changed("its quote rows are missing");
+	if (ordinaryTask && record.default_row_key !== "resolution=1K")
+		throw changed("another default tier");
 	const toggle = ordinaryTask ? "absent" : readReferenceToggle(section);
 	const rows = ordinaryTask
 		? ordinaryRows(dataRows, shown, ordinaryTask.resolutions, changed)
