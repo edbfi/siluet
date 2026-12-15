@@ -235,6 +235,7 @@ export function h3FrameBodyProblem(
 		duration,
 		resolution,
 		watermark,
+		// JSON serializes -0 as 0, but strict comparison distinguishes them.
 		...(seed !== undefined && { seed: seed === 0 ? 0 : seed }),
 		disable_nsfw: false,
 		image_with_roles: [
