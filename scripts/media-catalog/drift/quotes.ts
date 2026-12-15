@@ -100,8 +100,22 @@ const listItems = (text: string, separator: QuotedList["separator"]) =>
  */
 export function quoteProblems(
 	text: string,
-	{ quotes, section, lists = [], sections = [] }: Quoted,
+	{ quotes, section, lists = [], sections = [], visibleHtml }: Quoted,
 ) {
+	if (visibleHtml) {
+		text = new HTMLRewriter()
+			.on("script, style, template, noscript, [hidden]", {
+				element(node) {
+					node.replace(" ");
+				},
+			})
+			.onDocument({
+				comments(comment) {
+					comment.remove();
+				},
+			})
+			.transform(text);
+	}
 	let body = plain(text);
 	const whole = sections.flatMap(
 		({ within, from, to, tableCells, wanExamples, quotes = [], sha256: recorded }) => {

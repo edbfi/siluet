@@ -15,7 +15,7 @@ import { videoInputModeForms } from "./forms/video-input.ts";
 import { outputSecondForms } from "./forms/video-output.ts";
 import { durationTableForms, singleOptionForms } from "./forms/video-request.ts";
 import { requestedSecondForms } from "./forms/video-requested-seconds.ts";
-import { resolutionForms } from "./forms/video-resolution.ts";
+import { grokFrameForm, resolutionForms } from "./forms/video-resolution.ts";
 import { klingSoundForms, resolutionSoundForms } from "./forms/video-sound.ts";
 
 export { type FormPage, type FormStep, type PriceForm, price } from "./forms/billing.ts";
@@ -31,6 +31,7 @@ const textVideoForms: readonly PriceForm[] = [
 
 export const priceForms: readonly PriceForm[] = [
 	...h3MaxFrameForms,
+	grokFrameForm,
 	...outputSecondForms,
 	...requestedSecondForms,
 	...textVideoForms,

@@ -108,25 +108,29 @@ async function expectOfflineGallery(page: Page, gallery: string, bytes: Uint8Arr
 }
 
 /**
- * One H3 Max frame journey: choose the frame operation beside the shipped text, enter the frames,
+ * A frame journey: choose the frame operation beside the shipped text, enter the frames,
  * review (no raw URL returns), consent, queue once, then save, restart and reopen offline.
  */
 async function frameJourney(
 	page: Page,
 	operation: "Animate a still" | "First and last frame",
-	resolution: "480p" | "768p",
+	resolution: "480p" | "768p" | "720p",
 	model = "h3-max",
+	local = false,
 ) {
 	test.setTimeout(150_000);
 	if (model !== "h3-max") page.setDefaultTimeout(15_000);
 	const directory = await createOwnerDirectory();
 	const bytes = h3MaxShape();
 	const sent: unknown[] = [];
-	const fixture = poyoFixtures(bytes, sent);
+	const uploads: File[] = [];
+	const fixture = poyoFixtures(bytes, sent, uploads);
+	const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+	const duration = local ? 15 : 5;
 	const browserReads: string[] = [];
 	let server: Studio | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, env);
 		const { origin, port } = server.origin;
 		await page.route("**/*", (route) => {
 			const url = route.request().url();
@@ -151,10 +155,15 @@ async function frameJourney(
 			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
 			await expect(page.getByRole("group", { name: "Aspect ratio" })).toHaveCount(0);
 			await expect(page.getByRole("button", { name: /match/i })).toHaveCount(0);
-			await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("5");
+			await page
+				.getByRole("combobox", { name: "Duration (seconds)" })
+				.selectOption(String(duration));
 		}
 		await page.getByRole("textbox", { name: "Prompt" }).fill("A paper boat drifts between frames");
-		await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
+		if (local) {
+			await chooseFrame(page, "Starting frame", await frameJpeg("grok.jpg", 1280, 720));
+			await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+		} else await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
 		const both = operation === "First and last frame";
 		if (both) await page.getByRole("textbox", { name: "Ending frame" }).fill(end);
 		else await expect(page.getByRole("textbox", { name: "Ending frame" })).toHaveCount(0);
@@ -165,7 +174,8 @@ async function frameJourney(
 		await tiers.selectOption(resolution);
 
 		const reviewResponse = page.waitForResponse(
-			(response) => new URL(response.url()).pathname === "/video/review",
+			(response) =>
+				new URL(response.url()).pathname === (local ? "/video/file-review" : "/video/review"),
 		);
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const reviewText = await (await reviewResponse).text();
@@ -176,29 +186,38 @@ async function frameJourney(
 		await expect(frames.getByRole("listitem")).toHaveText(
 			both
 				? [`Starting frame · ${frameHost}`, `Ending frame · ${frameHost}`]
-				: [`Starting frame · ${frameHost}`],
+				: [`Starting frame · ${local ? "local file" : frameHost}`],
 		);
 		await expect(
 			review.getByText(`At ${resolution}, Siluet recommends a starting frame between`),
 		).toBeVisible();
 		// The bundled feed prices H3 Max's frame keys: 5 s at 10 credits a second at 480p, 16 at 768p.
-		const credits = resolution === "480p" ? "50" : "80";
+		const credits = grok ? (local ? "377" : "74.5") : resolution === "480p" ? "50" : "80";
 		if (grok) {
 			await expect(review.getByText(/xAI documents that first-frame output follows/)).toBeVisible();
 			await expect(review.getByText(/1080p lacks a qualified starting-frame range/)).toBeVisible();
 			await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
-			await review.getByRole("checkbox", { name: /I accept.*unknown/i }).check();
-		} else {
 			await expect(
-				review.getByText(`Estimated ${credits} Poyo.ai credits`, { exact: false }),
+				review.getByText(/final output.*no guaranteed maximum.*xAI.*without a refund/),
 			).toBeVisible();
-			await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
+			expect(uploads).toHaveLength(0);
 		}
+		await expect(
+			review.getByText(`Estimated ${credits} Poyo.ai credits`, { exact: false }),
+		).toBeVisible();
+		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 		await viewQueuedJob(page);
 		const article = page.getByRole("article");
 		await expect(
-			article.getByText(both ? "Starting frame · Ending frame" : "Starting frame", { exact: true }),
+			article.getByText(
+				both
+					? "Starting frame · Ending frame"
+					: local
+						? "Starting frame · 1 file"
+						: "Starting frame",
+				{ exact: true },
+			),
 		).toBeVisible();
 		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
 		const jobsHtml = await page.content();
@@ -211,7 +230,7 @@ async function frameJourney(
 		fixture.goOffline();
 		const requestsBeforeRestart = fixture.requests.length;
 		await server.stop();
-		server = await startStudio(directory, port, false, fixture.env);
+		server = await startStudio(directory, port, false, env);
 		await removePoyoKey(page, origin);
 		await page.goto(origin + path);
 		const video = await loadSavedVideo(page);
@@ -227,19 +246,21 @@ async function frameJourney(
 				model,
 				input: {
 					prompt: "A paper boat drifts between frames",
-					duration: 5,
+					duration,
 					resolution,
-					image_urls: both ? [start, end] : [start],
+					image_urls: both ? [start, end] : [local ? hostedFrame(1) : start],
 					enable_safety_checker: false,
 				},
 			},
 		]);
 		expect(fixture.requests.filter((request) => request.path === "/poyo/submit")).toHaveLength(1);
+		expect(uploads).toHaveLength(local ? 1 : 0);
 		expect(browserReads.filter((url) => url.includes(frameHost))).toEqual([]);
 		expect(fixture.requests.some((request) => request.path.includes("start.png"))).toBe(false);
 	} finally {
 		await server?.stop();
 		fixture.stop();
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
 		await rm(directory, { recursive: true, force: true });
 	}
 }
@@ -254,11 +275,18 @@ test("H3 Max animates a still at 480p: one POST, Save and offline reopen", async
 	await frameJourney(page, "Animate a still", "480p");
 });
 
-test("Grok 1.5 animates one linked still with an unknown total, saves, and reopens offline", async ({
-	page,
-}) => {
-	await frameJourney(page, "Animate a still", "480p", "grok-imagine-video-1.5");
-});
+for (const local of [false, true])
+	test(`Grok 1.5 estimates one ${local ? "local" : "linked"} start, saves and reopens offline`, async ({
+		page,
+	}) => {
+		await frameJourney(
+			page,
+			"Animate a still",
+			local ? "720p" : "480p",
+			"grok-imagine-video-1.5",
+			local,
+		);
+	});
 
 test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto sent, Save and offline reopen", async ({
 	page,

@@ -506,6 +506,10 @@ describe("the Poyo.ai price basis", () => {
 			const input = {
 				...options,
 				...references,
+				...("frames" in row &&
+					row.frames?.[0]?.wire === "image_urls" && {
+						image_urls: row.frames.map((_, i) => slotPlaceholder(i + 1)),
+					}),
 				...row.fixed,
 				...(row.count !== null && { n: row.count }),
 			};

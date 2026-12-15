@@ -24,6 +24,7 @@ type EvidencePage = {
 	readonly url: string;
 	readonly sha256?: string;
 	readonly sections?: readonly QuotedSection[];
+	readonly visibleHtml?: boolean;
 	readonly quotes?: readonly string[];
 };
 
@@ -68,7 +69,7 @@ export const firstFrameEvidence: readonly FrameEvidence[] = [
 		catalog: "2ce8f7e1cae03236586697aab234a4bf2a7d3af28a71afe4d07a9f4a8a1b0748",
 		tiers: ["480p", "720p", "1080p"],
 		support: ["480p", "720p"],
-		pages: ["grok", "xaiModels", "xaiFraming"],
+		pages: ["grok", "grokManual", "grokPricing", "xaiModels", "xaiFraming"],
 		framing: ["xaiModels", "grok-imagine-video-1.5", "Automatic: matches the input image"],
 	},
 	{
@@ -207,7 +208,9 @@ export function firstFrameSourcePages(watched: readonly WatchedPage[]): WatchedP
 				url: page.url,
 				note: `C1 first frame: ${[...models].join(", ")}`,
 				...(page.sha256 && { sha256: page.sha256 }),
-				...(page.sections && { quoted: { quotes: [], sections: page.sections } }),
+				...(page.sections && {
+					quoted: { quotes: [], sections: page.sections, visibleHtml: page.visibleHtml },
+				}),
 			},
 		];
 	});

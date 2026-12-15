@@ -60,8 +60,14 @@ export type ReferenceTableRate = Readonly<{
 	table: PriceTable;
 	perReference: string;
 }>;
+/** One starting image is billed once, in addition to the video duration. */
+export type FrameTableRate = Readonly<{
+	kind: "per-second-frame-table";
+	table: Readonly<Record<"480p" | "720p" | "1080p", string>>;
+	perImage: string;
+}>;
 /** A rate the collector emits for a derived row: a fixed charge, a requested-second rate, a resolution tier or a table. */
-export type DerivedRate = FixedRate | RequestedSecondRate | TierRate | TableRate;
+export type DerivedRate = FixedRate | RequestedSecondRate | TierRate | TableRate | FrameTableRate;
 export type PoyoRate =
 	| RequestedSecondRate
 	| FixedRate
@@ -71,6 +77,7 @@ export type PoyoRate =
 	| TableRate
 	| MaximumTableRate
 	| ReferenceTableRate
+	| FrameTableRate
 	| Unavailable
 	| UnfamiliarRate;
 
@@ -131,6 +138,16 @@ export function isRequestedSecondRate(
 		value.kind === "per-second" &&
 		hasKeys(value, ["kind", "credits"]) &&
 		isCreditRate(value.credits)
+	);
+}
+
+export function isFrameTableRate(value: Record<string, unknown>): value is FrameTableRate {
+	return (
+		value.kind === "per-second-frame-table" &&
+		hasKeys(value, ["kind", "table", "perImage"]) &&
+		isCreditRate(value.perImage) &&
+		hasKeys(value.table, ["480p", "720p", "1080p"]) &&
+		Object.values(value.table).every(isCreditRate)
 	);
 }
 
@@ -242,6 +259,10 @@ export function decodePoyoRate(value: unknown): PoyoRate | undefined {
 	switch (value.kind) {
 		case "unavailable":
 			return isUnavailable(value) ? { kind: "unavailable" } : undefined;
+		case "per-second-frame-table":
+			return isFrameTableRate(value)
+				? { kind: value.kind, table: { ...value.table }, perImage: value.perImage }
+				: decodeUnfamiliarRate(value);
 		case "per-second":
 			return isRequestedSecondRate(value)
 				? { kind: value.kind, credits: value.credits }

@@ -59,6 +59,8 @@ export type WatchedPage = {
  * space, and, with a section, only from its first marker to the next end marker.
  */
 export type Quoted = {
+	/** Ignore embedded copies of the page's text in scripts and other inert HTML. */
+	visibleHtml?: boolean;
 	quotes: readonly string[];
 	section?: { from: string; to: string };
 	/** Lists the quotes give in full: the page's items between each pair must be the quotes' own. */

@@ -1,7 +1,8 @@
 import { videoVerifiedOperations } from "../../../../../../shared/media-catalog/derived-verified";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
+import { grokStartKey } from "../../../../../../shared/media-catalog/grok-frame";
 import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
-import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { sameQueueKey, type VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { poyoAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
 import {
 	videoQueueRevision,
@@ -44,6 +45,16 @@ function verifiedSentence(row: VideoQueueRow) {
 				: "starting and ending frames from public links"
 			: `${verified.classes.join(" and ")} options`;
 	return `${row.key.model} is verified on Poyo.ai for ${what}. ${schemaSentence}`;
+}
+
+function billingNote(row: VideoQueueRow, happy: boolean, guidance: boolean) {
+	if (sameQueueKey(grokStartKey, row.key))
+		return "Poyo.ai bills one starting image plus each second of the final output. There is no guaranteed maximum. A request rejected under xAI’s terms may still be charged without a refund.";
+	if (happy)
+		return "Poyo.ai charges by output second. The requested duration does not establish the final billed seconds or rounding.";
+	if (guidance)
+		return "The reference clip’s duration may affect the charge. Poyo.ai does not say how it counts or rounds billed seconds with a video source.";
+	return row.unpriced ?? null;
 }
 
 export function poyoWording(
@@ -91,10 +102,6 @@ export function poyoWording(
 				.join(" "),
 		}),
 		...((guidance || happy) && { acceptance: unknownVideoPriceAcceptance }),
-		price: happy
-			? "Poyo.ai charges by output second. The requested duration does not establish the final billed seconds or rounding."
-			: guidance
-				? "The reference clip’s duration may affect the charge. Poyo.ai does not say how it counts or rounds billed seconds with a video source."
-				: (row.unpriced ?? null),
+		price: billingNote(row, happy, guidance),
 	};
 }

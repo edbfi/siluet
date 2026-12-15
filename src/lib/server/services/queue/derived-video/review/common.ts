@@ -21,7 +21,7 @@ export type DerivedVideoWording = {
 	 * Reference terms including Poyo.ai's selected settings, ordering and prompt hints.
 	 */
 	readonly references: readonly string[] | null;
-	/** Why the price is unknown, where `unpriced.ts` names it (G8b), shown beside the consent. */
+	/** Billing terms or the reason a total is unknown, shown beside the acceptance. */
 	readonly price: string | null;
 	readonly acceptance?: string;
 	/**

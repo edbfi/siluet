@@ -632,6 +632,52 @@ describe("claim and dispatch", () => {
 		},
 	);
 
+	test("Grok counts one local start and rejects an expired estimate before any transfer", async () => {
+		override = (row) => row;
+		const model = "grok-imagine-video-1.5";
+		now = Date.parse(poyoFeed.confirmedAt) + pricingMaxAgeMs - 1000;
+		const poyo = decodePoyoPricingFeed(poyoFeed);
+		const feeds: PricingFeeds = { poyo, poyoBasis };
+		runtime = await open({ feeds });
+		const start = await staged(1280, 720);
+		for (const [resolution, duration, perRequest] of [
+			["480p", 1, "16.5"],
+			["480p", 15, "219.5"],
+			["720p", 1, "27"],
+			["720p", 15, "377"],
+		] as const) {
+			const reviewed = await review(body(model, [start], { resolution, duration }));
+			expect(reviewed).toMatchObject({
+				quote: { status: "known", perRequest },
+				requiresConsent: false,
+				requiresAcknowledgement: false,
+				uploads: 1,
+				wording: {
+					price: expect.stringMatching(
+						/final output.*no guaranteed maximum.*xAI.*without a refund/,
+					),
+				},
+			});
+		}
+		const click = await reviewClick(model, [start], { resolution: "720p", duration: 15 });
+		expect(click.acceptUnknown).toBe(false);
+		const { frames } = runtime.files;
+		const submit = (value: unknown) => frames.submit(scope, parsed(value, "submit"));
+		expect(await submit(click)).toMatchObject({ error: "invalid" });
+		feeds.poyoBasis = undefined;
+		expect(await submit({ ...click, acceptTerms: true })).toMatchObject({ error: "stale" });
+		const unpriced = await reviewClick(model, [start], { resolution: "720p", duration: 15 });
+		expect(unpriced.acceptUnknown).toBe(true);
+		expect(await submit({ ...unpriced, acceptTerms: true, acceptUnknown: false })).toMatchObject({
+			error: "invalid",
+		});
+		feeds.poyoBasis = poyoBasis;
+		expect(await submit({ ...unpriced, acceptTerms: true })).toMatchObject({ error: "stale" });
+		now += 1000;
+		expect(await submit({ ...click, acceptTerms: true })).toMatchObject({ error: "stale" });
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
 	test("Flux 3.1 uploads one starting frame only after D4 acknowledgement", async () => {
 		override = (row) => row;
 		runtime = await open();

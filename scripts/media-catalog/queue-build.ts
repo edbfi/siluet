@@ -393,6 +393,7 @@ const boundKinds: readonly PriceForm["kind"][] = [
 	"per-second",
 	"per-request-table",
 	"per-second-table",
+	"per-second-frame-table",
 	"per-request-maximum-table",
 	"per-request-reference-table",
 ];

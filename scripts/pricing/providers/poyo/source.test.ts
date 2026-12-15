@@ -648,8 +648,13 @@ const seedanceFlashFrameRate = {
 	kind: "per-second-table",
 	table: { "480p": "18.5", "720p": "41" },
 } as const;
-/** Each frame rate G8 adds: a frame mode bills as its model's text-to-video does. */
+/** C1. Grok adds its starting image once on top of the selected tier. */
 const c1Rates = {
+	"grok-imagine-video-1.5:first-frame-to-video": {
+		kind: "per-second-frame-table",
+		table: { "480p": "14.5", "720p": "25", "1080p": "45" },
+		perImage: "2",
+	},
 	"happy-horse:first-frame-to-video": {
 		kind: "per-second-table",
 		table: { "1080p": "32", "720p": "16" },
@@ -790,7 +795,6 @@ const unknownForGood: readonly DerivedOperation[] = [
 	// Grok states no formula for its reference images.
 	{ model: "h3-max", operation: "reference-to-video" },
 	{ model: "grok-imagine-video-1.5", operation: "reference-to-video" },
-	{ model: "grok-imagine-video-1.5", operation: "first-frame-to-video" },
 	{ model: "magi-2", operation: "reference-to-video" },
 	// Nano Banana 3's catalog and model page disagree on its 4K and 8K rates (2026-12-10).
 	{ model: "nano-banana-3", operation: "text-to-image" },
@@ -1117,6 +1121,87 @@ describe("reviewed price forms", () => {
 		},
 	);
 
+	test("Grok requires its own paired rate, slot and request shape", async () => {
+		const model = "grok-imagine-video-1.5";
+		const rateKey = "grok-imagine-video-1.5:first-frame-to-video";
+		const row = videoQueueRows.find((r) => r.rateKey === rateKey);
+		if (!row) throw new Error(rateKey);
+		const { feed, basis } = await collect(
+			[pinnedEntry(model)],
+			derivedOperations.filter((k) => k.model === model),
+		);
+		expect(decodeUnfamiliarRate(c1Rates[rateKey])).toEqual(c1Rates[rateKey]);
+		expect(feed.rates[model]).toMatchObject({ kind: "per-second-table" });
+		expect(feed.rates[`${model}:reference-to-video`]).toBeUndefined();
+		const entry = pinnedEntry(model);
+		for (const changed of [
+			{ ...entry, input_schema: { ...entry.input_schema, title: "Changed" } },
+			drifted(model, (b) => {
+				b.input_image_credits = 3;
+			}),
+			drifted(model, (b) => {
+				b.resolution_credits = { "480p": 14.5, "720p": 25 };
+			}),
+		]) {
+			const drift = await collect([changed], [{ model, operation: "first-frame-to-video" }]);
+			expect(drift.feed.rates[rateKey]).toBeUndefined();
+			expect(drift.basis.digests[rateKey]).toBeUndefined();
+		}
+		const feeds = { poyo: feed, poyoBasis: basis };
+		const input = {
+			resolution: "720p",
+			duration: 15,
+			image_urls: ["https://example.com/image.jpg"],
+		};
+		for (const invalid of [
+			{},
+			{ poyo: feed },
+			{ poyo: feed, poyoBasis: { ...basis, revision: "bad" } },
+		])
+			expect(estimateDerivedPrice(invalid, row, input, clock()).status).toBe("unknown");
+		expect(estimateDerivedPrice(feeds, row, input, clock())).toMatchObject({
+			status: "known",
+			batch: "377",
+			maxAttempts: 1,
+		});
+		for (const bad of [
+			...[undefined, [], [""], [" "], ["a", "b"], [{}], "a"].map((image_urls) => ({ image_urls })),
+			...[undefined, 0, 1.5, 16, "5"].map((duration) => ({ duration })),
+			{ resolution: "1080p" },
+			{ resolution: undefined },
+			{ reference_image_urls: [] },
+		])
+			expect(estimateDerivedPrice(feeds, row, { ...input, ...bad }, clock()).status).toBe(
+				"unknown",
+			);
+		for (const target of [
+			{ ...row, frames: undefined },
+			{ ...row, frames: [] },
+			{ ...row, frames: [...(row.frames ?? []), ...(row.frames ?? [])] },
+			{ ...row, frames: row.frames?.map((f) => ({ ...f, role: "end" as const })) },
+			{ ...row, key: { ...row.key, operation: "reference-to-video" as const } },
+			{ ...row, rateKey: model },
+			{ ...row, price: undefined },
+			{ ...row, basis: "bad" },
+		])
+			expect(estimateDerivedPrice(feeds, target, input, clock()).status).toBe("unknown");
+		const full = c1Rates[rateKey];
+		for (const rate of [
+			feed.rates[model],
+			{ kind: "per-request", credits: "7" },
+			{ ...full, perImage: "0" },
+			{ ...full, table: { ...full.table, "720p": "0" } },
+			{ ...full, table: { "720p": "25" } },
+			{ ...full, extra: "1" },
+		]) {
+			const poyo = decodePoyoPricingFeed({ ...feed, rates: { ...feed.rates, [rateKey]: rate } });
+			expect(poyo?.rates[rateKey]).toEqual(rate);
+			expect(estimateDerivedPrice({ poyo, poyoBasis: basis }, row, input, clock()).status).toBe(
+				"unknown",
+			);
+		}
+	});
+
 	test("requested seconds reject an unbound, mismatched or unfamiliar rate", async () => {
 		const model = "magi-2";
 		const row = videoQueueRows.find((r) => r.rateKey === model);
@@ -1205,15 +1290,15 @@ describe("reviewed price forms", () => {
 		expect(drift.basis.digests[rateKey]).toBeUndefined();
 	});
 
-	test("each of the 129 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 130 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(129);
-		expect(new Set(formKeys).size).toBe(129);
+		expect(formOperations).toHaveLength(130);
+		expect(new Set(formKeys).size).toBe(130);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1276,8 +1361,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(163);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(160);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(164);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(161);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1605,6 +1690,7 @@ describe("reviewed price forms", () => {
 			"gpt-image-2.6-flare",
 			"gpt-image-2.6-sunburst",
 			"grok-imagine-video-1.5",
+			"grok-imagine-video-1.5",
 			"happy-horse",
 			// Its reference and first-frame forms keep the same page.
 			"happy-horse",
@@ -1623,8 +1709,8 @@ describe("reviewed price forms", () => {
 		}
 	});
 
-	test("each of the 18 queued operations left unpriced reports its named disposition", async () => {
-		expect(unknownForGood).toHaveLength(18);
+	test("each of the 17 queued operations left unpriced reports its named disposition", async () => {
+		expect(unknownForGood).toHaveLength(17);
 		const gaps = await gapsOf(entriesOf(unknownForGood), unknownForGood);
 		expect(gaps).toEqual(unknownForGood.map(namedGap));
 	});
