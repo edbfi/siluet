@@ -31,6 +31,10 @@ export type CopyAssignment = CopySummary & {
 	used: boolean;
 };
 
+// Tabs opened before Jobs switched to server-projected rows send no version.
+export const jobsDataHeader = "x-siluet-jobs";
+export const jobsDataVersion = "2";
+
 export const historyLimit = 20;
 export type HistoryFilter = "all" | "active" | "attention" | "saved";
 export type HistoryCursor = { started: number; id: string };

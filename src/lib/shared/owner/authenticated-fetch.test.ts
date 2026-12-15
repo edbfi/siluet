@@ -277,6 +277,7 @@ describe("a keyed tab", () => {
 		expect(h.sent[0].headers.get("authorization")).toBe("Bearer bearer-s1");
 		for (const request of h.sent.slice(1)) {
 			expect(request.headers.has(promptReadHeader)).toBe(false);
+			expect(request.headers.has("x-siluet-jobs")).toBe(false);
 			expect(request.headers.has("authorization")).toBe(false);
 		}
 	});
@@ -288,6 +289,7 @@ describe("a keyed tab", () => {
 			h.resumes.push(session("s1"));
 			const generation = advancePromptRead();
 			await h.fetch(path);
+			expect(h.sent[0].headers.get("x-siluet-jobs")).toBe("2");
 			expect(h.sent[0].headers.get(promptReadHeader)).toBe(String(generation));
 		},
 	);
@@ -309,6 +311,12 @@ describe("a keyed tab", () => {
 		await h.fetch("/jobs/__data.json?x-sveltekit-invalidated=01");
 		await h.fetch("/jobs/__data.json");
 		await h.fetch("/settings/privacy/state");
+		expect(h.sent.map(({ headers }) => headers.get("x-siluet-jobs"))).toEqual([
+			"2",
+			"2",
+			"2",
+			null,
+		]);
 		expect(h.sent.map((request) => request.headers.get(promptReadHeader))).toEqual([
 			String(generation),
 			String(generation),

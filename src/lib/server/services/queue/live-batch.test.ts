@@ -221,7 +221,8 @@ test("Jobs can report an interrupted Seedream batch while its wallet after-read 
 		await Promise.race([afterRead.promise, dispatched[0]]);
 		const loaded = await loadJobs({
 			depends() {},
-			request: new Request("http://localhost/jobs"),
+			isDataRequest: true,
+			request: new Request("http://localhost/jobs", { headers: { "x-siluet-jobs": "2" } }),
 			locals: {
 				studio: {
 					jobs,
@@ -235,9 +236,12 @@ test("Jobs can report an interrupted Seedream batch while its wallet after-read 
 				},
 			},
 		} as never);
-		if (!loaded) throw new Error("Missing Jobs data.");
-		const { batches, reports } = loaded;
-		expect(batches[0]).toMatchObject({ reason: "interrupted", counts: { failed: 1, unsent: 1 } });
+		if (!("historyDelay" in loaded)) throw new Error("Expected projected Jobs data.");
+		const { rows, reports } = loaded;
+		expect(rows[0].batch?.lines).toContain("Dispatch was interrupted.");
+		expect(rows[0].batch?.lines).toContain(
+			"0 successful · 1 failed · 0 rejected · 0 uncertain · 1 unsent · 0 pending · 0 paused",
+		);
 		expect(reports).toEqual([submitted.jobId]);
 		expect(loaded.prompts.previews).toEqual({ [submitted.jobId]: prompt });
 		expect(posts).toBe(1);
