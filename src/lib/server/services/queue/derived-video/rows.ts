@@ -7,6 +7,7 @@ import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
+import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import {
 	buildDerivedVideoBody,
 	buildToapisDerivedVideoBody,
@@ -34,6 +35,10 @@ import {
 	h3FrameEvidenceProblem,
 } from "../../../providers/toapis/video/minimax-h3";
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
+import {
+	viduFrameBodyProblem,
+	viduFrameEvidenceProblem,
+} from "../../../providers/toapis/video/vidu-frames";
 import { toapisVideoDescriptorFor } from "../../../providers/toapis/video-rows";
 import type { DerivedVideoRequest } from "./request";
 
@@ -100,6 +105,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 export function videoEvidenceProblem(row: VideoQueueRow) {
 	if (isH3Frame(row.key)) return h3FrameEvidenceProblem(row);
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
+	if (isViduFrame(row.key)) return viduFrameEvidenceProblem(row);
 	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
 	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
 	if (isHappyHorseReference(row.key)) return happyHorseEvidenceProblem(row);
@@ -127,6 +133,7 @@ export function resolveQueueVideo(
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
 	if (isH3Frame(row.key) && h3FrameBodyProblem(row, body, validated.draft)) return null;
 	if (isLegacyKlingFrame(row.key) && klingFrameBodyProblem(row, body, validated.draft)) return null;
+	if (isViduFrame(row.key) && viduFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isMagiKey(row.key) && magiBodyProblem(row, body, validated.draft)) return null;
 	return {
 		row,

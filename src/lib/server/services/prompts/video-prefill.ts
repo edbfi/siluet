@@ -9,6 +9,7 @@ import {
 	seedanceOperation,
 } from "../../../shared/media-catalog/registry";
 import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
+import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import { offersCell } from "../../../shared/video-studio/cells";
 import {
 	chooseVideoOption,
@@ -77,6 +78,7 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		(!(
 			isH3Frame(row.key) ||
 			isLegacyKlingFrame(row.key) ||
+			isViduFrame(row.key) ||
 			isMuseKey(row.key) ||
 			isMagiKey(row.key) ||
 			isHappyHorseReference(row.key)
@@ -115,6 +117,8 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 					? "MiniMax H3 frame requests are on hold. Your prompt is filled in."
 					: row && isLegacyKlingFrame(row.key)
 						? "Kling frame requests are on hold. Your prompt is filled in."
-						: modelRetired,
+						: row && isViduFrame(row.key)
+							? "Vidu Q3 frame requests are on hold. Your prompt is filled in."
+							: modelRetired,
 	};
 }

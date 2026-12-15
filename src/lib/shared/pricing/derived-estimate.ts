@@ -26,6 +26,7 @@ import {
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
+import { isViduFrame } from "../media-catalog/vidu-frames";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
@@ -365,7 +366,34 @@ export function estimateDerivedPrice(
 	} = input;
 	let priceMode = "generate";
 	let sourceKinds: Array<"image" | "video" | "audio"> = [];
-	if (isMagiKey(row.key)) {
+	if (isViduFrame(row.key)) {
+		const urls = options.image_urls;
+		const count = operation === "first-frame-to-video" ? 1 : 2;
+		if (
+			model !== row.key.model ||
+			image_with_roles !== undefined ||
+			video_with_roles !== undefined ||
+			audio_with_roles !== undefined ||
+			!Array.isArray(urls) ||
+			urls.length !== count ||
+			new Set(urls).size !== count ||
+			!Array.from(urls).every(
+				(url) =>
+					typeof url === "string" &&
+					url === url.trim() &&
+					!frameUrlProblem("first_frame", url, "https"),
+			) ||
+			Object.keys(options).some(
+				(wire) =>
+					wire !== "image_urls" &&
+					wire !== "disable_nsfw" &&
+					!row.fields.some((field) => field.wire === wire),
+			)
+		)
+			return unknown("unsupported-input");
+		// Neither ID has a rate for frame generation. Text charges are not a quote.
+		return unknown("unsupported-model");
+	} else if (isMagiKey(row.key)) {
 		const count = magiSourceCount(operation, input);
 		if (count === null) return unknown("unsupported-input");
 		priceMode = count === 0 ? "generate" : count === 1 ? "animate" : "interpolate";

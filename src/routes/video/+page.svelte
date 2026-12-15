@@ -79,6 +79,7 @@ import {
 	expandToapisVideoComposerRows,
 	expandVideoComposerRows,
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
+import { isViduFrame } from "#lib/shared/media-catalog/vidu-frames.ts";
 import {
 	flashMp4ProfileHeader,
 	miniMp4ProfileHeader,
@@ -262,6 +263,7 @@ const poyo = $derived(provider === "poyo");
 function frameGuidance(row: VideoComposerRow) {
 	const hints = data.frameHints;
 	if (row.key.provider === "poyo") return { link: hints.poyoFrameHint, note: poyoFrameNote(row) };
+	if (isViduFrame(row.key)) return { link: hints.viduLink, note: hints.miniNote };
 	if (isMagiKey(row.key)) return { link: hints.magiLink, note: hints.magiNote };
 	const kling = hints.kling[row.key.model];
 	if (kling) return kling;

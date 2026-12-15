@@ -13,6 +13,7 @@ import {
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
 import { toapisBaseVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
+import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import { geminiContracts } from "./video/gemini-omni";
 import { grokContracts } from "./video/grok";
 import { hailuoContracts } from "./video/hailuo";
@@ -29,6 +30,7 @@ import { h3Contracts, h3FrameDescriptorFor, h3FrameEvidenceProblem } from "./vid
 import { museDescriptorFor, museEvidenceProblem } from "./video/muse";
 import { seedanceContracts } from "./video/seedance";
 import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
+import { viduFrameDescriptorFor, viduFrameEvidenceProblem } from "./video/vidu-frames";
 import { viduContracts } from "./video/vidu-q3";
 import { wanContracts, wanFrameContract } from "./video/wan";
 
@@ -83,6 +85,7 @@ const rows = toapisBaseVideoRows.flatMap<VideoQueueRow>((option) => {
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
 	if (isH3Frame(key)) return h3FrameDescriptorFor(key);
 	if (isLegacyKlingFrame(key)) return klingFrameDescriptorFor(key);
+	if (isViduFrame(key)) return viduFrameDescriptorFor(key);
 	if (isHappyHorseReference(key)) return happyHorseCandidate;
 	if (isHappyWanKey(key) || isMagiKey(key) || isMuseKey(key)) {
 		if (key.operation === "text-to-video" && textContracts.has(key.model)) return;
@@ -96,6 +99,7 @@ export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined
 	const row = toapisVideoDescriptorFor(key);
 	if (row && isH3Frame(key) && h3FrameEvidenceProblem(row)) return;
 	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
+	if (row && isViduFrame(key) && viduFrameEvidenceProblem(row)) return;
 	if (row && isHappyHorseReference(key) && happyHorseEvidenceProblem(row)) return;
 	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
 	if (row && isMagiKey(key) && magiEvidenceProblem(row)) return;

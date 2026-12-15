@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-14) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 749, of which Poyo.ai 373 (19 verified) and ToAPIs 376 (34 verified). Engine slices hold 493, Phase 3 193 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 749, of which Poyo.ai 373 (19 verified) and ToAPIs 376 (36 verified). Engine slices hold 493, Phase 3 193 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 53, contract-covered 259, pending 338, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3354 (Poyo.ai 2155, ToAPIs 1199); verified 231, contract-covered 1124, pending 1384, unsupported 0, unknown 615. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 55, contract-covered 261, pending 334, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3398 (Poyo.ai 2155, ToAPIs 1243); verified 239, contract-covered 1132, pending 1408, unsupported 0, unknown 619. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 603.** It counts operations, not options: Blocking operations (A) 373; untested classes (B) 9; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 111; operations that can queue with output Gallery cannot save yet (D) 110; items a guard catches (E) 0.
+**Tag-blocking count: 603.** It counts operations, not options: Blocking operations (A) 369; untested classes (B) 9; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 111; operations that can queue with output Gallery cannot save yet (D) 114; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: oneOf, elements; Poyo.ai video: reference audio, frames beside references, elements, more than 10 references; ToAPIs image: number; ToAPIs video: number, nested object. Local-file kinds: none.
 
@@ -40,8 +40,8 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
 | G11a | ToAPIs | `text-to-video` | 47 | 11 |
-| G11b | ToAPIs | `first-frame-to-video` | 46 | 5 |
-| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 6 |
+| G11b | ToAPIs | `first-frame-to-video` | 46 | 6 |
+| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 7 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 2 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
@@ -252,12 +252,12 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `Veo3.1-quality-official` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `Veo3.1-quality-official` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `Veo3.1-quality-official` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
-| `viduq3-pro` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `viduq3-pro` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `viduq3-pro` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
-| `viduq3-turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `viduq3-turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `viduq3-turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `viduq3-pro` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `viduq3-pro` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `viduq3-pro` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
+| `viduq3-turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `viduq3-turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `viduq3-turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
 | `viduq3-pro-fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `viduq4-preview` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `wan2.6` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
@@ -757,8 +757,8 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | ToAPIs `viduq2-fast` | `size`: question 11: explicit pixel sizes have no documented range; `metadata.seed`: question 11: no documented maximum |
 | ToAPIs `viduq2-pro` | `size`: question 11: explicit pixel sizes have no documented range; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.seed`: question 11: no documented maximum |
 | ToAPIs `viduq3-fast` | `size`: question 11: explicit pixel sizes have no documented range; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.seed`: question 11: no documented maximum |
-| ToAPIs `viduq3-pro` | `seed`: question 11: no documented maximum; `metadata`: uses nested object |
-| ToAPIs `viduq3-turbo` | `seed`: question 11: no documented maximum; `metadata`: uses nested object |
+| ToAPIs `viduq3-pro` | `seed`: question 11: no documented maximum; `metadata`: uses nested object; `resolution × aspect_ratio`: 1080p has no qualified starting-frame range covering 2:5 to 5:2. |
+| ToAPIs `viduq3-turbo` | `seed`: question 11: no documented maximum; `metadata`: uses nested object; `resolution × aspect_ratio`: 1080p has no qualified starting-frame range covering 2:5 to 5:2. |
 | ToAPIs `wan2.6` | `size`: question 11: ToAPIs specifies common sizes and gives no supported dimension range; `resolution`, `aspect_ratio`: frame evidence is missing for the tier-and-ratio production wire with disable_nsfw: false; `seed`: question 11: no documented maximum; `metadata.negative_prompt`, `metadata.template`: question 6: free text: question 6; `metadata.shot_type`: uses nested object; `metadata.audio_url`: custom reference audio is held (WAV or MP3, 3–30 seconds, up to 15 MB) |
 | ToAPIs `wan3.0-video` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope; `duration`: question 11: -1 is smart duration, and no output duration bound is documented; `seed`: question 11: no documented maximum; `metadata.negative_prompt`: question 10: character limit not documented; `resolution × ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × ratio`: not offered by the composer; `resolution × ratio`: The output may follow the starting frame and exceed Gallery’s video limits. |
 | ToAPIs `wan3.0-video-prime` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope; `duration`: question 11: -1 is smart duration, and no output duration bound is documented; `seed`: question 11: no documented maximum; `metadata.negative_prompt`: question 10: character limit not documented; `resolution × ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × ratio`: not offered by the composer; `resolution × ratio`: The output may follow the starting frame and exceed Gallery’s video limits. |

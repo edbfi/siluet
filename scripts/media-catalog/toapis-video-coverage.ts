@@ -11,6 +11,7 @@ import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { h3FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
+import { viduFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
@@ -35,6 +36,7 @@ import {
 	toapisVideoRows,
 	wan26Sizes,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
+import { isViduFrame } from "../../src/lib/shared/media-catalog/vidu-frames";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { descriptorOption } from "./toapis-derive";
@@ -55,6 +57,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	hailuoEvidenceProblem(row, statusGuide) ??
 	(isH3Frame(row.key) ? h3FrameEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
+	(isViduFrame(row.key) ? viduFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isHappyHorseReference(row.key) ? happyHorseEvidenceProblem(row) : null) ??
 	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
 	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null) ??

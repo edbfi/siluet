@@ -228,6 +228,14 @@ For G11a fact 8, use G8’s automatic framing test on these keys. ToAPIs explici
 
 Apply the December 14 [D2](#docs-first) clarification across providers. Trust the selected operation’s documented tier and ratio. Use published dimensions where given and otherwise leave pixels to the provider. Preserve explicit maker and provider restrictions. Missing sizes alone add no hold, warning or acceptance. G8 independently gates automatic framing over the full input range because Siluet never opens these links. Gallery checks the delivered file under D6. Neither check predicts a size or promises a Save.
 
+### Vidu Q3 frame links on ToAPIs
+
+**Approved for implementation 2026-12-14.** Extend [rules 1 and 2](#toapis-text-to-video-admission) only to the [four public Pro and Turbo frame keys](SPEC-catalog-engine.md#vidu-q3-frame-links-on-toapis). Image counts describe inputs. Read storyboard generation and scene switching (13–14, 39–40) as scenes in one clip. The shared guide states no output count, count control or multi-clip behavior for any ID. The status guide reads item zero of an array (397, 501). Infer one clip and hold any other raw count before download. The guide links status without documenting request lookup. Only a matching rule 5 acknowledgement permits task-ID reads.
+
+A single image is explicitly the first frame (86), so both modes qualify for rule 4 on the same ID, path and unchanged guide digests. Carry only the MP4 inference under the [origin decision](#toapis-api-origin). Neither text check settles image framing or pricing.
+
+Under the December 14 [D2 clarification](#docs-first), trust each documented tier and ratio as a request choice across providers. The five common ratios have no mode exclusion. The guide also allows some image modes to follow the input and neither frame example resolves precedence. Sign that uncertainty and retain the independent G8 starting-frame test. It holds 1080p on all four keys. No new spend, consent or Gallery allowance.
+
 ### H3 Max local reference charge risk
 
 **Owner decision, 2026-12-07.** On the exact Poyo.ai H3 Max local-reference operation, the creator must check an initially unchecked acceptance on the current Review before Queue can send anything. It states that Poyo.ai may charge for the generation and that the result may exceed Gallery’s Save limits. This applies at every quote. An unknown generation price requires its own acceptance. G8d enables local Queue on that key after fixture qualification. [G8d spec](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d)

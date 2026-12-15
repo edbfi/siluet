@@ -212,6 +212,20 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	...frameOperations.map(
 		(operation) =>
 			({
+				key: {
+					provider: "toapis",
+					model: "viduq3-pro",
+					route: "POST /v1/videos/generations",
+					operation,
+				},
+				classes: ["frames", "enum", "integer", "boolean", "optional seed"],
+				profile: "toapis-vidu-frames",
+				evidence: { d4: "open-absent" },
+			}) as const,
+	),
+	...frameOperations.map(
+		(operation) =>
+			({
 				key: { ...klingV3TextKey, operation },
 				classes: ["frames", "enum", "integer", "boolean"],
 				profile: "toapis-kling-frames",

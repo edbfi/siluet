@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-frames.ts";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
+import { viduFrameCandidates } from "#lib/server/providers/toapis/video/vidu-frames.ts";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
 import { queuedVideoChoices, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
@@ -56,7 +57,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(155);
+	expect(rows).toHaveLength(159);
 	expect(data.frameHints).toMatchObject({
 		followingNote: "ToAPIs automatically follows the input shape.",
 	});
@@ -252,39 +253,40 @@ test("H3 holds the affected modes per model and keeps text and unaffected prefil
 	}
 });
 
-test("A stale Kling pair leaves text and the starting frame available and Run again restores no links", async () => {
-	const selected = klingFrameCandidates.find(
-		(row) => row.key.operation === "first-and-last-frame-to-video",
-	);
-	if (!selected) throw Error("Missing Kling pair");
-	const { key, followingNote } = selected;
-	const locals = { studio: { cleaning: { read: async () => null } } };
-	const url = new URL(`http://localhost/video?model=toapis:${key.model}`);
-	const page = followingNote.page;
-	const saved = {
-		v: 1,
-		provider: key.provider,
-		model: key.model,
-		operation: key.operation,
-		options: { duration: 6, audio: true },
-		text: {},
-	} as const;
-	const prefill = videoPrefill(saved, "Wave");
-	expect(prefill).toMatchObject({ derived: key, options: { audio: true, duration: 6 } });
-	expect(prefill).not.toHaveProperty("frames");
-	try {
-		Object.assign(followingNote, { page: "0".repeat(64) });
-		const data = (await load({ locals, url } as never)) as Record<string, unknown>;
-		expect(data.operationHolds).toEqual([
-			expect.objectContaining({ model: key.model, operations: [key.operation] }),
-		]);
-		expect(data.initialDerived).toMatchObject({ model: key.model, operation: "text-to-video" });
-		expect(videoPrefill(saved, "Wave")).not.toHaveProperty("derived");
-		expect(videoPrefill({ ...saved, operation: "first-frame-to-video" }, "Wave")).toHaveProperty(
-			"derived.operation",
-			"first-frame-to-video",
-		);
-	} finally {
-		Object.assign(followingNote, { page });
-	}
-});
+for (const candidates of [klingFrameCandidates, viduFrameCandidates]) {
+	const selected = candidates.find((row) => row.key.operation === "first-and-last-frame-to-video");
+	if (!selected) throw Error("Missing frame pair");
+	test(`A stale ${selected.key.model} pair leaves text and the starting frame available and Run again restores no links`, async () => {
+		const { key } = selected;
+		const followingNote = "framingNote" in selected ? selected.framingNote : selected.followingNote;
+		const locals = { studio: { cleaning: { read: async () => null } } };
+		const url = new URL(`http://localhost/video?model=toapis:${key.model}`);
+		const page = followingNote.page;
+		const saved = {
+			v: 1,
+			provider: key.provider,
+			model: key.model,
+			operation: key.operation,
+			options: { duration: 6, audio: true },
+			text: {},
+		} as const;
+		const prefill = videoPrefill(saved, "Wave");
+		expect(prefill).toMatchObject({ derived: key, options: { audio: true, duration: 6 } });
+		expect(prefill).not.toHaveProperty("frames");
+		try {
+			Object.assign(followingNote, { page: "0".repeat(64) });
+			const data = (await load({ locals, url } as never)) as Record<string, unknown>;
+			expect(data.operationHolds).toEqual([
+				expect.objectContaining({ model: key.model, operations: [key.operation] }),
+			]);
+			expect(data.initialDerived).toMatchObject({ model: key.model, operation: "text-to-video" });
+			expect(videoPrefill(saved, "Wave")).not.toHaveProperty("derived");
+			expect(videoPrefill({ ...saved, operation: "first-frame-to-video" }, "Wave")).toHaveProperty(
+				"derived.operation",
+				"first-frame-to-video",
+			);
+		} finally {
+			Object.assign(followingNote, { page });
+		}
+	});
+}

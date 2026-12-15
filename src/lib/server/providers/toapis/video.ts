@@ -1,4 +1,5 @@
 import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
+import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../image-job";
 import { expiry, type ToapisJobCredential } from "./image";
 import { queryLimit, submitThrottled } from "./rate-limits";
+import { isViduFrameBody } from "./video/vidu-frames";
 
 const path = "/v1/videos/generations";
 export const toapisVideoSubmitUrl = `${toapisOrigin}${path}` as const;
@@ -66,11 +68,14 @@ const heldFormat = (item: unknown) =>
 	(typeof item.format !== "string" || item.format.toLowerCase() !== "mp4");
 // A recognizable video item can lack a usable primary. An empty object,
 // unrelated metadata or a malformed link field cannot establish that case.
-function malformedKlingItem(item: Record<string, unknown>) {
+function malformedFrameItem(item: Record<string, unknown>, primary: string | null) {
 	return (
 		(item.url == null && item.fallback_url == null && item.format == null) ||
 		(item.url != null && typeof item.url !== "string") ||
-		(item.fallback_url != null && !imageResultUrl(item.fallback_url))
+		// Ignore an unusable backup link beside a valid primary. Without the
+		// primary, a malformed backup cannot establish a retryable video item.
+		(item.fallback_url != null &&
+			(typeof item.fallback_url !== "string" || (!primary && !imageResultUrl(item.fallback_url))))
 	);
 }
 function videoBilling(value: unknown): TaskBilling {
@@ -174,9 +179,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			return refusal(
 				response.status,
 				response.body,
-				body.model === "magi-2"
-					? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
-					: "image_with_roles" in body ||
+				isViduModel(body.model)
+					? business === null && isViduFrameBody(body)
+					: body.model === "magi-2"
+						? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
+						: "image_with_roles" in body ||
 							"video_with_roles" in body ||
 							(body.model === "muse-video" && "image_urls" in body) ||
 							(body.model === "happyhorse-1.1" &&
@@ -201,7 +208,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			}: {
 				container?: boolean;
 				flashEdit?: boolean;
-				strictMp4?: "primary" | "allow-fallback" | "retry-missing-primary" | "kling-frame";
+				strictMp4?: "primary" | "allow-fallback" | "retry-missing-primary" | "strict-frame";
 			} = {},
 		): Promise<Observation> {
 			const id = taskId ?? business;
@@ -249,8 +256,8 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				(strictEdit || strictMp4
 					? !item ||
 						heldFormat(item) ||
-						(strictMp4 === "kling-frame"
-							? malformedKlingItem(item)
+						(strictMp4 === "strict-frame"
+							? malformedFrameItem(item, resultUrl)
 							: !resultUrl && strictMp4 !== "retry-missing-primary")
 					: media != null &&
 						(!isRecord(media) ||
