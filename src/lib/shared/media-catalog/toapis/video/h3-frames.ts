@@ -2,6 +2,15 @@ import { frameOperations, operationRoles } from "../../frame-roles";
 import { models, route } from "../../h3-frames";
 import type { VideoComposerRow } from "../../queue-row";
 
+// Generation 166–180. Explicit balanced and omission have distinct wire bodies.
+export const promptExpansion = {
+	wire: "metadata.extra.prompt_expansion_mode",
+	kind: "enum",
+	values: ["disabled", "balanced", "quality"],
+	optional: true,
+	omitted: "provider default balanced",
+} as const;
+
 export const h3FrameComposers = models.flatMap(([model, tiers, min, held]) =>
 	frameOperations.map(
 		(operation) =>
@@ -13,7 +22,7 @@ export const h3FrameComposers = models.flatMap(([model, tiers, min, held]) =>
 					{ wire: "resolution", kind: "enum", values: tiers, preselect: tiers.at(-1) },
 					{ wire: "watermark", kind: "boolean", preselect: false },
 					...(model === "MiniMax-H3-Max"
-						? []
+						? [promptExpansion]
 						: [{ wire: "seed", kind: "integer", optional: true } as const]),
 				],
 				frames: operationRoles[operation].map((role) => ({ role })),

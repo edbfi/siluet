@@ -5,7 +5,7 @@ import { hailuoTextRows } from "./hailuo";
 import { happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
-import { h3FrameComposers } from "./toapis/video/h3-frames";
+import { h3FrameComposers, promptExpansion } from "./toapis/video/h3-frames";
 import { adherence, klingFrameComposers } from "./toapis/video/legacy-kling-frames";
 import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
@@ -267,7 +267,7 @@ const h3 = (
 	model: string,
 	tiers: readonly string[],
 	minSeconds: number,
-	{ seed = true, cells }: { seed?: boolean; cells?: OfferedCells } = {},
+	{ cells }: { cells?: OfferedCells } = {},
 ) =>
 	({
 		key: textKey(model),
@@ -277,7 +277,9 @@ const h3 = (
 			{ wire: "resolution", kind: "enum", values: tiers, preselect: tiers.at(-1) },
 			{ wire: "aspect_ratio", kind: "enum", values: h3Ratios, preselect: "16:9" },
 			{ wire: "watermark", kind: "boolean", preselect: false },
-			...(seed ? [{ wire: "seed", kind: "integer", optional: true } as const] : []),
+			...(model === "MiniMax-H3-Max"
+				? [promptExpansion]
+				: [{ wire: "seed", kind: "integer", optional: true } as const]),
 		],
 		// Max refuses a watermark at 1080P (62, 152).
 		combinations:
@@ -300,7 +302,6 @@ const h3Standard = h3("MiniMax-H3", ["768p"], 4, {
 });
 const h3MaxTiers = ["480P", "768P", "1080P"] as const;
 const h3Max = h3("MiniMax-H3-Max", h3MaxTiers, 5, {
-	seed: false,
 	cells: aspectCells(h3MaxTiers, h3Ratios, [overLabel("1080P", "21:9", "2,520 × 1,080")]),
 });
 

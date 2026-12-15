@@ -627,7 +627,7 @@ describe("the rule 3 text rows", () => {
 				"resolution",
 				"aspect_ratio",
 				"watermark",
-				...(seed ? ["seed"] : []),
+				...(seed ? ["seed"] : ["metadata.extra.prompt_expansion_mode"]),
 			]);
 			expect(row.fields[0]).toMatchObject({ min: minSeconds, max: 15, preselect: 5 });
 			expect(row.fields[1]).toMatchObject({ values: tiers, preselect: tiers.at(-1) });
@@ -642,9 +642,7 @@ describe("the rule 3 text rows", () => {
 				...(seed ? [] : [["seed", 156, "not this model"]]),
 				["client_business_id", 160, "business identifier"],
 				["callback_url", 164, "callback"],
-				seed
-					? ["metadata", 180, "not this model"]
-					: ["metadata.extra.prompt_expansion_mode", 172, "held"],
+				...(seed ? [["metadata", 180, "not this model"]] : []),
 			]);
 			const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
 			expect((row.recorded ?? []).filter(({ wire }) => sent.includes(wire))).toEqual([]);

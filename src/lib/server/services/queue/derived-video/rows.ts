@@ -1,4 +1,3 @@
-import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
@@ -38,8 +37,9 @@ import {
 } from "../../../providers/toapis/video/kling-frames";
 import { magiBodyProblem, magiEvidenceProblem } from "../../../providers/toapis/video/magi";
 import {
-	h3FrameBodyProblem,
-	h3FrameEvidenceProblem,
+	h3BodyProblem,
+	h3EvidenceProblem,
+	usesH3Evidence,
 } from "../../../providers/toapis/video/minimax-h3";
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
@@ -125,7 +125,10 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 // Check at submission and again when signing the terms after asynchronous reads.
 // Undefined leaves the ordinary count-note check in place.
 export function videoEvidenceProblem(row: VideoQueueRow) {
-	if (isH3Frame(row.key)) return h3FrameEvidenceProblem(row);
+	if (row.key.provider === "toapis") {
+		const problem = h3EvidenceProblem(row);
+		if (problem || usesH3Evidence(row.key)) return problem;
+	}
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
 	if (isViduFrame(row.key)) return viduFrameEvidenceProblem(row);
 	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
@@ -158,7 +161,7 @@ export function resolveQueueVideo(
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
 	if (happyWanReferenceBodyProblem(row, body, validated.draft)) return null;
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
-	if (isH3Frame(row.key) && h3FrameBodyProblem(row, body, validated.draft)) return null;
+	if (usesH3Evidence(row.key) && h3BodyProblem(row, body, validated.draft)) return null;
 	if (isLegacyKlingFrame(row.key) && klingFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isViduFrame(row.key) && viduFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isMagiKey(row.key) && magiBodyProblem(row, body, validated.draft)) return null;

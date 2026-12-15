@@ -109,6 +109,7 @@ const labels: Readonly<Record<string, string>> = {
 	max_images: "maximum images",
 	text_recognition: "recognize text",
 	[promptOptimizationWire]: "prompt optimization",
+	"metadata.extra.prompt_expansion_mode": "prompt expansion",
 	"metadata.prompt_optimizer": "optimize prompt",
 	"metadata.fast_pretreatment": "speed up prompt optimization",
 	"metadata.aigc_watermark": "add watermark",

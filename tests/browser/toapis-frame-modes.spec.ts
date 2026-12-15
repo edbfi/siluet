@@ -64,6 +64,9 @@ for (const [model, operation, ratio, mode, frames] of [
 	["magi-2", "text-to-video", "4:3", "Text to video", []],
 	["magi-2", "first-frame-to-video", "1:1", "Animate a still", [first]],
 	["magi-2", "first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
+	["MiniMax-H3-Max", "text-to-video", "16:9", "Text to video", []],
+	["MiniMax-H3-Max", "first-frame-to-video", null, "Animate a still", [first]],
+	["MiniMax-H3-Max", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 	["MiniMax-H3", "first-frame-to-video", null, "Animate a still", [first]],
 	["MiniMax-H3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 	["kling-v3", "first-frame-to-video", null, "Animate a still", [first]],
@@ -76,13 +79,22 @@ for (const [model, operation, ratio, mode, frames] of [
 	const magi = model === "magi-2";
 	const automatic = ratio === null;
 	const kling = model === "kling-v3";
-	const options = vidu
-		? { duration: 5, resolution: tier, aspect_ratio: ratio, audio: true }
-		: kling
-			? { duration: 5, mode: "std", audio: false, watermark: false }
-			: automatic
-				? { duration: 5, resolution: "768p", watermark: false }
-				: { duration: 5, aspect_ratio: ratio, generate_audio: true };
+	const max = model === "MiniMax-H3-Max";
+	const expansion = frames.length === 0 ? "balanced" : frames.length === 1 ? "disabled" : "quality";
+	const options = max
+		? {
+				duration: 5,
+				resolution: automatic ? "768P" : "1080P",
+				...(ratio && { aspect_ratio: ratio }),
+				watermark: false,
+			}
+		: vidu
+			? { duration: 5, resolution: tier, aspect_ratio: ratio, audio: true }
+			: kling
+				? { duration: 5, mode: "std", audio: false, watermark: false }
+				: automatic
+					? { duration: 5, resolution: "768p", watermark: false }
+					: { duration: 5, aspect_ratio: ratio, generate_audio: true };
 	const reviewOnly = magi && frames.length === 1;
 	test(`${model} ${operation} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
@@ -177,6 +189,21 @@ for (const [model, operation, ratio, mode, frames] of [
 				magi && frames.length ? 1 : 0,
 			);
 
+			const control = page.getByRole("combobox", { name: "Prompt expansion" });
+			if (max) {
+				await expect(control).toHaveValue("");
+				await control.selectOption("quality");
+				await control.selectOption("");
+				await reviewButton.click();
+				const reviewPanel = page.getByRole("region", { name: "Review", exact: true });
+				await expect(reviewPanel).toContainText(
+					"Prompt expansion omitted (provider default balanced).",
+				);
+				await expect(reviewPanel.locator("pre")).not.toBeVisible();
+				await reviewPanel.getByRole("checkbox").check();
+				await control.selectOption(expansion);
+				await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
+			}
 			if (kling) await page.getByLabel("Prompt adherence (optional)").fill("0.6789");
 			const reviewing = page.waitForResponse("**/video/review");
 			await reviewButton.click();
@@ -200,7 +227,11 @@ for (const [model, operation, ratio, mode, frames] of [
 					model,
 					operation,
 					prompt: ` ${prompt} `,
-					options: kling ? { ...options, "metadata.cfg_scale": 0.6789 } : options,
+					options: max
+						? { ...options, "metadata.extra.prompt_expansion_mode": expansion }
+						: kling
+							? { ...options, "metadata.cfg_scale": 0.6789 }
+							: options,
 					...(frames.length && { frames }),
 				},
 				count: 1,
@@ -225,7 +256,21 @@ for (const [model, operation, ratio, mode, frames] of [
 			expect(reply.frames).toEqual(labels);
 			expect(JSON.stringify(reply)).not.toMatch(/start\.png|end\.jpg|private-first|private-last/);
 			const panel = page.getByRole("region", { name: "Review", exact: true });
-			if (!magi) {
+			if (max) {
+				await expectVideoOutput(panel, automatic ? "768P" : "1080P · 16:9");
+				await expect(panel.locator("pre")).not.toBeVisible();
+				for (const text of [
+					`Prompt expansion set to ${expansion}`,
+					"MiniMax-Hailuo-02",
+					"not tested individually",
+					"nested extra object",
+					"second review",
+					"disable_nsfw as false",
+					automatic ? "2026-12-14" : "2026-12-09",
+				]) {
+					await expect(panel.getByText(text, { exact: false }).first()).toBeVisible();
+				}
+			} else if (!magi) {
 				await expectVideoOutput(panel, vidu ? `${tier} · ${ratio}` : kling ? "Mode std" : "768p");
 				for (const text of [
 					...(vidu
@@ -296,6 +341,7 @@ for (const [model, operation, ratio, mode, frames] of [
 						prompt,
 						...options,
 						disable_nsfw: false,
+						...(max && { metadata: { extra: { prompt_expansion_mode: expansion } } }),
 						...(kling && { metadata: { cfg_scale: 0.6789 } }),
 					}
 				: {
@@ -352,7 +398,7 @@ for (const [model, operation, ratio, mode, frames] of [
 				acceptUnknown: true,
 				...(magi && { acknowledgeD4: true }),
 			};
-			if (operation === "text-to-video") {
+			if (operation === "text-to-video" && magi) {
 				for (const missing of [{ acceptUnknown: false }, { acknowledgeD4: undefined }]) {
 					const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
 						headers: { origin },
@@ -400,6 +446,19 @@ for (const [model, operation, ratio, mode, frames] of [
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
+			if (max) {
+				const report = await ownerRequest(page).get(
+					`${origin}/settings/diagnostics/__data.json?job=${jobId}&report=latest`,
+				);
+				expect(report.ok()).toBe(true);
+				await expect(job).not.toContainText(/prompt_expansion_mode|Prompt expansion (set|omitted)/);
+				for (const text of [server.diagnostics(), await report.text()]) {
+					expect(text).not.toMatch(
+						/prompt_expansion_mode|Prompt expansion (set|omitted)|private-first|private-last/,
+					);
+					expect(text).not.toContain(prompt);
+				}
+			}
 			await server.stop();
 			const diagnostics = server.diagnostics();
 			server = undefined;
@@ -445,3 +504,78 @@ for (const [model, operation, ratio, mode, frames] of [
 		}
 	});
 }
+
+test("MiniMax-H3-Max Run again restores only the reviewed settings after refusal", async ({
+	page,
+}) => {
+	const model = "MiniMax-H3-Max";
+	const scratch = await createOwnerDirectory();
+	const posts: unknown[] = [];
+	const provider = startProviderFixtures(async (request, path) => {
+		if (path === "/toapis/video-models")
+			return Response.json({ success: true, object: "list", data: [{ id: model }] });
+		if (path !== "/toapis/video-submit") return null;
+		posts.push(await request.json());
+		return Response.json(
+			{ error: { code: "invalid_request", message: "Request refused" } },
+			{ status: 400 },
+		);
+	});
+	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		const directory = join(scratch, "studio");
+		await mkdir(directory, { mode: 0o700 });
+		server = await startStudio(directory, "0", false, {
+			...provider.env,
+			XDG_CACHE_HOME: join(scratch, "cache"),
+		});
+		const { origin } = server.origin;
+		await claimOwner(page, server, crypto.randomUUID());
+		await connectProvider(page, origin, "toapis", key);
+		await page.goto(`${origin}/settings/providers/toapis/models`);
+		const checking = page.waitForResponse("**/providers/inventory");
+		await page.getByRole("button", { name: "Check again: video models" }).click();
+		expect((await checking).ok()).toBe(true);
+		await page.goto(`${origin}/video`);
+		const picker = page.getByLabel("Video model and provider");
+		await picker.selectOption(`toapis:${model}`);
+		await page.getByRole("radio", { name: "First and last frame", exact: true }).check();
+		const control = page.getByRole("combobox", { name: "Prompt expansion" });
+		const prompt = "A glider over fields";
+		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
+		const start = page.getByRole("textbox", { name: "Starting frame" });
+		const end = page.getByRole("textbox", { name: "Ending frame" });
+		await editor.fill(prompt);
+		await control.selectOption("balanced");
+		await start.fill(first);
+		await end.fill(last);
+		const review = page.getByRole("button", { name: "Review request" });
+		await review.click();
+		const consent = page.getByRole("checkbox", {
+			name: "I accept the unknown price and Gallery Save limitations.",
+		});
+		await consent.check();
+		await page.getByRole("button", { name: "Queue 1 request" }).click();
+		await viewQueuedJob(page);
+		const again = page.getByRole("link", { name: "Run again", exact: true });
+		await expect(again).toBeVisible();
+		await again.click();
+		await expect(control).toHaveValue("balanced");
+		await expect(editor).toHaveValue(prompt);
+		await expect(start).toHaveValue("");
+		await expect(end).toHaveValue("");
+		await start.fill(first);
+		await end.fill(last);
+		await review.click();
+		await expect(consent).not.toBeChecked();
+		await picker.selectOption("toapis:MiniMax-H3");
+		await expect(control).toHaveCount(0);
+		await picker.selectOption(`toapis:${model}`);
+		await expect(control).toHaveValue("");
+		expect(posts).toHaveLength(1);
+	} finally {
+		await server?.stop();
+		provider.stop();
+		await rm(scratch, { recursive: true, force: true });
+	}
+});

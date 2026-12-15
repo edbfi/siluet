@@ -209,7 +209,7 @@ test("stale HappyHorse reference evidence keeps text available and retires refer
 	}
 });
 
-test("H3 holds the affected modes per model and keeps text and unaffected prefill available", async () => {
+test("H3 holds only the operations bound to withdrawn evidence", async () => {
 	const locals = { studio: { cleaning: { read: async () => null } } };
 	const selected = h3FrameCandidates[0];
 	const { key, followingNote } = selected;
@@ -235,10 +235,28 @@ test("H3 holds the affected modes per model and keeps text and unaffected prefil
 			} else expect(result).toHaveProperty("derived", candidate.key);
 		}
 		sources.pages.catalog.sha256 = "0".repeat(64);
+		const max = { provider: "toapis", model: "MiniMax-H3-Max" } as const;
+		url.searchParams.set("model", "toapis:MiniMax-H3-Max");
 		const shared = (await load({ locals, url } as never)) as Record<string, unknown>;
-		for (const {
-			key: { model },
-		} of h3FrameCandidates) {
+		expect(shared.queueVideoModels).not.toContainEqual(max);
+		expect(shared.initialDerived).toBeUndefined();
+		expect(shared.initialReviewOnly).toMatchObject({
+			...max,
+			operations: ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
+		});
+		const saved = {
+			v: 1,
+			...max,
+			operation: "text-to-video",
+			text: {},
+			options: { "metadata.extra.prompt_expansion_mode": "quality" },
+		} as const;
+		const restored = videoPrefill(saved, "Pier");
+		expect(restored).not.toHaveProperty("derived");
+		expect(restored).not.toHaveProperty("options");
+		expect(restored.message).toContain("on hold");
+		for (const model of new Set(h3FrameCandidates.map(({ key }) => key.model))) {
+			if (model === max.model) continue;
 			expect(shared.operationHolds).toContainEqual(
 				expect.objectContaining({
 					model,

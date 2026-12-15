@@ -1,4 +1,3 @@
-import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywan-reference";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
@@ -22,6 +21,7 @@ import {
 	videoDefaults,
 	videoRatios,
 } from "../../../shared/video-studio/seedance";
+import { usesH3Evidence } from "../../providers/toapis/video/minimax-h3";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { modelRetired, prefillMessage, restoreOptions, sameModel } from "./restore-options";
 import type { PromptDraft } from "./snapshot";
@@ -77,7 +77,7 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 	if (
 		row &&
 		(!(
-			isH3Frame(row.key) ||
+			usesH3Evidence(row.key) ||
 			isLegacyKlingFrame(row.key) ||
 			isViduFrame(row.key) ||
 			isMuseKey(row.key) ||
@@ -115,8 +115,8 @@ export function videoPrefill(saved: PromptDraft, prompt: string, flashEditAvaila
 		message:
 			row && isHappyHorseReference(row.key)
 				? "HappyHorse 1.1 image references are on hold. Your prompt is filled in."
-				: row && isH3Frame(row.key)
-					? "MiniMax H3 frame requests are on hold. Your prompt is filled in."
+				: row && usesH3Evidence(row.key)
+					? "MiniMax H3 requests for this mode are on hold. Your prompt is filled in."
 					: row && isLegacyKlingFrame(row.key)
 						? "Kling frame requests are on hold. Your prompt is filled in."
 						: row && isViduFrame(row.key)

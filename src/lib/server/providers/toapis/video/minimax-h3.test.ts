@@ -15,12 +15,18 @@ import {
 } from "../../../../shared/video-studio/frame-shape";
 import { derivedVideoWording } from "../../../services/queue/derived-video/review";
 import { containerNoteProblem, containerNotes, containerRecords } from "../container-notes";
-import { countNoteProblem } from "../count-notes";
+import { countNoteProblem, countNotes } from "../count-notes";
 import { errorGuide } from "../error-guide";
 import { toapisVideoQueueRowFor } from "../video-rows";
 import inventory from "../video-rows-inventory.json";
 import { videoStatusGuide } from "../video-status-guide";
-import { h3FrameBodyProblem, h3FrameCandidates, h3FrameEvidenceProblem } from "./minimax-h3";
+import { contractDigest } from "./frame-evidence";
+import {
+	h3BodyProblem,
+	h3EvidenceProblem,
+	h3FrameCandidates,
+	h3FrameEvidenceProblem,
+} from "./minimax-h3";
 
 const first = "https://first.example.org/a.jpg?sig=x%2B+Y#crop";
 const last = "https://second.example.org/b.jpg?sig=z";
@@ -83,9 +89,9 @@ for (const [model, tiers, min] of [
 					role: i === 0 ? "first_frame" : "last_frame",
 				})),
 			});
-			expect(h3FrameBodyProblem(row, defaultBody, minimum.draft)).toBeFalse();
+			expect(h3BodyProblem(row, defaultBody, minimum.draft)).toBeFalse();
 			expect(
-				h3FrameBodyProblem(
+				h3BodyProblem(
 					row,
 					{
 						...defaultBody,
@@ -158,7 +164,7 @@ for (const [model, tiers, min] of [
 				{ audio_with_roles: [] },
 				{ seed: Number.MAX_SAFE_INTEGER + 1 },
 				{ metadata: {} },
-				{ "metadata.extra.prompt_expansion_mode": "quality" },
+				{ "metadata.extra.prompt_expansion_mode": min === 5 ? "Quality" : "quality" },
 				{ "metadata.seed": 0 },
 				{ callback_url: first },
 				{ client_business_id: "other" },
@@ -279,4 +285,193 @@ test("H3 frame evidence cannot cross modes, models or drift independently of the
 			expect(toapisVideoQueueRowFor({ ...key, operation })).toBeUndefined();
 		expect(toapisVideoQueueRowFor({ ...key, model: "MiniMax-H3-Max-Turbo" })).toBeUndefined();
 	}
+});
+
+const expansion = "metadata.extra.prompt_expansion_mode";
+const max = "MiniMax-H3-Max";
+for (const operation of [
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+] as const) {
+	const key = {
+		provider: "toapis",
+		model: max,
+		route: "POST /v1/videos/generations",
+		operation,
+	} as const;
+	test(`Max ${operation} rejects changed evidence even with a recomputed descriptor digest`, () => {
+		const row = toapisVideoQueueRowFor(key);
+		if (!row) throw Error(operation);
+		const { contract, ...descriptor } = row;
+		expect(h3EvidenceProblem(row)).toBeNull();
+		expect(h3EvidenceProblem(row, "0".repeat(64))).not.toBeNull();
+		const field = row.fields.at(-1);
+		if (!field) throw Error(operation);
+		const rest = row.fields.slice(0, -1);
+		for (const changed of [
+			{ fixed: undefined },
+			{ fixed: { disable_nsfw: true } },
+			{ countNote: undefined },
+			{ containerNote: undefined },
+			{ key: { ...key, operation: "multimodal-reference-to-video" as const } },
+			{ key: { ...key, model: `${max}-Turbo` } },
+			{ key: { ...key, provider: "poyo" as const, route: "POST /api/generate/submit" as const } },
+			{ combinations: [] },
+			{
+				recorded: row.recorded?.map((item) =>
+					item.wire === "seed" ? { ...item, line: 157, quote: "changed" } : item,
+				),
+			},
+			{ fields: rest },
+			{ fields: [...row.fields, field] },
+			{ fields: [field, ...rest] },
+			...[
+				{ values: ["disabled", "balanced"] },
+				{ values: ["balanced", "disabled", "quality"] },
+				{ wire: "metadata.prompt_expansion_mode" },
+				{ optional: undefined },
+				{ omitted: "provider default quality" },
+				{ preselect: "balanced" },
+				{ kind: "free-text" as const },
+			].map((edit) => ({ fields: [...rest, { ...field, ...edit }] })),
+		]) {
+			const edited = { ...descriptor, ...changed };
+			expect(contractDigest(edited)).not.toBe(contract);
+			expect(h3EvidenceProblem({ ...edited, contract: contractDigest(edited) })).not.toBeNull();
+		}
+	});
+	test(`Max ${operation} checks materialized nesting and D4 independently of draft validation`, () => {
+		const row = toapisVideoQueueRowFor(key);
+		if (!row) throw Error(operation);
+		const base = createDerivedVideoDraft(row);
+		const draft = {
+			...base,
+			prompt: "Sunrise",
+			options: { ...base.options, [expansion]: "quality" },
+			...(row.frames && {
+				frames: row.frames.map(({ role }) => (role === "start" ? first : last)),
+			}),
+		};
+		const body = buildToapisDerivedVideoBody(row, draft);
+		if (row.frames)
+			expect(estimateDerivedPrice({}, row, body, Date.now())).toMatchObject({
+				status: "unknown",
+				reason: "unsupported-model",
+			});
+		for (const change of [
+			{ [expansion]: "quality" },
+			{ metadata: { "extra.prompt_expansion_mode": "quality" } },
+			{ metadata: {} },
+			{ metadata: { extra: { prompt_expansion_mode: "quality", seed: 1 } } },
+			{ metadata: { extra: { prompt_expansion_mode: "Quality" } } },
+		]) {
+			const altered = { ...body, ...change };
+			expect(h3BodyProblem(row, altered, draft)).toBeTrue();
+			if (row.frames)
+				expect(estimateDerivedPrice({}, row, altered, Date.now())).toMatchObject({
+					reason: "unsupported-input",
+				});
+		}
+		for (const change of [
+			{ metadata: { extra: { prompt_expansion_mode: "balanced" } } },
+			{ disable_nsfw: true },
+			{ disable_nsfw: undefined },
+		]) {
+			expect(h3BodyProblem(row, { ...body, ...change }, draft)).toBeTrue();
+		}
+	});
+	test(`Max ${operation} sends exactly one optional nested enum on every eligible cell`, () => {
+		const row = toapisVideoQueueRowFor(key);
+		if (!row) throw Error(operation);
+		expect(row.fields.at(-1)).toEqual({
+			wire: expansion,
+			kind: "enum",
+			optional: true,
+			values: ["disabled", "balanced", "quality"],
+			omitted: "provider default balanced",
+		});
+		const base = createDerivedVideoDraft(row);
+		const frames =
+			operation === "text-to-video"
+				? []
+				: operation === "first-frame-to-video"
+					? [first]
+					: [first, last];
+		expect(base.options).not.toHaveProperty(expansion);
+		const prompt = "Sunrise";
+		for (const cell of row.cells?.offered ?? [])
+			for (const duration of [5, 15])
+				for (const watermark of [false, true])
+					for (const mode of [undefined, "disabled", "balanced", "quality"]) {
+						const plain = { duration, ...cell, watermark };
+						const draft = {
+							...base,
+							...(frames.length && { frames }),
+							prompt,
+							options: { ...plain, ...(mode && { [expansion]: mode }) },
+						};
+						const result = validateDerivedVideoDraft(row, draft);
+						if (watermark && cell.resolution === "1080P") {
+							expect(result.ok).toBeFalse();
+							continue;
+						}
+						if (!result.ok) throw Error(JSON.stringify(result));
+						const body = buildToapisDerivedVideoBody(row, result.draft);
+						expect(h3BodyProblem(row, body, result.draft)).toBeFalse();
+						expect(JSON.parse(JSON.stringify(body))).toEqual({
+							...plain,
+							model: max,
+							prompt,
+							disable_nsfw: false,
+							...(frames.length && {
+								image_with_roles: frames.map((url, i) => ({
+									url,
+									role: i === 0 ? "first_frame" : "last_frame",
+								})),
+							}),
+							...(mode && { metadata: { extra: { prompt_expansion_mode: mode } } }),
+						});
+					}
+	});
+}
+
+test("Max requires unique guide, count and MP4 evidence for all three keys", () => {
+	const guide = inventory.text.find((entry) => entry.model === max);
+	if (!guide) throw Error(max);
+	const keys = (["text-to-video", ...frameOperations] as const).map(
+		(operation) =>
+			({
+				provider: "toapis",
+				model: max,
+				route: "POST /v1/videos/generations",
+				operation,
+			}) as const,
+	);
+	const blocked = () => {
+		for (const key of keys) expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+	};
+	const source = guide.source;
+	try {
+		guide.source = `${source}-turbo`;
+		blocked();
+	} finally {
+		guide.source = source;
+	}
+	function duplicate<Entry extends { model: string }>(entries: readonly Entry[]) {
+		const copy = entries.find((entry) => entry.model === max);
+		if (!copy) throw Error(max);
+		const list = entries as Entry[];
+		list.push(copy);
+		try {
+			blocked();
+		} finally {
+			list.pop();
+		}
+	}
+	duplicate(inventory.text);
+	duplicate(countNotes);
+	duplicate(containerNotes);
+	duplicate(containerRecords);
+	for (const key of keys) expect(toapisVideoQueueRowFor(key)).toBeDefined();
 });

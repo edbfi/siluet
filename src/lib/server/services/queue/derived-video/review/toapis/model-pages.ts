@@ -1,11 +1,8 @@
 import { toapisVideoPage } from "./disclosures";
 
-/**
- * What Review shows on MiniMax-H3-Max: with `disable_nsfw: false` and no `metadata.extra`, ToAPIs
- * expands its prompt at `balanced` (177, 197), and can reject the expanded prompt (184).
- */
+// Generation 166–205. The December 9 request omitted metadata.
 export const h3MaxExpansionDisclosure =
-	"ToAPIs rewrites this model's prompt before generation (its default “balanced” expansion), and can reject the rewritten prompt even when yours passed review. Siluet does not change the expansion mode.";
+	"MiniMax-Hailuo-02 is the offline representative for nested settings. This option was not tested individually with ToAPIs. Siluet infers a nested extra object from the guide’s field path. Siluet sends disable_nsfw as false. True or omission disables expansion. Account or region restrictions can still apply, and their effect on expansion is unknown. Input review always applies. Expanded prompts undergo a second review and can be refused. Siluet never changes expansion or filtering after refusal.";
 const hailuoChecks =
 	"The earlier checks on toapis.com sent all three defaults explicitly and omitted disable_nsfw. The charges do not establish a rate. Those checks did not test other settings.";
 const samplingNote =

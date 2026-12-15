@@ -31,6 +31,8 @@ import maxCheck from "../../providers/toapis/MiniMax-H3-Max.check.json";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
+import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
 import {
 	createDerivedVideoQueue,
@@ -94,6 +96,7 @@ const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
 let now: number;
 let directory: string;
 let db: RuntimeInstallation;
+let sentinel: SentinelPrompts | undefined;
 let runtime: Awaited<ReturnType<typeof open>> | undefined;
 let posts: Record<string, unknown>[];
 let rawPosts: string[];
@@ -149,6 +152,8 @@ beforeEach(async () => {
 afterEach(async () => {
 	await runtime?.close();
 	runtime = undefined;
+	await sentinel?.close();
+	sentinel = undefined;
 	await db.close();
 	await rm(directory, { recursive: true, force: true });
 });
@@ -196,7 +201,7 @@ async function open(rows = derivedVideoRows, capture = false) {
 		db,
 		createVideoAccess(db, store),
 		jobs.dispatchVideo,
-		{ rows, now: () => now, feeds: async () => price },
+		{ rows, now: () => now, feeds: async () => price, prompts: sentinel?.claims },
 	);
 	await jobs.resume();
 	autoSave.start();
@@ -272,6 +277,9 @@ test.each(models)(
 		expect(reviewed.wording.scalarOptions).toEqual([
 			...(target === "MiniMax-H3-Max" ? [] : ["Seed unset."]),
 			"Watermark is off. ToAPIs does not document the watermark style.",
+			...(target === "MiniMax-H3-Max"
+				? ["Prompt expansion omitted (provider default balanced)."]
+				: []),
 		]);
 		expect(reviewed).toMatchObject({
 			requiresConsent: true,
@@ -404,8 +412,6 @@ test.each([
 	["MiniMax-H3-Max", "a seed", { seed: 7 }],
 	["MiniMax-H3-Max", "1080P at 21:9", { aspect_ratio: "21:9" }],
 	["MiniMax-H3-Max", "a watermark at 1080P", { watermark: true }],
-	["MiniMax-H3-Max", "the expansion mode", { "metadata.extra.prompt_expansion_mode": "disabled" }],
-	["MiniMax-H3-Max", "a forged D4 value", { disable_nsfw: true }],
 ] as const)("%s refuses %s with zero POSTs", async (target, _, edit) => {
 	runtime = await open();
 	const input = parseDerivedVideoRequest(
@@ -540,6 +546,7 @@ for (const [operation, frames] of [
 					frames.length,
 				),
 			);
+			expect(reviewed.preview).not.toHaveProperty("metadata");
 			expect(reviewed.preview).toMatchObject({
 				prompt: "[Prompt hidden]",
 				image_with_roles: reviewed.frames.map((url, i) => ({
@@ -555,7 +562,10 @@ for (const [operation, frames] of [
 			expect(wording.samePath).toContain("2026-12-14");
 			expect(wording.samePath).toContain("api.toapis.com");
 			expect(wording.samePath).toContain("December 9");
-			expect(wording.samePath.includes("not tested individually")).toBe(target !== "MiniMax-H3");
+			if (target === "MiniMax-H3-Max")
+				expect(wording.samePath).toContain("not tested individually with ToAPIs");
+			else
+				expect(wording.samePath.includes("not tested individually")).toBe(target !== "MiniMax-H3");
 			expect(wording.routing).toBe(
 				target === "MiniMax-H3-Max" ? h3MaxExpansionDisclosure : undefined,
 			);
@@ -1187,6 +1197,234 @@ for (const [operation, frames] of [
 			expect(job).toMatchObject({ state: "failed", billing: { status: expected } });
 			expect(JSON.stringify(job)).not.toMatch(privateData);
 			expect(transfers).toBe(0);
+		},
+	);
+}
+
+// Generation 166–205. These are offline checks of the inferred wire shape.
+// The recorded Max request omitted metadata and cannot establish acceptance.
+// Unclaimed omission Reviews issued by tree df6dfc10 with this fixture’s
+// synthetic signing key, owner, listing, clock and unchanged wire bodies.
+const oldReviews = {
+	"text-to-video":
+		"9e8e8782-213c-4f03-a0c6-252e298a6753.bf59d265227c6066969a43d5b97e2f590a733784926e471376a99136e00e346d.6721ac0a16a41ba6c2c827f9c9a8703d996ac2b5dc409ee7e82ced7b09d5d83f",
+	"first-frame-to-video":
+		"cfa99a67-90a7-4d47-877c-0d26d3fee608.5303fd8fe8b607d3e65fdb5597de70e29b988cbaaa1842d64dd724848af3c6c1.44b1891dbe9c1efd9733578537fcdcd037a2f2ac37703a87a30f6e33a33d12df",
+	"first-and-last-frame-to-video":
+		"d663552c-ede7-4d6c-a852-8db3a57e541f.41b453beae6063121eaf6820a09ab09e1cd25cf6561a6d2ada1e2baa58b2ce69.aea7f3c07a4f549d0113d2593813a3aaf427f2614869d89130e96710b1837c32",
+};
+const maxModel = "MiniMax-H3-Max";
+const expansion = "metadata.extra.prompt_expansion_mode";
+for (const [operation, frames] of [
+	["text-to-video", []],
+	["first-frame-to-video", [first]],
+	["first-and-last-frame-to-video", [first, last]],
+] as const) {
+	const options = {
+		duration: 5,
+		resolution: frames.length ? "768P" : "1080P",
+		...(frames.length === 0 && { aspect_ratio: "16:9" }),
+		watermark: false,
+	};
+	function request(extra: Record<string, unknown> = { [expansion]: "quality" }) {
+		const base = textRequest(maxModel, { ...options, ...extra });
+		return {
+			...base,
+			operationKey: { ...base.operationKey, operation },
+			draft: { ...base.draft, operation, ...(frames.length && { frames }) },
+		};
+	}
+	test(`Max ${operation} keeps expansion only in prompts and revalidates it on Run again`, async () => {
+		sentinel = sentinelPrompts(db);
+		submit = () =>
+			Response.json({ error: { code: "invalid_request", message: prompt } }, { status: 400 });
+		const issued = await queueOnce(request());
+		const markers = [prompt, expansion, '"quality"'];
+		await sentinel.expectOnlyInPrompts(markers);
+		const saved = await sentinel.store.read(issued.id);
+		if (!saved?.prompt) throw Error("Missing Max prompt");
+		const draft = JSON.parse(saved.draft);
+		expect(draft.options).toEqual({ ...options, [expansion]: "quality" });
+		expect(saved.draft).not.toMatch(/sig=|acceptUnknown|token/);
+		expect(videoPrefill(draft, prompt).options).toEqual(draft.options);
+		for (const changed of [
+			{ ...draft, options: { ...options, [expansion]: "Quality" } },
+			{ ...draft, model: "MiniMax-H3-Lite" },
+		])
+			expect(videoPrefill(changed, prompt).options?.[expansion]).toBeUndefined();
+		await sentinel.turnOffAndExpectNone(markers);
+		const { click } = await review(issued, request());
+		expect(await issued.queue.submit("owner", click)).toHaveProperty("jobId");
+		await sentinel.expectNone(markers);
+		sentinel.expectQuiet(markers);
+		expect(posts).toHaveLength(2);
+	});
+	test(`Max ${operation} invalidates the unused pre-expansion Review even on omission`, async () => {
+		await db.use((c) =>
+			c.run(sql`UPDATE image_review_key SET secret=${"ab".repeat(32)} WHERE singleton=1`),
+		);
+		runtime = await open();
+		const { click } = await review(runtime, request({}));
+		expect(
+			await runtime.queue.submit("owner", { ...click, token: oldReviews[operation] }),
+		).toMatchObject({
+			error: "stale",
+			review: { blockers: [], acceptUnknown: false, requiresConsent: true },
+		});
+		expect(requests).toEqual([]);
+	});
+	test(`Max ${operation} checks current D4 again at final claim`, async () => {
+		let remaining = Infinity;
+		runtime = await open({
+			...derivedVideoRows,
+			row: (key) => {
+				const row = derivedVideoRows.row(key);
+				return row && --remaining < 0 ? { ...row, fixed: { disable_nsfw: true } } : row;
+			},
+		});
+		const { click } = await review(runtime, request());
+		remaining = 1;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(requests).toEqual([]);
+	});
+	test(`Max ${operation} rejects malformed options and stale or changed consent without transfer`, async () => {
+		runtime = await open();
+		for (const extra of [
+			{ metadata: {} },
+			{ metadata: { extra: { prompt_expansion_mode: "quality" } } },
+			{ "metadata.extra": {} },
+			{ "metadata.extra.seed": 0 },
+			{ "extra.prompt_expansion_mode": "quality" },
+			{ prompt_expansion_mode: "quality" },
+			{ "metadata.prompt_expansion_mode": "quality" },
+			{ "metadata.extra.callback_url": first },
+			{ seed: 0 },
+			{ disable_nsfw: true },
+			...["", null, 0, true, [], {}, "Quality", "auto", "quality "].map((value) => ({
+				[expansion]: value,
+			})),
+		]) {
+			const forged = parseDerivedVideoRequest(request(extra), "review");
+			if (forged) expect(await runtime.queue.review("owner", forged)).toEqual({ error: "invalid" });
+		}
+		const { click } = await review(runtime, request({}));
+		expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+			error: "invalid",
+		});
+		const draft = { ...click.draft, options: { ...click.draft.options, [expansion]: "balanced" } };
+		expect(await runtime.queue.submit("owner", { ...click, draft })).toEqual({ error: "invalid" });
+		now += inventoryFreshMs;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(requests).toEqual([]);
+	});
+	test.each(["disabled", "balanced", "quality"])(
+		`Max ${operation} reviews and sends %s once`,
+		async (mode) => {
+			const { id, reviewed, click, queue, jobs } = await queueOnce(request({ [expansion]: mode }));
+			expect(reviewed.wording.scalarOptions).toContainEqual(
+				expect.stringContaining(`Prompt expansion set to ${mode}`),
+			);
+			expect(reviewed.wording.routing).toMatch(
+				/MiniMax-Hailuo-02.*not tested individually.*nested extra.*false.*unknown.*Input review.*second review/,
+			);
+			const metadata = { extra: { prompt_expansion_mode: mode } };
+			expect(reviewed.preview).toMatchObject({ metadata, disable_nsfw: false });
+			expect(posts).toEqual([
+				{
+					model: maxModel,
+					prompt,
+					...options,
+					metadata,
+					disable_nsfw: false,
+					client_business_id: `siluet-${id}`,
+					...(frames.length && {
+						image_with_roles: frames.map((url, i) => ({
+							url,
+							role: i === 0 ? "first_frame" : "last_frame",
+						})),
+					}),
+				},
+			]);
+			const stored = await db.use((c) => c.get(sql`SELECT * FROM image_job WHERE id=${id}`));
+			expect(JSON.stringify([stored, await jobs.list()])).not.toMatch(
+				/prompt_expansion_mode|Prompt expansion (set|omitted)|private-first|sig=/,
+			);
+			expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+			expect(requests).toEqual([`POST ${endpoint}`]);
+		},
+	);
+	test(`Max ${operation} looks up an uncertain task after restart and replays after a re-pin`, async () => {
+		submit = () => new Response(null, { status: 502 });
+		const api = await queueOnce(request());
+		expect(await api.jobs.list()).toMatchObject([{ state: "unknown", canLookup: true }]);
+		await api.close();
+		await db.close();
+		db = await openRuntimeInstallation(directory);
+		runtime = await open({ ...derivedVideoRows, row: () => undefined });
+		expect(await runtime.queue.submit("owner", api.click)).toEqual({ jobId: api.id });
+		now += 15000;
+		await runtime.jobs.lookup(api.id);
+		expect(reads).toEqual([`siluet-${api.id}`]);
+		expect(await runtime.jobs.list()).toMatchObject([{ taskId }]);
+		expect(posts).toHaveLength(1);
+	});
+	test.each(["refused", "throttled", "expired", "failed"])(
+		`Max ${operation} preserves the setting on %s without resubmitting`,
+		async (outcome) => {
+			if (outcome === "refused")
+				submit = () =>
+					Response.json(
+						{
+							error: {
+								code: "invalid_request",
+								type: "invalid_request_error",
+								param: "disable_nsfw",
+								message: "Field refused",
+							},
+						},
+						{ status: 400 },
+					);
+			if (outcome === "throttled")
+				submit = () =>
+					Response.json(
+						{ error: { code: "rate_limit_exceeded" } },
+						{
+							status: 429,
+							headers: { "X-RateLimit-Category": "async_submit", "Retry-After": "30" },
+						},
+					);
+			const api = await queueOnce(request());
+			if (outcome === "refused")
+				expect(await api.jobs.list()).toMatchObject([{ state: "rejected" }]);
+			else if (outcome === "throttled")
+				expect(await api.jobs.list()).toMatchObject([{ throttled: true }]);
+			else {
+				now += 15000;
+				status = () =>
+					outcome === "expired"
+						? recordedRead(-1, {
+								expires_at: now / 1000 - 1,
+								result: { type: "video", data: [{ url: resultUrl }] },
+							})
+						: finished();
+				media = () => new Response(null, { status: 404 });
+				await api.jobs.refresh(api.id);
+				await api.autoSave.idle();
+				for (const delay of saveBackoff) {
+					now += delay;
+					api.autoSave.recheck();
+					await api.autoSave.idle();
+				}
+				expect(await api.jobs.list()).toMatchObject([
+					{ library: outcome, billing: { status: "settled" } },
+				]);
+			}
+			expect(await api.queue.submit("owner", api.click)).toEqual({ jobId: api.id });
+			expect(posts).toHaveLength(1);
+			expect(posts[0]).toMatchObject({
+				disable_nsfw: false,
+				metadata: { extra: { prompt_expansion_mode: "quality" } },
+			});
 		},
 	);
 }
