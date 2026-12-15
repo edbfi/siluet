@@ -194,8 +194,8 @@ test("C1 watches the whole model and framing section through incidental HTML cha
 	// Wan 2.2 Fast shares its existing C1 digest with G7’s text-only output review.
 	const pages = committedBaseline().pages;
 	const watched = pages.filter(({ note }) => note.startsWith("C1 first frame:"));
-	expect(watched).toHaveLength(11);
-	expect(new Set(watched.map(({ url }) => url)).size).toBe(11);
+	expect(watched).toHaveLength(13);
+	expect(new Set(watched.map(({ url }) => url)).size).toBe(13);
 	expect(pages.filter(({ url }) => url === firstFramePages.wan22.url)).toMatchObject([
 		{ ...firstFramePages.wan22, kind: "poyo-model", verdict: { problems: [] } },
 	]);
@@ -291,4 +291,35 @@ test("Kling 4.0 requalification is scoped to the operations using each source", 
 			Object.assign(page, { sha256: before });
 		}
 	}
+});
+
+test("Grok watches the visible pricing and policy sections even with a duplicate in a script", () => {
+	const pages = committedBaseline().pages;
+	const url = "https://poyo.ai/models/grok-imagine-video-1-5";
+	const evidence = pages.find((page) => page.url === url)?.quoted;
+	const watched = evidence?.sections;
+	if (!watched) throw new Error("Missing Grok pricing evidence");
+	expect(watched.map((s) => s.from)).toEqual([
+		"Pricing details",
+		"05 Are credits refunded if a request violates xAI terms?",
+	]);
+	const faq = watched[1];
+	const original =
+		"05 Are credits refunded if a request violates xAI terms? No. When a request is deemed to violate xAI terms, generation may still be charged, so credits are not refunded for that rejected request. See xAI docs: https://docs.x.ai/developers/models";
+	const check = (text: string) =>
+		quoteProblems(`<script>${original} 06 Does</script><h3>${text}</h3> 06 Does`, {
+			...evidence,
+			quotes: [],
+			sections: [faq],
+		});
+	expect(check(original)).toEqual([]);
+	expect(check(original.replace("not refunded", "refunded"))).toContain(
+		`section changed: ${faq.from}`,
+	);
+	expect(
+		pages.find(
+			(page) =>
+				page.url === "https://docs.poyo.ai/api-manual/video-series/grok-imagine-video-1-5.md",
+		)?.sha256,
+	).toBe("20964cea04faa55e045ba2542ebdab7ef9fe127cf64057d820db15b7ae278d81");
 });

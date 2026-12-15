@@ -873,6 +873,119 @@ describe("C1 first-frame Review and Queue", () => {
 		expect(posts).toEqual([]);
 	});
 
+	test("Grok requires explicit estimate and Save acceptance on a first claim", async () => {
+		model = "grok-imagine-video-1.5";
+		runtime = await open({ feeds: async () => current });
+		const reviewed = await review();
+		if (!("token" in reviewed)) throw new Error("Missing Review");
+		const raw = { ...request(reviewed.token), acceptUnknown: false };
+		const omitted = parseDerivedVideoRequest(raw, "submit");
+		if (!omitted) throw new Error("An older request must still parse for replay");
+		expect(await runtime.queue.submit("owner", omitted)).toEqual({ error: "invalid" });
+		expect(await runtime.queue.submit("owner", { ...omitted, acceptTerms: false })).toEqual({
+			error: "invalid",
+		});
+		expect(await runtime.queue.submit("owner", { ...omitted, acceptUnknown: true })).toEqual({
+			error: "invalid",
+		});
+		expect(posts).toEqual([]);
+	});
+
+	test("Grok accepts its terms only on submit", () => {
+		model = "grok-imagine-video-1.5";
+		const raw = { ...request(), acceptTerms: true };
+		expect(parseDerivedVideoRequest(raw, "review")).toBeNull();
+		expect(parseDerivedVideoRequest(raw, "submit")).toMatchObject({ acceptTerms: true });
+		expect(parseDerivedVideoRequest({ ...raw, acceptTerms: "yes" }, "submit")).toBeNull();
+	});
+
+	test("Grok stales a linked quote that expires while reading the feed at claim", async () => {
+		model = "grok-imagine-video-1.5";
+		let advanceTo = 0;
+		runtime = await open({
+			feeds: async () => {
+				if (advanceTo) now = advanceTo;
+				return current;
+			},
+		});
+		const reviewed = await review();
+		if (!("token" in reviewed) || reviewed.quote.status !== "known")
+			throw new Error("Missing priced Review");
+		advanceTo = Date.parse(reviewed.quote.expiresAt);
+		now = advanceTo - 1;
+		const click = parseDerivedVideoRequest(
+			{ ...request(reviewed.token), acceptUnknown: false, acceptTerms: true },
+			"submit",
+		);
+		if (!click) throw new Error("Missing click");
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { quote: { status: "unknown", reason: "expired-feed" }, requiresConsent: true },
+		});
+		expect(posts).toEqual([]);
+		expect(await imageJobStore(installation).list()).toHaveLength(0);
+	});
+
+	test("Grok binds its starting-image fee, settlement and xAI rejection risk before sending the link", async () => {
+		model = "grok-imagine-video-1.5";
+		let changed = false;
+		let priced = true;
+		runtime = await open({
+			feeds: async () => (priced ? current : {}),
+			wording: (row, input) => {
+				const terms = derivedVideoWording(row, input);
+				return changed ? { ...terms, price: null } : terms;
+			},
+		});
+		for (const [resolution, duration, perRequest] of [
+			["480p", 1, "16.5"],
+			["480p", 15, "219.5"],
+			["720p", 1, "27"],
+			["720p", 15, "377"],
+		] as const) {
+			const reviewed = await review({ options: { resolution, duration } });
+			expect(reviewed).toMatchObject({
+				quote: { status: "known", perRequest },
+				requiresConsent: false,
+				requiresAcknowledgement: false,
+				requiresTerms: true,
+				acceptTerms: false,
+			});
+			if (!("token" in reviewed)) throw new Error("Missing Grok review");
+			expect(reviewed.wording.d4.join(" ")).toContain("does not document enable_safety_checker");
+			for (const warning of ["final output", "no guaranteed maximum", "xAI", "without a refund"])
+				expect(reviewed.wording.price).toContain(warning);
+		}
+		const reviewed = await review();
+		if (!("token" in reviewed)) throw new Error("Missing Review");
+		const click = parseDerivedVideoRequest(
+			{ ...request(reviewed.token), acceptUnknown: false, acceptTerms: true },
+			"submit",
+		);
+		if (!click) throw new Error("Missing click");
+		changed = true;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		changed = false;
+		priced = false;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { quote: { status: "unknown" }, requiresConsent: true },
+		});
+		expect([posts, opened]).toEqual([[], []]);
+		priced = true;
+		const claimed = await runtime.queue.submit("owner", click);
+		expect(claimed).toHaveProperty("jobId");
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		// A claim survives a restart even when the new process lacks a paired price.
+		runtime = await open({ feeds: async () => ({}) });
+		expect(await runtime.queue.submit("owner", click)).toEqual(claimed);
+		const { acceptTerms: _accepted, ...legacy } = click;
+		expect(await runtime.queue.submit("owner", legacy)).toEqual({ error: "invalid" });
+		expect(posts).toEqual([body()]);
+	});
+
 	test("Grok's base-only scoped entry cannot price the image, and bad options or consent send nothing", async () => {
 		model = "grok-imagine-video-1.5";
 		const base = { kind: "per-second-table", table: { "720p": "28" } } as const;
@@ -889,6 +1002,7 @@ describe("C1 first-frame Review and Queue", () => {
 		if (!("token" in reviewed)) throw new Error("No Review.");
 		expect(reviewed.quote).toMatchObject({ status: "unknown" });
 		expect(reviewed.requiresConsent).toBe(true);
+		expect(reviewed.requiresTerms).toBeUndefined();
 		expect(reviewed.wording.framing).toContain("xAI documents that first-frame output follows");
 		expect(reviewed.wording.framing).toContain("Siluet sends linked frames without opening them.");
 		for (const change of [
@@ -912,6 +1026,16 @@ describe("C1 first-frame Review and Queue", () => {
 		expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
 		expect(posts).toEqual([]);
 		expect(opened).toEqual([]);
+		// The earlier unknown-price claim has no estimate acceptance. Replay it with the new pair.
+		const accepted = { ...click, acceptUnknown: true };
+		const claimed = await runtime.queue.submit("owner", accepted);
+		expect(claimed).toHaveProperty("jobId");
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open({ feeds: async () => current });
+		expect(await runtime.queue.submit("owner", accepted)).toEqual(claimed);
+		expect(posts).toEqual([body()]);
 	});
 
 	test("forged held first-frame keys cannot review or claim", async () => {

@@ -712,7 +712,7 @@ describe("confirmed PoYo refresh", () => {
 			);
 		});
 
-		test("the paired refresh prices requested seconds after a restart", async () => {
+		test("the paired refresh prices requested seconds and the Grok start after a restart", async () => {
 			const at = Date.parse(poyoBundle.confirmedAt);
 			expect(await refreshFeed(poyoBundle, at, poyoBundleBasis).result).toMatchObject({
 				status: "updated",
@@ -731,6 +731,18 @@ describe("confirmed PoYo refresh", () => {
 					perRequest,
 				});
 			}
+			const grok = videoQueueRows.find(
+				({ rateKey }) => rateKey === "grok-imagine-video-1.5:first-frame-to-video",
+			);
+			if (!grok) throw new Error("Missing Grok frame row");
+			expect(
+				estimateDerivedPrice(
+					feeds,
+					grok,
+					{ duration: 15, resolution: "720p", image_urls: ["https://example.com/start.jpg"] },
+					at,
+				),
+			).toMatchObject({ status: "known", perRequest: "377" });
 		});
 
 		test("fetches both files, caches the pair and quotes a derived row after a restart", async () => {

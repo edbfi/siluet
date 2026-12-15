@@ -11,6 +11,7 @@ import {
 	qualifiedLayerMembers,
 } from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
+import { grokStartKey, grokStartRateKey } from "../media-catalog/grok-frame";
 import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
@@ -19,6 +20,7 @@ import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
 import { isPoyoHappyWan } from "../media-catalog/poyo-happywan";
 import {
+	type ImageQueueRow,
 	type PricedKey,
 	type QueuePrice,
 	type QueueRow,
@@ -35,6 +37,7 @@ import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, QuotedImages } from "./estimate";
 import { hasKeys, isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
 import type { PricingFeeds } from "./feeds";
+import { grokFrameCredits } from "./grok-frame";
 import {
 	isFixedRate,
 	isPriceTableRate,
@@ -53,8 +56,8 @@ import { estimateToapis, estimateToapisImage } from "./toapis-estimate";
 import { type ToapisPricingFeed, toapisModelRates } from "./toapis-feed";
 
 type Reason = Extract<PriceEstimate, { status: "unknown" }>["reason"];
-/** What the estimate reads of an image or a video Queue row: its size fields for a billed tier. */
-export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price" | "fields"> & {
+/** The pricing binding, option fields and frame roles read by an estimate. */
+export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price" | "fields" | "frames"> & {
 	readonly key: PricedKey;
 };
 /** A derived row queues one request with zero retries. */
@@ -526,7 +529,13 @@ const advertisedRate = (
 });
 
 const videoPricing = {
-	credits: requestedSecondCredits,
+	credits(rate: PoyoRate, row: PricedRow, input: Readonly<Record<string, unknown>>) {
+		// Never fall back to a seconds-only estimate on the Grok start, even with a wrong key.
+		const grok =
+			row.rateKey === grokStartRateKey ||
+			(row.key.model === grokStartKey.model && row.key.operation === grokStartKey.operation);
+		return (grok ? grokFrameCredits : requestedSecondCredits)(rate, row, input);
+	},
 	outputSeconds(
 		rate: PoyoRate,
 		row: PricedRow,
@@ -577,7 +586,7 @@ const videoPricing = {
 /** Offline image Review shares the pricing checks without shipping video pricing rules. */
 export function estimateCatalogPrice(
 	feeds: PricingFeeds,
-	row: PricedRow,
+	row: ImageQueueRow,
 	input: Readonly<Record<string, unknown>>,
 	nowMs: number,
 	admission: ImageCountRule | undefined,

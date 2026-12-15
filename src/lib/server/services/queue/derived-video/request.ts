@@ -1,9 +1,14 @@
 import { referenceCap } from "../../../../shared/image-studio/references";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
+import { grokStartKey } from "../../../../shared/media-catalog/grok-frame";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
-import type { QueueKey, VideoQueueOperation } from "../../../../shared/media-catalog/queue-row";
+import {
+	type QueueKey,
+	sameQueueKey,
+	type VideoQueueOperation,
+} from "../../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
 import { toapisImageLinks } from "../../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../../shared/media-catalog/toapis-mini";
@@ -20,7 +25,7 @@ import { parseAcknowledgement } from "../acknowledgement";
 
 /** Operations whose known estimate and Gallery Save limitations share a signed acceptance. */
 export function usesEstimateTerms(key: QueueKey) {
-	return isPoyoKling4(key) || isRequestedSecondKey(key);
+	return isPoyoKling4(key) || isRequestedSecondKey(key) || sameQueueKey(grokStartKey, key);
 }
 
 /** A derived video Queue request: the draft exactly as submitted, at one request and no retry. */

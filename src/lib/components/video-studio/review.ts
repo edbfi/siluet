@@ -21,7 +21,7 @@ export type VideoReview = BatchReview & {
 	acknowledgement?: string;
 	/** A reference Review's references by position and host (G8b). */
 	references?: string[];
-	/** Why a derived row's price is unknown, beside the consent (G8b). */
+	/** Billing terms or the reason a total is unknown, shown beside the acceptance. */
 	price?: string | null;
 	acceptance?: string;
 	/** Queue binds either the estimate and Save together or separate transfer terms. */

@@ -187,9 +187,11 @@ test.each([
 	["h3-max", "cleaning read"],
 	["h3-max", "Queue"],
 	["h3-max", "membership"],
+	["grok-imagine-video-1.5", "membership"],
 	["wan3.0-reference-to-video", "membership"],
 ] as const)("%s linked price expires during %s", async (model, phase) => {
-	const known = model === "h3-max";
+	const grok = model === "grok-imagine-video-1.5";
+	const known = model === "h3-max" || grok;
 	const operation = known ? "first-frame-to-video" : "reference-to-video";
 	const input = {
 		operationKey: { ...h3MaxOperation.key, model, operation },
@@ -200,7 +202,7 @@ test.each([
 			...(known
 				? {
 						frames: ["https://images.example.com/cloud.jpg"],
-						options: { resolution: "768p", duration: 5 },
+						options: { resolution: grok ? "720p" : "768p", duration: 5 },
 					}
 				: {
 						referenceVideo: "https://motion.example.org/cloud.mov",
@@ -267,7 +269,7 @@ test.each([
 	}
 	expect(offered.quote).toMatchObject(
 		known
-			? { status: "known", perRequest: "80" }
+			? { status: "known", perRequest: grok ? "127" : "80" }
 			: { status: "unknown", advertisedSecondRate: { credits: "20" } },
 	);
 	submitting = true;
@@ -275,6 +277,7 @@ test.each([
 		...input,
 		token: offered.token,
 		acceptUnknown: !known,
+		...(grok && { acceptTerms: true }),
 		batch: { ...batch, terms: offered.batch.terms, acceptUploadCost: false },
 	};
 	const answer = await request("submit", click, "session", 409);

@@ -1,4 +1,33 @@
 {
+	"grokManual": {
+		"url": "https://docs.poyo.ai/api-manual/video-series/grok-imagine-video-1-5.md",
+		"sha256": "20964cea04faa55e045ba2542ebdab7ef9fe127cf64057d820db15b7ae278d81"
+	},
+	"grokPricing": {
+		"visibleHtml": true,
+		"url": "https://poyo.ai/models/grok-imagine-video-1-5",
+		"sections": [
+			{
+				"from": "Pricing details",
+				"to": "Recommended models",
+				"sha256": "ed0a61e0610e05c2955b6a9038ce3884a11be286d6173faa0ca481f7cc9e2ec7",
+				"quotes": [
+					"Input image 2 credits/image",
+					"Billed per second of output video. Add-ons are billed on top of the base price.",
+					"Charges are based on the final output."
+				]
+			},
+			{
+				"from": "05 Are credits refunded if a request violates xAI terms?",
+				"to": "06 Does",
+				"sha256": "e05e68b22f5de26bbe10b9e88f566cd8e31d256eb352477f637a8974a7f52c5f",
+				"quotes": [
+					"generation may still be charged",
+					"credits are not refunded for that rejected request."
+				]
+			}
+		]
+	},
 	"grok": {
 		"url": "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
 		"sha256": "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7"

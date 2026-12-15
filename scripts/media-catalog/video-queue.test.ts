@@ -935,7 +935,12 @@ test("wan2.5 is verified for free text: offered alone, its silent fields keep th
 });
 
 describe("price bindings", () => {
-	const boundKinds = ["per-request-table", "per-second-table", "per-second"];
+	const boundKinds = [
+		"per-request-table",
+		"per-second-table",
+		"per-second-frame-table",
+		"per-second",
+	];
 	const alwaysSent = (entry: (typeof queued)[number], wire: string) =>
 		Object.hasOwn(entry.fixed ?? {}, wire) ||
 		entry.fields.some((field) => field.wire === wire && !field.optional);

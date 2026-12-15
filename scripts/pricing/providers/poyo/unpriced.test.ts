@@ -31,6 +31,7 @@ const { rates } = normalizeRates(catalog, () => {}, derivedOperations);
 const tables = [
 	"per-request-table",
 	"per-second-table",
+	"per-second-frame-table",
 	"per-request-maximum-table",
 	"per-request-reference-table",
 ];
@@ -111,8 +112,8 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(160);
-	expect(queued.filter((row) => !collected(row))).toHaveLength(18);
+	expect(queued.filter(collected)).toHaveLength(161);
+	expect(queued.filter((row) => !collected(row))).toHaveLength(17);
 });
 
 test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4.6-edit at auto", () => {

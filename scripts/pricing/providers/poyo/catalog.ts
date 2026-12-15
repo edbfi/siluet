@@ -12,6 +12,7 @@ import { isPricingRecord } from "../../../../src/lib/shared/pricing/feed.ts";
 import {
 	type DerivedRate,
 	type FixedRate,
+	isFrameTableRate,
 	type MaximumTableRate,
 	type PerSecondRate,
 	type PriceTable,
@@ -496,6 +497,15 @@ export function formRate(
 				form.operation === "sequential-image-set" ? { "2K": resolutions["2K"] } : resolutions,
 		};
 	}
+	if (form.kind === "per-second-frame-table") {
+		const frame = {
+			kind: form.kind,
+			table: projected,
+			perImage: credits(billing.input_image_credits),
+		};
+		if (!isFrameTableRate(frame)) throw new ModelDrift(unfit);
+		return frame;
+	}
 	if (form.kind === "per-request-reference-table") {
 		if (!form.references) throw new ModelDrift(unfit);
 		return {
@@ -617,7 +627,10 @@ export function normalizeRates(
 		const rate = rateFor(model, (row) => derivedRate(row, operation), undefined, key);
 		if (rate.kind === "unavailable") continue;
 		const digest = entryDigest(plain.get(model) as Record<string, unknown>);
-		if (rate.kind === "per-second" && priceFormFor(model, operation)?.basis !== digest) {
+		if (
+			(rate.kind === "per-second" || rate.kind === "per-second-frame-table") &&
+			priceFormFor(model, operation)?.basis !== digest
+		) {
 			reportGap?.(key, "Its reviewed per-second billing or input schema changed.");
 			continue;
 		}

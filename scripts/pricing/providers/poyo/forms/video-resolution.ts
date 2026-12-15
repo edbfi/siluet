@@ -1,7 +1,7 @@
 import { type FormPage, type PriceForm, price } from "./billing.ts";
 
-// Its billing block states no formula: the block's tier table priced per second. The page only
-// marks drift; it bills "1080p - text/image mode: 45 credits ($0.225) per second".
+// The model page confirms that a starting image adds to the output price.
+// Keep the full tier table even though the frame composer holds 1080p.
 const grokPage: FormPage = {
 	url: "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
 	sha256: "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7",
@@ -9,8 +9,29 @@ const grokPage: FormPage = {
 	lines: [
 		"- 480p: 14.5 credits ($0.072) per second",
 		"- 720p: 25 credits ($0.125) per second",
+		"- Input image: 2 credits ($0.010) per image",
 		"- 1080p - text/image mode: 45 credits ($0.225) per second",
 	],
+};
+
+// Text and a single start share the output tiers. Only the frame pays the image charge.
+const grokText = {
+	model: "grok-imagine-video-1.5",
+	kind: "per-second-table",
+	rule: { input_image_credits: price, type: "tiered", unit: "second" },
+	prices: {
+		field: "resolution_credits",
+		steps: [{ wire: "resolution", keys: ["1080p", "480p", "720p"] }],
+	},
+	seconds: "duration",
+	page: grokPage,
+} as const satisfies PriceForm;
+
+export const grokFrameForm: PriceForm = {
+	...grokText,
+	operation: "first-frame-to-video",
+	kind: "per-second-frame-table",
+	basis: "9ea6b75127a2aed7b5d3bfb466d15c4d1016ca357a6eb8763a35db2c4de18b7e",
 };
 
 // `mode`: text-to-video is `generate`, apart from the video edit.
@@ -245,17 +266,7 @@ export const resolutionForms: readonly PriceForm[] = [
 		},
 		seconds: "duration",
 	},
-	{
-		model: "grok-imagine-video-1.5",
-		kind: "per-second-table",
-		rule: { input_image_credits: price, type: "tiered", unit: "second" },
-		prices: {
-			field: "resolution_credits",
-			steps: [{ wire: "resolution", keys: ["1080p", "480p", "720p"] }],
-		},
-		seconds: "duration",
-		page: grokPage,
-	},
+	grokText,
 	{
 		model: "happy-horse",
 		kind: "per-second-table",
