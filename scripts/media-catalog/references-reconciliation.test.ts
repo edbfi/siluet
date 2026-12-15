@@ -17,7 +17,8 @@ const keys = Object.fromEntries(
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
-test("the 22 queueing reference keys: H3 Max and Wan 3.0 verified and 20 contract-covered", () => {
+test("the 22 queueing reference keys: H3 Max, HappyWan and Wan 3.0 verified and 19 contract-covered", () => {
+	expect(keys.happywan).toEqual(["verified", "shipped operation", null]);
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
 	expect(keys["wan3.0-reference-to-video"]).toEqual(["verified", "shipped operation", null]);
 	for (const model of [
@@ -25,7 +26,6 @@ test("the 22 queueing reference keys: H3 Max and Wan 3.0 verified and 20 contrac
 		"grok-imagine-video-1.5",
 		"happy-horse",
 		"happy-horse-1.1",
-		"happywan",
 		"happywan-prime",
 		"seedance-2-fast",
 		"wan2.7-reference-to-video",

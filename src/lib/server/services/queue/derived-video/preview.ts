@@ -40,6 +40,8 @@ export function redacted(
 				index === slot.index ? hidden : value,
 			);
 	}
+	if (Array.isArray(input.reference_audio_urls))
+		input.reference_audio_urls = ["[Reference audio 1 URL hidden]"];
 	if (Array.isArray(input.reference_video_urls))
 		input.reference_video_urls = ["[Reference video URL hidden]"];
 	const wire = row?.references?.wire;
@@ -50,6 +52,7 @@ export function redacted(
 
 export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean) {
 	const { row, body, frames, references, provider } = resolved;
+	const audio = provider === "poyo" ? body.input.reference_audio_urls : undefined;
 	const frameLabels = poyoFrameLabelsFor(row.frames ?? [], frames);
 	const referenceKind = seedanceReferenceKind(row.key);
 
@@ -116,7 +119,12 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 				? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]
 				: referenceKind
 					? seedanceReferenceLabelsFor(referenceKind, references)
-					: poyoReferenceLabelsFor(references),
+					: [
+							...poyoReferenceLabelsFor(references),
+							...(Array.isArray(audio)
+								? [`Reference audio 1 · ${parseReferenceUrl(audio[0])?.hostname}`]
+								: []),
+						],
 		}),
 	};
 }

@@ -179,6 +179,8 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 Apply the unexcluded-mode rule separately to the four frame keys. The examples use adaptive, but the general rule requires it only for editing and extension. Signed Review attributes both inferences to Siluet and names Alibaba as the source. Keep the three oversized 1080p settings held under D6. Source video seconds are zero on all eight keys. Requested duration leaves the billed output seconds and rounding unsettled, so a fresh unit rate still requires unknown-price consent.
 
+**Approved for implementation, 2026-12-15 (council).** Use [HappyWan Standard image and audio references](SPEC-catalog-engine.md#happywan-standard-image-and-audio-references) for both Poyo.ai video input classes. The same operation already saves a single MP4 and the manual allows images with audio in reference mode. Offer its full image range and one audio link. A second unmeasured clip could exceed the shared 45-second audio limit even if each link meets its individual limit. Keep further combinations pending.
+
 ### ToAPIs text-to-video admission
 
 **Delegated by the owner and approved by the agent, 2026-12-08.** Rules for ToAPIs text-to-video pages, as the [G11a admission review](SPEC-catalog-engine.md#video-save-limits) applies them:

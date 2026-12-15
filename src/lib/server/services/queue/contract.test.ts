@@ -6,6 +6,7 @@ import {
 	contractMediaCounts,
 	contractReader,
 	contractRecovery,
+	contractReferenceMedia,
 	contractReferences,
 	contractSetSave,
 	contractShared,
@@ -540,4 +541,75 @@ test("a business-ID ToAPIs video contract stores its accepted submit objects apa
 		expect(contractReader(edited, "video", "toapis", operationKey)).toBe("held");
 		expect(contractRecovery(edited)).toBeNull();
 	}
+});
+
+test("HappyWan Standard references cannot fall back to a shipped contract", () => {
+	const standard = { ...key("reference-to-video"), model: "happywan" };
+	expect(contractReader(null, "video", "poyo", standard)).toBe("held");
+	expect(contractReferenceMedia(null, standard)).toBeUndefined();
+});
+
+test("Only the pre-audio HappyWan Standard row can omit the role flag", () => {
+	const standard = { ...key("reference-to-video"), model: "happywan" };
+	const stored = JSON.parse(videoJobContract(standard, "a".repeat(64), { references: 10 }));
+	const read = (contract: string) => contractReader(contract, "video", "poyo", standard);
+	const legacy = "c602b4cf8aa58ab1257b406736c6687ebcd609edf3e7f9b9c992593b7b6abc31";
+	for (const flags of [
+		{ rowDigest: legacy, references: 1 },
+		{ rowDigest: legacy },
+		{ referenceAudio: false },
+		{ referenceAudio: true, references: 50 },
+	]) {
+		const contract = JSON.stringify({ ...stored, ...flags });
+		expect(read(contract)).toBe("current");
+		expect(contractReferenceMedia(contract, standard)).toEqual({
+			references: flags.references ?? 10,
+			referenceAudio: flags.referenceAudio ?? false,
+		});
+	}
+	for (const change of [
+		{ references: 1, referenceAudio: undefined },
+		{ references: 10, referenceAudio: undefined },
+		{ rowDigest: legacy, references: 11, referenceAudio: undefined },
+		{ rowDigest: legacy },
+		{ statusRoute: null },
+		{ result: null },
+		{ result: { ...stored.result, envelope: "other" } },
+		{ result: { ...stored.result, responseModel: "other" } },
+		{ revision: "invalid" },
+		{ frameAllowance: "other" },
+		{ frameCell: {} },
+		{ rowDigest: null },
+		{ rowDigest: undefined },
+		{ rowDigest: "invalid" },
+		{ references: 51 },
+		{ references: 0 },
+		{ references: 2.5 },
+		{ referenceAudio: "true" },
+		{ referenceAudio: null },
+		{ frames: ["start"] },
+		{ referenceVideo: true },
+		{ mediaCounts: { audio: 1 } },
+		...[
+			{ provider: "toapis" },
+			{ model: "happywan-prime" },
+			{ operation: "first-frame-to-video" },
+			{ route: "POST /elsewhere" },
+		].map((value) => ({ operationKey: { ...standard, ...value } })),
+	]) {
+		const contract = JSON.stringify({ ...stored, referenceAudio: true, ...change });
+		expect(read(contract)).toBe("held");
+		expect(contractReferenceMedia(contract, standard)).toBeUndefined();
+		expect(contractReferences(contract)).toBeUndefined();
+	}
+	expect(
+		contractFrames(JSON.stringify({ ...stored, frames: ["start"] }), standard),
+	).toBeUndefined();
+	const mixed = videoJobContract(standard, "b".repeat(64), {
+		references: 50,
+		referenceAudio: true,
+	});
+	expect(contractReader(mixed, "video", "poyo", { ...standard, model: "happywan-prime" })).toBe(
+		"held",
+	);
 });

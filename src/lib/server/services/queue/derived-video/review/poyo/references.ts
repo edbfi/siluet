@@ -1,5 +1,8 @@
 import { orderSentence } from "../../../../../../shared/image-studio/derived-review";
-import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
+import {
+	isHappyWanReference,
+	isPoyoHappyWan,
+} from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { hintSentence } from "../../../../../../shared/video-studio/poyo-references";
 import {
@@ -37,7 +40,9 @@ function referenceEvidence(
 	const details: string[] = [];
 	if (isPoyoHappyWan(row.key)) {
 		details.push(
-			"Alibaba allows fixed ratios for image references. Siluet infers that this also applies on Poyo.ai. The images guide content.",
+			input?.reference_audio_urls
+				? "Alibaba allows fixed ratios for image and audio guidance. Siluet infers that this also applies on Poyo.ai."
+				: "Alibaba allows fixed ratios for image references. Siluet infers that this also applies on Poyo.ai. The images guide content.",
 		);
 	} else if (vendor) {
 		const whose =
@@ -74,7 +79,9 @@ export function referenceStatements(
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
 	const summary = referenceSummary(
 		input,
-		guidance ? { videos: input?.reference_video_urls } : { images: sent },
+		guidance
+			? { videos: input?.reference_video_urls }
+			: { images: sent, audio: input?.reference_audio_urls },
 	);
 	const evidence = referenceEvidence(row, input, guidance);
 	const notes = guidance
@@ -90,5 +97,19 @@ export function referenceStatements(
 					? "Siluet sends public image links to Poyo.ai in full without opening them. References guide the content. Poyo.ai gives no naming or duplicate-acceptance guarantee. Image formats, individual file sizes and the combined limit are unknown."
 					: referenceNotes[row.key.model],
 			];
+	if (isHappyWanReference(row.key)) {
+		notes.push(
+			"Siluet cannot check linked files. Poyo.ai may refuse repeated images. Queue sends each full link after trimming surrounding whitespace.",
+		);
+		if (input?.reference_audio_urls)
+			notes.push(
+				"Audio1 guides generation. Use a directly downloadable public HTTP or HTTPS MP3 or WAV, up to 15 MB and 2–45 seconds. Poyo.ai allows ten clips totalling up to 45 seconds. Siluet offers one because it cannot measure linked audio.",
+				"Reference audio leaves the output rate unchanged. Input video seconds are zero.",
+				input.generate_audio
+					? "Generate audio is on."
+					: "Generate audio is off. This requests a silent video. How audio guidance affects it is unknown.",
+			);
+		else notes.push("0 audio references.");
+	}
 	return [summary, evidence, ...notes].filter((statement): statement is string => !!statement);
 }

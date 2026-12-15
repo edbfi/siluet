@@ -36,12 +36,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// ecfa180 narrows only Omni 1.1’s image-reference maximum, from seven to six.
 	// C2 admits one Seedance 2.5 text setting and starts there (f8552d35…, order 8c0709ba… before).
 	// The tier decision opens fixed ratios on MAGI-2 text and on H3 Max and Wan 3.0 references.
+	// Only Standard now offers up to 50 public reference images (6c54fab3…, order 1f0acaec… before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"6c54fab3606a706f277070a1c1b52b0441aee996d299e6a289f3ac0d02e868bb",
+		"0d2066675a238600117d424c7f207b4f99c309890353ad1c49898a43748dcdff",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"1f0acaec006d24d8409956fbc31c66ab0b180456fc3725a5ebc59bf800d5d3e7",
+		"f65c5cf9e2b1c4a338e1fb6b60729cbedb15396797e4db17d4a2508e0fc822df",
 	);
 	const added = [
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>

@@ -8,6 +8,10 @@ import {
 	maxReferenceSlots,
 	referenceCap,
 } from "../../../../src/lib/shared/image-studio/references";
+import {
+	happyWanImageLimit,
+	isHappyWanReference,
+} from "../../../../src/lib/shared/media-catalog/poyo-happywan";
 import type { Schema } from "../../../../src/lib/shared/media-catalog/schema";
 import {
 	hintToken,
@@ -126,8 +130,7 @@ export const pageBinds = (note: ReferenceNote, pages: NonNullable<RowSources["pa
  * One row's references: the documented maximum from `maxItems` or a bound note, the offered range
  * within Siluet's cap, and order only where each source carries a bound order quote. A video
  * reference mode (G8b) reads its own wire and needs a bound note, without which it has
- * none; it offers at most 10, so a documented maximum above Siluet's 16 stored image positions
- * still derives, and its order is promised where any bound note promises it.
+ * none. Its public links are independent of the 16 stored image edit positions.
  */
 function referencesOf(
 	model: string,
@@ -136,6 +139,7 @@ function referencesOf(
 	notes: readonly ReferenceNote[],
 	pages: NonNullable<RowSources["pages"]>,
 	videoWire?: References["wire"],
+	limit = referenceCap,
 ): References | undefined {
 	const wire = videoWire ?? "image_urls";
 	const digest = (source: "catalog" | "rest") =>
@@ -191,13 +195,12 @@ function referencesOf(
 		throw new Error(`The ${model} reference note must quote the three-image mode.`);
 	const min = Math.max(veo ? 3 : 1, ...numbers("minItems"));
 	if (videoWire) {
-		// A video row offers at most Siluet's 10 (G8b); coverage counts the rest as its tail.
 		const promise = bound.find((note) => note.order);
 		const hint = bound.find((note) => note.hint)?.hint;
 		return {
 			wire,
 			min,
-			max: Math.min(documentedMax ?? referenceCap, referenceCap),
+			max: Math.min(documentedMax ?? referenceCap, limit),
 			documentedMax,
 			order: promise
 				? { promised: true, quote: promise.page?.quote ?? promise.quote }
@@ -235,6 +238,12 @@ export function deriveReferences(bound: BoundSchemas, inputs: readonly string[])
 		source,
 	}));
 	const referenceMode = row.operations.find((operation) => referenceOperations.includes(operation));
+	const standard = isHappyWanReference({
+		provider: "poyo",
+		route: row.route,
+		model,
+		operation: referenceMode,
+	});
 	const videoWire = referenceMode && videoReferenceWire(model, referenceMode);
 	const references =
 		row.media === "image" &&
@@ -245,7 +254,15 @@ export function deriveReferences(bound: BoundSchemas, inputs: readonly string[])
 			? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages)
 			: // A video reference mode's references, where a reviewed note types them (G8b).
 				row.media === "video" && videoWire && inputs.includes(videoWire)
-				? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages, videoWire)
+				? referencesOf(
+						model,
+						row.operations,
+						sides,
+						sources.referenceNotes ?? [],
+						pages,
+						videoWire,
+						standard ? happyWanImageLimit : referenceCap,
+					)
 				: undefined;
 	const catalogMax = references && ownDeclaration(catalogSchema, references.wire)?.maxItems;
 	const restMax = references && ownDeclaration(apiSchema, references.wire)?.maxItems;

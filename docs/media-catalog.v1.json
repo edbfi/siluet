@@ -181,6 +181,12 @@
 			"queue": "one signed MP4 request with independent D4 and unknown-price consent, task-ID recovery and zero retries",
 			"optionCoverage": "partial"
 		},
+		"poyo-happywan-references": {
+			"addedSinceBaseline": true,
+			"review": "1–50 ordered public image links and one optional audio link, fixed ratio, published size, output rate when available, unknown total and Save limits",
+			"queue": "one signed MP4 request after separate D4 and unknown-price consent, task-ID recovery, zero uploads and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-happywan": {
 			"addedSinceBaseline": true,
 			"review": "text or public HTTPS frames by role and host, fixed output dimensions, duration, audio, watermark, eligibility, no lookup, unstated count, unknown charge and Gallery limits",
@@ -1897,7 +1903,10 @@
 					],
 					"contract": "documented",
 					"sources": ["happywan"],
-					"support": { "text-to-video": "poyo-happywan" },
+					"support": {
+						"text-to-video": "poyo-happywan",
+						"reference-to-video": "poyo-happywan-references"
+					},
 					"catalogCategory": "video",
 					"d4": "closed-absent",
 					"variant": "image_urls and last_frame_url select frames; reference_image_urls, reference_video_urls and reference_audio_urls select references. reference_task_type edit (duration -1) and extend take reference_video_urls. return_last_frame adds a JPEG to files."

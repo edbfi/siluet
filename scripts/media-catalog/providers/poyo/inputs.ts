@@ -1,5 +1,8 @@
 import { isKlingSet } from "../../../../src/lib/shared/gallery/kling-image-set";
-import { isPoyoHappyWan } from "../../../../src/lib/shared/media-catalog/poyo-happywan";
+import {
+	isHappyWanReference,
+	isPoyoHappyWan,
+} from "../../../../src/lib/shared/media-catalog/poyo-happywan";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import { wanGuidance } from "../../../../src/lib/shared/video-studio/wan-guidance";
 import { type Key, p3, q } from "../../assignment";
@@ -107,6 +110,11 @@ export function referenceObligations(
 		items.push({
 			...key,
 			...(option === "reference_video_urls" && covered && wanGuidance(key) && { values: "2–5" }),
+			...(option === "reference_audio_urls" &&
+				covered &&
+				isHappyWanReference(key) && {
+					values: "audio alone, 2–10 clips or combinations with video",
+				}),
 			slice: at,
 			option,
 			state,

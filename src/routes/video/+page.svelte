@@ -61,6 +61,7 @@ import {
 	reviewOnlyGroups,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker-row.ts";
+import { isHappyWanReference } from "#lib/shared/media-catalog/poyo-happywan.ts";
 import {
 	type QueueKey,
 	sameQueueKey,
@@ -139,6 +140,7 @@ let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
 // One reference group per operation. Mini's videos use either links or files throughout.
 let referenceType = $state("image");
 let referenceVideo = $state("");
+let referenceAudio = $state("");
 const canGuide = $derived(!!derivedRow?.references && wanGuidance(derivedRow.key));
 const guidance = $derived(canGuide && referenceType === "video");
 let derivedReferences = $state<string[]>(
@@ -378,7 +380,7 @@ const derivedErrors = $derived.by(() => {
 	if (guidance) {
 		delete template.references;
 		template.referenceVideo = referenceVideo;
-	}
+	} else if (referenceAudio) template.referenceAudio = referenceAudio;
 	const checked = validateDerivedVideoDraft(derivedRow, { ...template, options: derivedOptions });
 	const errors = checked.ok ? {} : checked.errors;
 	return localVideo && overMiniDuration(localCopies.files)
@@ -494,6 +496,7 @@ function chooseDerived(provider: QueueKey["provider"], model: string, chosen: Vi
 	referenceFiles = [null];
 	referenceType = "image";
 	referenceVideo = "";
+	referenceAudio = "";
 	derivedReferences = derivedRow?.references
 		? Array.from({ length: derivedRow.references.min }, () => "")
 		: [];
@@ -580,6 +583,7 @@ const composer = studioComposer(
 			derivedReferences,
 			referenceType,
 			referenceVideo,
+			referenceAudio,
 		];
 	},
 	localCopies,
@@ -777,10 +781,19 @@ async function act(
 						referenceFiles: localReferenceFiles ? referenceFiles : [],
 						localVideo,
 						referenceVideo: guidance ? referenceVideo : undefined,
+						referenceAudio: referenceAudio || undefined,
 					}
 				: { operation, draft, frames, usesMp4, acceptTerms, acceptTransfer },
 		);
 	try {
+		if (
+			derivedRow &&
+			isHappyWanReference(derivedRow.key) &&
+			new TextEncoder().encode(body).length > 512 * 1024
+		) {
+			notice = "This request exceeds 512 KiB. Shorten the links or prompt and review again.";
+			return;
+		}
 		const { files, route } = videoEndpoint(body, queue);
 		const response = await fetch(route, {
 			method: "POST",
@@ -1156,6 +1169,26 @@ const frame = css({
 									onchange={edit}
 								/>
 							{/key}
+							{#if isHappyWanReference(derivedRow.key)}
+								<label class={requestField}>
+									<span class={requestLabel}
+										>Reference audio 1 · prompt name Audio1 (optional)</span
+									>
+									<input
+										type="text"
+										inputmode="url"
+										autocomplete="off"
+										spellcheck="false"
+										class={requestControl}
+										bind:value={referenceAudio}
+										aria-describedby="happywan-audio"
+										aria-invalid={!!derivedErrors.referenceAudio}
+									>
+								</label>
+								<p class={style.note} id="happywan-audio">
+									{derivedErrors.referenceAudio || data.referenceHints.happyWanAudio}
+								</p>
+							{/if}
 						{/if}
 						<DerivedVideoFields
 							{guidance}

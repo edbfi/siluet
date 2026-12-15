@@ -32,3 +32,18 @@ export const happyWanInputs = {
 	catalog: "e64abb04c3ea5ba6e706d582e430cd71da8c061d09f3dbd4c4bdf1ca7534e326",
 	rest: "d75122ba159732eb8f5a10da427106f996ae5c801d1b513697eb427d70cbb958",
 };
+
+export const happyWanImageLimit = 50;
+export function isHappyWanReference(key: {
+	provider?: unknown;
+	route?: unknown;
+	model?: unknown;
+	operation?: unknown;
+}) {
+	return (
+		key.provider === "poyo" &&
+		key.route === "POST /api/generate/submit" &&
+		key.model === "happywan" &&
+		key.operation === "reference-to-video"
+	);
+}

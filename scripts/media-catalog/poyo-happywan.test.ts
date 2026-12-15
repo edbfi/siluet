@@ -5,6 +5,7 @@ import { statedFrames } from "../../src/lib/server/providers/poyo/catalog/frames
 import { poyoLayerEvidence } from "../../src/lib/server/providers/poyo/layer-evidence";
 import { videoQueueRows } from "../../src/lib/server/providers/poyo/video-queue";
 import { poyoBasisPairs } from "../../src/lib/server/services/pricing/local-feed";
+import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import {
 	happyWanOperations,
 	isPoyoHappyWan,
@@ -84,7 +85,7 @@ for (const row of rows)
 				expect(built.references).toMatchObject({
 					wire: "reference_image_urls",
 					min: 1,
-					max: 10,
+					max: row.model === "happywan" ? 50 : 10,
 					documentedMax: 50,
 					hint: { template: "Image{n}", first: 1 },
 					order: { promised: true },
@@ -180,6 +181,15 @@ test("HappyWan advertises only the selected output rate from the bundled pair", 
 test("Only a reviewed ordered image wire can admit HappyWan references", () => {
 	for (const row of rows) {
 		if (!row.references) throw new Error("Missing reference binding");
+		if (row.model === "happywan") {
+			for (const wire of ["reference_audio_urls", "reference_image_urls"])
+				expect(
+					queueRow(
+						{ ...row, inputs: row.inputs.filter((value) => value !== wire) },
+						"reference-to-video",
+					),
+				).toBe("HappyWan generation evidence is stale");
+		}
 		for (const changed of [
 			{ wire: "image_urls" as const },
 			{ documentedMax: 49 },
@@ -190,6 +200,18 @@ test("Only a reviewed ordered image wire can admit HappyWan references", () => {
 			const altered = { ...row, references: { ...row.references, ...changed } };
 			expect(queueRow(altered, "reference-to-video")).toBe("HappyWan generation evidence is stale");
 			expect(queueRow(altered, "text-to-video")).toBeObject();
+		}
+	}
+});
+
+test("Only Standard reference mode needs both new family qualifications", () => {
+	for (const name of ["reference audio", "more than 10 references"]) {
+		const classes = videoQualifiedClasses().filter((value) => value !== name);
+		for (const row of rows) {
+			const result = queueRow(row, "reference-to-video", { classes });
+			if (row.model === "happywan") expect(result).toBe(`class not yet qualified: ${name}`);
+			else expect(result).toBeObject();
+			expect(queueRow(row, "first-frame-to-video", { classes })).toBeObject();
 		}
 	}
 });

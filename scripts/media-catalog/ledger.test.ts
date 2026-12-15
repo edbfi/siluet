@@ -345,12 +345,12 @@ test.each(providers)(
 			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds three modes.
 			// HappyHorse adds ToAPIs image references. MiniMax-H3, Kling v3 and Vidu Q3 Pro verify both frame modes.
 			// G6 verifies Recraft Standard colors.
-			// Poyo.ai HappyWan Standard verifies text generation.
+			// Poyo.ai HappyWan Standard verifies text generation and image and audio references.
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
-			review: provider === "poyo" ? 21 : 38,
-			queue: provider === "poyo" ? 21 : 38,
-			partialOptions: provider === "poyo" ? 21 : 38,
-			addedSinceBaseline: provider === "poyo" ? 19 : 36,
+			review: provider === "poyo" ? 22 : 38,
+			queue: provider === "poyo" ? 22 : 38,
+			partialOptions: provider === "poyo" ? 22 : 38,
+			addedSinceBaseline: provider === "poyo" ? 20 : 36,
 		});
 	},
 );

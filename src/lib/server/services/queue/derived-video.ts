@@ -13,7 +13,7 @@ import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
-import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
+import { isHappyWanReference, isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
@@ -400,6 +400,9 @@ export async function createDerivedVideoQueue(
 									frames: row.frames?.map(({ role }) => role),
 									references: row.references ? references.length : undefined,
 									referenceVideo: live.draft.referenceVideo !== undefined,
+									...(isHappyWanReference(row.key) && {
+										referenceAudio: live.draft.referenceAudio !== undefined,
+									}),
 									frameAllowance: current.allowance,
 									frameCell: current.frameCell,
 								});

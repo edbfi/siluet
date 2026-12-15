@@ -39,6 +39,10 @@ import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
+import {
+	happyWanImageLimit,
+	isHappyWanReference,
+} from "../../../shared/media-catalog/poyo-happywan";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { toapisImageLinks } from "../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
@@ -236,6 +240,7 @@ export function videoJobContract(
 		shared,
 		references,
 		referenceVideo,
+		referenceAudio,
 		frameAllowance,
 		frameCell,
 	}: {
@@ -243,6 +248,7 @@ export function videoJobContract(
 		shared?: Readonly<Record<string, number>>;
 		references?: number;
 		referenceVideo?: boolean;
+		referenceAudio?: boolean;
 		frameAllowance?: FrameAllowance;
 		frameCell?: { resolution: "1080p"; aspect_ratio: string };
 	} = {},
@@ -252,6 +258,7 @@ export function videoJobContract(
 		...(frames?.length && { frames }),
 		...(references && { references }),
 		...(referenceVideo && { referenceVideo: true }),
+		...(referenceAudio !== undefined && { referenceAudio }),
 		...(shared && Object.keys(shared).length && { shared }),
 		...(frameAllowance && { frameAllowance }),
 		...(frameCell && { frameCell }),
@@ -429,12 +436,61 @@ function isReferenceCount(count: unknown, max: number): count is number {
 	return typeof count === "number" && Number.isSafeInteger(count) && count >= 1 && count <= max;
 }
 
+function isStandardReferenceJob(job: JobOperation & { provider: string }) {
+	return isHappyWanReference({ ...job, route: "POST /api/generate/submit" });
+}
+
+const preAudioHappyWanDigest = "c602b4cf8aa58ab1257b406736c6687ebcd609edf3e7f9b9c992593b7b6abc31";
+
+function happyWanCounts(stored: StoredContract) {
+	const { operationKey, rowDigest, references, referenceAudio } = stored;
+	const legacy = rowDigest === preAudioHappyWanDigest;
+	if (
+		!operationKey ||
+		!isHappyWanReference(operationKey) ||
+		stored.v !== 1 ||
+		stored.adapter !== poyoVideoAdapter ||
+		stored.statusRoute !== statusRoute ||
+		stored.result?.envelope !== poyoVideoAdapter ||
+		stored.result.responseModel !== "none" ||
+		typeof stored.revision !== "string" ||
+		!/^[0-9a-f]{40}$/.test(stored.revision) ||
+		stored.frameAllowance !== undefined ||
+		stored.frameCell !== undefined ||
+		stored.frames !== undefined ||
+		stored.shared !== undefined ||
+		stored.referenceVideo !== undefined ||
+		stored.mediaCounts !== undefined ||
+		typeof rowDigest !== "string" ||
+		!/^[0-9a-f]{64}$/.test(rowDigest) ||
+		(legacy ? referenceAudio !== undefined : typeof referenceAudio !== "boolean") ||
+		!isReferenceCount(references, legacy ? 10 : happyWanImageLimit)
+	)
+		return;
+	return { references, referenceAudio: referenceAudio === true };
+}
+
 /** How many references a stored video contract sent (G8b, G11c), or undefined, never throwing. */
-export function contractReferences(contract: string | null): number | undefined {
+export function contractReferences(contract: string | null) {
+	return contractReferenceMedia(contract)?.references;
+}
+export function contractReferenceMedia(
+	contract: string | null,
+	job?: JobOperation & { provider: string },
+) {
 	if (contract === null) return undefined;
 	try {
 		const stored = JSON.parse(contract) as StoredContract | null;
 		const key = stored?.operationKey;
+		if (
+			stored &&
+			(stored.referenceAudio !== undefined ||
+				(key && isHappyWanReference(key)) ||
+				(job && isStandardReferenceJob(job)))
+		) {
+			if (job && !isStandardReferenceJob(job)) return;
+			return happyWanCounts(stored);
+		}
 		const kind = key && seedanceReferenceKind(key);
 		const max =
 			kind === "video"
@@ -443,7 +499,7 @@ export function contractReferences(contract: string | null): number | undefined 
 					? toapisImageLinks.max
 					: referenceCap;
 		const references = stored?.references;
-		return isReferenceCount(references, max) ? references : undefined;
+		return isReferenceCount(references, max) ? { references, referenceAudio: false } : undefined;
 	} catch {
 		return undefined;
 	}
@@ -468,10 +524,15 @@ export function contractWanVideo(contract: string | null) {
 }
 
 /** The frame roles a stored video contract holds, or undefined, never throwing. */
-export function contractFrames(contract: string | null): FrameRole[] | undefined {
-	if (contract === null) return undefined;
+export function contractFrames(
+	contract: string | null,
+	job?: JobOperation & { provider: string },
+): FrameRole[] | undefined {
+	if (contract === null || (job && isStandardReferenceJob(job))) return undefined;
 	try {
-		const frames = (JSON.parse(contract) as { frames?: unknown } | null)?.frames;
+		const stored = JSON.parse(contract) as StoredContract | null;
+		if (stored?.operationKey && isHappyWanReference(stored.operationKey)) return;
+		const frames = stored?.frames;
 		return Array.isArray(frames) &&
 			frames.length > 0 &&
 			frames.length <= 2 &&
@@ -509,7 +570,7 @@ export function contractReferenceUploads(
 ) {
 	if (contract === null || !isReferenceCount(total, h3ReferenceLimit)) return undefined;
 	try {
-		const stored = JSON.parse(contract) as (StoredContract & { shared?: unknown }) | null;
+		const stored = JSON.parse(contract) as StoredContract | null;
 		if (
 			stored?.v !== 1 ||
 			stored.adapter !== poyoVideoAdapter ||
@@ -560,8 +621,10 @@ type StoredContract = {
 	result?: { envelope?: unknown; responseModel?: unknown };
 	formats?: { sent?: unknown; expected?: unknown };
 	frames?: unknown;
+	shared?: unknown;
 	references?: unknown;
 	referenceVideo?: unknown;
+	referenceAudio?: unknown;
 	mediaCounts?: unknown;
 	frameAllowance?: unknown;
 	frameCell?: Readonly<Record<string, unknown>>;
@@ -769,8 +832,14 @@ export function contractReader(
 	// The Kling series is a set at every count; other operations are sets from N = 2.
 	const orderedSet = media === "image" && isKlingSet({ provider, ...job });
 	const toapisImage = provider === "toapis" && media === "image";
+	const standardJob =
+		job && isStandardReferenceJob({ provider, model: job.model, operation: job.operation });
 	if (contract === null)
-		return orderedSet || (toapisImage && job?.model === "muse-image") ? "held" : "shipped";
+		return orderedSet ||
+			(toapisImage && job?.model === "muse-image") ||
+			(media === "video" && standardJob)
+			? "held"
+			: "shipped";
 	try {
 		const parsed = JSON.parse(contract) as StoredContract;
 		if (parsed.v !== 1) return "held";
@@ -786,6 +855,16 @@ export function contractReader(
 				job?.operation !== parsed.operationKey?.operation ||
 				!roles ||
 				!("elementViews" in roles)
+			)
+				return "held";
+		}
+		const key = parsed.operationKey;
+		if (parsed.referenceAudio !== undefined || (key && isHappyWanReference(key)) || standardJob) {
+			if (
+				media !== "video" ||
+				provider !== "poyo" ||
+				(job && !standardJob) ||
+				!happyWanCounts(parsed)
 			)
 				return "held";
 		}

@@ -21,7 +21,7 @@ import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import {
 	contractFrames,
 	contractMediaCounts,
-	contractReferences,
+	contractReferenceMedia,
 	contractReferenceUploads,
 	contractSeedanceReferenceKind,
 	contractShared,
@@ -41,6 +41,7 @@ export type MediaKind =
 	| "reference"
 	| "mini-image"
 	| "wan-video"
+	| "happywan-audio"
 	| "mini-video"
 	| "mini-image-audio"
 	| "other";
@@ -48,10 +49,13 @@ const keyframeOperations: readonly (string | null)[] = seedanceKeyframeOperation
 	(entry) => entry.key.operation,
 );
 
-function videoInputs(contract: ImageJob["contract"]) {
+function videoInputs(job: ImageJob) {
+	const { contract } = job;
+	const media = contractReferenceMedia(contract, job);
 	return {
-		frames: contractFrames(contract),
-		referenceCount: contractReferences(contract),
+		frames: contractFrames(contract, job),
+		referenceCount: media?.references,
+		referenceAudio: media?.referenceAudio,
 		referenceKind: contractSeedanceReferenceKind(contract),
 		wanVideo: contractWanVideo(contract),
 	};
@@ -59,6 +63,7 @@ function videoInputs(contract: ImageJob["contract"]) {
 
 function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undefined): MediaKind {
 	if (!inputs) return "reference";
+	if (inputs.referenceAudio) return "happywan-audio";
 	if (job.provider === "poyo" && inputs.wanVideo) return "wan-video";
 	if (job.provider !== "toapis")
 		return inputs.frames ? "frame" : inputs.referenceCount ? "reference" : "other";
@@ -95,7 +100,7 @@ function localMedium(job: ImageJob, kind: MediaKind) {
 
 export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 	const video = isVideoJob(job);
-	const inputs = video ? videoInputs(job.contract) : undefined;
+	const inputs = video ? videoInputs(job) : undefined;
 	const { frames, referenceCount, referenceKind } = inputs ?? {};
 	const kind = mediaKind(job, inputs);
 	const local = video ? localMedium(job, kind) : undefined;
@@ -159,13 +164,16 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 		}),
 		// A reference job's references by position; their links never return (G8b).
 		...(referenceCount && {
-			references: Array.from({ length: referenceCount }, (_, index) =>
-				referenceKind
-					? seedanceReferenceLabel(referenceKind, index + 1, referenceCount)
-					: wanVideo
-						? "Reference video"
-						: poyoReferenceLabel(index + 1),
-			),
+			references: [
+				...Array.from({ length: referenceCount }, (_, index) =>
+					referenceKind
+						? seedanceReferenceLabel(referenceKind, index + 1, referenceCount)
+						: wanVideo
+							? "Reference video"
+							: poyoReferenceLabel(index + 1),
+				),
+				...(inputs?.referenceAudio ? ["Reference audio 1"] : []),
+			],
 		}),
 		...(mediaCounts && {
 			references: seedanceImageAudioSlots.map((_, index) =>

@@ -3,6 +3,7 @@ import { frameOperations } from "./frame-roles";
 import { hailuo02Key } from "./hailuo";
 import { imageRepresentatives } from "./image-verified";
 import type { QueueKey } from "./queue-row";
+import { manyReferencesClass } from "./review-evidence";
 import { miniTextKey } from "./toapis-mini";
 import {
 	extTextKey,
@@ -111,6 +112,18 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		},
 		classes: ["enum", "integer", "boolean"],
 		profile: "poyo-happywan",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
+		key: {
+			provider: "poyo",
+			model: "happywan",
+			route: "POST /api/generate/submit",
+			operation: "reference-to-video",
+		},
+		classes: [manyReferencesClass, "reference audio"],
+		classOptionsOnly: true,
+		profile: "poyo-happywan-references",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
 	{

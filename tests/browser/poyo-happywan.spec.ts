@@ -14,6 +14,7 @@ import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback
 import { test } from "./studio-test";
 import { expectVideoOutput } from "./video-output";
 
+const audio = "https://sound.example.net/guide.mp3?sig=secret-link#track";
 const first = "https://images.example.com/one.jpg?q=secret-link#one";
 const other = "http://media.example.org/image.jpg?q=secret-link#two";
 for (const mode of ["text", "references"])
@@ -33,7 +34,16 @@ for (const mode of ["text", "references"])
 		);
 		const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
 		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
-		const links = mode === "references" ? [first, other, first] : [];
+		const links =
+			mode === "references"
+				? Array.from({ length: 50 }, (_, i) =>
+						i === 1
+							? other
+							: i < 3
+								? first
+								: `https://images.example.com/${i}.png?sig=secret-link#frame`,
+					)
+				: [];
 		try {
 			await mkdir(directory, { mode: 0o700 });
 			const { bytes, sha256 } = await writeTextFrameClip(file, happyWanClips["16:9"]);
@@ -61,6 +71,26 @@ for (const mode of ["text", "references"])
 						.getByRole("textbox", { name: `Reference image ${i + 1} · prompt name Image${i + 1}` })
 						.fill(link);
 				}
+				await expect(group.getByRole("button", { name: "Add a reference image" })).toHaveCount(0);
+				const sound = page.getByRole("textbox", { name: /Reference audio 1 · prompt name Audio1/ });
+				await sound.fill(first);
+				await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+				await sound.fill(audio.padEnd(8193, "x"));
+				await expect(sound).toHaveAttribute("aria-invalid", "true");
+				await expect(sound).toHaveAccessibleDescription(/8,192/);
+				await expect(group).not.toContainText("8,192");
+				await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+				await sound.fill(` ${audio} `);
+				await expect(sound).toHaveAttribute("aria-invalid", "false");
+				// Exercise the browser's aggregate bound with valid multibyte links.
+				const images = group.getByRole("textbox");
+				const long = `https://images.example.com/${"光".repeat(7800)}`;
+				for (let i = 0; i < 23; i++) await images.nth(i).fill(long);
+				await page.getByRole("button", { name: "Review request" }).press("Enter");
+				await expect(page.getByText(/request exceeds 512 KiB/)).toBeVisible();
+				await expect(images).toHaveCount(50);
+				await expect(sound).toHaveValue(` ${audio} `);
+				for (let i = 0; i < 23; i++) await images.nth(i).fill(links[i]);
 			} else
 				await page
 					.getByRole("textbox", { name: "Prompt", exact: true })
@@ -73,13 +103,29 @@ for (const mode of ["text", "references"])
 			expect(await (await reviewing).text()).not.toContain("secret-link");
 			const review = page.getByRole("region", { name: "Review", exact: true });
 			if (links.length) {
-				await expect(review.getByText("1080p · 16:9 · 3 reference images")).toBeVisible();
 				await expect(
-					review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
-				).toHaveText(
-					links.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`),
-				);
-				await expect(review).toContainText("Image1 to Image3");
+					review.getByText("1080p · 16:9 · 50 reference images · 1 audio reference"),
+				).toBeVisible();
+				await expect(
+					review
+						.getByRole("list", { name: "Reference images and optional audio" })
+						.getByRole("listitem"),
+				).toHaveText([
+					...links.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`),
+					"Reference audio 1 · sound.example.net",
+				]);
+				await expect(review).toContainText("Image1 to Image50");
+				await expect(review).toContainText("HappyWan Standard is verified with fixtures");
+				for (const detail of [
+					"Audio1 guides generation",
+					"2–45 seconds",
+					"15 MB",
+					"requests a silent video",
+					"image and audio guidance",
+					"Reference audio 1 URL hidden",
+					"Reference image 50 URL hidden",
+				])
+					await expect(review).toContainText(detail);
 				await expect(review).toContainText("Siluet infers that this also applies on Poyo.ai.");
 			} else await expectVideoOutput(review, "1080p · 16:9");
 			await expect(review).toContainText("Alibaba Cloud lists 1920 × 1080 pixels");
@@ -110,7 +156,13 @@ for (const mode of ["text", "references"])
 			const open = page.getByRole("link", { name: "Open saved video" });
 			await expect(open).toBeVisible({ timeout: 25_000 });
 			expect(await page.content()).not.toContain("secret-link");
-			expect(server.diagnostics()).not.toContain("secret-link");
+			expect(server.diagnostics()).not.toMatch(
+				/secret-link|sound\.example|images\.example|media\.example/,
+			);
+			if (links.length) {
+				await expect(page.getByText(/Reference image 50 · Reference audio 1/)).toBeAttached();
+				expect(await page.content()).not.toMatch(/sound\.example|images\.example|media\.example/);
+			}
 			await open.press("Enter");
 			const gallery = `${origin}/gallery/${jobId}`;
 			await expect(page).toHaveURL(gallery);
@@ -162,7 +214,11 @@ for (const mode of ["text", "references"])
 						return_last_frame: false,
 						output_format: "mp4",
 						...(links.length
-							? { reference_image_urls: links, reference_task_type: "reference" }
+							? {
+									reference_image_urls: links,
+									reference_audio_urls: [audio],
+									reference_task_type: "reference",
+								}
 							: { prompt: "Sunrise over the lake", reference_task_type: "auto" }),
 					},
 				},

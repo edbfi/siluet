@@ -1,4 +1,4 @@
-// The derived text-to-video D2 fixtures (G7). wan3.0-text-to-video qualifies boolean (`audio`) and optional integer `seed`, and
+// The derived video D2 fixtures (G7). wan3.0-text-to-video qualifies boolean (`audio`) and optional integer `seed`, and
 // wan2.5-text-to-video free text (`negative_prompt`), for the Poyo.ai video family (catalog engine
 // spec, "Families and admission", Check 13; D2 "Verification by contract family"). Each D2 case
 // runs a derived video Review and a Queue whose body carries the class, through the shipped
@@ -18,7 +18,12 @@ import {
 	retimeClip,
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
-import { happyLinks, happyWanRequest } from "../../../../../tests/fixtures/video/poyo-happywan";
+import {
+	happyAudio,
+	happyImages,
+	happyLinks,
+	happyWanRequest,
+} from "../../../../../tests/fixtures/video/poyo-happywan";
 import {
 	type SeedanceFixtureRatio,
 	seedanceFixture,
@@ -51,7 +56,9 @@ import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { ordinaryRequest } from "../owner/request-limit";
 import { poyoFeedSha256 } from "../pricing/local-feed";
+import { createClaimAdmission, type PromptClaims } from "../prompts/claims";
 import { createVideoAccess } from "../providers/video-access";
 import { contractFrameAllowance } from "./contract";
 import {
@@ -66,12 +73,15 @@ const credential = "fixture-wan-key";
 const taskId = "wan-task-1";
 const resultUrl = "https://cdn.example.net/wan-result.mp4?sig=signed-result-sentinel";
 const prompt = "A paper boat drifts along a rain-filled gutter";
-const keyOf = (model: string) =>
+const keyOf = (
+	model: string,
+	operation: "text-to-video" | "reference-to-video" = "text-to-video",
+) =>
 	({
 		provider: "poyo",
 		model,
 		route: "POST /api/generate/submit",
-		operation: "text-to-video",
+		operation,
 	}) as const;
 let key = keyOf("wan3.0-text-to-video");
 let seedanceRatio: SeedanceFixtureRatio | undefined;
@@ -111,9 +121,11 @@ const fetch: CheckFetch = async (url, init) => {
 	if (url.endsWith("/api/user/balance"))
 		return Response.json({ code: 200, data: { credits_amount: 10 } });
 	if (init.method === "POST") {
+		expect(url).toBe("https://api.poyo.ai/api/generate/submit");
 		posts.push(JSON.parse(String(init.body)));
 		return submit();
 	}
+	expect(url).toBe(`https://api.poyo.ai/api/generate/status/${taskId}`);
 	reads++;
 	return status();
 };
@@ -155,12 +167,14 @@ async function open({
 	seedanceDigests = [seedanceQualified.contract],
 	active,
 	manualPins,
+	prompts,
 	feeds = async () => ({}),
 }: {
 	projectedSeedance?: VideoQueueRow | null;
 	seedanceDigests?: readonly string[];
 	active?: () => boolean;
 	manualPins?: Record<string, string>;
+	prompts?: PromptClaims;
 	feeds?: () => Promise<PricingFeeds>;
 } = {}) {
 	const store = providerStore(installation);
@@ -190,6 +204,7 @@ async function open({
 			now: () => now,
 			feeds,
 			manualPins,
+			prompts,
 			...(active && {
 				rows: { ...derivedVideoRows, row: (k) => (active() ? derivedVideoRows.row(k) : undefined) },
 			}),
@@ -225,7 +240,14 @@ const settle = async () => {
 	await runtime?.autoSave.idle();
 };
 const request = (options: Record<string, string | number | boolean>, token?: string) => ({
-	draft: { ...createDerivedVideoDraft(row(), prompt), options },
+	draft: {
+		...createDerivedVideoDraft(row(), prompt),
+		options,
+		...(key.operation === "reference-to-video" && {
+			references: happyImages,
+			referenceAudio: happyAudio,
+		}),
+	},
 	operationKey: key,
 	count: 1,
 	retryLimit: 0,
@@ -254,7 +276,13 @@ const body = (options: Record<string, unknown>) => ({
 		...options,
 		...(key.model === "kling-4.0" && { dynamic_range: "sdr" }),
 		...(key.model === "happywan" && {
-			reference_task_type: "auto",
+			...(key.operation === "reference-to-video"
+				? {
+						reference_task_type: "reference",
+						reference_image_urls: happyImages,
+						reference_audio_urls: [happyAudio],
+					}
+				: { reference_task_type: "auto" }),
 			output_format: "mp4",
 			return_last_frame: false,
 		}),
@@ -337,6 +365,12 @@ test("Wan 2.2 Fast binds its measured Save limit through replay and saves at the
 
 describe.each([
 	[
+		"HappyWan, 11 images and one WAV",
+		"happywan",
+		{ aspect_ratio: "16:9", duration: 2, generate_audio: true, resolution: "1080p" },
+		"reference-to-video",
+	],
+	[
 		"HappyWan, fixed MP4",
 		"happywan",
 		{ aspect_ratio: "16:9", duration: 45, generate_audio: false, resolution: "1080p" },
@@ -355,9 +389,9 @@ describe.each([
 		"seedance-2",
 		{ aspect_ratio: "3:4", duration: 4, generate_audio: false, resolution: "1080p" },
 	],
-] as const)("the seven D2 cases, %s", (_, model, options) => {
+] as const)("the seven D2 cases, %s", (...[_, model, options, operation]) => {
 	beforeEach(() => {
-		key = keyOf(model);
+		key = keyOf(model, operation);
 		if (
 			model === "seedance-2" &&
 			(options.aspect_ratio === "4:3" || options.aspect_ratio === "3:4")
@@ -368,6 +402,14 @@ describe.each([
 		runtime = await open();
 		const { id } = await queueOnce(options);
 		expect(posts).toEqual([body(options)]);
+		if (operation === "reference-to-video") {
+			const job = await summary(id);
+			expect(job?.references).toEqual([
+				...happyImages.map((_, i) => `Reference image ${i + 1}`),
+				"Reference audio 1",
+			]);
+			expect(JSON.stringify(job)).not.toMatch(/secret-link|images\.example|sound\.example/);
+		}
 		expect(await summary(id)).toMatchObject({ state: "waiting", taskId });
 		if (seedanceRatio) {
 			await runtime.close();
@@ -587,18 +629,21 @@ describe("ltx-2.5-fast failure fixtures", () => {
 });
 
 // Even a short request uses the model's Save ceiling plus one second of rounding.
-for (const [model, limit] of [
+for (const [model, limit, operation] of [
+	["happywan", 45, "reference-to-video"],
 	["happywan", 45],
 	["kling-4.0", 30],
 ] as const)
 	for (const audio of [true, false])
 		for (const over of [true, false])
-			test(`Poyo.ai ${model} Save at ${limit + 1} s, audio=${audio}, one tick over=${over}`, async () => {
-				key = keyOf(model);
+			test(`Poyo.ai ${model} ${operation ?? "text-to-video"} Save at ${limit + 1} s, audio=${audio}, one tick over=${over}`, async () => {
+				key = keyOf(model, operation);
 				runtime = await open();
 				const { id } = await queueOnce({
 					...createDerivedVideoDraft(row(), prompt).options,
-					...(model === "kling-4.0" ? { duration: 3 } : { duration: limit, generate_audio: audio }),
+					...(model === "kling-4.0"
+						? { duration: 3 }
+						: { duration: operation ? 2 : limit, generate_audio: audio }),
 				});
 				if (model === "kling-4.0") expect(posts[0]).toMatchObject({ input: { duration: 3 } });
 				const clip = retimeClip(h264Aac(), limit + 1, 2);
@@ -712,56 +757,60 @@ test("an unknown MAGI-2 claim still replays when a requested-second rate appears
 	expect(posts).toHaveLength(1);
 });
 
-test.each(["appears", "disappears", "changes", "expires"])(
-	"Poyo HappyWan makes an unused Review stale if the rate %s",
-	async (change) => {
-		key = keyOf("happywan-prime");
-		now = Date.parse(bundledFeed.confirmedAt) + pricingMaxAgeMs - 1000;
-		let pricing: PricingFeeds = change === "appears" ? {} : bundledPair;
-		runtime = await open({ feeds: async () => pricing });
-		const options = createDerivedVideoDraft(row(), prompt).options;
-		const value = parseDerivedVideoRequest(request(options), "review");
-		if (!value) throw new Error("Invalid HappyWan draft");
-		const review = await runtime.queue.review("owner", value);
-		if (!("token" in review) || review.quote.status !== "unknown")
-			throw new Error("Missing HappyWan Review");
-		expect(review.requiresConsent).toBe(true);
-		expect(review.requiresAcknowledgement).toBe(true);
-		expect(review.wording.price).toContain("rounding");
-		expect(review.quote.advertisedSecondRate?.credits).toBe(
-			change === "appears" ? undefined : "50.4",
-		);
-		if (change === "appears") pricing = bundledPair;
-		if (change === "disappears") pricing = {};
-		if (change === "expires") now += 1000;
-		if (change === "changes") {
-			const next = structuredClone(bundledFeed);
-			next.rates["happywan-prime"].table["1080p"] = "51";
-			const poyo = decodePoyoPricingFeed(next);
-			if (!poyo) throw new Error("Invalid changed rate");
-			pricing = { poyo, poyoBasis: { ...poyoBasis, feedSha256: poyoFeedSha256(poyo) } };
-		}
-		const click = parseDerivedVideoRequest(request(options, review.token), "submit");
-		if (!click) throw new Error("Invalid HappyWan click");
-		const result = await runtime.queue.submit("owner", click);
-		expect(result).toMatchObject({
-			error: "stale",
-			review: {
-				quote: { status: "unknown" },
-				wording: { price: review.wording.price },
-				requiresConsent: true,
-				acceptUnknown: false,
-				requiresAcknowledgement: true,
-			},
-		});
-		if (!("review" in result) || result.review?.quote.status !== "unknown")
-			throw new Error("Missing fresh Review");
-		expect(result.review.quote.advertisedSecondRate?.credits).toBe(
-			change === "changes" ? "51" : change === "appears" ? "50.4" : undefined,
-		);
-		expect(posts).toHaveLength(0);
-	},
-);
+for (const [model, operation, rate, initial] of [
+	["happywan-prime", "text-to-video", "happywan-prime", "50.4"],
+	["happywan", "reference-to-video", "happywan:reference-to-video", "32"],
+] as const)
+	test.each(["appears", "disappears", "changes", "expires"])(
+		`Poyo HappyWan ${operation} makes an unused Review stale if the rate %s`,
+		async (change) => {
+			key = keyOf(model, operation);
+			now = Date.parse(bundledFeed.confirmedAt) + pricingMaxAgeMs - 1000;
+			let pricing: PricingFeeds = change === "appears" ? {} : bundledPair;
+			runtime = await open({ feeds: async () => pricing });
+			const options = createDerivedVideoDraft(row(), prompt).options;
+			const value = parseDerivedVideoRequest(request(options), "review");
+			if (!value) throw new Error("Invalid HappyWan draft");
+			const review = await runtime.queue.review("owner", value);
+			if (!("token" in review) || review.quote.status !== "unknown")
+				throw new Error("Missing HappyWan Review");
+			expect(review.requiresConsent).toBe(true);
+			expect(review.requiresAcknowledgement).toBe(true);
+			expect(review.wording.price).toContain("rounding");
+			expect(review.quote.advertisedSecondRate?.credits).toBe(
+				change === "appears" ? undefined : initial,
+			);
+			if (change === "appears") pricing = bundledPair;
+			if (change === "disappears") pricing = {};
+			if (change === "expires") now += 1000;
+			if (change === "changes") {
+				const next = structuredClone(bundledFeed);
+				next.rates[rate].table["1080p"] = "51";
+				const poyo = decodePoyoPricingFeed(next);
+				if (!poyo) throw new Error("Invalid changed rate");
+				pricing = { poyo, poyoBasis: { ...poyoBasis, feedSha256: poyoFeedSha256(poyo) } };
+			}
+			const click = parseDerivedVideoRequest(request(options, review.token), "submit");
+			if (!click) throw new Error("Invalid HappyWan click");
+			const result = await runtime.queue.submit("owner", click);
+			expect(result).toMatchObject({
+				error: "stale",
+				review: {
+					quote: { status: "unknown" },
+					wording: { price: review.wording.price },
+					requiresConsent: true,
+					acceptUnknown: false,
+					requiresAcknowledgement: true,
+				},
+			});
+			if (!("review" in result) || result.review?.quote.status !== "unknown")
+				throw new Error("Missing fresh Review");
+			expect(result.review.quote.advertisedSecondRate?.credits).toBe(
+				change === "changes" ? "51" : change === "appears" ? initial : undefined,
+			);
+			expect(posts).toHaveLength(0);
+		},
+	);
 
 for (const model of poyoHappyWanModels)
 	for (const operation of happyWanOperations)
@@ -806,7 +855,13 @@ for (const model of poyoHappyWanModels)
 				expect(JSON.stringify(review)).toContain("images.example.com");
 				expect(JSON.stringify(review)).not.toContain("secret-link");
 			}
-			if (model !== "happywan" || operation !== "text-to-video") {
+			if (model === "happywan" && references) {
+				expect(review.wording.samePath).toContain(
+					"verified with fixtures for up to 50 public image links and one optional audio link",
+				);
+				expect(review.wording.samePath).toContain(videoQueueRevisionDate);
+				expect(details).toContain("0 audio references");
+			} else if (model !== "happywan" || operation !== "text-to-video") {
 				expect(review.wording.samePath).toContain("not tested individually");
 				expect(review.wording.samePath).toContain(videoQueueRevisionDate);
 			}
@@ -851,6 +906,25 @@ for (const model of poyoHappyWanModels)
 			const claimed = await runtime.queue.submit("owner", click);
 			if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
 			expect(posts).toEqual([expected]);
+			if (model === "happywan" && references) {
+				// Simulate a pre-audio image-only job. Replay is independent of the current row.
+				const stored = await installation.use((db) =>
+					db.get<{ contract: string }>(
+						sql`SELECT contract FROM image_job WHERE id=${claimed.jobId}`,
+					),
+				);
+				if (!stored) throw new Error("Missing Standard claim");
+				const legacy = JSON.parse(stored.contract);
+				expect(legacy).toMatchObject({ referenceAudio: false, references: 10 });
+				delete legacy.referenceAudio;
+				legacy.rowDigest = "c602b4cf8aa58ab1257b406736c6687ebcd609edf3e7f9b9c992593b7b6abc31";
+				await installation.use((db) =>
+					db.run(
+						sql`UPDATE image_job SET contract=${JSON.stringify(legacy)} WHERE id=${claimed.jobId}`,
+					),
+				);
+				expect((await summary(claimed.jobId))?.references).toHaveLength(10);
+			}
 			expect(JSON.stringify(await runtime.jobs.list())).not.toMatch(
 				/secret-link|images\.example\.com/,
 			);
@@ -906,4 +980,165 @@ test("HappyWan status drift blocks an unused Review, preserves replay and never 
 	});
 	expect(await runtime.autoSave.retry(id)).toBe(false);
 	expect([posts.length, transfers]).toEqual([1, 0]);
+});
+
+test("HappyWan Jobs holds a mixed claim missing its audio flag without resubmitting", async () => {
+	key = keyOf("happywan", "reference-to-video");
+	let active = true;
+	runtime = await open({ active: () => active });
+	const raw = request(createDerivedVideoDraft(row(), prompt).options);
+	const live = parseDerivedVideoRequest({
+		...raw,
+		draft: { ...raw.draft, references: [happyLinks[0]] },
+	});
+	if (!live) throw new Error("Missing mixed draft");
+	const review = await runtime.queue.review("owner", live);
+	if (!("token" in review)) throw new Error("Missing mixed Review");
+	const click = { ...live, token: review.token, acceptUnknown: true, acknowledgeD4: true };
+	const claimed = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+	const { jobId } = claimed;
+	active = false;
+	expect((await summary(jobId))?.references).toEqual(["Reference image 1", "Reference audio 1"]);
+	await installation.use((db) =>
+		db.run(
+			sql`UPDATE image_job SET contract=json_remove(contract, '$.referenceAudio') WHERE id=${jobId}`,
+		),
+	);
+	expect((await summary(jobId))?.references).toBeUndefined();
+	now += 10000;
+	await runtime.jobs.refresh(jobId);
+	expect(await summary(jobId)).toMatchObject({ state: "waiting", tracking: "paused" });
+	expect(await runtime.queue.submit("owner", click)).toEqual(claimed);
+	expect([posts.length, reads, transfers]).toEqual([1, 0, 0]);
+});
+
+test("HappyWan authenticates mixed roles, positions and full links through withdrawal and rotation", async () => {
+	key = keyOf("happywan", "reference-to-video");
+	const options = createDerivedVideoDraft(row(), prompt).options;
+	const manualPins = { happywan: happyWanManual.sha256 };
+	let active = true;
+	const snapshots: unknown[] = [];
+	runtime = await open({
+		manualPins,
+		active: () => active,
+		prompts: {
+			enter: createClaimAdmission().enter,
+			save: (_id, _storage, snapshot) => snapshots.push(snapshot()),
+		},
+	});
+	const live = parseDerivedVideoRequest(request(options));
+	if (!live) throw new Error("Missing mixed draft");
+	const review = await runtime.queue.review("owner", live);
+	if (!("token" in review)) throw new Error("Missing mixed Review");
+	expect(JSON.stringify(review)).not.toContain("secret-link");
+	expect(review.references?.at(-1)).toBe("Reference audio 1 · sound.example.org");
+	expect(review.wording.references?.join(" ")).toContain("11 reference images · 1 audio reference");
+	const click = parseDerivedVideoRequest(request(options, review.token), "submit");
+	if (!click) throw new Error("Missing mixed click");
+	const { draft } = click;
+	const altered = [
+		{ acceptUnknown: false },
+		{ acknowledgeD4: false },
+		{ draft: { ...draft, referenceAudio: undefined } },
+		{ draft: { ...draft, referenceAudio: happyAudio.replace("secret-link", "other") } },
+		{ draft: { ...draft, referenceAudio: happyAudio.replace("#track", "#two") } },
+		{ draft: { ...draft, references: [...happyImages].reverse() } },
+		{
+			draft: {
+				...draft,
+				referenceAudio: happyImages[0],
+				references: [happyAudio, ...happyImages.slice(1)],
+			},
+		},
+	];
+	for (const change of altered)
+		expect(await runtime.queue.submit("owner", { ...click, ...change })).toEqual({
+			error: "invalid",
+		});
+	manualPins.happywan = "0".repeat(64);
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	manualPins.happywan = happyWanManual.sha256;
+	expect([posts.length, reads, transfers]).toEqual([0, 0, 0]);
+	const result = await runtime.queue.submit("owner", click);
+	if (!("jobId" in result)) throw new Error("Missing mixed claim");
+	const stored = await installation.use((db) =>
+		db.get<{ contract: string; save_seconds: number }>(
+			sql`SELECT * FROM image_job WHERE id=${result.jobId}`,
+		),
+	);
+	if (!stored) throw new Error("Missing mixed job");
+	expect(stored.save_seconds).toBe(45);
+	expect(JSON.parse(stored.contract)).toMatchObject({ references: 11, referenceAudio: true });
+	expect(JSON.stringify(stored)).not.toMatch(
+		/secret-link|images\.example|sound\.example|media\.example/,
+	);
+	active = false;
+	await providerStore(installation).save("poyo", "rotated", now, false, 1);
+	expect(await runtime.queue.submit("owner", click)).toEqual(result);
+	for (const change of altered)
+		expect(await runtime.queue.submit("owner", { ...click, ...change })).toEqual({
+			error: "invalid",
+		});
+	expect(posts).toEqual([body(options)]);
+	// Run again may recover the creator's prompt and options, never the guidance links.
+	expect(snapshots).toEqual([
+		{
+			studio: "video",
+			prompt,
+			draft: {
+				v: 1,
+				provider: key.provider,
+				model: key.model,
+				operation: key.operation,
+				options,
+				text: {},
+			},
+		},
+	]);
+});
+
+test("HappyWan counts the UTF-8 bytes of the entire signed Queue request", async () => {
+	key = keyOf("happywan", "reference-to-video");
+	runtime = await open();
+	const raw = request(createDerivedVideoDraft(row(), prompt).options);
+	const limit = 512 * 1024;
+	const references = Array.from({ length: 50 }, (_, i) =>
+		`https://images.example.com/${i}?sig=`.padEnd(8192, "x"),
+	);
+	const draft = { ...raw.draft, references, referenceAudio: happyAudio.padEnd(8192, "y") };
+	const submit = (token: string) =>
+		JSON.stringify({ ...raw, draft, token, acceptUnknown: true, acknowledgeD4: true });
+	// Each é adds one UTF-8 byte without changing the draft link length.
+	let extra = limit - Buffer.byteLength(submit("x".repeat(166)));
+	for (const [i, link] of references.entries()) {
+		const count = Math.min(extra, 8000);
+		references[i] = `${link.slice(0, 8192 - count)}${"é".repeat(count)}`;
+		extra -= count;
+	}
+	const bounded = (path: string, body: string) =>
+		ordinaryRequest(new Request(`http://localhost/video/${path}`, { method: "POST", body }));
+	const reviewBody = JSON.stringify({ ...raw, draft });
+	const value = await bounded("review", reviewBody);
+	const live = value && parseDerivedVideoRequest(await value.json());
+	if (!live) throw new Error("Maximum draft refused");
+	const review = await runtime.queue.review("owner", live);
+	if (!("token" in review)) throw new Error("Missing maximum Review");
+	const payload = submit(review.token);
+	expect(Buffer.byteLength(payload)).toBe(limit);
+	expect(
+		await bounded(
+			"review",
+			`${reviewBody}${" ".repeat(limit + 1 - Buffer.byteLength(reviewBody))}`,
+		),
+	).toBeNull();
+	expect(await bounded("queue", `${payload} `)).toBeNull();
+	expect(posts).toHaveLength(0);
+	const accepted = await bounded("queue", payload);
+	const click = accepted && parseDerivedVideoRequest(await accepted.json(), "submit");
+	if (!click) throw new Error("Maximum Queue refused");
+	expect(await runtime.queue.submit("owner", click)).toHaveProperty("jobId");
+	expect(posts).toMatchObject([
+		{ input: { reference_image_urls: references, reference_audio_urls: [draft.referenceAudio] } },
+	]);
 });
