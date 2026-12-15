@@ -2,6 +2,8 @@
 
 **Approved 2026-11-22 (owner delegated to council + orchestrator).** A signed-in creator with only a Poyo.ai connection can review one H3 Max text-to-video request, queue it once and follow it in Jobs while Siluet saves the verified clip automatically. After restart they can play, seek, download or remove it offline. This is one model and operation under [D2](decisions.md#d2--full-image-and-video-model-coverage). Poyo Seedance 2.5 remains unavailable under D4 because its closed input schema omits the required field. [Seedance schema](https://docs.poyo.ai/api-manual/video-series/seedance-2.5.json)
 
+**Approved for offline implementation, 2026-12-15 (council).** Council must confirm the measured ceilings. After a separate admission PR passes [H3 Max qualification](SPEC-gallery-originals.md#h3-max-qualification), the [per-job delivery rules](SPEC-gallery-originals.md#h3-max-delivery-by-job) supersede the Save warning, transfer limits and verified-only retention below for newly marked 5 s, 768p, 16:9 text requests alone. The 15 s Save limit with rounding still governs verification.
+
 ## Registry coverage
 
 The adapter serves the Poyo `POST /api/generate/submit` video family: Bearer JSON `{model, input}`, the shared acknowledgement, `GET /api/generate/status/{task_id}`, single-video result and D6 Save. H3 Max text-to-video is the family's verified representative. Other family models reach Queue later as contract-covered rows from the catalog engine.
