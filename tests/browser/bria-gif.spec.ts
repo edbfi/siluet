@@ -408,6 +408,7 @@ test("Run again adopts a Bria GIF only after preparation succeeds", async ({ pag
 			await leaveAndReturnToImage();
 			await expect(model).toHaveValue("poyo:bria-rmbg-3.0");
 			await expect(page.getByText(freshName, { exact: true }).first()).toBeVisible();
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
 			await expect(queue).toBeDisabled();
 			const { terms, body } = await reviewGif();
 			expect(body.operationKey).toEqual(briaWebpKey);
