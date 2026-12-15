@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { parseReviewToken } from "./acceptance";
 import {
 	acceptedFileBinding,
 	derivedFileBinding,
@@ -176,4 +177,10 @@ test("a derived file binding hashes the slots, key, draft and consent, never the
 	expect(parseFileRequest({ ...body, acknowledgeD4: true }, "submit")).toMatchObject({
 		acknowledgeD4: true,
 	});
+});
+
+test("file Reviews exclude reserved IDs before binding lookup", () => {
+	const id = "abcdef01-2345-8678-9abc-def012345678";
+	const token = `file3.${id}.${"a".repeat(64)}.${"b".repeat(64)}`;
+	expect(parseReviewToken(token, "file3")).toBeNull();
 });

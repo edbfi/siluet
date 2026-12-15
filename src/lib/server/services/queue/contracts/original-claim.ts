@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { type ImageJob, isVideoJob } from "../../../db/image-job-store";
 import type { CaptureBudget } from "../../gallery/capture";
 import { contractSetSave } from "../contract";
-import type { reviewSigner } from "../review-signature";
+import { reviewIdV4, type reviewSigner } from "../review-signature";
 import { compatibleH3, matchesH3Review, qualifiedH3 } from "./h3-delivery";
 import { compatibleKlingImages, qualifiedKlingImages } from "./kling-images-delivery";
 import { hasSetBinding, originalSetPrefix } from "./original-set-binding";
@@ -33,14 +33,40 @@ export const originalSetBinding = (binding: string) => originalSetPrefix + bindi
 
 type Claim = ImageJob & { binding?: string };
 
-/** A changed binding or stripped contract alone must never select legacy Save. */
-export function hasOriginalClaim(job: Claim) {
-	if (job.binding?.startsWith("original-")) return true;
-	if (!job.contract) return false;
+// A stable ID still marks a stripped claim. Match originalClaimSql in db/set-retry.ts.
+const reservedId = /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** Turso json_valid rejects more than 500 nested containers. Count outside strings
+ * in the source so a duplicate key cannot hide a deep value after JSON.parse. */
+function beyondJsonLimit(source: string) {
+	const limit = 500;
+	if (source.length <= 2 * limit) return false;
+	let depth = 0;
+	let quoted = false;
+	for (let i = 0; i < source.length; i++) {
+		const c = source[i];
+		if (c === '"') quoted = !quoted;
+		else if (quoted) {
+			if (c === "\\") i++;
+		} else if (c === "[" || c === "{") {
+			if (++depth > limit) return true;
+		} else if (c === "]" || c === "}") depth--;
+	}
+	return false;
+}
+
+export function hasOriginalClaim({
+	id,
+	binding,
+	contract,
+}: Pick<Claim, "id" | "binding" | "contract">) {
+	if (reservedId.test(id) || binding?.startsWith("original-")) return true;
+	if (contract === null) return false;
 	try {
-		return Object.hasOwn(JSON.parse(job.contract), "delivery");
+		const parsed = JSON.parse(contract);
+		return (parsed !== null && Object.hasOwn(parsed, "delivery")) || beyondJsonLimit(contract);
 	} catch {
-		return false;
+		return true;
 	}
 }
 
@@ -55,6 +81,7 @@ export async function permitsCapture(
 	const set = hasSetBinding(job);
 	const prefix = set ? originalSetPrefix : singlePrefix;
 	if (
+		!reviewIdV4.test(job.id) ||
 		!contract ||
 		!binding?.startsWith(prefix) ||
 		!/^[0-9a-f]{64}$/.test(binding.slice(prefix.length)) ||
