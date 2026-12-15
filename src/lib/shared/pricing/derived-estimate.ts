@@ -13,7 +13,7 @@ import {
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
-import { imageCountFor, imagesField } from "../media-catalog/image-counts";
+import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
@@ -38,6 +38,7 @@ import {
 	isFixedRate,
 	isPriceTableRate,
 	isTierRate,
+	type PoyoPricingFeed,
 	type PoyoRate,
 	type PriceTable,
 	poyoConfirmationMs,
@@ -209,7 +210,11 @@ const countOnly = (price: QueuePrice) =>
  * Layerize bills at most max_images including the base. Other rows ask for `n`, or 1 without one.
  * Only whole counts within the model's range (or the set limit without an Images admission) qualify.
  */
-function requestedImages(row: PricedRow, input: Readonly<Record<string, unknown>>) {
+function requestedImages(
+	row: PricedRow,
+	input: Readonly<Record<string, unknown>>,
+	admission: ImageCountRule | undefined,
+) {
 	if (row.key.operation === layerOperation || row.rateKey === poyoLayerRate) {
 		const cap = input.max_images;
 		return sameQueueKey(poyoLayerKey, row.key) &&
@@ -226,7 +231,6 @@ function requestedImages(row: PricedRow, input: Readonly<Record<string, unknown>
 			: null;
 	}
 	const n = Object.hasOwn(input, "n") ? input.n : 1;
-	const admission = imageCountFor(row.key);
 	const [min, max] = [admission?.min ?? 1, admission?.max ?? setBounds.max];
 	return typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max ? n : null;
 }
@@ -352,8 +356,9 @@ export function estimateDerivedPrice(
 	input: Readonly<Record<string, unknown>>,
 	nowMs: number,
 ): PriceEstimate {
-	if (row.key.provider !== "toapis" || row.key.route !== "POST /v1/videos/generations")
-		return estimateCatalogPrice(feeds, row, input, nowMs);
+	if (row.key.provider !== "toapis" || row.key.route !== "POST /v1/videos/generations") {
+		return catalogPrice(feeds, row, input, nowMs, imageCountFor(row.key), videoPricing);
+	}
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	const { operation } = row.key;
 	const {
@@ -500,15 +505,58 @@ export function estimateDerivedPrice(
 	);
 }
 
-/** Catalog table pricing shared by offline image Review and server-side Poyo.ai quotes. */
+// Video pricing runs only on the server. Keep these rules out of the offline Image estimator.
+const advertisedRate = (feed: PoyoPricingFeed, expiresAt: number, each: bigint): PriceEstimate => ({
+	status: "unknown",
+	reason: "billed-seconds-unknown",
+	maxAttempts,
+	advertisedSecondRate: {
+		credits: formatCredits(each),
+		sourceDate: feed.sourceDate,
+		revision: feed.revision,
+		expiresAt: new Date(expiresAt).toISOString(),
+	},
+});
+
+const videoPricing = {
+	// The maker's usage.duration includes the source clip. Requested output seconds
+	// alone cannot establish a total or maximum for G8e.
+	sourceSeconds(
+		rate: PoyoRate,
+		row: PricedRow,
+		input: Readonly<Record<string, unknown>>,
+		feed: PoyoPricingFeed,
+		expiresAt: number,
+		priced: Credits,
+	) {
+		if (!wanGuidance(row.key) || !Object.hasOwn(input, "reference_video_urls")) return;
+		if (rate.kind !== "per-second-table" || priced.each === undefined || priced.maximum)
+			return unknown("rate-unavailable");
+		return advertisedRate(feed, expiresAt, priced.each);
+	},
+};
+
+/** Offline image Review shares the pricing checks without shipping video pricing rules. */
 export function estimateCatalogPrice(
+	feeds: PricingFeeds,
+	row: PricedRow,
+	input: Readonly<Record<string, unknown>>,
+	nowMs: number,
+	admission: ImageCountRule | undefined,
+): PriceEstimate {
+	return catalogPrice(feeds, row, input, nowMs, admission);
+}
+
+function catalogPrice(
 	{ poyo: feed, poyoBasis: basis, toapis }: PricingFeeds,
 	row: PricedRow,
 	input: Readonly<Record<string, unknown>>,
 	nowMs: number,
+	admission: ImageCountRule | undefined,
+	video?: typeof videoPricing,
 ): PriceEstimate {
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
-	const count = requestedImages(row, input);
+	const count = requestedImages(row, input, admission);
 	if (count === null) return unknown("unsupported-input");
 	if (row.key.provider === "toapis") {
 		// G10c quotes one image per request; a count or a sequential set is not priced (spec). Where
@@ -516,9 +564,7 @@ export function estimateCatalogPrice(
 		const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
 		if (metadata.sequential_image_generation === "auto") return unknown("count-unpriced");
 		if (count > 1)
-			return unknown(
-				imageCountFor(row.key)?.refund === "undelivered" ? "count-unestimated" : "count-unpriced",
-			);
+			return unknown(admission?.refund === "undelivered" ? "count-unestimated" : "count-unpriced");
 		return toapisQuote(toapis, row, input, nowMs);
 	}
 	// A row that offers Images reads `n` only through its count binding, so without one more than
@@ -556,23 +602,8 @@ export function estimateCatalogPrice(
 	if (count > 1 && !readsCount(rate, row)) return unknown("count-unpriced");
 	const priced = requestCredits(rate, row, input, count);
 	if (typeof priced === "string") return unknown(priced);
-	// Poyo.ai publishes a per-second rate, but the maker's usage.duration includes the source.
-	// Requested output seconds alone cannot establish a total or maximum for G8e.
-	if (wanGuidance(row.key) && Object.hasOwn(input, "reference_video_urls")) {
-		if (rate.kind !== "per-second-table" || priced.each === undefined || priced.maximum)
-			return unknown("rate-unavailable");
-		return {
-			status: "unknown",
-			reason: "billed-seconds-unknown",
-			maxAttempts,
-			advertisedSecondRate: {
-				credits: formatCredits(priced.each),
-				sourceDate: feed.sourceDate,
-				revision: feed.revision,
-				expiresAt: new Date(expiresAt).toISOString(),
-			},
-		};
-	}
+	const sourceRate = video?.sourceSeconds(rate, row, input, feed, expiresAt, priced);
+	if (sourceRate) return sourceRate;
 	const perRequest = formatCredits(priced.credits);
 	// Where undelivered images are refunded, N images is the most a request is charged.
 	const refunded = count > 1 && row.price?.count?.refunded === true;

@@ -1,5 +1,6 @@
 import type { ReviewGuidance } from "../image-studio/derived-review";
 import type { imageReviewFiltering } from "../image-studio/review-filtering";
+import { imagesField } from "./image-counts";
 import { expandRows, type Tabulated } from "./projection-tables";
 import { expandQueueRows, type TabulatedQueue } from "./queue-fields-projection";
 import {
@@ -18,6 +19,7 @@ export function expandImageComposer(catalog: {
 	poyoImageComposer: TabulatedQueue;
 	toapisImageComposer: TabulatedQueue;
 	positionedLayer: ImageQueueRow;
+	seedreamRequirement: string;
 	guidance: Tabulated;
 }) {
 	const rows = [
@@ -30,10 +32,25 @@ export function expandImageComposer(catalog: {
 	const guidance = expandRows<ReviewGuidance & { filtering: Filtering }>(catalog.guidance).map(
 		({ filtering, ...terms }) => ({ filtering, terms }),
 	);
-	if (guidance.length !== entries.length || guidance.some(({ filtering }) => !filtering))
+	if (
+		!catalog.seedreamRequirement ||
+		guidance.length !== entries.length ||
+		guidance.some(({ filtering }) => !filtering) ||
+		rows.some((row, index) => {
+			const { imageCount, reference } = guidance[index].terms;
+			return (
+				!!imagesField(row) !== !!imageCount ||
+				(row.references &&
+					(!reference?.intro ||
+						!reference.requirement ||
+						(row.guides && (!reference.sourceIntro || !reference.guideHelp))))
+			);
+		})
+	)
 		throw new Error("Incomplete Image Review guidance.");
 	return {
 		rows,
+		seedreamRequirement: catalog.seedreamRequirement,
 		filteringFor(key: QueueKey | ReleasedImageOperation["key"]) {
 			const index = entries.findIndex(
 				({ key: current }) =>

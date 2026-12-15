@@ -34,7 +34,15 @@ import { klingSize, setGuidance, setLines } from "./set-review";
 export type ReviewedRow = Omit<ReadQueueRow, "contract">;
 type GuidanceRow = Pick<
 	ReviewedRow,
-	"key" | "fields" | "page" | "references" | "d4" | "accountRegion" | "price" | "saveBound"
+	| "key"
+	| "fields"
+	| "page"
+	| "references"
+	| "guides"
+	| "d4"
+	| "accountRegion"
+	| "price"
+	| "saveBound"
 >;
 
 import { canonicalSize } from "../media-catalog/custom-size";
@@ -45,10 +53,10 @@ import {
 	toapisGroundingDepositQueries,
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
-import { localGifClass } from "./bria-gif";
+import { localGifClass, offersBriaGif } from "./bria-gif";
 import { fieldLabel, optionalHelp, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
-import { localWebpClass } from "./local-webp";
+import { isQwenWebpKey, localWebpClass } from "./local-webp";
 import { colorPreference, isRecraftRaster, parseColor } from "./recraft-colors";
 import { seedreamEligibilityNote } from "./seedream-options";
 
@@ -164,6 +172,37 @@ function referenceLimitSentence(
 		: `This model takes ${min}–${max} references.`;
 }
 
+export function referenceRequirement({ min, max }: { min: number; max: number }) {
+	const offline = "Other formats stay available for offline Review.";
+	// Optional references: Queue requires none, so it states what it takes.
+	if (!min)
+		return max === 1
+			? `Queue takes one optional reference, a public image URL or a local JPEG or PNG file. ${offline}`
+			: `Queue takes up to ${max} references, each a public image URL or a local JPEG or PNG file. ${offline}`;
+	const range = min === max ? `${max}` : `${min}–${max}`;
+	return `Queue requires ${range} public image ${max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. ${offline}`;
+}
+
+/** The browser fills in the local preparation setting and keeps the selected slots live. */
+function referenceHelp({ key, guides }: GuidanceRow, { min, max }: QueueReferences) {
+	const range = min === max ? max : min ? `${min}–${max}` : `up to ${max}`;
+	const files = offersBriaGif(key)
+		? "local JPEG, PNG, still WebP or single-frame GIF files (WebP and GIF up to 10 MB)"
+		: "local JPEG and PNG files";
+
+	return {
+		intro: `Queue supports ${range} ${max === 1 ? "reference" : "references in order"}: public image URLs or ${files}`,
+		requirement: referenceRequirement({ min, max }),
+		...(isQwenWebpKey(key) && {
+			webp: "A local still WebP up to 10 MB and 384–3,072 pixels per side can be the sole reference.",
+		}),
+		...(guides && {
+			sourceIntro: `Queue edits ${max === 1 ? "one source image" : `${min}–${max} source images`}: a public image URL or a local JPEG or PNG file`,
+			guideHelp: `${guides.role ? `${guides.role}. ` : ""}Public image URLs or local JPEG and PNG files, which count toward the 10 files Poyo.ai uploads in one request. ${guidesCaveat}`,
+		}),
+	};
+}
+
 /** Limits from the model page also apply to linked references. */
 function referenceFileStatements(file: NonNullable<QueueReferences["file"]>, provider: string) {
 	const { maxBytes, minSide, maxSide, maxPixels, maxAspect } = file;
@@ -263,6 +302,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		...(colors && { colorPreference }),
 		...(row.references && {
 			reference: {
+				...referenceHelp(row, row.references),
 				// For translation, draftWording supplies the selected languages in place of input order.
 				order: translation ? "" : orderSentence(row.references, row.key.provider),
 				limit:
@@ -459,7 +499,7 @@ export function draftWording(
 		return color ? [`${fieldLabel(wire)}: ${color}`] : [];
 	});
 	// The count the request sends, with a missing `n` at its default (T3).
-	const withCount = withImages(row, options);
+	const withCount = withImages(row, options, guidance.imageCount);
 	const { images, estimate } = setLines(row, withCount, references, guidance);
 	// A single Kling image uses the same 8K profile as its independent set (G13b).
 	const single8k =

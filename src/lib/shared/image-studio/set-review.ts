@@ -1,7 +1,7 @@
 import { isKlingSet } from "../gallery/kling-image-set";
 import { statedMiB } from "../gallery/limits";
 import { canonicalSize } from "../media-catalog/custom-size";
-import { imageCountFor, imagesField } from "../media-catalog/image-counts";
+import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import type { ReadQueueRow } from "../media-catalog/queue-row";
 
 type Row = Pick<ReadQueueRow, "key" | "fields" | "price">;
@@ -127,6 +127,12 @@ function countGuidance(row: Row, max: number, originalMiB?: number) {
 	const each = originalMiB ?? statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	const admission = imageCountFor(row.key);
+	const imageCount: ImageCountRule | undefined = admission && {
+		max: admission.max,
+		...(admission.min !== undefined && { min: admission.min }),
+		...(admission.total !== undefined && { total: admission.total }),
+		...(admission.refund && { refund: admission.refund }),
+	};
 	const counts = Array.from({ length: max - 1 }, (_, index) => index + 2);
 	const series = isKlingSet(row.key);
 	const setOrder = counts.map(
@@ -156,6 +162,7 @@ function countGuidance(row: Row, max: number, originalMiB?: number) {
 				: `${provider} may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`,
 	);
 	return {
+		...(imageCount && { imageCount }),
 		setOrder,
 		setTransfer,
 		setRefund,
@@ -247,7 +254,7 @@ export function setLines(row: Row, options: Options, references: number, guidanc
 	if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 2) return {};
 	const index = n - 2;
 	const field = imagesField(row);
-	if (!field?.max || n > field.max || n + references > (imageCountFor(row.key)?.total ?? Infinity))
+	if (!field?.max || n > field.max || n + references > (guidance.imageCount?.total ?? Infinity))
 		return {};
 	const order = guidance.setOrder?.[index];
 	const transfer = guidance.setTransfer?.[index];

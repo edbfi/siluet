@@ -14,12 +14,10 @@ import {
 	shapeField,
 } from "#lib/shared/image-studio/derived.ts";
 import {
-	guidesCaveat,
 	languageLabel,
 	type ReviewGuidance,
 	refusedValues,
 } from "#lib/shared/image-studio/derived-review.ts";
-import { isQwenWebpKey } from "#lib/shared/image-studio/local-webp.ts";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import { refusedBy } from "#lib/shared/media-catalog/combination.ts";
 import {
@@ -28,7 +26,7 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "#lib/shared/media-catalog/custom-size.ts";
-import { imageCountFor, imagesField } from "#lib/shared/media-catalog/image-counts.ts";
+import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
 import { promptOptimizationWire } from "#lib/shared/media-catalog/prompt-optimization.ts";
 import type {
 	ImageQueueOperation,
@@ -250,7 +248,7 @@ const isListed = (field: QueueField) =>
 // formats with fraction digits, so a typed decimal point stays and "2.5" is refused, not read as 25.
 const images = $derived(imagesField(row));
 // A documented total of references and images (`seedream-4.md:26`), which Review enforces.
-const imagesTotal = $derived(images && imageCountFor(row.key)?.total);
+const imagesTotal = $derived(guidance.imageCount?.total);
 function chooseImages(wire: string, details: { value: string; valueAsNumber: number }) {
 	const { valueAsNumber: count, value } = details;
 	const n = Number.isSafeInteger(count) && String(count) === value.trim() ? count : value;
@@ -318,15 +316,18 @@ function enter(field: QueueField, text: string) {
 		</div>
 	{/if}
 </div>
-{#if references && guides && referenceDraft.guides}
-	<fieldset class={requestFieldset} aria-describedby={`${id}-source-help`}>
-		<legend class={requestLegend}>Source image</legend>
-		<p class={requestHelp} id={`${id}-source-help`}>
-			Queue edits
-			{references.max === 1
-				? "one source image"
-				: `${references.min}–${references.max} source images`}: a public image URL or a local JPEG
-			or PNG file that Siluet {preparation} before upload.
+{#if references && guidance.reference}
+	{@const help = guidance.reference}
+	{@const guided = guides && referenceDraft.guides}
+	{@const group = guided ? "source" : "reference"}
+	{@const helpId = `${id}-${group}-help`}
+	<fieldset class={requestFieldset} aria-describedby={helpId}>
+		<legend class={requestLegend}>{guided ? "Source image" : "Reference images"}</legend>
+		<p class={requestHelp} id={helpId}>
+			{guided ? help.sourceIntro : help.intro} that Siluet {preparation} before upload.
+			{#if !guided}
+				{help.webp ?? ""} {help.limit} {help.order}
+			{/if}
 		</p>
 		{#if duplicateWarning}
 			<p class={requestError} role="status">{duplicateWarning}</p>
@@ -337,80 +338,9 @@ function enter(field: QueueField, text: string) {
 			{onEdit}
 			provider={row.key.provider}
 			{id}
-			group="source"
-			labelOf={sourceLabel}
-			bind:references={sources}
-			bind:referenceDraft
-			max={references.max}
-			bind:previewIndex
-			bind:status={selectionStatus}
-			{localCopies}
-			{focusPreview}
-		/>
-	</fieldset>
-	<fieldset class={requestFieldset} aria-describedby={`${id}-guide-help`}>
-		<legend class={requestLegend}>Reference images, up to {guides.max} (optional)</legend>
-		<p class={requestHelp} id={`${id}-guide-help`}>
-			{#if guides.role}
-				{guides.role}.
-			{/if}
-			Public image URLs or local JPEG and PNG files, which count toward the 10 files Poyo.ai uploads
-			in one request. {guidesCaveat}
-		</p>
-		{#if !duplicateWarning && errors.guides}
-			<p class={requestError} role="status">{errors.guides}</p>
-		{/if}
-		<ImageReferenceSlots
-			{onEdit}
-			provider={row.key.provider}
-			{id}
-			group="guide"
-			labelOf={(index) => `Reference image ${index + 1}`}
-			bind:references={guideSources}
-			bind:referenceDraft
-			slots={referenceDraft.guides}
-			max={guides.max}
-			offset={referenceDraft.slots.length}
-			bind:previewIndex
-			bind:status={selectionStatus}
-			{localCopies}
-			{focusPreview}
-		/>
-	</fieldset>
-	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
-		{selectionStatus}
-	</p>
-{:else if references}
-	<fieldset class={requestFieldset} aria-describedby={`${id}-reference-help`}>
-		<legend class={requestLegend}>Reference images</legend>
-		<p class={requestHelp} id={`${id}-reference-help`}>
-			Queue supports
-			{references.min === references.max
-				? references.max
-				: references.min
-					? `${references.min}–${references.max}`
-					: `up to ${references.max}`}
-			{references.max === 1 ? "reference" : "references in order"}: public image URLs or
-			{offersBriaGif(row.key)
-				? "local JPEG, PNG, still WebP or single-frame GIF files (WebP and GIF up to 10 MB)"
-				: "local JPEG and PNG files"}
-			that Siluet {preparation} before upload.
-			{#if isQwenWebpKey(row.key)}
-				A local still WebP up to 10 MB and 384–3,072 pixels per side can be the sole reference.
-			{/if}
-			{guidance.reference?.limit}
-			{guidance.reference?.order}
-		</p>
-		{#if duplicateWarning}
-			<p class={requestError} role="status">{duplicateWarning}</p>
-		{:else if errors.references}
-			<p class={requestError} role="status">{errors.references}</p>
-		{/if}
-		<ImageReferenceSlots
-			{onEdit}
-			provider={row.key.provider}
+			{group}
 			gif={offersBriaGif(row.key)}
-			{id}
+			labelOf={guided ? sourceLabel : undefined}
 			bind:references={sources}
 			bind:referenceDraft
 			max={references.max}
@@ -420,6 +350,32 @@ function enter(field: QueueField, text: string) {
 			{focusPreview}
 		/>
 	</fieldset>
+	{#if guides && referenceDraft.guides}
+		<fieldset class={requestFieldset} aria-describedby={`${id}-guide-help`}>
+			<legend class={requestLegend}>Reference images, up to {guides.max} (optional)</legend>
+			<p class={requestHelp} id={`${id}-guide-help`}>
+				{help.guideHelp}
+			</p>
+			{#if !duplicateWarning && errors.guides}
+				<p class={requestError} role="status">{errors.guides}</p>
+			{/if}
+			<ImageReferenceSlots
+				{onEdit}
+				provider={row.key.provider}
+				{id}
+				group="guide"
+				bind:references={guideSources}
+				bind:referenceDraft
+				slots={referenceDraft.guides}
+				max={guides.max}
+				offset={referenceDraft.slots.length}
+				bind:previewIndex
+				bind:status={selectionStatus}
+				{localCopies}
+				{focusPreview}
+			/>
+		</fieldset>
+	{/if}
 	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
 		{selectionStatus}
 	</p>

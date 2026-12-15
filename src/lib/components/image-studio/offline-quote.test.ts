@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { reviewBinding } from "../../server/services/queue/review-binding";
+import { reviewGuidance } from "../../shared/image-studio/catalog-review";
 import { createDerivedDraft } from "../../shared/image-studio/derived";
 import { editDisclosure } from "../../shared/image-studio/edit-disclosure";
 import { buildPoyoDerivedTemplate } from "../../shared/image-studio/poyo-derived";
@@ -34,7 +35,8 @@ test("the browser's offline quote equals the server's for a row whose billed fie
 	const draft = createDerivedDraft(row, "A lighthouse at dusk");
 	expect(draft.options).not.toHaveProperty("quality");
 	const request = buildPoyoDerivedTemplate(row, draft);
-	const browser = derivedOfflineQuote(feeds, row, request, now);
+	const browser = derivedOfflineQuote(feeds, row, request, now, reviewGuidance(row).imageCount);
+
 	const { derivedTerms } = reviewBinding(() => "digest", editDisclosure);
 	const live = {
 		derived: true,
@@ -68,6 +70,7 @@ test("an Ideogram v4.6 edit's guides change nothing, and auto at high quotes at 
 		},
 	};
 	const at = Date.parse(g7c.confirmedAt) + 1000;
+	const { imageCount } = reviewGuidance(row);
 	const source = [{ kind: "url" as const, url: "https://media.example.com/source.png" }];
 	const guides = [1, 2, 3, 4].map((index) => ({
 		kind: "url" as const,
@@ -80,15 +83,17 @@ test("an Ideogram v4.6 edit's guides change nothing, and auto at high quotes at 
 			references: source,
 			guides: withGuides ? guides : [],
 		});
-	expect(derivedOfflineQuote(feeds, row, template("medium", true), at)).toEqual(
-		derivedOfflineQuote(feeds, row, template("medium", false), at),
+	expect(derivedOfflineQuote(feeds, row, template("medium", true), at, imageCount)).toEqual(
+		derivedOfflineQuote(feeds, row, template("medium", false), at, imageCount),
 	);
-	expect(derivedOfflineQuote(feeds, row, template("high", true), at)).toMatchObject({
+	expect(derivedOfflineQuote(feeds, row, template("high", true), at, imageCount)).toMatchObject({
 		status: "maximum",
 		perRequest: "120",
 	});
-	expect(derivedOfflineQuote(feeds, row, template("very_low", true), at)).toMatchObject({
-		status: "known",
-		perRequest: "1.6",
-	});
+	expect(derivedOfflineQuote(feeds, row, template("very_low", true), at, imageCount)).toMatchObject(
+		{
+			status: "known",
+			perRequest: "1.6",
+		},
+	);
 });

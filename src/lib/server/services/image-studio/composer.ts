@@ -1,4 +1,6 @@
 import { reviewGuidance } from "#lib/shared/image-studio/catalog-review.ts";
+import { referenceRequirement } from "#lib/shared/image-studio/derived-review.ts";
+import { referenceCap } from "#lib/shared/image-studio/references.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
 import type * as imageQueue from "#lib/shared/media-catalog/image-queue.ts";
 import { queueImageRows, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
@@ -43,6 +45,7 @@ export function prepareImageComposer({
 				"autoSize",
 				"unenhancedNote",
 				"help",
+				"imageCount",
 				"setOrder",
 				"setTransfer",
 				"setRefund",
@@ -63,6 +66,7 @@ export function prepareImageComposer({
 				poyoImageComposer,
 				toapisImageComposer,
 				positionedLayer,
+				seedreamRequirement: referenceRequirement({ min: 1, max: referenceCap }),
 				guidance,
 			}),
 			{ level: 8 },

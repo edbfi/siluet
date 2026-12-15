@@ -64,7 +64,7 @@ import LocalCopyDetails from "./LocalCopyDetails.svelte";
 import { derivedOfflineQuote } from "./offline-quote.ts";
 import { hostedPreview } from "./outgoing-body.ts";
 import ImageEstimate from "./review/ImageEstimate.svelte";
-import { fileAvailability, referenceRequirement } from "./review/references.ts";
+import { fileAvailability } from "./review/references.ts";
 import { type QueueInput, queueBody, stagedDraft, wire } from "./review/request.ts";
 import {
 	costConsent,
@@ -129,10 +129,11 @@ const briaCopy = $derived(catalogRow && offersBriaGif(catalogRow.key) ? localCop
 // What a derived Review states and binds, shown offline before any Review request: with the
 // draft's options, the billed tier and each omitted optional field's default. Its references count
 // toward a documented total with Images, above which it names no set.
+const guidance = $derived(catalogRow && catalog.guidanceFor(catalogRow.key));
 const bound = $derived(
-	catalogRow
+	catalogRow && guidance
 		? draftWording(
-				catalog.guidanceFor(catalogRow.key),
+				guidance,
 				catalogRow,
 				"options" in draft ? (draft.options as Record<string, unknown>) : {},
 				("references" in draft ? draft.references : undefined)?.length ?? 0,
@@ -242,7 +243,7 @@ const unavailable = $derived.by(() => {
 			// A file that cannot be staged, in either role, never reaches the URL-only route.
 			slots.some((reference) => reference.kind !== "url"))
 	) {
-		return referenceRequirement(referenceRange);
+		return guidance?.reference?.requirement ?? catalog.seedreamRequirement;
 	}
 	return null;
 });
@@ -343,6 +344,7 @@ const offlineQuote = $derived(
 					catalogRow as ImageQueueRow,
 					derivedTemplate,
 					browserNow ?? nowMs,
+					guidance?.imageCount,
 				)
 			: estimateDecodedImageReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
 );
