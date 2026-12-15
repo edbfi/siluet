@@ -86,12 +86,12 @@ export function klingFrameDescriptorFor(key: QueueKey) {
 // descriptor's digest cannot qualify a new combination of evidence or fields.
 const frameContracts: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	"kling-v2-6": {
-		"first-frame-to-video": "9600ea0eaae6f789a98043025aa5af10ecab844f07f9c867cc8e7a8868917b5c",
+		"first-frame-to-video": "380d85ad72c2b81b1839f078c8489af6ff4993403705919bc17d62c01e12f88e",
 	},
 	"kling-v3": {
-		"first-frame-to-video": "978e2efa188211793d62b1e9a937d77391b28545ddc56d9aa256fc3ba255604e",
+		"first-frame-to-video": "71dcc7b66bb3b9ffbec23af67715552f78c9703bf680c272478b30a77b02d22f",
 		"first-and-last-frame-to-video":
-			"abc3db5072d38d1fa8ce3fbfc073eeee3ba48509dc65852cf6a0ad131db2ec2e",
+			"34380798e3d5bddf836ff13fb4d81adbe1e56b8ca0b4262add7f92f7813ce306",
 	},
 	"kling-3.0-turbo": {
 		"first-frame-to-video": "8f9f10858b1f67c8f7d50cf12b209437fce7da830a4d2debe6e2ea79379e25ba",
@@ -125,6 +125,17 @@ export function klingFrameBodyProblem(
 	const { model, operation } = row.key;
 	const { duration, audio, watermark } = draft.options;
 	const [first, last] = draft.frames ?? [];
+	const cfg = draft.options["metadata.cfg_scale"];
+	if (
+		cfg !== undefined &&
+		(!klingFrameDescriptorFor(row.key) ||
+			(model !== "kling-v2-6" && model !== "kling-v3") ||
+			typeof cfg !== "number" ||
+			!Number.isFinite(cfg) ||
+			cfg < 0 ||
+			cfg > 1)
+	)
+		return true;
 	return !isDeepStrictEqual(JSON.parse(JSON.stringify(body)), {
 		model,
 		prompt: draft.prompt,
@@ -134,6 +145,8 @@ export function klingFrameBodyProblem(
 		...(model === "kling-3.0-turbo"
 			? { resolution: "720p" }
 			: { mode: "std", audio: model === "kling-v2-6" ? false : audio }),
+		// JSON serializes either sign of zero as 0. Deep strict equality distinguishes them.
+		...(cfg !== undefined && { metadata: { cfg_scale: cfg === 0 ? 0 : cfg } }),
 		image_with_roles: [
 			{ url: first, role: "first_frame" },
 			...(operation === "first-and-last-frame-to-video" ? [{ url: last, role: "last_frame" }] : []),

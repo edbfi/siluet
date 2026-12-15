@@ -11,6 +11,7 @@ import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { h3FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
+import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
 import { viduFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
@@ -55,6 +56,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
+	videoNumberProblem(row) ??
 	(isH3Frame(row.key) ? h3FrameEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isViduFrame(row.key) ? viduFrameEvidenceProblem(row, statusGuide) : null) ??

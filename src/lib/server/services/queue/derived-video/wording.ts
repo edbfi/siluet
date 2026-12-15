@@ -1,3 +1,4 @@
+import { fieldLabel } from "../../../../shared/image-studio/derived";
 import type { c2Profile } from "../../../providers/poyo/c2-qualification";
 import {
 	type TextFrameIssuer,
@@ -80,7 +81,7 @@ export function reviewWording(
 				? { ...written, routing: frameRouting }
 				: written;
 	// Review signs the hold notice, while Jobs records the selected clip's terms.
-	const bound =
+	const disclosed =
 		model === "seedance-2" && frameInput?.resolution === "1080p" && !issuer
 			? {
 					...jobWording,
@@ -93,6 +94,22 @@ export function reviewWording(
 				}
 			: jobWording;
 
+	// Sign the exact settings for Review only. Jobs retain their disclosures even with prompt storage off.
+	const decimals = row.fields.filter((field) => field.kind === "number");
+
+	const bound = decimals.length
+		? {
+				...disclosed,
+				scalarOptions: [
+					...(disclosed.scalarOptions ?? []),
+					...decimals.map(({ wire, omitted }) => {
+						const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
+						const value = resolved.options[wire];
+						return value === undefined ? `${label} omitted (${omitted}).` : `${label} ${value}.`;
+					}),
+				],
+			}
+		: disclosed;
 	const frameProblem =
 		frame && !allowance ? "This 1080p frame awaits Gallery qualification." : null;
 	return { bound, jobWording, allowance, frameCell, frameProblem, scope };

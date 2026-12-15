@@ -422,13 +422,27 @@ export function estimateDerivedPrice(
 		const parsed = readFrames(toapisFrameRoles[operation], image_with_roles);
 		if ("error" in parsed || video_with_roles !== undefined) return unknown("unsupported-input");
 		if (isH3Frame(row.key) || isLegacyKlingFrame(row.key)) {
+			const metadata = options.metadata;
+			const adherence =
+				isLegacyKlingFrame(row.key) &&
+				(model === "kling-v3" || model === "kling-v2-6") &&
+				row.fields.some(
+					(field) => field.wire === "metadata.cfg_scale" && field.kind === "number",
+				) &&
+				isPricingRecord(metadata) &&
+				Object.keys(metadata).length === 1 &&
+				typeof metadata.cfg_scale === "number" &&
+				metadata.cfg_scale >= 0 &&
+				metadata.cfg_scale <= 1;
 			if (
-				Object.keys(options).some(
-					(wire) =>
+				Object.keys(options).some((wire) => {
+					if (wire === "metadata") return !adherence;
+					return (
 						wire !== "disable_nsfw" &&
 						!(model === "kling-v2-6" && wire === "audio" && options.audio === false) &&
-						!row.fields.some((field) => field.wire === wire),
-				) ||
+						!row.fields.some((field) => field.wire === wire && field.kind !== "number")
+					);
+				}) ||
 				parsed.frames.some(({ url }) => !/^https:/i.test(url))
 			)
 				return unknown("unsupported-input");

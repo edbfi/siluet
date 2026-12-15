@@ -240,7 +240,15 @@ export type QueuePrice = {
  */
 export type RecordedVideoField = {
 	readonly wire: string;
-	readonly type: "string" | "integer" | "boolean" | "string[]" | "object[]" | "array" | "object";
+	readonly type:
+		| "string"
+		| "number"
+		| "integer"
+		| "boolean"
+		| "string[]"
+		| "object[]"
+		| "array"
+		| "object";
 	readonly default?: Json;
 	/** The documented values, as an enum. */
 	readonly values?: readonly Json[];

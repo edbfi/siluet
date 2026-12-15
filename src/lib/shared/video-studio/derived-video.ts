@@ -3,6 +3,7 @@
 // whole row (providers/poyo/video-queue.json), by the same rules: strict keys, offered values only,
 // the row's combinations and offered frame cells (the server also refuses its held cells), and its
 // prompt limit. The server then re-validates the body against both pinned schemas.
+import { decimalError } from "../image-studio/decimal";
 import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
@@ -140,6 +141,7 @@ function fieldError(field: QueueField, value: unknown) {
 			? null
 			: `Shorten ${label} to ${(field.maxBytes ?? 0).toLocaleString("en-US")} UTF-8 bytes.`;
 	}
+	if (field.kind === "number") return decimalError(field, value, label);
 	const whole =
 		typeof value === "number" &&
 		Number.isSafeInteger(value) &&
@@ -343,12 +345,24 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 
 /** The reviewed fields sent to ToAPIs' unified video route. */
 export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
-	// Only the reviewed scalar can create metadata. Never expand arbitrary dotted paths.
-	const { "metadata.negative_prompt": negative, ...options } = Object.fromEntries(
+	// Only reviewed scalars can create metadata. Never expand arbitrary dotted paths.
+	const {
+		"metadata.negative_prompt": negative,
+		"metadata.temperature": temperature,
+		"metadata.topP": topP,
+		"metadata.cfg_scale": cfg_scale,
+		...options
+	} = Object.fromEntries(
 		row.fields
 			.filter(({ wire }) => Object.hasOwn(draft.options, wire))
 			.map(({ wire }) => [wire, draft.options[wire]]),
 	);
+	const metadata = {
+		...(typeof negative === "string" && { negative_prompt: negative }),
+		...(typeof temperature === "number" && { temperature }),
+		...(typeof topP === "number" && { topP }),
+		...(typeof cfg_scale === "number" && { cfg_scale }),
+	};
 	const frames = draft.frames;
 	const kind = seedanceReferenceKind(row.key);
 	const references: readonly string[] = draft.references ?? [];
@@ -357,7 +371,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...row.fixed,
 		model: row.key.model,
 		...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
-		...(typeof negative === "string" && { metadata: { negative_prompt: negative } }),
+		...(Object.keys(metadata).length > 0 && { metadata }),
 		...(isViduFrame(row.key) && frames
 			? { image_urls: frames }
 			: isMagiKey(row.key) && frames

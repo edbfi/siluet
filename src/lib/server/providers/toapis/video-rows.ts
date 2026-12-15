@@ -28,6 +28,7 @@ import { klingFrameDescriptorFor, klingFrameEvidenceProblem } from "./video/klin
 import { magiDescriptorFor, magiEvidenceProblem } from "./video/magi";
 import { h3Contracts, h3FrameDescriptorFor, h3FrameEvidenceProblem } from "./video/minimax-h3";
 import { museDescriptorFor, museEvidenceProblem } from "./video/muse";
+import { videoNumberProblem } from "./video/numbers";
 import { seedanceContracts } from "./video/seedance";
 import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
 import { viduFrameDescriptorFor, viduFrameEvidenceProblem } from "./video/vidu-frames";
@@ -97,6 +98,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 
 export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
 	const row = toapisVideoDescriptorFor(key);
+	if (row && videoNumberProblem(row)) return;
 	if (row && isH3Frame(key) && h3FrameEvidenceProblem(row)) return;
 	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
 	if (row && isViduFrame(key) && viduFrameEvidenceProblem(row)) return;

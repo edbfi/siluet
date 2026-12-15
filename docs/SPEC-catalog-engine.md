@@ -1621,6 +1621,27 @@ Once the original POST can no longer dispatch, use *Check submission* via `GET /
 - Run seven [D2 cases](decisions.md#verification-by-contract-family) per v3 operation. In Chromium and Firefox verify collapsed signed settings, no pixel predictions, missing-size notices or extra acceptance, zero source reads or uploads, Queue, automatic Save, restart, offline reopen and byte-identical download.
 - Update support, ledger, projections and inventory only on implementation. If all qualify, expect D11 A −4, D +4 (six tier cells counted once per key), C +3 (omitted metadata on v2.6 and both v3 keys), net +3. Count the v2.6 audio promotion only under its held tier. B, B-local and E stay unchanged. Keep the v2.6 pair in A and all seven local slots held.
 
+### ToAPIs video decimals (G11a and G11b)
+
+Amend only the metadata holds above for these seven keys on `POST /v1/videos/generations`. Start and pair are the [public frame operations](#legacy-kling-frame-links-on-toapis). Bind each field to its own pinned generation page.
+
+| Exact ID and page lines | Operations | Optional field and inclusive range | Default when omitted |
+| --- | --- | --- | --- |
+| [`gemini-omni-flash-preview-official`](https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash-preview-official/generation.md) `46f7de34` 79–81, 147 | `text-to-video` | Temperature `metadata.temperature` 0–2 and Top P `metadata.topP` 0–1 | Both undocumented |
+| [`gemini-omni-1.1-flash-preview-official`](https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-1.1-flash-preview-official/generation.md) `b8c82667` 80–82 | `text-to-video` | Same two fields and ranges | Both undocumented |
+| [`kling-v2-6`](https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md) `891de742` 122–136 | `text-to-video`, start | Prompt adherence `metadata.cfg_scale` 0–1 | 0.5 |
+| [`kling-v3`](https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation.md) `ab1fdbf9` 160–174 | `text-to-video`, start, pair | Prompt adherence `metadata.cfg_scale` 0–1 | 0.5 |
+
+Keep the existing operation gates. Qualify the Kling frame paths before enabling their number controls. Both Kling guides print the default as `"0.5"` but type the field as a number. Test explicit numeric `0.5` separately from omission.
+
+Apply G10’s Gemini image decimal input and lossless JSON rules. Start blank and clear independently. Keep partial edits such as `0.` editable and reject lossy input before Review. Allow omission despite unknown Gemini defaults because the fields are optional, the total is already unknown and Save has an independent bound. Flash’s edit example establishes neither default. Accept only the named dotted scalar options as numbers. Build only those children under `metadata`, including zero and Kling’s explicit default of 0.5. Omit the empty parent and preserve prior request bytes. Reject strings, objects, aliases including `top_p`, wrong paths, siblings and unlisted keys. Keep integer checks strict.
+
+Show each value or, on omission, the documented default or “default unknown” with *Outgoing request* collapsed. Preview the exact numbers. Sign the choices, body, page rules and disclosures under [Claims and replay](#claims-and-replay). Keep the existing unknown-price consent, D4 disclosure and fixed `disable_nsfw: false`, count, lookup, media, redaction and Save rules. The paid checks tested none of these fields. Keep these values out of durable job terms. Preserve [storage opt-out and Run again](SPEC-stored-prompts.md).
+
+Record exact bodies on every key for omission, endpoints and fractions beyond two places, including each Gemini field alone and both together. Independently verify final frame bodies and review new contract pins for the three affected frame keys. Invalid input, stale or crossed evidence, changed drafts, stale unused Reviews from before the upgrade, missing consent or missing fresh G9 access at claim send nothing. Check claimed replay across restart and re-pin and no second POST after uncertainty.
+
+Qualify `number` with [D2’s seven fixtures](decisions.md#verification-by-contract-family) and built journeys using fractions through automatic Save, restart, offline reopen and byte-identical download on `gemini-omni-flash-preview-official` text and the three existing `kling-v3` representatives. Verify only these five new options and contract-cover the other four. Name the matching representative and page evidence in Review. Missing, integer-only or narrowed offers lose coverage. Remove one B (618 → 617 after G10 implementation). Keep the nested object B, all five Kling negative-prompt C items, all D holds and Flash’s listed duration gap.
+
 ### Vidu Q3 frame links on ToAPIs
 
 **G11b · Approved for implementation 2026-12-14, pending qualification.** On `POST /v1/videos/generations`, qualify `first-frame-to-video` and `first-and-last-frame-to-video` separately for `viduq3-pro` and `viduq3-turbo`. Require all ten [G11a checks](#video-save-limits), the [Vidu decision](decisions.md#vidu-q3-frame-links-on-toapis) and offline proof for each admission. Keep text, other IDs including `viduq3` and `viduq3-pro-fast`, and all six local frame slots unchanged.

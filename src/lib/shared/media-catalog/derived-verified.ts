@@ -6,6 +6,7 @@ import type { QueueKey } from "./queue-row";
 import { miniTextKey } from "./toapis-mini";
 import {
 	extTextKey,
+	geminiOmniTextKey,
 	grokTextKey,
 	h3TextKey,
 	happyHorseReferences,
@@ -220,6 +221,13 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "open-absent" },
 	},
 	{
+		key: geminiOmniTextKey,
+		classes: ["number"],
+		classOptionsOnly: true,
+		profile: "toapis-gemini-video-sampling",
+		evidence: { d4: "open-absent" },
+	},
+	{
 		key: happyHorseReferences.key,
 		classes: ["image references", "enum", "integer", "boolean", "optional seed"],
 		profile: "toapis-happyhorse-image-references",
@@ -243,7 +251,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		(operation) =>
 			({
 				key: { ...klingV3TextKey, operation },
-				classes: ["frames", "enum", "integer", "boolean"],
+				classes: ["frames", "enum", "integer", "boolean", "number"],
 				profile: "toapis-kling-frames",
 				evidence: { d4: "open-absent" },
 			}) as const,
@@ -252,7 +260,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		// Kling's `mode` on the `aspect_ratio` wire with business-ID recovery and the legacy Kling
 		// acknowledgement its paid check settled (rule 6): `video` with an empty status, open-absent D4.
 		key: klingV3TextKey,
-		classes: ["enum", "integer", "boolean"],
+		classes: ["enum", "integer", "boolean", "number"],
 		profile: "toapis-kling-text",
 		evidence: { d4: "open-absent" },
 	},

@@ -9,6 +9,8 @@ const toapisVideoClasses = [
 	"free text",
 	"enum",
 	"integer",
+	// Gemini Omni Flash text and Kling v3 text, start and pair.
+	"number",
 	"boolean",
 	"frames",
 	"source video",

@@ -48,7 +48,7 @@ export function klingFrameWording(
 	return {
 		samePath: `${model} · ${operation}${duration}.${tier} ${sound}`,
 		evidence: row.page && { url: admitted.page, date: row.page.accessed, title: admitted.title },
-		routing: `kling-v3 is the offline representative for ${operation}.${model === "kling-v3" ? "" : " This operation is contract-covered and was not tested individually."} ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}). Only this model’s December 9 text check at toapis.com supports the inferred MP4 and acknowledgement. These frames and the new host api.toapis.com were untested in that check. The hosts may differ.`,
+		routing: `kling-v3 is the offline representative for ${operation}.${model === "kling-v3" ? "" : " This operation is contract-covered and was not tested individually."} ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}). Only this model’s December 9 text check at toapis.com supports the inferred MP4 and acknowledgement. These frames and the new host api.toapis.com were untested in that check. The hosts may differ.${turbo ? "" : " The paid check did not test Prompt adherence."}`,
 		output: `Siluet expects one clip. ${unstatedCountDisclosure} ${checkedContainerDisclosure}`,
 		save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits} Gallery checks for SDR AVC with optional AAC-LC and limits the MP4 metadata (moov) to 4 MiB.`,
 		framing: `${note} ToAPIs chooses the pixels.${pair}`,

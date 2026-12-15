@@ -213,7 +213,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Layerize adds one verified Poyo.ai key.
 	// Standard Recraft qualifies the palette and background color classes.
 	// Gemini 3.1 Flash Official text qualifies ToAPIs image numbers.
-	expect(shipped).toHaveLength(57);
+	// Gemini Omni Flash qualifies ToAPIs video numbers.
+	expect(shipped).toHaveLength(58);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1005,7 +1006,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // Veo Official pairs and references.
 			3 - // FLUX.1 text presets covered and ignored edit size excluded.
 			4 - // Wan 2.7 presets covered on text and edit.
-			12, // Gemini Official sampling on six operations.
+			12 - // Gemini Official sampling on six operations.
+			9, // ToAPIs video numbers on seven operations.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1126,7 +1128,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			29 - // Kling 4.0 adds 11 net pending and 18 unknown items.
 			8 - // Veo Official pairs and references.
 			1 - // Two unknown FLUX.1 custom ranges replace three pending sizes.
-			12, // Gemini Official sampling.
+			12 - // Gemini Official sampling.
+			9, // ToAPIs video numbers on seven operations.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2027,7 +2030,7 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// Standard and Pro and Hailuo 02. Wan 2.2 Fast and Flux 3.1 add three text keys.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
 	// Hailuo 2.3 follows verified 02. HappyWan Prime follows verified Standard on Poyo.ai.
-	expect(contractText).toHaveLength(61);
+	expect(contractText).toHaveLength(60);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -2039,7 +2042,6 @@ test("from T7 the projected text-to-video keys and their offered options are con
 		"MiniMax-H3-Lite",
 		"MiniMax-H3-Max",
 		"MiniMax-Hailuo-2.3",
-		"gemini-omni-flash-preview-official",
 		"gemini-omni-1.1-flash-preview-official",
 		"viduq3-pro",
 		"viduq3-turbo",
@@ -2928,10 +2930,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1463,
+		pending: 1454,
 		envelope: 235,
 		withoutPath: 746,
-		total: 2444,
+		total: 2435,
 	});
 	// Of 749 keys, 332 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3037,8 +3039,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// FLUX.1 Dev and Schnell each leave a custom size range open on text (C +2).
 	// Wan 2.7 leaves no queueable image oneOf and four custom ranges (B −1, C +4).
 	// Gemini Official verifies the ToAPIs image number class (B −1).
-	expect(result.tagBlocking).toBe(618);
-	expect(result.blocking).toEqual({ A: 353, B: 7, "B-local": 0, C: 128, D: 130, E: 0 });
+	// Gemini Omni Flash and Kling v3 verify the video number class (B −1).
+	expect(result.tagBlocking).toBe(617);
+	expect(result.blocking).toEqual({ A: 353, B: 6, "B-local": 0, C: 128, D: 130, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3129,9 +3132,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 235,
-		pending: 1468,
+		pending: 1459,
 		withoutPath: 746,
-		total: 2449,
+		total: 2440,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3924,6 +3927,68 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(poyoCounts(held).some(({ key }) => key.model === "flux-schnell")).toBe(false);
 	});
 
+	test("video numbers verify five choices, cover four and retain Kling Q6", () => {
+		const numbers = result.items.filter(
+			(item) =>
+				item.provider === "toapis" &&
+				item.operation.endsWith("-to-video") &&
+				["metadata.temperature", "metadata.topP", "metadata.cfg_scale"].includes(item.option ?? ""),
+		);
+		expect(numbers).toHaveLength(9);
+		expect(numbers.filter((item) => item.state === "verified")).toHaveLength(5);
+		for (const { model, operation, option, state } of numbers) {
+			expect(state).toBe(
+				model === "gemini-omni-flash-preview-official" || model === "kling-v3"
+					? "verified"
+					: "contract-covered",
+			);
+			if (option === "metadata.cfg_scale") {
+				expect(
+					result.items.find(
+						(item) =>
+							item.provider === "toapis" &&
+							item.model === model &&
+							item.operation === operation &&
+							item.option === "metadata.negative_prompt",
+					),
+				).toMatchObject({ state: "unknown", question: 6 });
+				expect(kindsOf(model, operation, result, "toapis")).toContain("C");
+			}
+		}
+		for (const change of [
+			undefined,
+			{ minimum: 0, maximum: 2 },
+			{ minimum: 0, maximum: 0.99, decimal: true as const },
+		]) {
+			const replace = (entries: typeof verifiedOptions) =>
+				entries.map((entry) => {
+					const offered = { ...entry.offered };
+					for (const item of numbers) {
+						if (
+							item.model !== entry.key.model ||
+							item.operation !== entry.key.operation ||
+							!item.option
+						)
+							continue;
+						if (change) offered[item.option] = change;
+						else delete offered[item.option];
+					}
+					return { ...entry, offered };
+				});
+			const reduced = coverage({
+				rows,
+				offered: replace(verifiedOptions),
+				contract: replace(contractOptions(rows)),
+			});
+			for (const { model, operation, option } of numbers)
+				expect(
+					reduced.items.find(
+						(item) =>
+							item.model === model && item.operation === operation && item.option === option,
+					)?.state,
+				).toBe("pending");
+		}
+	});
 	test("listed gap 3 covers only Gemini Omni Flash’s omitted text-to-video duration on ToAPIs", () => {
 		const model = "gemini-omni-flash-preview-official";
 		const key = {
@@ -4000,8 +4065,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				"Poyo.ai video: more than 10 references",
 				"Poyo.ai video: reference audio",
 				"ToAPIs video: nested object",
-				// Rule 3: Gemini Omni's `metadata.temperature` and `topP`.
-				"ToAPIs video: number",
 			].sort(),
 		);
 		// Without G6b's registration, more than 10 references is one B item for both edits.
@@ -4496,7 +4559,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 57, contract-covered 275, pending 322, unsupported 20, unknown 75.",
+		"Keys: verified 58, contract-covered 274, pending 322, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4554,7 +4617,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3504 (Poyo.ai 2261, ToAPIs 1243); verified 246, contract-covered 1211, pending 1376, unsupported 0, unknown 671.",
+		"3504 (Poyo.ai 2261, ToAPIs 1243); verified 251, contract-covered 1215, pending 1367, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4794,10 +4857,7 @@ describe("G11a admission review", () => {
 			result.tag
 				.filter(({ kind, family }) => kind === "B" && family === "ToAPIs video")
 				.map((item) => [item.class, item.key?.model]),
-		).toEqual([
-			["number", "gemini-omni-1.1-flash-preview-official"],
-			["nested object", "gemini-omni-1.1-flash-preview-official"],
-		]);
+		).toEqual([["nested object", "gemini-omni-1.1-flash-preview-official"]]);
 		// The 37 held keys stay in A, less the two Wan 3.0 keys its amendment admits, with HappyWan's
 		// two text keys, which the ToAPIs ledger adds until the owner admits them, and less those
 		// rule 3 admits: grok-video-1.5, the four MiniMax H3 IDs, happyhorse-1.1 and both Gemini Omni

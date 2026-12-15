@@ -12,6 +12,7 @@ import {
 	requestLabel,
 	requestLegend,
 } from "#lib/components/studio/request-styles.ts";
+import { decimalOption } from "#lib/shared/image-studio/decimal.ts";
 import { fieldLabel } from "#lib/shared/image-studio/derived.ts";
 import type { QueueField, VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import {
@@ -137,9 +138,16 @@ function choose(field: QueueField, value: Value) {
 	if (match) ratio.rematched();
 	status = videoChangeAnnouncement(chosen.changes, field.wire, value);
 }
+const decimalText = $state<Record<string, string>>({});
 /** An optional field left empty is left out of the request. */
 function enter(field: QueueField, text: string) {
 	const { [field.wire]: _previous, ...rest } = options;
+	if (field.kind === "number") {
+		decimalText[field.wire] = text;
+		const decimal = decimalOption(text);
+		options = decimal === undefined ? rest : { ...rest, [field.wire]: decimal };
+		return;
+	}
 	const trimmed = field.kind === "free-text" ? text : text.trim();
 	if (trimmed === "") options = rest;
 	else
@@ -301,18 +309,30 @@ const choice = css({
 							autocomplete="off"
 							value={String(options[field.wire] ?? "")}
 							aria-invalid={!!errors[field.wire]}
-							aria-describedby={errors[field.wire] ? `${id}-${field.wire}-error` : undefined}
+							aria-describedby={errors[field.wire]
+								? `${id}-${field.wire}-error`
+								: field.optional
+									? `${id}-${field.wire}-hint`
+									: undefined}
 							oninput={(event) => enter(field, event.currentTarget.value)}
 						></textarea>
 					{:else}
 						<input
 							class={requestControl}
 							id={`${id}-${field.wire}`}
-							inputmode={field.min === undefined || field.min < 0 ? "text" : "numeric"}
+							inputmode={field.kind === "number"
+								? "decimal"
+								: field.min === undefined || field.min < 0
+									? "text"
+									: "numeric"}
 							autocomplete="off"
-							value={String(options[field.wire] ?? "")}
+							value={decimalText[field.wire] ?? String(options[field.wire] ?? "")}
 							aria-invalid={!!errors[field.wire]}
-							aria-describedby={errors[field.wire] ? `${id}-${field.wire}-error` : undefined}
+							aria-describedby={errors[field.wire]
+								? `${id}-${field.wire}-error`
+								: field.optional
+									? `${id}-${field.wire}-hint`
+									: undefined}
 							oninput={(event) => enter(field, event.currentTarget.value)}
 						>
 					{/if}
@@ -321,10 +341,12 @@ const choice = css({
 							{errors[field.wire]}
 						</p>
 					{:else if field.optional}
-						<p class={requestHelp}>
-							{field.omitted ??
-								boundedSeedHint(field) ??
-								`Leave empty to let ${providerNames[row.key.provider]} choose.`}
+						<p class={requestHelp} id={`${id}-${field.wire}-hint`}>
+							{field.kind === "number"
+								? `From ${field.min} to ${field.max} inclusive. Leave blank to omit (${field.omitted}).`
+								: (field.omitted ??
+									boundedSeedHint(field) ??
+									`Leave empty to let ${providerNames[row.key.provider]} choose.`)}
 						</p>
 					{/if}
 				</div>

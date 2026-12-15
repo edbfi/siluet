@@ -31,6 +31,7 @@ import {
 	type Shape,
 } from "../media-catalog/ratio-match";
 import type { StageShape } from "../media-staging/descriptor";
+import { decimalError } from "./decimal";
 import { fileByteLimit, filePlaceholder } from "./file-edit";
 import { colorPreference, parseColor } from "./recraft-colors";
 import {
@@ -108,6 +109,7 @@ export function fieldLabel(wire: string) {
 	if (wire === "max_images") return "maximum images";
 	if (wire === "text_recognition") return "recognize text";
 	if (wire === promptOptimizationWire) return "prompt optimization";
+	if (wire === "metadata.cfg_scale") return "prompt adherence";
 	if (wire === "metadata.topP") return "top P";
 	if (wire === "metadata.systemInstruction") return "system instruction";
 	if (wire === "metadata.personGeneration") return "person generation";
@@ -273,14 +275,13 @@ function fieldError(field: QueueField, value: unknown) {
 		return typeof value === "string" && [...value].length <= field.maxLength
 			? null
 			: `Use up to ${field.maxLength} characters for ${label}.`;
+	if (field.kind === "number") return decimalError(field, value, label);
 	const numeric =
 		typeof value === "number" &&
-		(field.kind === "number" ? Number.isFinite(value) : Number.isSafeInteger(value)) &&
+		Number.isSafeInteger(value) &&
 		(field.min === undefined || value >= field.min) &&
 		(field.max === undefined || value <= field.max);
 	if (numeric) return null;
-	if (field.kind === "number")
-		return `Use a decimal from ${field.min} to ${field.max} for ${label} that can be sent without rounding, or leave it empty.`;
 	return field.wire === "seed"
 		? "Use a whole number seed, or leave it empty."
 		: `Use a whole number from ${field.min ?? "any"} to ${field.max ?? "any"} for ${label}.`;

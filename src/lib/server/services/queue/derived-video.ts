@@ -44,6 +44,7 @@ import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
 import { museEvidenceProblem } from "../../providers/toapis/video/muse";
+import { videoNumberProblem } from "../../providers/toapis/video/numbers";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { fieldSnapshot } from "../prompts/snapshot";
@@ -159,21 +160,27 @@ export async function createDerivedVideoQueue(
 			frameIssuers,
 		);
 		const evidenceProblem = videoEvidenceProblem(row);
+		const containerProblem =
+			isHappyHorseReference(row.key) ||
+			isH3Frame(row.key) ||
+			isLegacyKlingFrame(row.key) ||
+			isViduFrame(row.key)
+				? null
+				: containerNoteProblem(row);
+		const countProblem = evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem;
 		const blockers = [
 			reviewManualProblem(row.key, manualPins),
 			frameProblem,
 			saveLimitProblem({ save: row.save ?? null }),
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
 			// so does a container note bound to a stale record or digest (rule 3).
-			evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem,
+			countProblem,
 			isMuseKey(row.key) ? museEvidenceProblem(row) : null,
-			isHappyHorseReference(row.key) ||
-			isH3Frame(row.key) ||
-			isLegacyKlingFrame(row.key) ||
-			isViduFrame(row.key)
-				? null
-				: containerNoteProblem(row),
+			containerProblem,
 			hailuoEvidenceProblem(row),
+			row.key.provider === "toapis" && !countProblem && !containerProblem
+				? videoNumberProblem(row)
+				: null,
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
 		].filter((s): s is string => !!s);
@@ -339,6 +346,7 @@ export async function createDerivedVideoQueue(
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
 						isH3Frame(live.key) ||
+						row.fields.some((field) => field.kind === "number") ||
 						isLegacyKlingFrame(live.key) ||
 						isViduFrame(live.key) ||
 						isHappyHorseReference(live.key)) &&

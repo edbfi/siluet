@@ -765,7 +765,10 @@ describe("the rule 3 text rows", () => {
 			).toEqual([
 				["image_urls", lines[0], "another operation's media", 10],
 				["video_list", lines[1], "another operation's media", 3],
-				["metadata", lines[2], "held", undefined],
+				...["delivery", "previous_interaction_id", "task", "candidateCount", "candidate_count"].map(
+					(name) => [`metadata.${name}`, lines[2], "held", undefined],
+				),
+				["metadata.top_p", lines[2], "alias", undefined],
 			]);
 			const ledgerRow = catalog.providers.toapis.rows.find((entry) => entry.ids.includes(model));
 			expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe("open-absent");
@@ -787,6 +790,8 @@ describe("the rule 3 text rows", () => {
 			["duration", 6],
 			["resolution", "1080p"],
 			["aspect_ratio", "16:9"],
+			["metadata.temperature", undefined],
+			["metadata.topP", undefined],
 		]);
 		// Gemini Omni Flash's only tier is fixed, and both its ratios fit at 720p.
 		const flash = text("gemini-omni-flash-preview-official");
@@ -794,6 +799,8 @@ describe("the rule 3 text rows", () => {
 		expect(flash.fields.map(({ wire, preselect }) => [wire, preselect])).toEqual([
 			["duration", 10],
 			["aspect_ratio", "16:9"],
+			["metadata.temperature", undefined],
+			["metadata.topP", undefined],
 		]);
 	});
 });
