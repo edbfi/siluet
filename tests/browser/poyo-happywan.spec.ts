@@ -104,6 +104,9 @@ for (const mode of ["text", "references"])
 			if (!receipt) throw new Error("Missing HappyWan Queue request");
 			const { jobId } = await queued.json();
 			await viewQueuedJob(page, jobId);
+			await expect(page.getByLabel("Billing", { exact: true })).toContainText(
+				"Poyo.ai publishes a rate per output second.",
+			);
 			const open = page.getByRole("link", { name: "Open saved video" });
 			await expect(open).toBeVisible({ timeout: 25_000 });
 			expect(await page.content()).not.toContain("secret-link");
