@@ -73,7 +73,7 @@ let {
 		reference: SeedreamReference,
 		privateName?: string,
 		replacementIdentity?: number,
-	) => void;
+	) => boolean;
 	onRename: (name: string) => void;
 	onMove: (offset: -1 | 1) => void;
 	onRemove: () => void;
@@ -127,14 +127,11 @@ async function chooseFile(event: Event & { currentTarget: HTMLInputElement }) {
 	}
 	if (selection !== currentSelection) return;
 	pending = false;
-	// The last element can consume the spare image slot during decoding.
-	if (hidden) return;
 	if (result) {
 		error = result;
 		return;
 	}
-	onSelect({ kind: "file", file });
-	clearUrlFields();
+	if (onSelect({ kind: "file", file })) clearUrlFields();
 }
 
 async function chooseUrl() {
@@ -148,7 +145,7 @@ async function chooseUrl() {
 	selection++;
 	pending = false;
 	error = "";
-	onSelect(reference, candidateName, replacementIdentity);
+	if (!onSelect(reference, candidateName, replacementIdentity)) return;
 	clearUrlFields();
 	await tick();
 	fileInput?.focus({ preventScroll: true });

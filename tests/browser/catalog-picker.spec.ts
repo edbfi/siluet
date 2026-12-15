@@ -6,7 +6,7 @@ import { localFilenameMarker, markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
-import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { holdReferenceDecode, prompt, withEditStudio } from "./edit-studio-fixture";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
@@ -332,22 +332,13 @@ test("a local reference file survives a Review-only round trip, even while Silue
 }) => {
 	await withEditStudio(page, "toapis", "completed", async ({ origin }) => {
 		const { model, file, review, inspect } = await openEdit(page, origin);
-		// Hold the slot's own decode check until the round trip is done.
-		await page.evaluate(() => {
-			const decode = window.createImageBitmap.bind(window);
-			const gate = Promise.withResolvers<void>();
-			Object.assign(window, { releaseDecode: gate.resolve });
-			window.createImageBitmap = (async (...args: Parameters<typeof decode>) => {
-				await gate.promise;
-				return decode(...args);
-			}) as typeof window.createImageBitmap;
-		});
+		const release = await holdReferenceDecode(page);
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Checking file…/);
 		await model.selectOption("poyo:flux-2-pro");
 		await expect(file).toBeHidden();
 		await model.selectOption("seedream-5.5");
-		await page.evaluate(() => (window as unknown as { releaseDecode: () => void }).releaseDecode());
+		await release();
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await expect(file).toHaveAccessibleDescription(new RegExp(`${localFilenameMarker}\\.png`));
 

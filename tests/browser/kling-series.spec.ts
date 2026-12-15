@@ -19,9 +19,11 @@ import {
 } from "../../src/lib/server/providers/poyo/kling-series.fixture";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
+import { markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
+import { holdReferenceDecode } from "./edit-studio-fixture";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
@@ -409,8 +411,16 @@ for (const mixed of [false, true])
 						await slots.last().press("Enter");
 						const draft = help.getByRole("textbox", { name: /HTTP or HTTPS/ });
 						await draft.fill("https://example.org/unapplied.png");
+						const file = help.locator('input[type="file"]').last();
+						const release = await holdReferenceDecode(page);
+						await file.setInputFiles(await markedFile("png"));
+						await expect(file).toHaveAccessibleDescription(/Checking file…/);
 						await add.press("Enter");
 						await expect(slots).toHaveCount(3);
+						await release();
+						await expect(
+							page.getByRole("status").filter({ hasText: "File not attached" }),
+						).toBeVisible();
 						await page.getByRole("button", { name: "Remove element 7" }).press("Enter");
 						await expect(slots).toHaveCount(4);
 						await expect(draft).toHaveValue("https://example.org/unapplied.png");

@@ -92,10 +92,16 @@ function select(
 	privateName?: string,
 	replacementIdentity?: number,
 ) {
+	// The last element can take the spare slot while its file is decoding.
+	if (index >= visibleCount) {
+		status = "File not attached. Remove an image or element first.";
+		return false;
+	}
 	// A Bria GIF becomes a request edit after the staged copy verifies it.
 	if (!usesGifPreparation(reference)) onEdit();
 	change((state) => setReference(state, index, reference, privateName, replacementIdentity));
 	status = "";
+	return true;
 }
 async function remove(index: number) {
 	// Verification already remembers an accepted GIF's draft. Removing a candidate leaves

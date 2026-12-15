@@ -279,6 +279,7 @@ export function fileDispatcher(
 					// Element validation also rejects repeats. Keep both positions for Jobs.
 					const other = sent.get(uploaded.url);
 					if (live.elements && other !== undefined) return await unusable("duplicate", other);
+					// A shared receipt must satisfy every position before we store it.
 					if (live.accepts && !positions.every((target) => live.accepts?.(target, uploaded.url)))
 						return await unusable("unusable");
 					// A hosted URL equal to a reviewed URL or an earlier receipt makes the edit impossible.

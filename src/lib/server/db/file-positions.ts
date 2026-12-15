@@ -8,8 +8,8 @@ import {
 } from "../../shared/image-studio/references";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { InventoryKey } from "../../shared/providers/inventory";
+import { poyoImageAdapter } from "../services/queue/contracts/adapters";
 
-export const poyoImageAdapter = "poyo-image-v1";
 export type FileOperation = {
 	provider: ProviderId;
 	model: string;
