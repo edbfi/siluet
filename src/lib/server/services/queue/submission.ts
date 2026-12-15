@@ -7,6 +7,7 @@ import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
 import type { ImageQueueRow, ReadQueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import type { ProviderId } from "../../../shared/providers/connections";
 import {
@@ -341,7 +342,10 @@ export async function createSubmissionQueue(
 					key: saved.key,
 					listedAt: access?.checkedAt ?? undefined,
 					storage: prompts && (await readPromptStorageIn(tx)),
-					quoteExpiry: reviewed.original && reviewPriceExpiry(reviewed.quote),
+					quoteExpiry:
+						reviewed.original || nanoStandardOperation(row.key)
+							? reviewPriceExpiry(reviewed.quote)
+							: undefined,
 				};
 			})
 			// The save is queued before the claim leaves admission, so shutdown drains it.

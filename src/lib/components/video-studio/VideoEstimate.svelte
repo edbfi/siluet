@@ -44,7 +44,7 @@ let { quote, showApproximateCredits }: { quote: PriceEstimate; showApproximateCr
 			<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
 		</p>
 	{/if}
-	{#if quote.advertisedUnitRate}
+	{#if quote.advertisedUnitRate?.unit === "million-total-tokens"}
 		{@const rate = quote.advertisedUnitRate}
 		<p>
 			Public rate · ${rate.usd} per million total tokens

@@ -5,12 +5,14 @@ import {
 } from "../image-studio/seedream-options";
 import { customSizeError } from "../media-catalog/custom-size";
 import { miniSeedLimits, miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
+import { nanoStandardModel } from "../media-catalog/toapis-nano";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
 import {
 	findToapisRate,
 	type ToapisPricingFeed,
+	type ToapisRate,
 	toapisConversionUrl,
 	toapisRateExpiryMs,
 	toapisRateSource,
@@ -131,7 +133,7 @@ function seedanceVideoInput(input: PriceInput): boolean | undefined {
 	}
 }
 
-/** One ToAPIs per-request image request, as its rate is looked up. */
+/** The ToAPIs image parameters that select a rate. */
 export type ToapisImageRequest = Readonly<{
 	model: string;
 	/** The parameters the model's guide bills by, as the request sends them: `{ resolution: "2K" }`. */
@@ -151,7 +153,7 @@ type Unknown = Extract<PriceEstimate, { status: "unknown" }>["reason"];
 // Nano Banana 3 Standard's Billing section lists mainland China and global rate lookups:
 // https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation#billing
 const regionalModels = new Set([
-	"gemini-nano-banana-3",
+	nanoStandardModel,
 	"kling-image-4.0",
 	"qwen-image-3.0",
 	"qwen-image-3.0-pro",
@@ -168,7 +170,7 @@ export function toapisPriceScope(model: string): string[] {
 }
 
 /**
- * The estimate for one per-request image request: the model's rate at the request's tier, plus
+ * The estimate for a ToAPIs image request: the model's rate at the request's tier, plus
  * the stated charge for each reference beyond those the rate covers. A reference the guide does
  * not price, a tier it does not list, grounding and an expired page leave the total unknown.
  */
@@ -192,13 +194,29 @@ export function estimateToapisImage(
 	if (!feed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(feed.observedAt)) return unknown("invalid-clock");
 	const terms = Object.hasOwn(feed.models, model) ? feed.models[model].references : undefined;
-	const rate = terms && findToapisRate(feed, model, tier);
+	// Standard's v1 request container holds a unit reservation. Even a legacy
+	// resolution-only tier cannot establish how many images will be billed.
+	const delivered = model === nanoStandardModel;
+	if (
+		delivered &&
+		(terms?.covered !== 14 ||
+			terms.usdEach !== undefined ||
+			feed.models[model].source !== model ||
+			Object.keys(tier).length !== 1 ||
+			!/^[124]K$/.test(tier.resolution))
+	)
+		return unknown("rate-unavailable");
+	const rate =
+		terms &&
+		(findToapisRate(feed, model, tier) ??
+			(delivered ? findToapisRate(feed, model, { ...tier, basis: "delivered" }) : undefined));
 	// References the rate covers add nothing; any further one needs a stated charge.
 	const charged = Math.max(0, references - (terms?.covered ?? 0));
 	if (!terms || !rate || (charged > 0 && terms.usdEach === undefined))
 		return unknown("rate-unavailable");
 	const expiry = toapisRateExpiryMs(feed, model);
 	if (nowMs >= expiry) return unknown("expired-feed");
+	if (delivered) return advertisedRate(feed, rate, "delivered-image", expiry, maxAttempts);
 	const perCredit = BigInt(feed.creditsPerUsd);
 	const each = terms.usdEach && charged ? creditUnits(terms.usdEach) : 0n;
 	const usd = creditUnits(rate.usd) + BigInt(charged) * each;
@@ -330,15 +348,25 @@ export function estimateToapis(
 		return unknown("rate-unavailable");
 	const expiry = toapisRateExpiryMs(feed, model);
 	if (nowMs >= expiry) return unknown("expired-feed");
+	return advertisedRate(feed, rate, "million-total-tokens", expiry, maxAttempts);
+}
+
+function advertisedRate(
+	feed: ToapisPricingFeed,
+	rate: ToapisRate,
+	unit: "delivered-image" | "million-total-tokens",
+	expiry: number,
+	maxAttempts: number,
+): PriceEstimate {
 	return {
 		status: "unknown",
-		reason: "token-usage-unknown",
+		reason: unit === "delivered-image" ? "delivery-count-unknown" : "token-usage-unknown",
 		maxAttempts,
 		advertisedUnitRate: {
-			unit: "million-total-tokens",
+			unit,
 			usd: rate.usd,
 			approximateCredits: rate.approximateCredits,
-			...provenance(feed, model, expiry),
+			...provenance(feed, rate.model, expiry),
 		},
 	};
 }

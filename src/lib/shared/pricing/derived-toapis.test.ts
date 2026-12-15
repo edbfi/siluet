@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import bundledFeed from "../../../../pricing/v1/toapis.json";
 import { priorOfficialText } from "../../../../tests/fixtures/toapis-nano-official";
+import { standard, standardPricing } from "../../../../tests/fixtures/toapis-standard-pricing";
 import { createDerivedDraft, validateDerivedDraft } from "../image-studio/derived";
 import { buildDerivedFor, derivedPricedInput } from "../image-studio/derived-request";
+import { reviewPriceExpiry } from "../image-studio/review-price";
 import { queueRowFor } from "../media-catalog/image-queue";
 import { estimateDerivedPrice } from "./derived-estimate";
-import { decodeToapisPricingFeed, toapisRateExpiryMs } from "./toapis-feed";
+import { decodeToapisPricingFeed, findToapisRate, toapisRateExpiryMs } from "./toapis-feed";
 
 const feed = decodeToapisPricingFeed(bundledFeed);
 if (!feed) throw new Error("The bundled ToAPIs feed does not decode.");
@@ -93,31 +95,48 @@ test("a ToAPIs quote prices one image: n above 1 or a sequential set is unknown,
 	).toMatchObject({ status: "unknown", reason: "count-unpriced" });
 });
 
-test.each([
-	["1K", "0.02", "4"],
-	["2K", "0.025", "5"],
-	["4K", "0.04", "8"],
-])(
-	"Nano Banana 3 Standard quotes %s for text and edits with one to fourteen references",
-	(resolution, usd, credits) => {
-		const model = "gemini-nano-banana-3";
-		const expires = toapisRateExpiryMs(feed, model);
-		for (let references = 0; references <= 14; references++) {
-			const { row, input } = imageRequest(model, { "metadata.resolution": resolution }, references);
-			expect(input.metadata).toEqual({ resolution });
-			expect(input.image_urls ?? []).toHaveLength(references);
-			const estimate = estimateDerivedPrice({ toapis: feed }, row, input, expires - 1);
-			expect(estimate).toMatchObject({
-				status: "known",
-				perRequest: credits,
-				usd: { perRequest: usd },
-				source: { url: `https://toapis.com/model-guide/${model}`, region: "global-site" },
-			});
-			expect(estimate).not.toHaveProperty("referenceImages");
-			expect(estimateDerivedPrice({ toapis: feed }, row, input, expires)).toMatchObject({
-				status: "unknown",
-				reason: "expired-feed",
-			});
+test.each([undefined, "delivered"])(
+	"Standard basis %s quotes only the delivered unit for text and 1–14 references",
+	(basis) => {
+		const toapis = standardPricing(basis);
+		const expires = toapisRateExpiryMs(toapis, standard);
+		for (const [resolution, usd, approximateCredits] of [
+			["1K", "0.02", "4"],
+			["2K", "0.025", "5"],
+			["4K", "0.04", "8"],
+		]) {
+			// A resolution-only reader cannot mistake the new rate for a request total.
+			expect(!!findToapisRate(toapis, standard, { resolution })).toBe(!basis);
+			for (let references = 0; references <= 14; references++) {
+				const { row, input } = imageRequest(
+					standard,
+					{ "metadata.resolution": resolution },
+					references,
+				);
+				expect(input.metadata).toEqual({ resolution });
+				expect(input.image_urls ?? []).toHaveLength(references);
+				const quote = estimateDerivedPrice({ toapis }, row, input, expires - 1);
+				expect(quote).toMatchObject({
+					status: "unknown",
+					reason: "delivery-count-unknown",
+					maxAttempts: 1,
+					advertisedUnitRate: {
+						unit: "delivered-image",
+						usd,
+						approximateCredits,
+						sourceDate: toapis.observedAt,
+						source: { url: `https://toapis.com/model-guide/${standard}`, region: "global-site" },
+					},
+				});
+				expect(reviewPriceExpiry(quote)).toBe(expires);
+				for (const total of ["perRequest", "batch", "usd", "referenceImages"])
+					expect(quote).not.toHaveProperty(total);
+				expect(estimateDerivedPrice({ toapis }, row, input, expires)).toEqual({
+					status: "unknown",
+					reason: "expired-feed",
+					maxAttempts: 1,
+				});
+			}
 		}
 	},
 );
@@ -152,25 +171,35 @@ test("Standard's ordinary rate requires one supported output and compatible refe
 	const { row, input } = imageRequest(model, { "metadata.resolution": "2K" });
 	for (const change of [
 		{ n: 2 },
+		{ n: "1" },
+		{ n: undefined },
 		{ metadata: { resolution: "8K" } },
 		{ metadata: { resolution: "3K" } },
 	]) {
-		expect(estimateDerivedPrice({ toapis: feed }, row, { ...input, ...change }, now).status).toBe(
-			"unknown",
-		);
+		const quote = estimateDerivedPrice({ toapis: feed }, row, { ...input, ...change }, now);
+		expect(quote.status).toBe("unknown");
+		expect(quote).not.toHaveProperty("advertisedUnitRate");
 	}
 	expect(estimateDerivedPrice({}, row, input, now)).toMatchObject({
 		status: "unknown",
 		reason: "missing-feed",
 	});
-	const incompatible = {
+	const incompatible = (change: Partial<(typeof feed.models)[string]>) => ({
 		...feed,
-		models: { ...feed.models, [model]: { ...feed.models[model], references: { covered: 1 } } },
-	};
-	expect(estimateDerivedPrice({ toapis: incompatible }, row, input, now)).toMatchObject({
-		status: "unknown",
-		reason: "rate-unavailable",
+		models: { ...feed.models, [model]: { ...feed.models[model], ...change } },
 	});
+	for (const toapis of [
+		incompatible({ references: { covered: 1 } }),
+		incompatible({ references: { covered: 14, usdEach: "0.001" } }),
+		incompatible({ source: "gemini-nano-banana-3-official" }),
+		standardPricing("reserved"),
+	]) {
+		expect(estimateDerivedPrice({ toapis }, row, input, now)).toEqual({
+			status: "unknown",
+			reason: "rate-unavailable",
+			maxAttempts: 1,
+		});
+	}
 });
 
 test.each([

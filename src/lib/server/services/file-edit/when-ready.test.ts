@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import type { RequestEvent } from "@sveltejs/kit";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { standard, standardPricing } from "../../../../../tests/fixtures/toapis-standard-pricing";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
@@ -579,6 +580,93 @@ test.each(["shipped", "derived"])(
 		expect(api.uploads).toEqual([]);
 	},
 );
+
+test("Standard keeps upload consent separate and binds the delivery rate through Queue when ready", async () => {
+	await using api = await open("drafts");
+	const key = {
+		provider: "toapis",
+		model: standard,
+		operation: "reference-image-edit",
+		route: "POST /v1/images/generations",
+	} as const;
+	const row = queueRowFor(key);
+	if (!row) throw new Error("Missing Standard fixture.");
+	await api.store.save("toapis", "fixture", api.now(), true, 1, false, [standard]);
+	const batch = { composer: crypto.randomUUID(), revision: 1, attachments: [crypto.randomUUID()] };
+	const slot = pending();
+	const draft = createDerivedDraft(row, "Meadow");
+	const request = (ref: unknown) => ({
+		...body(),
+		batch,
+		operationKey: key,
+		draft: { ...draft, references: [ref] },
+	});
+	const legacy = {
+		...standardPricing(),
+		observedAt: new Date(api.now()).toISOString().replace(/\.\d{3}Z$/, "Z"),
+	};
+	api.feeds.toapis = legacy;
+	const pendingReview = () => api.post({ ...request(slot), ratioChosen: true });
+	const approved = await pendingReview();
+	expect(approved).toMatchObject({
+		provisional: true,
+		unresolved: [],
+		requiresConsent: true,
+		acceptUnknown: false,
+		quote: { status: "unknown", advertisedUnitRate: { unit: "delivered-image", usd: "0.04" } },
+		batch: { terms: { requiresUploadConsent: true } },
+	});
+	expect(approved.wording.priceConsent).toContain("charges for multiple images");
+	api.feeds.toapis = undefined;
+	const gap = await pendingReview();
+	expect(gap).toMatchObject({
+		requiresConsent: true,
+		acceptUnknown: false,
+		quote: { status: "unknown", reason: "missing-feed" },
+	});
+	expect(gap.wording).toEqual(approved.wording);
+	const ready = request(await api.stage(slot, 1));
+	const final = await api.post(ready);
+	const click = {
+		...ready,
+		token: final.token,
+		whenReady: gap.token,
+		acceptUnknown: true,
+		batch: { ...batch, terms: final.batch.terms, acceptUploadCost: true },
+	};
+	expect(await api.post({ ...click, whenReady: approved.token }, "submit")).toMatchObject({
+		status: 409,
+		error: "changed",
+		categories: ["price"],
+	});
+	expect(await api.post({ ...click, acceptUnknown: false }, "submit")).toMatchObject({
+		status: 400,
+	});
+	expect(
+		await api.post({ ...click, batch: { ...click.batch, acceptUploadCost: false } }, "submit"),
+	).toMatchObject({ status: 409 });
+	expect(api.uploads).toEqual([]);
+	expect(api.edits).toEqual([]);
+	const claim = await api.post(click, "submit");
+	expect(claim).toHaveProperty("jobId");
+	for (let i = 0; i < 100 && !api.edits.length; i++) await Bun.sleep(5);
+	await api.restart();
+	api.feeds.toapis = legacy;
+	expect(await api.post(click, "submit")).toEqual(claim);
+	expect(api.uploads).toEqual([[1]]);
+	expect(api.edits).toEqual([
+		{
+			model: standard,
+			prompt: "Meadow",
+			size: "auto",
+			background: "auto",
+			metadata: { resolution: "4K" },
+			n: 1,
+			disable_nsfw: false,
+			image_urls: ["https://storage.example.org/1"],
+		},
+	]);
+});
 
 test("ToAPIs auto framing defers, a fixed ratio queues only with upload cost consent", async () => {
 	await using api = await open("drafts");

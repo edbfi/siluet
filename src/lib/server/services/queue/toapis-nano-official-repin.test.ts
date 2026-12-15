@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
 import {
 	toapisContractRow,
 	toapisQueueRows,
 	toapisSchemas,
 } from "../../../../../scripts/media-catalog/toapis-derive";
-import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
@@ -15,21 +13,16 @@ import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
 import { geminiNanoBanana3OfficialPage as page } from "../../../shared/media-catalog/toapis/gemini-nano-banana-3-official";
 import { imageJobStore } from "../../db/image-job-store";
-import { recordSnapshot } from "../../db/inventory-store";
-import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
-import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { fileDispatcher } from "../file-edit/dispatch";
 import { createFileQueue } from "../file-edit/queue";
 import { parseFileRequest } from "../file-edit/request";
 import { orderedBody } from "../file-edit/request.fixture";
 import { openTestStages } from "../file-edit/stages.fixture";
-import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
-import { createJobTracking } from "../jobs/tracking";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { derivedImageContract, parseDerivedRequest } from "./derived";
-import { createSubmissionQueue, type DerivedQueueOptions } from "./submission";
+import { nanoHarness } from "./toapis-nano.fixture";
 
 const model = "gemini-nano-banana-3-official";
 const prompt = "A green paper kite with a translucent tail";
@@ -74,132 +67,6 @@ const december12 = () =>
 		"487ef6c5bc96ff1efb4524f471f5efd9ccf310da9a5bae8261d6c9a0352086d6",
 	);
 
-async function harness(model = page.models[0], rejection?: string) {
-	const directory = await createOwnerDirectory();
-	let db = await openRuntimeInstallation(directory);
-	let now = Date.parse("2026-12-12T12:00:00Z");
-	const posts: unknown[] = [];
-	const downloads: string[] = [];
-	const clock = () => now;
-	const loadFeeds = async () => ({});
-	const scope = { owner: "creator", session: "owner-session", draft: crypto.randomUUID() };
-	await claimOwner(db, scope.owner, scope.session, now);
-	await providerStore(db).save("toapis", "offline-official-nano-key", now, false, 0);
-	await db.use((conn) =>
-		recordSnapshot(conn, {
-			origin: "https://api.toapis.com",
-			scope: "image",
-			revision: 1,
-			generation: 1,
-			checkedAt: now,
-			result: { outcome: "succeeded", models: [model] },
-		}),
-	);
-	let count = 1;
-	async function open() {
-		const store = providerStore(db);
-		const jobs = createJobTracking(db, store, {
-			now: clock,
-			random: () => 0,
-			scheduleRead: () => () => {},
-			onDelivery: (id, delivery) => saves.deliver(id, delivery),
-			fetch: async (url, init) => {
-				if (init.method === "POST") {
-					posts.push(JSON.parse(String(init.body)));
-					if (rejection)
-						return Response.json(
-							{ error: { code: "invalid_request", message: rejection } },
-							{ status: 400 },
-						);
-					return Response.json({
-						id: `tsk_img_kite_${posts.length}`,
-						model,
-						object: "generation.task",
-						status: "queued",
-					});
-				}
-				const id = String(url).split("/").at(-1);
-				expect(url).toBe(`https://api.toapis.com/v1/images/generations/${id}`);
-				return Response.json({
-					id,
-					model,
-					object: "generation.task",
-					status: "completed",
-					progress: 100,
-					expires_at: Math.floor(now / 1000) + 86400,
-					billing: { status: "settled", credits: "6", cost_usd: "0.03" },
-					result: {
-						type: "image",
-						data: Array.from({ length: count }, (_, i) => ({
-							url: `https://cdn.example.net/kite-${i}.png`,
-						})),
-					},
-				});
-			},
-		});
-		const saves = createAutoSave(db, {
-			readForSave: jobs.readForSave,
-			readability: store.jobReadability,
-			now: clock,
-			transferImage: async (url) => {
-				downloads.push(String(url));
-				return Buffer.from(referencePng);
-			},
-		});
-		await createGallery(db).recover();
-		await jobs.resume();
-		saves.start();
-		return {
-			jobs,
-			saves,
-			async close() {
-				jobs.close();
-				await saves.close();
-				await db.close();
-			},
-		};
-	}
-	let runtime = await open();
-	return {
-		get db() {
-			return db;
-		},
-		clock,
-		loadFeeds,
-		scope,
-		posts,
-		downloads,
-		summaries: () => runtime.jobs.list(),
-		queue: (options?: DerivedQueueOptions) =>
-			createSubmissionQueue(
-				db,
-				providerStore(db).credential,
-				runtime.jobs,
-				loadFeeds,
-				clock,
-				undefined,
-				undefined,
-				options,
-			),
-		async restart() {
-			await runtime.close();
-			db = await openRuntimeInstallation(directory);
-			runtime = await open();
-		},
-		async finish(id: string, images = 1) {
-			count = images;
-			now += 10_000;
-			await runtime.jobs.refresh(id);
-			await runtime.saves.idle();
-			return (await runtime.jobs.list()).find((job) => job.id === id);
-		},
-		async close() {
-			await runtime.close();
-			await rm(directory, { recursive: true, force: true });
-		},
-	};
-}
-
 test.each(["gemini-nano-banana-2.1-official", model])(
 	"%s binds the system instruction before Queue and keeps provider echoes private",
 	async (id) => {
@@ -207,7 +74,7 @@ test.each(["gemini-nano-banana-2.1-official", model])(
 		const echo = "nano-private-rejection";
 		const instruction = `  Use ${marker}\nfrom https://example.net/lighting.  `;
 		const wire = "metadata.systemInstruction";
-		const h = await harness(id, `${echo}: ${instruction}`);
+		const h = await nanoHarness(id, `${echo}: ${instruction}`);
 		const sentinel = sentinelPrompts(h.db);
 		try {
 			const previous = id === model ? december12() : undefined;
@@ -284,7 +151,7 @@ test.each(["gemini-nano-banana-2.1-official", model])(
 test.each(["text-to-image", "reference-image-edit"] as const)(
 	"Official %s: unused Reviews expire and prior claims still track and save after restart",
 	async (operation) => {
-		const h = await harness();
+		const h = await nanoHarness(model);
 		try {
 			const { row, options } = prior(operation);
 			const edit = operation === "reference-image-edit";
@@ -402,7 +269,7 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 );
 
 test("Official local edits: the hold prevents a new upload and replays a claimed file job after restart", async () => {
-	const h = await harness();
+	const h = await nanoHarness(model);
 	const { row, options } = prior("reference-image-edit");
 	const { scope, clock: now, loadFeeds } = h;
 	let stages = await openTestStages(h.db, { now });

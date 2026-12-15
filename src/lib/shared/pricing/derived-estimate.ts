@@ -19,6 +19,7 @@ import {
 	sameQueueKey,
 } from "../media-catalog/queue-row";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
+import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { type FrameRole, readFrames } from "../video-studio/keyframes";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
@@ -239,22 +240,20 @@ function toapisQuote(
 	const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
 	const references = input.image_urls;
 	const referenceCount = Array.isArray(references) ? references.length : 0;
-	if (model === "gemini-nano-banana-3") {
+	if (model === nanoStandardModel) {
 		const { resolution } = metadata;
 		const supported = row.fields.find(({ wire }) => wire === "metadata.resolution")?.values;
 		if (
+			!nanoStandardOperation(row.key) ||
+			input.n !== 1 ||
 			Object.hasOwn(input, "task") ||
 			(references !== undefined && !Array.isArray(references)) ||
 			(metadata.grounding !== undefined && metadata.grounding !== "none") ||
 			typeof resolution !== "string" ||
 			!supported?.includes(resolution) ||
-			(operation !== "text-to-image" && operation !== "reference-image-edit") ||
 			(operation === "text-to-image" ? referenceCount !== 0 : referenceCount === 0)
 		)
 			return unknown("unsupported-input");
-		const terms = feed?.models[model]?.references;
-		if (feed && (terms?.covered !== 14 || terms.usdEach !== undefined))
-			return unknown("rate-unavailable");
 		return estimateToapisImage(
 			feed,
 			{ model, tier: { resolution }, references: referenceCount },

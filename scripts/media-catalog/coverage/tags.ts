@@ -6,6 +6,7 @@ import {
 	unqualifiedClass,
 } from "../../../src/lib/shared/media-catalog/eligibility";
 import type { QueueOperation } from "../../../src/lib/shared/media-catalog/queue-row";
+import { nanoStandardOperation } from "../../../src/lib/shared/media-catalog/toapis-nano";
 import { frameFields } from "../../../src/lib/shared/video-studio/frame-geometry";
 import { p3, sameKey } from "../assignment";
 import type { DerivedRow } from "../derive";
@@ -224,6 +225,15 @@ export function classifyTags(
 							reason: unqualifiedClass(name),
 						});
 		}
+		// An unexpected delivery is independent of selectable values such as 8K.
+		// Keep one D per operation until both Gallery gaps close.
+		if (nanoStandardOperation(key))
+			found.D = [
+				found.D,
+				"The Standard guide warns of multiple deliveries. Gallery cannot save them.",
+			]
+				.filter(Boolean)
+				.join(". ");
 		for (const kind of ["C", "D"] as const) {
 			const reason = found[kind];
 			if (reason) tag.push({ kind, family, key, reason });
