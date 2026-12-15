@@ -3,13 +3,13 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-14) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 749, of which Poyo.ai 373 (21 verified) and ToAPIs 376 (38 verified). Engine slices hold 497, Phase 3 193 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 749, of which Poyo.ai 373 (22 verified) and ToAPIs 376 (38 verified). Engine slices hold 497, Phase 3 193 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 59, contract-covered 273, pending 322, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3503 (Poyo.ai 2260, ToAPIs 1243); verified 254, contract-covered 1218, pending 1360, unsupported 0, unknown 671. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 60, contract-covered 272, pending 322, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3502 (Poyo.ai 2259, ToAPIs 1243); verified 254, contract-covered 1218, pending 1359, unsupported 0, unknown 671. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 632.** It counts operations, not options: Blocking operations (A) 353; untested classes (B) 4; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 145; operations that can queue with output Gallery cannot save yet (D) 130; items a guard catches (E) 0.
+**Tag-blocking count: 630.** It counts operations, not options: Blocking operations (A) 353; untested classes (B) 2; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 145; operations that can queue with output Gallery cannot save yet (D) 130; items a guard catches (E) 0.
 
-Untested classes: Poyo.ai video: reference audio, more than 10 references, frames beside references, elements. Local-file kinds: none.
+Untested classes: Poyo.ai video: frames beside references, elements. Local-file kinds: none.
 
 Listed gaps, which never block: image operations whose docs don't state their output count 36; facts an approved check could not settle, including reviewed pages with no status route 8; single values left out because no bound is documented 6.
 
@@ -34,7 +34,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G7 | Poyo.ai | `text-to-video` | 53 | 4 |
 | G8 | Poyo.ai | `first-frame-to-video` | 31 | 1 |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 25 | 1 |
-| G8b | Poyo.ai | `reference-to-video` | 24 | 2 |
+| G8b | Poyo.ai | `reference-to-video` | 24 | 3 |
 | G10a | ToAPIs | `text-to-image` | 44 | 5 |
 | G10b | ToAPIs | `reference-image-edit` | 44 | 3 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |

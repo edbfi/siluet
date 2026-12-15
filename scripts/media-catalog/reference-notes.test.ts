@@ -43,7 +43,7 @@ type Expected = [
 ];
 const flux = "flux-3.1/reference-to-video";
 const expected: Record<string, Expected> = {
-	happywan: [r2v, [1, 10], 50, "promised", ["Image{n}", 1]],
+	happywan: [r2v, [1, 50], 50, "promised", ["Image{n}", 1]],
 	"happywan-prime": [r2v, [1, 10], 50, "promised", ["Image{n}", 1]],
 	"veo3.1-fast-official": [r2v, [3, 3], 3, "caveat", null],
 	"veo3.1-quality-official": [r2v, [3, 3], 3, "caveat", null],

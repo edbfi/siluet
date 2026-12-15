@@ -5,6 +5,10 @@ import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhor
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import {
+	happyWanImageLimit,
+	isHappyWanReference,
+} from "../../../../shared/media-catalog/poyo-happywan";
+import {
 	type QueueKey,
 	sameQueueKey,
 	type VideoQueueOperation,
@@ -58,13 +62,11 @@ const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
 const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
+const audioDraftKeys = [...referenceDraftKeys, "referenceAudio"];
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
 const frameUrlCeiling = 8192;
 const frameLimit = 2;
-// The image references class bounds the wire at Siluet's reference cap (G8b); each row checks its
-// own maximum.
-const referenceLimit = referenceCap;
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
 const promptCeiling = 200_000;
 const maxOptions = 64;
@@ -111,14 +113,17 @@ export function parseDerivedVideoRequest(
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
 	const referenced = !guidance && (poyoReferences || imageLinks || referenceKind !== null);
-	const maxReferences =
-		referenceKind === "video"
+	const standard = plain(key) && isHappyWanReference(key);
+	const audio = standard && plain(draft) && Object.hasOwn(draft, "referenceAudio");
+	const maxReferences = standard
+		? happyWanImageLimit
+		: referenceKind === "video"
 			? miniVideoReferenceLimits.max
 			: referenceKind === "image" || imageLinks
 				? toapisImageLinks.max
 				: referenceKind === "image-audio"
 					? seedanceImageAudioSlots.length
-					: referenceLimit;
+					: referenceCap;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
@@ -136,6 +141,9 @@ export function parseDerivedVideoRequest(
 		key.model.includes("..") ||
 		resolveOperationKey(key) !== undefined ||
 		!plain(draft) ||
+		(audio &&
+			(typeof draft.referenceAudio !== "string" ||
+				draft.referenceAudio.length > frameUrlCeiling)) ||
 		(guidance &&
 			(typeof draft.referenceVideo !== "string" ||
 				draft.referenceVideo.length > frameUrlCeiling)) ||
@@ -146,7 +154,9 @@ export function parseDerivedVideoRequest(
 				: framed
 					? frameDraftKeys
 					: referenced
-						? referenceDraftKeys
+						? audio
+							? audioDraftKeys
+							: referenceDraftKeys
 						: draftKeys,
 		) ||
 		(referenced &&

@@ -35,7 +35,7 @@ const counted = (item: CoverageItem) =>
 const items = result.items.filter(counted);
 
 describe("G8b reference input items", () => {
-	test("11 reference count items remain, including image_urls on Omni Flash", () => {
+	test("10 reference count items remain, including image_urls on Omni Flash", () => {
 		const count = items.filter(
 			(item) =>
 				(item.option === "reference_image_urls" || item.option === "image_urls") &&
@@ -51,7 +51,8 @@ describe("G8b reference input items", () => {
 		// references in image_urls. Seedance 2.0's and 2.0 Mini's queue on Runway's and BytePlus' pages
 		// (2026-12-10) and offer their documented 9 whole, so theirs leave.
 		// Flux 3.1 offers all eight images and MAGI-2 all ten.
-		expect(count).toHaveLength(11);
+		// Standard qualifies 1–50 while Prime retains its tail.
+		expect(count).toHaveLength(10);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
@@ -154,7 +155,8 @@ describe("G8b reference input items", () => {
 		// key adds its three that day, then 57 once Seedance 2.0's and 2.0 Mini's count items leave as
 		// their keys queue. Omni 1.1’s seventh reference now adds one disputed item.
 		// Flux 3.1’s, MAGI-2’s and both Veo Official image counts leave. Audio and video remain pending.
-		expect(items).toHaveLength(53);
+		// HappyWan Standard clears the 11–50 image tail.
+		expect(items).toHaveLength(52);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

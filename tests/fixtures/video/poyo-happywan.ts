@@ -10,6 +10,11 @@ export const happyLinks = [
 	"http://media.example.org/image.jpg?q=secret-link#two",
 ];
 
+export const happyAudio = "https://sound.example.org/guide.wav?signature=secret-link#track";
+export const happyImages = Array.from({ length: 11 }, (_, i) =>
+	i < 2 ? happyLinks[i] : `https://images.example.com/${i}.png?sig=secret-link#frame`,
+);
+
 export function happyWanRequest(
 	model: (typeof poyoHappyWanModels)[number],
 	operation: (typeof happyWanOperations)[number],

@@ -215,7 +215,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Gemini 3.1 Flash Official text qualifies ToAPIs image numbers.
 	// Gemini Omni Flash qualifies ToAPIs video numbers.
 	// The Kling edit qualifies image elements.
-	expect(shipped).toHaveLength(59);
+	// Standard adds one verified Poyo.ai reference operation.
+	expect(shipped).toHaveLength(60);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1010,7 +1011,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 - // Wan 2.7 presets covered on text and edit.
 			12 - // Gemini Official sampling on six operations.
 			9 - // ToAPIs video numbers on seven operations.
-			6, // Three nested switches per Hailuo text operation.
+			6 - // Three nested switches per Hailuo text operation.
+			1, // HappyWan Standard now offers all 50 image positions.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1134,7 +1136,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // Two unknown FLUX.1 custom ranges replace three pending sizes.
 			12 - // Gemini Official sampling.
 			9 - // ToAPIs video numbers on seven operations.
-			6, // Three nested switches per Hailuo text operation.
+			6 - // Three nested switches per Hailuo text operation.
+			1, // HappyWan Standard now offers all 50 image positions.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2955,10 +2958,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1447,
+		pending: 1446,
 		envelope: 235,
 		withoutPath: 746,
-		total: 2428,
+		total: 2427,
 	});
 	// Of 749 keys, 332 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3067,8 +3070,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Gemini Omni Flash and Kling v3 verify the video number class (B −1).
 	// Hailuo qualifies video nested objects. Twelve other keys now count once each in C.
 	// B loses image elements. C gains the 16-position edit tail, the series and three O keys.
-	expect(result.tagBlocking).toBe(632);
-	expect(result.blocking).toEqual({ A: 353, B: 4, "B-local": 0, C: 145, D: 130, E: 0 });
+	// Standard qualifies reference audio and more than ten images together (B −2).
+	expect(result.tagBlocking).toBe(630);
+	expect(result.blocking).toEqual({ A: 353, B: 2, "B-local": 0, C: 145, D: 130, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3159,9 +3163,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 235,
-		pending: 1452,
+		pending: 1451,
 		withoutPath: 746,
-		total: 2433,
+		total: 2432,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3525,7 +3529,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			noToapis.tag
 				.filter(({ kind, class: name }) => kind === "B" && name === manyReferencesClass)
 				.map(({ family }) => family),
-		).toEqual(["Poyo.ai video", "ToAPIs image"]);
+		).toEqual(["ToAPIs image"]);
 		const noPoyo = coverage({ rows, qualified: noLarge("poyo") });
 		expect(noPoyo.items.filter(({ reason }) => reason === "G10b: more than 10 references")).toEqual(
 			[],
@@ -4086,15 +4090,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			ofKind(result, "B")
 				.map((item) => `${item.family}: ${item.class}`)
 				.sort(),
-		).toEqual(
-			[
-				"Poyo.ai video: elements",
-				"Poyo.ai video: frames beside references",
-				// Seedance 2.5's reference mode documents up to 30 images (2026-12-10).
-				"Poyo.ai video: more than 10 references",
-				"Poyo.ai video: reference audio",
-			].sort(),
-		);
+		).toEqual(["Poyo.ai video: elements", "Poyo.ai video: frames beside references"].sort());
 		// Without G6b's registration, more than 10 references is one B item for both edits.
 		const unregistered = coverage({
 			rows,
@@ -4104,7 +4100,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			ofKind(unregistered, "B")
 				.filter((item) => item.class === manyReferencesClass)
 				.map((item) => item.family),
-		).toEqual(["Poyo.ai image", "Poyo.ai video"]);
+		).toEqual(["Poyo.ai image"]);
 		expect(unregistered.tagBlocking).toBe(result.tagBlocking + 1);
 		// Registered, a row capped below its documented maximum leaves out values: C.
 		const capped = rows.map((row) =>
@@ -4544,11 +4540,9 @@ test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D
 	).toMatchObject({ values: "-1, 0", question: 11 });
 	const tag = result.tag.filter(({ key }) => key && isKey(key));
 	expect(tag.map(({ kind }) => kind).sort()).toEqual(["C", "D"]);
-	// Mini qualifies public reference audio and local WAV. Poyo.ai still needs separate evidence.
 	const classes = result.tag.map((item) => `${item.kind} ${item.family}: ${item.class}`);
 	expect(classes).not.toContain("B ToAPIs video: reference audio");
 	expect(classes).not.toContain("B-local ToAPIs video: local audio (WAV)");
-	expect(classes).toContain("B Poyo.ai video: reference audio");
 	// The other multimodal keys still wait in Phase 3.
 	expect(
 		result.items.filter(
@@ -4582,7 +4576,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 59, contract-covered 273, pending 322, unsupported 20, unknown 75.",
+		"Keys: verified 60, contract-covered 272, pending 322, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4640,7 +4634,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3503 (Poyo.ai 2260, ToAPIs 1243); verified 254, contract-covered 1218, pending 1360, unsupported 0, unknown 671.",
+		"3502 (Poyo.ai 2259, ToAPIs 1243); verified 254, contract-covered 1218, pending 1359, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4783,7 +4777,11 @@ test("Poyo.ai HappyWan holds six local slots and counts only edit's source-follo
 			references
 				.filter((item) => item.option === "reference_image_urls")
 				.map((item) => item.values),
-		).toEqual(["11–50"]);
+		).toEqual(model === "happywan" ? [] : ["11–50"]);
+		if (model === "happywan")
+			expect(references.find((item) => item.option === "reference_audio_urls")?.values).toBe(
+				"audio alone, 2–10 clips or combinations with video",
+			);
 		expect(references).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
@@ -4813,16 +4811,11 @@ test("Poyo.ai HappyWan holds six local slots and counts only edit's source-follo
 			"video-extension",
 			"last-frame-to-video",
 		]) {
-			// More than ten references remains a single family B. The operation has no new class.
+			// Both reference classes are qualified. The remaining omissions still block.
 			const tags = result.tag.filter(
 				({ key }) => key?.provider === "poyo" && key.model === model && key.operation === operation,
 			);
-			for (const tag of tags)
-				if (tag.kind === "B") expect(tag.class).toBe("more than 10 references");
-			const kinds = tags
-				.map((item) => item.kind)
-				.filter((kind) => kind !== "B")
-				.sort();
+			const kinds = tags.map((item) => item.kind).sort();
 			expect(kinds).toEqual(
 				["video-edit", "video-extension", "last-frame-to-video"].includes(operation)
 					? ["A"]

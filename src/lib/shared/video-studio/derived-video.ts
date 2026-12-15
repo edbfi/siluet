@@ -16,6 +16,7 @@ import {
 } from "../media-catalog/largest-output";
 import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
+import { isHappyWanReference } from "../media-catalog/poyo-happywan";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/queue-row";
 import {
 	type QueueField,
@@ -61,6 +62,7 @@ export type DerivedVideoDraft = {
 	/** A reference row's public media URLs, in the order sent (G8b, G11c). */
 	references?: string[];
 	referenceVideo?: string;
+	referenceAudio?: string;
 };
 
 type Errors = Partial<Record<string, string>>;
@@ -163,12 +165,16 @@ export function validateDerivedVideoDraft(
 		Object.hasOwn(value, "referenceVideo") &&
 		!!row.references &&
 		wanGuidance(row.key);
+	const audio =
+		plain(value) && Object.hasOwn(value, "referenceAudio") && isHappyWanReference(row.key);
 	const keys = guidance
 		? videoDraftKeys
 		: row.frames
 			? frameDraftKeys
 			: row.references
-				? referenceDraftKeys
+				? audio
+					? [...referenceDraftKeys, "referenceAudio"]
+					: referenceDraftKeys
 				: draftKeys;
 	if (
 		!plain(value) ||
@@ -263,6 +269,7 @@ export function validateDerivedVideoDraft(
 	// row offers its own documented maximum, so H3 Max refuses a tenth.
 	let references: string[] | undefined;
 	let referenceVideo: string | undefined;
+	let referenceAudio: string | undefined;
 	if (guidance) {
 		if (typeof value.referenceVideo === "string") referenceVideo = value.referenceVideo.trim();
 		if (!referenceVideo || !parseReferenceUrl(referenceVideo))
@@ -275,6 +282,19 @@ export function validateDerivedVideoDraft(
 			return { ok: false, errors: { draft: "Enter this operation's references again." } };
 		references = given.map((entry: string) => entry.trim());
 		const { min, max } = row.references;
+		if (audio) {
+			if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
+			if (!referenceAudio || !parseReferenceUrl(referenceAudio))
+				errors.referenceAudio = "Enter a public HTTP or HTTPS audio URL without credentials.";
+			else if (references.includes(referenceAudio))
+				errors.referenceAudio = "Use a different link for audio and images.";
+		}
+		if (isHappyWanReference(row.key)) {
+			const tooLong = "Shorten each link to 8,192 characters or fewer.";
+			if (given.some((link) => link.length > 8192)) errors.references = tooLong;
+			if (typeof value.referenceAudio === "string" && value.referenceAudio.length > 8192)
+				errors.referenceAudio = tooLong;
+		}
 		if (references.length < min || references.length > max)
 			errors.references =
 				kind === "video"
@@ -310,6 +330,7 @@ export function validateDerivedVideoDraft(
 			...(frames && { frames }),
 			...(references && { references }),
 			...(referenceVideo && { referenceVideo }),
+			...(referenceAudio && { referenceAudio }),
 		},
 	};
 }
@@ -336,6 +357,8 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 			...(draft.referenceVideo !== undefined
 				? { reference_video_urls: [draft.referenceVideo] }
 				: row.references && { [row.references.wire]: draft.references ?? [] }),
+			...(isHappyWanReference(row.key) &&
+				draft.referenceAudio && { reference_audio_urls: [draft.referenceAudio] }),
 			...(row.fixed as Record<string, Value> | undefined),
 			// A closed-absent row omits the field after its acknowledgement (spec, D4).
 			...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),

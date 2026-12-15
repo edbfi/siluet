@@ -2,12 +2,14 @@ import {
 	happyWanCatalogDigest,
 	happyWanMaker,
 	happyWanManual,
+	happyWanReferencesMatch,
 	happyWanStatus,
 	happyWanStatusCurrent,
 } from "../../../../src/lib/server/providers/poyo/catalog/video/happywan";
 import { canonicalJson } from "../../../../src/lib/shared/media-catalog/canonical";
 import {
 	happyWanInputs,
+	isHappyWanReference,
 	poyoHappyWanModels,
 } from "../../../../src/lib/shared/media-catalog/poyo-happywan";
 import type { DerivedRow } from "../../derived-row";
@@ -43,16 +45,17 @@ export function happyWanSchemaProblem({ model, api, apiSchema, evidence, sources
 const qualifiedEvidence = "f089a9a861b52ba138ab568c6cf639c33603ebe3efa6237beeb4dfcd119af534";
 
 export function happyWanRowReady(row: DerivedRow, operation: string) {
-	const refs = row.references;
+	const standard = isHappyWanReference({
+		provider: "poyo",
+		model: row.model,
+		route: row.route,
+		operation,
+	});
 	if (
 		operation === "reference-to-video" &&
-		(refs?.wire !== "reference_image_urls" ||
-			refs.min !== 1 ||
-			refs.max !== 10 ||
-			refs.documentedMax !== 50 ||
-			!("promised" in refs.order) ||
-			refs.hint?.template !== "Image{n}" ||
-			refs.hint.first !== 1)
+		(!happyWanReferencesMatch(row.references, standard) ||
+			!row.inputs.includes("reference_image_urls") ||
+			(standard && !row.inputs.includes("reference_audio_urls")))
 	)
 		return false;
 	return (

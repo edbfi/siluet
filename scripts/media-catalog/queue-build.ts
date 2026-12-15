@@ -51,6 +51,7 @@ import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	customSizeClass,
+	manyReferencesClass,
 	optionClass,
 	qualifiedClasses,
 	unqualifiedClass,
@@ -65,7 +66,10 @@ import {
 	type VerifiedTiers,
 	verifiedCell,
 } from "../../src/lib/shared/media-catalog/largest-output";
-import { isPoyoHappyWan } from "../../src/lib/shared/media-catalog/poyo-happywan";
+import {
+	isHappyWanReference,
+	isPoyoHappyWan,
+} from "../../src/lib/shared/media-catalog/poyo-happywan";
 import type {
 	QueueCombination,
 	QueueField,
@@ -564,6 +568,10 @@ export function referenceRefusal(
 	if (operation !== "reference-to-video") return null;
 	if (!row.references) return "reference role not quoted";
 	if (!classes.includes(imageReferencesClass)) return unqualifiedClass(imageReferencesClass);
+	if (isHappyWanReference({ provider: "poyo", route: row.route, model: row.model, operation })) {
+		for (const name of [manyReferencesClass, "reference audio"])
+			if (!classes.includes(name)) return unqualifiedClass(name);
+	}
 	if (!videoCells(row, operation, records).offered.length) return "no offered cell";
 	return null;
 }

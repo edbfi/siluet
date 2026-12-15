@@ -93,7 +93,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	if (
 		isPoyoHappyWan(live.key) &&
 		(row.contract !== videoQueueRowFor(live.key)?.contract ||
-			!happyWanGenerationMatches(row, schemas, body.input))
+			!happyWanGenerationMatches(row, schemas, body.input, validated.draft))
 	)
 		return null;
 	// G7's reading of `x-server-validation` clears text-to-video on the rows it names.

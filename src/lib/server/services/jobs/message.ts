@@ -80,6 +80,8 @@ const rejections: Record<Exclude<Rejection, "media-input">, string> = {
 };
 
 const mediaRejections: Record<MediaKind, string> = {
+	"happywan-audio":
+		"Poyo.ai could not use a reference image or the audio clip and created no task. Check the public links and file limits shown in Review.",
 	"wan-video":
 		"Poyo.ai could not use the reference video and created no task. Check that the link is public and points to an MP4 or MOV clip lasting 1–15 seconds at 16 fps or more.",
 	frame:
@@ -108,6 +110,7 @@ const unreadableMedia: Record<MediaKind, string | null> = {
 	source: "The provider could not read the source clip.",
 	reference: "The provider could not read one or more reference images.",
 	"mini-image": null,
+	"happywan-audio": "The provider could not read a reference image or the audio clip.",
 	"wan-video": null,
 	"mini-video": null,
 	"mini-image-audio": null,

@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto";
+import { referenceCap } from "../../../../../shared/image-studio/references";
 import { canonicalJson } from "../../../../../shared/media-catalog/canonical";
-import { happyWanInputs } from "../../../../../shared/media-catalog/poyo-happywan";
+import {
+	happyWanImageLimit,
+	happyWanInputs,
+	isHappyWanReference,
+} from "../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../shared/media-catalog/queue-row";
 import type { RowSchemas } from "../../../../../shared/media-catalog/schema";
+import type { DerivedVideoDraft } from "../../../../../shared/video-studio/derived-video";
 import { poyoLayerEvidence } from "../../layer-evidence";
 
 export const happyWanStatus = {
@@ -30,15 +36,65 @@ export const happyWanMaker = {
 	guide: "https://www.alibabacloud.com/help/en/model-studio/happywan-guide",
 };
 
+// Check the role binding during derivation and again before a new claim.
+export function happyWanReferencesMatch(refs: VideoQueueRow["references"], standard: boolean) {
+	return (
+		refs?.wire === "reference_image_urls" &&
+		refs.min === 1 &&
+		refs.max === (standard ? happyWanImageLimit : referenceCap) &&
+		refs.documentedMax === happyWanImageLimit &&
+		"promised" in refs.order &&
+		refs.order.promised === true &&
+		refs.hint?.template === "Image{n}" &&
+		refs.hint.first === 1 &&
+		!refs.file &&
+		!refs.media
+	);
+}
+
+// Both schemas also allow video, audio alone and multiple clips. Match the
+// serialized roles and their order to the narrower, validated draft.
+function mediaMatches(
+	row: VideoQueueRow,
+	input: Readonly<Record<string, unknown>>,
+	draft: DerivedVideoDraft,
+) {
+	const images = input.reference_image_urls;
+	const audio = input.reference_audio_urls;
+	if ("reference_video_urls" in input || "last_frame_url" in input) return false;
+	if (!row.references) return images === undefined && audio === undefined;
+	const standard = isHappyWanReference(row.key);
+
+	return (
+		!row.frames &&
+		!("image_urls" in input) &&
+		happyWanReferencesMatch(row.references, standard) &&
+		Array.isArray(images) &&
+		images.length >= 1 &&
+		images.length <= row.references.max &&
+		images.length === draft.references?.length &&
+		images.every((url, i) => url === draft.references?.[i]) &&
+		(draft.referenceAudio === undefined
+			? audio === undefined
+			: standard &&
+				Array.isArray(audio) &&
+				audio.length === 1 &&
+				audio[0] === draft.referenceAudio &&
+				!images.includes(audio[0]))
+	);
+}
+
 // Check both complete input schemas, including duration's two branches and default.
 // The rule attached to each hash admits only 2–45 s for these generation keys.
 export function happyWanGenerationMatches(
 	row: VideoQueueRow,
 	schemas: RowSchemas,
 	input: Readonly<Record<string, unknown>>,
+	draft: DerivedVideoDraft,
 ) {
 	return (
 		happyWanStatusCurrent() &&
+		mediaMatches(row, input, draft) &&
 		!row.localFrames &&
 		!!row.references === (row.key.operation === "reference-to-video") &&
 		row.d4.d4 === "closed-absent" &&

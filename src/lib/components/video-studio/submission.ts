@@ -35,6 +35,7 @@ type Derived = {
 	referenceFiles: readonly (File | null)[];
 	localVideo: boolean;
 	referenceVideo?: string;
+	referenceAudio?: string;
 };
 
 /** Queue reuses the copy signed at Review, even if a newer stage is now ready. */
@@ -67,6 +68,7 @@ export function videoBody(
 			referenceFiles,
 			localVideo,
 			referenceVideo,
+			referenceAudio,
 		} = selection;
 		return JSON.stringify({
 			...envelope,
@@ -84,6 +86,7 @@ export function videoBody(
 				...(referenceVideo !== undefined
 					? { referenceVideo }
 					: row.references && {
+							referenceAudio,
 							references: references.map((url, index) =>
 								localVideo || referenceFiles[index] ? stageSlot(index) : url,
 							),

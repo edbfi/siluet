@@ -1,7 +1,10 @@
 import { videoVerifiedOperations } from "../../../../../../shared/media-catalog/derived-verified";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
 import { grokStartKey } from "../../../../../../shared/media-catalog/grok-frame";
-import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
+import {
+	isHappyWanReference,
+	isPoyoHappyWan,
+} from "../../../../../../shared/media-catalog/poyo-happywan";
 import { sameQueueKey, type VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { poyoAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
 import {
@@ -37,6 +40,8 @@ function verifiedSentence(row: VideoQueueRow) {
 			key.operation === row.key.operation,
 	);
 	if (!verified || verified.classes.includes("reference video")) return null;
+	if (isHappyWanReference(row.key))
+		return `HappyWan Standard is verified with fixtures for up to 50 public image links and one optional audio link on Poyo.ai. ${schemaSentence}`;
 	// The frame and reference classes are the media themselves, not options.
 	const what = verified.classes.includes("image references")
 		? "image references from public links"
