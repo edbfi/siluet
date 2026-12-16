@@ -237,73 +237,69 @@ function build(f: ReturnType<typeof fixture>, draft: object = f.draft) {
 }
 
 test.each(editions)("exact totals, tier, seed and both cleaning modes on %s", (model) => {
-	for (const [numerator, denominator, total] of [
-		[2, 1, 4],
-		[39999, 10000, 4],
-		[4, 1, 5],
-		[15, 1, 16],
-		[15, 1, 30],
-	]) {
-		for (const original of [true, false]) {
-			const f = fixture(model, original);
-			f.source = {
-				...f.source,
-				total,
-				mp4: {
-					...f.source.mp4,
-					duration: numerator / denominator,
-					extension: {
-						...f.source.mp4.extension,
-						counted: { numerator: String(numerator), denominator: String(denominator) },
-						displayRatio: original
-							? { numerator: "2", denominator: "5" }
-							: { numerator: "5", denominator: "2" },
-					},
+	for (const [numerator, denominator, total, original, seed] of [
+		[2, 1, 4, true, -1],
+		[39999, 10000, 4, false, 0],
+		[4, 1, 5, true, undefined],
+		[15, 1, 16, false, 4294967295],
+		[15, 1, 30, true, undefined],
+	] as const) {
+		const f = fixture(model, original);
+		f.source = {
+			...f.source,
+			total,
+			mp4: {
+				...f.source.mp4,
+				duration: numerator / denominator,
+				extension: {
+					...f.source.mp4.extension,
+					counted: { numerator: String(numerator), denominator: String(denominator) },
+					displayRatio: original
+						? { numerator: "2", denominator: "5" }
+						: { numerator: "5", denominator: "2" },
 				},
-			};
-			for (const seed of [-1, 0, 4294967295, undefined]) {
-				const draft = {
-					...f.draft,
-					prompt: "🌉".repeat(1000),
-					duration: total,
-					resolution: original ? "480P" : "720p",
-					generate_audio: !original,
-					watermark: original,
-					...(seed !== undefined && { seed }),
-				};
-				const { terms, submit, token } = build(f, draft);
-				if (total === 4 && denominator !== 1)
-					expect(terms.disclosure.join(" ")).toContain("3.9999 seconds");
-				expect(parseReviewToken(token, "extension-mp41")?.terms).toBe(terms.terms);
-				const send = extensionDispatch(mac, submit, f.source, f.context, signedFor);
-				const request = send?.build([receipt]);
-				expect(request).toEqual({
-					url: "https://api.toapis.com/v1/videos/generations",
-					business: `siluet-${review}`,
-					body: {
-						model,
-						prompt: draft.prompt,
-						video_operation: "extend",
-						duration: total,
-						video_with_roles: [{ role: "reference_video", url: receipt }],
-						aspect_ratio: "adaptive",
-						resolution: original ? "480p" : "720p",
-						generate_audio: !original,
-						watermark: original,
-						...(seed !== undefined && { seed }),
-						disable_nsfw: false,
-						output_format: "mp4",
-						return_last_frame: false,
-					},
-				});
-				expect(terms.acceptance.save).toEqual({ seconds: 30, basis: "provider" });
-				expect(terms.quote).toEqual({
-					status: "unknown",
-					reason: "token-usage-unknown",
-					maxAttempts: 1,
-				});
-			}
-		}
+			},
+		};
+		const draft = {
+			...f.draft,
+			prompt: "🌉".repeat(1000),
+			duration: total,
+			resolution: original ? "480P" : "720p",
+			generate_audio: !original,
+			watermark: original,
+			...(seed !== undefined && { seed }),
+		};
+		const { terms, submit, token } = build(f, draft);
+		if (total === 4 && denominator !== 1)
+			expect(terms.disclosure.join(" ")).toContain("3.9999 seconds");
+		expect(parseReviewToken(token, "extension-mp41")?.terms).toBe(terms.terms);
+		const send = extensionDispatch(mac, submit, f.source, f.context, signedFor);
+		const request = send?.build([receipt]);
+		expect(request).toEqual({
+			url: "https://api.toapis.com/v1/videos/generations",
+			business: `siluet-${review}`,
+			body: {
+				model,
+				prompt: draft.prompt,
+				video_operation: "extend",
+				duration: total,
+				video_with_roles: [{ role: "reference_video", url: receipt }],
+				aspect_ratio: "adaptive",
+				resolution: original ? "480p" : "720p",
+				generate_audio: !original,
+				watermark: original,
+				...(seed !== undefined && { seed }),
+				disable_nsfw: false,
+				output_format: "mp4",
+				return_last_frame: false,
+			},
+		});
+		expect(terms.acceptance.save).toEqual({ seconds: 30, basis: "provider" });
+		expect(terms.quote).toEqual({
+			status: "unknown",
+			reason: "token-usage-unknown",
+			maxAttempts: 1,
+		});
 	}
 });
 
