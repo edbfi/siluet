@@ -13,7 +13,7 @@ import { isViduFrameJob } from "../../../shared/media-catalog/vidu-frames";
 import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
 import { hasModelHandoff, type ImageJob, type StatusNote } from "../../db/image-job-store";
 import type { Rejection } from "../../providers/image-job";
-import { isProductionSeedream } from "../queue/review-signature";
+import { isProductionOriginal } from "../queue/review-signature";
 import { audioPosition, type FileSlotSummary, type JobMedia, type MediaKind } from "./media";
 
 /**
@@ -270,8 +270,8 @@ export function jobMessage(
 		const counts = `${acknowledged} acknowledged ${acknowledged === 1 ? "upload" : "uploads"}${unknown ? ` and ${unknown} unconfirmed` : ""}.`;
 		message = `${job.state === "unknown" ? "" : message ? `${message} ` : ""}${counts} No video request was sent.`;
 	}
-	if (expired && isProductionSeedream(job.id) && (!message || note === "result-unavailable"))
-		return "The time to retrieve this image has passed.";
+	if (expired && isProductionOriginal(job.id) && (!message || note === "result-unavailable"))
+		return `The time to retrieve this ${video ? "video" : "image"} has passed.`;
 	if ((!message || video) && expired)
 		message =
 			job.operation === layerOperation

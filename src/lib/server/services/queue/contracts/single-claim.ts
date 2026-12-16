@@ -1,8 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import type { ImageJob } from "../../../db/image-job-store";
 import { isTaskId } from "../../../providers/image-job";
-import { isProductionSeedream, reviewIdV4, type reviewSigner } from "../review-signature";
-import type { qualifiedH3 } from "./h3-delivery";
+import {
+	isProductionH3,
+	isProductionSeedream,
+	reviewIdV4,
+	type reviewSigner,
+} from "../review-signature";
+import { matchesH3Review, productionH3, qualifiedH3 } from "./h3-delivery";
 import type { qualifiedKlingImages } from "./kling-images-delivery";
 import type { qualifiedLayers } from "./layer-delivery";
 import { productionSeedream, qualifiedSeedream } from "./seedream-delivery";
@@ -19,6 +24,7 @@ export function originalClaim(
 		ReturnType<
 			| typeof qualifiedSeedream
 			| typeof productionSeedream
+			| typeof productionH3
 			| typeof qualifiedH3
 			| typeof qualifiedKlingImages
 			| typeof qualifiedLayers
@@ -43,18 +49,32 @@ export function sameContract(stored: string, expected: string) {
 /** Authenticate an issued job without consulting today's catalog, key or trial limits.
  * Dispatch, draft membership and replay can also check an unacknowledged claim. */
 export async function authenticSeedreamClaim(job: Claim, signer: Signer) {
-	return isProductionSeedream(job.id) && matchesSeedream(job, signer, productionSeedream());
+	return isProductionSeedream(job.id) && matchesSingle(job, signer, productionSeedream());
 }
 
 // Accepted trial tickets replay without enabling the fixture guard. No delivery authority.
 export function authenticTrialReplay(job: Claim, signer: Signer) {
-	return reviewIdV4.test(job.id) && matchesSeedream(job, signer, qualifiedSeedream());
+	return reviewIdV4.test(job.id) && matchesSingle(job, signer, qualifiedSeedream());
 }
 
-async function matchesSeedream(
+export function authenticH3Claim(job: Claim, signer: Signer) {
+	return isProductionH3(job.id) && matchesSingle(job, signer, productionH3());
+}
+
+export function authenticProductionClaim(job: Claim, signer: Signer) {
+	return isProductionH3(job.id)
+		? authenticH3Claim(job, signer)
+		: authenticSeedreamClaim(job, signer);
+}
+
+export function authenticH3TrialReplay(job: Claim, signer: Signer) {
+	return reviewIdV4.test(job.id) && matchesSingle(job, signer, qualifiedH3());
+}
+
+async function matchesSingle(
 	job: Claim,
 	signer: Signer,
-	profile: ReturnType<typeof qualifiedSeedream>,
+	profile: ReturnType<typeof qualifiedSeedream | typeof qualifiedH3>,
 ) {
 	const { id, binding, contract, task_id: task } = job;
 	if (!binding || !/^original-v1:[0-9a-f]{64}$/.test(binding) || !contract) return false;
@@ -69,8 +89,17 @@ async function matchesSeedream(
 		job.file_phase !== null ||
 		job.file_references !== null ||
 		job.business_id !== null ||
-		job.video_terms !== null ||
-		job.save_seconds !== null ||
+		(key.operation === "text-to-video"
+			? !matchesH3Review(job.save_seconds, job.video_terms, profile.delivery.notice) ||
+				job.file_owner !== null ||
+				job.file_stop !== null ||
+				job.file_stop_slot !== null ||
+				job.file_other_slot !== null ||
+				job.uncertain_from !== null ||
+				job.uncertain_until !== null ||
+				job.retry_state !== null ||
+				job.transient_failure !== null
+			: job.video_terms !== null || job.save_seconds !== null) ||
 		(task === null
 			? !["submitting", "unknown", "rejected"].includes(job.state)
 			: !isTaskId(task) || !["waiting", "running", "completed", "failed"].includes(job.state))

@@ -1,6 +1,6 @@
 import type { ImageJob } from "../../db/image-job-store";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
-import { isProductionSeedream } from "../queue/review-signature";
+import { isProductionOriginal } from "../queue/review-signature";
 
 /** Poyo.ai: "generated files stay accessible for 3 days" (task-management/status.md:653). */
 export const poyoResultWindowMs = 3 * 86_400_000;
@@ -19,7 +19,7 @@ export function linksExpireAt(
 export function resultExpiresAt(
 	job: Pick<ImageJob, "id" | "submission_recorded_at" | "created_at" | "expires_at">,
 ) {
-	if (!isProductionSeedream(job.id)) return job.expires_at;
+	if (!isProductionOriginal(job.id)) return job.expires_at;
 	const retention = (job.submission_recorded_at ?? job.created_at) + poyoResultWindowMs;
 	const expiry = job.expires_at ?? retention;
 	return Number.isSafeInteger(retention) && Number.isSafeInteger(expiry)
@@ -27,28 +27,28 @@ export function resultExpiresAt(
 		: 0;
 }
 
-export const seedreamLinkLifetimeMs = 86_400_000;
+export const originalLinkLifetimeMs = 86_400_000;
 
 /** Keep the first observation's deadline through restart and backoff. Explicit Retry clears it. */
-export function seedreamRetryUntil(job: Pick<ImageJob, "id" | "save_outcome">) {
-	if (!isProductionSeedream(job.id) || !job.save_outcome) return Infinity;
+export function originalRetryUntil(job: Pick<ImageJob, "id" | "save_outcome">) {
+	if (!isProductionOriginal(job.id) || !job.save_outcome) return Infinity;
 	const deadline = JSON.parse(job.save_outcome).retryUntil;
 	return Number.isSafeInteger(deadline) ? deadline : 0;
 }
 
 /** A cached Poyo file URL lasts at most one day from the status observation.
  * A new read does not prove that the provider renewed a previous link. */
-export function seedreamLinkExpiresAt(job: ImageJob, observedAt: number) {
+export function originalLinkExpiresAt(job: ImageJob, observedAt: number) {
 	const end = resultExpiresAt(job);
-	const linkEnd = observedAt + seedreamLinkLifetimeMs;
+	const linkEnd = observedAt + originalLinkLifetimeMs;
 	return end !== null && Number.isSafeInteger(linkEnd)
-		? Math.min(end, linkEnd, seedreamRetryUntil(job))
+		? Math.min(end, linkEnd, originalRetryUntil(job))
 		: 0;
 }
 
 /** Guarded sets and layers keep the missing-position deadline. Other v4 jobs use stored expiry alone. */
 export function saveExpiresAt(job: ImageJob & { binding?: string }) {
-	if ((hasSetBinding(job) || hasLayerBinding(job)) && !isProductionSeedream(job.id))
+	if ((hasSetBinding(job) || hasLayerBinding(job)) && !isProductionOriginal(job.id))
 		return linksExpireAt(job);
 	return resultExpiresAt(job);
 }

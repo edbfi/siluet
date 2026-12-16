@@ -8,7 +8,12 @@ import { reviewedRules } from "./catalog/rules";
 import { videoDispositions } from "./catalog/video/dispositions";
 import { klingGenerationMatches } from "./catalog/video/kling4";
 import { queueSchemas } from "./queue-schemas";
-import { isPoyoErrorEnvelope, isPoyoSubmitLimit, readPoyoStatus } from "./status";
+import {
+	isPoyoErrorEnvelope,
+	isPoyoSubmitLimit,
+	matchesPoyoIdentity,
+	readPoyoStatus,
+} from "./status";
 import { videoQueueRowFor } from "./video-queue";
 
 /** Poyo.ai's submit route, the one address a video submission is sent to. */
@@ -39,7 +44,12 @@ const clearOfErrors = (value: Record<string, unknown>) =>
 // https://docs.poyo.ai/api-manual/error-codes
 export function createPoyoVideo(read: CheckFetch = fetch) {
 	return {
-		async submit(key: string, body: PoyoVideoBody, referenceKey?: QueueKey): Promise<Submission> {
+		async submit(
+			key: string,
+			body: PoyoVideoBody,
+			referenceKey?: QueueKey,
+			issuer?: "h3-max-production-v1",
+		): Promise<Submission> {
 			if (!isRecord(body.input)) return { kind: "rejected", reason: "validation" };
 			if (
 				referenceKey ||
@@ -80,7 +90,10 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 				clearOfErrors(value) &&
 				isRecord(value.data) &&
 				clearOfErrors(value.data) &&
-				isTaskId(value.data.task_id)
+				isTaskId(value.data.task_id) &&
+				(!issuer ||
+					(matchesPoyoIdentity(value, value.data.task_id, body.model) &&
+						matchesPoyoIdentity(value.data, value.data.task_id, body.model)))
 			)
 				return { kind: "accepted", taskId: value.data.task_id };
 			if (

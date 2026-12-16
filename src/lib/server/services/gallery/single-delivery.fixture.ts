@@ -2,8 +2,10 @@ import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { h3MaxOperation } from "../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { parseVideo } from "../../../shared/video-studio/request";
+import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { createVideoAccess } from "../providers/video-access";
+import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { parseQueueRequest } from "../queue/request";
 import { createSubmissionQueue } from "../queue/submission";
 import { createVideoQueue } from "../queue/video";
@@ -43,12 +45,26 @@ export function videoQueue(
 	limits?: typeof trial,
 	feeds: () => Promise<PricingFeeds> = async () => ({}),
 	time = () => now,
+	issueH3Originals = false,
 ) {
 	return createVideoQueue(
 		fixture.db,
 		createVideoAccess(fixture.db, providerStore(fixture.db)),
-		async () => {
+		async (id, key, target, proof) => {
 			fixture.calls.push("submit");
+			if (!proof) return;
+			const jobs = imageJobStore(fixture.db);
+			const check = videoDispatchCheck(id, key, target, now, limits, proof);
+			await jobs.beginDispatch(id, "poyo", now, check);
+			await jobs.recordSubmission(
+				id,
+				{ kind: "accepted", taskId: "task" },
+				now,
+				0,
+				undefined,
+				undefined,
+				check,
+			);
 		},
 		feeds,
 		time,
@@ -57,6 +73,7 @@ export function videoQueue(
 		undefined,
 		undefined,
 		limits,
+		issueH3Originals,
 	);
 }
 

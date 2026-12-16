@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
-import { authenticSeedreamClaim } from "../services/queue/contracts/seedream-claim";
-import { isProductionSeedream } from "../services/queue/review-signature";
+import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
+import { isProductionOriginal } from "../services/queue/review-signature";
 import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
 import { type FileOperation, validFilePositions } from "./file-positions";
 import type { ImageJob } from "./image-job-store";
@@ -198,17 +198,21 @@ export async function claimDraftMember(
 			AND a.provider=b.provider AND a.revision=b.revision AND a.model=b.model
 			AND a.operation IS b.operation AND a.file_references IS b.file_references`);
 		if (!first) invalid();
-		if (isProductionSeedream(job) || isProductionSeedream(first.job_id)) {
+		if (isProductionOriginal(job) || isProductionOriginal(first.job_id)) {
 			// Production members carry different seals even on identical requests.
-			// Both must authenticate as the one pinned profile in this transaction.
-			const rows = await tx.all<ImageJob>(
-				sql`SELECT * FROM image_job WHERE id IN (${first.job_id},${job})`,
-			);
-			if (rows.length !== 2) throw new DraftContractChanged();
+			// Check all earlier members, including those already acknowledged.
+			const rows = await tx.all<ImageJob>(sql`SELECT * FROM image_job WHERE id=${job} OR id IN
+				(SELECT job_id FROM draft_member WHERE batch_id=${batch})`);
+			if (rows.length !== position) throw new DraftContractChanged();
 			const sign = await reviewSignerIn(tx);
-			for (const row of rows)
-				if (!(await authenticSeedreamClaim(row, async () => sign)))
+			for (const member of rows) {
+				if (
+					member.revision !== rows[0].revision ||
+					member.model !== row.model ||
+					!(await authenticProductionClaim(member, async () => sign))
+				)
 					throw new DraftContractChanged();
+			}
 		} else if (!first.same) invalid();
 		const previous = await draftAssignments(tx, first.job_id);
 		if (

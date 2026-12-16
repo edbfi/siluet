@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
@@ -18,9 +17,9 @@ import {
 } from "../../src/lib/server/services/queue/review-signature";
 import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
 import { g13Bounds } from "../fixtures/gallery-bounds";
-import { startProviderFixtures } from "../fixtures/provider-connections";
 import { captureTrial, paddedChunks } from "./gallery-capture-fixture";
 import { fileIdentity } from "./mixed-gallery";
+import { heldTransfer, mixedProvider } from "./mixed-provider";
 import { ownerRequest } from "./owner-session";
 
 const settings = {
@@ -48,98 +47,43 @@ async function transfer(index: number, route: Route, bytes: number | "over20") {
 	})
 		.png()
 		.toBuffer();
-	const parts = paddedChunks(png, size);
-	const release = Promise.withResolvers<void>();
-	const hash = createHash("sha256");
-	let sent = 0;
-	let sha256 = "";
-	return {
+	return heldTransfer({
 		route,
-		prompt,
 		task,
-		release,
+		prompt,
+		kind: "image",
 		size,
-		identity: () => ({ size, sha256 }),
-		sent: () => sent,
-		response() {
-			let i = 0;
-			const body = new ReadableStream<Uint8Array>({
-				async pull(controller) {
-					if (i === parts.length) {
-						sha256 = hash.digest("hex");
-						return controller.close();
-					}
-					// Flush headers without a length and hold back the final PNG chunk.
-					if (i === parts.length - 1) await release.promise;
-					else if (i) await Bun.sleep(3);
-					const part = parts[i++];
-					hash.update(part);
-					sent += part.length;
-					controller.enqueue(part);
-				},
-			});
-			return new Response(body, { headers: { "content-type": "image/png" } });
-		},
-		heldBytes: size - parts[parts.length - 1].length,
-	};
+		parts: paddedChunks(png, size),
+		post: { model: "seedream-5.5", input: { prompt, ...settings } },
+	});
 }
 
-export async function seedreamProvider(workload: Route | "twins") {
-	// For the unmeasured pair, deliver two small PNGs one row beyond the pixel limit.
+export async function seedreamProvider(
+	workload: Route | "twins" | "h3-twins",
+	videos: ReturnType<typeof heldTransfer>[] = [],
+) {
+	// The H3 twin uses one small, verifiable image behind the two video submissions.
+	// The Seedream twins use two small PNGs one row beyond the pixel limit.
 	const images =
-		workload === "twins"
-			? [await transfer(1, "ordinary", "over20"), await transfer(2, "production", "over20")]
-			: [
-					await transfer(1, workload, g13Bounds.bytes),
-					await transfer(
-						2,
-						workload,
-						workload === "ordinary" ? g13Bounds.bytes : captureTrial.bytes,
-					),
-				];
-	const posts: unknown[] = [];
-	const downloads: string[] = [];
-	let offline = false;
-	// The loopback server must not cut off the deliberate hold before the trial stall deadline.
-	const fixture = startProviderFixtures(async (request, path) => {
-		if (offline) return new Response(null, { status: 503 });
-		if (path === "/poyo/submit" && request.method === "POST") {
-			posts.push(await request.json());
-			return Response.json({ code: 200, data: { task_id: images[posts.length - 1]?.task } });
-		}
-		const status = images.find(({ task }) => path === `/poyo/status/${task}`);
-		if (status)
-			return Response.json({
-				code: 200,
-				data: {
-					task_id: status.task,
-					status: "finished",
-					credits_amount: 7,
-					files: [
-						{
-							file_type: "image",
-							file_url: `https://93.184.216.34/result/image?task=${status.task}`,
-						},
-					],
-				},
-			});
-		if (path === "/media/image") {
-			const image = images.find(
-				({ task }) => task === new URL(request.url).searchParams.get("task"),
-			);
-			if (!image || downloads.includes(image.task)) return new Response(null, { status: 400 });
-			downloads.push(image.task);
-			return image.response();
-		}
-		return null;
-	}, 60);
+		workload === "h3-twins"
+			? [await transfer(1, "production", 1024 * 1024)]
+			: workload === "twins"
+				? [await transfer(1, "ordinary", "over20"), await transfer(2, "production", "over20")]
+				: [
+						await transfer(1, workload, g13Bounds.bytes),
+						await transfer(
+							2,
+							workload,
+							workload === "ordinary" ? g13Bounds.bytes : captureTrial.bytes,
+						),
+					];
 	return {
-		...fixture,
+		...mixedProvider(workload === "h3-twins" ? [...videos, ...images] : [...images, ...videos]),
 		images,
 		async queue(page: Page, origin: string, index: number) {
-			const post = async (path: string, data: unknown) => {
-				const response = await ownerRequest(page).post(`${origin}/image/${path}`, {
-					headers: { origin },
+			const post = async (path: string, data: unknown, root = origin) => {
+				const response = await ownerRequest(page).post(`${root}/image/${path}`, {
+					headers: { origin: root },
 					data,
 				});
 				expect(response.status()).toBe(200);
@@ -166,30 +110,11 @@ export async function seedreamProvider(workload: Route | "twins") {
 			const submit = { ...input, token: review.token, acceptUnknown: review.requiresConsent };
 			const { jobId } = await post("queue", submit);
 			expect(jobId).toBe(review.token.split(".")[0]);
-			const replay = async () => {
-				expect(await post("queue", submit)).toEqual({ jobId });
+			const replay = async (root = origin) => {
+				expect(await post("queue", submit, root)).toEqual({ jobId });
 			};
 			await replay();
 			return { jobId: jobId as string, replay };
-		},
-		goOffline() {
-			offline = true;
-			expect(posts).toEqual(
-				images.map(({ prompt }) => ({ model: "seedream-5.5", input: { prompt, ...settings } })),
-			);
-			expect(downloads.sort()).toEqual(images.map(({ task }) => task));
-			expect(
-				fixture.requests
-					.filter(({ path }) => path.startsWith("/poyo/status/"))
-					.map(({ path }) => path)
-					.sort(),
-			).toEqual(images.map(({ task }) => `/poyo/status/${task}`));
-			expect(fixture.requests.filter(({ path }) => path === "/media/image")).toHaveLength(2);
-			expect(fixture.requests.some(({ path }) => path === "/unexpected")).toBe(false);
-			const hashes = images.map((image) => image.identity().sha256);
-			for (const hash of hashes) expect(hash).toMatch(/^[a-f0-9]{64}$/);
-			expect(new Set(hashes).size).toBe(2);
-			return fixture.requests.length;
 		},
 		async checkClaims(directory: string, ids: string[]) {
 			const db = await openInstallation(directory);
@@ -247,10 +172,6 @@ export async function seedreamProvider(workload: Route | "twins") {
 			} finally {
 				await db.close();
 			}
-		},
-		stop() {
-			for (const image of images) image.release.resolve();
-			return fixture.stop();
 		},
 	};
 }

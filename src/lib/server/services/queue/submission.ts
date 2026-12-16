@@ -50,7 +50,7 @@ import {
 	originalLayerBinding,
 	originalSetBinding,
 } from "./contracts/original-claim";
-import { authenticTrialReplay } from "./contracts/seedream-claim";
+import { authenticTrialReplay } from "./contracts/single-claim";
 import {
 	type DerivedLiveRequest,
 	type DerivedRows,

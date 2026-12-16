@@ -20,7 +20,7 @@ const run = (title: string, projectName: string) => ({
 });
 const engines = ["chromium", "firefox", "webkit"];
 const valid = engines.flatMap((engine) => titles.map((title) => run(title, engine)));
-const check = (specs: typeof valid) => checkJourneys([{ specs }], engines, titles);
+const check = (specs: typeof valid) => checkJourneys([{ specs }], engines, titles, "a".repeat(40));
 
 test("each engine must pass every exact Seedream journey once on its first attempt", () => {
 	check(valid);
@@ -42,5 +42,7 @@ test("each engine must pass every exact Seedream journey once on its first attem
 });
 
 test("a measured report cannot include the unmeasured twin", () => {
-	expect(() => checkJourneys([{ specs: valid }], engines, titles.slice(0, 3))).toThrow();
+	expect(() =>
+		checkJourneys([{ specs: valid }], engines, titles.slice(0, 3), "a".repeat(40)),
+	).toThrow();
 });

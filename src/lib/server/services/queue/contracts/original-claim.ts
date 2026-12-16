@@ -2,7 +2,7 @@ import { type ImageJob, isVideoJob } from "../../../db/image-job-store";
 import type { CaptureBudget } from "../../gallery/capture";
 import { contractSetSave } from "../contract";
 import { contractPositionedSave } from "../positioned-contract";
-import { isProductionSeedream, reviewIdV4 } from "../review-signature";
+import { isProductionOriginal, isProductionSeedream, reviewIdV4 } from "../review-signature";
 import { compatibleH3, matchesH3Review, qualifiedH3 } from "./h3-delivery";
 import { compatibleKlingImages, qualifiedKlingImages } from "./kling-images-delivery";
 import { qualifiedLayers } from "./layer-delivery";
@@ -13,14 +13,15 @@ import {
 	originalLayerPrefix,
 	originalSetPrefix,
 } from "./original-set-binding";
+import { compatibleSeedream, qualifiedSeedream } from "./seedream-delivery";
 import {
+	authenticProductionClaim,
 	authenticSeedreamClaim,
 	type Claim,
 	originalClaim,
 	type Signer,
 	sameContract,
-} from "./seedream-claim";
-import { compatibleSeedream, qualifiedSeedream } from "./seedream-delivery";
+} from "./single-claim";
 
 // A missing or stripped contract must not look like a legacy measurement job.
 const singlePrefix = "original-v1:";
@@ -29,7 +30,7 @@ export const originalSetBinding = (binding: string) => originalSetPrefix + bindi
 
 export const originalLayerBinding = (binding: string) => originalLayerPrefix + binding;
 
-export { authenticSeedreamClaim, isProductionSeedream, originalClaim };
+export { authenticSeedreamClaim, isProductionOriginal, isProductionSeedream, originalClaim };
 
 /** Turso json_valid rejects more than 500 nested containers. Count outside strings
  * in the source so a duplicate key cannot hide a deep value after JSON.parse. */
@@ -55,7 +56,7 @@ export function hasOriginalClaim({
 	binding,
 	contract,
 }: Pick<Claim, "id" | "binding" | "contract">) {
-	if (isProductionSeedream(id) || binding?.startsWith("original-")) return true;
+	if (isProductionOriginal(id) || binding?.startsWith("original-")) return true;
 	if (contract === null) return false;
 	try {
 		const parsed = JSON.parse(contract);
@@ -67,6 +68,10 @@ export function hasOriginalClaim({
 
 export async function permitsProductionSeedream(job: Claim, signer: Signer) {
 	return job.task_id !== null && authenticSeedreamClaim(job, signer);
+}
+
+export async function permitsProductionOriginal(job: Claim, signer: Signer) {
+	return job.task_id !== null && authenticProductionClaim(job, signer);
 }
 
 export function permitsTrialDispatch(

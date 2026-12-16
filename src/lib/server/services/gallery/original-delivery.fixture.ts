@@ -54,8 +54,8 @@ export async function openDelivery() {
 
 	async function complete(id: string) {
 		const store = imageJobStore(db);
-		await store.beginDispatch(id, "poyo", now);
-		await store.recordSubmission(id, { kind: "accepted", taskId: "task" }, now, 0);
+		if (await store.beginDispatch(id, "poyo", now))
+			await store.recordSubmission(id, { kind: "accepted", taskId: "task" }, now, 0);
 		const job = await db.use((tx) =>
 			tx.get<{ binding: string; revision: number; contract: string }>(
 				sql`UPDATE image_job SET state='completed',save_due=${now},wallet_open=0 WHERE id=${id} RETURNING binding,revision,contract`,

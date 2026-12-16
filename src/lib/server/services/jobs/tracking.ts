@@ -32,10 +32,11 @@ import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch"
 import { imageDispatchCheck } from "../queue/contracts/image-dispatch";
 import {
 	hasOriginalClaim,
-	isProductionSeedream,
+	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
-import { reviewSigner } from "../queue/review-signature";
+import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
+import { isProductionH3, reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
@@ -47,7 +48,7 @@ import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./pol
 import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
 import { held } from "./providers/status";
-import { saveExpired, seedreamLinkExpiresAt, seedreamRetryUntil } from "./result-window";
+import { originalLinkExpiresAt, originalRetryUntil, saveExpired } from "./result-window";
 import { isActive, jobSummaryState } from "./state";
 
 export type { JobSummary } from "./summary";
@@ -59,7 +60,7 @@ export type PositionedDelivery = {
 	owner?: ReturnType<typeof deliveryIdentity>;
 };
 /** Server memory only. Recheck job, task and link age before each retrieval. */
-export type SeedreamDelivery = Readonly<{
+export type OriginalDelivery = Readonly<{
 	jobId: string;
 	taskId: string;
 	observedAt: number;
@@ -67,7 +68,7 @@ export type SeedreamDelivery = Readonly<{
 	fallback: null;
 }>;
 export type ResultDelivery =
-	| SeedreamDelivery
+	| OriginalDelivery
 	| (VideoDelivery & { taskId?: string; expiresAt?: number })
 	| SetDelivery
 	| PositionedDelivery;
@@ -98,15 +99,15 @@ type TrackingDependencies = {
 	commitUnreadable?: StatusCommit;
 };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
-type Observed = { delivery: ResultDelivery | null; job: ImageJob } | null;
+type Observed = { delivery: ResultDelivery | null; job: ImageJob; statusOnly: boolean } | null;
 
 function productionDelivery(
 	job: ImageJob,
 	url: string | null,
 	observedAt: number,
 	now: number,
-): SeedreamDelivery | null {
-	if (!url || !job.task_id || now >= seedreamLinkExpiresAt(job, observedAt)) return null;
+): OriginalDelivery | null {
+	if (!url || !job.task_id || now >= originalLinkExpiresAt(job, observedAt)) return null;
 	return Object.freeze({ jobId: job.id, taskId: job.task_id, observedAt, url, fallback: null });
 }
 
@@ -166,7 +167,7 @@ export function createJobTracking(
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
 		const key = (await originalCredential(job))?.key;
-		const reviewed = isProductionSeedream(job.id);
+		const reviewed = isProductionOriginal(job.id);
 		const balance =
 			key &&
 			(!reviewed || (await store.currentStatus(job, "wallet"))) &&
@@ -231,8 +232,8 @@ export function createJobTracking(
 		// read ends later. Refresh, Check submission and Save reads keep their own interval.
 		const cycle = automatic ? cycleAt(cycleSpan(reserved), reservedAt) : null;
 		const closesAt = cycle?.open ? cycle.closesAt : Infinity;
-		// Save can shorten the claimed video window, never extend it. A separate
-		// Refresh can supply a renewed delivery with its own deadline.
+		// Save can shorten the claimed video window, never extend it. Only
+		// ordinary and guarded video Refresh can supply a renewed delivery.
 		const saveDeadline = save && isVideoJob(reserved) ? reserved.expires_at : null;
 		if ((automatic && ended(reserved)) || (saveDeadline !== null && saveDeadline <= now())) {
 			await store.releaseUnread(id, token, job.next_read_at ?? now() + holdMs);
@@ -241,7 +242,7 @@ export function createJobTracking(
 
 		// Refresh and automatic polling can reach the provider before Save gets a handoff.
 		const reviewed = hasOriginalClaim(reserved);
-		const production = isProductionSeedream(id);
+		const production = isProductionOriginal(id);
 		const trialAllowed =
 			!reviewed ||
 			production ||
@@ -261,7 +262,7 @@ export function createJobTracking(
 					reserved.provider !== job.provider ||
 					reserved.revision !== credential?.revision ||
 					reserved.task_id !== job.task_id ||
-					(save && (!ownsAttempt(reserved, save.attempt) || at >= seedreamRetryUntil(current))) ||
+					(save && (!ownsAttempt(reserved, save.attempt) || at >= originalRetryUntil(current))) ||
 					(automatic && ended(reserved)))) ||
 			(save?.attempt !== undefined && current.save_attempt !== save.attempt) ||
 			(save && (saveExpired(reserved, at) || saveExpired(current, at)))
@@ -303,8 +304,8 @@ export function createJobTracking(
 			{
 				...update,
 				statusOnly: production && saveExpired(reserved, finished),
-				seedreamLinkDeadline:
-					production && resultUrl ? seedreamLinkExpiresAt(reserved, finished) : undefined,
+				originalLinkDeadline:
+					production && resultUrl ? originalLinkExpiresAt(reserved, finished) : undefined,
 				reviewed,
 				retry,
 				lookup,
@@ -346,20 +347,23 @@ export function createJobTracking(
 									saved.expires_at !== null && { expiresAt: saved.expires_at }),
 							}
 						: null;
-		// A shorter deadline may have won the race with this response.
-		const delivery = guardedImage && saveExpired(saved, now()) ? null : result;
+		// The reservation binds the previous cutoff through recordStatus. A
+		// Refresh after the first H3 URL is status-only, even for a Save sharing
+		// its read. Only D9 recovery can replace a link lost on restart.
+		const statusOnly =
+			!save && isProductionH3(id) && reserved.save_outcome !== null && result !== null;
+		const delivery = statusOnly || (guardedImage && saveExpired(saved, now())) ? null : result;
 		// A stopped set loses its timer. Wake local verification without a provider link.
 		if (stoppedSet) handOff(id, null);
-		// A later Refresh cannot renew a cached production URL. A paused Save
-		// can resume from Refresh without another status request.
+		// A null wake preserves the cached URL or schedules gated recovery.
 		else if (!save && production) {
 			if (delivery && (armed || resumed)) handOff(id, delivery);
 			// A paused worker must also wake to offer Retry after the original link expired.
-			else if (resumed && now() >= seedreamRetryUntil(saved)) handOff(id, null);
+			else if (resumed && (statusOnly || now() >= originalRetryUntil(saved))) handOff(id, null);
 		} else if (!save && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);
 		if (isActive(reserved) && (saved.state === "completed" || saved.state === "failed"))
 			await finishBalance(saved);
-		return { delivery, job: saved };
+		return { delivery, job: saved, statusOnly };
 	}
 
 	function readStatus(
@@ -488,24 +492,38 @@ export function createJobTracking(
 	}
 
 	const runners = {
-		async dispatchVideo(id: string, key: string, target: VideoTarget) {
+		async dispatchVideo(id: string, key: string, request: VideoTarget, proof?: string) {
+			const target = structuredClone(request);
 			const { provider } = target;
-			if (closed || !(await store.beginDispatch(id, provider, now()))) return;
-			// A Poyo wallet interval opens with a before-read on the claimed key.
+			const started = now();
+			const check = videoDispatchCheck(id, key, target, started, captureLimits, proof);
+			const current = async (tx: Parameters<typeof check>[0]) =>
+				!closed &&
+				(await check(tx)) &&
+				!!(await tx.get(
+					sql`SELECT 1 FROM image_job j JOIN provider_credential c ON c.provider=j.provider AND c.revision=j.revision WHERE j.id=${id} AND j.state='submitting' AND c.ciphertext IS NOT NULL AND j.submission_recorded_at IS NULL`,
+				));
+			const production = isProductionH3(id);
+			if (
+				closed ||
+				!(await store.beginDispatch(id, provider, started, production ? current : check))
+			)
+				return;
 			if (provider === "poyo")
-				await store.recordBefore(id, await adapters.poyo.image.balance(key), now());
+				await store.recordBefore(
+					id,
+					await adapters.poyo.image.balance(key),
+					now(),
+					production ? current : undefined,
+				);
 			const response = await gatedSend(
 				provider,
 				Infinity,
 				1,
-				() => submitVideo(adapters, key, target),
+				() => submitVideo(adapters, key, target, production ? "h3-max-production-v1" : undefined),
 				{
 					job: id,
-					allowed: async (tx) =>
-						!closed &&
-						!!(await tx.get(
-							sql`SELECT 1 FROM image_job j JOIN provider_credential c ON c.provider=j.provider AND c.revision=j.revision WHERE j.id=${id} AND j.state='submitting' AND c.ciphertext IS NOT NULL AND j.submission_recorded_at IS NULL`,
-						)),
+					allowed: current,
 					// An unsent job closes its wallet interval without an after-read.
 					blocked: (tx, reason, until) => skipImageSend(tx, id, reason, now(), until),
 				},
@@ -518,6 +536,8 @@ export function createJobTracking(
 				now(),
 				pollCadence[provider].initial,
 				response.retryAt,
+				undefined,
+				check,
 			);
 			if (job) {
 				if (job.state === "rejected") await finishBalance(job);
@@ -567,9 +587,15 @@ export function createJobTracking(
 				const job = await store.get(id);
 				if (job?.state !== "completed") return { kind: "failed" };
 				if (saveExpired(job, now())) return { kind: "expired" };
+				// A paused H3 read already released this attempt in recordStatus.
+				const released =
+					isProductionH3(id) &&
+					job.save_attempt === null &&
+					job.save_due !== null &&
+					isReadPaused(job.pause_reason);
 				if (
-					isProductionSeedream(id) &&
-					(!ownsAttempt(job, attempt) || now() >= seedreamRetryUntil(job))
+					isProductionOriginal(id) &&
+					((!released && !ownsAttempt(job, attempt)) || now() >= originalRetryUntil(job))
 				)
 					return { kind: "failed" };
 				if (isReadPaused(job.pause_reason)) return { kind: "paused", note: job.pause_reason };
@@ -588,7 +614,7 @@ export function createJobTracking(
 			if (observed === "save-cancelled") return { kind: "cooldown", until: now() };
 			if (observed?.delivery) {
 				const { delivery, job } = observed;
-				if (isProductionSeedream(id)) {
+				if (isProductionOriginal(id)) {
 					// Even when sharing Refresh, require the same authenticated row
 					// and Save attempt at observation and again after the key check.
 					if (!ownsAttempt(job, attempt) || !("jobId" in delivery)) return { kind: "failed" };
@@ -596,14 +622,15 @@ export function createJobTracking(
 						return { kind: "paused", note: "credential-changed" };
 					if (!(await store.currentStatus(job, { attempt }))) return { kind: "failed" };
 					if (saveExpired(job, now())) return { kind: "expired" };
-					if (now() >= seedreamLinkExpiresAt(job, delivery.observedAt)) return { kind: "failed" };
+					if (now() >= originalLinkExpiresAt(job, delivery.observedAt)) return { kind: "failed" };
 				}
 				return { kind: "delivered", delivery };
 			}
 			const after = await blocker();
 			// A read that ran without a usable link fails, even inside its new cooldown.
-			if (observed) return !after || after.kind === "cooldown" ? { kind: "failed" } : after;
-			// No read ran (the provider gate refused it, even if it has opened since): wait without a try.
+			if (observed && !observed.statusOnly)
+				return !after || after.kind === "cooldown" ? { kind: "failed" } : after;
+			// A refused read or a shared status-only Refresh leaves Save waiting without a try.
 			return after ?? { kind: "cooldown", until: now() + saveReadRetryMs };
 		},
 		dispatch: (

@@ -2,10 +2,10 @@ import { sql } from "drizzle-orm";
 import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import {
-	isProductionSeedream,
-	permitsProductionSeedream,
+	isProductionOriginal,
+	permitsProductionOriginal,
 } from "../services/queue/contracts/original-claim";
-import { seedreamCapture } from "../services/queue/contracts/seedream-delivery";
+import { capture } from "../services/queue/contracts/original-delivery";
 import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
@@ -23,7 +23,7 @@ type ReviewedJob = ImageJob & { binding?: string };
 
 /** Authenticate the full row under the installation lock. A committed capture
  * can be classified locally without a provider key, deadline or staging charge. */
-export async function currentSeedream(
+export async function currentOriginal(
 	db: Pick<InstallationTransaction, "get">,
 	job: ReviewedJob | string,
 	attempt?: string,
@@ -35,12 +35,12 @@ export async function currentSeedream(
 			: sql`AND save_hold IS NULL AND save_due IS NOT NULL
 				AND save_attempt=${attempt} AND ${currentCredential}
 				AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND attempt=${attempt}
-					AND bytes=${seedreamCapture.bytes})`;
+					AND bytes=${capture.bytes})`;
 	const row = await db.get<ReviewedJob>(sql`SELECT * FROM image_job WHERE ${identity}
 		AND state='completed' ${transfer}`);
 	if (!row) return;
 	const sign = await availableReviewSignerIn(db);
-	return sign && (await permitsProductionSeedream(row, async () => sign)) ? row : undefined;
+	return sign && (await permitsProductionOriginal(row, async () => sign)) ? row : undefined;
 }
 
 export function currentDelivery(
@@ -247,12 +247,12 @@ export function originalRecords({ use }: Installation) {
 				if (!authority || (claim.reviewed && !(await currentDelivery(tx, claim.reviewed, attempt))))
 					return false;
 				if (
-					isProductionSeedream(jobId) &&
+					isProductionOriginal(jobId) &&
 					(!claim.single ||
 						position !== 1 ||
 						!attempt ||
 						claim.reviewed?.id !== jobId ||
-						!(await currentSeedream(tx, claim.reviewed, attempt)))
+						!(await currentOriginal(tx, claim.reviewed, attempt)))
 				)
 					return false;
 				const current = await tx.get<Row>(primary(jobId, position));

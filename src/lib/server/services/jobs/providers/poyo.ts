@@ -10,6 +10,7 @@ import { qualifiedLayers } from "../../queue/contracts/layer-delivery";
 import { hasOriginalClaim, isProductionSeedream } from "../../queue/contracts/original-claim";
 import { hasLayerBinding } from "../../queue/contracts/original-set-binding";
 import { contractPositionedSave } from "../../queue/positioned-contract";
+import { isProductionH3 } from "../../queue/review-signature";
 import { held, type StatusReader } from "./status";
 
 export function poyoJobs(read: CheckFetch = fetch) {
@@ -22,6 +23,8 @@ export function poyoJobs(read: CheckFetch = fetch) {
 			const { contract, model, task_id } = job;
 			const task = task_id ?? "";
 			// Tracking authenticated the pinned status route before this read.
+			if (isProductionH3(job.id))
+				return readPoyoStatus(read, key, task, { kind: "h3-original", model });
 			if (isProductionSeedream(job.id))
 				return readPoyoStatus(read, key, task, { kind: "seedream-original", model });
 			if (job.operation === layerOperation || hasLayerBinding(job)) {

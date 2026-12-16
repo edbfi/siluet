@@ -1,13 +1,13 @@
 import { type GalleryProfile, galleryProfile, largeProfile } from "../../../shared/gallery/limits";
-import { type Classification, currentDelivery, currentSeedream } from "../../db/gallery-original";
+import { type Classification, currentDelivery, currentOriginal } from "../../db/gallery-original";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { finishSingleCapture, holdSinglePreview } from "../../db/save-intent";
-import { saveExpired, seedreamLinkExpiresAt } from "../jobs/result-window";
-import type { SeedreamDelivery } from "../jobs/tracking";
+import { originalLinkExpiresAt, saveExpired } from "../jobs/result-window";
+import type { OriginalDelivery } from "../jobs/tracking";
 import {
 	hasOriginalClaim,
-	isProductionSeedream,
+	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
 import { seedreamPreview } from "../queue/contracts/seedream-delivery";
@@ -67,8 +67,8 @@ export function singleCaptures(
 	const originals = originalStorage(installation);
 	const signer = () => reviewSigner(installation);
 	const permits = (job: ImageJob) =>
-		isProductionSeedream(job.id)
-			? installation.use(async (db) => !!(await currentSeedream(db, job)))
+		isProductionOriginal(job.id)
+			? installation.use(async (db) => !!(await currentOriginal(db, job)))
 			: permitsCapture(job, limits, signer);
 	// A missing read is conclusive only if the file is still absent at settlement.
 	function assertRead(result: { signature?: string | null }, signature: string) {
@@ -82,7 +82,7 @@ export function singleCaptures(
 			!(await installation.use(
 				async (db) =>
 					(await currentDelivery(db, reviewed)) &&
-					(!isProductionSeedream(reviewed.id) || !!(await currentSeedream(db, reviewed))),
+					(!isProductionOriginal(reviewed.id) || !!(await currentOriginal(db, reviewed))),
 			))
 		)
 			throw new Error("The reviewed delivery changed before verification.");
@@ -126,7 +126,7 @@ export function singleCaptures(
 				? { ...checked.result, signature: fileIdentity(checked.identity) }
 				: { classification: "damaged", reason: "container", signature: null };
 		}
-		const profile = isProductionSeedream(job.id)
+		const profile = isProductionOriginal(job.id)
 			? seedreamPreview
 			: galleryProfile(job.provider, job.model, job.operation);
 		return image(row, profile, reviewed);
@@ -163,7 +163,7 @@ export function singleCaptures(
 		async transfer(
 			job: ImageJob,
 			attempt: string,
-			delivery: (VideoDelivery & { expiresAt?: number }) | SeedreamDelivery,
+			delivery: (VideoDelivery & { expiresAt?: number }) | OriginalDelivery,
 			transferSignal: AbortSignal,
 			member?: { position: number; previousRevision?: string },
 		) {
@@ -176,11 +176,11 @@ export function singleCaptures(
 				? { kind: "video" as const, ...delivery }
 				: { kind: "image" as const, url: delivery.url };
 			const reviewed = hasOriginalClaim(job) ? job : undefined;
-			const production = isProductionSeedream(job.id);
+			const production = isProductionOriginal(job.id);
 			async function authorize() {
 				if (!reviewed) return;
 				if (production) {
-					const current = await installation.use((db) => currentSeedream(db, job, attempt));
+					const current = await installation.use((db) => currentOriginal(db, job, attempt));
 					if (
 						!current ||
 						!("jobId" in delivery) ||
@@ -192,8 +192,8 @@ export function singleCaptures(
 						time < delivery.observedAt ||
 						time >=
 							Math.min(
-								seedreamLinkExpiresAt(current, delivery.observedAt),
-								seedreamLinkExpiresAt(job, delivery.observedAt),
+								originalLinkExpiresAt(current, delivery.observedAt),
+								originalLinkExpiresAt(job, delivery.observedAt),
 							)
 					)
 						throw new StaleResultLink();
@@ -250,7 +250,7 @@ export function singleCaptures(
 					single: member === undefined,
 					retryUntil:
 						production && "jobId" in delivery
-							? seedreamLinkExpiresAt(job, delivery.observedAt)
+							? originalLinkExpiresAt(job, delivery.observedAt)
 							: undefined,
 					previousRevision,
 					reviewed,
@@ -274,8 +274,8 @@ export function singleCaptures(
 						throw new Error("The reviewed delivery changed during verification.");
 					if (
 						result.classification !== "unsupported" &&
-						isProductionSeedream(job.id) &&
-						!(await currentSeedream(tx, job))
+						isProductionOriginal(job.id) &&
+						!(await currentOriginal(tx, job))
 					)
 						throw new Error("The verified claim is no longer current.");
 					retry = await finishSingleCapture(

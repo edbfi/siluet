@@ -74,7 +74,7 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 				path = url.pathname.replace("/v1/images/generations/", "/toapis/status/");
 		}
 		if (url.origin === "https://93.184.216.34" && url.pathname === "/result/video")
-			path = "/media/video";
+			path = url.searchParams.has("task") ? `/media/video${url.search}` : "/media/video";
 		// The query reaches the fixture, so one fixture can serve each job its own image.
 		if (url.origin === "https://93.184.216.34" && url.pathname === "/result/image")
 			path = `/media/image${url.search}`;
@@ -98,11 +98,11 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 		if (path) {
 			const response = await read(new URL(path, fixtureOrigin), init);
 			if (
-				process.env.SILUET_SEEDREAM_OVERLAP &&
-				path.startsWith("/media/image?") &&
+				((process.env.SILUET_SEEDREAM_OVERLAP && path.startsWith("/media/image?")) ||
+					(process.env.SILUET_H3_OVERLAP && path.startsWith("/media/"))) &&
 				response.headers.has("content-length")
 			)
-				throw new Error("Mixed Seedream must exercise unknown-length transfers.");
+				throw new Error("Mixed Save must exercise unknown-length transfers.");
 			if (response.headers.get("x-siluet-fixture-exit") === "yes") process.exit(79);
 			if (response.headers.has("x-siluet-fixture-timeout"))
 				throw new DOMException(await response.text(), "TimeoutError");
