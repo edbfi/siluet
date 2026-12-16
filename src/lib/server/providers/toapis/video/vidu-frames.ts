@@ -98,9 +98,8 @@ const contracts = {
 
 // Each pin covers the exact operation, optional paths, domains, omissions,
 // mode exclusions and fixed D4 setting. Check mutable source notes again at claim.
-export function viduEvidenceProblem(row: VideoQueueRow | undefined, statusGuide?: string) {
+export function viduEvidenceProblem(row: VideoQueueRow, statusGuide?: string) {
 	const blocker = "Vidu Q3 requests require current evidence for this operation.";
-	if (!row) return blocker;
 	const { model, operation } = row.key;
 	if (!isViduModel(model))
 		return row.fields.some(

@@ -11,7 +11,7 @@ import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
 import { toapisImageLinks } from "./toapis-image-links";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
-import { viduModels } from "./vidu-frames";
+import { viduAudioTypes, viduModels, viduMovement } from "./vidu-frames";
 
 const miniFields = [
 	{ wire: "duration", kind: "integer", min: 4, max: 15, preselect: 10 },
@@ -420,7 +420,7 @@ const vidu = (model: string) =>
 			{
 				wire: "metadata.movement_amplitude",
 				kind: "enum",
-				values: ["auto", "small", "medium", "large"],
+				values: viduMovement,
 				optional: true,
 				omitted: "provider default auto",
 			},
@@ -428,7 +428,7 @@ const vidu = (model: string) =>
 			{
 				wire: "metadata.audio_type",
 				kind: "enum",
-				values: ["all", "speech_only", "sound-effect_only"],
+				values: viduAudioTypes,
 				optional: true,
 				omitted: "provider default all",
 			},

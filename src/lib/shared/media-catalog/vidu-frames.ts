@@ -20,6 +20,10 @@ export function isViduFrame(
 	return key?.route === "POST /v1/videos/generations" && isViduFrameJob(key);
 }
 
+export const viduMovement = ["auto", "small", "medium", "large"] as const;
+
+export const viduAudioTypes = ["all", "speech_only", "sound-effect_only"] as const;
+
 // Decode only the documented wire object. Empty metadata is never emitted.
 export function viduMetadataOptions(metadata: unknown, audio: unknown) {
 	if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
@@ -30,14 +34,14 @@ export function viduMetadataOptions(metadata: unknown, audio: unknown) {
 		if (
 			key === "movement_amplitude" &&
 			typeof value === "string" &&
-			["auto", "small", "medium", "large"].includes(value)
+			viduMovement.some((choice) => choice === value)
 		)
 			options["metadata.movement_amplitude"] = value;
 		else if (
 			key === "audio_type" &&
 			audio === true &&
 			typeof value === "string" &&
-			["all", "speech_only", "sound-effect_only"].includes(value)
+			viduAudioTypes.some((choice) => choice === value)
 		)
 			options["metadata.audio_type"] = value;
 		else return null;
