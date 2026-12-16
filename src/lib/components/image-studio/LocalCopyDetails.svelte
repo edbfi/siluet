@@ -1,15 +1,18 @@
 <script lang="ts">
 import { privateSource } from "#lib/components/media/private-media.ts";
+import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import type { StagedMediaDescriptor } from "#lib/shared/media-staging/descriptor.ts";
 import type { LocalCopy } from "../studio/local-copy.svelte.ts";
 import * as styles from "./local-copy-styles.ts";
 
 let {
+	guidance,
 	copy,
 	status,
 	headingId,
 	label = null,
 }: {
+	guidance: ImageReviewGuidance["localCopy"];
 	copy: LocalCopy;
 	status: string;
 	headingId: string;
@@ -42,9 +45,9 @@ const caption = $derived.by(() => {
 	</h3>
 	<p class={styles.note}>
 		{#if copy.cleaned}
-			Siluet removes metadata from a separate copy on this computer when you attach the file.
+			{guidance.cleaned}
 		{:else}
-			Metadata removal is off in Settings. Siluet checks the file on this computer.
+			{guidance.original}
 			<a href="/settings/privacy">Change metadata removal</a>.
 		{/if}
 	</p>
@@ -74,34 +77,27 @@ const caption = $derived.by(() => {
 		{#if !copy.cleaned}
 			<p class={styles.disclosure}>
 				<strong>Not cleaned.</strong>
-				{stage.mime === "image/gif"
-					? "The GIF keeps all comments and palette entries."
-					: "The copy keeps its metadata, including any location, camera, authorship or AI-source tags."}
+				{stage.mime === "image/gif" ? guidance.gifOriginal : guidance.keeps}
 			</p>
 		{:else if stage.transform === "reencoded-rotation"}
 			<p class={styles.disclosure}>
-				<strong>Re-encoded to apply rotation.</strong> The camera orientation was applied to the
-				pixels and the image was saved once more as a JPEG at quality 95, which can soften fine
-				detail.
+				<strong>Re-encoded to apply rotation.</strong> {guidance.rotation}
 			</p>
 		{/if}
 		{#if copy.cleaned && stage.mime === "image/gif"}
 			<p class={styles.disclosure}>
-				GIF comments are removed. Palette entries, including unused colors, stay in the cleaned
-				copy.
+				{guidance.gif}
 			</p>
 		{:else if copy.cleaned}
 			<h4 class={styles.subheading} id={`${headingId}-survival`}>What survives cleanup</h4>
 			<ul class={styles.list} aria-labelledby={`${headingId}-survival`}>
 				<li>
-					Removed: EXIF and GPS, XMP and IPTC including authorship and AI-source tags, comments,
-					thumbnails, editing history and recognized embedded Content Credentials.
+					{guidance.removed}
 				</li>
 				<li>
-					Kept: an embedded ICC color profile, exactly. Its creator, copyright, creation date,
-					device names, descriptions and private fields can survive.
+					{guidance.kept}
 				</li>
-				<li>Watermarks in the picture itself survive.</li>
+				<li>{guidance.watermarks}</li>
 			</ul>
 		{/if}
 	{/if}
