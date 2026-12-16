@@ -1,12 +1,9 @@
 <script lang="ts">
 import { badges, dangerAction, setting } from "#lib/components/settings/settings-styles.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
-import {
-	type ProviderId,
-	providerStorageRepairMessage,
-} from "#lib/shared/providers/connections.ts";
+import type { ProviderId } from "#lib/shared/providers/connections.ts";
 import { notifyProviderChange } from "#lib/shared/providers/notices.ts";
-import { legacyToapisOrigin, toapisOrigin } from "#lib/shared/providers/toapis-origin.ts";
+import { toapisOrigin } from "#lib/shared/providers/toapis-origin.ts";
 import { providerNames } from "#lib/shared/settings/categories.ts";
 import { applyAction, enhance, type SubmitFunction } from "$app/forms";
 import { refreshAll } from "$app/navigation";
@@ -18,18 +15,6 @@ type ConnectionFeedback = NonNullable<ActionData>;
 // The page stays mounted across provider tabs, so feedback and pending work are per provider.
 const feedbackByProvider = $state<Partial<Record<ProviderId, ConnectionFeedback>>>({});
 const pendingByProvider = $state<Partial<Record<ProviderId, Operation>>>({});
-const statuses = {
-	disconnected: "Disconnected",
-	connected: "Connected",
-	reconnect: "Reconnect required",
-	repair: "Storage repair required",
-};
-const tones = {
-	disconnected: "neutral",
-	connected: "success",
-	reconnect: "stale",
-	repair: "stale",
-} as const;
 const dateFormat = new Intl.DateTimeFormat("en", {
 	dateStyle: "medium",
 	timeStyle: "short",
@@ -38,7 +23,10 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 const provider = $derived(data.providers.find(({ id }) => id === data.provider));
 const name = $derived(providerNames[data.provider]);
 const legacyJobs = $derived(data.toapis?.legacyJobs);
-const showWarning = $derived(legacyJobs !== undefined || provider?.neededByJobs);
+const note = $derived(
+	provider?.state === "reconnect" && data.legacy ? data.legacy.note : provider?.view.note,
+);
+const warning = $derived(data.legacy ?? provider?.view.warning);
 const pending = $derived(provider && pendingByProvider[provider.id]);
 const feedback = $derived(
 	provider && !pending
@@ -103,7 +91,7 @@ function save(
 				<div class={setting.text}>
 					<div class={setting.title}>
 						<h3 id="connection-title">Connection</h3>
-						<span class={badges[tones[provider.state]]}>{statuses[provider.state]}</span>
+						<span class={badges[provider.view.tone]}>{provider.view.label}</span>
 					</div>
 					{#if provider.state === "connected"}
 						<p class={setting.para}>
@@ -112,47 +100,19 @@ function save(
 								>{dateFormat.format(provider.verifiedAt)} UTC</time
 							>
 						</p>
-						{#if provider.id === "poyo" && !provider.seedream}
-							<p class={setting.alert}>Seedream 5.5 access unavailable.</p>
-						{/if}
-					{:else if provider.state === "reconnect" && legacyJobs !== undefined}
-						<p class={setting.para}>
-							The key was saved for {legacyToapisOrigin}. Reconnect to start new work.
-						</p>
-					{:else if provider.state === "reconnect"}
-						<p class={setting.alert}>Enter a key again to restore this connection.</p>
-					{:else if provider.state === "disconnected"}
-						<p class={setting.para}>No key is saved.</p>
+					{/if}
+					{#if note}
+						<p class={note.alert ? setting.alert : setting.para}>{note.text}</p>
 					{/if}
 				</div>
 			</section>
-			{#if legacyJobs !== undefined}
+			{#if warning}
 				<div class={setting.band}>
 					<p class={setting.notice} id="job-key-warning">
-						<strong
-							>{legacyJobs === 1 ? "1 job still needs" : `${legacyJobs} jobs still need`} the legacy
-							key.</strong
-						>
-						If you replace or remove the key, jobs that need it cannot resume, even if you enter the
-						same key again.
-						{#if provider.neededByJobs}
-							Queued uploads and new requests in open batches also stop. Active uploads and edits
-							finish with the reviewed key.
+						<strong>{warning.title}</strong> {warning.text}
+						{#if data.legacy}
+							{provider.neededByJobs ? data.legacy.uploads : ""} {data.legacy.keep}
 						{/if}
-						{#if legacyJobs > 0}
-							Keep the key until you finish tracking jobs, checking pending charges or refunds and
-							downloading missing results.
-						{/if}
-					</p>
-				</div>
-			{:else if provider.neededByJobs}
-				<div class={setting.band}>
-					<p class={setting.notice} id="job-key-warning">
-						<strong>Jobs still need this key.</strong>
-						Replacing or removing it pauses status checks and stops downloads of their unsaved
-						results. It also stops future submissions in any open batch, including batches waiting
-						for cooldown or settlement. Jobs waiting for an upload slot stop, and an active upload
-						or edit finishes using the reviewed key.
 					</p>
 				</div>
 			{/if}
@@ -160,18 +120,10 @@ function save(
 			<div class={setting.row} data-stack>
 				<div class={setting.text}>
 					<div class={setting.title}><h3 id="key-title">API key</h3></div>
-					<p class={setting.para} id="key-help">
-						{#if data.toapis}
-							Siluet sends the key you enter to {toapisOrigin} for verification and stores it
-							encrypted on this machine.
-						{:else}
-							Siluet checks the key with {name} when you submit it and stores it encrypted on this
-							machine.
-						{/if}
-					</p>
+					<p class={setting.para} id="key-help">{provider.view.keyHelp}</p>
 				</div>
 				{#if provider.state === "repair"}
-					<p class={setting.alert}>{providerStorageRepairMessage}</p>
+					<p class={setting.alert}>{provider.view.repair}</p>
 				{:else}
 					<form method="POST" action="?/connect" use:enhance={save(provider.id, "connect")}>
 						{#if provider.neededByJobs}
@@ -213,7 +165,7 @@ function save(
 								class={setting.action}
 								type="submit"
 								aria-disabled={!!pending}
-								aria-describedby={showWarning ? "job-key-warning" : undefined}
+								aria-describedby={warning ? "job-key-warning" : undefined}
 							>
 								{pending === "connect"
 									? pendingMessages.connect
@@ -248,7 +200,7 @@ function save(
 							class={dangerAction}
 							type="submit"
 							aria-disabled={!!pending}
-							aria-describedby={showWarning ? "job-key-warning" : undefined}
+							aria-describedby={warning ? "job-key-warning" : undefined}
 						>
 							{pending === "remove" ? pendingMessages.remove : "Remove key"}
 						</button>

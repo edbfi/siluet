@@ -1,4 +1,5 @@
 import { error, fail, type RequestEvent } from "@sveltejs/kit";
+import { legacyConnection } from "#lib/server/services/providers/connection-view.ts";
 import {
 	providerIds,
 	providerStorageRepairMessage,
@@ -7,9 +8,11 @@ import {
 import { toapisOrigin } from "#lib/shared/providers/toapis-origin.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load = (async ({ locals, params }) => ({
-	toapis: params.provider === "toapis" ? await locals.studio.providers.toapisConnection() : null,
-})) satisfies PageServerLoad;
+export const load = (async ({ locals, params }) => {
+	const toapis =
+		params.provider === "toapis" ? await locals.studio.providers.toapisConnection() : null;
+	return { toapis, legacy: legacyConnection(toapis?.legacyJobs) };
+}) satisfies PageServerLoad;
 
 const messages = {
 	"job-warning": {

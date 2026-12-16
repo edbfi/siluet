@@ -29,6 +29,20 @@ const groups = [
 		test: /\/src\/lib\/(components\/(media\/(private-media\.ts|PrivateExport\.svelte)|gallery\/VideoTile\.svelte)|shared\/gallery\/(file-name|image-set|limits|positioned-layers)\.ts)$/,
 	},
 	{ name: "gallery", test: /\/src\/routes\/gallery\// },
+	// Settings shares model access and prompt deletion with the composers. Keep those
+	// imports separate so neither composer loads a Settings page.
+	{
+		name: "settings-shared",
+		test: /\/src\/lib\/shared\/(prompts\/deletion-notice|providers\/(inventory|toapis-origin))\.ts$/,
+	},
+	// Bundle the provider tabs together and the smaller preference pages together.
+	// Diagnostics uses the same layout and confirmation dialog but keeps its own log and report.
+	{
+		name: "settings-layout",
+		test: /\/src\/(routes\/settings\/\+layout\.svelte|lib\/components\/settings\/)/,
+	},
+	{ name: "providers", test: /\/src\/routes\/settings\/providers\// },
+	{ name: "preferences", test: /\/src\/routes\/settings\/(appearance|privacy|security)\// },
 ];
 
 export default defineConfig({
