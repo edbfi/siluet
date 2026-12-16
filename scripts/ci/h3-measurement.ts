@@ -1,5 +1,7 @@
-// Calibration has no ceilings yet. Check the recorded data independently of
-// the browser assertions so a missing or mislabelled sample cannot pass CI.
+import figures from "../gallery/h3-figures.json";
+import { checkH3Memory } from "../gallery/h3-memory";
+
+// Check the recorded data independently of the browser assertions.
 export function checkH3Measurement(
 	output: { text?: string }[],
 	title: string,
@@ -16,7 +18,6 @@ export function checkH3Measurement(
 	if (lines.length !== 1) throw new Error(`Expected one ${engine} measurement for ${title}.`);
 	const data = JSON.parse(lines[0].slice(prefix.length));
 	const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
-	const digest = (hash: unknown) => typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash);
 	if (
 		data.journey !== title ||
 		data.browserName !== engine ||
@@ -30,35 +31,23 @@ export function checkH3Measurement(
 		)
 	)
 		throw new Error("H3 Max measurement source or versions do not match.");
-	const rss = data.browserRSS;
-	if (
-		!positive(data.serverPeakBytes) ||
-		!positive(data.offlinePeakBytes) ||
-		![1, 1024].includes(data.unit) ||
-		(process.platform === "darwin"
-			? rss !== null
-			: rss?.intervalMs !== 100 ||
-				!positive(rss.samples) ||
-				rss.samples < 2 ||
-				!positive(rss.peakBytes) ||
-				rss.sharedPagesCountedPerProcess !== true)
-	)
-		throw new Error("Invalid H3 Max memory measurements.");
-	const mib = 1024 * 1024;
-	const candidate = title.endsWith("on production Save");
-	const sizes = [80, 512, 64, candidate ? 512 : 64];
+	if (![1, 1024].includes(data.unit)) throw new Error("Invalid H3 Max RSS unit.");
+	const workload = title === figures.production.journey ? "production" : "ordinary";
+	const baseline = figures[workload];
+	if (title !== baseline.journey) throw new Error("Unknown H3 Max journey.");
+	checkH3Memory(workload, data);
+	const fixtures = [...baseline.images, ...baseline.videos];
 	if (!Array.isArray(data.images) || !Array.isArray(data.videos))
 		throw new Error("Missing H3 Max image or video measurements.");
 	const files = [...data.images, ...data.videos];
 	if (
 		data.images.length !== 2 ||
 		data.videos.length !== 2 ||
-		new Set(files.map((file) => file.sha256)).size !== 4 ||
 		files.some(
 			(file, i) =>
-				file.size !== sizes[i] * mib ||
-				!digest(file.sha256) ||
-				file.verified !== (i === 0 || i === 2 || (i === 3 && !candidate)) ||
+				file?.size !== fixtures[i].size ||
+				file.sha256 !== fixtures[i].sha256 ||
+				file.verified !== fixtures[i].verified ||
 				file.unknownLength !== true ||
 				// Allow 0.5 ms for the rounded workload and 0.0005 ms for each interval.
 				file.waitMs + file.transferMs > data.mixedMs + 0.501 ||
@@ -70,10 +59,10 @@ export function checkH3Measurement(
 		!Array.isArray(data.imagesAtD6) ||
 		data.imagesAtD6.length !== 2 ||
 		data.imagesAtD6.some((bytes: number, i: number) => bytes !== data.heldBytes[i]) ||
-		!positive(data.clipBytes) ||
-		!digest(data.clipSha256) ||
-		data.exportBytes !== 257 * mib ||
-		!digest(data.exportSha256) ||
+		data.clipBytes !== figures.clipBytes ||
+		data.clipSha256 !== figures.clipSha256 ||
+		data.exportBytes !== figures.exportBytes ||
+		data.exportSha256 !== figures.exportSha256 ||
 		!positive(data.readAtPreview) ||
 		data.readAtPreview > 64 * 1024 ||
 		data.originalBytes !== data.exportBytes ||

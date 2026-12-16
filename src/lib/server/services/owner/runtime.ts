@@ -192,6 +192,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			record,
 		});
 		const videoAccess = createVideoAccess(installation, store);
+		const issueH3Originals = true;
 		const videoQueue = await createVideoQueue(
 			installation,
 			videoAccess,
@@ -203,6 +204,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			undefined,
 			drafts,
 			captureLimits,
+			issueH3Originals,
 		);
 		const derivedVideoQueue = await createDerivedVideoQueue(
 			installation,

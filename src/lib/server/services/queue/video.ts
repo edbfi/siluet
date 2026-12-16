@@ -135,7 +135,7 @@ export async function createVideoQueue(
 	readFlashEditAdmission = () => flashEditAdmission,
 	drafts?: QueueDrafts,
 	captureLimits?: CaptureBudget,
-	// Only the guarded offline archive enables new production-profile Reviews.
+	// The owner runtime opts in. A guarded capture trial takes precedence.
 	issueH3Originals = false,
 ) {
 	const sign = await reviewSigner(installation);
