@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { h3Token, tokenFormat } from "../../src/lib/server/services/queue/review-signature";
 import { h3MaxOperation } from "../../src/lib/shared/media-catalog/registry";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -22,6 +23,7 @@ import {
 	framesShown,
 	loadSavedVideo,
 	noteShown,
+	playAfterSeek,
 	playerState,
 	seekThenPlay,
 	startPlayback,
@@ -168,7 +170,10 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		await expect(page.getByText(/Estimated 80 Poyo\.ai credits/)).toBeVisible();
 		await expect(page.getByRole("link", { name: /Public catalog, 2026-/ })).toBeVisible();
 		await expect(page.getByText("1 potentially billable submission")).toBeVisible();
-		await expect(page.getByText(/MP4 files up to 15 seconds, the provider's/)).toBeVisible();
+		expect(reviewed.token).toMatch(h3Token);
+		const notice = reviewed.disclosures.at(-1);
+		expect(notice).toContain("512 MiB for the original");
+		await expect(page.getByRole("region", { name: "Review", exact: true })).toContainText(notice);
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
 			true,
 		);
@@ -232,7 +237,18 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		await page.goto(origin + path);
 		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
-		await seekThenPlay(page, video);
+		if (browser.browserType().name() === "webkit") {
+			// WebKit's native player does not seek on ArrowRight.
+			await expect
+				.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState))
+				.toBeGreaterThan(0);
+			await playAfterSeek(video, 0.5);
+			await startPlayback(video);
+			await expect
+				.poll(() => video.evaluate((v: HTMLVideoElement) => v.ended), { timeout: 15_000 })
+				.toBe(true);
+			expect(await noteShown(video)).toBe(false);
+		} else await seekThenPlay(page, video);
 		expect(
 			await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body(),
 		).toEqual(bytes);
@@ -282,6 +298,7 @@ test("H3 Max 1080p 21:9 saves a widescreen clip, reopens offline and downloads i
 			model: "h3-max",
 			input: { ...h3WidescreenDraft, enable_safety_checker: false },
 		});
+		expect(review.token).toMatch(tokenFormat);
 		expect(review.disclosures).toContain(h3WidescreenDisclosure);
 		await expect(page.getByText(h3WidescreenDisclosure, { exact: true })).toBeVisible();
 		const queue = page.getByRole("button", { name: "Queue 1 request" });

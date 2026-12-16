@@ -64,6 +64,9 @@ if (import.meta.main) {
 		guarded: ["Seedream mixed delivery under guarded capture"],
 		production: ["Seedream mixed delivery on production Save"],
 		twin: ["Seedream production Save preserves an original beside an identical legacy request"],
+		h3Creator: [
+			"model switch keeps prompt, clears consent, and a Poyo-only owner saves one H3 clip for offline playback",
+		],
 		h3Ordinary: ["H3 Max mixed delivery on ordinary Save"],
 		h3Candidate: ["H3 Max mixed delivery on production Save"],
 		h3Twin: ["H3 Max production Save preserves an original beside an identical legacy request"],

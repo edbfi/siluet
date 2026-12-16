@@ -119,6 +119,19 @@ The [guarded stress test](../tests/browser/gallery-capture.spec.ts) reports brow
 2. Check Jobs and Gallery before and after key removal and offline restart. Verify authenticated ranges, seek and playback or explicit refusal, poster on successful viewing, Download and local export. Require the oversized clip in Jobs alone with a warning and explicit `.bin` export. Compare lengths and SHA-256 with each source. No provider traffic offline. Separately test an identical legacy twin alongside production, guarded isolation and the [existing journey](../tests/browser/poyo-first-video.spec.ts).
 3. Follow [Seedream measurement](#first-seedream-measurement), engine matrix and [ceiling rule](#seedream-memory-budgets) separately for each workload. Keep ordinary H3 issuance and its existing journey unchanged in the calibration PR. Require council confirmation of both Linux calibrations and the resulting ceilings before a separate production PR. On the exact admission SHA repeat “H3 Max mixed delivery on ordinary Save” disabling only new H3 issuance and “H3 Max mixed delivery on production Save” on the unmodified candidate. Record versions, fixture identities, measurements and run links. Before merge require both [D8](decisions.md#d8--linux-and-macos-only) Linux jobs and [one first-attempt pass per title and engine](../scripts/ci/gallery-results.ts). Fail on missing overlap, invalid readings or overruns. Preserve prior checks and ceilings. Apple Silicon remains release-only.
 
+### H3 Max memory budgets
+
+Use [Linux Qualification 49753395983](https://github.com/edbfi/siluet/actions/runs/49753395983) on `50cf6a1742e3a99770c836aca4d4255b7be34924` for the two [H3 Max journeys](../tests/browser/gallery-h3.spec.ts). Keep the eight readings, fixture identities and runner versions with the tests. Derive and verify each ceiling using the [Seedream rule](#seedream-memory-budgets). Both workloads keep production Seedream enabled. The first video is 64 MiB in both.
+
+| Second H3 Max video | Mixed server MiB | Offline server MiB | Linux browser sum MiB |
+| --- | ---: | ---: | ---: |
+| Ordinary, 64 MiB | 1472 | 960 | 3968 |
+| Production, 512 MiB | 1568 | 864 | 3648 |
+
+Apply each limit to its own workload. Keep raw readings even on failure. Reject missing or invalid required measurements, missing overlap and any peak above its ceiling. On Apple Silicon apply both server limits at release and omit browser sampling. These measurements cover only the [specified workload](#h3-max-qualification).
+
+After [qualification](#h3-max-qualification), enable [H3 Max delivery by job](#h3-max-delivery-by-job) only for the matching new Reviews. Keep global capture off. On the admission commit compare a guarded offline archive disabling only new H3 issuance with the unmodified candidate build. Run the existing H3 journey on the candidate with the new signed notice. Keep the legacy twin, all earlier checks and their limits.
+
 ### Disk space during original export
 
 Before routing individual jobs, test both writer types together offline. Whenever legacy video Save can run, [export](../src/lib/server/services/gallery/original-export.ts) leaves room for one [`videoByteLimit`](../src/lib/shared/video-studio/frame-limits.ts) even while image captures run. Cover each legacy single, set (including Retry missing positions) and [layer attempt including metadata](SPEC-layer-decomposition.md#admission-and-release) at its full staging allowance. Keep [retained bytes and cleanup](SPEC-multi-output-image-sets.md#result-save-and-gallery) charged under their existing rules.

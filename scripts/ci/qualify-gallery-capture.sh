@@ -34,12 +34,12 @@ journeys ordinary tests/browser/gallery-seedream.spec.ts --grep 'on ordinary Sav
 journeys guarded tests/browser/gallery-seedream.spec.ts --grep 'under guarded capture$'
 journeys production tests/browser/gallery-seedream.spec.ts --grep 'on production Save$'
 journeys twin tests/browser/gallery-seedream.spec.ts --grep 'identical legacy request$'
-# Calibrate H3 independently. Both archives keep production Seedream enabled.
+# Only the H3 ordinary control uses an archive. Production and the twin's
+# second startup use the candidate built by qualify.sh.
 export SILUET_H3_ORDINARY_BUILD="$scratch/h3-ordinary"
-export SILUET_H3_CANDIDATE_BUILD="$scratch/h3-candidate"
-mkdir "$SILUET_H3_ORDINARY_BUILD" "$SILUET_H3_CANDIDATE_BUILD"
+mkdir "$SILUET_H3_ORDINARY_BUILD"
 bun tests/browser/prepare-capture-fixture-build.ts "$SILUET_H3_ORDINARY_BUILD" "$tree" h3-ordinary
-bun tests/browser/prepare-capture-fixture-build.ts "$SILUET_H3_CANDIDATE_BUILD" "$tree" h3-candidate
+journeys h3Creator tests/browser/poyo-first-video.spec.ts --grep 'model switch keeps prompt'
 journeys h3Ordinary tests/browser/gallery-h3.spec.ts --grep 'on ordinary Save$'
 journeys h3Candidate tests/browser/gallery-h3.spec.ts --grep 'on production Save$'
 journeys h3Twin tests/browser/gallery-h3.spec.ts --grep 'identical legacy request$'

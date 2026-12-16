@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect } from "@playwright/test";
 import sharp from "sharp";
 import manifest from "../../package.json";
+import { checkH3Memory } from "../../scripts/gallery/h3-memory";
 import { report } from "../../scripts/gallery/measure-video-save";
 import { rssUnit, runner } from "../../scripts/gallery/text-frame-measurement";
 import { g13bBounds, galleryBoundsDirectory } from "../fixtures/gallery-bounds";
@@ -23,16 +24,15 @@ import { test } from "./studio-test";
 import { peakEnv, peakPath, readPeak } from "./text-frame-studio";
 
 const ordinary = process.env.SILUET_H3_ORDINARY_BUILD;
-const candidate = process.env.SILUET_H3_CANDIDATE_BUILD;
-test.skip(!ordinary || !candidate, "Run both guarded H3 archives.");
+test.skip(!ordinary, "Run with the guarded ordinary H3 archive.");
 
-// Preparation stamps each guard-checked build with its immutable archive object.
 async function archiveSource() {
-	if (!ordinary || !candidate) throw new Error("Missing H3 fixture builds.");
+	if (!ordinary) throw new Error("Missing ordinary H3 build.");
 	const source = await readFile(join(ordinary, "h3-source"), "utf8");
-	expect(await readFile(join(candidate, "h3-source"), "utf8")).toBe(source);
 	expect(source).toMatch(/^[a-f0-9]{40}$/);
 	if (process.env.GITHUB_SHA) expect(source).toBe(process.env.GITHUB_SHA);
+	// The production build runs from this checkout, including the twin's restart.
+	await Bun.$`git diff --quiet ${source} -- .`;
 	return source;
 }
 
@@ -59,7 +59,7 @@ test("H3 Max production Save preserves an original beside an identical legacy re
 		expect(
 			provider.requests.filter((call) => call.path !== "/poyo/balance").map((call) => call.path),
 		).toEqual(["/poyo/submit"]);
-		studio = await startStudio(directory, port, false, provider.env, candidate);
+		studio = await startStudio(directory, port, false, provider.env);
 		await legacy.replay();
 		await expect.poll(videos[0].sent, { timeout: 30_000 }).toBe(videos[0].heldBytes);
 		const marked = await queueH3(page, origin, videos[1]);
@@ -110,7 +110,7 @@ test("H3 Max production Save preserves an original beside an identical legacy re
 
 for (const route of ["ordinary", "production"] as const) {
 	const marked = route === "production";
-	const build = marked ? candidate : ordinary;
+	const build = marked ? undefined : ordinary;
 	test(
 		marked ? "H3 Max mixed delivery on production Save" : "H3 Max mixed delivery on ordinary Save",
 		async ({ page, browser, browserName }) => {
@@ -312,6 +312,7 @@ for (const route of ["ordinary", "production"] as const) {
 					browserRSS,
 				};
 				await report(`h3-mixed ${JSON.stringify(measurements)}`);
+				checkH3Memory(route, measurements);
 			} finally {
 				await provider.stop();
 				await studio?.stop();
