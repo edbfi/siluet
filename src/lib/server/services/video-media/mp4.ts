@@ -1,6 +1,7 @@
 import { checkAacConfig } from "./aac";
 import { checkAvcConfig, checkTransfer } from "./avc";
 import { check } from "./errors";
+import { extensionDisplay } from "./extension-display";
 import { checkHevcConfig } from "./hevc-config";
 import {
 	type FrameAllowance,
@@ -66,15 +67,15 @@ function header(box: Box) {
 	return { scale, duration };
 }
 
-/** ISO/IEC 14496-12 §§8.2.2, 8.3.2. The C2 presentation uses unity matrices. */
-function checkHevcDisplayMatrix(box: Box, type: "mvhd" | "tkhd") {
+/** ISO/IEC 14496-12 §§8.2.2, 8.3.2. C2 and M8a use unity matrices. */
+function checkDisplayMatrix(box: Box, type: "mvhd" | "tkhd", profile: "HEVC" | "extension") {
 	timedHeader(box, type);
 	const read = fields(box);
 	const matrixAt = 36 + (type === "tkhd" ? 4 : 0) + (read.u8(0) === 1 ? 12 : 0);
 	const unity = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000];
 	check(
 		unity.every((value, i) => read.u32(matrixAt + i * 4) === value),
-		`HEVC ${type} display matrix`,
+		`${profile} ${type} display matrix`,
 	);
 }
 
@@ -86,7 +87,13 @@ function table(box: Box, width: number, max: number) {
 	return { read, count, row: (i: number) => 8 + i * width };
 }
 
-function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoProfile) {
+function sampleEntry(
+	walk: Walker,
+	stbl: Box[],
+	video: boolean,
+	profile: VideoProfile,
+	trackHeader: Box,
+) {
 	const description = only(stbl, "stsd");
 	check(fields(description).u32(4) === 1, "one sample description");
 	const entries = walk.children(description);
@@ -143,7 +150,11 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean, profile: VideoPr
 		check(["nclx", "nclc"].includes(value.latin1(0, 4)), "colour description");
 		checkTransfer(value.u16(6));
 	}
-	return { picture: { width, height }, audio: null, avc, hevc: null };
+	const displayRatio =
+		input && profile.extension
+			? extensionDisplay(avc.sequences, extensions, trackHeader)
+			: undefined;
+	return { picture: { width, height }, audio: null, avc, hevc: null, displayRatio };
 }
 
 /** Each sample's decode time, composition offset and duration, in media ticks. */
@@ -347,7 +358,8 @@ function preparationDates(box: Box, type: "mvhd" | "tkhd" | "mdhd", cleaned: boo
 }
 
 function inputDuration(profile: Mp4InputProfile, duration: bigint, scale: bigint, detail: string) {
-	const minimum = profile.mini ? mp4MiniMinimumSeconds : mp4InputMinimumSeconds;
+	const minimum =
+		profile.mini || profile.extension ? mp4MiniMinimumSeconds : mp4InputMinimumSeconds;
 	check(
 		duration >= BigInt(minimum) * scale && duration <= BigInt(mp4InputMaximumSeconds) * scale,
 		detail,
@@ -389,7 +401,7 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 	const handlerBox = only(mdia, "hdlr");
 	const handler = fields(handlerBox).latin1(8, 4);
 	check(
-		handler === "vide" || (handler === "soun" && (!input || profile.audio)),
+		handler === "vide" || (handler === "soun" && (!input || profile.audio || profile.extension)),
 		input ? "one video track" : `${handler} track`,
 	);
 	const video = handler === "vide";
@@ -419,9 +431,16 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 	const stbl = walk.children(only(minf, "stbl"));
 	for (const group of stbl.filter((b) => b.type === "sgpd" || b.type === "sbgp"))
 		check(["roll", "prol"].includes(fields(group).latin1(4, 4)), "sample group");
-	const { picture, audio, avc, hevc } = sampleEntry(walk, stbl, video, profile);
+	const { picture, audio, avc, hevc, displayRatio } = sampleEntry(
+		walk,
+		stbl,
+		video,
+		profile,
+		trackHeader,
+	);
+	if (input && profile.extension && video) checkDisplayMatrix(trackHeader, "tkhd", "extension");
 	if (hevc) {
-		checkHevcDisplayMatrix(trackHeader, "tkhd");
+		checkDisplayMatrix(trackHeader, "tkhd", "HEVC");
 		const header = fields(trackHeader);
 		const flags = header.u32(0);
 		// ISO/IEC 14496-12 §8.3.2.3: Track_enabled and Track_in_movie.
@@ -468,7 +487,7 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		check(inputAudioFits(mediaDuration, scale, audio), "audio media duration");
 	} else {
 		// Standard edits without an edit list use the media duration alone.
-		if (presented.edit || profile.mini || profile.flash)
+		if (presented.edit || profile.mini || profile.flash || profile.extension)
 			inputDuration(profile, presented.num, presentedScale, "presented duration");
 		inputDuration(profile, BigInt(mediaDuration), BigInt(scale), "media duration");
 		const frames = BigInt(samples) * BigInt(scale);
@@ -484,6 +503,7 @@ function track(walk: Walker, trak: Box, media: Span[], movieScale: number, profi
 		audio,
 		avc,
 		hevc,
+		displayRatio,
 		presented,
 		// The check above proves mdhd equals stts except for exactly one verified
 		// D6 priming unit. The M2 per-file tolerance never reduces this count.
@@ -509,6 +529,13 @@ export function inspectMovie(
 export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: VideoProfile) {
 	const input = profile.kind === "mp4-input";
 	const cleaned = input && profile.layout === "cleaned";
+	if (input && profile.extension !== undefined)
+		check(
+			!profile.mini &&
+				!profile.flash &&
+				(profile.extension === "seedance-2-5" || profile.extension === "seedance-2-5-flash"),
+			"extension input profile",
+		);
 	const rules = input
 		? cleaned
 			? cleanedMovieRules
@@ -537,14 +564,14 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 	}
 	const traks = parts.filter((b) => b.type === "trak");
 	check(
-		traks.length >= 1 && traks.length <= (input && !profile.audio ? 1 : 2),
+		traks.length >= 1 && traks.length <= (input && !profile.audio && !profile.extension ? 1 : 2),
 		input ? "one video track" : "track count",
 	);
 	const tracks = traks.map((t) => track(walk, t, media, scale, profile));
 	const video = tracks.find((t) => t.type === "video");
 	const picture = video?.picture;
 	check(picture && tracks.filter((t) => t.type === "video").length === 1, "one video track");
-	if (video.hevc) checkHevcDisplayMatrix(movieHeader, "mvhd");
+	if (video.hevc) checkDisplayMatrix(movieHeader, "mvhd", "HEVC");
 	const occupied = tracks.flatMap((t) => t.chunks).sort((a, b) => a.start - b.start);
 	check(
 		occupied.every((span, i) => !i || span.start >= occupied[i - 1].end),
@@ -564,17 +591,24 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 	const longest = tracks.map<Ticks>((t) => t.presented).reduce(longer);
 	const gap = BigInt(duration) * longest.den - longest.num;
 	check(gap <= longest.den && gap >= -longest.den, "mvhd duration differs from the tracks");
-	const miniDuration =
-		input && profile.mini
-			? exactSeconds(
-					[
-						longest,
-						{ num: BigInt(duration), den: 1n },
-						...tracks.map((t) => t.countedMedia),
-					].reduce(longer),
-					scale,
-					longest,
-				)
+	let counted: ReturnType<typeof exactSeconds> | undefined;
+	if (input && (profile.mini || profile.extension)) {
+		const ticks = [
+			longest,
+			{ num: BigInt(duration), den: 1n },
+			...tracks.map((t) => t.countedMedia),
+		].reduce(longer);
+		// Mini checks its aggregate across slots later. M8a has just this one source.
+		if (profile.extension) {
+			inputDuration(profile, ticks.num, ticks.den * BigInt(scale), "extension source duration");
+			checkDisplayMatrix(movieHeader, "mvhd", "extension");
+			check(video.displayRatio, "extension display ratio");
+		}
+		counted = exactSeconds(ticks, scale, longest);
+	}
+	const extension =
+		input && profile.extension && counted && video.displayRatio
+			? { model: profile.extension, counted, displayRatio: video.displayRatio }
 			: undefined;
 	const presentedSeconds = Number(longest.num) / Number(longest.den) / scale;
 	// A soundtrack can extend past the picture. Review must cover the whole movie.
@@ -584,7 +618,8 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 		: video.mediaSeconds;
 	let durationSeconds: number;
 	if (!input) durationSeconds = Math.min(presentedSeconds, profile.bounds.presented);
-	else if (profile.mini || profile.flash) durationSeconds = inputSeconds(longest, scale);
+	else if (profile.mini || profile.flash || profile.extension)
+		durationSeconds = inputSeconds(longest, scale);
 	else if (sound)
 		durationSeconds = Math.max(duration / scale, pictureSeconds, inputSeconds(sound, scale));
 	else durationSeconds = pictureSeconds;
@@ -605,7 +640,8 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 			...picture,
 			...(video.hevc && { codec: "hevc-main10" as const, colour: video.hevc.colour }),
 			duration: durationSeconds,
-			...(miniDuration && { miniDuration }),
+			...(input && profile.mini && counted && { miniDuration: counted }),
+			...(extension && { extension }),
 			tracks: tracks.map(({ type, samples }) => ({ type, samples })),
 		},
 	};

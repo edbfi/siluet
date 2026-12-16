@@ -2,6 +2,7 @@ import {
 	saveAllowanceSeconds,
 	saveSecondsProblem,
 } from "../../../shared/video-studio/save-profile";
+import type { ExtensionModel } from "../../../shared/video-studio/seedance-extension";
 import {
 	type TextFrameAllowance,
 	textFrameForAllowance,
@@ -92,6 +93,8 @@ export type Mp4InputProfile = {
 	/** Mini references use a shorter minimum and count the full uploaded timelines. */
 	mini?: true;
 	flash?: true;
+	/** Offline M8a. Both editions allow optional AAC-LC on this path only. */
+	extension?: ExtensionModel;
 };
 export type VideoProfile =
 	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance; c2Colour?: C2Colour }
