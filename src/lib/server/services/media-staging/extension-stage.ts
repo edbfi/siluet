@@ -72,7 +72,10 @@ export async function reviewExtensionSource(
 		return null;
 	const { enabled, revision } = await readCleaning();
 	if (revision !== candidate.revision || enabled !== (expected.transform === "none")) return null;
-	const stage = await candidate.verifyAndRenew();
+	const stage = await candidate.verifyAndRenew(async () => {
+		const current = await readCleaning();
+		return current.revision === revision && current.enabled === enabled;
+	});
 	if (!stage) return null;
 	return {
 		scope,

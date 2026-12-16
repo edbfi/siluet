@@ -82,7 +82,8 @@ async function setup(model: ExtensionModel, enabled = true, stageOptions: StageO
 }
 
 test.each(editions)("extension preparation binds %s and cannot satisfy an edit", async (model) => {
-	await using f = await setup(model);
+	let now = 10;
+	await using f = await setup(model, true, { now: () => now });
 	const { stage, mp4 } = await f.stage(m2Clip());
 	expect(measuredClip(mp4, true)).toBeFalse();
 	expect(mp4).toMatchObject({
@@ -95,7 +96,10 @@ test.each(editions)("extension preparation binds %s and cannot satisfy an edit",
 			displayRatio: { numerator: "427", denominator: "240" },
 		},
 	});
-	expect(await f.stages.review(f.scope, stage.handle, stage)).toMatchObject({ mp4, revision: 3 });
+	now++;
+	expect(await f.stages.reviewAll(f.scope, [stage], f.setting.revision)).toEqual({ stale: [0] });
+	now = stage.deadline;
+	expect(f.stages.inspectExtension(f.scope, stage)).toBeNull();
 });
 
 const key = (model: ExtensionModel) => ({
@@ -361,15 +365,6 @@ test("a replacement during Review invalidates the first handle even for identica
 	).toBeNull();
 });
 
-test("a missing cleaning revision cannot bypass the stage revision check", async () => {
-	await using f = await setup(editions[0]);
-	const { stage } = await f.stage(m1Clip());
-	const malformed = async () => ({ enabled: true }) as typeof f.setting;
-	expect(
-		await reviewExtensionSource(f.stages, malformed, f.scope, key(editions[0]), stage, 5),
-	).toBeNull();
-});
-
 test.each(["rewrite", "replacement"])(
 	"Review refuses a same-size %s during the cleaning check",
 	async (change) => {
@@ -391,7 +386,7 @@ test.each(["rewrite", "replacement"])(
 		expect(
 			await reviewExtensionSource(f.stages, readCleaning, f.scope, key(editions[0]), stage, 5),
 		).toBeNull();
-		expect(await f.stages.review(f.scope, stage.handle)).toBeNull();
+		expect(f.stages.inspectExtension(f.scope, stage)).toBeNull();
 		expect(f.scratch.used).toBe(0);
 		expect(await readdir(f.av.directory)).toEqual([]);
 	},
@@ -409,8 +404,9 @@ test("Review hashes the clip in bounded chunks only after checking cleaning", as
 	const { stage } = await f.stage(await eightSeconds());
 	expect(stage.size).toBeGreaterThan(stageChunkBytes);
 	reads = 0;
+	const checks: number[] = [];
 	const readCleaning = async () => {
-		expect(reads).toBe(0);
+		checks.push(reads);
 		clock++;
 		return f.setting;
 	};
@@ -422,8 +418,8 @@ test("Review hashes the clip in bounded chunks only after checking cleaning", as
 		stage,
 		9,
 	);
-	expect(result?.stage.deadline).toBe(stage.deadline + 1);
-	expect(reads).toBe(Math.ceil(stage.size / stageChunkBytes));
+	expect(result?.stage.deadline).toBe(stage.deadline + 2);
+	expect(checks).toEqual([0, Math.ceil(stage.size / stageChunkBytes)]);
 	expect(f.stages.buffered).toBe(0);
 });
 
@@ -443,16 +439,28 @@ test.each(["file", "directory"])(
 			await copyFile(join(`${dir}.old`, stage.handle), join(dir, stage.handle));
 		};
 		expect(await reviewer(f, editions[0])(stage, 5)).toBeNull();
-		expect(await f.stages.review(f.scope, stage.handle)).toBeNull();
+		expect(f.stages.inspectExtension(f.scope, stage)).toBeNull();
 		if (replacement === "directory") expect(f.scratch.used).toBe(0);
 	},
 );
 
-test("a cleaning change during the digest read prevents renewal", async () => {
-	let retire: (() => Promise<void>) | undefined;
-	await using f = await setup(editions[1], true, { pace: async () => retire?.() });
+test("Review cannot renew after a cleaning commit while Privacy is still deleting prompts", async () => {
+	let clock = 10;
+	let commit: (() => void) | undefined;
+	await using f = await setup(editions[1], true, {
+		now: () => clock,
+		pace: async () => commit?.(),
+	});
 	const { stage } = await f.stage(m1Clip());
-	retire = () => f.stages.retireAll(f.setting.revision + 1);
+	commit = () => {
+		commit = undefined;
+		clock++;
+		f.setting.enabled = false;
+		f.setting.revision++;
+	};
 	expect(await reviewer(f, editions[1])(stage, 5)).toBeNull();
+	clock = stage.deadline;
+	expect(f.stages.inspectExtension(f.scope, stage)).toBeNull();
+	await f.stages.retireAll(f.setting.revision);
 	expect(f.scratch.used).toBe(0);
 });

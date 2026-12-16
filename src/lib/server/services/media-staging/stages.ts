@@ -265,7 +265,7 @@ export function createStages(
 		stage.descriptor.deadline = deadline;
 		stage.expiry = timer(stage.descriptor.handle);
 	}
-	async function verifyAndRenew(stage: Stage) {
+	async function verifyAndRenew(stage: Stage, current: () => Promise<boolean>) {
 		if (!live(stage)) return null;
 		try {
 			// Hash in chunks outside the writer queue so retirement can interrupt the read.
@@ -274,17 +274,18 @@ export function createStages(
 			if (error instanceof ChangedStage || !live(stage)) return null;
 			throw error;
 		}
-		return serialize(async () => {
-			const descriptor = stage.descriptor;
-			if (!live(stage) || descriptor.mime !== "video/mp4") return null;
-			const deadline = now() + stageIdleMs;
-			if (!stagePathMatches(stage.path, stage.identity)) {
-				await remove(stage);
-				return null;
-			}
-			renew(stage, deadline);
-			return { ...descriptor };
-		});
+		// Privacy may have committed a change while retirement waits for prompt deletion.
+		// Keep the database read outside the writer queue and renew without another await.
+		if (!(await current())) return null;
+		const descriptor = stage.descriptor;
+		if (!live(stage) || descriptor.mime !== "video/mp4") return null;
+		const deadline = now() + stageIdleMs;
+		if (!stagePathMatches(stage.path, stage.identity)) {
+			await serialize(() => remove(stage));
+			return null;
+		}
+		renew(stage, deadline);
+		return { ...descriptor };
 	}
 	type Reviewed<D> = { descriptor: D } & StageMode;
 	const modeOf = (stage: Stage): StageMode => ({
@@ -313,6 +314,8 @@ export function createStages(
 			const found = expected.map((d) => {
 				const stage = stages.get(d.handle);
 				return stage &&
+					// Extension leases require a fresh digest and cleaning check.
+					!stage.mp4?.extension &&
 					same(stage.scope, scoped(scope, d)) &&
 					live(stage) &&
 					matches(stage.descriptor, d) &&
@@ -765,7 +768,7 @@ export function createStages(
 			return {
 				revision: stage.revision,
 				mp4: structuredClone(stage.mp4),
-				verifyAndRenew: () => verifyAndRenew(stage),
+				verifyAndRenew: (current: () => Promise<boolean>) => verifyAndRenew(stage, current),
 			};
 		},
 		retireAll,
