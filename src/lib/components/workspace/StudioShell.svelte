@@ -1,5 +1,5 @@
 <script lang="ts">
-import { Dialog } from "@ark-ui/svelte/dialog";
+import { useDialog } from "@ark-ui/svelte/dialog";
 import { onMount, type Snippet } from "svelte";
 import icon from "#lib/assets/siluet-icon.svg";
 import { setImageDraftContext } from "#lib/components/image-studio/draft-context.ts";
@@ -53,6 +53,16 @@ onMount(() => {
 	mobile.addEventListener("change", closeOnDesktop);
 	return () => mobile.removeEventListener("change", closeOnDesktop);
 });
+
+const menuId = $props.id();
+const menu = useDialog(() => ({
+	id: menuId,
+	open: menuOpen,
+	onOpenChange: ({ open }) => {
+		menuOpen = open;
+	},
+}));
+const triggerProps = $derived(menu().getTriggerProps());
 </script>
 
 {#snippet navigation()}
@@ -152,17 +162,24 @@ onMount(() => {
 		<header class={shell.topbar}>
 			<div class={cx(shell.frame, shell.location)}>
 				<div class={shell.mobileMenu}>
-					<Dialog.Root bind:open={menuOpen} lazyMount unmountOnExit>
-						<Dialog.Trigger class={drawer.trigger} aria-label="Menu" disabled={!menuReady}>
-							<svg class={shell.icon} viewBox="0 0 24 24" aria-hidden="true">
-								<path d="M4 6h16M4 12h16M4 18h16" />
-							</svg>
-						</Dialog.Trigger>
-						<Dialog.Backdrop class={drawer.backdrop} />
-						<Dialog.Positioner class={drawer.positioner}>
-							<Dialog.Content class={cx(shell.rail, drawer.content)}>
+					<button
+						{...triggerProps}
+						type="button"
+						aria-controls={menu().open ? triggerProps["aria-controls"] : undefined}
+						class={drawer.trigger}
+						aria-label="Menu"
+						disabled={!menuReady}
+					>
+						<svg class={shell.icon} viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M4 6h16M4 12h16M4 18h16" />
+						</svg>
+					</button>
+					{#if menu().open}
+						<div {...menu().getBackdropProps()} class={drawer.backdrop}></div>
+						<div {...menu().getPositionerProps()} class={drawer.positioner}>
+							<div {...menu().getContentProps()} class={cx(shell.rail, drawer.content)}>
 								<header class={shell.drawerHeader}>
-									<Dialog.Title class={drawer.title}>
+									<h2 {...menu().getTitleProps()} class={drawer.title}>
 										<span class={shell.identity}>
 											<img src={icon} alt="" width="40" height="40">Siluet<span
 												class={shell.screenReaderText}
@@ -170,17 +187,22 @@ onMount(() => {
 												navigation</span
 											>
 										</span>
-									</Dialog.Title>
-									<Dialog.CloseTrigger class={drawer.closeTrigger} aria-label="Close menu">
+									</h2>
+									<button
+										{...menu().getCloseTriggerProps()}
+										type="button"
+										class={drawer.closeTrigger}
+										aria-label="Close menu"
+									>
 										<svg class={shell.icon} viewBox="0 0 24 24" aria-hidden="true">
 											<path d="m6 6 12 12M18 6 6 18" />
 										</svg>
-									</Dialog.CloseTrigger>
+									</button>
 								</header>
 								{@render navigation()}
-							</Dialog.Content>
-						</Dialog.Positioner>
-					</Dialog.Root>
+							</div>
+						</div>
+					{/if}
 					<img src={icon} alt="" width="28" height="28">
 				</div>
 				<span class={shell.locationParent}>{settings ? "Settings" : "Workspace"}</span>
