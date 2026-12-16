@@ -10,6 +10,7 @@ measure() {
 
 measure scripts/gallery/measure-video-save.ts
 measure scripts/gallery/measure-video-save.ts --seedance
+measure scripts/gallery/measure-video-save.ts --m8a
 measure scripts/gallery/measure-positioned-save.ts
 measure scripts/gallery/measure-local-webp.ts
 measure scripts/gallery/measure-local-webp.ts --qwen

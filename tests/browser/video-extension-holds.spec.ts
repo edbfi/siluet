@@ -8,6 +8,7 @@ import { test } from "./studio-test";
 
 test("the built Video Studio shows all M8 holds and refuses direct extension claims", async ({
 	page,
+	browserName,
 }) => {
 	const directory = await createOwnerDirectory();
 	const fixture = startProviderFixtures();
@@ -39,7 +40,9 @@ test("the built Video Studio shows all M8 holds and refuses direct extension cla
 		await expect(review.getByRole("status")).toContainText("30-second limit");
 		await expect(prompt).toHaveCount(0);
 		await expect(page.getByRole("button", { name: /^Queue/ })).toHaveCount(0);
-		await extend.press("ArrowRight");
+		// WebKit stops at the last radio instead of wrapping to the first.
+		if (browserName === "webkit") await create.press("Space");
+		else await extend.press("ArrowRight");
 		await expect(create).toBeChecked();
 		await expect(prompt).toHaveValue("Continue the shot after the train leaves");
 
@@ -48,7 +51,9 @@ test("the built Video Studio shows all M8 holds and refuses direct extension cla
 		await duration.selectOption("8");
 		await extend.press("Space");
 		await expect(duration).toHaveCount(0);
-		await extend.press("ArrowRight");
+		if (browserName === "webkit")
+			await page.getByRole("radio", { name: "Text to video", exact: true }).press("Space");
+		else await extend.press("ArrowRight");
 		await expect(duration).toHaveValue("8");
 
 		await page.setViewportSize({ width: 320, height: 720 });
