@@ -57,11 +57,21 @@ for (const model of ["happywan", "happywan-prime"] as const) {
 			expect(review.instruction).toContain("before its first frame.");
 			expect(review.selection).toContain("1080p");
 			expect(review.selection).toContain("Adaptive");
-			expect(review.consent).toMatchObject({
-				acceptUnknown: false,
-				...(api ? { acceptTerms: false } : { acknowledgeD4: false }),
-			});
-			expect(review.consent).not.toHaveProperty(api ? "acknowledgeD4" : "acceptTerms");
+			expect(review.consent).toStrictEqual(
+				api
+					? {
+							acceptUnknown: false,
+							acceptTerms: false,
+							acceptance: expect.stringContaining("unknown total charge"),
+							terms: expect.stringContaining("Save limits and the risk of a charge"),
+						}
+					: {
+							acceptUnknown: false,
+							acknowledgeD4: false,
+							acceptance: expect.stringContaining("unknown price and Gallery Save limitations"),
+							d4: expect.stringContaining("catalog and API schemas"),
+						},
+			);
 			const text = JSON.stringify(review);
 			for (const privateText of ["/clip.mov", "sig=private", "#one", draft.prompt])
 				expect(text).not.toContain(privateText);
