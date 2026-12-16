@@ -26,7 +26,7 @@ type Row = {
 	href?: string;
 	title?: string;
 	description?: string;
-	thumbnails?: Group["thumbnails"];
+	thumbnails?: (Group["thumbnails"][number] & { caption?: string; revision?: string | number })[];
 	job?: Job;
 	batch?: Extract<Group, { type: "dispatch" }>["dispatch"];
 };
@@ -214,10 +214,32 @@ export async function loadJobs({
 	);
 	let changed = false;
 	const posters: string[] = [];
+	const detail = params.jobId ? page.rows[0] : undefined;
+	let layerCount: number | undefined;
 	for (const id of saved) {
 		const media = await studio.gallery.get(id, "tile");
 		if (!media?.available) changed = true;
-		else if (media.poster) posters.push(id);
+		else {
+			if (media.poster) posters.push(id);
+			if (detail?.job?.state === "completed" && detail.job.taskId && media.jobId === id) {
+				// A set's cover can change when a missing position is repaired. Keep it
+				// attached to the whole job, never to the first provider link.
+				layerCount = media.layerCount;
+				detail.thumbnails = [
+					{
+						jobId: id,
+						mime: media.mime,
+						revision: detail.job.activityEnding ?? media.savedAt,
+						caption:
+							media.mime === "video/mp4"
+								? media.poster
+									? "Video preview"
+									: "Preview unavailable"
+								: "Gallery cover",
+					},
+				];
+			}
+		}
 	}
 	if (changed) page = await read();
 	const after = await studio.autoSave.missingRetries();
@@ -233,6 +255,14 @@ export async function loadJobs({
 				(job.library !== "saved" || (job.set && job.set.saved < job.set.requested)),
 		)
 		.map((job) => job.id);
+	// Only detail pages and dispatch attempts expose file actions. Their data
+	// contains positions and deadlines. A separate owner request reveals one URL.
+	const completed = all.filter(
+		(job) => (params.jobId || job.batchId) && job.taskId && job.state === "completed",
+	);
+	const results = completed.length
+		? await studio.jobs.resultMetadata(completed.map((job) => job.id))
+		: undefined;
 	const originals = ids.length ? await studio.gallery.originals(ids) : [];
 	const removed = all.filter((job) => job.library === "removed").map((job) => job.id);
 	const pending = new Set(removed.length ? await studio.gallery.pendingRemovals(removed) : []);
@@ -250,6 +280,8 @@ export async function loadJobs({
 			now,
 			saving: studio.autoSave.progress(job.id) ?? undefined,
 			originals: byJob.get(job.id),
+			links: results?.get(job.id),
+			layerCount,
 			detail: !!params.jobId || !!job.batchId,
 			retryRemoval: pending.has(job.id),
 		});
@@ -303,6 +335,9 @@ export async function loadJobs({
 		for (const at of [job.nextReadAt, job.checksResumeAt, job.submitAfter])
 			if (at && at > now) historyDelay = Math.min(historyDelay, at - now + 50);
 		views[job.id] = jobView(job, details[job.id], now, !!retrying[job.id]);
+		for (const file of views[job.id].resultLinks ?? [])
+			if (file.state === "available")
+				historyDelay = Math.min(historyDelay, Math.max(0, file.deadline - now) + 50);
 		if (views[job.id].update.text || job.set) announcementIds.push(job.id);
 	}
 	// Rows reference the same job views that drive announcements, in the original poll order.

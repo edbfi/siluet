@@ -145,3 +145,23 @@ test("handleError before handle ran gives the request a fresh ID", async () => {
 		error.mockRestore();
 	}
 });
+
+test("the result link hook rejects foreign ports and unauthenticated requests without resolving", async () => {
+	const path = "/jobs/result-link";
+	for (const [headers, status] of [
+		[{ origin: "http://127.0.0.1:5174" }, 403],
+		[{ origin, host: "127.0.0.1:5174" }, 403],
+		[{ origin, "sec-fetch-site": "same-site" }, 403],
+		[{}, 403],
+		[{ origin }, 401],
+		[{ origin, authorization: "Bearer expired" }, 401],
+	] as const) {
+		const event = requestEvent(path, path, "POST");
+		for (const [key, value] of Object.entries(headers)) event.request.headers.set(key, value);
+		const response = await hooks.handle({ event, resolve: async () => new Response("resolved") });
+		expect(response.status).toBe(status);
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect(response.headers.has("location")).toBeFalse();
+		if (status === 401) expect(response.headers.get("www-authenticate")).toStartWith("Bearer");
+	}
+});

@@ -684,3 +684,48 @@ describe("sentinels on the raw database bytes", () => {
 		await diagnostics.close();
 	});
 });
+
+test("a result link and echoed pieces stay out of the database, WAL, log and copied report", async () => {
+	const diagnostics = await start();
+	const job = crypto.randomUUID();
+	const marker = /QuerySentinel|FragmentSentinel|signatureKey|private\.example/iu;
+	try {
+		diagnostics.record(
+			failed({
+				ids: { job, providerTask: "task_FragmentSentinel" },
+				http: {
+					method: "GET",
+					endpoint: "https://api.poyo.ai/api/generate/status/{task_id}",
+					status: 200,
+					ms: 10,
+				},
+				response: {
+					headers: { "cf-ray": "QuerySentinel" },
+					body: JSON.stringify({
+						message: "Busy signatureKey=QuerySentinel",
+						error: { code: "FragmentSentinel" },
+						data: {
+							files: [
+								{
+									file_url:
+										"https://private.example/out?signatureKey=QuerySentinel#FragmentSentinel",
+								},
+							],
+						},
+					}),
+				},
+			}),
+		);
+		await diagnostics.flush();
+		const log = await diagnostics.logPage({ job }, undefined, "latest");
+		expect(log?.report).toMatchObject({ text: expect.stringContaining("Busy [URL hidden]") });
+		expect(JSON.stringify(log)).not.toMatch(marker);
+		expect(raw()).not.toMatch(marker);
+		expect(await diagnostics.clear()).toBe(true);
+		await diagnostics.flush();
+		expect(raw()).not.toMatch(marker);
+	} finally {
+		await diagnostics.close();
+	}
+	expect(lines.join("\n")).not.toMatch(marker);
+});

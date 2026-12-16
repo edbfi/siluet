@@ -57,7 +57,7 @@ export const actions = {
 	},
 	refresh: async (event) => {
 		const id = await jobId(event);
-		await event.locals.studio.jobs.refresh(id);
+		await event.locals.studio.jobs.refresh(id, "status");
 		return { id, message: "" };
 	},
 	preview: async (event) => {

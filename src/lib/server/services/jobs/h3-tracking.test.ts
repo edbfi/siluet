@@ -143,6 +143,53 @@ test.each([
 	expect((await s.jobs.list())[0]?.retryable).toBe(hold === "failed");
 });
 
+test.each(["failed", "removed"])(
+	"matching Jobs Refresh restores the download action after a conflict on %s media",
+	async (hold) => {
+		await using s = await tracking();
+		await s.jobs.refresh(s.id);
+		await s.change(sql`save_hold=${hold},save_due=NULL`);
+		const before = await s.get();
+		expect((await s.jobs.list())[0]?.retryable).toBeTrue();
+		s.state.files = conflict;
+		s.state.time += 5000;
+		await s.jobs.refresh(s.id, "status");
+		expect((await s.jobs.list())[0]?.retryable).toBeFalse();
+		s.state.files = [clip];
+		s.state.time += 5000;
+		await s.jobs.refresh(s.id, "status");
+		expect((await s.jobs.list())[0]).toMatchObject({ library: hold, retryable: true });
+		expect(await s.get()).toMatchObject({
+			save_hold: hold,
+			save_due: null,
+			save_outcome: before?.save_outcome,
+			save_tries: 0,
+			pause_reason: null,
+		});
+		expect(s.links).toHaveLength(1);
+	},
+);
+
+test("Jobs Refresh keeps Save intact for malformed H3 media but revokes a broken claim", async () => {
+	await using s = await tracking();
+	await s.jobs.refresh(s.id);
+	const due = s.state.time;
+	s.state.time += 5000;
+	s.state.files = [clip, clip];
+	await s.jobs.refresh(s.id, "status");
+	expect(await s.get()).toMatchObject({ save_hold: null, pause_reason: null, save_due: due });
+	s.state.time += 5000;
+	await s.change(sql`binding='plain',save_attempt='writer',save_claimed_at=1`);
+	const before = s.calls.length;
+	await s.jobs.refresh(s.id, "status");
+	expect(s.calls).toHaveLength(before);
+	expect(await s.get()).toMatchObject({
+		pause_reason: "held-contract",
+		save_attempt: null,
+		save_claimed_at: null,
+	});
+});
+
 test.each(["stripped", "file", "attempt", "status", "wallet", "reservation"])(
 	"a changed H3 claim cannot authorize provider evidence (%s)",
 	async (phase) => {
@@ -215,7 +262,7 @@ test.each(["dns", "redirect", "redirect dns", "commit", "failed body"])(
 				return;
 			state.time += 5000;
 			state.files = conflict;
-			await jobs.refresh(id);
+			await jobs.refresh(id, "status");
 			if (redirect) return Response.redirect("https://cdn.example.net/redirect");
 			if (phase === "failed body") return new Response(null);
 		});
@@ -332,10 +379,10 @@ test.each(["completion", "recovery"])(
 			if (phase !== "dns" || state.files === replacement) return;
 			state.time += 5000;
 			state.files = conflict;
-			await jobs.refresh(id);
+			await jobs.refresh(id, "status");
 			state.time += 5000;
 			state.files = replacement;
-			await jobs.refresh(id);
+			expect(await jobs.refreshPausedSave(id)).toBe(true);
 			charged = (await galleryStagingStore(s.db).charged()).some((row) => row.job_id === id);
 		});
 		await worker.idle();
@@ -443,5 +490,84 @@ test("late H3 cleanup preserves the handoff that resumed Retry", async () => {
 	worker.recheck();
 	await worker.idle();
 	expect(calls).toEqual(["dns", "/replacement"]);
+	expect((await originalStorage(s.db).get(id, 1))?.classification).toBe("verified");
+});
+
+test("Retry download does not report a resumed H3 Save when recovery has no link", async () => {
+	await using s = await tracking();
+	await s.jobs.refresh(s.id);
+	s.state.files = conflict;
+	s.state.time += 5000;
+	await s.jobs.refresh(s.id, "status");
+	expect((await s.get())?.pause_reason).toBe("unknown-status");
+	await s.restart();
+	s.state.time += 5000;
+	s.state.files = [];
+	expect(await s.jobs.refreshPausedSave(s.id)).toBeFalse();
+	expect(await s.get()).toMatchObject({ save_hold: "failed", save_due: null, save_tries: 0 });
+});
+
+test("H3 Retry download after a paused restart makes one status read", async () => {
+	await using s = await tracking();
+	const { id, state, calls } = s;
+	await s.jobs.refresh(id);
+	state.time += 5000;
+	state.files = conflict;
+	await s.jobs.refresh(id, "status");
+	expect((await s.get())?.pause_reason).toBe("unknown-status");
+	await s.restart();
+	calls.length = 0;
+	const worker = startSave(s);
+	await worker.idle();
+	state.time += 5000;
+	state.files = replacement;
+	expect(await worker.retry(id)).toBeFalse();
+	expect(await s.jobs.refreshPausedSave(id)).toBeTrue();
+	await worker.idle();
+	state.time += 5000;
+	state.files = [{ ...clip, file_url: "https://cdn.example.net/recovery" }];
+	worker.recheck();
+	await worker.idle();
+	expect(calls).toEqual(["status", "dns", "/replacement"]);
+	expect((await originalStorage(s.db).get(id, 1))?.classification).toBe("verified");
+});
+
+test("H3 Retry during a recovered transfer keeps the original URL through failed cleanup", async () => {
+	await using s = await tracking();
+	const { id, state, calls } = s;
+	await s.jobs.refresh(id);
+	const first = state.time;
+	await s.restart();
+	state.time += 5000;
+	calls.length = 0;
+	const unlink = fs.rm;
+	const worker = startSave(s, async (phase) => {
+		if (phase !== "request" || state.files === replacement) return;
+		state.time += 5000;
+		state.files = conflict;
+		await s.jobs.refresh(id, "status");
+		state.time += 5000;
+		state.files = replacement;
+		await s.jobs.refreshPausedSave(id);
+		const bytes = h3MaxShape();
+		return new Response(bytes, { headers: { "content-length": String(bytes.length + 1) } });
+	});
+	{
+		using _busy = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (String(path).endsWith(".part")) throw new Error("busy");
+			return unlink(path, options);
+		});
+		await worker.idle();
+		expect(await galleryStagingStore(s.db).charged()).toHaveLength(1);
+		expect(s.links.at(-1)).toMatchObject({ url: replacement[0].file_url });
+		expect(await s.get()).toMatchObject({
+			save_tries: 0,
+			save_outcome: JSON.stringify({ retryUntil: first + day }),
+		});
+	}
+	state.time += 5000;
+	worker.recheck();
+	await worker.idle();
+	expect(calls).toEqual(["status", "dns", "/image", "status", "status", "dns", "/image"]);
 	expect((await originalStorage(s.db).get(id, 1))?.classification).toBe("verified");
 });

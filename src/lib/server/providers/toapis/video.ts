@@ -12,8 +12,10 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
+import { recordResultLinks } from "../result-links";
 import { expiry, type ToapisJobCredential } from "./image";
 import { queryLimit, submitThrottled } from "./rate-limits";
+import { linkEnvelopes, toapisOutput } from "./result-links";
 import { isViduFrameBody } from "./video/vidu-frames";
 
 const path = "/v1/videos/generations";
@@ -274,7 +276,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 										(!isRecord(media.data[0]) || (container && heldFormat(media.data[0]))))))));
 			const billing = videoBilling(result.billing);
 			const tokens = strictEdit && isRecord(result.usage) ? result.usage.total_tokens : null;
-			return {
+			const observation: Observation = {
 				kind: "observed",
 				taskId: result.id,
 				...(unsupportedVideoResult && { unsupportedVideoResult: true as const }),
@@ -306,6 +308,24 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						: null,
 				...limits,
 			};
+			const envelopes =
+				!response.ambiguous &&
+				(completed || state === "failed") &&
+				linkEnvelopes(result, media, true);
+			if (
+				envelopes &&
+				(business === null ||
+					envelopes.every(
+						(field) => !("client_business_id" in field) || field.client_business_id === business,
+					))
+			)
+				recordResultLinks(
+					observation,
+					{ provider: "toapis", taskId: result.id, model: expectedModel },
+					envelopes,
+					item ? [toapisOutput(item, "video")] : [],
+				);
+			return observation;
 		},
 	};
 }

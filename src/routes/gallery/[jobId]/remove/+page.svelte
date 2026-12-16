@@ -38,7 +38,7 @@ const members = $derived(removalWords(saved, data.image.series));
 				: data.image.mime === "video/mp4"
 					? "the video"
 					: "the image"}
-		from this device. You can still find the job in Jobs.
+		from this device and stops saving. You can still find the job and any provider links in Jobs.
 	</p>
 	{#if (data.image.members || data.image.layerCount !== undefined) && data.linksExpired}
 		<p role="note">

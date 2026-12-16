@@ -10,7 +10,9 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
+import { recordResultLinks } from "../result-links";
 import { type PoyoLayerResult, positionedPoyoFiles, poyoLayerOcrStatusBytes } from "./layers";
+import { poyoResultFiles } from "./result-links";
 
 // Image and video tasks share one status route and envelope.
 // https://docs.poyo.ai/api-manual/task-management/status
@@ -140,7 +142,7 @@ export async function readPoyoStatus(
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
 	const layers = typeof media === "object" && media.kind === "positioned-layers" ? media : null;
-	const { ok, status, body, retryAfter, oversized } = await requestImageJson(
+	const { ok, status, body, retryAfter, oversized, ambiguous } = await requestImageJson(
 		read,
 		`${statusUrl}/${taskId}`,
 		key,
@@ -204,7 +206,7 @@ export async function readPoyoStatus(
 	const completed = state === "completed";
 	const heldVideo =
 		(media === "video" || h3) && completed && unsupportedVideo(data.files, mp4Model);
-	return {
+	const observation: TaskObservation = {
 		kind: "observed",
 		state,
 		failureReason: null,
@@ -227,6 +229,14 @@ export async function readPoyoStatus(
 		expiresAt: null,
 		retryAfter,
 	};
+	if (completed && !ambiguous)
+		recordResultLinks(
+			observation,
+			{ provider: "poyo", taskId, model: expectedModel },
+			[body, data],
+			poyoResultFiles(data.files, media),
+		);
+	return observation;
 }
 
 /** An error envelope with no task evidence. */

@@ -11,6 +11,7 @@ import {
 type TestJob = Parameters<typeof jobUpdate>[0] & Parameters<typeof announcementLabel>[0];
 const completed: TestJob = {
 	id: "job-01",
+	operation: "text-to-image",
 	modelDisplay: { name: "Z-Image", operation: undefined },
 	batchId: null,
 	slot: null,

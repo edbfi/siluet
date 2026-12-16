@@ -29,7 +29,7 @@ import { type FileSlotSummary, jobMedia } from "./media";
 import { jobMessage } from "./message";
 import { linksExpireAt, resultExpiresAt, saveExpired } from "./result-window";
 import { displayedBilling, storedBilling } from "./settlement";
-import { isActive, jobSummaryState } from "./state";
+import { isActive, jobSummaryState, recoverableSavePause } from "./state";
 
 type JobWallet =
 	| {
@@ -186,7 +186,7 @@ function libraryState(
 	if (expired) return "expired";
 	if (job.save_due === null) return "none";
 	if (!readable) return "needs-key";
-	// A read pause stops automatic Save until Refresh; nothing polls.
+	// Only an explicit download can resume a paused Save.
 	if (isReadPaused(job.pause_reason)) return "paused";
 	return job.save_attempt ? "saving" : "waiting";
 }
@@ -372,7 +372,7 @@ export function summarizeJob(
 			canRefresh &&
 			!expired &&
 			!job.save_attempt &&
-			((library === "paused" && job.pause_reason === "status-size") ||
+			((library === "paused" && recoverableSavePause(job.pause_reason)) ||
 				(!isReadPaused(job.pause_reason) &&
 					(library === "failed" || library === "removed" || library === "unavailable"))) &&
 			// A set whose every recorded position is final has nothing left to download.

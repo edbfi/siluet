@@ -5,12 +5,13 @@ import { galleryOriginalRemovalSchema, galleryOriginalSchema } from "./gallery-o
 import { galleryLayerMemberSchema, galleryPositionedSchema } from "./gallery-positioned";
 import { galleryMissingRetrySchema, galleryStagingSchema } from "./gallery-staging";
 import type { StudioDatabase } from "./installation";
+import { jobResultSchema } from "./job-result-schema";
 
 // Create all tables, seed rows and the matching database identity in one transaction.
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=12)
+	version INTEGER NOT NULL CHECK (version=13)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -123,6 +124,7 @@ const schema = [
 	rejection TEXT,
 	billing TEXT,
 	expires_at INTEGER,
+	link_expires_at INTEGER,
 	wallet_open INTEGER NOT NULL DEFAULT 0 CHECK(wallet_open IN (0, 1)),
 	wallet_overlap INTEGER NOT NULL DEFAULT 0 CHECK(wallet_overlap IN (0, 1)),
 	wallet_finish_by INTEGER,
@@ -179,6 +181,7 @@ const schema = [
 	uncertain_until INTEGER CHECK((uncertain_from IS NULL) = (uncertain_until IS NULL) AND (uncertain_until IS NULL OR uncertain_until>uncertain_from)),
 	FOREIGN KEY (batch_id) REFERENCES image_batch(id)
 )`,
+	...jobResultSchema,
 	galleryOriginalSchema,
 	galleryOriginalRemovalSchema,
 	galleryStagingSchema,
@@ -315,7 +318,7 @@ const schema = [
 	`CREATE INDEX image_batch_recent ON image_batch (closed_at) WHERE closed_reason<>'finished'`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
 	`CREATE INDEX image_job_file_dispatch ON image_job (file_owner, provider, created_at) WHERE file_dispatch_place=1`,
-	`INSERT INTO installation_schema VALUES (1,12)`,
+	`INSERT INTO installation_schema VALUES (1,13)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

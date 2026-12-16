@@ -15,6 +15,7 @@ import type { PageProps } from "./$types";
 import { fileSlotLabel, fileSlotProgress } from "./file-state.ts";
 import { historyChanges, historyPollMs } from "./history-refresh.ts";
 import JobOriginals from "./JobOriginals.svelte";
+import JobResultLinks from "./JobResultLinks.svelte";
 import { styles } from "./jobs-styles.ts";
 import { filters, type JobUpdate, jobAnnouncement } from "./presentation.ts";
 
@@ -230,32 +231,41 @@ function submit(id: string, action: Action): SubmitFunction {
 {#snippet thumbnails(images: (typeof data)["rows"][number]["thumbnails"])}
 	{#if images?.length}
 		<div class={styles.thumbnails}>
-			{#each images as { jobId, mime } (jobId)}
+			{#each images as { jobId, mime, caption, revision } (revision ? jobId + revision : jobId)}
 				{@const href = `/gallery/${encodeURIComponent(jobId)}`}
 				{@const notice = previewNotice[jobId]}
+				{@const events = {
+					failed: (missing: boolean) =>
+						(previewNotice[jobId] =
+							missing && mime !== "video/mp4"
+								? caption
+									? "File missing"
+									: "File unavailable"
+								: "Preview unavailable"),
+					deferred: (value: boolean) =>
+						(previewNotice[jobId] = value ? "Focus or hover to preview" : ""),
+				}}
 				<a
 					{href}
 					title={notice}
 					aria-label={`View saved result ${jobId.slice(0, 8)}${notice ? ` · ${notice}` : ""}`}
 				>
 					{#if mime === "video/mp4"}
-						<VideoTile {href} poster={data.posters.includes(jobId)} />
+						<VideoTile {href} poster={data.posters.includes(jobId)} {events} />
 					{:else}
 						<img
 							alt=""
 							decoding="async"
-							{@attach privateSource(`${href}/thumbnail`, "image/webp", "thumbnail", {
-								failed: (missing) =>
-									(previewNotice[jobId] = missing ? "File unavailable" : "Preview unavailable"),
-								deferred: (value) =>
-									(previewNotice[jobId] = value ? "Focus or hover to preview" : ""),
-							})}
+							{@attach privateSource(`${href}/thumbnail`, "image/webp", "thumbnail", events)}
 						>
 						{#if notice}
 							<span aria-hidden="true">…</span>
 						{/if}
 					{/if}
 				</a>
+				{#if caption}
+					<span class={styles.meta}>{notice || caption}</span>
+				{/if}
 			{/each}
 		</div>
 	{/if}
@@ -375,6 +385,9 @@ function submit(id: string, action: Action): SubmitFunction {
 					{refreshHistory}
 				/>
 			{/if}
+			{#if view.resultLinks}
+				<JobResultLinks {id} files={view.resultLinks} now={data.now} />
+			{/if}
 			{#if view.setCounts}
 				<p class={styles.meta}>{view.setCounts}</p>
 			{/if}
@@ -402,7 +415,9 @@ function submit(id: string, action: Action): SubmitFunction {
 						{@render jobAction(
 							id,
 							button.action,
-							button.action === "refresh" && pending[id] === "refresh" ? "Checking…" : button.label,
+							button.action === "refresh" && pending[id] === button.action
+								? "Checking…"
+								: button.label,
 							button.held,
 							button.revision,
 						)}

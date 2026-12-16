@@ -624,3 +624,29 @@ for (const storing of [true, false])
 			await second.close();
 		}
 	});
+
+test("startup clears expired Jobs history without keys even when owner recovery blocks tracking", async () => {
+	const first = await openInstallation(directory);
+	try {
+		await first.use(async (db) => {
+			await db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at)
+				VALUES ('job','binding','poyo',1,'{}','completed','model',1)`);
+			await db.run(sql`INSERT INTO job_result_cutoff(job_id,covers_first,deadline,end_at)
+				VALUES ('job',1,2,3)`);
+			await db.run(sql`UPDATE owner_security SET recovery_required=1`);
+		});
+	} finally {
+		await first.close();
+	}
+
+	const runtime = await initializeOwner(true);
+	await runtime.close();
+	const reopened = await openInstallation(directory);
+	try {
+		expect(await reopened.use((db) => db.all(sql`SELECT job_id FROM job_result_cutoff`))).toEqual(
+			[],
+		);
+	} finally {
+		await reopened.close();
+	}
+});

@@ -2,7 +2,11 @@
 import { privateSource } from "#lib/components/media/private-media.ts";
 import { css } from "#styled-system/css";
 
-let { href, poster }: { href: string; poster?: boolean } = $props();
+let {
+	href,
+	poster,
+	events,
+}: { href: string; poster?: boolean; events?: Parameters<typeof privateSource>[3] } = $props();
 </script>
 
 {#if poster}
@@ -10,7 +14,7 @@ let { href, poster }: { href: string; poster?: boolean } = $props();
 		alt=""
 		class={css({ gridArea: "1 / 1" })}
 		decoding="async"
-		{@attach privateSource(`${href}/poster`, "image/webp", "thumbnail")}
+		{@attach privateSource(`${href}/poster`, "image/webp", "thumbnail", events)}
 	>
 {/if}
 <span

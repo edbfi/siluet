@@ -18,6 +18,8 @@ Use a matching completed observation, including a recovered task. Check the issu
 - Preserve [set positions](SPEC-multi-output-image-sets.md#result-save-and-gallery), including gaps, and [base and layer numbers](SPEC-layer-decomposition.md). Show missing, failed and invalid links by position. Keep valid siblings.
 - Require the bounded HTTPS [result URL](../src/lib/server/providers/image-job.ts) and public destination syntax of [mediaResponse](../src/lib/server/services/gallery/download.ts). Reject userinfo, controls, private literals and known policy violations. Only Save connects, checking each resolved peer and redirect.
 
+Current video requests authorize one video only. Ignore unsolicited last-frame URLs and reject extra files. Qualify the JPEG role with the first [signed delivery contract](SPEC-gallery-sizes.md#one-delivery-contract) that requests both outputs. Keep that delivery gap open until the restart and Save failure checks pass.
+
 ## Retention and recovery
 
 Commit links in a private `studio.db` table with status and any Save intent. Advance the marker and schema fingerprint under [D3](decisions.md#delivery-and-migrations). Startup and stopped-service recovery refuse earlier development directories before lock or open. Keep them as backups and start fresh.

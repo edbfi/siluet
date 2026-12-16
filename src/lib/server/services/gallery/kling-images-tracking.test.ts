@@ -26,6 +26,7 @@ test.each([
 	"changed task",
 	"lost credential",
 	"restart",
+	"empty retry",
 	"malformed recovery",
 	"malformed during transfer",
 ])("a checked Kling handoff survives an interrupted second transfer (%s)", async (phase) => {
@@ -85,22 +86,29 @@ test.each([
 	if (!first) throw Error("Missing first image");
 	fixture.calls.length = 0;
 	fixture.interrupt = undefined;
+	const emptyRetry = phase === "empty retry";
 	if (phase === "refresh") {
 		fixture.worker?.deliver(id, { taskId: "task", set: [delivery] });
 	} else if (phase === "key removed" || phase === "key lost" || phase === "restart") {
 		if (phase === "key lost") await rm(join(fixture.db.directory, providerKeyFilename));
 		if (phase === "key removed") await keys.remove("poyo");
 		await fixture.restart();
-	} else if (phase.startsWith("malformed")) {
+	} else if (emptyRetry || phase.startsWith("malformed")) {
 		await fixture.restart();
 		time = deferred.save_due;
 		const token = crypto.randomUUID();
-		const claimed = await saveIntentStore(fixture.db).claim(id, token, time);
-		if (!claimed) throw Error("Missing retry claim");
 		const sets = setCaptureStore(fixture.db);
 		const work = { ...JSON.parse(deferred.save_outcome ?? "null"), captureSet: token };
-		if (phase === "malformed during transfer")
-			expect(await sets.begin(claimed, work, () => time)).toBeTruthy();
+		const claimed = emptyRetry ? null : await saveIntentStore(fixture.db).claim(id, token, time);
+		if (emptyRetry) {
+			await fixture.db.use((tx) =>
+				tx.run(sql`UPDATE image_job SET pause_reason='status-size' WHERE id=${id}`),
+			);
+		} else {
+			if (!claimed) throw Error("Missing retry claim");
+			if (phase === "malformed during transfer")
+				expect(await sets.begin(claimed, work, () => time)).toBeTruthy();
+		}
 		const handoffs: (ResultDelivery | null)[] = [];
 		const recovery = createJobTracking(fixture.db, providerStore(fixture.db), {
 			now: () => time,
@@ -110,20 +118,27 @@ test.each([
 			},
 			fetch: async () => {
 				fixture.calls.push("status");
-				return klingImagesStatus("finished", klingImagesFiles.slice(0, 3), "task", 64);
+				return klingImagesStatus(
+					"finished",
+					emptyRetry ? [] : klingImagesFiles.slice(0, 3),
+					"task",
+					64,
+				);
 			},
 		});
 		try {
-			await recovery.refresh(id);
+			if (emptyRetry) await recovery.refreshPausedSave(id);
+			else await recovery.refresh(id);
 		} finally {
 			await recovery.close();
 		}
 		expect(await imageJobStore(fixture.db).get(id)).toMatchObject({
-			pause_reason: "unsupported-image-set",
+			pause_reason: emptyRetry ? "result-unavailable" : "unsupported-image-set",
+			save_hold: null,
 			save_attempt: null,
 			save_claimed_at: null,
 		});
-		expect(await sets.begin(claimed, work, () => time)).toBeFalsy();
+		if (claimed) expect(await sets.begin(claimed, work, () => time)).toBeFalsy();
 		// Dropping the due time must wake a worker that already scanned this set.
 		expect(handoffs).toEqual([null]);
 	} else if (phase === "changed task") {
@@ -137,7 +152,7 @@ test.each([
 	expect(current?.revision).toBe(first.revision);
 	expect(await readFile(first.path)).toEqual(referencePng);
 	const gallery = await createGallery(fixture.db).get(id);
-	if (phase.startsWith("malformed")) {
+	if (emptyRetry || phase.startsWith("malformed")) {
 		expect(fixture.calls).toEqual(["status", "preview"]);
 		expect(gallery?.set?.saved).toBe(1);
 		expect(await imageJobStore(fixture.db).get(id)).toMatchObject({

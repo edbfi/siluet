@@ -53,8 +53,8 @@ let checkChosenFile = $state<Record<number, boolean>>({});
 <details>
 	<summary>Remove all originals</summary>
 	<p class={styles.note}>
-		This deletes every original and preview for this job and stops saving. You may not be able to
-		download them again.
+		This deletes every original and preview for this job and stops saving. The job and any provider
+		links remain. You may not be able to download the files again.
 	</p>
 	<form method="POST" action="?/remove" use:enhance={remove}>
 		<input type="hidden" name="id" value={id}>

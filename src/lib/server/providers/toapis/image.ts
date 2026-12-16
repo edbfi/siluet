@@ -14,7 +14,9 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
+import { recordResultLinks } from "../result-links";
 import { queryLimit, submitThrottled } from "./rate-limits";
+import { linkEnvelopes, toapisImageFiles } from "./result-links";
 
 const path = seedreamRoutes.toapis.path;
 const endpoint = `${toapisOrigin}${path}`;
@@ -224,7 +226,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			responseModel?: "muse-image",
 		): Promise<TaskObservation> {
 			if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
-			const { ok, status, body, unreadable, retryAfter, category, remaining, reset } =
+			const { ok, status, body, unreadable, retryAfter, category, remaining, reset, ambiguous } =
 				await requestImageJson(read, `${origin}${path}/${taskId}`, key);
 			const quota = queryLimit(category, remaining, reset);
 			const task = isRecord(body) ? body : null;
@@ -281,7 +283,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 				responseModel &&
 				state === "completed" &&
 				(result?.type !== "image" || outputs?.length !== 1);
-			return {
+			const observation: TaskObservation = {
 				kind: "observed",
 				state: observed,
 				...(unsupported && { unsupportedImageResult: true as const }),
@@ -307,6 +309,18 @@ export function createToapisImage(read: CheckFetch = fetch) {
 				retryAfter,
 				...quota,
 			};
+			if (
+				!ambiguous &&
+				(observed === "completed" || observed === "failed") &&
+				(!("object" in task) || task.object === "generation.task")
+			)
+				recordResultLinks(
+					observation,
+					{ provider: "toapis", taskId, model: responseModel },
+					linkEnvelopes(task, result, !set),
+					result && !unsupported ? toapisImageFiles(result, set) : [],
+				);
+			return observation;
 		},
 	};
 }
