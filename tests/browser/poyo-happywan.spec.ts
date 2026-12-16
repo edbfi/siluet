@@ -46,7 +46,9 @@ for (const mode of ["text", "references"])
 				: [];
 		try {
 			await mkdir(directory, { mode: 0o700 });
-			const { bytes, sha256 } = await writeTextFrameClip(file, happyWanClips["16:9"]);
+			const { bytes, sha256 } = await writeTextFrameClip(file, happyWanClips["16:9"], {
+				interleave: true,
+			});
 			server = await startStudio(directory, "0", false, env);
 			const { origin, port } = server.origin;
 			const external: string[] = [];
