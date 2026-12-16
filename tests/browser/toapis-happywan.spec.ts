@@ -83,7 +83,7 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 		try {
 			await mkdir(directory, { mode: 0o700 });
 			const shape = happyWanClips[ratio];
-			const { bytes, sha256 } = await writeTextFrameClip(file, shape);
+			const { bytes, sha256 } = await writeTextFrameClip(file, shape, { interleave: true });
 			server = await startStudio(directory, "0", false, env);
 			const { origin, port } = server.origin;
 			await page.route("**/*", (route) => {
