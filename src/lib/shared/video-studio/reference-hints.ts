@@ -26,6 +26,9 @@ export const referenceHints = {
 	videosPrompt: seedanceVideoReferencePromptHint(2),
 	wav: "16- or 24-bit PCM WAV, mono or stereo, 2–15 seconds. Attach up to 32 MB. The copy sent must fit 15 MB.",
 	poyo: poyoReferenceHint,
+	happyWanMode: "Guide with images and optional audio",
+	toapisHappyWanAudio:
+		"Public HTTP or HTTPS link, up to 2,048 UTF-8 bytes. Use WAV or MP3, 2–45 seconds and up to 15 MB. Audio 1 guides generation. Its effect on silent output is unknown.",
 	happyWanAudio:
 		"Use a public HTTP or HTTPS link to a directly downloadable MP3 or WAV, 2–45 seconds and up to 15 MB. Audio1 guides generation. With Generate audio off, the result should be silent and the effect of Audio1 is unknown.",
 	h3ReferenceFileLimits,

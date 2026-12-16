@@ -178,7 +178,8 @@ test("an unclaimed one-link Mini Review requires the updated terms and renewed c
 	expect(stale).toMatchObject({ error: "stale" });
 	expect(dispatched).toEqual([]);
 	expect(await db.use((c) => c.all(sql`SELECT id FROM image_job`))).toEqual([]);
-	if (!("review" in stale)) throw new Error("The old Review should return the updated terms.");
+	if (!("review" in stale) || !("token" in stale.review))
+		throw new Error("The old Review should return the updated terms.");
 	const { review } = stale;
 	expect(review).toMatchObject({
 		quote: oldQuote,

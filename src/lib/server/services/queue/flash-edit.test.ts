@@ -261,7 +261,7 @@ test("pricing guide drift withdraws fresh Flash edit terms and preserves a claim
 			{ now: () => now, feeds: async () => ({}) },
 		);
 		const review = await textQueue.review("owner", text);
-		if ("error" in review) throw new Error("Flash text Review unavailable");
+		if (!("token" in review)) throw new Error("Flash text Review unavailable");
 		return review;
 	};
 	const originalText = await reviewText();

@@ -34,6 +34,10 @@ import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
+import {
+	happyWanReferenceLimit,
+	isToapisHappyWanReference,
+} from "../../../shared/media-catalog/happywan-reference";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
@@ -262,7 +266,7 @@ export function toapisVideoJobContract(
 		containerChecked,
 	}: {
 		references?: number;
-		mediaCounts?: SeedanceMediaCounts;
+		mediaCounts?: SeedanceMediaCounts | HappyWanMediaCounts;
 		/** Decision 2: no business ID; the job reads only by its acknowledged task ID. */
 		uncorrelated?: true;
 		/**
@@ -411,6 +415,10 @@ function isReferenceCount(count: unknown, max: number): count is number {
 	return typeof count === "number" && Number.isSafeInteger(count) && count >= 1 && count <= max;
 }
 
+export function isToapisHappyWanReferenceJob({ provider, model, operation }: VideoJobIdentity) {
+	return isToapisHappyWanReference({ provider, model, operation, route: toapisVideoSubmitRoute });
+}
+
 function isStandardReferenceJob(job: JobOperation & { provider: string }) {
 	return isHappyWanReference({ ...job, route: "POST /api/generate/submit" });
 }
@@ -531,6 +539,12 @@ export function contractReferenceMedia(contract: string | null, job?: VideoJobId
 		) {
 			if (job && !isStandardReferenceJob(job)) return;
 			return happyWanCounts(stored);
+		}
+		if ((job && isToapisHappyWanReferenceJob(job)) || (key && isToapisHappyWanReference(key))) {
+			if (!stored || !key || !isToapisHappyWanReference(key)) return;
+			if (job && (job.provider !== "toapis" || !matchesToapisVideo(stored, job))) return;
+			const counts = happyWanMediaCounts(stored);
+			return counts && { references: counts.image, referenceAudio: counts.audio === 1 };
 		}
 		const kind = key && seedanceReferenceKind(key);
 		const max =
@@ -762,8 +776,33 @@ function matchesToapisFrames(operation: string, stored: unknown) {
 	);
 }
 
+type HappyWanMediaCounts = { readonly v: 1; readonly image: number; readonly audio: 0 | 1 };
+function happyWanMediaCounts(stored: StoredContract): HappyWanMediaCounts | undefined {
+	const value = stored.mediaCounts;
+	if (
+		stored.v !== 1 ||
+		stored.references !== undefined ||
+		stored.referenceAudio !== undefined ||
+		stored.referenceVideo !== undefined ||
+		stored.subjectViews !== undefined ||
+		stored.shared !== undefined ||
+		!value ||
+		typeof value !== "object" ||
+		Object.keys(value).length !== 3 ||
+		!("v" in value) ||
+		value.v !== 1 ||
+		!("image" in value) ||
+		!isReferenceCount(value.image, happyWanReferenceLimit) ||
+		!("audio" in value) ||
+		(value.audio !== 0 && value.audio !== 1)
+	)
+		return;
+	return { v: 1, image: value.image, audio: value.audio };
+}
+
 function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredContract) {
 	const { references: count, mediaCounts } = contract;
+	if (isToapisHappyWanReference(key)) return !!happyWanMediaCounts(contract);
 	const kind = seedanceReferenceKind(key);
 	if (kind === "image-audio") return count === undefined && isSeedanceImageAudioCounts(mediaCounts);
 	if (mediaCounts !== undefined) return false;
@@ -879,7 +918,10 @@ export function contractReader(
 	const standardJob =
 		job && isStandardReferenceJob({ provider, model: job.model, operation: job.operation });
 	if (contract === null)
-		return orderedSet ||
+		return (media === "video" &&
+			job &&
+			isToapisHappyWanReferenceJob({ provider, model: job.model, operation: job.operation })) ||
+			orderedSet ||
 			(toapisImage && job?.model === "muse-image") ||
 			(media === "video" && (standardJob || isKlingReferenceJob(provider, job)))
 			? "held"

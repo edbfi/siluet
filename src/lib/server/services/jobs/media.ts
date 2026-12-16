@@ -28,6 +28,7 @@ import {
 	contractShared,
 	contractSubjectViews,
 	contractWanVideo,
+	isToapisHappyWanReferenceJob,
 } from "../queue/contract";
 
 export const audioPosition = seedanceImageAudioSlots.indexOf("audio") + 1;
@@ -42,6 +43,7 @@ export type MediaKind =
 	| "reference"
 	| "mini-image"
 	| "wan-video"
+	| "toapis-happywan-audio"
 	| "happywan-audio"
 	| "mini-video"
 	| "mini-image-audio"
@@ -51,9 +53,11 @@ const keyframeOperations: readonly (string | null)[] = seedanceKeyframeOperation
 );
 
 function videoInputs(job: ImageJob) {
-	const { contract } = job;
-	const media = contractReferenceMedia(contract, job);
+	const media = contractReferenceMedia(job.contract, job);
+	// HappyWan's versioned counts are its only source of input roles.
+	const contract = isToapisHappyWanReferenceJob(job) ? null : job.contract;
 	return {
+		mediaCounts: contractMediaCounts(contract),
 		frames: contractFrames(contract, job),
 		referenceCount: media?.references,
 		referenceAudio: media?.referenceAudio,
@@ -65,6 +69,8 @@ function videoInputs(job: ImageJob) {
 
 function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undefined): MediaKind {
 	if (!inputs) return "reference";
+	if (inputs.referenceCount && isToapisHappyWanReferenceJob(job))
+		return inputs.referenceAudio ? "toapis-happywan-audio" : "reference";
 	if (inputs.referenceAudio) return "happywan-audio";
 	if (job.provider === "poyo" && inputs.wanVideo) return "wan-video";
 	if (job.provider !== "toapis")
@@ -151,7 +157,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 
 	const wanVideo = referenceCount === 1 && job.provider === "poyo" && inputs?.wanVideo;
 	// The image-and-audio key names its slots from its stored per-medium counts (G11c).
-	const mediaCounts = video ? contractMediaCounts(job.contract) : undefined;
+	const mediaCounts = inputs?.mediaCounts;
 
 	const labels = {
 		...(sources &&

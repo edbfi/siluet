@@ -14,6 +14,7 @@ import { billedTierOf } from "../media-catalog/billed-tier";
 import { grokStartKey, grokStartRateKey } from "../media-catalog/grok-frame";
 import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
+import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
@@ -407,8 +408,9 @@ export function estimateDerivedPrice(
 		if (count === null) return unknown("unsupported-input");
 		priceMode = count === 0 ? "generate" : count === 1 ? "animate" : "interpolate";
 		sourceKinds = Array(count).fill("image");
-	} else if (operation === "multimodal-reference-to-video") {
-		// Only the image-and-audio key sends audio, and it sends exactly one image and one audio clip.
+	} else if (isToapisHappyWanReference(row.key)) return unknown("unsupported-model");
+	else if (operation === "multimodal-reference-to-video") {
+		// Mini’s image-and-audio key sends audio, and it sends exactly one image and one audio clip.
 		if (
 			model !== "seedance-2-mini" ||
 			video_with_roles !== undefined ||

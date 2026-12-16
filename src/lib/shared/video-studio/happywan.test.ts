@@ -12,10 +12,15 @@ import { createDerivedVideoDraft, validateDerivedVideoDraft } from "./derived-vi
 
 const links = ["https://first.example.com/a?query=%2B#here", "https://last.example.com/b"];
 const options = { duration: 5, resolution: "1080p", ratio: "16:9", audio: true, watermark: false };
-const operations = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+const operations = [
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+	"multimodal-reference-to-video",
+];
 
-test("only the six reviewed HappyWan keys select a composer", () => {
-	expect(happyWanComposers).toHaveLength(6);
+test("only the eight reviewed HappyWan keys select a composer", () => {
+	expect(happyWanComposers).toHaveLength(8);
 	expect(toapisVideoRows.filter(({ key }) => isHappyWanKey(key))).toEqual(happyWanComposers);
 	for (const model of ["happywan", "happywan-prime"]) {
 		const rows = happyWanComposers.filter(({ key }) => key.model === model);
@@ -35,7 +40,7 @@ test("only the six reviewed HappyWan keys select a composer", () => {
 });
 
 function check(row: VideoComposerRow) {
-	const draft = createDerivedVideoDraft(row, " view ", links);
+	const draft = createDerivedVideoDraft(row, " view ", links, links);
 	const valid = (changes: Record<string, unknown>) =>
 		validateDerivedVideoDraft(row, { ...draft, ...changes }).ok;
 	const accepts = (changes: Record<string, unknown>) =>
@@ -43,7 +48,7 @@ function check(row: VideoComposerRow) {
 	expect(draft.options).toEqual(options);
 	expect(draft.frames).toEqual(row.frames && links.slice(0, operations.indexOf(row.key.operation)));
 	expect(valid({})).toBe(true);
-	expect(valid({ prompt: "  " })).toBe(!!row.frames);
+	expect(valid({ prompt: "  " })).toBe(!!row.frames || !!row.references);
 	const astral = "🎥".repeat(25_000);
 	expect(valid({ prompt: ` ${astral} ` })).toBe(true);
 	expect(valid({ prompt: `${astral}a` })).toBe(false);
@@ -94,6 +99,33 @@ function check(row: VideoComposerRow) {
 		expect(accepts({ [wire]: "x" })).toBe(false);
 		expect(valid({ [wire]: "x" })).toBe(false);
 	}
+	if (row.references) {
+		const max = `${"https://images.example.com/".padEnd(2044, "x")}🎥`;
+		const audio = "http://audio.example.com/take.wav?sig=z#keep";
+		for (const length of [0, 1, 10, 11, 50, 51]) {
+			const references = Array(length).fill(` ${max} `);
+			for (const extra of [{}, { referenceAudio: audio }])
+				expect(valid({ references, ...extra })).toBe(length > 0 && length <= 50);
+		}
+		expect(valid({ referenceAudio: ` ${max} ` })).toBe(true);
+		for (const bad of [
+			"",
+			" ",
+			`${max}x`,
+			"https://localhost/a",
+			"https://name@images.example.com/x",
+			{ file: max },
+			{ link: max },
+			[audio],
+			null,
+		]) {
+			expect(valid({ references: [links[0], bad] })).toBe(false);
+			expect(valid({ referenceAudio: bad })).toBe(false);
+		}
+		expect(valid({ references: [audio] })).toBe(false);
+		expect(valid({ referenceAudio: ` ${links[1]} ` })).toBe(false);
+		expect(valid({ referenceVideo: audio })).toBe(false);
+	}
 	if (!draft.frames) {
 		expect(valid({ frames: links })).toBe(false);
 		return;
@@ -139,7 +171,7 @@ for (const row of happyWanCandidates) {
 		const wording = derivedVideoWording(row, { ...options, image_with_roles: links });
 		expect(wording.samePath).toContain("HappyWan Standard");
 		expect(wording.samePath).toContain(operation);
-		expect(wording.samePath).toContain("2026-12-13");
+		expect(wording.samePath).toContain(row.references ? "2026-12-15" : "2026-12-13");
 		if (model === "happywan-prime")
 			expect(wording.samePath).toMatch(/Prime was not tested individually/);
 		expect(wording.evidence?.url).toContain("/happywan/generation");
@@ -172,6 +204,24 @@ for (const row of happyWanCandidates) {
 		expect(JSON.stringify(wording)).not.toMatch(
 			/fallback|Seedance|first\.example|last\.example|query=/i,
 		);
+		if (row.references) {
+			for (const phrase of [
+				"full links",
+				"never opens",
+				"30 MB",
+				"GIF",
+				"240–8,000",
+				"8:1",
+				"WAV",
+				"MP3",
+				"15 MB",
+				"2–45",
+				"silent",
+				"unknown",
+			])
+				expect(wording.framing).toContain(phrase);
+			expect(wording.framing).not.toMatch(/starting frame|adaptive/i);
+		}
 		if (row.frames) {
 			for (const phrase of [
 				"full links",

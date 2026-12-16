@@ -52,6 +52,7 @@ import { fileUnavailableMessage, slotPlaceholder } from "#lib/shared/image-studi
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { reviewPriceExpiry, watchReviewExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
+import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
 import { isMagiKey } from "#lib/shared/media-catalog/magi.ts";
 import {
 	parsePickerToken,
@@ -561,13 +562,18 @@ const flashModel = $derived(
 		provider === flashEditOperation.key.provider &&
 		currentModel === flashEditOperation.key.model,
 );
+function modeName(operation: VideoComposerRow["key"]["operation"]) {
+	return derivedRow && isToapisHappyWanReference({ ...derivedRow.key, operation })
+		? data.referenceHints.happyWanMode
+		: data.operationNames[operation];
+}
 const queueOperationChoices = $derived([
 	...(derivedRow && (!poyo || !shippedPoyo.has(derivedRow.key.model))
 		? []
 		: modes.map((mode) => ({ value: mode.key.operation as string, label: mode.label }))),
 	...derivedOperationsOf(provider, currentModel).map((value) => ({
 		value,
-		label: data.operationNames[value],
+		label: modeName(value),
 	})),
 	...(flashModel
 		? [{ value: flashEditOperation.key.operation, label: flashEditOperation.label }]
@@ -810,12 +816,23 @@ async function act(
 	try {
 		if (
 			derivedRow &&
-			isHappyWanReference(derivedRow.key) &&
+			(isHappyWanReference(derivedRow.key) || isToapisHappyWanReference(derivedRow.key)) &&
 			new TextEncoder().encode(body).length > 512 * 1024
 		) {
 			notice = "This request exceeds 512 KiB. Shorten the links or prompt and review again.";
 			return;
 		}
+		const matches = (result: VideoReview | undefined) =>
+			!!editor &&
+			!!result &&
+			(result.inspection === true
+				? !result.token &&
+					!result.batch &&
+					!!result.blockers.length &&
+					!slots.length &&
+					!!derivedRow &&
+					isToapisHappyWanReference(derivedRow.key)
+				: matchesReview(result, editor, slots));
 		const { files, route } = videoEndpoint(body, queue);
 		const response = await fetch(route, {
 			method: "POST",
@@ -919,13 +936,7 @@ async function act(
 				return;
 			}
 			// A stale refusal carries a fresh Review; its terms need consent again.
-			if (
-				unclaimed &&
-				refusal.review?.token &&
-				editor &&
-				matchesReview(refusal.review, editor, slots) &&
-				revision === composer.revision
-			) {
+			if (unclaimed && matches(refusal.review) && revision === composer.revision) {
 				acceptUploadCost = false;
 				reviewed = shownReview(refusal.review, videoFiles);
 				acceptTerms = false;
@@ -950,8 +961,9 @@ async function act(
 			clearReview();
 		} else {
 			if (!mounted || revision !== composer.revision) return;
-			if (!editor || !matchesReview(result, editor, slots)) throw new Error();
-			reviewed = shownReview(result, videoFiles);
+			if (!matches(result)) throw new Error();
+			const shown = shownReview(result, videoFiles);
+			reviewed = shown;
 			acceptTransfer = false;
 			// Review moved each reviewed copy's idle deadline on the server.
 			const serverNow = Date.parse(response.headers.get("date") ?? "") || Date.now();
@@ -962,7 +974,7 @@ async function act(
 			acceptChargeRisk = false;
 			acknowledgedToken = null;
 			notice = "Request reviewed.";
-			return !provisional && !reviewed.blockers.length;
+			return !provisional && !shown.blockers.length;
 		}
 	} catch {
 		if (queue) {
@@ -1088,7 +1100,7 @@ const frame = css({
 					</div>
 				</fieldset>
 			{:else if !heldReview}
-				<p>{derivedRow ? data.operationNames[derivedRow.key.operation] : operation.label}</p>
+				<p>{derivedRow ? modeName(derivedRow.key.operation) : operation.label}</p>
 			{/if}
 		</header>
 		{#if !heldReview}
@@ -1193,10 +1205,10 @@ const frame = css({
 									onchange={edit}
 								/>
 							{/key}
-							{#if isHappyWanReference(derivedRow.key)}
+							{#if isHappyWanReference(derivedRow.key) || isToapisHappyWanReference(derivedRow.key)}
 								<label class={requestField}>
 									<span class={requestLabel}
-										>Reference audio 1 · prompt name Audio1 (optional)</span
+										>Reference audio 1 · prompt name {poyo ? "Audio1" : "Audio 1"} (optional)</span
 									>
 									<input
 										type="text"
@@ -1210,7 +1222,10 @@ const frame = css({
 									>
 								</label>
 								<p class={style.note} id="happywan-audio">
-									{derivedErrors.referenceAudio || data.referenceHints.happyWanAudio}
+									{derivedErrors.referenceAudio ||
+										(poyo
+											? data.referenceHints.happyWanAudio
+											: data.referenceHints.toapisHappyWanAudio)}
 								</p>
 							{/if}
 						{/if}
@@ -1331,7 +1346,7 @@ const frame = css({
 			heldOperation={extensionReview
 				? extensionLabel
 				: heldMode && derivedRow
-					? data.operationNames[derivedRow.key.operation]
+					? modeName(derivedRow.key.operation)
 					: undefined}
 		/>
 	{:else}
@@ -1412,7 +1427,7 @@ const frame = css({
 			{#if reviewed}
 				<p>
 					{derivedRow
-						? `${data.operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · ${providerNames[provider]}`
+						? `${modeName(derivedRow.key.operation)} · ${videoRowLabel(derivedRow.key.model)} · ${providerNames[provider]}`
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
 				<VideoReviewFacts
@@ -1455,7 +1470,7 @@ const frame = css({
 					{#each visibleBlockers as blocker (blocker)}
 						<p>{blocker}</p>
 					{/each}
-					{#if !flashBlocked && !composer.waiting && !reviewOnlyWhenReady}
+					{#if !reviewed.inspection && !flashBlocked && !composer.waiting && !reviewOnlyWhenReady}
 						{#if reviewed.acknowledgement}
 							<label
 								><input
@@ -1507,7 +1522,7 @@ const frame = css({
 						{/if}
 					{/if}
 				</div>
-				{#if !flashBlocked && !composer.waiting}
+				{#if !reviewed.inspection && !flashBlocked && !composer.waiting}
 					<button
 						type="button"
 						class={style.queue}

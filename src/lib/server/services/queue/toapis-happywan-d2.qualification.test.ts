@@ -13,12 +13,15 @@ import { writePromptStorageIn } from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff } from "../../db/save-intent";
+import { errorGuide } from "../../providers/toapis/error-guide";
 import { happyWanCandidates } from "../../providers/toapis/video/happywan";
 import videoInventory from "../../providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../providers/toapis/video-status-guide";
+import { createDraftBatches } from "../file-edit/draft-batches";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { ordinaryRequest } from "../owner/request-limit";
 import { createClaimAdmission, promptClaims } from "../prompts/claims";
 import { loadRunAgain } from "../prompts/run-again";
 import { createPromptStore } from "../prompts/store";
@@ -35,6 +38,11 @@ const links = [
 	"https://first.example.com/start?sig=X%2b#crop",
 	"https://last.example.com/end?sig=Y",
 ];
+const references = Array.from(
+	{ length: 11 },
+	(_, i) => `https://ref${i}.example.com/frame?sig=X%2b#crop`,
+);
+const referenceAudio = "http://audio.example.com/take.wav?sig=Y#cue";
 const task = { object: "generation.task", model: "happywan", id: "tsk_happywan", status: "queued" };
 const clip = () => new Response(h264Aac());
 const stale = "a".repeat(64);
@@ -131,7 +139,10 @@ afterEach(async () => {
 async function review(row: Candidate) {
 	const request = {
 		operationKey: row.key,
-		draft: createDerivedVideoDraft(row, "Moonlit lake", links),
+		draft: {
+			...createDerivedVideoDraft(row, "Moonlit lake", links, references),
+			...(row.references && { referenceAudio }),
+		},
 		count: 1,
 		retryLimit: 0,
 		acceptUnknown: false,
@@ -156,27 +167,90 @@ async function review(row: Candidate) {
 
 for (const row of happyWanCandidates) {
 	const { model, operation } = row.key;
+	if (row.references) {
+		test(`${model} signs both reference roles, all link bytes, positions, counts and both consents`, async () => {
+			const { click, reviewed, body } = await review(row);
+			const { draft } = click;
+			expect(reviewed.wording.price).toMatch(/0 seconds.*same.*unknown/);
+			expect(reviewed.wording.samePath).toContain("2026-12-15");
+			expect(reviewed.references?.at(-1)).toBe("Reference audio 1 · audio.example.com");
+			expect(reviewed.quote.status).toBe("unknown");
+			expect(JSON.stringify(reviewed)).not.toMatch(/sig=|take.wav|#cue|#crop/);
+			for (const change of [
+				{ acceptUnknown: false },
+				{ acceptTerms: false },
+				{ acceptTerms: undefined },
+				...[
+					{ references: references.slice(1) },
+					{ references: [...references].reverse() },
+					{ references: [...references, references[0]] },
+					{ references: [references[0].replace("%2b", "%2B"), ...references.slice(1)] },
+					{ references: [references[0].replace("#crop", "#two"), ...references.slice(1)] },
+					{ referenceAudio: undefined },
+					{ referenceAudio: referenceAudio.replace("Y", "Z") },
+					{ referenceAudio: referenceAudio.replace("#cue", "#two") },
+					{ referenceAudio: references[0], references: [referenceAudio, ...references.slice(1)] },
+					{ options: { ...draft.options, audio: false } },
+				].map((changes) => ({ draft: { ...draft, ...changes } })),
+			])
+				expect(await app.queue.submit("owner", { ...click, ...change })).toEqual({
+					error: "invalid",
+				});
+			for (const changes of [
+				{ references: [] },
+				{ references: Array(51).fill(links[0]) },
+				{ frames: links },
+				{ references: [{ file: 1 }] },
+				{ referenceAudio: [referenceAudio] },
+				{ referenceVideo: links[0] },
+				{ metadata: {} },
+				{ audio_with_roles: [] },
+			]) {
+				expect(
+					parseDerivedVideoRequest({ ...body, draft: { ...draft, ...changes } }, "submit"),
+				).toBeNull();
+			}
+			const pin: { sha256: string } = errorGuide;
+			const original = pin.sha256;
+			try {
+				pin.sha256 = stale;
+				expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+				expect(await app.queue.review("owner", click)).toMatchObject({
+					blockers: [expect.stringContaining("error guide")],
+				});
+			} finally {
+				pin.sha256 = original;
+			}
+			await providerStore(db).remove("toapis");
+			expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			expect(await imageJobStore(db).list()).toEqual([]);
+			expect(calls).toEqual([]);
+		});
+	}
+
 	test(`${model} ${operation} requires a fresh listing of the exact ID before claiming`, async () => {
 		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
 		const { click, reviewed } = await review(row);
 		expect(reviewed.wording.routing).toContain("no documented lookup");
 		if (model === "happywan-prime")
 			expect(reviewed.wording.samePath).toContain("Prime was not tested individually");
+		async function blocked(state: "stale" | "absent") {
+			const result = await app.queue.submit("owner", click);
+			expect(result).toMatchObject({ error: "stale", review: { access: { state } } });
+			if (row.references && "review" in result) {
+				expect(result.review).not.toHaveProperty("token");
+				expect(result.review).not.toHaveProperty("batch");
+			}
+		}
 		now += inventoryFreshMs;
-		expect(await app.queue.submit("owner", click)).toMatchObject({
-			error: "stale",
-			review: { access: { state: "stale" } },
-		});
+		await blocked("stale");
 		const sibling = model === "happywan" ? "happywan-prime" : "happywan";
 		await db.use((c) =>
 			c.run(
 				sql`UPDATE provider_inventory SET checked_at=${now}, models=${JSON.stringify([sibling])}`,
 			),
 		);
-		expect(await app.queue.submit("owner", click)).toMatchObject({
-			error: "stale",
-			review: { access: { state: "absent" } },
-		});
+		await blocked("absent");
 		expect(await imageJobStore(db).list()).toEqual([]);
 		expect(calls).toEqual([]);
 		expect(direct).not.toHaveBeenCalled();
@@ -231,6 +305,7 @@ for (const row of happyWanCandidates) {
 		expect(JSON.parse(stored.contract ?? "{}")).toMatchObject({
 			operationKey: row.key,
 			rowDigest: row.contract,
+			...(row.references && { mediaCounts: { v: 1, image: 11, audio: 1 } }),
 			formats: { sent: "mp4", expected: "video/mp4" },
 		});
 		expect(JSON.parse(stored.video_terms ?? "[]")).toContain(reviewed.wording.terms);
@@ -241,6 +316,11 @@ for (const row of happyWanCandidates) {
 		expect(JSON.stringify(reviewed)).not.toContain("sig=");
 		const images = links.map((url, i) => ({ url, role: i ? "last_frame" : "first_frame" }));
 		expect(posts[0].image_with_roles).toEqual(frames ? images.slice(0, frames) : undefined);
+		if (row.references) {
+			expect(posts[0].reference_images).toEqual(references);
+			expect(posts[0].audio_with_roles).toEqual([{ url: referenceAudio, role: "reference_audio" }]);
+			expect(JSON.stringify(stored)).not.toMatch(/example.com|sig=|take.wav/);
+		}
 		expect(await refresh(id, task)).toMatchObject({
 			state: "waiting",
 			billing: { status: "unknown" },
@@ -263,12 +343,18 @@ for (const row of happyWanCandidates) {
 		await db.use((tx) => writePromptStorageIn(tx, true));
 		submit = () =>
 			Response.json(
-				{ error: { code: "invalid_request", message: `private-echo ${links.join(" ")}` } },
+				{
+					error: {
+						code: row.references ? "invalid_private_assets" : "invalid_request",
+						message: `private-echo ${(row.references ? [...references, referenceAudio] : links).join(" ")}`,
+					},
+				},
 				{ status: 400 },
 			);
 		const { id, click, stored } = await claim(row);
 		const rejected = await job();
 		expect(rejected).toMatchObject({ state: "rejected", retryable: false });
+		if (row.references) expect(rejected.message).toContain("ToAPIs refused the references");
 		const again = await loadRunAgain(app, "video", new URLSearchParams({ from: id }));
 		expect(again).toMatchObject({
 			prompt: "Moonlit lake",
@@ -276,7 +362,7 @@ for (const row of happyWanCandidates) {
 		});
 		const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
 		expect(JSON.stringify([stored, rejected, again, messages])).not.toMatch(
-			/private-echo|first\.example|last\.example|sig=/,
+			/private-echo|\.example\.com|sig=|take\.wav/,
 		);
 		expect(await app.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(calls).toEqual([post]);
@@ -396,6 +482,8 @@ for (const row of happyWanCandidates) {
 			contract: stored.contract,
 			task_id: task.id,
 		});
+		await providerStore(db).remove("toapis");
+		expect(await repinned.submit("owner", click)).toEqual({ jobId: id });
 		expect(calls).toEqual([post, poll, download]);
 	});
 }
@@ -535,28 +623,118 @@ test("HappyWan honors status Retry-After and never polls under a replacement key
 	expect(calls).toEqual([post, poll, poll]);
 });
 
-test.each([
-	["no results", { type: "video", data: [] }],
-	["two valid items", { type: "video", data: [item, item] }],
-	["a padded format", { type: "video", data: [{ ...item, format: "mp4 " }] }],
-	["a non-string format", { type: "video", data: [{ ...item, format: true }] }],
-	["a malformed second item", { type: "video", data: [item, null] }],
-	["a MOV hint", { type: "video", data: [{ ...item, format: "mov" }] }],
-	["a missing result type", { data: [item] }],
-	["only a fallback URL", { type: "video", data: [{ fallback_url: item.fallback_url }] }],
-] as const)(
-	"HappyWan holds %s without transferring, retrying or losing billing",
-	async (_, result) => {
-		const { id } = await claim(paired);
-		const billing = { status: "settled", credits: "5" };
-		expect(await refresh(id, { ...complete, result, billing })).toMatchObject({
-			state: "completed",
-			library: "unsupported",
-			retryable: false,
-			billing: { ...billing, usd: null },
-		});
-		expect(await app.saves.retry(id)).toBe(false);
-		expect(await createGallery(db).list()).toEqual([]);
-		expect(calls).toEqual([post, poll]);
-	},
+const standardReferences = happyWanCandidates.find(
+	(row) => row.references && row.key.model === "happywan",
 );
+if (!standardReferences) throw Error("Missing HappyWan reference operation");
+test("HappyWan cannot sign against a listing superseded while Review reads prices", async () => {
+	const { click } = await review(standardReferences);
+	const queue = await createDerivedVideoQueue(
+		db,
+		createVideoAccess(db, providerStore(db)),
+		app.jobs.dispatchVideo,
+		{
+			now: () => now,
+			drafts: { batches: createDraftBatches(10, () => now), runtime: "runtime" },
+			feeds: async () => {
+				await db.use((tx) =>
+					tx.run(
+						sql`UPDATE provider_inventory SET models='["happywan-prime"]' WHERE scope='video'`,
+					),
+				);
+				return {};
+			},
+		},
+	);
+	const blocked = await queue.review("owner", click, {
+		composer: crypto.randomUUID(),
+		revision: 0,
+		attachments: [],
+		session: "session",
+	});
+	expect(blocked).toMatchObject({ access: { state: "absent" } });
+	expect(blocked).not.toHaveProperty("token");
+	expect(blocked).not.toHaveProperty("batch");
+});
+
+for (const candidate of [paired, standardReferences])
+	test.each([
+		...(candidate === paired
+			? ([
+					["no results", { type: "video", data: [] }],
+					["two valid items", { type: "video", data: [item, item] }],
+					["a padded format", { type: "video", data: [{ ...item, format: "mp4 " }] }],
+					["a non-string format", { type: "video", data: [{ ...item, format: true }] }],
+					["a missing result type", { data: [item] }],
+				] as const)
+			: []),
+		["a malformed second item", { type: "video", data: [item, null] }],
+		["a MOV hint", { type: "video", data: [{ ...item, format: "mov" }] }],
+		["only a fallback URL", { type: "video", data: [{ fallback_url: item.fallback_url }] }],
+	] as const)(
+		`HappyWan ${candidate.key.operation} holds %s without transferring, retrying or losing billing`,
+		async (_, result) => {
+			const { id } = await claim(candidate);
+			const billing = { status: "settled", credits: "5" };
+			expect(await refresh(id, { ...complete, result, billing })).toMatchObject({
+				state: "completed",
+				library: "unsupported",
+				retryable: false,
+				billing: { ...billing, usd: null },
+			});
+			expect(await app.saves.retry(id)).toBe(false);
+			expect(await createGallery(db).list()).toEqual([]);
+			expect(calls).toEqual([post, poll]);
+		},
+	);
+
+test("HappyWan keeps conflicting media refusal evidence uncertain and makes no lookup", async () => {
+	submit = () =>
+		Response.json({ ...task, error: { code: "invalid_private_assets" } }, { status: 400 });
+	const { id, click, stored } = await claim(standardReferences);
+	expect(stored).toMatchObject({ state: "unknown", task_id: null });
+	await app.jobs.lookup(id);
+	expect(await app.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(calls).toEqual([post]);
+});
+
+test("HappyWan enforces the 512 KiB body limit including the signed token and URL padding", async () => {
+	const { body } = await review(standardReferences);
+	const images = Array.from({ length: 50 }, (_, i) =>
+		`https://ref.example.com/${i}?`.padEnd(2048, "z"),
+	);
+	const audio = referenceAudio.padEnd(2048, "y");
+	const raw = {
+		operationKey: body.operationKey,
+		draft: { ...body.draft, references: images, referenceAudio: audio, prompt: "🎥".repeat(25000) },
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	};
+	const envelope = (token: string) =>
+		JSON.stringify({ ...raw, token, acceptUnknown: true, acceptTerms: true });
+	const limit = 512 * 1024;
+	let extra = limit - Buffer.byteLength(envelope(body.token));
+	for (const [i, url] of images.entries()) {
+		const spaces = Math.min(extra, 12288);
+		images[i] = url + "\t".repeat(Math.floor(spaces / 2)) + " ".repeat(spaces % 2);
+		extra -= spaces;
+	}
+	const live = parseDerivedVideoRequest(raw);
+	if (!live) throw Error("Maximum draft rejected");
+	const signed = await app.queue.review("owner", live);
+	if (!("token" in signed)) throw Error("Missing Review");
+	const payload = envelope(signed.token);
+	expect(Buffer.byteLength(payload)).toBe(limit);
+	const bounded = (body: string) =>
+		ordinaryRequest(new Request("http://localhost/video/queue", { method: "POST", body }));
+	expect(await bounded(`${payload} `)).toBeNull();
+	expect(calls).toEqual([]);
+	const accepted = await bounded(payload);
+	const click = accepted && parseDerivedVideoRequest(await accepted.json(), "submit");
+	if (!click) throw Error("Maximum body rejected");
+	expect(await app.queue.submit("owner", click)).toHaveProperty("jobId");
+	expect(posts[0].reference_images).toEqual(images.map((url) => url.trim()));
+	expect(posts[0].audio_with_roles).toEqual([{ url: audio, role: "reference_audio" }]);
+	expect(calls).toEqual([post]);
+});

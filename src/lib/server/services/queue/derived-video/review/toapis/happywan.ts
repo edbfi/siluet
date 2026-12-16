@@ -7,7 +7,7 @@ import {
 	videoByteLimit,
 } from "../../../../../../shared/video-studio/frame-limits";
 import { saveAllowanceSeconds } from "../../../../../../shared/video-studio/save-profile";
-import { count, type DerivedVideoWording } from "../common";
+import { count, type DerivedVideoWording, referenceSummary } from "../common";
 import {
 	scalarWording,
 	toapisVideoPage,
@@ -23,11 +23,17 @@ export function happyWanWording(
 ): DerivedVideoWording {
 	const pixels = happyWanFrame(input);
 	const framing = [
+		row.references &&
+			`${referenceSummary(undefined, { images: input?.reference_images, audio: input?.audio_with_roles })}${input?.audio_with_roles ? "" : " · 0 audio references"}.`,
+		row.references &&
+			"Images guide the content. Use Image 1, Image 2 and so on, and Audio 1 independently. Whether ToAPIs accepts repeated images is unknown. It lists JPEG/JPG, PNG (opaque recommended), BMP, WebP, HEIC, HEIF, TIFF and GIF up to 30 MB each, 240–8,000 px per side and at most 8:1. GIF handling is unspecified.",
+		row.references &&
+			"Use WAV or MP3 up to 15 MB, 2–45 seconds. Siluet offers one audio link because it cannot check the 45-second total across up to ten clips. If you add audio guidance, Siluet sends it even for silent output. Its effect then is unknown.",
 		pixels &&
 			`At ${pixels.cell.resolution} and ${pixels.cell.ratio}, ToAPIs lists ${count(pixels.width)} × ${count(pixels.height)} px.`,
 		row.frames &&
 			"ToAPIs recommends adaptive framing and shows no fixed-ratio frame example. A fixed ratio may crop or pad the input or produce a different frame that Gallery cannot save.",
-		row.frames &&
+		(row.frames || row.references) &&
 			"ToAPIs receives the full links, including signed queries and fragments. Siluet never opens them and cannot check their contents.",
 		row.frames &&
 			"ToAPIs lists JPEG/JPG, PNG (opaque recommended), BMP, WebP, HEIC, HEIF, TIFF and GIF for reference_images, up to 30 MB each, 240–8,000 px per side and at most 8:1. It does not say whether these limits apply to image_with_roles. For GIF frames, ToAPIs uses only the first image.",
@@ -51,7 +57,9 @@ export function happyWanWording(
 		scalarOptions: scalarWording(row, input),
 		access: toapisAccessNote,
 		references: null,
-		price: row.unpriced ?? null,
+		price: row.references
+			? "Input video is 0 seconds. Output audio on or off costs the same. Reference audio pricing, the rate and the maximum total are unknown."
+			: (row.unpriced ?? null),
 		acceptance: unknownTotalAcceptance,
 		terms:
 			"I accept Gallery’s Save limits and the risk of a charge for an unsaved clip. I authorize one potentially billable submission with no uploads and no submission retries.",

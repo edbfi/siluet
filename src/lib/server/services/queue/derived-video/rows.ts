@@ -28,7 +28,10 @@ import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { hailuoEvidenceProblem } from "../../../providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
-import { happyWanEvidenceProblem } from "../../../providers/toapis/video/happywan";
+import {
+	happyWanEvidenceProblem,
+	happyWanReferenceBodyProblem,
+} from "../../../providers/toapis/video/happywan";
 import {
 	klingFrameBodyProblem,
 	klingFrameEvidenceProblem,
@@ -153,6 +156,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (happyWanReferenceBodyProblem(row, body, validated.draft)) return null;
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
 	if (isH3Frame(row.key) && h3FrameBodyProblem(row, body, validated.draft)) return null;
 	if (isLegacyKlingFrame(row.key) && klingFrameBodyProblem(row, body, validated.draft)) return null;

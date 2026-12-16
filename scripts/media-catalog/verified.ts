@@ -15,6 +15,7 @@ import {
 import { zImagePromptCharacters, zImageSizes } from "../../src/lib/shared/image-studio/z-image";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
+import { isToapisHappyWanReference } from "../../src/lib/shared/media-catalog/happywan-reference";
 import { poyoLayerRow } from "../../src/lib/shared/media-catalog/poyo-layer";
 import {
 	type QueueField,
@@ -265,6 +266,7 @@ export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVide
 	const fixed = Object.entries(row.fixed ?? {}).filter(([wire]) => wire !== "disable_nsfw");
 	return {
 		...queueRowOffered(row),
+		...(isToapisHappyWanReference(row.key) && { audio_with_roles: { minimum: 0, maximum: 1 } }),
 		...Object.fromEntries(fixed.map(([wire, value]) => [wire, { values: [value] }])),
 		...(row.references &&
 			!media && {

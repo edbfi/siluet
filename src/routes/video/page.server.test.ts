@@ -57,7 +57,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(175);
+	expect(rows).toHaveLength(177);
 	expect(data.frameHints).toMatchObject({
 		followingNote: "ToAPIs automatically follows the input shape.",
 	});
@@ -290,3 +290,33 @@ for (const candidates of [klingFrameCandidates, viduFrameCandidates]) {
 		}
 	});
 }
+
+test("stale HappyWan media evidence holds only the affected reference key in the picker and Run again", async () => {
+	const { happyWanCandidates } = await import("#lib/server/providers/toapis/video/happywan.ts");
+	const note = happyWanCandidates.find(
+		(row) => row.references && row.key.model === "happywan-prime",
+	)?.mediaNote;
+	if (!note) throw Error("Missing reference note");
+	const locals = { studio: { cleaning: { read: async () => null } } };
+	const url = new URL("http://localhost/video?model=toapis:happywan-prime");
+	const previous = note.page;
+	try {
+		note.page = "a".repeat(64);
+		const data = (await load({ locals, url } as never)) as Record<string, unknown>;
+		expect(data.operationHolds).toEqual([
+			expect.objectContaining({
+				model: "happywan-prime",
+				operations: ["multimodal-reference-to-video"],
+			}),
+		]);
+		for (const { key } of happyWanCandidates) {
+			const saved = { v: 1, ...key, options: {}, text: {} } as const;
+			const result = videoPrefill(saved, "Lake");
+			if (key.model === "happywan-prime" && key.operation === "multimodal-reference-to-video")
+				expect(result).not.toHaveProperty("derived");
+			else expect(result).toHaveProperty("derived", key);
+		}
+	} finally {
+		note.page = previous;
+	}
+});

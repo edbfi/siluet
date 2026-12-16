@@ -1,4 +1,5 @@
 import { qualifiedClasses } from "../../../../src/lib/shared/media-catalog/eligibility";
+import { manyReferencesClass } from "../../../../src/lib/shared/media-catalog/review-evidence";
 import type { Key } from "../../assignment";
 import type { DerivedRow } from "../../derive";
 
@@ -19,6 +20,8 @@ const toapisVideoClasses = [
 	// M1b and M2 cover Standard Seedance 2.5 edits with optional AAC-LC.
 	"local source video (MP4)",
 	"image references",
+	// G11c HappyWan Standard exercises 11 images with WAV and 50 with MP3.
+	manyReferencesClass,
 	"reference video",
 	// M3 covers local MP4 references on Seedance 2 Mini.
 	"local reference video (MP4)",

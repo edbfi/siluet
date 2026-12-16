@@ -15,17 +15,18 @@ const model = "happywan";
 const key = providerFixtureKeys.restricted;
 const first = "https://first.example.com/start.png?sig=private-first%2B#opening";
 const last = "https://last.example.com/end.jpg?sig=private-last#closing";
+const audioLink = "http://audio.example.com/take.mp3?sig=private-audio#cue";
 const privateData =
-	/start\.png|end\.jpg|private-first|private-last|secret-result|provider-echo|first\.example|last\.example/;
+	/private-audio|audio\.example|take\.mp3|start\.png|end\.jpg|private-first|private-last|secret-result|provider-echo|first\.example|last\.example/;
 
-function clipProvider(file: string) {
+function clipProvider(file: string, listed = model) {
 	const bodies: unknown[] = [];
 	let offline = false;
 	const task = { object: "generation.task", model, id: "happywan_clip" };
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (offline) return new Response(null, { status: 503 });
 		if (path === "/toapis/video-models")
-			return Response.json({ success: true, object: "list", data: [{ id: model }] });
+			return Response.json({ success: true, object: "list", data: [{ id: listed }] });
 		if (
 			path === "/toapis/video-submit" &&
 			request.headers.get("content-type") === "application/json"
@@ -51,16 +52,21 @@ function clipProvider(file: string) {
 	return {
 		...fixture,
 		bodies,
+		listStandard: () => {
+			listed = model;
+		},
 		goOffline: () => {
 			offline = true;
 		},
 	};
 }
 
-for (const [operation, ratio, mode, frames] of [
+for (const [operation, ratio, mode, frames, imageCount] of [
 	["text-to-video", "16:9", "Text to video", []],
 	["first-frame-to-video", "1:1", "Animate a still", [first]],
 	["first-and-last-frame-to-video", "9:16", "First and last frame", [first, last]],
+	["multimodal-reference-to-video", "16:9", "Guide with images and optional audio", [], 2],
+	["multimodal-reference-to-video", "1:1", "Guide with images and optional audio", [], 50],
 ] as const) {
 	test(`HappyWan Standard saves 45 s ${operation} at ${ratio} and reopens offline`, async ({
 		page,
@@ -70,7 +76,7 @@ for (const [operation, ratio, mode, frames] of [
 		const scratch = await createOwnerDirectory("siluet-happywan-");
 		const directory = join(scratch, "studio");
 		const file = join(scratch, "clip.mp4");
-		const provider = clipProvider(file);
+		const provider = clipProvider(file, imageCount === 2 ? "happywan-prime" : model);
 		const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
 		const external: string[] = [];
 		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
@@ -95,7 +101,43 @@ for (const [operation, ratio, mode, frames] of [
 			await page.goto(`${origin}/video`);
 			await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
 			await page.getByRole("radio", { name: mode, exact: true }).check();
-			const prompt = frames.length === 1 ? "" : "A paper boat sails through the reeds.";
+			const references: string[] = imageCount
+				? Array.from({ length: imageCount }, (_, i) => (i === 1 ? last : first))
+				: [];
+			const referenceAudio = imageCount === 50 ? audioLink : undefined;
+			if (imageCount) {
+				const group = page.getByRole("group", { name: "Reference images" });
+				await expect(group.locator('input[type="file"]')).toHaveCount(0);
+				const add = group.getByRole("button", { name: "Add a reference image" });
+				for (const [i, url] of references.entries()) {
+					if (i) await add.press("Enter");
+					await group
+						.getByRole("textbox", {
+							name: `Reference image ${i + 1} · prompt name Image ${i + 1}`,
+							exact: true,
+						})
+						.fill(url);
+				}
+				await group
+					.getByRole("button", { name: "Move up reference image 2", exact: true })
+					.press("Enter");
+				[references[0], references[1]] = [references[1], references[0]];
+				const sound = page.getByRole("textbox", {
+					name: /Reference audio 1 · prompt name Audio 1/,
+				});
+				if (referenceAudio) {
+					await expect(add).toHaveCount(0);
+					await sound.fill(first);
+					await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+					await sound.fill(referenceAudio);
+				}
+			}
+			const prompt =
+				frames.length === 1 || imageCount === 2
+					? ""
+					: referenceAudio
+						? "Image 2 follows Audio 1."
+						: "A paper boat sails through the reeds.";
 			if (prompt)
 				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(` ${prompt} `);
 			if (frames.length) await page.getByRole("textbox", { name: "Starting frame" }).fill(first);
@@ -103,9 +145,21 @@ for (const [operation, ratio, mode, frames] of [
 			await page.getByLabel("Ratio", { exact: true }).selectOption(ratio);
 			await page.getByLabel("Duration (seconds)", { exact: true }).selectOption("45");
 
-			const reviewing = page.waitForResponse("**/video/review");
+			const inspect = page.waitForResponse("**/video/review");
 			await page.getByRole("button", { name: "Review request" }).click();
-			const review = await reviewing;
+			let review = await inspect;
+			if (imageCount === 2) {
+				const blocked = await review.json();
+				expect(blocked).not.toHaveProperty("token");
+				expect(blocked).not.toHaveProperty("batch");
+				expect(blocked.preview.reference_images[0]).toBe("[Reference image 1 URL hidden]");
+				await expect(page.locator("#video-access")).toContainText("did not list happywan ");
+				await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
+				provider.listStandard();
+				const renewed = page.waitForResponse("**/video/review");
+				await page.getByRole("button", { name: "Check again: ToAPIs model access" }).click();
+				review = await renewed;
+			}
 			expect(review.ok()).toBe(true);
 			const reply = await review.json();
 			const input = review.request().postDataJSON();
@@ -127,6 +181,7 @@ for (const [operation, ratio, mode, frames] of [
 					prompt: prompt ? ` ${prompt} ` : "",
 					options: { duration: 45, resolution: "1080p", ratio, audio: true, watermark: false },
 					...(frames.length && { frames }),
+					...(imageCount && { references, ...(referenceAudio && { referenceAudio }) }),
 				},
 				count: 1,
 				retryLimit: 0,
@@ -164,6 +219,38 @@ for (const [operation, ratio, mode, frames] of [
 				);
 				await expect(panel).toContainText("may crop or pad");
 			}
+			if (imageCount) {
+				await expect(panel.getByText(new RegExp(`${imageCount} reference images`))).toBeVisible();
+				await expect(panel).toContainText(`At 1080p and ${ratio}`);
+				await expect(panel).toContainText(
+					ratio === "1:1" ? "1,440 × 1,440 px" : "1,920 × 1,080 px",
+				);
+				await expect(panel).not.toContainText("starting frame");
+				await expect(
+					panel.getByText(/Input video is 0 seconds.*Reference audio pricing/),
+				).toBeVisible();
+				await expect(panel).toContainText("240–8,000 px per side");
+				await expect(panel).toContainText("WAV or MP3 up to 15 MB, 2–45 seconds");
+				if (!referenceAudio) await expect(panel).toContainText("0 audio references");
+				await expect(
+					panel
+						.getByRole("list", { name: "Reference images and optional audio" })
+						.getByRole("listitem"),
+				).toHaveText([
+					...references.map((url, i) => `Reference image ${i + 1} · ${new URL(url).hostname}`),
+					...(referenceAudio ? ["Reference audio 1 · audio.example.com"] : []),
+				]);
+				expect(JSON.stringify(reply)).not.toMatch(/private-audio|take.mp3/);
+				expect(reply.preview.reference_images.at(-1)).toBe(
+					`[Reference image ${imageCount} URL hidden]`,
+				);
+				if (referenceAudio) {
+					await expect(panel).toContainText("1 audio reference");
+					expect(reply.preview.audio_with_roles).toEqual([
+						{ role: "reference_audio", url: "[Reference audio 1 URL hidden]" },
+					]);
+				}
+			}
 			const queue = page.getByRole("button", { name: "Queue 1 request" });
 			const risk = panel.getByRole("checkbox", {
 				name: /risk of a charge for an unsaved clip.*no uploads and no submission retries/,
@@ -185,7 +272,7 @@ for (const [operation, ratio, mode, frames] of [
 				acceptUnknown: true,
 				acceptTerms: true,
 			};
-			if (operation === "text-to-video") {
+			if (operation === "text-to-video" || imageCount) {
 				for (const missing of [{ acceptUnknown: false }, { acceptTerms: false }]) {
 					const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
 						headers: { origin },
@@ -209,13 +296,21 @@ for (const [operation, ratio, mode, frames] of [
 				`/gallery/${jobId}`,
 				{ timeout: 30_000 },
 			);
+			if (imageCount)
+				await expect(job).toContainText(
+					`Reference image ${imageCount}${referenceAudio ? " · Reference audio 1" : ""}`,
+				);
 			expect(provider.bodies).toEqual([
 				{
 					model,
 					duration: 45,
 					resolution: "1080p",
 					ratio,
-					reference_task_type: "auto",
+					reference_task_type: imageCount ? "reference" : "auto",
+					...(imageCount && { reference_images: references }),
+					...(referenceAudio && {
+						audio_with_roles: [{ url: referenceAudio, role: "reference_audio" }],
+					}),
 					audio: true,
 					watermark: false,
 					output_format: "mp4",

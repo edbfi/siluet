@@ -116,7 +116,7 @@ export function assignment({ provider, model, route, operation }: Key, d4?: D4St
 		return p3("ToAPIs /v1/videos envelope, remix and extend");
 	if (
 		provider === "toapis" &&
-		model === "seedance-2-mini" &&
+		(model === "seedance-2-mini" || model === "happywan" || model === "happywan-prime") &&
 		route === "POST /v1/videos/generations" &&
 		operation === "multimodal-reference-to-video"
 	)

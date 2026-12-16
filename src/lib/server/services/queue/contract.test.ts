@@ -627,3 +627,60 @@ test("Only the pre-audio HappyWan Standard row can omit the role flag", () => {
 		"held",
 	);
 });
+
+for (const model of ["happywan", "happywan-prime"])
+	test(`ToAPIs ${model} requires exact, versioned reference counts`, () => {
+		const key = {
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "multimodal-reference-to-video",
+		} as const;
+		const read = (contract: string | null) => contractReader(contract, "video", "toapis", key);
+		expect(read(null)).toBe("held");
+		for (const image of [1, 11, 50])
+			for (const audio of [0, 1] as const) {
+				const mediaCounts = { v: 1, image, audio } as const;
+				const contract = toapisVideoJobContract(key, "f".repeat(64), "page", "mp4", {
+					mediaCounts,
+					uncorrelated: true,
+					submitObjects: ["generation.task"],
+				});
+				expect(read(contract)).toBe("current");
+				expect(contractReferenceMedia(contract, key)).toEqual({
+					references: image,
+					referenceAudio: audio === 1,
+				});
+				expect(contractMediaCounts(contract)).toBeUndefined();
+				// Exercise corruptions once per edition on a mixed claim.
+				if (image !== 11 || audio !== 1) continue;
+				const stored = JSON.parse(contract);
+				for (const change of [
+					{ mediaCounts: undefined },
+					{ mediaCounts: null },
+					{ mediaCounts: { image, audio } },
+					{ references: image },
+					{ frames: ["start"] },
+					{ referenceVideo: true },
+					{ referenceAudio: false },
+					{ shared: {} },
+					{ subjectViews: [2] },
+					{ operationKey: { ...key, model: "seedance-2-mini" } },
+					{ operationKey: { ...key, operation: "text-to-video" } },
+					...[
+						{ v: 2 },
+						{ image: 0 },
+						{ image: 51 },
+						{ image: 1.5 },
+						{ audio: 2 },
+						{ audio: false },
+						{ audio: -1 },
+						{ url: "private" },
+					].map((extra) => ({ mediaCounts: { ...mediaCounts, ...extra } })),
+				]) {
+					const forged = JSON.stringify({ ...stored, ...change });
+					expect(read(forged)).toBe("held");
+					expect(contractReferenceMedia(forged, key)).toBeUndefined();
+				}
+			}
+	});

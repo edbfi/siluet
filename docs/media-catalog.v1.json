@@ -189,7 +189,7 @@
 		},
 		"toapis-happywan": {
 			"addedSinceBaseline": true,
-			"review": "text or public HTTPS frames by role and host, fixed output dimensions, duration, audio, watermark, eligibility, no lookup, unstated count, unknown charge and Gallery limits",
+			"review": "text, public HTTPS frames or 1–50 public HTTPS images with optional HTTP(S) audio by role and host, fixed output dimensions, duration, audio, watermark, eligibility, no lookup, unstated count, unknown charge and Gallery limits",
 			"queue": "one signed MP4 request with disable_nsfw false and consent to the unknown total and Save risks, no business ID or retries, read only by its acknowledged task ID under the submitting key",
 			"optionCoverage": "partial"
 		},
@@ -4136,7 +4136,8 @@
 					"support": {
 						"text-to-video": "toapis-happywan",
 						"first-frame-to-video": "toapis-happywan",
-						"first-and-last-frame-to-video": "toapis-happywan"
+						"first-and-last-frame-to-video": "toapis-happywan",
+						"multimodal-reference-to-video": "toapis-happywan"
 					},
 					"sources": ["happywan"],
 					"d4": "declared",

@@ -10,6 +10,7 @@ import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
+import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywan-reference";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
@@ -219,18 +220,20 @@ export async function createDerivedVideoQueue(
 						...(allowance ? [allowance] : []),
 						...(scope ? [scope] : []),
 					)
-				: sign(
-						"derived-video-terms-v1",
-						toapisOrigin,
-						accessBinding(evidence.access),
-						quote,
-						requiresConsent,
-						body,
-						row.contract,
-						row.save ?? null,
-						bound,
-						blockers,
-					);
+				: isToapisHappyWanReference(row.key) && !line?.queues
+					? null
+					: sign(
+							"derived-video-terms-v1",
+							toapisOrigin,
+							accessBinding(evidence.access),
+							quote,
+							requiresConsent,
+							body,
+							row.contract,
+							row.save ?? null,
+							bound,
+							blockers,
+						);
 		return {
 			blockers,
 			bound,
@@ -264,8 +267,16 @@ export async function createDerivedVideoQueue(
 						);
 		const pricing = await feeds(now());
 		// Sign only after the composer has also finished reading the cleaning settings.
-		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), () => {
-			const evidence = accessAt(snapshot, now());
+		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), async (tx) => {
+			// A manual check or key change can supersede a fresh listing during pricing.
+			// Read it under the same installation lock as the editor grant.
+			let current = snapshot;
+			if (snapshot.provider === "toapis" && isToapisHappyWanReference(row.key)) {
+				current = await readVideoAccess(tx, row.key, saved?.revision ?? null, now());
+				if (current.provider === "toapis" && current.access.state === "stale" && snapshot.skipped)
+					current.skipped = true;
+			}
+			const evidence = accessAt(current, now());
 			const { blockers, bound, digest, quote, requiresConsent, estimateTerms } = terms(
 				resolved,
 				evidence,
@@ -276,9 +287,7 @@ export async function createDerivedVideoQueue(
 				evidence.provider === "toapis"
 					? accessLine(evidence.access, row.key.model, evidence.skipped)
 					: null;
-			const id = crypto.randomUUID();
-			return {
-				token: [id, digest, signature(id, digest, owner, live)].join("."),
+			const details = {
 				quote,
 				requiresConsent,
 				acceptUnknown: false,
@@ -290,6 +299,9 @@ export async function createDerivedVideoQueue(
 				...(line && { access: { state: line.state, text: line.text } }),
 				...videoPreview(resolved, live.draft.referenceVideo !== undefined),
 			};
+			if (digest === null) return { ...details, inspection: true as const };
+			const id = crypto.randomUUID();
+			return { ...details, token: [id, digest, signature(id, digest, owner, live)].join(".") };
 		});
 	}
 
@@ -388,9 +400,17 @@ export async function createDerivedVideoQueue(
 								// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
 								row.fixed?.output_format === "mp4" ? "mp4" : undefined,
 								{
-									...(seedanceReferenceKind(row.key) === "image-audio"
-										? { mediaCounts: seedanceImageAudioCounts }
-										: { references: references.length || undefined }),
+									...(isToapisHappyWanReference(row.key)
+										? {
+												mediaCounts: {
+													v: 1,
+													image: references.length,
+													audio: live.draft.referenceAudio ? 1 : 0,
+												},
+											}
+										: seedanceReferenceKind(row.key) === "image-audio"
+											? { mediaCounts: seedanceImageAudioCounts }
+											: { references: references.length || undefined }),
 									...(uncorrelated
 										? {
 												uncorrelated: true as const,
@@ -446,7 +466,7 @@ export async function createDerivedVideoQueue(
 		// A stale claim answers with a fresh Review, which sends nothing to the provider.
 		if ("error" in claim && claim.error === "stale") {
 			const fresh = await review(owner, live, editor, false);
-			return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
+			return "error" in fresh ? stale : { error: "stale" as const, review: fresh };
 		}
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.

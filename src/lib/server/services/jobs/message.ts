@@ -81,6 +81,8 @@ const rejections: Record<Exclude<Rejection, "media-input">, string> = {
 };
 
 const mediaRejections: Record<MediaKind, string> = {
+	"toapis-happywan-audio":
+		"ToAPIs refused the references before creating a task. Check the image and audio links and the limits shown in Review.",
 	"happywan-audio":
 		"Poyo.ai could not use a reference image or the audio clip and created no task. Check the public links and file limits shown in Review.",
 	"wan-video":
@@ -111,6 +113,7 @@ const unreadableMedia: Record<MediaKind, string | null> = {
 	source: "The provider could not read the source clip.",
 	reference: "The provider could not read one or more reference images.",
 	"mini-image": null,
+	"toapis-happywan-audio": "ToAPIs could not read the references.",
 	"happywan-audio": "The provider could not read a reference image or the audio clip.",
 	"wan-video": null,
 	"mini-video": null,

@@ -10,6 +10,10 @@ import {
 	happyHorseEvidenceProblem,
 } from "#lib/server/providers/toapis/video/happyhorse.ts";
 import {
+	happyWanCandidates,
+	happyWanEvidenceProblem,
+} from "#lib/server/providers/toapis/video/happywan.ts";
+import {
 	klingFrameCandidates,
 	klingFrameEvidenceProblem,
 } from "#lib/server/providers/toapis/video/kling-frames.ts";
@@ -172,6 +176,10 @@ export function prepareVideoComposer(
 	const held: ReviewOnlyRow[] = [];
 	// Text stays available when only a media operation has lost its evidence.
 	const operationHolds = [
+		...sourceHolds(
+			happyWanCandidates.filter((row) => row.references),
+			happyWanEvidenceProblem,
+		),
 		...sourceHolds([happyHorseCandidate], happyHorseEvidenceProblem),
 		...sourceHolds(h3FrameCandidates, h3FrameEvidenceProblem),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
