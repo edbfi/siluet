@@ -39,6 +39,7 @@ import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
+import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { klingElementEvidence, klingSchema } from "../../providers/poyo/catalog/image/kling";
 import { translator } from "../../providers/poyo/catalog/image/translator";
@@ -394,6 +395,13 @@ export function validDerivedBody(
 			schemas.top.catalog.sha256 !== schemas.metadata.catalog.sha256 ||
 			(key.operation === "reference-image-edit") !== Object.hasOwn(top, "image_urls") ||
 			!samplingPage(key.model, key.operation, schemas.metadata.catalog.sha256))
+	)
+		return false;
+	// The separate field schemas cannot enforce the Standard guide's format pairing (line 229).
+	if (
+		nanoStandardOperation(key) &&
+		(!Object.hasOwn(top, "output_format") ||
+			(top.background === "transparent" && top.output_format === "jpeg"))
 	)
 		return false;
 	// A sequential set asks for its N images twice: `n` and `max_images` must agree (T3).

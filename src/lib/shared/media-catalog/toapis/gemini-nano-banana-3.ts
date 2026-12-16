@@ -104,11 +104,9 @@ export const geminiNanoBanana3Page: AdmittedPage = {
 			wire: "output_format",
 			kind: "enum",
 			quote: { line: 107, quote: 'Allowed values: ["png","jpeg","jpg","svg"]' },
-			values: ["png", "jpeg", "jpg"],
-			gap: {
-				state: "pending",
-				reason: "JPEG excludes transparent backgrounds; format selection needs qualification",
-			},
+			// Line 112 normalizes jpg to jpeg. SVG needs the separate svg_layering task.
+			values: ["png", "jpeg"],
+			preselect: "png",
 		},
 		{
 			wire: "metadata.grounding",
@@ -133,7 +131,17 @@ export const geminiNanoBanana3Page: AdmittedPage = {
 			gap: { state: "pending", reason: "reference analysis fidelity needs edit qualification" },
 		},
 	],
-	combinations: [],
+	combinations: [
+		{
+			when: { background: "transparent" },
+			refuses: { output_format: ["jpeg"] },
+			quote: {
+				line: 229,
+				quote:
+					'`output_format: "jpeg"` / `"jpg"` cannot be combined with `background: "transparent"` or `task: "layer"` (returns `400`).',
+			},
+		},
+	],
 	recorded: [
 		{
 			wire: "response_format",

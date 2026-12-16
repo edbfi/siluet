@@ -16,7 +16,7 @@ import { nanoHarness } from "./toapis-nano.fixture";
 
 const reference = "https://images.example.com/cloud.png";
 const prompt = "A cloud reflected in a puddle";
-function request(edit = false) {
+function request(edit = false, format?: string) {
 	const row = queueRowFor({
 		provider: "toapis",
 		route: "POST /v1/images/generations",
@@ -25,6 +25,7 @@ function request(edit = false) {
 	});
 	if (!row) throw new Error("Missing Standard row.");
 	const draft = createDerivedDraft(row, prompt);
+	if (format) draft.options.output_format = format;
 	if (edit) draft.references = [{ kind: "url", url: reference }];
 	const input = parseDerivedRequest({
 		operationKey: row.key,
@@ -90,6 +91,9 @@ test.each(["text", "URL edit"])(
 			const accepted = await queue.review(owner, input);
 			if (!("token" in accepted)) throw new Error("Missing accepted Review.");
 			const claim = submit(accepted.token);
+			const changed = { ...request(edit, "jpeg"), token: accepted.token, acceptUnknown: true };
+			expect(await queue.submit(owner, changed)).toMatchObject({ error: "invalid" });
+			expect(h.posts).toHaveLength(0);
 			const queued = await queue.submit(owner, claim);
 			if (!("jobId" in queued)) throw new Error("Missing job.");
 			expect(h.posts).toEqual([
@@ -99,6 +103,7 @@ test.each(["text", "URL edit"])(
 					n: 1,
 					size: edit ? "auto" : "1:1",
 					background: "auto",
+					output_format: "png",
 					metadata: { resolution: "4K" },
 					disable_nsfw: false,
 					...(edit && { image_urls: [reference] }),

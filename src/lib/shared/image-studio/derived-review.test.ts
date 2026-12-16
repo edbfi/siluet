@@ -169,13 +169,8 @@ test("GPT-Image 2.6 Auto size follows the first reference", () => {
 	);
 });
 
-test.each([
-	["gemini-nano-banana-3", "text-to-image"],
-	["gemini-nano-banana-3", "reference-image-edit"],
-	["gemini-nano-banana-3-official", "text-to-image"],
-] as const)("%s %s states PNG only for a sent transparent background", (model, operation) => {
-	const row =
-		model === "gemini-nano-banana-3-official" ? priorOfficialText() : toapisRow(model, operation);
+test("Nano Banana 3 Official states PNG only for a sent transparent background", () => {
+	const row = priorOfficialText();
 	const draft = createDerivedDraft(row, "Morning light");
 	for (const background of ["transparent", "auto", "opaque"] as const) {
 		const { body } = buildToapisDerivedTemplate(row, {

@@ -140,6 +140,7 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 			prompt: draft.prompt,
 			size: edit ? "auto" : "1:1",
 			background: "auto",
+			output_format: "png",
 			n: 1,
 			disable_nsfw: false,
 			metadata: { resolution: "4K" },
@@ -152,6 +153,15 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 				...request,
 				draft: { ...draft, options: { ...draft.options, ...options } },
 			});
+		for (const background of ["auto", "opaque", "transparent"]) {
+			for (const output_format of ["png", "jpeg"]) {
+				const options = { background, output_format };
+				const candidate = { ...outgoing, body: { ...body, ...options } };
+				const allowed = background !== "transparent" || output_format === "png";
+				expect(withOptions(options)?.request?.body).toEqual(allowed ? candidate.body : undefined);
+				expect(validDerivedBody(operationKey, schemas, candidate)).toBe(allowed);
+			}
+		}
 		for (const choice of ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"])
 			expect(withOptions({ [personGeneration]: choice })).toBeNull();
 		const refusedOptions: DerivedDraft["options"][] = [
@@ -159,6 +169,9 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 			{ size: "9:21" },
 			{ size: "1024x1024" },
 			{ background: "solid" },
+			{ output_format: "jpg" },
+			{ output_format: "svg" },
+			{ output_format: "webp" },
 			{ [personGeneration]: "everyone" },
 		];
 		for (const options of refusedOptions) expect(withOptions(options)).toBeNull();
@@ -182,6 +195,9 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 				}),
 			).toBeNull();
 		}
+		const missing = { ...outgoing.body };
+		delete missing.output_format;
+		expect(validDerivedBody(operationKey, schemas, { ...outgoing, body: missing })).toBe(false);
 		const injections: DerivedDraft["options"][] = [
 			{ n: 2 },
 			{ n: "1" },
