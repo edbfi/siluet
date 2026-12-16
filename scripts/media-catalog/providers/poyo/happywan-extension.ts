@@ -14,7 +14,7 @@ import { pinned, type RowSources } from "./row-sources";
 // SPEC-video-extension.md, HappyWan one-way extension. Pin the source bundle
 // independently of generation. Verified against the catalog and OpenAPI inputs,
 // the full manual and model page, unified status and reviewed maker sections.
-const bundle = "d405cc2893610eef5549f85c709eb83b238e9d30cda08a218be0623d1c6df2f1";
+const bundle = "80c9edb5e39418b5ff7607d15829c331b8633278554cc1a6694949182419ca39";
 export function poyoExtensionEvidence(model: string, sources: RowSources = pinned) {
 	if (model !== "happywan" && model !== "happywan-prime") return null;
 	const { manual, status, modelPage, openapi } = happyWanEvidence;
@@ -31,6 +31,8 @@ export function poyoExtensionEvidence(model: string, sources: RowSources = pinne
 				revision: catalog.revision,
 				upstream: record.catalog.upstream,
 				index: record.openapi.index,
+				publishedAt: record.catalog.publishedAt,
+				openapiDate: record.openapi.date,
 			}),
 		) !== bundle ||
 		record.catalog.upstreamSha256 !== happyWanEvidence.catalog ||
@@ -59,10 +61,11 @@ export function poyoExtensionEvidence(model: string, sources: RowSources = pinne
 		sources: {
 			catalog: {
 				url: record.catalog.upstream,
+				publishedAt: record.catalog.publishedAt,
 				revision: catalog.revision,
 				sha256: happyWanEvidence.catalog,
 			},
-			openapi: { ...openapi, index: record.openapi.index },
+			openapi: { ...openapi, index: record.openapi.index, date: record.openapi.date },
 			manual,
 			status,
 			modelPage,

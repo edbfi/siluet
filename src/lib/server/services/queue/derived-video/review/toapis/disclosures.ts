@@ -54,9 +54,10 @@ export function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string
 	}
 	// Always sent: from the page's documented default `false`, or, where a page states none (Kling
 	// v2.6, v3 and v3 Omni), from `false` as the composer's explicit choice (*Unresolved defaults*).
-	if (offers("watermark"))
-		scalar.push(
-			`Watermark is ${input?.watermark === true ? "on" : "off"}. ToAPIs does not document the watermark style.`,
-		);
+	if (offers("watermark")) scalar.push(watermarkDisclosure(input?.watermark === true));
 	return scalar;
+}
+
+export function watermarkDisclosure(on: boolean) {
+	return `Watermark is ${on ? "on" : "off"}. ToAPIs does not document the watermark style.`;
 }
