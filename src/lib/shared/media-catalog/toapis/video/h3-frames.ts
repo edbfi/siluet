@@ -2,7 +2,8 @@ import { frameOperations, operationRoles } from "../../frame-roles";
 import { models, route } from "../../h3-frames";
 import type { VideoComposerRow } from "../../queue-row";
 
-// Generation 166–180. Explicit balanced and omission have distinct wire bodies.
+// Generation 166–180. Max text and both frame modes share this field.
+// Explicit balanced and omission have distinct wire bodies.
 export const promptExpansion = {
 	wire: "metadata.extra.prompt_expansion_mode",
 	kind: "enum",
