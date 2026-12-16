@@ -179,6 +179,10 @@ async function fixture(model: Model, { ack = true, rotateBeforeAck = false } = {
 		},
 		job: () => imageJobStore(db).get(id),
 		retry: () => saves.retry(id),
+		retryPaused: () => {
+			advance();
+			return tracking.refreshPausedSave(id);
+		},
 		claimSave: () => saveIntentStore(db).claim(id, "test-attempt", now),
 		link: (role: "primary" | "alternate") =>
 			db.use((database) =>
@@ -399,21 +403,31 @@ for (const model of models) {
 			expect(f.transfers).toEqual([]);
 		}
 	});
-	test(`${model} rejects raw counts, invalid primary and non-MP4 before Save while keeping billing`, async () => {
-		for (const result of [
-			null,
-			{ type: "video", data: [] },
-			{ data: [item] },
-			{ type: "image", data: [item] },
-			{ type: "video", data: [item, null] },
-			{ type: "video", data: [item, item] },
-			{ type: "video", data: [{ fallback_url: fallback }] },
-			...["mov", " MP4", false].map((format) => ({ type: "video", data: [{ ...item, format }] })),
-		]) {
+	test(`${model} checks count, role, outcome, primary and format before Save while keeping billing`, async () => {
+		// Save needs a usable primary MP4. Jobs can still show an identified alternate
+		// or a provider result whose format we cannot save.
+		for (const [result, main, backup] of [
+			[null],
+			[{ type: "video", data: [] }],
+			[{ data: [item] }],
+			[{ type: "image", data: [item] }],
+			[{ type: "video", data: [item, null] }],
+			[{ type: "video", data: [item, item] }],
+			[{ type: "video", data: [{ fallback_url: fallback }] }, undefined, fallback],
+			[{ type: "video", data: [{ ...item, role: "reference_video" }] }],
+			[{ type: "video", data: [{ ...item, status: "failed" }] }],
+			[{ type: "video", success: false, data: [item] }],
+			...["mov", " MP4", false].map(
+				(format) => [{ type: "video", data: [{ ...item, format }] }, primary, fallback] as const,
+			),
+		] as const) {
 			await using f = await fixture(model);
-			f.status({ ...f.task, ...complete, result });
+			f.status({ ...f.task, ...complete, result, billing: { status: "pending" } });
 			await f.start();
 			await f.refresh();
+			expect((await f.job())?.save_hold).toBe("unsupported");
+			f.status({ ...f.task, ...complete, result });
+			await f.refreshDuringSave("status");
 			const row = await f.job();
 			expect(row).toMatchObject({
 				state: "completed",
@@ -428,6 +442,8 @@ for (const model of models) {
 			});
 			expect(f.transfers).toEqual([]);
 			expect(await f.bytes()).toBeFalsy();
+			expect((await f.link("primary"))?.url).toBe(main);
+			expect((await f.link("alternate"))?.url).toBe(backup);
 		}
 	});
 	test(`${model} keeps ordinary D6 at a four-second total with and without audio`, async () => {
@@ -696,20 +712,29 @@ test("a paused extension cannot acquire a Save attempt from a stale eligibility 
 	expect((await f.job())?.save_attempt).toBeNull();
 });
 
-test("a fast matching Refresh cannot revive the interrupted primary", async () => {
+test("only Retry can resume an interrupted extension and it keeps the original expiry", async () => {
 	await using f = await fixture(models[1]);
+	f.status({ ...f.task, ...complete, expires_at: (sent + 120000) / 1000 });
 	await f.refresh();
 	const next = "https://93.184.216.34/new.mp4";
 	f.media(async (url) => {
 		if (url.href === primary) {
 			f.status({ ...f.task, ...complete, id: "different" });
-			await f.refreshDuringSave();
-			f.status({ ...f.task, ...complete, result: { type: "video", data: [{ url: next }] } });
-			await f.refreshDuringSave();
+			await f.refreshDuringSave("status");
+			f.status({
+				...f.task,
+				...complete,
+				expires_at: (sent + 300000) / 1000,
+				result: { type: "video", data: [{ url: next }] },
+			});
+			await f.refreshDuringSave("status");
+			expect((await f.job())?.pause_reason).toBe("unknown-status");
+			expect(await f.retryPaused()).toBeTrue();
 		}
 		return new Response(new Uint8Array(h264Aac()));
 	});
 	await f.start();
+	expect((await f.job())?.expires_at).toBe(sent + 120000);
 	expect(f.transfers).toEqual([primary, next]);
 	expect(await f.bytes()).toEqual(h264Aac());
 	expect((await f.job())?.save_tries).toBe(0);

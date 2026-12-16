@@ -774,9 +774,13 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						await tx.run(sql`UPDATE image_job SET pause_reason=NULL WHERE id=${id}`);
 						current.pause_reason = null;
 					}
-					// A matching failure can dispute settlement without replacing the
-					// completed result or changing any Save or automatic retry state.
-					if (update.result || update.matchingFailure) {
+					// A signed extension completion can settle even when the file failed
+					// validation. A matching task failure can still dispute a charge.
+					if (
+						update.result ||
+						update.matchingFailure ||
+						(extension && update.completedObservation)
+					) {
 						const billing = update.billing && JSON.stringify(update.billing);
 						if (billing && billing !== current.billing) {
 							await tx.run(sql`UPDATE image_job SET billing=${billing} WHERE id=${id}`);

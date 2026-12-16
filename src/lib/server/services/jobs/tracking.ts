@@ -247,9 +247,13 @@ export function createJobTracking(
 		// read ends later. Refresh, Check submission and Save reads keep their own interval.
 		const cycle = automatic ? cycleAt(cycleSpan(reserved), reservedAt) : null;
 		const closesAt = cycle?.open ? cycle.closesAt : Infinity;
-		// Save can shorten the claimed video window, never extend it. Only
-		// ordinary and guarded video Refresh can supply a renewed delivery.
-		const saveDeadline = save && isVideoJob(reserved) ? reserved.expires_at : null;
+		// Explicit Retry recovers the same extension Save as the worker.
+		// Neither can extend the original delivery window.
+		const extension = isExtensionClaim(reserved);
+		const saveDeadline =
+			(save || (extension && purpose === "retry")) && isVideoJob(reserved)
+				? reserved.expires_at
+				: null;
 		if ((automatic && ended(reserved)) || (saveDeadline !== null && saveDeadline <= now())) {
 			await store.releaseUnread(id, token, job.next_read_at ?? now() + holdMs);
 			return null;
@@ -264,7 +268,6 @@ export function createJobTracking(
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
-		const extension = isExtensionClaim(reserved);
 		const current =
 			reviewed || extension || linksOnly
 				? await store.currentRead(reserved, token)

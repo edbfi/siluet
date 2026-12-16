@@ -12,7 +12,7 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
-import { recordResultLinks } from "../result-links";
+import { conflictingOutput, conflictingResult, recordResultLinks } from "../result-links";
 import { expiry, type ToapisJobCredential } from "./image";
 import { queryLimit, submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisOutput } from "./result-links";
@@ -295,12 +295,15 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				isRecord(media.data[0])
 					? media.data[0]
 					: null;
+			const output = item ? toapisOutput(item, "video") : undefined;
 			const resultUrl = item && imageResultUrl(item.url);
 			const unsupportedVideoResult =
 				completed &&
 				(strictEdit || strictMp4
 					? !item ||
 						heldFormat(item) ||
+						(extension &&
+							(conflictingOutput(output) || (isRecord(media) && conflictingResult(media)))) ||
 						(strictMp4 === "strict-frame"
 							? malformedFrameItem(item, resultUrl)
 							: !resultUrl && strictMp4 !== "retry-missing-primary")
@@ -362,7 +365,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					observation,
 					{ provider: "toapis", taskId: result.id, model: expectedModel },
 					envelopes,
-					item ? [toapisOutput(item, "video")] : [],
+					output ? [output] : [],
 				);
 			return observation;
 		},

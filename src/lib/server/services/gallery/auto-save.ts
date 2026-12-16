@@ -47,7 +47,7 @@ import { isProductionH3, reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import type { C2Colour } from "../video-media/hevc-vui";
-import { saveProfile } from "../video-media/limits";
+import { saveProfile, videoByteLimit } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { type CaptureBudget, CaptureCleanupFailed, captureDiskFull } from "./capture";
 import { captureRecovery } from "./capture-recovery";
@@ -349,7 +349,6 @@ export function createAutoSave(
 	 */
 	async function attempt(scanned: ImageJob, token: string, expiring = false, admitted?: ImageJob) {
 		const { id } = scanned;
-		const captures = capturesFor(id);
 		const job =
 			admitted ??
 			(expiring
@@ -358,6 +357,7 @@ export function createAutoSave(
 		if (!job) return false;
 		const marked = hasOriginalClaim(job);
 		const extension = isExtensionClaim(job);
+		const captures = extension ? undefined : capturesFor(id);
 		const target = marked || extension ? job : id;
 		const taken = deliveries.get(id);
 		// A completion may wait for a staging slot or a retry after the task changed.
@@ -520,7 +520,7 @@ export function createAutoSave(
 						expired: (deadline) => (deadline != null && deadline <= now()) || expired(job),
 					}),
 				);
-			} else if (captures && !extension) {
+			} else if (captures) {
 				if (!("url" in delivery)) throw new UnsupportedGalleryImage();
 				const publication = await captures.transfer(job, token, delivery, signal);
 				if (publication === "saved") keep = delivery;
@@ -1016,7 +1016,10 @@ export function createAutoSave(
 				}
 			}
 			const { job, revision } = candidate;
-			const captures = capturesFor(id);
+			// A capture trial reserves no separate video slot during export.
+			// Account for an ordinary extension writer at its own D6 limit.
+			const extension = isExtensionClaim(job);
+			const captures = extension ? undefined : capturesFor(id);
 			const single = isProductionOriginal(id);
 			const set = single ? null : contractSetSave(job.contract);
 			const positioned = single ? null : contractPositionedSave(job.contract, job);
@@ -1033,7 +1036,8 @@ export function createAutoSave(
 				: 1 + prior.filter((row) => row.position < count).length;
 			const captureBytes = captures && captures.transferBytes * slots;
 			let bytes: number;
-			if (!single && hasLayerBinding(job)) {
+			if (extension) bytes = videoByteLimit;
+			else if (!single && hasLayerBinding(job)) {
 				// All originals may coexist with the complete Gallery copy.
 				const { save, delivery } = qualifiedLayers();
 				bytes =

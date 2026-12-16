@@ -118,6 +118,9 @@ export async function downloadVideo(
 		} finally {
 			await file.close();
 		}
+	} catch (error) {
+		controller?.abort();
+		throw error;
 	} finally {
 		budget.removeEventListener("abort", abort);
 		// A stalled extension source may also stall cancellation. Release the
