@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { happyWanClips } from "../../../../../tests/fixtures/video/happywan";
 import { locate, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { writeTextFrameClip } from "../../../../../tests/fixtures/video/text-frame-mp4";
+import { happyWanPreviewTrial } from "./limits";
 import { verifyVideoFile } from "./verify-video";
 
 test("HappyWan 45 s clips fit the ordinary 1080p profile at 24 fps and 64 MiB", async () => {
@@ -33,15 +34,40 @@ test("HappyWan 45 s clips fit the ordinary 1080p profile at 24 fps and 64 MiB", 
 	}
 });
 
-test("the 45 s profile inherits no exceptions for the three oversized 1080p frames", async () => {
-	for (const frame of ["1664x1248", "1248x1664", "2206x946"]) {
-		const path = join(
-			import.meta.dir,
-			"../../../../../tests/fixtures/video/text-frames",
-			`${frame}-24.mp4`,
-		);
-		await expect(verifyVideoFile(path, 45)).rejects.toThrow("picture size");
+test("wide HappyWan previews leave ordinary 45 s Save limits in place", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "happywan-preview-"));
+	try {
+		for (const [width, height] of [
+			[1664, 1248],
+			[1248, 1664],
+			[2206, 946],
+			[1920, 1088],
+			[1088, 1920],
+		]) {
+			const path = join(directory, `${width}.mp4`);
+			await writeTextFrameClip(path, { width, height, seconds: 45, fps: 24 });
+			await expect(verifyVideoFile(path, 45)).rejects.toThrow("picture size");
+			await expect(verifyVideoFile(path, happyWanPreviewTrial)).resolves.toMatchObject({
+				width,
+				height,
+				duration: 45,
+			});
+		}
+	} finally {
+		await rm(directory, { recursive: true, force: true });
 	}
+});
+
+test("wide previews require the server trial object and reject HEVC", async () => {
+	const path = join(
+		import.meta.dir,
+		"../../../../../tests/fixtures/video/text-frames/2206x946-24.mp4",
+	);
+	await expect(verifyVideoFile(path, { ...happyWanPreviewTrial })).rejects.toThrow(
+		"preview trial profile",
+	);
+	const hevc = join(import.meta.dir, "../../../../../tests/fixtures/video/c2-main10-bt709.mp4");
+	await expect(verifyVideoFile(hevc, happyWanPreviewTrial)).rejects.toThrow("hvc1 is not allowed");
 });
 
 test("HappyWan accepts 46 seconds without audio and refuses one millisecond more", async () => {
@@ -58,17 +84,27 @@ test("HappyWan accepts 46 seconds without audio and refuses one millisecond more
 			duration: 46,
 			tracks: [{ type: "video", samples: 24 }],
 		});
+		await expect(verifyVideoFile(path, happyWanPreviewTrial)).resolves.toMatchObject({
+			duration: 46,
+		});
 		await Bun.write(path, retimeClip(second, 46_001, 1_000));
 		await expect(verifyVideoFile(path, 45)).rejects.toThrow("presented duration");
+		await expect(verifyVideoFile(path, happyWanPreviewTrial)).rejects.toThrow("presented duration");
 		await expect(verifyVideoFile(path, 46)).resolves.toMatchObject({ duration: 46.001 });
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test("the HappyWan control reaches every D6 bound together and rejects each one over", async () => {
+test.each([
+	{ name: "control", shape: happyWanClips.control, profile: 45 },
+	{
+		name: "wide preview",
+		shape: { ...happyWanClips.control, width: 2206, height: 946 },
+		profile: happyWanPreviewTrial,
+	},
+])("HappyWan $name at and over each D6 limit", async ({ shape, profile }) => {
 	const directory = await mkdtemp(join(tmpdir(), "happywan-control-"));
-	const shape = happyWanClips.control;
 	const mib = 1024 * 1024;
 	try {
 		for (const [overrides, audioSamples] of [
@@ -80,9 +116,9 @@ test("the HappyWan control reaches every D6 bound together and rejects each one 
 			expect(fixture.bytes).toBe(64 * mib);
 			const headers = Buffer.from(await Bun.file(path).slice(0, 48).arrayBuffer());
 			expect(locate(headers, "moov")[0].size).toBe(4 * mib);
-			await expect(verifyVideoFile(path, 45)).resolves.toEqual({
-				width: 1920,
-				height: 1080,
+			await expect(verifyVideoFile(path, profile)).resolves.toEqual({
+				width: shape.width,
+				height: shape.height,
 				duration: 46,
 				tracks: [
 					{ type: "video", samples: 2760 },
@@ -99,7 +135,7 @@ test("the HappyWan control reaches every D6 bound together and rejects each one 
 			[{ frameLength: 1024, audioSamples: 2175 }, "sample count"],
 		] as const) {
 			await writeTextFrameClip(over, shape, { bytes: 5 * mib, ...bounds });
-			await expect(verifyVideoFile(over, 45)).rejects.toThrow(detail);
+			await expect(verifyVideoFile(over, profile)).rejects.toThrow(detail);
 			await rm(over);
 		}
 		// Hold both sample counts fixed. The AAC edit and movie grow by one 1 ms movie tick.
@@ -112,8 +148,9 @@ test("the HappyWan control reaches every D6 bound together and rejects each one 
 				audioSamples: 2317,
 			},
 		);
-		await expect(verifyVideoFile(over, 45)).rejects.toThrow("presented duration");
-		await expect(verifyVideoFile(over, 46)).resolves.toMatchObject({ duration: 46.001 });
+		await expect(verifyVideoFile(over, profile)).rejects.toThrow("presented duration");
+		if (profile === 45)
+			await expect(verifyVideoFile(over, 46)).resolves.toMatchObject({ duration: 46.001 });
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

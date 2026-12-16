@@ -5,6 +5,7 @@ import { extensionDisplay } from "./extension-display";
 import { checkHevcConfig } from "./hevc-config";
 import {
 	type FrameAllowance,
+	happyWanPreviewTrial,
 	inputAudioFits,
 	inputPictureFits,
 	type Mp4InputProfile,
@@ -135,11 +136,26 @@ function sampleEntry(
 			hevc: checkHevcConfig(extensions, hevcColour),
 		};
 	}
-	check(
-		input ? inputPictureFits(width, height) : pictureFits(width, height, profile.frameAllowance),
-		"picture size",
+	const trial = profile.kind === "wide-avc-trial";
+	if (trial) {
+		const { edge, area } = profile.displayed;
+		check(
+			width > 0 && height > 0 && width <= edge && height <= edge && width * height <= area,
+			"picture size",
+		);
+	} else {
+		check(
+			input ? inputPictureFits(width, height) : pictureFits(width, height, profile.frameAllowance),
+			"picture size",
+		);
+	}
+	const avc = checkAvcConfig(
+		only(extensions, "avcC").data,
+		width,
+		height,
+		input,
+		trial ? profile.coded : undefined,
 	);
-	const avc = checkAvcConfig(only(extensions, "avcC").data, width, height, input);
 	if (input) {
 		checkVisualExtensions(extensions);
 		if (profile.layout === "cleaned")
@@ -529,6 +545,8 @@ export function inspectMovie(
 export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: VideoProfile) {
 	const input = profile.kind === "mp4-input";
 	const cleaned = input && profile.layout === "cleaned";
+	if (profile.kind === "wide-avc-trial")
+		check(profile === happyWanPreviewTrial, "preview trial profile");
 	if (input && profile.extension !== undefined)
 		check(
 			!profile.mini &&
@@ -540,7 +558,7 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 		? cleaned
 			? cleanedMovieRules
 			: admissionMovieRules
-		: profile.c2Colour
+		: profile.kind === "save" && profile.c2Colour
 			? c2MovieRules
 			: movieRules;
 	const walk = boxWalker(rules, input);

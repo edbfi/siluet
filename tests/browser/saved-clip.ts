@@ -8,17 +8,23 @@ import { openRuntimeInstallation } from "../../src/lib/server/db/runtime-install
 import { saveIntentStore } from "../../src/lib/server/db/save-intent";
 import { galleryStorage } from "../../src/lib/server/services/gallery/storage";
 import { verifyImage } from "../../src/lib/server/services/gallery/verify-image";
+import { happyWanPreviewTrial } from "../../src/lib/server/services/video-media/limits";
 import { verifyVideoFile } from "../../src/lib/server/services/video-media/verify-video";
 import { largeProfile } from "../../src/lib/shared/gallery/limits";
 import type { GalleryFixture } from "../fixtures/gallery-bounds";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
+import { writeWideClip } from "../fixtures/video/wide-preview";
 
 export async function savedClip(directory: string) {
 	return (await savedMedia(directory)).clip;
 }
 
-export async function savedMedia(directory: string, png67?: GalleryFixture) {
+export async function savedMedia(
+	directory: string,
+	png67?: GalleryFixture,
+	wide?: Parameters<typeof writeWideClip>[1],
+) {
 	const db = await openRuntimeInstallation(directory);
 	try {
 		await providerStore(db).save("poyo", providerFixtureKeys.poyo, Date.now(), true, 0);
@@ -33,16 +39,15 @@ VALUES (${id},${id},'poyo',1,'{}','completed',${model},${operation},0,120000,0)`
 			expect(await saveIntentStore(db).claim(id, token, Date.now())).toBeTruthy();
 			return { id, token };
 		};
-		const { id, token } = await claim("h3-max", "text-to-video");
-		const bytes = h264Aac();
+		const { id, token } = await claim(wide ? "happywan" : "h3-max", "text-to-video");
 		const path = join(directory, "saved.mp4");
-		await writeFile(path, bytes);
-		const info = await verifyVideoFile(path, 15);
+		const fixture = wide ? await writeWideClip(path, wide) : await smallClip(path);
+		const info = await verifyVideoFile(path, wide ? happyWanPreviewTrial : 15);
 		expect(
 			await galleryStorage(db).publishVideo(id, path, token, {
 				...info,
-				size: bytes.length,
-				digest: createHash("sha256").update(bytes).digest("hex"),
+				size: fixture.bytes,
+				digest: fixture.sha256,
 			}),
 		).toBe("saved");
 		let image: string | undefined;
@@ -53,9 +58,15 @@ VALUES (${id},${id},'poyo',1,'{}','completed',${model},${operation},0,120000,0)`
 			expect(await galleryStorage(db).publish(job.id, job.token, png, verified)).toBe("saved");
 			image = job.id;
 		}
-		await providerStore(db).remove("poyo");
-		return { clip: `/gallery/${id}`, clipBytes: bytes.length, image };
+		if (!wide) await providerStore(db).remove("poyo");
+		return { clip: `/gallery/${id}`, clipBytes: fixture.bytes, image };
 	} finally {
 		await db.close();
 	}
+}
+
+async function smallClip(path: string) {
+	const bytes = h264Aac();
+	await writeFile(path, bytes);
+	return { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
 }

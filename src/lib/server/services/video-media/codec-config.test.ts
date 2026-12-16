@@ -1,13 +1,22 @@
 import { expect, test } from "bun:test";
 import { fixtureSamples, nal } from "../../../../../tests/fixtures/video/m1-mp4";
 import { budgetAnchorPath } from "../../../../../tests/fixtures/video/m1-mp4-bounds";
-import { payload } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	declareAvcSize,
+	h264Aac,
+	locate,
+	payload,
+	rewrite,
+	topLevelBox,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
 import { recordedMovie } from "../../../../../tests/fixtures/video/real-clips";
 import { checkAacConfig } from "./aac";
 import { checkAvcConfig, readSps } from "./avc";
 import { scanAvcSample } from "./avc-samples";
 import { readSlice } from "./avc-slice";
 import { UnsupportedVideoError } from "./errors";
+import { happyWanPreviewTrial, saveProfile, type VideoProfile } from "./limits";
+import { parseMovie } from "./mp4";
 
 // Copied from tests/fixtures/video/h264-aac.mp4: High profile 96×64 and AAC-LC 48 kHz mono.
 const fixtureAvcC = Buffer.from(
@@ -30,6 +39,7 @@ type Sps = {
 	transformBypass?: boolean;
 	maxReferences?: number;
 	direct8x8?: boolean;
+	fields?: boolean;
 	width: number;
 	height: number;
 	crop?: [number, number, number, number];
@@ -73,6 +83,7 @@ function sps({
 	transformBypass = false,
 	maxReferences = 1,
 	direct8x8 = true,
+	fields = false,
 	width,
 	height,
 	crop,
@@ -101,8 +112,9 @@ function sps({
 	w.ue(maxReferences);
 	w.put(0, 1);
 	w.ue(Math.ceil(width / 16) - 1);
-	w.ue(Math.ceil(height / 16) - 1);
-	w.put(1, 1);
+	w.ue(Math.ceil(height / (fields ? 32 : 16)) - 1);
+	w.put(fields ? 0 : 1, 1);
+	if (fields) w.put(0, 1); // mb_adaptive_frame_field_flag
 	w.put(Number(direct8x8), 1);
 	w.put(crop ? 1 : 0, 1);
 	for (const value of crop ?? []) w.ue(value);
@@ -410,6 +422,65 @@ test("each SPS must be Baseline, Main or High, 4:2:0, 8-bit and match the sample
 	refuses(() => checkAvcConfig(avcC([]), 64, 64));
 	refuses(() => readSps(Buffer.concat([Buffer.from([0x67]), Buffer.alloc(1100, 0xff)])));
 	refuses(() => checkAvcConfig(fixtureAvcC.subarray(0, 20), 96, 64));
+});
+
+// Structural mutations only. The samples still encode the fixture's original picture.
+function preview(
+	width: number,
+	height: number,
+	sequences: Sps[],
+	profile: VideoProfile = happyWanPreviewTrial,
+) {
+	const entry = declareAvcSize(h264Aac(), width, height);
+	const bytes = rewrite(entry, "moov/trak/mdia/minf/stbl/stsd/avc1/avcC", () =>
+		avcC(sequences.map(sps)),
+	);
+	const [mdat] = locate(bytes, "mdat");
+	return parseMovie(
+		topLevelBox(bytes, "ftyp"),
+		topLevelBox(bytes, "moov"),
+		[{ start: mdat.start + mdat.header, end: mdat.start + mdat.size }],
+		profile,
+	).info;
+}
+
+test("wide preview bounds both displayed edges and area independently of the coded size", () => {
+	const portrait: Sps = { width: 960, height: 2208, crop: [0, 7, 0, 1] };
+	expect(preview(946, 2206, [portrait])).toMatchObject({ width: 946, height: 2206 });
+	// Check the sample entry one pixel over each edge, before comparing it to the SPS.
+	for (const [width, height] of [
+		[2207, 900],
+		[900, 2207],
+	])
+		expect(() => preview(width, height, [{ width, height }])).toThrow("picture size");
+	// The nearest even-sided frame over 2,088,960 pixels (+8) fits the coded budget.
+	const over: Sps = { width: 2048, height: 1024, crop: [0, 2, 0, 1] };
+	expect(() => preview(2044, 1022, [over])).toThrow("picture size");
+});
+
+test("wide preview checks progressive coding and hidden padding on every SPS", () => {
+	const first = { width: 1440, height: 1440 };
+	const second = { ...first, id: 1 };
+	expect(preview(1440, 1440, [first, second])).toMatchObject(first);
+	// 91 × 91 macroblocks is one over the 138 × 60 coded budget.
+	const over: Sps = { ...second, width: 1456, height: 1456, crop: [4, 4, 4, 4] };
+	for (const [last, reason] of [
+		[over, "SPS coded picture size"],
+		[{ ...second, fields: true }, "progressive"],
+		[{ ...second, crop: [0, 1, 0, 0] }, "SPS size differs"],
+		[{ ...second, depth: 10 }, "bit depth"],
+		[{ ...second, vui: { transfer: 16 } }, "HDR"],
+	] satisfies [Sps, string][]) {
+		expect(() => preview(1440, 1440, [first, last])).toThrow(reason);
+	}
+	// One extra column or row, while both coded areas still fit.
+	const wide: Sps = { width: 2224, height: 944, crop: [0, 9, 0, 0] };
+	const tall: Sps = { width: 944, height: 2224, crop: [0, 0, 0, 9] };
+	expect(() => preview(2206, 944, [wide])).toThrow("SPS coded picture size");
+	expect(() => preview(944, 2206, [tall])).toThrow("SPS coded picture size");
+	// The offline coding restrictions must not change existing Save decisions.
+	for (const last of [over, { ...second, fields: true }])
+		expect(preview(1440, 1440, [first, last], saveProfile(45))).toMatchObject(first);
 });
 
 test("an SPS colour description refuses what colr refuses", () => {
