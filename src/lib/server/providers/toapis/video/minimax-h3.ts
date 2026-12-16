@@ -1,7 +1,5 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
-import { canonicalJson } from "../../../../shared/media-catalog/canonical";
+import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import {
 	type QueueKey,
 	sameQueueKey,
@@ -11,10 +9,17 @@ import { h3FrameComposers } from "../../../../shared/media-catalog/toapis/video/
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { statedShape } from "../../../../shared/video-studio/frame-shape";
 import { containerNoteProblem } from "../container-notes";
-import { countNoteProblem } from "../count-notes";
-import { errorGuide } from "../error-guide";
+import { countNoteProblem, countNotes } from "../count-notes";
 import inventory from "../video-rows-inventory.json";
 import { admitted, media } from "./contract";
+import {
+	contractDigest,
+	frameCatalog,
+	frameErrors,
+	frameEvidenceChanged,
+	frameStatus,
+	reference,
+} from "./frame-evidence";
 
 /**
  * The MiniMax H3 family (rule 3): one page for four IDs, each with `client_business_id` lookup on
@@ -92,25 +97,18 @@ const h3Contract = (model: string, minSeconds: number) => {
 					line: 164,
 					quote: "ToAPIs task-completion callback URL.",
 				},
-				max
-					? {
-							wire: "metadata.extra.prompt_expansion_mode",
-							type: "string",
-							default: "balanced",
-							values: ["disabled", "balanced", "quality"],
-							// A nested object the family has not qualified.
-							reason: "held",
-							line: 172,
-							quote: "Controls how the model expands your prompt before generation:",
-						}
-					: {
-							wire: "metadata",
-							type: "object",
-							reason: "not this model",
-							line: 180,
-							quote:
-								"Do not send it with `MiniMax-H3`, `MiniMax-H3-Highspeed`, or `MiniMax-H3-Lite`, which do not accept `extra`.",
-						},
+				...(max
+					? []
+					: [
+							{
+								wire: "metadata",
+								type: "object",
+								reason: "not this model",
+								line: 180,
+								quote:
+									"Do not send it with `MiniMax-H3`, `MiniMax-H3-Highspeed`, or `MiniMax-H3-Lite`, which do not accept `extra`.",
+							} as const,
+						]),
 			],
 		},
 	);
@@ -129,10 +127,7 @@ export const h3Contracts = {
 // the first item (328, status 395–411 and 501) without promising a count.
 // Rule 4 carries only MP4 from each exact ID's checked December 9 record.
 const reviewed = "2026-12-14";
-const frameCatalog = "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486";
 const framePage = "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3";
-const frameStatus = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
-const frameErrors = "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a";
 const frameRecords = {
 	"MiniMax-H3": "0e315fa249d2b98dde69f49279a7485ede18eecbc69e96fbade330a028ae2fb0",
 	"MiniMax-H3-Highspeed": "c68e6418ed8847ba3db7a7e04e2be297583782da942ef3e3f4811ed6e6b29a96",
@@ -157,13 +152,11 @@ const frameContracts = {
 			"1eb2e0b67e85868f68d35351df3bf2985150160d59791d5483adef883c086b08",
 	},
 	"MiniMax-H3-Max": {
-		"first-frame-to-video": "27e693f5df5b9063be81d8444088afbd34a028f67a3aa3adc97abb5baa72f911",
+		"first-frame-to-video": "16d349f86a837894361773774429f3cdfdc3615db393db511efbff3060d960f4",
 		"first-and-last-frame-to-video":
-			"9dcf6ca8e096d90c2c2622d6cb12dc5564ce49cac9a55763936a2e68dfd1e25e",
+			"ae00922e03a2094bf5514fdebea2826f2638bd8ed7d94ec05caabdb5d93aa467",
 	},
 } as const;
-const contractDigest = (descriptor: unknown) =>
-	createHash("sha256").update(canonicalJson(descriptor)).digest("hex");
 
 export const h3FrameCandidates = h3FrameComposers.map((composer) => {
 	const { key } = composer;
@@ -196,23 +189,16 @@ export function h3FrameDescriptorFor(key: QueueKey) {
 }
 
 export function h3FrameEvidenceProblem(row: VideoQueueRow, statusGuide?: string) {
-	const { contract, ...descriptor } = row;
 	const candidate = h3FrameDescriptorFor(row.key);
-	const current = inventory.text.find((entry) => entry.model === row.key.model);
 	if (
 		!candidate ||
-		current?.disposition !== "covered" ||
-		current.sha256 !== framePage ||
-		sources.pages.catalog.sha256 !== frameCatalog ||
-		errorGuide.sha256 !== frameErrors ||
-		row.basis !== framePage ||
-		row.page?.sha256 !== framePage ||
-		row.countNote?.statusGuide !== frameStatus ||
-		countNoteProblem(row, statusGuide) ||
-		row.containerNote?.record !== frameRecords[candidate.key.model] ||
-		containerNoteProblem(row, statusGuide) ||
-		contract !== frameContracts[candidate.key.model]?.[candidate.key.operation] ||
-		contractDigest(descriptor) !== contract ||
+		frameEvidenceChanged(
+			row,
+			{ source: generationSource, page: framePage, record: frameRecords[candidate.key.model] },
+			frameContracts[candidate.key.model][candidate.key.operation],
+			statusGuide,
+		) ||
+		(row.key.model === max && maxNotesChanged()) ||
 		// G8 bounds are an eligibility check only. They predict no output pixels.
 		candidate.cells.offered.some(({ resolution }) => (statedShape(resolution)?.ratio ?? 0) < 2.5)
 	)
@@ -220,14 +206,63 @@ export function h3FrameEvidenceProblem(row: VideoQueueRow, statusGuide?: string)
 	return null;
 }
 
+// Generation 166–180 gives a dotted field under metadata but no JSON example.
+// The nested extra object is inferred. Lines 184–197 require the explicit D4
+// setting for expansion. Lines 203–205 cover these three modes only here.
+// Bind the full text descriptor separately from each frame descriptor.
+const maxTextContract = "f8216a05438373b9fa1eff79fadff89a7188cdad0471b09d469d1061654b179d";
+const max = "MiniMax-H3-Max";
+const expansion = "metadata.extra.prompt_expansion_mode";
+const generationSource = `${reference}/videos/minimax-h3/generation`;
+const blocker = "Queue waits for a review of the H3 Max prompt expansion evidence.";
+
+function maxNotesChanged() {
+	const counts = countNotes.filter((note) => note.model === max);
+	return (
+		counts.length !== 1 ||
+		counts[0].page !== framePage ||
+		counts[0].statusGuide !== frameStatus ||
+		inventory.text.find((entry) => entry.model === max)?.accessed !== "2026-12-09"
+	);
+}
+
+// These descriptors bind both count and container notes in frameEvidenceChanged.
+export function usesH3Evidence(key: QueueKey) {
+	return isH3Frame(key) || (key.provider === "toapis" && key.model === max);
+}
+
+export function h3EvidenceProblem(row: VideoQueueRow, statusGuide?: string) {
+	if (isH3Frame(row.key)) return h3FrameEvidenceProblem(row, statusGuide);
+	if (row.key.model !== max)
+		return row.fields.some(({ wire }) => wire === expansion) ? blocker : null;
+	if (
+		row.key.operation !== "text-to-video" ||
+		maxNotesChanged() ||
+		frameEvidenceChanged(
+			row,
+			{ source: generationSource, page: framePage, record: frameRecords[max] },
+			maxTextContract,
+			statusGuide,
+		)
+	)
+		return countNoteProblem(row, statusGuide) ?? containerNoteProblem(row, statusGuide) ?? blocker;
+	return null;
+}
+
 // Compare the final wire to the reviewed values independently of the shared emitter.
 // Only the adapter may add the reserved business ID.
-export function h3FrameBodyProblem(
+export function h3BodyProblem(
 	row: VideoQueueRow,
 	body: Readonly<Record<string, unknown>>,
 	draft: DerivedVideoDraft,
 ) {
-	const { duration, resolution, watermark, seed } = draft.options;
+	const { duration, resolution, watermark, seed, aspect_ratio, [expansion]: mode } = draft.options;
+	const text = row.key.operation === "text-to-video";
+	if (
+		mode !== undefined &&
+		(row.key.model !== max || (mode !== "disabled" && mode !== "balanced" && mode !== "quality"))
+	)
+		return true;
 	const [first, last] = draft.frames ?? [];
 	return !isDeepStrictEqual(JSON.parse(JSON.stringify(body)), {
 		model: row.key.model,
@@ -238,11 +273,16 @@ export function h3FrameBodyProblem(
 		// JSON serializes -0 as 0, but strict comparison distinguishes them.
 		...(seed !== undefined && { seed: seed === 0 ? 0 : seed }),
 		disable_nsfw: false,
-		image_with_roles: [
-			{ url: first, role: "first_frame" },
-			...(row.key.operation === "first-and-last-frame-to-video"
-				? [{ url: last, role: "last_frame" }]
-				: []),
-		],
+		...(mode !== undefined && { metadata: { extra: { prompt_expansion_mode: mode } } }),
+		...(text
+			? { aspect_ratio }
+			: {
+					image_with_roles: [
+						{ url: first, role: "first_frame" },
+						...(row.key.operation === "first-and-last-frame-to-video"
+							? [{ url: last, role: "last_frame" }]
+							: []),
+					],
+				}),
 	});
 }

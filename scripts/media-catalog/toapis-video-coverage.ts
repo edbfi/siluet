@@ -9,7 +9,7 @@ import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
 import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
-import { h3FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
+import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
 import { viduFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
@@ -57,8 +57,8 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
+	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
-	(isH3Frame(row.key) ? h3FrameEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isViduFrame(row.key) ? viduFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isHappyHorseReference(row.key) ? happyHorseEvidenceProblem(row) : null) ??
@@ -545,7 +545,7 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
  * The MiniMax H3 page's text options for one ID (rule 3): a prompt of up to 7,000 characters (46),
  * its durations and tiers (14, 52, 58–63), the six explicit ratios (71–73) and the watermark (150).
  * H3, Highspeed and Lite take a seed with no stated bounds (156); Max alone takes
- * `metadata.extra.prompt_expansion_mode` (172–180), a nested object the family has not qualified.
+ * `metadata.extra.prompt_expansion_mode` (166–180), an optional nested enum.
  */
 function h3Options(min: number, tiers: string[], tier: string, seed: boolean): DerivedOption[] {
 	return [
@@ -586,10 +586,9 @@ function h3Options(min: number, tiers: string[], tier: string, seed: boolean): D
 			: [
 					{
 						field: "metadata.extra.prompt_expansion_mode",
-						kind: "construct",
+						kind: "enum",
 						domain: { values: ["disabled", "balanced", "quality"] },
 						default: resolved("balanced"),
-						gap: { state: "pending", reason: "uses nested object" },
 					} satisfies DerivedOption,
 				]),
 	];

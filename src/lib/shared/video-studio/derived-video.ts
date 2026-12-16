@@ -398,6 +398,7 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
 	// Only reviewed scalars can create metadata. Never expand arbitrary dotted paths.
 	const {
+		"metadata.extra.prompt_expansion_mode": expansion,
 		"metadata.negative_prompt": negative,
 		"metadata.temperature": temperature,
 		"metadata.topP": topP,
@@ -412,6 +413,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 			.map(({ wire }) => [wire, draft.options[wire]]),
 	);
 	const metadata = {
+		...(typeof expansion === "string" && { extra: { prompt_expansion_mode: expansion } }),
 		...(typeof negative === "string" && { negative_prompt: negative }),
 		...(typeof temperature === "number" && { temperature }),
 		...(typeof topP === "number" && { topP }),

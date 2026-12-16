@@ -216,13 +216,17 @@ const choice = css({
 							const select = event.currentTarget;
 							// A forced disabled choice leaves the draft unchanged, so restore the DOM too.
 							if (select.selectedOptions[0]?.disabled) {
-								select.value = String(options[field.wire]);
+								select.value = String(options[field.wire] ?? "");
 								return;
 							}
+							if (field.optional && select.value === "") return enter(field, "");
 							const value = values.find((offered) => String(offered) === select.value);
 							if (value !== undefined) choose(field, value as Value);
 						}}
 					>
+						{#if field.optional}
+							<option value="">Leave unset{field.omitted ? ` (${field.omitted})` : ""}</option>
+						{/if}
 						{#each values as value (String(value))}
 							<option
 								value={String(value)}

@@ -425,6 +425,20 @@ export function estimateDerivedPrice(
 		if ("error" in parsed || video_with_roles !== undefined) return unknown("unsupported-input");
 		if (isH3Frame(row.key) || isLegacyKlingFrame(row.key)) {
 			const metadata = options.metadata;
+			const extra =
+				isPricingRecord(metadata) && Object.keys(metadata).length === 1
+					? metadata.extra
+					: undefined;
+			const expansion =
+				model === "MiniMax-H3-Max" &&
+				isPricingRecord(extra) &&
+				Object.keys(extra).length === 1 &&
+				row.fields.some(
+					(field) =>
+						field.wire === "metadata.extra.prompt_expansion_mode" &&
+						field.kind === "enum" &&
+						field.values?.some((value) => value === extra.prompt_expansion_mode),
+				);
 			const adherence =
 				isLegacyKlingFrame(row.key) &&
 				(model === "kling-v3" || model === "kling-v2-6") &&
@@ -438,11 +452,14 @@ export function estimateDerivedPrice(
 				metadata.cfg_scale <= 1;
 			if (
 				Object.keys(options).some((wire) => {
-					if (wire === "metadata") return !adherence;
+					if (wire === "metadata") return !adherence && !expansion;
 					return (
 						wire !== "disable_nsfw" &&
 						!(model === "kling-v2-6" && wire === "audio" && options.audio === false) &&
-						!row.fields.some((field) => field.wire === wire && field.kind !== "number")
+						!row.fields.some(
+							(field) =>
+								field.wire === wire && field.kind !== "number" && !wire.startsWith("metadata."),
+						)
 					);
 				}) ||
 				parsed.frames.some(({ url }) => !/^https:/i.test(url))

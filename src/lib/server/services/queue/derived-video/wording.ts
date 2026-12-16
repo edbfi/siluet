@@ -98,7 +98,10 @@ export function reviewWording(
 	// Sign the exact settings for Review only. Jobs retain their disclosures even with prompt storage off.
 	const hailuo = isHailuoText(row.key);
 	const settings = row.fields.filter(
-		(field) => field.kind === "number" || (hailuo && field.kind === "boolean"),
+		(field) =>
+			field.kind === "number" ||
+			field.wire === "metadata.extra.prompt_expansion_mode" ||
+			(hailuo && field.kind === "boolean"),
 	);
 	const fasterWithoutOptimization =
 		hailuo &&
@@ -114,6 +117,15 @@ export function reviewWording(
 						const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
 						const value = resolved.options[wire];
 						if (value === undefined) return `${label} omitted (${omitted}).`;
+						if (wire === "metadata.extra.prompt_expansion_mode") {
+							const effect =
+								value === "quality"
+									? "stronger expansion"
+									: value === "balanced"
+										? "moderate expansion"
+										: "original prompt";
+							return `Prompt expansion set to ${value} (${effect}).`;
+						}
 						if (typeof value === "boolean") return `${label} set to ${value ? "on" : "off"}.`;
 						return `${label} ${value}.`;
 					}),

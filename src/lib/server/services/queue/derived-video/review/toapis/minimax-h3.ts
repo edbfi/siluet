@@ -14,8 +14,14 @@ export function h3FrameWording(
 ): DerivedVideoWording {
 	const admitted = admittedText[row.key.model];
 	const paired = row.frames?.length === 2;
+	const coverage =
+		row.key.model === "MiniMax-H3-Max"
+			? " This mode is contract-covered and was not tested individually with ToAPIs."
+			: row.key.model === "MiniMax-H3"
+				? ""
+				: " This mode is contract-covered and was not tested individually.";
 	return {
-		samePath: `MiniMax-H3 Standard is the offline representative for ${row.key.operation}.${row.key.model === "MiniMax-H3" ? "" : " This mode is contract-covered and was not tested individually."} ToAPIs API reference read ${row.page?.accessed} (${row.page?.sha256}). Siluet infers MP4 only from this model’s December 9 text check at toapis.com. Siluet has no live check for frame requests or for this model at api.toapis.com. The two hosts may differ.`,
+		samePath: `MiniMax-H3 Standard is the offline representative for ${row.key.operation}.${coverage} ToAPIs API reference read ${row.page?.accessed} (${row.page?.sha256}). Siluet infers MP4 only from this model’s December 9 text check at toapis.com. Siluet has no live check for frame requests or for this model at api.toapis.com. The two hosts may differ.`,
 		evidence: row.page && { url: admitted.page, date: row.page.accessed, title: admitted.title },
 		output: `Siluet expects one clip. ToAPIs does not state how many clips this model returns. If it returns more than one, Siluet saves none. ${checkedContainerDisclosure}`,
 		routing: admitted.routing ?? undefined,

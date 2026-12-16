@@ -21,12 +21,14 @@ import { magiCandidates, magiEvidenceProblem } from "#lib/server/providers/toapi
 import {
 	h3FrameCandidates,
 	h3FrameEvidenceProblem,
+	usesH3Evidence,
 } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
 import {
 	viduFrameCandidates,
 	viduFrameEvidenceProblem,
 } from "#lib/server/providers/toapis/video/vidu-frames.ts";
+import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import {
 	localFlashMp4Qualified,
 	localMiniMp4Qualified,
@@ -181,7 +183,10 @@ export function prepareVideoComposer(
 			happyWanEvidenceProblem,
 		),
 		...sourceHolds([happyHorseCandidate], happyHorseEvidenceProblem),
-		...sourceHolds(h3FrameCandidates, h3FrameEvidenceProblem),
+		...sourceHolds(
+			h3FrameCandidates.filter(({ key }) => key.model !== "MiniMax-H3-Max"),
+			h3FrameEvidenceProblem,
+		),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
 		...sourceHolds(viduFrameCandidates, viduFrameEvidenceProblem),
 	];
@@ -193,6 +198,21 @@ export function prepareVideoComposer(
 		const [first] = holds;
 		if (first && first.operations.length === rows.length) held.push(first);
 		else operationHolds.push(...holds);
+	}
+	// Max text and frames share the guide but carry independent descriptor pins.
+	const max = videoComposerRows.filter(
+		({ key }) => usesH3Evidence(key) && key.model === "MiniMax-H3-Max",
+	);
+	const unavailable = max.filter(({ key }) => !toapisVideoQueueRowFor(key));
+	if (unavailable.length) {
+		const { provider, model } = unavailable[0].key;
+		(unavailable.length === max.length ? held : operationHolds).push({
+			provider,
+			model,
+			media: "video",
+			operations: unavailable.map(({ key }) => key.operation),
+			reason: "MiniMax H3 Max requests require current evidence for these operations",
+		});
 	}
 	const selectedHold = held.find(
 		({ provider, model }) => selected?.provider === provider && selected.model === model,

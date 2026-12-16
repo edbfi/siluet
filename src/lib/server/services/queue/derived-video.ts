@@ -6,7 +6,6 @@
 import { sql } from "drizzle-orm";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
-import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
@@ -46,6 +45,7 @@ import { wanGuidanceMaker, wanGuidancePins } from "../../providers/poyo/wan-guid
 import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
+import { usesH3Evidence } from "../../providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../providers/toapis/video/numbers";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -165,7 +165,7 @@ export async function createDerivedVideoQueue(
 		const evidenceProblem = videoEvidenceProblem(row);
 		const containerProblem =
 			isHappyHorseReference(row.key) ||
-			isH3Frame(row.key) ||
+			usesH3Evidence(row.key) ||
 			isLegacyKlingFrame(row.key) ||
 			isViduFrame(row.key)
 				? null
@@ -369,7 +369,7 @@ export async function createDerivedVideoQueue(
 						usesEstimateTerms(live.key) ||
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
-						isH3Frame(live.key) ||
+						usesH3Evidence(live.key) ||
 						isHailuoText(live.key) ||
 						row.fields.some((field) => field.kind === "number") ||
 						isLegacyKlingFrame(live.key) ||
