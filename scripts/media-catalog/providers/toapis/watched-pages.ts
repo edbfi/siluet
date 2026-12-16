@@ -9,6 +9,7 @@ import {
 	klingGuideSources,
 	klingOperationEvidence,
 } from "../../../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { extensionFramingGuide } from "../../../../src/lib/server/providers/toapis/video/extension-evidence";
 import videoInventory from "../../../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../../../src/lib/server/providers/toapis/video-status-guide";
 import { toapisDescriptorPages } from "../../../../src/lib/shared/media-catalog/toapis/descriptors";
@@ -73,6 +74,12 @@ export function toapisWatchedPages() {
 			url: videoUploadGuide.url,
 			sha256: videoUploadGuide.sha256,
 			note: "G11d Flash measured edit source upload and receipt",
+		},
+		// M8a signs the entire Markdown even where another mode checks selected quotes.
+		{
+			kind: "toapis-guide",
+			...extensionFramingGuide,
+			note: "Measured Seedance 2.5 and Flash extension source and adaptive framing",
 		},
 		{
 			kind: "toapis-guide",
