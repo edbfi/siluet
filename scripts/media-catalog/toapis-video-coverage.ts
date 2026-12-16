@@ -753,11 +753,13 @@ function wanOptions(): DerivedOption[] {
 
 /**
  * A Gemini Omni Official page's text options (rule 3): 3–10 s, its tiers and 16:9 or 9:16, and in
- * `metadata` the numbers `temperature` (0–2) and `topP` (0–1) and the task mode. Gemini Omni Flash
+ * `metadata` the numbers `temperature` (0–2) and `topP` (0–1). Task selects the operation.
+ * Only extension explicitly excludes a previous interaction (Flash 81, 1.1 82). Gemini Omni Flash
  * states no default duration: left out, the model chooses about 10 s, with no stated bound. 1.1
  * defaults to 6 s.
  */
 function geminiOptions(tiers: string[], seconds: number | null): DerivedOption[] {
+	const interactionGap = "the source and scope of an interaction ID are undocumented";
 	const metadataNumber = (field: string, maximum: number): DerivedOption => ({
 		field,
 		kind: "number",
@@ -793,13 +795,11 @@ function geminiOptions(tiers: string[], seconds: number | null): DerivedOption[]
 		metadataNumber("metadata.temperature", 2),
 		metadataNumber("metadata.topP", 1),
 		{
-			field: "metadata.task",
+			field: "metadata.previous_interaction_id",
 			kind: "construct",
-			domain: {
-				values: ["text_to_video", "image_to_video", "reference_to_video", "edit", "extend"],
-			},
-			default: unresolved("left out, the model infers the task from the prompt and media"),
-			gap: { state: "pending", reason: "uses nested object" },
+			domain: {},
+			default: unresolved(interactionGap),
+			gap: { state: "pending", reason: interactionGap },
 		},
 	];
 }

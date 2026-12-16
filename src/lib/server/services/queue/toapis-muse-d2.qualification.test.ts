@@ -489,6 +489,38 @@ test("Muse text omits all references and cannot confirm a media refusal", async 
 });
 
 for (const row of museCandidates) {
+	test(`Muse ${row.key.operation} signs both omissions and rejects moderation and language overrides`, async () => {
+		const { request, click, reviewed } = await review(row);
+		expect(reviewed.wording.routing).toBe(
+			"Siluet omits the separate moderation option (metadata.nsfw_check) and error language (metadata.language). ToAPIs does not state their defaults.",
+		);
+		const revised = await app.queueFor(derivedVideoRows, (row, body) => ({
+			...derivedVideoWording(row, body),
+			routing: undefined,
+		}));
+		expect(await revised.submit("owner", click)).toMatchObject({ error: "stale" });
+		for (const metadata of [
+			{ nsfw_check: true },
+			{ nsfw_check: false },
+			{ language: "en" },
+			{ language: "zh" },
+		]) {
+			const [[name, value]] = Object.entries(metadata);
+			for (const edit of [metadata, { [`metadata.${name}`]: value }, { metadata }]) {
+				const options = { ...request.draft.options, ...edit };
+				const changed = { ...request, draft: { ...request.draft, options } };
+				const input = parseDerivedVideoRequest(changed);
+				if (input) expect(await app.queue.review("owner", input)).toEqual({ error: "invalid" });
+				const submit = parseDerivedVideoRequest(
+					{ ...changed, token: click.token, acceptUnknown: true },
+					"submit",
+				);
+				if (submit) expect(await app.queue.submit("owner", submit)).toEqual({ error: "invalid" });
+			}
+		}
+		expect(calls).toEqual([]);
+		expect(await imageJobStore(db).list()).toEqual([]);
+	});
 	test(`Muse ${row.key.operation} needs unknown-price consent even when a cached feed lists a rate`, async () => {
 		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
 		const { model } = row.key;

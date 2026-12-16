@@ -3,7 +3,7 @@ import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
 import { containerNoteProblem } from "../container-notes";
 import { countNoteProblem } from "../count-notes";
 import inventory from "../video-rows-inventory.json";
-import { contractDigest, reference } from "./frame-evidence";
+import { contractDigest, frameEvidenceChanged, reference } from "./frame-evidence";
 
 // Text-only pins include the exact page, field names, optionality and ranges.
 // Gemini Flash 79–81 and 1.1 80–82 give no defaults. Kling 2.6 132–136
@@ -12,11 +12,11 @@ import { contractDigest, reference } from "./frame-evidence";
 const textPins = new Map([
 	[
 		"gemini-omni-flash-preview-official",
-		"3f78d9246c23fe346d5575be67d518860cf2e42acefdcf3d9f1a0406d1587e7d",
+		"f26a17859eff72231f81c0c4f730144b29a2c31c6296d697d1058e5a8045591c",
 	],
 	[
 		"gemini-omni-1.1-flash-preview-official",
-		"f80832e5e6e396b7a6cfd91dba77e77c390c6f462a06159bed6a40a18d8a84e4",
+		"67f604df5bfbbc28528d5d0a68585b20f64056106838b4908054e81d2870e9dd",
 	],
 	["kling-v2-6", "d48320a70fd9fdb67cd00a6b310d192e7824577bacce18bdf7e31b530a09866c"],
 	["kling-v3", "2a3fb0ca2238bcce0a2258683f43f7669f40b0bfd82a1aefd7c3343fa895e988"],
@@ -41,6 +41,26 @@ export function videoNumberProblem(row: VideoQueueRow) {
 		return null;
 	const { contract, ...descriptor } = row;
 	const guides = inventory.text.filter((entry) => entry.model === key.model);
+	// These pins also bind the selector map and omissions. Check the live note
+	// and record for uniqueness even when the descriptor predates a re-pin.
+	if (
+		key.model === "gemini-omni-flash-preview-official" ||
+		key.model === "gemini-omni-1.1-flash-preview-official"
+	)
+		return pin &&
+			row.containerNote &&
+			guides[0]?.accessed === row.page?.accessed &&
+			!frameEvidenceChanged(
+				row,
+				{
+					source: `${reference}/videos/${key.model}/generation`,
+					page: row.containerNote.page,
+					record: row.containerNote.record,
+				},
+				pin,
+			)
+			? null
+			: "Gemini Omni needs current evidence for this operation.";
 	const slug = key.model === "kling-v2-6" ? "kling-2-6" : key.model;
 	return pin &&
 		pin === contract &&

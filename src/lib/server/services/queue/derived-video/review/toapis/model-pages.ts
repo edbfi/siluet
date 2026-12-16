@@ -9,7 +9,7 @@ export const viduMetadataDisclosure = `${nestedSettingsRepresentative} These opt
 const hailuoChecks =
 	"The earlier checks on toapis.com sent all three defaults explicitly and omitted disable_nsfw. The charges do not establish a rate. Those checks did not test other settings.";
 const samplingNote =
-	"gemini-omni-flash-preview-official is the offline representative for Temperature and Top P. The paid check did not test these settings.";
+	"Siluet sends the prompt without media or a task override. The model infers the mode from the prompt and any input media. Siluet omits the previous interaction ID because ToAPIs does not explain where to get one or when it applies. MiniMax-Hailuo-02 is the offline representative for nested JSON objects. gemini-omni-flash-preview-official is the offline representative for the sampling settings Temperature and Top P. The paid check did not test these settings.";
 const adherenceNote =
 	"kling-v3 is the offline representative for Prompt adherence. The paid check did not test this setting.";
 const coveredNote =

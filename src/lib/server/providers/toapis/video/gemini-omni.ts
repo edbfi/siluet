@@ -28,26 +28,56 @@ const geminiContract = (
 			recorded: [
 				media("image_urls", "string[]", lines.images, "Optional reference image URL array", 10),
 				media("video_list", "object[]", lines.videos, "Optional input videos", 3),
-				...[
-					"delivery",
-					"previous_interaction_id",
-					"task",
-					"candidateCount",
-					"candidate_count",
-					"top_p",
-				].map(
+				{
+					wire: "metadata.delivery",
+					type: "string",
+					values: ["uri"],
+					reason: "held",
+					line: lines.metadata,
+					quote: '`delivery` (`"uri"` only)',
+				},
+				// Neither guide defines a source, scope or type. A task ID is not evidence of an interaction ID.
+				{
+					wire: "metadata.previous_interaction_id",
+					type: "unknown",
+					reason: "held",
+					line: lines.metadata,
+					quote: "cannot be combined with `previous_interaction_id`",
+				},
+				// Omit the selector as in both checked requests. The model infers the mode.
+				{
+					wire: "metadata.task",
+					type: "string",
+					reason: "operation selector",
+					line: lines.metadata,
+					quote:
+						"`task` (`text_to_video`, `image_to_video`, `reference_to_video`, `edit`, or `extend`)",
+					operationByValue: {
+						text_to_video: "text-to-video",
+						image_to_video: "first-frame-to-video",
+						reference_to_video: "multimodal-reference-to-video",
+						edit: "video-edit",
+						extend: "video-extension",
+					},
+				},
+				...["candidateCount", "candidate_count"].map(
 					(field): RecordedVideoField => ({
 						wire: `metadata.${field}`,
-						type: field.startsWith("candidate")
-							? "integer"
-							: field === "top_p"
-								? "number"
-								: "string",
-						reason: field === "top_p" ? "alias" : "held",
+						type: "integer",
+						reason: "held",
 						line: lines.metadata,
-						quote: `\`${field}\``,
+						quote:
+							"`candidateCount` / `candidate_count` is accepted for compatibility only and has no effect",
 					}),
 				),
+				{
+					wire: "metadata.top_p",
+					type: "number",
+					range: { min: 0, max: 1 },
+					reason: "alias",
+					line: lines.metadata,
+					quote: "`topP` / `top_p` (`0.0`-`1.0`)",
+				},
 			],
 		},
 	);

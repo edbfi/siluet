@@ -311,6 +311,66 @@ for (const candidates of [klingFrameCandidates, viduFrameCandidates]) {
 	});
 }
 
+const omniModels = ["gemini-omni-flash-preview-official", "gemini-omni-1.1-flash-preview-official"];
+for (const stale of [...omniModels, "catalog"])
+	test(`Gemini Omni picker and Run again follow Queue when ${stale} evidence changes`, async () => {
+		const pin =
+			stale === "catalog"
+				? sources.pages.catalog
+				: inventory.text.find(({ model }) => model === stale);
+		if (!pin) throw Error("Missing Gemini Omni evidence");
+		const original = pin.sha256;
+		const locals = { studio: { cleaning: { read: async () => null } } };
+		try {
+			pin.sha256 = "0".repeat(64);
+			for (const model of omniModels) {
+				const choice = { provider: "toapis", model } as const;
+				const key = {
+					...choice,
+					operation: "text-to-video",
+					route: "POST /v1/videos/generations",
+				} as const;
+				const url = new URL(`http://localhost/video?model=toapis:${model}`);
+				const data = (await load({ locals, url } as never)) as Record<string, unknown>;
+				const options = {
+					duration: 7,
+					aspect_ratio: "9:16",
+					...(model === omniModels[1] && { resolution: "720p" }),
+					"metadata.temperature": 0,
+					"metadata.topP": 0.6789,
+				};
+				const restored = videoPrefill(
+					{ v: 1, ...choice, operation: key.operation, options, text: {} },
+					"Clouds",
+				);
+				if (stale === "catalog" || stale === model) {
+					expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+					expect(restored).not.toHaveProperty("derived");
+					expect(restored).not.toHaveProperty("model");
+					expect(restored).not.toHaveProperty("options");
+					expect(restored.draft.prompt).toBe("Clouds");
+					expect(restored.message).toMatch(/Gemini Omni.*on hold.*prompt is filled in/);
+					expect(data.initialDerived).toBeUndefined();
+					expect(data.queueVideoModels).not.toContainEqual(choice);
+					expect(data.initialReviewOnly).toMatchObject({
+						...choice,
+						operations: [key.operation],
+						reason: expect.stringMatching(/Gemini Omni.*current evidence/),
+					});
+					expect(data.reviewOnlyVideoRows).toContainEqual(data.initialReviewOnly);
+				} else {
+					expect(toapisVideoQueueRowFor(key)).toBeDefined();
+					expect(data.queueVideoModels).toContainEqual(choice);
+					expect(data.initialDerived).toEqual(key);
+					expect(data.initialReviewOnly).toBeUndefined();
+					expect(restored).toMatchObject({ derived: key, options });
+				}
+			}
+		} finally {
+			pin.sha256 = original;
+		}
+	});
+
 const viduOperations = [
 	"text-to-video",
 	"first-frame-to-video",

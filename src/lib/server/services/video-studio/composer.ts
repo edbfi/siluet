@@ -41,6 +41,10 @@ import {
 } from "#lib/shared/media-catalog/picker.ts";
 import type { VideoQueueOperation, VideoQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
+import {
+	geminiOmni11TextKey,
+	geminiOmniTextKey,
+} from "#lib/shared/media-catalog/toapis-video-rows.ts";
 import type * as videoQueue from "#lib/shared/media-catalog/video-queue.ts";
 import { viduModels } from "#lib/shared/media-catalog/vidu-frames.ts";
 import {
@@ -196,6 +200,12 @@ export function prepareVideoComposer(
 	}
 	checkModel(museCandidates, museEvidenceProblem);
 	checkModel(magiCandidates, magiEvidenceProblem);
+	for (const key of [geminiOmniTextKey, geminiOmni11TextKey])
+		checkModel([{ key }], () =>
+			toapisVideoQueueRowFor(key)
+				? null
+				: "Gemini Omni text requests for this model require current evidence",
+		);
 	// Text and frames share each guide but carry independent descriptor pins.
 	for (const model of ["MiniMax-H3-Max", ...viduModels]) {
 		const label = model === "MiniMax-H3-Max" ? "MiniMax H3 Max" : "Vidu Q3";
