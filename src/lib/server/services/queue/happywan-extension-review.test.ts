@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import poyo from "../../../../../pricing/v1/poyo.json";
 import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import toapis from "../../../../../pricing/v1/toapis.json";
@@ -11,12 +12,13 @@ import { imageStagingLimit } from "../../db/gallery-staging";
 import { toapisExtensionEvidence } from "../../providers/toapis/video/happywan-extension-evidence";
 import { happyWanPreviewTrial } from "../video-media/limits";
 import { capture } from "./contracts/original-delivery";
-import { happyWanExtensionReview } from "./happywan-extension-review";
+import { happyWanExtension } from "./happywan-extension";
+import { happyWanExtensionHandoff, happyWanExtensionReview } from "./happywan-extension-review";
 
 const sign = (...parts: unknown[]) =>
 	createHmac("sha256", "offline test").update(JSON.stringify(parts)).digest("hex");
 const now = Date.parse(poyo.confirmedAt) + 60_000;
-const url = "https://media.example.org/clip.mov?sig=private#one";
+const url = "https://media.example.org/clip.mov?sig=private%2Bb%3D&part=2#one";
 const frame = { role: "reference_video", url };
 const draft = {
 	frames: [frame],
@@ -216,3 +218,128 @@ test("a 2-second request binds the 45-second Save profile and delivery limits", 
 	expect(delivery.capture).toEqual(capture);
 	expect(delivery.preview.coded).toEqual(happyWanPreviewTrial.coded);
 });
+
+for (const readEvidence of [poyoExtensionEvidence, toapisExtensionEvidence]) {
+	for (const model of ["happywan", "happywan-prime"]) {
+		const evidence = readEvidence(model);
+		if (!evidence) throw Error("Missing evidence");
+		const { key } = evidence;
+		const api = key.provider === "toapis";
+		const choice = { ...draft, audio: false, ...(api && { watermark: false }) };
+		const current = { now, feeds, evidence, access: api ? access : record, captureLimits: capture };
+		const review = happyWanExtensionReview(sign, key, choice, current);
+		const request = happyWanExtension(key, choice);
+		if (!review || !request) throw Error("Missing extension fixture");
+		const { body } = request;
+		const consent = api
+			? { acceptUnknown: true, acceptTerms: true }
+			: { acceptUnknown: true, acknowledgeD4: true };
+		const candidate = { terms: review.terms, consent, body };
+		const handoff = (value: unknown) => happyWanExtensionHandoff(sign, key, choice, current, value);
+
+		test(`${key.provider} ${model} handoff reconstructs the exact reviewed body with audio off`, () => {
+			const fresh = handoff(candidate);
+			if (!fresh) throw Error("Missing extension body");
+			// Compare without printing signed links on failure.
+			expect(isDeepStrictEqual(fresh, body)).toBe(true);
+			expect(fresh === body).toBe(false);
+			if ("input" in fresh) {
+				expect(fresh.input.reference_video_urls[0] === url).toBe(true);
+				expect(fresh.input.generate_audio).toBe(false);
+			} else {
+				expect(fresh.video_with_roles[0].url === url).toBe(true);
+				expect(fresh.audio).toBe(false);
+				expect(fresh.watermark).toBe(false);
+			}
+		});
+
+		if (model !== "happywan") continue;
+		test(`${key.provider} handoff requires exactly the two applicable consents`, () => {
+			const second = api ? "acceptTerms" : "acknowledgeD4";
+			const other = api ? "acknowledgeD4" : "acceptTerms";
+			for (const consent of [
+				undefined,
+				{ acceptUnknown: true },
+				{ [second]: true },
+				{ acceptUnknown: false, [second]: true },
+				{ acceptUnknown: true, [second]: "true" },
+				{ acceptUnknown: true, [other]: true },
+				{ acceptUnknown: true, [second]: true, [other]: true },
+			])
+				expect(handoff({ ...candidate, consent }) === null).toBe(true);
+		});
+
+		test(`${key.provider} handoff refuses aliases and changed wire even with valid terms`, () => {
+			expect(handoff({ ...candidate, trace_id: "extra" }) === null).toBe(true);
+			expect(handoff({ ...candidate, body: { ...body, trace_id: "extra" } }) === null).toBe(true);
+			for (const patch of [
+				{ duration: 6 },
+				{ return_last_frame: true },
+				{ metadata: {} },
+				{ callback_url: undefined },
+				...(api
+					? [{ aspect_ratio: "adaptive" }, { client_business_id: "id" }, { disable_nsfw: true }]
+					: [{ ratio: "adaptive" }, { enable_safety_checker: false }]),
+			]) {
+				const changed =
+					"input" in body ? { ...body, input: { ...body.input, ...patch } } : { ...body, ...patch };
+				expect(handoff({ ...candidate, body: changed }) === null).toBe(true);
+			}
+		});
+
+		test(`${key.provider} handoff rechecks the signed terms and current server limits`, () => {
+			for (const terms of [undefined, 1, "", "wrong", "é".repeat(64), "0".repeat(64)]) {
+				expect(handoff({ ...candidate, terms }) === null).toBe(true);
+			}
+			const unsigned = happyWanExtensionHandoff(() => "", key, choice, current, {
+				...candidate,
+				terms: "",
+			});
+			expect(unsigned === null).toBe(true);
+			const drifted = structuredClone(evidence);
+			Object.assign(drifted.sources.status, { sha256: "0".repeat(64) });
+			const rotated = api
+				? { revision: 3, snapshot: { ...snapshot, revision: 3 } }
+				: { ...record, revision: 3 };
+			for (const change of [
+				{ access: rotated },
+				{ evidence: null },
+				{ evidence: drifted },
+				{ feeds: {} },
+				{ captureLimits: { ...capture, stallMs: capture.stallMs + 1 } },
+			]) {
+				const result = happyWanExtensionHandoff(
+					sign,
+					key,
+					choice,
+					{ ...current, ...change },
+					candidate,
+				);
+				expect(result === null).toBe(true);
+			}
+		});
+
+		test(`${key.provider} handoff refuses old terms even when new choices and wire agree`, () => {
+			const prime = readEvidence("happywan-prime");
+			if (!prime) throw Error("Missing Prime evidence");
+			for (const [live, changed] of [
+				[evidence, { ...choice, frames: [{ ...frame, url: url.replace("private", "other") }] }],
+				[evidence, { ...choice, direction: "after" }],
+				[prime, choice],
+			] as const) {
+				const request = happyWanExtension(live.key, changed);
+				if (!request) throw Error("Invalid changed fixture");
+				const changedBody = { ...candidate, body: request.body };
+				expect(handoff(changedBody) === null).toBe(true);
+				const result = happyWanExtensionHandoff(
+					sign,
+					live.key,
+					changed,
+					{ ...current, evidence: live },
+					changedBody,
+				);
+				expect(result === null).toBe(true);
+			}
+		});
+	}
+}
