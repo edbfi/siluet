@@ -457,6 +457,8 @@ A synthetic 15-image response with 2,048-byte URL tokens and 27 two-run OCR line
 
 ### Still WebP and per-model output formats
 
+**Standard image format, 2026-12-15 (council).** For [ToAPIs Nano Banana 3 Standard](SPEC-catalog-engine.md#families-and-admission), start text and ordinary edits on explicit PNG. The guide leaves the mode default unnamed, and PNG works with every background. Use the provider’s canonical JPEG spelling for the alternative so one choice has one signed request representation.
+
 Decided on 2026-11-22 under the owner's delegation; lands at the start of the catalog engine. Fifteen image models in the pinned Poyo.ai catalog offer WebP. Gallery will verify still WebP, lossy and lossless, with the same full decode, warnings and size limits, keep the delivered bytes and serve `image/webp`. Animated WebP and GIF fail closed until a multi-frame Save contract exists; Review either does not offer them or marks the model unsavable. Each model's output format option comes from its own schema: only its values, sent verbatim (`jpg` stays `jpg`), defaulting to the schema default, with the expected type shown in Review. ToAPIs descriptors record their formats the same way. A model without the option may return its default, and Save fails closed with a clear Jobs message for anything outside the supported set. Results held as unsupported before this release stay held, since every released row requested PNG or JPEG output.
 
 ## D6 · Verify downloaded video structure in TypeScript

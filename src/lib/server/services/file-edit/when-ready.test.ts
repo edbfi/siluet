@@ -674,6 +674,7 @@ test("Standard keeps upload consent separate and binds the delivery rate through
 			prompt: "Meadow",
 			size: "auto",
 			background: "auto",
+			output_format: "png",
 			metadata: { resolution: "4K" },
 			n: 1,
 			disable_nsfw: false,

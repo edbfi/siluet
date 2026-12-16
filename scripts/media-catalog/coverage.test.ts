@@ -1025,7 +1025,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 - // Three nested switches per Hailuo text operation.
 			3 - // H3 Max prompt expansion on text and both frame operations.
 			1 + // HappyWan Standard now offers all 50 image positions.
-			18, // Four pending Vidu settings replace one hold on six keys.
+			18 - // Four pending Vidu settings replace one hold on six keys.
+			2, // Nano Banana 3 Standard covers output format on text and edit.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1153,7 +1154,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 - // Three nested switches per Hailuo text operation.
 			3 - // H3 Max prompt expansion on text and both frame operations.
 			1 + // HappyWan Standard now offers all 50 image positions.
-			18, // Four pending Vidu settings replace one hold on six keys.
+			18 - // Four pending Vidu settings replace one hold on six keys.
+			2, // Nano Banana 3 Standard covers output format on text and edit.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1550,8 +1552,8 @@ test("Nano Banana 3 Standard's nonordinary modes are pending Phase 3 tag blocker
 	).toEqual(pending.map(([operation]) => operation));
 });
 
-test("Standard keeps the new controls pending and limits media resolution to reference edits", () => {
-	const shared = ["metadata.grounding", "metadata.thinkingConfig", "output_format"];
+test("Standard covers output format and limits media resolution to reference edits", () => {
+	const shared = ["metadata.grounding", "metadata.thinkingConfig"];
 	const media = "metadata.media_resolution";
 	for (const operation of ["text-to-image", "reference-image-edit"]) {
 		const held = operation === "text-to-image" ? shared : [...shared, media];
@@ -1561,10 +1563,10 @@ test("Standard keeps the new controls pending and limits media resolution to ref
 				item.model === "gemini-nano-banana-3" &&
 				item.operation === operation &&
 				item.option !== undefined &&
-				(shared.includes(item.option) || item.option === media),
+				(shared.includes(item.option) || item.option === media || item.option === "output_format"),
 		);
 		expect(options.map(({ option, state }) => [option, state]).sort()).toEqual(
-			held.map((option) => [option, "pending"]).sort(),
+			[...held.map((option) => [option, "pending"]), ["output_format", "contract-covered"]].sort(),
 		);
 	}
 });
@@ -3011,10 +3013,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1473,
+		pending: 1471,
 		envelope: 245,
 		withoutPath: 746,
-		total: 2464,
+		total: 2462,
 	});
 	// Of 749 keys, 334 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3218,9 +3220,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 245,
-		pending: 1478,
+		pending: 1476,
 		withoutPath: 746,
-		total: 2469,
+		total: 2467,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4759,7 +4761,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3580 (Poyo.ai 2261, ToAPIs 1319); verified 275, contract-covered 1236, pending 1398, unsupported 0, unknown 671.",
+		"3580 (Poyo.ai 2261, ToAPIs 1319); verified 275, contract-covered 1238, pending 1396, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

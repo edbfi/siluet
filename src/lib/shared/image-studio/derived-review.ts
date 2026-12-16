@@ -578,14 +578,14 @@ export function draftWording(
 
 type Options = Readonly<Record<string, unknown>>;
 
-/** The Nano Banana 3 guides specify RGBA PNG for a sent transparent background. */
+/** The Nano Banana 3 Official guide specifies RGBA PNG for a sent transparent background. */
 export function statedOutput(row: ReviewedRow, wire: Options) {
 	if (isKlingImageEdit(row.key)) return "png";
 	const { provider, model, route, operation } = row.key;
 	if (
 		provider === "toapis" &&
 		route === "POST /v1/images/generations" &&
-		(model === "gemini-nano-banana-3" || model === "gemini-nano-banana-3-official") &&
+		model === "gemini-nano-banana-3-official" &&
 		(operation === "text-to-image" || operation === "reference-image-edit") &&
 		wire.background === "transparent" &&
 		row.fields.some((field) => field.wire === "background" && field.values?.includes("transparent"))

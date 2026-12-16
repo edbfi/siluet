@@ -46,6 +46,32 @@ test("restores a positioned layer request without its source", () => {
 	expect(message).toBe("Attach the files or links again. Siluet doesn't keep them.");
 });
 
+test("Nano Banana 3 Standard restores JPEG or keeps transparency with PNG", () => {
+	const restore = (background: string, format?: string) => {
+		const options = {
+			size: "auto",
+			"metadata.resolution": "2K",
+			background,
+			...(format && { output_format: format }),
+		};
+		const saved = {
+			...savedImage,
+			model: "gemini-nano-banana-3",
+			operation: "reference-image-edit",
+			options,
+		};
+		return imagePrefill(saved, prompt, "toapis").composer;
+	};
+	expect(restore("opaque", "jpeg")).toMatchObject({
+		request: { options: { output_format: "jpeg", background: "opaque" } },
+		sources: [],
+	});
+	for (const format of [undefined, "jpeg"])
+		expect(restore("transparent", format).request).toMatchObject({
+			options: { output_format: "png", background: "transparent", "metadata.resolution": "2K" },
+		});
+});
+
 test("restores a custom ratio and the reviewed output count", () => {
 	const { composer, message } = imagePrefill(savedImage, prompt, "poyo");
 	expect(composer.model).toBe("derived");

@@ -512,6 +512,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 	// Seedream adds Standard optimization, two Pro Global rows and three Lite rows.
 	// The API host switch holds Official text because its guide still lists the former origin.
 	// Muse Image adds text and edit rows. Gemini Official adds optional sampling to six rows.
+	// Nano Banana 3 Standard adds a format choice to text and ordinary edits.
 	// Claimed jobs replay from their stored contracts regardless of the current revision.
 	const revision = (provider: "poyo" | "toapis", route: string) =>
 		JSON.parse(
@@ -525,7 +526,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 		"ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"408d4c72dc954b29c935572558893a1de87cf3657f0609c1106c0ba061102236",
+		"9e1c2c987dbb90c02a67cb046bbded03b254809722a9adc6e490392e77248bc8",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
