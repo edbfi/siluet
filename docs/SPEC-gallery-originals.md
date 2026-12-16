@@ -18,7 +18,7 @@ For a verified video, generate one stable WebP poster during the first successfu
 
 ## 3. Capture and classification
 
-Keep D9's durable intent and provider-specific result checks. Require the reviewed task, result count and roles, approved download address and current authority. No arbitrary URL import. An ambiguous response, missing link, provider error page or contradictory task stays a provider or download failure. Keep links out of the browser, storage and diagnostics. Retry may recover the existing result while available. It never submits another generation.
+Keep D9's durable intent and provider-specific result checks. Require the reviewed task, result count and roles, approved download address and current authority. No arbitrary URL import. An ambiguous response, missing link, provider error page or contradictory task stays a provider or download failure. Keep capture links transient and out of diagnostics. Only [Jobs](SPEC-job-result-links.md) may retain and reveal the provider’s links. Retry may recover the existing result while available. It never submits another generation.
 
 Stream images and video to private attempt files, counting and hashing incrementally. Require a successful whole-body response, identity encoding, no partial range and a clean, nonempty end matching any declared length. Abort stalled transfers and bound total work. Unknown length is allowed. A completed transfer alone says nothing about a file's internal integrity. Never publish partial bytes as a result.
 
@@ -41,6 +41,8 @@ The `original-layer-v1:` trial covers [Layerize](../src/lib/server/services/queu
 For guarded sets and layers, [Save](../src/lib/server/services/jobs/result-window.ts) uses the [missing-position retry](SPEC-multi-output-image-sets.md) deadline, including for claimed transfers. Use the recorded expiry or, when absent, three days from recorded submission, falling back to creation time. Keep `saveExpiresAt` and [the SQL deadline `saveEnd`](../src/lib/server/db/set-retry.ts) in sync. Local verification of committed files may finish after expiry.
 
 ## 4. Review and coverage
+
+The [provider sizes decision](SPEC-gallery-sizes.md) applies these requirements to shared delivery, starting with wide and adaptive video.
 
 Explain expected output, possible charges, local space requirements and preview uncertainty before submission. Preserve pricing, consents, input checks, submission limits, replay protection and original credential rules. This change does not decide the separate G8b public-reference consent question.
 
