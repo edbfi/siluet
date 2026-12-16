@@ -506,15 +506,13 @@ export function createAutoSave(
 			if (recovery.has(id)) return true;
 			const disk = !!captures && captureDiskFull(error);
 			const cleanup = error instanceof CaptureCleanupFailed ? error.retry : undefined;
-			const stoppedAfterFailure =
-				!signal.aborted &&
-				error instanceof DeliveryUnavailable &&
-				isVideoJob(job) &&
-				(await videoStopped(
-					id,
-					token,
-					delivery && "expiresAt" in delivery ? delivery.expiresAt : undefined,
-				));
+			const linkExpiry = delivery && "expiresAt" in delivery ? delivery.expiresAt : undefined;
+			const videoHalted =
+				error instanceof DeliveryStopped ||
+				(!signal.aborted &&
+					error instanceof DeliveryUnavailable &&
+					isVideoJob(job) &&
+					(await videoStopped(id, token, linkExpiry)));
 			// Shutdown and Remove can also happen during the expiry read. Neither spends a try.
 			const stopped = signal.aborted;
 			// Keep a real disk shortage through shutdown even if cleanup finds it.
@@ -557,17 +555,20 @@ export function createAutoSave(
 				if (!stopped && !disk && job.save_tries + 1 < saveTryLimit) keep = delivery;
 			} else if (stopped) await saves.release(id, token).catch(() => {});
 			else if (error instanceof SettleFailure) throw error;
-			else if (error instanceof StaleResultLink) {
+			else if (
+				error instanceof StaleResultLink ||
+				(videoHalted && linkExpiry !== undefined && linkExpiry <= now())
+			) {
+				// A recovery link can expire before the job. A fresh video handoff
+				// can continue Save, but expiry alone cannot trigger another read.
 				const latest = await jobs.get(id);
-				if (latest && expired(latest)) await settling(saves.expire(target, token, now()));
+				const renewed = videoHalted && deliveries.has(id) && deliveries.get(id) !== taken;
+				if (renewed || (latest && expired(latest)))
+					await settling(saves.expire(target, token, now()));
 				else await settling(saves.hold(target, token, "failed", now()));
 			}
 			// expire only clears a due time for confirmed expiry. Otherwise it releases this claim.
-			else if (
-				error instanceof PositionedLinksExpired ||
-				error instanceof DeliveryStopped ||
-				stoppedAfterFailure
-			)
+			else if (error instanceof PositionedLinksExpired || videoHalted)
 				await settling(saves.expire(target, token, now()));
 			else {
 				const hold = refusal(error);
@@ -578,14 +579,15 @@ export function createAutoSave(
 					keep = delivery;
 			}
 		} finally {
-			if (!keep && isProductionH3(id) && (await interrupted())) keep = delivery;
+			const resumed = isProductionH3(id) && (await interrupted());
+			if (resumed) keep = delivery;
 			captureStops.delete(id);
 			positionedAttempts.delete(id);
-			// Only the same pending intent keeps its link across a pause or
-			// backoff. Never pass it to Download again or erase a newer handoff.
+			// A resumed H3 attempt keeps its first URL even when Retry supplied
+			// a recovery link. Never pass it to a new Download again intent.
 			if (deliveries.get(id) === taken) deliveries.delete(id);
 			if (signal.aborted || active.get(id)?.superseded) keep = undefined;
-			if (keep && !deliveries.has(id)) deliveries.set(id, keep);
+			if (keep && (resumed || !deliveries.has(id))) deliveries.set(id, keep);
 			// Only a set waiting for its next try keeps verified members.
 			if (!keep) await sets.discard(id);
 		}

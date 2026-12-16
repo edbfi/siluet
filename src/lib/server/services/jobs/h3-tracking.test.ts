@@ -379,10 +379,10 @@ test.each(["completion", "recovery"])(
 			if (phase !== "dns" || state.files === replacement) return;
 			state.time += 5000;
 			state.files = conflict;
-			await jobs.refresh(id);
+			await jobs.refresh(id, "status");
 			state.time += 5000;
 			state.files = replacement;
-			await jobs.refresh(id);
+			expect(await jobs.refreshPausedSave(id)).toBe(true);
 			charged = (await galleryStagingStore(s.db).charged()).some((row) => row.job_id === id);
 		});
 		await worker.idle();
@@ -505,4 +505,69 @@ test("Retry download does not report a resumed H3 Save when recovery has no link
 	s.state.files = [];
 	expect(await s.jobs.refreshPausedSave(s.id)).toBeFalse();
 	expect(await s.get()).toMatchObject({ save_hold: "failed", save_due: null, save_tries: 0 });
+});
+
+test("H3 Retry download after a paused restart makes one status read", async () => {
+	await using s = await tracking();
+	const { id, state, calls } = s;
+	await s.jobs.refresh(id);
+	state.time += 5000;
+	state.files = conflict;
+	await s.jobs.refresh(id, "status");
+	expect((await s.get())?.pause_reason).toBe("unknown-status");
+	await s.restart();
+	calls.length = 0;
+	const worker = startSave(s);
+	await worker.idle();
+	state.time += 5000;
+	state.files = replacement;
+	expect(await worker.retry(id)).toBeFalse();
+	expect(await s.jobs.refreshPausedSave(id)).toBeTrue();
+	await worker.idle();
+	state.time += 5000;
+	state.files = [{ ...clip, file_url: "https://cdn.example.net/recovery" }];
+	worker.recheck();
+	await worker.idle();
+	expect(calls).toEqual(["status", "dns", "/replacement"]);
+	expect((await originalStorage(s.db).get(id, 1))?.classification).toBe("verified");
+});
+
+test("H3 Retry during a recovered transfer keeps the original URL through failed cleanup", async () => {
+	await using s = await tracking();
+	const { id, state, calls } = s;
+	await s.jobs.refresh(id);
+	const first = state.time;
+	await s.restart();
+	state.time += 5000;
+	calls.length = 0;
+	const unlink = fs.rm;
+	const worker = startSave(s, async (phase) => {
+		if (phase !== "request" || state.files === replacement) return;
+		state.time += 5000;
+		state.files = conflict;
+		await s.jobs.refresh(id, "status");
+		state.time += 5000;
+		state.files = replacement;
+		await s.jobs.refreshPausedSave(id);
+		const bytes = h3MaxShape();
+		return new Response(bytes, { headers: { "content-length": String(bytes.length + 1) } });
+	});
+	{
+		using _busy = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (String(path).endsWith(".part")) throw new Error("busy");
+			return unlink(path, options);
+		});
+		await worker.idle();
+		expect(await galleryStagingStore(s.db).charged()).toHaveLength(1);
+		expect(s.links.at(-1)).toMatchObject({ url: replacement[0].file_url });
+		expect(await s.get()).toMatchObject({
+			save_tries: 0,
+			save_outcome: JSON.stringify({ retryUntil: first + day }),
+		});
+	}
+	state.time += 5000;
+	worker.recheck();
+	await worker.idle();
+	expect(calls).toEqual(["status", "dns", "/image", "status", "status", "dns", "/image"]);
+	expect((await originalStorage(s.db).get(id, 1))?.classification).toBe("verified");
 });

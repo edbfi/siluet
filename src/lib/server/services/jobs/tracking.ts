@@ -100,6 +100,7 @@ type TrackingDependencies = {
 	onResultLinksChanged?: () => void;
 	commitUnreadable?: StatusCommit;
 };
+type ReadPurpose = "status" | "retry" | { attempt?: string };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
 type Observed = { delivery: ResultDelivery | null; job: ImageJob; statusOnly: boolean } | null;
 
@@ -195,9 +196,9 @@ export function createJobTracking(
 		id: string,
 		automatic: boolean,
 		lookup: boolean,
-		purpose?: "status" | { attempt?: string },
+		purpose?: ReadPurpose,
 	): Promise<Observed> {
-		const save = purpose === "status" ? undefined : purpose;
+		const save = typeof purpose === "object" ? purpose : undefined;
 		const job = await store.get(id);
 		if (
 			closed ||
@@ -314,6 +315,9 @@ export function createJobTracking(
 			origin && expected && update.completedObservation && update.state === "completed"
 				? observedResultLinks(observation, expected)
 				: null;
+		// Save can accept a video that Jobs declines to retain. The URL still
+		// carries the expiry from this read, even if the stored clock stays put.
+		const deliveryExpiry = update.expiresAt;
 		// Ordinary Refresh also writes expires_at, which bounds retained links at
 		// disclosure. A rejected completion cannot replace a prior task's deadline.
 		if (
@@ -330,6 +334,7 @@ export function createJobTracking(
 			{
 				...update,
 				linksOnly,
+				retryDownload: purpose === "retry",
 				matchingFailure: !!expected && matchesFailedTask(observation, expected),
 				result:
 					origin && resultLinks
@@ -375,6 +380,10 @@ export function createJobTracking(
 			if (stoppedSet) handOff(id, null);
 			return { delivery: null, job: saved, statusOnly: true };
 		}
+		const expiresAt =
+			deliveryExpiry !== null && (saved.expires_at === null || deliveryExpiry < saved.expires_at)
+				? deliveryExpiry
+				: saved.expires_at;
 		const result: ResultDelivery | null = production
 			? productionDelivery(saved, resultUrl, finished, now())
 			: positionedLayers
@@ -386,15 +395,18 @@ export function createJobTracking(
 								url: resultUrl,
 								fallback: observation.fallback ?? null,
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),
-								...(isVideoJob(saved) &&
-									saved.expires_at !== null && { expiresAt: saved.expires_at }),
+								...(isVideoJob(saved) && expiresAt !== null && { expiresAt }),
 							}
 						: null;
 		// The reservation binds the previous cutoff through recordStatus. A
 		// Refresh after the first H3 URL is status-only, even for a Save sharing
 		// its read. Only D9 recovery can replace a link lost on restart.
 		const statusOnly =
-			!save && isProductionH3(id) && reserved.save_outcome !== null && result !== null;
+			!save &&
+			!(purpose === "retry" && resumed) &&
+			isProductionH3(id) &&
+			reserved.save_outcome !== null &&
+			result !== null;
 		const delivery = statusOnly || (guardedImage && saveExpired(saved, now())) ? null : result;
 		// A stopped set loses its timer. Wake local verification without a provider link.
 		if (stoppedSet) handOff(id, null);
@@ -409,18 +421,13 @@ export function createJobTracking(
 		return { delivery, job: saved, statusOnly };
 	}
 
-	function readStatus(
-		id: string,
-		automatic: boolean,
-		lookup: boolean,
-		purpose?: "status" | { attempt?: string },
-	) {
+	function readStatus(id: string, automatic: boolean, lookup: boolean, purpose?: ReadPurpose) {
 		const active = inFlight.get(id);
 		if (active) return active;
 		const operation = observe(id, automatic, lookup, purpose)
 			.then(async (observed) => {
 				// A scheduled settlement poll may have joined this read and consumed its timer.
-				const save = purpose === "status" ? undefined : purpose;
+				const save = typeof purpose === "object" ? purpose : undefined;
 				const job = await store.get(id);
 				if (job) schedule(job);
 				if (!observed && save?.attempt !== undefined && job?.save_attempt !== save.attempt)
@@ -432,7 +439,7 @@ export function createJobTracking(
 		return operation;
 	}
 
-	async function refreshStatus(id: string, purpose?: "status") {
+	async function refreshStatus(id: string, purpose?: "status" | "retry") {
 		// A Refresh sharing a cancelled Save still needs its own read under the usual gate.
 		const shared = inFlight.get(id);
 		if (shared) {
@@ -761,9 +768,9 @@ export function createJobTracking(
 				saveExpired(job, now())
 			)
 				return false;
-			// A shared Jobs Refresh leaves the pause intact. H3 can resume with
-			// its original delivery even when this read supplies no new handoff.
-			const read = await refreshStatus(id);
+			// Retry supplies the worker’s one gated recovery read if the original
+			// URL was lost on restart. A shared Jobs Refresh leaves the pause intact.
+			const read = await refreshStatus(id, "retry");
 			return (
 				!!read &&
 				read.job.save_hold === null &&

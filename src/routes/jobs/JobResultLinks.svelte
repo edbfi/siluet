@@ -138,11 +138,11 @@ async function copy() {
 					{/if}
 				</div>
 				{#if open}
-					<p class={styles.note}>
-						Anyone with this link may get the file. Paste it into a browser to view it. The
-						destination sees your visit. Your clipboard and browser history may keep the link.
-					</p>
 					{#if text}
+						<p class={styles.note}>
+							Anyone with this link may get the file. Paste it into a browser to view it. The
+							destination sees your visit. Your clipboard and browser history may keep the link.
+						</p>
 						<p
 							class={css({ overflowWrap: "anywhere", whiteSpace: "pre-wrap", userSelect: "all" })}
 							bind:this={preview}

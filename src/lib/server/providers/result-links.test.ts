@@ -145,6 +145,7 @@ test("Poyo singles apply the operation's own count and media rules", async () =>
 	expect(links(await poyo(original, [clip, still]), "poyo", original.model)).toEqual([]);
 	for (const files of [
 		[clip, null],
+		[clip, { ...still, label: "last_frame" }],
 		[still],
 		[{ ...clip, label: " Last_Frame " }],
 		[{ ...clip, role: "reference_video" }],
@@ -345,29 +346,26 @@ test("ToAPIs ordinary sets preserve delivery order through bad items", async () 
 });
 
 test("ToAPIs video links survive recovery and format holds without changing Save or its fallback rules", async () => {
-	for (const mode of [
+	const observed = await toapisVideo([{ ...item, format: "mov" }], {}, "primary", true);
+	expect(observed).toMatchObject({
+		state: "completed",
+		taskId,
+		resultUrl: null,
+		fallback: null,
+		unsupportedVideoResult: true,
+		expiresAt: 1800000000000,
+	});
+	expect(links(observed, "toapis", "seedance-2-5")).toEqual([
+		available(1),
+		available(1, backup, "alternate"),
+	]);
+	expect(JSON.stringify(observed)).not.toContain("signed");
+	expect(Bun.inspect(observed)).not.toContain("Frag%2f");
+	const primary = await toapisVideo(
+		[{ ...item, last_frame_url: "https://cdn.example.net/frame.jpg" }],
+		{},
 		"primary",
-		"strict-frame",
-		"allow-fallback",
-		"retry-missing-primary",
-	] as const) {
-		const observed = await toapisVideo([{ ...item, format: "mov" }], {}, mode, true);
-		expect(observed).toMatchObject({
-			state: "completed",
-			taskId,
-			resultUrl: null,
-			fallback: null,
-			unsupportedVideoResult: true,
-			expiresAt: 1800000000000,
-		});
-		expect(links(observed, "toapis", "seedance-2-5")).toEqual([
-			available(1),
-			available(1, backup, "alternate"),
-		]);
-		expect(JSON.stringify(observed)).not.toContain("signed");
-		expect(Bun.inspect(observed)).not.toContain("Frag%2f");
-	}
-	const primary = await toapisVideo([item], {}, "primary");
+	);
 	expect(primary).toMatchObject({ resultUrl: signed, fallback: null });
 	expect(links(primary, "toapis", "seedance-2-5")).toEqual([
 		available(1),

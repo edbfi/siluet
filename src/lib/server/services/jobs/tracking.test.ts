@@ -171,6 +171,109 @@ test("lookup stores the recovered task's links independently of a failed video p
 	expect(JSON.stringify(await latest("edit"))).not.toContain("signed-result-sentinel");
 });
 
+test("an ambiguous video status can shorten the Save handoff without replacing the Jobs link", async () => {
+	const jobs = makeTracking(async (_url, init) =>
+		Response.json(init.method === "POST" ? { ...editTask, status: "queued" } : completedEdit()),
+	);
+	await insertEdit();
+	await jobs.dispatchVideo("edit", credential, editTarget());
+	now += 5000;
+	await jobs.refresh("edit");
+	const prior = await retainedLink("edit");
+	expect(prior?.url).toBe(signedUrl);
+	const cutoff = now + 30_000;
+	const fresh = "https://cdn.example.net/recovery.mp4";
+	const calls: string[] = [];
+	const recovered = await reopen(async () => {
+		calls.push("status");
+		if (calls.length > 1) return new Response(null, { status: 404 });
+		const body = completedEdit(cutoff / 1000);
+		body.result.data[0].url = fresh;
+		return new Response(
+			JSON.stringify(body).replace('"progress":100', '"progress":99,"progress":100'),
+		);
+	});
+	now += 10_000;
+	const worker = createAutoSave(installation, {
+		readForSave: recovered.readForSave,
+		readability: providerStore(installation).jobReadability,
+		now: () => now,
+		transport: {
+			async resolve() {
+				calls.push("dns");
+				now = cutoff;
+				return "93.184.216.34";
+			},
+			async request() {
+				calls.push("media");
+				return new Response(null, { status: 404 });
+			},
+		},
+	});
+	try {
+		worker.start();
+		await worker.idle();
+		worker.recheck();
+		await worker.idle();
+	} finally {
+		await worker.close();
+	}
+	expect(calls).toEqual(["status", "dns"]);
+	expect(await imageJobStore(installation).get("edit")).toMatchObject({
+		save_due: null,
+		save_hold: "failed",
+		save_tries: 0,
+	});
+	expect(await retainedLink("edit")).toEqual(prior);
+});
+
+test("Retry without a usable result ends a paused download after one read", async () => {
+	let reads = 0;
+	const jobs = makeTracking(async (_url, init) => {
+		if (init.method === "POST") return acceptToapis();
+		reads++;
+		if (reads === 1) return completedToapis();
+		if (reads === 2) return new Response(null, { status: 401 });
+		return Response.json({ id: taskId, status: "completed", result: { type: "image", data: [] } });
+	});
+	await insert();
+	await dispatch("toapis");
+	now += 5000;
+	await jobs.refresh("job");
+	now += 5000;
+	expect(await jobs.readForSave("job")).toMatchObject({ kind: "paused" });
+	now += 5000;
+	expect(await jobs.refreshPausedSave("job")).toBeFalse();
+	expect(await imageJobStore(installation).get("job")).toMatchObject({
+		save_hold: "failed",
+		save_due: null,
+		save_tries: 0,
+	});
+	expect(reads).toBe(3);
+	expect((await retainedLink("job"))?.url).toBe(signedUrl);
+});
+
+test("completed link Refresh backs off consecutive temporary failures and resets on success", async () => {
+	let response = completedToapis;
+	const jobs = makeTracking(async (_url, init) =>
+		init.method === "POST" ? acceptToapis() : response(),
+	);
+	await insert();
+	await dispatch("toapis");
+	now += 5000;
+	await jobs.refresh("job");
+	response = () => new Response(null, { status: 503 });
+	now += 5000;
+	for (const delay of [10_000, 20_000]) {
+		await jobs.refresh("job", "status");
+		expect((await imageJobStore(installation).get("job"))?.next_read_at).toBe(now + delay);
+		now += delay;
+	}
+	response = completedToapis;
+	await jobs.refresh("job", "status");
+	expect((await imageJobStore(installation).get("job"))?.read_failures).toBe(0);
+});
+
 test("link-only Refresh after restart cannot resume Save or share a replacement URL with Save", async () => {
 	const calls: string[] = [];
 	const ready = Promise.withResolvers<void>();

@@ -6,7 +6,7 @@ import { delivery, now, openDelivery } from "../gallery/original-delivery.fixtur
 import { videoInput, videoQueue } from "../gallery/single-delivery.fixture";
 import { createJobTracking, type ResultDelivery } from "./tracking";
 
-test("Retry resumes a paused H3 recovery without replacing its first delivery or spending a try", async () => {
+test("Retry resumes a paused H3 recovery without renewing its first cutoff or spending a try", async () => {
 	await using f = await openDelivery();
 	const queue = await videoQueue(f, undefined, undefined, undefined, true);
 	const input = videoInput();
@@ -56,7 +56,7 @@ test("Retry resumes a paused H3 recovery without replacing its first delivery or
 		time += 5000;
 		expect(await jobs.refreshPausedSave(id)).toBe(true);
 		expect(reads).toBe(3);
-		expect(handoffs).toEqual([null]);
+		expect(handoffs).toEqual([{ ...delivery, jobId: id, observedAt: time }]);
 		expect(await imageJobStore(f.db).get(id)).toMatchObject({
 			task_id: delivery.taskId,
 			pause_reason: null,

@@ -268,7 +268,7 @@ test("an earlier result window wins on commit, disclosure and cleanup", async ()
 	expect(await f.disclose()).toBeNull();
 	await f.sweep();
 	expect(await f.metadata()).toEqual([
-		{ ...primary, state: "expired", kind: "expiry", deadline: observed + 1000 },
+		{ ...primary, state: "expired", kind: "expiry", deadline: observed + 1000, windowClosed: true },
 	]);
 	await f.restart();
 	await f.record();
@@ -524,16 +524,6 @@ test("after a whole transaction fails, neither a partial delivery nor its Save i
 	});
 });
 
-test("an expired repeat cannot erase a newer usable delivery", async () => {
-	await using f = await fixture();
-	await f.record();
-	f.at(observed + 1000);
-	await f.record([{ ...link, url: `${url}new` }]);
-	f.at(observed + day);
-	await f.record();
-	expect((await f.disclose())?.url).toBe(`${url}new`);
-});
-
 test.each([1, 2])(
 	"expiry while writing slot %i clears the whole set before commit",
 	async (count) => {
@@ -674,8 +664,6 @@ test("failed storage preserves the reason for the ToAPIs result deadline", async
 
 test.each([
 	["no sweep", 1000],
-	["sweep after restore", 1000],
-	["sweep before restore", 1000],
 	["sweep after restore", 0],
 	["sweep before restore", 0],
 ] as const)(

@@ -276,7 +276,9 @@ test("ordinary sets preserve every original through a missing-position retry and
 				await item.getByRole("link", { name: "Open saved images" }).click();
 				await page.getByRole("link", { name: "Remove from Gallery" }).click();
 				await expect(
-					page.getByText("This deletes every original and preview for this job from this device."),
+					page.getByText(
+						"This deletes every original and preview for this job from this device and stops saving. You can still find the job and any provider links in Jobs.",
+					),
 				).toBeVisible();
 				await page.getByRole("button", { name: "Remove from Gallery" }).click();
 				await expect(page).toHaveURL(`${origin}/gallery`);

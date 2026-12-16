@@ -745,12 +745,22 @@ test("Retry missing positions reads the recorded task again and fetches only the
 	}
 	expect(await studio().gallery.get(id)).toMatchObject({ set: { saved: 1 } });
 	expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: true }]);
+	status = () => seriesStatus("finished", [...seriesFiles, seriesFiles[0]]);
+	time += 20_000;
+	expect(await studio().saves.retryMissing(id)).toBe(true);
+	await studio().saves.idle();
+	expect(await dbJob(id)).toMatchObject({ pause_reason: "unsupported-image-set" });
+	status = seriesStatus;
+	time += 20_000;
+	await studio().jobs.refresh(id, "status");
+	expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: true }]);
+	expect(transfers).toEqual([0, 1, 1, 1]);
 	deliver = (position) => panelDelivery(panels[position]);
 	time += 20_000;
 	expect(await studio().saves.retryMissing(id)).toBe(true);
 	await studio().saves.idle();
 	expect(transfers).toEqual([0, 1, 1, 1, 1]);
-	expect(reads()).toHaveLength(2);
+	expect(reads()).toHaveLength(4);
 	expect(await studio().gallery.get(id)).toMatchObject({
 		set: { requested: 2, saved: 2 },
 		members: [

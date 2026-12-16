@@ -50,7 +50,11 @@ type Heads = Record<string, Head>;
 type Failure = { deadline: number; end_at: number; covers_first: number };
 type Stored = Slot & Head & { ciphertext: string | null };
 export type ResultMetadata = Slot &
-	Limit & { revision?: string; state: "available" | "expired" | "unavailable" | Gap["state"] };
+	Limit & {
+		windowClosed?: true;
+		revision?: string;
+		state: "available" | "expired" | "unavailable" | Gap["state"];
+	};
 type Entry = [position: number, role: Slot["role"], digest: string, deadline: number];
 // An inconsistent but signed window limits later admissions even after an
 // upsert reconciles its heads. Existing authenticated deliveries keep their clocks.
@@ -402,20 +406,19 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		);
 		if (!job?.task_id) return [];
 		const window = await readWindow(db, id);
-		if (!window) {
-			// Cleanup removes the link history. The job still records the reason
-			// the result window ended without retaining the file or a link.
-			const end = limit(job);
-			if (gaps && end.deadline <= now())
-				gaps.push({ position: 1, role: "primary", state: "expired", ...end });
+		const failed = window ? await readCutoff(db, id) : undefined;
+		const end = limit(job, window, failed);
+		// Once the whole window closes, report one expiry for the job even
+		// after cleanup has removed the individual positions.
+		if (end.deadline <= now()) {
+			gaps?.push({ position: 1, role: "primary", state: "expired", windowClosed: true, ...end });
 			return [];
 		}
-		const failed = await readCutoff(db, id);
+		if (!window) return [];
 		const filter = slot ? sql`AND position=${slot.position} AND role=${slot.role}` : sql``;
 		const rows = await db.all<Stored>(sql`SELECT * FROM job_result_link WHERE job_id=${id}
 			${filter} ORDER BY position,role`);
 		const keys = await resultCrypto(installation, job, window.origin).catch(() => null);
-		const end = limit(job, window, failed);
 		const intact = keys && window.seal === keys.sealHistory(historyData(window));
 		const heads: Heads = intact ? JSON.parse(window.heads) : {};
 		const cutoff = Math.min(window.cutoff ?? Infinity, failed?.deadline ?? Infinity);

@@ -169,7 +169,7 @@ test("Kling saves an ordered 2K PNG pair of a series and serves both originals p
 		);
 		await page.getByRole("link", { name: "Remove from Gallery" }).click();
 		await expect(
-			page.getByText("This deletes both panels from this device.", { exact: false }),
+			page.getByText("This deletes both panels from this device and stops saving."),
 		).toBeVisible();
 		await page.getByRole("link", { name: "Cancel" }).click();
 		for (const [index, panel] of panels.entries()) {

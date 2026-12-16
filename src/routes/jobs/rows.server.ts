@@ -347,6 +347,7 @@ export function jobDetails(
 	const files: ResultMetadata[] = links?.length
 		? links
 		: [{ position: 1, role: "primary", state: "unavailable", deadline: 0, kind: "retention" }];
+	const closed = files[0].windowClosed;
 	const multiple = !!job.set || files.some((file) => file.position > 1);
 	function localStatus(position: number) {
 		if (job.library === "removed") return "Removed";
@@ -374,16 +375,18 @@ export function jobDetails(
 					state,
 					deadline,
 					kind,
-					local: role === "primary" ? localStatus(position) : undefined,
-					label: layers
-						? position === 1
-							? "Base image"
-							: `Layer ${position - 1}`
-						: video
-							? "Video"
-							: multiple
-								? `Image ${position}`
-								: "Image",
+					local: role === "primary" && !closed ? localStatus(position) : undefined,
+					label: closed
+						? "All files"
+						: layers
+							? position === 1
+								? "Base image"
+								: `Layer ${position - 1}`
+							: video
+								? "Video"
+								: multiple
+									? `Image ${position}`
+									: "Image",
 				}))
 				.sort(
 					(a, b) =>
@@ -393,7 +396,7 @@ export function jobDetails(
 		: undefined;
 	if (resultLinks?.some((file) => file.state !== "available"))
 		notes.push(
-			`${job.canRefresh ? "Refresh status checks for a new link without downloading the file. " : ""}If a link is unavailable, check ${provider} history with task ID ${taskId}.`,
+			`${job.canRefresh && !closed ? "Refresh status checks for a new link without downloading the file. " : ""}If a link is unavailable, check ${provider} history with task ID ${taskId}.`,
 		);
 	const available = originals.filter((file) => file.available).length;
 	const summary =

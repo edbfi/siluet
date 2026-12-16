@@ -244,6 +244,7 @@ async function authenticStatus(
 
 type StatusUpdate = {
 	linksOnly?: boolean;
+	retryDownload?: boolean;
 	matchingFailure?: boolean;
 	result?: Pick<ResultObservation, "origin" | "links" | "gaps">;
 	/** Refresh can still settle an expired production task without arming retrieval. */
@@ -729,7 +730,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				const pauseTransfer = h3 && isReadPaused(update.note);
 				if (update.linksOnly && (!pauseTransfer || update.completedObservation)) {
 					const current = await tx.get<ImageJob>(sql`UPDATE image_job SET read_token=NULL,
-						next_read_at=${update.nextReadAt} WHERE read_token=${token}
+						next_read_at=${update.nextReadAt}, read_failures=${update.failures} WHERE read_token=${token}
 						AND ${sameStatusJob(job)} AND state='completed' AND ${currentCredential} RETURNING *`);
 					if (!current) {
 						await tx.run(
@@ -743,7 +744,8 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						update.result &&
 						current.save_attempt === null &&
 						current.save_due === null &&
-						recoverableSavePause(current.pause_reason)
+						(recoverableSavePause(current.pause_reason) ||
+							(current.pause_reason === "unsupported-image-set" && update.note === null))
 					) {
 						await tx.run(sql`UPDATE image_job SET pause_reason=NULL WHERE id=${id}`);
 						current.pause_reason = null;
@@ -772,7 +774,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					AND ${noGalleryItemSql}`;
 				// A later malformed result stops an outstanding Save. Set transfer clears
 				// save_due when it starts, retaining the attempt until verification.
-				const captured = sql`(${originalSet} AND json_type(save_outcome,'$.captureSet') IS 'text')`;
+				const captured = sql`(json_type(save_outcome,'$.captureSet') IS 'text')`;
 				const malformed = sql`state='completed' AND ${update.state}='completed'
 					AND ${update.saveHold}='unsupported'`;
 				// An unsupported video result also ends Retry after a failed download.
@@ -784,8 +786,15 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				// transfer and any pending publication without changing that revision.
 				const cancelMissing = sql`(${malformed} AND save_hold IS NULL AND ${originalSet} AND NOT ${noGalleryItemSql}
 					AND (save_attempt IS NOT NULL OR json_type(save_outcome,'$.missing') IS 'text'))`;
-				// Preserve the work marker until every committed original is classified.
-				const stopSet = sql`(${captured} AND ((${unsupported}) OR ${cancelMissing}))`;
+				// A linkless recovery already spent its read. Stop transfers, but let
+				// local verification publish any originals captured before the pause.
+				const failedResume =
+					(production || update.retryDownload) && !update.statusOnly && update.saveHold === "failed"
+						? sql`state='completed' AND NOT ${unpausedSql} AND save_due IS NOT NULL
+							AND save_hold IS NULL AND save_attempt IS NULL AND ${noGalleryItemSql}`
+						: sql`0`;
+				const failedHold = sql`((${failedResume}) AND NOT ${captured})`;
+				const stopSet = sql`(${captured} AND ((${failedResume}) OR (${unsupported}) OR ${cancelMissing}))`;
 				const previous = await tx.get<
 					Pick<ImageJob, "state" | "save_due" | "pause_reason" | "completion_seen"> & {
 						sameResult: number;
@@ -814,20 +823,13 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						? sql`WHEN save_outcome IS NULL AND ((${first}) OR save_due IS NOT NULL)
 							THEN ${JSON.stringify({ retryUntil: update.originalLinkDeadline })}`
 						: sql.empty();
-				// A link-less Refresh that ends a recovery pause has already used the
-				// status read. Offer Retry instead of leaving Save asleep or reading again.
-				const failedResume =
-					production && !update.statusOnly && update.saveHold === "failed"
-						? sql`state='completed' AND NOT ${unpausedSql} AND save_due IS NOT NULL
-							AND save_hold IS NULL AND save_attempt IS NULL AND ${noGalleryItemSql}`
-						: sql`0`;
 				// Waiting and running are both tracking; Save's hold is its own ending.
 				const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
-					AND ${update.state} IN ('waiting','running'))) OR ${unsupported} OR (${failedResume}))`;
+					AND ${update.state} IN ('waiting','running'))) OR ${unsupported} OR ${failedHold})`;
 				const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
 				save_due=CASE WHEN ${first} THEN CASE WHEN ${update.saveHold} IS NULL THEN ${now} END
 					WHEN (${failedResume}) OR (${unsupported}) THEN NULL ELSE save_due END,
-				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${failedResume} THEN 'failed'
+				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${failedHold} THEN 'failed'
 					WHEN ${unsupported} AND NOT ${captured} THEN 'unsupported'
 					ELSE save_hold END,
 				save_attempt=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_attempt END,
