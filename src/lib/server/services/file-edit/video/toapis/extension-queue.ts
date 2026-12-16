@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { canonicalJson } from "../../../../../shared/media-catalog/canonical";
 import { extensionMp4Profile } from "../../../../../shared/media-staging/descriptor";
-import { isFresh } from "../../../../../shared/providers/inventory";
+import { isFresh, resolveAccess } from "../../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../../shared/providers/toapis-origin";
 import type { ImageJob } from "../../../../db/image-job-store";
 import { currentSnapshot } from "../../../../db/inventory-store";
@@ -18,7 +18,7 @@ import {
 } from "../../../queue/contracts/seedance-extension";
 import { parseReviewToken } from "../../acceptance";
 import { derivedFileBinding } from "../../accepted-binding";
-import { type Answer, closing, invalid, stale, unavailable } from "../../admission/answer";
+import { type Answer, closing, invalid, stale } from "../../admission/answer";
 import { authenticated } from "../../admission/replay";
 import { type FileScope, parseComposer } from "../../draft-review";
 import type { FileQueueContext } from "../../queue";
@@ -29,9 +29,10 @@ import {
 	extensionReviewTerms,
 	parseExtensionRequest,
 } from "./extension";
+import { extensionRefusal, reviewPendingExtension } from "./extension-pending";
 
 export type ExtensionFixture = typeof extensionEvidence;
-function intent(live: ExtensionRequest) {
+function intent(live: { key: ExtensionRequest["key"]; body: Parameters<typeof bodySnapshot>[2] }) {
 	return {
 		key: live.key,
 		contract: JSON.stringify(extensionContract(live.key.model)),
@@ -41,8 +42,7 @@ function intent(live: ExtensionRequest) {
 	};
 }
 
-// Only numbered, fully staged requests in the offline draft harness. No pending
-// proof or edit qualification can grant this operation.
+// Only a numbered, fully staged Review in the offline draft harness can grant this operation.
 export function createExtensionQueue(
 	{
 		db,
@@ -60,11 +60,17 @@ export function createExtensionQueue(
 ) {
 	const { videoSignature, videoToken } = videoReviewTokens(mac);
 	function ready(scope: FileScope) {
-		return batches && !scope.pending && scope.whenReady === undefined;
+		return batches && scope.whenReady === undefined;
 	}
 	async function review(scope: FileScope, value: unknown) {
 		if (!evidenceFor || !ready(scope)) return invalid;
 		if (admission.isClosed()) return closing;
+		if (scope.pending)
+			return reviewPendingExtension(
+				{ db, credential, now, loadFeeds, reviews, intent, evidenceFor },
+				scope,
+				value,
+			);
 		const live = parseExtensionRequest(value, "review");
 		const batch = parseComposer(scope.batch, "review");
 		if (!live || !batch) return invalid;
@@ -82,9 +88,14 @@ export function createExtensionQueue(
 			credential("toapis", undefined, "toapis-video"),
 			loadFeeds(now()),
 		]);
-		if (!saved) return unavailable;
-		const { revision } = saved;
-		const snapshot = await db.use((tx) => currentSnapshot(tx, toapisOrigin, "video"));
+		const revision = saved?.revision ?? null;
+		let snapshot = saved && (await db.use((tx) => currentSnapshot(tx, toapisOrigin, "video")));
+		// Review stays offline. A blocked model can offer Check again without a signed batch.
+		const refusal = () => {
+			const access = resolveAccess(live.key, "video", { revision, snapshot }, now());
+			return extensionRefusal(access, live.key.model);
+		};
+		if (revision === null || !snapshot) return refusal();
 		const terms = extensionReviewTerms(mac, live, source, {
 			now: now(),
 			revision,
@@ -92,7 +103,7 @@ export function createExtensionQueue(
 			snapshot,
 			evidence: evidenceFor(live.key.model),
 		});
-		if (!terms || !snapshot) return stale();
+		if (!terms) return refusal();
 		const mode = stages.inspectExtension(source.scope, source.stage);
 		if (!mode) return stale([1]);
 		const { reviewed } = terms;
@@ -107,6 +118,8 @@ export function createExtensionQueue(
 			terms,
 			{
 				files: reviewed.files,
+				blockers: [],
+				frames: [],
 				token: videoToken(crypto.randomUUID(), terms.terms, editor, reviewed),
 				quote: terms.quote,
 				uploadEndpoint: toapisVideoUploadUrl,
@@ -119,7 +132,7 @@ export function createExtensionQueue(
 				requiresAcknowledgement: false,
 			},
 			async (tx) => {
-				const current = await currentSnapshot(tx, toapisOrigin, "video");
+				snapshot = await currentSnapshot(tx, toapisOrigin, "video");
 				const cleaning = await readCleaningIn(tx);
 				return (
 					!!(await tx.get(sql`SELECT 1 WHERE ${authenticated(editor, now())}`)) &&
@@ -129,17 +142,18 @@ export function createExtensionQueue(
 						now: now(),
 						revision,
 						feeds,
-						snapshot: current,
+						snapshot,
 						evidence: evidenceFor(live.key.model),
 					})?.terms === terms.terms
 				);
 			},
 		);
-		if ("error" in answer) return answer;
-		return isFresh(snapshot.checkedAt, now()) && source.stage.deadline > now() ? answer : stale();
+		if ("error" in answer) return answer.error === "stale" ? refusal() : answer;
+		if (!snapshot || !isFresh(snapshot.checkedAt, now())) return refusal();
+		return source.stage.deadline > now() ? answer : stale();
 	}
 	async function submit(scope: FileScope, value: unknown): Promise<Answer> {
-		if (!evidenceFor || !ready(scope)) return invalid;
+		if (!evidenceFor || !ready(scope) || scope.pending) return invalid;
 		const live = parseExtensionRequest(value, "submit");
 		const batch = parseComposer(scope.batch, "submit");
 		const match = live && parseReviewToken(live.token, "extension-mp41");

@@ -8,6 +8,7 @@ import { type FileScope, parseComposer } from "./draft-review";
 import { parseLocalMp4 } from "./local-mp4";
 import { parseMiniMp4 } from "./mini-mp4";
 import { parseMiniWav } from "./mini-wav";
+import { localExtensionQualified } from "./mp4-qualification";
 import { projectPending } from "./pending";
 import { parseFileRequest } from "./request";
 
@@ -25,6 +26,7 @@ const statusFor = {
 	"dispatch-full": 503,
 	closing: 503,
 	unavailable: 503,
+	access: 409,
 	stale: 409,
 	changed: 409,
 	cooldown: 409,
@@ -45,6 +47,7 @@ export async function fileAction(
 	event: RequestEvent,
 	operation: "review" | "submit",
 	media: "image" | "video",
+	extensionQualified = localExtensionQualified,
 ) {
 	if (event.request.headers.get("content-type")?.split(";")[0] !== "application/json")
 		return json({ error: "invalid" }, { status: 415 });
@@ -64,6 +67,19 @@ export async function fileAction(
 			const error = await queue.observe(scope.owner, { ...editor, session: scope.session });
 			if (error) return json({ error }, { status: statusFor[error] });
 		}
+	}
+	// Extension can wait for a measured Review. Never accept whenReady on submit.
+	if (isRecord(body.operationKey) && body.operationKey.operation === "video-extension") {
+		if (
+			!extensionQualified ||
+			media !== "video" ||
+			!scope.batch ||
+			"ratioChosen" in body ||
+			(operation === "review" && !projectPending(body, scope))
+		)
+			return json({ error: "invalid" }, { status: 400 });
+		const result = await event.locals.studio.files.extension[operation](scope, body);
+		return json(result, { status: "error" in result ? statusFor[result.error] : 200 });
 	}
 	if (operation === "review" && !projectPending(body, scope))
 		return json({ error: "invalid" }, { status: 400 });

@@ -83,6 +83,7 @@ import {
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { isViduFrame } from "#lib/shared/media-catalog/vidu-frames.ts";
 import {
+	extensionMp4ProfileHeader,
 	flashMp4ProfileHeader,
 	miniMp4ProfileHeader,
 } from "#lib/shared/media-staging/descriptor.ts";
@@ -106,6 +107,11 @@ import {
 import { referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
 import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
 import { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
+import {
+	type ExtensionModel,
+	extensionSeed,
+	extensionTotals,
+} from "#lib/shared/video-studio/seedance-extension.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
 import { wanGuidance } from "#lib/shared/video-studio/wan-guidance.ts";
@@ -176,14 +182,37 @@ const localReferenceFiles = $derived(localReferences || localWav || localVideo);
 let referenceFiles = $state<(File | null)[]>([null]);
 const offersFlashEdit = $derived(data.flashEditAvailable || data.localFlashMp4Qualified);
 const flashEdit = $derived(!derivedRow && operation === flashEditOperation);
-const localFlash = $derived(flashEdit && data.localFlashMp4Qualified);
+// A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
+let reviewOnly = $state.raw<ReviewOnlyRow | null>(untrack(() => data.initialReviewOnly ?? null));
+let extensionSelected = $state(false);
+const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
+const currentModel = $derived(derivedRow?.key.model ?? operation.key.model);
+let requestedTotal = $state<number | null | undefined>();
+let watermark = $state(false);
+// Keep the original text so a fraction cannot round to a valid integer.
+let seedText = $state("");
+const seed = $derived(/^-?\d+$/.test(seedText) ? Number(seedText) : undefined);
+const invalidSeed = $derived(seedText !== "" && !extensionSeed(seed));
+const extensionModel = $derived(
+	data.mp4Hints.extension &&
+		!reviewOnly &&
+		provider === "toapis" &&
+		(currentModel === "seedance-2-5" || currentModel === "seedance-2-5-flash")
+		? currentModel
+		: null,
+);
+const extending = $derived(extensionSelected && !!extensionModel);
+const localFlash = $derived(!extending && flashEdit && data.localFlashMp4Qualified);
 const localMp4 = $derived(
-	localFlash || (data.localMp4Qualified && !derivedRow && operation === seedanceEditOperation),
+	extending ||
+		localFlash ||
+		(data.localMp4Qualified && !derivedRow && operation === seedanceEditOperation),
 );
 let sourceFile = $state<File | null>(null);
-// Flash has no link fallback, even before attachment or after removal.
-const usesMp4 = $derived(localFlash || (localMp4 && !!sourceFile));
+// Flash edit and local extension have no link fallback, even before attachment or after removal.
+const usesMp4 = $derived(extending || localFlash || (localMp4 && !!sourceFile));
 const videoFiles = $derived({
+	extending,
 	derivedRow,
 	usesMp4,
 	localFlash,
@@ -229,20 +258,31 @@ const localCopies = new LocalCopies(
 	() => (localWav || localMp4 || localVideo ? "" : localFrameLimit),
 	() => (localMp4 || localVideo ? "video" : localWav ? "audio" : "image"),
 	(): Record<string, string> =>
-		localFlash
-			? { [flashMp4ProfileHeader]: "1" }
-			: localVideo
-				? { [miniMp4ProfileHeader]: "1" }
-				: {},
+		extending && extensionModel
+			? { [extensionMp4ProfileHeader]: extensionModel }
+			: localFlash
+				? { [flashMp4ProfileHeader]: "1" }
+				: localVideo
+					? { [miniMp4ProfileHeader]: "1" }
+					: {},
 );
-const canReviewFiles = $derived(
-	localFiles.every((file, index) => {
-		if (!file) return !localVideo && !localFlash;
-		const copy = localCopies.at(index + 1);
-		return copy?.file === file && !!reviewSlot(copy);
-	}),
-);
+const totals = $derived.by(() => {
+	if (!extending || !sourceFile) return null;
+	const copy = localCopies.at(1);
+	const measured = copy?.mp4?.extension;
+	return copy?.file === sourceFile && measured?.model === extensionModel
+		? extensionTotals(measured.counted, requestedTotal)
+		: null;
+});
 const preparing = $derived(localCopies.files.some(({ copy }) => !!copy.pendingSlot));
+const canReviewFiles = $derived(
+	(!extending || (!!sourceFile && !invalidSeed && (preparing || !!totals?.selected))) &&
+		localFiles.every((file, index) => {
+			if (!file) return !localVideo && !localFlash;
+			const copy = localCopies.at(index + 1);
+			return copy?.file === file && !!reviewSlot(copy);
+		}),
+);
 // A file slot validates as its upload placeholder; the server checks the staged copy itself.
 const derivedFrameValues = $derived(
 	derivedRow?.frames?.map(({ role }, index) =>
@@ -273,7 +313,6 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 					row.key.operation === "reference-to-video"),
 		)
 		.map((row) => row.key.operation);
-const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
 function frameGuidance(row: VideoComposerRow) {
 	const hints = data.frameHints;
@@ -319,6 +358,8 @@ let draft = $state(
 	untrack(() => ({ ...videoDefaults, ...controls(operation).defaults, prompt: "" })),
 );
 let reviewed = $state.raw<VideoReview | null>(null);
+let blockedAccess = $state.raw<VideoReview["access"]>(null);
+const access = $derived(reviewed?.access ?? blockedAccess);
 // A derived row's acknowledgement belongs to one Review token; a fresh token clears it.
 let acknowledgedToken = $state<string | null>(null);
 // The access line appears once: it leaves the blocker list, and still blocks Queue.
@@ -334,6 +375,7 @@ onDestroy(() => {
 async function checkAgain() {
 	if (checking || pending) return;
 	cancelPrefill();
+	const blocked = blockedAccess;
 	checking = true;
 	try {
 		const response = await fetch("/providers/inventory", {
@@ -344,8 +386,8 @@ async function checkAgain() {
 		const answer: { outcome?: string; message?: string } | null = await response
 			.json()
 			.catch(() => null);
-		// A page left during the check sends nothing more.
-		if (!mounted) return;
+		// Leaving the page or changing the blocked draft cancels its follow-up Review.
+		if (!mounted || blocked !== blockedAccess) return;
 		if (answer?.outcome === "recorded" || answer?.outcome === "superseded") {
 			checking = false;
 			await act(false);
@@ -370,7 +412,7 @@ const acceptedReview = $derived(
 		? acceptChargeRisk && (reviewed.quote.status !== "unknown" || acceptTerms)
 		: acceptTerms,
 );
-const flashBlocked = $derived(flashEdit && !!reviewed && flashEditBlocked(reviewed));
+const flashBlocked = $derived(!extending && flashEdit && !!reviewed && flashEditBlocked(reviewed));
 let pending = $state(false);
 let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
@@ -410,6 +452,7 @@ const derivedErrors = $derived.by(() => {
 // The last pending slot can put the group over its limit, even before Review when ready is pressed.
 $effect(() => {
 	if (localVideo && reviewed?.provisional && derivedErrors.references) clearReview();
+	if (extending && (reviewed?.provisional || blockedAccess) && !canReviewFiles) clearReview();
 });
 // Each frame field's own error, by role, as the frame fields show it.
 const derivedFrameErrors = $derived(
@@ -448,6 +491,7 @@ function clearReview() {
 	acceptUploadCost = false;
 	editor = undefined;
 	reviewed = null;
+	blockedAccess = null;
 	acceptTerms = false;
 	acceptTransfer = false;
 	acceptChargeRisk = false;
@@ -472,32 +516,47 @@ const poyoSeedance = $derived(data.poyoSeedance);
 const poyoSeedanceModes = new Intl.ListFormat("en").format(
 	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => data.operationNames[mode]),
 );
-// A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
-let reviewOnly = $state.raw<ReviewOnlyRow | null>(untrack(() => data.initialReviewOnly ?? null));
-let extensionSelected = $state(false);
+// Extension shares the edition's source picker and resolution controls with editing.
+function extensionControls(model: ExtensionModel) {
+	return model === "seedance-2-5" ? seedanceEditOperation : flashEditOperation;
+}
+// An interrupted Queue survives edits, but its body must never follow Run again.
+let prefillGeneration = 0;
 let prefillNotice = $state("");
+let earlierQueue = $state("");
 let disconnected = $state<QueueKey["provider"] | null>(null);
 const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 	() => data.prefill ?? null,
 	(prefill, message) => {
 		const saved = prefill && "draft" in prefill ? prefill : null;
 		const key = saved?.model ?? releasedVideoOperations[0].key;
+		++prefillGeneration;
+		composer.close();
 		operation =
-			offersFlashEdit && isFlashEditKey(key)
-				? flashEditOperation
-				: (findOperation(key.model, key.operation, key.provider) ?? releasedVideoOperations[0]);
+			key.operation === "video-extension"
+				? extensionControls(key.model)
+				: offersFlashEdit && isFlashEditKey(key)
+					? flashEditOperation
+					: (findOperation(key.model, key.operation, key.provider) ?? releasedVideoOperations[0]);
 		if (saved?.derived) {
 			const key = saved.derived;
 			chooseDerived(key.provider, key.model, key.operation as VideoQueueOperation);
 			derivedOptions = saved.options;
 			ratioSource = "chosen";
-		} else derivedRow = null;
+		} else {
+			derivedRow = null;
+			derivedOptions = {};
+			resetDerivedMedia();
+		}
 		draft = saved?.draft ?? { ...videoDefaults };
 		frames = noFrames();
 		sourceFile = null;
 		frameStatus = "";
 		reviewOnly = null;
-		extensionSelected = false;
+		extensionSelected = !!saved?.extension;
+		requestedTotal = saved?.extension?.duration;
+		seedText = saved?.extension?.seed?.toString() ?? "";
+		watermark = saved?.extension?.watermark ?? false;
 		attempt = null;
 		clearReview();
 		prefillNotice = message;
@@ -512,6 +571,9 @@ function chooseDerived(provider: QueueKey["provider"], model: string, chosen: Vi
 			({ key }) => key.provider === provider && key.model === model && key.operation === chosen,
 		) ?? null;
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
+	resetDerivedMedia();
+}
+function resetDerivedMedia() {
 	ratioSource = "default";
 	referenceFiles = [null];
 	referenceType = "image";
@@ -528,7 +590,6 @@ function chooseDerived(provider: QueueKey["provider"], model: string, chosen: Vi
  * The operations the composer offers for the current model: a shipped model's own modes and its
  * derived frame operations, or a derived model's queued operations (G8).
  */
-const currentModel = $derived(derivedRow?.key.model ?? operation.key.model);
 const extensionOperation = "video-extension";
 const extensionLabel = "Extend video";
 const extensionHold = $derived(
@@ -541,7 +602,9 @@ const extensionHold = $derived(
 const extensionOnly = $derived(
 	reviewOnly?.operations.length === 1 && reviewOnly.operations[0] === extensionOperation,
 );
-const extensionReview = $derived(extensionSelected || extensionOnly ? extensionHold : undefined);
+const extensionReview = $derived(
+	!extending && (extensionSelected || extensionOnly) ? extensionHold : undefined,
+);
 function operationHold(provider: QueueKey["provider"], model: string, operation: string) {
 	return data.operationHolds.find(
 		(row) => row.provider === provider && row.model === model && row.operations.includes(operation),
@@ -589,7 +652,9 @@ const operationChoices = $derived([
 		? [{ value: extensionOperation, label: extensionLabel }]
 		: []),
 ]);
-const composerOperation = $derived(derivedRow?.key.operation ?? operation.key.operation);
+const composerOperation = $derived(
+	extending ? extensionOperation : (derivedRow?.key.operation ?? operation.key.operation),
+);
 const composer = studioComposer(
 	() => provider,
 	(purpose) => {
@@ -600,6 +665,10 @@ const composer = studioComposer(
 		return [
 			currentModel,
 			composerOperation,
+			// Measuring a new source can choose the minimum without cancelling Review when ready.
+			...(extending
+				? [purpose === "review" ? requestedTotal : totals?.selected, seedText, watermark]
+				: []),
 			heldReview?.model,
 			draft,
 			options,
@@ -615,7 +684,7 @@ const composer = studioComposer(
 	},
 	localCopies,
 	() => {
-		if (reviewed) clearReview();
+		if (reviewed || blockedAccess) clearReview();
 	},
 	finishWaiting,
 	() => !heldReview && !reviewed && !pending,
@@ -627,6 +696,11 @@ beforeNavigate(({ shallow, willUnload }) => {
 
 async function finishWaiting() {
 	await tick();
+	if (extending && composer.waiting && !totals?.selected) {
+		composer.cancel("Choose a total longer than the new clip, then review the request.");
+		clearReview();
+		return;
+	}
 	const accepted = await composer.finish(async () => !!(await act(false)));
 	if (accepted && mounted && reviewed && !reviewed.provisional)
 		await act(true, undefined, accepted);
@@ -637,6 +711,18 @@ const selectedOperation = $derived(
 function chooseOperation(value: string) {
 	if (pending) return;
 	if (value !== composerOperation) sourceFile = null;
+	if (value === extensionOperation && extensionModel && !extending) {
+		operation = extensionControls(extensionModel);
+		derivedRow = null;
+		draft = { ...videoDefaults, prompt: draft.prompt };
+		frames = noFrames();
+		frameStatus = "";
+		requestedTotal = undefined;
+		seedText = "";
+		watermark = false;
+		extensionSelected = true;
+		return edit();
+	}
 	extensionSelected = value === extensionOperation;
 	if (extensionSelected || reviewOnly || value === composerOperation) return edit();
 	frameStatus = "";
@@ -739,6 +825,7 @@ async function act(
 	automatic?: Accepted,
 ): Promise<boolean | undefined> {
 	if (pending || heldReview || !mounted) return;
+	const generation = prefillGeneration;
 	const revision = composer.revision;
 	const provisional = !queue && preparing;
 	const slots = reviewSlots(localCopies.files);
@@ -785,6 +872,7 @@ async function act(
 		}
 	}
 	cancelPrefill();
+	earlierQueue = "";
 	pending = true;
 	const target = replay
 		? attempt?.target
@@ -811,7 +899,21 @@ async function act(
 						referenceVideo: guidance ? referenceVideo : undefined,
 						referenceAudio: referenceAudio || undefined,
 					}
-				: { operation, draft, frames, usesMp4, acceptTerms, acceptTransfer },
+				: {
+						operation,
+						draft,
+						frames,
+						usesMp4,
+						acceptTerms,
+						acceptTransfer,
+						extension: extending
+							? {
+									duration: preparing ? (requestedTotal ?? null) : (totals?.selected ?? null),
+									watermark,
+									seed,
+								}
+							: undefined,
+					},
 		);
 	try {
 		if (
@@ -839,7 +941,17 @@ async function act(
 			headers: { "content-type": "application/json" },
 			body,
 		});
-		if (!mounted) return;
+		if (queue && response.ok) activityPoller().nudge();
+		const answer = await response.json().catch(() => null);
+		if (queue && response.ok && (typeof answer?.jobId !== "string" || !answer.jobId))
+			throw new Error("Missing queued job.");
+		// A known shutdown claims nothing. Other server failures may hide a queued job.
+		const hold =
+			!response.ok &&
+			(files || (queue && response.status === 503)) &&
+			frameHold(response.status, answer, queue, body === attempt?.body);
+		if (queue && response.status >= 500 && !hold) throw new Error("Queue interrupted.");
+		if (!mounted || generation !== prefillGeneration) return;
 		if (!queue && revision !== composer.revision) {
 			// A renewed copy invalidates the response, even if the attachment stayed in place.
 			const replaced = slots.flatMap(({ position, handle }, i) => {
@@ -855,14 +967,14 @@ async function act(
 				notice = `${capitalised(localSlotNames(replaced, videoFiles))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
 			return;
 		}
+		if (hold) {
+			notice = hold;
+			return;
+		}
 		if (!response.ok && files) {
-			const answer = await response
-				.clone()
-				.json()
-				.catch(() => null);
-			const hold = frameHold(response.status, answer, queue, body === attempt?.body);
-			if (hold) {
-				notice = hold;
+			if (!queue && extending && response.status === 409 && answer?.error === "access") {
+				clearReview();
+				blockedAccess = answer.access;
 				return;
 			}
 			// An old body's slot numbers never describe the current attachments.
@@ -883,28 +995,14 @@ async function act(
 		}
 		if (!response.ok) {
 			if (queue && response.status === 429) {
-				const result = await response.json();
-				if (result.error === "cooldown" && Number.isFinite(result.until)) {
-					notice = `Nothing sent. Provider cooldown until ${new Date(result.until).toISOString()}. Retry this reviewed request after that time.`;
+				if (answer?.error === "cooldown" && Number.isFinite(answer.until)) {
+					notice = `Nothing sent. Provider cooldown until ${new Date(answer.until).toISOString()}. Retry this reviewed request after that time.`;
 					return;
 				}
 			}
-			// Shutting down claims nothing, so an earlier interrupted request's Retry stays.
-			if (queue && response.status === 503) {
-				const answer = await response
-					.clone()
-					.json()
-					.catch(() => null);
-				const hold = frameHold(503, answer, queue, body === attempt?.body);
-				if (hold) {
-					notice = hold;
-					return;
-				}
-			}
-			if (queue && response.status >= 500) throw new Error("Queue interrupted.");
 			// Only the Queue service's own refusal proves that a token was never claimed.
 			// A session, origin or size refusal comes before the token is looked up.
-			const refusal = await response.json().catch(() => null);
+			const refusal = response.status === 429 && queue ? null : answer;
 			const unclaimed =
 				refusal?.error === "stale" || refusal?.error === "invalid" || refusal?.error === "changed";
 			if (replay !== undefined) {
@@ -952,15 +1050,12 @@ async function act(
 				"Review the current request and its terms again.";
 			return;
 		}
-		const result = await response.json();
+		const result = answer;
 		if (queue) {
-			if (typeof result?.jobId !== "string" || !result.jobId) throw new Error();
-			activityPoller().nudge();
 			composer.claimed(result.jobId, target);
 			attempt = null;
 			clearReview();
 		} else {
-			if (!mounted || revision !== composer.revision) return;
 			if (!matches(result)) throw new Error();
 			const shown = shownReview(result, videoFiles);
 			reviewed = shown;
@@ -977,6 +1072,10 @@ async function act(
 			return !provisional && !shown.blockers.length;
 		}
 	} catch {
+		if (generation !== prefillGeneration) {
+			if (queue) earlierQueue = "Check Jobs for the earlier request.";
+			return;
+		}
 		if (queue) {
 			attempt = { body, target };
 		} else if (revision === composer.revision) clearReview();
@@ -1009,8 +1108,8 @@ const frame = css({
 </script>
 <svelte:head><title>Video Studio · Siluet</title></svelte:head>
 <h1>Video Studio</h1>
-{#if prefillNotice}
-	<p class={requestHelp} role="status">{prefillNotice}</p>
+{#if prefillNotice || earlierQueue}
+	<p class={requestHelp} role="status">{prefillNotice} {earlierQueue}</p>
 {/if}
 <div class={columns}>
 	<form
@@ -1254,19 +1353,26 @@ const frame = css({
 								? data.sourceEditCopy.flashHint
 								: data.sourceEditCopy.regularHint,
 						}}
-						note={flashEdit
-							? "Edit length follows the source clip. ToAPIs chooses the framing."
-							: roles.includes("reference_video")
-								? "Edit length and framing follow the source clip."
-								: "BytePlus says the video keeps the starting frame’s aspect ratio."}
+						note={extending
+							? "ToAPIs chooses the framing. Describe how to extend the source clip in your prompt."
+							: flashEdit
+								? "Edit length follows the source clip. ToAPIs chooses the framing."
+								: roles.includes("reference_video")
+									? "Edit length and framing follow the source clip."
+									: "BytePlus says the video keeps the starting frame’s aspect ratio."}
 					/>
 					{#if localMp4}
 						<Mp4Source
-							hint={localFlash ? data.mp4Hints.flash : data.mp4Hints.source}
+							hint={extending
+								? data.mp4Hints.extension
+								: localFlash
+									? data.mp4Hints.flash
+									: data.mp4Hints.source}
 							file={sourceFile}
 							copies={localCopies}
 							onchange={(file) => {
 								frames.reference_video = "";
+								if (totals) requestedTotal = totals.selected;
 								sourceFile = file;
 								edit();
 							}}
@@ -1301,7 +1407,32 @@ const frame = css({
 				{/if}
 				{#if !derivedRow}
 					<div class={requestFields}>
-						{#if !editing}
+						{#if extending}
+							<label class={requestField}
+								>Total output length (seconds)
+								<select
+									class={requestControl}
+									disabled={!totals}
+									value={totals?.selected ?? ""}
+									onchange={(event) => (requestedTotal = Number(event.currentTarget.value))}
+								>
+									{#if !totals?.selected}
+										<option disabled value="">
+											{totals
+												? "Choose a new total"
+												: preparing
+													? "Measuring clip…"
+													: sourceFile
+														? "Clip unavailable"
+														: "Attach a clip"}
+										</option>
+									{/if}
+									{#each totals?.choices ?? [] as seconds (seconds)}
+										<option value={seconds}>{seconds}</option>
+									{/each}
+								</select>
+							</label>
+						{:else if !editing}
 							<label class={requestField}
 								>Duration (seconds)<select class={requestControl} bind:value={draft.duration}>
 									{#each current.durations as s (s)}
@@ -1323,7 +1454,13 @@ const frame = css({
 						>
 					</div>
 					<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
-						{frameStatus}
+						{#if extending}
+							{totals && !totals.selected
+								? "Choose a new total longer than the replacement clip."
+								: "Total length includes the source clip."}
+						{:else}
+							{frameStatus}
+						{/if}
 					</p>
 				{/if}
 				{#if current.audio && !derivedRow}
@@ -1332,6 +1469,24 @@ const frame = css({
 						<label
 							><input type="checkbox" bind:checked={draft.generate_audio}> Generate audio</label
 						>
+						{#if extending}
+							<label><input type="checkbox" bind:checked={watermark}> Watermark</label>
+							<label class={requestField}
+								>Seed (optional)
+								<input
+									class={requestControl}
+									type="text"
+									aria-describedby="extension-seed"
+									aria-invalid={invalidSeed}
+									bind:value={seedText}
+								>
+							</label>
+							<p id="extension-seed" class={requestHelp}>
+								{invalidSeed
+									? "Invalid seed. Enter a whole number from -1 to 4,294,967,295."
+									: "Use a whole number from -1 to 4,294,967,295 or leave this blank."}
+							</p>
+						{/if}
 					</details>
 				{/if}
 			</fieldset>
@@ -1352,7 +1507,12 @@ const frame = css({
 	{:else}
 		<section class={style.panel} aria-labelledby="video-review">
 			<h2 class={style.heading} id="video-review">Review</h2>
-			<p role="status">{notice}</p>
+			<p role="status">
+				{#if blockedAccess}
+					<span id="video-access">{blockedAccess.text}</span>
+				{/if}
+				{notice}
+			</p>
 			{#if !reviewed}
 				<BatchPlan
 					{composer}
@@ -1375,7 +1535,7 @@ const frame = css({
 					"prompt-help",
 					...(derivedRow
 						? frameRoleNames(derivedRow).map((role) => `${role}-help`)
-						: localFlash && !sourceFile
+						: (localFlash || extending) && !sourceFile
 							? ["mp4-limit", "mp4-status"]
 							: roles.map((role) => `${role}-help`)),
 					...(guidance
@@ -1428,7 +1588,7 @@ const frame = css({
 				<p>
 					{derivedRow
 						? `${modeName(derivedRow.key.operation)} · ${videoRowLabel(derivedRow.key.model)} · ${providerNames[provider]}`
-						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
+						: `${extending ? extensionLabel : operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
 				<VideoReviewFacts
 					{reviewed}
@@ -1440,23 +1600,27 @@ const frame = css({
 					{newUploads}
 					{flashBlocked}
 				/>
-				{#if reviewed.access}
-					<div class={style.actions}>
-						<p id="video-access">{reviewed.access.text}</p>
-						<button
-							type="button"
-							class={studioButton({ appearance: "secondary" })}
-							disabled={pending || checking || composer.waiting}
-							aria-label={checking
-								? "Checking: ToAPIs model access"
-								: "Check again: ToAPIs model access"}
-							aria-describedby="video-access"
-							onclick={checkAgain}
-						>
-							{checking ? "Checking…" : "Check again"}
-						</button>
-					</div>
-				{/if}
+			{/if}
+			{#if access}
+				<div class={style.actions}>
+					{#if !blockedAccess}
+						<p id="video-access">{access.text}</p>
+					{/if}
+					<button
+						type="button"
+						class={studioButton({ appearance: "secondary" })}
+						disabled={pending || checking || composer.waiting}
+						aria-label={checking
+							? "Checking: ToAPIs model access"
+							: "Check again: ToAPIs model access"}
+						aria-describedby="video-access"
+						onclick={checkAgain}
+					>
+						{checking ? "Checking…" : "Check again"}
+					</button>
+				</div>
+			{/if}
+			{#if reviewed}
 				{#if !flashBlocked}
 					<BatchPlan
 						{composer}

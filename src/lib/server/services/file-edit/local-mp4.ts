@@ -4,6 +4,7 @@ import {
 	flashEditOperation,
 } from "../../../shared/media-catalog/registry";
 import {
+	clipSeconds,
 	type Mp4Facts,
 	type Mp4StageDescriptor,
 	parseMp4StageDescriptor,
@@ -76,14 +77,8 @@ export const flashMp4Profile = {
 export function clipDisclosure(stage: Mp4StageDescriptor, facts?: Mp4Facts, label = "Source clip") {
 	if (!facts) return ["Siluet will measure the source clip when preparation finishes."];
 	const original = stage.transform === "original";
-	// Rounding an extension source up to the selected total hides the added time.
-	const rounded = facts.duration.toFixed(3);
-	const duration =
-		facts.extension && Number(rounded) >= Math.floor(facts.duration) + 1
-			? String(facts.duration)
-			: rounded;
 	return [
-		`${label} · ${duration} seconds · ${facts.width} × ${facts.height} px · H.264 (avc1) · ${stage.size.toLocaleString("en-US")} bytes · ${original ? "original" : "cleaned"} MP4, ${facts.audio ? "AAC-LC audio" : "video only"}.`,
+		`${label} · ${clipSeconds(facts)} seconds · ${facts.width} × ${facts.height} px · H.264 (avc1) · ${stage.size.toLocaleString("en-US")} bytes · ${original ? "original" : "cleaned"} MP4, ${facts.audio ? "AAC-LC audio" : "video only"}.`,
 		original
 			? "The original MP4 keeps its metadata and will be used unchanged."
 			: `Siluet cleaned and verified the MP4 without re-encoding the ${facts.audio ? "video or audio" : "video"}.`,

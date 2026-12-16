@@ -20,6 +20,7 @@ type Released = {
 	draft: typeof videoDefaults;
 	frames: Record<FrameRole, string>;
 	usesMp4: boolean;
+	extension?: { duration: number | null; watermark: boolean; seed?: number };
 	acceptTerms: boolean;
 	acceptTransfer: boolean;
 };
@@ -101,16 +102,24 @@ export function videoBody(
 			...(queue && { token: reviewed?.token }),
 		});
 	}
-	const { operation, acceptTerms, acceptTransfer } = selection;
-	const flashEdit = operation === flashEditOperation;
+	const { operation, acceptTerms, acceptTransfer, extension, draft } = selection;
+	const separateConsent = operation === flashEditOperation || !!extension;
 	return JSON.stringify({
 		batch: envelope.batch,
-		draft: releasedDraft(selection, stageSlot),
-		operationKey: operation.key,
+		draft: extension
+			? {
+					prompt: draft.prompt,
+					resolution: draft.resolution,
+					generate_audio: draft.generate_audio,
+					...extension,
+					frames: [stageSlot(0)],
+				}
+			: releasedDraft(selection, stageSlot),
+		operationKey: extension ? { ...operation.key, operation: "video-extension" } : operation.key,
 		count: 1,
 		retryLimit: 0,
-		acceptTerms: flashEdit ? queue && acceptTransfer : acceptTerms,
-		...(flashEdit && { acceptUnknown: queue && acceptTerms }),
+		acceptTerms: separateConsent ? queue && acceptTransfer : acceptTerms,
+		...(separateConsent && { acceptUnknown: queue && acceptTerms }),
 		...(queue && { token: reviewed?.token }),
 	});
 }

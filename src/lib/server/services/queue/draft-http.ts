@@ -3,18 +3,24 @@ import { decimalOption } from "../../../shared/image-studio/decimal";
 import { isRecord } from "../../providers/connection-check";
 import { parseComposer } from "../file-edit/draft-review";
 
-/** Request.json() rounds before validation. Check only the submitted decimal options,
+/** Request.json() rounds before validation. Check submitted decimal options and extension integers,
  * keeping the batch intact so even an invalid edit observes its revision. */
 export async function readDraft(request: Request, media: "image" | "video"): Promise<unknown> {
 	const raw = await request.text().catch(() => null);
 	if (raw === null) return null;
 	try {
 		const lossy = new WeakSet<object>();
+		const lossyExtension = new WeakSet<object>();
 		const body: unknown = JSON.parse(
 			raw,
 			function (this: object, key, value, context?: { source?: string }) {
+				if (typeof value !== "number") return value;
 				if (
-					typeof value === "number" &&
+					media === "video" &&
+					(key === "duration" || key === "seed" || key === "count" || key === "retryLimit")
+				) {
+					if (decimalOption(context?.source ?? "") !== value) lossyExtension.add(this);
+				} else if (
 					(key === "metadata.temperature" ||
 						key === "metadata.topP" ||
 						(media === "video" && key === "metadata.cfg_scale")) &&
@@ -33,6 +39,16 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 			lossy.has(body.draft.options)
 		)
 			body.draft.options = null;
+		// A fraction that rounded to a whole second or seed cannot become an extension choice.
+		if (
+			media === "video" &&
+			isRecord(body) &&
+			isRecord(body.operationKey) &&
+			body.operationKey.operation === "video-extension" &&
+			isRecord(body.draft) &&
+			(lossyExtension.has(body.draft) || lossyExtension.has(body))
+		)
+			body.draft = null;
 		return body;
 	} catch {
 		// If the reviver cannot finish, recover only the fields needed to supersede

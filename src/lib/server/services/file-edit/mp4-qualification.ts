@@ -8,3 +8,6 @@ export const localMiniMp4Qualified: boolean = true;
 
 // Only the measured video-only Flash profile qualifies. Public links stay held.
 export const localFlashMp4Qualified: boolean = true;
+
+// M8a is enabled only in the guarded offline fixture archive.
+export const localExtensionQualified: boolean = false;

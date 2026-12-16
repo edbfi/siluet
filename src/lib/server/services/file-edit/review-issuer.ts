@@ -44,6 +44,37 @@ export function fileReviewIssuer(
 			? binding
 			: mac("when-ready-accepted-v1", binding, scope.whenReady);
 	}
+	/** Call inside db.use so current access checks, batch projection and signing stay together. */
+	function issuePending(
+		scope: FileScope,
+		live: { slots: FileDispatch["slots"] },
+		intent: FileIntent,
+		revision: number,
+		setting: CleaningSetting,
+		terms: Acceptance,
+	) {
+		const pending = scope.pending;
+		if (!pending) return invalid;
+		const editor = scope.batch;
+		if (batches && !editor) return stale();
+		const input = editor && fileDraft(editor, live.slots, intent, revision, setting);
+		if (editor && (!input || !batches || accepted(scope))) return invalid;
+		const batch =
+			editor && input && batches ? batches.provisional({ ...scope, ...editor }, input) : undefined;
+		if (typeof batch === "string") return batch === "busy" ? busy : stale();
+		if (batch?.existing) pending.unresolved.push("existing batch");
+		const digests = acceptanceTerms(
+			mac,
+			scope,
+			live.slots,
+			intent,
+			revision,
+			setting,
+			terms,
+			batch?.terms,
+		);
+		return { batch, ...pendingTokens.issue(scope, live.slots, digests) };
+	}
 	async function issue<T extends { token: string; files: StagedFiles["files"] }>(
 		scope: FileScope,
 		live: { slots: FileDispatch["slots"] },
@@ -59,30 +90,13 @@ export function fileReviewIssuer(
 		const pending = scope.pending;
 		if (pending) {
 			if (revision === undefined) return unavailable;
-			const editor = scope.batch;
-			const input = editor && fileDraft(editor, live.slots, intent, revision, setting);
-			if (editor && (!input || !batches || accepted(scope))) return invalid;
-			const batch =
-				editor && input && batches
-					? await db.use(async () => batches.provisional({ ...scope, ...editor }, input))
-					: undefined;
-			if (typeof batch === "string") return batch === "busy" ? busy : stale();
-			if (batch?.existing) pending.unresolved.push("existing batch");
-			const digests = acceptanceTerms(
-				mac,
-				scope,
-				live.slots,
-				intent,
-				revision,
-				setting,
-				terms,
-				batch?.terms,
-			);
+			const sign = () => issuePending(scope, live, intent, revision, setting, terms);
+			const proof = scope.batch ? await db.use(async () => sign()) : sign();
+			if ("error" in proof) return proof;
 			const disclosure = acceptedDisclosure(terms, setting.enabled);
 			return {
 				...answer,
-				batch,
-				...pendingTokens.issue(scope, live.slots, digests),
+				...proof,
 				...("editDisclosure" in answer
 					? { editDisclosure: disclosure }
 					: { uploadDisclosure: disclosure }),
@@ -120,5 +134,5 @@ export function fileReviewIssuer(
 		};
 	}
 
-	return { issue, signedFor, boundFor, verifyPending: pendingTokens.verify };
+	return { issue, issuePending, signedFor, boundFor, verifyPending: pendingTokens.verify };
 }

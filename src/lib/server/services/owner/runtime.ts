@@ -11,10 +11,13 @@ import { closeRequestlessOnStop } from "../../http/stop-connections";
 import { requireSupportedPlatform } from "../../platform";
 import { checkPoyoConnection } from "../../providers/poyo/connection";
 import { checkToapisConnection } from "../../providers/toapis/connection";
+import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
 import { createActivity } from "../activity/activity";
 import { recordCopyLine } from "../diagnostics/copy-events";
 import { startDiagnostics } from "../diagnostics/recorder";
+import { pinPost } from "../file-edit/dispatch";
 import { createDraftBatches, type DraftScope } from "../file-edit/draft-batches";
+import { localExtensionQualified } from "../file-edit/mp4-qualification";
 import { createFileQueue } from "../file-edit/queue";
 import { createUploadProgress } from "../file-edit/upload-progress";
 import { recordUploadLine } from "../file-edit/waiting-line";
@@ -172,13 +175,19 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			nonce,
 			stages,
 			store.credential,
-			{ batches, schedule: (job) => jobs.schedule(job), options: { progress: uploadProgress } },
+			{
+				batches,
+				schedule: (job) => jobs.schedule(job),
+				// Keep both upload and model endpoint pinning under the fixture transport.
+				options: { progress: uploadProgress, ...(localExtensionQualified && { pin: pinPost }) },
+			},
 			{
 				readCleaning: cleaning.read,
 				shutdown: shutdown.signal,
 				inventory,
 				prompts,
 				record,
+				...(localExtensionQualified && { testOnlyExtension: extensionEvidence }),
 			},
 		);
 		// Tracking hands each completed result to automatic Save after its read commits (D9).

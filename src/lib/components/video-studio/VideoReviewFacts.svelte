@@ -22,7 +22,7 @@ let {
 }: {
 	reviewed: VideoReview;
 	operationKey: VideoComposerRow["key"] | Operation["key"];
-	videoFiles: { localFlash: boolean; usesMp4: boolean; localVideo: boolean };
+	videoFiles: { extending: boolean; localFlash: boolean; usesMp4: boolean; localVideo: boolean };
 	editing: boolean;
 	guidance: boolean;
 	seedanceReferences: SeedanceReferenceKind | null;
@@ -30,17 +30,20 @@ let {
 	flashBlocked: boolean;
 } = $props();
 
-const { localFlash, usesMp4, localVideo } = $derived(videoFiles);
+const { extending, localFlash, usesMp4, localVideo } = $derived(videoFiles);
 const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}`;
 </script>
 
 {#if newUploads}
 	<p id="video-uploads">
 		{reviewed.provisional ? "Up to " : ""}{uploadsWord(newUploads)}, then 1 potentially billable
-		video {localFlash ? "edit" : "generation"}
+		video {extending ? "extension" : localFlash ? "edit" : "generation"}
 	</p>
 {:else}
-	<p>1 potentially billable {localFlash ? "video edit" : "submission"}</p>
+	<p>
+		1 potentially billable
+		{extending ? "video extension" : localFlash ? "video edit" : "submission"}
+	</p>
 {/if}
 {#if reviewed.frames.length}
 	<p>
@@ -87,10 +90,12 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 					: " · starting frame first"
 				: ""}
 		</p>
-		<p>{localFlash ? "Video edit" : "Video generation"}</p>
+		<p>{extending ? "Video extension" : localFlash ? "Video edit" : "Video generation"}</p>
 	{/if}
 	<p>{operationKey.route}</p>
-	<pre class={cx(style.json, style.wire)}>{JSON.stringify(reviewed.preview, null, 2)}</pre>
+	{#if reviewed.preview}
+		<pre class={cx(style.json, style.wire)}>{JSON.stringify(reviewed.preview, null, 2)}</pre>
+	{/if}
 </details>
 {#if reviewed.evidence}
 	<p class={style.note}>

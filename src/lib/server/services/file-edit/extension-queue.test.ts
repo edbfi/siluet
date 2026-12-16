@@ -6,8 +6,15 @@ import { join } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { m2Clip } from "../../../../../tests/fixtures/video/m2-mp4";
-import type { Mp4StageDescriptor } from "../../../shared/media-staging/descriptor";
+import { m2Clip, trimmedLowRateClip } from "../../../../../tests/fixtures/video/m2-mp4";
+import { qwenWebpProfileHeader } from "../../../shared/image-studio/local-webp";
+import {
+	extensionMp4ProfileHeader as extensionHeader,
+	flashMp4ProfileHeader,
+	type Mp4StageDescriptor,
+	miniMp4ProfileHeader,
+	stageGenerationHeader,
+} from "../../../shared/media-staging/descriptor";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { ExtensionModel } from "../../../shared/video-studio/seedance-extension";
@@ -22,8 +29,10 @@ import type { CheckFetch } from "../../providers/connection-check";
 import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
 import { createJobTracking } from "../jobs/tracking";
 import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
+import { stageFile } from "../media-staging/http";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
+import { createInventory } from "../providers/inventory";
 import { authenticExtensionClaim } from "../queue/contracts/seedance-extension";
 import { reviewSigner } from "../queue/review-signature";
 import { createDraftBatches } from "./draft-batches";
@@ -50,7 +59,7 @@ const options = {
 	watermark: true,
 	seed: 0,
 };
-function request(stage: Mp4StageDescriptor, model: ExtensionModel) {
+function extensionRequest(model: ExtensionModel) {
 	return {
 		operationKey: {
 			provider: "toapis",
@@ -58,12 +67,15 @@ function request(stage: Mp4StageDescriptor, model: ExtensionModel) {
 			route: "POST /v1/videos/generations",
 			operation: "video-extension",
 		},
-		draft: { ...options, frames: [{ kind: "file", stage }] },
 		count: 1,
 		retryLimit: 0,
 		acceptUnknown: false,
 		acceptTerms: false,
 	};
+}
+
+function request(stage: Mp4StageDescriptor, model: ExtensionModel) {
+	return { ...extensionRequest(model), draft: { ...options, frames: [{ kind: "file", stage }] } };
 }
 
 let db: RuntimeInstallation;
@@ -206,7 +218,7 @@ async function review(
 	model: ExtensionModel,
 ) {
 	const result = await api.review(scope, request(file, model));
-	if (!("token" in result) || !result.batch) throw Error(JSON.stringify(result));
+	if (!("batch" in result) || !result.batch) throw Error(JSON.stringify(result));
 	const { terms } = result.batch;
 	const accepted = {
 		...scope,
@@ -345,30 +357,336 @@ for (const model of models) {
 	});
 }
 
-test("the ordinary HTTP handler refuses extension, even with a valid offline Review", async () => {
-	const file = await stage(models[0]);
-	const api = await queue();
-	const { accepted, click } = await review(api, file, models[0]);
-	for (const action of ["review", "submit"] as const) {
-		const body =
-			action === "review"
-				? { ...request(file, models[0]), batch: scope.batch }
-				: { ...click, batch: accepted.batch };
-		const event = {
-			request: new Request("https://studio.test/", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(body),
-			}),
+async function stageHttp(headers: Record<string, string>, enabled = false, bytes = m2Clip()) {
+	const prepareLocalMp4 = await createStreamedMp4Preparation(
+		db,
+		scratch,
+		enabled ? { extension: "header" } : {},
+	);
+	const request = new Request(`https://studio.test/video/files/${draft}/video`, {
+		method: "POST",
+		headers: {
+			"content-length": String(bytes.length),
+			"content-type": "application/octet-stream",
+			[stageGenerationHeader]: "1",
+			...headers,
+		},
+		body: new Uint8Array(bytes),
+	});
+	const response = await stageFile(
+		{
+			request,
+			params: { draft },
 			locals: {
 				session: { username: scope.owner, digest: scope.session },
-				studio: { files: queues[0], videoQueue: { observe: async () => undefined } },
+				studio: { stages, prepareLocalMp4, access: { live: async () => scope.owner } },
 			},
-		} as unknown as RequestEvent;
-		expect((await fileAction(event, action, "video")).status).toBe(400);
-	}
+		} as unknown as RequestEvent,
+		"video",
+	);
+	return { response, request };
+}
+
+function actionHttp(action: "review" | "submit", body: unknown, enabled?: boolean) {
+	const event = {
+		request: new Request("https://studio.test/", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: typeof body === "string" ? body : JSON.stringify(body),
+		}),
+		locals: {
+			session: { username: scope.owner, digest: scope.session },
+			studio: { files: queues[0], videoQueue: { observe: async () => undefined } },
+		},
+	} as unknown as RequestEvent;
+	return fileAction(event, action, "video", enabled);
+}
+
+function pendingReview(model: ExtensionModel, duration: number | null = null) {
+	return {
+		...extensionRequest(model),
+		draft: { ...options, duration, frames: [{ kind: "pending", draft, generation: 1 }] },
+		batch: scope.batch,
+	};
+}
+
+test.each(models)(
+	"offline %s signs Review when ready and requires a fresh measured Review",
+	async (model) => {
+		await queue();
+		if (model === models[1]) await mediaCleaning(db).set(false, 0);
+		const body = pendingReview(model);
+		expect((await actionHttp("review", body)).status).toBe(400);
+		const response = await actionHttp("review", body, true);
+		expect(response.status).toBe(200);
+		const provisional = await response.json();
+		expect(provisional).toMatchObject({
+			provisional: true,
+			deadline: time + 15 * 60_000,
+			unresolved: ["video properties", "total length"],
+			batch: { terms: { revision: scope.batch.revision, requiresUploadConsent: true } },
+			files: [],
+			uploadEndpoint: upload,
+		});
+		expect(JSON.stringify(provisional)).not.toMatch(
+			/Counted source|Selected total|Minimum total|Continue the sunrise|duration|handle|digest|acceptance|acceptTerms|acceptUnknown|preview/,
+		);
+		const { token } = provisional;
+		const [prefix, payload, signature] = token.split(".");
+		const sign = await reviewSigner(db);
+		expect(prefix).toBe("pending1");
+		expect(signature).toBe(sign("pending-review-v1", scope.owner, scope.session, payload));
+		const proof = JSON.parse(Buffer.from(payload, "base64url").toString());
+		expect(proof).toMatchObject({
+			unresolved: provisional.unresolved,
+			deadline: provisional.deadline,
+			bindings: [`p${sign("pending", 0, draft, 1)}`],
+		});
+		for (const total of [4, 30]) {
+			const replaced = await actionHttp("review", pendingReview(model, total), true);
+			expect(replaced.status).toBe(200);
+			const next = await replaced.json();
+			expect(next.unresolved).toEqual(provisional.unresolved);
+			const replacement = JSON.parse(Buffer.from(next.token.split(".")[1], "base64url").toString());
+			expect(replacement.digests.request).not.toBe(proof.digests.request);
+		}
+		const file = await stage(model);
+		const measured = request(file, model);
+		for (const duration of [null, 4]) {
+			const input = { ...measured, draft: { ...measured.draft, duration }, batch: scope.batch };
+			expect((await actionHttp("review", input, true)).status).toBe(duration === null ? 400 : 409);
+		}
+		const final = await actionHttp("review", { ...measured, batch: scope.batch }, true);
+		expect(final.status).toBe(200);
+		const result = await final.json();
+		expect(result.preview.duration).toBe(5);
+		expect(result.requiresConsent).toBeTrue();
+		const click = {
+			...request(result.files[0].stage, model),
+			batch: { ...scope.batch, terms: result.batch.terms, acceptUploadCost: true },
+			acceptTerms: true,
+			acceptUnknown: true,
+			token: result.token,
+		};
+		for (const delta of [{ token }, { whenReady: token }, { draft: body.draft, token }])
+			expect((await actionHttp("submit", { ...click, ...delta }, true)).status).toBe(400);
+		await unsent();
+		const approved = await actionHttp("submit", click, true);
+		expect(approved.status).toBe(200);
+		expect(await approved.json()).toEqual({ jobId: (await scheduled.promise).id });
+		const renewed = await actionHttp("review", pendingReview(model, options.duration), true);
+		expect((await renewed.json()).unresolved).toContain("existing batch");
+		expect(calls).toEqual([upload, submit]);
+	},
+);
+
+test("pending extension refuses invalid drafts, stale access, withdrawn evidence and ended sessions", async () => {
+	await queue();
+	const body = pendingReview(models[0]);
+	const [slot] = body.draft.frames;
+	const review = (input: unknown = body) => actionHttp("review", input, true);
+	for (const delta of [
+		...[undefined, -1, 3, 5.5, 31, "5"].map((duration) => ({ duration })),
+		{ frames: [{ ...slot, generation: 0 }] },
+		{ frames: [{ ...slot, url: source }] },
+		{ frames: [slot, slot] },
+		{ prompt: "" },
+		{ resolution: "1080p" },
+		{ extra: 1 },
+	])
+		expect((await review({ ...body, draft: { ...body.draft, ...delta } })).status).toBe(400);
+	for (const delta of [
+		{ batch: undefined },
+		{ acceptTerms: true },
+		{ acceptUnknown: true },
+		{ ratioChosen: true },
+		{ token: "pending" },
+		{ whenReady: "pending" },
+	])
+		expect((await review({ ...body, ...delta })).status).toBe(400);
+	await list([models[1]]);
+	expect((await review()).status).toBe(409);
+	await list(models, 3, time - inventoryFreshMs);
+	expect((await review()).status).toBe(409);
+	await list(models, 4);
+	withdrawn = true;
+	expect((await review()).status).toBe(409);
+	withdrawn = false;
+	expect((await review()).status).toBe(200);
+	await revokeSession(db, scope.session);
+	expect((await review()).status).toBe(409);
 	await unsent();
 });
+
+test.each(models)(
+	"ordinary HTTP refuses %s staging and even a valid offline Review",
+	async (model) => {
+		const refused = await stageHttp({ "x-siluet-extension-mp4": model });
+		expect(refused.response.status).toBe(422);
+		expect(refused.request.bodyUsed).toBeFalse();
+		const file = await stage(model);
+		const api = await queue();
+		const { accepted, click } = await review(api, file, model);
+		expect(
+			(await actionHttp("review", { ...request(file, model), batch: scope.batch })).status,
+		).toBe(400);
+		expect((await actionHttp("submit", { ...click, batch: accepted.batch })).status).toBe(400);
+		await unsent();
+	},
+);
+
+test.each(models)(
+	"guarded %s Review waits for explicit video access before signing",
+	async (model) => {
+		const store = providerStore(db);
+		// The old key listed both editions. Connect records only an image snapshot for the new key.
+		expect(await store.save("toapis", "replacement", time, false, 1, false, models)).toBeTrue();
+		await queue();
+		const file = await stage(model);
+		const body = { ...request(file, model), batch: scope.batch };
+		const review = () => actionHttp("review", body, true);
+		const blocked = async (state: string, text: RegExp) => {
+			time++;
+			for (const request of [body, pendingReview(model)]) {
+				const response = await actionHttp("review", request, true);
+				expect(response.status).toBe(409);
+				expect(await response.json()).toEqual({
+					error: "access",
+					access: { state, queues: false, text: expect.stringMatching(text) },
+				});
+			}
+			await unsent();
+		};
+		await blocked("unchecked", /Check ToAPIs model access/);
+		const reads: string[] = [];
+		const inventory = createInventory(db, store, {
+			now,
+			read: async (url) => {
+				reads.push(url);
+				if (reads.length === 1) return new Response(null, { status: 403 });
+				const id = reads.length === 2 ? models.find((other) => other !== model) : model;
+				return Response.json({ success: true, object: "list", data: [{ id }] });
+			},
+		});
+		await inventory.check("video");
+		await blocked("failed", /key refused/);
+		await inventory.check("video");
+		await blocked("absent", new RegExp(`did not list ${model} for this key`));
+		await inventory.check("video");
+		const response = await review();
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			access: { state: "listed", queues: true },
+			token: expect.any(String),
+		});
+		expect(reads).toEqual(Array(3).fill(`${toapisOrigin}/v1/models?type=video`));
+		await unsent();
+		await store.remove("toapis");
+		await blocked("disconnected", /Connect a readable ToAPIs model key/);
+	},
+);
+
+test("extension HTTP rejects unknown and mixed profiles before receiving bytes", async () => {
+	const invalid: Record<string, string>[] = [
+		{ [extensionHeader]: "" },
+		{ [extensionHeader]: "1" },
+		{ [extensionHeader]: models.join(", ") },
+		{ [extensionHeader]: models[0], [flashMp4ProfileHeader]: "1" },
+		{ [extensionHeader]: models[1], [miniMp4ProfileHeader]: "1" },
+	];
+	for (const headers of invalid) {
+		const { response, request } = await stageHttp(headers, true);
+		expect(response.status).toBe(422);
+		expect(request.bodyUsed).toBeFalse();
+	}
+	const mixed = await stageHttp(
+		{ [extensionHeader]: models[0], [qwenWebpProfileHeader]: "1" },
+		true,
+	);
+	expect(mixed.response.status).toBe(400);
+	expect(mixed.request.bodyUsed).toBeFalse();
+	expect(scratch.used).toBe(0);
+});
+
+test.each(models)(
+	"offline HTTP keeps playback separate from the counted %s source",
+	async (model) => {
+		const { response } = await stageHttp({ [extensionHeader]: model }, true, trimmedLowRateClip());
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			mp4: {
+				duration: 2,
+				audio: "aac-lc",
+				extension: { model, counted: { numerator: "15", denominator: "1", longer: true } },
+			},
+		});
+	},
+);
+
+test("extension HTTP rejects fractions that round to a permitted integer", async () => {
+	await queue();
+	const model = "seedance-2-5";
+	const { response } = await stageHttp({ [extensionHeader]: model }, true);
+	const { stage } = await response.json();
+	const body = JSON.stringify({ ...request(stage, model), batch: scope.batch });
+	for (const [key, original, fraction] of [
+		["duration", "5", "5.0000000000000001"],
+		["seed", "0", "1e-500"],
+		["count", "1", "1.00000000000000001"],
+	] as const) {
+		const raw = body.replace(`"${key}":${original}`, `"${key}":${fraction}`);
+		expect(raw).not.toBe(body);
+		expect((await actionHttp("review", raw, true)).status).toBe(400);
+	}
+	expect(
+		(await actionHttp("review", body.replace('"duration":5', '"duration":50e-1'), true)).status,
+	).toBe(200);
+	await unsent();
+});
+
+test.each(models)(
+	"offline HTTP stages, reviews and queues only the numbered %s extension",
+	async (model) => {
+		await queue();
+		const { response } = await stageHttp({ [extensionHeader]: model }, true);
+		expect(response.status).toBe(200);
+		const { stage, mp4 } = await response.json();
+		expect(mp4).toEqual({
+			duration: 4,
+			width: 854,
+			height: 480,
+			codec: "avc1",
+			audio: "aac-lc",
+			extension: {
+				profile: "extension-mp4-avc1-optional-aac-lc-v1",
+				model,
+				counted: { numerator: "4", denominator: "1" },
+				displayRatio: { numerator: "427", denominator: "240" },
+			},
+		});
+		const input = request(stage, model);
+		expect((await actionHttp("review", input, true)).status).toBe(400);
+		const reviewBody = { ...input, batch: scope.batch };
+		const reviewed = await actionHttp("review", reviewBody, true);
+		expect(reviewed.status).toBe(200);
+		const { token, batch, files, preview } = await reviewed.json();
+		expect(preview).toMatchObject({ model, video_operation: "extend", duration: 5 });
+		await unsent();
+		const click = {
+			...request(files[0].stage, model),
+			batch: { ...scope.batch, terms: batch.terms, acceptUploadCost: true },
+			acceptTerms: true,
+			acceptUnknown: true,
+			token,
+		};
+		expect((await actionHttp("submit", { ...click, whenReady: "pending" }, true)).status).toBe(400);
+		const queued = await actionHttp("submit", click, true);
+		expect(queued.status).toBe(200);
+		expect(await queued.json()).toEqual({ jobId: (await scheduled.promise).id });
+		expect(calls).toEqual([upload, submit]);
+		expect(posts).toMatchObject([{ model, video_operation: "extend" }]);
+	},
+);
 
 test("no extension without test injection, numbered final Review and all three consents", async () => {
 	const file = await stage(models[0]);
@@ -464,7 +782,10 @@ test("Review cannot outlive its listing during batch issuance", async () => {
 		time++;
 		return issue(...args);
 	};
-	expect(await api.review(scope, request(file, models[0]))).toHaveProperty("error");
+	const expired = { error: "access", access: { state: "stale", queues: false } };
+	expect(await api.review(scope, request(file, models[0]))).toMatchObject(expired);
+	// The next Review starts with the expired listing.
+	expect(await api.review(scope, request(file, models[0]))).toMatchObject(expired);
 	await unsent();
 });
 

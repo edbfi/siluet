@@ -868,7 +868,7 @@ test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing 
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		await expect(
 			page.getByText(
-				/^Siluet uploads frames up to 10,000,000 bytes \(10 MB\) to Poyo\.ai's file service; the starting frame is [\d,]+ bytes \([\d.]+ MB\)\. Export a smaller image or use a public link\. H3 Max's page accepts frames up to 30 MB \(read 2026-11-30\)\.$/,
+				/^\s*Siluet uploads frames up to 10,000,000 bytes \(10 MB\) to Poyo\.ai's file service; the starting frame is [\d,]+ bytes \([\d.]+ MB\)\. Export a smaller image or use a public link\. H3 Max's page accepts frames up to 30 MB \(read 2026-11-30\)\.$/,
 			),
 		).toBeVisible();
 		// A closed-absent row asks for its acknowledgement beside the video price and Save checkbox.
