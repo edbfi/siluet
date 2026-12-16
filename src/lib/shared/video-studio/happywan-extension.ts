@@ -46,3 +46,31 @@ export type HappyWanExtension = {
 	url: string;
 	audio: boolean;
 };
+
+export const happyWanExtensionPrompt = {
+	...limit,
+	directions: ["before", "after"],
+	directionVerified: false,
+	originalIncludedVerified: false,
+	chargePossibleOnFailureOrDifferentClip: true,
+} as const;
+
+// Both providers document the same per-clip and aggregate constraints.
+// This first one-way trial sends one URL without reading the remote file.
+export const happyWanExtensionSource = {
+	count: 1,
+	documentedMax: 10,
+	url: "public HTTP(S)",
+	checkedBy: "provider",
+	directDownload: true,
+	sourceReads: 0,
+	seconds: [2, 45],
+	totalSecondsMax: 45,
+	maxMegabytes: 200,
+	videoCodecs: ["H.264", "H.265"],
+	audioCodecs: { mp4: ["AAC", "MP3"], mov: ["AAC", "MP3", "PCM"] },
+	fps: [24, 60],
+	vfr: true,
+	edgePixels: [240, 4096],
+	maxAspectRatio: "8:1",
+} as const;
