@@ -6,6 +6,7 @@ import {
 	isStageGeneration,
 	type MediaDescriptor,
 	type Mp4Facts,
+	type Mp4StageDescriptor,
 	type PreparedStageMedia,
 	type StagedMediaDescriptor,
 	type StageProfile,
@@ -24,6 +25,7 @@ import {
 	type StageChunks,
 	StageError,
 	stageChunkBytes,
+	stagePathMatches,
 	stageReaders,
 } from "./stage-readers";
 
@@ -131,7 +133,7 @@ export type StageOptions = {
 	removeFile?: (path: string) => Promise<void>;
 	/** Test seam for the exclusive private write of a new stage file. */
 	writeFile?: (path: string, bytes: Uint8Array) => Promise<void>;
-	/** Test seam awaited between chunks of a dispatch read. */
+	/** Test seam awaited before each chunk of a digest read. */
 	pace?: () => Promise<void>;
 };
 
@@ -258,6 +260,33 @@ export function createStages(
 			await stream.close();
 		}
 	}
+	function renew(stage: Stage, deadline: number) {
+		clearTimeout(stage.expiry);
+		stage.descriptor.deadline = deadline;
+		stage.expiry = timer(stage.descriptor.handle);
+	}
+	async function verifyAndRenew(stage: Stage, current: () => Promise<boolean>) {
+		if (!live(stage)) return null;
+		try {
+			// Hash in chunks outside the writer queue so retirement can interrupt the read.
+			await read(stage);
+		} catch (error) {
+			if (error instanceof ChangedStage || !live(stage)) return null;
+			throw error;
+		}
+		// Privacy may have committed a change while retirement waits for prompt deletion.
+		// Keep the database read outside the writer queue and renew without another await.
+		if (!(await current())) return null;
+		const descriptor = stage.descriptor;
+		if (!live(stage) || descriptor.mime !== "video/mp4") return null;
+		const deadline = now() + stageIdleMs;
+		if (!stagePathMatches(stage.path, stage.identity)) {
+			await serialize(() => remove(stage));
+			return null;
+		}
+		renew(stage, deadline);
+		return { ...descriptor };
+	}
 	type Reviewed<D> = { descriptor: D } & StageMode;
 	const modeOf = (stage: Stage): StageMode => ({
 		revision: stage.revision,
@@ -285,6 +314,8 @@ export function createStages(
 			const found = expected.map((d) => {
 				const stage = stages.get(d.handle);
 				return stage &&
+					// Extension leases require a fresh digest and cleaning check.
+					!stage.mp4?.extension &&
 					same(stage.scope, scoped(scope, d)) &&
 					live(stage) &&
 					matches(stage.descriptor, d) &&
@@ -297,9 +328,7 @@ export function createStages(
 			const deadline = now() + stageIdleMs;
 			return {
 				reviewed: (found as Stage[]).map((stage) => {
-					clearTimeout(stage.expiry);
-					stage.descriptor.deadline = deadline;
-					stage.expiry = timer(stage.descriptor.handle);
+					renew(stage, deadline);
 					return { descriptor: { ...stage.descriptor } as D, ...modeOf(stage) };
 				}),
 			};
@@ -726,6 +755,22 @@ export function createStages(
 		put,
 		review,
 		reviewAll,
+		/** Inspect the facts without renewing. Verification stays bound to this exact stage. */
+		inspectExtension(scope: StageScope, expected: Mp4StageDescriptor) {
+			const stage = stages.get(expected.handle);
+			if (
+				!stage?.mp4?.extension ||
+				!same(stage.scope, scope) ||
+				!live(stage) ||
+				!matches(stage.descriptor, expected)
+			)
+				return null;
+			return {
+				revision: stage.revision,
+				mp4: structuredClone(stage.mp4),
+				verifyAndRenew: (current: () => Promise<boolean>) => verifyAndRenew(stage, current),
+			};
+		},
 		retireAll,
 		async openPreview(scope: StageScope, handle: string) {
 			const stage = await findImage(scope, handle);

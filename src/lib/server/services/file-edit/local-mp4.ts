@@ -98,6 +98,7 @@ export function measuredClip(
 	const { width, height, duration, codec } = facts;
 	return (
 		codec === "avc1" &&
+		facts.extension === undefined &&
 		(facts.flash === true) === (profile === "flash") &&
 		(facts.audio === undefined || (audio && facts.audio === "aac-lc")) &&
 		Number.isInteger(width) &&

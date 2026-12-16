@@ -1,3 +1,4 @@
+import type { ExtensionModel } from "../video-studio/seedance-extension";
 import { maxMp4SentBytes, maxWavAttachedBytes } from "./limits";
 
 /**
@@ -28,8 +29,16 @@ export const isStageGeneration = (value: unknown): value is number =>
 export type StagedMediaDescriptor = MediaDescriptor<StageProfile>;
 export type WavStageDescriptor = MediaDescriptor<WavStageProfile>;
 export type Mp4StageDescriptor = MediaDescriptor<Mp4StageProfile>;
+export const extensionMp4Profile = "extension-mp4-avc1-optional-aac-lc-v1";
 export type Mp4Facts = {
-	/** Flash alone verifies the 4–15 s presentation even without an edit list. */
+	/** Offline M8a. These facts come only from the prepared extension source. */
+	extension?: {
+		profile: typeof extensionMp4Profile;
+		model: ExtensionModel;
+		counted: { numerator: string; denominator: string; longer?: true };
+		displayRatio: { numerator: string; denominator: string };
+	};
+	/** Flash edits verify the 4–15 s presentation even without an edit list. */
 	flash?: true;
 	/** Presented duration in seconds. */
 	duration: number;

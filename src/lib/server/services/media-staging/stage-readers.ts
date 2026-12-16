@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { constants } from "node:fs";
+import { constants, lstatSync } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 export class StageError extends Error {}
 export class ChangedStage extends StageError {
@@ -10,6 +10,35 @@ export class ChangedStage extends StageError {
 }
 const openStage = (path: string) =>
 	open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+
+function sameStageFile(current: BigIntStats, identity: BigIntStats) {
+	return (
+		current.isFile() &&
+		current.dev === identity.dev &&
+		current.ino === identity.ino &&
+		current.ctimeNs === identity.ctimeNs &&
+		current.mtimeNs === identity.mtimeNs &&
+		current.size === identity.size
+	);
+}
+
+function pathChanged(error: unknown) {
+	return (
+		error instanceof Error &&
+		"code" in error &&
+		["ENOENT", "ELOOP", "ENOTDIR"].includes(String(error.code))
+	);
+}
+
+/** Check the path itself without following a replacement symlink or yielding before renewal. */
+export function stagePathMatches(path: string, identity: BigIntStats) {
+	try {
+		return sameStageFile(lstatSync(path, { bigint: true }), identity);
+	} catch (error) {
+		if (pathChanged(error)) return false;
+		throw error;
+	}
+}
 
 // A lease pins the opened inode. Revocation waits for opens already in flight, and
 // each reader closes its file only after its own reads and checks settle, before
@@ -30,12 +59,7 @@ export function stageReaders(
 		try {
 			file = await openFile(path);
 		} catch (error) {
-			if (
-				error instanceof Error &&
-				"code" in error &&
-				["ENOENT", "ELOOP"].includes(String(error.code))
-			)
-				throw new ChangedStage();
+			if (pathChanged(error)) throw new ChangedStage();
 			throw error;
 		}
 		// Reads and stats in flight on this file. Closing waits for them.
@@ -60,15 +84,7 @@ export function stageReaders(
 		handles.add(close);
 		async function verify() {
 			const current = await track(file.stat({ bigint: true }));
-			if (
-				!current.isFile() ||
-				current.dev !== identity.dev ||
-				current.ino !== identity.ino ||
-				current.ctimeNs !== identity.ctimeNs ||
-				current.mtimeNs !== identity.mtimeNs ||
-				current.size !== identity.size
-			)
-				throw new ChangedStage();
+			if (!sameStageFile(current, identity)) throw new ChangedStage();
 		}
 		try {
 			await verify();

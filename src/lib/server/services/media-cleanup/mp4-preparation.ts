@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
+	extensionMp4Profile,
 	flashMp4ProfileHeader,
 	type Mp4StageProfile,
 	miniMp4ProfileHeader,
 } from "../../../shared/media-staging/descriptor";
 import { maxMp4AttachedBytes, maxMp4SentBytes } from "../../../shared/media-staging/limits";
+import type { ExtensionModel } from "../../../shared/video-studio/seedance-extension";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import {
 	localFlashMp4Qualified,
@@ -72,10 +74,11 @@ async function mp4Stage(
 	cleaning: CleaningSetting,
 	check: () => void,
 	audio: boolean,
-	profile?: "mini" | "flash",
+	profile?: "mini" | "flash" | ExtensionModel,
 ) {
 	const mini = profile === "mini" || undefined;
 	const flash = profile === "flash" || undefined;
+	const extension = profile === "mini" || profile === "flash" ? undefined : profile;
 	const { identity } = source;
 	if (identity.size !== BigInt(source.size)) throw new ChangedStage();
 	const checkIdentity = async () => {
@@ -98,15 +101,16 @@ async function mp4Stage(
 		async write(file) {
 			const cleaned = cleaning.enabled ? { file, digest: createHash("sha256") } : undefined;
 			try {
-				const { duration, miniDuration, width, height, bytes, tracks } = await prepareMp4(
-					source.path,
-					{
-						audio: audio || undefined,
-						flash,
-						mini,
-						stage: { source: identity, check, cleaned },
-					},
-				);
+				const prepared = await prepareMp4(source.path, {
+					audio: audio || undefined,
+					flash,
+					mini,
+					extension,
+					stage: { source: identity, check, cleaned },
+				});
+				const { duration, miniDuration, width, height, bytes, tracks } = prepared;
+				const measured = prepared.extension;
+				if (extension !== measured?.model) throw new ChangedStage();
 				await verifyReceipt(source, cleaned ? undefined : file, check);
 				await checkIdentity();
 				media.size = bytes;
@@ -115,6 +119,7 @@ async function mp4Stage(
 				media.mp4 = {
 					duration,
 					...(miniDuration && { miniDuration }),
+					...(measured && { extension: { profile: extensionMp4Profile, ...measured } }),
 					...(flash && { flash }),
 					width,
 					height,
@@ -138,7 +143,7 @@ async function mp4Stage(
 					]);
 				throw new PreparationError("declined", [
 					"The clip is outside the supported MP4 profile.",
-					`Choose a ${mini ? mp4MiniMinimumSeconds : mp4InputMinimumSeconds}–15 second H.264 MP4 ${audio ? "with optional AAC-LC audio" : "without audio"}, 24–60 fps and up to 50 MB after preparation. Use 300–6,000 px per edge, 407,696–8,847,360 pixels in total and a width-to-height ratio of 0.4–2.5.`,
+					`Choose a ${mini || extension ? mp4MiniMinimumSeconds : mp4InputMinimumSeconds}–15 second H.264 MP4 ${audio || extension ? "with optional AAC-LC audio" : "without audio"}, 24–60 fps and up to 50 MB after preparation. Use 300–6,000 px per edge, 407,696–8,847,360 pixels in total and a width-to-height ratio of 0.4–2.5.`,
 				]);
 			}
 		},
@@ -153,12 +158,18 @@ export function createStreamedMp4Preparation(
 		audio = localMp4Qualified && localMp4AudioQualified,
 		flash = localMp4Qualified && localFlashMp4Qualified,
 		mini = localMp4Qualified && localMp4AudioQualified && localMiniMp4Qualified,
+		extension,
 		...options
-	}: StreamedPreparationOptions & { audio?: boolean; mini?: boolean; flash?: boolean } = {},
+	}: StreamedPreparationOptions & {
+		audio?: boolean;
+		mini?: boolean;
+		flash?: boolean;
+		extension?: ExtensionModel;
+	} = {},
 ) {
 	return createStreamedPreparation<
 		StreamedStageMedia<Mp4StageProfile>,
-		"mini" | "flash" | undefined
+		"mini" | "flash" | ExtensionModel | undefined
 	>(
 		installation,
 		scratch,
@@ -168,9 +179,19 @@ export function createStreamedMp4Preparation(
 			select(headers) {
 				const requested = headers.get(miniMp4ProfileHeader);
 				const edit = headers.get(flashMp4ProfileHeader);
-				if (requested === null && edit === null) return undefined;
-				if (edit === null && requested === "1" && audio && mini) return "mini";
-				if (requested === null && edit === "1" && flash) return "flash";
+				// Only an offline caller can select M8a. No request header enables it.
+				if (extension !== undefined) {
+					if (
+						requested === null &&
+						edit === null &&
+						(extension === "seedance-2-5" || extension === "seedance-2-5-flash")
+					)
+						return extension;
+				} else {
+					if (requested === null && edit === null) return undefined;
+					if (edit === null && requested === "1" && audio && mini) return "mini";
+					if (requested === null && edit === "1" && flash) return "flash";
+				}
 				throw new PreparationError("declined", [
 					"MP4 preparation profile unavailable.",
 					"Select the file again to retry.",
