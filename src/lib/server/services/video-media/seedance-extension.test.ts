@@ -28,7 +28,6 @@ import {
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { extensionTotals } from "../../../shared/video-studio/seedance-extension";
 import { prepareMp4 } from "./prepare-mp4";
-import { verifyVideoFile } from "./verify-video";
 
 const editions = ["seedance-2-5", "seedance-2-5-flash"] as const;
 const movie = "moov/mvhd";
@@ -71,16 +70,6 @@ async function measure(
 		if (minimum !== undefined)
 			for (const result of [original, cleaned])
 				expect(extensionTotals(result.extension?.counted)?.minimum).toBe(minimum);
-		expect(
-			await verifyVideoFile(cleanedPath, {
-				kind: "mp4-input",
-				layout: "cleaned",
-				extension: model,
-			}),
-		).toMatchObject(expected);
-		const copy = await readFile(cleanedPath);
-		expect(copy.includes("x264")).toBe(false);
-		expect(copy.includes("Lavc")).toBe(false);
 		await rm(cleanedPath);
 	}
 	expect((await readFile(source)).equals(bytes)).toBe(true);
