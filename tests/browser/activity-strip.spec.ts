@@ -14,7 +14,7 @@ import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
 const uploading = {
-	job: "upload-job",
+	job: "019b1f4e-8c00-7ae4-8dc6-7dc63a249de1",
 	provider: "poyo",
 	kind: "image",
 	name: "Seedream 5.5",
@@ -58,15 +58,19 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 		await expect(range).toHaveAttribute("style", /width:\s*60%/);
 		const light = await strip.evaluate((element) => getComputedStyle(element).backgroundColor);
 		expect(light).toBe("rgb(255, 255, 255)");
-		await expect(strip.getByRole("link", { name: /Seedream/ })).toHaveAttribute(
+		await expect(strip.getByRole("link", { name: /Seedream.*3a249de1/ })).toHaveAttribute(
 			"href",
-			"/jobs/upload-job",
+			`/jobs/${uploading.job}`,
 		);
 		await expect(strip.getByRole("link", { name: "and 2 more" })).toHaveAttribute("href", "/jobs");
-		await expect(live).toHaveText(/Uploading · file 1/);
+		await expect(live).toHaveText(/job 3a249de1\. Uploading · file 1/);
+		await page.setViewportSize({ width: 320, height: 800 });
+		const disclosure = strip.getByRole("button", { name: /Activity/ });
+		await expect(disclosure).toContainText("3a249de1 · Seedream 5.5");
+		await page.setViewportSize({ width: 1440, height: 900 });
 		const ended = { job: "quick", name: "Wan 2.7", phase: "saved", time: Date.now() } as const;
 		const failed = {
-			job: "failed",
+			job: "019b1f4e-97b8-7123-8dc6-7dc6ca6b7542",
 			name: "Wan 2.6",
 			phase: "failed",
 			time: ended.time + 1,
@@ -93,13 +97,13 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 		await expect(live).toHaveText(
 			/Confirming upload · file 1.*Wan 2.7 job quick\. Saved to Gallery\./,
 		);
-		await expect(live).toHaveText(/Wan 2.6 job failed\. Failed\./);
-		const failure = strip.getByRole("link", { name: /Failed.*Wan 2.6/ });
+		await expect(live).toHaveText(/Wan 2.6 job ca6b7542\. Failed\./);
+		const failure = strip.getByRole("link", { name: /Failed.*Wan 2.6.*ca6b7542/ });
 		await expect(failure).toBeVisible();
 		await expect(
 			strip.getByText("1 active · 1 failed", { exact: true }).filter({ visible: true }),
 		).toBeVisible();
-		await expect(failure).toHaveAttribute("href", "/jobs/failed");
+		await expect(failure).toHaveAttribute("href", `/jobs/${failed.job}`);
 		await expect(live).not.toContainText("%");
 		const spoken = await live.locator("span").elementHandle();
 		const priorPolls = polls;
@@ -107,9 +111,8 @@ test("Activity stays in the shell and shows Ark progress, terminal announcements
 		expect(await spoken?.evaluate((element) => element.isConnected)).toBe(true);
 
 		await page.setViewportSize({ width: 320, height: 800 });
-		const disclosure = strip.getByRole("button", { name: /Activity/ });
 		await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-		await expect(disclosure).toContainText("Failed · Wan 2.6");
+		await expect(disclosure).toContainText("ca6b7542 · Failed · Wan 2.6");
 		await expect(failure).toBeHidden();
 		activity = { ...activity, recent: [uncertain, failed, ended] };
 		await expect(disclosure).toContainText("1 failed · 1 uncertain");

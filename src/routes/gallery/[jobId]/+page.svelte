@@ -22,6 +22,7 @@ import { layerFileName, mediaFileName } from "#lib/shared/gallery/file-name.ts";
 import { memberReasonText, setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
 import { galleryImageLimits } from "#lib/shared/gallery/limits.ts";
 import { layerCountText } from "#lib/shared/gallery/positioned-layers.ts";
+import { shortJobId } from "#lib/shared/jobs/short-id.ts";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -71,7 +72,7 @@ function unavailable(permanent = true) {
 				? words.title
 				: video
 					? "Video"
-					: "Image"} {data.image.jobId.slice(0, 8)}
+					: "Image"} {shortJobId(data.image.jobId)}
 	</h1>
 	{#if data.image.layerCount !== undefined}
 		<p class={meta}>{layerCountText(data.image.layerCount)}</p>
@@ -171,7 +172,7 @@ function unavailable(permanent = true) {
 					details.size > galleryImageLimits.bytes}
 				alt={selected
 					? `Saved ${selected.label.toLowerCase()}`
-					: `Saved image from job ${data.image.jobId.slice(0, 8)}`}
+					: `Saved image from job ${shortJobId(data.image.jobId)}`}
 				{unavailable}
 			/>
 		{/key}

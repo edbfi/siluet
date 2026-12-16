@@ -1,3 +1,4 @@
+import { shortJobId } from "../jobs/short-id";
 import {
 	type Activity,
 	type ActivityItem,
@@ -96,7 +97,7 @@ export function activityBytes(item: ActivityItem) {
 	return `About ${mb(sent)} of ${mb(total)} MB sent`;
 }
 
-export const jobLabel = (name: string, job: string) => `${name} job ${job.slice(0, 8)}`;
+export const jobLabel = (name: string, job: string) => `${name} job ${shortJobId(job)}`;
 const dispatchLabel = (name: string, id: string) => `${name} dispatch ${id.slice(0, 8)}`;
 export const attemptLabel = (position: number, attempt: number) =>
 	`request ${position}, attempt ${attempt}`;

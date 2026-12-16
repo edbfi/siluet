@@ -11,6 +11,7 @@ import {
 	phaseLabel,
 } from "#lib/shared/activity/presentation.ts";
 import { queueIntent } from "#lib/shared/activity/queue-intent.ts";
+import { jobSuffix } from "#lib/shared/jobs/short-id.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { cx } from "#styled-system/css";
 import ActivityProgress from "./ActivityProgress.svelte";
@@ -53,6 +54,15 @@ const identity = (item: ActivityItem) =>
 const title = (item: ActivityItem) =>
 	"dispatch" in item ? `${item.name} dispatch` : "batch" in item ? `${item.name} batch` : item.name;
 
+const standaloneSuffix = (item: ActivityItem | RecentActivity) =>
+	"dispatch" in item || "batch" in item ? undefined : jobSuffix(item.job);
+
+// Keep the short ID visible when the collapsed line clips a long name or status.
+function lead(item: ActivityItem | RecentActivity, text: string) {
+	const suffix = standaloneSuffix(item);
+	return suffix ? `${suffix} · ${text}` : text;
+}
+
 // Seedream dispatches and attempts redirect to their page in Jobs history.
 function jobLink(id: string, href?: string) {
 	const encoded = encodeURIComponent(id);
@@ -94,8 +104,8 @@ onMount(() => {
 				{$queueIntent
 					? $queueIntent.status
 					: attention
-						? `${phaseLabel[attention.phase]} · ${attention.name}`
-						: first && `${title(first)} · ${activityStatus(first)}`}
+						? lead(attention, `${phaseLabel[attention.phase]} · ${attention.name}`)
+						: first && lead(first, `${title(first)} · ${activityStatus(first)}`)}
 			</span>
 		{/if}
 	</button>
@@ -139,6 +149,8 @@ onMount(() => {
 								>
 							{:else if ending.phase !== "stopped" && ending.dispatch !== undefined}
 								<span class={strip.muted}>{attemptLabel(ending.position, ending.attempt)}</span>
+							{:else if ending.phase !== "stopped" && jobSuffix(ending.job)}
+								<span class={strip.muted}>{jobSuffix(ending.job)}</span>
 							{/if}
 						</a>
 					</li>
@@ -146,6 +158,7 @@ onMount(() => {
 				{#each activity?.items as item (identity(item))}
 					{@const link = jobLink(identity(item), "batch" in item ? item.href : undefined)}
 					{@const figure = activityFigure(item)}
+					{@const suffix = standaloneSuffix(item)}
 					<li>
 						<a
 							class={strip.item}
@@ -172,8 +185,14 @@ onMount(() => {
 									{/if}
 								{/each}
 							</div>
-							<span class={strip.status}>{activityStatus(item)}</span>
-							<span class={shell.screenReaderText}>{identity(item).slice(0, 8)}</span>
+							<span class={strip.status}
+								>{activityStatus(item)}{#if suffix}
+									· {suffix}
+								{/if}</span
+							>
+							{#if !suffix}
+								<span class={shell.screenReaderText}>{identity(item).slice(0, 8)}</span>
+							{/if}
 						</a>
 					</li>
 				{/each}

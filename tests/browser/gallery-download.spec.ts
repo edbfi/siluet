@@ -1,10 +1,17 @@
 import { readdir, readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
+import { providerStore } from "../../src/lib/server/db/provider-store";
+import { openRuntimeInstallation } from "../../src/lib/server/db/runtime-installation";
+import { saveIntentStore } from "../../src/lib/server/db/save-intent";
+import { galleryStorage } from "../../src/lib/server/services/gallery/storage";
+import { verifyImage } from "../../src/lib/server/services/gallery/verify-image";
 import { jobResponses } from "../fixtures/job-responses";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { editedPng } from "../fixtures/reference-edit";
 import { referencePng } from "../fixtures/reference-image";
 import { startStudio } from "./built-studio";
 import { queueLegacySeedream } from "./legacy-seedream";
@@ -313,5 +320,99 @@ test("Gallery tiles and the viewer download the original image, and Jobs downloa
 		await server?.stop();
 		fixtures.stop();
 		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+// The UUIDv7 timestamps are three seconds apart. These are completed fixture jobs only.
+const adjacent = [
+	{ id: "019b1f4e-8c00-7ae4-8dc6-7dc63a249de1", bytes: referencePng },
+	{ id: "019b1f4e-97b8-79d7-b5b9-7abfca6b7542", bytes: editedPng },
+];
+
+async function saveAdjacentImages(directory: string) {
+	const db = await openRuntimeInstallation(directory);
+	try {
+		const providers = providerStore(db);
+		await providers.save("poyo", providerFixtureKeys.poyo, Date.now(), true, 0);
+		for (const { id, bytes } of adjacent) {
+			const created = Number.parseInt(id.slice(0, 13).replace("-", ""), 16);
+			await db.use((tx) =>
+				tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,save_due)
+					VALUES(${id},${id},'poyo',1,'{"status":"unknown","reason":"missing-feed"}','completed','seedream-5.5',${created},${created})`),
+			);
+			const token = crypto.randomUUID();
+			expect(await saveIntentStore(db).claim(id, token, Date.now())).toBeTruthy();
+			expect(await galleryStorage(db).publish(id, token, bytes, await verifyImage(bytes))).toBe(
+				"saved",
+			);
+		}
+		await providers.remove("poyo");
+	} finally {
+		await db.close();
+	}
+}
+
+test("Jobs and Gallery distinguish adjacent jobs with the same timestamp prefix", async ({
+	page,
+}) => {
+	const directory = await createOwnerDirectory();
+	let studio: Studio | undefined;
+	try {
+		await saveAdjacentImages(directory);
+		studio = await startStudio(directory);
+		await claimOwner(page, studio, crypto.randomUUID());
+		const { origin } = studio.origin;
+		await page.goto(`${origin}/jobs`);
+		for (const { id } of adjacent) {
+			await expect(page.getByRole("article", { name: new RegExp(id.slice(-8)) })).toHaveAttribute(
+				"id",
+				`job-${id}`,
+			);
+			const result = page.getByRole("link", { name: `View saved result ${id.slice(-8)}` });
+			await expect(result).toHaveAttribute("href", `/gallery/${id}`);
+		}
+
+		await page.goto(`${origin}/gallery`);
+		for (const { id, bytes } of adjacent) {
+			const short = id.slice(-8);
+			const path = `/gallery/${id}`;
+			const link = page.getByRole("link", { name: `Download image ${short}`, exact: true });
+			await expect(link).toHaveAttribute("href", `${path}/media?download=1`);
+			expect(await download(page, link)).toEqual({ name: `siluet-image-${short}.png`, bytes });
+			await page.getByRole("link", { name: new RegExp(`Image ${short}`) }).click();
+			await expect(page).toHaveURL(origin + path);
+			await expect(page.getByRole("heading", { name: `Image ${short}` })).toBeVisible();
+			await expect(page.getByRole("img", { name: `Saved image from job ${short}` })).toBeVisible();
+
+			const exporting = page.waitForResponse(`${origin}${path}/export`);
+			await page.getByRole("button", { name: "Export on this machine" }).click();
+			const { path: copy } = await (await exporting).json();
+			expect(basename(copy)).toMatch(new RegExp(`^siluet-image-${short}-.*\\.png$`));
+			await expect(page.getByText(`Exported to ${copy}`, { exact: true })).toBeVisible();
+			expect(await readFile(copy)).toEqual(bytes);
+			await page.getByRole("link", { name: "Back to Gallery" }).click();
+		}
+
+		const [removed, kept] = adjacent;
+		await page.goto(`${origin}/jobs`);
+		await page.getByRole("link", { name: `View saved result ${removed.id.slice(-8)}` }).click();
+		await page.getByRole("link", { name: "Remove from Gallery" }).click();
+		await expect(page).toHaveURL(`${origin}/gallery/${removed.id}/remove`);
+		await expect(page.getByText(`Image ${removed.id.slice(-8)}`, { exact: true })).toBeVisible();
+		await page.getByRole("button", { name: "Remove from Gallery" }).click();
+		await expect(page).toHaveURL(`${origin}/gallery`);
+		await expect(page.getByRole("list", { name: "Saved media" }).getByRole("listitem")).toHaveCount(
+			1,
+		);
+		const remaining = page.getByRole("link", { name: `Download image ${kept.id.slice(-8)}` });
+		expect((await download(page, remaining)).bytes).toEqual(kept.bytes);
+		await page.goto(`${origin}/jobs`);
+		await expect(page.locator(`#job-${removed.id} [data-library]`)).toHaveText(
+			"Removed from Gallery",
+		);
+		await expect(page.locator(`#job-${kept.id} [data-library]`)).toHaveText("Saved");
+	} finally {
+		await studio?.stop();
+		await rm(directory, { recursive: true, force: true });
 	}
 });

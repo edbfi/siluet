@@ -2,6 +2,7 @@
 import { actions, link, page } from "#lib/components/gallery/gallery-styles.ts";
 import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte";
 import { removalWords, setWords } from "#lib/shared/gallery/image-set.ts";
+import { shortJobId } from "#lib/shared/jobs/short-id.ts";
 import { css } from "#styled-system/css";
 import { enhance } from "$app/forms";
 import type { PageProps } from "./$types";
@@ -24,7 +25,7 @@ const members = $derived(removalWords(saved, data.image.series));
 <section class={page} aria-labelledby="confirm-title">
 	<h1 id="confirm-title">Remove from Gallery?</h1>
 	<div>
-		<strong>{kind} {data.image.jobId.slice(0, 8)}</strong>
+		<strong>{kind} {shortJobId(data.image.jobId)}</strong>
 		<SavedImageDetails {...data.image} />
 	</div>
 	<p>

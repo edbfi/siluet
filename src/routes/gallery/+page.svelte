@@ -16,6 +16,7 @@ import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { mediaFileName } from "#lib/shared/gallery/file-name.ts";
 import { setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
 import { layerCountText } from "#lib/shared/gallery/positioned-layers.ts";
+import { shortJobId } from "#lib/shared/jobs/short-id.ts";
 import { css } from "#styled-system/css";
 import type { PageProps } from "./$types";
 
@@ -68,7 +69,7 @@ const cell = css({ gridArea: "1 / 1" });
 										: image.mime === "video/mp4"
 											? "Video"
 											: "Image"}
-								{image.jobId.slice(0, 8)}</strong
+								{shortJobId(image.jobId)}</strong
 							>
 							{#if image.layerCount !== undefined}
 								<span class={badge}>{layerCountText(image.layerCount)}</span>
@@ -86,7 +87,7 @@ const cell = css({ gridArea: "1 / 1" });
 							{kind}
 							size={kind === "image" ? image.size : undefined}
 							name={mediaFileName(image.jobId, image.mime)}
-							label={`Download ${image.codec ? "original" : kind} ${image.jobId.slice(0, 8)}`}
+							label={`Download ${image.codec ? "original" : kind} ${shortJobId(image.jobId)}`}
 						/>
 					{/if}
 				</li>
