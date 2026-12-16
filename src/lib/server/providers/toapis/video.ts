@@ -12,7 +12,12 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
-import { conflictingOutput, conflictingResult, recordResultLinks } from "../result-links";
+import {
+	conflictingOutput,
+	conflictingResult,
+	recordResultLinks,
+	resultLinkUrl,
+} from "../result-links";
 import { expiry, type ToapisJobCredential } from "./image";
 import { queryLimit, submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisOutput } from "./result-links";
@@ -36,6 +41,7 @@ type Observation = TaskObservation & {
 	taskId?: string;
 	progress?: number | null;
 	fallback?: string | null;
+	usage?: { inputSeconds?: number; outputSeconds?: number };
 };
 /** The `object` values a submit acknowledgement may carry; every status read is `generation.task`. */
 export type SubmitObject = "generation.task" | "video";
@@ -59,6 +65,24 @@ function task(
 		? { ...value, id: value.id }
 		: null;
 }
+const happyWan = (model: string) => model === "happywan" || model === "happywan-prime";
+
+// tasks/video-status.md 451–452. Omitted usage is not evidence of settlement.
+function happyWanUsage(value: unknown) {
+	if (!isRecord(value)) return {};
+	const input = value.input_seconds,
+		output = value.output_seconds;
+	const seconds = (n: unknown): n is number =>
+		typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+	if (!seconds(input) && !seconds(output)) return {};
+	return {
+		usage: {
+			...(seconds(input) && { inputSeconds: input }),
+			...(seconds(output) && { outputSeconds: output }),
+		},
+	};
+}
+
 // A conflicting extension task must stop tracking before billing or Save,
 // including when its file is malformed or the task reports a failure.
 function extensionIdentity(
@@ -71,7 +95,9 @@ function extensionIdentity(
 		((!("task_id" in entry) || entry.task_id === task.id) &&
 			(!("model" in entry) || entry.model === model) &&
 			(!("model_id" in entry) || entry.model_id === model) &&
-			(!("client_business_id" in entry) || entry.client_business_id === business));
+			(happyWan(model) ||
+				!("client_business_id" in entry) ||
+				entry.client_business_id === business));
 	const result = task.result;
 	return (
 		consistent(task) &&
@@ -181,9 +207,12 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			statuses?: readonly string[],
 		): Promise<Submission> {
 			const payload = business === null ? body : { ...body, client_business_id: business };
+			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
+			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
 			const extension =
-				body.video_operation === "extend" &&
-				(body.model === "seedance-2-5" || body.model === "seedance-2-5-flash");
+				happyExtension ||
+				(body.video_operation === "extend" &&
+					(body.model === "seedance-2-5" || body.model === "seedance-2-5-flash"));
 			const response = await requestImageJson(read, toapisVideoSubmitUrl, key, {
 				checkMembers: extension,
 				method: "POST",
@@ -191,12 +220,18 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			});
 			// Even a refusal can hide a task behind a repeated JSON member.
 			if (extension && response.ambiguous) return { kind: "unknown" };
-			const result = task(response.body, business, payload.model, objects);
+			const result = task(
+				response.body,
+				business,
+				payload.model,
+				happyExtension ? taskObject : objects,
+			);
 			// Rule 3: a `task_id` beside `id` names the same task, here and on every status read.
 			// A rule 6 row also holds its recorded criteria: a listed status and no `error` member.
 			if (response.ok)
 				return result &&
 					result.error == null &&
+					(!happyExtension || states.has(result.status)) &&
 					(!extension || extensionIdentity(result, body.model, business)) &&
 					(!("task_id" in result) || result.task_id === result.id) &&
 					(!statuses ||
@@ -216,7 +251,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						: "image_with_roles" in body ||
 							"video_with_roles" in body ||
 							(body.model === "muse-video" && "image_urls" in body) ||
-							((body.model === "happywan" || body.model === "happywan-prime") &&
+							(happyWan(body.model) &&
 								business === null &&
 								body.reference_task_type === "reference" &&
 								Array.isArray(body.reference_images) &&
@@ -248,9 +283,13 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					| "allow-fallback"
 					| "retry-missing-primary"
 					| "strict-frame"
-					| "seedance-extension";
+					| "seedance-extension"
+					| "happywan-extension";
 			} = {},
 		): Promise<Observation> {
+			const happyExtension = strictMp4 === "happywan-extension";
+			if (happyExtension && (!happyWan(expectedModel) || business !== null || !isTaskId(taskId)))
+				return { kind: "paused", reason: "unknown-status", retryAfter: null };
 			const id = taskId ?? business;
 			if (id === null) return { kind: "paused", reason: "unknown-status", retryAfter: null };
 			const response = await requestImageJson(
@@ -282,7 +321,10 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const extension =
 				strictMp4 === "seedance-extension" &&
 				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
-			if (extension && (response.ambiguous || !extensionIdentity(result, expectedModel, business)))
+			if (
+				(extension || happyExtension) &&
+				(response.ambiguous || !extensionIdentity(result, expectedModel, business))
+			)
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			const completed = state === "completed";
 			// Check the raw count before inspecting even the first item.
@@ -296,13 +338,13 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? media.data[0]
 					: null;
 			const output = item ? toapisOutput(item, "video") : undefined;
-			const resultUrl = item && imageResultUrl(item.url);
+			const resultUrl = item && (happyExtension ? resultLinkUrl : imageResultUrl)(item.url);
 			const unsupportedVideoResult =
 				completed &&
 				(strictEdit || strictMp4
 					? !item ||
 						heldFormat(item) ||
-						(extension &&
+						((extension || happyExtension) &&
 							(conflictingOutput(output) || (isRecord(media) && conflictingResult(media)))) ||
 						(strictMp4 === "strict-frame"
 							? malformedFrameItem(item, resultUrl)
@@ -321,6 +363,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const observation: Observation = {
 				kind: "observed",
 				taskId: result.id,
+				...(happyExtension && happyWanUsage(result.usage)),
 				...(unsupportedVideoResult && { unsupportedVideoResult: true as const }),
 				state,
 				progress:
@@ -345,7 +388,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				expiresAt: expiry(result.expires_at),
 				resultUrl: unsupportedVideoResult ? null : resultUrl,
 				fallback:
-					strictMp4 !== "primary" && !unsupportedVideoResult && item && (!strictMp4 || resultUrl)
+					!happyExtension &&
+					strictMp4 !== "primary" &&
+					!unsupportedVideoResult &&
+					item &&
+					(!strictMp4 || resultUrl)
 						? imageResultUrl(item.fallback_url)
 						: null,
 				...limits,
