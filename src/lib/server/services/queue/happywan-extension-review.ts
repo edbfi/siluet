@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { poyoExtensionEvidence } from "../../../../../scripts/media-catalog/providers/poyo/happywan-extension";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
@@ -20,7 +22,9 @@ import {
 	unknownVideoPriceAcceptance,
 } from "../../../shared/video-studio/seedance-review";
 import { imageStagingLimit } from "../../db/gallery-staging";
+import { isRecord } from "../../providers/connection-check";
 import type { toapisExtensionEvidence } from "../../providers/toapis/video/happywan-extension-evidence";
+import type { CaptureBudget } from "../gallery/capture";
 import { freeSpaceFloor } from "../media-staging/disk-space";
 import type { PoyoVideoAccess } from "../providers/video-access";
 import {
@@ -29,13 +33,14 @@ import {
 	movieByteLimit,
 	videoByteLimit,
 } from "../video-media/limits";
-import { capture, MiB } from "./contracts/original-delivery";
+import { capture, MiB, qualifiedBudget } from "./contracts/original-delivery";
 import {
 	unknownTotalAcceptance,
 	watermarkDisclosure,
 } from "./derived-video/review/toapis/disclosures";
 import { happyWanExtension } from "./happywan-extension";
 
+type Sign = (...parts: unknown[]) => string;
 type Evidence = ReturnType<typeof poyoExtensionEvidence | typeof toapisExtensionEvidence>;
 type Context = {
 	now: number;
@@ -99,7 +104,40 @@ function schemaNote(sources: NonNullable<Evidence>["sources"]) {
 // Offline terms only. The server supplies fresh evidence for the selected key.
 // This creates neither a Review ID nor permission to issue a job.
 export function happyWanExtensionReview(
-	sign: (...parts: unknown[]) => string,
+	sign: Sign,
+	key: unknown,
+	draft: unknown,
+	context: Context,
+) {
+	return reviewedExtension(sign, key, draft, context)?.review ?? null;
+}
+
+// Offline only. The caller supplies current server evidence, credential access and
+// capture limits. Never forward the candidate or expose the raw body in Review.
+export function happyWanExtensionHandoff(
+	sign: Sign,
+	key: unknown,
+	draft: unknown,
+	context: Context & { captureLimits: CaptureBudget },
+	candidate: unknown,
+) {
+	if (!qualifiedBudget(context.captureLimits) || !isRecord(candidate)) return null;
+	const { terms, ...request } = candidate;
+	if (typeof terms !== "string" || !/^[0-9a-f]{64}$/.test(terms)) return null;
+	const current = reviewedExtension(sign, key, draft, context);
+	if (!current) return null;
+	const { review, body } = current;
+	const signed = Buffer.from(review.terms);
+	if (signed.length !== terms.length || !timingSafeEqual(Buffer.from(terms), signed)) return null;
+	const consent =
+		"input" in body
+			? { acceptUnknown: true, acknowledgeD4: true }
+			: { acceptUnknown: true, acceptTerms: true };
+	return isDeepStrictEqual(request, { consent, body }) ? body : null;
+}
+
+function reviewedExtension(
+	sign: Sign,
 	key: unknown,
 	draft: unknown,
 	{ now, feeds, evidence, access }: Context,
@@ -164,7 +202,7 @@ export function happyWanExtensionReview(
 					d4: d4Acknowledgement("both"),
 				},
 	} as const;
-	return {
+	const signed = {
 		...review,
 		terms: sign(
 			"happywan-extension-terms-v1",
@@ -194,4 +232,5 @@ export function happyWanExtensionReview(
 			}),
 		),
 	};
+	return { review: signed, body };
 }
