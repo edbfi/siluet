@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import type { ProviderId } from "../../shared/providers/connections";
 import {
@@ -13,8 +13,10 @@ import {
 } from "../providers/image-job";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { recoverableSavePause } from "../services/jobs/state";
+import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { isProductionH3, isProductionOriginal } from "../services/queue/review-signature";
+import { permitsExtension } from "./extension-read";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
 import { enqueueImageSave } from "./gallery-staging";
 import { markWalletOverlap, readJobHistory, uncertainUpload } from "./image-batch-store";
@@ -56,6 +58,14 @@ export function isReadPaused(note: StatusNote | null) {
 }
 /** No note stops status reads, as `isReadPaused` is false. */
 export const unpausedSql = sql`(image_job.pause_reason IS NULL OR image_job.pause_reason IN ('temporary','result-unavailable'))`;
+
+// Revoke both fields when a pause commits. A fast resume must not
+// authorize the old writer or charge it a failed attempt.
+const revokeSave = (
+	when: SQL | number,
+) => sql`save_attempt=CASE WHEN ${when} THEN NULL ELSE save_attempt END,
+	save_claimed_at=CASE WHEN ${when} THEN NULL ELSE save_claimed_at END`;
+const revokeExtensionSave = revokeSave(sql`operation='video-extension'`);
 
 export type ImageJob = {
 	/** A local-file edit's upload and edit boundary (null for every other job). */
@@ -471,7 +481,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 
 		recordSubmission(
 			id: string,
-			result: Submission,
+			submission: Submission,
 			now: number,
 			initialWait: number,
 			throttleUntil = 0,
@@ -485,6 +495,14 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							sql`SELECT * FROM image_job WHERE id=${id}`,
 						);
 						if (!job) return;
+						// A refused extension acknowledgement follows the same fenced write as
+						// a lost reply. Only an authenticated claim can later recover the task.
+						const result: Submission =
+							isExtensionClaim(job) &&
+							submission.kind === "accepted" &&
+							(!isTaskId(submission.taskId) || !(await permitsExtension(tx, job, "ack")))
+								? { kind: "unknown" }
+								: submission;
 						if (
 							(isProductionH3(id) && !check) ||
 							(check && !(await check(tx))) ||
@@ -508,7 +526,9 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 									: result.kind;
 						const taskId = result.kind === "accepted" ? result.taskId : null;
 						const contract =
-							taskId && job.binding.startsWith("original-") && job.contract
+							taskId &&
+							(job.binding.startsWith("original-") || isExtensionClaim(job)) &&
+							job.contract
 								? sql`contract=${await bindOriginalTask(tx, job.contract, taskId)},`
 								: sql.empty();
 						const rejection = result.kind === "rejected" ? result.reason : null;
@@ -597,7 +617,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 
 		recordMissingCredential(id: string) {
 			return use((db) =>
-				db.run(sql`UPDATE image_job SET pause_reason='credential-changed'
+				db.run(sql`UPDATE image_job SET pause_reason='credential-changed',${revokeExtensionSave}
 				WHERE id=${id} AND (task_id IS NOT NULL OR business_id IS NOT NULL)`),
 			);
 		},
@@ -649,7 +669,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 		async identityConflict(id: string, taskId: string) {
 			await use((db) =>
 				db.run(
-					sql`UPDATE image_job SET pause_reason='unknown-status' WHERE id=${id} AND business_id IS NOT NULL AND task_id IS NOT NULL AND task_id<>${taskId}`,
+					sql`UPDATE image_job SET pause_reason='unknown-status',${revokeExtensionSave} WHERE id=${id} AND business_id IS NOT NULL AND task_id IS NOT NULL AND task_id<>${taskId}`,
 				),
 			);
 		},
@@ -662,7 +682,9 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					return (
 						row && {
 							...row,
-							authorized: !isProductionOriginal(job.id) || (await authenticStatus(tx, job)),
+							authorized: isExtensionClaim(job)
+								? await permitsExtension(tx, job, "read")
+								: !isProductionOriginal(job.id) || (await authenticStatus(tx, job)),
 						}
 					);
 				}),
@@ -686,9 +708,11 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			const { id, provider, task_id } = job;
 			const production = isProductionOriginal(id);
 			// Only a business-ID lookup may learn a task ID during the read.
+			const extension = isExtensionClaim(job);
 			const fenced = production || update.reviewed || job.operation === layerOperation;
-			const identity =
-				update.lookup && !production
+			const identity = extension
+				? sameStatusJob(job)
+				: update.lookup && !production
 					? sql`((state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null})`
 					: fenced
 						? sameStatusRead(job)
@@ -714,20 +738,20 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					await tx.run(
 						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
 					);
-				const h3 = isProductionH3(id);
-				if (production && !(await authenticStatus(tx, job))) {
-					// Only pause the same reservation. A revoked H3 attempt cannot
-					// resume if the installation key returns while the writer exits.
-					const revoke = sql`${Number(h3)} AND ${identity} AND ${authority}`;
+				if (
+					(production && !(await authenticStatus(tx, job))) ||
+					(extension && !(await permitsExtension(tx, job, "read")))
+				) {
+					// Only pause the same reservation. Discard all provider evidence.
+					const pause = sql`${identity} AND ${authority}`;
 					await tx.run(sql`UPDATE image_job SET read_token=NULL,
-						save_attempt=CASE WHEN ${revoke} THEN NULL ELSE save_attempt END,
-						save_claimed_at=CASE WHEN ${revoke} THEN NULL ELSE save_claimed_at END,
-						pause_reason=CASE WHEN ${identity} AND ${authority} THEN 'held-contract' ELSE pause_reason END
+						pause_reason=CASE WHEN ${pause} THEN 'held-contract' ELSE pause_reason END
+						${extension || isProductionH3(id) ? sql`,${revokeSave(pause)}` : sql.empty()}
 						WHERE id=${id} AND read_token=${token}`);
 					return;
 				}
-				// An H3 identity conflict fences the writer. Malformed files in a matching completion do not.
-				const pauseTransfer = h3 && isReadPaused(update.note);
+				// An identity conflict fences the writer. Malformed files in a matching completion do not.
+				const pauseTransfer = (isProductionH3(id) || extension) && isReadPaused(update.note);
 				if (update.linksOnly && (!pauseTransfer || update.completedObservation)) {
 					const current = await tx.get<ImageJob>(sql`UPDATE image_job SET read_token=NULL,
 						next_read_at=${update.nextReadAt}, read_failures=${update.failures} WHERE read_token=${token}
@@ -750,9 +774,13 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						await tx.run(sql`UPDATE image_job SET pause_reason=NULL WHERE id=${id}`);
 						current.pause_reason = null;
 					}
-					// A matching failure can dispute settlement without replacing the
-					// completed result or changing any Save or automatic retry state.
-					if (update.result || update.matchingFailure) {
+					// A signed extension completion can settle even when the file failed
+					// validation. A matching task failure can still dispute a charge.
+					if (
+						update.result ||
+						update.matchingFailure ||
+						(extension && update.completedObservation)
+					) {
 						const billing = update.billing && JSON.stringify(update.billing);
 						if (billing && billing !== current.billing) {
 							await tx.run(sql`UPDATE image_job SET billing=${billing} WHERE id=${id}`);
@@ -769,6 +797,10 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						});
 					return { job: current, armed: false, pending: false, resumed: false, stoppedSet: false };
 				}
+				const recoveredContract =
+					extension && update.lookup && update.recoveredTask && job.contract
+						? sql`contract=${await bindOriginalTask(tx, job.contract, update.recoveredTask)},`
+						: sql.empty();
 				// The first transition into completed records the intent to save, or its hold (D9).
 				const first = sql`${Number(!update.statusOnly)} AND state<>'completed' AND ${update.state}='completed' AND save_hold IS NULL
 					AND ${noGalleryItemSql}`;
@@ -805,9 +837,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					sql`SELECT state, save_due, pause_reason, completion_seen,
 						${update.result ? sql`(${sameStatusJob(job)} AND ${currentCredential})` : sql`0`} AS sameResult, ${stopSet} AS stoppedSet, ${cancelMissing} AS cancelMissing FROM image_job WHERE id=${id}`,
 				);
-				// Revoke the H3 attempt in the pause transaction. Every hop and capture
-				// commit checks that token. Even a quick resume cannot revive it or
-				// charge a failure to it. Leave staging charged until the writer exits.
+				// Leave staging charged until the paused writer exits.
 				const cancelTransfer = Number(
 					Boolean(previous?.stoppedSet || previous?.cancelMissing || pauseTransfer),
 				);
@@ -832,11 +862,10 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${failedHold} THEN 'failed'
 					WHEN ${unsupported} AND NOT ${captured} THEN 'unsupported'
 					ELSE save_hold END,
-				save_attempt=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_attempt END,
-				save_claimed_at=CASE WHEN ${cancelTransfer} THEN NULL ELSE save_claimed_at END,
+				${revokeSave(cancelTransfer)},
 				save_outcome=CASE WHEN ${previous?.stoppedSet ?? 0} THEN json_set(save_outcome,'$.stop',json('true'))
 					${imageOutcome} ${cutoff} ELSE save_outcome END,
-				task_id=COALESCE(task_id,${update.recoveredTask ?? null}),
+				${recoveredContract} task_id=COALESCE(task_id,${update.recoveredTask ?? null}),
 				file_phase=CASE WHEN file_phase='edit-unknown' AND ${update.recoveredTask ?? null} IS NOT NULL THEN 'edit-recorded' ELSE file_phase END,
 				submission_recorded_at=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now} ELSE submission_recorded_at END,
 				poll_deadline=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${pollWindowSql(now)} ELSE poll_deadline END,
@@ -853,7 +882,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
 				wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
 				WHERE id=${id} AND read_token=${token} AND ${authority} AND ${identity} RETURNING *`);
-				if (!saved && (production || job.operation === layerOperation)) {
+				if (!saved && (production || extension || job.operation === layerOperation)) {
 					// Discard this observation without clearing any newer reservation.
 					await tx.run(
 						sql`UPDATE image_job SET read_token=NULL WHERE id=${id} AND read_token=${token}`,

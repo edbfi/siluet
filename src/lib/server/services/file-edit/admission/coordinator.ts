@@ -1,5 +1,9 @@
 import type { CleaningSetting } from "../../../../shared/media-staging/cleaning";
-import { DraftDispatchFull, DraftReceiptExpired } from "../../../db/draft-batch";
+import {
+	DraftContractChanged,
+	DraftDispatchFull,
+	DraftReceiptExpired,
+} from "../../../db/draft-batch";
 import type { Installation } from "../../../db/installation";
 import { recordCopyLine } from "../../diagnostics/copy-events";
 import type { RecordInput } from "../../diagnostics/redaction";
@@ -127,7 +131,7 @@ export function createFileAdmission({
 					if (drafts && !editor) return refuse(stale());
 					if (scope.batch && (!editor || !claims || !draftLine)) return refuse(invalid);
 					transaction = claim.transaction(saved, feeds, editor);
-					const { insert, checkAdmission } = transaction;
+					const { insert, checkAdmission, dispatch: committed } = transaction;
 					if (editor && claims && draftLine) {
 						const draft = fileDraft(editor, plan.send.slots, plan, saved.revision, cleaning);
 						if (!draft) return refuse(invalid);
@@ -154,13 +158,16 @@ export function createFileAdmission({
 									),
 								),
 							(keys, resolved, files) => {
-								verified = resolved;
+								verified = {
+									...resolved,
+									contract: committed().contract,
+								};
 								const actor = {
 									id,
 									provider,
 									model,
 									operation: plan.key.operation,
-									contract: resolved.contract,
+									contract: verified.contract,
 									files,
 								};
 								for (const key of keys) recordCopyLine(record, actor, key, "upload.waiting");
@@ -192,13 +199,15 @@ export function createFileAdmission({
 							job: id,
 							batch: editor.terms.batch,
 							key: saved.key,
-							live: plan.send,
+							live: committed().send,
 							draft: verified,
 							fingerprint: draftIdentity(verified).fingerprint,
 						});
 						return { jobId: id };
 					}
-					if (!line || typeof dispatch !== "function") return refuse(invalid);
+					const { send } = plan;
+					if ("extension" in send || !line || typeof dispatch !== "function")
+						return refuse(invalid);
 					const result = await stages.claimAll(
 						scope,
 						plan.claimed.map(({ stage }) => stage),
@@ -223,8 +232,7 @@ export function createFileAdmission({
 						claim.savePrompt();
 						await line.add(id, {
 							held: result.held,
-							run: (held) =>
-								dispatch(id, saved.key, plan.send, held, () => closed, stopping.signal),
+							run: (held) => dispatch(id, saved.key, send, held, () => closed, stopping.signal),
 						});
 						return { jobId: id };
 					}
@@ -237,6 +245,7 @@ export function createFileAdmission({
 					// A shutdown during the claim wins over stages that expired meanwhile.
 					if ("stale" in result) return refuse(closed ? closing : stale(positionsOf(result.stale)));
 				} catch (error) {
+					if (error instanceof DraftContractChanged) return refuse(stale());
 					if (error instanceof DraftDispatchFull) return refuse(dispatchFull);
 					if (error instanceof DraftReceiptExpired)
 						return refuse(closed ? closing : changed("batch"));

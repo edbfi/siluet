@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
+import { authenticExtensionMember } from "../services/queue/contracts/seedance-extension";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { isProductionOriginal } from "../services/queue/review-signature";
 import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
@@ -188,6 +189,27 @@ export async function claimDraftMember(
 	const latest = await tx.get<{ position: number }>(sql`SELECT position FROM draft_member
 		WHERE batch_id=${batch} ORDER BY position DESC LIMIT 1`);
 	const position = (latest?.position ?? 0) + 1;
+	const extension = row.operation === "video-extension";
+	if (extension) {
+		// The batch fingerprint already matched every ordered input and resolved option.
+		// Each member has a distinct claim seal and can also have its own task seal.
+		const rows = await tx.all<ImageJob>(sql`SELECT * FROM image_job WHERE id=${job} OR id IN
+			(SELECT job_id FROM draft_member WHERE batch_id=${batch} AND owner=${owner})`);
+		const sign = await reviewSignerIn(tx);
+		if (
+			rows.length !== position ||
+			rows.some(
+				(member) =>
+					member.file_owner !== owner ||
+					member.model !== row.model ||
+					member.revision !== rows[0].revision ||
+					member.quote !== rows[0].quote ||
+					member.video_terms !== rows[0].video_terms ||
+					!authenticExtensionMember(sign, member),
+			)
+		)
+			throw new DraftContractChanged();
+	}
 	if (latest) {
 		const first = await tx.get<{
 			job_id: string;
@@ -213,7 +235,7 @@ export async function claimDraftMember(
 				)
 					throw new DraftContractChanged();
 			}
-		} else if (!first.same) invalid();
+		} else if (!extension && !first.same) invalid();
 		const previous = await draftAssignments(tx, first.job_id);
 		if (
 			previous.length !== slots.length ||

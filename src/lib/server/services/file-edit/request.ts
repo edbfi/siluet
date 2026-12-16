@@ -27,6 +27,7 @@ import type { VideoFileRequest } from "../../providers/poyo/file-edit";
 import type { ToapisFileVideoRequest } from "../../providers/toapis/file-edit";
 import { derivedShape } from "../queue/derived";
 import { parseQueueRequest } from "../queue/request";
+import type { ResolvedDraft } from "./draft-identity";
 import { parseVideoFrameFiles, type StagedVideoRequest } from "./video-frames";
 import { parseVideoReferenceFiles } from "./video-references";
 
@@ -71,6 +72,10 @@ export type FileDispatch = {
 	  }
 	| {
 			readonly video: "toapis";
+			readonly matchesExtension?: (
+				draft: ResolvedDraft,
+				body: ToapisFileVideoRequest["body"],
+			) => boolean;
 			readonly build: (urls: readonly string[]) => ToapisFileVideoRequest | null;
 			readonly accepts: (position: number, url: string) => boolean;
 	  }

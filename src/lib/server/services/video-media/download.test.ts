@@ -286,3 +286,200 @@ test("a single Poyo delivery URL fails closed without a second URL", async () =>
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("an extension chunk returned after revocation never reaches scratch", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "video-revoked-"));
+	try {
+		const path = join(dir, "partial");
+		let stopped = false;
+		const work = downloadVideo(
+			source,
+			path,
+			{
+				resolve: async () => "",
+				request: async () =>
+					new Response(
+						new ReadableStream<Uint8Array>(
+							{
+								pull(controller) {
+									stopped = true;
+									controller.enqueue(Uint8Array.of(1));
+									controller.close();
+								},
+							},
+							{ highWaterMark: 0 },
+						),
+					),
+			},
+			undefined,
+			async () => stopped,
+			true,
+		);
+		await expect(work).rejects.toThrow(DeliveryStopped);
+		expect((await lstat(path)).size).toBe(0);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test.each(["dns", "headers"])(
+	"revoked extension stops during %s without fallback",
+	async (phase) => {
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const requests: string[] = [];
+		let aborted = false;
+		let revoked = false;
+		const dir = await mkdtemp(join(tmpdir(), "video-revoked-"));
+		const path = join(dir, "clip");
+		const work = downloadVideo(
+			{ ...source, url: "https://cdn.example.org/primary" },
+			path,
+			{
+				async resolve() {
+					if (phase === "dns") {
+						started.resolve();
+						await release.promise;
+					}
+					return "93.184.216.34";
+				},
+				async request(url, init) {
+					requests.push(url.pathname);
+					init.signal?.addEventListener("abort", () => {
+						aborted = true;
+					});
+					started.resolve();
+					await release.promise;
+					return new Response("late");
+				},
+			},
+			undefined,
+			async () => revoked,
+			true,
+		);
+		try {
+			await started.promise;
+			revoked = true;
+			await expect(Promise.race([work, Bun.sleep(1250)])).rejects.toThrow(DeliveryStopped);
+			expect(aborted).toBe(phase === "headers");
+			expect(requests).toEqual(phase === "dns" ? [] : ["/primary"]);
+			expect(await Bun.file(path).exists()).toBeFalse();
+		} finally {
+			release.resolve();
+			await work.catch(() => {});
+			await rm(dir, { recursive: true, force: true });
+		}
+	},
+);
+
+test.each(["dns", "headers", "body"])(
+	"shutdown interrupts a stalled extension during %s even with a claim check pending",
+	async (phase) => {
+		const dir = await mkdtemp(join(tmpdir(), "video-shutdown-"));
+		const path = join(dir, "clip");
+		const shutdown = new AbortController();
+		const checking = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const requests: string[] = [];
+		let stalled = false;
+		const work = downloadVideo(
+			{ ...source, url: "https://cdn.example.org/primary" },
+			path,
+			{
+				async resolve() {
+					if (phase === "dns") {
+						stalled = true;
+						await release.promise;
+					}
+					return "93.184.216.34";
+				},
+				async request(url) {
+					requests.push(url.pathname);
+					if (phase === "headers") {
+						stalled = true;
+						await release.promise;
+					}
+					return new Response(
+						new ReadableStream<Uint8Array>(
+							{
+								pull() {
+									stalled = true;
+									return release.promise;
+								},
+								cancel() {
+									return release.promise;
+								},
+							},
+							{ highWaterMark: 0 },
+						),
+					);
+				},
+			},
+			shutdown.signal,
+			async () => {
+				if (stalled) {
+					checking.resolve();
+					await release.promise;
+				}
+				return false;
+			},
+			true,
+		);
+		try {
+			await checking.promise;
+			shutdown.abort(new Error("Shutdown"));
+			await expect(Promise.race([work, Bun.sleep(1250)])).rejects.toThrow("Shutdown");
+			expect(requests).toEqual(phase === "dns" ? [] : ["/primary"]);
+			if (phase === "body") expect((await lstat(path)).size).toBe(0);
+			else expect(await Bun.file(path).exists()).toBeFalse();
+		} finally {
+			release.resolve();
+			await work.catch(() => {});
+			await rm(dir, { recursive: true, force: true });
+		}
+	},
+);
+
+test("the total budget interrupts an extension read even if cancellation stalls", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "video-budget-"));
+	const path = join(dir, "clip");
+	const budget = new AbortController();
+	const pulling = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const response = new Response(
+		new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					pulling.resolve();
+					return release.promise.then(() => controller.close());
+				},
+			},
+			{ highWaterMark: 0 },
+		),
+	);
+	// Simulate a reader whose cancellation leaves the outstanding read pending.
+	const cancel = spyOn(ReadableStreamDefaultReader.prototype, "cancel").mockReturnValue(
+		release.promise,
+	);
+	const deadline = spyOn(AbortSignal, "timeout").mockReturnValue(budget.signal);
+	const work = downloadVideo(
+		{ ...source, fallback: null },
+		path,
+		{ resolve: async () => "", request: async () => response },
+		undefined,
+		async () => false,
+		true,
+	);
+	try {
+		await pulling.promise;
+		budget.abort(new Error("Budget expired"));
+		await expect(Promise.race([work, Bun.sleep(1250)])).rejects.toThrow("Budget expired");
+		expect((await lstat(path)).size).toBe(0);
+	} finally {
+		cancel.mockRestore();
+		deadline.mockRestore();
+		release.resolve();
+		await work.catch(() => {});
+		await rm(dir, { recursive: true, force: true });
+	}
+});

@@ -46,6 +46,7 @@ import { frameIntent, frameSubmission, resolveVideoFile } from "./poyo/request";
 import { frameReviewPreview, renewFrames } from "./poyo/review";
 import { poyoReviewTerms } from "./poyo/terms";
 import { type VideoFileRequest, videoFilePrefix, videoReviewTokens } from "./review-token";
+import { createExtensionQueue, type ExtensionFixture } from "./toapis/extension-queue";
 import {
 	type MiniFileRequest,
 	miniIntent,
@@ -58,6 +59,8 @@ import { mp4ReviewBinding } from "./toapis/mp4-binding";
 import { miniPreview, mp4Preview } from "./toapis/preview";
 
 export type VideoFileOptions = {
+	/** Offline M8a requires this evidence reader and an injected draft transport. */
+	testOnlyExtension?: ExtensionFixture;
 	/** Where derived frame rows resolve, and what their Review binds (G8c). */
 	videoRows?: DerivedVideoRows;
 	videoWording?: typeof derivedVideoWording;
@@ -71,7 +74,20 @@ export type VideoFileOptions = {
 };
 
 export function createVideoFileQueue(
+	context: FileQueueContext,
 	{
+		testOnlyExtension,
+		videoRows = derivedVideoRows,
+		videoWording = derivedVideoWording,
+		referenceDisclosure = referenceFileDisclosure,
+		localFlashMp4Qualified = releasedFlashMp4Qualified,
+		readMeasuredFlashEvidence = measuredFlashEvidence,
+		localMp4Qualified = releasedLocalMp4Qualified,
+		localMiniMp4Qualified = releasedMiniMp4Qualified,
+		localMp4AudioQualified = releasedLocalMp4AudioQualified,
+	}: VideoFileOptions,
+) {
+	const {
 		db,
 		credential,
 		now,
@@ -84,18 +100,7 @@ export function createVideoFileQueue(
 		batches,
 		admission: { admit, supervise, isClosed },
 		reviews: { issue, signedFor, boundFor, verifyPending },
-	}: FileQueueContext,
-	{
-		videoRows = derivedVideoRows,
-		videoWording = derivedVideoWording,
-		referenceDisclosure = referenceFileDisclosure,
-		localFlashMp4Qualified = releasedFlashMp4Qualified,
-		readMeasuredFlashEvidence = measuredFlashEvidence,
-		localMp4Qualified = releasedLocalMp4Qualified,
-		localMiniMp4Qualified = releasedMiniMp4Qualified,
-		localMp4AudioQualified = releasedLocalMp4AudioQualified,
-	}: VideoFileOptions,
-) {
+	} = context;
 	const { videoSignature, videoToken } = videoReviewTokens(mac);
 	const { mp4Intent, mp4Terms } = mp4ReviewBinding(
 		mac,
@@ -444,6 +449,7 @@ export function createVideoFileQueue(
 	}
 
 	return {
+		extension: createExtensionQueue(context, testOnlyExtension),
 		/** A derived frame request with local frames (G8c), on the video routes. */
 		frames: {
 			review: async (scope: FileScope, live: DerivedVideoFileRequest) =>

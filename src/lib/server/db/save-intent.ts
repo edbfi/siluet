@@ -2,7 +2,9 @@ import { type SQL, sql, TransactionRollbackError } from "drizzle-orm";
 import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { capture } from "../services/queue/contracts/original-delivery";
+import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { isProductionOriginal } from "../services/queue/review-signature";
+import { permitsExtension } from "./extension-read";
 import { currentOriginal, pendingOriginalRemovals, queueSinglePreview } from "./gallery-original";
 import {
 	cancelMissingRetry,
@@ -151,13 +153,24 @@ export function saveIntentStore({ use }: Installation) {
 	 * and with no hold, as publication does. A replaced key or changed sealed delivery
 	 * gets the claim back unchanged.
 	 */
-	async function settle(target: string | ImageJob, token: string, changes: SQL) {
+	async function settle(target: string | ImageJob, token: string, changes: SQL, tries?: number) {
 		const { id, current } = saveTarget(target);
 		const row = await use(async (db) => {
-			const done =
-				await db.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL, ${changes}
+			const update = sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL, ${changes}
 				WHERE ${current} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential}
-				RETURNING id`);
+				RETURNING id`;
+			// A failed read can race loss of the draft handoff without changing
+			// the job row. Authenticate it under the same lock as the try charge.
+			const done =
+				typeof target !== "string" && tries !== undefined && isExtensionClaim(target)
+					? await db.transaction(
+							async (tx) =>
+								target.save_attempt === token && (await permitsExtension(tx, target, "save"))
+									? tx.get(update)
+									: undefined,
+							{ behavior: "immediate" },
+						)
+					: await db.get(update);
 			if (!done)
 				await db.run(
 					sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
@@ -223,7 +236,8 @@ export function saveIntentStore({ use }: Installation) {
 			const { current } = saveTarget(target);
 			return use((db) =>
 				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, save_claimed_at=${now}
-					WHERE ${current} AND ${claimable(now)} RETURNING *`),
+					WHERE ${current} AND ${claimable(now)}
+					AND (operation IS NOT 'video-extension' OR ${unpausedSql}) RETURNING *`),
 			);
 		},
 		/** A staging reservation and its Save fence become durable together, before any transfer. */
@@ -325,6 +339,7 @@ export function saveIntentStore({ use }: Installation) {
 				target,
 				token,
 				sql`save_due=MAX(save_due,${until}), save_tries=${tries}${cutoff}`,
+				tries,
 			);
 		},
 		/**
@@ -344,6 +359,7 @@ export function saveIntentStore({ use }: Installation) {
 				token,
 				sql`save_due=NULL, save_hold=${reason}, save_tries=COALESCE(${tries ?? null},save_tries),
 					save_outcome=${outcome ?? null}, phase_changed_at=${now}`,
+				tries,
 			);
 		},
 		/**
@@ -547,11 +563,11 @@ export function saveIntentStore({ use }: Installation) {
 					async (tx) => {
 						if (isProductionOriginal(id)) {
 							if (!(await currentOriginal(tx, target))) return false;
-						} else if (
-							typeof target !== "string" &&
-							!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${current}`))
-						)
-							return false;
+						} else {
+							const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE ${current}`);
+							if (!job || (isExtensionClaim(job) && !(await permitsExtension(tx, job, "retry"))))
+								return false;
+						}
 						// A stale Download again action must not clear an unfinished Remove.
 						if ((await pendingOriginalRemovals(tx, [id])).length) return false;
 						const now = typeof clock === "function" ? clock() : clock;

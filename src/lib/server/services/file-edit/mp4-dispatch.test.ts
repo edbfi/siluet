@@ -8,19 +8,26 @@ import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
+import { extensionMp4Profile } from "../../../shared/media-staging/descriptor";
 import { seedanceRequest } from "../../../shared/video-studio/seedance";
+import type { ExtensionModel } from "../../../shared/video-studio/seedance-extension";
 import { draftAssignments } from "../../db/draft-batch";
 import { fileAttemptStore } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
+import { reviewSignerIn } from "../../db/review-signature";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
+import { extensionBody } from "../../providers/toapis/video/extension";
+import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { summarizeJob } from "../jobs/summary";
 import { createJobTracking } from "../jobs/tracking";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
+import { bodySnapshot } from "../prompts/snapshot";
 import { flashEditRevision, toapisVideoJobContract } from "../queue/contract";
+import { extensionClaim } from "../queue/contracts/seedance-extension";
 import { createDraftBatches, type DraftScope } from "./draft-batches";
 import { createDraftClaims } from "./draft-claim";
 import { matchesDraft } from "./draft-handoff";
@@ -62,7 +69,7 @@ let live: FileDispatch;
 let batches: ReturnType<typeof createDraftBatches>;
 let claims: ReturnType<typeof createDraftClaims>;
 
-async function stageClip(size: number, value: number, flash = false) {
+async function stageClip(size: number, value: number, flash = false, extension?: ExtensionModel) {
 	const mode = {
 		revision: 1,
 		rotated: false,
@@ -74,6 +81,15 @@ async function stageClip(size: number, value: number, flash = false) {
 			height: 480,
 			codec: "avc1" as const,
 			...(flash && { flash: true as const }),
+			...(extension && {
+				audio: "aac-lc" as const,
+				extension: {
+					profile: extensionMp4Profile,
+					model: extension,
+					counted: { numerator: "4", denominator: "1" },
+					displayRatio: { numerator: "427", denominator: "240" },
+				} as const,
+			}),
 		},
 	};
 	const stage = await stages.put(
@@ -94,6 +110,7 @@ async function stageClip(size: number, value: number, flash = false) {
 				return hash.digest("hex");
 			},
 		},
+		extension ? { generation: 1 } : {},
 	);
 	return {
 		kind: "file",
@@ -107,13 +124,14 @@ async function stageClip(size: number, value: number, flash = false) {
 }
 
 type Transport = Parameters<typeof createDraftLine>[5] & {
+	extension?: ExtensionModel;
 	onPin?: (endpoint: string) => void | Promise<void>;
 };
 
 async function setup(
 	size = 65_537,
 	buffers = 1,
-	{ onPin, ...transport }: Transport = {},
+	{ onPin, extension, ...transport }: Transport = {},
 	operation: typeof seedanceEditOperation | typeof flashEditOperation = seedanceEditOperation,
 ) {
 	time = Date.now();
@@ -132,7 +150,7 @@ async function setup(
 	claims = createDraftClaims(db, stages, owner, batches, now);
 	// Synthetic stage after admission. The dispatch buffer cannot hold even one pull.
 	const flash = operation === flashEditOperation;
-	const clip = await stageClip(size, 7, flash);
+	const clip = await stageClip(size, 7, flash, extension);
 	const profile = "flash-mp4-avc1-video-only-v1";
 	const slot = flash ? { ...clip, profile, uploadContract: profile } : clip;
 	const { stage } = slot;
@@ -176,7 +194,7 @@ async function setup(
 				expect(data.toString("utf8", 0, header)).toContain(
 					'filename="source.mp4"\r\nContent-Type: video/mp4',
 				);
-				if (flash) {
+				if (flash || extension) {
 					const bytes = data.subarray(header + 4, data.lastIndexOf("\r\n--"));
 					expect(createHash("sha256").update(bytes).digest("hex")).toBe(stage.digest);
 				}
@@ -225,11 +243,39 @@ async function enqueue(
 	scope: DraftScope,
 	reserved = job,
 ) {
-	if (draft.provider === "toapis") business = reserved;
+	const extension = draft.operation === "video-extension";
+	if (draft.provider === "toapis") business = extension ? `siluet-${job}` : reserved;
+	let dispatched = draft;
 	const { terms } = review(draft, scope);
 	const claimed = await claims.claim(
 		{ scope, draft, terms, job, binding: job, acceptUploadCost: true },
 		async (tx) => {
+			if (extension) {
+				// This fixture starts after admission, with the same per-job seal required at acknowledgement.
+				const model = draft.model;
+				if (model !== "seedance-2-5" && model !== "seedance-2-5-flash")
+					throw Error("Unexpected edition");
+				const sign = await reviewSignerIn(tx);
+				const key = {
+					provider: "toapis",
+					model,
+					route: "POST /v1/videos/generations",
+					operation: "video-extension",
+				} as const;
+				const issued = extensionClaim(sign, key, extensionEvidence(model), {
+					id: job,
+					binding: sign("fixture", job),
+					file_owner: owner,
+					revision: 1,
+					quote: "{}",
+					video_terms: "[]",
+				});
+				if (!issued) throw Error("Missing claim");
+				dispatched = { ...draft, contract: issued.contract };
+				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract,video_terms,save_seconds)
+					VALUES (${job},${issued.binding},'toapis',1,'{}',1,'submitting',${model},'video-extension',${time},'waiting',${owner},1,${issued.business_id},${issued.contract},'[]',30)`);
+				return true;
+			}
 			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract)
 			VALUES (${job},${job},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},${time},'waiting',${owner},${draft.slots.length},${draft.provider === "toapis" ? reserved : null},${draft.contract})`);
 			return true;
@@ -240,15 +286,16 @@ async function enqueue(
 		job,
 		batch: terms.batch,
 		key: "fixture",
-		draft,
+		draft: dispatched,
 		live,
-		fingerprint: draftIdentity(draft).fingerprint,
+		fingerprint: draftIdentity(dispatched).fingerprint,
 	});
 }
 
 async function run(job: string, reserved = job) {
-	await enqueue(job, draft, live, scope, reserved);
-	return settled(job);
+	const id = draft.operation === "video-extension" ? crypto.randomUUID() : job;
+	await enqueue(id, draft, live, scope, reserved);
+	return settled(id);
 }
 
 async function settled(job: string) {
@@ -263,6 +310,116 @@ async function settled(job: string) {
 	}
 	throw new Error("Dispatch did not settle");
 }
+
+async function extend(model: ExtensionModel, transport?: Transport) {
+	const path = await setup(undefined, undefined, { ...transport, extension: model });
+	const slot = draft.slots[0];
+	if (slot.kind !== "file" || live.video !== "toapis") throw Error("Missing clip");
+	const selected = { ...options, prompt: draft.prompt, duration: 5, watermark: false, seed: 0 };
+	const body = extensionBody(model, selected);
+	if (!body) throw Error("Missing template");
+	draft = {
+		...draft,
+		model,
+		operation: "video-extension",
+		slots: [{ ...slot, profile: extensionMp4Profile, uploadContract: upload }],
+		options: bodySnapshot("video", draft, body).draft.options,
+	};
+	live = {
+		...live,
+		matchesExtension: () => true,
+		build: (urls) => {
+			const filled = extensionBody(model, selected, urls);
+			return filled && { url: toapisVideoSubmitUrl, body: filled, business };
+		},
+	};
+	return path;
+}
+
+test.each(["seedance-2-5", "seedance-2-5-flash"] as const)(
+	"%s extends only with the assigned MP4 and refuses an expired URL on replacement",
+	async (model) => {
+		await extend(model);
+		const deadline = time + 60_000;
+		const literal = url.padEnd(2048, "a");
+		receipts.push({ url: literal, expires_at: new Date(deadline).toISOString() }, { url: literal });
+		expect(matchesSourceUpload(live, model, draft.operation)).toBeFalse();
+		const first = await run("extend");
+		expect(first).toMatchObject({ state: "waiting" });
+		expect(posts).toEqual([
+			{
+				...draft.options,
+				model,
+				prompt: draft.prompt,
+				disable_nsfw: false,
+				client_business_id: `siluet-${first?.id}`,
+				video_with_roles: [{ role: "reference_video", url: literal }],
+			},
+		]);
+		const prior = review();
+		time = deadline;
+		expect(batches.prepare(scope, draft, prior.terms, "stale", true)).toBe("changed");
+		expect(review().terms.slots).toEqual([{ position: 1, copy: 2, transfer: "expired" }]);
+		expect(await run("replacement")).toMatchObject({ file_stop: "unusable" });
+		receipts.push({ url: secondUrl });
+		submission = new Error("Lost acknowledgement");
+		expect(await run("fresh")).toMatchObject({ state: "unknown", file_phase: "edit-unknown" });
+		await line.wake();
+		expect(calls).toEqual([upload, toapisVideoSubmitUrl, upload, upload, toapisVideoSubmitUrl]);
+		expect(streamedValues).toEqual([7, 7, 7]);
+	},
+);
+
+test("only the measured extension stage and closed options can authorize a transfer", async () => {
+	await extend("seedance-2-5");
+	const slot = draft.slots[0];
+	if (slot.kind !== "file" || !slot.mode.mp4) throw Error("Missing clip");
+	expect(matchesDraft(live, draft)).toBeTrue();
+	for (const change of [
+		{ provider: "poyo" as const },
+		{ route: "POST /v1/videos" },
+		{ operation: "video-edit" },
+		{ model: "seedance-2-5-flash" },
+		{ slots: [slot, slot] },
+		{ slots: [{ ...slot, role: "reference_audio" }] },
+		{ slots: [{ ...slot, profile: "mp4" }] },
+		{ slots: [{ ...slot, mode: { ...slot.mode, revision: 2 } }] },
+		{ slots: [{ ...slot, mode: { ...slot.mode, mp4: undefined } }] },
+		{ slots: [{ ...slot, stage: { ...slot.stage, generation: 2 } }] },
+	])
+		expect(matchesDraft(live, { ...draft, ...change })).toBeFalse();
+	for (const patch of [
+		{ duration: 3 },
+		{ duration: 4 },
+		{ duration: 4.5 },
+		{ trace_id: "foreign" },
+		{ video_operation: "edit" },
+		{ aspect_ratio: "1:1" },
+	])
+		expect(matchesDraft(live, { ...draft, options: { ...draft.options, ...patch } })).toBeFalse();
+});
+
+test.each(["grant", "stream"])("extension checks the digest at %s", async (phase) => {
+	const job = crypto.randomUUID();
+	const path = await extend("seedance-2-5-flash");
+	if (phase === "grant") {
+		await db.use((tx) =>
+			tx.run(sql`UPDATE provider_gate SET submit_after=${time + 10_000} WHERE provider='toapis'`),
+		);
+		await enqueue(job, draft, live, scope);
+		await writeFile(path, new Uint8Array(live.files[0].stage.size));
+		time += 10_000;
+		await line.wake();
+	} else {
+		tamper = true;
+		await enqueue(job, draft, live, scope);
+	}
+	expect(await settled(job)).toMatchObject({ file_stop: "stage-changed" });
+	expect(await db.use((tx) => draftAssignments(tx, job))).toMatchObject([
+		{ granted_to: tamper ? job : null, attempts: Number(tamper), used: 0 },
+	]);
+	expect(calls).toEqual(tamper ? [upload] : []);
+});
 
 const flash = (transport?: Transport) => setup(undefined, undefined, transport, flashEditOperation);
 
@@ -342,21 +499,28 @@ test.each([5, 6])("Flash retries only the upload after %i transient failures", a
 	]);
 });
 
-test("Flash stops when the stored receipt expires while pinning the edit", async () => {
-	await flash({
-		onPin(endpoint) {
-			if (endpoint === toapisVideoSubmitUrl) time = deadline;
-		},
-	});
-	const deadline = time + 60_000;
-	receipts.push({ expires_at: new Date(deadline).toISOString() });
-	expect(await run("edit")).toMatchObject({ state: "rejected", file_stop: "expired-link" });
-	expect(await db.use((tx) => draftAssignments(tx, "edit"))).toMatchObject([
-		{ outcome: "stored", expires_at: deadline, used: 0 },
-	]);
-	expect(calls).toEqual([upload]);
-	expect(review()).toMatchObject({ status: ["replace"], terms: { requiresUploadConsent: true } });
-});
+test.each(["Flash edit", "extension"])(
+	"%s stops when the stored receipt expires during pin",
+	async (operation) => {
+		const transport = {
+			onPin(endpoint: string) {
+				if (endpoint === toapisVideoSubmitUrl) time = deadline;
+			},
+		};
+		if (operation === "extension") await extend("seedance-2-5-flash", transport);
+		else await flash(transport);
+		const deadline = time + 60_000;
+		receipts.push({ expires_at: new Date(deadline).toISOString() });
+		const expired = await run("edit");
+		if (!expired) throw new Error("Missing claim");
+		expect(expired).toMatchObject({ state: "rejected", file_stop: "expired-link" });
+		expect(await db.use((tx) => draftAssignments(tx, expired.id))).toMatchObject([
+			{ outcome: "stored", expires_at: deadline, used: 0 },
+		]);
+		expect(calls).toEqual([upload]);
+		expect(review()).toMatchObject({ status: ["replace"], terms: { requiresUploadConsent: true } });
+	},
+);
 
 async function rotateKey() {
 	await db.use((tx) =>
@@ -440,27 +604,32 @@ test("Flash accepts only its exact route, sole video role and measured video-onl
 	).toBe(false);
 });
 
-test.each(["receipt", "business ID", "extra field"])(
-	"Flash revalidates the %s before handoff",
-	async (change) => {
-		await flash();
-		if (live.video !== "toapis") throw Error("Missing Flash dispatch");
-		const build = live.build;
-		live = {
-			...live,
-			build: (urls) => {
-				const request = build(change === "receipt" ? [secondUrl] : urls);
-				if (!request) return null;
-				if (change === "business ID") return { ...request, business: "another" };
-				if (change === "extra field")
-					return { ...request, body: { ...request.body, audio_with_roles: [] } };
-				return request;
-			},
-		};
-		expect(await run("invalid")).toMatchObject({ state: "rejected", file_stop: "unusable" });
-		expect(calls).toEqual([upload]);
-	},
-);
+test.each([
+	...["receipt", "business ID", "extra field"].map((change) => ({
+		operation: "Flash edit",
+		change,
+	})),
+	...["receipt", "duration", "extra field"].map((change) => ({ operation: "extension", change })),
+])("$operation revalidates the $change before handoff", async ({ operation, change }) => {
+	if (operation === "extension") await extend("seedance-2-5");
+	else await flash();
+	if (live.video !== "toapis") throw Error("Missing video dispatch");
+	const build = live.build;
+	live = {
+		...live,
+		build: (urls) => {
+			const request = build(change === "receipt" ? [secondUrl] : urls);
+			if (!request) return null;
+			if (change === "business ID") return { ...request, business: "another" };
+			if (change === "duration") return { ...request, body: { ...request.body, duration: 6 } };
+			if (change === "extra field")
+				return { ...request, body: { ...request.body, audio_with_roles: [] } };
+			return request;
+		},
+	};
+	expect(await run("invalid")).toMatchObject({ state: "rejected", file_stop: "unusable" });
+	expect(calls).toEqual([upload]);
+});
 
 test.each(["wrong role", "wrong model", "wrong source", "wrong kind"])(
 	"an MP4 with the %s cannot reach the edit",

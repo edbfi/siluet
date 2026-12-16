@@ -5,6 +5,7 @@ import type { SetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { galleryProfile, largeProfile, namedProfile } from "../../../shared/gallery/limits";
 import { layerOperation } from "../../../shared/gallery/positioned-layers";
+import { permitsExtension } from "../../db/extension-read";
 import {
 	galleryStagingStore,
 	imageStagingLimit,
@@ -40,12 +41,13 @@ import {
 } from "../queue/contracts/original-claim";
 import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import { isProductionH3, reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import type { C2Colour } from "../video-media/hevc-vui";
-import { saveProfile } from "../video-media/limits";
+import { saveProfile, videoByteLimit } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { type CaptureBudget, CaptureCleanupFailed, captureDiskFull } from "./capture";
 import { captureRecovery } from "./capture-recovery";
@@ -278,6 +280,7 @@ export function createAutoSave(
 	}
 
 	async function videoProfile(job: ImageJob) {
+		if (isExtensionClaim(job)) return saveProfile(30);
 		if (isProductionH3(job.id)) return saveProfile(15);
 		// A malformed stored limit fails before any transfer, not after a download.
 		const c2Colour =
@@ -285,6 +288,13 @@ export function createAutoSave(
 				? await readC2(job)
 				: undefined;
 		return saveProfile(job.save_seconds, frameAllowanceFor(job), c2Colour);
+	}
+
+	const extensionAllowed = (job: ImageJob) =>
+		installation.use((db) => db.transaction((tx) => permitsExtension(tx, job, "save")));
+
+	async function extensionStopped(job: ImageJob, token: string, expiresAt?: number) {
+		return !(await extensionAllowed(job)) || (await videoStopped(job.id, token, expiresAt));
 	}
 
 	async function publish(job: ImageJob, token: string, delivery: ResultDelivery) {
@@ -308,13 +318,25 @@ export function createAutoSave(
 		const profile = await videoProfile(job);
 		const path = storage.scratchPath(token);
 		try {
-			const bytes = await transferVideo(delivery, path, transport, signal, () =>
-				videoStopped(job.id, token, delivery.expiresAt),
+			const extension = isExtensionClaim(job);
+			const bytes = await transferVideo(
+				delivery,
+				path,
+				transport,
+				signal,
+				() =>
+					extension
+						? extensionStopped(job, token, delivery.expiresAt)
+						: videoStopped(job.id, token, delivery.expiresAt),
+				extension,
 			);
 			// The limit the job was reviewed and claimed with (D6); null keeps the legacy rule.
 			const info = await verifyVideoFile(path, profile, undefined, () => signal.throwIfAborted());
 			signal.throwIfAborted();
-			return await storage.publishVideo(job.id, path, token, { ...bytes, ...info });
+			return await storage.publishVideo(extension ? job : job.id, path, token, {
+				...bytes,
+				...info,
+			});
 		} finally {
 			// Publication renames the scratch away; any other outcome discards only this attempt's file.
 			await rm(path, { force: true }).catch(() => unremovedScratch(basename(path), record));
@@ -327,7 +349,6 @@ export function createAutoSave(
 	 */
 	async function attempt(scanned: ImageJob, token: string, expiring = false, admitted?: ImageJob) {
 		const { id } = scanned;
-		const captures = capturesFor(id);
 		const job =
 			admitted ??
 			(expiring
@@ -335,7 +356,9 @@ export function createAutoSave(
 				: await saves.claim(scanned, token, now()));
 		if (!job) return false;
 		const marked = hasOriginalClaim(job);
-		const target = marked ? job : id;
+		const extension = isExtensionClaim(job);
+		const captures = extension ? undefined : capturesFor(id);
+		const target = marked || extension ? job : id;
 		const taken = deliveries.get(id);
 		// A completion may wait for a staging slot or a retry after the task changed.
 		const belongs = (delivery: ResultDelivery) =>
@@ -383,6 +406,7 @@ export function createAutoSave(
 				return true;
 			}
 			// Expiry can settle without a key. An unsupported hold requires a current credential.
+			if (extension && !(await extensionAllowed(job))) throw new UnsupportedGalleryImage();
 			if (layer && !positioned) throw new UnsupportedGalleryImage();
 			if (marked && !positioned) {
 				if (!(await captures?.permits(job))) throw new UnsupportedGalleryImage();
@@ -601,6 +625,12 @@ export function createAutoSave(
 	}
 
 	function matchesTask(job: ImageJob, delivery: ResultDelivery) {
+		if (isExtensionClaim(job) || "extension" in delivery)
+			return (
+				isExtensionClaim(job) &&
+				"extension" in delivery &&
+				isDeepStrictEqual(delivery.extension, deliveryIdentity(job))
+			);
 		if (isProductionOriginal(job.id))
 			return (
 				"jobId" in delivery &&
@@ -986,7 +1016,10 @@ export function createAutoSave(
 				}
 			}
 			const { job, revision } = candidate;
-			const captures = capturesFor(id);
+			// A capture trial reserves no separate video slot during export.
+			// Account for an ordinary extension writer at its own D6 limit.
+			const extension = isExtensionClaim(job);
+			const captures = extension ? undefined : capturesFor(id);
 			const single = isProductionOriginal(id);
 			const set = single ? null : contractSetSave(job.contract);
 			const positioned = single ? null : contractPositionedSave(job.contract, job);
@@ -1003,7 +1036,8 @@ export function createAutoSave(
 				: 1 + prior.filter((row) => row.position < count).length;
 			const captureBytes = captures && captures.transferBytes * slots;
 			let bytes: number;
-			if (!single && hasLayerBinding(job)) {
+			if (extension) bytes = videoByteLimit;
+			else if (!single && hasLayerBinding(job)) {
 				// All originals may coexist with the complete Gallery copy.
 				const { save, delivery } = qualifiedLayers();
 				bytes =

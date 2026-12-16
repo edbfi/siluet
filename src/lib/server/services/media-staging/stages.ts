@@ -378,7 +378,10 @@ export function createStages(
 				same(stage.scope, scoped(scope, d)) &&
 				live(stage) &&
 				d.deadline > now() &&
-				matches(stage.descriptor, d)
+				matches(stage.descriptor, d) &&
+				// The digest read precedes the database writes. Fence a later rewrite or
+				// path replacement at the final validation of a measured extension.
+				(!stage.mp4?.extension || stagePathMatches(stage.path, stage.identity))
 			);
 		};
 		const invalid = () => descriptors.flatMap((_, index) => (valid(index) ? [] : [index]));
@@ -766,8 +769,7 @@ export function createStages(
 			)
 				return null;
 			return {
-				revision: stage.revision,
-				mp4: structuredClone(stage.mp4),
+				...modeOf(stage),
 				verifyAndRenew: (current: () => Promise<boolean>) => verifyAndRenew(stage, current),
 			};
 		},

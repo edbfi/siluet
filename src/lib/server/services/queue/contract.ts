@@ -914,7 +914,8 @@ export function contractReader(
 	job?: JobOperation,
 ): "shipped" | "current" | "held" | "c2" {
 	const configured = contractsFor(provider);
-	if (!configured) return "held";
+	// Measured extensions need the installation seal and the durable model handoff.
+	if (!configured || job?.operation === "video-extension") return "held";
 	// The Kling series is a set at every count; other operations are sets from N = 2.
 	const orderedSet = media === "image" && isKlingSet({ provider, ...job });
 	const toapisImage = provider === "toapis" && media === "image";
@@ -931,7 +932,7 @@ export function contractReader(
 			: "shipped";
 	try {
 		const parsed = JSON.parse(contract) as StoredContract;
-		if (parsed.v !== 1) return "held";
+		if (parsed.v !== 1 || parsed.operationKey?.operation === "video-extension") return "held";
 		if (
 			(parsed.sources && "elementViews" in parsed.sources) ||
 			(media === "image" && parsed.references !== undefined)

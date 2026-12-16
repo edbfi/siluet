@@ -92,7 +92,10 @@ export async function createFileQueue(
 	};
 	return {
 		...createImageFileQueue(context, options),
-		...createVideoFileQueue(context, options),
+		...createVideoFileQueue(context, {
+			...options,
+			testOnlyExtension: admission.drafts?.options?.pin ? options.testOnlyExtension : undefined,
+		}),
 		...admission.lifecycle,
 	};
 }

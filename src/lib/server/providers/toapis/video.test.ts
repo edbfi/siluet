@@ -652,3 +652,21 @@ describe("Wan 3.0's uncorrelated submission and reads", () => {
 		expect("unsupportedVideoResult" in plain).toBe(false);
 	});
 });
+
+test("conflicting extension replies leave the submission uncertain", async () => {
+	for (const [status, reply] of [
+		[200, JSON.stringify({ ...envelope, model_id: "other" })],
+		[200, JSON.stringify({ ...envelope, result: { data: [{ task_id: "other" }] } })],
+		[200, JSON.stringify(envelope).replace('{"id":', '{"id":"other","id":')],
+		[400, '{"error":{"task_id":"task-1"},"error":{"code":"invalid_request"}}'],
+	] as const) {
+		const video = createToapisVideo(async () => new Response(reply, { status }));
+		expect(
+			await video.submit(
+				"fixture",
+				{ model: envelope.model, video_operation: "extend" },
+				envelope.client_business_id,
+			),
+		).toEqual({ kind: "unknown" });
+	}
+});

@@ -308,3 +308,12 @@ test.each([
 		}
 	},
 );
+
+test("standalone file handoff refuses an extension without a draft", async () => {
+	await withJobs({ job: [1] }, async (db) => {
+		await inTx(db, (tx) => startFileUpload(tx, "job", "first", 1, 1));
+		expect(await fileAttemptStore(db, "first").stored("job", 1, 2)).toBeTrue();
+		await db.use((tx) => tx.run(sql`UPDATE image_job SET operation='video-extension'`));
+		expect(await inTx(db, (tx) => startFileEdit(tx, "job", "first", 3))).toBeFalse();
+	});
+});

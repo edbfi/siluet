@@ -7,6 +7,7 @@ import { slotLabel } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
+import { extensionMp4Profile } from "../../../shared/media-staging/descriptor";
 import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
@@ -23,8 +24,13 @@ import { isRecord } from "../../providers/connection-check";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { usableUploadUrl } from "../../providers/file-upload";
 import type { Submission } from "../../providers/image-job";
+import { extensionUploadModel } from "../../providers/toapis/file-edit";
+import { toapisVideoUploadUrl } from "../../providers/toapis/upload";
+import { extensionBody } from "../../providers/toapis/video/extension";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { pollCadence } from "../jobs/providers/cadence";
+import { measuredExtension } from "../media-staging/extension-stage";
+import { bodySnapshot } from "../prompts/snapshot";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
@@ -50,7 +56,63 @@ export type DraftHandoff = {
 
 const unusable = { reason: "unusable" } as const;
 
+/** Rebuild from the creator's scalars only. The signed snapshot also contains
+ * the fixed wire values, which must agree with the regenerated body. */
+function expectedExtension(draft: ResolvedDraft, urls?: readonly string[]) {
+	const model = extensionUploadModel(draft);
+	const [slot] = draft.slots;
+	const { duration, resolution, generate_audio, watermark, seed } = draft.options;
+	if (
+		!model ||
+		draft.slots.length !== 1 ||
+		slot?.kind !== "file" ||
+		slot.profile !== extensionMp4Profile ||
+		slot.uploadContract !== toapisVideoUploadUrl ||
+		!slot.stage.generation ||
+		slot.mode.rotated ||
+		slot.mode.wav ||
+		slot.mode.width !== slot.mode.mp4?.width ||
+		slot.mode.height !== slot.mode.mp4?.height ||
+		slot.stage.transform !== (draft.cleaning.enabled ? "none" : "original") ||
+		slot.mode.revision !== draft.cleaning.revision ||
+		!measuredExtension(slot.mode.mp4, model, duration)
+	)
+		return null;
+	const body = extensionBody(
+		model,
+		{
+			prompt: draft.prompt,
+			duration,
+			resolution,
+			generate_audio,
+			watermark,
+			...(Object.hasOwn(draft.options, "seed") && { seed }),
+		},
+		urls,
+	);
+	if (!body || body.prompt !== draft.prompt) return null;
+	const snapshot = bodySnapshot("video", draft, body);
+	return canonicalJson(snapshot.draft.options) === canonicalJson(draft.options) ? body : null;
+}
+
 export function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
+	if (draft.operation === "video-extension") {
+		const body = expectedExtension(draft);
+		if (
+			!body ||
+			live.input.provider !== draft.provider ||
+			live.video !== "toapis" ||
+			!live.matchesExtension?.(draft, body)
+		)
+			return false;
+	} else if (
+		(live.video === "toapis" && live.matchesExtension) ||
+		draft.slots.some(
+			(slot) =>
+				slot.kind === "file" && (slot.mode.mp4?.extension || slot.profile === extensionMp4Profile),
+		)
+	)
+		return false;
 	const roles = contractSources(draft.contract, draft.slots.length, draft.operation);
 	if (live.elements || (roles && "elementViews" in roles)) {
 		if (
@@ -175,7 +237,7 @@ function fill(
 		seen.set(url, first);
 		urls[position - 1] = url;
 	}
-	const submission = buildFileSubmission(provider, live, urls);
+	const submission = buildFileSubmission(provider, live, [...urls]);
 	if (!submission) return unusable;
 	const { request } = submission;
 	if (
@@ -203,6 +265,9 @@ function fill(
 				canonicalJson(buildToapisDerivedVideoBody(row, validated.draft))
 		)
 			return unusable;
+	} else if (draft.operation === "video-extension") {
+		const expected = expectedExtension(draft, urls);
+		if (!expected || canonicalJson(request.body) !== canonicalJson(expected)) return unusable;
 	} else if (live.files[0]?.stage.mime === "video/mp4") {
 		const { resolution, generate_audio } = draft.options;
 		const expected = seedanceRequest(

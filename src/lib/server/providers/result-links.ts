@@ -62,15 +62,22 @@ export function resultLinkUrl(value: unknown) {
 	return url?.isWellFormed() && parseReferenceUrl(url)?.url === url ? url : null;
 }
 
-// false means contradictory evidence. An absent model is permitted on legacy reads.
-function resultModel(taskId: string, model: string | undefined, fields: Fields) {
-	if (
+// Save and Jobs must both reject a failed result, even if it includes a URL.
+export function conflictingResult(fields: Fields) {
+	return (
 		fields.error != null ||
 		fields.status === "failed" ||
 		("success" in fields && fields.success !== true)
-	)
-		return false;
-	return identityModel(taskId, model, fields);
+	);
+}
+
+export function conflictingOutput(file: ResultFile | undefined) {
+	return !file || !("entry" in file) || conflictingResult(file.entry);
+}
+
+// false means contradictory evidence. An absent model is permitted on legacy reads.
+function resultModel(taskId: string, model: string | undefined, fields: Fields) {
+	return conflictingResult(fields) ? false : identityModel(taskId, model, fields);
 }
 
 function identityModel(taskId: string, model: string | undefined, fields: Fields) {

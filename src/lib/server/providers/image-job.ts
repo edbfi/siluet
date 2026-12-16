@@ -127,7 +127,7 @@ export async function requestImageJson(
 	read: CheckFetch,
 	url: string,
 	key: string,
-	request?: { method: string; body: unknown },
+	request?: { method: string; body: unknown; checkMembers?: boolean },
 	maxResponseBytes = maxImageResponseBytes,
 ) {
 	try {
@@ -141,7 +141,11 @@ export async function requestImageJson(
 			signal: AbortSignal.timeout(request ? 30_000 : statusTimeoutMs),
 		});
 		// Empty replies and JSON null have no body. A failed read or decode can conceal task data.
-		const decoded = await boundedJson(response, maxResponseBytes, !request).catch(() => undefined);
+		const decoded = await boundedJson(
+			response,
+			maxResponseBytes,
+			!request || !!request.checkMembers,
+		).catch(() => undefined);
 		const unreadable = decoded === undefined || decoded === oversizedBody;
 		return {
 			ok: response.ok,
