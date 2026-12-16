@@ -393,7 +393,13 @@ function compatibleProfile(advertised: number, sequence: SequenceParameters) {
 }
 
 /** Check every SPS in an avcC record and require at least one SPS and one PPS. */
-export function checkAvcConfig(avcC: Buffer, width: number, height: number, strict = false) {
+export function checkAvcConfig(
+	avcC: Buffer,
+	width: number,
+	height: number,
+	strict = false,
+	progressiveLimits?: { edge: number; area: number },
+) {
 	const read = fields(avcC);
 	check(read.u8(0) === 1, "avcC version");
 	const lengthBytes = (read.u8(4) & 3) + 1;
@@ -427,6 +433,18 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 		: 0;
 	for (const unit of sps) {
 		const facts = readSps(unit, strict);
+		if (progressiveLimits) {
+			check(facts.frames, "SPS must be progressive");
+			// Before cropping, each progressive map unit covers 16 × 16 luma samples.
+			const codedWidth = facts.widthMbs * 16;
+			const codedHeight = facts.heightUnits * 16;
+			check(
+				codedWidth <= progressiveLimits.edge &&
+					codedHeight <= progressiveLimits.edge &&
+					codedWidth * codedHeight <= progressiveLimits.area,
+				"SPS coded picture size",
+			);
+		}
 		check(facts.width === width && facts.height === height, "SPS size differs from the track");
 		if (strict) {
 			// ISO/IEC 14496-15:2024 §5.3.2.1: the profile and level cover every SPS.

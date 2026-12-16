@@ -96,7 +96,17 @@ export type Mp4InputProfile = {
 	/** Offline M8a. Both editions allow optional AAC-LC on this path only. */
 	extension?: ExtensionModel;
 };
+
+/** Offline qualification only (SPEC-gallery-sizes). No job or frame allowance selects this profile. */
+export const happyWanPreviewTrial = Object.freeze({
+	kind: "wide-avc-trial",
+	bounds: Object.freeze(saveBounds(45)),
+	displayed: Object.freeze({ edge: 2206, area: 2_088_960 }),
+	coded: Object.freeze({ edge: 2208, area: 2208 * 960 }),
+});
+
 export type VideoProfile =
+	| typeof happyWanPreviewTrial
 	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance; c2Colour?: C2Colour }
 	| Mp4InputProfile;
 
