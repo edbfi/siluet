@@ -56,6 +56,8 @@ async function journeys(
 }
 
 try {
+	// Build ordinary Studio from the checked tree here, including on standalone runs.
+	await Bun.$`bun run --bun build`;
 	await journeys("holds", engines, [
 		"the built Video Studio shows all M8 holds and refuses direct extension claims",
 	]);

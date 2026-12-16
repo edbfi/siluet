@@ -48,6 +48,36 @@ function extensionFixture(model: string, result: Buffer | Bun.BunFile) {
 	return { ...fixture, bodies, uploads };
 }
 
+// Install before Studio wraps fetch. Let the server finish sending within its idle
+// timeout, then hold the download's 64 MiB reservation until playback has advanced.
+function holdDownload() {
+	const tab: Window = window;
+	const send = tab.fetch.bind(tab);
+	let held = false;
+	tab.fetch = async (input, init) => {
+		const response = await send(input, init);
+		if (
+			held ||
+			response.status !== 200 ||
+			!response.body ||
+			new URL(response.url).pathname !== `${location.pathname}/media`
+		)
+			return response;
+		held = true;
+		const body = response.body.pipeThrough(
+			new TransformStream({
+				flush() {
+					document.documentElement.dataset.download = "held";
+					return new Promise<void>((done) =>
+						window.addEventListener("release-download", () => done(), { once: true }),
+					);
+				},
+			}),
+		);
+		return new Response(body, { headers: response.headers });
+	};
+}
+
 const maxPlayback = process.env.SILUET_EXTENSION_MAX_PLAYBACK === "1";
 for (const [model, width] of [
 	["seedance-2-5", 1100],
@@ -113,8 +143,10 @@ for (const [model, width] of [
 			await page.keyboard.press("Tab");
 			await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toBeFocused();
 			await page.keyboard.type(`  ${prompt}  `);
-			await page.keyboard.press("Tab");
 			const attach = page.getByLabel("Attach MP4", { exact: true });
+			// WebKit on macOS may skip file inputs on Tab.
+			if (browserName === "webkit") await attach.focus();
+			else await page.keyboard.press("Tab");
 			await expect(attach).toBeFocused();
 			await expect(page.getByRole("textbox", { name: "Source clip" })).toHaveCount(0);
 			const choose = (buffer: Buffer) =>
@@ -323,7 +355,13 @@ for (const [model, width] of [
 			server = undefined;
 			await fixture.stop();
 			server = await start(port);
+			if (maxPlayback) await page.addInitScript(holdDownload);
 			await page.goto(gallery);
+			const download = page.getByRole("link", { name: "Download video" });
+			if (maxPlayback) {
+				await download.press("Enter");
+				await expect(page.locator("html")).toHaveAttribute("data-download", "held");
+			}
 			await page.getByRole("button", { name: "Load video", exact: true }).press("Enter");
 			const video = page.getByLabel("Saved video playback");
 			if (maxPlayback) {
@@ -338,7 +376,10 @@ for (const [model, width] of [
 				await playAfterSeek(video, 28);
 			} else await seekThenPlay(page, video);
 			const downloading = page.waitForEvent("download");
-			await page.getByRole("link", { name: "Download video" }).press("Enter");
+			if (maxPlayback) {
+				await expect(download).toHaveAttribute("aria-busy", "true");
+				await page.evaluate(() => window.dispatchEvent(new Event("release-download")));
+			} else await download.press("Enter");
 			const downloaded = await (await downloading).path();
 			if (Buffer.isBuffer(result)) expect((await readFile(downloaded)).equals(result)).toBe(true);
 			else expect(await fileIdentity(downloaded)).toEqual(await fileIdentity(path));
