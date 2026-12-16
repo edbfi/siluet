@@ -12,6 +12,7 @@ import {
 	h264Aac,
 	payload,
 	replaceBox,
+	rewrite,
 	setAudioConfig,
 	setField,
 	topLevelBox,
@@ -77,12 +78,32 @@ export async function writeTextFrameClip(
 	overrides: BoundOverride = {},
 ) {
 	const { width, height, fps } = shape;
-	const source = Buffer.from(
+	// The authored portrait GOP has 24 frames. Keep its pictures and IDRs,
+	// retiming the SPS and sample table together for the M8a 60 fps case.
+	const gopFrames = width === 1080 && height === 1920 ? 24 : fps;
+	const authored = Buffer.from(
 		await Bun.file(
-			join(import.meta.dir, "text-frames", `${width}x${height}-${fps}.mp4`),
+			join(import.meta.dir, "text-frames", `${width}x${height}-${gopFrames}.mp4`),
 		).arrayBuffer(),
 	);
-	const fixture = await writeRepeatedVideoClip(path, source, shape, overrides);
+	const source =
+		gopFrames === fps
+			? authored
+			: rewrite(authored, `${videoTrack}/${samplesTable}/stsd/avc1/avcC`, (config) => {
+					// In this SPS the VUI time_scale is shifted right by one bit (48 -> 120).
+					if (config.subarray(18, 36).toString("hex") !== "016a040402800000030080000018078c1950")
+						throw new Error("Unexpected portrait AVC timing.");
+					config[31] = fps;
+					return config;
+				});
+	const fixture = await writeRepeatedVideoClip(
+		path,
+		source,
+		shape,
+		overrides,
+		undefined,
+		gopFrames,
+	);
 	return {
 		...fixture,
 		encoding: {
@@ -93,13 +114,14 @@ export async function writeTextFrameClip(
 	};
 }
 
-/** Repeat one closed one-second GOP, with optional per-sample NALs, and add silent AAC-LC. */
+/** Repeat one closed GOP, with optional per-sample NALs, and add silent AAC-LC. */
 export async function writeRepeatedVideoClip(
 	path: string,
 	source: Buffer,
 	shape: ClipShape,
 	overrides: BoundOverride,
 	samplePrefix?: Buffer,
+	gopFrames = shape.fps,
 ) {
 	const { seconds, fps } = shape;
 	const combined = fps === 60;
@@ -110,8 +132,8 @@ export async function writeRepeatedVideoClip(
 	const videoSamples = overrides.videoSamples ?? fps * seconds;
 	const stsz = payload(source, `${videoTrack}/${samplesTable}/stsz`);
 	let gop = payload(source, "mdat");
-	const gopSizes = Array.from({ length: fps }, (_, i) => stsz.readUInt32BE(12 + i * 4));
-	if (stsz.readUInt32BE(8) !== fps || gopSizes.reduce((a, b) => a + b) !== gop.length)
+	const gopSizes = Array.from({ length: gopFrames }, (_, i) => stsz.readUInt32BE(12 + i * 4));
+	if (stsz.readUInt32BE(8) !== gopFrames || gopSizes.reduce((a, b) => a + b) !== gop.length)
 		throw new Error("The authored GOP must be one chunk of variable-sized samples.");
 	if (samplePrefix) {
 		let at = 0;
@@ -124,7 +146,7 @@ export async function writeRepeatedVideoClip(
 			}),
 		);
 	}
-	const videoSizes = Array.from({ length: videoSamples }, (_, i) => gopSizes[i % fps]);
+	const videoSizes = Array.from({ length: videoSamples }, (_, i) => gopSizes[i % gopFrames]);
 	const videoBytes = videoSizes.reduce((a, b) => a + b);
 	// A single long-window SCE with no scale-factor bands, then END. A zero spectral frame
 	// decodes to silence at either AAC-LC frame length in the AudioSpecificConfig.
@@ -148,7 +170,10 @@ export async function writeRepeatedVideoClip(
 	template = setField(template, `${videoTrack}/mdia/mdhd`, 16, videoSamples * 512);
 	template = table(template, videoTrack, "stts", [1, videoSamples, 512]);
 	template = table(template, videoTrack, "stsz", [0, videoSamples, ...videoSizes]);
-	const sync = Array.from({ length: Math.ceil(videoSamples / fps) }, (_, i) => i * fps + 1);
+	const sync = Array.from(
+		{ length: Math.ceil(videoSamples / gopFrames) },
+		(_, i) => i * gopFrames + 1,
+	);
 	template = table(template, videoTrack, "stss", [sync.length, ...sync]);
 	template = table(template, videoTrack, "stsc", [1, 1, videoSamples, 1]);
 	template = setField(template, `${audioTrack}/tkhd`, 20, time);
