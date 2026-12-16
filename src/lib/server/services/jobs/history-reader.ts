@@ -17,7 +17,7 @@ import {
 	overviewPage,
 	thumbnails,
 } from "../../db/job-overview";
-import { type ResultMetadata, resultLinkStore } from "../../db/job-result-links";
+import { resultLinkStore } from "../../db/job-result-links";
 import { batchHistory } from "./batch-history";
 import { groupTotals } from "./group-totals";
 import { type Readable, selectedJobs } from "./job-snapshot";
@@ -36,11 +36,7 @@ export function createHistoryReader(
 	const results = resultLinkStore(db, now);
 	return {
 		resultMetadata(ids: readonly string[]) {
-			return db.use(async (tx) => {
-				const byId = new Map<string, ResultMetadata[]>();
-				for (const id of ids) byId.set(id, await results.metadata(tx, id));
-				return byId;
-			});
+			return db.use((tx) => results.metadata(tx, ids));
 		},
 		overview(query: OverviewQuery = {}) {
 			return read(async (tx, readable, at) => {

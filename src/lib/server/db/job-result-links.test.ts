@@ -76,7 +76,8 @@ async function fixture(provider: "poyo" | "toapis" = "poyo") {
 				),
 			);
 		},
-		metadata: (id = "a") => installation.use((db) => store().metadata(db, id)),
+		metadata: (id = "a") =>
+			installation.use(async (db) => (await store().metadata(db, [id])).get(id) ?? []),
 		disclose: (position = 1, role: ResultLink["role"] = "primary", id = "a") =>
 			installation.use((db) =>
 				db.transaction((tx) => store().disclose(tx, id, { position, role }), {
@@ -295,9 +296,16 @@ test("a missing acknowledgement uses creation and a local cutoff is distinct fro
 test("a changed installation key, missing key and unsafe permissions deny access, including metadata", async () => {
 	await using f = await fixture();
 	await f.record();
+	await f.record([link], "b");
+	const states = () =>
+		f.installation.use(async (db) => {
+			const page = await resultLinkStore(f.installation, () => observed).metadata(db, ["a", "b"]);
+			return [...page.values()].map(([file]) => file.state);
+		});
+	expect(await states()).toEqual(["available", "available"]);
 	const original = await readFile(f.key);
 	await chmod(f.key, 0o644);
-	expect((await f.metadata())[0].state).toBe("unavailable");
+	expect(await states()).toEqual(["unavailable", "unavailable"]);
 	expect(await f.disclose()).toBeNull();
 	await chmod(f.key, 0o600);
 	await writeFile(f.key, Buffer.alloc(32, 7));
@@ -305,6 +313,7 @@ test("a changed installation key, missing key and unsafe permissions deny access
 	await rm(f.key);
 	expect(await f.disclose()).toBeNull();
 	await writeFile(f.key, original, { mode: 0o600 });
+	expect(await states()).toEqual(["available", "available"]);
 	expect((await f.disclose())?.url).toBe(url);
 	await rm(f.key);
 	f.at(observed + day);

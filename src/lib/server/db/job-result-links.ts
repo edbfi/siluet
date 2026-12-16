@@ -11,7 +11,7 @@ import { originalLinkLifetimeMs } from "../services/jobs/result-window";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
-import { resultCrypto } from "./job-result-crypto";
+import { type ResultKeys as Keys, resultCrypto } from "./job-result-crypto";
 import { statusCycle } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
 
@@ -33,7 +33,6 @@ export type ResultObservation = {
 	gaps?: readonly Gap[];
 };
 type Reader = Pick<InstallationTransaction, "get" | "all">;
-type Keys = NonNullable<Awaited<ReturnType<typeof resultCrypto>>>;
 type Limit = { deadline: number; kind: "expiry" | "retention" };
 type Window = {
 	origin: Origin;
@@ -339,7 +338,8 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		}
 		const at = now();
 		if (end.deadline <= at && !prior) return;
-		const keys = await resultCrypto(installation, job, origin).catch(() => null);
+		using crypto = resultCrypto(installation);
+		const keys = await crypto.forJob(job, origin).catch(() => null);
 		const signed = keys && prior && prior.seal === keys.sealHistory(historyData(prior));
 		const fallback = lifetime(job, job.submission_recorded_at ?? job.created_at, end).deadline;
 		const window: Window = {
@@ -400,7 +400,13 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		}
 	}
 
-	async function read(db: Reader, id: string, slot?: Slot, gaps?: ResultMetadata[]) {
+	async function read(
+		db: Reader,
+		crypto: ReturnType<typeof resultCrypto>,
+		id: string,
+		slot?: Slot,
+		gaps?: ResultMetadata[],
+	) {
 		const job = await db.get<ResultJob>(
 			sql`SELECT * FROM image_job WHERE id=${id} AND state='completed'`,
 		);
@@ -418,7 +424,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		const filter = slot ? sql`AND position=${slot.position} AND role=${slot.role}` : sql``;
 		const rows = await db.all<Stored>(sql`SELECT * FROM job_result_link WHERE job_id=${id}
 			${filter} ORDER BY position,role`);
-		const keys = await resultCrypto(installation, job, window.origin).catch(() => null);
+		const keys = await crypto.forJob(job, window.origin).catch(() => null);
 		const intact = keys && window.seal === keys.sealHistory(historyData(window));
 		const heads: Heads = intact ? JSON.parse(window.heads) : {};
 		const cutoff = Math.min(window.cutoff ?? Infinity, failed?.deadline ?? Infinity);
@@ -451,14 +457,23 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 
 	return {
 		record,
-		async metadata(db: Reader, id: string) {
-			const gaps: ResultMetadata[] = [];
-			const files = (await read(db, id, undefined, gaps)).map((item) => item.metadata);
-			return files.concat(gaps).sort((a, b) => a.position - b.position);
+		async metadata(db: Reader, ids: readonly string[]) {
+			using crypto = resultCrypto(installation);
+			const byId = new Map<string, ResultMetadata[]>();
+			for (const id of ids) {
+				const gaps: ResultMetadata[] = [];
+				const files = (await read(db, crypto, id, undefined, gaps)).map((item) => item.metadata);
+				byId.set(
+					id,
+					files.concat(gaps).sort((a, b) => a.position - b.position),
+				);
+			}
+			return byId;
 		},
 		/** The caller authenticates the owner in this transaction before disclosure. */
 		async disclose(tx: InstallationTransaction, id: string, slot: Slot) {
-			const item = (await read(tx, id, slot))[0];
+			using crypto = resultCrypto(installation);
+			const item = (await read(tx, crypto, id, slot))[0];
 			if (item?.metadata.state !== "available" || !item.keys || !item.row.ciphertext) return null;
 			try {
 				const url = item.keys.decrypt(linkData(item.row), item.row.ciphertext);

@@ -3,14 +3,36 @@ import { type ImageJob, isVideoJob } from "./image-job-store";
 import { deliveryIdentity } from "./job-delivery";
 import { readProviderKey } from "./provider-key";
 
+/** One store operation, including all visible attempts on one history page.
+ * Load only for a live window. Never reuse key material across requests. */
+export function resultCrypto(installation: { id: string; directory: string }) {
+	let root: Buffer | null | undefined;
+	let secret: Buffer | undefined;
+	return {
+		async forJob(job: ImageJob, origin: string) {
+			if (root === undefined)
+				root = await readProviderKey(installation.directory).catch(() => null);
+			if (!root) return null;
+			secret ??= Buffer.from(hkdfSync("sha256", root, installation.id, "result-links-v1", 32));
+			return jobKeys(installation.id, job, origin, root, secret);
+		},
+		[Symbol.dispose]() {
+			root?.fill(0);
+			secret?.fill(0);
+		},
+	};
+}
+
+export type ResultKeys = ReturnType<typeof jobKeys>;
+
 /** Reconstruct the submission route and immutable claim even after credential removal. */
-export async function resultCrypto(
-	installation: { id: string; directory: string },
+function jobKeys(
+	installationId: string,
 	job: ImageJob,
 	origin: string,
+	root: Buffer,
+	secret: Buffer,
 ) {
-	const root = await readProviderKey(installation.directory);
-	if (!root) return null;
 	const {
 		id,
 		provider,
@@ -31,7 +53,7 @@ export async function resultCrypto(
 				: "POST /v1/images/generations";
 	const identity = [
 		"result-links-v1",
-		installation.id,
+		installationId,
 		id,
 		provider,
 		origin,
@@ -47,11 +69,9 @@ export async function resultCrypto(
 		job.created_at,
 		job.submission_recorded_at,
 	];
-	const secret = Buffer.from(hkdfSync("sha256", root, installation.id, "result-links-v1", 32));
 	const digestKey = Buffer.from(
-		hkdfSync("sha256", root, JSON.stringify([installation.id, id]), "result-digests-v1", 32),
+		hkdfSync("sha256", root, JSON.stringify([installationId, id]), "result-digests-v1", 32),
 	);
-	root.fill(0);
 	const mac = (data: unknown[]) =>
 		createHmac("sha256", digestKey).update(JSON.stringify(data)).digest("hex");
 	const aad = (fields: unknown[]) => Buffer.from(JSON.stringify([...identity, ...fields]));
