@@ -10,7 +10,12 @@ import {
 	type TaskObservation,
 	type TaskState,
 } from "../image-job";
-import { recordResultLinks } from "../result-links";
+import {
+	conflictingOutput,
+	conflictingResult,
+	recordResultLinks,
+	resultLinkUrl,
+} from "../result-links";
 import { type PoyoLayerResult, positionedPoyoFiles, poyoLayerOcrStatusBytes } from "./layers";
 import { poyoResultFiles } from "./result-links";
 
@@ -57,10 +62,10 @@ function orderedSet(files: unknown, count: number) {
 }
 
 // An image result is the one image among the files. A video result is the only file.
-function resultUrl(files: unknown, media: "image" | "video") {
+function resultUrl(files: unknown, media: "image" | "video", parse: typeof imageResultUrl) {
 	if (!Array.isArray(files) || (media === "video" && files.length !== 1)) return null;
 	const entries = files.filter((entry) => isRecord(entry) && entry.file_type === media);
-	return entries.length === 1 ? imageResultUrl(entries[0].file_url) : null;
+	return entries.length === 1 ? parse(entries[0].file_url) : null;
 }
 
 // A one-image request that completed with several images is held, never saved (spec, "One
@@ -132,12 +137,28 @@ function originalUrl(files: unknown, task: string, { kind, model }: OriginalResu
 	return url && parseReferenceUrl(url)?.url === url ? url : null;
 }
 
+// A successful acknowledgement or completion must be free of errors at both levels.
+export const clearOfErrors = (value: Record<string, unknown>, extension: boolean) =>
+	(value.error_message == null || value.error_message === "") &&
+	(extension ? !conflictingResult(value) : value.error == null && value.status !== "failed");
+
+export type PoyoMp4 =
+	string | { kind: "happywan-extension"; model: (typeof poyoHappyWanModels)[number] };
+
+export function consistentPoyoTask(body: Record<string, unknown>, taskId: string, model: string) {
+	const data = isRecord(body.data) ? body.data : null;
+	const matches = (value: unknown) => !isRecord(value) || matchesPoyoIdentity(value, taskId, model);
+	return (
+		matches(body) && matches(data) && (!Array.isArray(data?.files) || data.files.every(matches))
+	);
+}
+
 export async function readPoyoStatus(
 	read: CheckFetch,
 	key: string,
 	taskId: string,
 	media: PoyoMedia,
-	mp4Model?: string,
+	mp4?: PoyoMp4,
 	sealedModel?: string,
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
@@ -165,23 +186,20 @@ export async function readPoyoStatus(
 			? media
 			: null;
 	const h3 = single?.kind === "h3-original";
-	// Check identity before interpreting status, credits or even an unsupported result.
-	if (h3 && isRecord(body)) {
-		const data = isRecord(body.data) ? body.data : null;
-		const conflict = (value: unknown) =>
-			isRecord(value) && !matchesPoyoIdentity(value, taskId, single.model);
-		if (
-			conflict(body) ||
-			conflict(data) ||
-			(Array.isArray(data?.files) && data.files.some(conflict))
-		)
-			return {
-				kind: "paused",
-				reason: "unknown-status",
-				retryAfter,
-				...((status === 429 || (ok && code === 429)) && { limited: true }),
-			};
-	}
+	const extension = typeof mp4 === "object";
+	const mp4Model = extension ? mp4.model : mp4;
+	const strictModel = h3 ? single.model : extension ? mp4.model : undefined;
+	// A conflict must pause before status, credits or file classification.
+	if (
+		(extension && ambiguous) ||
+		(strictModel !== undefined && isRecord(body) && !consistentPoyoTask(body, taskId, strictModel))
+	)
+		return {
+			kind: "paused",
+			reason: "unknown-status",
+			retryAfter,
+			...((status === 429 || (ok && code === 429)) && { limited: true }),
+		};
 	if (status === 401 || status === 403 || (ok && (code === 401 || code === 403)))
 		return { kind: "paused", reason: "authorization", retryAfter };
 	if (status === 404 || (ok && code === 404))
@@ -201,11 +219,21 @@ export async function readPoyoStatus(
 		data.task_id === taskId &&
 		(sealed === undefined || !Object.hasOwn(body, "task_id") || body.task_id === taskId);
 	const state = taskMatches && modelMatches ? states.get(data.status) : undefined;
-	if (!state) return { kind: "paused", reason: "unknown-status", retryAfter };
+	if (
+		!state ||
+		(extension &&
+			state !== "failed" &&
+			(!clearOfErrors(body, extension) || !clearOfErrors(data, extension)))
+	)
+		return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);
 	const completed = state === "completed";
+	const outputs = completed && !ambiguous ? poyoResultFiles(data.files, media) : [];
 	const heldVideo =
-		(media === "video" || h3) && completed && unsupportedVideo(data.files, mp4Model);
+		(media === "video" || h3) &&
+		completed &&
+		(unsupportedVideo(data.files, mp4Model) ||
+			(extension && outputs.length === 1 && conflictingOutput(outputs[0])));
 	const observation: TaskObservation = {
 		kind: "observed",
 		state,
@@ -224,7 +252,7 @@ export async function readPoyoStatus(
 			completed && single
 				? originalUrl(data.files, taskId, single)
 				: completed && !heldVideo && typeof media === "string"
-					? resultUrl(data.files, media)
+					? resultUrl(data.files, media, extension ? resultLinkUrl : imageResultUrl)
 					: null,
 		expiresAt: null,
 		retryAfter,
@@ -234,7 +262,7 @@ export async function readPoyoStatus(
 			observation,
 			{ provider: "poyo", taskId, model: expectedModel },
 			[body, data],
-			poyoResultFiles(data.files, media),
+			outputs,
 		);
 	return observation;
 }

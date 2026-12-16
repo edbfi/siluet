@@ -1,3 +1,4 @@
+import { poyoHappyWanModels } from "../../../shared/media-catalog/poyo-happywan";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { validateBody } from "../../../shared/media-catalog/schema";
 import { klingReferences } from "../../../shared/video-studio/kling-references";
@@ -9,9 +10,12 @@ import { videoDispositions } from "./catalog/video/dispositions";
 import { klingGenerationMatches } from "./catalog/video/kling4";
 import { queueSchemas } from "./queue-schemas";
 import {
+	clearOfErrors,
+	consistentPoyoTask,
 	isPoyoErrorEnvelope,
 	isPoyoSubmitLimit,
 	matchesPoyoIdentity,
+	type PoyoMp4,
 	readPoyoStatus,
 } from "./status";
 import { videoQueueRowFor } from "./video-queue";
@@ -32,12 +36,6 @@ const reasons = new Map<string, Rejection>([
 ]);
 /** The documented `code:error.type` pairs, which diagnostics keeps without free-text inputs. */
 export const poyoErrorCodes: readonly string[] = [...reasons.keys()];
-
-// An error alongside a task ID leaves submission uncertain at either envelope level.
-const clearOfErrors = (value: Record<string, unknown>) =>
-	value.error == null &&
-	(value.error_message == null || value.error_message === "") &&
-	value.status !== "failed";
 
 // The Poyo video family: one Bearer JSON {model, input} submission per reviewed request.
 // https://docs.poyo.ai/api-manual/video-series/h3-max.md
@@ -76,10 +74,15 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 				)
 					return { kind: "rejected", reason: "validation" };
 			}
+			const extension =
+				body.input.reference_task_type === "extend" &&
+				poyoHappyWanModels.some((id) => id === body.model);
 			const response = await requestImageJson(read, poyoVideoSubmitUrl, key, {
+				checkMembers: extension,
 				method: "POST",
 				body,
 			});
+			if (extension && response.ambiguous) return { kind: "unknown" };
 			const value = response.body;
 			if (isPoyoSubmitLimit(response.status, value))
 				return { kind: "throttled", retryAfter: response.retryAfter };
@@ -87,10 +90,11 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 			if (
 				response.ok &&
 				value.code === 200 &&
-				clearOfErrors(value) &&
+				clearOfErrors(value, extension) &&
 				isRecord(value.data) &&
-				clearOfErrors(value.data) &&
+				clearOfErrors(value.data, extension) &&
 				isTaskId(value.data.task_id) &&
+				(!extension || consistentPoyoTask(value, value.data.task_id, body.model)) &&
 				(!issuer ||
 					(matchesPoyoIdentity(value, value.data.task_id, body.model) &&
 						matchesPoyoIdentity(value.data, value.data.task_id, body.model)))
@@ -113,7 +117,7 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 				return { kind: "rejected", reason: "media-input" };
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
 		},
-		status: (key: string, taskId: string, mp4Model?: string) =>
+		status: (key: string, taskId: string, mp4Model?: PoyoMp4) =>
 			readPoyoStatus(read, key, taskId, "video", mp4Model),
 	};
 }
