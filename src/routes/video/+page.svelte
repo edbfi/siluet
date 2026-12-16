@@ -523,6 +523,7 @@ function extensionControls(model: ExtensionModel) {
 // An interrupted Queue survives edits, but its body must never follow Run again.
 let prefillGeneration = 0;
 let prefillNotice = $state("");
+let earlierQueue = $state("");
 let disconnected = $state<QueueKey["provider"] | null>(null);
 const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 	() => data.prefill ?? null,
@@ -871,6 +872,7 @@ async function act(
 		}
 	}
 	cancelPrefill();
+	earlierQueue = "";
 	pending = true;
 	const target = replay
 		? attempt?.target
@@ -939,6 +941,16 @@ async function act(
 			headers: { "content-type": "application/json" },
 			body,
 		});
+		if (queue && response.ok) activityPoller().nudge();
+		const answer = await response.json().catch(() => null);
+		if (queue && response.ok && (typeof answer?.jobId !== "string" || !answer.jobId))
+			throw new Error("Missing queued job.");
+		// A known shutdown claims nothing. Other server failures may hide a queued job.
+		const hold =
+			!response.ok &&
+			(files || (queue && response.status === 503)) &&
+			frameHold(response.status, answer, queue, body === attempt?.body);
+		if (queue && response.status >= 500 && !hold) throw new Error("Queue interrupted.");
 		if (!mounted || generation !== prefillGeneration) return;
 		if (!queue && revision !== composer.revision) {
 			// A renewed copy invalidates the response, even if the attachment stayed in place.
@@ -955,21 +967,14 @@ async function act(
 				notice = `${capitalised(localSlotNames(replaced, videoFiles))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
 			return;
 		}
+		if (hold) {
+			notice = hold;
+			return;
+		}
 		if (!response.ok && files) {
-			const answer = await response
-				.clone()
-				.json()
-				.catch(() => null);
 			if (!queue && extending && response.status === 409 && answer?.error === "access") {
-				// Reading the refusal body may have yielded to a new edit.
-				if (revision !== composer.revision) return;
 				clearReview();
 				blockedAccess = answer.access;
-				return;
-			}
-			const hold = frameHold(response.status, answer, queue, body === attempt?.body);
-			if (hold) {
-				notice = hold;
 				return;
 			}
 			// An old body's slot numbers never describe the current attachments.
@@ -990,28 +995,14 @@ async function act(
 		}
 		if (!response.ok) {
 			if (queue && response.status === 429) {
-				const result = await response.json();
-				if (result.error === "cooldown" && Number.isFinite(result.until)) {
-					notice = `Nothing sent. Provider cooldown until ${new Date(result.until).toISOString()}. Retry this reviewed request after that time.`;
+				if (answer?.error === "cooldown" && Number.isFinite(answer.until)) {
+					notice = `Nothing sent. Provider cooldown until ${new Date(answer.until).toISOString()}. Retry this reviewed request after that time.`;
 					return;
 				}
 			}
-			// Shutting down claims nothing, so an earlier interrupted request's Retry stays.
-			if (queue && response.status === 503) {
-				const answer = await response
-					.clone()
-					.json()
-					.catch(() => null);
-				const hold = frameHold(503, answer, queue, body === attempt?.body);
-				if (hold) {
-					notice = hold;
-					return;
-				}
-			}
-			if (queue && response.status >= 500) throw new Error("Queue interrupted.");
 			// Only the Queue service's own refusal proves that a token was never claimed.
 			// A session, origin or size refusal comes before the token is looked up.
-			const refusal = await response.json().catch(() => null);
+			const refusal = response.status === 429 && queue ? null : answer;
 			const unclaimed =
 				refusal?.error === "stale" || refusal?.error === "invalid" || refusal?.error === "changed";
 			if (replay !== undefined) {
@@ -1059,16 +1050,12 @@ async function act(
 				"Review the current request and its terms again.";
 			return;
 		}
-		const result = await response.json();
-		if (generation !== prefillGeneration) return;
+		const result = answer;
 		if (queue) {
-			if (typeof result?.jobId !== "string" || !result.jobId) throw new Error();
-			activityPoller().nudge();
 			composer.claimed(result.jobId, target);
 			attempt = null;
 			clearReview();
 		} else {
-			if (!mounted || revision !== composer.revision) return;
 			if (!matches(result)) throw new Error();
 			const shown = shownReview(result, videoFiles);
 			reviewed = shown;
@@ -1085,7 +1072,10 @@ async function act(
 			return !provisional && !shown.blockers.length;
 		}
 	} catch {
-		if (generation !== prefillGeneration) return;
+		if (generation !== prefillGeneration) {
+			if (queue) earlierQueue = "Check Jobs for the earlier request.";
+			return;
+		}
 		if (queue) {
 			attempt = { body, target };
 		} else if (revision === composer.revision) clearReview();
@@ -1118,8 +1108,8 @@ const frame = css({
 </script>
 <svelte:head><title>Video Studio · Siluet</title></svelte:head>
 <h1>Video Studio</h1>
-{#if prefillNotice}
-	<p class={requestHelp} role="status">{prefillNotice}</p>
+{#if prefillNotice || earlierQueue}
+	<p class={requestHelp} role="status">{prefillNotice} {earlierQueue}</p>
 {/if}
 <div class={columns}>
 	<form

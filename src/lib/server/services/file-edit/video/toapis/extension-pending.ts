@@ -4,13 +4,14 @@ import {
 	accessBinding,
 	accessLine,
 	type ModelAccess,
+	modelAccessAt,
 	resolveAccess,
 } from "../../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../../shared/providers/toapis-origin";
 import { currentSnapshot } from "../../../../db/inventory-store";
 import { readCleaningIn } from "../../../../db/media-cleaning";
 import { toapisVideoUploadUrl } from "../../../../providers/toapis/upload";
-import { pendingExtensionDraft } from "../../../../providers/toapis/video/extension";
+import { extensionBody, pendingExtensionDraft } from "../../../../providers/toapis/video/extension";
 import {
 	extensionCountNote,
 	type extensionEvidence,
@@ -40,7 +41,7 @@ export function extensionRefusal(access: ModelAccess, model: string) {
 }
 
 // A replacement may carry a previous choice. Bind it as a draft option only.
-// Until measurement there is no provider body, stage preview or spending decision.
+// Until measurement there is no stage preview or spending decision.
 export async function reviewPendingExtension(
 	{ db, credential, now, loadFeeds, reviews, evidenceFor, intent }: PendingContext,
 	scope: FileScope,
@@ -76,7 +77,8 @@ export async function reviewPendingExtension(
 		const result = reviews.issuePending(
 			editor,
 			live,
-			intent({ key, body: draft }),
+			// Include the fixed options when matching a previous total to an open batch.
+			intent({ key, body: extensionBody(key.model, draft) ?? draft }),
 			revision,
 			setting,
 			{
@@ -98,6 +100,8 @@ export async function reviewPendingExtension(
 			},
 		);
 		if ("error" in result) return result;
+		const current = modelAccessAt(access, now());
+		if (current.state !== "listed") return extensionRefusal(current, key.model);
 		return {
 			...result,
 			files: [],

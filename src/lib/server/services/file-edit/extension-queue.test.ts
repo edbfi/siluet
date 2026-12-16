@@ -474,6 +474,8 @@ test.each(models)(
 		const approved = await actionHttp("submit", click, true);
 		expect(approved.status).toBe(200);
 		expect(await approved.json()).toEqual({ jobId: (await scheduled.promise).id });
+		const renewed = await actionHttp("review", pendingReview(model, options.duration), true);
+		expect((await renewed.json()).unresolved).toContain("existing batch");
 		expect(calls).toEqual([upload, submit]);
 	},
 );

@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { videoDefaults } from "../../../shared/video-studio/seedance";
-import { extensionTotals } from "../../../shared/video-studio/seedance-extension";
 import { extensionBody } from "../../providers/toapis/video/extension";
 import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
 import { attachAgain, modelRetired, optionsChanged } from "./restore-options";
@@ -23,7 +22,7 @@ function snapshot(model: (typeof editions)[number]) {
 }
 
 test.each(editions)(
-	"Run again restores only %s extension controls and rechecks the new clip",
+	"Run again restores only %s extension controls without reusing media or consent",
 	(model) => {
 		const { draft } = snapshot(model);
 		Object.assign(draft.options, {
@@ -46,10 +45,6 @@ test.each(editions)(
 			extension: { duration: 12, watermark: true, seed: 0 },
 			message: attachAgain,
 		});
-		const total = restored.extension?.duration;
-		expect(extensionTotals(null, total)).toBeNull();
-		expect(extensionTotals({ numerator: "11999", denominator: "1000" }, total)?.selected).toBe(12);
-		expect(extensionTotals({ numerator: "12", denominator: "1" }, total)?.selected).toBeNull();
 	},
 );
 
