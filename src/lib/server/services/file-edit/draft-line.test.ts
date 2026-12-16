@@ -4,7 +4,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { klingSeriesSave, klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { slotLabel } from "../../../shared/image-studio/references";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { flashEditOperation } from "../../../shared/media-catalog/registry";
@@ -789,59 +789,61 @@ test("an unsuccessful wallet write does not repeat the closing read", async () =
 	expect(await job("job")).toMatchObject({ wallet_open: 0, wallet_after: null });
 });
 
-test("a shared element copy colliding with link 17 stops both members at 31", async () => {
-	const {
-		scope,
-		slots: [file],
-	} = await staged([3]);
-	const operationKey = { ...klingSetKey, operation: "reference-image-edit" };
-	const elements = { references: 3, elementViews: [4, 4, 4, 4, 4, 4, 4] };
-	const slots = Array.from({ length: 31 }, (_, i) => {
-		const role = slotLabel(i + 1, elements);
-		return i === 30
-			? { ...file, role }
-			: { kind: "url" as const, role, url: ready(String(i + 1)).url };
-	});
-	const draft = {
-		...operationKey,
-		credentialRevision: 1,
-		prompt: "a garden",
-		options: {},
-		cleaning: { enabled: true, revision: 1 },
-		slots,
-		contract: JSON.stringify({
-			v: 1,
-			adapter: "poyo-image-v1",
-			operationKey,
-			references: 31,
-			sources: elements,
-		}),
-	};
-	const claim = prepareClaim(scope, draft, {
-		input: { provider: "poyo" },
-		slots,
-		files: [{ position: 31, stage: file.stage }],
-		elements,
-		accepts: () => false,
-		build: () => null,
-	});
-	response = async () => ready("17");
-	const first = await claim("first");
-	await line.add(await claim("share"));
-	await line.add(first);
-	await idle();
-	expect(uploads).toEqual(["first"]);
-	expect(submissions).toEqual([]);
-	for (const id of ["first", "share"])
-		expect(await job(id)).toMatchObject({
-			state: "rejected",
-			file_references: 31,
-			file_stop: "duplicate",
-			file_stop_slot: 31,
-			file_other_slot: 17,
+for (const operation of ["reference-image-edit", klingSetKey.operation])
+	test(`a shared element copy colliding with link 17 stops both members at 31 (${operation})`, async () => {
+		const {
+			scope,
+			slots: [file],
+		} = await staged([3]);
+		const operationKey = { ...klingSetKey, operation };
+		const elements = { references: 3, elementViews: [4, 4, 4, 4, 4, 4, 4] };
+		const slots = Array.from({ length: 31 }, (_, i) => {
+			const role = slotLabel(i + 1, elements);
+			return i === 30
+				? { ...file, role }
+				: { kind: "url" as const, role, url: ready(String(i + 1)).url };
 		});
-	expect(events.find((e) => e.type === "upload.failed")?.detail).toMatchObject({
-		position: 31,
-		role: "@Element7 angle 3",
+		const draft = {
+			...operationKey,
+			credentialRevision: 1,
+			prompt: "a garden",
+			options: {},
+			cleaning: { enabled: true, revision: 1 },
+			slots,
+			contract: JSON.stringify({
+				v: 1,
+				adapter: "poyo-image-v1",
+				...(operation === klingSetKey.operation && { save: klingSeriesSave(2) }),
+				operationKey,
+				references: 31,
+				sources: elements,
+			}),
+		};
+		const claim = prepareClaim(scope, draft, {
+			input: { provider: "poyo" },
+			slots,
+			files: [{ position: 31, stage: file.stage }],
+			elements,
+			accepts: () => false,
+			build: () => null,
+		});
+		response = async () => ready("17");
+		const first = await claim("first");
+		await line.add(await claim("share"));
+		await line.add(first);
+		await idle();
+		expect(uploads).toEqual(["first"]);
+		expect(submissions).toEqual([]);
+		for (const id of ["first", "share"])
+			expect(await job(id)).toMatchObject({
+				state: "rejected",
+				file_references: 31,
+				file_stop: "duplicate",
+				file_stop_slot: 31,
+				file_other_slot: 17,
+			});
+		expect(events.find((e) => e.type === "upload.failed")?.detail).toMatchObject({
+			position: 31,
+			role: "@Element7 angle 3",
+		});
 	});
-});

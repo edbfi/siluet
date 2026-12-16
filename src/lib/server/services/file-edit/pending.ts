@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isKlingImageEdit } from "../../../shared/gallery/kling-image-set";
+import { isKlingElementKey } from "../../../shared/gallery/kling-image-set";
 import { elementSources, maxReferenceSlots } from "../../../shared/image-studio/references";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
@@ -35,7 +35,9 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 			slots.length > maxReferenceSlots &&
 			(name !== "references" ||
 				!isRecord(body.operationKey) ||
-				!isKlingImageEdit(body.operationKey as InventoryKey) ||
+				!isKlingElementKey(body.operationKey as InventoryKey) ||
+				draft.operation !== body.operationKey.operation ||
+				draft.model !== body.operationKey.model ||
 				!elementSources(slots.length, draft.elementViews) ||
 				Object.hasOwn(draft, "guides"))
 		)

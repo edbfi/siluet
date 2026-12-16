@@ -3,7 +3,7 @@
 // slot order, then sends one series with `image_urls` in slot order, and the series saves in order
 // on the 8K profile. A reference-driven series quotes unknown. A local reference outside the page's
 // bounds is refused before any upload. Offline fixtures only.
-import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import sharp from "sharp";
@@ -25,6 +25,7 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
+import { klingElementEvidence } from "../../providers/poyo/catalog/image/kling";
 import { createPoyoImage } from "../../providers/poyo/image";
 import {
 	klingSeriesAck,
@@ -119,7 +120,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open(rows = derivedRows, receipt?: string) {
+async function open(rows = derivedRows, receipt?: string, manualPins?: Record<string, string>) {
 	const store = providerStore(installation);
 	const stages = await openTestStages(installation);
 	const jobs = createJobTracking(installation, store, {
@@ -168,7 +169,7 @@ async function open(rows = derivedRows, receipt?: string) {
 				}
 			},
 		}),
-		{ loadFeeds: async () => feeds, now: () => now, rows },
+		{ loadFeeds: async () => feeds, now: () => now, rows, manualPins },
 	);
 	await gallery.recover();
 	await saveIntentStore(installation).recoverCrashed(now);
@@ -346,8 +347,12 @@ test.each([
 	},
 );
 
-function wideEdit(stage: StageDescriptor, extra = {}) {
-	const operationKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
+function wideInput(
+	stage: StageDescriptor,
+	extra = {},
+	operation: "reference-image-edit" | typeof klingSetKey.operation = "reference-image-edit",
+) {
+	const operationKey = { ...klingSetKey, operation } as const;
 	const edit = queueRowFor(operationKey) as ImageQueueRow;
 	return {
 		...body(stage),
@@ -365,109 +370,213 @@ function wideEdit(stage: StageDescriptor, extra = {}) {
 	};
 }
 
-test("pending edits require the exact grouping and count each file across roles", async () => {
-	runtime = await open();
+test("a direct claim or changed manual holds grouped series before any transfer", async () => {
+	const manualPins: Record<string, string> = { [klingSetKey.model]: klingElementEvidence.manual };
+	runtime = await open(derivedRows, undefined, manualPins);
 	const stage = await stagePng(conforming);
-	const input = wideEdit(stage);
-	const references = input.draft.references.map((slot, i) =>
-		i < 10 || i === 30 ? { kind: "pending", draft: crypto.randomUUID(), generation: 1 } : slot,
-	);
-	const body = { ...input, draft: { ...input.draft, references } };
-	for (const bad of [
-		{ ...body, operationKey: klingSetKey },
-		{ ...body, draft: { ...body.draft, guides: [] } },
-		{ ...body, draft: { ...body.draft, elementViews: [4, 4, 4, 4, 4, 4, 3] } },
-	])
-		expect(projectPending(structuredClone(bad), { ...scope })).toBeFalse();
-	const pending = { ...scope };
-	expect(projectPending(body, pending)).toBeTrue();
-	expect(await runtime.files.review(pending, parse(body))).toMatchObject({
-		error: "uploads",
-		files: 11,
-		limit: 10,
-	});
-	expect(uploads).toBe(0);
-	expect(posts).toEqual([]);
-});
-
-test("old consent cannot move a view across a boundary with 30 unchanged slots", async () => {
-	runtime = await open();
-	const input = (stage: StageDescriptor, views: number[], extra = {}) => {
-		const value = wideEdit(stage, extra);
-		value.draft.references.splice(16, 1);
-		value.draft.elementViews = views;
-		return value;
-	};
-	const review = await runtime.files.review(
-		scope,
-		parse(input(await stagePng(conforming), [3, 4, 4, 4, 4, 4, 4])),
-	);
+	const input = (slot: StageDescriptor, extra = {}) =>
+		wideInput(slot, extra, klingSetKey.operation);
+	const submit = (slot: StageDescriptor, token?: string) =>
+		parse(input(slot, { token, acceptUnknown: true, acknowledgeD4: true }), "submit");
+	expect(await runtime.files.submit(scope, submit(stage))).not.toHaveProperty("jobId");
+	const review = await runtime.files.review(scope, parse(input(stage)));
 	if (!("token" in review)) throw new Error("Missing file Review");
-	const changed = parse(
-		input(review.files[0].stage, [4, 3, 4, 4, 4, 4, 4], {
-			token: review.token,
-			acknowledgeD4: true,
-		}),
-		"submit",
-	);
-	expect(await runtime.files.submit(scope, changed)).not.toHaveProperty("jobId");
+	const current = review.files[0].stage;
+	const click = submit(current, review.token);
+	for (const value of ["changed", null]) {
+		if (value) manualPins[klingSetKey.model] = value;
+		else delete manualPins[klingSetKey.model];
+		expect(await runtime.files.submit(scope, click)).toMatchObject({ error: "stale" });
+		expect(await runtime.files.review(scope, parse(input(current)))).not.toHaveProperty("token");
+	}
+	expect(await runtime.files.review(scope, parse(body(current)))).toHaveProperty("token");
 	expect(await runtime.jobs.list()).toEqual([]);
 	expect(uploads).toBe(0);
 	expect(posts).toEqual([]);
 });
-
-test("a colliding receipt stops at 31 against 17 and replays after restart without a new upload", async () => {
-	runtime = await open(derivedRows, "https://example.org/ref17");
-	const stage = await stagePng(conforming);
-	const repeated = wideEdit(stage);
-	for (const copy of [
-		{ ...stage, handle: crypto.randomUUID() },
-		{ ...stage, digest: "0".repeat(64) },
-	]) {
-		repeated.draft.references[16] = { kind: "file", stage: copy };
-		expect(parseFileRequest(repeated, "review")).toEqual({
-			error: "duplicate",
-			positions: [17, 31],
+describe.each(["reference-image-edit", klingSetKey.operation] as const)("%s", (operation) => {
+	const wideEdit = (stage: StageDescriptor, extra = {}) => wideInput(stage, extra, operation);
+	test("pending edits require the exact grouping and count each file across roles", async () => {
+		runtime = await open();
+		const stage = await stagePng(conforming);
+		const input = wideEdit(stage);
+		const references = input.draft.references.map((slot, i) =>
+			i < 10 || i === 30 ? { kind: "pending", draft: crypto.randomUUID(), generation: 1 } : slot,
+		);
+		const body = { ...input, draft: { ...input.draft, references } };
+		for (const bad of [
+			{ ...body, operationKey: { ...klingSetKey, route: "wrong" } },
+			{ ...body, draft: { ...body.draft, guides: [] } },
+			{ ...body, draft: { ...body.draft, elementViews: [4, 4, 4, 4, 4, 4, 3] } },
+		])
+			expect(projectPending(structuredClone(bad), { ...scope })).toBeFalse();
+		const pending = { ...scope };
+		expect(projectPending(body, pending)).toBeTrue();
+		expect(await runtime.files.review(pending, parse(body))).toMatchObject({
+			error: "uploads",
+			files: 11,
+			limit: 10,
 		});
-	}
-	const review = await runtime.files.review(scope, parse(wideEdit(stage)));
-	if (!("token" in review)) throw new Error("Missing file Review");
-	const click = (consent: boolean) =>
-		parse(
-			wideEdit(review.files[0].stage, {
+		expect(uploads).toBe(0);
+		expect(posts).toEqual([]);
+	});
+
+	test("old consent cannot move a view across a boundary with 30 unchanged slots", async () => {
+		runtime = await open();
+		const input = (stage: StageDescriptor, views: number[], extra = {}) => {
+			const value = wideEdit(stage, extra);
+			value.draft.references.splice(16, 1);
+			value.draft.elementViews = views;
+			return value;
+		};
+		const review = await runtime.files.review(
+			scope,
+			parse(input(await stagePng(conforming), [3, 4, 4, 4, 4, 4, 4])),
+		);
+		if (!("token" in review)) throw new Error("Missing file Review");
+		const changed = parse(
+			input(review.files[0].stage, [4, 3, 4, 4, 4, 4, 4], {
 				token: review.token,
-				...(consent && { acknowledgeD4: true }),
+				acceptUnknown: true,
+				acknowledgeD4: true,
 			}),
 			"submit",
 		);
-	expect(await runtime.files.submit(scope, click(false))).not.toHaveProperty("jobId");
-	expect(uploads).toBe(0);
-	const accepted = await runtime.files.submit(scope, click(true));
-	if (!("jobId" in accepted)) throw new Error("No claim");
-	const id = accepted.jobId as string;
-	for (let i = 0; i < 200 && (await summary(id))?.state === "submitting"; i++) await Bun.sleep(5);
-	expect(await imageJobStore(installation).get(id)).toMatchObject({
-		state: "rejected",
-		file_references: 31,
-		file_stop: "duplicate",
-		file_stop_slot: 31,
-		file_other_slot: 17,
+		expect(await runtime.files.submit(scope, changed)).not.toHaveProperty("jobId");
+		expect(await runtime.jobs.list()).toEqual([]);
+		expect(uploads).toBe(0);
+		expect(posts).toEqual([]);
 	});
-	await runtime.close();
-	await installation.close();
-	installation = await openRuntimeInstallation(directory);
-	runtime = await open({ row: () => undefined, schemas: () => undefined });
-	expect(await runtime.files.submit(scope, click(true))).toEqual(accepted);
-	expect(await summary(id)).toMatchObject({
-		file: { slots: [{ position: 31, label: "@Element7 angle 3" }] },
-	});
-	expect(uploads).toBe(1);
-	expect(posts).toEqual([]);
-});
 
+	test("a colliding receipt stops at 31 against 17 and replays after restart without a new upload", async () => {
+		runtime = await open(derivedRows, "https://example.org/ref17");
+		const stage = await stagePng(conforming);
+		const repeated = wideEdit(stage);
+		for (const copy of [
+			{ ...stage, handle: crypto.randomUUID() },
+			{ ...stage, digest: "0".repeat(64) },
+		]) {
+			repeated.draft.references[16] = { kind: "file", stage: copy };
+			expect(parseFileRequest(repeated, "review")).toEqual({
+				error: "duplicate",
+				positions: [17, 31],
+			});
+		}
+		const review = await runtime.files.review(scope, parse(wideEdit(stage)));
+		if (!("token" in review)) throw new Error("Missing file Review");
+		const click = (consent: boolean, acceptUnknown = operation === klingSetKey.operation) =>
+			parse(
+				wideEdit(review.files[0].stage, {
+					token: review.token,
+					acceptUnknown,
+					...(consent && { acknowledgeD4: true }),
+				}),
+				"submit",
+			);
+		expect(await runtime.files.submit(scope, click(false))).not.toHaveProperty("jobId");
+		if (operation === klingSetKey.operation)
+			expect(await runtime.files.submit(scope, click(true, false))).not.toHaveProperty("jobId");
+		expect(uploads).toBe(0);
+		const accepted = await runtime.files.submit(scope, click(true));
+		if (!("jobId" in accepted)) throw new Error("No claim");
+		const id = accepted.jobId as string;
+		for (let i = 0; i < 200 && (await summary(id))?.state === "submitting"; i++) await Bun.sleep(5);
+		expect(await imageJobStore(installation).get(id)).toMatchObject({
+			state: "rejected",
+			file_references: 31,
+			file_stop: "duplicate",
+			file_stop_slot: 31,
+			file_other_slot: 17,
+		});
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open({ row: () => undefined, schemas: () => undefined });
+		expect(await runtime.files.submit(scope, click(true))).toEqual(accepted);
+		expect(await summary(id)).toMatchObject({
+			file: { slots: [{ position: 31, label: "@Element7 angle 3" }] },
+		});
+		expect(uploads).toBe(1);
+		expect(posts).toEqual([]);
+	});
+
+	test("mixed elements bind each view to its position across Review, substitution and replay", async () => {
+		runtime = await open();
+		feeds = {};
+		const operationKey = { ...klingSetKey, operation } as const;
+		const edit = queueRowFor({
+			...klingSetKey,
+			operation: operation as "reference-image-edit" | "sequential-image-set",
+		}) as ImageQueueRow;
+		const links = Array.from({ length: 6 }, (_, i) => ({
+			kind: "url",
+			url: `https://example.org/ref${i}`,
+		}));
+		const input = (stage: StageDescriptor, elementViews = [2, 3], extra = {}) => ({
+			...body(stage),
+			operationKey,
+			draft: {
+				...createDerivedDraft(edit, klingSeriesPrompt),
+				elementViews,
+				references: links.map((link, i) => (i === 3 ? { kind: "file", stage } : link)),
+			},
+			...extra,
+		});
+		expect(
+			await runtime.files.review(scope, parse(input(await stagePng({ width: 299, height: 500 })))),
+		).toMatchObject({ error: "invalid", position: 4 });
+		const live = parse(input(await stagePng(conforming)));
+		const resolved = resolveImage(live, derivedRows, derivedImageContract, derivedWording);
+		if (!resolved || resolved === "blocked") throw new Error("Missing file edit.");
+		const send = derivedSend(live, resolved);
+		const urls = links.map((x) => x.url);
+		urls[3] = uploaded(1);
+		expect(send.build(urls)).not.toBeNull();
+		for (const url of [
+			urls[0],
+			slotPlaceholder(4),
+			slotPlaceholder(6),
+			"https://upload-placeholder.example.org./reference#4",
+			"http://localhost/",
+		]) {
+			expect(send.accepts?.(4, url)).toBeFalse();
+			expect(send.build(urls.with(3, url))).toBeNull();
+		}
+		expect(send.build(urls.toReversed())).toBeNull();
+		expect(send.build(urls.slice(1))).toBeNull();
+		expect(send.build([...urls, uploaded(2)])).toBeNull();
+		const review = await runtime.files.review(scope, live);
+		if (!("token" in review)) throw new Error("No Review");
+		expect(review.quote.status).toBe("unknown");
+		const click = (views = [2, 3], acceptUnknown = true) =>
+			parse(
+				input(review.files[0].stage, views, {
+					token: review.token,
+					acceptUnknown,
+					acknowledgeD4: true,
+				}),
+				"submit",
+			);
+		for (const bad of [click([3, 2]), click([2, 3], false)])
+			expect(await runtime.files.submit(scope, bad)).not.toHaveProperty("jobId");
+		expect(uploads).toBe(0);
+		const accepted = await runtime.files.submit(scope, click());
+		if (!("jobId" in accepted)) throw new Error("No claim");
+		await runtime.edited;
+		expect(await runtime.files.submit(scope, click())).toEqual(accepted);
+		expect(uploads).toBe(1);
+		expect(posts).toEqual([send.build(urls)?.body]);
+		expect(await summary(accepted.jobId as string)).toMatchObject({
+			file: {
+				sources: { references: 1, elementViews: [2, 3] },
+				slots: [{ position: 4, label: "@Element2 frontal view" }],
+			},
+		});
+	});
+});
 test("Kling elements price expiring during the file slot write rolls back before upload", async () => {
 	runtime = await open();
-	const review = await runtime.files.review(scope, parse(wideEdit(await stagePng(conforming))));
+	const review = await runtime.files.review(scope, parse(wideInput(await stagePng(conforming))));
 	if (!("token" in review) || review.quote.status !== "known")
 		throw new Error("Missing priced Review");
 	const expiry = Date.parse(review.quote.expiresAt);
@@ -477,7 +586,7 @@ test("Kling elements price expiring during the file slot write rolls back before
 		now = expiry;
 	});
 	const click = parse(
-		wideEdit(review.files[0].stage, { token: review.token, acknowledgeD4: true }),
+		wideInput(review.files[0].stage, { token: review.token, acknowledgeD4: true }),
 		"submit",
 	);
 	expect(await runtime.files.submit(scope, click)).toMatchObject({ error: "stale" });
@@ -485,75 +594,4 @@ test("Kling elements price expiring during the file slot write rolls back before
 	expect(await runtime.jobs.list()).toEqual([]);
 	expect(uploads).toBe(0);
 	expect(posts).toEqual([]);
-});
-
-test("mixed elements bind each view to its position across Review, substitution and replay", async () => {
-	runtime = await open();
-	feeds = {};
-	const operationKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
-	const edit = queueRowFor(operationKey) as ImageQueueRow;
-	const links = Array.from({ length: 6 }, (_, i) => ({
-		kind: "url",
-		url: `https://example.org/ref${i}`,
-	}));
-	const input = (stage: StageDescriptor, elementViews = [2, 3], extra = {}) => ({
-		...body(stage),
-		operationKey,
-		draft: {
-			...createDerivedDraft(edit, klingSeriesPrompt),
-			elementViews,
-			references: links.map((link, i) => (i === 3 ? { kind: "file", stage } : link)),
-		},
-		...extra,
-	});
-	expect(
-		await runtime.files.review(scope, parse(input(await stagePng({ width: 299, height: 500 })))),
-	).toMatchObject({ error: "invalid", position: 4 });
-	const live = parse(input(await stagePng(conforming)));
-	const resolved = resolveImage(live, derivedRows, derivedImageContract, derivedWording);
-	if (!resolved || resolved === "blocked") throw new Error("Missing file edit.");
-	const send = derivedSend(live, resolved);
-	const urls = links.map((x) => x.url);
-	urls[3] = uploaded(1);
-	expect(send.build(urls)).not.toBeNull();
-	for (const url of [
-		urls[0],
-		slotPlaceholder(4),
-		slotPlaceholder(6),
-		"https://upload-placeholder.example.org./reference#4",
-		"http://localhost/",
-	]) {
-		expect(send.accepts?.(4, url)).toBeFalse();
-		expect(send.build(urls.with(3, url))).toBeNull();
-	}
-	expect(send.build(urls.toReversed())).toBeNull();
-	expect(send.build(urls.slice(1))).toBeNull();
-	expect(send.build([...urls, uploaded(2)])).toBeNull();
-	const review = await runtime.files.review(scope, live);
-	if (!("token" in review)) throw new Error("No Review");
-	expect(review.quote.status).toBe("unknown");
-	const click = (views = [2, 3], acceptUnknown = true) =>
-		parse(
-			input(review.files[0].stage, views, {
-				token: review.token,
-				acceptUnknown,
-				acknowledgeD4: true,
-			}),
-			"submit",
-		);
-	for (const bad of [click([3, 2]), click([2, 3], false)])
-		expect(await runtime.files.submit(scope, bad)).not.toHaveProperty("jobId");
-	expect(uploads).toBe(0);
-	const accepted = await runtime.files.submit(scope, click());
-	if (!("jobId" in accepted)) throw new Error("No claim");
-	await runtime.edited;
-	expect(await runtime.files.submit(scope, click())).toEqual(accepted);
-	expect(uploads).toBe(1);
-	expect(posts).toEqual([send.build(urls)?.body]);
-	expect(await summary(accepted.jobId as string)).toMatchObject({
-		file: {
-			sources: { references: 1, elementViews: [2, 3] },
-			slots: [{ position: 4, label: "@Element2 frontal view" }],
-		},
-	});
 });

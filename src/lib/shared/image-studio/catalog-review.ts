@@ -18,6 +18,7 @@ export function derivedWording(
 	options?: Readonly<Record<string, unknown>>,
 	references?: number,
 	localGif?: boolean,
+	elementViews?: readonly number[],
 ) {
-	return draftWording(reviewGuidance(row), row, options, references, localGif);
+	return draftWording(reviewGuidance(row), row, options, references, localGif, elementViews);
 }

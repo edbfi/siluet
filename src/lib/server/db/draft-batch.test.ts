@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { klingSetKey } from "../../shared/gallery/kling-image-set";
+import { klingSeriesSave, klingSetKey } from "../../shared/gallery/kling-image-set";
 import {
 	claimDraftMember,
 	DraftReceiptExpired,
@@ -743,72 +743,90 @@ test("an uncertain ToAPIs transfer never affects Poyo intervals", async () => {
 });
 
 for (const batch of [false, true])
-	test(`only the exact element contract can claim 31 positions (draft: ${batch})`, async () => {
-		const operationKey = { ...klingSetKey, operation: "reference-image-edit" };
-		const contract = {
-			v: 1,
-			adapter: "poyo-image-v1",
-			operationKey,
-			references: 31,
-			sources: { references: 3, elementViews: [4, 4, 4, 4, 4, 4, 4] },
-		};
-		const insert = (
-			positions: number[],
-			terms: unknown = contract,
-			model: string = operationKey.model,
-			total = 31,
-		) =>
-			write(async (tx) => {
-				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,contract)
-			VALUES ('edit','edit','poyo',1,'{}','submitting',${model},'reference-image-edit',10,${batch ? "waiting" : "claimed"},'runtime',${batch ? total : null},${JSON.stringify(terms)})`);
-				if (!batch) return claimFileSlots(tx, "edit", positions, total);
-				await claimDraftMember(
-					tx,
-					"runtime",
-					"edit",
-					"batch",
-					positions.map((position) => ({ ...first, file: position, position })),
-					() => 60,
+	for (const operation of ["reference-image-edit", klingSetKey.operation])
+		test(`only the exact element contract can claim 31 positions (draft: ${batch}, ${operation})`, async () => {
+			const operationKey = { ...klingSetKey, operation };
+			const contract = {
+				v: 1,
+				adapter: "poyo-image-v1",
+				...(operation === klingSetKey.operation && { save: klingSeriesSave(2) }),
+				operationKey,
+				references: 31,
+				sources: { references: 3, elementViews: [4, 4, 4, 4, 4, 4, 4] },
+			};
+			const insert = (
+				positions: number[],
+				terms: unknown = contract,
+				model: string = operationKey.model,
+				total = 31,
+			) =>
+				write(async (tx) => {
+					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,contract)
+			VALUES ('edit','edit','poyo',1,'{}','submitting',${model},${operation},10,${batch ? "waiting" : "claimed"},'runtime',${batch ? total : null},${JSON.stringify(terms)})`);
+					if (!batch) return claimFileSlots(tx, "edit", positions, total);
+					await claimDraftMember(
+						tx,
+						"runtime",
+						"edit",
+						"batch",
+						positions.map((position) => ({ ...first, file: position, position })),
+						() => 60,
+					);
+				});
+			for (const invalid of [
+				null,
+				{
+					...contract,
+					operationKey: {
+						...operationKey,
+						operation:
+							operation === klingSetKey.operation ? "reference-image-edit" : klingSetKey.operation,
+					},
+					save: klingSeriesSave(2),
+				},
+				...(operation === klingSetKey.operation
+					? [
+							{ ...contract, save: undefined },
+							{ ...contract, save: { ...klingSeriesSave(2), profile: "standard" } },
+						]
+					: []),
+				{ ...contract, operationKey: { ...operationKey, route: "other" } },
+				{ ...contract, references: 30 },
+				{ ...contract, sources: { ...contract.sources, references: 2 } },
+			])
+				await expect(insert([31], invalid)).rejects.toThrow();
+			await expect(insert([31], contract, "other")).rejects.toThrow();
+			await expect(insert([30], contract, operationKey.model, 30)).rejects.toThrow();
+			for (const positions of [
+				[31, 30],
+				[31, 31],
+				[32],
+				Array.from({ length: 11 }, (_, i) => 21 + i),
+			])
+				await expect(insert(positions)).rejects.toThrow();
+			for (const table of ["image_job", "draft_member", "draft_slot", "draft_copy", "file_slot"])
+				expect(await db.use((tx) => tx.all(sql`SELECT * FROM ${sql.identifier(table)}`))).toEqual(
+					[],
 				);
-			});
-		for (const invalid of [
-			null,
-			{ ...contract, operationKey: klingSetKey },
-			{ ...contract, operationKey: { ...operationKey, route: "other" } },
-			{ ...contract, references: 30 },
-			{ ...contract, sources: { ...contract.sources, references: 2 } },
-		])
-			await expect(insert([31], invalid)).rejects.toThrow();
-		await expect(insert([31], contract, "other")).rejects.toThrow();
-		await expect(insert([30], contract, operationKey.model, 30)).rejects.toThrow();
-		for (const positions of [
-			[31, 30],
-			[31, 31],
-			[32],
-			Array.from({ length: 11 }, (_, i) => 21 + i),
-		])
-			await expect(insert(positions)).rejects.toThrow();
-		for (const table of ["image_job", "draft_member", "draft_slot", "draft_copy", "file_slot"])
-			expect(await db.use((tx) => tx.all(sql`SELECT * FROM ${sql.identifier(table)}`))).toEqual([]);
-		await insert([31]);
-		if (batch) {
-			expect(await db.use((tx) => draftAssignments(tx, "edit"))).toMatchObject([
-				{ file: 31, position: 31, copy: 1 },
-			]);
-			await stop("edit");
-			expect(
-				await write((tx) =>
-					cancelDraftCopy(tx, "runtime", { batch: "batch", file: 31, copy: 1 }, 61),
-				),
-			).toBeTrue();
-		} else {
-			await db.close();
-			db = await openInstallation(db.directory);
-			await fileAttemptStore(db, "other").recover(70);
-			expect(await imageJobStore(db).get("edit")).toMatchObject({
-				file_references: 31,
-				file_stop_slot: 31,
-				file_stop: "interrupted",
-			});
-		}
-	});
+			await insert([31]);
+			if (batch) {
+				expect(await db.use((tx) => draftAssignments(tx, "edit"))).toMatchObject([
+					{ file: 31, position: 31, copy: 1 },
+				]);
+				await stop("edit");
+				expect(
+					await write((tx) =>
+						cancelDraftCopy(tx, "runtime", { batch: "batch", file: 31, copy: 1 }, 61),
+					),
+				).toBeTrue();
+			} else {
+				await db.close();
+				db = await openInstallation(db.directory);
+				await fileAttemptStore(db, "other").recover(70);
+				expect(await imageJobStore(db).get("edit")).toMatchObject({
+					file_references: 31,
+					file_stop_slot: 31,
+					file_stop: "interrupted",
+				});
+			}
+		});

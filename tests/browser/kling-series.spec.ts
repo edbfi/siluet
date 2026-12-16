@@ -248,7 +248,7 @@ test("Kling series: a local reference 1 sets the ratio at 2K, uploads once and t
 	await withSeriesStudio(page, 2, async ({ origin, posts, uploads, pngs, reopen, traffic }) => {
 		const size = page.getByLabel("Size", { exact: true });
 		const resolution = page.getByLabel("Resolution", { exact: true });
-		const file = page.getByLabel("Reference image 1", { exact: true });
+		const file = page.getByLabel("Reference image 1 · @Image1", { exact: true });
 		const buffer = await sharp({
 			create: { width: 3000, height: 2000, channels: 3, background: { r: 90, g: 110, b: 140 } },
 		})
@@ -258,7 +258,7 @@ test("Kling series: a local reference 1 sets the ratio at 2K, uploads once and t
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
 		// The composer previews the series' reference, not its sample image.
 		await page
-			.getByRole("button", { name: "Preview reference image 1", exact: true })
+			.getByRole("button", { name: "Preview reference image 1 · @image1", exact: true })
 			.press("Enter");
 		await expect(page.getByRole("img", { name: "Reference image 1", exact: true })).toBeVisible();
 		// 8K is documented at 1:1 only, so matching is skipped there, as on the edit.
@@ -321,7 +321,7 @@ for (const mixed of [false, true])
 		test.setTimeout(90000);
 		await withSeriesStudio(page, 2, async ({ origin, posts, uploads, pngs, reopen, traffic }) => {
 			const add = page.getByRole("button", { name: "Add element", exact: true });
-			await expect(add).toHaveCount(0);
+			await expect(add).toBeVisible();
 			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 			const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
 			await prompt.fill("Show @Element1 in @Image1");
@@ -385,137 +385,161 @@ for (const mixed of [false, true])
 		});
 	});
 
-for (const mixed of [false, true])
-	test(`Kling edit at 31 positions with ${mixed ? "a pending final view" : "public links"} saves two images offline`, async ({
-		page,
-	}) => {
-		test.setTimeout(120_000);
-		await withSeriesStudio(
+for (const { series, n, inputs } of [
+	{ series: false, n: 2, inputs: [false, true] },
+	{ series: true, n: 2, inputs: [false] },
+	{ series: true, n: 10, inputs: [true] },
+])
+	for (const mixed of inputs)
+		test(`Kling ${series ? "series" : "edit"} at 31 positions with ${mixed ? "a pending final view" : "public links"} saves ${n} images offline`, async ({
 			page,
-			2,
-			async ({ origin, posts, uploads, pngs, reopen, traffic, holdUpload }) => {
-				await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
-				await page.getByLabel("Resolution", { exact: true }).selectOption("4K");
-				await page.getByRole("spinbutton", { name: "Images", exact: true }).fill("2");
-				const prompt = "Show @Element7 in @Image1";
-				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-				const urls = Array.from({ length: 31 }, (_, i) => `https://example.org/ref-${i}.png`);
-				const add = page.getByRole("button", { name: "Add element", exact: true });
-				const help = page.getByRole("group", { name: "Reference images", exact: true });
-				await expect(help).toContainText("at most 10 local files");
-				await expect(help).toContainText("0 of 10 images and elements · 0 of 31 positions");
-				for (let i = 0; i < 3; i++) await link(page, "Reference images", i, urls[i]);
-				for (let i = 0; i < 7; i++) {
-					if (!mixed && i === 6) {
-						const slots = help.getByText("Use a URL", { exact: true }).filter({ visible: true });
-						await slots.last().press("Enter");
-						const draft = help.getByRole("textbox", { name: /HTTP or HTTPS/ });
-						await draft.fill("https://example.org/unapplied.png");
-						const file = help.locator('input[type="file"]').last();
-						const release = await holdReferenceDecode(page);
-						await file.setInputFiles(await markedFile("png"));
-						await expect(file).toHaveAccessibleDescription(/Checking file…/);
+		}) => {
+			test.setTimeout(120_000);
+			await withSeriesStudio(
+				page,
+				n,
+				async ({ origin, posts, uploads, pngs, reopen, traffic, holdUpload }) => {
+					if (!series)
+						await page
+							.getByLabel("Operation", { exact: true })
+							.selectOption("reference-image-edit");
+					const resolution = series ? "2K" : "4K";
+					await page.getByLabel("Resolution", { exact: true }).selectOption(resolution);
+					await page.getByRole("spinbutton", { name: "Images", exact: true }).fill(String(n));
+					const prompt = "Show @Element7 in @Image1";
+					await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+					const urls = Array.from({ length: 31 }, (_, i) => `https://example.org/ref-${i}.png`);
+					const add = page.getByRole("button", { name: "Add element", exact: true });
+					const help = page.getByRole("group", { name: "Reference images", exact: true });
+					await expect(help).toContainText("at most 10 local files");
+					await expect(help).toContainText("0 of 10 images and elements · 0 of 31 positions");
+					for (let i = 0; i < 3; i++) await link(page, "Reference images", i, urls[i]);
+					for (let i = 0; i < 7; i++) {
+						if (!series && !mixed && i === 6) {
+							const slots = help.getByText("Use a URL", { exact: true }).filter({ visible: true });
+							await slots.last().press("Enter");
+							const draft = help.getByRole("textbox", { name: /HTTP or HTTPS/ });
+							await draft.fill("https://example.org/unapplied.png");
+							const file = help.locator('input[type="file"]').last();
+							const release = await holdReferenceDecode(page);
+							await file.setInputFiles(await markedFile("png"));
+							await expect(file).toHaveAccessibleDescription(/Checking file…/);
+							await add.press("Enter");
+							await expect(slots).toHaveCount(3);
+							await release();
+							await expect(
+								page.getByRole("status").filter({ hasText: "File not attached" }),
+							).toBeVisible();
+							await page.getByRole("button", { name: "Remove element 7" }).press("Enter");
+							await expect(slots).toHaveCount(4);
+							await expect(draft).toHaveValue("https://example.org/unapplied.png");
+						}
 						await add.press("Enter");
-						await expect(slots).toHaveCount(3);
-						await release();
-						await expect(
-							page.getByRole("status").filter({ hasText: "File not attached" }),
-						).toBeVisible();
-						await page.getByRole("button", { name: "Remove element 7" }).press("Enter");
-						await expect(slots).toHaveCount(4);
-						await expect(draft).toHaveValue("https://example.org/unapplied.png");
+						for (let j = 0; j < 4; j++) {
+							if (mixed && i === 6 && j === 3) break;
+							await link(page, `@Element${i + 1}`, j, urls[3 + 4 * i + j]);
+						}
 					}
-					await add.press("Enter");
-					for (let j = 0; j < 4; j++) {
-						if (mixed && i === 6 && j === 3) break;
-						await link(page, `@Element${i + 1}`, j, urls[3 + 4 * i + j]);
-					}
-				}
-				await expect(add).toBeDisabled();
-				const panel = page.getByRole("region", { name: "Review request", exact: true });
-				const stage = Promise.withResolvers<void>();
-				const release = mixed ? holdUpload() : undefined;
-				try {
-					if (mixed) {
-						await page.route("**/image/files/*", async (route) => {
-							if (route.request().method() === "POST") await stage.promise;
-							await route.fallback();
+					await expect(add).toBeDisabled();
+					const panel = page.getByRole("region", { name: "Review request", exact: true });
+					const stage = Promise.withResolvers<void>();
+					const release = mixed ? holdUpload() : undefined;
+					try {
+						if (mixed) {
+							await page.route("**/image/files/*", async (route) => {
+								if (route.request().method() === "POST") await stage.promise;
+								await route.fallback();
+							});
+							const buffer = await sharp({
+								create: { width: 640, height: 320, channels: 3, background: "#357" },
+							})
+								.png()
+								.toBuffer();
+							const file = page.getByLabel("@Element7 angle 3", { exact: true });
+							await file.setInputFiles({ name: "angle.png", mimeType: "image/png", buffer });
+							await expect(file).toHaveAccessibleDescription(/Sending to Siluet/);
+							await expect(
+								page.getByRole("progressbar", { name: /Sending to Siluet · @Element7 angle 3/i }),
+							).toBeVisible();
+							urls[30] = hosted;
+						}
+						await expect(help).toContainText("10 of 10 images and elements · 31 of 31 positions");
+						await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
+						if (series) await expect(panel).toContainText("inferred from separate examples");
+						await panel.getByRole("button", { name: "Review request", exact: true }).click();
+						if (!series)
+							await expect(panel).toContainText("Estimated 48 Poyo.ai credits per request");
+						const queue = panel.getByRole("button", {
+							name: mixed ? "Queue when ready" : "Queue 1 request",
 						});
-						const buffer = await sharp({
-							create: { width: 640, height: 320, channels: 3, background: "#357" },
-						})
-							.png()
-							.toBuffer();
-						const file = page.getByLabel("@Element7 angle 3", { exact: true });
-						await file.setInputFiles({ name: "angle.png", mimeType: "image/png", buffer });
-						await expect(file).toHaveAccessibleDescription(/Sending to Siluet/);
-						await expect(
-							page.getByRole("progressbar", { name: /Sending to Siluet · @Element7 angle 3/i }),
-						).toBeVisible();
-						urls[30] = hosted;
-					}
-					await expect(help).toContainText("10 of 10 images and elements · 31 of 31 positions");
-					await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
-					await panel.getByRole("button", { name: "Review request", exact: true }).click();
-					await expect(panel).toContainText("Estimated 48 Poyo.ai credits per request");
-					const queue = panel.getByRole("button", {
-						name: mixed ? "Queue when ready" : "Queue 1 request",
-					});
-					await expect(queue).toBeDisabled();
-					await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
-					await queue.click();
-					if (mixed) {
-						await expect(panel).toContainText("Preparing files · will queue when ready");
-						expect(uploads).toHaveLength(0);
+						await expect(queue).toBeDisabled();
+						await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+						if (series) {
+							await expect(panel).toContainText("inferred from separate examples");
+							await expect(panel).not.toContainText("adds one credit");
+							await expect(queue).toBeDisabled();
+							await page
+								.getByRole("checkbox", { name: "I accept the unknown cost of this request." })
+								.check();
+						}
+						await queue.click();
+						if (mixed) {
+							await expect(panel).toContainText("Preparing files · will queue when ready");
+							expect(uploads).toHaveLength(0);
+							stage.resolve();
+							const activity = page.getByRole("region", { name: "Activity" });
+							await expect(activity).toContainText(
+								"Confirming upload · file 31 · @Element7 angle 3, copy 1",
+								{ timeout: 15_000 },
+							);
+							const toggle = activity.getByRole("button", { name: /^Activity/ });
+							if (await toggle.isVisible()) await toggle.click();
+							await expect(activity.getByRole("progressbar")).toBeVisible();
+							expect(posts).toHaveLength(0);
+						}
+					} finally {
 						stage.resolve();
-						const activity = page.getByRole("region", { name: "Activity" });
-						await expect(activity).toContainText(
-							"Confirming upload · file 31 · @Element7 angle 3, copy 1",
-							{ timeout: 15_000 },
-						);
-						const toggle = activity.getByRole("button", { name: /^Activity/ });
-						if (await toggle.isVisible()) await toggle.click();
-						await expect(activity.getByRole("progressbar")).toBeVisible();
-						expect(posts).toHaveLength(0);
+						release?.();
 					}
-				} finally {
-					stage.resolve();
-					release?.();
-				}
-				await viewQueuedJob(page);
-				const saved = page.getByRole("link", { name: "Open saved images" });
-				await expect(saved).toBeVisible({ timeout: 30_000 });
-				const path = await saved.getAttribute("href");
-				expect(uploads).toHaveLength(Number(mixed));
-				expect(posts).toEqual([
-					{
-						model: "kling-4.0-image",
-						input: {
-							prompt,
-							size: "1:1",
-							resolution: "4K",
-							n: 2,
-							enable_sequential: false,
-							image_urls: urls.slice(0, 3),
-							kling_elements: Array.from({ length: 7 }, (_, i) => ({
-								element_input_urls: urls.slice(3 + i * 4, 7 + i * 4),
-							})),
+					await viewQueuedJob(page);
+					const saved = page.getByRole("link", { name: "Open saved images" });
+					await expect(saved).toBeVisible({ timeout: 30_000 });
+					const path = await saved.getAttribute("href");
+					expect(uploads).toHaveLength(Number(mixed));
+					expect(posts).toEqual([
+						{
+							model: "kling-4.0-image",
+							input: {
+								prompt,
+								size: "1:1",
+								resolution,
+								n,
+								enable_sequential: series,
+								image_urls: urls.slice(0, 3),
+								kling_elements: Array.from({ length: 7 }, (_, i) => ({
+									element_input_urls: urls.slice(3 + i * 4, 7 + i * 4),
+								})),
+							},
 						},
-					},
-				]);
-				const job = page.url();
-				await reopen();
-				const before = traffic();
-				await page.goto(job);
-				await expect(page.getByText(/@Element7 angle 3/).first()).toBeVisible();
-				for (const i of [1, 2]) {
-					const response = await ownerRequest(page).get(`${origin}${path}/media/${i}?download=1`);
-					expect(await response.body()).toEqual(pngs[i - 1]);
-				}
-				expect(traffic()).toBe(before);
-			},
-		);
-	});
+					]);
+					const job = page.url();
+					await reopen();
+					const before = traffic();
+					await page.goto(job);
+					await expect(page.getByText(/@Element7 angle 3/).first()).toBeVisible();
+					if (!path) throw new Error("Missing Gallery link.");
+					if (series) await reopenSeries(page, origin, path, pngs.slice(0, n));
+					else
+						for (const i of [1, 2]) {
+							const response = await ownerRequest(page).get(
+								`${origin}${path}/media/${i}?download=1`,
+							);
+							expect(await response.body()).toEqual(pngs[i - 1]);
+						}
+					expect(traffic()).toBe(before);
+				},
+			);
+		});
 
 test("G15 on edits follows staged image 1 and ignores the element's aspect ratio", async ({
 	page,

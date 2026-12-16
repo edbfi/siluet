@@ -10,7 +10,7 @@ import {
 	setBounds,
 } from "../../../shared/gallery/image-set";
 import {
-	isKlingImageEdit,
+	isKlingElementKey,
 	isKlingSet,
 	klingSeriesSave,
 } from "../../../shared/gallery/kling-image-set";
@@ -129,7 +129,8 @@ export function imageJobTerms(
 	const elements = sources && "elementViews" in sources ? sources : undefined;
 	if (
 		elements &&
-		(!isKlingImageEdit(operationKey) ||
+		(!isKlingElementKey(operationKey) ||
+			(isKlingSet(operationKey) && (images === 1 || sentFormat !== undefined)) ||
 			elementSources(total ?? 0, elements.elementViews)?.references !== elements.references)
 	)
 		throw new Error("Element positions do not match the reviewed edit.");
@@ -178,8 +179,9 @@ export function uploadRole(
 	contract: string | null | undefined,
 	position: number,
 	total: number | null = null,
+	operation?: string | null,
 ): { role: string } | Record<string, never> {
-	const role = contract && elementLabel(position, contractSources(contract, total));
+	const role = contract && elementLabel(position, contractSources(contract, total, operation));
 	return role ? { role } : {};
 }
 
@@ -743,7 +745,8 @@ function matchesSet(contract: StoredContract) {
 				)
 			: null;
 	// A series claimed before S9 keeps the pair's standard-profile contract.
-	const pair = !!key && isKlingSet(key) && !!save && sameSetSave(save, klingPairSave);
+	const pair =
+		!contract.sources && !!key && isKlingSet(key) && !!save && sameSetSave(save, klingPairSave);
 	// A ToAPIs set reads its own status route and envelope (spec, T2).
 	const configured = key?.provider && contractsFor(key.provider)?.image;
 	return Boolean(
@@ -939,6 +942,7 @@ export function contractReader(
 				provider !== "poyo" ||
 				job?.model !== parsed.operationKey?.model ||
 				job?.operation !== parsed.operationKey?.operation ||
+				(orderedSet && (parsed.formats?.sent !== null || parsed.formats.expected !== null)) ||
 				!roles ||
 				!("elementViews" in roles)
 			)

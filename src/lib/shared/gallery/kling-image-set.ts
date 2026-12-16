@@ -19,6 +19,11 @@ export function isKlingImageEdit(key: InventoryKey) {
 	);
 }
 
+/** Unlike a job identity, an element request must include the exact route. */
+export function isKlingElementKey(key: InventoryKey) {
+	return isKlingImageEdit(key) || (key.route === klingSetKey.route && isKlingSet(key));
+}
+
 export function isKlingSet(key: {
 	provider?: string;
 	model?: string;

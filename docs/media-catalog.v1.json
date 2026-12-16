@@ -273,8 +273,8 @@
 		},
 		"poyo-kling-ordered-image-set": {
 			"addedSinceBaseline": true,
-			"review": "two ordered PNG panels at 2K square from one prompt, with the D4 acknowledgement and an operation-specific estimate or unknown-cost consent",
-			"queue": "one reviewed request with a balance-checked Poyo key, zero uploads, zero retries, and atomic Gallery Save",
+			"review": "2–10 ordered PNGs from a prompt and 0–10 references. Elements require an ordinary image and share the edit’s limits. The combination is inferred. Acknowledge provider-fixed filtering and separately accept unknown cost except with a valid unreferenced 2K estimate.",
+			"queue": "One request with a balance-checked Poyo key, ordered uploads and no model retry. Offline fixtures covered public and mixed series through position 31 and ordered PNG Save v2 at 2 and 10 panels.",
 			"optionCoverage": "partial"
 		},
 		"minimax-h3-image-edit": {
@@ -286,7 +286,7 @@
 		"poyo-kling-image-elements": {
 			"addedSinceBaseline": true,
 			"review": "Kling Image 4.0 independent edits with up to seven elements, 2–4 views each. 1–10 ordinary images and at most ten images and elements combined. Up to 31 positions including at most ten local files. Acknowledge provider-fixed filtering and any unknown price.",
-			"queue": "One reviewed edit with a balance-verified key, uploads in position order, no model retry. Offline fixtures verified public and mixed edits through position 31. Series elements remain held.",
+			"queue": "One reviewed edit with a balance-verified key, uploads in position order, no model retry. Offline fixtures verified public and mixed edits through position 31.",
 			"optionCoverage": "partial"
 		},
 		"ideogram-v4.6-edit-references": {

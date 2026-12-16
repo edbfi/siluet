@@ -1,7 +1,7 @@
 // Image draft validation and option selection shared by the composer and Queue.
 // The server also checks the exact request against its pinned schemas.
 
-import { isKlingImageEdit } from "../gallery/kling-image-set";
+import { isKlingElementKey } from "../gallery/kling-image-set";
 import {
 	combinationApplies,
 	matchesValue,
@@ -326,7 +326,7 @@ export function validateImageDraft(
 		...keys,
 		...(unreferenced ? ["references"] : []),
 		...(row.guides ? ["guides"] : []),
-		...(row.references?.elements && isKlingImageEdit(row.key) ? ["elementViews"] : []),
+		...(row.references?.elements && isKlingElementKey(row.key) ? ["elementViews"] : []),
 	];
 	if (
 		!plain(value) ||

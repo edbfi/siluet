@@ -1,3 +1,4 @@
+import { isKlingElementKey } from "../../../shared/gallery/kling-image-set";
 import {
 	isFilePlaceholderHost,
 	isPublicReferenceUrl,
@@ -50,9 +51,10 @@ export type DraftHandoff = {
 const unusable = { reason: "unusable" } as const;
 
 export function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
-	const roles = contractSources(draft.contract, draft.slots.length);
+	const roles = contractSources(draft.contract, draft.slots.length, draft.operation);
 	if (live.elements || (roles && "elementViews" in roles)) {
 		if (
+			!isKlingElementKey(draft) ||
 			!live.elements ||
 			!roles ||
 			canonicalJson(roles) !== canonicalJson(live.elements) ||

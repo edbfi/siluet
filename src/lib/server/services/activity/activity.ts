@@ -143,7 +143,7 @@ export function createActivity(
 									ahead: transfer.ahead,
 									...(current ?? idle),
 									file: transfer.file,
-									...uploadRole(row.contract, transfer.file, row.file_references),
+									...uploadRole(row.contract, transfer.file, row.file_references, row.operation),
 									since: transfer.granted_at ?? transfer.created_at,
 								}
 							: { phase, ...(row.files > 0 && { hasUploads: true as const }) };
@@ -228,7 +228,7 @@ export function createActivity(
 					files: row.files,
 					ahead: row.ahead,
 					...(file ?? idle),
-					...(file && uploadRole(row.contract, file.position, row.file_references)),
+					...(file && uploadRole(row.contract, file.position, row.file_references, row.operation)),
 				});
 			}
 			const recent = rows.recent.map((row): RecentActivity => {

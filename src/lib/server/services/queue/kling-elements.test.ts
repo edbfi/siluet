@@ -8,11 +8,12 @@ import { createImageReview } from "../../../shared/image-studio/review";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { contractSources } from "../../db/file-positions";
+import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { copyRecorder } from "../diagnostics/copy-events";
 import { eventTypes } from "../diagnostics/types";
 import { contractReader, uploadRole } from "./contract";
-import { parseDerivedRequest, validDerivedBody } from "./derived";
+import { derivedRows, parseDerivedRequest, resolveDerived, validDerivedBody } from "./derived";
 
 const key = { ...klingSetKey, operation: "reference-image-edit" } as const;
 const row = queueRowFor(key) as ImageQueueRow;
@@ -247,4 +248,116 @@ test("nested link previews and position diagnostics expose no media URLs", () =>
 		record({ type: "upload.started" });
 		expect(events).toEqual([`File in slot ${position} · ${role} · copy 1`]);
 	}
+});
+
+test("a missing edit or changed series evidence holds grouped series only", () => {
+	const series = queueRowFor(klingSetKey) as ImageQueueRow;
+	const basic = { key: klingSetKey, draft: createDerivedDraft(series, "An ordered series") };
+	const grouped = {
+		...basic,
+		draft: { ...basic.draft, elementViews: [2], references: links.slice(0, 3) },
+	};
+	const editRule = reviewedRules.find((item) => item.id === "kling-4.0-image-elements-rest");
+	if (!editRule) throw new Error("Missing Kling edit rule");
+	const { operations } = editRule;
+	try {
+		Object.assign(editRule, { operations: [] });
+		expect(resolveDerived(grouped)).toBeNull();
+		expect(resolveDerived(basic)).not.toBeNull();
+	} finally {
+		Object.assign(editRule, { operations });
+	}
+	const withoutEdit = { ...derivedRows, row: () => series };
+	expect(resolveDerived(grouped, withoutEdit)).toBeNull();
+	expect(resolveDerived(basic, withoutEdit)).not.toBeNull();
+	for (const patch of [
+		{ basis: "changed" },
+		{ key },
+		{ d4: { d4: "closed-absent", closedBy: "catalog" } },
+	] as const) {
+		const rows: typeof derivedRows = {
+			...derivedRows,
+			row: (id) => (id.operation === key.operation ? row : { ...series, ...patch }),
+		};
+		expect(resolveDerived(grouped, rows)).toBeNull();
+	}
+});
+test("Kling series admits element groups through 31 positions only with the exact ordered wire", () => {
+	const series = queueRowFor(klingSetKey) as ImageQueueRow;
+	const pins = queueSchemas(klingSetKey);
+	if (!pins) throw new Error("Missing series schemas");
+	const parse = (total: number, elementViews: number[], n = 2) => {
+		const value = createDerivedDraft(series, "Show @Element1 in @Image1");
+		return parseDerivedRequest({
+			operationKey: klingSetKey,
+			draft: {
+				...value,
+				options: { ...value.options, n },
+				references: links.slice(0, total),
+				elementViews,
+			},
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		})?.request;
+	};
+	for (let total = 16; total <= 31; total++) {
+		const views = Array.from(
+			{ length: 7 },
+			(_, i) => 2 + Math.min(2, Math.max(0, total - 17 - 2 * i)),
+		);
+		expect(parse(total, views)).toBeDefined();
+	}
+	const views = Array(7).fill(4);
+	expect(parse(32, views)).toBeUndefined();
+	expect(parse(28, views)).toBeUndefined();
+	for (const n of [10, 11]) {
+		const checked = validateDerivedDraft(series, {
+			...createDerivedDraft(series, "Show @Element1 in @Image1"),
+			elementViews: views,
+			references: links.slice(0, 31).map((slot, i) => (i < n ? { kind: "file" } : slot)),
+		});
+		expect(checked.ok).toBe(n === 10);
+	}
+	for (const n of [1, 11, 2.5]) expect(parse(31, views, n)).toBeUndefined();
+	const request = parse(31, views, 10);
+	if (!request || !("input" in request.body) || !request.body.input)
+		throw new Error("Missing series");
+	const input = request.body.input;
+	expect(input).toMatchObject({
+		enable_sequential: true,
+		n: 10,
+		image_urls: links.slice(0, 3).map((x) => x.url),
+	});
+	expect(input.kling_elements?.[6].element_input_urls).toEqual(
+		links.slice(27, 31).map((x) => x.url),
+	);
+	for (const patch of [
+		{ enable_sequential: false },
+		{ n: 1 },
+		{ n: 11 },
+		{ image_urls: [] },
+		{ kling_elements: [] },
+		{ kling_elements: [{ element_input_urls: [links[5].url, links[6].url], extra: true }] },
+		{ enable_safety_checker: false },
+	])
+		expect(
+			validDerivedBody(klingSetKey, pins, {
+				...request,
+				body: { ...request.body, input: { ...input, ...patch } },
+			} as typeof request),
+		).toBeFalse();
+	for (const key of [
+		{ ...klingSetKey, route: "POST /elsewhere" as typeof klingSetKey.route },
+		{ ...klingSetKey, operation: "reference-image-edit" as const },
+	])
+		expect(validDerivedBody(key, pins, request)).toBeFalse();
+	for (const source of ["catalog", "rest"] as const)
+		expect(
+			validDerivedBody(
+				klingSetKey,
+				{ ...pins, [source]: { ...pins[source], sha256: "changed" } },
+				request,
+			),
+		).toBeFalse();
 });

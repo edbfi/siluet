@@ -1,4 +1,4 @@
-import { isKlingImageEdit } from "../../../src/lib/shared/gallery/kling-image-set";
+import { isKlingImageEdit, isKlingSet } from "../../../src/lib/shared/gallery/kling-image-set";
 import { referenceCap } from "../../../src/lib/shared/image-studio/references";
 import {
 	manyReferencesClass,
@@ -8,6 +8,7 @@ import { klingReferences } from "../../../src/lib/shared/video-studio/kling-refe
 import type { Key } from "../assignment";
 import { type DerivedRow, excludedOn } from "../derive";
 import { poyoActionFields, referenceObligations } from "../providers/poyo/inputs";
+import { queueRow } from "../queue-build";
 import { type CoverageItem, elementsFamily } from "./items";
 import { keyReasons } from "./keys";
 import { manyReferencesReason, policies, policyFor } from "./policy";
@@ -96,6 +97,22 @@ export function inputObligations(
 				reason: "Kling Image 4.0 edit fixtures through position 31",
 			});
 			continue;
+		}
+		if (
+			input === "kling_elements" &&
+			covered === "verified" &&
+			isKlingSet(key) &&
+			qualified.includes("elements")
+		) {
+			const series = queueRow(row, "sequential-image-set");
+			if (typeof series !== "string" && series.references?.elements) {
+				items.push({
+					...base,
+					state: "contract-covered",
+					reason: "Kling Image 4.0 edit elements with the ordered series through position 31",
+				});
+				continue;
+			}
 		}
 		const kling = covered === "verified" && klingReferences(key);
 		if (kling)

@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { klingElementEvidence } from "../../src/lib/server/providers/poyo/catalog/image/kling";
+import {
+	klingElementEvidence,
+	klingSeriesInference,
+} from "../../src/lib/server/providers/poyo/catalog/image/kling";
 import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
-import { isKlingImageEdit } from "../../src/lib/shared/gallery/kling-image-set";
+import { isKlingImageEdit, isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { imageCountFor, imagesField } from "../../src/lib/shared/media-catalog/image-counts";
@@ -631,32 +634,73 @@ test("an unrelated catalog re-pin preserves the Kling edit, its contract and pic
 	}
 });
 
-test("Kling edit keeps ordinary references when element billing or source evidence changes", () => {
-	const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
-	const current = row(kling.model, edit);
-	expect(current?.references?.elements).toBeTrue();
-	expect(klingElementEvidence.slots).toBe(31);
-	const check = (changed: DerivedRow) => {
-		const next = queueRow(changed, edit);
-		if (typeof next === "string") throw new Error(next);
-		expect(next.references).toMatchObject({ min: 1, max: 10 });
-		expect(next.references?.elements).toBeUndefined();
-		expect(next.contract).not.toBe(current?.contract);
-		expect(pickerRows([changed])[0].queue).toContain(edit);
-	};
-	check({ ...kling, basis: "changed" });
-	check({ ...kling, spec: "/unreviewed.json" });
-	const api = openapi.manifest.find((entry) => entry.path === kling.spec);
-	const manual = pageReviews.pages.find((page) => page.url.endsWith("/kling-4-0-image.md"));
-	for (const source of [api, manual]) {
-		if (!source?.sha256) throw new Error("Missing Kling evidence.");
-		const original = source.sha256;
-		try {
-			source.sha256 = "0".repeat(64);
-			check(kling);
-		} finally {
-			source.sha256 = original;
+test.each([edit, "sequential-image-set"] as const)(
+	"Kling %s keeps ordinary references when element billing or source evidence changes",
+	(operation) => {
+		const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
+		const current = row(kling.model, operation);
+		expect(current?.references?.elements).toBeTrue();
+		expect(klingElementEvidence.slots).toBe(31);
+		const check = (changed: DerivedRow) => {
+			const next = queueRow(changed, operation);
+			if (typeof next === "string") throw new Error(next);
+			expect(next.references).toMatchObject({ min: operation === edit ? 1 : 0, max: 10 });
+			expect(next.references?.elements).toBeUndefined();
+			expect(next.contract).not.toBe(current?.contract);
+			expect(pickerRows([changed])[0].queue).toContain(operation);
+		};
+		// Opening a schema changes its digest and invalidates the ordinary operation too.
+		for (const source of ["catalog", "rest"] as const) {
+			const closedBy = source === "catalog" ? "api" : "catalog";
+			const changed = {
+				...kling,
+				[source]: "changed",
+				d4: { d4: "closed-absent", closedBy },
+			} as const;
+			expect(typeof queueRow(changed, operation)).toBe("string");
 		}
+		check({ ...kling, basis: "changed" });
+		check({ ...kling, spec: "/unreviewed.json" });
+		const api = openapi.manifest.find((entry) => entry.path === kling.spec);
+		const manual = pageReviews.pages.find((page) => page.url.endsWith("/kling-4-0-image.md"));
+		for (const source of [api, manual]) {
+			if (!source?.sha256) throw new Error("Missing Kling evidence.");
+			const original = source.sha256;
+			try {
+				source.sha256 = "0".repeat(64);
+				check(kling);
+			} finally {
+				source.sha256 = original;
+			}
+		}
+	},
+);
+
+test("series elements depend on the qualified edit and the manual’s mode and order statements", () => {
+	const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
+	const series = "sequential-image-set";
+	const plain = (candidate: DerivedRow) => {
+		const next = queueRow(candidate, series);
+		if (typeof next === "string") throw new Error(next);
+		expect(next.references?.elements).toBeUndefined();
+		expect(next.contract).not.toBe(row(kling.model, series)?.contract);
+		expect(next.fixed).toEqual({ enable_sequential: true });
+	};
+	plain({ ...kling, operations: kling.operations.filter((operation) => operation !== edit) });
+	plain({ ...kling, operationPending: { [edit]: ["review required"] } });
+	const constraints = pageReviews.pages.find((page) => page.url === klingElementEvidence.manualUrl)
+		?.constraints?.["kling-4.0-image"];
+	if (!constraints) throw new Error("Missing Kling manual");
+	const original = constraints.kling_elements;
+	const before = queueRow(kling, edit);
+	try {
+		for (const quote of klingSeriesInference.quotes) {
+			constraints.kling_elements = original.replace(quote, "");
+			plain(kling);
+			expect(queueRow(kling, edit)).toEqual(before);
+		}
+	} finally {
+		constraints.kling_elements = original;
 	}
 });
 
@@ -688,7 +732,14 @@ test("each row carries its prompt limits, formats, combinations, rate key and co
 						? { contract: rest, translator }
 						: isKlingImageEdit(entry.key)
 							? { contract: rest, klingElementEvidence }
-							: rest,
+							: isKlingSet(entry.key)
+								? {
+										contract: rest,
+										klingElementEvidence,
+										klingSeriesInference,
+										seriesEdit: row(entry.key.model, edit)?.contract,
+									}
+								: rest,
 				),
 			),
 		);

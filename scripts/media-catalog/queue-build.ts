@@ -1,6 +1,7 @@
 import {
 	klingElementEvidence,
 	klingSchema as klingImageSchema,
+	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
 
 // One derived row's Queue row for one operation, or the first static Queue condition it fails.
@@ -46,10 +47,17 @@ import {
 	textFrameModel,
 	textFrameProfiles,
 } from "../../src/lib/server/providers/poyo/text-frame-qualification";
-import { isKlingImageEdit, klingSetKey } from "../../src/lib/shared/gallery/kling-image-set";
+import {
+	isKlingImageEdit,
+	isKlingSet,
+	klingSetKey,
+} from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
-import { missingKlingReferenceClass } from "../../src/lib/shared/media-catalog/derived-verified";
+import {
+	imageVerifiedOperations,
+	missingKlingReferenceClass,
+} from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	customSizeClass,
 	manyReferencesClass,
@@ -62,6 +70,7 @@ import { followNotes } from "../../src/lib/shared/media-catalog/follow-notes";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { imageCountFor, imagesField } from "../../src/lib/shared/media-catalog/image-counts";
+import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/image-verified";
 import {
 	largestOffered,
 	type VerifiedTiers,
@@ -800,11 +809,34 @@ function buildQueueRow(
 		return orderedSet
 			? "no evidence of the qualified PNG series"
 			: "Kling image edit evidence changed";
-	// The catalog basis hashes this model's billing and input schema. Unrelated entries
-	// cannot revoke it. An element-only hold leaves the ordinary edit available.
+	// Series with elements require both S9 and the independently qualified edit.
+	// Keep ordinary series available if just the combination loses its evidence.
+	const edit = orderedSet
+		? buildQueueRow(row, "reference-image-edit", records, classes, largest)
+		: undefined;
+	const seriesEdit =
+		edit &&
+		typeof edit !== "string" &&
+		edit.references?.elements &&
+		imageVerifiedOperations.some(
+			({ key, classes }) =>
+				key.route === klingSetKey.route &&
+				isKlingSet(key) &&
+				classes.includes(multipleOutputsClass),
+		)
+			? edit.contract
+			: undefined;
 	const elements =
-		klingEdit &&
-		qualifiedClasses().includes("elements") &&
+		(klingEdit || seriesEdit) &&
+		row.d4.d4 === "closed-absent" &&
+		row.d4.closedBy === "both" &&
+		imageVerifiedOperations.some(
+			({ key, classes }) => isKlingImageEdit(key) && classes.includes("elements"),
+		) &&
+		row.inputs.includes("image_urls") &&
+		row.references?.wire === "image_urls" &&
+		row.references.min === 1 &&
+		row.references.max === 10 &&
 		row.inputs.includes("kling_elements") &&
 		row.basis === klingElementEvidence.basis &&
 		row.spec === klingElementEvidence.spec &&
@@ -813,8 +845,28 @@ function buildQueueRow(
 		) &&
 		pageReviews.pages.some(
 			(page) =>
-				page.url === klingElementEvidence.manualUrl && page.sha256 === klingElementEvidence.manual,
-		);
+				page.url === klingElementEvidence.manualUrl &&
+				page.sha256 === klingElementEvidence.manual &&
+				[
+					klingElementEvidence.manualQuote,
+					...(orderedSet ? klingSeriesInference.quotes : []),
+				].every((quote) => page.constraints?.["kling-4.0-image"]?.kling_elements?.includes(quote)),
+		) &&
+		// The initial request omits elements, so it cannot detect a withdrawn nested-object rule.
+		!validateBody(
+			rowSchemas(row),
+			{
+				prompt: "@Element1 in @Image1",
+				size: "1:1",
+				resolution: "2K",
+				n: orderedSet ? 2 : 1,
+				enable_sequential: orderedSet,
+				image_urls: [slotPlaceholder(1)],
+				kling_elements: [{ element_input_urls: [slotPlaceholder(2), slotPlaceholder(3)] }],
+			},
+			reviewedRules,
+			key,
+		).length;
 	if (row.pending.length) return row.pending[0];
 	const own = row.operationPending?.[operation];
 	if (own?.length) return own[0];
@@ -1090,7 +1142,11 @@ function buildQueueRow(
 					: kling
 						? { contract, evidence: klingEvidenceFor(operation) }
 						: elements
-							? { contract, klingElementEvidence }
+							? {
+									contract,
+									klingElementEvidence,
+									...(orderedSet && { seriesEdit, klingSeriesInference }),
+								}
 							: translating
 								? { contract, translator }
 								: evidence

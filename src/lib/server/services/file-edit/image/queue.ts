@@ -163,7 +163,7 @@ export function createImageFileQueue(
 			return invalid;
 		const proof = verifyPending(scope, live.slots, categories);
 		if (proof?.error) return proof;
-		const resolved = resolveImage(live, rows, contracts, wording);
+		const resolved = resolveImage(live, rows, contracts, wording, manualPins);
 		if (!resolved) return stale();
 		if (resolved === "blocked") return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
@@ -188,7 +188,7 @@ export function createImageFileQueue(
 	async function reviewDerived(scope: FileScope, live: DerivedFileRequest) {
 		const tooMany = uploadRefusal(live);
 		if (tooMany) return tooMany;
-		const resolved = resolveImage(live, rows, contracts, wording);
+		const resolved = resolveImage(live, rows, contracts, wording, manualPins);
 		if (!resolved || resolved === "blocked") return invalid;
 		const tooLarge = sizeRefusal(live, resolved.row.references);
 		if (tooLarge) return tooLarge;
