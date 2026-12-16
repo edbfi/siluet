@@ -1,4 +1,4 @@
-// Rule 5 (batch 2): descriptor fixtures for both Vidu Q3 text rows, contract-covered beside the
+// Rule 5 (batch 2): descriptor fixtures for both Vidu Q3 text rows alongside the
 // verified wan3.0-video: uncorrelated recovery (decision 2), a hedged acknowledgement that may carry
 // `video` or `generation.task` with a matching `task_id`, the one-output count note and open-absent
 // D4. Each ID's acknowledgement and completion are its own redacted paid-check responses; only the
@@ -23,10 +23,14 @@ import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import { containerNoteBlocker } from "../../providers/toapis/container-notes";
+import { countNoteBlocker } from "../../providers/toapis/count-notes";
 import proCheck from "../../providers/toapis/viduq3-pro.check.json";
 import turboCheck from "../../providers/toapis/viduq3-turbo.check.json";
 import { createAutoSave } from "../gallery/auto-save";
 import { createJobTracking } from "../jobs/tracking";
+import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
+import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
 import {
 	createDerivedVideoQueue,
@@ -78,6 +82,7 @@ const start = { duration: 5, resolution: "1080p", aspect_ratio: "16:9", audio: t
 type Request = ReturnType<typeof textRequest>;
 
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
+let sentinel: SentinelPrompts | undefined;
 let now: number;
 let directory: string;
 let db: RuntimeInstallation;
@@ -133,6 +138,8 @@ beforeEach(async () => {
 	);
 });
 afterEach(async () => {
+	await sentinel?.close();
+	sentinel = undefined;
 	await runtime?.close();
 	runtime = undefined;
 	await db.close();
@@ -179,7 +186,7 @@ async function open(rows = derivedVideoRows) {
 		db,
 		createVideoAccess(db, store),
 		jobs.dispatchVideo,
-		{ rows, now: () => now, feeds: async () => price },
+		{ rows, now: () => now, feeds: async () => price, prompts: sentinel?.claims },
 	);
 	await jobs.resume();
 	autoSave.start();
@@ -247,7 +254,7 @@ test.each([pro, turbo])(
 		expect(reviewed.preview as Record<string, unknown>).toEqual(body);
 		expect(reviewed.wording).toMatchObject({
 			samePath: `Same request path as verified wan3.0-video on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (${page}). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet tested this model only with one paid check of its file format.`,
-			routing: uncorrelatedDisclosure,
+			routing: expect.stringContaining(uncorrelatedDisclosure),
 			d4: [d4Disclosure("toapis")],
 			output,
 			evidence: {
@@ -257,7 +264,11 @@ test.each([pro, turbo])(
 			},
 		});
 		expect(reviewed.wording.save).toMatch(/H\.264\/AAC MP4 files up to 16 seconds.*1 second/);
-		expect(reviewed.wording.scalarOptions).toEqual(["Seed unset."]);
+		expect(reviewed.wording.scalarOptions).toEqual([
+			"Seed unset.",
+			"Movement amplitude omitted (provider default auto).",
+			"Audio type omitted (provider default all).",
+		]);
 		expect(reviewed).toMatchObject({
 			requiresConsent: true,
 			blockers: [],
@@ -277,7 +288,7 @@ test.each([pro, turbo])(
 			container: "checked",
 		});
 		expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
-			expect.arrayContaining([d4Disclosure("toapis"), uncorrelatedDisclosure, output]),
+			expect.arrayContaining([d4Disclosure("toapis"), reviewed.wording.routing, output]),
 		);
 		status = () => finished();
 		now += 10_000;
@@ -375,6 +386,24 @@ test.each([
 	runtime = await open();
 	const input = parseDerivedVideoRequest(textRequest(target, { ...start, ...edit }), "review");
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
+	expect(requests).toEqual([]);
+});
+
+test.each([
+	["containerNote", "record", containerNoteBlocker],
+	["countNote", "statusGuide", countNoteBlocker],
+] as const)("Vidu text explains a stale %s once", async (field, part, blocker) => {
+	runtime = await open({
+		...derivedVideoRows,
+		row: (key) => {
+			const row = derivedVideoRows.row(key);
+			if (!row?.[field]) throw Error(field);
+			return { ...row, [field]: { ...row[field], [part]: "0".repeat(64) } };
+		},
+	});
+	const { reviewed, click } = await review(runtime, textRequest(pro, start));
+	expect(reviewed.blockers).toEqual([blocker]);
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
 	expect(requests).toEqual([]);
 });
 
@@ -831,3 +860,302 @@ test("Vidu text cannot turn an asset error into a confirmed refusal", async () =
 	const api = await queueOnce();
 	expect((await api.jobs.list())[0].state).toBe("unknown");
 });
+
+const movement = "metadata.movement_amplitude";
+const audioType = "metadata.audio_type";
+const settings = { [movement]: "medium", [audioType]: "speech_only" };
+// Unused Reviews signed by the movement-only slice.
+const movementReviews = {
+	"text-to-video":
+		"8013d5cc-ca9c-47bb-b954-6c90193ab126.e07e1f4b1630ffe0bd49749f0de382d2c663efcbe9253211967f6eeca194c6f8.f0674f588e4c8cc03ea5cea7ba6a5bb986c6e3683ee930a850dca65dfa5b7456",
+	"first-frame-to-video":
+		"7aae7997-7e2a-41d1-bee6-ebc7437b69fe.100e31564e1033353e14f1ac533baad6077ed12224d27356effbea7975b2b422.78f4128c53022c1118ad2d481e3daad610ff7f45c35375d066dc0efda0abe57d",
+	"first-and-last-frame-to-video":
+		"c3e0457d-158e-4cb8-8c28-653bdd27f890.c7ea0ba7e039d84d55353ebc1426401d9733756f7e58712728cd8ea8beda7e9f.d5b6e4ed766bf9967e39891d29040573a2c8e1936f18fe7bdc82b019024355cc",
+};
+// Signed on d69fa9f7 with the fixture Review key below, both enums omitted.
+const oldReviews = {
+	"text-to-video":
+		"2a72fb62-40f8-487c-b845-cbf27f13c6a0.8ea04cff30e6a929850b5006dd304f11e464c253a13da1270760bf94f49afc28.10e1b1ce6498815cb22049fe2662de0d810db04f6e95ab36958746b878f61f75",
+	"first-frame-to-video":
+		"f5a3ebbb-7494-435b-9e35-07857f0f10a5.e9c8d0bf17da11483c70fc8cba55050d59de052908d718b3145760bcab90e6c6.696148bad3a549560426b9f66e1b9d6d66d6cdae32b0a7ef3e2284f8d87861cb",
+	"first-and-last-frame-to-video":
+		"68031a1e-8782-4dca-acc9-6aeec6999509.594e54802177d17a98a71efd48dff03334d7edbb8e1eef5968dd5331a09ef7d7.088b16434550001ef6f6ae17c3e264f5565d3f34c89de8e2932a4ac4a26ca33c",
+};
+for (const [operation, frames] of [
+	["text-to-video", []],
+	["first-frame-to-video", [first]],
+	["first-and-last-frame-to-video", [first, last]],
+] as const) {
+	const defaults = { ...start, resolution: frames.length ? "720p" : "1080p" };
+	function request(target = pro, extra: Record<string, unknown> = settings) {
+		const base = textRequest(target, { ...defaults, ...extra });
+		return {
+			...base,
+			operationKey: { ...base.operationKey, operation },
+			draft: { ...base.draft, operation, ...(frames.length && { frames }) },
+		};
+	}
+	if (operation === "text-to-video")
+		test("Pro text sends every tier and ratio with both metadata fields", async () => {
+			runtime = await open();
+			for (const resolution of ["540p", "720p", "1080p"])
+				for (const aspect_ratio of ["16:9", "9:16", "4:3", "3:4", "1:1"]) {
+					now += 1000;
+					const { click } = await review(
+						runtime,
+						request(pro, { ...settings, resolution, aspect_ratio }),
+					);
+					expect(await runtime.queue.submit("owner", click)).toHaveProperty("jobId");
+					expect(posts.at(-1)).toEqual({
+						...defaults,
+						model: pro,
+						prompt,
+						resolution,
+						aspect_ratio,
+						disable_nsfw: false,
+						metadata: { movement_amplitude: "medium", audio_type: "speech_only" },
+					});
+				}
+			expect(posts).toHaveLength(15);
+		});
+	for (const target of [pro, turbo]) {
+		test(`${target} ${operation} checks every metadata combination against exact POST bytes`, async () => {
+			runtime = await open();
+			let sent = 0;
+			let conflicts = 0;
+			const initial = await review(runtime, request(target, {}));
+			for (const audio of [true, false]) {
+				for (const amplitude of [undefined, "auto", "small", "medium", "large"]) {
+					for (const type of [undefined, "all", "speech_only", "sound-effect_only"]) {
+						now += 1000;
+						const extra = {
+							audio,
+							...(amplitude && { [movement]: amplitude }),
+							...(type && { [audioType]: type }),
+						};
+						if (!audio && type) {
+							const invalid = parseDerivedVideoRequest(request(target, extra), "review");
+							if (!invalid) throw Error(operation);
+							expect(await runtime.queue.review("owner", invalid)).toEqual({ error: "invalid" });
+							const { click } = initial;
+							expect(
+								await runtime.queue.submit("owner", {
+									...click,
+									draft: { ...click.draft, options: { ...defaults, ...extra } },
+								}),
+							).toHaveProperty("error");
+							conflicts++;
+							continue;
+						}
+						const metadata = {
+							...(amplitude && { movement_amplitude: amplitude }),
+							...(type && { audio_type: type }),
+						};
+						const { reviewed, click } = await review(runtime, request(target, extra));
+						expect(reviewed.wording.scalarOptions).toContain(
+							amplitude
+								? `Movement amplitude ${amplitude}.`
+								: "Movement amplitude omitted (provider default auto).",
+						);
+						expect(reviewed.wording.scalarOptions).toContainEqual(
+							type
+								? expect.stringContaining(`Audio type ${type} (`)
+								: audio
+									? "Audio type omitted (provider default all)."
+									: "Audio type omitted because audio is off.",
+						);
+						expect(reviewed.wording.routing).toMatch(/MiniMax-Hailuo-02.*not tested individually/);
+						expect(reviewed.wording.routing).toContain("Vidu Q3 Pro");
+						expect(reviewed.wording.routing?.includes("contract-covered")).toBe(target === turbo);
+						expect(reviewed).toMatchObject({
+							requiresConsent: true,
+							acceptUnknown: false,
+							blockers: [],
+							quote: { status: "unknown", reason: "unsupported-model" },
+						});
+						const claimed = await runtime.queue.submit("owner", click);
+						if (!("jobId" in claimed)) throw Error(JSON.stringify({ sent, claimed }));
+						expect(rawPosts[sent++]).toBe(
+							JSON.stringify({
+								...defaults,
+								audio,
+								disable_nsfw: false,
+								model: target,
+								prompt,
+								...(Object.keys(metadata).length && { metadata }),
+								...(frames.length && { image_urls: frames }),
+							}),
+						);
+					}
+				}
+			}
+			expect(sent).toBe(25);
+			expect(conflicts).toBe(15);
+			expect(posts).toHaveLength(sent);
+		});
+		test(`${target} ${operation} rejects unknown or held metadata without transfer`, async () => {
+			runtime = await open();
+			for (const extra of [
+				{ metadata: {} },
+				{ metadata: { movement_amplitude: "auto" } },
+				{ audio_type: "all" },
+				{ "metadata.extra.audio_type": "all" },
+				{ metadata: { audio_type: "all" } },
+				...["", null, 0, true, [], {}, "sound_effect_only", "speech-only", "all ", "auto"].map(
+					(value) => ({ [audioType]: value }),
+				),
+				{ movement_amplitude: "auto" },
+				{ "metadata.extra.movement_amplitude": "auto" },
+				{ callback_url: first },
+				{ payload: "callback" },
+				...[
+					"subjects",
+					"videos",
+					"payload",
+					"callback_url",
+					"auto_subjects",
+					"bgm",
+					"voice_id",
+					"off_peak",
+				].map((name) => ({ [`metadata.${name}`]: true })),
+				...["", null, 0, true, [], {}, "Medium", " small", "all"].map((value) => ({
+					[movement]: value,
+				})),
+			]) {
+				const forged = parseDerivedVideoRequest(request(target, extra), "review");
+				if (forged)
+					expect(await runtime.queue.review("owner", forged)).toEqual({ error: "invalid" });
+			}
+			expect(requests).toEqual([]);
+		});
+	}
+	test(`Pro ${operation} refuses an old unused Review, changed choices, expired access and late withdrawal`, async () => {
+		await db.use((c) =>
+			c.run(sql`UPDATE image_review_key SET secret=${"ab".repeat(32)} WHERE singleton=1`),
+		);
+		let remaining = Infinity;
+		runtime = await open({
+			...derivedVideoRows,
+			row: (key) => {
+				const row = derivedVideoRows.row(key);
+				return row && --remaining < 0
+					? { ...row, fields: row.fields.filter((field) => field.wire !== movement) }
+					: row;
+			},
+		});
+		const omitted = await review(runtime, request(pro, {}));
+		expect(
+			await runtime.queue.submit("owner", { ...omitted.click, token: movementReviews[operation] }),
+		).toMatchObject({ error: "stale" });
+		expect(
+			await runtime.queue.submit("owner", { ...omitted.click, token: oldReviews[operation] }),
+		).toMatchObject({ error: "stale" });
+		const { click } = await review(runtime, request());
+		expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toHaveProperty(
+			"error",
+		);
+		for (const options of [
+			defaults,
+			{ ...defaults, ...settings, [movement]: "auto" },
+			{ ...defaults, ...settings, [audioType]: "all" },
+			{ ...defaults, ...settings, audio: false },
+		])
+			expect(
+				await runtime.queue.submit("owner", { ...click, draft: { ...click.draft, options } }),
+			).toHaveProperty("error");
+		remaining = 1;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		remaining = Infinity;
+		now += inventoryFreshMs;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(requests).toEqual([]);
+	});
+	test(`Pro ${operation} stores settings only with prompts, revalidates Run again and deletes on opt-out`, async () => {
+		sentinel = sentinelPrompts(db);
+		submit = () =>
+			Response.json({ error: { code: "invalid_request", message: prompt } }, { status: 400 });
+		const issued = await queueOnce(request());
+		const markers = [prompt, movement, '"medium"', audioType, "speech_only"];
+		await sentinel.expectOnlyInPrompts(markers);
+		const saved = await sentinel.store.read(issued.id);
+		if (!saved?.prompt) throw Error(operation);
+		const draft = JSON.parse(saved.draft);
+		expect(saved.draft).not.toMatch(/sig=|acceptUnknown|token/);
+		expect(draft.options).toEqual({ ...defaults, ...settings });
+		const restored = videoPrefill(draft, prompt);
+		expect(restored.options).toEqual(draft.options);
+		expect(JSON.stringify(restored)).not.toMatch(/sig=|acceptUnknown|token/);
+		for (const changed of [
+			{ ...draft, options: { ...draft.options, [movement]: "Medium" } },
+			{ ...draft, model: "MiniMax-H3-Max" },
+		])
+			expect(videoPrefill(changed, prompt).options?.[movement]).toBeUndefined();
+		for (const changed of [
+			{ ...draft, options: { ...draft.options, [audioType]: "SPEECH_ONLY" } },
+			{ ...draft, options: { ...draft.options, audio: false } },
+			{ ...draft, model: "MiniMax-H3-Max" },
+		])
+			expect(videoPrefill(changed, prompt).options?.[audioType]).toBeUndefined();
+		await sentinel.turnOffAndExpectNone(markers);
+		const { click, reviewed } = await review(issued, request(pro, restored.options));
+		expect(reviewed.acceptUnknown).toBeFalse();
+		expect(await issued.queue.submit("owner", click)).toHaveProperty("jobId");
+		await sentinel.expectNone(markers);
+		sentinel.expectQuiet(markers);
+	});
+	for (const [wire, choice, metadata] of [
+		[movement, "medium", { movement_amplitude: "medium" }],
+		[audioType, "speech_only", { audio_type: "speech_only" }],
+	] as const)
+		test.each(["accepted", "rejected", "unknown", "throttled", "expired", "failed"])(
+			`Pro ${operation} preserves ${wire} and replays after restart and re-pin on %s`,
+			async (outcome) => {
+				if (outcome === "rejected")
+					submit = () =>
+						Response.json(
+							{ error: { code: frames.length ? "invalid_private_assets" : "invalid_request" } },
+							{ status: 400 },
+						);
+				if (outcome === "unknown") submit = () => new Response(null, { status: 502 });
+				if (outcome === "throttled")
+					submit = () =>
+						Response.json(
+							{ error: { code: "rate_limit_exceeded" } },
+							{
+								status: 429,
+								headers: { "retry-after": "30", "x-ratelimit-category": "async_submit" },
+							},
+						);
+				const api = await queueOnce(request(pro, { [wire]: choice }));
+				if (outcome === "rejected" || outcome === "unknown")
+					expect(await api.jobs.list()).toMatchObject([{ state: outcome, canLookup: false }]);
+				else if (outcome === "throttled")
+					expect(await api.jobs.list()).toMatchObject([{ throttled: true }]);
+				else {
+					status = () => finished({ expired: outcome === "expired" });
+					if (outcome === "failed") media = () => new Response(null, { status: 404 });
+					await refresh(api);
+					if (outcome === "failed")
+						for (const delay of [30000, 120000]) {
+							now += delay;
+							api.autoSave.start();
+							await settle(api);
+						}
+					expect(await api.jobs.list()).toMatchObject([
+						{ library: outcome === "accepted" ? "saved" : outcome },
+					]);
+				}
+				const reopened = await restart({ ...derivedVideoRows, row: () => undefined });
+				expect(await reopened.queue.submit("owner", api.click)).toEqual({ jobId: api.id });
+				expect(posts).toHaveLength(1);
+				expect(posts[0]).toMatchObject({
+					metadata,
+					disable_nsfw: false,
+				});
+				expect(JSON.stringify(await jobRow(api.id))).not.toMatch(
+					/movement_amplitude|Movement amplitude|audio_type|Audio type|speech_only|private-first|private-last/,
+				);
+			},
+		);
+}

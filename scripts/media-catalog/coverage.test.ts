@@ -218,7 +218,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// The Kling edit qualifies image elements.
 	// Standard adds one verified Poyo.ai reference operation.
 	// Kling 4.0 adds a verified video reference operation.
-	expect(shipped).toHaveLength(62);
+	// Vidu Q3 Pro text verifies the optional metadata controls.
+	expect(shipped).toHaveLength(63);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1023,7 +1024,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			9 - // ToAPIs video numbers on seven operations.
 			6 - // Three nested switches per Hailuo text operation.
 			3 - // H3 Max prompt expansion on text and both frame operations.
-			1, // HappyWan Standard now offers all 50 image positions.
+			1 + // HappyWan Standard now offers all 50 image positions.
+			18, // Four pending Vidu settings replace one hold on six keys.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1150,7 +1152,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			9 - // ToAPIs video numbers on seven operations.
 			6 - // Three nested switches per Hailuo text operation.
 			3 - // H3 Max prompt expansion on text and both frame operations.
-			1, // HappyWan Standard now offers all 50 image positions.
+			1 + // HappyWan Standard now offers all 50 image positions.
+			18, // Four pending Vidu settings replace one hold on six keys.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2049,7 +2052,7 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// Standard and Pro and Hailuo 02. Wan 2.2 Fast and Flux 3.1 add three text keys.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
 	// Hailuo 2.3 follows verified 02. HappyWan Prime follows verified Standard on Poyo.ai.
-	expect(contractText).toHaveLength(60);
+	expect(contractText).toHaveLength(59);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -2062,7 +2065,6 @@ test("from T7 the projected text-to-video keys and their offered options are con
 		"MiniMax-H3-Max",
 		"MiniMax-Hailuo-2.3",
 		"gemini-omni-1.1-flash-preview-official",
-		"viduq3-pro",
 		"viduq3-turbo",
 		"kling-v2-6",
 		"kling-3.0-turbo",
@@ -3009,10 +3011,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1455,
+		pending: 1473,
 		envelope: 245,
 		withoutPath: 746,
-		total: 2446,
+		total: 2464,
 	});
 	// Of 749 keys, 334 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3216,9 +3218,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 245,
-		pending: 1460,
+		pending: 1478,
 		withoutPath: 746,
-		total: 2451,
+		total: 2469,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4666,7 +4668,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 62, contract-covered 272, pending 320, unsupported 20, unknown 75.",
+		"Keys: verified 63, contract-covered 271, pending 320, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4724,7 +4726,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3550 (Poyo.ai 2261, ToAPIs 1289); verified 267, contract-covered 1232, pending 1380, unsupported 0, unknown 671.",
+		"3580 (Poyo.ai 2261, ToAPIs 1319); verified 275, contract-covered 1236, pending 1398, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5310,7 +5312,7 @@ describe("G11a admission review", () => {
 			expect(keyItem("wan2.6", operation)?.state).toBe("pending");
 	});
 
-	test("Vidu text still lacks metadata and Omni holds negative prompt and 4k", () => {
+	test("Vidu text keeps its residual metadata holds and Omni holds negative prompt and 4k", () => {
 		const gaps = (model: string) =>
 			result.items
 				.filter(
@@ -5318,14 +5320,19 @@ describe("G11a admission review", () => {
 						item.provider === "toapis" &&
 						item.model === model &&
 						item.operation === "text-to-video" &&
-						item.state !== "contract-covered",
+						item.state !== "contract-covered" &&
+						item.state !== "verified",
 				)
 				.map(({ option, state, question }) => [option, state, question]);
 		for (const model of ["viduq3-pro", "viduq3-turbo"]) {
 			expect(tagKinds(model, "text-to-video")).toEqual(["C"]);
 			expect(gaps(model)).toEqual([
 				["seed", "unknown", 11],
-				["metadata", "pending", undefined],
+				...["auto_subjects", "bgm", "voice_id", "off_peak"].map((name) => [
+					`metadata.${name}`,
+					"pending",
+					undefined,
+				]),
 			]);
 		}
 		expect(tagKinds("kling-v3-omni", "text-to-video")).toEqual(["C", "D"]);
@@ -5707,16 +5714,16 @@ test("Hailuo loses each missing or narrowed switch independently of the 512P hol
 	}
 });
 
-test("video nested objects leave 21 options pending on 19 keys and all five Hailuo frame slots held", () => {
+test("aggregate video nested object holds leave 15 options pending on 13 keys and all five Hailuo frame slots held", () => {
 	const pending = result.items.filter(
 		(item) =>
 			item.provider === "toapis" &&
 			item.route === "POST /v1/videos/generations" &&
 			item.reason === "uses nested object",
 	);
-	expect(pending).toHaveLength(21);
+	expect(pending).toHaveLength(15);
 	const keys = new Set(pending.map((item) => `${item.model} ${item.operation}`));
-	expect(keys.size).toBe(19);
+	expect(keys.size).toBe(13);
 	expect(pending.every((item) => item.state === "pending")).toBe(true);
 	for (const name of keys)
 		expect(
@@ -5768,6 +5775,54 @@ test("H3 Max loses C only with the full prompt expansion domain on each operatio
 				"pending",
 			);
 			expect(tags(reduced, operation)).toEqual(["C", "D"]);
+		}
+	}
+});
+
+test("each Vidu operation keeps its residual holds and loses credit for missing or narrowed controls", () => {
+	const models = ["viduq3-pro", "viduq3-turbo"];
+	const settings = (items: typeof result.items) =>
+		items.filter((item) => models.includes(item.model) && item.option?.startsWith("metadata."));
+	const wires = ["metadata.movement_amplitude", "metadata.audio_type"];
+	const metadata = settings(result.items);
+	expect(metadata).toHaveLength(36);
+	for (const model of models)
+		for (const operation of ["text-to-video", ...frameOperations]) {
+			const options = metadata.filter(
+				(item) => item.model === model && item.operation === operation,
+			);
+			expect(options.filter((item) => item.state === "pending").map((item) => item.option)).toEqual(
+				["metadata.auto_subjects", "metadata.bgm", "metadata.voice_id", "metadata.off_peak"],
+			);
+			for (const wire of wires)
+				expect(options.find((item) => item.option === wire)?.state).toBe(
+					model === "viduq3-pro" ? "verified" : "contract-covered",
+				);
+			expect(
+				result.tag.filter(
+					(item) =>
+						item.kind === "C" && item.key?.model === model && item.key.operation === operation,
+				),
+			).toHaveLength(1);
+		}
+	for (const wire of wires) {
+		for (const missing of [true, false]) {
+			const narrow = (entries: ReturnType<typeof contractOptions>) =>
+				entries.map((entry) => {
+					if (!models.includes(entry.key.model)) return entry;
+					const offered = { ...entry.offered };
+					if (missing) delete offered[wire];
+					else offered[wire] = { values: [wire === "metadata.audio_type" ? "all" : "auto"] };
+					return { ...entry, offered };
+				});
+			const reduced = coverage({
+				rows,
+				contract: narrow(contractOptions(rows)),
+				offered: narrow(optionsOf(rows)),
+			});
+			expect(
+				settings(reduced.items).filter((item) => item.option === wire && item.state === "pending"),
+			).toHaveLength(6);
 		}
 	}
 });

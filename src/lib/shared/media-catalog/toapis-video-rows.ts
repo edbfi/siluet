@@ -11,7 +11,7 @@ import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
 import { toapisImageLinks } from "./toapis-image-links";
 import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
-import { viduModels } from "./vidu-frames";
+import { viduAudioTypes, viduModels, viduMovement } from "./vidu-frames";
 
 const miniFields = [
 	{ wire: "duration", kind: "integer", min: 4, max: 15, preselect: 10 },
@@ -416,8 +416,24 @@ const vidu = (model: string) =>
 			{ wire: "aspect_ratio", kind: "enum", values: viduRatios, preselect: "16:9" },
 			{ wire: "audio", kind: "boolean", preselect: true },
 			{ wire: "seed", kind: "integer", optional: true },
+			// Generation 105–107, 136–140. Send explicit auto separately from omission.
+			{
+				wire: "metadata.movement_amplitude",
+				kind: "enum",
+				values: viduMovement,
+				optional: true,
+				omitted: "provider default auto",
+			},
+			// Generation 93–99, 150–157. Siluet refuses ineffective choices.
+			{
+				wire: "metadata.audio_type",
+				kind: "enum",
+				values: viduAudioTypes,
+				optional: true,
+				omitted: "provider default all",
+			},
 		],
-		combinations: [],
+		combinations: [{ when: { audio: false }, refuses: { "metadata.audio_type": [{ any: true }] } }],
 		cells: aspectCells(viduTiers, viduRatios, []),
 	}) as const satisfies VideoComposerRow;
 

@@ -127,9 +127,15 @@
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-vidu-text": {
+			"addedSinceBaseline": true,
+			"review": "Vidu Q3 Pro text with optional movement amplitude and audio type when audio is enabled, filtering uncertainty, inferred count and MP4, unknown price and Gallery limits",
+			"queue": "one signed submission with audio, disable_nsfw false and unknown-total consent, no resubmission or business ID, reads only by acknowledged task ID",
+			"optionCoverage": "partial"
+		},
 		"toapis-vidu-frames": {
 			"addedSinceBaseline": true,
-			"review": "public HTTPS frames by role and host, tier and requested ratio with uncertain framing, audio and optional seed, filtering uncertainty, inferred count and MP4, unknown price and Gallery limits",
+			"review": "public HTTPS frames by role and host, tier and requested ratio with uncertain framing, audio, optional seed, movement amplitude and audio type with audio on, filtering uncertainty, inferred count and MP4, unknown price and Gallery limits",
 			"queue": "one signed submission with ordered image_urls at 540p or 720p, disable_nsfw false and unknown-total consent, no resubmission or business ID, reads only by acknowledged task ID",
 			"optionCoverage": "partial"
 		},
@@ -4714,6 +4720,7 @@
 				{
 					"ids": ["viduq3-pro"],
 					"support": {
+						"text-to-video": "toapis-vidu-text",
 						"first-frame-to-video": "toapis-vidu-frames",
 						"first-and-last-frame-to-video": "toapis-vidu-frames"
 					},

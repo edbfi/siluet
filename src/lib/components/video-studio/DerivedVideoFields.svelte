@@ -211,6 +211,7 @@ const choice = css({
 						class={requestControl}
 						id={`${id}-${field.wire}`}
 						value={String(options[field.wire] ?? "")}
+						disabled={field.wire === "metadata.audio_type" && options.audio !== true}
 						aria-invalid={!!errors[field.wire]}
 						onchange={(event) => {
 							const select = event.currentTarget;

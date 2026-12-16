@@ -37,15 +37,58 @@ const viduContract = (model: string) =>
 					line: 97,
 					quote: "Whether to enable audio-video output (compatible alias: `generate_audio`).",
 				},
-				// Subjects, reference videos, motion, background music, voice, audio type, off-peak mode
-				// and callback payload (111–169): options the family has not qualified; off-peak waits up
-				// to 48 hours (159–165).
+				// Generation 80–89, 111–121, 175–181 reserve both inputs for base viduq3.
 				{
-					wire: "metadata",
-					type: "object",
+					wire: "metadata.videos",
+					type: "string[]",
+					reason: "not this model",
+					line: 113,
+					quote:
+						"Reference video URL array (for `viduq3` reference-to-video; publicly accessible URLs only).",
+				},
+				{
+					wire: "metadata.subjects",
+					type: "array",
+					reason: "not this model",
+					line: 117,
+					quote: "Subject list (Subjects mode, `viduq3` only).",
+				},
+				{
+					wire: "metadata.auto_subjects",
+					type: "boolean",
+					default: false,
 					reason: "held",
-					line: 105,
-					quote: "Model extended parameters for optional settings not exposed as top-level fields.",
+					line: 134,
+					quote: "Whether to use intelligent entity library, defaults to `false`.",
+				},
+				{
+					wire: "metadata.bgm",
+					type: "boolean",
+					reason: "held",
+					line: 144,
+					quote: "Whether to add background music to the generated video.",
+				},
+				{
+					wire: "metadata.voice_id",
+					type: "string",
+					reason: "held",
+					line: 148,
+					quote: "Voice ID for specifying the voice character in the video.",
+				},
+				{
+					wire: "metadata.off_peak",
+					type: "boolean",
+					default: false,
+					reason: "held",
+					line: 161,
+					quote: "Off-peak mode, defaults to `false`.",
+				},
+				{
+					wire: "metadata.payload",
+					type: "string",
+					reason: "callback",
+					line: 169,
+					quote: "Custom callback data returned as-is without modification",
 				},
 				{
 					wire: "callback_url",

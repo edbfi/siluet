@@ -3,6 +3,8 @@ import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-f
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { viduFrameCandidates } from "#lib/server/providers/toapis/video/vidu-frames.ts";
+import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
+import inventory from "#lib/server/providers/toapis/video-rows-inventory.json";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
 import { queuedVideoChoices, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
@@ -308,6 +310,87 @@ for (const candidates of [klingFrameCandidates, viduFrameCandidates]) {
 		}
 	});
 }
+
+const viduOperations = [
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+] as const;
+
+async function expectViduAvailability(model: string, held: readonly string[]) {
+	const choice = { provider: "toapis", model } as const;
+	const locals = { studio: { cleaning: { read: async () => null } } };
+	const url = new URL(`http://localhost/video?model=toapis:${model}`);
+	const data = (await load({ locals, url } as never)) as Record<string, unknown>;
+	const options = {
+		audio: true,
+		"metadata.movement_amplitude": "large",
+		"metadata.audio_type": "speech_only",
+	};
+	for (const operation of viduOperations) {
+		const key = { ...choice, operation, route: "POST /v1/videos/generations" } as const;
+		const restored = videoPrefill({ v: 1, ...choice, operation, options, text: {} }, "Wave");
+		if (held.includes(operation)) {
+			expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+			expect(restored).not.toHaveProperty("derived");
+			expect(restored).not.toHaveProperty("options");
+			expect(restored.draft.prompt).toBe("Wave");
+			expect(restored.message).toContain("on hold");
+		} else {
+			expect(restored).toMatchObject({ derived: key, options });
+		}
+	}
+	const first = viduOperations.find((op) => !held.includes(op));
+	if (first) {
+		expect(data.queueVideoModels).toContainEqual(choice);
+		expect(data.initialDerived).toMatchObject({ ...choice, operation: first });
+		expect(data.operationHolds).toEqual(
+			held.length ? [expect.objectContaining({ ...choice, operations: held })] : [],
+		);
+	} else {
+		expect(data.initialDerived).toBeUndefined();
+		expect(data.queueVideoModels).not.toContainEqual(choice);
+		expect(data.initialReviewOnly).toMatchObject({
+			...choice,
+			operations: held,
+			reason: expect.stringContaining("current evidence"),
+		});
+		expect(data.reviewOnlyVideoRows).toContainEqual(data.initialReviewOnly);
+	}
+}
+
+for (const shared of [false, true])
+	test(`Vidu ${shared ? "catalog" : "Pro inventory"} withdrawal moves affected editions to Review only and restores only the prompt`, async () => {
+		const pin = shared
+			? sources.pages.catalog
+			: inventory.text.find(({ model }) => model === "viduq3-pro");
+		if (!pin) throw Error("Missing Vidu inventory");
+		const original = pin.sha256;
+		try {
+			pin.sha256 = "0".repeat(64);
+			await expectViduAvailability("viduq3-pro", viduOperations);
+			await expectViduAvailability("viduq3-turbo", shared ? viduOperations : []);
+		} finally {
+			pin.sha256 = original;
+		}
+	});
+
+test("Vidu text withdrawal keeps both frame modes available for selection and Run again", async () => {
+	const row = toapisVideoQueueRowFor({
+		provider: "toapis",
+		model: "viduq3-pro",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	});
+	if (!row) throw Error("Missing Vidu text descriptor");
+	const { contract } = row;
+	try {
+		Object.assign(row, { contract: "0".repeat(64) });
+		await expectViduAvailability("viduq3-pro", ["text-to-video"]);
+	} finally {
+		Object.assign(row, { contract });
+	}
+});
 
 test("stale HappyWan media evidence holds only the affected reference key in the picker and Run again", async () => {
 	const { happyWanCandidates } = await import("#lib/server/providers/toapis/video/happywan.ts");

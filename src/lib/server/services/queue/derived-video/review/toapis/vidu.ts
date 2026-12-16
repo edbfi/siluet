@@ -12,7 +12,7 @@ import {
 	unstatedCountDisclosure,
 	videoLimits,
 } from "./disclosures";
-import { admittedText } from "./model-pages";
+import { admittedText, viduMetadataDisclosure } from "./model-pages";
 
 export function viduFrameWording(
 	row: VideoQueueRow,
@@ -33,7 +33,7 @@ export function viduFrameWording(
 	return {
 		samePath: `${model}${settings} · ${pair ? "2 frames" : "1 frame"}`,
 		evidence: row.page && { url: admitted.page, date: row.page.accessed, title: admitted.title },
-		routing: `Vidu Q3 Pro is the offline representative for ${operation}.${coverage} ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}). Only this model’s December 9 text check at toapis.com supports the MP4 inference. Neither frame mode has been tested live on either host. Equivalence with api.toapis.com is unconfirmed.`,
+		routing: `Vidu Q3 Pro is the offline representative for ${operation}.${coverage} ${viduMetadataDisclosure} ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}). Only this model’s December 9 text check at toapis.com supports the MP4 inference. Neither frame mode has been tested live on either host. Equivalence with api.toapis.com is unconfirmed.`,
 		output: `Siluet expects one clip. ${unstatedCountDisclosure} ${checkedContainerDisclosure} A lost or invalid reply can leave a charged job untracked. ${uncorrelatedDisclosure}`,
 		save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits} Gallery checks the delivered MP4 for SDR AVC with optional AAC-LC and limits its metadata (moov) to 4 MiB.`,
 		framing: `ToAPIs chooses the pixels and does not specify whether the requested ratio or starting image sets the shape.${range ? ` At ${tier}, Siluet recommends a starting frame between ${range.label}.` : ""}${pair ? " Use matching shapes. ToAPIs gives no mismatch rule." : ""}`,
