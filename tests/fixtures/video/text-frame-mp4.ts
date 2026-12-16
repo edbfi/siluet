@@ -65,6 +65,7 @@ export type BoundOverride = {
 	videoSamples?: number;
 	audioSamples?: number;
 	frameLength?: 960 | 1024;
+	interleave?: boolean;
 };
 
 function audioFrameLength(fps: ClipShape["fps"], overrides: BoundOverride) {
@@ -127,8 +128,9 @@ export async function writeRepeatedVideoClip(
 	const combined = fps === 60;
 	const frameLength = audioFrameLength(fps, overrides);
 	const priming = combined ? 17 : 1;
-	const audioSamples =
-		overrides.audioSamples ?? Math.ceil((seconds * audioSampleRate) / frameLength) + priming;
+	const audioThrough = (second: number) =>
+		Math.ceil((second * audioSampleRate) / frameLength) + priming;
+	const audioSamples = overrides.audioSamples ?? audioThrough(seconds);
 	const videoSamples = overrides.videoSamples ?? fps * seconds;
 	const stsz = payload(source, `${videoTrack}/${samplesTable}/stsz`);
 	let gop = payload(source, "mdat");
@@ -175,7 +177,6 @@ export async function writeRepeatedVideoClip(
 		(_, i) => i * gopFrames + 1,
 	);
 	template = table(template, videoTrack, "stss", [sync.length, ...sync]);
-	template = table(template, videoTrack, "stsc", [1, 1, videoSamples, 1]);
 	template = setField(template, `${audioTrack}/tkhd`, 20, time);
 	template = setField(template, `${audioTrack}/mdia/mdhd`, 16, audioSamples * frameLength);
 	template = replaceBox(
@@ -185,17 +186,53 @@ export async function writeRepeatedVideoClip(
 	);
 	template = table(template, audioTrack, "stts", [1, audioSamples, frameLength]);
 	template = table(template, audioTrack, "stsz", [silence.length, audioSamples]);
-	template = table(template, audioTrack, "stsc", [1, 1, audioSamples, 1]);
 	template = replaceBox(template, `${audioTrack}/${samplesTable}/sgpd`, null);
 	template = replaceBox(template, `${audioTrack}/${samplesTable}/sbgp`, null);
 
-	template = table(template, videoTrack, "stco", [1, 0]);
-	template = table(template, audioTrack, "stco", [1, 0]);
+	// WebKit can stall on a whole video track followed by all its audio.
+	// Interleave one-second chunks for playback, keeping the verifier controls byte-identical.
+	const count = overrides.interleave ? seconds : 1;
+	if (
+		overrides.interleave &&
+		(!Number.isInteger(seconds) ||
+			seconds < 1 ||
+			videoSamples !== seconds * fps ||
+			audioSamples !== audioThrough(seconds))
+	)
+		throw new Error("Interleaving needs whole seconds with the original sample counts.");
+	const frames = videoSamples / count;
+	const chunks = [];
+	let offset = 0;
+	let audioStart = 0;
+	for (let i = 0; i < count; i++) {
+		const videoOffset = offset;
+		offset += videoSizes.slice(i * frames, (i + 1) * frames).reduce((a, b) => a + b);
+		// Round each boundary on the full timeline, including priming in the first chunk.
+		const end = i + 1 === count ? audioSamples : audioThrough(i + 1);
+		const sound = audio.subarray(audioStart * silence.length, end * silence.length);
+		chunks.push({ videoOffset, audioOffset: offset, sound, samples: end - audioStart });
+		offset += sound.length;
+		audioStart = end;
+	}
+	template = table(template, videoTrack, "stsc", [1, 1, frames, 1]);
+	template = table(template, audioTrack, "stsc", [
+		count,
+		...chunks.flatMap(({ samples }, i) => [i + 1, samples, 1]),
+	]);
+	const placeholders = [count, ...Array(count).fill(0)];
+	template = table(template, videoTrack, "stco", placeholders);
+	template = table(template, audioTrack, "stco", placeholders);
 	const moovBytes = overrides.moovBytes ?? (combined ? movieByteLimit : template.length);
 	const moovPadding = moovBytes - template.length;
 	const videoAt = ftyp.length + moovBytes + 8;
-	template = setField(template, `${videoTrack}/${samplesTable}/stco`, 8, videoAt);
-	template = setField(template, `${audioTrack}/${samplesTable}/stco`, 8, videoAt + videoBytes);
+	template = table(template, videoTrack, "stco", [
+		count,
+		...chunks.map(({ videoOffset }) => videoAt + videoOffset),
+	]);
+	template = table(template, audioTrack, "stco", [
+		count,
+		...chunks.map(({ audioOffset }) => videoAt + audioOffset),
+	]);
 	template.writeUInt32BE(moovBytes);
 	const mediaHeader = words(8 + videoBytes + audio.length, 0x6d646174);
 	const bodyBytes = overrides.bytes ?? videoByteLimit;
@@ -209,14 +246,17 @@ export async function writeRepeatedVideoClip(
 			mediaAt += moovPadding;
 		}
 		await file.write(mediaHeader, 0, 8, mediaAt);
-		let left = videoBytes;
-		for (let at = videoAt; left > 0; ) {
-			const size = Math.min(left, gop.length);
-			await file.write(gop, 0, size, at);
-			at += size;
-			left -= size;
+		// Portrait chunks can split the 24-frame GOP at 60 fps.
+		let gopAt = 0;
+		for (const { videoOffset, audioOffset, sound } of chunks) {
+			for (let at = videoOffset; at < audioOffset; ) {
+				const size = Math.min(audioOffset - at, gop.length - gopAt);
+				await file.write(gop, gopAt, size, videoAt + at);
+				at += size;
+				gopAt = (gopAt + size) % gop.length;
+			}
+			await file.write(sound, 0, sound.length, videoAt + audioOffset);
 		}
-		await file.write(audio, 0, audio.length, videoAt + videoBytes);
 		await file.write(freeHeader(freeBytes), 0, 8, bodyBytes - freeBytes);
 		await file.truncate(bodyBytes);
 	} finally {

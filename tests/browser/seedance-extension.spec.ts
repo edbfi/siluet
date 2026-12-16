@@ -8,10 +8,11 @@ import { seedanceProvider } from "../fixtures/seedance-provider";
 import { m1Clip } from "../fixtures/video/m1-mp4";
 import { m2Clip, trimmedLowRateClip } from "../fixtures/video/m2-mp4";
 import { retimeClip } from "../fixtures/video/mp4-boxes";
+import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
 import { listFlash } from "./flash-mp4";
 import { claimOwner, connectProvider } from "./owner-session";
-import { seekThenPlay } from "./saved-video-playback";
+import { checkViewerFit, playAfterSeek, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 const build = process.env.SILUET_EXTENSION_BUILD;
@@ -22,7 +23,7 @@ const hosted = "https://files.example.org/private-upload.mp4?sig=private-receipt
 const privateData =
 	/private-take|private-upload|private-receipt|secret-result|fixture-toapis-restricted-secret/;
 
-function extensionFixture(model: string, result: Buffer) {
+function extensionFixture(model: string, result: Buffer | Bun.BunFile) {
 	const bodies: unknown[] = [];
 	const uploads: File[] = [];
 	const provider = seedanceProvider(
@@ -47,12 +48,47 @@ function extensionFixture(model: string, result: Buffer) {
 	return { ...fixture, bodies, uploads };
 }
 
+// Install before Studio wraps fetch. Let the server finish sending within its idle
+// timeout, then hold the download's 64 MiB reservation until playback has advanced.
+function holdDownload() {
+	const tab: Window = window;
+	const send = tab.fetch.bind(tab);
+	let held = false;
+	tab.fetch = async (input, init) => {
+		const response = await send(input, init);
+		if (
+			held ||
+			response.status !== 200 ||
+			!response.body ||
+			new URL(response.url).pathname !== `${location.pathname}/media`
+		)
+			return response;
+		held = true;
+		const body = response.body.pipeThrough(
+			new TransformStream({
+				flush() {
+					document.documentElement.dataset.download = "held";
+					return new Promise<void>((done) =>
+						window.addEventListener("release-download", () => done(), { once: true }),
+					);
+				},
+			}),
+		);
+		return new Response(body, { headers: response.headers });
+	};
+}
+
+const maxPlayback = process.env.SILUET_EXTENSION_MAX_PLAYBACK === "1";
 for (const [model, width] of [
 	["seedance-2-5", 1100],
 	["seedance-2-5", 320],
 	["seedance-2-5-flash", 320],
 ] as const) {
-	test(`M8a ${model} keyboard extension at ${width}px saves and reopens offline`, async ({
+	const flash = model === "seedance-2-5-flash";
+	if (maxPlayback && !flash && width === 320) continue;
+	const playback = maxPlayback ? " with maximum D6 playback" : "";
+	test(`M8a ${model} keyboard extension at ${width}px saves and reopens offline${playback}`, async ({
+		browserName,
 		page,
 	}) => {
 		test.setTimeout(120_000);
@@ -62,8 +98,9 @@ for (const [model, width] of [
 		const minimum = counted + 1;
 		const duration = narrow ? 6 : 16;
 		const resolution = narrow ? "480p" : "720p";
-		const result = retimeClip(m1Clip(), duration, 4);
 		const root = await createOwnerDirectory();
+		const path = join(root, "result.mp4");
+		const result = maxPlayback ? Bun.file(path) : retimeClip(m1Clip(), duration, 4);
 		const fixture = extensionFixture(model, result);
 		const env = { ...fixture.env, XDG_CACHE_HOME: join(root, "pricing") };
 		const start = (port: string) => startStudio(join(root, "studio"), port, false, env, build);
@@ -71,6 +108,20 @@ for (const [model, width] of [
 		const release = Promise.withResolvers<void>();
 		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
+			const size = flash ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
+			if (maxPlayback) {
+				const clip = await writeTextFrameClip(
+					path,
+					{ ...size, seconds: 31, fps: 60 },
+					{ frameLength: flash ? 1024 : 960, interleave: true },
+				);
+				expect(clip).toMatchObject({
+					bytes: 64 * 1024 * 1024,
+					moovBytes: 4 * 1024 * 1024,
+					videoSamples: 1860,
+					audioSamples: flash ? 1471 : 1567,
+				});
+			}
 			server = await start("0");
 			const { origin, port } = server.origin;
 			await page.route(
@@ -92,8 +143,10 @@ for (const [model, width] of [
 			await page.keyboard.press("Tab");
 			await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toBeFocused();
 			await page.keyboard.type(`  ${prompt}  `);
-			await page.keyboard.press("Tab");
 			const attach = page.getByLabel("Attach MP4", { exact: true });
+			// WebKit on macOS may skip file inputs on Tab.
+			if (browserName === "webkit") await attach.focus();
+			else await page.keyboard.press("Tab");
 			await expect(attach).toBeFocused();
 			await expect(page.getByRole("textbox", { name: "Source clip" })).toHaveCount(0);
 			const choose = (buffer: Buffer) =>
@@ -163,7 +216,10 @@ for (const [model, width] of [
 			await expect(total.locator("option")).toHaveText(
 				Array.from({ length: 31 - minimum }, (_, i) => String(minimum + i)),
 			);
-			if (narrow) await total.press("ArrowDown");
+			// Native WebKit selects can open a menu on macOS instead of stepping.
+			const direct = narrow && browserName === "webkit";
+			if (direct) await total.selectOption(String(duration));
+			else if (narrow) await total.press("ArrowDown");
 			await expect(total).toHaveValue(String(duration));
 			if (narrow && model === "seedance-2-5") {
 				const remove = page.getByRole("button", { name: "Remove the source clip file" });
@@ -191,7 +247,8 @@ for (const [model, width] of [
 			const tier = page.getByRole("combobox", { name: "Resolution" });
 			await expect(tier.locator("option")).toHaveText(["480p", "720p"]);
 			await expect(tier).toHaveValue("720p");
-			if (narrow) await tier.press("ArrowUp");
+			if (direct) await tier.selectOption(resolution);
+			else if (narrow) await tier.press("ArrowUp");
 			await expect(tier).toHaveValue(resolution);
 			await page.getByText("Advanced options", { exact: true }).press("Enter");
 			const audio = page.getByRole("checkbox", { name: "Generate audio" });
@@ -228,8 +285,7 @@ for (const [model, width] of [
 			await expect(panel).toContainText("BytePlus");
 			await expect(panel).toContainText("1 potentially billable video extension");
 			await expect(panel).not.toContainText("per million total tokens");
-			if (model.endsWith("-flash"))
-				await expect(panel).toContainText(/Standard is the reference.*2026-12-15/);
+			if (flash) await expect(panel).toContainText(/Standard is the reference.*2026-12-15/);
 			await panel.getByText("Outgoing request", { exact: true }).press("Enter");
 			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 				width,
@@ -299,12 +355,34 @@ for (const [model, width] of [
 			server = undefined;
 			await fixture.stop();
 			server = await start(port);
+			if (maxPlayback) await page.addInitScript(holdDownload);
 			await page.goto(gallery);
+			const download = page.getByRole("link", { name: "Download video" });
+			if (maxPlayback) {
+				await download.press("Enter");
+				await expect(page.locator("html")).toHaveAttribute("data-download", "held");
+			}
 			await page.getByRole("button", { name: "Load video", exact: true }).press("Enter");
-			await seekThenPlay(page, page.getByLabel("Saved video playback"));
+			const video = page.getByLabel("Saved video playback");
+			if (maxPlayback) {
+				await expect
+					.poll(
+						() =>
+							video.evaluate((v: HTMLVideoElement) => [v.videoWidth, v.videoHeight, v.duration]),
+						{ timeout: 10_000 },
+					)
+					.toEqual([size.width, size.height, 31]);
+				await checkViewerFit(page, video);
+				await playAfterSeek(video, 28);
+			} else await seekThenPlay(page, video);
 			const downloading = page.waitForEvent("download");
-			await page.getByRole("link", { name: "Download video" }).press("Enter");
-			expect((await readFile(await (await downloading).path())).equals(result)).toBe(true);
+			if (maxPlayback) {
+				await expect(download).toHaveAttribute("aria-busy", "true");
+				await page.evaluate(() => window.dispatchEvent(new Event("release-download")));
+			} else await download.press("Enter");
+			const downloaded = await (await downloading).path();
+			if (Buffer.isBuffer(result)) expect((await readFile(downloaded)).equals(result)).toBe(true);
+			else expect(await fileIdentity(downloaded)).toEqual(await fileIdentity(path));
 			expect(external).toEqual([]);
 		} finally {
 			release.resolve();

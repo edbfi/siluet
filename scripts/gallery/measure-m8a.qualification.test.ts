@@ -7,7 +7,6 @@ import { verifyVideoFile } from "../../src/lib/server/services/video-media/verif
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { locate, payload, retimeClip, setField } from "../../tests/fixtures/video/mp4-boxes";
 import { writeTextFrameClip } from "../../tests/fixtures/video/text-frame-mp4";
-import { isolated } from "./measure-video-save";
 
 const mib = 1024 * 1024;
 const authored = join(import.meta.dir, "../../tests/fixtures/video/text-frames");
@@ -99,8 +98,11 @@ test("M8a grants no text-frame edge or area exceptions", async () => {
 });
 
 test("M8a reports both ordinary D6 orientations and both AAC maxima for each extension contract", async () => {
-	const output = await isolated(join(import.meta.dir, "measure-video-save.ts"), "--m8a");
-	const lines = output.split("\n");
+	const script = join(import.meta.dir, "measure-video-save.ts");
+	const output = await Bun.$`${process.execPath} ${script} --m8a`
+		.env({ ...process.env, GITHUB_STEP_SUMMARY: "" })
+		.text();
+	const lines = output.trim().split("\n");
 	expect(lines).toHaveLength(8);
 	const seen = new Set<string>();
 	const pids = new Set<number>();

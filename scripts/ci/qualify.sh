@@ -60,7 +60,8 @@ else
     ./src/lib/server/services/{owner,gallery,video-media,media-cleanup,media-staging,file-edit}
 fi
 bash scripts/ci/measure-media.sh
-bun run --bun build
+# Also builds the ordinary candidate used by the remaining checks.
+bun scripts/ci/qualify-extension.ts "$commit" "${browsers[@]}"
 bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
 bash scripts/ci/qualify-text-frames.sh "${runner%/*}" "${runner#*/}" "${browsers[0]}"
 bash scripts/ci/qualify-c2.sh "${browsers[0]}" "$runner"
