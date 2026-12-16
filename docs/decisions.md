@@ -208,6 +208,10 @@ Apply the unexcluded-mode rule separately to the four frame keys. The examples u
 
 Retain each ID’s rule 3 MP4 contract under the [origin transition](SPEC-media-catalog.md#toapis-origin-transition). Reversing the documented host substitutions reproduces all three earlier pins. The paid observations remain specific to `toapis.com`. This decision authorizes no further paid check.
 
+### ToAPIs video metadata after Hailuo
+
+**Approved for offline implementation, 2026-12-15 (council).** Apply Hailuo 02’s nested-object class and the existing enum class to the [Max and Vidu settings](SPEC-catalog-engine.md#toapis-video-metadata-after-hailuo). Both are documented finite domains. Max adds one level of nesting inferred from the guide, so require independent body fixtures and disclose that inference. Neither the prior paid checks nor Hailuo exercised these fields. Keep other controls pending, including Muse moderation.
+
 ### Wan 3.0 frame links on ToAPIs
 
 **Decided under owner delegation, 2026-12-12, with unanimous council support.** Extend [rules 1 and 2](#toapis-text-to-video-admission) to `wan3.0-video` and `wan3.0-video-prime` on `POST /v1/videos/generations` for `first-frame-to-video` and `first-and-last-frame-to-video` after [G11b qualification](SPEC-catalog-engine.md#video-save-limits). The shared API gives these modes the same response and status route as text, with no count, multiple-output behavior or lookup by business ID. Infer one clip. Bind each key to the reviewed page, status guide and its own model’s MP4 record under rule 4. Check the raw count before download. Only a matching acknowledgement under rule 5 permits reads, by task ID under the submitting credential. Never resubmit. Review binds the uncertain count, possible charge after a lost reply, unknown total and Save limits. This decision covers public HTTPS frame links at 480p and 720p only.
@@ -491,6 +495,8 @@ On 2026-12-13 the owner approved [separate original capture and previews](SPEC-g
 As each path qualifies, this supersedes D5 and D6 refusal solely for preview limits, and D2 and D11's requirement to predict maximum output sizes for that path. D5 and D6 still govern verification. Existing limits and coverage holds stay in force until the corresponding built-app and resource checks pass.
 
 **Seedream delivery by job, 2026-12-15.** Use a distinct random UUIDv8 for [new production claims](SPEC-gallery-originals.md#seedream-delivery-by-job). Earlier jobs can request identical settings. A stable job ID lets Save recognize a new claim even if both delivery markers are lost. This detects partial corruption and mistakes in code. It cannot detect replacement of the entire local record including its identity. Require the installation seals for authority. Keep global capture confined to fixtures. Record both [D8](#d8--linux-and-macos-only) runs, tool versions and measurements on the admission PR before merging.
+
+**Approved for offline implementation, 2026-12-15 (council).** Reserve UUIDv5 for [H3 Max delivery by job](SPEC-gallery-originals.md#h3-max-delivery-by-job). Seedream can already issue every UUIDv8, and a UUIDv4 can be an identical legacy request. A fresh random name keeps IDs independent of the prompt. The stable ID selects the required issuer even if both delivery markers disappear. Only the installation seals authorize work. This is a one-off discriminator. Future profiles need a shared routing design before another issuer is added. Keep video’s current-key check before submission. Require [separate measurements](SPEC-gallery-originals.md#h3-max-qualification) because a captured clip now shares the video slot with ordinary Save and the staging queue with images. No schema, provider admission, pricing, coverage or release change.
 
 ## D10 · Cleaning is a standing opt-out
 
