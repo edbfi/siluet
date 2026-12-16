@@ -7,6 +7,7 @@ import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte"
 import { shell } from "#lib/components/workspace/studio-shell-styles.ts";
 import type { Activity, UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
+import { shortJobId } from "#lib/shared/jobs/short-id.ts";
 import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
@@ -248,7 +249,7 @@ function submit(id: string, action: Action): SubmitFunction {
 				<a
 					{href}
 					title={notice}
-					aria-label={`View saved result ${jobId.slice(0, 8)}${notice ? ` · ${notice}` : ""}`}
+					aria-label={`View saved result ${shortJobId(jobId)}${notice ? ` · ${notice}` : ""}`}
 				>
 					{#if mime === "video/mp4"}
 						<VideoTile {href} poster={data.posters.includes(jobId)} {events} />

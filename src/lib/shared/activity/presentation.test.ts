@@ -165,3 +165,15 @@ test("a draft announces each member and numbered copy once, independently of pro
 	expect(done).toContain("batch ab, file 3, copy 2");
 	expect(announce(activity, 600)).toBe("");
 });
+
+test("jobs seconds apart have distinguishable announcements despite the same timestamp prefix", () => {
+	const announce = activityAnnouncements(1000);
+	const saved = { name: "HappyWan", phase: "saved", time: 1200 } as const;
+	const recent = [
+		{ ...saved, job: "019b2760-27d0-7500-b124-a13b1234abcd" },
+		{ ...saved, job: "019b2760-2000-7550-9124-b279deed2026" },
+	];
+	expect(announce({ items: [], overflow: 0, recent }, 1300)).toBe(
+		"HappyWan job deed2026. Saved to Gallery. HappyWan job 1234abcd. Saved to Gallery.",
+	);
+});

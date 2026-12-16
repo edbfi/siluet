@@ -10,6 +10,7 @@ import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { layerOperation } from "#lib/shared/gallery/positioned-layers.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import type { CopySummary, GroupTotals } from "#lib/shared/jobs/history.ts";
+import { jobSuffix } from "#lib/shared/jobs/short-id.ts";
 import { isHailuoModel } from "#lib/shared/media-catalog/hailuo.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker-row.ts";
 import { isViduFrameJob } from "#lib/shared/media-catalog/vidu-frames.ts";
@@ -508,7 +509,9 @@ export function jobDetails(
 			`${job.canLookup && !job.canRefresh ? "Check submission" : "Refresh status"} available ${date(cooldown)}.`,
 		);
 	return {
-		title: batchId ? `Attempt ${job.attempt}` : `${modelDisplay.name} · ${provider}`,
+		title: batchId
+			? `Attempt ${job.attempt}`
+			: join([modelDisplay.name, provider, jobSuffix(job.id)]),
 		state: stateText(job),
 		update: originals.length || retryRemoval ? library : jobUpdate(job),
 		retryRemoval,
