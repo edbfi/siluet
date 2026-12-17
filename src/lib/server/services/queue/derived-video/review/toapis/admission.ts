@@ -1,6 +1,7 @@
 import { isGeminiOmniFrame } from "../../../../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../../../../shared/media-catalog/hailuo";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { isGrokFrame } from "../../../../../../shared/media-catalog/toapis-grok-frames";
 import { statedShape } from "../../../../../../shared/video-studio/frame-shape";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
@@ -36,11 +37,12 @@ export function admittedVideoWording(
 ) {
 	const admitted = admittedText[row.key.model];
 	const hailuo = isHailuoFrame(row.key);
+	const grok = isGrokFrame(row.key);
 	const gemini = isGeminiOmniFrame(row.key);
 	const wanFrames = row.frames && toapisWanFrame(row.key);
 	if (
 		!admitted ||
-		(!gemini && !hailuo && !wanFrames && row.key.operation !== "text-to-video") ||
+		(!grok && !gemini && !hailuo && !wanFrames && row.key.operation !== "text-to-video") ||
 		!row.page
 	)
 		return {};
@@ -74,35 +76,45 @@ export function admittedVideoWording(
 		};
 	}
 	const scalarOptions = scalarWording(row, input);
-	const framing = hailuo
-		? hailuoFrameStatement(row, input)
-		: wanFrames
-			? wanFrameStatement(input)
-			: admitted.framing?.(input);
+	const framing = grok
+		? [
+				`${input?.duration} seconds. ToAPIs receives each complete link, including the signed query. Siluet never opens these links and cannot verify the images. Use JPEG, PNG, WebP or ICO up to 25 MiB, at least 8 px per side and 512 pixels total.`,
+				"Availability depends on your account. The selected mode can limit the ratios. Image guidance can vary with mode and content.",
+				row.key.operation === "first-and-last-frame-to-video" &&
+					"ToAPIs can reject an unsupported ending frame. Siluet will not retry without it.",
+			]
+				.filter(Boolean)
+				.join(" ")
+		: hailuo
+			? hailuoFrameStatement(row, input)
+			: wanFrames
+				? wanFrameStatement(input)
+				: admitted.framing?.(input);
 	const framePath =
 		wanFrames &&
 		`wan3.0-video is the ToAPIs representative for ${row.key.operation} in offline fixtures. ${read} Siluet checked the file format with a paid text request on this model.`;
 	return {
-		...(hailuo && { acceptance: unknownVideoPriceAcceptance }),
-		samePath: hailuo
-			? [
-					"Siluet tested the full request and recovery process offline on MiniMax-Hailuo-02 with starting and ending frames.",
-					!row.following &&
-						"Starting frames alone share this path without a separate full recovery test.",
-					row.key.model === "MiniMax-Hailuo-2.3" &&
-						"Siluet also tested Save and offline reopen for 2.3 with a starting frame.",
-					"The earlier MP4 check used a text request on this model.",
-					read,
-				]
-					.filter(Boolean)
-					.join(" ")
-			: framePath
-				? admitted.representative
-					? `Same request path as Standard. ${framePath} This mode was not individually tested on Prime.`
-					: framePath
-				: admitted.representative
-					? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
-					: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
+		...((grok || hailuo) && { acceptance: unknownVideoPriceAcceptance }),
+		samePath:
+			grok || hailuo
+				? [
+						`Siluet tested the full request and recovery process offline on ${grok ? "Grok Video 1.5" : "MiniMax-Hailuo-02"} with starting and ending frames.`,
+						row.key.operation === "first-frame-to-video" &&
+							"Starting frames alone share this path without a separate full recovery test.",
+						row.key.model === "MiniMax-Hailuo-2.3" &&
+							"Siluet also tested Save and offline reopen for 2.3 with a starting frame.",
+						"The earlier MP4 check used a text request on this model.",
+						read,
+					]
+						.filter(Boolean)
+						.join(" ")
+				: framePath
+					? admitted.representative
+						? `Same request path as Standard. ${framePath} This mode was not individually tested on Prime.`
+						: framePath
+					: admitted.representative
+						? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
+						: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
 		save: [saveDisclosure({ save: row.save ?? null }), admitted.durationNote, videoLimits]
 			.filter(Boolean)
 			.join(" "),
@@ -116,10 +128,11 @@ export function admittedVideoWording(
 		}),
 		// Wan's page documents no fallback; its Review states the missing lookup instead.
 		...(row.recovery === "uncorrelated" && {
-			routing: hailuo
-				? uncorrelatedDisclosure +
-					" If the primary download fails, Gallery can try a backup link for the same clip without generating another video."
-				: uncorrelatedDisclosure,
+			routing:
+				hailuo || grok
+					? uncorrelatedDisclosure +
+						" If the primary download fails, Gallery can try a backup link for the same clip without generating another video."
+					: uncorrelatedDisclosure,
 		}),
 		...(admitted.routing !== undefined && { routing: admitted.routing ?? undefined }),
 		...(framing && { framing }),

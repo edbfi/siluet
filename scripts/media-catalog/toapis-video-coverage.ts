@@ -5,6 +5,7 @@ import {
 	measuredFlashEvidenceProblem,
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { flashFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/flash-frames";
+import { grokFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/grok";
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
@@ -42,6 +43,7 @@ import {
 	seedance25Fields,
 	seedance25Page,
 } from "../../src/lib/shared/media-catalog/toapis/seedance-2-5";
+import { isGrokFrame } from "../../src/lib/shared/media-catalog/toapis-grok-frames";
 import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mini";
 import {
 	miniDocumentedFields,
@@ -66,6 +68,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	containerNoteProblem(row, statusGuide) ??
 	(isFlashFrame(row.key) ? flashFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isSeedance2Frame(row.key) ? seedance2FrameEvidenceProblem(row, statusGuide) : null) ??
+	(isGrokFrame(row.key) ? grokFrameEvidenceProblem(row) : null) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
@@ -1186,7 +1189,7 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 
 function documentedFrameOptions(key: VideoQueueRow["key"]) {
 	if (isFlashFrame(key)) return flashFrameOptions();
-	if (isGeminiOmniFrame(key)) return [...admittedOptions[key.model]];
+	if (isGeminiOmniFrame(key) || isGrokFrame(key)) return [...admittedOptions[key.model]];
 	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
 	// HappyHorse generation lines 53 and 111 allow a blank prompt and ignore the ratio.
 	if (isHappyHorseFrame(key))

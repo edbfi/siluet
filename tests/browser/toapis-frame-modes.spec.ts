@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import grokCheck from "../../src/lib/server/providers/toapis/grok-video-1.5.check.json";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
@@ -13,7 +14,7 @@ import { expectVideoOutput } from "./video-output";
 
 const key = providerFixtureKeys.restricted;
 const first = "https://first.example.com/start.png?sig=private-first%2B#opening";
-const flashStart = first.replace("https:", "http:");
+const httpStart = first.replace("https:", "http:");
 const last = "https://last.example.com/end.jpg?sig=private-last#closing";
 const privateData =
 	/start\.png|end\.jpg|private-first|private-last|#opening|#closing|secret-result|provider-echo|first\.example|last\.example/;
@@ -107,6 +108,13 @@ async function switchToHailuoPair(page: Page, prompt: string) {
 
 for (const [model, operation, ratio, mode, frames, audioType] of [
 	[
+		"grok-video-1.5",
+		"first-and-last-frame-to-video",
+		"21:9",
+		"First and last frame",
+		[httpStart, last],
+	],
+	[
 		"MiniMax-Hailuo-02",
 		"first-and-last-frame-to-video",
 		null,
@@ -119,13 +127,13 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	["magi-2", "first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
 	["seedance-2", "first-and-last-frame-to-video", "16:9", "First and last frame", [first, last]],
 	["seedance-2-fast", "first-frame-to-video", "9:16", "Animate a still", [first]],
-	["seedance-2-5-flash", "first-frame-to-video", "adaptive", "Animate a still", [flashStart]],
+	["seedance-2-5-flash", "first-frame-to-video", "adaptive", "Animate a still", [httpStart]],
 	[
 		"seedance-2-5-flash",
 		"first-and-last-frame-to-video",
 		"adaptive",
 		"First and last frame",
-		[flashStart, last],
+		[httpStart, last],
 	],
 	["MiniMax-H3-Max", "text-to-video", "16:9", "Text to video", []],
 	["MiniMax-H3-Max", "first-frame-to-video", null, "Animate a still", [first]],
@@ -148,6 +156,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 		"sound-effect_only",
 	],
 ] as const) {
+	const grok = model === "grok-video-1.5";
 	const flash = model === "seedance-2-5-flash";
 	const fast = model === "seedance-2-fast";
 	const seedance2 = model === "seedance-2" || fast;
@@ -188,7 +197,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 									generate_audio: fast,
 									...(fast && { seed: 0, watermark: false }),
 								}
-							: { duration: 5, aspect_ratio: ratio, generate_audio: true };
+							: grok
+								? { duration: 6, resolution: "720p", aspect_ratio: ratio }
+								: { duration: 5, aspect_ratio: ratio, generate_audio: true };
 	const reviewOnly = magi && frames.length === 1;
 	test(`${model} ${operation}${vidu ? (audioType ? " audio type" : " movement") : ""} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
@@ -239,7 +250,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			await expect(reviewButton).toBeDisabled();
 			await promptField.fill(` ${prompt} `);
 			if (seedance2 || hailuo) {
-				await starting.fill(first.replace("https:", "http:"));
+				await starting.fill(httpStart);
 				await expect(reviewButton).toBeDisabled();
 				await starting.fill(first);
 			}
@@ -257,7 +268,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 									? "Public HTTP or HTTPS link"
 									: seedance2
 										? "Public HTTPS image URL"
-										: "ToAPIs lists JPEG, PNG and WebP.",
+										: grok
+											? /public HTTP or HTTPS/i
+											: "ToAPIs lists JPEG, PNG and WebP.",
 					{ exact: false },
 				),
 			).toHaveCount(frames.length);
@@ -321,6 +334,15 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					if (tier === "540p") await resolution.selectOption(tier);
 					await choice.press("Space");
 					await expect(choice).toBeChecked();
+				} else if (grok) {
+					const resolution = page.getByRole("combobox", { name: "Resolution", exact: true });
+					const duration = page.getByLabel("Duration (seconds)", { exact: true });
+					await expect(resolution).toHaveValue("1080p");
+					await expect(duration).toHaveValue("8");
+					await expect(choice).toBeDisabled();
+					await resolution.selectOption("720p");
+					await choice.check();
+					await duration.selectOption("6");
 				} else {
 					await expect(page.getByRole("radio", { name: "21:9", exact: true })).toBeDisabled();
 					await choice.check();
@@ -397,7 +419,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			const consent = panel.getByRole("checkbox", {
 				name: "I accept the unknown price and Gallery Save limitations.",
 			});
-			if (flash || seedance2 || hailuo) {
+			if (flash || seedance2 || hailuo || grok) {
 				// Only the signature changes. The same hostname and role still need fresh consent.
 				const frame =
 					frames.length === 2 ? page.getByRole("textbox", { name: "Ending frame" }) : starting;
@@ -408,6 +430,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				await consent.check();
 				await expect(queue).toBeEnabled();
 				await frame.fill(link);
+				await expect(panel.getByRole("list", { name: "Frames" })).toHaveCount(0);
 				await expect(queue).toHaveCount(0);
 				await expect(consent).toHaveCount(0);
 			}
@@ -469,7 +492,28 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(JSON.stringify(reply)).not.toMatch(
 				/start\.png|end\.jpg|private-first|private-last|#opening|#closing/,
 			);
-			if (hailuo) {
+			if (grok) {
+				expect(reply.quote.status).toBe("unknown");
+				expect(reply.requiresConsent).toBe(true);
+				await expectVideoOutput(panel, "720p · 21:9");
+				await expect(panel).not.toContainText(prompt);
+				for (const text of [
+					"Clip count unknown, zero submission retries, zero new uploads",
+					/\b6\s*(?:seconds|s\b)/,
+					/\bICO\b/i,
+					"25 MiB",
+					"512 pixels",
+					"ToAPIs offers no lookup",
+					"ToAPIs does not state how many clips this model returns.",
+					"disable_nsfw: false",
+					"api.toapis.com",
+					grokCheck.page.sha256,
+				])
+					await expect(panel).toContainText(text, { useInnerText: true });
+				await panel.getByText("Outgoing request", { exact: true }).click();
+				await expect(panel.locator("pre")).toBeVisible();
+				expect(JSON.parse(await panel.locator("pre").innerText())).toEqual(reply.preview);
+			} else if (hailuo) {
 				expect(reply.quote.status).toBe("unknown");
 				expect(reply.requiresConsent).toBe(true);
 				await expectVideoOutput(panel, "768P");
@@ -622,6 +666,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						prompt,
 						...options,
 						disable_nsfw: false,
+						...(grok && { video_generation_mode: "first_frame_image_to_video" }),
 						...(seedance2 && { return_last_frame: false }),
 						...(flash && {
 							video_operation: "generate",
@@ -659,7 +704,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						}
 					: vidu
 						? frames.length && { prompt: "[Prompt hidden]", image_urls: labels }
-						: { client_business_id: "[Siluet assigns a correlation ID at Queue]" }),
+						: grok
+							? { prompt: "[Prompt hidden]", image: labels[0], last_frame: labels[1] }
+							: { client_business_id: "[Siluet assigns a correlation ID at Queue]" }),
 				...(usesRoles
 					? {
 							prompt: "[Prompt hidden]",
@@ -754,14 +801,16 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 							}
 						: vidu
 							? frames.length && { image_urls: frames }
-							: { client_business_id: `siluet-${jobId}` }),
+							: grok
+								? { image: httpStart, last_frame: last }
+								: { client_business_id: `siluet-${jobId}` }),
 				},
 			]);
 			expect(await page.content()).not.toMatch(privateData);
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
-			if (max || vidu || flash || seedance2 || hailuo) {
+			if (max || vidu || flash || seedance2 || hailuo || grok) {
 				const privateSettings =
 					/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)|prompt_optimizer|Optimize prompt|last_frame_image/;
 				const report = await ownerRequest(page).get(
@@ -821,7 +870,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	});
 }
 
-for (const model of ["MiniMax-H3-Max", "seedance-2-5-flash", "seedance-2"]) {
+for (const model of ["grok-video-1.5", "MiniMax-H3-Max", "seedance-2-5-flash", "seedance-2"]) {
 	test(`${model} Run again restores only the reviewed settings after refusal`, async ({ page }) => {
 		await checkRefusedFrames(page, model);
 	});
@@ -829,7 +878,8 @@ for (const model of ["MiniMax-H3-Max", "seedance-2-5-flash", "seedance-2"]) {
 
 async function checkRefusedFrames(page: Page, model: string) {
 	const flash = model === "seedance-2-5-flash";
-	const initial = flash ? flashStart : first;
+	const grok = model === "grok-video-1.5";
+	const initial = grok || flash ? httpStart : first;
 	const h3 = model === "MiniMax-H3-Max";
 	const setting = h3 ? "balanced" : "480p";
 	const scratch = await createOwnerDirectory();
@@ -839,7 +889,7 @@ async function checkRefusedFrames(page: Page, model: string) {
 			return Response.json({ success: true, object: "list", data: [{ id: model }] });
 		if (path !== "/toapis/video-submit") return null;
 		posts.push(await request.json());
-		const code = model === "seedance-2" ? "invalid_private_assets" : "invalid_request";
+		const code = grok || model === "seedance-2" ? "invalid_private_assets" : "invalid_request";
 		return Response.json({ error: { code, message: "Request refused" } }, { status: 400 });
 	});
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
@@ -868,6 +918,12 @@ async function checkRefusedFrames(page: Page, model: string) {
 		const end = page.getByRole("textbox", { name: "Ending frame" });
 		await editor.fill(prompt);
 		await control.selectOption(setting);
+		const duration = page.getByLabel("Duration (seconds)", { exact: true });
+		const ratio = page.getByRole("radio", { name: "21:9", exact: true });
+		if (grok) {
+			await duration.selectOption("6");
+			await ratio.check();
+		}
 		await start.fill(initial);
 		await end.fill(last);
 		const review = page.getByRole("button", { name: "Review request" });
@@ -878,7 +934,7 @@ async function checkRefusedFrames(page: Page, model: string) {
 		await consent.check();
 		await page.getByRole("button", { name: "Queue 1 request" }).click();
 		await viewQueuedJob(page);
-		if (model === "seedance-2")
+		if (grok || model === "seedance-2")
 			await expect(
 				page.getByText("ToAPIs refused a frame before creating a task.", { exact: false }),
 			).toBeVisible();
@@ -886,6 +942,10 @@ async function checkRefusedFrames(page: Page, model: string) {
 		await expect(again).toBeVisible();
 		await again.click();
 		await expect(control).toHaveValue(setting);
+		if (grok) {
+			await expect(duration).toHaveValue("6");
+			await expect(ratio).toBeChecked();
+		}
 		await expect(editor).toHaveValue(prompt);
 		await expect(start).toHaveValue("");
 		await expect(end).toHaveValue("");

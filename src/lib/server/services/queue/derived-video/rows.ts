@@ -13,6 +13,7 @@ import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
+import { isGrokFrame } from "../../../../shared/media-catalog/toapis-grok-frames";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../../shared/media-catalog/vidu-frames";
 import {
@@ -38,6 +39,10 @@ import {
 	flashFrameEvidenceProblem,
 } from "../../../providers/toapis/video/flash-frames";
 import { geminiFrameBodyProblem } from "../../../providers/toapis/video/gemini-omni";
+import {
+	grokFrameBodyProblem,
+	grokFrameEvidenceProblem,
+} from "../../../providers/toapis/video/grok";
 import {
 	hailuoEvidenceProblem,
 	hailuoFrameBodyProblem,
@@ -152,6 +157,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
 		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
 	}
+	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
 	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);
 	if (isFlashFrame(row.key)) return flashFrameEvidenceProblem(row);
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
@@ -200,6 +206,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isGrokFrame(row.key) && grokFrameBodyProblem(body, validated.draft)) return null;
 	if (isGeminiOmniFrame(row.key) && geminiFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isHappyHorseFrame(row.key) && happyHorseFrameBodyProblem(body, validated.draft)) return null;
 	if (isHailuoFrame(row.key) && hailuoFrameBodyProblem(body, validated.draft)) return null;

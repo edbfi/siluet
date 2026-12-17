@@ -1,4 +1,17 @@
+import { isDeepStrictEqual } from "node:util";
+import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
+import { grokFrames } from "../../../../shared/media-catalog/toapis-video-rows";
+import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
+import inventory from "../video-rows-inventory.json";
 import { admitted, media } from "./contract";
+import {
+	contractDigest,
+	frameCatalog,
+	frameErrors,
+	frameEvidenceChanged,
+	frameStatus,
+	reference,
+} from "./frame-evidence";
 
 /**
  * Grok Video 1.5 (rule 3): no `client_business_id`, so recovery is uncorrelated (decision 2); the
@@ -34,3 +47,82 @@ const grokContract = admitted(
 export const grokContracts = {
 	"grok-video-1.5": grokContract,
 };
+
+const pins: Record<string, string> = {
+	"first-frame-to-video": "36fb8c9e8fdc683aa28e389f00449f0516d0d2c7d5b67f927bfdd835640594c2",
+	"first-and-last-frame-to-video":
+		"e2ac90435e9aba5d4fde098124e8033ba1bfa39b6cf97f0c4b8ee2296abbadf2",
+};
+
+// The ending frame is optional in first-frame mode (66, 170–183).
+export const grokFrameCandidates = grokFrames.map((row) => {
+	const { key } = row;
+	const paired = key.operation === "first-and-last-frame-to-video";
+	const note = {
+		key,
+		page: grokContract.page.sha256,
+		reviewed: "2026-12-16",
+		statusGuide: frameStatus,
+	};
+	const descriptor = {
+		...grokContract,
+		...row,
+		catalog: frameCatalog,
+		errorGuide: frameErrors,
+		source: `${reference}/videos/grok-video-1.5/generation`,
+		countNote: { ...note, lines: [19, 25, 48, 52, 66, 185, 232], statusLines: [395, 397, 501] },
+		recoveryNote: { ...note, lines: [149, 187, 193, 197, 220, 232] },
+		framingNote: {
+			key,
+			page: note.page,
+			reviewed: note.reviewed,
+			lines: paired ? [66, 84, 90, 170, 183] : [56, 84, 90, 141, 145],
+			quote: "Video aspect ratio, default `16:9`.",
+		},
+		fixed: { video_generation_mode: "first_frame_image_to_video", disable_nsfw: false },
+		frames: row.frames.map(({ role }) =>
+			role === "start"
+				? { role, wire: "image", quote: "One first-frame URL." }
+				: { role, wire: "last_frame", quote: "Last-frame URL." },
+		),
+		recorded: grokContract.recorded?.filter(
+			({ wire }) => wire !== "image" && (!paired || wire !== "last_frame"),
+		),
+		rateKey: null,
+	} as const;
+	return { ...descriptor, contract: contractDigest(descriptor) } satisfies VideoQueueRow;
+});
+
+export function grokFrameEvidenceProblem(row: VideoQueueRow) {
+	const key = row.key;
+	const candidate = grokFrameCandidates.find((item) => item.key.operation === key.operation);
+	return !candidate ||
+		inventory.text.find((entry) => entry.model === key.model)?.accessed !==
+			candidate.page.accessed ||
+		frameEvidenceChanged(
+			row,
+			{
+				source: candidate.source,
+				page: candidate.page.sha256,
+				record: "00ca43c2d8e294fef611a70f1a4d9d292bd31dcaadbafde0b71ce0fac374b991",
+			},
+			pins[key.operation],
+		)
+		? "Grok frame evidence changed. Review and Queue are on hold."
+		: null;
+}
+
+export function grokFrameBodyProblem(body: unknown, draft: DerivedVideoDraft) {
+	const { duration, resolution, aspect_ratio } = draft.options;
+	return !isDeepStrictEqual(body, {
+		model: "grok-video-1.5",
+		prompt: draft.prompt,
+		video_generation_mode: "first_frame_image_to_video",
+		image: draft.frames?.[0],
+		...(draft.operation === "first-and-last-frame-to-video" && { last_frame: draft.frames?.[1] }),
+		duration,
+		resolution,
+		aspect_ratio,
+		disable_nsfw: false,
+	});
+}

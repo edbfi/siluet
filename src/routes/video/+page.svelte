@@ -81,6 +81,7 @@ import {
 	releasedVideoOperations,
 	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
+import { isGrokFrame } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import {
 	expandToapisVideoComposerRows,
 	expandVideoComposerRows,
@@ -340,6 +341,7 @@ function frameGuidance(row: VideoComposerRow) {
 		return { link: hints.hailuoLink, note: row.following ? hints.hailuoPair : hints.hailuoStart };
 	if (isHappyHorseFrame(row.key)) return hints.happyHorse;
 	if (isGeminiOmniFrame(row.key)) return { link: hints.viduLink, note: hints.geminiNote };
+	if (isGrokFrame(row.key)) return hints.grok;
 	if (isFlashFrame(row.key)) return hints.flash;
 	if (isViduFrame(row.key)) return { link: hints.viduLink, note: hints.miniNote };
 	if (isMagiKey(row.key)) return { link: hints.magiLink, note: hints.magiNote };

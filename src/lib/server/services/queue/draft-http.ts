@@ -6,6 +6,7 @@ import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseGeneration } from "../../../shared/media-catalog/happyhorse";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
+import { isGrokFrame } from "../../../shared/media-catalog/toapis-grok-frames";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { isRecord } from "../../providers/connection-check";
@@ -49,6 +50,7 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 		const key = body.operationKey;
 		const toapis = key.provider === "toapis";
 		const nestedIntegers =
+			isGrokFrame(key) ||
 			isGeminiOmniFrame(key) ||
 			isHappyHorseGeneration(key) ||
 			isHailuoFrame(key) ||

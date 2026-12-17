@@ -1,3 +1,4 @@
+import { isGrokFrame } from "../../shared/media-catalog/toapis-grok-frames";
 import { isGeminiOmniFrame } from "../media-catalog/gemini-omni";
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
 // exact fit: the selected feed, a basis paired with it, the row's own digest in that basis, and
@@ -427,6 +428,50 @@ export function estimateDerivedPrice(
 					(typeof seed !== "number" || !Number.isInteger(seed) || seed < 1 || seed > 2_147_483_647)
 		)
 			return unknown("unsupported-input");
+	}
+	if (isGrokFrame(row.key)) {
+		const paired = operation === "first-and-last-frame-to-video";
+		const { image, last_frame, duration, resolution, aspect_ratio } = input;
+		const expected = [
+			"model",
+			"prompt",
+			"video_generation_mode",
+			"image",
+			"duration",
+			"resolution",
+			"aspect_ratio",
+			"disable_nsfw",
+		];
+		if (paired) expected.push("last_frame");
+		if (
+			!hasKeys(input, expected) ||
+			model !== row.key.model ||
+			input.video_generation_mode !== "first_frame_image_to_video" ||
+			input.disable_nsfw !== false ||
+			typeof image !== "string" ||
+			image !== image.trim() ||
+			frameUrlProblem("first_frame", image) ||
+			(paired &&
+				(typeof last_frame !== "string" ||
+					last_frame !== last_frame.trim() ||
+					last_frame === image ||
+					frameUrlProblem("last_frame", last_frame))) ||
+			typeof duration !== "number" ||
+			!Number.isInteger(duration) ||
+			duration < 1 ||
+			duration > 15 ||
+			(resolution === "1080p" && aspect_ratio === "21:9") ||
+			!["resolution", "aspect_ratio"].every((wire) =>
+				row.fields.some(
+					(field) =>
+						field.kind === "enum" &&
+						field.wire === wire &&
+						field.values?.some((value) => value === input[wire]),
+				),
+			)
+		)
+			return unknown("unsupported-input");
+		return unknown("unsupported-model");
 	}
 	const horseFrame = isHappyHorseFrame(row.key);
 	if (horseFrame || isViduFrame(row.key)) {
