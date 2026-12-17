@@ -103,6 +103,12 @@
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-grok-frames": {
+			"addedSinceBaseline": true,
+			"review": "starting and ending frame hosts, input guidance and mode limits, duration, tier, ratio, eligibility, no lookup, unstated count, earlier MP4 evidence, unknown price and Gallery limits",
+			"queue": "one signed first_frame_image_to_video request with image and last_frame, disable_nsfw false and unknown-total consent, no business ID, uploads or retries, tracked by task ID only",
+			"optionCoverage": "partial"
+		},
 		"toapis-hailuo-text": {
 			"addedSinceBaseline": true,
 			"review": "duration and resolution tiers, omitted metadata defaults, the open-absent filtering disclosure, no-lookup warning, output count and format disclosures, unknown total and Gallery limits",
@@ -4127,12 +4133,20 @@
 					"ids": ["grok-video-1.5"],
 					"media": "video",
 					"route": "POST /v1/videos/generations",
-					"operations": ["text-to-video", "first-frame-to-video", "image-reference-to-video"],
-					"support": { "text-to-video": "toapis-grok-text" },
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"image-reference-to-video"
+					],
+					"support": {
+						"text-to-video": "toapis-grok-text",
+						"first-and-last-frame-to-video": "toapis-grok-frames"
+					},
 					"contract": "documented",
 					"sources": ["grok-video-1.5"],
 					"d4": "declared",
-					"variant": "video_generation_mode=text_to_video/first_frame_image_to_video/reference_images_to_video. Explicit reference mode distinguishes one reference from legacy first frame; 1–7 refs. Channel compatibility can weaken first-frame enforcement or reject mode/transport.",
+					"variant": "video_generation_mode=text_to_video/first_frame_image_to_video/reference_images_to_video. First-frame mode accepts image and optional last_frame. Explicit reference mode distinguishes one reference from legacy first frame; 1–7 refs. Channel compatibility can weaken first-frame enforcement or reject mode/transport.",
 					"gaps": [
 						"Marketplace mentions voice reference but no voice-reference request field is documented. Extend/remix contract unknown for this ID."
 					]

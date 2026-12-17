@@ -219,7 +219,7 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	// edition's layered SVG generation since 2026-12-10. Poyo.ai's Flux 3.1 IDs add one key each
 	// that day (350 before). The Standard re-pin adds five ToAPIs operations on 2026-12-12.
 	// Seedream Lite and Pro Global add three each, both Muse IDs two each and MAGI-2 four.
-	expect(keys.size).toBe(provider === "poyo" ? 373 : 376);
+	expect(keys.size).toBe(provider === "poyo" ? 373 : 377);
 });
 
 test("ToAPIs lists Flash Global without inheriting Flash and closes MAGI-2's request fields", () => {
@@ -337,7 +337,7 @@ test.each(providers)(
 			// ToAPIs adds four IDs, one unresolved, and documents both Seedream variants.
 			discoveredIds: provider === "poyo" ? 192 : 127,
 			unresolvedIds: provider === "poyo" ? 5 : 20,
-			documentedOperations: provider === "poyo" ? 373 : 376,
+			documentedOperations: provider === "poyo" ? 373 : 377,
 			prerequisiteBound: provider === "poyo" ? 11 : 17,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and
@@ -356,12 +356,12 @@ test.each(providers)(
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
 			// Vidu Q3 Pro also verifies the text metadata controls.
 			// Kling 4.0 verifies starting frames and subjects with reference images.
-			// Seedance 2.5 Flash, Seedance 2 Standard and Hailuo 02 verify paired frames on ToAPIs.
+			// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired frames on ToAPIs.
 			// Gemini Omni 1.1 Official verifies image mode.
-			review: provider === "poyo" ? 23 : 45,
-			queue: provider === "poyo" ? 23 : 45,
-			partialOptions: provider === "poyo" ? 23 : 45,
-			addedSinceBaseline: provider === "poyo" ? 21 : 43,
+			review: provider === "poyo" ? 23 : 46,
+			queue: provider === "poyo" ? 23 : 46,
+			partialOptions: provider === "poyo" ? 23 : 46,
+			addedSinceBaseline: provider === "poyo" ? 21 : 44,
 		});
 	},
 );

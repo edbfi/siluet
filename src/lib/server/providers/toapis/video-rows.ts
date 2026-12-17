@@ -17,6 +17,7 @@ import {
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
+import { isGrokFrame } from "../../../shared/media-catalog/toapis-grok-frames";
 import {
 	miniImageAudioKey,
 	toapisBaseVideoRows,
@@ -24,7 +25,7 @@ import {
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import { flashFrameDescriptorFor, flashFrameEvidenceProblem } from "./video/flash-frames";
 import { geminiContracts, geminiOmniFrameCandidates } from "./video/gemini-omni";
-import { grokContracts } from "./video/grok";
+import { grokContracts, grokFrameCandidates, grokFrameEvidenceProblem } from "./video/grok";
 import { hailuoContracts, hailuoEvidenceProblem, hailuoFrameDescriptorFor } from "./video/hailuo";
 import {
 	happyHorseCandidate,
@@ -114,6 +115,7 @@ export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) 
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isGrokFrame(key)) return grokFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isGeminiOmniFrame(key))
 		return geminiOmniFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isHailuoFrame(key)) return hailuoFrameDescriptorFor(key);
@@ -144,6 +146,7 @@ export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined
 	const row = toapisVideoDescriptorFor(key);
 	if (row && (videoNumberProblem(row) || hailuoEvidenceProblem(row) || h3EvidenceProblem(row)))
 		return;
+	if (row && isGrokFrame(key) && grokFrameEvidenceProblem(row)) return;
 	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
 	if (row && isSeedance2Frame(key) && seedance2FrameEvidenceProblem(row)) return;
 	if (row && isFlashFrame(key) && flashFrameEvidenceProblem(row)) return;

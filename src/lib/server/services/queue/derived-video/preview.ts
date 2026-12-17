@@ -8,6 +8,7 @@ import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
+import { isGrokFrame } from "../../../../shared/media-catalog/toapis-grok-frames";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
@@ -99,6 +100,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...body,
 						...(body.prompt !== undefined && {
 							prompt:
+								isGrokFrame(row.key) ||
 								isSeedance2Frame(row.key) ||
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
@@ -110,6 +112,8 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 									? "[Prompt hidden]"
 									: redactPrompt(body.prompt),
 						}),
+						...("image" in body && { image: frameLabels[0] }),
+						...("last_frame" in body && { last_frame: frameLabels[1] }),
 						...(body.metadata && {
 							metadata: {
 								...body.metadata,
@@ -171,7 +175,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 					},
 		frames: frameLabels,
-		...(isHailuoFrame(row.key) || isHappyHorseFrame(row.key)
+		...(isGrokFrame(row.key) || isHailuoFrame(row.key) || isHappyHorseFrame(row.key)
 			? { frameSummary: "Clip count unknown, zero submission retries" }
 			: isSeedance2Frame(row.key)
 				? { frameSummary: "Clip count unknown, zero retries" }

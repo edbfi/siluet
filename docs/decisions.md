@@ -276,6 +276,10 @@ Extend [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c HappyH
 
 The guide assigns the ratio to reference mode (111). Show the selected tier and ratio with the number of ordered image positions, counting repeats. Neither the text check nor the reference images determine output pixels. Retain the two 1080P edge holds, unknown-price consent, pre-download format hold and D6 verification. No new spend or Gallery allowance.
 
+### Grok Video 1.5 public frames on ToAPIs
+
+**2026-12-16.** The guide names a first-frame mode and documents an optional ending image with its own example. Include both [frame operations](SPEC-catalog-engine.md#grok-video-15-public-frames-on-toapis) under [D2](#docs-first). A single reference uses another selector. Keep the guide’s public HTTP and HTTPS links and explicit video ratios. The 1080p ultrawide label implies 2,520 × 1,080 under the ordinary edge check, so track that Gallery gap independently on each action until wider delivery qualifies. Apply [rules 1 and 2](#toapis-text-to-video-admission) separately to the two actions. Carry MP4 alone under rule 4 from this ID’s text check. No new spend or media allowance.
+
 ### Gemini Omni Official image to video on ToAPIs
 
 **2026-12-16.** Under [D2](#docs-first), qualify [one public image](SPEC-catalog-engine.md#gemini-omni-official-image-to-video-on-toapis) on the two Official IDs. Each guide separates `image_to_video` from `reference_to_video` and exposes one image array. Flash shows one image with a portrait ratio but omits the selector. Neither guide promises an exact first frame or a task-specific image count. Use the existing operation mapping and select image mode explicitly. Leave larger groups to reference qualification.

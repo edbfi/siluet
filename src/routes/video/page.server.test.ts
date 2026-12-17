@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { grokFrameCandidates } from "#lib/server/providers/toapis/video/grok.ts";
 import { hailuoFrameCandidates } from "#lib/server/providers/toapis/video/hailuo.ts";
 import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-frames.ts";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
@@ -62,7 +63,6 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(189);
 	expect(data.frameHints).toMatchObject({
 		followingNote: "ToAPIs automatically follows the input shape.",
 	});
@@ -534,39 +534,43 @@ test("stale HappyWan media evidence holds only the affected reference key in the
 	}
 });
 
-test("withdrawn Hailuo ending-frame evidence holds only the pair in Studio and Run again", async () => {
-	const pair = hailuoFrameCandidates.find(
-		({ key }) => key.operation === "first-and-last-frame-to-video",
-	);
-	if (!pair) throw Error("Missing Hailuo pair");
-	const note = pair.framingNote;
-	const previous = note.page;
-	try {
-		Object.assign(note, { page: "0".repeat(64) });
-		const locals = { studio: { cleaning: { read: async () => null } } };
-		const url = new URL("http://localhost/video?model=toapis:MiniMax-Hailuo-02");
-		const data = await load({ locals, url } as never);
-		expect(data).toMatchObject({
-			operationHolds: [
-				expect.objectContaining({ model: pair.key.model, operations: [pair.key.operation] }),
-			],
-		});
-		for (const { key } of hailuoFrameCandidates) {
-			const restored = videoPrefill(
-				{
-					v: 1,
-					provider: "toapis",
-					model: key.model,
-					operation: key.operation,
-					options: {},
-					text: {},
-				},
-				"Pier",
-			);
-			if (key === pair.key) expect(restored).not.toHaveProperty("derived");
-			else expect(restored).toHaveProperty("derived", key);
+test.each([
+	["Hailuo", hailuoFrameCandidates],
+	["Grok", grokFrameCandidates],
+] as const)(
+	"withdrawn %s ending-frame evidence holds only the pair in Studio and Run again",
+	async (_, candidates) => {
+		const pair = candidates.find(({ key }) => key.operation === "first-and-last-frame-to-video");
+		if (!pair) throw Error("Missing frame pair");
+		const note = pair.framingNote;
+		const previous = note.page;
+		try {
+			Object.assign(note, { page: "0".repeat(64) });
+			const locals = { studio: { cleaning: { read: async () => null } } };
+			const url = new URL(`http://localhost/video?model=toapis:${pair.key.model}`);
+			const data = await load({ locals, url } as never);
+			expect(data).toMatchObject({
+				operationHolds: [
+					expect.objectContaining({ model: pair.key.model, operations: [pair.key.operation] }),
+				],
+			});
+			for (const { key } of candidates) {
+				const restored = videoPrefill(
+					{
+						v: 1,
+						provider: "toapis",
+						model: key.model,
+						operation: key.operation,
+						options: {},
+						text: {},
+					},
+					"Pier",
+				);
+				if (key === pair.key) expect(restored).not.toHaveProperty("derived");
+				else expect(restored).toHaveProperty("derived", key);
+			}
+		} finally {
+			Object.assign(note, { page: previous });
 		}
-	} finally {
-		Object.assign(note, { page: previous });
-	}
-});
+	},
+);

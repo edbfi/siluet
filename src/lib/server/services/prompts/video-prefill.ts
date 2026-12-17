@@ -13,6 +13,7 @@ import {
 	seedanceOperation,
 } from "../../../shared/media-catalog/registry";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
+import { isGrokFrame } from "../../../shared/media-catalog/toapis-grok-frames";
 import {
 	geminiOmni11TextKey,
 	geminiOmniTextKey,
@@ -150,6 +151,7 @@ export function videoPrefill(
 	if (
 		row &&
 		(!(
+			isGrokFrame(row.key) ||
 			isHailuoFrame(row.key) ||
 			isHailuoText(row.key) ||
 			isSeedance2Frame(row.key) ||
@@ -193,28 +195,30 @@ export function videoPrefill(
 	return {
 		draft: { ...videoDefaults, prompt },
 		message:
-			row && isGeminiOmniFrame(row.key)
-				? "Gemini Omni image requests are on hold. Your prompt is filled in."
-				: row && (isHailuoFrame(row.key) || isHailuoText(row.key))
-					? "Hailuo requests for this mode are on hold. Your prompt is filled in."
-					: row && isSeedance2Frame(row.key)
-						? "Seedance 2 frame requests are on hold. Your prompt is filled in."
-						: row && isFlashFrame(row.key)
-							? "Seedance 2.5 Flash frame requests are on hold. Your prompt is filled in."
-							: row && isHappyHorseFrame(row.key)
-								? "HappyHorse 1.1 starting frames are on hold. Your prompt is filled in."
-								: row && isHappyHorseReference(row.key)
-									? "HappyHorse 1.1 image references are on hold. Your prompt is filled in."
-									: row && usesH3Evidence(row.key)
-										? "MiniMax H3 requests for this mode are on hold. Your prompt is filled in."
-										: row && isLegacyKlingFrame(row.key)
-											? "Kling frame requests are on hold. Your prompt is filled in."
-											: vidu
-												? "Vidu Q3 requests for this mode are on hold. Your prompt is filled in."
-												: row && isToapisHappyWanReference(row.key)
-													? "HappyWan references are on hold. Your prompt is filled in."
-													: gemini
-														? "Gemini Omni text requests for this model are on hold. Your prompt is filled in."
-														: modelRetired,
+			row && isGrokFrame(row.key)
+				? "Grok frame requests are on hold. Your prompt is filled in."
+				: row && isGeminiOmniFrame(row.key)
+					? "Gemini Omni image requests are on hold. Your prompt is filled in."
+					: row && (isHailuoFrame(row.key) || isHailuoText(row.key))
+						? "Hailuo requests for this mode are on hold. Your prompt is filled in."
+						: row && isSeedance2Frame(row.key)
+							? "Seedance 2 frame requests are on hold. Your prompt is filled in."
+							: row && isFlashFrame(row.key)
+								? "Seedance 2.5 Flash frame requests are on hold. Your prompt is filled in."
+								: row && isHappyHorseFrame(row.key)
+									? "HappyHorse 1.1 starting frames are on hold. Your prompt is filled in."
+									: row && isHappyHorseReference(row.key)
+										? "HappyHorse 1.1 image references are on hold. Your prompt is filled in."
+										: row && usesH3Evidence(row.key)
+											? "MiniMax H3 requests for this mode are on hold. Your prompt is filled in."
+											: row && isLegacyKlingFrame(row.key)
+												? "Kling frame requests are on hold. Your prompt is filled in."
+												: vidu
+													? "Vidu Q3 requests for this mode are on hold. Your prompt is filled in."
+													: row && isToapisHappyWanReference(row.key)
+														? "HappyWan references are on hold. Your prompt is filled in."
+														: gemini
+															? "Gemini Omni text requests for this model are on hold. Your prompt is filled in."
+															: modelRetired,
 	};
 }

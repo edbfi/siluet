@@ -30,6 +30,7 @@ import type {
 	VideoQueueRow,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
+import { isGrokFrame } from "../media-catalog/toapis-grok-frames";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -310,7 +311,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 					? frameUrlProblem(
 							toapisFrameRole[slot.role],
 							frames[index],
-							isFlashFrame(row.key) ? "http-or-https" : "https",
+							isFlashFrame(row.key) || isGrokFrame(row.key) ? "http-or-https" : "https",
 						)
 					: poyoFrameProblem(slot.role, frames[index]);
 			if (problem) errors[frameErrorKey(slot.role)] = problem;
@@ -473,19 +474,21 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		model: row.key.model,
 		...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
 		...(Object.keys(metadata).length > 0 && { metadata }),
-		...((isViduFrame(row.key) || isHappyHorseFrame(row.key) || isGeminiOmniFrame(row.key)) && frames
-			? { image_urls: frames }
-			: isHailuoFrame(row.key) && frames
-				? { image_urls: [frames[0]] }
-				: isMagiKey(row.key) && frames
-					? { image_urls: [frames[0]], ...(frames.length === 2 && { last_frame_url: frames[1] }) }
-					: row.frames &&
-						frames && {
-							image_with_roles: row.frames.map(({ role }, i) => ({
-								role: toapisFrameRole[role],
-								url: frames[i],
-							})),
-						}),
+		...(isGrokFrame(row.key) && frames
+			? { image: frames[0], ...(frames.length === 2 && { last_frame: frames[1] }) }
+			: (isViduFrame(row.key) || isHappyHorseFrame(row.key) || isGeminiOmniFrame(row.key)) && frames
+				? { image_urls: frames }
+				: isHailuoFrame(row.key) && frames
+					? { image_urls: [frames[0]] }
+					: isMagiKey(row.key) && frames
+						? { image_urls: [frames[0]], ...(frames.length === 2 && { last_frame_url: frames[1] }) }
+						: row.frames &&
+							frames && {
+								image_with_roles: row.frames.map(({ role }, i) => ({
+									role: toapisFrameRole[role],
+									url: frames[i],
+								})),
+							}),
 		...(isMuseKey(row.key) && row.references && { image_urls: references }),
 		...((isHappyHorseReference(row.key) || isToapisHappyWanReference(row.key)) &&
 			row.references && { reference_images: references }),

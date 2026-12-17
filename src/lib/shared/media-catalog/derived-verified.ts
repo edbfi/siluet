@@ -257,6 +257,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "declared" },
 	},
 	{
+		key: { ...grokTextKey, operation: "first-and-last-frame-to-video" },
+		classes: ["frames", "enum", "integer"],
+		profile: "toapis-grok-frames",
+		evidence: { d4: "declared" },
+	},
+	{
 		key: hailuo02Key,
 		classes: ["enum", "integer", "boolean", "nested object"],
 		profile: "toapis-hailuo-text",

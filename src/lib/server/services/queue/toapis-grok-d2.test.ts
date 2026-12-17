@@ -1,17 +1,24 @@
-// Rule 3: Grok Video 1.5's seven D2 fixtures on its `aspect_ratio` wire with the fixed text
-// generation mode, uncorrelated recovery (decision 2) and a `generation.task` acknowledgement. The
-// acknowledgement and status reads are grok-video-1.5's redacted paid-check responses; only the
-// result link is replaced by a fixture CDN link. Offline fixtures only.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+// The text and paired-frame D2 fixtures use the redacted acknowledgement and status reads
+// from Grok's December 9 text check. Frame inputs and CDN links are synthetic. Offline only.
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	h264Aac,
+	payload,
+	retimeClip,
+	setField,
+} from "../../../../../tests/fixtures/video/mp4-boxes";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { unknownVideoPriceAcceptance } from "../../../shared/video-studio/seedance-review";
+import { imageJobStore, jobPollDeadline } from "../../db/image-job-store";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { containerNoteBlocker } from "../../providers/toapis/container-notes";
@@ -32,6 +39,7 @@ import {
 	unstatedCountDisclosure,
 } from "./derived-video/review/toapis/disclosures";
 import { grokDurationNote } from "./derived-video/review/toapis/model-pages";
+import { resolveQueueVideo } from "./derived-video/rows";
 
 const credential = "fixture-grok-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -53,11 +61,17 @@ const recordedRead = (index: number) => {
 const completedIndex = recorded.reads.length - 1;
 const inProgressIndex = recorded.reads.findIndex(({ body }) => body.status === "in_progress");
 
-const key = (model: string) => ({
-	provider: "toapis",
+const key = (
+	model: string,
+	operation:
+		| "text-to-video"
+		| "first-frame-to-video"
+		| "first-and-last-frame-to-video" = "text-to-video",
+) => ({
+	provider: "toapis" as const,
 	model,
-	route: "POST /v1/videos/generations",
-	operation: "text-to-video",
+	route: "POST /v1/videos/generations" as const,
+	operation,
 });
 const textRequest = (model: string, options: Record<string, unknown>) => ({
 	operationKey: key(model),
@@ -71,6 +85,31 @@ const start = { duration: 8, resolution: "1080p", aspect_ratio: "16:9" } as cons
 const grokRequest = textRequest(grok, start);
 type Request = ReturnType<typeof textRequest>;
 
+const first = "http://dawn.example.org/pond.jpg?sig=private-start%2B1#light";
+const last = "https://dusk.example.org/boat.png?sig=private-end%2F2#dark";
+const inputSecrets =
+	/dawn\.example|dusk\.example|pond\.jpg|boat\.png|private-start|private-end|#light|#dark|private-echo/;
+function frameRequest(paired: boolean) {
+	const operationKey = key(grok, paired ? "first-and-last-frame-to-video" : "first-frame-to-video");
+	const frames = paired ? [first, last] : [first];
+	return {
+		...grokRequest,
+		operationKey,
+		draft: {
+			...grokRequest.draft,
+			operation: operationKey.operation,
+			frames: frames.map((link) => `  ${link}  `),
+		},
+	};
+}
+const single = frameRequest(false);
+const pair = frameRequest(true);
+const lifecycle = [
+	["text", grokRequest],
+	["paired frames", pair],
+] as const;
+const billing = { status: "settled", credits: "2.04", usd: "0.0102" };
+
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
 let now: number;
 let directory: string;
@@ -82,6 +121,7 @@ let reads: string[];
 let readKeys: string[];
 let requests: string[];
 let transfers: number;
+let resolvedHosts: string[];
 let model: string;
 let submit: () => Response;
 let status: () => Response;
@@ -112,6 +152,7 @@ beforeEach(async () => {
 	readKeys = [];
 	requests = [];
 	transfers = 0;
+	resolvedHosts = [];
 	model = grok;
 	submit = () => acknowledgement();
 	status = () => read(0);
@@ -131,7 +172,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open(rows = derivedVideoRows) {
+async function open(rows = derivedVideoRows, feeds = async () => price) {
 	const store = providerStore(db);
 	const jobs = createJobTracking(db, store, {
 		now: () => now,
@@ -158,7 +199,10 @@ async function open(rows = derivedVideoRows) {
 		readability: store.jobReadability,
 		now: () => now,
 		transport: {
-			resolve: async () => "93.184.216.34",
+			resolve: async (host) => {
+				resolvedHosts.push(host);
+				return "93.184.216.34";
+			},
 			request: async (url, init) => {
 				transfers++;
 				expect(new Headers(init.headers).get("host")).toBe(cdnHost);
@@ -171,7 +215,7 @@ async function open(rows = derivedVideoRows) {
 		db,
 		createVideoAccess(db, store),
 		jobs.dispatchVideo,
-		{ rows, now: () => now, feeds: async () => price },
+		{ rows, now: () => now, feeds },
 	);
 	await jobs.resume();
 	autoSave.start();
@@ -180,7 +224,7 @@ async function open(rows = derivedVideoRows) {
 		queue,
 		autoSave,
 		async close() {
-			jobs.close();
+			await jobs.close();
 			await autoSave.close();
 		},
 	};
@@ -213,12 +257,12 @@ async function settle(api: Awaited<ReturnType<typeof open>>) {
 	await api.autoSave.idle();
 }
 
-async function restart() {
+async function restart(rows = derivedVideoRows) {
 	await runtime?.close();
 	runtime = undefined;
 	await db.close();
 	db = await openRuntimeInstallation(directory);
-	runtime = await open();
+	runtime = await open(rows);
 	return runtime;
 }
 
@@ -235,6 +279,15 @@ const jobRow = (id: string) =>
 		}>(sql`SELECT business_id, video_poll_deadline, task_id, submission_recorded_at, contract,
 			video_terms, save_seconds FROM image_job WHERE id=${id}`),
 	);
+
+const storedLinks = (id: string) =>
+	db.use((tx) => tx.all(sql`SELECT * FROM job_result_link WHERE job_id=${id}`));
+
+async function refresh(api: Awaited<ReturnType<typeof open>>, id: string) {
+	now += 10_000;
+	await api.jobs.refresh(id);
+	await settle(api);
+}
 
 const wording = {
 	samePath:
@@ -254,6 +307,13 @@ const sentBody = (options: Record<string, unknown> = start) => ({
 	disable_nsfw: false,
 	model: grok,
 	prompt,
+});
+
+const frameBody = (paired: boolean) => ({
+	...sentBody(),
+	video_generation_mode: "first_frame_image_to_video",
+	image: first,
+	...(paired && { last_frame: last }),
 });
 
 // 1. Acceptance.
@@ -307,29 +367,229 @@ test("grok-video-1.5 sends its text-mode body once without a business ID, reads 
 		taskId,
 		canLookup: false,
 	});
+	await verifySave(runtime, claim.jobId);
+});
+
+for (const request of [single, pair]) {
+	const paired = request === pair;
+	const { operation } = request.operationKey;
+	const labels = ["Starting frame · dawn.example.org", "Ending frame · dusk.example.org"].slice(
+		0,
+		paired ? 2 : 1,
+	);
+
+	test(`${operation} scopes the offline and MP4 checks and asks for one fresh approval`, async () => {
+		runtime = await open();
+		const { reviewed } = await review(runtime, request);
+		expect(reviewed).toMatchObject({
+			requiresConsent: true,
+			acceptUnknown: false,
+			requiresAcknowledgement: false,
+			quote: { status: "unknown" },
+			blockers: [],
+			wording: {
+				selection: "Selected output · 1080p · 16:9",
+				acceptance: unknownVideoPriceAcceptance,
+				d4: wording.d4,
+				output: expect.stringContaining(wording.output),
+				routing: expect.stringContaining(uncorrelatedDisclosure),
+				evidence: wording.evidence,
+			},
+		});
+		expect(reviewed).not.toHaveProperty("requiresTerms");
+		const { samePath, framing, save, scalarOptions } = reviewed.wording;
+		expect(samePath).toContain(recorded.page.sha256);
+		expect(samePath).toMatch(/starting and ending frames|paired frames/i);
+		expect(samePath).toMatch(/offline/i);
+		expect(/individually|separate|alone/i.test(samePath)).toBe(!paired);
+		expect(samePath).toMatch(/MP4.*text|text.*MP4/);
+		expect(samePath).toContain(" toapis.com");
+		expect(samePath).toContain("New requests go to api.toapis.com.");
+		expect(save).toContain(grokDurationNote);
+		expect(save).toMatch(/15 seconds.*1 second/);
+		expect([framing, ...(scalarOptions ?? [])].join(" ")).toContain("8 seconds");
+		expect(framing).toMatch(/(complete|full).*link/i);
+		expect(framing).toMatch(/JPEG.*PNG.*WebP.*ICO.*25 MiB.*8.*512/);
+		expect(framing).toMatch(/mode.*content/);
+		expect(framing).toMatch(/account/i);
+		expect(/ending frame.*reject|reject.*ending frame/i.test(framing ?? "")).toBe(paired);
+		expect(JSON.stringify(reviewed.wording)).not.toMatch(/Seedance|20 minutes|2\.04|0\.0102/);
+
+		expect(requests).toEqual([]);
+	});
+
+	test(`${operation} signs the complete links, masks the preview and sends only the selected roles`, async () => {
+		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
+		runtime = await open();
+		const { click, reviewed } = await review(runtime, request);
+		const { samePath, framing } = reviewed.wording;
+		// Generation guide lines 132–149 and 170–183, plus the fixed D4 field.
+		const example = {
+			prompt: paired
+				? "The camera glides from the first scene into the last"
+				: "A cinematic product shot with a slow camera push-in",
+			frames: [
+				"https://example.com/first-frame.jpg",
+				...(paired ? ["https://example.com/last-frame.jpg"] : []),
+			],
+			options: { duration: paired ? 6 : 8, resolution: "720p", aspect_ratio: "16:9" },
+		};
+		const parsed = parseDerivedVideoRequest(
+			{ ...request, draft: { ...request.draft, ...example } },
+			"review",
+		);
+		expect<unknown>(parsed && resolveQueueVideo(parsed, derivedVideoRows)?.body).toEqual({
+			model: "grok-video-1.5",
+			video_generation_mode: "first_frame_image_to_video",
+			prompt: example.prompt,
+			image: example.frames[0],
+			...(paired && { last_frame: example.frames[1] }),
+			...example.options,
+			disable_nsfw: false,
+		});
+		const body = frameBody(paired);
+		expect(reviewed.frames).toEqual(labels);
+		expect(reviewed.preview as Record<string, unknown>).toEqual({
+			...body,
+			prompt: "[Prompt hidden]",
+			image: labels[0],
+			...(paired && { last_frame: labels[1] }),
+		});
+		expect(JSON.stringify(reviewed)).not.toMatch(
+			/pond\.jpg|boat\.png|private-start|private-end|#light|#dark/,
+		);
+		expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+			error: "invalid",
+		});
+		for (const edit of [
+			{ options: { ...start, duration: 7 } },
+			{ frames: request.draft.frames.map((link) => link.replace("private-start", "changed")) },
+			...(paired
+				? [
+						{ frames: request.draft.frames.map((link) => link.replace("private-end", "changed")) },
+						{ frames: request.draft.frames.map((link) => link.replace("#dark", "#other")) },
+						{ frames: [...request.draft.frames].reverse() },
+					]
+				: []),
+		]) {
+			expect(
+				await runtime.queue.submit("owner", { ...click, draft: { ...click.draft, ...edit } }),
+			).toEqual({ error: "invalid" });
+		}
+		expect(requests).toEqual([]);
+		const claim = await runtime.queue.submit("owner", click);
+		if (!("jobId" in claim)) throw new Error("Missing frame claim.");
+		expect(posts).toEqual([body]);
+		expect(requests).toEqual([`POST ${endpoint}`]);
+		const job = await jobRow(claim.jobId);
+		expect(job).toMatchObject({
+			business_id: null,
+			video_poll_deadline: null,
+			task_id: taskId,
+			save_seconds: 15,
+		});
+		expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
+			operationKey: request.operationKey,
+			frames: paired ? ["start", "end"] : ["start"],
+			imageInput: { tags: labels.map(() => expect.any(String)), binding: expect.any(String) },
+			result: { responseModel: grok },
+			recovery: "uncorrelated",
+			submitObjects: ["generation.task"],
+			container: "checked",
+		});
+		expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
+			expect.arrayContaining([
+				samePath,
+				framing,
+				seedreamEligibilityNote,
+				reviewed.wording.routing,
+				reviewed.wording.output,
+			]),
+		);
+		expect(JSON.stringify(await imageJobStore(db).get(claim.jobId))).not.toMatch(inputSecrets);
+		if (paired) await verifySave(runtime, claim.jobId);
+		expect(resolvedHosts).toEqual(paired ? [cdnHost] : []);
+		expect(direct).not.toHaveBeenCalled();
+	});
+
+	test(`${operation} requires fresh exact-model access at Review and claim`, async () => {
+		let withdraw = false;
+		runtime = await open(derivedVideoRows, async () => {
+			if (withdraw) {
+				withdraw = false;
+				await db.use((tx) =>
+					tx.run(
+						sql`UPDATE provider_inventory SET models='["grok-video-1.0"]' WHERE scope='video'`,
+					),
+				);
+			}
+			return price;
+		});
+		const { click } = await review(runtime, request);
+		now += inventoryFreshMs;
+		for (const state of ["stale", "absent"]) {
+			if (state === "absent") {
+				now -= inventoryFreshMs;
+				// Supersede the fresh listing during Review’s asynchronous price read.
+				withdraw = true;
+			}
+			const { reviewed } = await review(runtime, request);
+			expect(reviewed.access).toMatchObject({ state });
+			expect(reviewed.blockers.length).toBeGreaterThan(0);
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({
+				error: "stale",
+				review: { access: { state }, acceptUnknown: false },
+			});
+		}
+		expect(await imageJobStore(db).list()).toEqual([]);
+		expect(requests).toEqual([]);
+	});
+
+	test(`${operation} pauses before delivery on conflicting status or clip identity`, async () => {
+		const api = await queueOnce(request);
+		const result = { type: "video", data: [{ url: resultUrl }] };
+		for (const edit of [
+			{ model: "grok-video-1.0" },
+			{ task_id: "tsk_vid_other" },
+			{ result: { ...result, data: [{ url: resultUrl, task_id: "tsk_vid_other" }] } },
+		]) {
+			status = () => read(completedIndex, { result, ...edit });
+			now += 15_000;
+			await api.jobs.refresh(api.id);
+			expect(await imageJobStore(db).get(api.id)).toMatchObject({
+				state: "waiting",
+				pause_reason: "unknown-status",
+			});
+		}
+		expect(requests).toEqual([`POST ${endpoint}`, ...Array(3).fill(`GET ${endpoint}/${taskId}`)]);
+		expect(await storedLinks(api.id)).toEqual([]);
+		expect(transfers).toBe(0);
+	});
+}
+
+async function verifySave(api: Awaited<ReturnType<typeof open>>, id: string) {
 	// The recorded reads, in order: queued, in progress, then the settled completion.
 	for (const response of [() => read(0), () => read(inProgressIndex), () => finished()]) {
 		status = response;
 		now += 10_000;
-		await runtime.jobs.refresh(claim.jobId);
+		await api.jobs.refresh(id);
 	}
-	await settle(runtime);
-	expect((await runtime.jobs.list())[0]).toMatchObject({
+	await settle(api);
+	expect((await api.jobs.list())[0]).toMatchObject({
 		state: "completed",
 		library: "saved",
-		billing: { status: "settled", credits: "2.04", usd: "0.0102" },
+		billing,
 	});
 	expect(await createGallery(db).list()).toHaveLength(1);
-	expect(reads).toEqual([taskId, taskId, taskId]);
+	expect(requests).toEqual([`POST ${endpoint}`, ...Array(3).fill(`GET ${endpoint}/${taskId}`)]);
 	expect(readKeys).toEqual(Array(3).fill(`Bearer ${credential}`));
 	expect(transfers).toBe(1);
 	expect(posts).toHaveLength(1);
-});
+}
 
 test("the first status span runs 600 s from the durable acknowledgement", async () => {
 	const { id } = await queueOnce();
 	const job = await jobRow(id);
-	const { jobPollDeadline } = await import("../../db/image-job-store");
 	expect(
 		jobPollDeadline({
 			business_id: job?.business_id ?? null,
@@ -343,59 +603,96 @@ test("the first status span runs 600 s from the durable acknowledgement", async 
 });
 
 // 2. Confirmed rejection.
-test("a validation rejection is confirmed after one POST and replays without a second", async () => {
+test.each(lifecycle)(
+	"%s confirms a rejection and replays without a second POST",
+	async (_, request) => {
+		using errors = spyOn(console, "error");
+		using warnings = spyOn(console, "warn");
+		using logs = spyOn(console, "log");
+		submit = () =>
+			Response.json(
+				{
+					error: {
+						code: "invalid_request",
+						type: "invalid_request_error",
+						param: request === pair ? "last_frame" : "video_generation_mode",
+						message:
+							request === pair
+								? `private-echo ${first} ${last}`
+								: "Mode does not match the media fields",
+					},
+				},
+				{ status: 400 },
+			);
+		const { jobs, queue, id, click } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
+		expect(posts).toEqual([request === pair ? frameBody(true) : sentBody()]);
+		const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
+		expect(
+			JSON.stringify([await jobs.list(), await imageJobStore(db).get(id), messages]),
+		).not.toMatch(inputSecrets);
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toHaveLength(1);
+		expect(reads).toEqual([]);
+		expect(transfers).toBe(0);
+	},
+);
+
+// 3. Uncertain submission, with decision 2's lost acknowledgement.
+test.each(lifecycle)(
+	"%s keeps a lost acknowledgement uncertain across restart and replay",
+	async (_, request) => {
+		submit = () => new Response(null, { status: 502 });
+		const { jobs, id, click } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
+		now += 10_000;
+		await jobs.lookup(id);
+		await jobs.refresh(id);
+		const reopened = await restart();
+		now += 60_000;
+		await reopened.jobs.refresh(id);
+		await reopened.jobs.lookup(id);
+		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect((await reopened.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
+		expect(await jobRow(id)).toMatchObject({ business_id: null, task_id: null });
+		expect(reads).toEqual([]);
+		expect(posts).toHaveLength(1);
+	},
+);
+
+test("a task-free frame refusal names neither input and does not retry without the ending frame", async () => {
 	submit = () =>
 		Response.json(
 			{
-				error: {
-					code: "invalid_request",
-					type: "invalid_request_error",
-					param: "video_generation_mode",
-					message: "Mode does not match the media fields",
-				},
+				error: { code: "invalid_private_assets", message: `private-echo ${last}` },
 			},
 			{ status: 400 },
 		);
-	const { jobs, queue, id, click } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
-	expect(posts).toEqual([expect.objectContaining({ video_generation_mode: "text_to_video" })]);
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(posts).toHaveLength(1);
-	expect(reads).toEqual([]);
+	const api = await queueOnce(pair);
+	const [job] = await api.jobs.list();
+	expect(job.state).toBe("rejected");
+	expect(job.message).toContain("refused a frame");
+	expect(JSON.stringify([job, await imageJobStore(db).get(api.id)])).not.toMatch(inputSecrets);
+	expect(await api.queue.submit("owner", api.click)).toEqual({ jobId: api.id });
+	expect(requests).toEqual([`POST ${endpoint}`]);
 	expect(transfers).toBe(0);
-});
-
-// 3. Uncertain submission, with decision 2's lost acknowledgement.
-test("a lost acknowledgement stays uncertain with zero reads across restart and replay, never resubmitted", async () => {
-	submit = () => new Response(null, { status: 502 });
-	const { jobs, id, click } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-	now += 10_000;
-	await jobs.lookup(id);
-	await jobs.refresh(id);
-	const reopened = await restart();
-	now += 60_000;
-	await reopened.jobs.refresh(id);
-	await reopened.jobs.lookup(id);
-	expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
-	expect((await reopened.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-	expect(await jobRow(id)).toMatchObject({ business_id: null, task_id: null });
-	expect(reads).toEqual([]);
-	expect(posts).toHaveLength(1);
 });
 
 test.each([
 	// The page documents only generation.task on submit (193).
-	["object video", { object: "video" }],
-	["no object", { object: undefined }],
-	["another model", { model: "grok-video-1.0" }],
-	["no task ID", { id: undefined }],
-	["a different task_id", { task_id: "tsk_vid_other" }],
+	["object video", { object: "video" }, grokRequest],
+	["no object", { object: undefined }, grokRequest],
+	["another model", { model: "grok-video-1.0" }, grokRequest],
+	["no task ID", { id: undefined }, grokRequest],
+	["a different task_id", { task_id: "tsk_vid_other" }, grokRequest],
+	["another model for a starting frame", { model: "grok-video-1.0" }, single],
+	["a conflicting task_id for paired frames", { task_id: "tsk_vid_other" }, pair],
+	["a video object for paired frames", { object: "video" }, pair],
 ])(
 	"an acknowledgement with %s is uncertain: zero reads and zero resubmissions",
-	async (_, edit) => {
+	async (_, edit, request) => {
 		submit = () => acknowledgement(edit);
-		const { jobs, id, click, queue } = await queueOnce();
+		const { jobs, id, click, queue } = await queueOnce(request);
 		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
 		now += 10_000;
 		await jobs.refresh(id);
@@ -419,81 +716,98 @@ test("reads stay under the submitting credential revision: a rotated key reads n
 });
 
 // 4. Throttling.
-test("async-submit throttling records a provider cooldown", async () => {
-	submit = () =>
-		Response.json(
-			{ error: { code: "rate_limit_exceeded" } },
-			{ status: 429, headers: { "retry-after": "30", "x-ratelimit-category": "async_submit" } },
+test.each(lifecycle)(
+	"%s records a provider cooldown when submission is throttled",
+	async (_, request) => {
+		submit = () =>
+			Response.json(
+				{ error: { code: "rate_limit_exceeded" } },
+				{ status: 429, headers: { "retry-after": "30", "x-ratelimit-category": "async_submit" } },
+			);
+		const { jobs } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ throttled: true });
+		const gate = await db.use((c) =>
+			c.get<{ submit_after: number }>(
+				sql`SELECT submit_after FROM provider_gate WHERE provider='toapis'`,
+			),
 		);
-	const { jobs } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ throttled: true });
-	const gate = await db.use((c) =>
-		c.get<{ submit_after: number }>(
-			sql`SELECT submit_after FROM provider_gate WHERE provider='toapis'`,
-		),
-	);
-	expect(gate?.submit_after).toBeGreaterThanOrEqual(now + 30_000);
-	expect(posts).toHaveLength(1);
-	expect(reads).toEqual([]);
-});
+		expect(gate?.submit_after).toBeGreaterThanOrEqual(now + 30_000);
+		expect(posts).toHaveLength(1);
+		expect(reads).toEqual([]);
+	},
+);
 
 // 5. Expiry.
-test("an expired result makes no download request", async () => {
-	const api = await queueOnce();
-	now += 10_000;
+test.each(lifecycle)("%s skips downloads for expired results", async (_, request) => {
+	const api = await queueOnce(request);
 	status = () => finished({ expired: true });
-	await api.jobs.refresh(api.id);
-	await settle(api);
+	await refresh(api, api.id);
 	expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "expired" });
 	expect(transfers).toBe(0);
 	expect(reads).toEqual([taskId]);
 });
 
 // 6. Failed download.
-test("a failed CDN transfer retries on the same task and saves once the clip is reachable", async () => {
-	media = () => new Response(null, { status: 404 });
-	const api = await queueOnce();
-	status = () => finished();
-	now += 10_000;
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	for (const wait of [30_000, 120_000]) {
-		now += wait;
-		api.autoSave.start();
+test.each(lifecycle)(
+	"%s retries a failed download on the same task and saves once reachable",
+	async (_, request) => {
+		media = () => new Response(null, { status: 404 });
+		const api = await queueOnce(request);
+		status = () => finished();
+		await refresh(api, api.id);
+		for (const wait of [30_000, 120_000]) {
+			now += wait;
+			api.autoSave.start();
+			await settle(api);
+		}
+		expect(transfers).toBe(3);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
+		media = clip;
+		expect(await api.autoSave.retry(api.id)).toBe(true);
 		await settle(api);
-	}
-	expect(transfers).toBe(3);
-	expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
-	media = clip;
-	expect(await api.autoSave.retry(api.id)).toBe(true);
-	await settle(api);
-	expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
-	expect(transfers).toBe(4);
-	expect(reads).toEqual([taskId, taskId]);
-	expect(posts).toHaveLength(1);
+		expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
+		expect(transfers).toBe(4);
+		expect(reads).toEqual([taskId, taskId]);
+		expect(posts).toHaveLength(1);
+	},
+);
+
+const editedRows = (change: Record<string, unknown>) => ({
+	...derivedVideoRows,
+	row: (queueKey: Parameters<typeof derivedVideoRows.row>[0]) => {
+		const row = derivedVideoRows.row(queueKey);
+		return row ? ({ ...row, ...change } as typeof row) : row;
+	},
 });
 
 // 7. Replay across restart.
-test("a claimed request replays after restart without its credential or row", async () => {
-	const { id, click, jobs } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
-	await providerStore(db).remove("toapis");
-	const reopened = await restart();
-	const store = providerStore(db);
-	const queue = await createDerivedVideoQueue(
-		db,
-		createVideoAccess(db, store),
-		reopened.jobs.dispatchVideo,
-		{ rows: { row: () => undefined, schemas: () => undefined }, now: () => now },
-	);
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(posts).toEqual([expect.not.objectContaining({ client_business_id: expect.anything() })]);
-	expect(reads).toEqual([]);
-	expect(transfers).toBe(0);
-});
+test.each(lifecycle)(
+	"%s replays only the prior claim after restart and evidence withdrawal",
+	async (_, request) => {
+		const claimed = await queueOnce(request);
+		const { id, click, jobs } = claimed;
+		const unused = await review(claimed, request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
+		// Text loses both the credential and row. The frame row loses only its count evidence.
+		if (request === grokRequest) await providerStore(db).remove("toapis");
+		const reopened = await restart(
+			request === pair
+				? editedRows({ countNote: null })
+				: { row: () => undefined, schemas: () => undefined },
+		);
+		const { queue } = reopened;
+		if (request === pair)
+			expect((await review(reopened, request)).reviewed.blockers.length).toBeGreaterThan(0);
+		expect(await queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toEqual([expect.not.objectContaining({ client_business_id: expect.anything() })]);
+		expect(reads).toEqual([]);
+		expect(transfers).toBe(0);
+	},
+);
 
 test("the composer starts on 1080p 16:9 and 8 s", () => {
-	const row = videoQueueRowFor(key(grok) as never);
+	const row = videoQueueRowFor(key(grok));
 	if (!row) throw new Error(`Missing ${grok}.`);
 	expect(createDerivedVideoDraft(row).options).toEqual(start);
 });
@@ -524,7 +838,6 @@ test("21:9 queues below 1080p", async () => {
 
 test("a two-clip result is held: nothing downloads or saves, and its billing is kept", async () => {
 	const api = await queueOnce();
-	now += 10_000;
 	status = () =>
 		finished({
 			data: [
@@ -532,15 +845,7 @@ test("a two-clip result is held: nothing downloads or saves, and its billing is 
 				{ url: `${resultUrl}&second`, format: "mp4" },
 			],
 		});
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	expect((await api.jobs.list())[0]).toMatchObject({
-		state: "completed",
-		library: "unsupported",
-		billing: { status: "settled", credits: "2.04", usd: "0.0102" },
-	});
-	expect(transfers).toBe(0);
-	expect(await createGallery(db).list()).toHaveLength(0);
+	await expectHeld(api, api.id);
 });
 
 test.each([
@@ -548,34 +853,25 @@ test.each([
 	["a blank format", ""],
 ])("a %s result is held before download, with its billing kept", async (_, format) => {
 	const api = await queueOnce();
-	now += 10_000;
 	status = () => finished({ data: [{ url: resultUrl, format }] });
-	await api.jobs.refresh(api.id);
-	await settle(api);
+	await refresh(api, api.id);
 	expect((await api.jobs.list())[0]).toMatchObject({
 		state: "completed",
 		library: "unsupported",
-		billing: { status: "settled", credits: "2.04", usd: "0.0102" },
+		billing,
 	});
 	expect(transfers).toBe(0);
 });
 
 test("a stale container or count note leaves the row Review-only", async () => {
-	const edited = (change: Record<string, unknown>) => ({
-		...derivedVideoRows,
-		row: (queueKey: Parameters<typeof derivedVideoRows.row>[0]) => {
-			const row = derivedVideoRows.row(queueKey);
-			return row ? ({ ...row, ...change } as typeof row) : row;
-		},
-	});
-	const row = derivedVideoRows.row(key(grok) as never);
+	const row = derivedVideoRows.row(key(grok));
 	if (!row?.containerNote || !row.countNote) throw new Error("Missing Grok's notes.");
 	for (const change of [
 		{ containerNote: { ...row.containerNote, record: "0".repeat(64) } },
 		{ containerNote: null },
 		{ countNote: { ...row.countNote, statusGuide: "f".repeat(64) } },
 	]) {
-		runtime = await open(edited(change));
+		runtime = await open(editedRows(change));
 		const { reviewed, click } = await review(runtime, grokRequest);
 		expect(reviewed.blockers).toContain(
 			"containerNote" in change ? containerNoteBlocker : countNoteBlocker,
@@ -586,3 +882,154 @@ test("a stale container or count note leaves the row Review-only", async () => {
 	}
 	expect(requests).toEqual([]);
 });
+
+async function expectHeld(api: Awaited<ReturnType<typeof open>>, id: string) {
+	await refresh(api, id);
+	expect((await api.jobs.list())[0]).toMatchObject({
+		state: "completed",
+		library: "unsupported",
+		billing,
+	});
+	expect(await storedLinks(id)).toEqual([]);
+	expect(await createGallery(db).list()).toHaveLength(0);
+	expect(resolvedHosts).toEqual([]);
+	expect(transfers).toBe(0);
+	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+}
+
+test.each([
+	["no clips", []],
+	[
+		"multiple items including a conflicting task",
+		[{ url: resultUrl, task_id: "tsk_vid_other" }, { url: `${resultUrl}&second` }],
+	],
+] as const)("paired frames keep billing but no delivery for %s", async (_, data) => {
+	const api = await queueOnce(pair);
+	status = () => finished({ data: [...data] });
+	await expectHeld(api, api.id);
+});
+
+async function expectEncryptedLinks(id: string, urls: { primary: string; alternate?: string }) {
+	const rows = await storedLinks(id);
+	expect(JSON.stringify(rows)).not.toMatch(inputSecrets);
+	expect(rows).toHaveLength(Object.keys(urls).length);
+	expect(JSON.stringify([rows, await imageJobStore(db).get(id)])).not.toMatch(
+		/cdn\.example|grok-result-fixture|private-backup/,
+	);
+	const store = resultLinkStore(db, () => now);
+	for (const role of ["primary", "alternate"] as const) {
+		const url = urls[role];
+		if (!url) continue;
+		const slot = { position: 1, role };
+		expect(rows).toContainEqual(
+			expect.objectContaining({ ...slot, ciphertext: expect.any(String) }),
+		);
+		const disclosed = await db.use((tx) => tx.transaction((t) => store.disclose(t, id, slot)));
+		expect(disclosed?.url).toBe(url);
+	}
+}
+
+const upgraded = first.replace("http:", "https:").split("#")[0];
+for (const [label, echo] of [
+	["HTTP starting frame over HTTPS", upgraded],
+	["HTTPS ending frame", last.split("#")[0]],
+] as const) {
+	test.each(["primary", "fallback"])(
+		`paired frames exclude the ${label} echoed as %s after restart`,
+		async (role) => {
+			const { id } = await queueOnce(pair);
+			const api = await restart();
+			const primary = role === "primary";
+			const item = primary
+				? { url: echo, fallback_url: resultUrl }
+				: { url: resultUrl, fallback_url: echo };
+			status = () => finished({ data: [item] });
+			// A failed, distinct primary would normally trigger a second request.
+			media = () => new Response(null, { status: 404 });
+			if (primary) await expectHeld(api, id);
+			else {
+				await refresh(api, id);
+				expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", billing });
+				expect(resolvedHosts).toEqual([cdnHost]);
+				expect(transfers).toBe(1);
+				expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+				await expectEncryptedLinks(id, { primary: resultUrl });
+			}
+			expect(
+				JSON.stringify([
+					await api.jobs.list(),
+					await imageJobStore(db).get(id),
+					await storedLinks(id),
+				]),
+			).not.toMatch(inputSecrets);
+		},
+	);
+}
+
+test.each(["missing", "reordered"])(
+	"paired frames with %s comparison tags withhold a distinct result after restart",
+	async (change) => {
+		const { id } = await queueOnce(pair);
+		const contract = JSON.parse((await jobRow(id))?.contract ?? "{}");
+		const tags: string[] = contract.imageInput?.tags;
+		expect(tags).toHaveLength(2);
+		expect(tags[0]).not.toBe(tags[1]);
+		if (change === "missing") tags.pop();
+		else tags.reverse();
+		await db.use((tx) =>
+			tx.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id=${id}`),
+		);
+		const api = await restart();
+		status = () => finished();
+		await expectHeld(api, id);
+	},
+);
+
+test("starting-only MOV keeps an encrypted result with pending billing and discards provider echoes", async () => {
+	const api = await queueOnce(single);
+	// Same path as the input, but the result has its own signed query.
+	const output = upgraded.replace("private-start", "grok-result-fixture");
+	status = () =>
+		read(completedIndex, {
+			expires_at: Math.floor(now / 1000) + 1000,
+			billing: { status: "pending" },
+			message: `private-echo ${first}`,
+			image: first,
+			result: { type: "video", data: [{ url: output, format: "mov" }] },
+		});
+	await refresh(api, api.id);
+	const reopened = await restart();
+	const jobs = await reopened.jobs.list();
+	expect(jobs).toMatchObject([
+		{ state: "completed", library: "unsupported", billing: { status: "pending" } },
+	]);
+	expect(JSON.stringify([jobs, await imageJobStore(db).get(api.id)])).not.toMatch(inputSecrets);
+	expect(transfers).toBe(0);
+	await expectEncryptedLinks(api.id, { primary: output });
+});
+
+const edge = retimeClip(h264Aac(), 16, 2);
+const editList = "moov/trak#0/edts/elst";
+test.each([
+	["16 seconds", edge, "saved"],
+	[
+		"one tick over 16 seconds",
+		setField(edge, editList, 8, payload(edge, editList).readUInt32BE(8) + 1),
+		"unsupported",
+	],
+] as const)(
+	"paired frames check %s and keep both encrypted links after restart",
+	async (_, bytes, library) => {
+		const api = await queueOnce(pair);
+		const backup = `https://${cdnHost}/backup.mp4?sig=private-backup`;
+		status = () => finished({ data: [{ url: resultUrl, fallback_url: backup, format: "mp4" }] });
+		media = () => new Response(bytes, { headers: { "content-type": "video/mp4" } });
+		await refresh(api, api.id);
+		const reopened = await restart();
+		expect((await reopened.jobs.list())[0]).toMatchObject({ state: "completed", library, billing });
+		expect(await createGallery(db).list()).toHaveLength(library === "saved" ? 1 : 0);
+		expect(transfers).toBe(1);
+		expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+		await expectEncryptedLinks(api.id, { primary: resultUrl, alternate: backup });
+	},
+);

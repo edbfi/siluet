@@ -156,7 +156,7 @@ test("every expanded key and option has exactly one state", () => {
 	// the Official page added layered SVG generation, its fifth key, and the docs index listed Flux
 	// 3.1's four IDs, one key each. The 2026-12-12 Standard re-pin adds five Phase 3 keys.
 	// Poyo.ai’s ecfa180 adds 15 Midjourney actions. Five ToAPIs IDs add 14 more keys.
-	expect(keys).toHaveLength(749);
+	expect(keys).toHaveLength(750);
 });
 
 test("a route alias adds no key", () => {
@@ -223,9 +223,9 @@ test("the tag-blocking count matches the ledger", () => {
 	// Standard adds one verified Poyo.ai reference operation.
 	// Kling 4.0 adds a verified video reference operation.
 	// Vidu Q3 Pro text verifies the optional metadata controls.
-	// Seedance 2.5 Flash, Seedance 2 Standard and Hailuo 02 verify paired public frames.
+	// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired public frames.
 	// Gemini Omni 1.1 Official verifies one public starting image.
-	expect(shipped).toHaveLength(68);
+	expect(shipped).toHaveLength(69);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -432,6 +432,7 @@ test("the tag-blocking count matches the ledger", () => {
 			6 + // Seedance 2 Standard and Fast hold last-frame export. Standard also holds its higher tiers.
 			1 + // Hailuo 02 paired frames hold 1080P at six seconds.
 			2 + // Gemini Omni 1.1 holds both 4K ratios in image mode.
+			2 + // Grok holds 1080p at 21:9 on both frame keys.
 			4 + // H3 Standard 2K and Max 1080P, each on both frame modes.
 			20 + // G8 holds all five 1080p ratios for each Vidu Q3 frame operation.
 			6 + // Legacy Kling holds four 1080p and two 4k automatic cells.
@@ -484,7 +485,13 @@ test("the tag-blocking count matches the ledger", () => {
 				operation === "text-to-video" ? "G11a" : "G11b",
 			]),
 		),
-		["grok-video-1.5", "text-to-video", "resolution × aspect_ratio", '"1080p" × "21:9"', "G11a"],
+		...["text-to-video", ...frameOperations].map((operation) => [
+			"grok-video-1.5",
+			operation,
+			"resolution × aspect_ratio",
+			'"1080p" × "21:9"',
+			operation === "text-to-video" ? "G11a" : "G11b",
+		]),
 		...['"1080P" × "9:21"', '"1080P" × "21:9"'].map((values) => [
 			"happyhorse-1.1",
 			"text-to-video",
@@ -631,7 +638,7 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
-	expect(frames).toHaveLength(144);
+	expect(frames).toHaveLength(146);
 	expect(
 		frames.filter(
 			(item) =>
@@ -795,6 +802,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 + // Seedance 2 Standard and Fast hold last-frame export. Standard also holds its higher tiers.
 			1 + // Hailuo 02 paired frames hold 1080P at six seconds.
 			2 + // Gemini Omni 1.1 holds both 4K ratios in image mode.
+			2 + // Grok holds 1080p at 21:9 on both frame keys.
 			4 + // H3 Standard 2K and Max 1080P, each on both frame modes.
 			20 + // G8 holds all five 1080p ratios for each Vidu Q3 frame operation.
 			6 + // Legacy Kling holds four 1080p and two 4k automatic cells.
@@ -871,7 +879,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 + // Wan 3.0's two text keys: prompt limit, smart duration, seed bounds, negative prompt.
 			32 - // 31c3c39: HappyWan ×2 (10 each), MAGI-2 (6) and LTX 2.5 Pro's question-8 disputes (9), less Seedance 1.5 Pro's three held cells.
 			20 + // 31c3c39 review: HappyWan's anyOf duration keeps its eight held keys and their twelve frame items pending.
-			1 + // Rule 3: grok-video-1.5's prompt limit,
+			3 + // Grok text and both frame keys have no documented prompt limit.
 			9 + // MiniMax-H3's six 2K cells, and the seed bounds of H3, Highspeed and Lite.
 			6 + // Gemini Omni text and image prompt limits, and Flash’s two omitted durations.
 			5 + // T3: the Seedream sets' three prompt limits and 4.0's two 4K tiers.
@@ -1071,7 +1079,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 - // Seed and watermark on the same three generation keys.
 			10 - // Mini adds both options to two frame and three reference operations.
 			3 - // Hailuo admits three public frame modes.
-			1, // HappyHorse admits a public starting frame.
+			2, // HappyHorse and Grok each admit a public starting frame.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1210,7 +1218,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			10 - // Mini adds both options to two frame and three reference operations.
 			2 - // Three Hailuo frame keys leave pending and one 1080P hold joins.
 			1 + // HappyHorse admits a public starting frame.
-			5, // Gemini Omni replaces two pending keys with interaction IDs and adds two 4K and three unknown items.
+			5 + // Gemini Omni replaces two pending keys with interaction IDs and adds two 4K and three unknown items.
+			3, // Grok replaces a pending key with two held cells and two unknown prompt limits.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1515,7 +1524,6 @@ test("disputed values are their own unknown obligations", () => {
 
 test("the expanded operation keys partition into engine slices, Phase 3 and evidence questions", () => {
 	const keys = result.items.filter((item) => item.option === undefined);
-	expect(keys).toHaveLength(749);
 	// Vendor frame bounds move eleven text keys from the frame question to G7, and Wan 3.0's two
 	// reference keys to G8b. 31c3c39's 21 keys add three to the slices (Nano Banana 3's two G6 and
 	// MAGI-2's G7 text), seven to Phase 3 and eleven to questions. Its review moves HappyWan's eight
@@ -1535,7 +1543,7 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(499);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(500);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(191);
 	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(59);
 	const toapisText = keys.filter(
@@ -1829,7 +1837,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(308);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(307);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -3070,12 +3078,12 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1431,
-		envelope: 258,
-		withoutPath: 763,
-		total: 2452,
+		pending: 1430,
+		envelope: 260,
+		withoutPath: 765,
+		total: 2455,
 	});
-	// Of 749 keys, 346 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 750 keys, 348 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -3189,8 +3197,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// The two Flash and four Seedance 2 frame keys move from A to C and D.
 	// Hailuo removes three A blockers and adds one D for the 02 pair at 1080P.
 	// Gemini Omni image mode replaces two A with two interaction ID holds and one 4K hold.
-	expect(result.tagBlocking).toBe(627);
-	expect(result.blocking).toEqual({ A: 339, B: 0, "B-local": 0, C: 148, D: 140, E: 0 });
+	// Grok replaces one A with a 1080p ultrawide hold on each frame key.
+	expect(result.tagBlocking).toBe(628);
+	expect(result.blocking).toEqual({ A: 338, B: 0, "B-local": 0, C: 148, D: 142, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3280,10 +3289,10 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 258,
-		pending: 1436,
-		withoutPath: 763,
-		total: 2457,
+		envelope: 260,
+		pending: 1435,
+		withoutPath: 765,
+		total: 2460,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4793,7 +4802,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 68, contract-covered 278, pending 308, unsupported 20, unknown 75.",
+		"Keys: verified 69, contract-covered 279, pending 307, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4856,7 +4865,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// HappyHorse adds five verified starting-frame options.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3675 (Poyo.ai 2261, ToAPIs 1414); verified 320, contract-covered 1286, pending 1381, unsupported 0, unknown 688.",
+		"3685 (Poyo.ai 2261, ToAPIs 1424); verified 323, contract-covered 1289, pending 1383, unsupported 0, unknown 690.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5374,6 +5383,25 @@ describe("G11a admission review", () => {
 		}
 	});
 
+	test("Grok verifies the pair, covers the start and keeps image references pending", () => {
+		const model = "grok-video-1.5";
+		expect(keyItem(model, "image-reference-to-video")?.state).toBe("pending");
+		const slots = toapisFrameAdmissions(result.items).filter((slot) => slot.model === model);
+		expect(slots).toHaveLength(3);
+		for (const slot of slots) expect(slot).toMatchObject({ links: "Queue", files: "Held" });
+		for (const operation of frameOperations) {
+			const state = operation === "first-frame-to-video" ? "contract-covered" : "verified";
+			expect(keyItem(model, operation)).toMatchObject({ state, slice: "G11b" });
+			expect(tagKinds(model, operation)).toEqual(["D"]);
+			expect(
+				result.items.find(
+					(item) =>
+						item.model === model && item.operation === operation && item.option === "prompt",
+				),
+			).toMatchObject({ state: "unknown", question: 10 });
+		}
+	});
+
 	test("HappyHorse opens one public starting frame with an optional prompt and the full seed range", () => {
 		const model = "happyhorse-1.1";
 		const operation = "first-frame-to-video";
@@ -5723,6 +5751,7 @@ describe("G11a admission review", () => {
 			"MiniMax-H3-Lite",
 			"MiniMax-H3-Max",
 			"MiniMax-Hailuo-02",
+			"grok-video-1.5",
 		])
 			for (const operation of frameOperations)
 				expect(tagKinds(model, operation, staleResult)).toEqual(["A"]);
@@ -5737,7 +5766,7 @@ describe("G11a admission review", () => {
 			staleResult.listed.some(({ key }) => key.model === "gemini-omni-flash-preview-official"),
 		).toBeFalse();
 		expect(staleResult.blocking.A).toBe(
-			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2,
+			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 2,
 		);
 	});
 

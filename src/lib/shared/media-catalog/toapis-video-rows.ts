@@ -658,6 +658,19 @@ export const happyHorseFrame = {
 	frames: [{ role: "start" }],
 	combinations: [],
 } as const satisfies VideoComposerRow;
+// Grok’s examples use the same video tiers and ratios with one or both frames.
+export const grokFrames = (["first-frame-to-video", "first-and-last-frame-to-video"] as const).map(
+	(operation) =>
+		({
+			...grok,
+			key: { ...grok.key, operation },
+			frames:
+				operation === "first-frame-to-video"
+					? [{ role: "start" }]
+					: [{ role: "start" }, { role: "end" }],
+		}) as const satisfies VideoComposerRow,
+);
+
 export const geminiOmniFrames = [geminiOmni, geminiOmni11].map(
 	(row) =>
 		({
@@ -748,4 +761,5 @@ export const toapisVideoRows = [
 	happyHorseReferences,
 	happyHorseFrame,
 	...geminiOmniFrames,
+	...grokFrames,
 ] as const;

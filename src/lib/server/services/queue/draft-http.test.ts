@@ -118,6 +118,13 @@ for (const action of ["review", "submit"] as const) {
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
+		["first-frame-to-video", { frames: [image] }, undefined, "grok-video-1.5"],
+		[
+			"first-and-last-frame-to-video",
+			{ frames: [image, "https://images.example.com/last.png"] },
+			undefined,
+			"grok-video-1.5",
+		],
 		["text-to-video", {}, undefined, "happyhorse-1.1"],
 		["image-reference-to-video", { references: [image] }, undefined, "happyhorse-1.1"],
 		["first-frame-to-video", { frames: [image] }, undefined, "happyhorse-1.1"],
@@ -142,6 +149,7 @@ for (const action of ["review", "submit"] as const) {
 		["video-reference-to-video", { references: [local("video/mp4")] }, "miniMp4"],
 		["multimodal-reference-to-video", { references: [image, local("audio/wav")] }, "wav"],
 	] as const) {
+		const grok = model === "grok-video-1.5";
 		const endpoint = `/video/${service ? "file-" : ""}${submit ? "queue" : "review"}`;
 		test(`${endpoint} requires lossless ${model} integers for ${operation}`, async () => {
 			const raw = JSON.stringify({
@@ -163,10 +171,10 @@ for (const action of ["review", "submit"] as const) {
 									...(model === "seedance-2-5-flash"
 										? { watermark: false }
 										: { aspect_ratio: "16:9" }),
-									generate_audio: true,
+									...(!grok && { generate_audio: true }),
 								}),
 						duration: 10,
-						seed: 42,
+						...(!grok && { seed: 42 }),
 					},
 				},
 				count: 1,
@@ -178,11 +186,17 @@ for (const action of ["review", "submit"] as const) {
 			});
 			const maxSeed = model === "happyhorse-1.1" ? 2147483647 : 4294967295;
 			for (const [original, literal, status] of [
-				['"duration":10,"seed":42', '"duration":10.0,"seed":42e0', 200],
+				grok
+					? (['"duration":10', '"duration":10.0', 200] as const)
+					: (['"duration":10,"seed":42', '"duration":10.0,"seed":42e0', 200] as const),
 				['"duration":10', '"duration":10.0000000000000001', 400],
-				['"seed":42', '"seed":42.000000000000001', 400],
-				['"seed":42', `"seed":${maxSeed}.0000000001`, 400],
-				['"seed":42', '"seed":1e-400', 400],
+				...(grok
+					? []
+					: ([
+							['"seed":42', '"seed":42.000000000000001', 400],
+							['"seed":42', `"seed":${maxSeed}.0000000001`, 400],
+							['"seed":42', '"seed":1e-400', 400],
+						] as const)),
 				['"count":1', '"count":1.0000000000000001', 400],
 				['"retryLimit":0', '"retryLimit":1e-400', 400],
 			] as const) {
@@ -210,7 +224,10 @@ for (const action of ["review", "submit"] as const) {
 					: await videoAction(event, action);
 				expect(response.status, literal).toBe(status);
 				if (status === 400) expect(seen).toEqual([]);
-				else expect(seen).toMatchObject([{ draft: { options: { duration: 10, seed: 42 } } }]);
+				else
+					expect(seen).toMatchObject([
+						{ draft: { options: { duration: 10, ...(!grok && { seed: 42 }) } } },
+					]);
 			}
 		});
 	}

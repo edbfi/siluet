@@ -1,4 +1,5 @@
 import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
+import { isGrokFrame } from "../../../shared/media-catalog/toapis-grok-frames";
 import { frameInputProof } from "./contracts/frame-input";
 // Queue requests for derived video rows (catalog engine spec, "Claims and
 // replay"). Review resolves the row in the current video projection. A submit is parsed
@@ -379,6 +380,7 @@ export async function createDerivedVideoQueue(
 						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
 						usesH3Evidence(live.key) ||
+						isGrokFrame(live.key) ||
 						isHailuoFrame(live.key) ||
 						isHailuoText(live.key) ||
 						row.fields.some((field) => field.kind === "number") ||
@@ -411,8 +413,8 @@ export async function createDerivedVideoQueue(
 								// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
 								row.fixed?.output_format === "mp4" ? "mp4" : undefined,
 								{
-									...(isGeminiOmniFrame(row.key) && {
-										imageInput: frameInputProof(sign, id, row.key, resolved.frames[0]),
+									...((isGeminiOmniFrame(row.key) || isGrokFrame(row.key)) && {
+										imageInput: frameInputProof(sign, id, row.key, resolved.frames),
 									}),
 									...(isToapisHappyWanReference(row.key)
 										? {

@@ -75,6 +75,7 @@ import {
 	sourceClipHint,
 } from "#lib/shared/video-studio/source-edit.ts";
 import ledger from "../../../../../docs/media-catalog.v1.json";
+import { grokFrameCandidates, grokFrameEvidenceProblem } from "../../providers/toapis/video/grok";
 
 const operationNames: Record<VideoQueueOperation, string> = {
 	"text-to-video": "Text to video",
@@ -191,6 +192,7 @@ export function prepareVideoComposer(
 	const held: ReviewOnlyRow[] = [];
 	// Text stays available when only a media operation has lost its evidence.
 	const operationHolds = [
+		...sourceHolds(grokFrameCandidates, grokFrameEvidenceProblem),
 		...sourceHolds(flashFrameCandidates, flashFrameEvidenceProblem),
 		...sourceHolds(
 			happyWanCandidates.filter((row) => row.references),
@@ -286,6 +288,10 @@ export function prepareVideoComposer(
 				klingFrameCandidates.map(({ key }) => [key.model, klingFrameHints(key.model)]),
 			),
 			followingNote: "ToAPIs automatically follows the input shape.",
+			grok: {
+				link: "Public HTTP or HTTPS image link, up to 2,048 UTF-8 bytes. Siluet never opens it.",
+				note: "Use JPEG, PNG, WebP or ICO up to 25 MiB, at least 8 px per side and 512 pixels total. Your account and mode can limit the duration and available ratios.",
+			},
 			flash: {
 				link: "Public HTTP or HTTPS link to a JPEG, PNG or WebP image up to 30 MB. Links can use up to 2,048 UTF-8 bytes. Siluet never opens them.",
 				note: "Adaptive · ToAPIs chooses the clip’s shape. Use images with an aspect ratio between 2:5 and 5:2, preferably 300–6,000 px per edge.",
