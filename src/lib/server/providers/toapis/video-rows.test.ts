@@ -1064,7 +1064,15 @@ test("Omni sends the guide’s ordered image list with explicit settings and no 
 		});
 	const negative = `<<<video_3>>>${"🪷".repeat(2500 - "<<<video_3>>>".length)}`;
 	expect(text(`${aliases} and bare image_3 in prose`, "").ok).toBe(true);
+	expect(
+		validateDerivedVideoDraft(klingOmniFrames[0], {
+			...draft,
+			operation: "first-frame-to-video",
+			frames: [frames[0]],
+		}),
+	).toMatchObject({ ok: false, errors: { prompt: expect.stringContaining("ending marker") } });
 	for (const prose of [
+		"costs 5$<<<image_1>>> then [[image_2]]",
 		`${prompt} with image_noise > 0`,
 		"Start [with <<<image_1>>>] then cut to <<<image_2>>>",
 		`${prompt} [hold on image_2]`,
@@ -1096,6 +1104,7 @@ test("Omni sends the guide’s ordered image list with explicit settings and no 
 			" <<< image_1 >>>",
 			"<<video_1>>",
 			"<<<image_1>>>>",
+			"<<<<image_1>>>",
 			"{{{image_1}}",
 			"[[image_2]]}",
 			"<<<Image_1>>>",

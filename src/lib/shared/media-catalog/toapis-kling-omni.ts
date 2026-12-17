@@ -28,7 +28,12 @@ export function omniMarkerProblem(prompt: string, paired: boolean) {
 				)
 			)
 				return malformed;
-			if ((index && /^[>}]/.test(part)) || (index < parts.length - 1 && /[<{$]$/.test(part)))
+			const next = parts[index + 1];
+			if (
+				(index && /^[>}]/.test(part)) ||
+				(next?.startsWith("<") && part.endsWith("<")) ||
+				(next?.startsWith("{") && /[{$]$/.test(part))
+			)
 				return malformed;
 			// Only unmatched square brackets touching a marker are errors.
 			for (let i = 0; i < part.length; i++) {
