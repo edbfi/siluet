@@ -2,7 +2,10 @@ import { cooldownMessage, fileUnavailableMessage } from "#lib/shared/image-studi
 import { labelList } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { frameRatio, frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
-import { frameLimitMessage } from "#lib/shared/video-studio/poyo-frames.ts";
+import {
+	frameLimitMessage,
+	type frameUploadGuidance,
+} from "#lib/shared/video-studio/poyo-frames.ts";
 
 type VideoFiles = {
 	derivedRow: VideoComposerRow | null;
@@ -14,6 +17,7 @@ type VideoFiles = {
 };
 
 type Guidance = {
+	frameHints: { poyoUploads: Record<string, ReturnType<typeof frameUploadGuidance>> };
 	firstFrameGuidance: ReadonlyMap<
 		string,
 		{ kling4?: true; shapeLimits: ReadonlyMap<string, readonly [number, number]> }
@@ -135,7 +139,7 @@ function fileProblem(
 			return `Reference image ${answer.position} exceeds Siluet's 10,000,000-byte prepared-file limit. Choose a smaller JPEG or PNG.`;
 		return derivedRow.key.provider === "toapis"
 			? "The Starting frame exceeds ToAPIs’ 30 MB upload limit. Choose a smaller file."
-			: frameLimitMessage(answer, derivedRow.key.model);
+			: frameLimitMessage(answer, data.frameHints.poyoUploads[derivedRow.key.model]);
 	}
 	if (status === 400 && typeof answer.reason === "string")
 		return "This model does not take local frames yet. Use public links instead.";

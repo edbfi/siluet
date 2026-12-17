@@ -104,11 +104,7 @@ import {
 import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references.ts";
 import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
 import { klingLink, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
-import {
-	frameLimitNote,
-	poyoFrameLabels,
-	poyoFrameNote,
-} from "#lib/shared/video-studio/poyo-frames.ts";
+import { poyoFrameLabels, poyoFrameNote } from "#lib/shared/video-studio/poyo-frames.ts";
 import { referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
 import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
 import { seedanceSeed, videoDefaults } from "#lib/shared/video-studio/seedance.ts";
@@ -248,7 +244,7 @@ const localFrameLimit = $derived(
 		: derivedRow?.key.provider === "toapis"
 			? data.frameHints.miniLimit
 			: derivedRow
-				? frameLimitNote(derivedRow.key.model)
+				? (data.frameHints.poyoUploads[derivedRow.key.model]?.note ?? "")
 				: "",
 );
 // The starting frame the ratio follows (G15): empty, a link, or a local file with its copy's shape.

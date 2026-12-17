@@ -23,6 +23,7 @@ test("Kling 4.0 paired frames distinguish Siluet’s starting-frame limit from m
 			localWav: false,
 		},
 		{
+			frameHints: { poyoUploads: {} },
 			firstFrameGuidance: new Map([
 				[model, { kling4: true, shapeLimits: new Map([["720p", [5, 2] as const]]) }],
 			]),
