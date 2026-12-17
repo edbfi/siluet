@@ -45,7 +45,12 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (priceColumn !== "ToAPIs Price") throw changed("a request total column");
 		checkOrdinarySelector(root, section, table, changed);
 	}
-	const data = readQuoteData(html, root, title, ordinaryTask !== undefined);
+	const data = readQuoteData(
+		html,
+		root,
+		title,
+		ordinaryTask !== undefined || spec.durationTier !== undefined,
+	);
 	const record = Object.hasOwn(data, model) ? data[model] : undefined;
 	if (!isRecord(record) || record.model !== model) {
 		throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);

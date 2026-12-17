@@ -14,6 +14,7 @@ import {
 	bananaRates,
 	conversionPage,
 	conversionUrl,
+	type GuidePage,
 	grokImage20,
 	guidePage,
 	guideUrl,
@@ -71,6 +72,31 @@ function html(body: string, headers: HeadersInit = {}): Response {
 }
 
 const bestEffortUrls = bestEffortGuides.map(({ slug }) => guideUrl(slug));
+// Reuse the grid layouts with distinct synthetic prices for each edition and tier.
+const fiveSecondGuides: GuidePage[] = [
+	{ model: "seedance-2", title: "Seedance 2.0", tiers: seedance25.tiers },
+	{
+		model: "seedance-2-fast",
+		title: "Seedance 2 Fast",
+		tiers: seedance2Mini.tiers,
+		others: {
+			"seedance-2-fast-ext": {
+				model: "seedance-2-fast-ext",
+				rows: [{ params: { duration: "10s" } }],
+			},
+		},
+	},
+].map(({ model, tiers, ...rest }) => ({
+	...rest,
+	model,
+	slug: model,
+	unit: "1M total tokens",
+	tiers: tiers.map((row, index) => {
+		const unitPrice = (model === "seedance-2" ? 6 : 4) + index / 10;
+		return { ...row, unitPrice, shown: `$${unitPrice}`, params: { ...row.params, duration: "5s" } };
+	}),
+}));
+const authoredGuides = [bananaGuide, seedance2Mini, ...fiveSecondGuides];
 const pages = new Map([
 	[conversionUrl, conversionPage],
 	[imageUrl, images],
@@ -79,13 +105,7 @@ const pages = new Map([
 		(spec) =>
 			[
 				guideUrl(spec.slug),
-				guidePage(
-					spec.model === bananaModel
-						? bananaGuide
-						: spec.model === seedance2Mini.model
-							? seedance2Mini
-							: plainGuide(spec),
-				),
+				guidePage(authoredGuides.find(({ model }) => model === spec.model) ?? plainGuide(spec)),
 			] as const,
 	),
 ]);
@@ -380,7 +400,7 @@ test.each([1, null])(
 			cacheAgeSeconds: age,
 			receiptDelaySeconds: 2 * later,
 		});
-		expect(feed.models["viduq3-fast"]).toMatchObject({ receiptDelaySeconds: 0 });
+		expect(feed.models["seedance-2-fast"]).toMatchObject({ receiptDelaySeconds: 0 });
 	},
 );
 
@@ -429,6 +449,69 @@ test("reads each best-effort model guide at its own slug", async () => {
 	expect(feed.rates.filter(({ model }) => model === "grok-image-2.0")).toEqual([
 		{ model: "grok-image-2.0", tier: { quality: "low", resolution: "1K" }, usd: "0.02" },
 	]);
+});
+
+test("a conflicting duplicate duration cannot supply a five-second Seedance price", () => {
+	const page = fiveSecondGuides[0];
+	const spec = bestEffortGuides.find(({ model }) => model === page.model);
+	if (!spec) throw new Error("Missing Seedance pricing spec.");
+	const ambiguous = guidePage(page).replace(
+		String.raw`\"duration\":\"5s\"`,
+		String.raw`\"duration\":\"6s\",\"duration\":\"5s\"`,
+	);
+	expect(() => readGuide(ambiguous, spec)).toThrow("duplicate JSON properties");
+});
+
+test("Seedance row keys must name the same five-second tier in any order", () => {
+	const page = fiveSecondGuides[0];
+	const spec = bestEffortGuides.find(({ model }) => model === page.model);
+	if (!spec) throw new Error("Missing Seedance pricing spec.");
+	const source = guidePage(page);
+	const key = "duration=5s|has_video_input=false|resolution=720p";
+	const read = (replacement: string) => readGuide(source.replace(key, replacement), spec);
+	expect(read("resolution=720p|duration=5s|has_video_input=false")).toEqual(
+		readGuide(source, spec),
+	);
+	for (const bad of [
+		`${key}|duration=5s`,
+		"duration=5s|duration=5s|resolution=720p",
+		key.replace("5s", "6s"),
+		key.replace("false", "true"),
+		key.replace("720p", "480p"),
+	]) {
+		expect(() => read(bad)).toThrow("row key");
+	}
+});
+
+test("a missing or changed five-second quote drops only that Seedance edition", async () => {
+	const guides = bestEffortGuides.filter((spec) =>
+		fiveSecondGuides.some(({ model }) => spec.model === model),
+	);
+	for (const [broken, other] of [fiveSecondGuides, fiveSecondGuides.toReversed()]) {
+		for (const duration of [undefined, "6s"]) {
+			const page = structuredClone(broken);
+			const params = page.tiers[1].params;
+			if (!params) throw new Error("Missing quote parameters.");
+			if (duration) params.duration = duration;
+			else delete params.duration;
+			const feed = await collectFeed(
+				async (url) => (url === guideUrl(page.slug) ? html(guidePage(page)) : fixturePage(url)),
+				observed,
+				guides,
+			);
+			expect(feed.gaps).toEqual({ [broken.model]: "changed" });
+			for (const { params, unitPrice } of other.tiers) {
+				const tier = {
+					has_video_input: String(params?.has_video_input),
+					resolution: String(params?.resolution),
+				};
+				expect(findToapisRate(feed, other.model, { ...tier, duration: "5s" })?.usd).toBe(
+					String(unitPrice),
+				);
+				expect(findToapisRate(feed, other.model, tier)).toBeUndefined();
+			}
+		}
+	}
 });
 
 test("collects no Kontext, gpt-4o-image, official token-billed image or open-question guide", () => {
@@ -574,6 +657,10 @@ test("a feed near the publish limit fits with every failed page's gap, newline i
 test.each([
 	["a rate limit", new Response("slow down", { status: 429 })],
 	["a challenge", html("", { "cf-mitigated": "challenge" })],
+	[
+		"an HTTP 403 challenge",
+		new Response(null, { status: 403, headers: { "cf-mitigated": "challenge" } }),
+	],
 ])("stops reading guides after %s and records the rest as gaps", async (_reason, response) => {
 	const requested: string[] = [];
 	const feed = await collectToapisPricing((url) => {

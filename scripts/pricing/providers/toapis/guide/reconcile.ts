@@ -114,7 +114,7 @@ export function reconcileRows(
 				throw changed("no visible price or Common Cost Example for a rate");
 			}
 		}
-		return { tier, usd };
+		return { tier: spec.durationTier ? { ...tier, duration: spec.durationTier } : tier, usd };
 	});
 
 	// Rows priced for one reference say so on every row, or once under the table.

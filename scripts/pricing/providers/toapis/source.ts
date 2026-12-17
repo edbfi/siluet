@@ -44,14 +44,14 @@ async function readPublicPage(
 	});
 	const receivedMs = clock().getTime();
 	const { body, headers, status } = response;
+	if (headers.get("cf-mitigated") === "challenge") {
+		await body?.cancel().catch(() => {});
+		throw new Throttled("The ToAPIs public page returned a challenge.");
+	}
 	if (status !== 200) {
 		await body?.cancel().catch(() => {});
 		const message = `ToAPIs public page unavailable (HTTP ${status}).`;
 		throw status === 429 ? new Throttled(message) : new Error(message);
-	}
-	if (headers.get("cf-mitigated") === "challenge") {
-		await body?.cancel().catch(() => {});
-		throw new Throttled("The ToAPIs public page returned a challenge.");
 	}
 	if (!body || headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== mediaType) {
 		await body?.cancel().catch(() => {});

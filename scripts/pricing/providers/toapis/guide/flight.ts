@@ -70,7 +70,7 @@ function* flightModelRows(payload: string): Iterable<string> {
 	}
 }
 
-function readStandardQuoteJson(payload: string, title: string): string {
+function readUniqueQuoteJson(payload: string, title: string): string {
 	const rateMaps: { row: string; json: string }[] = [];
 	try {
 		for (const row of flightModelRows(payload)) {
@@ -117,7 +117,7 @@ export function readQuoteData(
 		.join("");
 	let json: string;
 	if (requireUniqueProperties) {
-		json = readStandardQuoteJson(payload, title);
+		json = readUniqueQuoteJson(payload, title);
 	} else {
 		const key = `"${quoteMarker}":`;
 		const start = payload.indexOf(key);

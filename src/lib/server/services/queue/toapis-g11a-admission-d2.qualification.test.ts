@@ -16,6 +16,7 @@ import {
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { d4Disclosure } from "../../../shared/media-catalog/filtering";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { resultLinkStore } from "../../db/job-result-links";
@@ -123,10 +124,14 @@ function framePrice(without?: string) {
 			rates: [
 				...toapisSnapshot.rates,
 				...entries.flatMap(([model, rates]) =>
-					Object.entries(rates).flatMap(([resolution, usd]) => [
-						{ model, tier: { resolution, has_video_input: "false" }, usd },
-						{ model, tier: { resolution, has_video_input: "true" }, usd: "2.25" },
-					]),
+					Object.entries(rates).flatMap(([resolution, usd]) => {
+						const tier: Record<string, string> = { resolution };
+						if (model !== flash) tier.duration = "5s";
+						return [
+							{ model, tier: { ...tier, has_video_input: "false" }, usd },
+							{ model, tier: { ...tier, has_video_input: "true" }, usd: "2.25" },
+						];
+					}),
 				),
 			],
 		}),
@@ -443,13 +448,38 @@ for (const request of [
 		["720p", rates["720p"], {}],
 		["480p", rates["480p"], { duration: limit, generate_audio: false, watermark: true, seed: 0 }],
 	] as const)(
-		`${id} ${operation} %s binds the exact rate, links and approval to one POST`,
+		`${id} ${operation} %s binds the exact quote, links and approval to one POST`,
 		async (resolution, usd, settings) => {
 			const options = { ...request.draft.options, resolution, ...settings };
 			const draft = { ...request.draft, options };
 			runtime = await open(derivedVideoRows, pricedFrames);
 			const { reviewed, click } = await review(runtime, { ...request, draft });
-			expect(reviewed).toMatchObject({
+			// Keep the maximum-length 480p POST. Compare each tier's five-second quote
+			// with one endpoint of the range, changing only the duration.
+			let priced = reviewed;
+			if (!isFlash) {
+				const changed = { ...options, duration: options.duration === 5 ? 4 : 5 };
+				const { reviewed: other } = await review(runtime, {
+					...request,
+					draft: { ...draft, options: changed },
+				});
+				const unpriced = options.duration === 5 ? other : reviewed;
+				if (options.duration !== 5) priced = other;
+				expect(unpriced).toMatchObject({
+					requiresConsent: true,
+					acceptUnknown: false,
+					blockers: [],
+					quote: { status: "unknown", reason: "rate-unavailable" },
+				});
+				expect(unpriced.quote).not.toHaveProperty("advertisedUnitRate");
+				expect(
+					await runtime.queue.submit("owner", {
+						...click,
+						draft: { ...click.draft, options: changed },
+					}),
+				).toEqual({ error: "invalid" });
+			}
+			expect(priced).toMatchObject({
 				requiresConsent: true,
 				acceptUnknown: false,
 				requiresAcknowledgement: false,
@@ -583,6 +613,28 @@ for (const request of [
 		expect(transfers).toBe(0);
 	});
 }
+
+test("Seedance 2 needs fresh approval when the five-second rate expires before Queue", async () => {
+	now = Date.parse(toapisSnapshot.observedAt) + pricingMaxAgeMs - 1;
+	await db.use((c) =>
+		c.run(sql`UPDATE provider_inventory SET checked_at=${now} WHERE scope='video'`),
+	);
+	runtime = await open(derivedVideoRows, pricedFrames);
+	const { reviewed, click } = await review(runtime, pairedStandard);
+	expect(reviewed.quote).toHaveProperty("advertisedUnitRate");
+	now++;
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({
+		error: "stale",
+		review: {
+			requiresConsent: true,
+			acceptUnknown: false,
+			blockers: [],
+			quote: { status: "unknown", reason: "expired-feed" },
+		},
+	});
+	expect(requests).toEqual([]);
+	expect(await runtime.jobs.list()).toEqual([]);
+});
 
 test("Seedance 2 refuses insecure and repeated frame links before any transfer", async () => {
 	runtime = await open();

@@ -128,9 +128,12 @@ export function readQuote(row: unknown, spec: GuideSpec, changed: (what: string)
 
 	// The billed parameters: the spec's tier, its fixed values, and a reference count.
 	const tier: Record<string, string> = {};
+	if (spec.durationTier !== undefined && params.duration !== spec.durationTier)
+		throw changed("missing or unexpected duration");
 	const expected = new Set([...spec.tier, ...Object.keys(spec.fixed ?? {})]);
 	const count = Object.hasOwn(params, "input_image_count");
 	for (const [key, value] of Object.entries(params)) {
+		if (key === "duration" && spec.durationTier !== undefined) continue;
 		const text =
 			typeof value === "string" || typeof value === "boolean" ? String(value) : undefined;
 		if (key === "input_image_count") {
@@ -142,6 +145,17 @@ export function readQuote(row: unknown, spec: GuideSpec, changed: (what: string)
 		} else tier[key] = text;
 	}
 	if (spec.tier.some((key) => !Object.hasOwn(tier, key))) throw changed("unexpected parameters");
+
+	if (spec.durationTier !== undefined) {
+		const parts = typeof row.key === "string" ? row.key.split("|") : [];
+		if (
+			count ||
+			parts.length !== spec.tier.length + 1 ||
+			!parts.includes(`duration=${spec.durationTier}`) ||
+			spec.tier.some((key) => !parts.includes(`${key}=${tier[key]}`))
+		)
+			throw changed("the row key and five-second tier disagree");
+	}
 
 	return { quote, usd, tier, count };
 }
