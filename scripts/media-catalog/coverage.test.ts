@@ -4,6 +4,7 @@ import ledger from "../../docs/media-catalog.v1.json";
 import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { klingOperationEvidence } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import { localGifClass } from "../../src/lib/shared/image-studio/bria-gif";
 import { localWebpClass } from "../../src/lib/shared/image-studio/local-webp";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
@@ -14,7 +15,10 @@ import {
 } from "../../src/lib/shared/media-catalog/eligibility";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import { miniLocalFrameKey } from "../../src/lib/shared/media-catalog/toapis-video-rows";
+import {
+	miniImageAudioKey,
+	miniLocalFrameKey,
+} from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import {
 	assignment,
 	type CoverageItem,
@@ -45,7 +49,7 @@ import { pickerRows } from "./picker";
 import { queueRow } from "./queue-build";
 import { toapisRows } from "./toapis-derive";
 import { toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
-import { verifiedOptions as optionsOf } from "./verified";
+import { offeredToapisVideo, verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
 /** Orders tuples by their JSON, independent of the ledger's key order. */
@@ -946,7 +950,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // Mini offers the full one-to-three-video range.
 			3 - // Seed, watermark and fixed duration leave pending.
 			2 + // The Kling pair is verified, leaving its wider series inputs and cells pending.
-			4 - // G11c lists the image-and-audio key's pending options in place of its key.
+			3 - // G11c lists the image-and-audio key's pending options in place of its key.
 			1 - // Seedream 5.0 Pro's sequential-image-set is provider-unsupported (T1).
 			2 - // Images offers Ideogram 4.6's count on its text and edit keys.
 			6 - // S2: Images offers Flux 3 Klein's, Grok Imagine 2.0's and Ideogram 4.5's counts.
@@ -1074,7 +1078,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // G14a qualifies one H3 Max text envelope item.
 			2 - // The Kling pair is verified, leaving its wider series inputs and cells pending.
 			2 + // G14b qualifies two Seedance 2 text envelope items.
-			8 - // G11c verifies the image-and-audio key and lists its nine uncovered options.
+			7 - // G11c verifies the image-and-audio key and lists its eight uncovered options.
 			1 - // Seedream 5.0 Pro's sequential-image-set leaves pending as unsupported (T1).
 			2 - // Images offers Ideogram 4.6's count on its text and edit keys.
 			6 - // S2: Images offers Flux 3 Klein's, Grok Imagine 2.0's and Ideogram 4.5's counts.
@@ -2946,7 +2950,7 @@ test("the release count increases when either G6b registration is removed", () =
 	// slice verifies seed, watermark and fixed duration (pending −3, without a path +1).
 	// G14a and G14b remove one H3 Max and two Seedance 2 envelope items. Kling removes two pending items.
 	// G11c verifies Mini's image-and-audio key and lists its options: the key leaves pending, and
-	// its counts, combinations and omitted fields arrive (pending +5, envelope +1,
+	// its video combinations and omitted fields arrive (pending +3, envelope +1,
 	// without a path +3 for its prompt limit, adaptive ratio and Auto durations).
 	// Images covers Ideogram 4.6's count on its text and edit keys (pending −2), and S2's six
 	// Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5 keys (pending −6), S4's six GPT-4o Image
@@ -3021,10 +3025,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1446,
+		pending: 1445,
 		envelope: 245,
 		withoutPath: 746,
-		total: 2437,
+		total: 2436,
 	});
 	// Of 749 keys, 334 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3229,9 +3233,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 245,
-		pending: 1451,
+		pending: 1450,
 		withoutPath: 746,
-		total: 2442,
+		total: 2441,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4640,6 +4644,20 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 	expect(tag.map(({ kind }) => kind).sort()).toEqual(["C", "D"]);
 });
 
+test("Mini reports a shared link limit without understating either role's range", () => {
+	const row = toapisVideoQueueRowFor(miniImageAudioKey);
+	if (!row?.references) throw new Error("Missing Mini image and audio references");
+	expect(row.references.max).toBe(12);
+	const offered = offeredToapisVideo({ ...row, references: { ...row.references, max: 10 } });
+	expect(offered).toMatchObject({
+		image_with_roles: { minimum: 1, maximum: 9 },
+		audio_with_roles: { minimum: 1, maximum: 3 },
+	});
+	expect(offerGap({ minimum: 1, maximum: 3 }, offered.audio_with_roles)).toBe(
+		"composer allows up to 10 image and audio links combined",
+	);
+});
+
 test("G11c promotes Mini's image-and-audio key and keeps its tails, C and D visible", () => {
 	const isKey = (item: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		item.provider === "toapis" &&
@@ -4659,7 +4677,7 @@ test("G11c promotes Mini's image-and-audio key and keeps its tails, C and D visi
 		"duration 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15": "verified: offered in full",
 		"generate_audio false, true": "verified: offered in full",
 		"image_with_roles 1–9": "verified: offered in full",
-		"audio_with_roles 1–3": "pending: composer offers 1–1 of 1–3",
+		"audio_with_roles 1–3": "verified: offered in full",
 		"video_with_roles 1–3": "pending: not offered by the composer",
 		"seed -1–4294967295": "pending: not offered by the composer",
 		"watermark false, true": "pending: not offered by the composer",
@@ -4713,7 +4731,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	expect(report).toContain(
 		"Keys: verified 63, contract-covered 271, pending 320, unsupported 20, unknown 75.",
 	);
-	// G11c's image-and-audio key adds 15 option items: five verified, seven pending, three unknown.
+	// G11c's image-and-audio key adds 15 option items: seven verified, five pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
 	// S6's Kling O Images three, then S7's Wan 2.7 Images four. Seedance 1.0 Pro's text holds its
 	// 1080p cell and Runway's its four unsized ratios (+5). Seedream 5.0 Pro's text and edit
@@ -4769,7 +4787,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3572 (Poyo.ai 2261, ToAPIs 1311); verified 287, contract-covered 1243, pending 1371, unsupported 0, unknown 671.",
+		"3572 (Poyo.ai 2261, ToAPIs 1311); verified 288, contract-covered 1243, pending 1370, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

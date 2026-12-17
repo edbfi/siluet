@@ -141,7 +141,7 @@ export type QueueReferences = {
 	/** How the prompt names each reference, as a bound quote gives it (G8b). */
 	readonly hint?: ReferenceHint;
 	/**
-	 * Ordered groups of references (G11c). The images precede the single audio slot.
+	 * Ordered groups of references (G11c). The image slots precede the audio slots.
 	 */
 	readonly media?: readonly ("image" | "audio")[];
 };

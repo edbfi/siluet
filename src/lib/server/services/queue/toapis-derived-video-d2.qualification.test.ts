@@ -1918,6 +1918,54 @@ test("Mini signs the order of nine images and the audio separately, even with re
 	});
 });
 
+test("Mini signs three ordered sounds for one image and replays the approved request after restart", async () => {
+	const [image, audio] = imageAudioUrls;
+	const sounds = [audio, "http://audio.example.net/other.mp3?sig=private", audio];
+	const original = imageAudioRequest();
+	const { referenceAudio: _audio, ...draft } = original.draft;
+	const request = { ...original, draft: { ...draft, referenceAudioUrls: sounds } };
+	runtime = await open();
+	const { review, click } = await reviewOnce(runtime, request);
+	expect(review.references).toEqual([
+		"Reference image · images.example.com",
+		...sounds.map((_, i) => `Audio reference ${i + 1} · audio.example.net`),
+	]);
+	expect(review.preview).toMatchObject({
+		audio_with_roles: sounds.map((_, i) => ({ url: `[Audio reference ${i + 1} URL hidden]` })),
+	});
+	expect(review.wording.framing).toContain("1 reference image · 3 audio references");
+	expect(review.wording.terms).toContain("all complete reference links");
+	expect(review.quote).toMatchObject({ status: "unknown", advertisedUnitRate: { usd: "1.88806" } });
+	const raw = { ...request, token: review.token, acceptUnknown: true, acceptTerms: true };
+	const { acceptUnknown: _unknown, ...withoutPrice } = raw;
+	const { acceptTerms: _terms, ...withoutLinks } = raw;
+	expect(parseDerivedVideoRequest(withoutPrice, "submit")).toBeNull();
+	const refused = parseDerivedVideoRequest(withoutLinks, "submit");
+	if (!refused) throw new Error("Missing structurally valid refusal.");
+	expect(await runtime.queue.submit("owner", refused)).toEqual({ error: "invalid" });
+	const changed = { ...click.draft, referenceAudioUrls: [sounds[1], audio, audio] };
+	expect(await runtime.queue.submit("owner", { ...click, draft: changed })).toEqual({
+		error: "invalid",
+	});
+	expect(await runtime.jobs.list()).toHaveLength(0);
+	expect(posts).toHaveLength(0);
+	const claim = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw new Error("Missing Mini claim.");
+	expect(JSON.parse(posts[0])).toMatchObject({
+		image_with_roles: [{ url: image, role: "reference_image" }],
+		audio_with_roles: sounds.map((url) => ({ url, role: "reference_audio" })),
+	});
+	const reopened = await restart();
+	expect(await reopened.queue.submit("owner", click)).toEqual(claim);
+	expect(posts).toHaveLength(1);
+	expect((await reopened.jobs.list())[0]?.references).toEqual([
+		"Reference image",
+		"Audio reference 1",
+		"Audio reference 2",
+		"Audio reference 3",
+	]);
+});
+
 test("Mini image-and-audio accepts HTTP or HTTPS audio, HTTPS images and both 2,048-byte links", async () => {
 	const at = (bytes: number, prefix: string) => prefix + "a".repeat(bytes - prefix.length);
 	const cases = [
@@ -1958,6 +2006,17 @@ test("Mini image-and-audio refuses invalid, forged and omitted inputs without pr
 	const over = (prefix: string) => prefix + "a".repeat(2049 - prefix.length);
 	const { referenceAudio: _audio, ...noAudio } = original.draft;
 	const invalid = [
+		{ draft: { ...original.draft, referenceAudioUrls: [audio, audio] } },
+		{ draft: { ...noAudio, audioCount: 2, references: [image, audio, audio] } },
+		...[
+			[],
+			[audio],
+			[audio, audio, audio, audio],
+			[audio, ""],
+			[audio, image],
+			[audio, over("https://audio.example.net/")],
+			[audio, { kind: "file" }],
+		].map((referenceAudioUrls) => ({ draft: { ...noAudio, referenceAudioUrls } })),
 		{ draft: { ...noAudio, references: [image, `${image}2`] } },
 		{ draft: { ...noAudio, references: [image, audio] } },
 		withLinks([]),

@@ -10,7 +10,12 @@ import { adherence, klingFrameComposers } from "./toapis/video/legacy-kling-fram
 import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
 import { toapisImageLinks } from "./toapis-image-links";
-import { miniSeedLimits, miniTextKey, miniVideoReferenceLimits } from "./toapis-mini";
+import {
+	miniImageAudioMax,
+	miniSeedLimits,
+	miniTextKey,
+	miniVideoReferenceLimits,
+} from "./toapis-mini";
 import { viduAudioTypes, viduModels, viduMovement } from "./vidu-frames";
 
 const miniFields = [
@@ -60,8 +65,12 @@ const miniReferences = [
 	{
 		...mini,
 		key: miniImageAudioKey,
-		// One to nine ordered image links followed by one audio reference.
-		references: { min: 2, max: toapisImageLinks.max + 1, media: ["image", "audio"] },
+		// Public links have independent image and audio limits. W1 retains one local WAV.
+		references: {
+			min: 2,
+			max: miniImageAudioMax,
+			media: ["image", "audio"],
+		},
 	},
 ] as const satisfies readonly VideoComposerRow[];
 

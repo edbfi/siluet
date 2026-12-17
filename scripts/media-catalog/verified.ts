@@ -22,6 +22,7 @@ import {
 	type QueueKey,
 	type QueueRow,
 	sameQueueKey,
+	type VideoQueueRow,
 } from "../../src/lib/shared/media-catalog/queue-row";
 import {
 	type flashEditOperation,
@@ -34,6 +35,7 @@ import {
 	seedream55Page,
 	standardPromptSupported,
 } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
+import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mini";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import { labelVerdict } from "../../src/lib/shared/video-studio/frame-geometry";
 import { promptEnvelope } from "../../src/lib/shared/video-studio/prompt-limit";
@@ -43,7 +45,6 @@ import {
 	seedanceSeedLimits,
 	videoRatios,
 } from "../../src/lib/shared/video-studio/seedance";
-import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
 import { queueRow } from "./queue-build";
@@ -52,7 +53,12 @@ import { toapisQueueRows } from "./toapis-derive";
 export type Offered =
 	/** Listed values, and `custom` where a documented custom range is offered beside them. */
 	| { readonly values: readonly unknown[]; readonly custom?: true }
-	| { readonly minimum: number; readonly maximum: number; readonly decimal?: true }
+	| {
+			readonly minimum: number;
+			readonly maximum: number;
+			readonly decimal?: true;
+			readonly combinationGap?: string;
+	  }
 	| { readonly maxCodePoints: number }
 	| { readonly rgb: true }
 	| { readonly maxBytes: number };
@@ -264,12 +270,26 @@ export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	};
 }
 
-/**
- * Counts are for the role array on the selected operation. Mini reserves its final slot
- * for one audio reference and every earlier slot for images (G11c).
- */
-export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVideoQueueRowFor>>) {
-	const media = row.references?.media;
+/** Each group needs one slot. Count missing combinations once, on the audio option. */
+function referenceOffers({ references }: VideoQueueRow): Record<string, Offered> {
+	if (!references) return {};
+	const { media, min, max, wire } = references;
+	if (!media) return { [wire]: { minimum: min, maximum: max } };
+	const image = Math.min(seedanceMediaWires.image.documentedMax, max - 1);
+	const audio = Math.min(seedanceMediaWires.audio.documentedMax, max - 1);
+	return {
+		[seedanceMediaWires.image.wire]: { minimum: 1, maximum: image },
+		[seedanceMediaWires.audio.wire]: {
+			minimum: 1,
+			maximum: audio,
+			...(image + audio > max && {
+				combinationGap: `composer allows up to ${max} image and audio links combined`,
+			}),
+		},
+	};
+}
+
+export function offeredToapisVideo(row: VideoQueueRow): Record<string, Offered> {
 	// Each fixed value is the one offered: Mini's last-frame switch, 2.5 flash's MP4 and the Ext
 	// rows' 720p. The D4 flag adds no option.
 	const fixed = Object.entries(row.fixed ?? {}).filter(([wire]) => wire !== "disable_nsfw");
@@ -277,16 +297,7 @@ export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVide
 		...queueRowOffered(row),
 		...(isToapisHappyWanReference(row.key) && { audio_with_roles: { minimum: 0, maximum: 1 } }),
 		...Object.fromEntries(fixed.map(([wire, value]) => [wire, { values: [value] }])),
-		...(row.references &&
-			!media && {
-				[row.references.wire]: { minimum: row.references.min, maximum: row.references.max },
-			}),
-		...Object.fromEntries(
-			(media ?? []).map((medium) => [
-				seedanceMediaWires[medium].wire,
-				{ minimum: 1, maximum: medium === "image" && row.references ? row.references.max - 1 : 1 },
-			]),
-		),
+		...referenceOffers(row),
 	};
 }
 

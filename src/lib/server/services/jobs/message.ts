@@ -167,8 +167,8 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 		return "ToAPIs refused the uploaded video references before creating a task. Check the video limits shown in Review.";
 	if (local === "audio" && job.file_phase === "edit-recorded")
 		return `The WAV uploaded successfully. ToAPIs refused ${referenceCount === 1 ? "the" : "a"} reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.`;
-	if (kind === "mini-image-audio" && (referenceCount ?? 0) > 1)
-		return "ToAPIs refused a reference image or the audio reference before creating a task. Check that each URL is publicly reachable without credentials, that each image is a JPEG, PNG or WebP within 30 MB, and that the audio is a WAV or MP3 that is 2–15 seconds long and within 15 MB.";
+	if (kind === "mini-image-audio" && (media.labels.references?.length ?? 0) > 2)
+		return "ToAPIs refused a reference image or audio clip before creating a task. Check that each URL is publicly reachable without credentials, that each image is a JPEG, PNG or WebP within 30 MB, and that each audio clip is a WAV or MP3 file lasting 2–15 seconds and within 15 MB.";
 	if (local === "source" && job.file_phase === "edit-recorded")
 		return "ToAPIs refused the uploaded clip before creating a task. Check the video limits shown in Review.";
 	if (kind === "source" && job.model === seedanceEditOperation.key.model && !job.file_phase)

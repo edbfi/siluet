@@ -5,6 +5,7 @@ import { canonicalJson } from "../../../../shared/media-catalog/canonical";
 import { videoVerifiedOperations } from "../../../../shared/media-catalog/derived-verified";
 import { happyWanComposers } from "../../../../shared/media-catalog/happywan";
 import { manyReferencesClass } from "../../../../shared/media-catalog/review-evidence";
+import { miniImageAudioKey } from "../../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRowFor } from "../../../../shared/media-catalog/video-queue";
 import {
 	buildToapisDerivedVideoBody,
@@ -40,7 +41,7 @@ test("HappyWan admits only the eight reviewed keys in Queue and the composer", (
 	}
 });
 
-test("both reference keys require Standard’s qualification for more than ten images", () => {
+test("HappyWan and mixed Mini require Standard’s qualification for more than ten references", () => {
 	const standard = videoVerifiedOperations.find(
 		({ key }) =>
 			key.provider === "toapis" &&
@@ -51,6 +52,16 @@ test("both reference keys require Standard’s qualification for more than ten i
 	const { classes } = standard;
 	try {
 		Object.assign(standard, { classes: classes.filter((value) => value !== manyReferencesClass) });
+		const mixed = toapisVideoQueueRowFor(miniImageAudioKey);
+		if (!mixed) throw Error("Mini still qualifies for up to ten links");
+		expect(mixed.references?.max).toBe(10);
+		const draft = createDerivedVideoDraft(mixed, "Play a melody.");
+		for (const images of [7, 8, 9]) {
+			const references = [...Array(images).fill(first), last, last, last];
+			expect(validateDerivedVideoDraft(mixed, { ...draft, references, audioCount: 3 }).ok).toBe(
+				images === 7,
+			);
+		}
 		for (const row of happyWanCandidates) {
 			const current = toapisVideoQueueRowFor(row.key);
 			if (row.references) expect(current).toBeUndefined();
@@ -62,7 +73,8 @@ test("both reference keys require Standard’s qualification for more than ten i
 });
 
 test("HappyWan refuses unchanged descriptors when a source is re-pinned", () => {
-	const row = happyWanCandidates[0];
+	const row = happyWanCandidates.find(({ key }) => key.model === "happywan");
+	if (!row) throw Error("Missing Standard model");
 	const generation = inventory.text.find((entry) => entry.model === row.key.model);
 	if (!generation) throw new Error("Missing generation page");
 	// Synchronous checks only. Restore each shared source before changing the next.
@@ -72,6 +84,7 @@ test("HappyWan refuses unchanged descriptors when a source is re-pinned", () => 
 		try {
 			source.sha256 = "a".repeat(64);
 			expect(happyWanCandidateFor(row.key)).toBeUndefined();
+			expect(toapisVideoQueueRowFor(miniImageAudioKey)?.references?.max).toBe(10);
 			for (const { key } of happyWanCandidates) {
 				if (source === generation && key.model !== row.key.model)
 					expect(toapisVideoQueueRowFor(key)).toBeDefined();

@@ -1,8 +1,8 @@
 import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
+import { seedanceMediaWires } from "../../../../shared/media-catalog/toapis-mini";
 import type { toapisBaseVideoRows } from "../../../../shared/media-catalog/toapis-video-rows";
 import { rectangular } from "../../../../shared/video-studio/cells";
 import {
-	seedanceMediaWires,
 	seedanceReferenceKind,
 	seedanceSlotMedium,
 } from "../../../../shared/video-studio/seedance-references";

@@ -19,7 +19,10 @@ import {
 } from "../../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
 import { toapisImageLinks } from "../../../../shared/media-catalog/toapis-image-links";
-import { miniVideoReferenceLimits } from "../../../../shared/media-catalog/toapis-mini";
+import {
+	miniVideoReferenceLimits,
+	seedanceMediaWires,
+} from "../../../../shared/media-catalog/toapis-mini";
 import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
 import { isRequestedSecondKey } from "../../../../shared/pricing/requested-second";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
@@ -42,7 +45,7 @@ export function usesEstimateTerms(key: QueueKey) {
 export type DerivedVideoRequest = {
 	readonly derivedVideo: true;
 	readonly key: QueueKey<VideoQueueOperation>;
-	readonly draft: DerivedVideoDraft;
+	readonly draft: DerivedVideoDraft & { referenceAudioUrls?: string[] };
 	readonly acceptUnknown: boolean;
 	/**
 	 * A transfer acknowledgement (G11c) or known-price Save acceptance, present only on submit and
@@ -69,6 +72,7 @@ const frameDraftKeys = [...draftKeys, "frames"];
 const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
 const audioDraftKeys = [...referenceDraftKeys, "referenceAudio"];
+const multiAudioDraftKeys = [...referenceDraftKeys, "referenceAudioUrls"];
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
 const frameUrlCeiling = 8192;
@@ -125,11 +129,23 @@ export function parseDerivedVideoRequest(
 	const miniAudio = referenceKind === "image-audio";
 	const audio =
 		(happyLinks || standard || miniAudio) && plain(draft) && Object.hasOwn(draft, "referenceAudio");
+	const multiAudio = miniAudio && plain(draft) && Object.hasOwn(draft, "referenceAudioUrls");
+	if (multiAudio) {
+		const links = draft.referenceAudioUrls;
+		if (
+			!Array.isArray(links) ||
+			links.length < 2 ||
+			links.length > seedanceMediaWires.audio.documentedMax ||
+			!Array.from(links).every((link) => typeof link === "string" && link.length <= frameUrlCeiling)
+		)
+			return null;
+	}
 	// Old pairs retain their signed shape only for a claimed Queue replay. Resolution
 	// requires explicit audio before a new Review or claim.
 	if (
 		miniAudio &&
 		!audio &&
+		!multiAudio &&
 		!(
 			action === "submit" &&
 			plain(draft) &&
@@ -183,9 +199,11 @@ export function parseDerivedVideoRequest(
 					: referenced
 						? audio
 							? audioDraftKeys
-							: klingReferences(key)
-								? klingDraftKeys(referenceDraftKeys, draft)
-								: referenceDraftKeys
+							: multiAudio
+								? multiAudioDraftKeys
+								: klingReferences(key)
+									? klingDraftKeys(referenceDraftKeys, draft)
+									: referenceDraftKeys
 						: draftKeys,
 		) ||
 		(referenced &&

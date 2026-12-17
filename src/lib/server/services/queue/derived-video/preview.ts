@@ -66,6 +66,10 @@ export function redacted(
 export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean) {
 	const { row, body, frames, references, provider } = resolved;
 	const referenceKind = seedanceReferenceKind(row.key);
+	const audioCount =
+		provider === "toapis" && referenceKind === "image-audio"
+			? (body.audio_with_roles?.length ?? 1)
+			: 1;
 	const audio =
 		provider === "poyo"
 			? body.input.reference_audio_urls
@@ -118,15 +122,20 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								role,
 								url:
 									referenceKind === "image" || referenceKind === "image-audio"
-										? hiddenSeedanceReference(referenceKind, i + 1, references.length)
+										? hiddenSeedanceReference(referenceKind, i + 1, references.length, audioCount)
 										: frameLabels[i],
 							})),
 						}),
 						...(body.audio_with_roles && {
-							audio_with_roles: body.audio_with_roles.map(({ role }) => ({
+							audio_with_roles: body.audio_with_roles.map(({ role }, i) => ({
 								role,
 								url: referenceKind
-									? hiddenSeedanceReference("image-audio", references.length, references.length)
+									? hiddenSeedanceReference(
+											"image-audio",
+											references.length - audioCount + i + 1,
+											references.length,
+											audioCount,
+										)
 									: "[Reference audio 1 URL hidden]",
 							})),
 						}),
@@ -146,7 +155,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 			references: hasReferenceVideo
 				? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]
 				: referenceKind
-					? seedanceReferenceLabelsFor(referenceKind, references)
+					? seedanceReferenceLabelsFor(referenceKind, references, audioCount)
 					: [
 							...poyoReferenceLabelsFor(references),
 							...(views ?? []),

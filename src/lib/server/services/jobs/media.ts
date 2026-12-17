@@ -56,9 +56,11 @@ function videoInputs(job: ImageJob) {
 		job.model === miniImageAudioKey.model &&
 		job.operation === miniImageAudioKey.operation;
 	const media = mini ? undefined : contractReferenceMedia(job.contract, job);
+	const counts = mini ? contractMediaCounts(job.contract) : undefined;
 	const contract = mini || isToapisHappyWanReferenceJob(job) ? null : job.contract;
 	return {
-		mediaCounts: mini ? contractMediaCounts(job.contract) : undefined,
+		// Only a single audio reference can be a local WAV.
+		mediaCounts: job.file_phase && counts?.audio !== 1 ? undefined : counts,
 		frames: contractFrames(contract, job),
 		referenceCount: media?.references,
 		referenceAudio: media?.referenceAudio,
@@ -140,7 +142,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 	const mixedLabels =
 		counts &&
 		Array.from({ length: counts.image + counts.audio }, (_, i) =>
-			seedanceReferenceLabel("image-audio", i + 1, counts.image + counts.audio),
+			seedanceReferenceLabel("image-audio", i + 1, counts.image + counts.audio, counts.audio),
 		);
 	const uploadLabel = (position: number) => {
 		if (local === "video") return seedanceReferenceLabel("video", position, referenceCount);

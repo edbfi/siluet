@@ -20,8 +20,10 @@ export const referenceHints = {
 	video: seedanceReferenceHint("video"),
 	pair: [seedanceReferenceHint("image-audio", 1), seedanceReferenceHint("image-audio", 2)],
 	pairCount:
-		"Add 1 to 9 public HTTPS image links in order. Add one public HTTP or HTTPS audio link or attach a WAV.",
+		"Add 1 to 9 public HTTPS image links and 1 to 3 public HTTP or HTTPS audio links in order. You can attach one WAV instead of audio links.",
 	pairPrompt: seedanceImageAudioPromptHint,
+	wavMultiple: "Remove extra audio references to attach one WAV.",
+	wavLink: "Clear the audio link to attach one WAV.",
 	imagePrompt: "Refer to images as image 1, image 2 and so on in your prompt.",
 	videoPrompt: seedanceVideoReferencePromptHint(1),
 	videosPrompt: seedanceVideoReferencePromptHint(2),

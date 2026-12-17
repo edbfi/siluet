@@ -39,6 +39,7 @@ type Derived = {
 	localVideo: boolean;
 	referenceVideo?: string;
 	referenceAudio?: string;
+	audioCount?: number;
 	extra?: Pick<DerivedVideoDraft, "startImage" | "subjects">;
 };
 
@@ -73,6 +74,7 @@ export function videoBody(
 			localVideo,
 			referenceVideo,
 			referenceAudio,
+			audioCount = 1,
 		} = selection;
 		// Public Mini audio needs an explicit role. The tagged WAV stays in the final file slot.
 		const audioLink =
@@ -94,7 +96,12 @@ export function videoBody(
 				...(referenceVideo !== undefined
 					? { referenceVideo }
 					: audioLink
-						? { references: references.slice(0, -1), referenceAudio: references.at(-1) }
+						? {
+								references: references.slice(0, -audioCount),
+								...(audioCount === 1
+									? { referenceAudio: references.at(-1) }
+									: { referenceAudioUrls: references.slice(-audioCount) }),
+							}
 						: row.references && {
 								referenceAudio,
 								references: references.map((url, index) =>

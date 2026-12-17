@@ -149,6 +149,7 @@ let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
 let referenceType = $state("image");
 let referenceVideo = $state("");
 let referenceAudio = $state("");
+let audioCount = $state(1);
 // The first list holds the optional start. Each subsequent list holds one subject's ordered views.
 let groups = $state<string[][]>([[]]);
 const extra = $derived(
@@ -443,6 +444,7 @@ const derivedErrors = $derived.by(() => {
 		delete template.references;
 		template.referenceVideo = referenceVideo;
 	} else if (referenceAudio) template.referenceAudio = referenceAudio;
+	else if (localWav && audioCount > 1) template.audioCount = audioCount;
 	const { errors } = checkVideoFields(derivedRow, { ...template, options: derivedOptions });
 	if (extra) {
 		const { klingError } = data.referenceHints;
@@ -589,6 +591,7 @@ function resetDerivedMedia() {
 	referenceType = "image";
 	referenceVideo = "";
 	referenceAudio = "";
+	audioCount = 1;
 	groups = [[]];
 	derivedReferences = derivedRow?.references
 		? Array.from({ length: derivedRow.references.min }, () => "")
@@ -685,6 +688,7 @@ const composer = studioComposer(
 			frames,
 			derivedFrames,
 			derivedReferences,
+			audioCount,
 			referenceType,
 			extra,
 			referenceVideo,
@@ -912,6 +916,7 @@ async function act(
 						frames: derivedFrames,
 						frameFiles,
 						references: derivedReferences,
+						audioCount,
 						extra,
 						referenceFiles: localReferenceFiles ? referenceFiles : [],
 						localVideo,
@@ -1326,6 +1331,7 @@ const frame = css({
 									references={derivedRow.references}
 									kind={seedanceReferences}
 									bind:values={derivedReferences}
+									bind:audioCount
 									bind:groups
 									kling={!!extra}
 									bind:files={referenceFiles}

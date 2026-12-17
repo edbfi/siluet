@@ -10,9 +10,13 @@ import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
 	type QueueKey,
 	sameQueueKey,
+	type VideoComposerRow,
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
-import { toapisBaseVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
+import {
+	miniImageAudioKey,
+	toapisBaseVideoRows,
+} from "../../../shared/media-catalog/toapis-video-rows";
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import { geminiContracts } from "./video/gemini-omni";
 import { grokContracts } from "./video/grok";
@@ -22,7 +26,11 @@ import {
 	happyHorseEvidenceProblem,
 	happyhorseContracts,
 } from "./video/happyhorse";
-import { happyWanDescriptorFor, happyWanEvidenceProblem } from "./video/happywan";
+import {
+	happyWanCandidateFor,
+	happyWanDescriptorFor,
+	happyWanEvidenceProblem,
+} from "./video/happywan";
 import { klingContracts } from "./video/kling";
 import { klingFrameDescriptorFor, klingFrameEvidenceProblem } from "./video/kling-frames";
 import { magiDescriptorFor, magiEvidenceProblem } from "./video/magi";
@@ -82,6 +90,18 @@ const rows = toapisBaseVideoRows.flatMap<VideoQueueRow>((option) => {
 	};
 });
 
+/** Only current HappyWan Standard evidence qualifies this ToAPIs operation above ten links. */
+export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) {
+	if (
+		row.references &&
+		row.references.max > 10 &&
+		sameQueueKey(row.key, miniImageAudioKey) &&
+		!happyWanCandidateFor({ ...row.key, model: "happywan" })
+	)
+		return { ...row, references: { ...row.references, max: 10 } };
+	return row;
+}
+
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
 	if (isH3Frame(key)) return h3FrameDescriptorFor(key);
@@ -93,7 +113,15 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 		if (isMagiKey(key)) return magiDescriptorFor(key);
 		return isMuseKey(key) ? museDescriptorFor(key) : happyWanDescriptorFor(key);
 	}
-	return rows.find((row) => sameQueueKey(key, row.key));
+	const row = rows.find((row) => sameQueueKey(key, row.key));
+	if (!row) return;
+	const offered = qualifiedMiniReferences(row);
+	if (offered === row) return row;
+	const { contract: _, ...descriptor } = offered;
+	return {
+		...descriptor,
+		contract: createHash("sha256").update(canonicalJson(descriptor)).digest("hex"),
+	};
 }
 
 export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {

@@ -1,6 +1,7 @@
 import { isFilePlaceholderHost, slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
+import { seedanceMediaWires } from "../../../shared/media-catalog/toapis-mini";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import {
 	parseWavStageDescriptor,
@@ -14,7 +15,6 @@ import {
 import {
 	hiddenSeedanceReference,
 	seedanceImageAudioPromptHint,
-	seedanceMediaWires,
 	seedanceReferenceLabel,
 } from "../../../shared/video-studio/seedance-references";
 import { isRecord } from "../../providers/connection-check";
@@ -35,7 +35,10 @@ export type MiniWavRequest = {
 	readonly referenceFiles?: undefined;
 	readonly key: typeof miniImageAudioKey;
 	readonly input: { provider: "toapis"; model: string };
-	readonly draft: Omit<DerivedVideoRequest["draft"], "references" | "referenceAudio">;
+	readonly draft: Omit<
+		DerivedVideoRequest["draft"],
+		"references" | "referenceAudio" | "referenceAudioUrls" | "audioCount"
+	>;
 	readonly slots: readonly [
 		...{ kind: "url"; url: string }[],
 		{ kind: "file"; stage: WavStageDescriptor },
