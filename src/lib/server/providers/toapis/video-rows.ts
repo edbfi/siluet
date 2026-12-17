@@ -14,6 +14,7 @@ import {
 	type VideoComposerRow,
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
+import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import {
 	miniImageAudioKey,
 	toapisBaseVideoRows,
@@ -40,6 +41,10 @@ import { h3Contracts, h3EvidenceProblem, h3FrameDescriptorFor } from "./video/mi
 import { museDescriptorFor, museEvidenceProblem } from "./video/muse";
 import { videoNumberProblem } from "./video/numbers";
 import { seedanceContracts } from "./video/seedance";
+import {
+	seedance2FrameDescriptorFor,
+	seedance2FrameEvidenceProblem,
+} from "./video/seedance-2-frames";
 import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
 import { viduEvidenceProblem, viduFrameDescriptorFor } from "./video/vidu-frames";
 import { viduContracts } from "./video/vidu-q3";
@@ -106,6 +111,7 @@ export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) 
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isSeedance2Frame(key)) return seedance2FrameDescriptorFor(key);
 	if (isFlashFrame(key)) return flashFrameDescriptorFor(key);
 	if (isH3Frame(key)) return h3FrameDescriptorFor(key);
 	if (isLegacyKlingFrame(key)) return klingFrameDescriptorFor(key);
@@ -132,6 +138,7 @@ export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined
 	if (row && (videoNumberProblem(row) || hailuoEvidenceProblem(row) || h3EvidenceProblem(row)))
 		return;
 	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
+	if (row && isSeedance2Frame(key) && seedance2FrameEvidenceProblem(row)) return;
 	if (row && isFlashFrame(key) && flashFrameEvidenceProblem(row)) return;
 	if (row && viduEvidenceProblem(row)) return;
 	if (row && isHappyHorseReference(key) && happyHorseEvidenceProblem(row)) return;

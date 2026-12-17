@@ -15,6 +15,7 @@ import {
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { klingFrameCandidates } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { h3FrameCandidates } from "../../src/lib/server/providers/toapis/video/minimax-h3";
+import { seedance2FrameCandidates } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
 import { viduFrameCandidates } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
@@ -402,6 +403,23 @@ test("drift watches the H3, legacy Kling and Vidu Q3 frame guides at the signed 
 				(page) => page.url === `https://docs.toapis.com/docs/en/api-reference/${path}`,
 			);
 			expect(watched.map((page) => page.sha256)).toEqual([pin]);
+		}
+	}
+});
+
+test("all four Seedance 2 frame decisions bind the watched generation and status guides", () => {
+	const pages = committedBaseline().pages;
+	expect(seedance2FrameCandidates).toHaveLength(4);
+	for (const { source, countNote, framingNote } of seedance2FrameCandidates) {
+		expect(framingNote.page).toBe(countNote.page);
+		for (const [url, pin] of [
+			[`${source}.md`, countNote.page],
+			[
+				"https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+				countNote.statusGuide,
+			],
+		]) {
+			expect(pages.filter((page) => page.url === url).map((page) => page.sha256)).toEqual([pin]);
 		}
 	}
 });

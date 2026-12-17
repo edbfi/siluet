@@ -9,6 +9,7 @@ import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
+import { isSeedance2Frame } from "../../../../../../shared/media-catalog/seedance-2-frames";
 import { miniTextKey } from "../../../../../../shared/media-catalog/toapis-mini";
 import { isViduFrame } from "../../../../../../shared/media-catalog/vidu-frames";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
@@ -31,15 +32,56 @@ import {
 	miniFrameStatement,
 	miniReferenceWording,
 	miniScalarWording,
+	seedance2PageUrl,
+	seedance2Scalars,
 	seedanceMediaNotes,
 } from "./seedance-mini";
 import { viduFrameWording } from "./vidu";
+
+const frameRouting = `${seedanceMediaNotes} If the primary download is inaccessible, Gallery can try a backup link for the same clip. This does not start another generation or extend the expiry.`;
+const frameDeposit =
+	"ToAPIs reserves an estimated token deposit at submission and settles on the actual total tokens used. The total charge is unknown.";
+function frameSettings(input?: Readonly<Record<string, unknown>>) {
+	return typeof input?.duration === "number"
+		? [`${input.duration} seconds · 24 fps · Audio ${input.generate_audio ? "on" : "off"}.`]
+		: [];
+}
 
 export function toapisWording(
 	row: VideoQueueRow,
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
+	if (isSeedance2Frame(row.key)) {
+		const fast = row.key.model === "seedance-2-fast";
+		const paired = row.key.operation === "first-and-last-frame-to-video";
+		const tests = [
+			"Siluet tested the full request and recovery process offline on Seedance 2 Standard with starting and ending frames.",
+			(fast || !paired) &&
+				"This operation uses the same path and was not tested individually through that full process.",
+			fast &&
+				!paired &&
+				"Siluet also tested Save and offline reopen for Fast with a starting frame.",
+			`ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}).`,
+		];
+		return {
+			acceptance: unknownVideoPriceAcceptance,
+			references: null,
+			samePath: tests.filter(Boolean).join(" "),
+			evidence: row.page && { url: seedance2PageUrl, date: row.page.accessed },
+			routing: frameRouting,
+			framing: `ToAPIs receives each complete link, including the signed query. ${miniFrameStatement()}`,
+			scalarOptions: [
+				...frameSettings(input),
+				...seedance2Scalars(fast ? "Fast" : "Standard", input),
+			],
+			d4: [seedreamEligibilityNote],
+			output: `${unstatedCountDisclosure} If several clips arrive, Jobs keeps no result links.`,
+			access: toapisAccessNote,
+			price: frameDeposit,
+			save: saveDisclosure({ save: row.save ?? null }),
+		};
+	}
 	if (isFlashFrame(row.key)) {
 		const guide = admittedText[row.key.model];
 		const paired = row.key.operation === "first-and-last-frame-to-video";
@@ -48,20 +90,14 @@ export function toapisWording(
 			references: null,
 			samePath: `Siluet verified Seedance 2.5 Flash with starting and ending frames in offline fixtures.${paired ? "" : " Starting frame alone uses the same path and was not tested separately for recovery."} ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}).`,
 			evidence: row.page && { url: guide.page, title: guide.title, date: row.page.accessed },
-			routing: `${seedanceMediaNotes} If the primary download is inaccessible, Gallery can try a backup link for the same clip. This does not start another generation or extend the expiry.`,
+			routing: frameRouting,
 			framing:
 				"Adaptive · ToAPIs chooses the clip’s shape and receives each complete link, including the signed query. Use JPEG, PNG or WebP up to 30 MB each, between 2:5 and 5:2, preferably 300–6,000 px per edge. Siluet never opens frame links to check them. A mismatch between prompt and media can fail after submission.",
-			scalarOptions: [
-				...(typeof input?.duration === "number"
-					? [`${input.duration} seconds · 24 fps · Audio ${input.generate_audio ? "on" : "off"}.`]
-					: []),
-				...scalarWording(row, input),
-			],
+			scalarOptions: [...frameSettings(input), ...scalarWording(row, input)],
 			d4: [seedreamEligibilityNote],
 			output: unstatedCountDisclosure,
 			access: toapisAccessNote,
-			price:
-				"ToAPIs reserves an estimated token deposit at submission and settles on the actual total tokens used. The total charge is unknown.",
+			price: frameDeposit,
 			save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits}`,
 		};
 	}

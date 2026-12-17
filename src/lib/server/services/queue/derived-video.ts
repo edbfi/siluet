@@ -16,6 +16,7 @@ import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { isHappyWanReference, isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
+import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -366,6 +367,7 @@ export async function createDerivedVideoQueue(
 					(sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isFlashFrame(live.key) ||
+						isSeedance2Frame(live.key) ||
 						isPoyoHappyWan(live.key) ||
 						isVeoImage(live.key) ||
 						usesEstimateTerms(live.key) ||

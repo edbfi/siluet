@@ -4,6 +4,7 @@ import { fileUploadRoutes } from "#lib/shared/image-studio/file-edit.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
 import { isHappyWanReference } from "#lib/shared/media-catalog/poyo-happywan.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
+import { isSeedance2Frame } from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import type { SeedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { cx } from "#styled-system/css";
 import type { Operation } from "./released.ts";
@@ -47,7 +48,8 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 {/if}
 {#if reviewed.frames.length}
 	<p>
-		One clip, {usesMp4 ? "zero submission retries" : "zero retries"},
+		{isSeedance2Frame(operationKey) ? "Clip count unknown" : "One clip"},
+		{usesMp4 ? "zero submission retries" : "zero retries"},
 		{newUploads ? uploadsWord(newUploads) : "zero new uploads"}
 	</p>
 	<ul class={cx(style.mediaList, style.detail)} aria-label={editing ? "Source clip" : "Frames"}>

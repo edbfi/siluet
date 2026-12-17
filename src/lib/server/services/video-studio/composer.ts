@@ -27,6 +27,10 @@ import {
 	h3FrameEvidenceProblem,
 } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
+import {
+	seedance2FrameCandidates,
+	seedance2FrameEvidenceProblem,
+} from "#lib/server/providers/toapis/video/seedance-2-frames.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import {
 	localExtensionQualified,
@@ -46,6 +50,7 @@ import {
 } from "#lib/shared/media-catalog/picker.ts";
 import type { VideoQueueOperation, VideoQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
+import { seedance2FrameModels } from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import {
 	geminiOmni11TextKey,
 	geminiOmniTextKey,
@@ -204,6 +209,11 @@ export function prepareVideoComposer(
 		if (first && first.operations.length === rows.length) held.push(first);
 		else operationHolds.push(...holds);
 	}
+	for (const model of seedance2FrameModels)
+		checkModel(
+			seedance2FrameCandidates.filter(({ key }) => key.model === model),
+			seedance2FrameEvidenceProblem,
+		);
 	checkModel(museCandidates, museEvidenceProblem);
 	checkModel(magiCandidates, magiEvidenceProblem);
 	for (const key of [geminiOmniTextKey, geminiOmni11TextKey])

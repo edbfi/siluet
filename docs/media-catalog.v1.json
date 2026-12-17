@@ -133,6 +133,12 @@
 			"queue": "one signed submission with audio, disable_nsfw false and unknown-total consent, no resubmission or business ID, reads only by acknowledged task ID",
 			"optionCoverage": "partial"
 		},
+		"toapis-seedance-2-frames": {
+			"addedSinceBaseline": true,
+			"review": "Seedance 2 Standard paired public HTTPS frames by role and host, 4–15 seconds at 480p or 720p, six fixed ratios, audio, optional seed and watermark, asset review, unstated result count, estimated token deposit, unknown total and Gallery limits",
+			"queue": "one signed generation with ordered image_with_roles, disable_nsfw false and return_last_frame false, business ID recovery without resubmission, one MP4 with optional backup link, no Save or Jobs link for multiple clips",
+			"optionCoverage": "partial"
+		},
 		"toapis-flash-frames": {
 			"addedSinceBaseline": true,
 			"review": "public starting and ending frames by role and host, mandatory Adaptive framing at 480p or 720p, duration, seed, audio, watermark, asset review, inferred count, estimated token deposit, unknown total and Gallery limits",
@@ -4414,7 +4420,8 @@
 					"variant": "One 720p MP4 with sound. Omit image_urls for text or supply 1–9 reference images up to 11 MiB combined, not frames (11–18, 67–76). metadata.nsfw_check is separate from disable_nsfw (86–96)."
 				},
 				{
-					"ids": ["seedance-2", "seedance-2-fast"],
+					"ids": ["seedance-2"],
+					"support": { "first-and-last-frame-to-video": "toapis-seedance-2-frames" },
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [
@@ -4428,7 +4435,24 @@
 					"contract": "documented",
 					"sources": ["seedance-2"],
 					"d4": "declared",
-					"variant": "Standard: 480p/720p/1080p/4k. Fast: 480p/720p. Both 4–15s or auto. Up to nine image references. The page leaves the result count open. Audio reference requires visual input. Frame and reference modes are exclusive. Supports generated audio and optional last-frame image. Web search is text-only."
+					"variant": "480p/720p/1080p/4k. 4–15s or auto. Up to nine image references. The page leaves the result count open. Audio reference requires visual input. Frame and reference modes are exclusive. Supports generated audio and optional last-frame image. Web search is text-only."
+				},
+				{
+					"ids": ["seedance-2-fast"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"image-reference-to-video",
+						"video-reference-to-video",
+						"multimodal-reference-to-video"
+					],
+					"contract": "documented",
+					"sources": ["seedance-2"],
+					"d4": "declared",
+					"variant": "480p/720p. 4–15s or auto. Up to nine image references. The page leaves the result count open. Audio reference requires visual input. Frame and reference modes are exclusive. Supports generated audio and optional last-frame image. Web search is text-only."
 				},
 				{
 					"ids": ["seedance-2-mini"],

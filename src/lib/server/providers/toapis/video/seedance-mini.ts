@@ -14,19 +14,21 @@ const page = {
 	sha256: "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
 };
 
-const miniContract = {
-	page,
-	accountRegion: true,
-	save: { seconds: 15, basis: "provider", quote: "4-15 seconds" },
-	count: null,
-	// The page explicitly documents the platform flag and the last-frame default.
-	fixed: { disable_nsfw: false, return_last_frame: false },
-	d4: { d4: "declared" },
-	formats: ["mp4"],
-	rateKey: model,
-	basis: page.sha256,
-} as const;
+export const seedance2Generation = (rateKey: string) =>
+	({
+		page,
+		accountRegion: true,
+		save: { seconds: 15, basis: "provider", quote: "4-15 seconds" },
+		count: null,
+		// The page explicitly documents the platform flag and the last-frame default.
+		fixed: { disable_nsfw: false, return_last_frame: false },
+		d4: { d4: "declared" },
+		formats: ["mp4"],
+		rateKey,
+		basis: page.sha256,
+	}) as const;
 
+const miniContract = seedance2Generation(model);
 export const miniContracts = { [model]: miniContract };
 
 // Each image role is explicit on the pinned page. The shared rows hold their order and choices.
@@ -42,6 +44,24 @@ const cellsOf = (fields: readonly { wire: string; values?: readonly unknown[] }[
 	return rectangular({ aspect_ratio: values("aspect_ratio"), resolution: values("resolution") });
 };
 
+/** Common to the three editions on the Seedance 2 page. Count evidence is edition-specific. */
+export function seedance2FrameFields(
+	composer: Pick<VideoQueueRow, "fields"> & {
+		frames: readonly { role: keyof typeof roleQuotes }[];
+	},
+) {
+	return {
+		cells: cellsOf(composer.fields),
+		following: true,
+		frames: composer.frames.map(({ role }, index) => ({
+			role,
+			wire: "image_with_roles",
+			index,
+			quote: roleQuotes[role],
+		})),
+	} as const;
+}
+
 type MediaComposer = Extract<
 	(typeof toapisBaseVideoRows)[number],
 	{ frames: unknown } | { references: unknown }
@@ -51,21 +71,10 @@ export function miniMediaDescriptor(
 	composer: MediaComposer,
 ): Omit<VideoQueueRow, "contract"> | undefined {
 	if (composer.key.model !== model) return;
-	const cells = cellsOf(composer.fields);
 	if ("frames" in composer)
-		return {
-			...composer,
-			...miniContract,
-			cells,
-			following: true,
-			frames: composer.frames.map(({ role }, index) => ({
-				role,
-				wire: "image_with_roles",
-				index,
-				quote: roleQuotes[role],
-			})),
-		};
+		return { ...composer, ...miniContract, ...seedance2FrameFields(composer) };
 
+	const cells = cellsOf(composer.fields);
 	// A mixed row names its first medium's wire. Each medium keeps its own array.
 	const kind = seedanceReferenceKind(composer.key);
 	if (!kind) return;
