@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from "node:util";
 import {
 	hailuo02Key,
 	hailuo23Key,
-	hailuoFrameRows,
 	isHailuoFrame,
 	isHailuoText,
 } from "../../../../shared/media-catalog/hailuo";
@@ -12,6 +11,7 @@ import {
 	sameQueueKey,
 	type VideoQueueRow,
 } from "../../../../shared/media-catalog/queue-row";
+import { hailuoFrameRows } from "../../../../shared/media-catalog/toapis/video/hailuo";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { containerNoteProblem } from "../container-notes";
 import { countNoteProblem } from "../count-notes";

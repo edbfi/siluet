@@ -1,12 +1,12 @@
 import { type OfferedCells, rectangular } from "../video-studio/cells";
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
-import { hailuoFrameRows, hailuoTextRows } from "./hailuo";
 import { happyHorseFrameKey, happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
 import { seedance2FrameModels } from "./seedance-2-frames";
 import { h3FrameComposers, promptExpansion } from "./toapis/video/h3-frames";
+import { hailuoFrameRows, hailuoTextRows } from "./toapis/video/hailuo";
 import { adherence, klingFrameComposers } from "./toapis/video/legacy-kling-frames";
 import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";

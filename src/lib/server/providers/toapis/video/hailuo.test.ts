@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { hailuo02Key, hailuo23Key, hailuoFrameRows } from "../../../../shared/media-catalog/hailuo";
+import { hailuo02Key, hailuo23Key } from "../../../../shared/media-catalog/hailuo";
+import { hailuoFrameRows } from "../../../../shared/media-catalog/toapis/video/hailuo";
 import { videoComposerRows } from "../../../../shared/media-catalog/video-queue";
 import {
 	buildToapisDerivedVideoBody,
