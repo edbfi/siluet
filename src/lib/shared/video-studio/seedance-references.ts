@@ -116,6 +116,7 @@ export const seedanceReferenceLabelsFor = (
 
 /** The per-medium counts the image-and-audio key stores in its video contract (G11c). */
 export type SeedanceMediaCounts = { readonly image: number; readonly audio: 1 };
+/** The total includes every image and audio slot, including a locally attached WAV. */
 export const seedanceImageAudioCounts = (total: number): SeedanceMediaCounts => ({
 	image: total - 1,
 	audio: 1,
