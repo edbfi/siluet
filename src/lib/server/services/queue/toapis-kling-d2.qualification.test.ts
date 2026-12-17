@@ -4,7 +4,9 @@
 // `kling-v2-6` and `kling-3.0-turbo` (rule 6) and `kling-v3-omni` (rule 5). Each ID's
 // acknowledgement and status reads are its own redacted paid-check responses, with the business ID
 // Queue assigned; only the result link is replaced by a fixture CDN link. Offline fixtures only.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+// The Flash starting frame uses the same D2 cases with a synthetic generation.task acknowledgement.
+// The text check’s video label exercises manual recovery only on this operation.
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
@@ -21,12 +23,15 @@ import { d4Disclosure } from "../../../shared/media-catalog/filtering";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { unknownVideoPriceAcceptance } from "../../../shared/video-studio/seedance-review";
 import { imageJobStore } from "../../db/image-job-store";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { containerNoteBlocker } from "../../providers/toapis/container-notes";
 import { countNoteBlocker } from "../../providers/toapis/count-notes";
 import turboCheck from "../../providers/toapis/kling-3.0-turbo.check.json";
+import flashCheck from "../../providers/toapis/kling-4.0-flash.check.json";
 import v26Check from "../../providers/toapis/kling-v2-6.check.json";
 import v3Check from "../../providers/toapis/kling-v3.check.json";
 import omniCheck from "../../providers/toapis/kling-v3-omni.check.json";
@@ -74,6 +79,8 @@ const omni = "kling-v3-omni";
 const checks = { [v3]: v3Check, [v26]: v26Check, [turbo]: turboCheck, [omni]: omniCheck } as const;
 type Model = keyof typeof checks;
 const models = Object.keys(checks) as Model[];
+const flash = "kling-4.0-flash";
+const recordings = { ...checks, [flash]: flashCheck };
 // Each composer's starting values (G16): pro or 1080p at 16:9, 5 s, audio and watermark off.
 const modeStart = {
 	duration: 5,
@@ -132,9 +139,17 @@ function frameRequest(target: Model, operation: typeof start | typeof pair) {
 	};
 }
 
+const flashInput = first.replace("https:", "http:");
+const upgraded = flashInput.replace("http:", "https:").split("#")[0];
+const flashBase = textRequest(flash, { duration: 5, watermark: true });
+const flashFrame = {
+	...flashBase,
+	operationKey: { ...flashBase.operationKey, operation: start },
+	draft: { ...flashBase.draft, operation: start, frames: [`  ${flashInput}  `] },
+};
+
 const decimal = { "metadata.cfg_scale": 0.6789 };
-// Reuse the same D2 scenarios on all three representative operations.
-function representative(name: string, run: (request: Request) => Promise<void>) {
+function legacyRepresentative(name: string, run: (request: Request) => Promise<void>) {
 	for (const request of [
 		textRequest(v3, starts[v3]),
 		frameRequest(v3, start),
@@ -149,6 +164,11 @@ function representative(name: string, run: (request: Request) => Promise<void>) 
 		});
 }
 
+function representative(name: string, run: (request: Request) => Promise<void>) {
+	legacyRepresentative(name, run);
+	test(`Flash starting frame · ${name}`, () => run(flashFrame));
+}
+
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
 let now: number;
 let directory: string;
@@ -159,7 +179,8 @@ let rawPosts: string[];
 let reads: string[];
 let requests: string[];
 let transfers: string[];
-let model: Model;
+let model: keyof typeof recordings;
+let resolvedHosts: string[];
 let business: string;
 let submit: () => Response;
 let status: () => Response;
@@ -167,10 +188,10 @@ let media: () => Response | Promise<Response>;
 const clip = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
 /** The model's recorded acknowledgement: `video`, a matching `task_id` and an empty status. */
 const acknowledged = (edit: Record<string, unknown> = {}) =>
-	Response.json({ ...checks[model].acknowledgement.body, ...edit });
+	Response.json({ ...recordings[model].acknowledgement.body, ...edit });
 /** A recorded read, carrying the business ID Queue sent in place of the check's own. */
 const recordedRead = (index: number, edit: Record<string, unknown> = {}) => {
-	const { body, billing } = checks[model].reads.at(index) as (typeof v3Check.reads)[number];
+	const { body, billing } = recordings[model].reads.at(index) as (typeof v3Check.reads)[number];
 	return Response.json({ ...body, client_business_id: business, billing, ...edit });
 };
 const finished = ({
@@ -192,14 +213,15 @@ beforeEach(async () => {
 	reads = [];
 	requests = [];
 	transfers = [];
+	resolvedHosts = [];
 	model = v3;
 	business = "";
-	submit = () => acknowledged();
+	submit = () => (model === flash ? acknowledged({ object: "generation.task" }) : acknowledged());
 	status = () => recordedRead(0);
 	media = clip;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
-	await seedVideoAccess(db, credential, now, models);
+	await seedVideoAccess(db, credential, now, Object.keys(recordings));
 });
 afterEach(async () => {
 	await runtime?.close();
@@ -208,7 +230,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open(rows = derivedVideoRows) {
+async function open(rows = derivedVideoRows, feeds = async () => price) {
 	const store = providerStore(db);
 	const jobs = createJobTracking(db, store, {
 		now: () => now,
@@ -234,7 +256,10 @@ async function open(rows = derivedVideoRows) {
 		readability: store.jobReadability,
 		now: () => now,
 		transport: {
-			resolve: async () => "93.184.216.34",
+			resolve: async (host) => {
+				resolvedHosts.push(host);
+				return "93.184.216.34";
+			},
 			request: async (url, init) => {
 				transfers.push(url.pathname + url.search);
 				expect(new Headers(init.headers).get("host")).toBe(cdnHost);
@@ -246,7 +271,7 @@ async function open(rows = derivedVideoRows) {
 		db,
 		createVideoAccess(db, store),
 		jobs.dispatchVideo,
-		{ rows, now: () => now, feeds: async () => price },
+		{ rows, now: () => now, feeds },
 	);
 	await jobs.resume();
 	autoSave.start();
@@ -262,7 +287,7 @@ async function open(rows = derivedVideoRows) {
 }
 
 function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
-	model = draft.operationKey.model as Model;
+	model = draft.operationKey.model as keyof typeof recordings;
 	return reviewVideo(api.queue, draft);
 }
 
@@ -1214,6 +1239,7 @@ for (const [target, seconds, operation] of [
 	[v3, 16, start],
 	[v3, 16, pair],
 	[turbo, 16, start],
+	[flash, 21, start],
 ] as const)
 	test.each([true, false])(
 		`${target} ${operation} accepts exactly ${seconds}s including rounding, one tick over=%p`,
@@ -1224,7 +1250,8 @@ for (const [target, seconds, operation] of [
 				new Response(
 					over ? setField(edge, path, 8, payload(edge, path).readUInt32BE(8) + 1) : edge,
 				);
-			const draft = frameRequest(target, operation);
+			const draft =
+				target === flash ? structuredClone(flashFrame) : frameRequest(target, operation);
 			if (target !== v26) draft.draft.options.duration = 3;
 			if (target === v3) draft.draft.options.audio = operation === pair;
 			const api = await queueOnce(draft);
@@ -1267,7 +1294,7 @@ test.each([
 	},
 );
 
-representative(
+legacyRepresentative(
 	"a reviewed fractional Prompt adherence survives wire validation and automatic Save",
 	async (request) => {
 		const api = await queueOnce(request);
@@ -1326,3 +1353,308 @@ for (const request of [
 		expect(posts).toHaveLength(0);
 	});
 }
+
+const flashBilling = { status: "settled", credits: "56.4", usd: "0.282" };
+
+test("Flash starting frame signs the full link and settings, then saves one acknowledged task", async () => {
+	using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
+	runtime = await open();
+	const { reviewed, click } = await review(runtime, flashFrame);
+	const label = "Starting frame · first.example.org";
+	expect(reviewed).toMatchObject({
+		access: { state: "listed" },
+		quote: { status: "unknown" },
+		requiresConsent: true,
+		acceptUnknown: false,
+		requiresAcknowledgement: false,
+		blockers: [],
+		frames: [label],
+		wording: { acceptance: unknownVideoPriceAcceptance, d4: [d4Disclosure("toapis")] },
+		preview: {
+			prompt: "[Prompt hidden]",
+			image_with_roles: [{ role: "first_frame", url: label }],
+			client_business_id: "[Siluet assigns a correlation ID at Queue]",
+		},
+	});
+	expect(reviewed).not.toHaveProperty("requiresTerms");
+	expect(JSON.stringify(reviewed)).not.toMatch(/sig=|#crop/);
+	expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	for (const edit of [
+		{ frames: [flashInput.replace("x%2By", "changed")] },
+		{ frames: [flashInput.replace("#crop", "#other")] },
+		{ prompt: "Other motion" },
+		{ options: { ...click.draft.options, duration: 20 } },
+		{ options: { ...click.draft.options, watermark: false } },
+	])
+		expect(
+			await runtime.queue.submit("owner", { ...click, draft: { ...click.draft, ...edit } }),
+		).toEqual({ error: "invalid" });
+	expect(requests).toEqual([]);
+	const claim = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw Error("Missing Flash claim.");
+	const id = claim.jobId;
+	expect(posts).toEqual([
+		{
+			model: flash,
+			prompt,
+			duration: 5,
+			watermark: true,
+			resolution: "720p",
+			dynamic_range: "sdr",
+			disable_nsfw: false,
+			client_business_id: `siluet-${id}`,
+			image_with_roles: [{ role: "first_frame", url: flashInput }],
+		},
+	]);
+	const job = await imageJobStore(db).get(id);
+	expect(job).toMatchObject({ business_id: business, task_id: taskId, save_seconds: 20 });
+	expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
+		operationKey: flashFrame.operationKey,
+		frames: ["start"],
+		submitObjects: ["generation.task"],
+		container: "checked",
+		imageInput: { tags: [expect.any(String)], binding: expect.any(String) },
+	});
+	expect(JSON.stringify(job)).not.toMatch(privateData);
+	const terms = job?.video_terms ?? "";
+	for (const disclosure of [
+		flashCheck.page.sha256,
+		"May have been submitted",
+		"Check submission",
+		d4Disclosure("toapis"),
+		unstatedCountDisclosure,
+		checkedContainerDisclosure,
+	])
+		expect(terms).toContain(disclosure);
+	expect(await completeFlash(runtime, id)).toMatchObject({ library: "saved" });
+	expect(resolvedHosts).toEqual([cdnHost]);
+	expect(transfers).toEqual([resultPath]);
+	expect(direct).not.toHaveBeenCalled();
+});
+
+test("Flash checks evidence and exact access after pricing at Review and claim", async () => {
+	const guide = inventory.text.find((row) => row.model === flash);
+	if (!guide) throw Error(flash);
+	const digest = guide.sha256;
+	let withdraw: (() => void | Promise<void>) | undefined;
+	runtime = await open(derivedVideoRows, async () => {
+		await withdraw?.();
+		return price;
+	});
+	const { click } = await review(runtime, flashFrame);
+	const { queue } = runtime;
+	try {
+		withdraw = () => {
+			guide.sha256 = "0".repeat(64);
+		};
+		const blocked = { blockers: [expect.stringContaining("current evidence")] };
+		expect(await queue.review("owner", click)).toMatchObject(blocked);
+		guide.sha256 = digest;
+		expect(await queue.submit("owner", click)).toMatchObject({ error: "stale", review: blocked });
+	} finally {
+		guide.sha256 = digest;
+	}
+	withdraw = undefined;
+	now += inventoryFreshMs;
+	for (const state of ["stale", "absent"]) {
+		if (state === "absent") {
+			now -= inventoryFreshMs;
+			// Replace the listing during Review. Claim already holds the installation lock.
+			withdraw = async () => {
+				withdraw = undefined;
+				await db.use((tx) =>
+					tx.run(sql`UPDATE provider_inventory SET models='["kling-4.0"]' WHERE scope='video'`),
+				);
+			};
+		}
+		const { reviewed } = await review(runtime, flashFrame);
+		expect(reviewed.access).toMatchObject({ state });
+		expect(reviewed.blockers.length).toBeGreaterThan(0);
+		expect(await queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: { access: { state }, acceptUnknown: false },
+		});
+	}
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(requests).toEqual([]);
+});
+
+test.each([
+	{ id: undefined },
+	{ task_id: "tsk_vid_other" },
+	{ model: "kling-4.0" },
+	{ client_business_id: "siluet-other" },
+	{ status: "unknown" },
+	{ status: null },
+	{ error: null },
+	{ success: false },
+])("Flash generation.task with %p cannot establish submission", async (edit) => {
+	submit = () => acknowledged({ object: "generation.task", ...edit });
+	const { jobs } = await queueOnce(flashFrame);
+	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true, taskId: null });
+	expect(requests).toEqual([`POST ${endpoint}`]);
+});
+
+test("Flash rejects an ambiguous acknowledgement and never looks up with a replacement key", async () => {
+	submit = () =>
+		new Response(
+			`{"object":"video","object":"generation.task","model":"${flash}","id":"${taskId}"}`,
+		);
+	const { jobs, id } = await queueOnce(flashFrame);
+	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+	await providerStore(db).save("toapis", "rotated", now, false, 1);
+	now += 15000;
+	await jobs.lookup(id);
+	expect(requests).toEqual([`POST ${endpoint}`]);
+});
+
+test("Flash video reply needs manual lookup and attaches once by exact business ID after restart", async () => {
+	submit = () => acknowledged();
+	const { id, click } = await queueOnce(flashFrame);
+	const { jobs, queue } = await restart();
+	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+	const uncertain = { state: "unknown", canLookup: true, taskId: null };
+	expect((await jobs.list())[0]).toMatchObject(uncertain);
+	expect(requests).toEqual([`POST ${endpoint}`]);
+	const conflicts = [
+		{ client_business_id: undefined },
+		{ client_business_id: `${business}-other` },
+		{ object: "video" },
+		{ model: "kling-4.0" },
+		{ task_id: "tsk_vid_other" },
+		{ status: "" },
+		{ id: undefined },
+	];
+	for (const change of conflicts) {
+		status = () => recordedRead(0, change);
+		now += 15000;
+		await jobs.lookup(id);
+		expect((await jobs.list())[0]).toMatchObject(uncertain);
+	}
+	status = () => recordedRead(0);
+	now += 15000;
+	await Promise.all([jobs.lookup(id), jobs.lookup(id)]);
+	expect((await jobs.list())[0]).toMatchObject({ state: "running", taskId, canLookup: false });
+	now += 15000;
+	await jobs.lookup(id);
+	expect(requests).toEqual([
+		`POST ${endpoint}`,
+		...Array(conflicts.length + 1).fill(`GET ${endpoint}/siluet-${id}`),
+	]);
+	status = () => recordedRead(0, { object: "video" });
+	await jobs.refresh(id);
+	expect(await imageJobStore(db).get(id)).toMatchObject({
+		pause_reason: "unknown-status",
+		task_id: taskId,
+	});
+	expect(reads.at(-1)).toBe(taskId);
+	expect(posts).toHaveLength(1);
+	expect(transfers).toEqual([]);
+});
+
+const linksFor = (id: string) =>
+	db.use((tx) => tx.all(sql`SELECT * FROM job_result_link WHERE job_id=${id}`));
+const disclose = (id: string, role: "primary" | "alternate" = "primary") =>
+	db.use((tx) =>
+		tx.transaction((t) => resultLinkStore(db, () => now).disclose(t, id, { position: 1, role })),
+	);
+
+async function damageTag(id: string, damage: "invalid" | "missing") {
+	const contract = JSON.parse((await imageJobStore(db).get(id))?.contract ?? "{}");
+	const tags: string[] = contract.imageInput.tags;
+	expect(tags).toHaveLength(1);
+	if (damage === "missing") tags.pop();
+	else tags[0] = "0".repeat(64);
+	await db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id=${id}`),
+	);
+}
+
+async function completeFlash(api: Awaited<ReturnType<typeof open>>, id: string, data?: unknown[]) {
+	status = () => finished({ data });
+	now += 15000;
+	await api.jobs.refresh(id);
+	await settle(api);
+	const jobs = await api.jobs.list();
+	expect(jobs).toMatchObject([{ state: "completed", billing: flashBilling }]);
+	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+	expect(JSON.stringify([jobs, await imageJobStore(db).get(id), await linksFor(id)])).not.toMatch(
+		privateData,
+	);
+	return jobs[0];
+}
+
+test.each([
+	["zero clips", [], null],
+	[
+		"multiple clips despite conflicting item identity",
+		[{ url: resultUrl, task_id: "tsk_vid_other" }, { url: upgraded }],
+		null,
+	],
+	["an upgraded input as primary", [{ url: upgraded, fallback_url: resultUrl }], null],
+	["a missing tag", [{ url: resultUrl }], "missing"],
+	["an invalid tag", [{ url: resultUrl }], "invalid"],
+] as const)(
+	"Flash keeps billing but withholds delivery after restart with %s",
+	async (_, data, damage) => {
+		const { id } = await queueOnce(flashFrame);
+		if (damage) await damageTag(id, damage);
+		const api = await restart();
+		expect(await completeFlash(api, id, [...data])).toMatchObject({
+			library: "unsupported",
+			retryable: false,
+		});
+		expect(await linksFor(id)).toEqual([]);
+		expect(resolvedHosts).toEqual([]);
+		expect(transfers).toEqual([]);
+		expect(await createGallery(db).list()).toEqual([]);
+	},
+);
+
+test.each(["fallback", "redirect"])(
+	"Flash stops a %s to the upgraded input before DNS after restart",
+	async (path) => {
+		const { id } = await queueOnce(flashFrame);
+		const api = await restart();
+		media = () =>
+			path === "redirect" ? Response.redirect(upgraded, 302) : new Response(null, { status: 404 });
+		await completeFlash(api, id, [
+			{ url: resultUrl, ...(path === "fallback" && { fallback_url: upgraded }) },
+		]);
+		expect(resolvedHosts).toEqual([cdnHost]);
+		expect(transfers).toEqual([resultPath]);
+		expect(await createGallery(db).list()).toEqual([]);
+		expect(await linksFor(id)).toHaveLength(1);
+		expect((await disclose(id))?.url).toBe(resultUrl);
+	},
+);
+
+test("Flash retries through a distinct backup and keeps both encrypted links", async () => {
+	submit = () =>
+		acknowledged({ object: "generation.task", status: undefined, client_business_id: business });
+	const api = await queueOnce(flashFrame);
+	const backup = `https://${cdnHost}/backup.mp4?sig=backup`;
+	media = () => (transfers.length === 1 ? new Response(null, { status: 404 }) : clip());
+	expect(
+		await completeFlash(api, api.id, [{ url: resultUrl, fallback_url: backup }]),
+	).toMatchObject({ library: "saved" });
+	expect(transfers).toEqual([resultPath, "/backup.mp4?sig=backup"]);
+	expect((await disclose(api.id))?.url).toBe(resultUrl);
+	expect((await disclose(api.id, "alternate"))?.url).toBe(backup);
+});
+
+test("Flash retains a distinct MOV without downloading it and rechecks the input proof on disclosure", async () => {
+	const api = await queueOnce(flashFrame);
+	const url = upgraded.replace("x%2By", "different");
+	expect(await completeFlash(api, api.id, [{ url, format: "mov" }])).toMatchObject({
+		library: "unsupported",
+	});
+	await restart();
+	expect((await disclose(api.id))?.url).toBe(url);
+	await damageTag(api.id, "invalid");
+	expect(await disclose(api.id)).toBeNull();
+	expect(resolvedHosts).toEqual([]);
+	expect(transfers).toEqual([]);
+});

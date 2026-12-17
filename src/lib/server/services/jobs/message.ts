@@ -155,7 +155,11 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 	if (job.provider === "poyo" && kind === "frame") return poyoFrameRejection(job);
 	if (job.provider === "toapis" && isGeminiOmniModel(job.model) && kind === "frame")
 		return "ToAPIs refused the starting image before creating a task. Check that the link is public and the image is readable.";
-	if (job.provider === "toapis" && job.model === "happyhorse-1.1" && kind === "frame")
+	if (
+		job.provider === "toapis" &&
+		(job.model === "happyhorse-1.1" || job.model === "kling-4.0-flash") &&
+		kind === "frame"
+	)
 		return "ToAPIs refused the starting frame before creating a task. Check that the public link points to a readable image within the limits shown in Review.";
 	if (job.provider === "toapis" && job.model === "magi-2" && kind === "frame")
 		return "ToAPIs refused a frame before creating a task. Check that each link is public and points to a readable JPEG, PNG or WebP image without requiring credentials.";

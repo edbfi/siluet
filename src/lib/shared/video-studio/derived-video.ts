@@ -31,6 +31,7 @@ import type {
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
+import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -311,7 +312,9 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 					? frameUrlProblem(
 							toapisFrameRole[slot.role],
 							frames[index],
-							isFlashFrame(row.key) || isGrokFrame(row.key) ? "http-or-https" : "https",
+							isFlashFrame(row.key) || isGrokFrame(row.key) || isKlingFlashFrame(row.key)
+								? "http-or-https"
+								: "https",
 						)
 					: poyoFrameProblem(slot.role, frames[index]);
 			if (problem) errors[frameErrorKey(slot.role)] = problem;

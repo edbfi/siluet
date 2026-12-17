@@ -10,6 +10,7 @@ import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/qu
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../../shared/media-catalog/toapis-grok-frames";
+import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../../shared/media-catalog/vidu-frames";
 import {
@@ -42,6 +43,7 @@ import {
 } from "../../../providers/toapis/video/hailuo";
 import { happyHorseFrameBodyProblem } from "../../../providers/toapis/video/happyhorse";
 import { happyWanReferenceBodyProblem } from "../../../providers/toapis/video/happywan";
+import { klingFlashFrameBodyProblem } from "../../../providers/toapis/video/kling-flash-frame";
 import { klingFrameBodyProblem } from "../../../providers/toapis/video/kling-frames";
 import { magiBodyProblem } from "../../../providers/toapis/video/magi";
 import { h3BodyProblem, usesH3Evidence } from "../../../providers/toapis/video/minimax-h3";
@@ -166,6 +168,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isKlingFlashFrame(row.key) && klingFlashFrameBodyProblem(body, validated.draft)) return null;
 	if (isGrokReference(row.key) && grokReferenceBodyProblem(body, validated.draft)) return null;
 	if (isGrokFrame(row.key) && grokFrameBodyProblem(body, validated.draft)) return null;
 	if (isGeminiOmniFrame(row.key) && geminiFrameBodyProblem(row, body, validated.draft)) return null;

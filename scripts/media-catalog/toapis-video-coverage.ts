@@ -12,6 +12,7 @@ import {
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
+import { klingFlashFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-flash-frame";
 import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
@@ -50,6 +51,7 @@ import {
 	isGrokFrame,
 	isGrokReference,
 } from "../../src/lib/shared/media-catalog/toapis-grok-frames";
+import { isKlingFlashFrame } from "../../src/lib/shared/media-catalog/toapis-kling-flash";
 import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mini";
 import {
 	miniDocumentedFields,
@@ -79,6 +81,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	hailuoEvidenceProblem(row, statusGuide) ??
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
+	(isKlingFlashFrame(row.key) ? klingFlashFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	viduEvidenceProblem(row, statusGuide) ??
 	(isHappyHorseFrame(row.key) || isHappyHorseReference(row.key)
@@ -1204,6 +1207,9 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 function documentedMediaOptions(key: VideoQueueRow["key"]) {
 	if (isGrokReference(key)) return grokOptions(true);
 	if (isFlashFrame(key)) return flashFrameOptions();
+	// Kling 4.0 Flash generation line 55 says the ratio has no effect with a starting frame.
+	if (isKlingFlashFrame(key))
+		return admittedOptions[key.model].filter(({ field }) => field !== "aspect_ratio");
 	if (isGeminiOmniFrame(key) || isGrokFrame(key)) return [...admittedOptions[key.model]];
 	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
 	// HappyHorse generation lines 53 and 111 allow a blank prompt and ignore the ratio.

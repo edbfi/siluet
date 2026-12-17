@@ -13,6 +13,7 @@ import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
 import { isSeedance2Frame } from "../../../../../../shared/media-catalog/seedance-2-frames";
+import { isKlingFlashFrame } from "../../../../../../shared/media-catalog/toapis-kling-flash";
 import { miniTextKey } from "../../../../../../shared/media-catalog/toapis-mini";
 import { isViduFrame } from "../../../../../../shared/media-catalog/vidu-frames";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
@@ -105,7 +106,8 @@ export function toapisWording(
 		};
 	}
 	if (isH3Frame(row.key)) return h3FrameWording(row, input);
-	if (isLegacyKlingFrame(row.key)) return klingFrameWording(row, input);
+	if (isKlingFlashFrame(row.key) || isLegacyKlingFrame(row.key))
+		return klingFrameWording(row, input);
 	if (isViduFrame(row.key)) return viduFrameWording(row, input);
 	if (isHappyHorseReference(row.key) || isHappyHorseFrame(row.key))
 		return happyHorseWording(row, input);

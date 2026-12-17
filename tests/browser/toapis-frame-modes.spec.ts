@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import grokCheck from "../../src/lib/server/providers/toapis/grok-video-1.5.check.json";
+import klingFlashCheck from "../../src/lib/server/providers/toapis/kling-4.0-flash.check.json";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
@@ -22,6 +23,7 @@ const privateData =
 function clipProvider(model: string, bytes: Buffer) {
 	const bodies: unknown[] = [];
 	let offline = false;
+	let business: string | undefined;
 	const task = { object: "generation.task", model, id: "frame_clip" };
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (offline) return new Response(null, { status: 503 });
@@ -33,12 +35,22 @@ function clipProvider(model: string, bytes: Buffer) {
 		) {
 			const body = await request.json();
 			bodies.push(body);
+			if (model === "kling-4.0-flash") {
+				business = (body as { client_business_id: string }).client_business_id;
+				// The text check's video reply is uncertain for frames. Only the lookup can attach a task.
+				return Response.json({
+					...klingFlashCheck.acknowledgement.body,
+					client_business_id: business,
+				});
+			}
 			return Response.json(
 				model === "kling-v3" || model.startsWith("MiniMax-Hailuo-")
 					? { ...task, object: "video", task_id: task.id, status: "" }
 					: { ...task, status: "queued" },
 			);
 		}
+		if (business && path === `/toapis/video-status/${business}`)
+			return Response.json({ ...task, client_business_id: business, status: "queued" });
 		if (path === `/toapis/video-status/${task.id}`)
 			return Response.json({
 				...task,
@@ -140,6 +152,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	["MiniMax-H3-Max", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 	["MiniMax-H3", "first-frame-to-video", null, "Animate a still", [first]],
 	["MiniMax-H3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
+	["kling-4.0-flash", "first-frame-to-video", null, "Animate a still", [httpStart]],
 	["kling-v3", "first-frame-to-video", null, "Animate a still", [first]],
 	["kling-v3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 	["viduq3-pro", "text-to-video", "3:4", "Text to video", []],
@@ -170,6 +183,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	const hailuo = hailuoPair || model === "MiniMax-Hailuo-2.3";
 	const usesRoles = (automatic && !hailuo) || flash || seedance2;
 	const kling = model === "kling-v3";
+	const klingFlash = model === "kling-4.0-flash";
 	const max = model === "MiniMax-H3-Max";
 	const expansion = frames.length === 0 ? "balanced" : frames.length === 1 ? "disabled" : "quality";
 	const options = max
@@ -186,7 +200,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				: automatic
 					? hailuo
 						? { duration: hailuoPair ? 6 : 10, resolution: "768P" }
-						: { duration: 5, resolution: "768p", watermark: false }
+						: klingFlash
+							? { duration: 10, watermark: true }
+							: { duration: 5, resolution: "768p", watermark: false }
 					: flash
 						? { duration: 5, resolution: seedanceTier, generate_audio: true, watermark: false }
 						: seedance2
@@ -201,7 +217,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 								? { duration: 6, resolution: "720p", aspect_ratio: ratio }
 								: { duration: 5, aspect_ratio: ratio, generate_audio: true };
 	const reviewOnly = magi && frames.length === 1;
-	test(`${model} ${operation}${vidu ? (audioType ? " audio type" : " movement") : ""} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
+	test(`${klingFlash ? "Kling 4.0 Flash" : model} ${operation}${vidu ? (audioType ? " audio type" : " movement") : ""} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
 		browserName,
 	}) => {
@@ -258,7 +274,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				page.getByText(
 					vidu
 						? "Public HTTPS link to a still image"
-						: kling
+						: kling || klingFlash
 							? "Use JPEG or PNG"
 							: automatic
 								? hailuo
@@ -315,6 +331,21 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					await page.getByLabel("Duration (seconds)", { exact: true }).selectOption("10");
 					await expect(resolution).toHaveValue("768P");
 				}
+			} else if (klingFlash) {
+				const duration = page.getByLabel("Duration (seconds)", { exact: true });
+				await expect(duration).toHaveValue("5");
+				await duration.selectOption("10");
+				const watermark = page.getByLabel("Watermark", { exact: true });
+				await expect(watermark).not.toBeChecked();
+				await watermark.check();
+				await expect(page.getByRole("radio", { name: /^(?:\d+:\d+|auto|adaptive)$/i })).toHaveCount(
+					0,
+				);
+				await expect(
+					page.getByLabel(
+						/^(?:Mode|Audio|Generate audio|Aspect ratio|Prompt adherence|Ending frame)\b/i,
+					),
+				).toHaveCount(0);
 			} else if (automatic) {
 				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toHaveCount(0);
 				await expect(
@@ -419,7 +450,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			const consent = panel.getByRole("checkbox", {
 				name: "I accept the unknown price and Gallery Save limitations.",
 			});
-			if (flash || seedance2 || hailuo || grok) {
+			if (flash || seedance2 || hailuo || grok || klingFlash) {
 				// Only the signature changes. The same hostname and role still need fresh consent.
 				const frame =
 					frames.length === 2 ? page.getByRole("textbox", { name: "Ending frame" }) : starting;
@@ -492,7 +523,48 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(JSON.stringify(reply)).not.toMatch(
 				/start\.png|end\.jpg|private-first|private-last|#opening|#closing/,
 			);
-			if (grok) {
+			if (klingFlash) {
+				expect(reply.quote.status).toBe("unknown");
+				expect(reply.requiresConsent).toBe(true);
+				await expectVideoOutput(panel, "720p");
+				await expect(panel).not.toContainText(prompt);
+				for (const text of [
+					"Clip count unknown, zero submission retries, zero new uploads",
+					"Starting frame · 10 seconds · 720p SDR",
+					"Watermark is on",
+					"3–20 seconds and gives no watermark default",
+					"no audio control",
+					"Silence is not guaranteed",
+					"follows the starting frame",
+					"ToAPIs chooses the pixels",
+					"ToAPIs receives the full links, including queries and fragments",
+					"Siluet never opens them",
+					"@image_1",
+					"JPEG or PNG up to 30 MB",
+					"300 px per side",
+					"2:5 to 5:2",
+					"ToAPIs does not document disable_nsfw",
+					"disable_nsfw: false",
+					"Siluet expects one clip. ToAPIs does not state how many clips this model returns.",
+					"With zero or multiple clips, there is no Save or provider link in Jobs",
+					"may still be charged if tracking or delivery fails",
+					"Gallery saves complete H.264/AAC MP4 files up to 20 seconds",
+					"1 second for container rounding",
+					"64 MiB",
+					"api.toapis.com",
+					klingFlashCheck.date,
+					klingFlashCheck.page.sha256,
+					"starting frame mode offline",
+					`ToAPIs listed ${model} for this key`,
+					"text check at toapis.com supports the MP4 assumption",
+					"text check received a “video” reply",
+					"May have been submitted",
+					"Check submission",
+					"reserved business ID before tracking and automatic Save",
+					"checks once without sending the request again",
+				])
+					await expect(panel).toContainText(text, { useInnerText: true });
+			} else if (grok) {
 				expect(reply.quote.status).toBe("unknown");
 				expect(reply.requiresConsent).toBe(true);
 				await expectVideoOutput(panel, "720p · 21:9");
@@ -679,6 +751,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						}),
 						...(max && { metadata: { extra: { prompt_expansion_mode: expansion } } }),
 						...(kling && { metadata: { cfg_scale: 0.6789 } }),
+						...(klingFlash && { resolution: "720p", dynamic_range: "sdr" }),
 					}
 				: {
 						model,
@@ -779,6 +852,27 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			const { jobId } = await queued.json();
 			await viewQueuedJob(page, jobId);
 			const job = page.locator(`#job-${jobId}`);
+			const transferRequests = () =>
+				provider.requests.filter(
+					({ path }) => !["/toapis/models", "/toapis/video-models"].includes(path),
+				);
+			const submit = { path: "/toapis/video-submit", method: "POST", key };
+			const lookup = { path: `/toapis/video-status/siluet-${jobId}`, method: "GET", key };
+			if (klingFlash) {
+				await expect(job.getByText("May have been submitted", { exact: true })).toBeVisible();
+				const check = job.getByRole("button", { name: "Check submission", exact: true });
+				await expect(check).toBeEnabled({ timeout: 30_000 });
+				expect(transferRequests()).toEqual([submit]);
+				const checkingSubmission = page.waitForResponse(
+					(response) =>
+						response.request().method() === "POST" &&
+						new URL(response.url()).searchParams.has("/lookup"),
+				);
+				await check.click();
+				expect((await checkingSubmission).ok()).toBe(true);
+				expect(transferRequests()).toEqual([submit, lookup]);
+				await expect(check).toHaveCount(0);
+			}
 			await expect(job.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
 				"href",
 				`/gallery/${jobId}`,
@@ -810,7 +904,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
-			if (max || vidu || flash || seedance2 || hailuo || grok) {
+			if (max || vidu || flash || seedance2 || hailuo || grok || klingFlash) {
 				const privateSettings =
 					/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)|prompt_optimizer|Optimize prompt|last_frame_image/;
 				const report = await ownerRequest(page).get(
@@ -853,12 +947,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(await readFile(await (await download).path())).toEqual(bytes);
 			expect(provider.requests).toHaveLength(outbound);
 			expect(external).toEqual([]);
-			expect(
-				provider.requests.filter(
-					({ path }) => !["/toapis/models", "/toapis/video-models"].includes(path),
-				),
-			).toEqual([
-				{ path: "/toapis/video-submit", method: "POST", key },
+			expect(transferRequests()).toEqual([
+				submit,
+				...(klingFlash ? [lookup] : []),
 				{ path: "/toapis/video-status/frame_clip", method: "GET", key },
 				{ path: "/media/video", method: "GET", key: null },
 			]);

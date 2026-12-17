@@ -225,7 +225,7 @@ test("the tag-blocking count matches the ledger", () => {
 	// Vidu Q3 Pro text verifies the optional metadata controls.
 	// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired public frames.
 	// Gemini Omni 1.1 Official verifies one public starting image. Grok 1.5 verifies image references.
-	expect(shipped).toHaveLength(70);
+	expect(shipped).toHaveLength(71);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1286,7 +1286,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(306);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(305);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2439,13 +2439,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1429,
+		pending: 1428,
 		envelope: 260,
 		withoutPath: 766,
-		total: 2455,
+		total: 2454,
 	});
-	expect(result.tagBlocking).toBe(627);
-	expect(result.blocking).toEqual({ A: 337, B: 0, "B-local": 0, C: 148, D: 142, E: 0 });
+	expect(result.tagBlocking).toBe(626);
+	expect(result.blocking).toEqual({ A: 336, B: 0, "B-local": 0, C: 148, D: 142, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2486,9 +2486,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 260,
-		pending: 1434,
+		pending: 1433,
 		withoutPath: 766,
-		total: 2460,
+		total: 2459,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4020,7 +4020,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 70, contract-covered 279, pending 306, unsupported 20, unknown 75.",
+		"Keys: verified 71, contract-covered 279, pending 305, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4084,7 +4084,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3690 (Poyo.ai 2261, ToAPIs 1429); verified 327, contract-covered 1289, pending 1383, unsupported 0, unknown 691.",
+		"3693 (Poyo.ai 2261, ToAPIs 1432); verified 330, contract-covered 1289, pending 1383, unsupported 0, unknown 691.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4527,6 +4527,44 @@ describe("G11a admission review", () => {
 				"seed",
 			]);
 		}
+	});
+
+	test("Kling 4.0 Flash verifies only the public starting frame and keeps the text and reference holds", () => {
+		const model = "kling-4.0-flash";
+		const operation = "first-frame-to-video";
+		expect(keyItem(model, operation)).toMatchObject({ state: "verified", slice: "G11b" });
+		expect(tagKinds(model, operation)).toEqual([]);
+		expect(
+			toapisFrameAdmissions(result.items).filter((slot) => slot.model === model),
+		).toMatchObject([{ slot: "start", links: "Queue", files: "Held" }]);
+		const options = (mode: string) =>
+			result.items.filter(
+				(item) =>
+					item.provider === "toapis" &&
+					item.model === model &&
+					item.operation === mode &&
+					item.option,
+			);
+		expect(options(operation)).toMatchObject([
+			{ option: "prompt", state: "verified", values: "up to 8000 characters" },
+			{
+				option: "duration",
+				state: "verified",
+				values: "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20",
+			},
+			{ option: "watermark", state: "verified", values: "false, true" },
+		]);
+		expect(keyItem(model, "text-to-video")?.state).toBe("contract-covered");
+		expect(tagKinds(model, "text-to-video")).toEqual(["C"]);
+		expect(options("text-to-video").filter((item) => item.state === "pending")).toMatchObject([
+			{ option: "aspect_ratio", reason: 'composer omits "auto"' },
+		]);
+		for (const reference of [
+			"image-reference-to-video",
+			"video-reference-to-video",
+			"image-and-video-reference-to-video",
+		])
+			expect(tagKinds(model, reference)).toEqual(["A"]);
 	});
 
 	test("legacy Kling has five public frame slots and seven held local slots", () => {
@@ -4997,6 +5035,7 @@ describe("G11a admission review", () => {
 				expect(tagKinds(model, operation, staleResult)).toEqual(["A"]);
 		for (const model of [
 			"MiniMax-Hailuo-2.3",
+			"kling-4.0-flash",
 			"happyhorse-1.1",
 			"gemini-omni-flash-preview-official",
 			"gemini-omni-1.1-flash-preview-official",
@@ -5010,7 +5049,7 @@ describe("G11a admission review", () => {
 			"G11c: Queue waits for a review",
 		);
 		expect(staleResult.blocking.A).toBe(
-			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 3,
+			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 3 + 1,
 		);
 	});
 

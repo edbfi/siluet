@@ -1,14 +1,25 @@
 import { isFrameOperation, operationRoles } from "../../../../shared/media-catalog/frame-roles";
+import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
 import {
 	grokReferenceLimit,
 	isGrokFrame,
 	isGrokMedia,
 	isGrokReference,
 } from "../../../../shared/media-catalog/toapis-grok-frames";
+import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import type { reviewSigner } from "../review-signature";
 
 type Sign = Awaited<ReturnType<typeof reviewSigner>>;
-type FrameKey = { provider?: string; model?: string; route?: string; operation?: string };
+type FrameKey = { provider?: string; model?: string; route?: string; operation?: string | null };
+
+// HTTP inputs can be returned with an HTTPS upgrade. Bind every position in order.
+function orderedInputs(key: FrameKey) {
+	return isGrokMedia(key) || isKlingFlashFrame(key);
+}
+
+export function requiresInputProof(key: FrameKey | undefined) {
+	return !!key && (orderedInputs(key) || isGeminiOmniFrame(key));
+}
 
 function tagFor(sign: Sign, id: string, url: URL, upgrade: boolean) {
 	// Media requests include the signed query but never the fragment.
@@ -29,17 +40,17 @@ function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[]) {
 		key.operation,
 		isGrokReference(key)
 			? tags
-			: isGrokFrame(key)
+			: isGrokFrame(key) || isKlingFlashFrame(key)
 				? roles.map((role, i) => [role, tags[i]])
 				: tags[0],
 	);
 }
 
 export function frameInputProof(sign: Sign, id: string, key: FrameKey, inputs: readonly string[]) {
-	const grok = isGrokMedia(key);
-	const tags = inputs.map((input) => tagFor(sign, id, new URL(input), grok));
+	const ordered = orderedInputs(key);
+	const tags = inputs.map((input) => tagFor(sign, id, new URL(input), ordered));
 	const binding = bind(sign, id, key, tags);
-	return grok ? { tags, binding } : { tag: tags[0], binding };
+	return ordered ? { tags, binding } : { tag: tags[0], binding };
 }
 
 // Verify separately so a changed Review key or damaged tag cannot make an echo look distinct.
@@ -52,7 +63,7 @@ export function distinctFrameOutput(
 ) {
 	if (!sign || !proof || typeof proof !== "object" || !("binding" in proof) || !key.operation)
 		return;
-	const grok = isGrokMedia(key);
+	const ordered = orderedInputs(key);
 	// Every ordered position is signed, including repeated URLs. Match the count kept for Jobs.
 	const count = isGrokReference(key)
 		? typeof referenceCount === "number" &&
@@ -63,7 +74,7 @@ export function distinctFrameOutput(
 		: isFrameOperation(key.operation)
 			? operationRoles[key.operation].length
 			: undefined;
-	const tags = grok ? "tags" in proof && proof.tags : "tag" in proof && [proof.tag];
+	const tags = ordered ? "tags" in proof && proof.tags : "tag" in proof && [proof.tag];
 	if (
 		!Array.isArray(tags) ||
 		tags.length !== count ||
@@ -73,6 +84,6 @@ export function distinctFrameOutput(
 		return;
 	return (value: unknown) => {
 		const url = typeof value === "string" && URL.parse(value);
-		return !!url && !tags.includes(tagFor(sign, id, url, grok));
+		return !!url && !tags.includes(tagFor(sign, id, url, ordered));
 	};
 }

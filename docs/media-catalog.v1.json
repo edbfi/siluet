@@ -181,6 +181,12 @@
 			"queue": "one signed submission with ordered image_urls at 540p or 720p, disable_nsfw false and unknown-total consent, no resubmission or business ID, reads only by acknowledged task ID",
 			"optionCoverage": "partial"
 		},
+		"toapis-kling-flash-frame": {
+			"addedSinceBaseline": true,
+			"review": "one public HTTP or HTTPS starting frame by host, input-following framing, 3–20 seconds at 720p SDR, watermark, filtering uncertainty, unstated count, earlier MP4 evidence, unknown price and Gallery limits",
+			"queue": "one signed submission with one first_frame in image_with_roles, disable_nsfw false and unknown-total consent, generation.task acknowledgement, manual business ID lookup after an uncertain reply and no resubmission",
+			"optionCoverage": "partial"
+		},
 		"toapis-kling-frames": {
 			"addedSinceBaseline": true,
 			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, 720p std mode, optional Prompt adherence and optional Sound billing, undocumented filtering controls, inferred count and MP4, unknown charge and Gallery limits",
@@ -4262,8 +4268,10 @@
 						"video-reference-to-video",
 						"image-and-video-reference-to-video"
 					],
+					"support": { "first-frame-to-video": "toapis-kling-flash-frame" },
 					"contract": "documented",
 					"sources": ["kling-4.0-flash"],
+					"d4": "open-absent",
 					"variant": "Reference mode up to 10 images and five videos. Frame mode exactly one first_frame, no middle/last frame. Frames and refs mutually exclusive; legacy Kling/Omni controls unsupported. Duration 3–20s."
 				},
 				{

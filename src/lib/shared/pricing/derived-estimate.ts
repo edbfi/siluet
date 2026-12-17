@@ -41,6 +41,7 @@ import {
 	isGrokReference,
 } from "../media-catalog/toapis-grok-frames";
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
+import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
 import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
@@ -411,7 +412,8 @@ export function estimateDerivedPrice(
 		return catalogPrice(feeds, row, input, nowMs, imageCountFor(row.key), videoPricing);
 	}
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
-	if (isHailuoFrame(row.key) || isGeminiOmniFrame(row.key)) return unknown("unsupported-model");
+	if (isHailuoFrame(row.key) || isGeminiOmniFrame(row.key) || isKlingFlashFrame(row.key))
+		return unknown("unsupported-model");
 	const { operation } = row.key;
 	const {
 		model,

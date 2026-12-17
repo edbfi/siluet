@@ -626,6 +626,15 @@ const kling4Flash = {
 	combinations: [],
 } as const satisfies VideoComposerRow;
 
+export const klingFlashFrame = {
+	key: { ...kling4Flash.key, operation: "first-frame-to-video" },
+	prompt: kling4Prompt,
+	fields: [kling4Flash.fields[0], klingWatermark],
+	frames: [{ role: "start" }],
+	following: true,
+	combinations: [],
+} as const satisfies VideoComposerRow;
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
@@ -777,4 +786,5 @@ export const toapisVideoRows = [
 	...geminiOmniFrames,
 	...grokFrames,
 	grokReferences,
+	klingFlashFrame,
 ] as const;
