@@ -25,7 +25,10 @@ import {
 import { isFlashFrame } from "../../src/lib/shared/media-catalog/flash-frames";
 import { isH3Frame } from "../../src/lib/shared/media-catalog/h3-frames";
 import { isHailuoFrame } from "../../src/lib/shared/media-catalog/hailuo";
-import { isHappyHorseReference } from "../../src/lib/shared/media-catalog/happyhorse";
+import {
+	isHappyHorseFrame,
+	isHappyHorseReference,
+} from "../../src/lib/shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
 import { isToapisHappyWanReference } from "../../src/lib/shared/media-catalog/happywan-reference";
 import { isLegacyKlingFrame } from "../../src/lib/shared/media-catalog/legacy-kling-frames";
@@ -67,7 +70,9 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	videoNumberProblem(row) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	viduEvidenceProblem(row, statusGuide) ??
-	(isHappyHorseReference(row.key) ? happyHorseEvidenceProblem(row) : null) ??
+	(isHappyHorseFrame(row.key) || isHappyHorseReference(row.key)
+		? happyHorseEvidenceProblem(row)
+		: null) ??
 	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
 	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null) ??
 	(isMuseKey(row.key) ? museEvidenceProblem(row, statusGuide) : null);
@@ -1186,6 +1191,24 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 function documentedFrameOptions(key: VideoQueueRow["key"]) {
 	if (isFlashFrame(key)) return flashFrameOptions();
 	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
+	// HappyHorse generation 53, 111 and 128. Zero uses metadata.seed on this action only.
+	if (isHappyHorseFrame(key))
+		return admittedOptions[key.model].flatMap<DerivedOption>((option) => {
+			if (option.field === "aspect_ratio") return [];
+			if (option.field === "prompt")
+				return {
+					...option,
+					default: unresolved("the prompt may be omitted with a starting frame"),
+				};
+			if (option.field === "seed")
+				return {
+					field: "seed",
+					kind: "integer",
+					domain: { minimum: 0, maximum: 2_147_483_647 },
+					default: option.default,
+				};
+			return option;
+		});
 	if (isHailuoFrame(key))
 		return key.operation === "first-and-last-frame-to-video"
 			? hailuoOptions(["768P", "1080P"])

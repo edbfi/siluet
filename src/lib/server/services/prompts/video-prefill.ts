@@ -1,6 +1,6 @@
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailuo";
-import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
+import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywan-reference";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
@@ -159,6 +159,7 @@ export function videoPrefill(
 			vidu ||
 			isMuseKey(row.key) ||
 			isMagiKey(row.key) ||
+			isHappyHorseFrame(row.key) ||
 			isHappyHorseReference(row.key) ||
 			isToapisHappyWanReference(row.key)
 		) ||
@@ -196,18 +197,20 @@ export function videoPrefill(
 					? "Seedance 2 frame requests are on hold. Your prompt is filled in."
 					: row && isFlashFrame(row.key)
 						? "Seedance 2.5 Flash frame requests are on hold. Your prompt is filled in."
-						: row && isHappyHorseReference(row.key)
-							? "HappyHorse 1.1 image references are on hold. Your prompt is filled in."
-							: row && usesH3Evidence(row.key)
-								? "MiniMax H3 requests for this mode are on hold. Your prompt is filled in."
-								: row && isLegacyKlingFrame(row.key)
-									? "Kling frame requests are on hold. Your prompt is filled in."
-									: vidu
-										? "Vidu Q3 requests for this mode are on hold. Your prompt is filled in."
-										: row && isToapisHappyWanReference(row.key)
-											? "HappyWan references are on hold. Your prompt is filled in."
-											: gemini
-												? "Gemini Omni text requests for this model are on hold. Your prompt is filled in."
-												: modelRetired,
+						: row && isHappyHorseFrame(row.key)
+							? "HappyHorse 1.1 starting frames are on hold. Your prompt is filled in."
+							: row && isHappyHorseReference(row.key)
+								? "HappyHorse 1.1 image references are on hold. Your prompt is filled in."
+								: row && usesH3Evidence(row.key)
+									? "MiniMax H3 requests for this mode are on hold. Your prompt is filled in."
+									: row && isLegacyKlingFrame(row.key)
+										? "Kling frame requests are on hold. Your prompt is filled in."
+										: vidu
+											? "Vidu Q3 requests for this mode are on hold. Your prompt is filled in."
+											: row && isToapisHappyWanReference(row.key)
+												? "HappyWan references are on hold. Your prompt is filled in."
+												: gemini
+													? "Gemini Omni text requests for this model are on hold. Your prompt is filled in."
+													: modelRetired,
 	};
 }

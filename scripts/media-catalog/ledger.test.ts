@@ -349,17 +349,17 @@ test.each(providers)(
 			// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
 			// Its text-to-image operation qualifies ToAPIs image free text. Seedream 4.5 qualifies nested objects.
 			// Wan 3.0 adds two verified Standard frame operations. Hailuo 02 verifies duration and tier. HappyWan Standard adds four modes.
-			// HappyHorse adds ToAPIs image references. MiniMax-H3, Kling v3 and Vidu Q3 Pro verify both frame modes.
+			// HappyHorse adds ToAPIs image references and a starting frame. MiniMax-H3, Kling v3 and Vidu Q3 Pro verify both frame modes.
 			// G6 verifies Recraft Standard colors.
 			// Poyo.ai HappyWan Standard verifies text generation and image and audio references.
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
 			// Vidu Q3 Pro also verifies the text metadata controls.
 			// Kling 4.0 verifies starting frames and subjects with reference images.
 			// Seedance 2.5 Flash, Seedance 2 Standard and Hailuo 02 verify paired frames on ToAPIs.
-			review: provider === "poyo" ? 23 : 43,
-			queue: provider === "poyo" ? 23 : 43,
-			partialOptions: provider === "poyo" ? 23 : 43,
-			addedSinceBaseline: provider === "poyo" ? 21 : 41,
+			review: provider === "poyo" ? 23 : 44,
+			queue: provider === "poyo" ? 23 : 44,
+			partialOptions: provider === "poyo" ? 23 : 44,
+			addedSinceBaseline: provider === "poyo" ? 21 : 42,
 		});
 	},
 );

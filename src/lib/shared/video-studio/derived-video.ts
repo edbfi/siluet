@@ -7,7 +7,7 @@ import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { isFlashFrame } from "../media-catalog/flash-frames";
 import { isHailuoFrame } from "../media-catalog/hailuo";
-import { isHappyHorseReference } from "../media-catalog/happyhorse";
+import { isHappyHorseFrame, isHappyHorseReference } from "../media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import {
 	nearestTier,
@@ -441,7 +441,11 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 			.map(({ wire }) => [wire, draft.options[wire]]),
 	);
 	const frames = draft.frames;
+	// HappyHorse explicitly requires a different field for zero (generation line 128).
+	const zeroSeed = isHappyHorseFrame(row.key) && options.seed === 0;
+	if (zeroSeed) delete options.seed;
 	const metadata = {
+		...(zeroSeed && { seed: 0 }),
 		...(isHailuoFrame(row.key) && frames?.[1] && { last_frame_image: frames[1] }),
 		...(typeof movement_amplitude === "string" && { movement_amplitude }),
 		...(typeof audio_type === "string" && { audio_type }),
@@ -463,7 +467,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		model: row.key.model,
 		...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
 		...(Object.keys(metadata).length > 0 && { metadata }),
-		...(isViduFrame(row.key) && frames
+		...((isViduFrame(row.key) || isHappyHorseFrame(row.key)) && frames
 			? { image_urls: frames }
 			: isHailuoFrame(row.key) && frames
 				? { image_urls: [frames[0]] }

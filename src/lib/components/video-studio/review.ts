@@ -11,6 +11,7 @@ type ReviewDetails = BatchReview & {
 	quote: PriceEstimate;
 	preview?: Record<string, unknown>;
 	frames: string[];
+	frameSummary?: string;
 	disclosures: string[];
 	blockers: string[];
 	/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */

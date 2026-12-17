@@ -86,7 +86,7 @@ function happyWanUsage(value: unknown) {
 }
 
 // A conflicting identity stops tracking even on malformed files and failed tasks.
-// On completed Hailuo frames an invalid count holds every clip, so only the
+// On completed Hailuo and HappyHorse frames an invalid count holds every clip, so only the
 // task and result envelopes determine whether billing belongs to this job.
 function consistentTaskIdentity(
 	task: Record<string, unknown> & { id: string },
@@ -210,8 +210,10 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
+			const horseFrame = body.model === "happyhorse-1.1" && body.action === "image-to-video";
 			const hailuoFrame = isHailuoModel(body.model) && "image_urls" in body;
 			const checkIdentity =
+				horseFrame ||
 				happyExtension ||
 				hailuoFrame ||
 				(isSeedance2FrameModel(body.model) && "image_with_roles" in body) ||
@@ -262,6 +264,10 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 								Array.isArray(body.image_urls) &&
 								body.image_urls.length === 1) ||
 							(body.model === "muse-video" && "image_urls" in body) ||
+							(horseFrame &&
+								business === null &&
+								Array.isArray(body.image_urls) &&
+								body.image_urls.length === 1) ||
 							(happyWan(body.model) &&
 								business === null &&
 								body.reference_task_type === "reference" &&
@@ -293,6 +299,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					| "primary"
 					| "allow-fallback"
 					| "retry-missing-primary"
+					| "happyhorse-frame"
 					| "seedance-frame"
 					| "strict-frame"
 					| "seedance-extension"
@@ -337,12 +344,26 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				strictMp4 === "seedance-extension" &&
 				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
 			const hailuoFrame = strictMp4 === "allow-fallback" && isHailuoModel(expectedModel);
+			const singleClipFrame =
+				hailuoFrame || (strictMp4 === "happyhorse-frame" && expectedModel === "happyhorse-1.1");
 			const completed = state === "completed";
-			const checkIdentity = hailuoFrame || seedanceFrame || extension || happyExtension;
+			const checkIdentity = singleClipFrame || seedanceFrame || extension || happyExtension;
+			// A multi-clip completion cannot produce a download or a Jobs link.
+			// Only trust its billing when all duplicate fields are inside the discarded array.
+			const pathOfDuplicates = response.ambiguousArray;
+			const discardedItems =
+				singleClipFrame &&
+				completed &&
+				isRecord(media) &&
+				Array.isArray(media.data) &&
+				media.data.length > 1 &&
+				pathOfDuplicates?.length === 2 &&
+				pathOfDuplicates[0] === "result" &&
+				pathOfDuplicates[1] === "data";
 			if (
 				checkIdentity &&
-				(response.ambiguous ||
-					!consistentTaskIdentity(result, expectedModel, business, hailuoFrame && completed))
+				((response.ambiguous && !discardedItems) ||
+					!consistentTaskIdentity(result, expectedModel, business, singleClipFrame && completed))
 			)
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			// Check the raw count before inspecting even the first item.
@@ -356,7 +377,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? media.data[0]
 					: null;
 			const output = item ? toapisOutput(item, "video") : undefined;
-			const checkFrameOutput = seedanceFrame || hailuoFrame;
+			const checkFrameOutput = seedanceFrame || singleClipFrame;
 			const readUrl = happyExtension || checkFrameOutput ? resultLinkUrl : imageResultUrl;
 			const resultUrl = item && readUrl(item.url);
 			const unsupportedVideoResult =

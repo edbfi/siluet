@@ -115,6 +115,12 @@
 			"queue": "one signed request with the starting link in image_urls and the ending link in metadata.last_frame_image, disable_nsfw false, unknown-total consent, no business ID, uploads or retries, tracked by task ID only",
 			"optionCoverage": "partial"
 		},
+		"toapis-happyhorse-frame": {
+			"addedSinceBaseline": true,
+			"review": "public starting frame by host, unverified media, provider-chosen shape, optional prompt and seed, duration, tier, watermark, filtering uncertainty, inferred count, MP4 evidence from the earlier host, no lookup, unknown price and Gallery limits",
+			"queue": "one image-to-video request carrying one HTTPS link in image_urls, metadata.seed only for explicit zero, disable_nsfw false and unknown-total consent, no business ID, uploads or retries, read only by acknowledged task ID",
+			"optionCoverage": "partial"
+		},
 		"toapis-happyhorse-image-references": {
 			"addedSinceBaseline": true,
 			"review": "ordered public HTTPS image links by host, unverified media, chosen tier and ratio and exact image count including repeats, seed and watermark, filtering uncertainty, inferred count and MP4, earlier host, no lookup, unknown price and Gallery limits",
@@ -4136,6 +4142,7 @@
 					],
 					"support": {
 						"text-to-video": "toapis-happyhorse-text",
+						"first-frame-to-video": "toapis-happyhorse-frame",
 						"image-reference-to-video": "toapis-happyhorse-image-references"
 					},
 					"contract": "documented",

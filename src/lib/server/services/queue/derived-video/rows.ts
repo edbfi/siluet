@@ -1,6 +1,9 @@
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
-import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
+import {
+	isHappyHorseFrame,
+	isHappyHorseReference,
+} from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
@@ -37,7 +40,10 @@ import {
 	hailuoEvidenceProblem,
 	hailuoFrameBodyProblem,
 } from "../../../providers/toapis/video/hailuo";
-import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
+import {
+	happyHorseEvidenceProblem,
+	happyHorseFrameBodyProblem,
+} from "../../../providers/toapis/video/happyhorse";
 import {
 	happyWanEvidenceProblem,
 	happyWanReferenceBodyProblem,
@@ -149,7 +155,8 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
 	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
 	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
-	if (isHappyHorseReference(row.key)) return happyHorseEvidenceProblem(row);
+	if (isHappyHorseReference(row.key) || isHappyHorseFrame(row.key))
+		return happyHorseEvidenceProblem(row);
 }
 
 export function resolveQueueVideo(
@@ -191,6 +198,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isHappyHorseFrame(row.key) && happyHorseFrameBodyProblem(body, validated.draft)) return null;
 	if (isHailuoFrame(row.key) && hailuoFrameBodyProblem(body, validated.draft)) return null;
 	if (isSeedance2Frame(row.key) && seedance2FrameBodyProblem(row, body, validated.draft))
 		return null;

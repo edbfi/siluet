@@ -2,7 +2,10 @@ import { seedreamEligibilityNote } from "../../../../../../shared/image-studio/s
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
 import { isFlashFrame } from "../../../../../../shared/media-catalog/flash-frames";
 import { isH3Frame } from "../../../../../../shared/media-catalog/h3-frames";
-import { isHappyHorseReference } from "../../../../../../shared/media-catalog/happyhorse";
+import {
+	isHappyHorseFrame,
+	isHappyHorseReference,
+} from "../../../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
@@ -21,7 +24,7 @@ import {
 import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { admittedVideoWording } from "./admission";
 import { scalarWording, unstatedCountDisclosure, videoLimits } from "./disclosures";
-import { happyHorseReferenceWording } from "./happyhorse";
+import { happyHorseWording } from "./happyhorse";
 import { happyWanWording } from "./happywan";
 import { klingFrameWording } from "./kling";
 import { magiWording } from "./magi";
@@ -104,7 +107,8 @@ export function toapisWording(
 	if (isH3Frame(row.key)) return h3FrameWording(row, input);
 	if (isLegacyKlingFrame(row.key)) return klingFrameWording(row, input);
 	if (isViduFrame(row.key)) return viduFrameWording(row, input);
-	if (isHappyHorseReference(row.key)) return happyHorseReferenceWording(row, input);
+	if (isHappyHorseReference(row.key) || isHappyHorseFrame(row.key))
+		return happyHorseWording(row, input);
 	if (isHappyWanKey(row.key)) return happyWanWording(row, input);
 	if (isMagiKey(row.key)) return magiWording(row, input);
 	if (isMuseKey(row.key)) return museWording(row, input);

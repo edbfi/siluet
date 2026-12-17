@@ -6,13 +6,20 @@ export const happyHorseReferenceKey = {
 	operation: "image-reference-to-video",
 } as const;
 
-export function isHappyHorseReference(
-	key: Partial<Record<keyof typeof happyHorseReferenceKey, unknown>> | null | undefined,
-) {
+export const happyHorseFrameKey = {
+	...happyHorseReferenceKey,
+	operation: "first-frame-to-video",
+} as const;
+
+type Selection = Partial<Record<keyof typeof happyHorseReferenceKey, unknown>> | null | undefined;
+function matches(key: Selection, operation: string) {
 	return (
 		key?.provider === happyHorseReferenceKey.provider &&
 		key.model === happyHorseReferenceKey.model &&
 		key.route === happyHorseReferenceKey.route &&
-		key.operation === happyHorseReferenceKey.operation
+		key.operation === operation
 	);
 }
+export const isHappyHorseFrame = (key: Selection) => matches(key, happyHorseFrameKey.operation);
+export const isHappyHorseReference = (key: Selection) =>
+	matches(key, happyHorseReferenceKey.operation);

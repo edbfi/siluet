@@ -4,7 +4,7 @@ import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHailuoFrame } from "../../../shared/media-catalog/hailuo";
-import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
+import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
@@ -28,6 +28,7 @@ import { hailuoContracts, hailuoEvidenceProblem, hailuoFrameDescriptorFor } from
 import {
 	happyHorseCandidate,
 	happyHorseEvidenceProblem,
+	happyHorseFrameCandidate,
 	happyhorseContracts,
 } from "./video/happyhorse";
 import {
@@ -118,6 +119,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 	if (isH3Frame(key)) return h3FrameDescriptorFor(key);
 	if (isLegacyKlingFrame(key)) return klingFrameDescriptorFor(key);
 	if (isViduFrame(key)) return viduFrameDescriptorFor(key);
+	if (isHappyHorseFrame(key)) return happyHorseFrameCandidate;
 	if (isHappyHorseReference(key)) return happyHorseCandidate;
 	if (isHappyWanKey(key) || isMagiKey(key) || isMuseKey(key)) {
 		if (key.operation === "text-to-video" && textContracts.has(key.model)) return;
@@ -143,7 +145,12 @@ export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined
 	if (row && isSeedance2Frame(key) && seedance2FrameEvidenceProblem(row)) return;
 	if (row && isFlashFrame(key) && flashFrameEvidenceProblem(row)) return;
 	if (row && viduEvidenceProblem(row)) return;
-	if (row && isHappyHorseReference(key) && happyHorseEvidenceProblem(row)) return;
+	if (
+		row &&
+		(isHappyHorseReference(key) || isHappyHorseFrame(key)) &&
+		happyHorseEvidenceProblem(row)
+	)
+		return;
 	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
 	if (row && isMagiKey(key) && magiEvidenceProblem(row)) return;
 	if (row && isMuseKey(key) && museEvidenceProblem(row)) return;

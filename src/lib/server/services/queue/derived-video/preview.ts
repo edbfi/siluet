@@ -3,6 +3,7 @@ import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
+import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
@@ -101,6 +102,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
 								isLegacyKlingFrame(row.key) ||
+								isHappyHorseFrame(row.key) ||
 								isHailuoFrame(row.key) ||
 								isViduFrame(row.key)
 									? "[Prompt hidden]"
@@ -122,7 +124,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 						...(body.image_urls && {
 							image_urls: body.image_urls.map((_, i) =>
-								isHailuoFrame(row.key) || isViduFrame(row.key)
+								isHappyHorseFrame(row.key) || isHailuoFrame(row.key) || isViduFrame(row.key)
 									? frameLabels[i]
 									: isMagiKey(row.key)
 										? "[Starting frame URL hidden]"
@@ -164,6 +166,11 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 					},
 		frames: frameLabels,
+		...(isHailuoFrame(row.key) || isHappyHorseFrame(row.key)
+			? { frameSummary: "Clip count unknown, zero submission retries" }
+			: isSeedance2Frame(row.key)
+				? { frameSummary: "Clip count unknown, zero retries" }
+				: {}),
 		...(row.references && {
 			references: hasReferenceVideo
 				? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]

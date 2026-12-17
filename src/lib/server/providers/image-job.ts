@@ -81,19 +81,34 @@ const oversizedBody = Symbol("oversized response");
 // JSON.parse keeps the last value of a repeated member. Keep that behavior for
 // tracking and Save, but never retain a link from an ambiguous status document.
 // Scan only valid, byte-bounded JSON. Decode escaped names in their own object scope.
-function repeatedMember(json: string) {
-	const objects: Set<string>[] = [];
-	for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}]/g)) {
-		if (token === "{") objects.push(new Set());
+// When every duplicate is inside one array, report its path as well. A caller
+// discarding that entire array can still use the unambiguous envelope.
+function repeatedMember(json: string): { arrayPath?: string[] } | null {
+	const objects: { keys: Set<string>; name: string }[] = [];
+	let arrays = 0,
+		outerDepth = 0;
+	let duplicate: { arrayPath: string[] } | null = null;
+	let leftArray = false;
+	for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}[\]]/g)) {
+		if (token === "{") objects.push({ keys: new Set(), name: "" });
 		else if (token === "}") objects.pop();
-		else if (token.endsWith(":")) {
+		else if (token === "[") {
+			if (arrays++ === 0) outerDepth = objects.length;
+		} else if (token === "]") {
+			if (--arrays === 0 && duplicate) leftArray = true;
+		} else if (token.endsWith(":")) {
+			const scope = objects.at(-1);
+			if (!scope) return {};
 			const name: string = JSON.parse(token.slice(0, -1));
-			const keys = objects.at(-1);
-			if (!keys || keys.has(name)) return true;
-			keys.add(name);
+			scope.name = name;
+			if (scope.keys.has(name)) {
+				if (!arrays || leftArray) return {};
+				duplicate ??= { arrayPath: objects.slice(0, outerDepth).map((object) => object.name) };
+			}
+			scope.keys.add(name);
 		}
 	}
-	return false;
+	return duplicate;
 }
 
 async function boundedJson(response: Response, maxBytes: number, checkMembers: boolean) {
@@ -109,7 +124,7 @@ async function boundedJson(response: Response, maxBytes: number, checkMembers: b
 				if (!size) return null;
 				json += decoder.decode();
 				const body: unknown = JSON.parse(json);
-				return { body, ambiguous: checkMembers && repeatedMember(json) };
+				return { body, duplicate: checkMembers ? repeatedMember(json) : null };
 			}
 			size += value.byteLength;
 			if (size > maxBytes) {
@@ -155,7 +170,8 @@ export async function requestImageJson(
 			reset: response.headers.get("X-RateLimit-Reset"),
 			retryAfter: response.headers.get("Retry-After"),
 			body: unreadable ? null : (decoded?.body ?? null),
-			ambiguous: !unreadable && decoded?.ambiguous === true,
+			ambiguous: !unreadable && !!decoded?.duplicate,
+			ambiguousArray: !unreadable ? decoded?.duplicate?.arrayPath : undefined,
 			unreadable,
 			oversized: decoded === oversizedBody,
 		};
@@ -170,6 +186,7 @@ export async function requestImageJson(
 			body: null,
 			unreadable: false,
 			ambiguous: false,
+			ambiguousArray: undefined,
 			oversized: false,
 		};
 	}

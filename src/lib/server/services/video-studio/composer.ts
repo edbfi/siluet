@@ -12,6 +12,7 @@ import {
 import {
 	happyHorseCandidate,
 	happyHorseEvidenceProblem,
+	happyHorseFrameCandidate,
 } from "#lib/server/providers/toapis/video/happyhorse.ts";
 import {
 	happyWanCandidates,
@@ -194,7 +195,7 @@ export function prepareVideoComposer(
 			happyWanCandidates.filter((row) => row.references),
 			happyWanEvidenceProblem,
 		),
-		...sourceHolds([happyHorseCandidate], happyHorseEvidenceProblem),
+		...sourceHolds([happyHorseCandidate, happyHorseFrameCandidate], happyHorseEvidenceProblem),
 		...sourceHolds(
 			h3FrameCandidates.filter(({ key }) => key.model !== "MiniMax-H3-Max"),
 			h3FrameEvidenceProblem,
@@ -288,6 +289,10 @@ export function prepareVideoComposer(
 			},
 			h3Link:
 				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF. Siluet never opens the link.",
+			happyHorse: {
+				link: "Public HTTPS link to a JPEG, PNG, BMP or WebP up to 10 MB. Use up to 2,048 UTF-8 bytes. Siluet never opens the link.",
+				note: "Use dimensions of at least 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs chooses the output shape. A prompt is optional and can guide motion and style.",
+			},
 			hailuoLink:
 				"Public HTTPS link to a JPEG, PNG or WebP under 20 MB. Use up to 2,048 UTF-8 bytes per link. Siluet never opens it.",
 			hailuoStart:

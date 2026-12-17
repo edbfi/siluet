@@ -2,7 +2,7 @@ import { type OfferedCells, rectangular } from "../video-studio/cells";
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
 import { hailuoFrameRows, hailuoTextRows } from "./hailuo";
-import { happyHorseReferenceKey } from "./happyhorse";
+import { happyHorseFrameKey, happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
 import { seedance2FrameModels } from "./seedance-2-frames";
@@ -649,6 +649,15 @@ export const happyHorseReferences = {
 	),
 	references: toapisImageLinks,
 } as const satisfies VideoComposerRow;
+// Only the starting-frame action takes an optional prompt and ignores ratio (53, 111).
+const [horseDuration, horseResolution, , horseSeed, horseWatermark] = happyhorse.fields;
+export const happyHorseFrame = {
+	key: happyHorseFrameKey,
+	prompt: { ...happyhorse.prompt, optional: true },
+	fields: [horseDuration, horseResolution, { ...horseSeed, min: 0 }, horseWatermark],
+	frames: [{ role: "start" }],
+	combinations: [],
+} as const satisfies VideoComposerRow;
 export const geminiOmniTextKey = geminiOmni.key;
 export const geminiOmni11TextKey = geminiOmni11.key;
 export const klingV3TextKey = klingV3.key;
@@ -729,4 +738,5 @@ export const toapisVideoRows = [
 	...museComposers,
 	...magiComposers,
 	happyHorseReferences,
+	happyHorseFrame,
 ] as const;

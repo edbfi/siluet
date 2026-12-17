@@ -118,6 +118,7 @@ for (const action of ["review", "submit"] as const) {
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
+		["first-frame-to-video", { frames: [image] }, undefined, "happyhorse-1.1"],
 		["first-frame-to-video", { frames: [image] }, undefined, "seedance-2-fast"],
 		[
 			"first-and-last-frame-to-video",
@@ -149,9 +150,15 @@ for (const action of ["review", "submit"] as const) {
 					prompt: "Clouds",
 					...media,
 					options: {
-						resolution: "720p",
-						...(model === "seedance-2-5-flash" ? { watermark: false } : { aspect_ratio: "16:9" }),
-						generate_audio: true,
+						...(model === "happyhorse-1.1"
+							? { resolution: "720P", watermark: false }
+							: {
+									resolution: "720p",
+									...(model === "seedance-2-5-flash"
+										? { watermark: false }
+										: { aspect_ratio: "16:9" }),
+									generate_audio: true,
+								}),
 						duration: 10,
 						seed: 42,
 					},
@@ -163,11 +170,12 @@ for (const action of ["review", "submit"] as const) {
 				...(submit &&
 					(service || operation === "multimodal-reference-to-video") && { acceptTerms: true }),
 			});
+			const maxSeed = model === "happyhorse-1.1" ? 2147483647 : 4294967295;
 			for (const [original, literal, status] of [
 				['"duration":10,"seed":42', '"duration":10.0,"seed":42e0', 200],
 				['"duration":10', '"duration":10.0000000000000001', 400],
 				['"seed":42', '"seed":42.000000000000001', 400],
-				['"seed":42', '"seed":4294967295.0000000001', 400],
+				['"seed":42', `"seed":${maxSeed}.0000000001`, 400],
 				['"seed":42', '"seed":1e-400', 400],
 				['"count":1', '"count":1.0000000000000001', 400],
 				['"retryLimit":0', '"retryLimit":1e-400', 400],
