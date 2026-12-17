@@ -14,6 +14,7 @@ import {
 	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { geminiOutput } from "../../src/lib/shared/media-catalog/gemini-output";
+import { geminiThinking } from "../../src/lib/shared/media-catalog/gemini-thinking";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import {
@@ -2445,10 +2446,10 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1415,
+		pending: 1409,
 		envelope: 266,
-		withoutPath: 769,
-		total: 2450,
+		withoutPath: 771,
+		total: 2446,
 	});
 	expect(result.tagBlocking).toBe(624);
 	expect(result.blocking).toEqual({ A: 333, B: 0, "B-local": 0, C: 147, D: 144, E: 0 });
@@ -2492,9 +2493,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 266,
-		pending: 1420,
-		withoutPath: 769,
-		total: 2455,
+		pending: 1414,
+		withoutPath: 771,
+		total: 2451,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2934,7 +2935,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				.map(({ family }) => family),
 		).toEqual([]);
 	});
-	test("only Gemini 3.1 Flash Official text verifies sampling, leaving safety and thinking holds", () => {
+	test("only Gemini 3.1 Flash Official text verifies sampling, leaving safety pending", () => {
 		for (const model of samplingModels) {
 			for (const wire of ["metadata.temperature", "metadata.topP"])
 				expect(ofToapis(model, wire).map(({ operation, state }) => [operation, state])).toEqual([
@@ -2946,10 +2947,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 					(item) => item.provider === "toapis" && item.model === model && item.operation === op,
 				);
 				expect(items.filter((item) => item.state === "pending").map((item) => item.option)).toEqual(
-					[
-						...(!model.includes("2.5") ? ["metadata.thinkingConfig"] : []),
-						"metadata.safetySettings",
-					],
+					["metadata.safetySettings"],
 				);
 				expect(items.find((item) => item.option === "size")?.state).toBe("contract-covered");
 				expect(
@@ -2963,6 +2961,68 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			}
 		}
 	});
+	test("Gemini Official covers two nested reasoning fields on exactly six keys", () => {
+		const { level, budget } = geminiThinking;
+		for (const model of [
+			"gemini-3-pro-image-official",
+			samplingRepresentative,
+			"gemini-nano-banana-2.1-official",
+		]) {
+			const flash = model === samplingRepresentative;
+			const levels = flash ? '"MINIMAL", "HIGH"' : '"MINIMAL", "LOW", "MEDIUM", "HIGH"';
+			const paths = [
+				{ operation: "text-to-image", state: flash ? "verified" : "contract-covered" },
+				{ operation: "reference-image-edit", state: "contract-covered" },
+			];
+			expect(ofToapis(model, "metadata.thinkingConfig")).toEqual([]);
+			expect(ofToapis(model, level).filter((item) => item.question !== 8)).toMatchObject(
+				paths.map((path) => ({ ...path, values: levels })),
+			);
+			expect(ofToapis(model, budget)).toMatchObject(
+				paths.map((path) => ({ ...path, values: "0–24576" })),
+			);
+		}
+		expect(
+			ofToapis("gemini-nano-banana-2.1-official", "metadata.safetySettings").map(
+				(item) => item.state,
+			),
+		).toEqual(["pending", "pending"]);
+		for (const model of [
+			"gemini-2.5-flash-image-official",
+			"gemini-nano-banana-3",
+			"gemini-nano-banana-3-official",
+		]) {
+			expect(ofToapis(model, level)).toEqual([]);
+			expect(ofToapis(model, budget)).toEqual([]);
+		}
+	});
+	test("Flash disputes Low and Medium together on one guide line per operation", () => {
+		const disputed = result.items.filter(
+			(item) => item.option === geminiThinking.level && item.question === 8,
+		);
+		expect(disputed.map((item) => item.operation)).toEqual([
+			"text-to-image",
+			"reference-image-edit",
+		]);
+		for (const item of disputed) {
+			expect(item).toMatchObject({
+				provider: "toapis",
+				model: samplingRepresentative,
+				state: "unknown",
+				values: '"LOW", "MEDIUM"',
+			});
+			expect(item.evidence).toContain("gemini-3.1-flash-official/generation");
+			expect(item.evidence).toContain(
+				"6de977fb52a139f8413f60f2a7365569a934edbffb8590c4670990129cc8f10e",
+			);
+			expect(item.evidence).toContain("line 177");
+			expect(item.evidence).toContain(
+				"Options: `MINIMAL`, `LOW`, `MEDIUM`, `HIGH` (Gemini 3.1 Flash Image supports `MINIMAL` / `HIGH`)",
+			);
+			expect(itemKind(item, toapisRow(item.model), () => false)).toEqual({ kind: "none" });
+		}
+	});
+
 	test("Gemini Official splits each output object into format and JPEG quality obligations", () => {
 		const values = '"image/png", "image/jpeg", "image/webp"';
 		for (const model of geminiOutputModels) {
@@ -3008,6 +3068,29 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				)
 				.map((item) => item.state);
 	}
+
+	test("withdrawing one Flash reasoning control leaves its sibling and the dispute intact", () => {
+		const { level, budget } = geminiThinking;
+		for (const choice of [
+			undefined,
+			{ values: ["HIGH"] },
+			{ values: ["MINIMAL", "LOW", "HIGH"] },
+		]) {
+			const states = geminiStatesAfterChange(level, choice);
+			expect(states(level)).toEqual(["unknown", "pending", "unknown", "pending"]);
+			expect(states(budget)).toEqual(["verified", "contract-covered"]);
+		}
+		for (const choice of [
+			undefined,
+			{ minimum: 1, maximum: 24576 },
+			{ minimum: 0, maximum: 24575 },
+			{ minimum: 0, maximum: 24576, decimal: true as const },
+		]) {
+			const states = geminiStatesAfterChange(budget, choice);
+			expect(states(level)).toEqual(["unknown", "verified", "unknown", "contract-covered"]);
+			expect(states(budget)).toEqual(["pending", "pending"]);
+		}
+	});
 
 	test("losing JPEG also withdraws quality while losing WebP leaves quality available", () => {
 		for (const formats of [undefined, { values: ["image/png", "image/webp"] }]) {
@@ -4126,7 +4209,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3732 (Poyo.ai 2261, ToAPIs 1471); verified 352, contract-covered 1307, pending 1379, unsupported 0, unknown 694.",
+		"3740 (Poyo.ai 2261, ToAPIs 1479); verified 354, contract-covered 1317, pending 1373, unsupported 0, unknown 696.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

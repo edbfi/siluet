@@ -1,9 +1,52 @@
 import { qualifiedClasses } from "../../../../src/lib/shared/media-catalog/eligibility";
 import { geminiOutput } from "../../../../src/lib/shared/media-catalog/gemini-output";
+import { geminiThinking } from "../../../../src/lib/shared/media-catalog/gemini-thinking";
 import { manyReferencesClass } from "../../../../src/lib/shared/media-catalog/review-evidence";
+import { gemini31FlashOfficialPage } from "../../../../src/lib/shared/media-catalog/toapis/gemini-3.1-flash-official";
 import type { Key } from "../../assignment";
-import type { DerivedRow } from "../../derive";
+import type { DerivedOption, DerivedRow } from "../../derive";
 import type { Offered } from "../../verified";
+
+// The general list and the model-specific note disagree on the same line of one guide.
+export function flashLevelDispute(key: Key, field: string) {
+	const page = gemini31FlashOfficialPage;
+	if (
+		field !== geminiThinking.level ||
+		!page.models.includes(key.model) ||
+		key.route !== "POST /v1/images/generations" ||
+		(key.operation !== "text-to-image" && key.operation !== "reference-image-edit")
+	)
+		return;
+	const source = page.fields.find(({ wire }) => wire === field)?.quote;
+	if (source?.line !== 177) throw new Error("Missing Flash thinking level evidence");
+	return {
+		values: '"LOW", "MEDIUM"',
+		state: "unknown",
+		question: 8,
+		reason: "the guide lists LOW and MEDIUM but names only MINIMAL and HIGH for Flash",
+		evidence: `${page.url}.md (sha256 ${page.markdownSha256}) line ${source.line}, reviewed ${page.accessed}: "${source.quote}"`,
+	} as const;
+}
+
+// A wider control can offer a disputed level or a budget outside the integer contract.
+export function geminiThinkingGap({ field, domain }: DerivedOption, choice: Offered | undefined) {
+	if (!choice) return;
+	if (
+		field === geminiThinking.level &&
+		(!("values" in choice) ||
+			choice.custom ||
+			choice.values.some((value) => typeof value !== "string" || !domain.values?.includes(value)))
+	)
+		return "composer offers unsupported thinking levels";
+	if (
+		field === geminiThinking.budget &&
+		(!("minimum" in choice) ||
+			choice.decimal ||
+			choice.minimum !== domain.minimum ||
+			choice.maximum !== domain.maximum)
+	)
+		return "composer does not offer the documented whole-number thinking budget";
+}
 
 // The guides document an integer for JPEG only. Siluet's control range is not a provider bound.
 export function geminiQualityCoverage(field: string, offered: Record<string, Offered> | undefined) {

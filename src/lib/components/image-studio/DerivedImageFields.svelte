@@ -32,6 +32,7 @@ import {
 } from "#lib/shared/media-catalog/custom-size.ts";
 import { expectedImageType } from "#lib/shared/media-catalog/formats.ts";
 import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
+import { geminiThinking } from "#lib/shared/media-catalog/gemini-thinking.ts";
 import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
 import { promptOptimizationWire } from "#lib/shared/media-catalog/prompt-optimization.ts";
 import type {
@@ -301,10 +302,10 @@ function enter(field: QueueField, text: string) {
 	if (value === "" && field.optional && !isText) return apply(field, undefined);
 	// Keep invalid integers as typed, including unsafe literals that Number would round.
 	const integer = !isText && /^-?\d+$/.test(value) ? Number(value) : NaN;
-	draft.options =
-		value === ""
-			? rest
-			: { ...rest, [field.wire]: Number.isSafeInteger(integer) ? integer : value };
+	const entered = Number.isSafeInteger(integer) ? integer : value;
+	if (field.wire === geminiThinking.budget && draft.options[geminiThinking.level] !== undefined)
+		return apply(field, entered);
+	draft.options = value === "" ? rest : { ...rest, [field.wire]: entered };
 }
 const groups = $derived(referenceDraft.elements ?? []);
 const offset = (index: number) =>

@@ -6,6 +6,7 @@
 import { isKlingSet } from "../gallery/kling-image-set";
 import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
 import { geminiOutput } from "./gemini-output";
+import { geminiThinking } from "./gemini-thinking";
 import { promptOptimizationWire } from "./prompt-optimization";
 import { isVideoQueueOperation } from "./queue-row";
 import { nanoThinkingWire } from "./toapis-nano";
@@ -109,10 +110,14 @@ export function optionClass({ field, kind, domain }: OptionShape) {
 	if (kind === "color" && field === "background_color") return "anyOf";
 	if (
 		kind === "enum" &&
-		(field === promptOptimizationWire || field === nanoThinkingWire || field === geminiOutput.mime)
+		(field === promptOptimizationWire ||
+			field === nanoThinkingWire ||
+			field === geminiOutput.mime ||
+			field === geminiThinking.level)
 	)
 		return "nested object";
-	if (kind === "integer" && field === geminiOutput.quality) return "nested object";
+	if (kind === "integer" && (field === geminiOutput.quality || field === geminiThinking.budget))
+		return "nested object";
 	if (field === "prompt") return "prompt";
 	if (field === "output_format") return "output_format";
 	if (kind === "enum" || (kind === "rule" && domain.values)) return "enum";

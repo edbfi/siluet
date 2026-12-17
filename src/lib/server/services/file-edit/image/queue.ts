@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { derivedWording } from "../../../../shared/image-studio/catalog-review";
 import { fileDisclosure } from "../../../../shared/image-studio/file-edit";
 import { queueEvidenceProblem } from "../../../../shared/media-catalog/filtering";
-import { geminiOutput } from "../../../../shared/media-catalog/gemini-output";
+import { geminiOutputModels } from "../../../../shared/media-catalog/gemini-output";
 import {
 	accessLine,
 	type InventoryKey,
@@ -178,10 +178,11 @@ export function createImageFileQueue(
 			lookup,
 			replay,
 			termsNow: (revision, feeds, setting, modes, access) => {
-				// Recheck the nested format evidence inside the claim, after pricing and before upload.
-				const current = Object.hasOwn(live.draft.options, geminiOutput.mime)
-					? resolveImage(live, rows, contracts, wording, manualPins)
-					: resolved;
+				// Recheck format and optional thinking evidence inside the claim, after pricing and before upload.
+				const current =
+					live.key.provider === "toapis" && geminiOutputModels.some((id) => id === live.key.model)
+						? resolveImage(live, rows, contracts, wording, manualPins)
+						: resolved;
 				if (!current || current === "blocked" || current.row.contract !== resolved.row.contract)
 					return null;
 				return derivedTerms(live, current, revision, feeds, setting, modes, access);

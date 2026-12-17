@@ -11,6 +11,8 @@ import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
+const defaultThinking = "The model chooses how much to think. ToAPIs states no exact default.";
+
 function controls(page: Page) {
 	const review = page.getByRole("region", { name: "Review request" });
 	const open = review.getByRole("button", { name: "Review request", exact: true });
@@ -18,6 +20,9 @@ function controls(page: Page) {
 	const consent = review.getByLabel("I accept the unknown cost of this request.");
 	return {
 		picker: page.getByLabel("Model", { exact: true }),
+		level: page.getByLabel("Thinking level (optional)", { exact: true }),
+		budget: page.getByLabel("Thinking budget (optional)", { exact: true }),
+		thinking: review.locator("[data-studio-thinking]"),
 		temperature: page.getByLabel("Temperature (optional)", { exact: true }),
 		topP: page.getByLabel("Top P (optional)", { exact: true }),
 		format: page.getByLabel("Output format", { exact: true }),
@@ -36,7 +41,7 @@ function controls(page: Page) {
 	};
 }
 
-test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves a delivered PNG offline", async ({
+test("Gemini Official sampling, thinking and JPEG quality reach Queue, then Save preserves a delivered PNG offline", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -46,13 +51,28 @@ test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves
 		"completed",
 		async ({ origin, fixtures, restart, assertPrivate, assertOneSubmission }) => {
 			await page.goto(`${origin}/image`);
-			const { picker, temperature, topP, format, quality, review, open, queue, consent, approve } =
-				controls(page);
+			const {
+				picker,
+				level,
+				budget,
+				thinking,
+				temperature,
+				topP,
+				format,
+				quality,
+				review,
+				open,
+				queue,
+				consent,
+				approve,
+			} = controls(page);
 			const expectedType = review.locator("[data-studio-expected-type]");
 			await picker.selectOption("toapis:gemini-3.1-flash-image-preview");
 			await expect(temperature).toHaveCount(0);
 			await expect(topP).toHaveCount(0);
 			await expect(format).toHaveCount(0);
+			await expect(level).toHaveCount(0);
+			await expect(budget).toHaveCount(0);
 			for (const id of [...geminiOutputModels].reverse()) {
 				await picker.selectOption(`toapis:${id}`);
 				for (const mode of ["reference-image-edit", "text-to-image"]) {
@@ -60,6 +80,21 @@ test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves
 					await expect(format.locator("option")).toHaveText(["PNG", "JPEG", "WebP"]);
 					await expect(format).toHaveValue("image/png");
 					await expect(quality).toHaveCount(0);
+					if (id === "gemini-2.5-flash-image-official") {
+						await expect(level).toHaveCount(0);
+						await expect(budget).toHaveCount(0);
+					} else {
+						await expect(level).toHaveValue("");
+						await expect(budget).toHaveValue("");
+						await expect(level.locator("option:checked")).toHaveText("Model default");
+						const levels =
+							id === model ? ["MINIMAL", "HIGH"] : ["MINIMAL", "LOW", "MEDIUM", "HIGH"];
+						expect(
+							await level
+								.locator("option")
+								.evaluateAll((options) => options.map((option) => option.getAttribute("value"))),
+						).toEqual(["", ...levels]);
+					}
 					if (id === "gemini-nano-banana-2.1-official") {
 						await expect(temperature).toHaveCount(0);
 						await expect(topP).toHaveCount(0);
@@ -76,6 +111,43 @@ test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves
 				}
 			}
 			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			const status = page.locator("[data-option-status]");
+			await expect(review.getByRole("tab", { name: "Outgoing request" })).toHaveAttribute(
+				"aria-selected",
+				"false",
+			);
+			await expect(thinking).toBeVisible();
+			await expect(thinking).toHaveText(defaultThinking);
+			await level.selectOption("HIGH");
+			await expect(thinking).toHaveText("Thinking level set to HIGH.");
+			await approve();
+			await budget.fill("0");
+			await expect(level).toHaveValue("");
+			await expect(status).toHaveText(
+				"Thinking level cleared. Siluet sends only one thinking setting.",
+			);
+			await expect(consent).toHaveCount(0);
+			await expect(queue).toBeDisabled();
+			await expect(thinking).toHaveText("Legacy thinking budget set to 0 tokens.");
+			await approve();
+			await level.selectOption("HIGH");
+			await expect(budget).toHaveValue("");
+			await expect(status).toHaveText(
+				"Thinking budget cleared. Siluet sends only one thinking setting.",
+			);
+			await expect(consent).toHaveCount(0);
+			await expect(queue).toBeDisabled();
+			await expect(thinking).toHaveText("Thinking level set to HIGH.");
+			await approve();
+			await level.selectOption("");
+			await expect(consent).toHaveCount(0);
+			await expect(queue).toBeDisabled();
+			await expect(thinking).toHaveText(defaultThinking);
+			for (const invalid of ["-1", "24577", "1.5", "1.00000000000000001"]) {
+				await budget.fill(invalid);
+				await expect(open).toBeDisabled();
+			}
+			await budget.fill("0");
 			await expect(review).toContainText("Temperature left out: model default 1.");
 			await expect(review).toContainText("Top P left out: model default 0.95.");
 			await temperature.pressSequentially("0.");
@@ -102,7 +174,7 @@ test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves
 			await expect(review).toContainText("Temperature set to 0.12345.");
 			await expect(review).toContainText("Top P set to 0.67891.");
 			await expect(review).toContainText(d4Disclosure("toapis"));
-			await expect(review).toContainText(
+			await expect(review.locator("[data-studio-contract]")).toContainText(
 				/gemini-3.1-flash-image-official is verified.*number options.*recording-provider fixtures.*6de977f/,
 			);
 			await approve();
@@ -123,7 +195,7 @@ test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves
 			await expect(review).toContainText("JPEG quality set to 100.");
 			await format.selectOption("image/webp");
 			await expect(quality).toHaveCount(0);
-			await expect(page.locator("[data-option-status]")).toHaveText("JPEG quality cleared.");
+			await expect(status).toHaveText("JPEG quality cleared.");
 			await expect(expectedType).toContainText("WebP, requested as image/webp");
 			await expect(review).not.toContainText(/JPEG quality (set to|left out)/);
 			await format.selectOption("image/jpeg");
@@ -138,6 +210,8 @@ test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves
 			await expect(expectedType).toContainText("JPEG, requested as image/jpeg");
 			await expect(review).toContainText("JPEG quality set to 0.");
 			await expect(review).toContainText("ToAPIs acceptance is unverified.");
+			await expect(thinking).toBeVisible();
+			await expect(thinking).toHaveText("Legacy thinking budget set to 0 tokens.");
 			await queue.click();
 			await viewQueuedJob(page);
 			const saved = page.getByRole("link", { name: "Open saved image" });
@@ -151,11 +225,14 @@ test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves
 					size: "1:1",
 					n: 1,
 					disable_nsfw: false,
-					...samplingRequest(
-						model,
-						{ temperature: 0.12345, topP: 0.67891 },
-						{ mimeType: "image/jpeg", compressionQuality: 0 },
-					).wire,
+					metadata: {
+						...samplingRequest(
+							model,
+							{ temperature: 0.12345, topP: 0.67891 },
+							{ mimeType: "image/jpeg", compressionQuality: 0 },
+						).wire.metadata,
+						thinkingConfig: { thinkingBudget: 0 },
+					},
 				},
 			]);
 			assertOneSubmission();
@@ -175,7 +252,7 @@ test("Gemini Official sampling and JPEG quality reach Queue, then Save preserves
 	);
 });
 
-test("Run again restores Gemini sampling and blank or zero JPEG quality, and respects Save prompts opt-out", async ({
+test("Run again restores Gemini thinking, sampling and JPEG quality, and respects Save prompts opt-out", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -184,7 +261,18 @@ test("Run again restores Gemini sampling and blank or zero JPEG quality, and res
 		"toapis",
 		"rejected",
 		async ({ origin, fixtures }) => {
-			const { picker, temperature, topP, format, quality, approve, queue } = controls(page);
+			const {
+				picker,
+				level,
+				budget,
+				thinking,
+				temperature,
+				topP,
+				format,
+				quality,
+				approve,
+				queue,
+			} = controls(page);
 			const submit = async () => {
 				await approve();
 				await queue.click();
@@ -197,6 +285,7 @@ test("Run again restores Gemini sampling and blank or zero JPEG quality, and res
 			await topP.fill("0.9876");
 			await format.selectOption("image/jpeg");
 			await quality.fill("0");
+			await budget.fill("0");
 			await submit();
 			const again = page.getByRole("link", { name: "Run again", exact: true });
 			await again.click();
@@ -204,10 +293,18 @@ test("Run again restores Gemini sampling and blank or zero JPEG quality, and res
 			await expect(topP).toHaveValue("0.9876");
 			await expect(format).toHaveValue("image/jpeg");
 			await expect(quality).toHaveValue("0");
+			await expect(budget).toHaveValue("0");
+			await expect(level).toHaveValue("");
+			await budget.fill("");
+			await expect(thinking).toHaveText(defaultThinking);
 			await topP.fill("");
 			await quality.fill("");
 			await submit();
 			await again.click();
+			await expect(budget).toHaveValue("");
+			await expect(level).toHaveValue("");
+			await expect(thinking).toHaveText(defaultThinking);
+			expect(fixtures.submissions[1]).not.toHaveProperty("metadata.thinkingConfig");
 			expect(fixtures.submissions[1]).toHaveProperty("metadata.imageOutputOptions", {
 				mimeType: "image/jpeg",
 			});
@@ -226,10 +323,14 @@ test("Run again restores Gemini sampling and blank or zero JPEG quality, and res
 			await temperature.fill("0.42");
 			await format.selectOption("image/jpeg");
 			await quality.fill("85");
+			await level.selectOption("HIGH");
 			await submit();
 			await expect(page.getByText("Prompt not saved.", { exact: true })).toBeVisible();
 			await expect(again).toHaveCount(0);
 			expect(fixtures.submissions).toHaveLength(3);
+			expect(fixtures.submissions[2]).toHaveProperty("metadata.thinkingConfig", {
+				thinkingLevel: "HIGH",
+			});
 		},
 		undefined,
 		[model],

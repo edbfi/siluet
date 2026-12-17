@@ -100,12 +100,13 @@ for (const action of ["review", "submit"] as const) {
 			'"metadata.temperature":1e-400',
 			'"metadata.topP":0.10000000000000001',
 			'"metadata.imageOutputOptions.compressionQuality":73.0000000000000001',
+			'"metadata.thinkingConfig.thinkingBudget":24576.000000000001',
 		])(`${endpoint} refuses lossy JSON %s before dispatch`, async (literals) => {
 			expect(await post(literals)).toEqual({ status: 400, seen: [] });
 		});
 		test(`${endpoint} keeps equivalent JSON option numbers`, async () => {
 			const { status, seen } = await post(
-				'"metadata.temperature":-0,"metadata.topP":1e-400,"metadata.topP":9.500e-1,"metadata.imageOutputOptions.compressionQuality":7.3e1',
+				'"metadata.temperature":-0,"metadata.topP":1e-400,"metadata.topP":9.500e-1,"metadata.imageOutputOptions.compressionQuality":7.3e1,"metadata.thinkingConfig.thinkingBudget":2.4576e4',
 			);
 			expect(status).toBe(200);
 			expect(seen).toMatchObject([
@@ -115,6 +116,7 @@ for (const action of ["review", "submit"] as const) {
 							"metadata.temperature": -0,
 							"metadata.topP": 0.95,
 							"metadata.imageOutputOptions.compressionQuality": 73,
+							"metadata.thinkingConfig.thinkingBudget": 24576,
 						},
 					},
 				},

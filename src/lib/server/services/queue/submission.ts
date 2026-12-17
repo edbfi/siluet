@@ -5,7 +5,7 @@ import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
-import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
+import { geminiOutputModels } from "../../../shared/media-catalog/gemini-output";
 import type { ImageQueueRow, ReadQueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
@@ -215,6 +215,14 @@ export async function createSubmissionQueue(
 			: answer;
 	}
 
+	const reviewWording = (row: ImageQueueRow, live: DerivedLiveRequest) =>
+		wording(
+			row,
+			live.draft.options,
+			live.draft.references?.length ?? 0,
+			false,
+			live.draft.elementViews,
+		);
 	const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) =>
 		d4Blocked(row.d4, bound.d4, row.key.provider);
 	const derivedCredential = (live: DerivedLiveRequest) =>
@@ -232,13 +240,7 @@ export async function createSubmissionQueue(
 	) {
 		const resolved = resolveDerived(live, rows, contracts, manualPins);
 		if (!resolved) return invalid;
-		const bound = wording(
-			resolved.row,
-			live.draft.options,
-			live.draft.references?.length ?? 0,
-			false,
-			live.draft.elementViews,
-		);
+		const bound = reviewWording(resolved.row, live);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		const [saved, feeds] = await Promise.all([derivedCredential(live), loadFeeds(now())]);
 		if (!saved) return stale;
@@ -312,13 +314,7 @@ export async function createSubmissionQueue(
 		const resolved = resolveDerived(live, rows, contracts, manualPins);
 		if (!resolved) return stale;
 		const { row, request, options } = resolved;
-		const bound = wording(
-			row,
-			live.draft.options,
-			live.draft.references?.length ?? 0,
-			false,
-			live.draft.elementViews,
-		);
+		const bound = reviewWording(row, live);
 		if (derivedBlocked(row, bound)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
@@ -350,10 +346,17 @@ export async function createSubmissionQueue(
 							)
 						: null;
 				if (listingUnavailable(access)) return stale;
+				const until = await nextProviderStart(tx, live.key.provider, "submit", time);
+				if (listingUnavailable(access)) return stale;
+				// Rebuild the signed Gemini disclosures after pricing, including omitted settings.
+				const gemini =
+					live.key.provider === "toapis" && geminiOutputModels.some((id) => id === live.key.model);
+				const latest = gemini ? resolveDerived(live, rows, contracts, manualPins) : resolved;
+				if (!latest || latest.row.contract !== row.contract) return stale;
 				const reviewed = derivedTerms(
-					{ ...live, row },
-					request,
-					bound,
+					{ ...live, row: latest.row },
+					latest.request,
+					gemini ? reviewWording(latest.row, live) : bound,
 					feeds,
 					saved.revision,
 					time,
@@ -361,15 +364,12 @@ export async function createSubmissionQueue(
 				);
 				if (reviewed.terms !== terms) return stale;
 				if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
-				const until = await nextProviderStart(tx, live.key.provider, "submit", time);
-				if (listingUnavailable(access)) return stale;
 				if (until > time) return { error: "cooldown" as const, until };
 				const { format, count } = derivedImageOutput(request);
 				const positioned = positionedContractFor(request);
-				// Admission can change during the asynchronous price and credential reads.
 				if (
-					((reviewed.original && positioned) ||
-						Object.hasOwn(live.draft.options, geminiOutput.mime)) &&
+					reviewed.original &&
+					positioned &&
 					resolveDerived(live, rows, contracts, manualPins)?.row.contract !== row.contract
 				)
 					return stale;

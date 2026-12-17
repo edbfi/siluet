@@ -3,12 +3,13 @@ import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026
 import { priorOfficialText } from "../../../../tests/fixtures/toapis-nano-official";
 import { d4Disclosure } from "../media-catalog/filtering";
 import { geminiOutput } from "../media-catalog/gemini-output";
+import { geminiThinking } from "../media-catalog/gemini-thinking";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
 import { derivedWording, reviewGuidance, samePathSentence } from "./catalog-review";
-import { createDerivedDraft } from "./derived";
-import { largeGalleryStatement, statedOutput } from "./derived-review";
+import { chooseOption, createDerivedDraft, fieldLabel, resetAnnouncement } from "./derived";
+import { largeGalleryStatement, refusedValues, statedOutput } from "./derived-review";
 import { briaWebpKey, qwenWebpKey } from "./local-webp";
 import { buildToapisDerivedTemplate } from "./toapis-derived";
 
@@ -192,6 +193,71 @@ test("transparent background does not imply PNG on an unrelated image row", () =
 	const row = toapisRow("gemini-nano-banana-2.1-official");
 	expect(statedOutput(row, { background: "transparent" })).toBeUndefined();
 	expect(statedOutput({ ...row, expected: "webp" }, { background: "transparent" })).toBe("webp");
+});
+
+test("Gemini thinking controls let the latest choice replace even zero or unfinished input", () => {
+	const row = toapisRow("gemini-3.1-flash-image-official");
+	const { level, budget } = geminiThinking;
+	const { options } = createDerivedDraft(row);
+	expect(fieldLabel(level)).toBe("thinking level");
+	expect(fieldLabel(budget)).toBe("thinking budget");
+	expect(options[level]).toBeUndefined();
+	expect(options[budget]).toBeUndefined();
+	const chosen = chooseOption(row, options, level, "HIGH");
+	expect(refusedValues(row, chosen.options)[budget]).toBeUndefined();
+	for (const text of [0, "0.", "-", "9007199254740993"]) {
+		const entered = chooseOption(row, chosen.options, budget, text);
+		expect(entered.options).toEqual({ ...options, [budget]: text });
+		if (typeof text === "string")
+			expect(derivedWording(row, entered.options).thinking).toBeUndefined();
+		expect(entered.changes.map(resetAnnouncement)).toEqual([
+			"Thinking level cleared. Siluet sends only one thinking setting.",
+		]);
+		expect(refusedValues(row, entered.options)[level]).toBeUndefined();
+		const switched = chooseOption(row, entered.options, level, "MINIMAL");
+		expect(switched.options).toEqual({ ...options, [level]: "MINIMAL" });
+		expect(switched.changes.map(resetAnnouncement)).toEqual([
+			"Thinking budget cleared. Siluet sends only one thinking setting.",
+		]);
+		expect(chooseOption(row, switched.options, level, undefined).options).toEqual(options);
+		expect(chooseOption(row, entered.options, budget, undefined).options).toEqual(options);
+	}
+});
+
+test("Gemini Official Review binds thinking or omission once on all six operations", () => {
+	const { level, budget } = geminiThinking;
+	const flash = "gemini-3.1-flash-image-official";
+	for (const model of [flash, "gemini-3-pro-image-official", "gemini-nano-banana-2.1-official"]) {
+		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+			const row = toapisRow(model, operation);
+			const { options } = createDerivedDraft(row);
+			const start = derivedWording(row, options);
+			expect(start.thinking).toBe(
+				"The model chooses how much to think. ToAPIs states no exact default.",
+			);
+			expect(start.defaults?.join(" ") ?? "").not.toContain("Thinking");
+			expect(start.samePath).toContain(`${model} page`);
+			expect(start.samePath).toContain(flash);
+			expect(start.samePath).toContain("thinking");
+			if (model === flash) expect(start.samePath).toContain("MINIMAL and HIGH");
+			if (model.includes("-pro-")) expect(start.samePath).toContain("primarily uses LOW and HIGH");
+			const { help } = reviewGuidance(row);
+			expect(help[level]).toContain("recommends");
+			expect(help[budget]).toMatch(/Legacy.*0 to 24,576/);
+			for (const value of model === flash
+				? ["MINIMAL", "HIGH"]
+				: ["MINIMAL", "LOW", "MEDIUM", "HIGH"])
+				expect(derivedWording(row, { ...options, [level]: value }).thinking).toBe(
+					`Thinking level set to ${value}.`,
+				);
+			for (const count of [0, 1, 24576])
+				expect(derivedWording(row, { ...options, [budget]: count }).thinking).toBe(
+					`Legacy thinking budget set to ${count} token${count === 1 ? "" : "s"}.`,
+				);
+		}
+	}
+	for (const model of ["gemini-2.5-flash-image-official", "gemini-nano-banana-3"])
+		expect(derivedWording(toapisRow(model)).thinking).toBeUndefined();
 });
 
 test("Gemini Official Review binds only the requested format and applicable JPEG quality", () => {

@@ -40,7 +40,8 @@ export function hasDisclosure(
 	if (
 		wording.output?.mime !== bound?.output?.mime ||
 		wording.output?.quality !== bound?.output?.quality ||
-		(bound?.output && wording.samePath !== bound.samePath)
+		wording.thinking !== bound?.thinking ||
+		((bound?.output || bound?.thinking) && wording.samePath !== bound.samePath)
 	)
 		return false;
 	const lines = wording.d4;
