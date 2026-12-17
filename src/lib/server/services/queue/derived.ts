@@ -401,6 +401,9 @@ export function validDerivedBody(
 	if (
 		nanoStandardOperation(key) &&
 		(!Object.hasOwn(top, "output_format") ||
+			!Object.hasOwn(metadata, "grounding") ||
+			!Object.hasOwn(metadata, "thinkingConfig") ||
+			(key.operation === "reference-image-edit") !== Object.hasOwn(metadata, "media_resolution") ||
 			(top.background === "transparent" && top.output_format === "jpeg"))
 	)
 		return false;

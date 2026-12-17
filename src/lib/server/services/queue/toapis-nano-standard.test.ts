@@ -16,7 +16,7 @@ import { nanoHarness } from "./toapis-nano.fixture";
 
 const reference = "https://images.example.com/cloud.png";
 const prompt = "A cloud reflected in a puddle";
-function request(edit = false, format?: string) {
+function request(edit = false, format?: string, search = "none") {
 	const row = queueRowFor({
 		provider: "toapis",
 		route: "POST /v1/images/generations",
@@ -26,6 +26,7 @@ function request(edit = false, format?: string) {
 	if (!row) throw new Error("Missing Standard row.");
 	const draft = createDerivedDraft(row, prompt);
 	if (format) draft.options.output_format = format;
+	draft.options["metadata.grounding"] = search;
 	if (edit) draft.references = [{ kind: "url", url: reference }];
 	const input = parseDerivedRequest({
 		operationKey: row.key,
@@ -88,11 +89,29 @@ test.each(["text", "URL edit"])(
 			expect(h.posts).toHaveLength(0);
 			expect(await imageJobStore(h.db).list()).toHaveLength(0);
 			h.feeds.toapis = standardPricing(edit ? undefined : "delivered");
+			for (const search of ["web", "image", "web_image"]) {
+				const review = await queue.review(owner, request(edit, undefined, search));
+				if (!("token" in review)) throw new Error("Missing search Review.");
+				expect(review).toMatchObject({
+					quote: {
+						status: "unknown",
+						advertisedUnitRate: { unit: "delivered-image", usd: "0.04" },
+					},
+					requiresConsent: true,
+					acceptUnknown: false,
+				});
+				const notes = review.wording.priceNotes?.join(" ");
+				expect(notes).toContain("no surcharge");
+				expect(notes).toContain("no citation links");
+				expect(notes).not.toMatch(/per query|per executed|deposit|reserved for up to/i);
+			}
 			const accepted = await queue.review(owner, input);
 			if (!("token" in accepted)) throw new Error("Missing accepted Review.");
 			const claim = submit(accepted.token);
-			const changed = { ...request(edit, "jpeg"), token: accepted.token, acceptUnknown: true };
-			expect(await queue.submit(owner, changed)).toMatchObject({ error: "invalid" });
+			for (const changed of [request(edit, "jpeg"), request(edit, undefined, "image")])
+				expect(
+					await queue.submit(owner, { ...changed, token: accepted.token, acceptUnknown: true }),
+				).toMatchObject({ error: "invalid" });
 			expect(h.posts).toHaveLength(0);
 			const queued = await queue.submit(owner, claim);
 			if (!("jobId" in queued)) throw new Error("Missing job.");
@@ -104,7 +123,12 @@ test.each(["text", "URL edit"])(
 					size: edit ? "auto" : "1:1",
 					background: "auto",
 					output_format: "png",
-					metadata: { resolution: "4K" },
+					metadata: {
+						resolution: "4K",
+						grounding: "none",
+						thinkingConfig: { thinkingLevel: "auto" },
+						...(edit && { media_resolution: "ultra_high" }),
+					},
 					disable_nsfw: false,
 					...(edit && { image_urls: [reference] }),
 				},

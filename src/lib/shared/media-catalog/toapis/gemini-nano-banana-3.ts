@@ -1,3 +1,4 @@
+import { nanoThinkingLevels, nanoThinkingWire } from "../toapis-nano";
 import type { AdmittedPage } from "./descriptor";
 
 /**
@@ -114,13 +115,13 @@ export const geminiNanoBanana3Page: AdmittedPage = {
 			quote: { line: 173, quote: 'Allowed values: ["none","web","image","web_image"]' },
 			values: ["none", "web", "image", "web_image"],
 			default: "none",
-			gap: { state: "pending", reason: "grounding needs D1 estimate and consent coverage" },
 		},
 		{
-			wire: "metadata.thinkingConfig",
-			kind: "construct",
-			quote: { line: 184, quote: "**thinkingConfig (object)**" },
-			gap: { state: "pending", reason: "uses nested object" },
+			wire: nanoThinkingWire,
+			kind: "enum",
+			quote: { line: 194, quote: 'Allowed values: ["min","medium","high","auto"]' },
+			values: nanoThinkingLevels,
+			default: "auto",
 		},
 		{
 			wire: "metadata.media_resolution",
@@ -128,7 +129,8 @@ export const geminiNanoBanana3Page: AdmittedPage = {
 			kind: "enum",
 			quote: { line: 205, quote: 'Allowed values: ["low","medium","high","ultra_high"]' },
 			values: ["low", "medium", "high", "ultra_high"],
-			gap: { state: "pending", reason: "reference analysis fidelity needs edit qualification" },
+			// Siluet starts at full detail. The guide does not specify a default.
+			preselect: "ultra_high",
 		},
 	],
 	combinations: [

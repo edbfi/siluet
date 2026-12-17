@@ -31,6 +31,7 @@ import {
 	type RatioInput,
 	type Shape,
 } from "../media-catalog/ratio-match";
+import { nanoThinkingWire } from "../media-catalog/toapis-nano";
 import type { StageShape } from "../media-staging/descriptor";
 import { decimalError } from "./decimal";
 import { fileByteLimit, isFilePlaceholderHost } from "./file-edit";
@@ -109,6 +110,8 @@ const labels: Readonly<Record<string, string>> = {
 	max_images: "maximum images",
 	text_recognition: "recognize text",
 	[promptOptimizationWire]: "prompt optimization",
+	[nanoThinkingWire]: "reasoning",
+	"metadata.media_resolution": "reference detail",
 	"metadata.extra.prompt_expansion_mode": "prompt expansion",
 	"metadata.prompt_optimizer": "optimize prompt",
 	"metadata.fast_pretreatment": "speed up prompt optimization",

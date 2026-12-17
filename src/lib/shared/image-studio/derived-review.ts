@@ -290,7 +290,10 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			: "";
 	const grounding = row.fields.find(({ wire }) => wire === "metadata.grounding");
 	let groundingNote: string | undefined;
-	if (toapis && grounding) {
+	if (nanoBanana3 && grounding)
+		groundingNote =
+			"On Standard, ToAPIs adds no surcharge for search and returns no citation links.";
+	else if (toapis && grounding) {
 		// The public model guide's rate, where it lists one (toapis-grounding-rate.ts).
 		const usd = Object.hasOwn(toapisGroundingUsdPerQuery, row.key.model)
 			? toapisGroundingUsdPerQuery[row.key.model]

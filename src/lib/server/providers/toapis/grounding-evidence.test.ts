@@ -4,28 +4,33 @@ import {
 	toapisGroundingDepositQueries,
 	toapisGroundingUsdPerQuery,
 } from "../../../shared/pricing/toapis-grounding-rate";
-import { toapisGroundingBillingEvidence } from "./grounding-evidence";
+import {
+	nanoStandardGroundingEvidence,
+	toapisGroundingBillingEvidence,
+} from "./grounding-evidence";
 
 const rateOf = (model: string) =>
 	toapisGroundingBillingEvidence.find((evidence) => evidence.model === model)?.rate;
 
-test("per-query billing evidence matches every ToAPIs page offering grounding", () => {
-	// Standard documents grounding without a surcharge, but does not yet offer it.
+test("billing evidence matches every ToAPIs page offering grounding", () => {
+	const allEvidence = [...toapisGroundingBillingEvidence, nanoStandardGroundingEvidence];
 	const groundingModels = toapisAdmittedPages
 		.filter((page) =>
 			page.fields.some((field) => field.wire === "metadata.grounding" && !field.gap),
 		)
 		.flatMap((page) => page.models);
-	expect(toapisGroundingBillingEvidence.map((evidence) => evidence.model).sort()).toEqual(
-		groundingModels.sort(),
+	expect(allEvidence.map(({ model }) => model).sort()).toEqual(groundingModels.sort());
+	for (const { model, url, markdownSha256, observedAt } of allEvidence) {
+		const page = toapisAdmittedPages.find((page) => page.models.includes(model));
+		expect(page).toMatchObject({ url, markdownSha256, accessed: observedAt });
+	}
+	expect(nanoStandardGroundingEvidence.model).toBe("gemini-nano-banana-3");
+	expect(nanoStandardGroundingEvidence.quote).toContain("at no extra surcharge");
+	expect(nanoStandardGroundingEvidence.quote).toContain(
+		"do not return `grounding_metadata` citation links",
 	);
+	expect(rateOf(nanoStandardGroundingEvidence.model)).toBeUndefined();
 	for (const evidence of toapisGroundingBillingEvidence) {
-		const page = toapisAdmittedPages.find((page) => page.models.includes(evidence.model));
-		expect(page).toMatchObject({
-			url: evidence.url,
-			markdownSha256: evidence.markdownSha256,
-			accessed: evidence.observedAt,
-		});
 		expect(evidence.quote).toContain("Billed per executed search query");
 		expect(evidence.quote.replaceAll("`", "")).toContain(
 			`up to ${toapisGroundingDepositQueries} queries`,

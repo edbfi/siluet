@@ -675,7 +675,12 @@ test("Standard keeps upload consent separate and binds the delivery rate through
 			size: "auto",
 			background: "auto",
 			output_format: "png",
-			metadata: { resolution: "4K" },
+			metadata: {
+				resolution: "4K",
+				grounding: "none",
+				thinkingConfig: { thinkingLevel: "auto" },
+				media_resolution: "ultra_high",
+			},
 			n: 1,
 			disable_nsfw: false,
 			image_urls: ["https://storage.example.org/1"],

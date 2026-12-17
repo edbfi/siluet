@@ -143,7 +143,12 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 			output_format: "png",
 			n: 1,
 			disable_nsfw: false,
-			metadata: { resolution: "4K" },
+			metadata: {
+				resolution: "4K",
+				grounding: "none",
+				thinkingConfig: { thinkingLevel: "auto" },
+				...(edit && { media_resolution: "ultra_high" }),
+			},
 			...(edit && { image_urls }),
 		};
 		expect<unknown>(outgoing.body).toEqual(body);
@@ -162,6 +167,22 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 				expect(validDerivedBody(operationKey, schemas, candidate)).toBe(allowed);
 			}
 		}
+		for (const thinkingLevel of ["min", "medium", "high"]) {
+			const choices = { "metadata.thinkingConfig": thinkingLevel };
+			expect(withOptions(choices)?.request?.body).toEqual({
+				...body,
+				metadata: { ...body.metadata, thinkingConfig: { thinkingLevel } },
+			});
+		}
+		for (const media_resolution of ["low", "medium", "high", "ultra_high"]) {
+			const detail = withOptions({ "metadata.media_resolution": media_resolution });
+			if (edit)
+				expect(detail?.request?.body).toEqual({
+					...body,
+					metadata: { ...body.metadata, media_resolution },
+				});
+			else expect(detail).toBeNull();
+		}
 		for (const choice of ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"])
 			expect(withOptions({ [personGeneration]: choice })).toBeNull();
 		const refusedOptions: DerivedDraft["options"][] = [
@@ -169,6 +190,11 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 			{ size: "9:21" },
 			{ size: "1024x1024" },
 			{ background: "solid" },
+			{ "metadata.thinkingConfig": "minimal" },
+			{ "metadata.thinkingConfig": { thinkingLevel: "high" } },
+			{ "metadata.thinkingConfig.thinkingLevel": "medium" },
+			{ "metadata.grounding": "both" },
+			{ "metadata.media_resolution": "4K" },
 			{ output_format: "jpg" },
 			{ output_format: "svg" },
 			{ output_format: "webp" },
@@ -195,6 +221,28 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 				}),
 			).toBeNull();
 		}
+		const invalidThinking: DerivedDraft["options"][string][] = [
+			"high",
+			null,
+			{},
+			{ thinkingLevel: "minimal" },
+			{ thinkingLevel: "high", includeThoughts: false },
+			{ thinkingLevel: ["min"] },
+		];
+		for (const thinkingConfig of invalidThinking)
+			expect(
+				validDerivedBody(operationKey, schemas, {
+					...outgoing,
+					body: { ...body, metadata: { ...body.metadata, thinkingConfig } },
+				}),
+			).toBe(false);
+		for (const key of ["grounding", "thinkingConfig", ...(edit ? ["media_resolution"] : [])]) {
+			const metadata: DerivedDraft["options"] = { ...body.metadata };
+			delete metadata[key];
+			expect(
+				validDerivedBody(operationKey, schemas, { ...outgoing, body: { ...body, metadata } }),
+			).toBe(false);
+		}
 		const missing = { ...outgoing.body };
 		delete missing.output_format;
 		expect(validDerivedBody(operationKey, schemas, { ...outgoing, body: missing })).toBe(false);
@@ -207,8 +255,8 @@ test("Nano Banana 3 Standard admits text and reference edits", async () => {
 			{ mask_url: image_urls[0] },
 			{ previous_task_id: "tsk_img_earlier" },
 			{ client_business_id: "local_id" },
-			{ metadata: { resolution: "4K", personGeneration: "ALLOW_ADULT" } },
-			{ metadata: { imageOutputOptions: { mimeType: "image/jpeg" } } },
+			{ metadata: { ...body.metadata, personGeneration: "ALLOW_ADULT" } },
+			{ metadata: { ...body.metadata, imageOutputOptions: { mimeType: "image/jpeg" } } },
 		];
 		for (const injection of injections)
 			expect(

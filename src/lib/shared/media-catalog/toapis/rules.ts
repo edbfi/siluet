@@ -5,6 +5,7 @@
 import { customSizeError, typedRatioError } from "../custom-size";
 import { promptOptimizationWire } from "../prompt-optimization";
 import type { ReviewedRule } from "../schema";
+import { nanoStandardModel, nanoThinkingLevels, nanoThinkingWire } from "../toapis-nano";
 import { toapisAdmittedPages } from "./descriptors";
 
 /**
@@ -74,6 +75,35 @@ const reviewedPromptPages = new Map([
 
 const fieldRules = toapisAdmittedPages.flatMap((page) =>
 	page.fields.flatMap((field): ReviewedRule[] => {
+		if (
+			field.wire === nanoThinkingWire &&
+			field.kind === "enum" &&
+			page.models[0] === nanoStandardModel &&
+			page.markdownSha256 === "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f"
+		) {
+			return [
+				{
+					id: "toapis Nano Banana 3 Standard thinkingConfig",
+					model: nanoStandardModel,
+					operations: ["text-to-image", "reference-image-edit"],
+					source: "catalog",
+					schemaSha256: page.markdownSha256,
+					field: "thinkingConfig",
+					constructs: ["nested object"],
+					quote: field.quote.quote,
+					check: (value) =>
+						typeof value === "object" &&
+						value !== null &&
+						!Array.isArray(value) &&
+						Object.keys(value).length === 1 &&
+						Object.hasOwn(value, "thinkingLevel") &&
+						"thinkingLevel" in value &&
+						nanoThinkingLevels.some((level) => level === value.thinkingLevel)
+							? null
+							: "must contain only a supported thinkingLevel",
+				},
+			];
+		}
 		// Only the reviewed mode is selectable. The same wire on 4.0 remains a held construct.
 		if (field.wire === promptOptimizationWire && field.kind === "enum") {
 			const schemaSha256 = reviewedPromptPages.get(page.models[0]);

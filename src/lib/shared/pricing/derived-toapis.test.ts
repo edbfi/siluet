@@ -110,10 +110,20 @@ test.each([undefined, "delivered"])(
 			for (let references = 0; references <= 14; references++) {
 				const { row, input } = imageRequest(
 					standard,
-					{ "metadata.resolution": resolution },
+					{
+						"metadata.resolution": resolution,
+						"metadata.grounding": "web_image",
+						"metadata.thinkingConfig": "high",
+						...(references && { "metadata.media_resolution": "medium" }),
+					},
 					references,
 				);
-				expect(input.metadata).toEqual({ resolution });
+				expect(input.metadata).toEqual({
+					resolution,
+					grounding: "web_image",
+					thinkingConfig: { thinkingLevel: "high" },
+					...(references && { media_resolution: "medium" }),
+				});
 				expect(input.image_urls ?? []).toHaveLength(references);
 				const quote = estimateDerivedPrice({ toapis }, row, input, expires - 1);
 				expect(quote).toMatchObject({
@@ -175,6 +185,15 @@ test("Standard's ordinary rate requires one supported output and compatible refe
 		{ n: undefined },
 		{ metadata: { resolution: "8K" } },
 		{ metadata: { resolution: "3K" } },
+		{ metadata: { resolution: "2K", grounding: "all" } },
+		{ metadata: { resolution: "2K", thinkingConfig: { thinkingLevel: "minimal" } } },
+		{
+			metadata: {
+				resolution: "2K",
+				thinkingConfig: { thinkingLevel: "high", includeThoughts: true },
+			},
+		},
+		{ metadata: { resolution: "2K", media_resolution: "high" } },
 	]) {
 		const quote = estimateDerivedPrice({ toapis: feed }, row, { ...input, ...change }, now);
 		expect(quote.status).toBe("unknown");

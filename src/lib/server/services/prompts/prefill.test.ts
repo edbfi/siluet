@@ -46,13 +46,14 @@ test("restores a positioned layer request without its source", () => {
 	expect(message).toBe("Attach the files or links again. Siluet doesn't keep them.");
 });
 
-test("Nano Banana 3 Standard restores JPEG or keeps transparency with PNG", () => {
-	const restore = (background: string, format?: string) => {
+test("Nano Banana 3 Standard restores valid controls without references and defaults stale choices", () => {
+	const restore = (background: string, format?: string, controls = {}) => {
 		const options = {
 			size: "auto",
 			"metadata.resolution": "2K",
 			background,
 			...(format && { output_format: format }),
+			...controls,
 		};
 		const saved = {
 			...savedImage,
@@ -62,13 +63,37 @@ test("Nano Banana 3 Standard restores JPEG or keeps transparency with PNG", () =
 		};
 		return imagePrefill(saved, prompt, "toapis").composer;
 	};
-	expect(restore("opaque", "jpeg")).toMatchObject({
-		request: { options: { output_format: "jpeg", background: "opaque" } },
+	const choices = {
+		"metadata.grounding": "image",
+		"metadata.thinkingConfig": "min",
+		"metadata.media_resolution": "low",
+	};
+	expect(restore("opaque", "jpeg", choices)).toMatchObject({
+		request: { options: { output_format: "jpeg", background: "opaque", ...choices } },
 		sources: [],
 	});
 	for (const format of [undefined, "jpeg"])
-		expect(restore("transparent", format).request).toMatchObject({
-			options: { output_format: "png", background: "transparent", "metadata.resolution": "2K" },
+		expect(
+			restore(
+				"transparent",
+				format,
+				format
+					? {
+							"metadata.grounding": "on",
+							"metadata.thinkingConfig": "minimal",
+							"metadata.media_resolution": "1K",
+						}
+					: {},
+			).request,
+		).toMatchObject({
+			options: {
+				output_format: "png",
+				background: "transparent",
+				"metadata.resolution": "2K",
+				"metadata.grounding": "none",
+				"metadata.thinkingConfig": "auto",
+				"metadata.media_resolution": "ultra_high",
+			},
 		});
 });
 
