@@ -67,7 +67,9 @@ export async function deliveryLoad(
 	video: Entry,
 	images: readonly Entry[],
 	bearer: string,
-	readCap: number,
+	readCap: number | undefined,
+	whileReserved?: () => Promise<void>,
+	afterCancel?: () => Promise<void>,
 ) {
 	const mixed = images.length !== 0;
 	const requests = mixed
@@ -85,6 +87,7 @@ export async function deliveryLoad(
 		const reserved = await Promise.all(streams.map((stream) => stream.reserved()));
 		const reservedBytes = reserved.reduce((sum, bytes) => sum + bytes, 0);
 		expect(reservedBytes).toBe(mixed ? readCap : 4 * video.bytes);
+		if (whileReserved) await whileReserved();
 		const first = mixed ? 0 : 1;
 		// In the mixed case the next image also waits at the server's two-buffer boundary.
 		const waiting = mixed ? openStream(images[0], bearer) : undefined;
@@ -107,6 +110,7 @@ export async function deliveryLoad(
 			await queued.expectQueued();
 		}
 		streams[aborted].cancel();
+		if (afterCancel) await afterCancel();
 		await expect.poll(next.hasHeaders, { timeout: 8_000 }).toBe(true);
 		admitted.push(await next.reserved());
 		if (queued) {
