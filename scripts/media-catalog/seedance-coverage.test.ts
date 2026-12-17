@@ -50,7 +50,7 @@ test("only the four shipped Seedance 2.5 operations have typed options and retai
 			]);
 		} else {
 			expect(fields("duration")).toContainEqual(
-				expect.objectContaining({ state: "pending", reason: "composer offers 4–10 of 4–30" }),
+				expect.objectContaining({ state: "verified", values: "4–30" }),
 			);
 			expect(fields("duration")).toContainEqual(
 				expect.objectContaining({ values: "-1", state: "unknown", question: 11 }),
@@ -79,8 +79,8 @@ test("only the four shipped Seedance 2.5 operations have typed options and retai
 	}
 });
 
-test("Seedance 2.5 offers reflect each mode and the shipped text duration boundaries", () => {
-	for (const { key, mode } of seedanceOperations) {
+test("Seedance 2.5 offers reflect each mode and the explicit generation duration boundaries", () => {
+	for (const { key, mode, roles } of seedanceOperations) {
 		const text = mode === "generate";
 		const edit = mode === "edit";
 		const actual = offers.find((entry) => entry.key === key)?.offered;
@@ -90,26 +90,38 @@ test("Seedance 2.5 offers reflect each mode and the shipped text duration bounda
 			generate_audio: { values: [false, true] },
 			output_format: { values: ["mp4"] },
 			return_last_frame: { values: [false] },
-			...(!edit && { duration: { minimum: 4, maximum: 10 } }),
+			...(!edit && { duration: { minimum: 4, maximum: 30 } }),
 			...(text && { aspect_ratio: { values: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] } }),
 			...(edit && { video_with_roles: { minimum: 1, maximum: 1 } }),
 		});
-		if (!text) continue;
-		for (const duration of [3, 4, 10, 11]) {
+		if (edit) continue;
+		const media = text
+			? { aspect_ratio: "16:9" }
+			: { frames: roles.map((role, i) => ({ role, url: `https://example.org/${i}.png` })) };
+		for (const duration of [undefined, -1, 3, 4, 4.5, 10, 11, 30, "30", 31]) {
 			const parsed = parseVideo({
 				operationKey: key,
 				draft: {
 					prompt: "Dawn",
 					resolution: "720p",
 					generate_audio: false,
-					aspect_ratio: "16:9",
+					...media,
 					duration,
 				},
 				count: 1,
 				retryLimit: 0,
 				acceptTerms: false,
 			});
-			expect(!!parsed).toBe(duration >= 4 && duration <= 10);
+			if (duration === 4 || duration === 10 || duration === 11 || duration === 30) {
+				expect(parsed?.body).toMatchObject({
+					duration,
+					video_operation: "generate",
+					aspect_ratio: text ? "16:9" : "adaptive",
+				});
+				expect(parsed?.disclosures.some((item) => item.includes("estimated token deposit"))).toBe(
+					duration > 10,
+				);
+			} else expect(parsed).toBeNull();
 		}
 	}
 });

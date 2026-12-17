@@ -37,7 +37,11 @@ import {
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import { labelVerdict } from "../../src/lib/shared/video-studio/frame-geometry";
 import { promptEnvelope } from "../../src/lib/shared/video-studio/prompt-limit";
-import { seedanceResolutions, videoRatios } from "../../src/lib/shared/video-studio/seedance";
+import {
+	seedanceDuration,
+	seedanceResolutions,
+	videoRatios,
+} from "../../src/lib/shared/video-studio/seedance";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
@@ -144,7 +148,7 @@ function seedanceChoices({
 		return_last_frame: { values: [false] },
 	};
 	if (mode === "edit") offered.video_with_roles = { minimum: roles.length, maximum: roles.length };
-	else offered.duration = { minimum: 4, maximum: 10 };
+	else offered.duration = seedanceDuration;
 	if (mode !== "generate") return { key, offered };
 	offered.aspect_ratio = { values: videoRatios };
 	return {

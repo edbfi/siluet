@@ -10,6 +10,7 @@ import {
 } from "#lib/shared/video-studio/keyframes.ts";
 import { promptEnvelope } from "#lib/shared/video-studio/prompt-limit.ts";
 import {
+	seedanceDuration,
 	seedanceResolutions,
 	videoDefaults,
 	videoRatios,
@@ -36,7 +37,7 @@ const range = (min: number, max: number) =>
 export function controls(operation: Operation) {
 	if (!("descriptor" in operation))
 		return {
-			durations: range(4, 10),
+			durations: range(seedanceDuration.minimum, seedanceDuration.maximum),
 			resolutions: [...seedanceResolutions] as string[],
 			ratios: [...videoRatios] as string[],
 			defaults: videoDefaults as Record<string, string | number | boolean>,

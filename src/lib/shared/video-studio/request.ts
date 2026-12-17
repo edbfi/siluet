@@ -92,12 +92,18 @@ export function parseVideo(value: unknown) {
 		: seedanceOperations.find((entry) => entry === operation);
 	const request = seedance && seedanceRequest(seedance, d, prompt);
 	if (!seedance || !request) return null;
+	const disclosures = videoReviewDisclosures(seedance);
+	// Keep earlier 4–10 second Reviews replayable with their original terms.
+	if (request.options.duration > 10)
+		disclosures.unshift(
+			`${request.options.duration} seconds selected. Longer videos can cost more. ToAPIs reserves an estimated token deposit at submission and settles on actual token usage.`,
+		);
 	return {
 		...terms,
 		...(flash && { acceptUnknown: "acceptUnknown" in value && value.acceptUnknown === true }),
 		...request,
 		operation: seedance,
-		disclosures: videoReviewDisclosures(seedance),
+		disclosures,
 	};
 }
 export type VideoRequest = NonNullable<ReturnType<typeof parseVideo>>;

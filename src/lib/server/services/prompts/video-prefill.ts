@@ -22,6 +22,7 @@ import {
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
 import {
+	seedanceDuration,
 	seedanceResolutions,
 	videoDefaults,
 	videoRatios,
@@ -103,8 +104,8 @@ export function videoPrefill(
 		const validDuration =
 			typeof duration === "number" &&
 			Number.isInteger(duration) &&
-			duration >= (descriptor?.fields.duration.min ?? 4) &&
-			duration <= (descriptor?.fields.duration.max ?? 10);
+			duration >= (descriptor?.fields.duration.min ?? seedanceDuration.minimum) &&
+			duration <= (descriptor?.fields.duration.max ?? seedanceDuration.maximum);
 		if (shipped.mode !== "edit" && validDuration) draft.duration = duration;
 		const ratio = (descriptor?.fields.aspect_ratio.values ?? videoRatios).find(
 			(value) => value === options.aspect_ratio,

@@ -43,7 +43,17 @@ For [M8 delivery](SPEC-video-extension.md#video-studio-jobs-and-gallery), these 
 
 **Storage and replay.** Fresh installations enforce a positive integer `image_job.save_seconds` on video jobs and a 61 s ceiling on Gallery videos. A job with no stored limit keeps the conservative 12 s bound, 720 video samples and 580 audio samples. When the reviewed limit changes, an unclaimed Review goes stale. Replaying a claimed Review returns its existing job without another submission.
 
-**Out of scope:** the offered ranges stay as they are (Seedance 4–10 s; H3 Max offers Poyo.ai's documented 5–15 s since G7); widening Seedance is a separate owner decision. That original slice also excluded `-1` requests, new operations, byte-cap changes and a Jobs message that names the limit. The later HappyWan Smart choice uses the existing 45 s profile.
+**Original scope.** The first Save change left Seedance at 4–10 seconds and required a separate decision to widen the picker. It also excluded automatic length, new operations and byte-cap changes. H3 Max offers 5–15 seconds since G7. HappyWan Smart uses its existing 45-second profile.
+
+### Explicit Seedance 2.5 durations
+
+On ToAPIs `seedance-2-5`, offer whole seconds from 4 through 30 for [text](SPEC-first-saved-video.md) and [one or two public frames](SPEC-seedance-keyframes.md). Keep five seconds selected, 480p and 720p, six fixed text ratios and mandatory adaptive framing with frames. The [generation guide](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation.md) (`93674d2be433`, lines 48–64, 88, 149) gives this range for generation. Reject missing, fractional, string and automatic durations. The deposit maximum does not establish a bound for automatic output. Leave source-following edits, extension, Flash and Poyo.ai unchanged.
+
+For the new 11–30 second choices, explain in signed Review that longer videos can cost more, ToAPIs reserves an estimated token deposit at submission and settles on actual token usage. Show this alongside the selected length with the request collapsed. Use the existing no-video-input rate at the chosen tier, unknown total and explicit approval. The [pricing guide](https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md) (`aff1c62af52a`, lines 7–11) distinguishes this deposit from final charges. Keep one submission, no retry and the existing 30-second Save limit. A new duration clears approval.
+
+Check all three operations at 3, 4, 10, 11, 30 and 31 seconds. Verify the signed length, exact request, price disclosure and stale submission refusal. Keep existing claims replayable. Run again restores the selected duration without media or approval. Exercise text and frame generation through offline Save and reopen on Chromium and Firefox. Reuse the existing Save checks at 31 seconds and one tick over. Retire only the three explicit duration omissions.
+
+### Other admissions
 
 **[Muse Video admission](SPEC-catalog-engine.md#muse-video-on-toapis), approved for implementation 2026-12-13.** For ToAPIs `muse-video` on `POST /v1/videos/generations`, both `text-to-video` and `image-reference-to-video` use **10 s** (`provider`). The [generation guide](https://docs.toapis.com/docs/en/api-reference/videos/muse-video/generation.md) (lines 11–18, 43–63, 72–76) states one 720p MP4 with sound. Review shows the selected ratio and tier. Gallery verifies the actual file under D6. Bind the limit and billable Save risk at Review. Test ordinary D6 AVC/AAC fixtures at 11 s and one tick over, even on a 2 s request. Save the first and hold the second. Use these same bounds for production only after the corresponding G11a and G11c checks pass. No other key inherits them.
 
