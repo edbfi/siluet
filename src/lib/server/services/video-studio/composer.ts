@@ -89,6 +89,11 @@ import {
 	klingOmniFrameCandidates,
 	klingOmniFrameEvidenceProblem,
 } from "../../providers/toapis/video/kling-omni-frames";
+import {
+	wan26FrameCandidate,
+	wan26FrameEvidenceProblem,
+} from "../../providers/toapis/video/wan26-frame";
+import { wan26Hints } from "../queue/derived-video/review/toapis/wan26";
 
 const operationNames: Record<VideoQueueOperation, string> = {
 	"text-to-video": "Text to video",
@@ -246,6 +251,7 @@ export function prepareVideoComposer(
 			h3FrameCandidates.filter(({ key }) => key.model !== "MiniMax-H3-Max"),
 			h3FrameEvidenceProblem,
 		),
+		...sourceHolds([wan26FrameCandidate], wan26FrameEvidenceProblem),
 		...sourceHolds(klingOmniFrameCandidates, klingOmniFrameEvidenceProblem),
 		...sourceHolds([klingFlashFrameCandidate], klingFlashFrameEvidenceProblem),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
@@ -330,6 +336,7 @@ export function prepareVideoComposer(
 					.filter((row) => row.key.provider === "poyo" && row.localFrames)
 					.map(({ key }) => [key.model, frameUploadGuidance(key.model)]),
 			),
+			wan26: wan26Hints,
 			poyoFrameHint,
 			imageFrameHints,
 			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,

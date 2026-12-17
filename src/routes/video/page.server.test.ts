@@ -11,6 +11,7 @@ import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { seedance2FrameCandidates } from "#lib/server/providers/toapis/video/seedance-2-frames.ts";
 import { viduFrameCandidates } from "#lib/server/providers/toapis/video/vidu-frames.ts";
+import { wan26FrameCandidate } from "#lib/server/providers/toapis/video/wan26-frame.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import inventory from "#lib/server/providers/toapis/video-rows-inventory.json";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
@@ -549,6 +550,30 @@ test("Run again restores Flash duration and watermark with a fresh starting fram
 	expect(prefill).not.toHaveProperty("frames");
 });
 
+test("Run again restores Wan 2.6 image settings and saved texts without an image link", () => {
+	const { key } = wan26FrameCandidate;
+	const options = {
+		duration: 11,
+		resolution: "720p",
+		aspect_ratio: "4:3",
+		seed: -7,
+		prompt_extend: false,
+		audio: false,
+		watermark: true,
+	};
+	const text = { "metadata.negative_prompt": "Fog", "metadata.template": "Rain" };
+	const prefill = videoPrefill(
+		{ v: 1, provider: "toapis", model: key.model, operation: key.operation, options, text },
+		"Daybreak",
+	);
+	expect(prefill).toMatchObject({
+		derived: key,
+		draft: { prompt: "Daybreak" },
+		options: { ...options, ...text },
+	});
+	expect(prefill).not.toHaveProperty("frames");
+});
+
 test("Run again restores both Omni texts and settings with blank frame slots", () => {
 	const { key } = klingOmniFrameCandidates[1];
 	const options = { duration: 11, aspect_ratio: "1:1", mode: "std", watermark: true, audio: true };
@@ -568,6 +593,7 @@ test("Run again restores both Omni texts and settings with blank frame slots", (
 
 const grokMediaCandidates = [...grokFrameCandidates, grokReferenceCandidate];
 test.each([
+	["Wan 2.6", [wan26FrameCandidate], "first-frame-to-video"],
 	["Hailuo", hailuoFrameCandidates, "first-and-last-frame-to-video"],
 	["Kling v3 Omni", klingOmniFrameCandidates, "first-and-last-frame-to-video"],
 	["Kling 4.0 Flash", [klingFlashFrameCandidate], "first-frame-to-video"],

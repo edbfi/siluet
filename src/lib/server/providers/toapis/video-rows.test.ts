@@ -18,6 +18,7 @@ import { labelFrame } from "../../../shared/video-studio/frame-geometry";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
 import { containerNoteBlocker, containerNoteProblem } from "./container-notes";
 import { countNoteBlocker, countNoteProblem } from "./count-notes";
+import { wan26FrameCandidate } from "./video/wan26-frame";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
 import { videoStatusGuide } from "./video-status-guide";
@@ -1231,6 +1232,30 @@ describe("the rule 7 Kling 4.0 text rows", () => {
 	});
 });
 
+test("Wan 2.6 sends one image with resolution and an unknown price", () => {
+	const row = wan26FrameCandidate;
+	const { model, operation } = row.key;
+	const image = "http://example.org/cat.jpg?signature=test#crop";
+	const options = {
+		duration: 10,
+		resolution: "1080p",
+		audio: true,
+		prompt_extend: true,
+		watermark: false,
+	};
+	const valid = validateDerivedVideoDraft(row, {
+		model,
+		operation,
+		frames: [image],
+		options,
+		prompt: "  ",
+	});
+	if (!valid.ok) throw new Error(JSON.stringify(valid.errors));
+	const body = buildToapisDerivedVideoBody(row, valid.draft);
+	expect<unknown>(body).toEqual({ model, ...options, image_urls: [image], disable_nsfw: false });
+	expect(estimateDerivedPrice({}, row, body, 0)).toMatchObject({ reason: "unsupported-model" });
+});
+
 test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
 	const key = {
 		provider: "toapis",
@@ -1318,6 +1343,5 @@ test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
 		{ ...scalars, size: "1280*720", disable_nsfw: false },
 	])
 		expect(validateDerivedVideoDraft(row, { ...draft, options }).ok).toBe(false);
-	for (const operation of ["first-frame-to-video", "video-reference-to-video"] as const)
-		expect(toapisVideoQueueRowFor({ ...key, operation })).toBeUndefined();
+	expect(toapisVideoQueueRowFor({ ...key, operation: "video-reference-to-video" })).toBeUndefined();
 });

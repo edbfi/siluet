@@ -16,6 +16,7 @@ import { isSeedance2Frame } from "../../../../../../shared/media-catalog/seedanc
 import { isKlingFlashFrame } from "../../../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../../../shared/media-catalog/toapis-kling-omni";
 import { miniTextKey } from "../../../../../../shared/media-catalog/toapis-mini";
+import { isWan26Frame } from "../../../../../../shared/media-catalog/toapis-wan26";
 import { isViduFrame } from "../../../../../../shared/media-catalog/vidu-frames";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { seedanceReferenceKind } from "../../../../../../shared/video-studio/seedance-references";
@@ -42,6 +43,7 @@ import {
 	seedanceMediaNotes,
 } from "./seedance-mini";
 import { viduFrameWording } from "./vidu";
+import { wan26FrameWording } from "./wan26";
 
 const frameRouting = `${seedanceMediaNotes} If the primary download is inaccessible, Gallery can try a backup link for the same clip. This does not start another generation or extend the expiry.`;
 const frameDeposit =
@@ -106,6 +108,7 @@ export function toapisWording(
 			save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits}`,
 		};
 	}
+	if (isWan26Frame(row.key)) return wan26FrameWording(row, input);
 	if (isH3Frame(row.key)) return h3FrameWording(row, input);
 	if (isKlingOmniFrame(row.key) || isKlingFlashFrame(row.key) || isLegacyKlingFrame(row.key))
 		return klingFrameWording(row, input);

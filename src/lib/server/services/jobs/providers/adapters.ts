@@ -1,7 +1,8 @@
 import type { ProviderId } from "../../../../shared/providers/connections";
 import type { Installation } from "../../../db/installation";
-import type { CheckFetch } from "../../../providers/connection-check";
+import { type CheckFetch, isRecord } from "../../../providers/connection-check";
 import type { Submission } from "../../../providers/image-job";
+import { echoesPrivateInput } from "../../diagnostics/text-redaction";
 import type { VideoTarget } from "../../queue/video";
 import { poyoJobs } from "./poyo";
 import type { StatusReader } from "./status";
@@ -17,7 +18,7 @@ export function jobAdapters(installation: Installation, read?: CheckFetch) {
 
 export type JobAdapters = ReturnType<typeof jobAdapters>;
 
-export function submitVideo(
+export async function submitVideo(
 	adapters: JobAdapters,
 	key: string,
 	target: VideoTarget,
@@ -26,13 +27,25 @@ export function submitVideo(
 	switch (target.provider) {
 		case "poyo":
 			return adapters.poyo.video.submit(key, target.body, target.referenceKey, issuer);
-		case "toapis":
-			return adapters.toapis.video.submit(
+		case "toapis": {
+			const result = await adapters.toapis.video.submit(
 				key,
 				target.body,
 				target.business,
 				target.objects,
 				target.statuses,
 			);
+			// Accepted IDs enter durable job storage and polling URLs even with prompt storage off.
+			const { body } = target;
+			if (result.kind === "accepted" && body.model === "wan2.6" && Array.isArray(body.image_urls)) {
+				const metadata = isRecord(body.metadata) ? body.metadata : undefined;
+				const texts = [body.prompt, metadata?.negative_prompt, metadata?.template].filter(
+					(value): value is string => typeof value === "string",
+				);
+				if (echoesPrivateInput(result.taskId, key, texts, body.image_urls, ["tsk_vid_", "video_"]))
+					return { kind: "unknown" };
+			}
+			return result;
+		}
 	}
 }

@@ -21,6 +21,7 @@ import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
 import { seedance2FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
 import { viduEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
+import { wan26FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/wan26-frame";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
@@ -60,6 +61,7 @@ import {
 	toapisVideoRows,
 	wan26Sizes,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
+import { isWan26Frame } from "../../src/lib/shared/media-catalog/toapis-wan26";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { descriptorOption } from "./toapis-derive";
 import { offeredToapisVideo, type VerifiedOptions } from "./verified";
@@ -87,6 +89,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	(isKlingOmniFrame(row.key) ? klingOmniFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	viduEvidenceProblem(row, statusGuide) ??
+	(isWan26Frame(row.key) ? wan26FrameEvidenceProblem(row, statusGuide) : null) ??
 	(isHappyHorseFrame(row.key) || isHappyHorseReference(row.key)
 		? happyHorseEvidenceProblem(row)
 		: null) ??
@@ -1210,6 +1213,18 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 function documentedMediaOptions(key: VideoQueueRow["key"]) {
 	if (isGrokReference(key)) return grokOptions(true);
 	if (isFlashFrame(key)) return flashFrameOptions();
+	// Wan 2.6 generation 45–195, 244–254. Image mode uses a tier and optional ratio.
+	if (isWan26Frame(key))
+		return admittedOptions[key.model].flatMap<DerivedOption>((option) => {
+			if (option.field === "size" || option.field === "metadata.shot_type") return [];
+			if (option.field === "prompt")
+				return { ...option, default: unresolved("the prompt may be omitted with an image") };
+			if (["resolution", "aspect_ratio", "metadata.negative_prompt"].includes(option.field)) {
+				const { gap: _, ...offered } = option;
+				return offered;
+			}
+			return option;
+		});
 	// Kling 4.0 Flash generation line 55 says the ratio has no effect with a starting frame.
 	if (isKlingFlashFrame(key))
 		return admittedOptions[key.model].filter(({ field }) => field !== "aspect_ratio");

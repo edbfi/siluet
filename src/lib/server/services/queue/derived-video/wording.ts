@@ -2,6 +2,7 @@ import { fieldLabel } from "../../../../shared/image-studio/derived";
 import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isHailuoFrame, isHailuoText } from "../../../../shared/media-catalog/hailuo";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
 import { frameValueLabel } from "../../../../shared/video-studio/derived-video";
 import type { c2Profile } from "../../../providers/poyo/c2-qualification";
 import {
@@ -100,7 +101,11 @@ export function reviewWording(
 
 	// Sign the exact settings for Review only. Jobs retain their disclosures even with prompt storage off.
 	const hailuo = isHailuoFrame(row.key) || isHailuoText(row.key);
-	const negative = isKlingOmniFrame(row.key) && resolved.options["metadata.negative_prompt"];
+	const wanImage = isWan26Frame(row.key);
+	const prompt = wanImage && resolved.provider === "toapis" && resolved.body.prompt;
+	const template = wanImage && resolved.options["metadata.template"];
+	const negative =
+		(wanImage || isKlingOmniFrame(row.key)) && resolved.options["metadata.negative_prompt"];
 	const settings = row.fields.filter(
 		(field) =>
 			field.kind === "number" ||
@@ -115,12 +120,14 @@ export function reviewWording(
 		resolved.options["metadata.fast_pretreatment"] === true;
 
 	const bound =
-		settings.length || negative
+		settings.length || prompt || negative || template
 			? {
 					...disclosed,
 					scalarOptions: [
 						...(disclosed.scalarOptions ?? []),
+						...(typeof prompt === "string" ? [`Prompt: ${redactPrompt(prompt)}`] : []),
 						...(typeof negative === "string" ? [`Negative prompt: ${redactPrompt(negative)}`] : []),
+						...(typeof template === "string" ? [`Effect template: ${redactPrompt(template)}`] : []),
 						...settings.map(({ wire, omitted }) => {
 							const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
 							const value = resolved.options[wire];

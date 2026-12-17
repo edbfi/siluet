@@ -7,6 +7,7 @@ import {
 } from "../../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
 import type { reviewSigner } from "../review-signature";
 
 type Sign = Awaited<ReturnType<typeof reviewSigner>>;
@@ -14,7 +15,7 @@ type FrameKey = { provider?: string; model?: string; route?: string; operation?:
 
 // HTTP inputs can be returned with an HTTPS upgrade. Bind every position in order.
 function orderedInputs(key: FrameKey) {
-	return isGrokMedia(key) || isKlingOmniFrame(key) || isKlingFlashFrame(key);
+	return isGrokMedia(key) || isWan26Frame(key) || isKlingOmniFrame(key) || isKlingFlashFrame(key);
 }
 
 export function requiresInputProof(key: FrameKey | undefined) {

@@ -106,18 +106,36 @@ function consistentTaskIdentity(
 	task: Record<string, unknown> & { id: string },
 	model: string,
 	business: string | null,
-	singleClipOnly = false,
+	{
+		wanFrame,
+		acknowledgement = false,
+		singleClipEnvelopes,
+	}: {
+		wanFrame: boolean;
+		acknowledgement?: boolean;
+		singleClipEnvelopes?: readonly Record<string, unknown>[];
+	},
 ) {
+	// errors.md 12–13. A request error can arrive over HTTP 200 on submit or query.
+	// A failed task can carry its own error. A nested failure contradicts delivery.
 	const consistent = (entry: unknown) =>
 		!isRecord(entry) ||
-		((!("task_id" in entry) || entry.task_id === task.id) &&
+		((!wanFrame ||
+			((!acknowledgement || !("error" in entry)) &&
+				!("code" in entry) &&
+				!("client_request_id" in entry) &&
+				!("client_business_id" in entry) &&
+				(entry === task ||
+					(!acknowledgement && task.status === "failed") ||
+					!conflictingResult(entry)))) &&
+			(!("task_id" in entry) || entry.task_id === task.id) &&
 			(!("model" in entry) || entry.model === model) &&
 			(!("model_id" in entry) || entry.model_id === model) &&
 			(happyWan(model) ||
 				!("client_business_id" in entry) ||
 				entry.client_business_id === business));
 	const result = task.result;
-	if (singleClipOnly) return linkEnvelopes(task, result, true).every(consistent);
+	if (singleClipEnvelopes) return singleClipEnvelopes.every(consistent);
 	return (
 		consistent(task) &&
 		consistent(result) &&
@@ -232,12 +250,14 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				body.video_generation_mode === "first_frame_image_to_video";
 			const geminiFrame = isGeminiOmniModel(body.model) && "image_urls" in body;
 			const horseFrame = body.model === "happyhorse-1.1" && body.action === "image-to-video";
+			const wanFrame = body.model === "wan2.6" && "image_urls" in body;
 			const omniFrame =
 				body.model === "kling-v3-omni" &&
 				isRecord(body.metadata) &&
 				Array.isArray(body.metadata.image_list);
 			const hailuoFrame = isHailuoModel(body.model) && "image_urls" in body;
 			const checkIdentity =
+				wanFrame ||
 				omniFrame ||
 				(body.model === "kling-4.0-flash" && "image_with_roles" in body) ||
 				horseFrame ||
@@ -271,7 +291,12 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				return result &&
 					result.error == null &&
 					(!happyExtension || states.has(result.status)) &&
-					(!checkIdentity || consistentTaskIdentity(result, body.model, business)) &&
+					(!wanFrame || states.has(result.status)) &&
+					(!checkIdentity ||
+						consistentTaskIdentity(result, body.model, business, {
+							wanFrame,
+							acknowledgement: true,
+						})) &&
 					(!("task_id" in result) || result.task_id === result.id) &&
 					(!statuses ||
 						(!("error" in result) &&
@@ -300,7 +325,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 								Array.isArray(body.reference_images) &&
 								body.reference_images.length > 0) ||
 							(grokFrame && business === null && typeof body.image === "string") ||
-							((horseFrame || geminiFrame) &&
+							((horseFrame || geminiFrame || wanFrame) &&
 								business === null &&
 								Array.isArray(body.image_urls) &&
 								body.image_urls.length === 1) ||
@@ -365,6 +390,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			if (!response.ok) return { kind: "temporary", ...limits };
 			const result = task(response.body, business, expectedModel);
 			const state = result && states.get(result.status);
+			const wanFrame = strictMp4 === "single-clip-frame" && expectedModel === "wan2.6";
 			if (
 				!result ||
 				!state ||
@@ -385,6 +411,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				strictMp4 === "single-clip-frame" &&
 				(isGeminiOmniModel(expectedModel) ||
 					expectedModel === "grok-video-1.5" ||
+					expectedModel === "wan2.6" ||
 					expectedModel === "kling-v3-omni" ||
 					expectedModel === "kling-4.0-flash");
 			const hailuoFrame = strictMp4 === "allow-fallback" && isHailuoModel(expectedModel);
@@ -393,23 +420,30 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				hailuoFrame ||
 				(strictMp4 === "single-clip-frame" && expectedModel === "happyhorse-1.1");
 			const completed = state === "completed";
+			// Wan 2.6 image mode discards non-video items before checking identity.
+			// The task and result envelopes can still establish the charge.
+			const discardNonVideo = wanFrame && (!isRecord(media) || media.type !== "video");
+			const singleClipEnvelopes =
+				singleClipFrame && completed ? linkEnvelopes(result, media, !discardNonVideo) : undefined;
 			const checkIdentity = singleClipFrame || seedanceFrame || extension || happyExtension;
-			// A multi-clip completion cannot produce a download or a Jobs link.
-			// Only trust its billing when all duplicate fields are inside the discarded array.
+			// Trust billing only when all duplicate fields are inside the discarded array.
 			const pathOfDuplicates = response.ambiguousArray;
 			const discardedItems =
 				singleClipFrame &&
 				completed &&
 				isRecord(media) &&
 				Array.isArray(media.data) &&
-				media.data.length > 1 &&
+				(discardNonVideo || media.data.length > 1) &&
 				pathOfDuplicates?.length === 2 &&
 				pathOfDuplicates[0] === "result" &&
 				pathOfDuplicates[1] === "data";
 			if (
 				checkIdentity &&
 				((response.ambiguous && !discardedItems) ||
-					!consistentTaskIdentity(result, expectedModel, business, singleClipFrame && completed))
+					!consistentTaskIdentity(result, expectedModel, business, {
+						wanFrame,
+						singleClipEnvelopes,
+					}))
 			)
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			// Check the raw count before inspecting even the first item.
@@ -492,9 +526,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				...limits,
 			};
 			const envelopes =
-				!response.ambiguous &&
+				(!response.ambiguous || (wanFrame && discardedItems)) &&
 				(completed || state === "failed") &&
-				linkEnvelopes(result, media, true);
+				(singleClipEnvelopes ?? linkEnvelopes(result, media, true));
 			if (
 				envelopes &&
 				(business === null ||

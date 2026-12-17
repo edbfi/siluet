@@ -6,6 +6,7 @@ import {
 	resultEntryUrl,
 	type Span,
 	truncate,
+	urlSpans,
 } from "../../../shared/diagnostics/patterns";
 import { isTaskId } from "../../providers/image-job";
 import { endpointPaths, isRegisteredEndpoint, recognizedCodes } from "./endpoints";
@@ -436,6 +437,29 @@ function runsOf(entry: Input) {
 function automatonOf(entry: Input) {
 	entry.automaton ??= wordAutomaton(words(entry.input).map(({ word }) => word));
 	return entry.automaton;
+}
+
+/** Check a validated task ID before any submitted text or media leaves memory. */
+export function echoesPrivateInput(
+	id: string,
+	credential: string,
+	texts: readonly string[],
+	media: readonly string[],
+	prefixes: readonly string[],
+) {
+	const view = normalize(id);
+	// A bare URL credential can be much shorter than a prose excerpt. Include links
+	// typed into a prompt or other text field alongside the explicit media inputs.
+	const urls = texts.flatMap((text) =>
+		urlSpans(text).map(({ start, end }) => text.slice(start, end)),
+	);
+	const secret = secrets({ credential, texts: [...texts, ...media], urls: [...media, ...urls] });
+	if (knownSpans(view, secret).length) return true;
+	// A short value can be the entire payload even if the prefix ends with a word character.
+	return (
+		secret.inputs.some(({ input }) => prefixes.some((prefix) => view.text === prefix + input)) ||
+		echoSpans(view, secret, true).length > 0
+	);
 }
 
 /** Echoed input (item 5): 24-character runs, whole short inputs and, optionally, word runs. */

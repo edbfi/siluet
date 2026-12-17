@@ -24,6 +24,7 @@ import {
 	miniImageAudioKey,
 	toapisBaseVideoRows,
 } from "../../../shared/media-catalog/toapis-video-rows";
+import { isWan26Frame } from "../../../shared/media-catalog/toapis-wan26";
 import { isViduFrame, isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { flashFrameDescriptorFor, flashFrameEvidenceProblem } from "./video/flash-frames";
 import { geminiContracts, geminiOmniFrameCandidates } from "./video/gemini-omni";
@@ -71,6 +72,7 @@ import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
 import { viduEvidenceProblem, viduFrameDescriptorFor } from "./video/vidu-frames";
 import { viduContracts } from "./video/vidu-q3";
 import { wanContracts, wanFrameContract } from "./video/wan";
+import { wan26FrameCandidate, wan26FrameEvidenceProblem } from "./video/wan26-frame";
 
 type TextContract = Omit<VideoQueueRow, "key" | "contract" | "prompt" | "fields" | "combinations">;
 const textContracts = new Map<string, TextContract | undefined>();
@@ -135,6 +137,7 @@ export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) 
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
 	if (isKlingOmniFrame(key))
 		return klingOmniFrameCandidates.find((row) => sameQueueKey(row.key, key));
+	if (isWan26Frame(key)) return wan26FrameCandidate;
 	if (isKlingFlashFrame(key)) return klingFlashFrameCandidate;
 	if (isGrokReference(key)) return grokReferenceCandidate;
 	if (isGrokFrame(key)) return grokFrameCandidates.find((row) => sameQueueKey(row.key, key));
@@ -175,6 +178,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
 	}
 	if (isKlingOmniFrame(row.key)) return klingOmniFrameEvidenceProblem(row);
+	if (isWan26Frame(row.key)) return wan26FrameEvidenceProblem(row);
 	if (isKlingFlashFrame(row.key)) return klingFlashFrameEvidenceProblem(row);
 	if (isGrokReference(row.key)) return grokReferenceEvidenceProblem(row);
 	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);

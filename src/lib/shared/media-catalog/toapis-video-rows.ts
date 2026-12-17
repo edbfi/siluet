@@ -182,6 +182,41 @@ const wan26 = {
 	combinations: [],
 } as const satisfies VideoComposerRow;
 
+// Image mode uses resolution and optional aspect_ratio. The separate size wire is text-only here.
+export const wan26Frame = {
+	key: { ...wan26TextKey, operation: "first-frame-to-video" },
+	prompt: { ...wan26.prompt, optional: true },
+	fields: [
+		wan26.fields[0],
+		{ wire: "resolution", kind: "enum", values: ["720p", "1080p"], preselect: "1080p" },
+		{
+			wire: "aspect_ratio",
+			kind: "enum",
+			values: ["16:9", "9:16", "1:1", "4:3", "3:4"],
+			optional: true,
+		},
+		...wan26.fields.slice(2),
+		{
+			wire: "metadata.negative_prompt",
+			kind: "free-text",
+			optional: true,
+			maxLength: 500,
+			maxBytes: 2000,
+			omitted: "Up to 500 characters. Leave empty to omit.",
+		},
+		{
+			wire: "metadata.template",
+			kind: "free-text",
+			optional: true,
+			maxBytes: 4000,
+			omitted:
+				"Leave empty to omit. ToAPIs lists no template names. Siluet allows up to 4,000 UTF-8 bytes.",
+		},
+	],
+	combinations: [],
+	frames: [{ role: "start" }],
+} as const satisfies VideoComposerRow;
+
 /** Wan 3.0's explicit ratios (67–75) and tiers (83); `adaptive`, the page default (65), is held. */
 const wanRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 const wanTiers = ["480p", "720p", "1080p"] as const;
@@ -814,4 +849,5 @@ export const toapisVideoRows = [
 	grokReferences,
 	klingFlashFrame,
 	...klingOmniFrames,
+	wan26Frame,
 ] as const;

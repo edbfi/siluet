@@ -172,6 +172,17 @@ const choice = css({
 		>
 			<legend class={requestLegend}>{sentence(fieldLabel(field.wire))}</legend>
 			<div class={ratioFrame}>
+				{#if field.optional}
+					<label class={choice}
+						><input
+							type="radio"
+							name={`${id}-${field.wire}`}
+							value=""
+							checked={options[field.wire] === undefined}
+							onchange={() => enter(field, "")}
+						>Model default</label
+					>
+				{/if}
 				{#each field.values ?? [] as value (String(value))}
 					<label class={choice}
 						><input
