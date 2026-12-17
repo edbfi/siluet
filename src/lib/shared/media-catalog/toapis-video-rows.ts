@@ -658,6 +658,14 @@ export const happyHorseFrame = {
 	frames: [{ role: "start" }],
 	combinations: [],
 } as const satisfies VideoComposerRow;
+export const geminiOmniFrames = [geminiOmni, geminiOmni11].map(
+	(row) =>
+		({
+			...row,
+			key: { ...row.key, operation: "first-frame-to-video" },
+			frames: [{ role: "start" }],
+		}) as const satisfies VideoComposerRow,
+);
 export const geminiOmniTextKey = geminiOmni.key;
 export const geminiOmni11TextKey = geminiOmni11.key;
 export const klingV3TextKey = klingV3.key;
@@ -739,4 +747,5 @@ export const toapisVideoRows = [
 	...magiComposers,
 	happyHorseReferences,
 	happyHorseFrame,
+	...geminiOmniFrames,
 ] as const;

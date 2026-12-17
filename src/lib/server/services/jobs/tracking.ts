@@ -153,7 +153,7 @@ export function createJobTracking(
 	const store = imageJobStore(installation, now);
 	const batches = imageBatchStore(installation);
 	const gatedSend = createSubmitGate(installation, now, random);
-	const adapters = jobAdapters(read);
+	const adapters = jobAdapters(installation, read);
 	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false));
 	const { schedule } = polling;
 	const inFlight = new Map<string, Promise<Observed | "save-cancelled">>();
@@ -421,6 +421,7 @@ export function createJobTracking(
 						? {
 								url: resultUrl,
 								fallback: observation.fallback ?? null,
+								...(observation.distinctOutput && { distinctOutput: observation.distinctOutput }),
 								...(extension && { extension: deliveryIdentity(saved) }),
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),
 								...(isVideoJob(saved) && expiresAt !== null && { expiresAt }),

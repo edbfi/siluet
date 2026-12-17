@@ -786,7 +786,9 @@ describe("the rule 3 text rows", () => {
 			expect(task?.operationByValue).toEqual(selectors);
 			for (const [value, operation] of Object.entries(selectors)) {
 				const candidate = toapisVideoQueueRowFor({ ...row.key, operation } as typeof row.key);
-				expect(candidate !== undefined).toBe(value === "text_to_video");
+				expect(candidate !== undefined).toBe(
+					value === "text_to_video" || value === "image_to_video",
+				);
 			}
 			expect(
 				row.recorded?.find((field) => field.wire === "metadata.previous_interaction_id"),

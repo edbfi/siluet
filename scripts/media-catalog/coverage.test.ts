@@ -224,7 +224,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Kling 4.0 adds a verified video reference operation.
 	// Vidu Q3 Pro text verifies the optional metadata controls.
 	// Seedance 2.5 Flash, Seedance 2 Standard and Hailuo 02 verify paired public frames.
-	expect(shipped).toHaveLength(67);
+	// Gemini Omni 1.1 Official verifies one public starting image.
+	expect(shipped).toHaveLength(68);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -430,6 +431,7 @@ test("the tag-blocking count matches the ledger", () => {
 			4 + // Both Flash frame operations hold MOV and last-frame delivery.
 			6 + // Seedance 2 Standard and Fast hold last-frame export. Standard also holds its higher tiers.
 			1 + // Hailuo 02 paired frames hold 1080P at six seconds.
+			2 + // Gemini Omni 1.1 holds both 4K ratios in image mode.
 			4 + // H3 Standard 2K and Max 1080P, each on both frame modes.
 			20 + // G8 holds all five 1080p ratios for each Vidu Q3 frame operation.
 			6 + // Legacy Kling holds four 1080p and two 4k automatic cells.
@@ -473,13 +475,15 @@ test("the tag-blocking count matches the ledger", () => {
 		["kling-image-4.0", "text-to-image", "resolution", '"8K"', "G13d"],
 		["kling-image-4.0", "reference-image-edit", "resolution", '"8K"', "G13d"],
 		// Rule 3 holds Gemini Omni 1.1’s 4K and Grok’s and MiniMax-H3-Max’s 1080p at 21:9.
-		...['"4K" × "16:9"', '"4K" × "9:16"'].map((values) => [
-			"gemini-omni-1.1-flash-preview-official",
-			"text-to-video",
-			"resolution × aspect_ratio",
-			values,
-			"G11a",
-		]),
+		...["text-to-video", "first-frame-to-video"].flatMap((operation) =>
+			['"4K" × "16:9"', '"4K" × "9:16"'].map((values) => [
+				"gemini-omni-1.1-flash-preview-official",
+				operation,
+				"resolution × aspect_ratio",
+				values,
+				operation === "text-to-video" ? "G11a" : "G11b",
+			]),
+		),
 		["grok-video-1.5", "text-to-video", "resolution × aspect_ratio", '"1080p" × "21:9"', "G11a"],
 		...['"1080P" × "9:21"', '"1080P" × "21:9"'].map((values) => [
 			"happyhorse-1.1",
@@ -627,7 +631,7 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
-	expect(frames).toHaveLength(142);
+	expect(frames).toHaveLength(144);
 	expect(
 		frames.filter(
 			(item) =>
@@ -790,6 +794,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // Both Flash frame operations hold MOV and last-frame delivery.
 			6 + // Seedance 2 Standard and Fast hold last-frame export. Standard also holds its higher tiers.
 			1 + // Hailuo 02 paired frames hold 1080P at six seconds.
+			2 + // Gemini Omni 1.1 holds both 4K ratios in image mode.
 			4 + // H3 Standard 2K and Max 1080P, each on both frame modes.
 			20 + // G8 holds all five 1080p ratios for each Vidu Q3 frame operation.
 			6 + // Legacy Kling holds four 1080p and two 4k automatic cells.
@@ -868,7 +873,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			20 + // 31c3c39 review: HappyWan's anyOf duration keeps its eight held keys and their twelve frame items pending.
 			1 + // Rule 3: grok-video-1.5's prompt limit,
 			9 + // MiniMax-H3's six 2K cells, and the seed bounds of H3, Highspeed and Lite.
-			3 + // Both Gemini Omni prompt limits, and Gemini Omni Flash's omitted duration.
+			6 + // Gemini Omni text and image prompt limits, and Flash’s two omitted durations.
 			5 + // T3: the Seedream sets' three prompt limits and 4.0's two 4K tiers.
 			2 + // Vidu Q3 Pro and Turbo each leave the seed bounds unknown.
 			3 + // Three Kling negative prompts.
@@ -1204,7 +1209,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 - // Seed and watermark on the same three generation keys.
 			10 - // Mini adds both options to two frame and three reference operations.
 			2 - // Three Hailuo frame keys leave pending and one 1080P hold joins.
-			1, // HappyHorse admits a public starting frame.
+			1 + // HappyHorse admits a public starting frame.
+			5, // Gemini Omni replaces two pending keys with interaction IDs and adds two 4K and three unknown items.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1822,8 +1828,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
-	// HappyHorse qualifies one starting frame (−1).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(310);
+	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(308);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -3065,11 +3071,11 @@ test("the release count increases when either G6b registration is removed", () =
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
 		pending: 1431,
-		envelope: 256,
-		withoutPath: 760,
-		total: 2447,
+		envelope: 258,
+		withoutPath: 763,
+		total: 2452,
 	});
-	// Of 749 keys, 344 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 346 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -3182,8 +3188,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Nano Banana 3 Standard clears both incomplete composers. Both Gallery holds remain.
 	// The two Flash and four Seedance 2 frame keys move from A to C and D.
 	// Hailuo removes three A blockers and adds one D for the 02 pair at 1080P.
-	expect(result.tagBlocking).toBe(626);
-	expect(result.blocking).toEqual({ A: 341, B: 0, "B-local": 0, C: 146, D: 139, E: 0 });
+	// Gemini Omni image mode replaces two A with two interaction ID holds and one 4K hold.
+	expect(result.tagBlocking).toBe(627);
+	expect(result.blocking).toEqual({ A: 339, B: 0, "B-local": 0, C: 148, D: 140, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3273,10 +3280,10 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 256,
+		envelope: 258,
 		pending: 1436,
-		withoutPath: 760,
-		total: 2452,
+		withoutPath: 763,
+		total: 2457,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4112,18 +4119,21 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(poyoCounts(held).some(({ key }) => key.model === "flux-schnell")).toBe(false);
 	});
 
-	test("video numbers verify five choices, cover four and retain Kling Q6", () => {
+	test("video numbers verify seven choices, cover six and retain Kling Q6", () => {
 		const numbers = result.items.filter(
 			(item) =>
 				item.provider === "toapis" &&
 				item.operation.endsWith("-to-video") &&
 				["metadata.temperature", "metadata.topP", "metadata.cfg_scale"].includes(item.option ?? ""),
 		);
-		expect(numbers).toHaveLength(9);
-		expect(numbers.filter((item) => item.state === "verified")).toHaveLength(5);
+		expect(numbers).toHaveLength(13);
+		expect(numbers.filter((item) => item.state === "verified")).toHaveLength(7);
 		for (const { model, operation, option, state } of numbers) {
 			expect(state).toBe(
-				model === "gemini-omni-flash-preview-official" || model === "kling-v3"
+				model === "kling-v3" ||
+					(model === "gemini-omni-flash-preview-official" && operation === "text-to-video") ||
+					(model === "gemini-omni-1.1-flash-preview-official" &&
+						operation === "first-frame-to-video")
 					? "verified"
 					: "contract-covered",
 			);
@@ -4175,71 +4185,83 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		}
 	});
 	test.each([
-		["gemini-omni-flash-preview-official", ["C"]],
-		["gemini-omni-1.1-flash-preview-official", ["C", "D"]],
+		["gemini-omni-flash-preview-official", "contract-covered", ["C"]],
+		["gemini-omni-1.1-flash-preview-official", "verified", ["C", "D"]],
 	] as const)(
-		"%s holds the interaction ID on text and keeps four other modes blocked",
-		(model, kinds) => {
+		"%s opens one public starting image and holds the interaction ID on text and image",
+		(model, state, kinds) => {
 			const items = result.items.filter(
 				(item) =>
 					item.provider === "toapis" &&
 					item.model === model &&
 					item.route === "POST /v1/videos/generations",
 			);
-			expect(items.some((item) => item.option === "metadata.task")).toBeFalse();
-			expect(
-				items.filter((item) => item.option === "metadata.previous_interaction_id"),
-			).toMatchObject([
-				{
-					operation: "text-to-video",
-					state: "pending",
-					reason: "the source and scope of an interaction ID are undocumented",
-				},
+			const frame = "first-frame-to-video";
+			expect(items.find((item) => item.operation === frame && !item.option)).toMatchObject({
+				state,
+				slice: "G11b",
+			});
+			expect(toapisFrameAdmissions(items)).toMatchObject([
+				{ slot: "start", links: "Queue", files: "Held" },
 			]);
-			expect(kindsOf(model, "text-to-video", result, "toapis")).toEqual([...kinds]);
-			for (const operation of [
-				"first-frame-to-video",
-				"multimodal-reference-to-video",
-				"video-edit",
-				"video-extension",
-			])
+			if (model === "gemini-omni-flash-preview-official")
+				expect(
+					toapisVideoOptions.find(({ key }) => key.model === model && key.operation === frame)
+						?.offered.resolution,
+				).toEqual({ values: ["720p"] });
+			expect(items.some((item) => item.option === "metadata.task")).toBeFalse();
+			for (const operation of ["text-to-video", frame]) {
+				expect(
+					items.filter(
+						(item) =>
+							item.operation === operation && item.option === "metadata.previous_interaction_id",
+					),
+				).toMatchObject([
+					{
+						state: "pending",
+						reason: "the source and scope of an interaction ID are undocumented",
+					},
+				]);
+				expect(kindsOf(model, operation, result, "toapis")).toEqual([...kinds]);
+			}
+			for (const operation of ["multimodal-reference-to-video", "video-edit", "video-extension"])
 				expect(kindsOf(model, operation, result, "toapis")).toEqual(["A"]);
 		},
 	);
 
-	test("listed gap 3 covers only Gemini Omni Flash’s omitted text-to-video duration on ToAPIs", () => {
+	test("listed gap 3 covers only Gemini Omni Flash’s omitted text and image durations on ToAPIs", () => {
 		const model = "gemini-omni-flash-preview-official";
-		const key = {
-			provider: "toapis",
-			model,
-			route: "POST /v1/videos/generations",
-			operation: "text-to-video",
-		};
-		const durations = result.items.filter(
-			(item) =>
-				item.model === model && item.operation === key.operation && item.option === "duration",
-		);
-		expect(durations).toMatchObject([
-			{ ...key, state: "unknown", values: "omitted", question: 11 },
-			{ ...key, state: "contract-covered", values: "3, 4, 5, 6, 7, 8, 9, 10" },
-		]);
 		const gaps = result.listed.filter(({ category }) => category === 3);
-		expect(gaps).toHaveLength(6);
-		expect(gaps.filter((gap) => gap.key.provider === "toapis")).toMatchObject([
-			{ key, reason: "`duration` omitted: no documented maximum" },
-		]);
-		// The separate metadata.previous_interaction_id gap contributes C.
-		expect(kindsOf(model, key.operation, result, "toapis")).toEqual(["C"]);
-		for (const patch of [
-			{ provider: "poyo" },
-			{ model: "gemini-omni-1.1-flash-preview-official" },
-			{ route: "POST /another" },
-			{ operation: "first-frame-to-video" },
-			{ option: "size" },
-			{ values: "-1" },
-			{ state: "pending" },
-		] as const) {
-			expect(itemKind({ ...durations[0], ...patch }, undefined, () => true)).toEqual({ kind: "C" });
+		expect(gaps).toHaveLength(7);
+		const toapis = gaps.filter((gap) => gap.key.provider === "toapis");
+		expect(toapis).toHaveLength(2);
+		for (const operation of ["text-to-video", "first-frame-to-video"]) {
+			const key = { provider: "toapis", model, route: "POST /v1/videos/generations", operation };
+			const durations = result.items.filter(
+				(item) =>
+					item.model === model && item.operation === operation && item.option === "duration",
+			);
+			expect(durations).toMatchObject([
+				{ ...key, state: "unknown", values: "omitted", question: 11 },
+				{ ...key, state: "contract-covered", values: "3, 4, 5, 6, 7, 8, 9, 10" },
+			]);
+			expect(toapis.find((gap) => gap.key.operation === operation)).toMatchObject({
+				key,
+				reason: "`duration` omitted: no documented maximum",
+			});
+			for (const patch of [
+				{ provider: "poyo" },
+				{ model: "gemini-omni-1.1-flash-preview-official" },
+				{ route: "POST /another" },
+				{ operation: "multimodal-reference-to-video" },
+				{ option: "size" },
+				{ values: "-1" },
+				{ state: "pending" },
+			] as const) {
+				expect(itemKind({ ...durations[0], ...patch }, undefined, () => true)).toEqual({
+					kind: "C",
+				});
+			}
 		}
 	});
 
@@ -4400,9 +4422,9 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// Gemini Omni Flash keeps every explicit duration and lists omission as gap 3 (−1).
 		// Hailuo 02 keeps the refused 512P at 6 s setting (+1). The Flash edit holds public links (+1).
 		// Three legacy Kling frame operations omit metadata.
-		// Nested objects keep two Gemini Omni, one Muse and six Vidu Q3 keys.
+		// Nested objects keep four Gemini Omni, one Muse and six Vidu Q3 keys.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(86);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(88);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4771,7 +4793,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 67, contract-covered 277, pending 310, unsupported 20, unknown 75.",
+		"Keys: verified 68, contract-covered 278, pending 308, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4832,8 +4854,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Seedance 2 adds six verified, eighteen contract-covered, ten pending and twelve unknown options.
 	// Hailuo adds five verified paired options, twelve single-frame options and one held cell.
 	// HappyHorse adds five verified starting-frame options.
+	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3659 (Poyo.ai 2261, ToAPIs 1398); verified 315, contract-covered 1282, pending 1377, unsupported 0, unknown 685.",
+		"3675 (Poyo.ai 2261, ToAPIs 1414); verified 320, contract-covered 1286, pending 1381, unsupported 0, unknown 688.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5703,10 +5726,18 @@ describe("G11a admission review", () => {
 		])
 			for (const operation of frameOperations)
 				expect(tagKinds(model, operation, staleResult)).toEqual(["A"]);
-		for (const model of ["MiniMax-Hailuo-2.3", "happyhorse-1.1"])
+		for (const model of [
+			"MiniMax-Hailuo-2.3",
+			"happyhorse-1.1",
+			"gemini-omni-flash-preview-official",
+			"gemini-omni-1.1-flash-preview-official",
+		])
 			expect(tagKinds(model, "first-frame-to-video", staleResult)).toEqual(["A"]);
+		expect(
+			staleResult.listed.some(({ key }) => key.model === "gemini-omni-flash-preview-official"),
+		).toBeFalse();
 		expect(staleResult.blocking.A).toBe(
-			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3,
+			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2,
 		);
 	});
 

@@ -53,6 +53,7 @@ import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { reviewPriceExpiry, watchReviewExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { isFlashFrame } from "#lib/shared/media-catalog/flash-frames.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
+import { isGeminiOmniFrame } from "#lib/shared/media-catalog/gemini-omni.ts";
 import { isHailuoFrame } from "#lib/shared/media-catalog/hailuo.ts";
 import { isHappyHorseFrame } from "#lib/shared/media-catalog/happyhorse.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
@@ -338,6 +339,7 @@ function frameGuidance(row: VideoComposerRow) {
 	if (isHailuoFrame(row.key))
 		return { link: hints.hailuoLink, note: row.following ? hints.hailuoPair : hints.hailuoStart };
 	if (isHappyHorseFrame(row.key)) return hints.happyHorse;
+	if (isGeminiOmniFrame(row.key)) return { link: hints.viduLink, note: hints.geminiNote };
 	if (isFlashFrame(row.key)) return hints.flash;
 	if (isViduFrame(row.key)) return { link: hints.viduLink, note: hints.miniNote };
 	if (isMagiKey(row.key)) return { link: hints.magiLink, note: hints.magiNote };

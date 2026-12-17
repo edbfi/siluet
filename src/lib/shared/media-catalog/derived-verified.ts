@@ -9,6 +9,7 @@ import { manyReferencesClass } from "./review-evidence";
 import { miniTextKey } from "./toapis-mini";
 import {
 	extTextKey,
+	geminiOmni11TextKey,
 	geminiOmniTextKey,
 	grokTextKey,
 	h3TextKey,
@@ -280,6 +281,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		classes: ["number"],
 		classOptionsOnly: true,
 		profile: "toapis-gemini-video-sampling",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: { ...geminiOmni11TextKey, operation: "first-frame-to-video" },
+		classes: ["frames", "enum", "integer", "number"],
+		profile: "toapis-gemini-omni-frame",
 		evidence: { d4: "open-absent" },
 	},
 	{

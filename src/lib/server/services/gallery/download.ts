@@ -121,6 +121,7 @@ export async function mediaResponse(
 	transport: Transport,
 	signal: AbortSignal,
 	stopped?: () => Promise<boolean>,
+	distinctOutput?: (url: string) => boolean,
 ) {
 	let url: URL;
 	try {
@@ -130,7 +131,12 @@ export async function mediaResponse(
 	}
 	for (let redirects = 0; redirects <= 5; redirects++) {
 		const refuse = () => (redirects === 0 ? new DeliveryPolicyError() : invalid());
-		if (url.protocol !== "https:" || !parseReferenceUrl(url.href)) throw refuse();
+		if (
+			url.protocol !== "https:" ||
+			!parseReferenceUrl(url.href) ||
+			(distinctOutput && !distinctOutput(url.href))
+		)
+			throw refuse();
 		const hostname = url.hostname.replace(/^\[|\]$/g, "");
 		let address = hostname;
 		if (!isIP(hostname)) {
@@ -232,17 +238,20 @@ async function headers(
 	transport: Transport,
 	signal: AbortSignal,
 	stopped?: () => Promise<boolean>,
+	distinctOutput?: (url: string) => boolean,
 ) {
 	const timeout = Promise.withResolvers<never>();
 	const abort = () => timeout.reject(new DeliveryUnavailable());
 	signal.addEventListener("abort", abort, { once: true });
 	try {
 		signal.throwIfAborted();
-		const pending = mediaResponse(url, transport, signal, stopped).then((response) => {
-			if (signal.aborted) void response.body?.cancel().catch(() => {});
-			signal.throwIfAborted();
-			return response;
-		});
+		const pending = mediaResponse(url, transport, signal, stopped, distinctOutput).then(
+			(response) => {
+				if (signal.aborted) void response.body?.cancel().catch(() => {});
+				signal.throwIfAborted();
+				return response;
+			},
+		);
 		const response = await Promise.race([pending, timeout.promise]);
 		if (!response.ok) {
 			void response.body?.cancel().catch(() => {});
@@ -256,7 +265,7 @@ async function headers(
 
 /** Only an unavailable primary delivery can trigger the approved second URL. */
 export async function deliveryResponse(
-	source: { url: string; fallback?: string | null },
+	source: { url: string; fallback?: string | null; distinctOutput?: (url: string) => boolean },
 	transport: Transport,
 	budget: AbortSignal,
 	primaryHeadersMs = 30_000,
@@ -273,14 +282,15 @@ export async function deliveryResponse(
 				transport,
 				AbortSignal.any([budget, headerController.signal]),
 				stopped,
+				source.distinctOutput,
 			);
 		} catch (error) {
 			if (!(error instanceof DeliveryUnavailable)) throw error;
 			budget.throwIfAborted();
-			return await headers(source.fallback, transport, budget, stopped);
+			return await headers(source.fallback, transport, budget, stopped, source.distinctOutput);
 		} finally {
 			deadline.removeEventListener("abort", stop);
 		}
 	}
-	return headers(source.url, transport, budget, stopped);
+	return headers(source.url, transport, budget, stopped, source.distinctOutput);
 }

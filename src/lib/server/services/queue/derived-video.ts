@@ -1,3 +1,5 @@
+import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
+import { frameInputProof } from "./contracts/frame-input";
 // Queue requests for derived video rows (catalog engine spec, "Claims and
 // replay"). Review resolves the row in the current video projection. A submit is parsed
 // structurally and never looks the row up: its signature is checked first, then a claimed Review
@@ -409,6 +411,9 @@ export async function createDerivedVideoQueue(
 								// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
 								row.fixed?.output_format === "mp4" ? "mp4" : undefined,
 								{
+									...(isGeminiOmniFrame(row.key) && {
+										imageInput: frameInputProof(sign, id, row.key, resolved.frames[0]),
+									}),
 									...(isToapisHappyWanReference(row.key)
 										? {
 												mediaCounts: {

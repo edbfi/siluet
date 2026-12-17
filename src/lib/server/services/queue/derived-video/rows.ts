@@ -1,4 +1,5 @@
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
+import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
 import {
 	isHappyHorseFrame,
@@ -36,6 +37,7 @@ import {
 	flashFrameBodyProblem,
 	flashFrameEvidenceProblem,
 } from "../../../providers/toapis/video/flash-frames";
+import { geminiFrameBodyProblem } from "../../../providers/toapis/video/gemini-omni";
 import {
 	hailuoEvidenceProblem,
 	hailuoFrameBodyProblem,
@@ -198,6 +200,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isGeminiOmniFrame(row.key) && geminiFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isHappyHorseFrame(row.key) && happyHorseFrameBodyProblem(body, validated.draft)) return null;
 	if (isHailuoFrame(row.key) && hailuoFrameBodyProblem(body, validated.draft)) return null;
 	if (isSeedance2Frame(row.key) && seedance2FrameBodyProblem(row, body, validated.draft))

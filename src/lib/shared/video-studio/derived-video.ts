@@ -6,6 +6,7 @@ import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { isFlashFrame } from "../media-catalog/flash-frames";
+import { isGeminiOmniFrame } from "../media-catalog/gemini-omni";
 import { isHailuoFrame } from "../media-catalog/hailuo";
 import {
 	isHappyHorseFrame,
@@ -426,7 +427,7 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 
 /** The reviewed fields sent to ToAPIs' unified video route. */
 export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
-	// Only reviewed scalars and the Hailuo ending frame can create metadata. Never expand arbitrary dotted paths.
+	// Only reviewed settings, selectors and the Hailuo ending frame can create metadata. Never expand arbitrary dotted paths.
 	const {
 		"metadata.movement_amplitude": movement_amplitude,
 		"metadata.audio_type": audio_type,
@@ -450,6 +451,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 	if (zeroSeed) delete options.seed;
 	const metadata = {
 		...(zeroSeed && { seed: 0 }),
+		...(isGeminiOmniFrame(row.key) && { task: "image_to_video" }),
 		...(isHailuoFrame(row.key) && frames?.[1] && { last_frame_image: frames[1] }),
 		...(typeof movement_amplitude === "string" && { movement_amplitude }),
 		...(typeof audio_type === "string" && { audio_type }),
@@ -471,7 +473,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		model: row.key.model,
 		...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
 		...(Object.keys(metadata).length > 0 && { metadata }),
-		...((isViduFrame(row.key) || isHappyHorseFrame(row.key)) && frames
+		...((isViduFrame(row.key) || isHappyHorseFrame(row.key) || isGeminiOmniFrame(row.key)) && frames
 			? { image_urls: frames }
 			: isHailuoFrame(row.key) && frames
 				? { image_urls: [frames[0]] }

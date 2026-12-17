@@ -2,13 +2,16 @@ import { layerOperation } from "../../../../shared/gallery/positioned-layers";
 import { imageCountFor } from "../../../../shared/media-catalog/image-counts";
 import { seedanceOperation } from "../../../../shared/media-catalog/registry";
 import { isVideoJob } from "../../../db/image-job-store";
+import type { Installation } from "../../../db/installation";
+import { availableReviewSignerIn } from "../../../db/review-signature";
 import type { CheckFetch } from "../../../providers/connection-check";
 import { createToapisImage } from "../../../providers/toapis/image";
 import { createToapisVideo } from "../../../providers/toapis/video";
 import { contractReader, contractRecovery, contractSetSave } from "../../queue/contract";
+import { distinctFrameOutput } from "../../queue/contracts/frame-input";
 import { held, type StatusReader } from "./status";
 
-export function toapisJobs(read?: CheckFetch) {
+export function toapisJobs(installation: Installation, read?: CheckFetch) {
 	const image = createToapisImage(read);
 	const video = createToapisVideo(read);
 	const statusReader: StatusReader = ({ key, origin }) => {
@@ -40,6 +43,14 @@ export function toapisJobs(read?: CheckFetch) {
 				container: recovery?.containerChecked ?? false,
 				flashEdit: recovery?.flashEdit ?? false,
 				strictMp4: recovery?.strictMp4,
+				distinctOutput: recovery?.frameInput
+					? distinctFrameOutput(
+							await installation.use(availableReviewSignerIn),
+							job.id,
+							recovery.frameInput.key,
+							recovery.frameInput.proof,
+						)
+					: undefined,
 			});
 		};
 	};

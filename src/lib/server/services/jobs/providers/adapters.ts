@@ -1,4 +1,5 @@
 import type { ProviderId } from "../../../../shared/providers/connections";
+import type { Installation } from "../../../db/installation";
 import type { CheckFetch } from "../../../providers/connection-check";
 import type { Submission } from "../../../providers/image-job";
 import type { VideoTarget } from "../../queue/video";
@@ -7,10 +8,10 @@ import type { StatusReader } from "./status";
 import { toapisJobs } from "./toapis";
 
 /** Bind each provider's image and video transports to the same runtime fetch. */
-export function jobAdapters(read?: CheckFetch) {
+export function jobAdapters(installation: Installation, read?: CheckFetch) {
 	return {
 		poyo: poyoJobs(read),
-		toapis: toapisJobs(read),
+		toapis: toapisJobs(installation, read),
 	} satisfies Record<ProviderId, { statusReader: StatusReader }>;
 }
 

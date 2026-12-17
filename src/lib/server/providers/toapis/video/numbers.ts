@@ -1,3 +1,4 @@
+import { isGeminiOmniFrame, isGeminiOmniModel } from "../../../../shared/media-catalog/gemini-omni";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
 import { containerNoteProblem } from "../container-notes";
@@ -8,7 +9,7 @@ import { contractDigest, frameEvidenceChanged, reference } from "./frame-evidenc
 // Text-only pins include the exact page, field names, optionality and ranges.
 // Gemini Flash 79–81 and 1.1 80–82 give no defaults. Kling 2.6 132–136
 // and v3 170–174 type cfg_scale as a number despite quoting its default.
-// Frame operations have their own independent pins in kling-frames.ts.
+// Kling frame operations have independent pins in kling-frames.ts.
 const textPins = new Map([
 	[
 		"gemini-omni-flash-preview-official",
@@ -22,14 +23,26 @@ const textPins = new Map([
 	["kling-v3", "2a3fb0ca2238bcce0a2258683f43f7669f40b0bfd82a1aefd7c3343fa895e988"],
 ]);
 
+const framePins = new Map<string, string>([
+	[
+		"gemini-omni-flash-preview-official",
+		"36e5f88c040de950ceb8792f946b5ecd9165ea3a104bd632dbb7571e3a738a66",
+	],
+	[
+		"gemini-omni-1.1-flash-preview-official",
+		"17f35b35f6ea74248133137732d4fbc629e86155e4333160ab47eef089536120",
+	],
+]);
+
 export function videoNumberProblem(row: VideoQueueRow) {
 	const { key } = row;
 	if (isLegacyKlingFrame(key)) return null;
-	const pin =
-		key.operation === "text-to-video" &&
-		key.route === "POST /v1/videos/generations" &&
-		key.provider === "toapis" &&
-		textPins.get(key.model);
+	const pin = isGeminiOmniFrame(key)
+		? framePins.get(key.model)
+		: key.operation === "text-to-video" &&
+			key.route === "POST /v1/videos/generations" &&
+			key.provider === "toapis" &&
+			textPins.get(key.model);
 	if (
 		!pin &&
 		!row.fields.some(
@@ -43,10 +56,7 @@ export function videoNumberProblem(row: VideoQueueRow) {
 	const guides = inventory.text.filter((entry) => entry.model === key.model);
 	// These pins also bind the selector map and omissions. Check the live note
 	// and record for uniqueness even when the descriptor predates a re-pin.
-	if (
-		key.model === "gemini-omni-flash-preview-official" ||
-		key.model === "gemini-omni-1.1-flash-preview-official"
-	)
+	if (isGeminiOmniModel(key.model))
 		return pin &&
 			row.containerNote &&
 			guides[0]?.accessed === row.page?.accessed &&

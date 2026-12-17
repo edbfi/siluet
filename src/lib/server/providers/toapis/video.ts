@@ -1,3 +1,4 @@
+import { isGeminiOmniModel } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoModel } from "../../../shared/media-catalog/hailuo";
 import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
 import { isSeedance2FrameModel } from "../../../shared/media-catalog/seedance-2-frames";
@@ -43,6 +44,7 @@ type Observation = TaskObservation & {
 	taskId?: string;
 	progress?: number | null;
 	fallback?: string | null;
+	distinctOutput?: (url: string) => boolean;
 	usage?: { inputSeconds?: number; outputSeconds?: number };
 };
 /** The `object` values a submit acknowledgement may carry; every status read is `generation.task`. */
@@ -67,6 +69,18 @@ function task(
 		? { ...value, id: value.id }
 		: null;
 }
+
+function frameOutput(
+	item: Record<string, unknown>,
+	distinct?: (url: unknown) => boolean,
+): Record<string, unknown> | null {
+	if (!distinct?.(item.url)) return null;
+	if (item.fallback_url == null || distinct(item.fallback_url)) return item;
+	// Only a confirmed input echo can be dropped on its own.
+	if (typeof item.fallback_url !== "string" || !URL.canParse(item.fallback_url)) return null;
+	return { ...item, fallback_url: undefined };
+}
+
 const happyWan = (model: string) => model === "happywan" || model === "happywan-prime";
 
 // tasks/video-status.md 451–452. Omitted usage is not evidence of settlement.
@@ -86,7 +100,7 @@ function happyWanUsage(value: unknown) {
 }
 
 // A conflicting identity stops tracking even on malformed files and failed tasks.
-// On completed Hailuo and HappyHorse frames an invalid count holds every clip, so only the
+// When a frame operation requires one clip, an invalid count holds every clip. Only the
 // task and result envelopes determine whether billing belongs to this job.
 function consistentTaskIdentity(
 	task: Record<string, unknown> & { id: string },
@@ -210,11 +224,13 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
+			const geminiFrame = isGeminiOmniModel(body.model) && "image_urls" in body;
 			const horseFrame = body.model === "happyhorse-1.1" && body.action === "image-to-video";
 			const hailuoFrame = isHailuoModel(body.model) && "image_urls" in body;
 			const checkIdentity =
 				horseFrame ||
 				happyExtension ||
+				geminiFrame ||
 				hailuoFrame ||
 				(isSeedance2FrameModel(body.model) && "image_with_roles" in body) ||
 				(body.model === "seedance-2-5-flash" &&
@@ -264,7 +280,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 								Array.isArray(body.image_urls) &&
 								body.image_urls.length === 1) ||
 							(body.model === "muse-video" && "image_urls" in body) ||
-							(horseFrame &&
+							((horseFrame || geminiFrame) &&
 								business === null &&
 								Array.isArray(body.image_urls) &&
 								body.image_urls.length === 1) ||
@@ -292,14 +308,16 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				container = false,
 				flashEdit = false,
 				strictMp4,
+				distinctOutput,
 			}: {
 				container?: boolean;
 				flashEdit?: boolean;
+				distinctOutput?: (url: unknown) => boolean;
 				strictMp4?:
 					| "primary"
 					| "allow-fallback"
 					| "retry-missing-primary"
-					| "happyhorse-frame"
+					| "single-clip-frame"
 					| "seedance-frame"
 					| "strict-frame"
 					| "seedance-extension"
@@ -345,7 +363,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
 			const hailuoFrame = strictMp4 === "allow-fallback" && isHailuoModel(expectedModel);
 			const singleClipFrame =
-				hailuoFrame || (strictMp4 === "happyhorse-frame" && expectedModel === "happyhorse-1.1");
+				hailuoFrame ||
+				(strictMp4 === "single-clip-frame" &&
+					(expectedModel === "happyhorse-1.1" || isGeminiOmniModel(expectedModel)));
 			const completed = state === "completed";
 			const checkIdentity = singleClipFrame || seedanceFrame || extension || happyExtension;
 			// A multi-clip completion cannot produce a download or a Jobs link.
@@ -367,7 +387,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			)
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			// Check the raw count before inspecting even the first item.
-			const item =
+			const candidate =
 				completed &&
 				isRecord(media) &&
 				media.type === "video" &&
@@ -376,6 +396,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				isRecord(media.data[0])
 					? media.data[0]
 					: null;
+			// Exclude echoes before either Jobs link extraction or Gallery delivery.
+			const guarded = strictMp4 === "single-clip-frame" && isGeminiOmniModel(expectedModel);
+			const item = guarded && candidate ? frameOutput(candidate, distinctOutput) : candidate;
 			const output = item ? toapisOutput(item, "video") : undefined;
 			const checkFrameOutput = seedanceFrame || singleClipFrame;
 			const readUrl = happyExtension || checkFrameOutput ? resultLinkUrl : imageResultUrl;
@@ -432,6 +455,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						: null,
 				expiresAt: expiry(result.expires_at),
 				resultUrl: unsupportedVideoResult ? null : resultUrl,
+				...(guarded && distinctOutput && { distinctOutput }),
 				fallback:
 					!happyExtension &&
 					strictMp4 !== "primary" &&

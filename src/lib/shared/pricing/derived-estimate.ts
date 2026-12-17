@@ -1,3 +1,4 @@
+import { isGeminiOmniFrame } from "../media-catalog/gemini-omni";
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
 // exact fit: the selected feed, a basis paired with it, the row's own digest in that basis, and
 // a built request body whose values match a published tier or table cell.
@@ -405,7 +406,7 @@ export function estimateDerivedPrice(
 		return catalogPrice(feeds, row, input, nowMs, imageCountFor(row.key), videoPricing);
 	}
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
-	if (isHailuoFrame(row.key)) return unknown("unsupported-model");
+	if (isHailuoFrame(row.key) || isGeminiOmniFrame(row.key)) return unknown("unsupported-model");
 	const { operation } = row.key;
 	const {
 		model,

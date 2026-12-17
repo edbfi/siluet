@@ -127,6 +127,12 @@
 			"queue": "one reference-to-video request carrying 1–9 ordered reference_images with disable_nsfw false and unknown-total consent, no business ID or retries, read only by its acknowledged task ID under the submitting key",
 			"optionCoverage": "partial"
 		},
+		"toapis-gemini-omni-frame": {
+			"addedSinceBaseline": true,
+			"review": "public image host, no promise of an exact first frame, duration, tier, ratio, synchronized audio, optional Temperature and Top P, filtering uncertainty, single candidate, earlier MP4 evidence, no lookup, unknown price and Gallery limits",
+			"queue": "one signed request with one HTTPS link in image_urls, metadata.task fixed to image_to_video, supplied sampling values, disable_nsfw false and unknown-total consent, no business ID, uploads or retries, tracked by task ID only",
+			"optionCoverage": "partial"
+		},
 		"toapis-gemini-video-sampling": {
 			"addedSinceBaseline": true,
 			"review": "Gemini Omni Flash Official text-to-video with optional Temperature and Top P, unknown defaults, no lookup, unknown price and unverified filtering",
@@ -3966,6 +3972,7 @@
 					],
 					"contract": "documented",
 					"sources": ["gemini-omni-1.1-flash-preview-official"],
+					"support": { "first-frame-to-video": "toapis-gemini-omni-frame" },
 					"d4": "open-absent",
 					"variant": "Official 1.1 Interactions channel. metadata.task selects five operations; 3–10s, 360p/720p/1080p/4K, max 10 images/3 videos. Edit and extend need video_list and omit ratio; extend disallows previous_interaction_id and duration means continuation length."
 				},

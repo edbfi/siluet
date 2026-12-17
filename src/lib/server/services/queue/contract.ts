@@ -1,3 +1,5 @@
+import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
+import type { frameInputProof } from "./contracts/frame-input";
 // The recoverable contract a claimed catalog job stores (catalog engine spec, "Claims and
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
@@ -268,6 +270,7 @@ export function toapisVideoJobContract(
 		uncorrelated,
 		submitObjects,
 		containerChecked,
+		imageInput,
 	}: {
 		references?: number;
 		mediaCounts?: SeedanceMediaCounts | HappyWanMediaCounts;
@@ -280,6 +283,7 @@ export function toapisVideoJobContract(
 		submitObjects?: readonly ToapisSubmitObject[];
 		/** The container rests on a paid check, so a completed `format` other than MP4 is held. */
 		containerChecked?: true;
+		imageInput?: ReturnType<typeof frameInputProof>;
 	} = {},
 ) {
 	const { provider, model, route, operation } = operationKey;
@@ -299,6 +303,7 @@ export function toapisVideoJobContract(
 		...(uncorrelated && { recovery: "uncorrelated" }),
 		...(submitObjects && { submitObjects }),
 		...(containerChecked && { container: "checked" }),
+		...(imageInput && { imageInput }),
 	});
 }
 
@@ -340,13 +345,19 @@ export function contractRecovery(contract: string | null) {
 				stored.recovery === "uncorrelated" ? ("uncorrelated" as const) : ("business-id" as const),
 			containerChecked: stored.container === "checked",
 			...(isFlashEditKey(stored.operationKey) && { flashEdit: true as const }),
+			...(stored.operationKey &&
+				isGeminiOmniFrame(stored.operationKey) && {
+					frameInput: { key: stored.operationKey, proof: stored.imageInput },
+				}),
 			...((isSeedance2Frame(stored.operationKey) || isFlashFrame(stored.operationKey)) && {
 				strictMp4: "seedance-frame" as const,
 			}),
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),
-			...(isHappyHorseFrame(stored.operationKey) && { strictMp4: "happyhorse-frame" as const }),
+			...((isHappyHorseFrame(stored.operationKey) || isGeminiOmniFrame(stored.operationKey)) && {
+				strictMp4: "single-clip-frame" as const,
+			}),
 			...(isH3Frame(stored.operationKey) && { strictMp4: "retry-missing-primary" as const }),
 			...((isLegacyKlingFrame(stored.operationKey) || isViduFrame(stored.operationKey)) && {
 				strictMp4: "strict-frame" as const,
@@ -698,6 +709,7 @@ type StoredContract = {
 	save?: unknown;
 	recovery?: unknown;
 	submitObjects?: unknown;
+	imageInput?: unknown;
 	container?: unknown;
 };
 type JobOperation = { model: string; operation: string | null; file_references?: number | null };
