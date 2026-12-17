@@ -115,10 +115,10 @@ async function enterImageAudio(page: Page) {
 			exact: false,
 		}),
 	).toHaveCount(1);
-	await expect(page.getByRole("combobox", { name: "Resolution" }).getByRole("option")).toHaveText([
-		"720p",
-	]);
-	await expect(page.getByRole("radio", { name: "9:16", exact: true })).toHaveCount(0);
+	const tier = page.getByRole("combobox", { name: "Resolution" });
+	await expect(tier.getByRole("option")).toHaveText(["480p", "720p"]);
+	await expect(tier).toHaveValue("720p");
+	await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
 }
 
 /** Both acceptances start unchecked, each alone leaves Queue disabled, and a new Review clears them. */
@@ -136,11 +136,22 @@ async function acceptImageAudio(page: Page) {
 	await expect(queue).toBeDisabled();
 	await terms.check();
 	await expect(queue).toBeEnabled();
-	const again = await reviewRequest(page);
-	expect((await again.json()).acceptTerms).toBe(false);
-	await expect(terms).not.toBeChecked();
-	await expect(total).not.toBeChecked();
-	await expect(queue).toBeDisabled();
+	for (const name of ["Reference image", "Audio reference"]) {
+		const field = page.getByRole("textbox", { name, exact: true });
+		const original = await field.inputValue();
+		await field.fill(`${original.trim()}-changed`);
+		await expect(queue).toHaveCount(0);
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("480p");
+		await expect(page.getByRole("radio", { name: "9:16", exact: true })).toBeChecked();
+		await field.fill(original);
+		const again = await reviewRequest(page);
+		expect((await again.json()).acceptTerms).toBe(false);
+		await expect(terms).not.toBeChecked();
+		await expect(total).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		await terms.check();
+		await total.check();
+	}
 }
 
 async function reviewRequest(page: Page) {
@@ -300,7 +311,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		page.on("console", (message) => browserDiagnostics.push(message.text()));
 		page.on("pageerror", (error) => browserDiagnostics.push(error.message));
 	}
-	const rate = videoReference ? "3.14159" : "1.88806";
+	const rate = videoReference ? "3.14159" : imageAudio ? "1.23456" : "1.88806";
 	const referenceLabels = imageAudio
 		? ["Reference image", "Audio reference"]
 		: references.map((_, index) =>
@@ -323,6 +334,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		},
 		rates: [
 			...toapisSnapshot.rates,
+			{ model, tier: { resolution: "480p", has_video_input: "false" }, usd: "1.23456" },
 			{ model, tier: { resolution: "720p", has_video_input: "false" }, usd: "1.88806" },
 			{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "3.14159" },
 		],
@@ -343,8 +355,8 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			? "Use image 1 and follow the rhythm of audio 1."
 			: "A blue clock rotates slowly.",
 		duration: 8,
-		resolution: "720p",
-		aspect_ratio: "16:9",
+		resolution: imageAudio ? "480p" : "720p",
+		aspect_ratio: imageAudio ? "9:16" : "16:9",
 	};
 	const provider = seedanceProvider(
 		bytes,
@@ -652,7 +664,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 				for (const statement of [
 					/ToAPIs retrieves the reference image and the audio reference from their links\./,
 					/WAV or MP3, 2–15 seconds and up to 15 MB, with a separate 100 MiB/,
-					/720p · 16:9 · 1 reference image · 1 audio reference/,
+					/480p · 9:16 · 1 reference image · 1 audio reference/,
 					/pre-authorizes an estimated token deposit at submission/,
 					/disable_nsfw: false takes effect only for eligible accounts and regions/,
 				])
@@ -720,12 +732,8 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		await expect(page.getByRole("region", { name: "Review", exact: true })).not.toContainText(
 			/api call logs|retention|upstream processors|fetched copies|sharing the complete/i,
 		);
-		if (imageAudio) {
-			await acceptImageAudio(page);
-			const panel = page.getByRole("region", { name: "Review", exact: true });
-			await panel.getByRole("checkbox", { name: unknownTotalAcceptance, exact: true }).check();
-			await panel.getByRole("checkbox", { name: imageAudioTerms, exact: true }).check();
-		} else
+		if (imageAudio) await acceptImageAudio(page);
+		else
 			await page
 				.getByRole("checkbox", {
 					name: priceAcceptance,

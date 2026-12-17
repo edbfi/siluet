@@ -1136,7 +1136,7 @@ export function toapisVideoCoverageRows(
 		const autoHeld = text || row.references?.media !== undefined;
 		const options = row.fields
 			.filter(({ wire }) => !sharedOptions.some(({ field }) => field === wire))
-			// A row narrowed to one cell keeps Mini's documented domain in view.
+			// Compare each row with Mini's full documented domain so omitted choices stay visible.
 			.map(
 				(field): QueueField =>
 					miniDocumentedFields.find(({ wire }) => wire === field.wire) ?? field,

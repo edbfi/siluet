@@ -41,14 +41,6 @@ export const miniImageAudioKey = {
 /** Mini's documented fields, the full domain a narrowed row's coverage reads. */
 export const miniDocumentedFields = miniFields;
 
-// G11c's first image-and-audio cell: 720p at 16:9 only. Other cells stay pending.
-const imageAudioFields = [
-	miniFields[0],
-	{ ...miniFields[1], values: ["720p"] },
-	{ ...miniFields[2], values: ["16:9"] },
-	miniFields[3],
-] as const;
-
 const miniReferences = [
 	{
 		...mini,
@@ -68,7 +60,6 @@ const miniReferences = [
 	{
 		...mini,
 		key: miniImageAudioKey,
-		fields: imageAudioFields,
 		// One reference image, then one audio reference, in fixed slots.
 		references: { min: 2, max: 2, media: ["image", "audio"] },
 	},

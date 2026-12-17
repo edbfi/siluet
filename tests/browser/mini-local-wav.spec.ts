@@ -55,8 +55,8 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 					model,
 					prompt,
 					duration: 10,
-					resolution: "720p",
-					aspect_ratio: "16:9",
+					resolution: journey === "pending" ? "480p" : "720p",
+					aspect_ratio: journey === "pending" ? "21:9" : "16:9",
 					generate_audio: true,
 					disable_nsfw: false,
 					return_last_frame: false,
@@ -192,6 +192,8 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			let provisionalToken: string | undefined;
 			let reviewing = atReview();
 			if (journey === "pending") {
+				await page.getByRole("combobox", { name: "Resolution" }).selectOption("480p");
+				await page.getByRole("radio", { name: "21:9", exact: true }).check();
 				await requestReview.click();
 				const provisional = await (await reviewing).json();
 				expect(provisional).toMatchObject({
@@ -265,6 +267,12 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			};
 			accepted.draft.references[1] = { kind: "file", stage };
 			if (provisionalToken) {
+				expect(preview).toMatchObject({ resolution: "480p", aspect_ratio: "21:9" });
+				const draft = {
+					...accepted.draft,
+					options: { ...accepted.draft.options, resolution: "720p" },
+				};
+				expect((await askQueue({ ...accepted, draft })).status()).toBe(400);
 				const automatic = await askQueue({ ...accepted, whenReady: provisionalToken });
 				expect(automatic.status()).toBe(409);
 				expect(await automatic.json()).toMatchObject({
