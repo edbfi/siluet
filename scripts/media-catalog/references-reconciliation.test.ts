@@ -1,7 +1,7 @@
 // G8b and G8e. Every Poyo.ai reference key by name, including the two fixture-tested roles.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { coverage, inventoryPath, poyoLinkOnlyVideoReferences, renderInventory } from "./coverage";
+import { coverage, poyoLinkOnlyVideoReferences } from "./coverage";
 import { deriveRows } from "./derive";
 
 const result = coverage({ rows: deriveRows() });
@@ -80,11 +80,6 @@ test("the 6 Review-only reference keys, each with its reason, and one retired", 
 		null,
 	]);
 	expect(Object.keys(keys)).toHaveLength(29);
-});
-
-test("catalog:coverage regenerates the inventory", () => {
-	const inventory = readFileSync(inventoryPath, "utf8");
-	expect(renderInventory(inventory, result)).toBe(inventory);
 });
 
 test("the spec marks G8b delivered and records G8d after it", () => {

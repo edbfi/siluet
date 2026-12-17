@@ -1,81 +1,34 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
 import { decimalOption } from "../../../shared/image-studio/decimal";
-import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
-import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
-import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
-import { isHailuoFrame } from "../../../shared/media-catalog/hailuo";
-import { isHappyHorseGeneration } from "../../../shared/media-catalog/happyhorse";
-import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
-import { isGrokFrame } from "../../../shared/media-catalog/toapis-grok-frames";
-import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
-import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { isRecord } from "../../providers/connection-check";
 import { parseComposer } from "../file-edit/draft-review";
 
-const textOrFrames = (operation: unknown) =>
-	operation === "text-to-video" || (typeof operation === "string" && isFrameOperation(operation));
-
-/** Request.json() rounds before validation. Check submitted decimal options and video integers,
+/** Request.json() rounds before validation. Check video numbers and image sampling options,
  * keeping the batch intact so even an invalid edit observes its revision. */
 export async function readDraft(request: Request, media: "image" | "video"): Promise<unknown> {
 	const raw = await request.text().catch(() => null);
 	if (raw === null) return null;
 	try {
 		const lossy = new WeakSet<object>();
-		const lossyInteger = new WeakSet<object>();
 		const body: unknown = JSON.parse(
 			raw,
 			function (this: object, key, value, context?: { source?: string }) {
 				if (typeof value !== "number") return value;
-				if (
-					media === "video" &&
-					(key === "duration" || key === "seed" || key === "count" || key === "retryLimit")
-				) {
-					if (decimalOption(context?.source ?? "") !== value) {
-						lossyInteger.add(this);
-						// A rounded fraction must never select Smart in nested ToAPIs options.
-						if (key === "duration" && value === -1) lossy.add(this);
-					}
-				} else if (
-					(key === "metadata.temperature" ||
-						key === "metadata.topP" ||
-						(media === "video" && key === "metadata.cfg_scale")) &&
-					decimalOption(context?.source ?? "") !== value
-				)
-					lossy.add(this);
+				const check =
+					media === "video" || key === "metadata.temperature" || key === "metadata.topP";
+				if (check && decimalOption(context?.source ?? "") !== value) lossy.add(this);
 				return value;
 			},
 		);
 		if (!isRecord(body) || !isRecord(body.operationKey) || !isRecord(body.draft)) return body;
-		const key = body.operationKey;
-		const toapis = key.provider === "toapis";
-		const nestedIntegers =
-			isGrokFrame(key) ||
-			isGeminiOmniFrame(key) ||
-			isHappyHorseGeneration(key) ||
-			isHailuoFrame(key) ||
-			isSeedance2Frame(key) ||
-			isFlashFrame(key) ||
-			(toapis &&
-				key.model === miniTextKey.model &&
-				key.route === miniTextKey.route &&
-				(textOrFrames(key.operation) || seedanceReferenceKind(key) !== null));
 		const options = body.draft.options;
-		if (
-			toapis &&
+		if (media === "video" && (lossy.has(body) || lossy.has(body.draft))) body.draft = null;
+		else if (
+			(media === "video" || body.operationKey.provider === "toapis") &&
 			isRecord(options) &&
-			(lossy.has(options) || (nestedIntegers && lossyInteger.has(options)))
+			lossy.has(options)
 		)
 			body.draft.options = null;
-		// Count and retry limit live on the envelope, even when generation options are nested.
-		if (
-			media === "video" &&
-			(nestedIntegers ||
-				key.operation === "video-extension" ||
-				(toapis && key.model === "seedance-2-5" && textOrFrames(key.operation))) &&
-			(lossyInteger.has(body.draft) || lossyInteger.has(body))
-		)
-			body.draft = null;
 		return body;
 	} catch {
 		// If the reviver cannot finish, recover only the fields needed to supersede

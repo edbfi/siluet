@@ -26,7 +26,7 @@ Group by domain. Split files when responsibilities change independently. Keep pr
 
 Follow [Adding a provider](README.md#adding-a-provider). Share only behavior demonstrated by multiple providers. Use exhaustive typed maps or switches for shared provider dispatch. Make unsupported cases explicit.
 
-For catalog changes, check the relevant model section and shared rules. Use `bun run catalog:coverage --write` for the [inventory](docs/catalog-engine-inventory.md). Review the generated diff and explain changes in the PR. Keep [current status](docs/decisions.md#recording-catalog-status) out of Save limits and test histories. Reuse shared fixtures for identical setup and keep independent expectations for each wire contract.
+For catalog changes, check the relevant model section and shared rules. Use `bun run catalog:coverage --write` for the [inventory](docs/catalog-engine-inventory.md). Review the generated diff and explain changes in the PR. Keep [current status](docs/decisions.md#recording-catalog-status) out of Save limits and test histories. Reuse shared fixtures for identical setup. Write expected wire fields and ordering independently of the production request builder.
 
 Record official sources, model evidence and unknowns beside adapters or tests. Define credential handling, media access, retention and diagnostic redaction in the module spec before implementation. Use fixtures in CI.
 
@@ -36,6 +36,6 @@ Billable calls require owner approval. [D2](docs/decisions.md#docs-first) covers
 
 ## Delivery
 
-Review the diff for regressions and remove obsolete code. Update callers, tests and docs. Keep docs brief and cite local paths and symbols. Leave generated files to their tools.
+Review the diff for regressions and remove obsolete code. Update callers, tests and docs. Keep docs brief. Link unchanged rules and date pre-implementation descriptions. Cite local paths and symbols instead of line numbers for live code. Leave generated files to their tools.
 
 The manual prek run includes lint, unit tests and type checking. Run the [local checks](README.md#development) before signed-off Conventional Commits (`git commit -s`). Use Conventional PR titles. Follow the global PR workflow.

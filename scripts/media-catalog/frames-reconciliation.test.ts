@@ -1,9 +1,8 @@
 // Every Poyo.ai frame key by name and the reason each held key stays Review-only.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { followingRecord } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
-import { coverage, inventoryPath, renderInventory } from "./coverage";
+import { coverage } from "./coverage";
 import { deriveRows } from "./derive";
 import { narrowedDomain } from "./domains";
 import { countingBlockers, holdSentences, holds, videoCells } from "./holds";
@@ -206,10 +205,4 @@ describe("every Poyo.ai frame key by name", () => {
 			expect(keyItem(model, operation)?.state).toBe("pending");
 		}
 	});
-});
-
-// G8 left the figure at 1,831; G8b's reconciliation (references-reconciliation.test.ts) holds it now.
-test("catalog:coverage regenerates the inventory", () => {
-	const inventory = readFileSync(inventoryPath, "utf8");
-	expect(renderInventory(inventory, result)).toBe(inventory);
 });

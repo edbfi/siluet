@@ -4,7 +4,6 @@
 // body, never resends, and saves through the shipped tracking and Gallery. Every provider response
 // is an offline fixture; no live call is made.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -24,19 +23,11 @@ import { imageJobStore } from "../../db/image-job-store";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
-import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
-import { createPoyoImage } from "../../providers/poyo/image";
-import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
-import { createGallery } from "../gallery/gallery";
-import { createJobTracking } from "../jobs/tracking";
 import { type DerivedRows, derivedRows, parseDerivedRequest } from "../queue/derived";
-import { createSubmissionQueue } from "../queue/submission";
-import { fileDispatcher } from "./dispatch";
-import { createFileQueue } from "./queue";
+import { dispatched, openReferenceRuntime, stageReferences } from "./poyo-references.fixture";
 import { parseFileRequest } from "./request";
-import { openTestStages } from "./stages.fixture";
 
 const credential = "fixture-minimax-many-key";
 const taskId = "minimax-many-task-1";
@@ -131,72 +122,23 @@ afterEach(async () => {
 });
 
 async function open(rows: DerivedRows = derivedRows, advanceUploadWaits = false) {
-	const store = providerStore(installation);
-	const stages = await openTestStages(installation);
-	const jobs = createJobTracking(installation, store, {
+	return openReferenceRuntime(installation, {
+		rows,
 		fetch,
-		now: () => now,
-		random: () => 0,
-		scheduleRead: () => () => {},
-		onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
-	});
-	const autoSave = createAutoSave(installation, {
-		readForSave: jobs.readForSave,
-		readability: store.jobReadability,
-		now: () => now,
 		transport,
-	});
-	const gallery = createGallery(installation);
-	const queue = await createSubmissionQueue(
-		installation,
-		store.credential,
-		jobs,
-		async () => ({}),
-		() => now,
-		undefined,
-		undefined,
-		{ rows },
-	);
-	const files = await createFileQueue(
-		installation,
-		"runtime",
-		stages,
-		store.credential,
-		fileDispatcher(installation, "runtime", jobs.schedule, {
-			now: () => now,
-			...(advanceUploadWaits && {
-				sleep: async (ms: number) => {
+		now: () => now,
+		sleep: advanceUploadWaits
+			? async (ms) => {
 					now += ms;
-				},
-			}),
-			pin: async () => fetch,
-			balance: async () => "10",
-			async upload() {
-				uploads++;
-				// The transfer, and any time a receipt spends, follows the handoff.
-				await Promise.resolve();
-				return receipt(uploads);
-			},
-			edit: (_provider, saved, request) => createPoyoImage(fetch).submit(saved, request),
-		}),
-		{ loadFeeds: async () => ({}), now: () => now, rows },
-	);
-	await gallery.recover();
-	await saveIntentStore(installation).recoverCrashed(now);
-	await jobs.resume();
-	autoSave.start();
-	return {
-		jobs,
-		autoSave,
-		queue,
-		files,
-		stages,
-		async close() {
-			await files.close();
-			jobs.close();
-			await autoSave.close();
+				}
+			: undefined,
+		async upload() {
+			uploads++;
+			// The transfer, and any time a receipt spends, follows the handoff.
+			await Promise.resolve();
+			return receipt(uploads);
 		},
-	};
+	});
 }
 const restart = async (rows?: DerivedRows) => {
 	await runtime?.close();
@@ -209,16 +151,6 @@ const settle = async () => {
 	await runtime?.autoSave.idle();
 };
 const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
-const inFlight = new Set(["claimed", "uploading", "uploaded", "editing"]);
-/** The job once its file dispatch has stopped or sent. */
-async function dispatched(id: string) {
-	for (let wait = 0; wait < 400; wait++) {
-		const job = await imageJobStore(installation).get(id);
-		if (job && !inFlight.has(job.file_phase ?? "")) return job;
-		await Bun.sleep(5);
-	}
-	throw new Error("The file dispatch did not settle.");
-}
 
 /** The body Poyo.ai receives: each URL in its slot, and the uploads in slot order. */
 function expectedBody(shape: Shape) {
@@ -236,33 +168,6 @@ function expectedBody(shape: Shape) {
 			),
 		},
 	};
-}
-
-/** Each file slot staged in its own draft, as the composer stages them. */
-async function stagedFiles(shape: Shape) {
-	if (!runtime) throw new Error("No runtime.");
-	const staged = new Map<number, StageDescriptor>();
-	for (const position of shape.files) {
-		const bytes = new Uint8Array([...referencePng.subarray(0, 64), position]);
-		staged.set(
-			position,
-			await runtime.stages.put(
-				{ ...scope, draft: crypto.randomUUID() },
-				{
-					bytes,
-					digest: createHash("sha256").update(bytes).digest("hex"),
-					size: bytes.length,
-					mime: "image/png",
-					transform: "none",
-					revision: 0,
-					rotated: false,
-					width: 1,
-					height: 1,
-				},
-			),
-		);
-	}
-	return staged;
 }
 
 type Click = { kind: "file" | "url"; value: unknown };
@@ -294,7 +199,7 @@ async function reviewed(shape: Shape): Promise<Click> {
 		const click = request(urls, { token: review.token, acceptUnknown: true, acknowledgeD4: true });
 		return { kind: "url", value: click };
 	}
-	const staged = await stagedFiles(shape);
+	const staged = await stageReferences(runtime.stages, scope, shape.files);
 	const slots = (stages: ReadonlyMap<number, StageDescriptor>) =>
 		Array.from({ length: shape.total }, (_, index) => {
 			const stage = stages.get(index + 1);
@@ -336,7 +241,7 @@ async function queueOnce(shape: Shape) {
 	const click = await reviewed(shape);
 	const claimed = await send(click);
 	if (!("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
-	if (click.kind === "file") await dispatched(claimed.jobId);
+	if (click.kind === "file") await dispatched(installation, claimed.jobId);
 	return { id: claimed.jobId, click };
 }
 
@@ -482,7 +387,7 @@ for (const shape of shapes) {
 				const click = await reviewed(shape);
 				const claimed = await send(click);
 				if (!("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
-				await dispatched(claimed.jobId);
+				await dispatched(installation, claimed.jobId);
 				expect(uploads).toBe(files);
 				expect(posts).toEqual([expectedBody(shape)]);
 			});
