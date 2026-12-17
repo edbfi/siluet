@@ -1153,6 +1153,35 @@ test("Mini Jobs names a confirmed refusal after the local WAV was uploaded", () 
 	).toBe("The hosted link for the audio reference expired before the video was sent.");
 });
 
+test("Mini Jobs numbers stored audio references independently of images and excludes W1", () => {
+	const job = {
+		...h3,
+		...miniImageAudioKey,
+		state: "rejected",
+		rejection: "media-input",
+		task_id: null,
+		business_id: "siluet-job",
+		contract: toapisVideoJobContract(miniImageAudioKey, "d".repeat(64), "old", undefined, {
+			mediaCounts: { image: 1, audio: 3 },
+		}),
+	} as const;
+	const linked = summarizeJob(job, true, now);
+	expect(linked.references).toEqual([
+		"Reference image",
+		"Audio reference 1",
+		"Audio reference 2",
+		"Audio reference 3",
+	]);
+	expect(linked.message).toContain("each audio");
+	const invalid = summarizeJob(
+		{ ...job, file_phase: "edit-recorded", file_references: 4 },
+		true,
+		now,
+	);
+	expect(invalid.references).toBeUndefined();
+	expect(invalid.message).toBe("The provider rejected the request's media input.");
+});
+
 test("Mini Jobs locates a WAV after all stored images and never guesses roles from bad counts", () => {
 	const job = {
 		...h3,

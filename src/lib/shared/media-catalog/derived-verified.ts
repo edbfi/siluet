@@ -2,6 +2,7 @@ import { klingReferenceKey, klingReferences } from "../video-studio/kling-refere
 import type { FilteringEvidence } from "./filtering";
 import { frameOperations } from "./frame-roles";
 import { hailuo02Key } from "./hailuo";
+import { isToapisHappyWanReference } from "./happywan-reference";
 import { imageRepresentatives } from "./image-verified";
 import type { QueueKey } from "./queue-row";
 import { manyReferencesClass } from "./review-evidence";
@@ -300,7 +301,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "open-absent" },
 	},
 	{
-		// Ordered public reference images beside one public audio reference (G11c).
+		// Ordered image and audio links (G11c). HappyWan Standard qualifies totals above ten.
 		key: miniImageAudioKey,
 		classes: ["reference audio"],
 		profile: "toapis-mini-image-audio-reference",
@@ -410,6 +411,14 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "declared" },
 	},
 ];
+
+/** HappyWan Standard qualifies more than ten ToAPIs video references for G11c. */
+export function toapisManyVideoReferencesQualified() {
+	const representative = videoVerifiedOperations.find(
+		({ key }) => key.model === "happywan" && isToapisHappyWanReference(key),
+	);
+	return representative?.classes.includes(manyReferencesClass) === true;
+}
 
 /** The mixed reference fixture must qualify both additions on this exact operation. */
 export function missingKlingReferenceClass(classes?: readonly string[]) {

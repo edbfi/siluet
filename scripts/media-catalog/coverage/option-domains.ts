@@ -58,7 +58,7 @@ export function offerGap(
 	const above = domain.maximum !== undefined && offered.maximum < domain.maximum;
 	return below || above
 		? `composer offers ${offered.minimum}–${offered.maximum} of ${domain.minimum}–${domain.maximum}`
-		: null;
+		: (offered.combinationGap ?? null);
 }
 
 const wholeNumbers = new Set<DerivedOption["kind"]>(["count", "integer"]);

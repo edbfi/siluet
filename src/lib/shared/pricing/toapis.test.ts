@@ -335,7 +335,7 @@ test("Mini video-reference quotes the fresh video-input rate and leaves total un
 	}
 });
 
-test("Mini quotes the no-video rate for one to nine images followed by a single audio clip", () => {
+test("Mini quotes the no-video rate for one to nine images followed by one to three audio clips", () => {
 	const model = "seedance-2-mini";
 	const row: PricedRow = {
 		key: {
@@ -369,37 +369,40 @@ test("Mini quotes the no-video rate for one to nine images followed by a single 
 	const video = { url: "https://video.example/clip.mp4", role: "reference_video" };
 	const body = { model, resolution: "720p", aspect_ratio: "16:9", generate_audio: true };
 	const unsupported = { status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const;
-	for (const [resolution, usd, count, generate_audio] of [
-		["720p", "1.88806", 1, true],
-		["480p", "1.23456", 2, false],
-		["720p", "1.88806", 9, true],
-	] as const) {
-		const quote = estimateDerivedPrice(
-			feed,
-			row,
-			{
-				...body,
-				resolution,
-				generate_audio,
-				image_with_roles: Array(count).fill(image),
-				audio_with_roles: [audio],
-			},
-			now,
-		);
-		expect(quote).toMatchObject({
-			status: "unknown",
-			reason: "token-usage-unknown",
-			advertisedUnitRate: {
-				usd,
-				unit: "million-total-tokens",
-				expiresAt: new Date(toapisRateExpiryMs(feed.toapis, model)).toISOString(),
-			},
-		});
+	for (let count = 1; count <= 9; count++) {
+		for (const [audioCount, resolution, usd, generate_audio] of [
+			[1, "720p", "1.88806", true],
+			[2, "480p", "1.23456", false],
+			[3, "720p", "1.88806", true],
+		] as const) {
+			const quote = estimateDerivedPrice(
+				feed,
+				row,
+				{
+					...body,
+					resolution,
+					generate_audio,
+					image_with_roles: Array(count).fill(image),
+					audio_with_roles: Array(audioCount).fill(audio),
+				},
+				now,
+			);
+			expect(quote).toMatchObject({
+				status: "unknown",
+				reason: "token-usage-unknown",
+				advertisedUnitRate: {
+					usd,
+					unit: "million-total-tokens",
+					expiresAt: new Date(toapisRateExpiryMs(feed.toapis, model)).toISOString(),
+				},
+			});
+		}
 	}
 	for (const media of [
 		{ audio_with_roles: [audio] },
 		{ image_with_roles: [image] },
-		{ image_with_roles: [image], audio_with_roles: [audio, audio] },
+		{ image_with_roles: [image], audio_with_roles: [] },
+		{ image_with_roles: [image], audio_with_roles: Array(4).fill(audio) },
 		{ image_with_roles: [], audio_with_roles: [audio] },
 		{ image_with_roles: Array(10).fill(image), audio_with_roles: [audio] },
 		{ image_with_roles: [image, audio], audio_with_roles: [audio] },
@@ -407,7 +410,7 @@ test("Mini quotes the no-video rate for one to nine images followed by a single 
 			image_with_roles: [image, { ...image, url: "http://images.example.com/2" }],
 			audio_with_roles: [audio],
 		},
-		{ image_with_roles: [image], audio_with_roles: [{ ...audio, url: image.url }] },
+		{ image_with_roles: [image], audio_with_roles: [audio, { ...audio, url: image.url }] },
 		{ image_with_roles: [image], audio_with_roles: [audio], video_with_roles: [video] },
 		{ image_with_roles: [audio], audio_with_roles: [image] },
 	])
@@ -439,8 +442,8 @@ test("Mini quotes the no-video rate for one to nine images followed by a single 
 	).toMatchObject({ advertisedUnitRate: { usd: "1.88806" } });
 	for (const sourceKinds of [
 		["audio"],
-		["image", "audio", "audio"],
-		["image", "audio", "image"],
+		["image", "audio", "audio", "audio", "audio"],
+		["image", "audio", "image", "audio"],
 		["audio", "image"],
 		[...Array(10).fill("image"), "audio"],
 		["image", "audio", "video"],

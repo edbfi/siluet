@@ -42,7 +42,7 @@ const threeVideoReferences = [
 		role: "reference_video",
 	},
 ] as const;
-// G11c: two ordered image links and one signed WAV link on Mini's multimodal key.
+// G11c: two ordered image links and two signed audio links on Mini's multimodal key.
 const imageAudioReferences = [
 	{
 		url: "https://mini-guide.example.com/private-side.png?sig=second-token#side-position",
@@ -51,6 +51,10 @@ const imageAudioReferences = [
 	{
 		url: "https://mini-guide.example.com/private-guide.png?sig=image-signed-token#image-position",
 		role: "reference_image",
+	},
+	{
+		url: "http://mini-song.example.org/private-song.mp3?sig=music-token#music-position",
+		role: "reference_audio",
 	},
 	{
 		url: "https://mini-rhythm.example.net/private-rhythm.wav?sig=audio-signed-token#audio-position",
@@ -106,10 +110,10 @@ async function enterImageAudio(page: Page) {
 	await expect(group.getByRole("button", { name: "Attach WAV" })).toBeVisible();
 	await expect(audio).toHaveAccessibleDescription(/WAV or MP3, 2–15 seconds and up to 15 MB/);
 	await image.fill(imageAudioReferences[1].url.replace("https:", "http:"));
-	await audio.fill(` ${imageAudioReferences[2].url} `);
+	await audio.fill(` ${imageAudioReferences[3].url} `);
 	await expect(image).toHaveAccessibleDescription(/Reference image requires a public HTTPS URL/);
 	await expect(review).toBeDisabled();
-	await image.fill(imageAudioReferences[2].url);
+	await image.fill(imageAudioReferences[3].url);
 	await expect(audio).toHaveAccessibleDescription(/Use a different link for the audio reference/);
 	await expect(review).toBeDisabled();
 	await image.fill(` ${imageAudioReferences[1].url} `);
@@ -122,7 +126,28 @@ async function enterImageAudio(page: Page) {
 	await group.getByRole("button", { name: "Move up reference image 2" }).click();
 	await expect(group.getByRole("button", { name: "Move down reference image 1" })).toBeFocused();
 	await expect(second).toHaveValue(` ${imageAudioReferences[1].url} `);
-	await expect(audio).toHaveValue(` ${imageAudioReferences[2].url} `);
+	await expect(audio).toHaveValue(` ${imageAudioReferences[3].url} `);
+	const addAudio = group.getByRole("button", { name: "Add an audio reference" });
+	const wav = group.getByLabel("Attach WAV", { exact: true });
+	await addAudio.click();
+	const secondSound = group.getByRole("textbox", { name: "Audio reference 2" });
+	await expect(secondSound).toBeFocused();
+	await expect(wav).toBeDisabled();
+	await expect(wav).toHaveAccessibleDescription(/Remove extra audio references/);
+	await group.getByRole("button", { name: "Remove audio reference 2" }).click();
+	const single = (await reviewRequest(page)).request().postDataJSON().draft;
+	expect(single.referenceAudio).toBe(await audio.inputValue());
+	expect(single).not.toHaveProperty("referenceAudioUrls");
+	await addAudio.click();
+	await secondSound.fill(imageAudioReferences[2].url);
+	await addAudio.click();
+	await expect(addAudio).toHaveCount(0);
+	await expect(review).toBeDisabled();
+	await group.getByRole("button", { name: "Remove audio reference 3" }).click();
+	await expect(secondSound).toBeFocused();
+	await group.getByRole("button", { name: "Move up audio reference 2" }).click();
+	await expect(group.getByRole("button", { name: "Move down audio reference 1" })).toBeFocused();
+	await expect(secondSound).toHaveValue(` ${imageAudioReferences[3].url} `);
 	await expect(review).toBeEnabled();
 	await expect(
 		page.getByText("The ToAPIs guide suggests ‘image 1’ and ‘audio 1’ in prompts.", {
@@ -150,7 +175,7 @@ async function acceptImageAudio(page: Page) {
 	await expect(queue).toBeDisabled();
 	await terms.check();
 	await expect(queue).toBeEnabled();
-	for (const name of ["Reference image 2", "Audio reference"]) {
+	for (const name of ["Reference image 2", "Audio reference 2"]) {
 		const field = page.getByRole("textbox", { name, exact: true });
 		const original = await field.inputValue();
 		await field.fill(`${original.trim()}-changed`);
@@ -359,14 +384,14 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 	}
 	const rate = videoReference ? "3.14159" : imageAudio ? "1.23456" : "1.88806";
 	const referenceLabels = imageAudio
-		? ["Reference image 1", "Reference image 2", "Audio reference"]
+		? ["Reference image 1", "Reference image 2", "Audio reference 1", "Audio reference 2"]
 		: references.map((_, index) =>
 				videoReference
 					? `Video reference${multipleVideos ? ` ${index + 1}` : ""}`
 					: `Reference image ${index + 1}`,
 			);
 	const referenceWire = imageAudio
-		? { image_with_roles: references.slice(0, -1), audio_with_roles: references.slice(-1) }
+		? { image_with_roles: references.slice(0, 2), audio_with_roles: references.slice(2) }
 		: "wire" in mode
 			? { [mode.wire]: references }
 			: {};
@@ -708,9 +733,10 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			if (imageAudio) {
 				const reviewPanel = page.getByRole("region", { name: "Review", exact: true });
 				for (const statement of [
-					/ToAPIs retrieves the reference images and the audio reference from their links\./,
-					/WAV or MP3, 2–15 seconds and up to 15 MB, with a separate 100 MiB/,
-					/480p · 9:16 · 2 reference images · 1 audio reference/,
+					/ToAPIs retrieves the images and sounds from their links\./,
+					/WAV or MP3, 2–15 seconds and up to 15 MB\. The platform has a separate 100 MiB/,
+					/480p · 9:16 · 2 reference images · 2 audio references/,
+					/does not guarantee which sounds will be heard/,
 					/pre-authorizes an estimated token deposit at submission/,
 					/disable_nsfw: false takes effect only for eligible accounts and regions/,
 				])
@@ -738,8 +764,8 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			const shownPreview = JSON.parse((await preview.textContent()) ?? "{}");
 			if (imageAudio) {
 				for (const value of [reply.preview, shownPreview]) {
-					expect(value.image_with_roles).toEqual(hidden.slice(0, -1));
-					expect(value.audio_with_roles).toEqual(hidden.slice(-1));
+					expect(value.image_with_roles).toEqual(hidden.slice(0, 2));
+					expect(value.audio_with_roles).toEqual(hidden.slice(2));
 				}
 			} else {
 				if (!("wire" in mode)) throw new Error("Missing reference wire.");
@@ -752,8 +778,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 				index === 0 ? url.replace("sig=", "sig=changed-") : url,
 			);
 			const mutations = [changed];
-			if (imageAudio)
-				mutations.push([links[0], links[1], links[2].replace("sig=", "sig=changed-")]);
+			if (imageAudio) mutations.push([links[0], links[1], links[3], links[2]]);
 			if (multipleVideos)
 				mutations.push([...links].reverse(), links.slice(1), [links[0], "", links[2]]);
 			for (const references of mutations) {
@@ -764,7 +789,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 						draft: {
 							...draftRequest.draft,
 							...(imageAudio
-								? { references: references.slice(0, -1), referenceAudio: references.at(-1) }
+								? { references: references.slice(0, 2), referenceAudioUrls: references.slice(2) }
 								: { references }),
 						},
 						token,
@@ -938,7 +963,7 @@ test("ToAPIs Seedance 2 Mini keeps all three references private when the failed 
 	await miniJourney(page, multiVideoMode, "failed");
 });
 
-test("ToAPIs Seedance 2 Mini queues ordered images and one WAV reference and reopens its saved clip offline", async ({
+test("ToAPIs Seedance 2 Mini queues ordered images and audio references and reopens its saved clip offline", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);

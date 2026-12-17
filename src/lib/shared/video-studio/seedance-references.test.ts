@@ -128,6 +128,11 @@ test("Mini's image-and-audio key names its original pair and checks each role's 
 	])
 		expect(seedanceReferenceProblem("image-audio", 2, link)).toBe(seedanceAudioReferenceError);
 	expect(isSeedanceImageAudioCounts({ image: 1, audio: 1 })).toBe(true);
-	for (const counts of [{ image: 1 }, { image: 1, audio: 2 }, { image: 1, audio: 1, video: 0 }, []])
+	for (const counts of [
+		{ image: 1 },
+		{ image: 1, audio: "2" },
+		{ image: 1, audio: 1, video: 0 },
+		[],
+	])
 		expect(isSeedanceImageAudioCounts(counts)).toBe(false);
 });

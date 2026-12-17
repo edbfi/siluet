@@ -1,8 +1,9 @@
 import { parseReferenceUrl } from "../image-studio/references";
+import { seedanceMediaWires } from "../media-catalog/toapis-mini";
 
 /**
  * The reference operation of standard Mini: image-only, video-only, or ordered reference images beside
- * one audio reference on the multimodal key (G11c).
+ * one to three audio references on the multimodal key (G11c).
  */
 export type SeedanceReferenceKind = "image" | "video" | "image-audio";
 /** The medium one reference slot holds. */
@@ -24,28 +25,26 @@ export function seedanceReferenceKind(
 	return null;
 }
 
-/** Each medium's role array and role on the ToAPIs wire, with its documented maximum. */
-export const seedanceMediaWires = {
-	image: { wire: "image_with_roles", role: "reference_image", documentedMax: 9 },
-	video: { wire: "video_with_roles", role: "reference_video", documentedMax: 3 },
-	audio: { wire: "audio_with_roles", role: "reference_audio", documentedMax: 3 },
-} as const;
-
 /** The medium of one slot (one-based). */
 export const seedanceSlotMedium = (
 	kind: SeedanceReferenceKind,
 	position: number,
 	total = 2,
-): SeedanceSlotMedium => (kind === "image-audio" ? (position === total ? "audio" : "image") : kind);
+	audioCount = 1,
+): SeedanceSlotMedium =>
+	kind === "image-audio" ? (position > total - audioCount ? "audio" : "image") : kind;
 
 export function seedanceReferenceLabel(
 	kind: SeedanceReferenceKind,
 	position: number,
 	total = kind === "image-audio" ? 2 : 1,
+	audioCount = 1,
 ) {
 	if (kind === "image-audio") {
-		if (position === total) return "Audio reference";
-		if (total === 2) return "Reference image";
+		const images = total - audioCount;
+		if (position > images)
+			return audioCount === 1 ? "Audio reference" : `Audio reference ${position - images}`;
+		if (images === 1) return "Reference image";
 	}
 	if (kind !== "video") return `Reference image ${position}`;
 	return total > 1 ? `Video reference ${position}` : "Video reference";
@@ -64,7 +63,8 @@ const imageHint = "Public HTTPS image URL, up to 2,048 UTF-8 bytes. Siluet never
 export const seedanceVideoReferenceCountError = "Enter one to three public video URLs.";
 export const seedanceVideoReferenceError =
 	"Enter one public HTTP or HTTPS video URL without credentials, up to 2,048 UTF-8 bytes.";
-export const seedanceImageAudioCountError = "Enter one to nine image URLs and one audio URL.";
+export const seedanceImageAudioCountError =
+	"Enter one to nine image URLs and one to three audio URLs.";
 export const seedanceAudioReferenceError =
 	"Enter one public HTTP or HTTPS audio URL without credentials, up to 2,048 UTF-8 bytes.";
 export const seedanceCrossMediaRepeat =
@@ -85,8 +85,9 @@ export function seedanceReferenceProblem(
 	position: number,
 	value: string,
 	total = 2,
+	audioCount = 1,
 ): string | null {
-	const medium = seedanceSlotMedium(kind, position, total);
+	const medium = seedanceSlotMedium(kind, position, total, audioCount);
 	const parsed = parseReferenceUrl(value);
 	if (
 		parsed &&
@@ -96,30 +97,32 @@ export function seedanceReferenceProblem(
 		return null;
 	if (medium === "video") return seedanceVideoReferenceError;
 	if (medium === "audio") return seedanceAudioReferenceError;
-	return `${seedanceReferenceLabel(kind, position, total)} requires a public HTTPS URL without credentials, up to 2,048 UTF-8 bytes.`;
+	return `${seedanceReferenceLabel(kind, position, total, audioCount)} requires a public HTTPS URL without credentials, up to 2,048 UTF-8 bytes.`;
 }
 
 export const hiddenSeedanceReference = (
 	kind: SeedanceReferenceKind,
 	position: number,
 	total = kind === "image-audio" ? 2 : 1,
-) => `[${seedanceReferenceLabel(kind, position, total)} URL hidden]`;
+	audioCount = 1,
+) => `[${seedanceReferenceLabel(kind, position, total, audioCount)} URL hidden]`;
 
 export const seedanceReferenceLabelsFor = (
 	kind: SeedanceReferenceKind,
 	values: readonly string[],
+	audioCount = 1,
 ) =>
 	values.map(
 		(value, index) =>
-			`${seedanceReferenceLabel(kind, index + 1, values.length)} · ${parseReferenceUrl(value)?.hostname ?? "unknown host"}`,
+			`${seedanceReferenceLabel(kind, index + 1, values.length, audioCount)} · ${parseReferenceUrl(value)?.hostname ?? "unknown host"}`,
 	);
 
 /** The per-medium counts the image-and-audio key stores in its video contract (G11c). */
-export type SeedanceMediaCounts = { readonly image: number; readonly audio: 1 };
+export type SeedanceMediaCounts = { readonly image: number; readonly audio: number };
 /** The total includes every image and audio slot, including a locally attached WAV. */
-export const seedanceImageAudioCounts = (total: number): SeedanceMediaCounts => ({
-	image: total - 1,
-	audio: 1,
+export const seedanceImageAudioCounts = (total: number, audioCount = 1): SeedanceMediaCounts => ({
+	image: total - audioCount,
+	audio: audioCount,
 });
 
 /** Whether a stored value is exactly the image-and-audio key's per-medium counts. */
@@ -137,6 +140,9 @@ export function isSeedanceImageAudioCounts(value: unknown): value is SeedanceMed
 		Number.isInteger(image) &&
 		image >= 1 &&
 		image <= seedanceMediaWires.image.documentedMax &&
-		audio === 1
+		typeof audio === "number" &&
+		Number.isInteger(audio) &&
+		audio >= 1 &&
+		audio <= seedanceMediaWires.audio.documentedMax
 	);
 }

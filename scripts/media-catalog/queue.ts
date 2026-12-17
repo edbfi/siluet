@@ -11,6 +11,7 @@
 // request against. A row joins only when every static Queue condition holds; any other row is
 // pending with the first condition it fails.
 
+import { qualifiedMiniReferences } from "../../src/lib/server/providers/toapis/video-rows";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import { tabulateQueue } from "../../src/lib/shared/media-catalog/queue-fields-projection";
@@ -241,7 +242,7 @@ export function renderVideoComposerProjection({
 /** The ToAPIs composer keeps the same fields and choices, with only offered frame cells. */
 export function renderToapisVideoComposer() {
 	const rows: readonly VideoComposerRow[] = toapisVideoRows;
-	const offeredRows = rows.map(({ cells, ...row }) => ({
+	const offeredRows = rows.map(qualifiedMiniReferences).map(({ cells, ...row }) => ({
 		...row,
 		...(cells && {
 			cells: {

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { canonicalJson } from "../../../../shared/media-catalog/canonical";
-import { videoVerifiedOperations } from "../../../../shared/media-catalog/derived-verified";
+import { toapisManyVideoReferencesQualified } from "../../../../shared/media-catalog/derived-verified";
 import { happyWanComposers } from "../../../../shared/media-catalog/happywan";
 import { isToapisHappyWanReference } from "../../../../shared/media-catalog/happywan-reference";
 import {
@@ -12,7 +12,6 @@ import {
 	sameQueueKey,
 	type VideoQueueRow,
 } from "../../../../shared/media-catalog/queue-row";
-import { manyReferencesClass } from "../../../../shared/media-catalog/review-evidence";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { countNoteProblem } from "../count-notes";
 import { errorGuide } from "../error-guide";
@@ -308,10 +307,7 @@ export function happyWanEvidenceProblem(row: VideoQueueRow) {
 	)
 		return pending(candidate.frames ? "frame ratio requirements" : "reference ratio requirements");
 	if (isToapisHappyWanReference(row.key)) {
-		const representative = videoVerifiedOperations.find(
-			({ key }) => key.model === "happywan" && isToapisHappyWanReference(key),
-		);
-		if (!representative?.classes.includes(manyReferencesClass))
+		if (!toapisManyVideoReferencesQualified())
 			return pending("qualification for more than 10 references");
 		const note = candidate.mediaNote;
 		if (

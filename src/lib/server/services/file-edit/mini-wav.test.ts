@@ -40,9 +40,8 @@ test("local WAV requires an exact Mini key, the audio slot and a paired public i
 		[image, { ...slot, stage: { ...stage, mime: "image/png" } }],
 	])
 		expect(parseMiniWav({ ...body, draft: { ...body.draft, references } }, "review")).toBeNull();
-	expect(
-		parseMiniWav({ ...body, draft: { ...body.draft, referenceAudio: audio } }, "review"),
-	).toBeNull();
+	for (const extra of [{ referenceAudio: audio }, { referenceAudioUrls: [audio, audio] }])
+		expect(parseMiniWav({ ...body, draft: { ...body.draft, ...extra } }, "review")).toBeNull();
 	const live = parseMiniWav(
 		{ ...body, draft: { ...body.draft, references: ["http://localhost/image.png", slot] } },
 		"review",

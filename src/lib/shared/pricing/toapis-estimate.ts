@@ -4,7 +4,11 @@ import {
 	toapisSeedreamResolutions,
 } from "../image-studio/seedream-options";
 import { customSizeError } from "../media-catalog/custom-size";
-import { miniSeedLimits, miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
+import {
+	miniSeedLimits,
+	miniVideoReferenceLimits,
+	seedanceMediaWires,
+} from "../media-catalog/toapis-mini";
 import { nanoStandardModel } from "../media-catalog/toapis-nano";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
@@ -119,9 +123,12 @@ function seedanceVideoInput(input: PriceInput): boolean | undefined {
 			return videos > 0 ? true : undefined;
 		case "generate":
 			if (input.model === "seedance-2-mini") {
-				if (images > 9) return;
+				if (images > seedanceMediaWires.image.documentedMax) return;
 				if (audio > 0)
-					return images >= 1 && sourceCount === images + 1 && sources.at(-1) === "audio"
+					return images >= 1 &&
+						audio <= seedanceMediaWires.audio.documentedMax &&
+						sourceCount === images + audio &&
+						sources.indexOf("audio") === images
 						? false
 						: undefined;
 				if (videos > 0)

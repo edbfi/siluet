@@ -39,9 +39,11 @@ import {
 	promptProblem,
 } from "./prompt-limit";
 import {
+	isSeedanceImageAudioCounts,
 	seedanceAudioReferenceError,
 	seedanceCrossMediaRepeat,
 	seedanceImageAudioCountError,
+	seedanceImageAudioCounts,
 	seedanceReferenceKind,
 	seedanceReferenceProblem,
 	seedanceVideoReferenceCountError,
@@ -62,6 +64,8 @@ export type DerivedVideoDraft = KlingImages & {
 	frames?: string[];
 	/** A reference row's public media URLs, in the order sent (G8b, G11c). */
 	references?: string[];
+	/** Mini internal group boundary, derived from the explicit audio links. One sound is implicit. */
+	audioCount?: number;
 	referenceVideo?: string;
 	referenceAudio?: string;
 };
@@ -170,17 +174,30 @@ export function validateDerivedVideoDraft(
 		plain(value) &&
 		Object.hasOwn(value, "referenceAudio") &&
 		(isHappyWanReference(row.key) || isToapisHappyWanReference(row.key));
-	const keys = guidance
-		? videoDraftKeys
-		: row.frames
-			? frameDraftKeys
-			: row.references
-				? audio
-					? [...referenceDraftKeys, "referenceAudio"]
-					: plain(value) && klingReferences(row.key)
-						? klingDraftKeys(referenceDraftKeys, value)
-						: referenceDraftKeys
-				: draftKeys;
+	const grouped =
+		plain(value) &&
+		seedanceReferenceKind(row.key) === "image-audio" &&
+		Object.hasOwn(value, "audioCount");
+	if (
+		grouped &&
+		(typeof value.audioCount !== "number" ||
+			value.audioCount < 2 ||
+			!Number.isInteger(value.audioCount))
+	)
+		return { ok: false, errors: { references: seedanceImageAudioCountError } };
+	const keys = grouped
+		? [...referenceDraftKeys, "audioCount"]
+		: guidance
+			? videoDraftKeys
+			: row.frames
+				? frameDraftKeys
+				: row.references
+					? audio
+						? [...referenceDraftKeys, "referenceAudio"]
+						: plain(value) && klingReferences(row.key)
+							? klingDraftKeys(referenceDraftKeys, value)
+							: referenceDraftKeys
+					: draftKeys;
 	if (
 		!plain(value) ||
 		Object.keys(value).length !== keys.length ||
@@ -218,6 +235,7 @@ export function validateDerivedVideoDraft(
 			options: chosen,
 			...(frames && { frames }),
 			...(references && { references }),
+			...(grouped && { audioCount: draft.audioCount }),
 			...extra,
 			...(referenceVideo && { referenceVideo }),
 			...(referenceAudio && { referenceAudio }),
@@ -330,7 +348,13 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			if (typeof value.referenceAudio === "string" && value.referenceAudio.length > 8192)
 				errors.referenceAudio = tooLong;
 		}
-		if (references.length < min || references.length > max)
+		const audioCount = value.audioCount ?? 1;
+		if (
+			references.length < min ||
+			references.length > max ||
+			(kind === "image-audio" &&
+				!isSeedanceImageAudioCounts(seedanceImageAudioCounts(references.length, audioCount)))
+		)
 			errors.references =
 				kind === "video"
 					? seedanceVideoReferenceCountError
@@ -341,17 +365,18 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 							: `Add ${min} to ${max} reference images.`;
 		for (const [index, link] of references.entries()) {
 			const problem = kind
-				? seedanceReferenceProblem(kind, index + 1, link, references.length)
+				? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
 				: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
 		}
-		// ToAPIs refuses one link across media types; the audio slot names the repeat.
-		if (
-			kind === "image-audio" &&
-			references.slice(0, -1).includes(references[references.length - 1]) &&
-			!errors[referenceErrorKey(references.length)]
-		)
-			errors[referenceErrorKey(references.length)] = seedanceCrossMediaRepeat;
+		// Keep repeated links in one group. Report cross-role reuse on the offending audio slot.
+		if (kind === "image-audio" && !errors.references) {
+			const images = references.slice(0, -audioCount);
+			for (const [i, url] of references.slice(-audioCount).entries()) {
+				if (images.includes(url))
+					errors[referenceErrorKey(images.length + i + 1)] ??= seedanceCrossMediaRepeat;
+			}
+		}
 	}
 	return { errors, chosen, prompt, frames, references, referenceVideo, referenceAudio };
 }
@@ -428,6 +453,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 	const frames = draft.frames;
 	const kind = seedanceReferenceKind(row.key);
 	const references: readonly string[] = draft.references ?? [];
+	const audioCount = draft.audioCount ?? 1;
 	return {
 		...options,
 		...row.fixed,
@@ -458,14 +484,14 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(kind === "video" && {
 			video_with_roles: references.map((url) => ({ url, role: "reference_video" as const })),
 		}),
-		// The audio slot follows the ordered images in the composer (G11c).
+		// Each group keeps its own order (G11c).
 		...(kind === "image-audio" && {
 			image_with_roles: references
-				.slice(0, -1)
+				.slice(0, -audioCount)
 				.map((url) => ({ url, role: "reference_image" as const })),
-			audio_with_roles: [
-				{ url: references[references.length - 1], role: "reference_audio" as const },
-			],
+			audio_with_roles: references
+				.slice(-audioCount)
+				.map((url) => ({ url, role: "reference_audio" as const })),
 		}),
 	};
 }

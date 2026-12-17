@@ -158,9 +158,19 @@ export function resolveQueueVideo(
 		return null;
 	let draft = live.draft;
 	if (seedanceReferenceKind(row.key) === "image-audio") {
-		const { references, referenceAudio, ...rest } = draft;
-		if (!Array.isArray(references) || typeof referenceAudio !== "string") return null;
-		draft = { ...rest, references: [...references, referenceAudio] };
+		const { references, referenceAudio, referenceAudioUrls, ...rest } = draft;
+		if (!Array.isArray(references) || Object.hasOwn(draft, "audioCount")) return null;
+		if (referenceAudioUrls !== undefined) {
+			if (referenceAudio !== undefined || !Array.isArray(referenceAudioUrls)) return null;
+			draft = {
+				...rest,
+				references: [...references, ...referenceAudioUrls],
+				audioCount: referenceAudioUrls.length,
+			};
+		} else {
+			if (typeof referenceAudio !== "string") return null;
+			draft = { ...rest, references: [...references, referenceAudio] };
+		}
 	}
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;

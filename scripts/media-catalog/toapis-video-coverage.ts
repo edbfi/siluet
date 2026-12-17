@@ -33,12 +33,12 @@ import {
 	seedance25Fields,
 	seedance25Page,
 } from "../../src/lib/shared/media-catalog/toapis/seedance-2-5";
+import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mini";
 import {
 	miniDocumentedFields,
 	toapisVideoRows,
 	wan26Sizes,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
-import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { descriptorOption } from "./toapis-derive";
 import { offeredToapisVideo, type VerifiedOptions } from "./verified";
@@ -150,7 +150,7 @@ const roleCount = (wire: string, documentedMax: number | null): DerivedOption =>
 
 /**
  * The reference arrays a row's coverage counts. A mixed row (G11c) keeps each documented array
- * visible: the image range, the audio count past one, and the video combinations it does not send.
+ * visible, including the video combinations it does not send.
  */
 function referenceCounts(row: (typeof rows)[number]): DerivedOption[] {
 	const { references } = row;

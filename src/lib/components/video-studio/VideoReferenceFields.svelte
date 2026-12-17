@@ -27,6 +27,7 @@ import {
 import * as style from "#lib/components/studio/review-styles.ts";
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
+import { seedanceMediaWires } from "#lib/shared/media-catalog/toapis-mini.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
 import { klingLink, viewLabel } from "#lib/shared/video-studio/kling-references.ts";
 import {
@@ -50,6 +51,7 @@ let {
 	references,
 	kind,
 	values = $bindable(),
+	audioCount = $bindable(),
 	groups = $bindable(),
 	kling,
 	files = $bindable([]),
@@ -62,6 +64,7 @@ let {
 	references: NonNullable<VideoComposerRow["references"]>;
 	kind: SeedanceReferenceKind | null;
 	values: string[];
+	audioCount: number;
 	groups: string[][];
 	kling: boolean;
 	files?: (File | null)[];
@@ -78,17 +81,22 @@ let fileErrors = $state<string[]>([]);
 let add = $state<HTMLButtonElement>();
 const shown = $derived(kind === null ? hintDisplay(references, values.length) : null);
 const labelFor = (index: number) =>
-	kind ? seedanceReferenceLabel(kind, index + 1, values.length) : poyoReferenceLabel(index + 1);
+	kind
+		? seedanceReferenceLabel(kind, index + 1, values.length, audioCount)
+		: poyoReferenceLabel(index + 1);
 const media = $derived(kind === "video" ? "video" : "image");
 const localVideo = $derived(kind === "video" && !!copies);
-// Mini keeps a single audio slot after the ordered images, including while its WAV prepares.
+// Mini keeps audio after the ordered images. One local WAV occupies the entire audio group.
 const mixed = $derived(kind === "image-audio");
-const movable = $derived(values.length - Number(mixed));
+const audioStart = $derived(mixed ? values.length - audioCount : values.length);
+const wavHold = $derived(
+	mixed && (audioCount > 1 ? hints.wavMultiple : values[audioStart] && hints.wavLink),
+);
 const urlHint = (index: number) =>
 	references.httpsOnly
 		? hints.image
 		: kind === "image-audio"
-			? hints.pair[index === movable ? 1 : 0]
+			? hints.pair[index >= audioStart ? 1 : 0]
 			: hints[kind ?? "poyo"];
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
 const total = $derived(values.length + groups.flat().length);
@@ -114,9 +122,10 @@ async function focusInput(index: number) {
 	await tick();
 	(byId(inputId(index)) ?? byId(`${inputId(index)}-file`) ?? add)?.focus();
 }
-async function append() {
-	const index = movable;
+async function append(audio = false) {
+	const index = audio ? values.length : audioStart;
 	values.splice(index, 0, "");
+	if (audio) audioCount++;
 	if (copies) {
 		files.splice(index, 0, null);
 		fileErrors.splice(index, 0, "");
@@ -127,7 +136,9 @@ async function append() {
 }
 async function remove(index: number) {
 	const label = labelFor(index);
+	const audio = index >= audioStart;
 	values.splice(index, 1);
+	if (audio) audioCount--;
 	if (copies) {
 		files.splice(index, 1);
 		fileErrors.splice(index, 1);
@@ -135,7 +146,7 @@ async function remove(index: number) {
 	status = `${label} removed.`;
 	onchange();
 	// Focus stays on the list: the reference that took its place, the one before it, or Add.
-	await focusInput(Math.min(index, movable - 1));
+	await focusInput(Math.min(index, (audio ? values.length : audioStart) - 1));
 }
 async function move(index: number, by: -1 | 1) {
 	const target = index + by;
@@ -149,7 +160,8 @@ async function move(index: number, by: -1 | 1) {
 		files = reorder(files);
 		fileErrors = reorder(fileErrors);
 	}
-	status = `${labelFor(index)} moved to position ${target + 1} of ${movable}.`;
+	const audio = index >= audioStart;
+	status = `${labelFor(index)} moved to position ${target + 1 - (audio ? audioStart : 0)} of ${audio ? audioCount : audioStart}.`;
 	onchange(mixed && values[index] === values[target]);
 	await tick();
 	const preferred = byId(
@@ -165,7 +177,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	const control = event.currentTarget;
 	const file = control.files?.[0];
 	control.value = "";
-	if (!file) return;
+	if (!file || wavHold) return;
 	checking = true;
 	try {
 		const problem = localVideo
@@ -182,7 +194,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		files[index] = file;
 		values[index] = "";
 		onchange();
-		if (localVideo) await focusInput(index);
+		if (localVideo || mixed) await focusInput(index);
 	} finally {
 		checking = false;
 	}
@@ -190,13 +202,13 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 </script>
 
 {#snippet addReference()}
-	{#if total < references.max}
+	{#if total < references.max && (!mixed || audioStart < seedanceMediaWires.image.documentedMax)}
 		<button
 			class={referenceAction}
 			type="button"
 			bind:this={add}
 			disabled={checking}
-			onclick={append}
+			onclick={() => append()}
 		>
 			Add a reference {media}
 		</button>
@@ -220,7 +232,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		{localVideo
 			? mp4Hint
 			: mixed
-				? hints.pairCount
+				? hints.pairCount + (references.max === 10 ? " Use up to ten links in total." : "")
 				: copies
 					? `Add ${references.min} to ${references.max} public image links or local files, in the order to send them. ${hints.h3ReferenceFileLimits}`
 					: references.min === references.max
@@ -230,12 +242,15 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	</p>
 	{#each values as _, index (index)}
 		{@const label = labelFor(index)}
-		{@const local = copies && (!mixed || index === movable)}
+		{@const audio = index >= audioStart}
+		{@const first = audio ? audioStart : 0}
+		{@const count = audio ? audioCount : audioStart}
+		{@const local = copies && (!mixed || index === values.length - 1)}
 		{@const error = errors[referenceErrorKey(index + 1)]}
 		{@const file = local ? files[index] : null}
 		{@const staged = copies?.at(index + 1)}
 		{@const copy = file && staged?.file === file ? staged : null}
-		{#if mixed && index === movable}
+		{#if mixed && index === audioStart}
 			{@render addReference()}
 		{/if}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
@@ -323,22 +338,27 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 									: referenceFileAccept(null)}
 							class={css({ maxWidth: "100%" })}
 							aria-describedby={`${id}-count ${inputId(index)}-status`}
-							disabled={checking}
+							disabled={checking || !!wavHold}
 							onchange={(event) => chooseFile(index, event)}
 						>
 					</label>
 				{/if}
 				<p class={style.note} id={`${inputId(index)}-status`} role="status">
-					{fileErrors[index] ? `${label}. ${fileErrors[index]}` : mixed && !file ? hints.wav : ""}
+					{wavHold ||
+						(fileErrors[index]
+							? `${label}. ${fileErrors[index]}`
+							: mixed && !file
+								? hints.wav
+								: "")}
 				</p>
 			{/if}
-			{#if index < movable && ((kind !== "video" && !mixed) || movable > 1)}
+			{#if (kind !== "video" && !mixed) || count > 1}
 				<div class={actions}>
 					<button
 						class={referenceAction}
 						type="button"
 						id={`${inputId(index)}-up`}
-						disabled={checking || index === 0}
+						disabled={checking || index === first}
 						onclick={() => move(index, -1)}
 						aria-label={`Move up ${label.toLowerCase()}`}
 					>
@@ -348,7 +368,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 						class={referenceAction}
 						type="button"
 						id={`${inputId(index)}-down`}
-						disabled={checking || index === movable - 1}
+						disabled={checking || index === first + count - 1}
 						onclick={() => move(index, 1)}
 						aria-label={`Move down ${label.toLowerCase()}`}
 					>
@@ -369,6 +389,12 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	{/each}
 	{#if !mixed}
 		{@render addReference()}
+	{:else if total < references.max &&
+		audioCount < seedanceMediaWires.audio.documentedMax &&
+		!files[audioStart]}
+		<button class={referenceAction} type="button" disabled={checking} onclick={() => append(true)}>
+			Add an audio reference
+		</button>
 	{/if}
 	{#if kling}
 		<p class={style.note} role="status" id="kling-help">

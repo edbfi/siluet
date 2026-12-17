@@ -28,11 +28,11 @@ import {
 	sameQueueKey,
 } from "../media-catalog/queue-row";
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
-import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
+import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
-import { seedanceMediaWires, seedanceReferenceProblem } from "../video-studio/seedance-references";
+import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, QuotedImages } from "./estimate";
@@ -352,19 +352,20 @@ function magiSourceCount(
 		: null;
 }
 
-/** The multimodal Mini request sends ordered image links and one separate audio link. */
+/** The multimodal Mini request sends ordered image links followed by ordered audio links. */
 function miniAudioSources(images: unknown, audio: unknown) {
 	if (
 		!Array.isArray(images) ||
 		images.length < 1 ||
 		images.length > seedanceMediaWires.image.documentedMax ||
 		!Array.isArray(audio) ||
-		audio.length !== 1
+		audio.length < 1 ||
+		audio.length > seedanceMediaWires.audio.documentedMax
 	)
 		return null;
 	const slots = [...images, ...audio];
 	const kinds: ("image" | "audio")[] = [];
-	const links = new Set<string>();
+	const imageLinks = new Set<string>();
 	for (const [i, slot] of slots.entries()) {
 		const medium = i < images.length ? "image" : "audio";
 		if (
@@ -372,11 +373,11 @@ function miniAudioSources(images: unknown, audio: unknown) {
 			slot.role !== seedanceMediaWires[medium].role ||
 			typeof slot.url !== "string" ||
 			slot.url !== slot.url.trim() ||
-			seedanceReferenceProblem("image-audio", i + 1, slot.url, slots.length) ||
-			(medium === "audio" && links.has(slot.url))
+			seedanceReferenceProblem("image-audio", i + 1, slot.url, slots.length, audio.length) ||
+			(medium === "audio" && imageLinks.has(slot.url))
 		)
 			return null;
-		links.add(slot.url);
+		if (medium === "image") imageLinks.add(slot.url);
 		kinds.push(medium);
 	}
 	return kinds;
