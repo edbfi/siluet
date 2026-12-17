@@ -6,6 +6,7 @@ import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { isFlashFrame } from "../media-catalog/flash-frames";
+import { isHailuoFrame } from "../media-catalog/hailuo";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import {
@@ -421,7 +422,7 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 
 /** The reviewed fields sent to ToAPIs' unified video route. */
 export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
-	// Only reviewed scalars can create metadata. Never expand arbitrary dotted paths.
+	// Only reviewed scalars and the Hailuo ending frame can create metadata. Never expand arbitrary dotted paths.
 	const {
 		"metadata.movement_amplitude": movement_amplitude,
 		"metadata.audio_type": audio_type,
@@ -439,7 +440,9 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 			.filter(({ wire }) => Object.hasOwn(draft.options, wire))
 			.map(({ wire }) => [wire, draft.options[wire]]),
 	);
+	const frames = draft.frames;
 	const metadata = {
+		...(isHailuoFrame(row.key) && frames?.[1] && { last_frame_image: frames[1] }),
 		...(typeof movement_amplitude === "string" && { movement_amplitude }),
 		...(typeof audio_type === "string" && { audio_type }),
 		...(typeof expansion === "string" && { extra: { prompt_expansion_mode: expansion } }),
@@ -451,7 +454,6 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(typeof fast_pretreatment === "boolean" && { fast_pretreatment }),
 		...(typeof aigc_watermark === "boolean" && { aigc_watermark }),
 	};
-	const frames = draft.frames;
 	const kind = seedanceReferenceKind(row.key);
 	const references: readonly string[] = draft.references ?? [];
 	const audioCount = draft.audioCount ?? 1;
@@ -463,15 +465,17 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(Object.keys(metadata).length > 0 && { metadata }),
 		...(isViduFrame(row.key) && frames
 			? { image_urls: frames }
-			: isMagiKey(row.key) && frames
-				? { image_urls: [frames[0]], ...(frames.length === 2 && { last_frame_url: frames[1] }) }
-				: row.frames &&
-					frames && {
-						image_with_roles: row.frames.map(({ role }, i) => ({
-							role: toapisFrameRole[role],
-							url: frames[i],
-						})),
-					}),
+			: isHailuoFrame(row.key) && frames
+				? { image_urls: [frames[0]] }
+				: isMagiKey(row.key) && frames
+					? { image_urls: [frames[0]], ...(frames.length === 2 && { last_frame_url: frames[1] }) }
+					: row.frames &&
+						frames && {
+							image_with_roles: row.frames.map(({ role }, i) => ({
+								role: toapisFrameRole[role],
+								url: frames[i],
+							})),
+						}),
 		...(isMuseKey(row.key) && row.references && { image_urls: references }),
 		...((isHappyHorseReference(row.key) || isToapisHappyWanReference(row.key)) &&
 			row.references && { reference_images: references }),

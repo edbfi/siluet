@@ -219,14 +219,17 @@ test("standard ToAPIs Mini has one model choice for text, frame and reference ge
 	]);
 });
 
-test("ToAPIs offers only text on Hailuo 02 and 2.3", () => {
+test("ToAPIs offers starting frames on both Hailuo editions and an ending frame only on 02", () => {
 	expect(ofProvider(reviewOnlyVideoRows, "toapis")).toEqual([]);
 	const hailuo = ofProvider(queuedVideoChoices, "toapis").filter((row) =>
 		row.model.startsWith("MiniMax-Hailuo"),
 	);
 	expect(hailuo.map(({ model, operations }) => [model, operations])).toEqual([
-		["MiniMax-Hailuo-02", ["text-to-video"]],
-		["MiniMax-Hailuo-2.3", ["text-to-video"]],
+		[
+			"MiniMax-Hailuo-02",
+			["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
+		],
+		["MiniMax-Hailuo-2.3", ["text-to-video", "first-frame-to-video"]],
 	]);
 });
 

@@ -1,7 +1,7 @@
 import { type OfferedCells, rectangular } from "../video-studio/cells";
 import { videoPromptBytes } from "../video-studio/prompt-limit";
 import { frameOperations, operationRoles } from "./frame-roles";
-import { hailuoTextRows } from "./hailuo";
+import { hailuoFrameRows, hailuoTextRows } from "./hailuo";
 import { happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
@@ -723,6 +723,7 @@ export const toapisVideoRows = [
 	...viduFrameComposers,
 	...flashFrameComposers,
 	...seedance2FrameComposers,
+	...hailuoFrameRows,
 	...h3FrameComposers,
 	...happyWanComposers,
 	...museComposers,

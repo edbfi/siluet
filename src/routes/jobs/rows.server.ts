@@ -202,7 +202,7 @@ function billing(job: Job, provider: string) {
 		job.provider === "toapis" &&
 		!toapisWanFrame(job) &&
 		!isViduFrameJob(job) &&
-		!(job.operation === "text-to-video" && isHailuoModel(job.model));
+		!isHailuoModel(job.model);
 	const rows: { label: string; value: string; notes?: string[] }[] = [];
 	const notes = [];
 	if (job.filePhase && job.provider === "toapis")

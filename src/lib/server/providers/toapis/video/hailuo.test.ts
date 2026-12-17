@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hailuo02Key, hailuo23Key } from "../../../../shared/media-catalog/hailuo";
+import { hailuo02Key, hailuo23Key, hailuoFrameRows } from "../../../../shared/media-catalog/hailuo";
 import { videoComposerRows } from "../../../../shared/media-catalog/video-queue";
 import {
 	buildToapisDerivedVideoBody,
@@ -39,10 +39,6 @@ test.each(Object.entries(pairs))(
 				expect(valid.ok).toBe(
 					typeof duration === "number" && expected.includes(`${duration}/${resolution}`),
 				);
-				if (valid.ok) {
-					const expectedBody = { model, prompt, ...options, disable_nsfw: false };
-					expect(buildToapisDerivedVideoBody(row, valid.draft)).toEqual(expectedBody);
-				}
 			}
 		}
 		const ten = chooseVideoOption(row, draft.options, "duration", 10);
@@ -61,8 +57,6 @@ test.each(Object.entries(pairs))(
 			expect(validateDerivedVideoDraft(row, { ...draft, prompt: "🐳".repeat(n) }).ok).toBe(
 				n === 2000,
 			);
-		for (const operation of ["first-frame-to-video", "first-and-last-frame-to-video"] as const)
-			expect(toapisVideoQueueRowFor({ ...key, operation })).toBeUndefined();
 	},
 );
 
@@ -84,7 +78,7 @@ for (const key of [hailuo02Key, hailuo23Key]) {
 	test(`${key.model} sends exactly the chosen switches at every offered pair`, () => {
 		const row = toapisVideoQueueRowFor(key);
 		if (!row) throw Error(key.model);
-		const draft = createDerivedVideoDraft(row, prompt);
+		const draft = createDerivedVideoDraft(row, `  ${prompt}  `);
 		const states = [undefined, false, true];
 		for (const pair of pairs[key.model]) {
 			const [seconds, resolution] = pair.split("/");
@@ -120,7 +114,7 @@ for (const key of [hailuo02Key, hailuo23Key]) {
 	});
 }
 
-test("only the two Hailuo text keys expose the optional metadata switches", () => {
+test("only Hailuo text and the three admitted frame keys expose the metadata switches", () => {
 	const wires = [
 		"metadata.prompt_optimizer",
 		"metadata.fast_pretreatment",
@@ -131,7 +125,13 @@ test("only the two Hailuo text keys expose the optional metadata switches", () =
 			videoComposerRows
 				.filter((row) => row.fields.some((field) => field.wire === wire))
 				.map((row) => row.key),
-		).toEqual([hailuo02Key, hailuo23Key]);
+		).toEqual([
+			hailuo02Key,
+			hailuo23Key,
+			{ ...hailuo02Key, operation: "first-frame-to-video" },
+			{ ...hailuo02Key, operation: "first-and-last-frame-to-video" },
+			{ ...hailuo23Key, operation: "first-frame-to-video" },
+		]);
 });
 
 for (const key of [hailuo02Key, hailuo23Key]) {
@@ -177,6 +177,9 @@ for (const key of [hailuo02Key, hailuo23Key]) {
 			try {
 				Object.assign(guide, change);
 				expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+				for (const frame of hailuoFrameRows)
+					if (frame.key.model === key.model)
+						expect(toapisVideoQueueRowFor(frame.key)).toBeUndefined();
 				expect(toapisVideoQueueRowFor(sibling)).toBeDefined();
 			} finally {
 				Object.assign(guide, original);

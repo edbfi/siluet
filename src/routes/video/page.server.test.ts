@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { hailuoFrameCandidates } from "#lib/server/providers/toapis/video/hailuo.ts";
 import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-frames.ts";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
@@ -61,7 +62,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(183);
+	expect(rows).toHaveLength(186);
 	expect(data.frameHints).toMatchObject({
 		followingNote: "ToAPIs automatically follows the input shape.",
 	});
@@ -120,9 +121,13 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 for (const [id, operations] of [
 	["muse-video", ["text-to-video", "image-reference-to-video"]],
 	["magi-2", ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"]],
+	["MiniMax-Hailuo-02", ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"]],
+	["MiniMax-Hailuo-2.3", ["text-to-video", "first-frame-to-video"]],
 ] as const)
-	test(`a stale catalog moves ${id} to Review only, including direct selection and prefill`, async () => {
-		const pin = sources.pages.catalog;
+	test(`stale evidence moves ${id} to Review only, including direct selection and prefill`, async () => {
+		const hailuo = id.startsWith("MiniMax-Hailuo-");
+		const pin = hailuo ? inventory.text.find(({ model }) => model === id) : sources.pages.catalog;
+		if (!pin) throw Error(`Missing ${id} evidence`);
 		const original = pin.sha256;
 		const model = { provider: "toapis", model: id } as const;
 		const locals = { studio: { cleaning: { read: async () => null } } };
@@ -135,7 +140,7 @@ for (const [id, operations] of [
 			expect(data.initialReviewOnly).toMatchObject({
 				...model,
 				operations,
-				reason: expect.stringMatching(/model catalog$/),
+				reason: expect.stringMatching(hailuo ? /current evidence/ : /model catalog$/),
 			});
 			expect(data.reviewOnlyVideoRows).toContainEqual(data.initialReviewOnly);
 			for (const operation of operations) {
@@ -514,5 +519,42 @@ test("stale HappyWan media evidence holds only the affected reference key in the
 		}
 	} finally {
 		note.page = previous;
+	}
+});
+
+test("withdrawn Hailuo ending-frame evidence holds only the pair in Studio and Run again", async () => {
+	const pair = hailuoFrameCandidates.find(
+		({ key }) => key.operation === "first-and-last-frame-to-video",
+	);
+	if (!pair) throw Error("Missing Hailuo pair");
+	const note = pair.framingNote;
+	const previous = note.page;
+	try {
+		Object.assign(note, { page: "0".repeat(64) });
+		const locals = { studio: { cleaning: { read: async () => null } } };
+		const url = new URL("http://localhost/video?model=toapis:MiniMax-Hailuo-02");
+		const data = await load({ locals, url } as never);
+		expect(data).toMatchObject({
+			operationHolds: [
+				expect.objectContaining({ model: pair.key.model, operations: [pair.key.operation] }),
+			],
+		});
+		for (const { key } of hailuoFrameCandidates) {
+			const restored = videoPrefill(
+				{
+					v: 1,
+					provider: "toapis",
+					model: key.model,
+					operation: key.operation,
+					options: {},
+					text: {},
+				},
+				"Pier",
+			);
+			if (key === pair.key) expect(restored).not.toHaveProperty("derived");
+			else expect(restored).toHaveProperty("derived", key);
+		}
+	} finally {
+		Object.assign(note, { page: previous });
 	}
 });

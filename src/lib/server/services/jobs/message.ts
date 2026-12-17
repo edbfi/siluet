@@ -1,6 +1,7 @@
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { layerCountText, layerOperation } from "../../../shared/gallery/positioned-layers";
 import { capitalised, labelInSentence, slotLabel } from "../../../shared/image-studio/references";
+import { isHailuoModel } from "../../../shared/media-catalog/hailuo";
 import { isLegacyKlingFrameJob } from "../../../shared/media-catalog/legacy-kling-frames";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { isViduFrameJob } from "../../../shared/media-catalog/vidu-frames";
@@ -153,7 +154,12 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 	if (job.provider === "poyo" && kind === "frame") return poyoFrameRejection(job);
 	if (job.provider === "toapis" && job.model === "magi-2" && kind === "frame")
 		return "ToAPIs refused a frame before creating a task. Check that each link is public and points to a readable JPEG, PNG or WebP image without requiring credentials.";
-	if (toapisWanFrame(job) || isLegacyKlingFrameJob(job) || isViduFrameJob(job))
+	if (
+		toapisWanFrame(job) ||
+		isLegacyKlingFrameJob(job) ||
+		isViduFrameJob(job) ||
+		(job.provider === "toapis" && kind === "frame" && isHailuoModel(job.model))
+	)
 		return "ToAPIs refused a frame before creating a task. Check that each frame link is public and points to a readable still image.";
 	if (
 		job.provider === "toapis" &&

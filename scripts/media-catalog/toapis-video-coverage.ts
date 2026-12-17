@@ -24,6 +24,7 @@ import {
 } from "../../src/lib/server/services/file-edit/mp4-qualification";
 import { isFlashFrame } from "../../src/lib/shared/media-catalog/flash-frames";
 import { isH3Frame } from "../../src/lib/shared/media-catalog/h3-frames";
+import { isHailuoFrame } from "../../src/lib/shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../src/lib/shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
 import { isToapisHappyWanReference } from "../../src/lib/shared/media-catalog/happywan-reference";
@@ -81,7 +82,9 @@ const textAndReferenceOptions: readonly VerifiedOptions[] = rows
 		key: row.key,
 		offered: offeredToapisVideo(row),
 		...(row.cells &&
-			(row.key.operation === "text-to-video" || row.cells.held.length) && { cells: row.cells }),
+			(row.key.operation === "text-to-video" ||
+				isHailuoFrame(row.key) ||
+				row.cells.held.length) && { cells: row.cells }),
 	}));
 
 /**
@@ -463,9 +466,10 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 			default: resolved("16:9"),
 		},
 	],
-	// https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation
+	// Hailuo 02 lines 136–140 and 2.3 lines 122–125. The 02 pair excludes 512P.
 	"MiniMax-Hailuo-02": hailuoOptions(["512P", "768P", "1080P"]),
 	"MiniMax-Hailuo-2.3": hailuoOptions(["768P", "1080P"]),
+	// https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation
 	"MiniMax-H3": h3Options(4, ["2K", "768p"], "2K", true),
 	"MiniMax-H3-Highspeed": h3Options(4, ["480P", "768P"], "768P", true),
 	"MiniMax-H3-Lite": h3Options(4, ["480P", "768P"], "768P", true),
@@ -1179,17 +1183,27 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 	? [...textAndReferenceOptions, admittedFlashEdit.coverage]
 	: textAndReferenceOptions;
 
+function documentedFrameOptions(key: VideoQueueRow["key"]) {
+	if (isFlashFrame(key)) return flashFrameOptions();
+	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
+	if (isHailuoFrame(key))
+		return key.operation === "first-and-last-frame-to-video"
+			? hailuoOptions(["768P", "1080P"])
+			: [...admittedOptions[key.model]];
+}
+
 /** The ToAPIs video coverage rows. A stale note leaves its row's key pending (G11a). */
 export function toapisVideoCoverageRows(
 	statusGuide: string = videoStatusGuide.sha256,
 ): DerivedRow[] {
 	const coverage = rows.map((row): DerivedRow => {
 		const stale = noteProblem(row, statusGuide);
-		if (isFlashFrame(row.key) || isSeedance2Frame(row.key))
+		const frameOptions = documentedFrameOptions(row.key);
+		if (frameOptions)
 			return {
 				...coverageRow(row),
 				...(stale && { countHeld: true as const, pending: [`G11b: ${stale}`] }),
-				options: isFlashFrame(row.key) ? flashFrameOptions() : seedance2FrameOptions(row.key.model),
+				options: frameOptions,
 			};
 		const admitted = isToapisHappyWanReference(row.key)
 			? happyWanReferenceOptions()

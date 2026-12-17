@@ -261,6 +261,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "open-absent" },
 	},
 	{
+		key: { ...hailuo02Key, operation: "first-and-last-frame-to-video" },
+		classes: ["frames", "enum", "integer", "boolean", "nested object"],
+		profile: "toapis-hailuo-frames",
+		evidence: { d4: "open-absent" },
+	},
+	{
 		// `action` on the `aspect_ratio` wire with uncorrelated recovery and a `video`
 		// acknowledgement carrying a matching `task_id` (rule 3), open-absent D4.
 		key: happyhorseTextKey,

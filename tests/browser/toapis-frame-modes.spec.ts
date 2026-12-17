@@ -16,7 +16,7 @@ const first = "https://first.example.com/start.png?sig=private-first%2B#opening"
 const flashStart = first.replace("https:", "http:");
 const last = "https://last.example.com/end.jpg?sig=private-last#closing";
 const privateData =
-	/start\.png|end\.jpg|private-first|private-last|secret-result|provider-echo|first\.example|last\.example/;
+	/start\.png|end\.jpg|private-first|private-last|#opening|#closing|secret-result|provider-echo|first\.example|last\.example/;
 
 function clipProvider(model: string, bytes: Buffer) {
 	const bodies: unknown[] = [];
@@ -33,7 +33,7 @@ function clipProvider(model: string, bytes: Buffer) {
 			const body = await request.json();
 			bodies.push(body);
 			return Response.json(
-				model === "kling-v3"
+				model === "kling-v3" || model.startsWith("MiniMax-Hailuo-")
 					? { ...task, object: "video", task_id: task.id, status: "" }
 					: { ...task, status: "queued" },
 			);
@@ -44,6 +44,7 @@ function clipProvider(model: string, bytes: Buffer) {
 				status: "completed",
 				progress: 100,
 				prompt: "provider-echo",
+				...(model === "MiniMax-Hailuo-02" && { metadata: { last_frame_image: last } }),
 				result: {
 					type: "video",
 					data: [{ url: "https://93.184.216.34/result/video?key=secret-result", format: "mp4" }],
@@ -61,7 +62,58 @@ function clipProvider(model: string, bytes: Buffer) {
 	};
 }
 
+const textRefusal = /refused[^.]*text|text[^.]*refused/i;
+
+async function switchToHailuoPair(page: Page, prompt: string) {
+	const resolution = page.getByRole("combobox", { name: "Resolution" });
+	const duration = page.getByLabel("Duration (seconds)", { exact: true });
+	const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
+	const starting = page.getByRole("textbox", { name: "Starting frame" });
+	const review = page.getByRole("button", { name: "Review request" });
+	const panel = page.getByRole("region", { name: "Review", exact: true });
+	const consent = panel.getByRole("checkbox");
+	const queue = page.getByRole("button", { name: "Queue 1 request" });
+	await page.getByRole("radio", { name: "Animate a still", exact: true }).check();
+	await expect(resolution).toHaveValue("1080P");
+	await expect(duration).toHaveValue("6");
+	await resolution.selectOption("512P");
+	await expect(duration).toHaveValue("6");
+	await editor.fill(prompt);
+	await starting.fill(first);
+	await review.click();
+	await expectVideoOutput(panel, "512P");
+	for (const notice of [
+		textRefusal,
+		/no (?:cause|reason)|without (?:a )?(?:cause|reason)/i,
+		/may have (?:been )?(?:charged|incurred a charge)/i,
+		/unconfirmed|not confirmed|does not know/i,
+	])
+		await expect(panel).toContainText(notice, { useInnerText: true });
+	await expect(consent).not.toBeChecked();
+	await consent.check();
+	await expect(queue).toBeEnabled();
+
+	await page.getByRole("radio", { name: "First and last frame", exact: true }).check();
+	await expect(editor).toHaveValue(prompt);
+	await expect(starting).toHaveValue("");
+	await expect(page.getByRole("textbox", { name: "Ending frame" })).toHaveValue("");
+	await expect(resolution).toHaveValue("768P");
+	await expect(duration).toHaveValue("6");
+	await expect(review).toBeDisabled();
+	await expect(consent).toHaveCount(0);
+	await expect(queue).toHaveCount(0);
+	await expect(panel).not.toContainText(textRefusal);
+}
+
 for (const [model, operation, ratio, mode, frames, audioType] of [
+	[
+		"MiniMax-Hailuo-02",
+		"first-and-last-frame-to-video",
+		null,
+		"First and last frame",
+		[first, last],
+	],
+	["MiniMax-Hailuo-2.3", "first-frame-to-video", null, "Animate a still", [first]],
 	["magi-2", "text-to-video", "4:3", "Text to video", []],
 	["magi-2", "first-frame-to-video", "1:1", "Animate a still", [first]],
 	["magi-2", "first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
@@ -105,7 +157,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	const movement = frames.length === 0 ? "auto" : frames.length === 1 ? "small" : "large";
 	const magi = model === "magi-2";
 	const automatic = ratio === null;
-	const usesRoles = automatic || flash || seedance2;
+	const hailuoPair = model === "MiniMax-Hailuo-02";
+	const hailuo = hailuoPair || model === "MiniMax-Hailuo-2.3";
+	const usesRoles = (automatic && !hailuo) || flash || seedance2;
 	const kling = model === "kling-v3";
 	const max = model === "MiniMax-H3-Max";
 	const expansion = frames.length === 0 ? "balanced" : frames.length === 1 ? "disabled" : "quality";
@@ -121,7 +175,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			: kling
 				? { duration: 5, mode: "std", audio: false, watermark: false }
 				: automatic
-					? { duration: 5, resolution: "768p", watermark: false }
+					? hailuo
+						? { duration: hailuoPair ? 6 : 10, resolution: "768P" }
+						: { duration: 5, resolution: "768p", watermark: false }
 					: flash
 						? { duration: 5, resolution: seedanceTier, generate_audio: true, watermark: false }
 						: seedance2
@@ -165,8 +221,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect((await checking).ok()).toBe(true);
 			await page.goto(`${origin}/video`);
 			await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
-			await page.getByRole("radio", { name: mode, exact: true }).check();
 			const prompt = "A paper boat sails through the reeds.";
+			if (hailuoPair) await switchToHailuoPair(page, prompt);
+			else await page.getByRole("radio", { name: mode, exact: true }).check();
 			const reviewButton = page.getByRole("button", { name: "Review request" });
 			const promptField = page.getByRole("textbox", { name: "Prompt", exact: true });
 			const starting = page.getByRole("textbox", { name: "Starting frame" });
@@ -181,7 +238,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			await promptField.fill("   ");
 			await expect(reviewButton).toBeDisabled();
 			await promptField.fill(` ${prompt} `);
-			if (seedance2) {
+			if (seedance2 || hailuo) {
 				await starting.fill(first.replace("https:", "http:"));
 				await expect(reviewButton).toBeDisabled();
 				await starting.fill(first);
@@ -193,7 +250,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						: kling
 							? "Use JPEG or PNG"
 							: automatic
-								? "ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF."
+								? hailuo
+									? /public HTTPS/i
+									: "ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF."
 								: flash
 									? "Public HTTP or HTTPS link"
 									: seedance2
@@ -230,6 +289,19 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						await audio.uncheck();
 					}
 				}
+			} else if (hailuo) {
+				await expect(page.getByRole("radio", { name: /^\d+:\d+$/ })).toHaveCount(0);
+				if (hailuoPair) {
+					await page
+						.getByRole("combobox", { name: "Optimize prompt", exact: true })
+						.selectOption("false");
+				} else {
+					await expect(page.getByRole("radio", { name: "First and last frame" })).toHaveCount(0);
+					const resolution = page.getByRole("combobox", { name: "Resolution" });
+					await expect(resolution).toHaveValue("1080P");
+					await page.getByLabel("Duration (seconds)", { exact: true }).selectOption("10");
+					await expect(resolution).toHaveValue("768P");
+				}
 			} else if (automatic) {
 				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toHaveCount(0);
 				await expect(
@@ -254,7 +326,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					await choice.check();
 				}
 			}
-			await expect(page.getByLabel("Duration (seconds)", { exact: true })).toHaveValue("5");
+			await expect(page.getByLabel("Duration (seconds)", { exact: true })).toHaveValue(
+				String(options.duration),
+			);
 			const matchStart =
 				"Match the starting frame to the selected ratio. If the ratios differ, the video may depart from the starting frame.";
 			await expect(
@@ -323,13 +397,14 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			const consent = panel.getByRole("checkbox", {
 				name: "I accept the unknown price and Gallery Save limitations.",
 			});
-			if (flash || seedance2) {
+			if (flash || seedance2 || hailuo) {
 				// Only the signature changes. The same hostname and role still need fresh consent.
 				const frame =
 					frames.length === 2 ? page.getByRole("textbox", { name: "Ending frame" }) : starting;
 				const link = await frame.inputValue();
 				await frame.fill(link.replace("?sig=", "?sig=previous-"));
 				await reviewButton.click();
+				await expect(consent).not.toBeChecked();
 				await consent.check();
 				await expect(queue).toBeEnabled();
 				await frame.fill(link);
@@ -366,7 +441,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 							? { ...options, "metadata.extra.prompt_expansion_mode": expansion }
 							: kling
 								? { ...options, "metadata.cfg_scale": 0.6789 }
-								: options,
+								: hailuoPair
+									? { ...options, "metadata.prompt_optimizer": false }
+									: options,
 					...(frames.length && { frames }),
 				},
 				count: 1,
@@ -389,8 +466,28 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				"Ending frame · last.example.com",
 			].slice(0, frames.length);
 			expect(reply.frames).toEqual(labels);
-			expect(JSON.stringify(reply)).not.toMatch(/start\.png|end\.jpg|private-first|private-last/);
-			if (flash || seedance2) {
+			expect(JSON.stringify(reply)).not.toMatch(
+				/start\.png|end\.jpg|private-first|private-last|#opening|#closing/,
+			);
+			if (hailuo) {
+				expect(reply.quote.status).toBe("unknown");
+				expect(reply.requiresConsent).toBe(true);
+				await expectVideoOutput(panel, "768P");
+				await expect(panel).not.toContainText(textRefusal);
+				await expect(panel).not.toContainText(prompt);
+				for (const text of [
+					"Clip count unknown, zero submission retries, zero new uploads",
+					hailuoPair ? /\b6 (?:seconds|s\b)/ : /\b10 (?:seconds|s\b)/,
+					hailuoPair ? /crop/i : /ToAPIs (?:chooses|determines)/,
+					hailuoPair ? "Optimize prompt set to off." : "Optimize prompt omitted",
+					"20 MB",
+					"300",
+					"2:5",
+					"5:2",
+					"no lookup",
+				])
+					await expect(panel).toContainText(text, { useInnerText: true });
+			} else if (flash || seedance2) {
 				expect(reply.quote.status).toBe("unknown");
 				await expectVideoOutput(panel, `${seedanceTier} · ${ratio}`);
 				if (seedance2) {
@@ -549,9 +646,20 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					};
 			expect(reply.preview).toEqual({
 				...outgoing,
-				...(vidu
-					? frames.length && { prompt: "[Prompt hidden]", image_urls: labels }
-					: { client_business_id: "[Siluet assigns a correlation ID at Queue]" }),
+				...(hailuo
+					? {
+							prompt: "[Prompt hidden]",
+							image_urls: [expect.stringMatching(/Starting frame/)],
+							...(hailuoPair && {
+								metadata: {
+									prompt_optimizer: false,
+									last_frame_image: expect.stringMatching(/Ending frame/),
+								},
+							}),
+						}
+					: vidu
+						? frames.length && { prompt: "[Prompt hidden]", image_urls: labels }
+						: { client_business_id: "[Siluet assigns a correlation ID at Queue]" }),
 				...(usesRoles
 					? {
 							prompt: "[Prompt hidden]",
@@ -588,15 +696,22 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				acceptUnknown: true,
 				...(magi && { acknowledgeD4: true }),
 			};
-			if (operation === "text-to-video" && magi) {
-				for (const missing of [{ acceptUnknown: false }, { acknowledgeD4: undefined }]) {
-					const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
-						headers: { origin },
-						data: { ...accepted, ...missing },
-					});
-					expect(refused.status()).toBe(400);
-					expect(await refused.json()).toEqual({ error: "invalid" });
-				}
+			const invalidClaims = hailuoPair
+				? [
+						{ acceptUnknown: false },
+						{ draft: { ...input.draft, options: { ...input.draft.options, resolution: "1080P" } } },
+						{ draft: { ...input.draft, frames: [first, last.replace("https:", "http:")] } },
+					]
+				: operation === "text-to-video" && magi
+					? [{ acceptUnknown: false }, { acknowledgeD4: undefined }]
+					: [];
+			for (const change of invalidClaims) {
+				const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
+					headers: { origin },
+					data: { ...accepted, ...change },
+				});
+				expect(refused.status()).toBe(400);
+				expect(await refused.json()).toEqual({ error: "invalid" });
 			}
 			expect(provider.bodies).toEqual([]);
 			if (reviewOnly) {
@@ -630,28 +745,33 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					...(usesRoles
 						? { image_with_roles: roles }
 						: magi && frames.length && { image_urls: [first], last_frame_url: last }),
-					...(vidu
-						? frames.length && { image_urls: frames }
-						: { client_business_id: `siluet-${jobId}` }),
+					...(hailuo
+						? {
+								image_urls: [first],
+								...(hailuoPair && {
+									metadata: { prompt_optimizer: false, last_frame_image: last },
+								}),
+							}
+						: vidu
+							? frames.length && { image_urls: frames }
+							: { client_business_id: `siluet-${jobId}` }),
 				},
 			]);
 			expect(await page.content()).not.toMatch(privateData);
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
-			if (max || vidu || flash || seedance2) {
+			if (max || vidu || flash || seedance2 || hailuo) {
+				const privateSettings =
+					/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)|prompt_optimizer|Optimize prompt|last_frame_image/;
 				const report = await ownerRequest(page).get(
 					`${origin}/settings/diagnostics/__data.json?job=${jobId}&report=latest`,
 				);
 				expect(report.ok()).toBe(true);
-				await expect(job).not.toContainText(
-					/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)/,
-				);
+				await expect(job).not.toContainText(privateSettings);
 				for (const text of [server.diagnostics(), await report.text()]) {
 					expect(text).not.toMatch(privateData);
-					expect(text).not.toMatch(
-						/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)/,
-					);
+					expect(text).not.toMatch(privateSettings);
 					expect(text).not.toContain(prompt);
 				}
 			}
