@@ -1,5 +1,7 @@
 import { flashEditOperation, type SeedanceOperation } from "../media-catalog/registry";
 import { readFrames } from "./keyframes";
+// ToAPIs Seedance 2.5 generation guide, lines 54–64. Edits follow the source.
+export const seedanceDuration = { minimum: 4, maximum: 30 } as const;
 export const videoRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 /** The tiers ToAPIs Seedance offers; the default is the largest (G16). */
 export const seedanceResolutions = ["480p", "720p"] as const;
@@ -28,8 +30,8 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 		: "duration" in d &&
 				typeof d.duration === "number" &&
 				Number.isInteger(d.duration) &&
-				d.duration >= 4 &&
-				d.duration <= 10
+				d.duration >= seedanceDuration.minimum &&
+				d.duration <= seedanceDuration.maximum
 			? d.duration
 			: null;
 	const tier = "resolution" in d && d.resolution;

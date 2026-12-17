@@ -243,19 +243,19 @@
 		},
 		"seedance-generate": {
 			"addedSinceBaseline": true,
-			"review": "ordinary prompt-only MP4, 4–10 seconds at 480p or 720p",
+			"review": "ordinary prompt-only MP4, 4–30 seconds at 480p or 720p",
 			"queue": "one reviewed request with video access",
 			"optionCoverage": "partial"
 		},
 		"seedance-animate": {
 			"addedSinceBaseline": true,
-			"review": "one public HTTP(S) starting-frame URL up to 2,048 UTF-8 bytes, adaptive framing, 4–10 seconds at 480p or 720p",
+			"review": "one public HTTP(S) starting-frame URL up to 2,048 UTF-8 bytes, adaptive framing, 4–30 seconds at 480p or 720p",
 			"queue": "one reviewed request with video access, zero uploads, zero retries",
 			"optionCoverage": "partial"
 		},
 		"seedance-interpolate": {
 			"addedSinceBaseline": true,
-			"review": "two distinct public HTTP(S) starting- and ending-frame URLs up to 2,048 UTF-8 bytes each, adaptive framing, 4–10 seconds at 480p or 720p",
+			"review": "two distinct public HTTP(S) starting- and ending-frame URLs up to 2,048 UTF-8 bytes each, adaptive framing, 4–30 seconds at 480p or 720p",
 			"queue": "one reviewed request with video access, zero uploads, zero retries",
 			"optionCoverage": "partial"
 		},

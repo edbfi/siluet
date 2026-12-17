@@ -3,14 +3,14 @@ import { decimalOption } from "../../../shared/image-studio/decimal";
 import { isRecord } from "../../providers/connection-check";
 import { parseComposer } from "../file-edit/draft-review";
 
-/** Request.json() rounds before validation. Check submitted decimal options and extension integers,
+/** Request.json() rounds before validation. Check submitted decimal options and video integers,
  * keeping the batch intact so even an invalid edit observes its revision. */
 export async function readDraft(request: Request, media: "image" | "video"): Promise<unknown> {
 	const raw = await request.text().catch(() => null);
 	if (raw === null) return null;
 	try {
 		const lossy = new WeakSet<object>();
-		const lossyExtension = new WeakSet<object>();
+		const lossyInteger = new WeakSet<object>();
 		const body: unknown = JSON.parse(
 			raw,
 			function (this: object, key, value, context?: { source?: string }) {
@@ -20,7 +20,7 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 					(key === "duration" || key === "seed" || key === "count" || key === "retryLimit")
 				) {
 					if (decimalOption(context?.source ?? "") !== value) {
-						lossyExtension.add(this);
+						lossyInteger.add(this);
 						// A rounded fraction must never select Smart in nested ToAPIs options.
 						if (key === "duration" && value === -1) lossy.add(this);
 					}
@@ -43,14 +43,20 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 			lossy.has(body.draft.options)
 		)
 			body.draft.options = null;
-		// A fraction that rounded to a whole second or seed cannot become an extension choice.
+		// Check generation and extension before a rounded fraction can become a valid choice.
 		if (
 			media === "video" &&
 			isRecord(body) &&
 			isRecord(body.operationKey) &&
-			body.operationKey.operation === "video-extension" &&
+			(body.operationKey.operation === "video-extension" ||
+				(body.operationKey.provider === "toapis" &&
+					body.operationKey.model === "seedance-2-5" &&
+					typeof body.operationKey.operation === "string" &&
+					["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"].includes(
+						body.operationKey.operation,
+					))) &&
 			isRecord(body.draft) &&
-			(lossyExtension.has(body.draft) || lossyExtension.has(body))
+			(lossyInteger.has(body.draft) || lossyInteger.has(body))
 		)
 			body.draft = null;
 		return body;

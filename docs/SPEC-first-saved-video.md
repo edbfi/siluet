@@ -16,14 +16,14 @@ Review is local and shows the provider, operation, exact outgoing generation set
 
 ## Submit and track
 
-Send one Bearer-authenticated JSON `POST https://api.toapis.com/v1/videos/generations`. The outbound body contains only these fields. The narrower duration, resolution and prompt limits are Siluet release choices.
+Send one Bearer-authenticated JSON `POST https://api.toapis.com/v1/videos/generations`. The outbound body contains only these fields. The resolution and prompt limits are Siluet release choices. See [explicit Seedance durations](SPEC-video-save-limits.md#explicit-seedance-25-durations) for generation length.
 
 | Field | Value |
 | --- | --- |
 | `model` | `"seedance-2-5"` |
 | `video_operation` | `"generate"` |
 | `prompt` | Nonblank trimmed text, at most 4,000 UTF-8 bytes |
-| `duration` | Integer `4`–`10`, in seconds |
+| `duration` | Integer `4`–`30`, in seconds |
 | `aspect_ratio` | `"16:9"`, `"9:16"`, `"1:1"`, `"4:3"`, `"3:4"` or `"21:9"` |
 | `resolution` | `"480p"` or `"720p"` |
 | `generate_audio` | Selected JSON boolean |

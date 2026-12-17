@@ -37,7 +37,7 @@ test("video-only key reviews once, saves one video and reopens its original byte
 	// A clip laid out like Seedance output: C2PA box, media first and AAC priming.
 	const bytes = seedanceShape();
 	const prompt = "A blue clock rotates slowly.";
-	const draft = { ...videoDefaults, prompt, aspect_ratio: "9:16" };
+	const draft = { ...videoDefaults, prompt, aspect_ratio: "9:16", duration: 20 };
 	let posts = 0;
 	const fixture = startProviderFixtures(
 		seedanceProvider(bytes, async (request) => {
@@ -124,9 +124,18 @@ test("video-only key reviews once, saves one video and reopens its original byte
 				await page.keyboard.press("ArrowRight");
 				await expect(page.getByRole("radio", { name: "9:16", exact: true })).toBeChecked();
 				await expect(page.getByText("Framing · 9:16")).toBeVisible();
+				const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
+				if (width === 1100) {
+					await expect(duration).toHaveValue("5");
+					await expect(duration.getByRole("option")).toHaveCount(27);
+					await duration.selectOption("20");
+				}
 				const reviewed = page.waitForResponse((r) => new URL(r.url()).pathname === "/video/review");
 				await page.getByRole("button", { name: "Review request" }).press("Enter");
 				click = await reviewedClaim(await reviewed);
+				await expect(
+					page.getByText(/^20 seconds.*estimated token deposit.*actual token usage/),
+				).toBeVisible();
 				await expect(page.getByText("1 potentially billable submission")).toBeVisible();
 				await expect(page.getByText(/MP4 files up to 30 seconds, the provider's/)).toBeVisible();
 				expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -140,6 +149,9 @@ test("video-only key reviews once, saves one video and reopens its original byte
 				(
 					await post("/video/queue", { ...click, draft: { ...draft, prompt: "replacement" } })
 				).status(),
+			).toBe(400);
+			expect(
+				(await post("/video/queue", { ...click, draft: { ...draft, duration: 21 } })).status(),
 			).toBe(400);
 			const button = page.getByRole("button", { name: "Queue 1 request" });
 			await expect(button).toBeDisabled();

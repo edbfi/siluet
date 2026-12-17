@@ -232,6 +232,10 @@ Under [Docs first](#docs-first) and [G8](SPEC-catalog-engine.md#video-save-limit
 
 **Approved for offline implementation, 2026-12-15 (council).** Apply [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c subsets](SPEC-catalog-engine.md#happywan-public-references-on-toapis) on the two existing multimodal keys. Both use the [same HappyWan response and task route](#happywan-text-and-frame-links-on-toapis). The reference rules add no count field or multi-clip promise. Infer one clip with JPEG export off and check the raw count before download. The business-ID claim still lacks a documented lookup path. Accept only a matching `generation.task`, omit the business ID and make no reads on a lost or unexpected reply. Never resubmit. MP4 and the output ratios are explicit for this mode. No paid check or new Gallery allowance.
 
+### Explicit length on ToAPIs Seedance 2.5
+
+**2026-12-15 (council).** The owner’s [documented input policy](#d2--full-image-and-video-model-coverage) and [December direction](#d5--verify-gallery-images-before-saving) resolve the earlier picker deferral. Qualify [4–30 seconds](SPEC-video-save-limits.md#explicit-seedance-25-durations) on text and both frame modes. The earlier ten-second limit was a Studio choice. The documented maximum already governs Save on these keys. A longer choice can increase the creator’s charge, so keep five seconds selected and explain the deposit and settlement before approval. No paid check or new Gallery limit is needed.
+
 ### Smart duration on ToAPIs HappyWan
 
 **2026-12-15.** Keep five seconds as the default. Offer [Smart](SPEC-catalog-engine.md#smart-duration-on-toapis-happywan) explicitly because the provider places automatic generation under its 45-second output cap. Creators need to know about the temporary credit reservation before they agree to an unknown charge. The existing Save profile already covers this duration. Keep other automatic settings under their own evidence rules.

@@ -92,12 +92,17 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			await page.keyboard.press("Tab");
 			await expect(startField).toBeFocused();
 			await page.keyboard.type(start);
+			const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
+			await expect(duration).toHaveValue("5");
+			await expect(duration.getByRole("option")).toHaveCount(27);
+			await duration.selectOption("11");
 			const one = await reviewed(page);
 			const panel = page.getByRole("region", { name: "Review", exact: true });
 			await expectVideoOutput(panel, "720p · adaptive");
 			await expect(panel).toContainText(
 				"ToAPIs requires adaptive framing. BytePlus says the video keeps the starting frame’s aspect ratio.",
 			);
+			await expect(panel.getByText(/^11 seconds.*estimated token deposit/)).toBeVisible();
 			expect(one.frames).toEqual([`Starting frame · ${frameHost}`]);
 			await expect(page.getByText("Animate a still · Seedance 2.5 · ToAPIs · MP4")).toBeVisible();
 			await expect(frameList.getByText(`Starting frame · ${frameHost}`)).toBeVisible();
@@ -123,7 +128,9 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			await endField.focus();
 			await page.keyboard.type(end);
 			await expect(review).toBeEnabled();
+			await duration.selectOption("30");
 			const two = await reviewed(page);
+			await expect(panel.getByText(/^30 seconds.*actual token usage/)).toBeVisible();
 			await expectVideoOutput(panel, "720p · adaptive");
 			expect(two.frames).toEqual([`Starting frame · ${frameHost}`, `Ending frame · ${frameHost}`]);
 			expect(two.blockers).toEqual([]);
@@ -165,7 +172,7 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			model: "seedance-2-5",
 			prompt,
 			video_operation: "generate",
-			duration: 5,
+			duration: 30,
 			aspect_ratio: "adaptive",
 			resolution: "720p",
 			generate_audio: true,
