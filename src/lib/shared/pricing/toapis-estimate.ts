@@ -335,8 +335,7 @@ export function estimateToapis(
 	if (isMini && (wireOperation !== "generate" || !studioTier)) return unknown("unsupported-input");
 	const videoInput = seedanceVideoInput(input);
 	const text = operation === "generate" && sourceCount === 0;
-	const allowScalars =
-		(isMini && text) || (model === "seedance-2-5" && studioTier && (text || frame));
+	const allowScalars = isMini || (model === "seedance-2-5" && studioTier && (text || frame));
 	if (videoInput === undefined || !standardVideoOptions(options, wireOperation, allowScalars))
 		return unknown("unsupported-input");
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");

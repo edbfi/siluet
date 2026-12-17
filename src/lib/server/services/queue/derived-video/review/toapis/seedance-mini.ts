@@ -28,10 +28,7 @@ export function miniFrameStatement(frame?: CheckedFrame) {
 
 const miniPageUrl = "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";
 
-export function miniTextScalarWording(
-	row: VideoQueueRow,
-	input?: Readonly<Record<string, unknown>>,
-) {
+export function miniScalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
 	const seed = input?.seed;
 	const watermark = input?.watermark;
 	const scalar: string[] = [];
@@ -45,6 +42,7 @@ export function miniTextScalarWording(
 	else if (watermark === true)
 		scalar.push("Watermark is on. ToAPIs does not document the watermark style.");
 	else scalar.push("Watermark is off.");
+	if (row.key.operation !== "text-to-video") return { scalarOptions: scalar };
 	const save = saveDisclosure({ save: row.save ?? null });
 	return {
 		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for optional seed and watermark on text-to-video. Options from ToAPIs’ API reference read ${row.page?.accessed} (${row.page?.sha256}).`,

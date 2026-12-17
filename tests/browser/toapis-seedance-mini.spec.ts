@@ -90,12 +90,14 @@ const modes = [
 ] as const;
 
 const multiVideoMode = { ...modes[4], references: threeVideoReferences } as const;
-const scalarTextMode = { ...modes[0], scalars: { seed: 0, watermark: false } } as const;
+const selectedScalars = { seed: 0, watermark: false } as const;
+const scalarTextMode = { ...modes[0], scalars: selectedScalars } as const;
 const imageAudioMode = {
 	operation: "multimodal-reference-to-video",
 	label: "Guide with images and audio",
 	frames: [],
 	references: imageAudioReferences,
+	scalars: selectedScalars,
 } as const;
 type Mode =
 	(typeof modes)[number] | typeof multiVideoMode | typeof scalarTextMode | typeof imageAudioMode;
@@ -158,6 +160,12 @@ async function enterImageAudio(page: Page) {
 	await expect(tier.getByRole("option")).toHaveText(["480p", "720p"]);
 	await expect(tier).toHaveValue("720p");
 	await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+	const seed = page.getByRole("textbox", { name: "Seed (optional)", exact: true });
+	const watermark = page.getByRole("combobox", { name: "Watermark", exact: true });
+	await expect(seed).toHaveValue("");
+	await expect(watermark).toHaveValue("unset");
+	await seed.fill("0");
+	await watermark.selectOption({ label: "Off" });
 }
 
 /** Both acceptances start unchecked, each alone leaves Queue disabled, and a new Review clears them. */
@@ -175,16 +183,23 @@ async function acceptImageAudio(page: Page) {
 	await expect(queue).toBeDisabled();
 	await terms.check();
 	await expect(queue).toBeEnabled();
-	for (const name of ["Reference image 2", "Audio reference 2"]) {
-		const field = page.getByRole("textbox", { name, exact: true });
+	for (const name of ["Reference image 2", "Audio reference 2", "Seed (optional)", "Watermark"]) {
+		const field = page.getByRole(name === "Watermark" ? "combobox" : "textbox", {
+			name,
+			exact: true,
+		});
 		const original = await field.inputValue();
-		await field.fill(`${original.trim()}-changed`);
+		if (name === "Watermark") await field.selectOption({ label: "On" });
+		else await field.fill(name === "Seed (optional)" ? "-1" : `${original.trim()}-changed`);
 		await expect(queue).toHaveCount(0);
 		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("480p");
 		await expect(page.getByRole("radio", { name: "9:16", exact: true })).toBeChecked();
-		await field.fill(original);
+		if (name === "Watermark") await field.selectOption(original);
+		else await field.fill(original);
 		const again = await reviewRequest(page);
-		expect((await again.json()).acceptTerms).toBe(false);
+		const reply = await again.json();
+		expect(reply.acceptTerms).toBe(false);
+		expect(reply.preview).toMatchObject(selectedScalars);
 		await expect(terms).not.toBeChecked();
 		await expect(total).not.toBeChecked();
 		await expect(queue).toBeDisabled();
@@ -598,7 +613,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 				await expect(page.getByText(/Refer to images as image 1/)).toHaveCount(1);
 			}
 		}
-		if (scalars) await enterTextScalars(page);
+		if (scalars && !imageAudio) await enterTextScalars(page);
 		await page.getByLabel("Duration (seconds)").selectOption(String(draft.duration));
 		await page.getByRole("combobox", { name: "Resolution" }).selectOption(draft.resolution);
 		await page.getByRole("radio", { name: draft.aspect_ratio, exact: true }).check();
@@ -613,8 +628,10 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
 		};
 		if (scalars) {
+			expect(input.draft.options).toMatchObject(scalars);
 			expect(reply.preview).toMatchObject(scalars);
 			await expect(page.getByText(/Seed 0 selected.*no repeatability guarantee/)).toBeVisible();
+			await expect(page.getByText("Watermark is off.", { exact: true })).toBeVisible();
 			await expect(
 				page.getByText(/no special meaning|watermark default unspecified|watermark style/),
 			).toHaveCount(0);
@@ -686,7 +703,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		await expect(queue).toBeDisabled();
 		if (scalars) {
 			const preview = page.locator("pre").filter({ hasText: model });
-			expect(JSON.parse((await preview.textContent()) ?? "{}")).toMatchObject(scalars);
+			expect(JSON.parse((await preview.textContent()) ?? "{}")).toEqual(reply.preview);
 			const refusals = [
 				{ ...draftRequest, acceptUnknown: false },
 				{
@@ -701,7 +718,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			for (const refusal of refusals) {
 				const response = await ownerRequest(page).post(`${origin}/video/queue`, {
 					headers: { origin },
-					data: { ...refusal, token },
+					data: { ...refusal, token, ...(imageAudio && { acceptTerms: true }) },
 				});
 				expect(response.status()).toBe(400);
 				expect(await response.json()).toEqual({ error: "invalid" });
@@ -761,16 +778,13 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 				role: references[index].role,
 				url: `[${label} URL hidden]`,
 			}));
-			const shownPreview = JSON.parse((await preview.textContent()) ?? "{}");
 			if (imageAudio) {
-				for (const value of [reply.preview, shownPreview]) {
-					expect(value.image_with_roles).toEqual(hidden.slice(0, 2));
-					expect(value.audio_with_roles).toEqual(hidden.slice(2));
-				}
+				expect(reply.preview.image_with_roles).toEqual(hidden.slice(0, 2));
+				expect(reply.preview.audio_with_roles).toEqual(hidden.slice(2));
 			} else {
 				if (!("wire" in mode)) throw new Error("Missing reference wire.");
 				expect(reply.preview[mode.wire]).toEqual(hidden);
-				expect(shownPreview[mode.wire]).toEqual(hidden);
+				expect(JSON.parse((await preview.textContent()) ?? "{}")[mode.wire]).toEqual(hidden);
 			}
 			await expect(page.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 			const links = references.map(({ url }) => url);
@@ -817,16 +831,50 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 					exact: true,
 				})
 				.check();
-		const queuing = page.waitForResponse(
-			(response) =>
-				new URL(response.url()).pathname === "/video/queue" &&
-				response.request().method() === "POST",
-		);
-		await queue.click();
+		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		let claimedId: string | undefined;
+		if (mode.operation === "first-frame-to-video") {
+			// Lose the edit notification as well as the first Queue request.
+			const seed = page.getByRole("textbox", { name: "Seed (optional)", exact: true });
+			await page.route("**/video/queue", (route) => route.abort(), { times: 1 });
+			await queue.click();
+			await expect(retry).toBeVisible();
+			await page.route("**/owner/composer", (route) => route.abort(), { times: 1 });
+			await seed.fill("0");
+			const refused = page.waitForResponse("**/video/queue");
+			await retry.click();
+			expect(await (await refused).json()).toMatchObject({ error: "stale" });
+			expect(submissions()).toHaveLength(0);
+			expectNoSourceTraffic();
+
+			// This time the job is claimed, but the reply never reaches Studio.
+			await seed.fill("");
+			await reviewRequest(page);
+			await page.getByRole("checkbox", { name: priceAcceptance, exact: true }).check();
+			await page.route(
+				"**/video/queue",
+				async (route) => {
+					const response = await route.fetch();
+					claimedId = (await response.json()).jobId;
+					await route.abort();
+				},
+				{ times: 1 },
+			);
+			await queue.click();
+			await expect(retry).toBeVisible();
+			expect(claimedId).toEqual(expect.any(String));
+			await page.route("**/owner/composer", (route) => route.abort(), { times: 1 });
+			await page
+				.getByRole("combobox", { name: "Watermark", exact: true })
+				.selectOption({ label: "On" });
+		}
+		const queuing = page.waitForResponse("**/video/queue");
+		await (claimedId ? retry : queue).click();
 		const queued = await queuing;
 		expect(queued.ok()).toBe(true);
 		const request = queued.request().postDataJSON();
 		const { jobId } = await queued.json();
+		if (claimedId) expect(jobId).toBe(claimedId);
 		const jobs = `${origin}/jobs/${jobId}`;
 		const job = page.locator(`#job-${jobId}`);
 		await viewQueuedJob(page, jobId);

@@ -28,6 +28,8 @@ const miniFields = [
 		preselect: "16:9",
 	},
 	{ wire: "generate_audio", kind: "boolean", preselect: true },
+	{ wire: "seed", kind: "integer", optional: true, ...miniSeedLimits },
+	{ wire: "watermark", kind: "boolean", optional: true },
 ] as const;
 
 const mini = {
@@ -43,7 +45,7 @@ export const miniImageAudioKey = {
 	operation: "multimodal-reference-to-video",
 } as const;
 
-/** Mini's documented fields, the full domain a narrowed row's coverage reads. */
+/** Compare each Mini operation against the full documented domain in coverage. */
 export const miniDocumentedFields = miniFields;
 
 const miniReferences = [
@@ -653,14 +655,7 @@ export const wanFrameComposers = [wanTextKey, wanPrimeTextKey].flatMap(({ model 
 });
 
 export const toapisBaseVideoRows = [
-	{
-		...mini,
-		fields: [
-			...miniFields,
-			{ wire: "seed", kind: "integer", optional: true, ...miniSeedLimits },
-			{ wire: "watermark", kind: "boolean", optional: true },
-		],
-	},
+	mini,
 	...miniFrames,
 	...miniReferences,
 	flash,

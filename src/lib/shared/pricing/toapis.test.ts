@@ -84,14 +84,30 @@ test("standard Mini text-to-video uses exact token rates and always requires unk
 	});
 });
 
-test("Mini text scalar options retain the selected no-video tier and its expiry", () => {
+const first = { role: "first_frame", url: "https://frames.example.com/one" };
+const last = { role: "last_frame", url: "https://frames.example.com/two" };
+const referenceImage = { role: "reference_image", url: "https://images.example.com/guide.png" };
+const audio = { role: "reference_audio", url: "http://audio.example.net/guide.wav" };
+const video = { role: "reference_video", url: "https://video.example/clip.mp4" };
+
+test.each([
+	["text-to-video", {}],
+	["first-frame-to-video", { image_with_roles: [first] }],
+	["first-and-last-frame-to-video", { image_with_roles: [first, last] }],
+	["image-reference-to-video", { image_with_roles: [referenceImage] }],
+	["video-reference-to-video", { video_with_roles: [video] }],
+	[
+		"multimodal-reference-to-video",
+		{ image_with_roles: [referenceImage], audio_with_roles: [audio] },
+	],
+] as const)("Mini %s keeps its rate and expiry with seed and watermark", (operation, media) => {
 	const model = "seedance-2-mini";
 	const row: PricedRow = {
 		key: {
 			provider: "toapis",
 			model,
 			route: "POST /v1/videos/generations",
-			operation: "text-to-video",
+			operation,
 		},
 		rateKey: model,
 		basis: "fixture-basis",
@@ -109,20 +125,23 @@ test("Mini text scalar options retain the selected no-video tier and its expiry"
 				...toapisSnapshot.rates,
 				{ model, tier: { resolution: "480p", has_video_input: "false" }, usd: "1.25" },
 				{ model, tier: { resolution: "720p", has_video_input: "false" }, usd: "1.75" },
+				{ model, tier: { resolution: "480p", has_video_input: "true" }, usd: "2.25" },
 				{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "2.5" },
 			],
 		}),
 	);
 	if (!feed) throw new Error("Invalid Mini pricing fixture.");
 	const expiry = toapisRateExpiryMs(feed, model);
-	for (const [resolution, usd] of [
-		["480p", "1.25"],
-		["720p", "1.75"],
+	for (const [resolution, noVideo, withVideo] of [
+		["480p", "1.25", "2.25"],
+		["720p", "1.75", "2.5"],
 	]) {
-		const body = { model, resolution, prompt: "A copper compass", duration: 12 };
+		const usd = operation === "video-reference-to-video" ? withVideo : noVideo;
+		const body = { model, resolution, prompt: "A copper compass", duration: 12, ...media };
 		for (const options of [
 			{},
 			{ seed: -1 },
+			{ watermark: false },
 			{ seed: 0, watermark: false },
 			{ seed: 4294967295, watermark: true },
 		]) {
@@ -159,7 +178,7 @@ test("Mini text scalar options retain the selected no-video tier and its expiry"
 	}
 });
 
-test("Seedance scalar pricing requires typed values and limits Mini to text generation", () => {
+test("Seedance scalar pricing requires typed values and supported media combinations", () => {
 	const model = "seedance-2-mini";
 	const input: PriceInput = {
 		provider: "toapis",
@@ -192,10 +211,11 @@ test("Seedance scalar pricing requires typed values and limits Mini to text gene
 			expect(estimatePrice(bundled, { ...input, model, options }, time)).toEqual(unsupported);
 	}
 	for (const media of [
-		{ operation: "animate", sourceCount: 1, sourceKinds: ["image"] },
-		{ operation: "interpolate", sourceCount: 2, sourceKinds: ["image", "image"] },
-		{ sourceCount: 1, sourceKinds: ["image"] },
-		{ sourceCount: 1, sourceKinds: ["video"] },
+		{ operation: "animate", sourceCount: 1, sourceKinds: ["video"] },
+		{ operation: "interpolate", sourceCount: 1, sourceKinds: ["image"] },
+		{ operation: "edit", sourceCount: 1, sourceKinds: ["video"] },
+		{ sourceCount: 2, sourceKinds: ["image", "video"] },
+		{ sourceCount: 2, sourceKinds: ["audio", "image"] },
 	] as const) {
 		expect(estimatePrice(bundled, { ...input, ...media }, time)).toEqual(unsupported);
 	}
@@ -222,8 +242,6 @@ test("Mini frame quotes use the no-video rate only for their exact image roles",
 	};
 	const feed = { toapis: decodeToapisPricingFeed(bundled) };
 	const time = Date.parse(bundled.observedAt) + 1000;
-	const first = { role: "first_frame", url: "https://frames.example.com/one" };
-	const last = { role: "last_frame", url: "https://frames.example.com/two" };
 	for (const [operation, frames] of [
 		["first-frame-to-video", [first]],
 		["first-and-last-frame-to-video", [first, last]],
@@ -281,8 +299,7 @@ test("Mini video-reference quotes the fresh video-input rate and leaves total un
 	if (!feed.toapis) throw new Error("Invalid Mini pricing fixture.");
 	const { observedAt } = feed.toapis;
 	const expiresAt = new Date(toapisRateExpiryMs(feed.toapis, model)).toISOString();
-	const video = { url: "https://video.example/clip.mp4", role: "reference_video" };
-	const image = { url: "https://image.example/guide.png", role: "reference_image" };
+	const image = referenceImage;
 	const unsupported = { status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const;
 	for (const [resolution, usd] of [
 		["480p", "2.71828"],
@@ -304,7 +321,13 @@ test("Mini video-reference quotes the fresh video-input rate and leaves total un
 				},
 			});
 		}
-		for (const slots of [[], [video, video, video, video], [video, image], Array(2)]) {
+		for (const slots of [
+			[],
+			[video, video, video, video],
+			[video, image],
+			[{ ...video, seed: 0 }],
+			Array(2),
+		]) {
 			expect(estimate(slots)).toEqual(unsupported);
 		}
 		expect(
@@ -364,9 +387,7 @@ test("Mini quotes the no-video rate for one to nine images followed by one to th
 	});
 	const feed = { toapis: decodeToapisPricingFeed(raw) };
 	if (!feed.toapis) throw new Error("Invalid Mini pricing fixture.");
-	const image = { url: "https://images.example.com/guide.png", role: "reference_image" };
-	const audio = { url: "http://audio.example.net/guide.wav", role: "reference_audio" };
-	const video = { url: "https://video.example/clip.mp4", role: "reference_video" };
+	const image = referenceImage;
 	const body = { model, resolution: "720p", aspect_ratio: "16:9", generate_audio: true };
 	const unsupported = { status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const;
 	for (let count = 1; count <= 9; count++) {

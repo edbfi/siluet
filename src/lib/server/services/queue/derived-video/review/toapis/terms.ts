@@ -8,8 +8,8 @@ import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
+import { miniTextKey } from "../../../../../../shared/media-catalog/toapis-mini";
 import { isViduFrame } from "../../../../../../shared/media-catalog/vidu-frames";
-import { isMiniTextVideo } from "../../../../../../shared/video-studio/derived-video";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { seedanceReferenceKind } from "../../../../../../shared/video-studio/seedance-references";
 import { fallbackPriceDisclosure } from "../../../../../../shared/video-studio/seedance-review";
@@ -25,7 +25,7 @@ import {
 	miniFrameStatement,
 	miniMediaNotes,
 	miniReferenceWording,
-	miniTextScalarWording,
+	miniScalarWording,
 } from "./seedance-mini";
 import { viduFrameWording } from "./vidu";
 
@@ -56,7 +56,7 @@ export function toapisWording(
 		references: null,
 		price: row.unpriced ?? null,
 		...(referenceKind && miniReferenceWording(row, referenceKind, input)),
-		...(isMiniTextVideo(row.key) && miniTextScalarWording(row, input)),
+		...(row.key.model === miniTextKey.model && miniScalarWording(row, input)),
 		...admittedVideoWording(row, input),
 		...(frame && {
 			samePath: "Seedance 2 Mini uses the uploaded JPEG or PNG as the Starting frame.",

@@ -81,19 +81,17 @@ test("binds the standard Mini's evidence and complete server contract", () => {
 	expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
 });
 
-test("offers optional seed and watermark on the exact standard Mini text row", () => {
-	for (const { key } of toapisVideoRows.filter(({ key }) => key.model === "seedance-2-mini")) {
+test("offers optional seed and watermark on all six standard Mini rows", () => {
+	const mini = toapisVideoRows.filter(({ key }) => key.model === "seedance-2-mini");
+	expect(mini).toHaveLength(6);
+	for (const { key } of mini) {
 		const scalars = toapisVideoQueueRowFor(key)?.fields.filter(
 			({ wire }) => wire === "seed" || wire === "watermark",
 		);
-		expect(scalars).toEqual(
-			key.operation === "text-to-video"
-				? [
-						{ wire: "seed", kind: "integer", optional: true, min: -1, max: 4_294_967_295 },
-						{ wire: "watermark", kind: "boolean", optional: true },
-					]
-				: [],
-		);
+		expect(scalars).toEqual([
+			{ wire: "seed", kind: "integer", optional: true, min: -1, max: 4_294_967_295 },
+			{ wire: "watermark", kind: "boolean", optional: true },
+		]);
 	}
 });
 
