@@ -32,7 +32,7 @@ import { miniVideoReferenceLimits } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
-import { seedanceReferenceProblem } from "../video-studio/seedance-references";
+import { seedanceMediaWires, seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, QuotedImages } from "./estimate";
@@ -352,13 +352,35 @@ function magiSourceCount(
 		: null;
 }
 
-/** Exactly one `{url, role}` entry with this role. */
-const oneSlot = (slots: unknown, role: string) =>
-	Array.isArray(slots) &&
-	slots.length === 1 &&
-	isPricingRecord(slots[0]) &&
-	slots[0].role === role &&
-	typeof slots[0].url === "string";
+/** The multimodal Mini request sends ordered image links and one separate audio link. */
+function miniAudioSources(images: unknown, audio: unknown) {
+	if (
+		!Array.isArray(images) ||
+		images.length < 1 ||
+		images.length > seedanceMediaWires.image.documentedMax ||
+		!Array.isArray(audio) ||
+		audio.length !== 1
+	)
+		return null;
+	const slots = [...images, ...audio];
+	const kinds: ("image" | "audio")[] = [];
+	const links = new Set<string>();
+	for (const [i, slot] of slots.entries()) {
+		const medium = i < images.length ? "image" : "audio";
+		if (
+			!hasKeys(slot, ["url", "role"]) ||
+			slot.role !== seedanceMediaWires[medium].role ||
+			typeof slot.url !== "string" ||
+			slot.url !== slot.url.trim() ||
+			seedanceReferenceProblem("image-audio", i + 1, slot.url, slots.length) ||
+			(medium === "audio" && links.has(slot.url))
+		)
+			return null;
+		links.add(slot.url);
+		kinds.push(medium);
+	}
+	return kinds;
+}
 
 /**
  * The estimate for a derived row's built request body (`body.input`, with the row's fixed values
@@ -422,15 +444,11 @@ export function estimateDerivedPrice(
 		sourceKinds = Array(count).fill("image");
 	} else if (isToapisHappyWanReference(row.key)) return unknown("unsupported-model");
 	else if (operation === "multimodal-reference-to-video") {
-		// Mini’s image-and-audio key sends audio, and it sends exactly one image and one audio clip.
-		if (
-			model !== "seedance-2-mini" ||
-			video_with_roles !== undefined ||
-			!oneSlot(image_with_roles, "reference_image") ||
-			!oneSlot(audio_with_roles, "reference_audio")
-		)
+		if (model !== "seedance-2-mini" || video_with_roles !== undefined)
 			return unknown("unsupported-input");
-		sourceKinds = ["image", "audio"];
+		const sources = miniAudioSources(image_with_roles, audio_with_roles);
+		if (!sources) return unknown("unsupported-input");
+		sourceKinds = sources;
 	} else if (audio_with_roles !== undefined) return unknown("unsupported-input");
 	else if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
 		const parsed = readFrames(toapisFrameRoles[operation], image_with_roles);

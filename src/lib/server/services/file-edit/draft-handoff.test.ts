@@ -556,50 +556,83 @@ test.each(["collision", "late-expiry"] as const)(
 	},
 );
 
-test("the Mini WAV role and the accepted correlation reach the ToAPIs video adapter", async () => {
-	const { draft } = image();
-	const audio = { ...stage, mime: "audio/wav", size: 32000 } as const;
-	const options = { resolution: "720p", duration: 4, aspect_ratio: "16:9", generate_audio: true };
-	const live = parseMiniWav(
-		{
-			operationKey: miniImageAudioKey,
-			draft: {
-				model: miniImageAudioKey.model,
-				operation: miniImageAudioKey.operation,
-				prompt: draft.prompt,
-				options,
-				references: [link, { kind: "file", stage: audio }],
+test.each(["unchanged", "collision", "role"] as const)(
+	"Mini WAV handoff checks the stored receipt and filled image roles (%s)",
+	async (change) => {
+		const images = [
+			link,
+			change === "collision" ? "https://STORAGE.example.org:443/b" : `${link}2`,
+		];
+		const { draft } = image();
+		const audio = { ...stage, mime: "audio/wav", size: 32000 } as const;
+		const options = { resolution: "720p", duration: 4, aspect_ratio: "16:9", generate_audio: true };
+		const live = parseMiniWav(
+			{
+				operationKey: miniImageAudioKey,
+				draft: {
+					model: miniImageAudioKey.model,
+					operation: miniImageAudioKey.operation,
+					prompt: draft.prompt,
+					options,
+					references: [...images, { kind: "file", stage: audio }],
+				},
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
 			},
-			count: 1,
-			retryLimit: 0,
-			acceptUnknown: false,
-		},
-		"review",
-	);
-	const resolved = live && resolveMiniWav(live, derivedVideoRows);
-	const file = draft.slots[1];
-	if (!live || !resolved || file.kind !== "file") throw new Error("Missing WAV");
-	const member = await claim("wav", {
-		draft: {
-			...draft,
-			...miniImageAudioKey,
-			options,
-			slots: [
-				{ kind: "url", role: "reference_image", url: link },
-				{ ...file, role: "reference_audio", stage: audio, profile: "wav", uploadContract: "audio" },
-			],
-		},
-		live: miniWavSend(live, resolved.row, "business"),
-	});
-	await store(member);
-	await send()(member);
-	expect(posts[0].body).toMatchObject({
-		client_business_id: "business",
-		image_with_roles: [{ role: "reference_image", url: link }],
-		audio_with_roles: [{ role: "reference_audio", url: hosted }],
-	});
-	expect(await jobs().get("wav")).toMatchObject({ state: "waiting", task_id: "task" });
-});
+			"review",
+		);
+		const resolved = live && resolveMiniWav(live, derivedVideoRows);
+		const file = draft.slots[1];
+		if (!live || !resolved || file.kind !== "file") throw new Error("Missing WAV");
+		const member = await claim("wav", {
+			draft: {
+				...draft,
+				...miniImageAudioKey,
+				options,
+				slots: [
+					...images.map((url) => ({ kind: "url" as const, role: "reference_image", url })),
+					{
+						...file,
+						role: "reference_audio",
+						stage: audio,
+						profile: "wav",
+						uploadContract: "audio",
+					},
+				],
+			},
+			live: miniWavSend(live, resolved.row, "business"),
+		});
+		await store(member, ready, 3);
+		if (change === "role") {
+			if (member.live.video !== "toapis") throw new Error("Missing WAV dispatch");
+			const { build } = member.live;
+			member.live = {
+				...member.live,
+				build(urls) {
+					const request = build(urls);
+					if (request)
+						Object.assign(request.body, {
+							image_with_roles: images.map((url) => ({ url, role: "first_frame" })),
+						});
+					return request;
+				},
+			};
+		}
+		await send()(member);
+		if (change !== "unchanged") {
+			expect(posts).toHaveLength(0);
+			expect(await jobs().get("wav")).toMatchObject({ file_stop: "unusable" });
+			return;
+		}
+		expect(posts[0].body).toMatchObject({
+			client_business_id: "business",
+			image_with_roles: images.map((url) => ({ role: "reference_image", url })),
+			audio_with_roles: [{ role: "reference_audio", url: hosted }],
+		});
+		expect(await jobs().get("wav")).toMatchObject({ state: "waiting", task_id: "task" });
+	},
+);
 
 test("a synchronous pin failure stops without a start or a second dispatch", async () => {
 	const member = await claim("job");

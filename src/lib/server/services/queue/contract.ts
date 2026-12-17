@@ -807,7 +807,17 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 	const { references: count, mediaCounts } = contract;
 	if (isToapisHappyWanReference(key)) return !!happyWanMediaCounts(contract);
 	const kind = seedanceReferenceKind(key);
-	if (kind === "image-audio") return count === undefined && isSeedanceImageAudioCounts(mediaCounts);
+	if (kind === "image-audio")
+		return (
+			contract.v === 1 &&
+			count === undefined &&
+			contract.frames === undefined &&
+			contract.referenceAudio === undefined &&
+			contract.referenceVideo === undefined &&
+			contract.subjectViews === undefined &&
+			contract.shared === undefined &&
+			isSeedanceImageAudioCounts(mediaCounts)
+		);
 	if (mediaCounts !== undefined) return false;
 	if (kind === "video") return isReferenceCount(count, miniVideoReferenceLimits.max);
 	if (

@@ -48,6 +48,7 @@ const smallWav = () =>
 	]);
 const body = (
 	stage: WavStageDescriptor | { kind: "pending"; draft: string; generation: number },
+	images = [image],
 ) => ({
 	operationKey: key,
 	draft: {
@@ -55,7 +56,7 @@ const body = (
 		operation: key.operation,
 		prompt: "Use image 1 and follow the rhythm of audio 1.",
 		options: { resolution: "720p", duration: 10, aspect_ratio: "16:9", generate_audio: true },
-		references: [image, "kind" in stage ? stage : { kind: "file", stage }],
+		references: [...images, "kind" in stage ? stage : { kind: "file", stage }],
 	},
 	count: 1,
 	retryLimit: 0,
@@ -258,11 +259,16 @@ afterEach(async () => {
 	await fixture?.close();
 });
 
-async function reviewFor(queue: FileQueue["wav"], stage: WavStageDescriptor, batch?: Composer) {
-	const review = await queue.review({ ...scope, batch }, request(body(stage), "review"));
+async function reviewFor(
+	queue: FileQueue["wav"],
+	stage: WavStageDescriptor,
+	batch?: Composer,
+	images = [image],
+) {
+	const review = await queue.review({ ...scope, batch }, request(body(stage, images), "review"));
 	if (!("token" in review)) throw new Error(`Missing WAV Review: ${JSON.stringify(review)}`);
 	const click = {
-		...body(review.files[0].stage),
+		...body(review.files[0].stage, images),
 		token: review.token,
 		acceptTerms: true,
 		acceptUnknown: true,
@@ -315,21 +321,44 @@ test("WAV Review refuses a prepared file above 15 MB and Queue sends exactly 15,
 	]);
 });
 
+test("Mini rejects a reordered image list before upload and a colliding receipt before generation", async () => {
+	const queue = await fixture.openQueue();
+	const images = [image, audio.replace("audio.example.net", "AUDIO.example.net:443")];
+	const { click } = await reviewFor(queue, await fixture.stage(), undefined, images);
+	const [first, second, wav] = click.draft.references;
+	const changed = { ...click, draft: { ...click.draft, references: [second, first, wav] } };
+	expect(await queue.submit(scope, request(changed, "submit"))).toEqual({ error: "invalid" });
+	await expectNoJobOrTransfer();
+	const queued = await queue.submit(scope, request(click, "submit"));
+	if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+	expect(await fixture.settled(queued.jobId)).toMatchObject({
+		file_stop: "unusable",
+		file_stop_slot: 3,
+	});
+	expect(fixture.endpoints).toEqual([uploadEndpoint]);
+});
+
 test("Mini reuses the same ToAPIs WAV without expiry after 61 minutes and fresh consent", async () => {
 	const queue = await fixture.openQueue({ drafts: true });
 	const editor = { composer: crypto.randomUUID(), attachments: [crypto.randomUUID()] };
 	const draft = crypto.randomUUID();
 	const bytes = smallWav();
+	// The repeat counts twice, and both uses precede the single WAV in slot 10.
+	const images = [image, ...Array.from({ length: 7 }, (_, i) => image + i), image];
 	async function review(revision: number) {
 		const batch = { ...editor, revision };
 		const stage = await fixture.stage(bytes, draft, revision);
-		const { review, click } = await reviewFor(queue, stage, batch);
+		const { review, click } = await reviewFor(queue, stage, batch, images);
 		if (!review.batch) throw new Error("Missing WAV batch plan.");
 		const { terms } = review.batch;
 		const accepted = {
 			...scope,
 			batch: { ...batch, terms, acceptUploadCost: terms.requiresUploadConsent },
 		};
+		expect(review.references?.at(-2)).toBe("Reference image 9 · images.example.com");
+		expect(review.references?.at(-1)).toBe("Audio reference · local WAV");
+		expect(review.wording.terms).toContain("all complete reference image links");
+		expect(JSON.stringify(review.preview)).not.toContain("img-fixture");
 		return { accepted, click, plan: review.batch, stage };
 	}
 	async function submit({ accepted, click }: Awaited<ReturnType<typeof review>>) {
@@ -342,20 +371,20 @@ test("Mini reuses the same ToAPIs WAV without expiry after 61 minutes and fresh 
 	expect(first.plan).toMatchObject({
 		position: 1,
 		status: ["upload"],
-		terms: { requiresUploadConsent: true, slots: [{ position: 2, copy: 1, transfer: "first" }] },
+		terms: { requiresUploadConsent: true, slots: [{ position: 10, copy: 1, transfer: "first" }] },
 	});
 	const original = await submit(first);
 	expect(fixture.endpoints).toEqual([uploadEndpoint, submitEndpoint]);
 
 	fixture.advance(61 * 60_000);
-	const expired = request(body(first.stage), "review");
+	const expired = request(body(first.stage, images), "review");
 	expect(await queue.review({ ...scope, batch: { ...editor, revision: 1 } }, expired)).toEqual({
 		error: "stale",
-		positions: [2],
+		positions: [10],
 	});
 	// The same attachment is being prepared again. Even a usable receipt needs a final Review.
 	const pending = { ...scope, batch: { ...editor, revision: 2 } };
-	const projected = body({ kind: "pending", draft, generation: 2 });
+	const projected = body({ kind: "pending", draft, generation: 2 }, images);
 	expect(projectPending(projected, pending)).toBe(true);
 	const provisional = await queue.review(pending, request(projected, "review"));
 	if (!("token" in provisional)) throw new Error(JSON.stringify(provisional));
@@ -374,7 +403,7 @@ test("Mini reuses the same ToAPIs WAV without expiry after 61 minutes and fresh 
 		terms: {
 			batch: first.plan.terms.batch,
 			requiresUploadConsent: false,
-			slots: [{ position: 2, copy: 1, transfer: "share" }],
+			slots: [{ position: 10, copy: 1, transfer: "share" }],
 		},
 	});
 	expect(
@@ -400,7 +429,7 @@ test("Mini reuses the same ToAPIs WAV without expiry after 61 minutes and fresh 
 		{ name: "reference.wav", size: bytes.length, digest: digest(bytes) },
 	]);
 	expect(fixture.events.filter(({ type }) => type === "upload.succeeded")).toMatchObject([
-		{ ids: { job: original }, detail: { position: 2, copy: 1, mime: "audio/wav" } },
+		{ ids: { job: original }, detail: { position: 10, copy: 1, mime: "audio/wav" } },
 	]);
 	// G11c with the returned WAV URL and each claim's own correlation ID.
 	expect(fixture.posts).toEqual(
@@ -413,7 +442,7 @@ test("Mini reuses the same ToAPIs WAV without expiry after 61 minutes and fresh 
 			return_last_frame: false,
 			model: "seedance-2-mini",
 			prompt: "Use image 1 and follow the rhythm of audio 1.",
-			image_with_roles: [{ url: image, role: "reference_image" }],
+			image_with_roles: images.map((url) => ({ url, role: "reference_image" })),
 			audio_with_roles: [{ url: audio, role: "reference_audio" }],
 			client_business_id: `siluet-${id}`,
 		})),
@@ -421,7 +450,7 @@ test("Mini reuses the same ToAPIs WAV without expiry after 61 minutes and fresh 
 	expect(await fixture.db.use((tx) => draftAssignments(tx, reused))).toMatchObject([
 		{
 			batch_id: first.plan.terms.batch,
-			position: 2,
+			position: 10,
 			copy: 1,
 			granted_to: original,
 			authorized: 0,

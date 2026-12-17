@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { isKlingElementKey } from "../../../shared/gallery/kling-image-set";
 import { elementSources, maxReferenceSlots } from "../../../shared/image-studio/references";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
-import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import {
 	isStageGeneration,
@@ -48,7 +47,10 @@ export function projectPending(body: Record<string, unknown>, scope: FileScope) 
 			if (!opaqueId(id) || !isStageGeneration(generation) || Object.keys(slot).length !== 3)
 				return false;
 			const wav =
-				name === "references" && draft.operation === miniImageAudioKey.operation && index === 1;
+				name === "references" &&
+				index === slots.length - 1 &&
+				isRecord(body.operationKey) &&
+				seedanceReferenceKind(body.operationKey) === "image-audio";
 			const mp4 =
 				isRecord(body.operationKey) &&
 				((name === "frames" &&

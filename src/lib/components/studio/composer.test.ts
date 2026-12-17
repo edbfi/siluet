@@ -7,7 +7,10 @@ const { StudioComposer } = await import("./composer.svelte.ts");
 
 function setup() {
 	const updates: object[] = [];
-	const composer = new StudioComposer((body) => updates.push(body));
+	const composer = new StudioComposer(async (body) => {
+		updates.push(body);
+		return true;
+	});
 	composer.sync("A");
 	const first = composer.review(["a", "a", "b"]);
 	const provisional = {

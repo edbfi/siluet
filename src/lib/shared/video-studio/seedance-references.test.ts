@@ -78,7 +78,7 @@ test("Mini image reference labels and HTTPS validation keep their behavior", () 
 	);
 });
 
-test("Mini's image-and-audio key names its two fixed slots and checks each role's scheme", () => {
+test("Mini's image-and-audio key names its original pair and checks each role's scheme", () => {
 	const key = {
 		provider: "toapis",
 		model: "seedance-2-mini",

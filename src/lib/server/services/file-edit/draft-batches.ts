@@ -19,6 +19,7 @@ import {
 	replacement,
 	retire,
 } from "./numbered-copies";
+import { receiptDestination } from "./receipt";
 
 export type DraftScope = OwnerScope & { composer: string; revision: number };
 type Batch = {
@@ -35,10 +36,7 @@ type Batch = {
 	receiptHashes?: Set<string>;
 };
 function receiptHash(url: string) {
-	// Match the request destination without changing the literal signed receipt.
-	const destination = new URL(url);
-	destination.hash = "";
-	return createHash("sha256").update(destination.href).digest("hex");
+	return createHash("sha256").update(receiptDestination(url)).digest("hex");
 }
 type Proposal = Pick<Batch, "id" | "provider" | "credentialRevision" | "family">;
 type Composer = OwnerScope & {

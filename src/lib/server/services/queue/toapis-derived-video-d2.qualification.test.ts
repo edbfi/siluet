@@ -339,7 +339,8 @@ function imageAudioRequest(
 				generate_audio: true,
 				...options,
 			},
-			references: links,
+			references: links.slice(0, -1),
+			referenceAudio: links.at(-1),
 		},
 	};
 }
@@ -1887,6 +1888,36 @@ test("Mini image-and-audio Review binds both links, both acceptances and the no-
 	expect(transfers).toBe(1);
 });
 
+test("Mini signs the order of nine images and the audio separately, even with repeated image links", async () => {
+	const [image, audio] = imageAudioUrls;
+	const images = Array.from({ length: 9 }, (_, i) => image + (i % 8));
+	const draft = imageAudioRequest([...images, audio], { generate_audio: false });
+	runtime = await open();
+	const { review, click } = await reviewOnce(runtime, draft);
+	expect(review.references).toEqual([
+		...images.map((_, i) => `Reference image ${i + 1} · images.example.com`),
+		"Audio reference · audio.example.net",
+	]);
+	expect(review.quote).toMatchObject({ status: "unknown", advertisedUnitRate: { usd: "1.88806" } });
+	expect(review.wording.framing).toContain("9 reference images · 1 audio reference");
+	expect(review.wording.terms).toContain("all complete reference links");
+	expect(review.preview).toMatchObject({
+		image_with_roles: images.map((_, i) => ({ url: `[Reference image ${i + 1} URL hidden]` })),
+	});
+	expectImageAudioPrivate(review.preview);
+	const reordered = { ...click, draft: { ...click.draft, references: images.toReversed() } };
+	expect(await runtime.queue.submit("owner", reordered)).toEqual({ error: "invalid" });
+	expect(posts).toHaveLength(0);
+	const claim = await runtime.queue.submit("owner", click);
+	expect(claim).toHaveProperty("jobId");
+	expect(posts).toHaveLength(1);
+	expect(JSON.parse(posts[0])).toMatchObject({
+		generate_audio: false,
+		image_with_roles: images.map((url) => ({ url, role: "reference_image" })),
+		audio_with_roles: [{ url: audio, role: "reference_audio" }],
+	});
+});
+
 test("Mini image-and-audio accepts HTTP or HTTPS audio, HTTPS images and both 2,048-byte links", async () => {
 	const at = (bytes: number, prefix: string) => prefix + "a".repeat(bytes - prefix.length);
 	const cases = [
@@ -1912,17 +1943,29 @@ test("Mini image-and-audio refuses invalid, forged and omitted inputs without pr
 	const original = imageAudioRequest();
 	const { review } = await reviewOnce(runtime, original);
 	const [image, audio] = imageAudioUrls;
-	const withLinks = (references: unknown[]) => ({ draft: { ...original.draft, references } });
+	const withLinks = (references: unknown[]) => ({
+		draft: {
+			...original.draft,
+			references: references.slice(0, -1),
+			referenceAudio: references.at(-1),
+		},
+	});
 	const withOptions = (options: Record<string, unknown>) => ({
 		draft: { ...original.draft, options: { ...original.draft.options, ...options } },
 	});
 	const { aspect_ratio: _ratio, ...withoutRatio } = original.draft.options;
 	const { duration: _duration, ...withoutDuration } = original.draft.options;
 	const over = (prefix: string) => prefix + "a".repeat(2049 - prefix.length);
+	const { referenceAudio: _audio, ...noAudio } = original.draft;
 	const invalid = [
+		{ draft: { ...noAudio, references: [image, `${image}2`] } },
+		{ draft: { ...noAudio, references: [image, audio] } },
 		withLinks([]),
 		withLinks([image]),
-		withLinks([image, audio, audio.replace("guide", "extra")]),
+		{ draft: { ...original.draft, referenceAudio: [audio, audio.replace("guide", "extra")] } },
+		{ draft: { ...original.draft, references: Array(10).fill(image) } },
+		withLinks([image, audio, image, audio]),
+		withLinks([image, image.replace("https:", "http:"), audio]),
 		withLinks([image, ""]),
 		withLinks(["", audio]),
 		withLinks([image.replace("https:", "http:"), audio]),
@@ -1991,10 +2034,10 @@ test("Mini image-and-audio refuses invalid, forged and omitted inputs without pr
 	}
 	// A changed signed link, swapped roles, a changed setting or prompt, each after Review.
 	for (const draft of [
-		{ ...original.draft, references: [image.replace("sig=", "sig=changed-"), audio] },
-		{ ...original.draft, references: [image, audio.replace("sig=", "sig=changed-")] },
-		{ ...original.draft, references: [image, audio.replace("#audio-fragment", "#other")] },
-		{ ...original.draft, references: [audio, image] },
+		{ ...original.draft, references: [image.replace("sig=", "sig=changed-")] },
+		{ ...original.draft, referenceAudio: audio.replace("sig=", "sig=changed-") },
+		{ ...original.draft, referenceAudio: audio.replace("#audio-fragment", "#other") },
+		{ ...original.draft, references: [audio], referenceAudio: image },
 		{ ...original.draft, options: { ...original.draft.options, generate_audio: false } },
 		{ ...original.draft, options: { ...original.draft.options, duration: 11 } },
 		{ ...original.draft, prompt: "Use audio 1 only." },

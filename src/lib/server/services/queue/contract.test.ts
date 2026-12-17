@@ -251,11 +251,22 @@ test("stores and validates Mini's image-and-audio counts in its video contract",
 	expect(JSON.parse(contract)).not.toHaveProperty("references");
 	expect(read(contract)).toBe("current");
 	expect(contractMediaCounts(contract)).toEqual({ image: 1, audio: 1 });
+	const full = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, {
+		mediaCounts: { image: 9, audio: 1 },
+	});
+	expect(read(full)).toBe("current");
+	expect(contractMediaCounts(full)).toEqual({ image: 9, audio: 1 });
 	expect(contractReferences(contract)).toBeUndefined();
 	for (const change of [
 		{ mediaCounts: undefined },
 		{ mediaCounts: { image: 1 } },
-		{ mediaCounts: { image: 2, audio: 1 } },
+		{ mediaCounts: { image: 10, audio: 1 } },
+		{ mediaCounts: { image: 0, audio: 1 } },
+		{ mediaCounts: { image: 1.5, audio: 1 } },
+		{ mediaCounts: { image: 1, audio: 2 } },
+		{ v: 2 },
+		{ frames: ["start"] },
+		{ referenceAudio: true },
 		{ mediaCounts: { image: 1, audio: 1, video: 1 } },
 		{ mediaCounts: { image: 1, audio: 1 }, references: 2 },
 	]) {

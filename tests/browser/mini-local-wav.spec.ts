@@ -33,7 +33,7 @@ const payload = (buffer: Buffer) => ({ name: "private-name.wav", mimeType: "audi
 
 async function composer(page: Page, origin: string) {
 	await page.goto(`${origin}/video?model=toapis:${model}`);
-	await page.getByRole("radio", { name: "Guide with an image and audio" }).check();
+	await page.getByRole("radio", { name: "Guide with images and audio" }).check();
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 	await page.getByRole("textbox", { name: "Reference image", exact: true }).fill(image);
 }
@@ -46,6 +46,9 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 		const directory = await createOwnerDirectory();
 		const video = h264Aac();
 		const sends: string[] = [];
+		const images =
+			journey === "pending" || journey === "original" ? [image, `${image}-side`] : [image];
+		const wavPosition = images.length + 1;
 		const provider = seedanceProvider(
 			video,
 			async (request) => {
@@ -60,7 +63,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 					generate_audio: true,
 					disable_nsfw: false,
 					return_last_frame: false,
-					image_with_roles: [{ url: image, role: "reference_image" }],
+					image_with_roles: images.map((url) => ({ url, role: "reference_image" })),
 					audio_with_roles: [{ url: uploaded, role: "reference_audio" }],
 					client_business_id: expect.stringMatching(/^siluet-[a-f0-9-]{36}$/),
 				});
@@ -124,14 +127,17 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			const preflight = fixture.requests.length;
 			const panel = page.getByRole("region", { name: "Review", exact: true });
 			const queuePath = "/video/file-queue";
+			const reviewPath = "/video/file-review";
+			let reviewRequests = 0;
 			let queueRequests = 0;
 			page.on("request", (request) => {
-				if (new URL(request.url()).pathname === queuePath) queueRequests++;
+				const { pathname } = new URL(request.url());
+				if (pathname === queuePath) queueRequests++;
+				if (pathname === reviewPath) reviewRequests++;
 			});
 			const audio = page.getByLabel("Attach WAV", { exact: true });
 			const scratch = join(directory, "scratch", "av");
 			const requestReview = page.getByRole("button", { name: "Review request", exact: true });
-			const reviewPath = "/video/file-review";
 			const atReview = () =>
 				page.waitForResponse((response) => new URL(response.url()).pathname === reviewPath);
 			const staging = (path: string, buffer: Buffer, extra = {}) =>
@@ -183,7 +189,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				await page.getByRole("button", { name: "Remove the file for audio reference" }).click();
 				await expect.poll(() => readdir(scratch)).toEqual([]);
 			}
-			if (journey === "pending")
+			if (images.length > 1)
 				await page.route("**/video/files/*/audio", async (route) => {
 					if (route.request().method() === "POST") await release.promise;
 					await route.continue();
@@ -191,6 +197,28 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			await audio.setInputFiles(payload(wav));
 			let provisionalToken: string | undefined;
 			let reviewing = atReview();
+			if (images.length > 1) {
+				if (journey === "original") {
+					await requestReview.click();
+					expect((await (await reviewing).json()).provisional).toBe(true);
+					await panel.getByRole("button", { name: "Review when ready" }).click();
+					await expect(
+						page.getByText("Preparing files · will open Review when ready"),
+					).toBeVisible();
+				}
+				await page.getByRole("button", { name: "Add a reference image" }).click();
+				await page.getByRole("textbox", { name: "Reference image 2" }).fill(images[1]);
+				if (journey === "original") {
+					await expect(panel.getByText("Review cancelled.")).toBeVisible();
+					const before = reviewRequests;
+					release.resolve();
+					await expect(page.getByText("File checked · Not cleaned.")).toBeVisible();
+					await expect(requestReview).toBeEnabled();
+					expect(reviewRequests).toBe(before);
+					expect(queueRequests).toBe(0);
+					reviewing = atReview();
+				}
+			}
 			if (journey === "pending") {
 				await page.getByRole("combobox", { name: "Resolution" }).selectOption("480p");
 				await page.getByRole("radio", { name: "21:9", exact: true }).check();
@@ -228,14 +256,22 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				status: ["upload"],
 				terms: {
 					requiresUploadConsent: true,
-					slots: [{ position: 2, copy: 1, transfer: "first" }],
+					slots: [{ position: wavPosition, copy: 1, transfer: "first" }],
 				},
 			});
 			const [{ position, stage }] = files;
-			expect(position).toBe(2);
+			expect(position).toBe(wavPosition);
 			expect(stage.mime).toBe("audio/wav");
 			expect(stage.size).toBe(journey === "original" ? wav.length : prepared.length);
-			expect(preview.image_with_roles[0].url).toBe("[Reference image URL hidden]");
+			expect(preview.image_with_roles).toEqual(
+				images.map((_, i) => ({
+					role: "reference_image",
+					url:
+						images.length === 1
+							? "[Reference image URL hidden]"
+							: `[Reference image ${i + 1} URL hidden]`,
+				})),
+			);
 			expect(preview.audio_with_roles[0].url).toBe("[Audio reference WAV upload]");
 			expect(await readdir(scratch)).toEqual([stage.handle]);
 			expect((await stat(join(scratch, stage.handle))).mode & 0o777).toBe(0o600);
@@ -245,7 +281,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				).status(),
 			).toBe(404);
 
-			await expect(panel.getByText("Slot 2 · Copy 1 · First upload")).toBeVisible();
+			await expect(panel.getByText(`Slot ${wavPosition} · Copy 1 · First upload`)).toBeVisible();
 			await expect(panel.getByText(/2\.000 seconds.*8,000 Hz.*16-bit PCM.*mono/)).toBeVisible();
 			await expect(panel.getByText(/The cost of a new upload is unknown/)).toBeVisible();
 			await panel.getByText("Outgoing request", { exact: true }).click();
@@ -265,7 +301,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				acceptTerms: true,
 				acceptUnknown: true,
 			};
-			accepted.draft.references[1] = { kind: "file", stage };
+			accepted.draft.references[wavPosition - 1] = { kind: "file", stage };
 			if (provisionalToken) {
 				expect(preview).toMatchObject({ resolution: "480p", aspect_ratio: "21:9" });
 				const draft = {
@@ -288,7 +324,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 						...accepted,
 						draft: {
 							...accepted.draft,
-							references: [`${image}changed`, accepted.draft.references[1]],
+							references: [`${image}changed`, ...accepted.draft.references.slice(1)],
 						},
 					})
 				).status(),
@@ -301,7 +337,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			expect(fixture.requests).toHaveLength(preflight);
 			await expect(queue).toBeDisabled();
 			const transfer = panel.getByRole("checkbox", {
-				name: /agree to send the complete reference image link/,
+				name: /agree to send (the|all) complete reference image link/,
 			});
 			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
 			await transfer.check();
@@ -408,7 +444,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 					detail: {
 						bytes: stage.size,
 						mime: "audio/wav",
-						position: 2,
+						position: wavPosition,
 						retriesUsed: journey === "pending" ? 1 : 0,
 					},
 				});

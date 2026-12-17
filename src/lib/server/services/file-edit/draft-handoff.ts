@@ -7,6 +7,7 @@ import { slotLabel } from "../../../shared/image-studio/references";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
+import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import { extensionMp4Profile } from "../../../shared/media-staging/descriptor";
 import {
 	buildToapisDerivedVideoBody,
@@ -113,6 +114,20 @@ export function matchesDraft(live: FileDispatch, draft: ResolvedDraft) {
 		)
 	)
 		return false;
+	if (
+		seedanceReferenceKind(draft) === "image-audio" &&
+		(live.video !== "toapis" ||
+			live.files.length !== 1 ||
+			live.files[0].position !== draft.slots.length ||
+			draft.slots.some((slot, i) =>
+				i === draft.slots.length - 1
+					? slot.kind !== "file" ||
+						slot.role !== "reference_audio" ||
+						slot.stage.mime !== "audio/wav"
+					: slot.kind !== "url" || slot.role !== "reference_image",
+			))
+	)
+		return false;
 	const roles = contractSources(draft.contract, draft.slots.length, draft.operation);
 	if (live.elements || (roles && "elementViews" in roles)) {
 		if (
@@ -164,7 +179,8 @@ function fill(
 	const { provider } = draft;
 	const identity = draftIdentity(draft);
 	const h3 = isH3LocalReference(draft);
-	const miniVideo = seedanceReferenceKind(draft) === "video";
+	const mini = seedanceReferenceKind(draft);
+	const wav = mini === "image-audio";
 	if (
 		!key ||
 		identity.fingerprint !== fingerprint ||
@@ -189,7 +205,7 @@ function fill(
 		if (!isPublicReferenceUrl(slot.url)) return unusable;
 		const other = seen.get(slot.url);
 		if (other === undefined) seen.set(slot.url, i + 1);
-		else if (!h3) return { reason: "duplicate", slot: i + 1, other };
+		else if (!h3 && !wav) return { reason: "duplicate", slot: i + 1, other };
 	}
 	for (const [i, s] of state.slots.entries()) {
 		const { position, first } = identity.files[i];
@@ -248,8 +264,10 @@ function fill(
 		return unusable;
 	const fields = "input" in request.body ? request.body.input : request.body;
 	if (!isRecord(fields) || (fields.prompt ?? "") !== draft.prompt) return unusable;
-	if (miniVideo) {
-		const row = toapisVideoQueueRowFor({ ...miniTextKey, operation: "video-reference-to-video" });
+	if (mini === "video" || wav) {
+		const row = toapisVideoQueueRowFor(
+			wav ? miniImageAudioKey : { ...miniTextKey, operation: "video-reference-to-video" },
+		);
 		if (!row) return unusable;
 		const { model, operation, prompt, options } = draft;
 		const validated = validateDerivedVideoDraft(row, {

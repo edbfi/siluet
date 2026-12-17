@@ -62,14 +62,16 @@ type MiniReferenceWording = Pick<
 const imageAudioTransferTerms =
 	"I agree to send both complete reference links, including signed queries, to ToAPIs and accept Gallery's Save limits.";
 
-// G11c: one public reference image and one public audio reference on Mini's multimodal key.
+// G11c sends one audio link after the ordered images.
 function miniImageAudioWording(
 	row: VideoQueueRow,
 	input?: Readonly<Record<string, unknown>>,
 ): MiniReferenceWording {
+	const multiple = Array.isArray(input?.image_with_roles) && input.image_with_roles.length > 1;
 	return {
-		samePath:
-			"Standard Seedance 2 Mini is the verified ToAPIs representative for one public reference image with one public audio reference in generation.",
+		samePath: multiple
+			? "Standard Seedance 2 Mini is the verified ToAPIs representative for up to nine public reference images with one public audio reference in generation."
+			: "Standard Seedance 2 Mini is the verified ToAPIs representative for one public reference image with one public audio reference in generation.",
 		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
 		routing: [
 			assetReviewDisclosure,
@@ -78,17 +80,26 @@ function miniImageAudioWording(
 		].join(" "),
 		framing: toapisFraming(input),
 		references: [
-			"ToAPIs retrieves the reference image and the audio reference from their links. Siluet never opens either link and cannot check format, dimensions, duration or size.",
-			"Reference image: ToAPIs lists JPEG, PNG or WebP up to 30 MB, with an aspect ratio from 2:5 to 5:2 and recommended dimensions of 300–6,000 px.",
+			multiple
+				? "ToAPIs retrieves the reference images and the audio reference from their links. Siluet never opens these links and cannot check format, dimensions, duration or size."
+				: "ToAPIs retrieves the reference image and the audio reference from their links. Siluet never opens either link and cannot check format, dimensions, duration or size.",
+			...(multiple
+				? [
+						"Siluet sends the images in the displayed order. ToAPIs does not guarantee image numbering or acceptance of repeated links.",
+					]
+				: []),
+			"Reference image: ToAPIs lists JPEG, PNG or WebP up to 30 MB each, with an aspect ratio from 2:5 to 5:2 and recommended dimensions of 300–6,000 px.",
 			"Audio reference: ToAPIs lists WAV or MP3, 2–15 seconds and up to 15 MB, with a separate 100 MiB platform preparation limit.",
-			"ToAPIs starts the task before reviewing both assets and reuses an earlier review of the same URL on the same account. Use a new URL when a file changes.",
+			"ToAPIs starts the task before reviewing the assets and reuses an earlier review of the same URL on the same account. Use a new URL when a file changes.",
 			seedanceImageAudioPromptHint,
 			"Generate audio requests synced output audio. ToAPIs does not guarantee that the reference audio is heard in the result.",
 		],
 		price:
 			"ToAPIs pre-authorizes an estimated token deposit at submission and adjusts it at completion against the actual total tokens. The rate gives no audio-token quantity, charge ceiling or total. Account region can change the applicable rate. Provider billing shows the actual charge and any refund.",
 		acceptance: unknownTotalAcceptance,
-		terms: imageAudioTransferTerms,
+		terms: multiple
+			? "I agree to send all complete reference links, including signed queries, to ToAPIs and accept Gallery's Save limits."
+			: imageAudioTransferTerms,
 	};
 }
 

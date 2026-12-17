@@ -118,7 +118,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								role,
 								url:
 									referenceKind === "image" || referenceKind === "image-audio"
-										? hiddenSeedanceReference(referenceKind, i + 1)
+										? hiddenSeedanceReference(referenceKind, i + 1, references.length)
 										: frameLabels[i],
 							})),
 						}),
@@ -126,7 +126,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 							audio_with_roles: body.audio_with_roles.map(({ role }) => ({
 								role,
 								url: referenceKind
-									? hiddenSeedanceReference("image-audio", 2)
+									? hiddenSeedanceReference("image-audio", references.length, references.length)
 									: "[Reference audio 1 URL hidden]",
 							})),
 						}),

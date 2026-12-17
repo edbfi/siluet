@@ -28,10 +28,7 @@ import {
 	klingImages,
 	klingReferences,
 } from "../../../../shared/video-studio/kling-references";
-import {
-	seedanceImageAudioSlots,
-	seedanceReferenceKind,
-} from "../../../../shared/video-studio/seedance-references";
+import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";
@@ -125,18 +122,31 @@ export function parseDerivedVideoRequest(
 	const referenced =
 		!guidance && (happyLinks || poyoReferences || imageLinks || referenceKind !== null);
 	const standard = plain(key) && isHappyWanReference(key);
-	const audio = (happyLinks || standard) && plain(draft) && Object.hasOwn(draft, "referenceAudio");
+	const miniAudio = referenceKind === "image-audio";
+	const audio =
+		(happyLinks || standard || miniAudio) && plain(draft) && Object.hasOwn(draft, "referenceAudio");
+	// Old pairs retain their signed shape only for a claimed Queue replay. Resolution
+	// requires explicit audio before a new Review or claim.
+	if (
+		miniAudio &&
+		!audio &&
+		!(
+			action === "submit" &&
+			plain(draft) &&
+			Array.isArray(draft.references) &&
+			draft.references.length === 2
+		)
+	)
+		return null;
 	const maxReferences = happyLinks
 		? happyWanReferenceLimit
 		: standard
 			? happyWanImageLimit
 			: referenceKind === "video"
 				? miniVideoReferenceLimits.max
-				: referenceKind === "image" || imageLinks
+				: referenceKind === "image" || miniAudio || imageLinks
 					? toapisImageLinks.max
-					: referenceKind === "image-audio"
-						? seedanceImageAudioSlots.length
-						: referenceCap;
+					: referenceCap;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||

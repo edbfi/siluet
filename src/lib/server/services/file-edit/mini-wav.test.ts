@@ -33,10 +33,16 @@ test("local WAV requires an exact Mini key, the audio slot and a paired public i
 	expect(parseMiniWav(body, "review")).toBeTruthy();
 	for (const references of [
 		[slot, image],
+		[image, slot, slot],
+		[...Array(10).fill(image), slot],
+		[image, "\u00a0https://upload-placeholder.example.org/reference#3", slot],
 		[slot],
 		[image, { ...slot, stage: { ...stage, mime: "image/png" } }],
 	])
 		expect(parseMiniWav({ ...body, draft: { ...body.draft, references } }, "review")).toBeNull();
+	expect(
+		parseMiniWav({ ...body, draft: { ...body.draft, referenceAudio: audio } }, "review"),
+	).toBeNull();
 	const live = parseMiniWav(
 		{ ...body, draft: { ...body.draft, references: ["http://localhost/image.png", slot] } },
 		"review",
@@ -68,6 +74,30 @@ test("Mini sends the G11c role arrays with the reviewed image and uploaded WAV o
 		"https://127.0.0.1/prepared.wav",
 	])
 		expect(send.build([image, bad])).toBeNull();
+});
+
+test("a WAV receipt must fill only the last slot and differ from every reviewed image", () => {
+	const middle = "https://UPLOADS.example.net:443/prepared.wav";
+	const images = [image, middle, image];
+	const live = parseMiniWav(
+		{ ...body, draft: { ...body.draft, references: [...images, slot] } },
+		"review",
+	);
+	const resolved = live && resolveMiniWav(live, derivedVideoRows);
+	if (!live || !resolved) throw new Error("Missing Mini fixture.");
+	const send = miniWavSend(live, resolved.row, "siluet-job");
+	const receipt = `${audio}?different`;
+	expect(send.accepts?.(2, receipt)).toBeFalse();
+	expect(send.accepts?.(4, receipt)).toBeTrue();
+	expect(send.accepts?.(4, audio)).toBeFalse();
+	expect(send.accepts?.(4, `${audio}#wav`)).toBeFalse();
+	for (const urls of [
+		[...images, audio],
+		[image, image, middle, receipt],
+		[image, receipt],
+		[...images, receipt, receipt],
+	])
+		expect(send.build(urls)).toBeNull();
 });
 
 test("ToAPIs classifies WAV rejection, uncertain upload and unusable receipts before any model flow", async () => {

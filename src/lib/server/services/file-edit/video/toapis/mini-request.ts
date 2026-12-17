@@ -43,7 +43,7 @@ export function miniIntent(live: MiniFileRequest, resolved: ResolvedMini): FileI
 			"miniMp4" in live
 				? live.slots.map(() => "reference_video")
 				: wav
-					? ["reference_image", "reference_audio"]
+					? live.slots.map(({ kind }) => (kind === "url" ? "reference_image" : "reference_audio"))
 					: ["first_frame"],
 		...("miniMp4" in live && { mp4Profile: miniMp4Profile }),
 		key: live.key,
@@ -57,7 +57,10 @@ export function miniIntent(live: MiniFileRequest, resolved: ResolvedMini): FileI
 			"miniMp4" in live
 				? { references: live.slots.length, submitObjects: resolved.row.submitObjects }
 				: wav
-					? { mediaCounts: seedanceImageAudioCounts, submitObjects: resolved.row.submitObjects }
+					? {
+							mediaCounts: seedanceImageAudioCounts(live.slots.length),
+							submitObjects: resolved.row.submitObjects,
+						}
 					: undefined,
 		),
 	};
@@ -74,7 +77,8 @@ export function miniSubmission(live: MiniFileRequest, resolved: ResolvedMini, bu
 					? miniWavSend(live, resolved.row, business)
 					: miniFrameSend(live, resolved.row, business),
 		claimed: live.handles,
-		uploads: "miniMp4" in live ? live.uploads.map(({ position }) => position) : [wav ? 2 : 1],
+		uploads:
+			"miniMp4" in live ? live.uploads.map(({ position }) => position) : [live.files[0].position],
 		video: { acceptTerms: live.acceptTerms === true, save: resolved.row.save?.seconds ?? null },
 	};
 }

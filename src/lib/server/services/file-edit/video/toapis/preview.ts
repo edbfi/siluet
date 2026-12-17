@@ -18,7 +18,7 @@ export function miniPreview(live: MiniFileRequest, body: ResolvedMini["body"], p
 					})),
 				}
 			: wav
-				? wavPreview(body)
+				? wavPreview(body, live.slots.length)
 				: {
 						...body,
 						image_with_roles: [{ role: "first_frame", url: "[Starting frame upload]" }],

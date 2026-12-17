@@ -13,6 +13,7 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../../shared/video-studio/derived-video";
+import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import {
 	type C2Qualification,
 	c2BodyMatches,
@@ -155,7 +156,13 @@ export function resolveQueueVideo(
 		(videoEvidenceProblem(row) || videoNumberProblem(row) || hailuoEvidenceProblem(row))
 	)
 		return null;
-	const validated = validateDerivedVideoDraft(row, live.draft);
+	let draft = live.draft;
+	if (seedanceReferenceKind(row.key) === "image-audio") {
+		const { references, referenceAudio, ...rest } = draft;
+		if (!Array.isArray(references) || typeof referenceAudio !== "string") return null;
+		draft = { ...rest, references: [...references, referenceAudio] };
+	}
+	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
 	if (happyWanReferenceBodyProblem(row, body, validated.draft)) return null;

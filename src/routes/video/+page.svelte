@@ -507,6 +507,7 @@ function clearReview() {
 }
 function edit() {
 	cancelPrefill();
+	if (localWav) composer.cancel();
 	clearReview();
 }
 // Another operation of the same model keeps the prompt and settings and clears the frames.
@@ -956,6 +957,16 @@ async function act(
 					!!derivedRow &&
 					isToapisHappyWanReference(derivedRow.key)
 				: matchesReview(result, editor, slots));
+		if (replay) {
+			const { operationKey, batch } = JSON.parse(replay);
+			if (
+				seedanceReferenceKind(operationKey) === "image-audio" &&
+				!(await composer.confirmEdits(batch))
+			) {
+				notice = "The retry could not be confirmed. Check Jobs before queuing.";
+				return;
+			}
+		}
 		const { files, route } = videoEndpoint(body, queue);
 		const response = await fetch(route, {
 			method: "POST",
@@ -1319,10 +1330,13 @@ const frame = css({
 									kling={!!extra}
 									bind:files={referenceFiles}
 									copies={localReferenceFiles ? localCopies : undefined}
-									{localWav}
 									mp4Hint={localVideo ? data.mp4Hints.mini : ""}
 									errors={derivedErrors}
-									onchange={edit}
+									onchange={(swappedEqualLinks) => {
+										edit();
+										// The draft key cannot detect a swap of identical links.
+										if (swappedEqualLinks) composer.changed();
+									}}
 								/>
 							{/key}
 							{#if isHappyWanReference(derivedRow.key) || isToapisHappyWanReference(derivedRow.key)}
