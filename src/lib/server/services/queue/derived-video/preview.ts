@@ -1,6 +1,7 @@
 import { parseReferenceUrl } from "../../../../shared/image-studio/references";
 import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
+import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
 import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
 import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
@@ -102,6 +103,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
 								isLegacyKlingFrame(row.key) ||
+								isGeminiOmniFrame(row.key) ||
 								isHappyHorseFrame(row.key) ||
 								isHailuoFrame(row.key) ||
 								isViduFrame(row.key)
@@ -124,7 +126,10 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 						...(body.image_urls && {
 							image_urls: body.image_urls.map((_, i) =>
-								isHappyHorseFrame(row.key) || isHailuoFrame(row.key) || isViduFrame(row.key)
+								isGeminiOmniFrame(row.key) ||
+								isHappyHorseFrame(row.key) ||
+								isHailuoFrame(row.key) ||
+								isViduFrame(row.key)
 									? frameLabels[i]
 									: isMagiKey(row.key)
 										? "[Starting frame URL hidden]"

@@ -55,6 +55,7 @@ import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-ca
 import { seedance2FrameModels } from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import {
 	geminiOmni11TextKey,
+	geminiOmniFrames,
 	geminiOmniTextKey,
 } from "#lib/shared/media-catalog/toapis-video-rows.ts";
 import type * as videoQueue from "#lib/shared/media-catalog/video-queue.ts";
@@ -227,10 +228,12 @@ export function prepareVideoComposer(
 	checkModel(museCandidates, museEvidenceProblem);
 	checkModel(magiCandidates, magiEvidenceProblem);
 	for (const key of [geminiOmniTextKey, geminiOmni11TextKey])
-		checkModel([{ key }], () =>
-			toapisVideoQueueRowFor(key)
-				? null
-				: "Gemini Omni text requests for this model require current evidence",
+		checkModel(
+			[{ key }, ...geminiOmniFrames.filter((row) => row.key.model === key.model)],
+			({ key }) =>
+				toapisVideoQueueRowFor(key)
+					? null
+					: "Gemini Omni requests for these operations require current evidence",
 		);
 	// Text and frames share each guide but carry independent descriptor pins.
 	for (const model of ["MiniMax-H3-Max", ...viduModels]) {
@@ -299,6 +302,8 @@ export function prepareVideoComposer(
 				"Use a short edge above 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs chooses the output shape.",
 			hailuoPair:
 				"Use a short edge above 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs follows the starting frame and crops a differently sized ending frame.",
+			geminiNote:
+				"ToAPIs uses the image to guide the video. It does not promise to reproduce the image as the first frame.",
 			viduLink:
 				"Public HTTPS link to a still image, up to 2,048 UTF-8 bytes. Siluet never opens it.",
 			magiLink:

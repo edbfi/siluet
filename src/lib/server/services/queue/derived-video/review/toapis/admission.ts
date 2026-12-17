@@ -1,3 +1,4 @@
+import { isGeminiOmniFrame } from "../../../../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../../../../shared/media-catalog/hailuo";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { statedShape } from "../../../../../../shared/video-studio/frame-shape";
@@ -35,14 +36,43 @@ export function admittedVideoWording(
 ) {
 	const admitted = admittedText[row.key.model];
 	const hailuo = isHailuoFrame(row.key);
+	const gemini = isGeminiOmniFrame(row.key);
 	const wanFrames = row.frames && toapisWanFrame(row.key);
-	if (!admitted || (!hailuo && !wanFrames && row.key.operation !== "text-to-video") || !row.page)
+	if (
+		!admitted ||
+		(!gemini && !hailuo && !wanFrames && row.key.operation !== "text-to-video") ||
+		!row.page
+	)
 		return {};
 	const read =
 		`Options from ToAPIs’ API reference read ${row.page.accessed} (${row.page.sha256}).` +
 		(row.containerNote
 			? " Siluet ran its check on toapis.com. New requests go to api.toapis.com."
 			: "");
+	if (gemini) {
+		const representative = "gemini-omni-1.1-flash-preview-official";
+		return {
+			samePath: [
+				`Siluet tested image-to-video and recovery offline on ${representative}.`,
+				row.key.model !== representative &&
+					"This edition shares that path and did not undergo the full lifecycle individually.",
+				"The earlier MP4 check used a text request on this model. It did not test images or sampling settings.",
+				read,
+			]
+				.filter(Boolean)
+				.join(" "),
+			framing:
+				"ToAPIs receives the complete image link, including the signed query. Siluet never opens it. Image-to-video uses the image as guidance. ToAPIs does not promise to reproduce it as the first frame.",
+			scalarOptions: [
+				`${input?.duration} seconds · ${input?.resolution} · ${input?.aspect_ratio} · Native synchronized audio.`,
+			],
+			output: `ToAPIs returns one video. ${checkedContainerDisclosure}`,
+			routing: `${uncorrelatedDisclosure} Gallery can try a backup link for the same clip without generating another video. Siluet omits the previous interaction ID because ToAPIs does not explain where to get one or when it applies.`,
+			save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits}`,
+			acceptance: unknownVideoPriceAcceptance,
+			evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
+		};
+	}
 	const scalarOptions = scalarWording(row, input);
 	const framing = hailuo
 		? hailuoFrameStatement(row, input)

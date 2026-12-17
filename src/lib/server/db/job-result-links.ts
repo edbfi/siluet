@@ -2,16 +2,20 @@ import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { parseReferenceUrl } from "../../shared/image-studio/references";
+import { isGeminiOmniFrame } from "../../shared/media-catalog/gemini-omni";
 import {
 	legacyToapisOrigin,
 	type ToapisOrigin,
 	toapisOrigin,
 } from "../../shared/providers/toapis-origin";
 import { originalLinkLifetimeMs } from "../services/jobs/result-window";
+import { contractRecovery } from "../services/queue/contract";
+import { distinctFrameOutput } from "../services/queue/contracts/frame-input";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { type ResultKeys as Keys, resultCrypto } from "./job-result-crypto";
+import { availableReviewSignerIn } from "./review-signature";
 import { statusCycle } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
 
@@ -425,6 +429,20 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		const rows = await db.all<Stored>(sql`SELECT * FROM job_result_link WHERE job_id=${id}
 			${filter} ORDER BY position,role`);
 		const keys = await crypto.forJob(job, window.origin).catch(() => null);
+		// The link store has its own encryption key. Recheck the input binding even
+		// when a link was admitted before a change to the Review signer.
+		const key = {
+			provider: job.provider,
+			model: job.model,
+			operation: job.operation,
+			route: "POST /v1/videos/generations",
+		};
+		const guarded = isGeminiOmniFrame(key);
+		const input = guarded ? contractRecovery(job.contract)?.frameInput : undefined;
+		const distinct =
+			input && input.key.model === job.model && input.key.operation === job.operation
+				? distinctFrameOutput(await availableReviewSignerIn(db), id, input.key, input.proof)
+				: undefined;
 		const intact = keys && window.seal === keys.sealHistory(historyData(window));
 		const heads: Heads = intact ? JSON.parse(window.heads) : {};
 		const cutoff = Math.min(window.cutoff ?? Infinity, failed?.deadline ?? Infinity);
@@ -442,6 +460,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 			if (valid(deadline) && deadline <= now()) metadata.state = "expired";
 			else if (
 				valid(deadline) &&
+				(!guarded || distinct) &&
 				intact &&
 				ciphertext &&
 				heads[slotKey(row)]?.seal === row.seal &&
@@ -451,7 +470,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				// Randomized per write. Expose neither the seal nor a stable URL digest.
 				metadata.revision = createHash("sha256").update(ciphertext).digest("hex").slice(0, 32);
 			}
-			return { metadata, keys, row };
+			return { metadata, keys, row, distinct };
 		});
 	}
 
@@ -477,7 +496,11 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 			if (item?.metadata.state !== "available" || !item.keys || !item.row.ciphertext) return null;
 			try {
 				const url = item.keys.decrypt(linkData(item.row), item.row.ciphertext);
-				return safeUrl(url) && now() < item.metadata.deadline ? { ...item.metadata, url } : null;
+				return safeUrl(url) &&
+					(!item.distinct || item.distinct(url)) &&
+					now() < item.metadata.deadline
+					? { ...item.metadata, url }
+					: null;
 			} catch {
 				return null;
 			}

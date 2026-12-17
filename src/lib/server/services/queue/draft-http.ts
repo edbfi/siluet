@@ -2,6 +2,7 @@ import { json, type RequestEvent } from "@sveltejs/kit";
 import { decimalOption } from "../../../shared/image-studio/decimal";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
+import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseGeneration } from "../../../shared/media-catalog/happyhorse";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
@@ -48,6 +49,7 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 		const key = body.operationKey;
 		const toapis = key.provider === "toapis";
 		const nestedIntegers =
+			isGeminiOmniFrame(key) ||
 			isHappyHorseGeneration(key) ||
 			isHailuoFrame(key) ||
 			isSeedance2Frame(key) ||

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
+import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHailuoFrame } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
@@ -22,7 +23,7 @@ import {
 } from "../../../shared/media-catalog/toapis-video-rows";
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import { flashFrameDescriptorFor, flashFrameEvidenceProblem } from "./video/flash-frames";
-import { geminiContracts } from "./video/gemini-omni";
+import { geminiContracts, geminiOmniFrameCandidates } from "./video/gemini-omni";
 import { grokContracts } from "./video/grok";
 import { hailuoContracts, hailuoEvidenceProblem, hailuoFrameDescriptorFor } from "./video/hailuo";
 import {
@@ -113,6 +114,8 @@ export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) 
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isGeminiOmniFrame(key))
+		return geminiOmniFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isHailuoFrame(key)) return hailuoFrameDescriptorFor(key);
 	if (isSeedance2Frame(key)) return seedance2FrameDescriptorFor(key);
 	if (isFlashFrame(key)) return flashFrameDescriptorFor(key);

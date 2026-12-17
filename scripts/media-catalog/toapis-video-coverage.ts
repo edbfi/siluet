@@ -23,6 +23,7 @@ import {
 	localMp4Qualified,
 } from "../../src/lib/server/services/file-edit/mp4-qualification";
 import { isFlashFrame } from "../../src/lib/shared/media-catalog/flash-frames";
+import { isGeminiOmniFrame } from "../../src/lib/shared/media-catalog/gemini-omni";
 import { isH3Frame } from "../../src/lib/shared/media-catalog/h3-frames";
 import { isHailuoFrame } from "../../src/lib/shared/media-catalog/hailuo";
 import {
@@ -755,7 +756,7 @@ function wanOptions(): DerivedOption[] {
 }
 
 /**
- * A Gemini Omni Official page's text options (rule 3): 3–10 s, its tiers and 16:9 or 9:16, and in
+ * A Gemini Omni Official page's text and image options: 3–10 s, its tiers and 16:9 or 9:16, and in
  * `metadata` the numbers `temperature` (0–2) and `topP` (0–1). Task selects the operation.
  * Only extension explicitly excludes a previous interaction (Flash 81, 1.1 82). Gemini Omni Flash
  * states no default duration: left out, the model chooses about 10 s, with no stated bound. 1.1
@@ -1185,6 +1186,7 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 
 function documentedFrameOptions(key: VideoQueueRow["key"]) {
 	if (isFlashFrame(key)) return flashFrameOptions();
+	if (isGeminiOmniFrame(key)) return [...admittedOptions[key.model]];
 	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
 	// HappyHorse generation lines 53 and 111 allow a blank prompt and ignore the ratio.
 	if (isHappyHorseFrame(key))

@@ -8,7 +8,7 @@ import {
 import type { QueueOperation } from "../../../src/lib/shared/media-catalog/queue-row";
 import { nanoStandardOperation } from "../../../src/lib/shared/media-catalog/toapis-nano";
 import { frameFields } from "../../../src/lib/shared/video-studio/frame-geometry";
-import { p3, sameKey } from "../assignment";
+import { p3 } from "../assignment";
 import type { DerivedRow } from "../derive";
 import { queueRow } from "../queue-build";
 import {
@@ -124,12 +124,10 @@ export function itemKind(
 			item.state === "unknown" &&
 			item.option === "duration" &&
 			item.values === "omitted" &&
-			sameKey(item, {
-				provider: "toapis",
-				model: "gemini-omni-flash-preview-official",
-				route: "POST /v1/videos/generations",
-				operation: "text-to-video",
-			})
+			item.provider === "toapis" &&
+			item.model === "gemini-omni-flash-preview-official" &&
+			item.route === "POST /v1/videos/generations" &&
+			(item.operation === "text-to-video" || item.operation === "first-frame-to-video")
 		)
 			return { kind: "listed" };
 		if (

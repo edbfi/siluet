@@ -1,5 +1,15 @@
-import type { RecordedVideoField } from "../../../../shared/media-catalog/queue-row";
+import { isDeepStrictEqual } from "node:util";
+import type { RecordedVideoField, VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
+import { geminiOmniFrames } from "../../../../shared/media-catalog/toapis-video-rows";
+import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { admitted, media } from "./contract";
+import {
+	contractDigest,
+	frameCatalog,
+	frameErrors,
+	frameStatus,
+	reference,
+} from "./frame-evidence";
 
 /**
  * Gemini Omni Flash Official and 1.1 (rule 3): no `client_business_id`, so recovery is uncorrelated
@@ -98,3 +108,72 @@ export const geminiContracts = {
 		{ images: 74, videos: 78, metadata: 82 },
 	),
 };
+
+// Both guides distinguish image_to_video from reference_to_video. One image
+// selects the Studio slot. Neither guide promises an exact first frame.
+export const geminiOmniFrameCandidates = geminiOmniFrames.map((row) => {
+	const { key } = row;
+	const flash = key.model === "gemini-omni-flash-preview-official";
+	const base =
+		geminiContracts[
+			flash ? "gemini-omni-flash-preview-official" : "gemini-omni-1.1-flash-preview-official"
+		];
+	const note = { key, page: base.page.sha256, reviewed: "2026-12-16" };
+	const descriptor = {
+		...row,
+		...base,
+		catalog: frameCatalog,
+		errorGuide: frameErrors,
+		source: `${reference}/videos/${key.model}/generation`,
+		selector: { wire: "metadata.task", value: "image_to_video", line: flash ? 81 : 82 },
+		candidate: { line: flash ? 81 : 82, quote: "Only a single candidate video is generated" },
+		recoveryNote: {
+			...note,
+			statusGuide: frameStatus,
+			lines: flash ? [89, 91, 95, 172, 175, 185, 189] : [92, 94, 98, 173, 176, 186, 190],
+		},
+		framingNote: {
+			...note,
+			lines: flash ? [53, 60, 73, 81] : [50, 59, 74, 82],
+			quote: flash
+				? "`aspect_ratio` is not applicable to `edit` tasks (or video inputs without an explicit non-edit task)."
+				: "`aspect_ratio` is ignored for `edit` and `extend` tasks (or when input videos are provided without an explicit task).",
+		},
+		frames: [
+			{ role: "start", index: 0, wire: "image_urls", quote: "Optional reference image URL array" },
+		],
+		recorded: base.recorded?.filter(
+			({ wire }) => wire !== "image_urls" && wire !== "metadata.task",
+		),
+		rateKey: null,
+	} as const;
+	return { ...descriptor, contract: contractDigest(descriptor) } satisfies VideoQueueRow;
+});
+
+export function geminiFrameBodyProblem(
+	row: VideoQueueRow,
+	body: unknown,
+	draft: DerivedVideoDraft,
+) {
+	const {
+		duration,
+		resolution,
+		aspect_ratio,
+		"metadata.temperature": temperature,
+		"metadata.topP": topP,
+	} = draft.options;
+	return !isDeepStrictEqual(body, {
+		model: row.key.model,
+		prompt: draft.prompt,
+		duration,
+		aspect_ratio,
+		resolution: row.key.model === "gemini-omni-flash-preview-official" ? "720p" : resolution,
+		image_urls: [draft.frames?.[0]],
+		disable_nsfw: false,
+		metadata: {
+			task: "image_to_video",
+			...(temperature !== undefined && { temperature }),
+			...(topP !== undefined && { topP }),
+		},
+	});
+}

@@ -7,6 +7,7 @@ type Observation = TaskObservation & {
 	taskId?: string;
 	progress?: number | null;
 	fallback?: string | null;
+	distinctOutput?: (url: string) => boolean;
 };
 
 /** Bind the original credential before reserving a read. Only the reserved job can be sent. */

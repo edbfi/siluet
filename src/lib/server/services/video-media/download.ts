@@ -46,7 +46,12 @@ async function whileAuthorized<T extends object>(
 	}
 }
 
-export type VideoDelivery = { url: string; fallback: string | null };
+export type VideoDelivery = {
+	url: string;
+	fallback: string | null;
+	/** Reject an input echoed by a result CDN, including on an alternate download. */
+	distinctOutput?: (url: string) => boolean;
+};
 /** Download one video within 60 seconds. A caller `signal` (shutdown) aborts the transfer. */
 export async function downloadVideo(
 	source: VideoDelivery,

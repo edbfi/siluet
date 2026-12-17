@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import type { RequestEvent } from "@sveltejs/kit";
 import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
+import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { containerNotes, containerRecords } from "../../providers/toapis/container-notes";
 import { contractDigest } from "../../providers/toapis/video/frame-evidence";
+import { geminiFrameBodyProblem } from "../../providers/toapis/video/gemini-omni";
 import { klingFrameBodyProblem } from "../../providers/toapis/video/kling-frames";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import inventory from "../../providers/toapis/video-rows-inventory.json";
@@ -21,6 +23,8 @@ const flash11 = "gemini-omni-1.1-flash-preview-official";
 const keys = [
 	[flash, text],
 	[flash11, text],
+	[flash, start],
+	[flash11, start],
 	["kling-v2-6", text],
 	["kling-v3", text],
 	["kling-v2-6", start],
@@ -31,7 +35,7 @@ const temperature = "metadata.temperature";
 const topP = "metadata.topP";
 const cfg = "metadata.cfg_scale";
 const links = ["https://first.example.org/a", "https://last.example.org/b"];
-test("only the seven approved operations offer numbers", () => {
+test("only the approved operations offer numbers", () => {
 	expect(
 		videoComposerRows
 			.filter((row) => row.fields.some((field) => field.kind === "number"))
@@ -79,6 +83,11 @@ for (const [model, operation] of keys) {
 				action,
 			);
 		}
+		if (gemini && operation === start)
+			test(`${model} ${path} requires a lossless image duration`, async () => {
+				expect((await post("duration", "6.0")).status).toBe(200);
+				expect((await post("duration", "6.0000000000000001")).status).toBe(400);
+			});
 		if (model === flash || (model === "kling-v3" && operation === start)) {
 			test.each(["1e-400", "0.10000000000000001"])(
 				`${model} ${operation} ${path} refuses lossy JSON %s`,
@@ -117,7 +126,8 @@ for (const [model, operation] of keys) {
 			model,
 			prompt: "Clouds",
 		};
-		const roles = draft.frames?.map((url, i) => ({ role: i ? "last_frame" : "first_frame", url }));
+		const roles =
+			!gemini && draft.frames?.map((url, i) => ({ role: i ? "last_frame" : "first_frame", url }));
 		const cases: Record<string, number>[] = gemini
 			? [
 					{},
@@ -142,7 +152,9 @@ for (const [model, operation] of keys) {
 			if (resolved?.provider !== "toapis") throw Error(JSON.stringify(options));
 			const expected = {
 				...base,
-				...(Object.keys(metadata).length > 0 && { metadata }),
+				...(gemini && operation === start
+					? { metadata: { task: "image_to_video", ...metadata }, image_urls: [links[0]] }
+					: Object.keys(metadata).length > 0 && { metadata }),
 				...(roles && { image_with_roles: roles }),
 			};
 			expect(JSON.stringify(resolved.body)).toBe(JSON.stringify(expected));
@@ -177,7 +189,7 @@ for (const [model, operation] of keys) {
 			}
 		}
 	});
-	if (operation === text)
+	if (operation === text || gemini)
 		test(`${model} ${operation} closes on crossed page evidence`, () => {
 			const guide = inventory.text.find((entry) => entry.model === model);
 			const other = inventory.text.find(
@@ -186,6 +198,7 @@ for (const [model, operation] of keys) {
 			if (!guide || !other) throw Error(model);
 			const before = { ...guide };
 			for (const edit of [
+				{ accessed: "2020-01-01" },
 				{ sha256: other.sha256 },
 				{ source: other.source },
 				{ disposition: "pending" },
@@ -200,7 +213,7 @@ for (const [model, operation] of keys) {
 			expect(toapisVideoQueueRowFor(key)).toBeDefined();
 		});
 	if (gemini) {
-		test(`${model} requires exactly one generation guide, container note and check`, () => {
+		test(`${model} ${operation} requires exactly one generation guide, container note and check`, () => {
 			for (const source of [inventory.text, containerNotes, containerRecords]) {
 				const entries = source as { model: string }[];
 				const index = entries.findIndex((entry) => entry.model === model);
@@ -217,42 +230,65 @@ for (const [model, operation] of keys) {
 			}
 			expect(toapisVideoQueueRowFor(key)).toBeDefined();
 		});
-		test(`${model} rejects a rehashed selector swap or changed interaction evidence`, () => {
-			const live = request({});
-			if (!live || !row?.recorded) throw Error(model);
-			const { contract, ...descriptor } = row;
-			const recorded = row.recorded;
-			for (const fields of [
-				recorded.filter((field) => field.wire !== "metadata.previous_interaction_id"),
-				[...recorded, ...recorded.filter((field) => field.wire === "metadata.task")],
-				recorded.map((field) =>
-					field.wire === "metadata.task"
-						? {
-								...field,
-								operationByValue: {
-									...field.operationByValue,
-									text_to_video: "first-frame-to-video",
-									image_to_video: "text-to-video",
-								},
-							}
-						: field,
-				),
-				recorded.map((field) =>
-					field.wire === "metadata.previous_interaction_id"
-						? { ...field, line: field.line + 1 }
-						: field,
-				),
-			]) {
-				const changed = { ...descriptor, recorded: fields };
-				for (const digest of [contract, contractDigest(changed)])
-					expect(
-						resolveQueueVideo(live, {
-							...derivedVideoRows,
-							row: () => ({ ...changed, contract: digest }),
-						}),
-					).toBeNull();
-			}
-		});
+		if (operation === start)
+			test(`${model} keeps a fixed image task even with no sampling values`, () => {
+				const live = request({});
+				if (!live) throw Error(model);
+				const resolved = resolveQueueVideo(live, derivedVideoRows);
+				if (resolved?.provider !== "toapis") throw Error(model);
+				const { body, row } = resolved;
+				expect(estimateDerivedPrice({}, row, body, Date.now())).toMatchObject({
+					status: "unknown",
+					reason: "unsupported-model",
+				});
+				for (const mutation of [
+					{ metadata: {} },
+					{ metadata: { task: "reference_to_video" } },
+					{ metadata: { task: "image_to_video", top_p: 0 } },
+					{ resolution: "4K" },
+					{ image_urls: ["http://first.example.org/a"] },
+				]) {
+					const changed = { ...body, ...mutation };
+					expect(geminiFrameBodyProblem(row, changed, live.draft)).toBeTrue();
+				}
+			});
+		if (operation === text)
+			test(`${model} rejects a rehashed selector swap or changed interaction evidence`, () => {
+				const live = request({});
+				if (!live || !row?.recorded) throw Error(model);
+				const { contract, ...descriptor } = row;
+				const recorded = row.recorded;
+				for (const fields of [
+					recorded.filter((field) => field.wire !== "metadata.previous_interaction_id"),
+					[...recorded, ...recorded.filter((field) => field.wire === "metadata.task")],
+					recorded.map((field) =>
+						field.wire === "metadata.task"
+							? {
+									...field,
+									operationByValue: {
+										...field.operationByValue,
+										text_to_video: "first-frame-to-video",
+										image_to_video: "text-to-video",
+									},
+								}
+							: field,
+					),
+					recorded.map((field) =>
+						field.wire === "metadata.previous_interaction_id"
+							? { ...field, line: field.line + 1 }
+							: field,
+					),
+				]) {
+					const changed = { ...descriptor, recorded: fields };
+					for (const digest of [contract, contractDigest(changed)])
+						expect(
+							resolveQueueVideo(live, {
+								...derivedVideoRows,
+								row: () => ({ ...changed, contract: digest }),
+							}),
+						).toBeNull();
+				}
+			});
 	}
 	test(`${model} ${operation} rejects malformed, crossed and stale options`, () => {
 		const bad: Record<string, unknown>[] = [

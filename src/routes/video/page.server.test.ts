@@ -62,7 +62,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(187);
+	expect(rows).toHaveLength(189);
 	expect(data.frameHints).toMatchObject({
 		followingNote: "ToAPIs automatically follows the input shape.",
 	});
@@ -353,7 +353,15 @@ for (const stale of [...omniModels, "catalog"])
 					{ v: 1, ...choice, operation: key.operation, options, text: {} },
 					"Clouds",
 				);
+				const frame = { ...key, operation: "first-frame-to-video" } as const;
+				const restoredFrame = videoPrefill(
+					{ v: 1, ...choice, operation: frame.operation, options, text: {} },
+					"Clouds",
+				);
 				if (stale === "catalog" || stale === model) {
+					expect(toapisVideoQueueRowFor(frame)).toBeUndefined();
+					expect(restoredFrame).not.toHaveProperty("derived");
+					expect(restoredFrame.message).toMatch(/Gemini Omni image requests are on hold/);
 					expect(toapisVideoQueueRowFor(key)).toBeUndefined();
 					expect(restored).not.toHaveProperty("derived");
 					expect(restored).not.toHaveProperty("model");
@@ -364,7 +372,7 @@ for (const stale of [...omniModels, "catalog"])
 					expect(data.queueVideoModels).not.toContainEqual(choice);
 					expect(data.initialReviewOnly).toMatchObject({
 						...choice,
-						operations: [key.operation],
+						operations: [key.operation, "first-frame-to-video"],
 						reason: expect.stringMatching(/Gemini Omni.*current evidence/),
 					});
 					expect(data.reviewOnlyVideoRows).toContainEqual(data.initialReviewOnly);
@@ -372,6 +380,7 @@ for (const stale of [...omniModels, "catalog"])
 					expect(toapisVideoQueueRowFor(key)).toBeDefined();
 					expect(data.queueVideoModels).toContainEqual(choice);
 					expect(data.initialDerived).toEqual(key);
+					expect(restoredFrame).toMatchObject({ derived: frame, options });
 					expect(data.initialReviewOnly).toBeUndefined();
 					expect(restored).toMatchObject({ derived: key, options });
 				}
