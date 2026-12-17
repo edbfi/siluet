@@ -27,7 +27,7 @@ import {
 import * as style from "#lib/components/studio/review-styles.ts";
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
-import { seedanceMediaWires } from "#lib/shared/media-catalog/toapis-mini.ts";
+import { miniImageAudioMax, seedanceMediaWires } from "#lib/shared/media-catalog/toapis-mini.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
 import { klingLink, viewLabel } from "#lib/shared/video-studio/kling-references.ts";
 import {
@@ -232,7 +232,8 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		{localVideo
 			? mp4Hint
 			: mixed
-				? hints.pairCount + (references.max === 10 ? " Use up to ten links in total." : "")
+				? hints.pairCount +
+					(references.max < miniImageAudioMax ? ` Use up to ${references.max} links in total.` : "")
 				: copies
 					? `Add ${references.min} to ${references.max} public image links or local files, in the order to send them. ${hints.h3ReferenceFileLimits}`
 					: references.min === references.max

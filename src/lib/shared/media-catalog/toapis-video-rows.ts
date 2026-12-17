@@ -11,10 +11,10 @@ import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
 import { toapisImageLinks } from "./toapis-image-links";
 import {
+	miniImageAudioMax,
 	miniSeedLimits,
 	miniTextKey,
 	miniVideoReferenceLimits,
-	seedanceMediaWires,
 } from "./toapis-mini";
 import { viduAudioTypes, viduModels, viduMovement } from "./vidu-frames";
 
@@ -68,7 +68,7 @@ const miniReferences = [
 		// Public links have independent image and audio limits. W1 retains one local WAV.
 		references: {
 			min: 2,
-			max: seedanceMediaWires.image.documentedMax + seedanceMediaWires.audio.documentedMax,
+			max: miniImageAudioMax,
 			media: ["image", "audio"],
 		},
 	},

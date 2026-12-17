@@ -14,3 +14,6 @@ export const seedanceMediaWires = {
 	video: { wire: "video_with_roles", role: "reference_video", documentedMax: 3 },
 	audio: { wire: "audio_with_roles", role: "reference_audio", documentedMax: 3 },
 } as const;
+
+export const miniImageAudioMax =
+	seedanceMediaWires.image.documentedMax + seedanceMediaWires.audio.documentedMax;
