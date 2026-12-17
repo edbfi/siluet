@@ -20,6 +20,7 @@ import {
 	verifiedCell,
 	verifiedRatio,
 } from "../media-catalog/largest-output";
+import { isKlingNegativePrompt } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
 import { isHappyWanReference } from "../media-catalog/poyo-happywan";
@@ -291,7 +292,12 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			if (!field.optional) errors[field.wire] = fieldError(field, undefined) as string;
 			continue;
 		}
-		if (wan && field.kind === "free-text" && typeof given === "string" && !given.isWellFormed()) {
+		if (
+			field.kind === "free-text" &&
+			typeof given === "string" &&
+			!given.isWellFormed() &&
+			(wan || isKlingNegativePrompt(row.key))
+		) {
 			errors[field.wire] = "Enter valid Unicode text.";
 			continue;
 		}

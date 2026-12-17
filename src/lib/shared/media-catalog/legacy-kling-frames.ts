@@ -25,3 +25,16 @@ export function isLegacyKlingFrame(
 ) {
 	return key?.route === klingFrameRoute && isLegacyKlingFrameJob(key);
 }
+
+// Omni frames use a separate marker contract. Only its text row shares this amendment.
+export function isKlingNegativePrompt(key: {
+	provider: string;
+	model: string;
+	route?: string;
+	operation?: string;
+}) {
+	if (key.provider !== "toapis" || key.route !== klingFrameRoute) return false;
+	if (key.operation === "text-to-video")
+		return key.model === "kling-v2-6" || key.model === "kling-v3" || key.model === "kling-v3-omni";
+	return key.model !== "kling-3.0-turbo" && isLegacyKlingFrameJob(key);
+}

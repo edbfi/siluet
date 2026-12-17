@@ -26,11 +26,12 @@ const last = "https://last.example.org/file";
 const start = "first-frame-to-video";
 const pair = "first-and-last-frame-to-video";
 const route = "POST /v1/videos/generations";
+const turboModel = "kling-3.0-turbo";
 const operations = [
 	["kling-v2-6", start],
 	["kling-v3", start],
 	["kling-v3", pair],
-	["kling-3.0-turbo", start],
+	[turboModel, start],
 ] as const;
 for (const [model, operation] of operations) {
 	test(`${model} ${operation} only offers documented 720p frame controls`, () => {
@@ -38,7 +39,7 @@ for (const [model, operation] of operations) {
 		const row = toapisVideoQueueRowFor(key);
 		expect(row).toBeDefined();
 		if (!row) throw Error(model);
-		const turbo = model === "kling-3.0-turbo";
+		const turbo = model === turboModel;
 		const v3 = model === "kling-v3";
 		const v26 = model === "kling-v2-6";
 		const roles = operationRoles[operation];
@@ -63,6 +64,30 @@ for (const [model, operation] of operations) {
 		expect(draft.options).toEqual(options);
 		const accepted = (edit: Record<string, unknown>) =>
 			validateDerivedVideoDraft(row, { ...draft, ...edit });
+		const withNegative = (text: string) => ({
+			...draft,
+			options: { ...draft.options, "metadata.negative_prompt": text },
+		});
+		const input = withNegative("fog");
+		if (turbo) expect(validateDerivedVideoDraft(row, input).ok).toBeFalse();
+		const plain = buildToapisDerivedVideoBody(row, draft);
+		const wire = { ...plain, metadata: { negative_prompt: "fog" } };
+		expect(klingFrameBodyProblem(row, wire, input)).toBe(turbo);
+		const combined = { ...wire, metadata: { ...wire.metadata, cfg_scale: 0 } };
+		const both = { ...input, options: { ...input.options, "metadata.cfg_scale": 0 } };
+		expect(klingFrameBodyProblem(row, combined, both)).toBe(turbo);
+		expect(klingFrameBodyProblem(row, wire, both)).toBeTrue();
+		if (turbo)
+			expect(estimateDerivedPrice({}, row, wire, 0)).toMatchObject({ reason: "unsupported-input" });
+		expect(klingFrameBodyProblem(row, plain, input)).toBeTrue();
+		expect(klingFrameBodyProblem(row, wire, withNegative("mist"))).toBeTrue();
+		for (const text of ["", " fog ", "\uD800", "x".repeat(2501)]) {
+			const invalid = { ...plain, metadata: { negative_prompt: text } };
+			expect(klingFrameBodyProblem(row, invalid, withNegative(text))).toBeTrue();
+			expect(estimateDerivedPrice({}, row, invalid, 0)).toMatchObject({
+				reason: "unsupported-input",
+			});
+		}
 		const maxUrl = first + "a".repeat(2048 - first.length);
 		expect(accepted({ frames: [` ${maxUrl} `, ...frames.slice(1)] }).ok).toBe(true);
 		expect(accepted({ frames: [`${maxUrl.slice(0, -1)}é`, ...frames.slice(1)] }).ok).toBeFalse();
@@ -86,7 +111,7 @@ for (const [model, operation] of operations) {
 				{},
 				{ cfg_scale: "0.5" },
 				{ cfg_scale: 1.1 },
-				{ cfg_scale: 0, negative_prompt: "x" },
+				{ cfg_scale: 0, negative_prompt: "x", camera_control: {} },
 				{ cfg_scale: 0.5 },
 			]) {
 				const validNumber = !turbo && metadata.cfg_scale === 0.5;
@@ -163,7 +188,7 @@ for (const [model, operation] of operations) {
 test("Kling automatic framing requires coverage of the entire input range", () => {
 	expect(statedShape("720p")?.ratio).toBeGreaterThanOrEqual(2.5);
 	for (const held of ["1080p", "4k"]) expect(statedShape(held)).toBeNull();
-	for (const model of ["kling-v2-6", "kling-3.0-turbo"])
+	for (const model of ["kling-v2-6", turboModel])
 		expect(
 			toapisVideoQueueRowFor({ provider: "toapis", route, model, operation: pair }),
 		).toBeUndefined();
@@ -209,6 +234,9 @@ test("Kling frames bind their own rule 6 criteria, count and input-following not
 		).toBe(row.criteria);
 		expect(criteria).toContain(row.criteria);
 		for (const edit of [
+			...(key.model === turboModel
+				? []
+				: [{ fields: row.fields.filter(({ wire }) => wire !== "metadata.negative_prompt") }]),
 			{ countNote: undefined },
 			{ countNote: null },
 			{ countNote: opposite.countNote },

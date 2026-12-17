@@ -1,5 +1,6 @@
 import type { EventEmitter } from "node:events";
 import type { InventoryScope } from "../../../shared/providers/inventory";
+import { retryTaskHolds } from "../../db/draft-send";
 import { fileAttemptStore } from "../../db/file-attempt";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { modelRefusals } from "../../db/model-refusal";
@@ -288,6 +289,35 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 		}
 		const ready = () => void announce().catch(unverified);
 		let closing: Promise<void> | undefined;
+		// During a dev reload the next runtime inherits the live holds. On a
+		// normal stop keep storage open while the launcher can still interrupt.
+		async function finishTaskHolds() {
+			let warned = false;
+			let deferred = false;
+			const deferRelease = () => {
+				deferred = true;
+			};
+			while (!(await retryTaskHolds(installation, Date.now(), deferRelease))) {
+				if (dev || !process.connected) throw new Error("Could not save submission privacy holds.");
+				if (!warned) {
+					console.error(
+						"Retrying a submission privacy hold before closing. Press Ctrl+C again to force shutdown.",
+					);
+					warned = true;
+				}
+				await new Promise<void>((resolve) => {
+					const timer = setTimeout(wake, 1000);
+					function wake() {
+						clearTimeout(timer);
+						process.off("disconnect", wake);
+						resolve();
+					}
+					process.once("disconnect", wake);
+				});
+			}
+			if (deferred) console.error("A held submission’s draft slot will be released on restart.");
+		}
+
 		// Stop admission, let the held preparation and its stage write settle, then
 		// remove staged copies before storage closes and the registry entry is released.
 		function close() {
@@ -298,20 +328,27 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 					// No seam admits a new claim, and each admitted one has queued its prompt or skipped it.
 					await claimAdmission.close();
 					// File Queue stops admitting at once; claimed file and job dispatches drain together.
-					await Promise.all([files.close(), jobs.close()]);
-					await Promise.all(runtimeEntry(installation).sourceReceives);
-					await runtimeEntry(installation).preparation?.settled;
-					await stages.close();
-					// Active saves give their claims back before storage closes.
-					await autoSave.close();
-					try {
-						// Save can report a redirect until its final transfer settles.
-						await resultExpiry.close();
-					} finally {
-						// Release both stores even if the last exclusion write failed.
-						await promptStore.close();
-						await installation.close();
-					}
+					// Drain in order even when a write fails. A failed cleanup must not
+					// abandon an observed task ID before its privacy hold commits.
+					let failure: { error: unknown } | undefined;
+					const drain = async (work: Promise<unknown> | undefined) => {
+						try {
+							await work;
+						} catch (error) {
+							failure ??= { error };
+						}
+					};
+					await Promise.all([drain(files.close()), drain(jobs.close())]);
+					await Promise.all(Array.from(runtimeEntry(installation).sourceReceives, drain));
+					await drain(runtimeEntry(installation).preparation?.settled);
+					await drain(stages.close());
+					await drain(autoSave.close());
+					// Save can report a redirect until its final transfer settles.
+					await drain(resultExpiry.close());
+					await drain(finishTaskHolds());
+					await drain(promptStore.close());
+					await drain(installation.close());
+					if (failure) throw failure.error;
 				} catch (e) {
 					// Each caller prints its own line; the event flushes as diagnostics close.
 					record({ type: "app.runtime.close-failed" });
@@ -335,10 +372,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			watchServer = closeRequestlessOnStop(lifecycle);
 			// The launcher emits siluet:stopping before the adapter drains requests.
 			lifecycle.once("siluet:stopping", () => shutdown.abort());
-			lifecycle.once("sveltekit:shutdown", () => {
-				void close().catch(() => console.error("Unable to close studio storage."));
-			});
-			lifecycle.emit("siluet:ready", ready);
+			lifecycle.emit("siluet:ready", ready, close);
 		}
 		const discloseResultLink = createResultLinkDisclosure(ownerInstallation, bearers);
 		const browserSessions = createBrowserSessions({

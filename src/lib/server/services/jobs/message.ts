@@ -125,6 +125,8 @@ const statusNotes: Record<StatusNote, string> = {
 		"The provider denied access to this task. Check the original API key and its permissions.",
 	"missing-task":
 		"The provider could not find this task. Check provider history before reviewing another request.",
+	"private-task-id":
+		"Siluet withheld the task ID to protect your privacy and cannot check this submission. You may still be charged. Check provider history before authorizing another request.",
 	"unknown-status": "The provider returned an unrecognized task status.",
 	"status-size": "The provider result details exceeded the supported size.",
 	"held-contract":
@@ -239,7 +241,7 @@ export function jobMessage(
 				? statusNotes["unsupported-video-result"]
 				: "No usable video result was available. Check provider history or Retry download.";
 	// Upload-only attempts have no model charge to check.
-	if (job.state === "unknown" && hasModelHandoff(job)) {
+	if (job.state === "unknown" && hasModelHandoff(job) && note !== "private-task-id") {
 		if (note === "missing-task") message = "The provider could not find this task.";
 		if (lookupPending && note === "unknown-status")
 			message = "Task identity or status could not be verified.";

@@ -1,5 +1,9 @@
 import { layerOperation } from "../../../../shared/gallery/positioned-layers";
 import { imageCountFor } from "../../../../shared/media-catalog/image-counts";
+import {
+	isKlingNegativePrompt,
+	klingFrameRoute,
+} from "../../../../shared/media-catalog/legacy-kling-frames";
 import { seedanceOperation } from "../../../../shared/media-catalog/registry";
 import { isVideoJob } from "../../../db/image-job-store";
 import type { Installation } from "../../../db/installation";
@@ -59,6 +63,12 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 			const profile = withholdOutput ? wanStatusProfile(job) : undefined;
 			return video.status(auth, business, task_id, model, {
 				container: recovery?.containerChecked ?? false,
+				requireUniqueLookup: isKlingNegativePrompt({
+					provider: job.provider,
+					model,
+					route: klingFrameRoute,
+					operation: job.operation ?? undefined,
+				}),
 				flashEdit: recovery?.flashEdit ?? false,
 				strictMp4:
 					profile === "media"

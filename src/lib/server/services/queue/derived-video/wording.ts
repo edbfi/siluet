@@ -1,6 +1,7 @@
 import { fieldLabel } from "../../../../shared/image-studio/derived";
 import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isHailuoFrame, isHailuoText } from "../../../../shared/media-catalog/hailuo";
+import { isKlingNegativePrompt } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import { frameValueLabel } from "../../../../shared/video-studio/derived-video";
@@ -104,10 +105,11 @@ export function reviewWording(
 	const hailuo = isHailuoFrame(row.key) || isHailuoText(row.key);
 	const wan26 = isWan26Generation(row.key);
 	const audio = wan26 && resolved.provider === "toapis" && resolved.body.metadata?.audio_url;
-	const prompt = wan26 && resolved.provider === "toapis" && resolved.body.prompt;
+	const kling = isKlingNegativePrompt(row.key);
+	const prompt = (wan26 || kling) && resolved.provider === "toapis" && resolved.body.prompt;
 	const template = wan26 && resolved.options["metadata.template"];
 	const negative =
-		(wan26 || isKlingOmniFrame(row.key)) && resolved.options["metadata.negative_prompt"];
+		(wan26 || kling || isKlingOmniFrame(row.key)) && resolved.options["metadata.negative_prompt"];
 	const settings = row.fields.filter(
 		(field) =>
 			field.kind === "number" ||

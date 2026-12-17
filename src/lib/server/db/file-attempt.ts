@@ -4,9 +4,11 @@ import { localReferenceCap } from "../../shared/image-studio/references";
 import type { CopyAssignment } from "../../shared/jobs/history";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { Rejection } from "../providers/image-job";
+import { pendingTaskChecks } from "../services/jobs/live-submissions";
 import { permitsFileHandoff, uncertainSpanMs } from "./draft-copy";
 import { assignedFiles } from "./draft-history";
 import { type DraftCancellation, recoverDraftDispatches } from "./draft-recovery";
+import { retryTaskHolds } from "./draft-send";
 import { type FileOperation, validFilePositions } from "./file-positions";
 import { markUncertainOverlap } from "./image-batch-store";
 import type { ImageJob } from "./image-job-store";
@@ -334,7 +336,8 @@ async function restoreHold(tx: Tx, id: string, owner: string, now: number) {
 	await tx.run(sql`UPDATE image_job SET retry_at=NULL,file_dispatch_place=0 WHERE id=${id}`);
 }
 
-export function fileAttemptStore({ use }: Installation, owner: string) {
+export function fileAttemptStore(installation: Installation, owner: string) {
+	const { use } = installation;
 	// Retry a previous runtime's holds and any pending draft holds independently. A failed gate write must
 	// keep only that provider fenced, including after a second restart.
 	async function restoreHolds(now: number) {
@@ -507,10 +510,16 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 		 */
 		async recover(now: number, onCancelled?: (copy: DraftCancellation) => void) {
 			await restoreHolds(now);
+			await retryTaskHolds(installation, now);
 			const { stopped, cancelled } = await use((db) =>
 				db.transaction(
 					async (tx) => {
-						const cancelled = await recoverDraftDispatches(tx, owner, now);
+						const cancelled = await recoverDraftDispatches(
+							tx,
+							owner,
+							now,
+							pendingTaskChecks(installation.id),
+						);
 						const pending = await tx.all<
 							| DispatchInProgress
 							| (Omit<DispatchInProgress, "file_phase"> & { file_phase: "waiting" })

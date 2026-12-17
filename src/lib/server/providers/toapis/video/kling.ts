@@ -39,36 +39,19 @@ const klingBusiness = (
 	line,
 	quote,
 });
-// Only cfg_scale is offered on v2.6 and v3. Omni keeps its whole-object hold.
-const heldKlingFields = (line: number): RecordedVideoField[] => [
-	{
-		wire: "metadata.negative_prompt",
-		type: "string",
-		reason: "held",
-		line,
-		quote: "negative_prompt (string)",
-	},
-	{
-		wire: "metadata.camera_control",
-		type: "object",
-		reason: "held",
-		line: line + 10,
-		quote: "camera_control (object)",
-	},
-];
+const cameraControl = (line: number): RecordedVideoField => ({
+	wire: "metadata.camera_control",
+	type: "object",
+	reason: "held",
+	line,
+	quote: "camera_control (object)",
+});
 const watermarkAlias = (line: number): RecordedVideoField => ({
 	wire: "metadata.watermark",
 	type: "boolean",
 	reason: "alias",
 	line,
 	quote: "Whether to add watermark (also accepted in `metadata.watermark`).",
-});
-const klingMetadata = (line: number): RecordedVideoField => ({
-	wire: "metadata",
-	type: "object",
-	reason: "held",
-	line,
-	quote: "Extended parameters.",
 });
 // Multi-shot generation is its own operation (`multi-shot-video-generation`).
 const klingMultiShot = (shot: number, type: number, prompts: number): RecordedVideoField[] => [
@@ -149,7 +132,7 @@ export const klingContracts = {
 			media("video_list", "object[]", 111, "Motion control reference video list"),
 			...klingMultiShot(129, 133, 140),
 			watermarkAlias(158),
-			...heldKlingFields(166),
+			cameraControl(176),
 			{
 				wire: "metadata.character_orientation",
 				type: "string",
@@ -174,7 +157,7 @@ export const klingContracts = {
 			media("reference_images", "string[]", 79, "Input image URL array"),
 			media("image_with_roles", "object[]", 87, "Explicit image-role array"),
 			watermarkAlias(120),
-			...heldKlingFields(128),
+			cameraControl(138),
 		],
 	),
 	// https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation
@@ -197,7 +180,6 @@ export const klingContracts = {
 			media("image_with_roles", "object[]", 98, "Optional role-tagged images."),
 			media("video_list", "object[]", 102, "Official Omni reference video list, max 1 video", 1),
 			...klingMultiShot(126, 130, 134),
-			klingMetadata(142),
 		],
 	),
 	// https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation

@@ -1,12 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import { isFresh } from "../../../shared/providers/inventory";
 import { claimDraftMember, DraftContractChanged, DraftDispatchFull } from "../../db/draft-batch";
-import { finishDraftSend } from "../../db/draft-send";
+import { finishDraftSend, persistTaskHold } from "../../db/draft-send";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { readCleaningIn } from "../../db/media-cleaning";
 import type { createDraftBatches } from "../file-edit/draft-batches";
 import type { ResolvedDraft } from "../file-edit/draft-identity";
 import { type AcceptedComposer, type Composer, draftReview } from "../file-edit/draft-review";
+import { awaitingPrivacyHold } from "../jobs/live-submissions";
 import type { reviewSigner } from "./review-signature";
 
 export type QueueDrafts = { batches: ReturnType<typeof createDraftBatches>; runtime: string };
@@ -174,13 +175,18 @@ export function createQueueDrafts(
 			try {
 				await send();
 			} finally {
-				if (drafts)
+				if (awaitingPrivacyHold(db.id, id)) {
+					// These jobs have no file slots. The runner is done even if the local
+					// write needs a retry. SQL still counts its place until that commit.
+					drafts?.batches.release(id);
+					await persistTaskHold(db, now(), id);
+				} else if (drafts)
 					await db.use(async (connection) => {
-						const released = await connection.transaction(
-							(tx) => finishDraftSend(tx, drafts.runtime, id, now()),
-							{ behavior: "immediate" },
-						);
-						if (released) drafts.batches.release(id);
+						await connection.transaction((tx) => finishDraftSend(tx, drafts.runtime, id, now()), {
+							behavior: "immediate",
+						});
+						// Another handle may already have finalized the durable member.
+						drafts.batches.release(id);
 					});
 			}
 		},

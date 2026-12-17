@@ -2,6 +2,15 @@ import { operationRoles } from "../../frame-roles";
 import { klingFrameKeys, klingFrameRoute } from "../../legacy-kling-frames";
 import type { VideoComposerRow } from "../../queue-row";
 
+export const klingNegative = {
+	wire: "metadata.negative_prompt",
+	kind: "free-text",
+	optional: true,
+	maxLength: 2500,
+	maxBytes: 10000,
+	omitted: "Up to 2,500 characters. Leave empty to omit. ToAPIs does not state a default.",
+} as const;
+
 export const adherence = {
 	wire: "metadata.cfg_scale",
 	kind: "number",
@@ -29,7 +38,7 @@ export const klingFrameComposers = klingFrameKeys.map(([model, operation]) => {
 				? [{ wire: "audio", kind: "boolean", preselect: false } as const]
 				: []),
 			{ wire: "watermark", kind: "boolean", preselect: false },
-			...(turbo ? [] : [adherence]),
+			...(turbo ? [] : [adherence, klingNegative]),
 		],
 		frames: operationRoles[operation].map((role) => ({ role })),
 		following: true,

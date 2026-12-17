@@ -13,9 +13,8 @@ import { flashEditOperation } from "../../../shared/media-catalog/registry";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { ProviderId } from "../../../shared/providers/connections";
 import {
+	canLookupSubmission,
 	cycleSpan,
-	hasCorrelation,
-	hasModelHandoff,
 	type ImageJob,
 	isReadPaused,
 	type JobState,
@@ -280,7 +279,7 @@ export function summarizeJob(
 		library === "saved" && !!set?.members.some((member) => member.state === "unavailable");
 	const linkEnd = set ? linksExpireAt(job) : null;
 	const linksExpired = linkEnd !== null && linkEnd <= now;
-	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
+	const lookupPending = canLookupSubmission(job);
 	// The reason for a Save hold survives later status reads and key changes.
 	const unsupportedSet =
 		library === "unsupported" && (isKlingSet(job) || contractSetSave(job.contract) !== null);

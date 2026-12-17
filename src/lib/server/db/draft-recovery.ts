@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { notInArray, sql } from "drizzle-orm";
 import { type CopyKey, type DraftCopy, draftAssignments } from "./draft-batch";
 import { endDraftUpload, stopDraftUpload } from "./draft-copy";
 import { draftReserver } from "./draft-dispatch";
@@ -15,9 +15,11 @@ export async function recoverDraftDispatches(
 	tx: InstallationTransaction,
 	owner: string,
 	now: number,
+	pendingChecks: string[] = [],
 ) {
+	// Another handle may still be checking a live acknowledgement before saving its task ID.
 	const pending = await tx.all<Abandoned>(sql`SELECT job_id,owner,handoff_at FROM draft_member
-		INDEXED BY draft_live WHERE live=1 AND owner<>${owner}`);
+		INDEXED BY draft_live WHERE live=1 AND owner<>${owner} AND ${notInArray(sql`job_id`, pendingChecks)}`);
 	const copies =
 		await tx.all<CopyKey>(sql`UPDATE draft_copy SET outcome='cancelled',settled_at=${now}
 		WHERE outcome='reserved'

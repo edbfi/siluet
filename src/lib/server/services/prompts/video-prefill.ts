@@ -3,7 +3,10 @@ import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywan-reference";
-import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
+import {
+	isKlingNegativePrompt,
+	isLegacyKlingFrame,
+} from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { type QueueKey, sameQueueKey } from "../../../shared/media-catalog/queue-row";
@@ -68,6 +71,8 @@ function videoHoldMessage(key: QueueKey) {
 		return "HappyHorse 1.1 image references are on hold. Your prompt is filled in.";
 	if (usesH3Evidence(key))
 		return "MiniMax H3 requests for this mode are on hold. Your prompt is filled in.";
+	if (key.operation === "text-to-video" && isKlingNegativePrompt(key))
+		return "Kling text requests are on hold. Your prompt is filled in.";
 	if (isKlingOmniFrame(key) || isKlingFlashFrame(key) || isLegacyKlingFrame(key))
 		return "Kling frame requests are on hold. Your prompt is filled in.";
 	if (key.provider === "toapis" && isViduModel(key.model))

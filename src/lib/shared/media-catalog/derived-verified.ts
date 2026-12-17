@@ -360,7 +360,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		(operation) =>
 			({
 				key: { ...klingV3TextKey, operation },
-				classes: ["frames", "enum", "integer", "boolean", "number"],
+				classes: ["frames", "enum", "integer", "boolean", "number", "free text"],
 				profile: "toapis-kling-frames",
 				evidence: { d4: "open-absent" },
 			}) as const,
@@ -386,7 +386,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		// Kling's `mode` on the `aspect_ratio` wire with business-ID recovery and the legacy Kling
 		// acknowledgement its paid check settled (rule 6): `video` with an empty status, open-absent D4.
 		key: klingV3TextKey,
-		classes: ["enum", "integer", "boolean", "number"],
+		classes: ["enum", "integer", "boolean", "number", "free text"],
 		profile: "toapis-kling-text",
 		evidence: { d4: "open-absent" },
 	},

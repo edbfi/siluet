@@ -71,6 +71,7 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 	const fixtureTime = nearExpiry.toapisExpiry - 120_000;
 	const bytes = h264Aac();
 	const prompt = "A paper boat drifts across a still pond at dawn.";
+	const negative = "Avoid wakes https://notes.example.org/pond?sig=private-negative";
 	const bodies: unknown[] = [];
 	// The recorded completion, expiring a day after the journey's clock.
 	const expiresAt = Math.floor(fixtureTime / 1000) + 86_400;
@@ -129,6 +130,18 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 		const cfg = page.getByLabel("Prompt adherence (optional)");
 		await expect(cfg).toHaveValue("");
 		await cfg.fill("0.6789");
+		const negativeField = page.getByRole("textbox", { name: "Negative prompt" });
+		await expect(negativeField).toHaveValue("");
+		const panel = page.getByRole("region", { name: "Review", exact: true });
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		const consent = panel.getByRole("checkbox", { name: priceAcceptance, exact: true });
+		const reviewButton = page.getByRole("button", { name: "Review request" });
+		await reviewButton.click();
+		await expect(panel).toContainText(/Negative prompt omitted.*default/, { useInnerText: true });
+		await consent.check();
+		await expect(queue).toBeEnabled();
+		await negativeField.fill(` ${negative} `);
+		await expect(queue).toHaveCount(0);
 
 		// Intercept so Chromium exposes the composer identity for the signed Queue request.
 		await page.route("**/video/review", (route) => route.continue(), { times: 1 });
@@ -137,7 +150,7 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 				new URL(response.url()).pathname === "/video/review" &&
 				response.request().method() === "POST",
 		);
-		await page.getByRole("button", { name: "Review request" }).click();
+		await reviewButton.click();
 		const review = await reviewing;
 		expect(review.ok()).toBe(true);
 		const reply = await review.json();
@@ -153,15 +166,20 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 			disable_nsfw: false,
 			model,
 			prompt,
-			metadata: { cfg_scale: 0.6789 },
+			metadata: { cfg_scale: 0.6789, negative_prompt: negative },
 		};
 		// The page documents business-ID lookup, so Queue assigns Siluet's ID.
 		expect(reply.preview).toEqual({
 			...body,
+			prompt: "[Prompt hidden]",
+			metadata: { cfg_scale: 0.6789, negative_prompt: "[Negative prompt hidden]" },
 			client_business_id: "[Siluet assigns a correlation ID at Queue]",
 		});
-		const panel = page.getByRole("region", { name: "Review", exact: true });
 		await expect(panel.locator("pre")).not.toBeVisible();
+		await expect(panel).toContainText("Negative prompt: Avoid wakes [URL hidden]", {
+			useInnerText: true,
+		});
+		expect(JSON.stringify(reply)).not.toMatch(/notes\.example|private-negative/);
 		await expect(panel).toContainText("Prompt adherence 0.6789.");
 		await expectVideoOutput(panel, `Mode ${body.mode} · ${body.aspect_ratio}`);
 		for (const sentence of [openAbsent, count, container, modes])
@@ -195,6 +213,7 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 					audio: true,
 					watermark: false,
 					"metadata.cfg_scale": 0.6789,
+					"metadata.negative_prompt": ` ${negative} `,
 				},
 			},
 			operationKey: {
@@ -224,8 +243,6 @@ test("ToAPIs kling-v3 queues one text-to-video task on its legacy reply and reop
 		}
 		expect(submissions()).toHaveLength(0);
 
-		const queue = page.getByRole("button", { name: "Queue 1 request" });
-		const consent = panel.getByRole("checkbox", { name: priceAcceptance, exact: true });
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
 

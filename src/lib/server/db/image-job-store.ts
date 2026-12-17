@@ -1,4 +1,4 @@
-import { type SQL, sql } from "drizzle-orm";
+import { notInArray, type SQL, sql } from "drizzle-orm";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import type { ProviderId } from "../../shared/providers/connections";
 import {
@@ -11,12 +11,14 @@ import {
 	type TaskFailureReason,
 	type TaskState,
 } from "../providers/image-job";
+import { awaitingPrivacyHold, pendingTaskChecks } from "../services/jobs/live-submissions";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { recoverableSavePause } from "../services/jobs/state";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { wanStatusProfile } from "../services/queue/contracts/wan-input";
 import { isProductionH3, isProductionOriginal } from "../services/queue/review-signature";
+import { retryTaskHolds } from "./draft-send";
 import { permitsExtension } from "./extension-read";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
 import { enqueueImageSave } from "./gallery-staging";
@@ -40,6 +42,7 @@ import { legacyToapisSlot } from "./toapis-credential";
 export type JobState = "submitting" | "unknown" | "rejected" | TaskState;
 export type StatusNote =
 	| StatusPause
+	| "private-task-id"
 	| "credential-changed"
 	| "temporary"
 	| "result-unavailable"
@@ -162,6 +165,24 @@ const modelHandoffPhases: readonly FilePhase[] = ["edit-unknown", "edit-recorded
 /** A file job can read model status only after its generation reached the send boundary. */
 export function hasModelHandoff(job: Partial<Pick<ImageJob, "file_phase">>) {
 	return job.file_phase == null || modelHandoffPhases.includes(job.file_phase);
+}
+
+/** A withheld ID could come back on lookup, long after the submitted text left memory. */
+export function canLookupSubmission(job: ImageJob) {
+	return (
+		job.state === "unknown" &&
+		job.task_id === null &&
+		job.pause_reason !== "private-task-id" &&
+		hasCorrelation(job) &&
+		hasModelHandoff(job)
+	);
+}
+
+const noPrivacyHold = sql`image_job.pause_reason IS NOT 'private-task-id'`;
+
+function sameLookup(job: ImageJob) {
+	return sql`business_id=${job.business_id} AND revision=${job.revision}
+		AND provider=${job.provider} AND model=${job.model}`;
 }
 
 const modelHandoffSql = sql`(image_job.file_phase IS NULL OR image_job.file_phase IN (${sql.join(
@@ -357,7 +378,7 @@ const jobsUsingCredential = (
 	provider: ProviderId,
 	now: number,
 ) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential}
-	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql}) OR (
+	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql} AND ${noPrivacyHold}) OR (
 		state='completed' AND NOT ${expiredSave(now)} AND ${noGalleryItemSql}
 		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}
 			AND json_type(save_outcome,'$.preview') IS NULL))
@@ -413,7 +434,8 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				}),
 			),
 
-		recover(now: number) {
+		async recover(now: number) {
+			await retryTaskHolds(installation, now);
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
@@ -423,8 +445,12 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						await tx.run(sql`UPDATE image_job SET retry_state=NULL WHERE batch_id IS NOT NULL`);
 						// An interrupted attempt may have been accepted without a durable task ID.
 						// File attempts recover through their own phases first.
+						// Keep live sends submitting until the privacy decision commits. The same
+						// immediate transaction excludes a competing send reservation.
+						const pending = pendingTaskChecks(installation.id);
 						await tx.run(sql`UPDATE image_job SET state='unknown', updated_at=${now}, phase_changed_at=${now}
-						WHERE state='submitting' AND file_phase IS NULL AND task_id IS NULL`);
+						WHERE state='submitting' AND file_phase IS NULL AND task_id IS NULL
+						AND ${notInArray(sql`id`, pending)}`);
 						// A second server can start while a live server finishes its after-balance.
 						await tx.run(sql`UPDATE image_job SET wallet_open=0
 						WHERE wallet_open=1 AND wallet_finish_by<=${now}`);
@@ -533,6 +559,12 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 										: "unknown"
 									: result.kind;
 						const taskId = result.kind === "accepted" ? result.taskId : null;
+						// Another handle may already have reserved a lookup during recovery.
+						// Revoke that reader in the same write that withholds the identifier.
+						const read =
+							result.kind === "unknown" && result.reason === "private-task-id"
+								? sql`pause_reason='private-task-id', read_token=NULL, next_read_at=NULL`
+								: sql`next_read_at=CASE WHEN business_id IS NOT NULL THEN MAX(COALESCE(next_read_at,0),${now + initialWait}) ELSE ${taskId ? now + initialWait : null} END`;
 						const contract =
 							taskId &&
 							(job.binding.startsWith("original-") || isExtensionClaim(job)) &&
@@ -546,7 +578,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const recorded =
 							await tx.get<ImageJob>(sql`UPDATE image_job SET state=${state}, task_id=${taskId}, ${contract}
 					file_phase=${fileOwner ? (state === "unknown" ? "edit-unknown" : "edit-recorded") : null},
-					rejection=${rejection}, next_read_at=CASE WHEN business_id IS NOT NULL THEN MAX(COALESCE(next_read_at,0),${now + initialWait}) ELSE ${taskId ? now + initialWait : null} END,
+					rejection=${rejection}, ${read},
 				video_poll_deadline=CASE WHEN business_id IS NOT NULL AND ${taskId} IS NOT NULL THEN ${now + videoJobPollingWindowMs} END,
 					updated_at=${now}, phase_changed_at=${now}, submission_recorded_at=${now}, throttle=${Number(result.kind === "throttled")},
 					retry_state=CASE WHEN ${taskId} IS NOT NULL THEN retry_state WHEN batch_id IS NOT NULL AND ${result.kind}='throttled' THEN 'ready' END,
@@ -626,7 +658,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 		recordMissingCredential(id: string) {
 			return use((db) =>
 				db.run(sql`UPDATE image_job SET pause_reason='credential-changed',${revokeExtensionSave}
-				WHERE id=${id} AND (task_id IS NOT NULL OR business_id IS NOT NULL)`),
+				WHERE id=${id} AND ${noPrivacyHold} AND (task_id IS NOT NULL OR business_id IS NOT NULL)`),
 			);
 		},
 
@@ -650,7 +682,8 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					AND pause_reason IS NOT 'credential-changed'`
 							: sql``;
 						const job = await tx.get<ImageJob>(byId(id));
-						if (!job || !hasModelHandoff(job)) return;
+						if (lookup && awaitingPrivacyHold(installation.id, id)) return;
+						if (!job || (lookup ? !canLookupSubmission(job) : !hasModelHandoff(job))) return;
 						if (saveAttempt !== undefined && job.save_attempt !== saveAttempt) return;
 						const until = await nextProviderStart(tx, job.provider, "query", now);
 						if (until > now) {
@@ -660,7 +693,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							return;
 						}
 						const identity = lookup
-							? sql`business_id=${lookup.business_id} AND revision=${lookup.revision} AND state='unknown' AND task_id IS NULL`
+							? sql`${sameLookup(lookup)} AND state='unknown' AND task_id IS NULL AND ${noPrivacyHold}`
 							: sql`task_id IS NOT NULL`;
 						const reserved =
 							await tx.get<ImageJob>(sql`UPDATE image_job SET read_token=${token}, next_read_at=${holdUntil}
@@ -683,7 +716,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 		},
 		currentRead(job: ImageJob, token: string) {
 			const select = sql`SELECT * FROM image_job WHERE ${sameStatusRead(job)}
-				AND read_token=${token} AND ${currentCredential}`;
+				AND read_token=${token} AND ${currentCredential} AND ${noPrivacyHold}`;
 			return use((db) =>
 				db.transaction(async (tx) => {
 					const row = await tx.get<ImageJob>(select);
@@ -721,7 +754,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			const identity = extension
 				? sameStatusJob(job)
 				: update.lookup && !production
-					? sql`((state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null})`
+					? sql`${sameLookup(job)} AND ((state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null})`
 					: fenced
 						? sameStatusRead(job)
 						: sql`task_id IS ${task_id} AND operation IS NOT ${layerOperation}`;
@@ -889,7 +922,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND state IN ('waiting','running')
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
 				wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
-				WHERE id=${id} AND read_token=${token} AND ${authority} AND ${identity} RETURNING *`);
+				WHERE id=${id} AND read_token=${token} AND ${noPrivacyHold} AND ${authority} AND ${identity} RETURNING *`);
 				if (!saved && (production || extension || job.operation === layerOperation)) {
 					// Discard this observation without clearing any newer reservation.
 					await tx.run(

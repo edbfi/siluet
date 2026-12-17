@@ -92,13 +92,17 @@ if (import.meta.main) {
 			process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 			const lifecycle: EventEmitter = process;
 			let announce: (() => void) | undefined;
-			lifecycle.once("siluet:ready", (callback: () => void) => {
+			let close: (() => Promise<void>) | undefined;
+			lifecycle.once("siluet:ready", (callback: () => void, drain: () => Promise<void>) => {
 				announce = callback;
+				close = drain;
 			});
 			// The adapter emits sveltekit:shutdown only after awaiting active requests.
 			// Register first so a pending preparation is cancelled before that drain.
 			let serving = false;
 			const stopping = () => {
+				// Only an explicit second stop may interrupt request or storage cleanup.
+				process.off("disconnect", stop);
 				lifecycle.emit("siluet:stopping");
 				if (!serving) process.exit(0);
 			};
@@ -111,9 +115,14 @@ if (import.meta.main) {
 				if (message === "stop") stop();
 			});
 			process.once("disconnect", stop);
-			lifecycle.once("sveltekit:shutdown", () => {
-				process.off("disconnect", stop);
-				if (process.connected) process.disconnect?.();
+			lifecycle.once("sveltekit:shutdown", async () => {
+				try {
+					await close?.();
+				} catch {
+					console.error("Unable to close studio storage.");
+				} finally {
+					if (process.connected) process.disconnect?.();
+				}
 			});
 			await import(new URL("../build/index.js", import.meta.url).href);
 			serving = true;

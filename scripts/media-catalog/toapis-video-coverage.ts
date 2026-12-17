@@ -966,7 +966,6 @@ function klingOptions(
 						kind: "free-text",
 						domain: { maxLength: 2500 },
 						default: unresolved("optional negative prompt may be omitted"),
-						gap: { state: "unknown", reason: "free text: question 6", question: 6 },
 					} satisfies DerivedOption,
 				]
 			: []),
@@ -1222,14 +1221,8 @@ function documentedMediaOptions(key: VideoQueueRow["key"]) {
 	// Kling 4.0 Flash generation line 55 says the ratio has no effect with a starting frame.
 	if (isKlingFlashFrame(key))
 		return admittedOptions[key.model].filter(({ field }) => field !== "aspect_ratio");
-	// Omni generation lines 170–172. Only the frame operations offer the negative prompt.
-	if (isKlingOmniFrame(key))
-		return admittedOptions[key.model].map((option) => {
-			if (option.field !== "metadata.negative_prompt") return option;
-			const { gap: _, ...negativePrompt } = option;
-			return negativePrompt;
-		});
-	if (isGeminiOmniFrame(key) || isGrokFrame(key)) return [...admittedOptions[key.model]];
+	if (isKlingOmniFrame(key) || isGeminiOmniFrame(key) || isGrokFrame(key))
+		return [...admittedOptions[key.model]];
 	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
 	// HappyHorse generation lines 53 and 111 allow a blank prompt and ignore the ratio.
 	if (isHappyHorseFrame(key))

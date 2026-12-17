@@ -75,6 +75,8 @@ function clipProvider(model: string, bytes: Buffer) {
 	};
 }
 
+const klingNegative =
+	"Avoid flares <<<image_2>>> https://notes.example.org/reeds?sig=private-glare";
 const omniPrompt = "<<<image_1>>> to <<<image_2>>> over moonlit reeds.";
 const omniNegative =
 	"No silver sparks in <<<image_2>>> https://avoid.example.com/glare?sig=private-negative";
@@ -243,6 +245,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	const usesRoles = (automatic && !hailuo) || flash || seedance2;
 	const kling = model === "kling-v3";
 	const omni = model === "kling-v3-omni";
+	const hasNegativePrompt = kling || omni;
 	const klingFlash = model === "kling-4.0-flash";
 	const max = model === "MiniMax-H3-Max";
 	const expansion = frames.length === 0 ? "balanced" : frames.length === 1 ? "disabled" : "quality";
@@ -508,23 +511,26 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				else await amplitude.selectOption(movement);
 				await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
 			}
-			if (kling) await page.getByLabel("Prompt adherence (optional)").fill("0.6789");
 			const panel = page.getByRole("region", { name: "Review", exact: true });
 			const queue = page.getByRole("button", { name: "Queue 1 request" });
 			const consent = panel.getByRole("checkbox", {
 				name: "I accept the unknown price and Gallery Save limitations.",
 			});
-			if (flash || seedance2 || hailuo || grok || klingFlash || omni) {
-				// Only the signature changes. The same hostname and role still need fresh consent.
-				const frame =
-					frames.length === 2 ? page.getByRole("textbox", { name: "Ending frame" }) : starting;
-				const link = await frame.inputValue();
-				await frame.fill(link.replace("?sig=", "?sig=previous-"));
+			if (kling) await page.getByLabel("Prompt adherence (optional)").fill("0.6789");
+			if (flash || seedance2 || hailuo || grok || klingFlash || hasNegativePrompt) {
+				// Changing only a link signature still needs fresh consent, even inside a negative prompt.
+				const field = kling
+					? page.getByRole("textbox", { name: "Negative prompt" })
+					: frames.length === 2
+						? page.getByRole("textbox", { name: "Ending frame" })
+						: starting;
+				const value = kling ? ` ${klingNegative} ` : await field.inputValue();
+				await field.fill(value.replace("?sig=", "?sig=previous-"));
 				await reviewButton.click();
 				await expect(consent).not.toBeChecked();
 				await consent.check();
 				await expect(queue).toBeEnabled();
-				await frame.fill(link);
+				await field.fill(value);
 				await expect(panel.getByRole("list", { name: "Frames" })).toHaveCount(0);
 				await expect(queue).toHaveCount(0);
 				await expect(consent).toHaveCount(0);
@@ -558,7 +564,11 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						: max
 							? { ...options, "metadata.extra.prompt_expansion_mode": expansion }
 							: kling
-								? { ...options, "metadata.cfg_scale": 0.6789 }
+								? {
+										...options,
+										"metadata.cfg_scale": 0.6789,
+										"metadata.negative_prompt": ` ${klingNegative} `,
+									}
 								: hailuoPair
 									? { ...options, "metadata.prompt_optimizer": false }
 									: omni
@@ -784,7 +794,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					await expect(panel.getByText(text, { exact: false }).first()).toBeVisible();
 				}
 				await expect(panel).not.toContainText(/×|margin|dimensions|starting frame sets/i);
-				if (frames.length) await expect(panel).not.toContainText(prompt);
+				if (kling)
+					await expect(panel.getByText(`Prompt: ${prompt}`, { exact: true })).toBeVisible();
+				else if (frames.length) await expect(panel).not.toContainText(prompt);
 				if (vidu) {
 					await expect(panel.locator("pre")).not.toBeVisible();
 					await expect(panel).toContainText(
@@ -818,6 +830,10 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			if (kling) {
 				await expect(panel.locator("pre")).not.toBeVisible();
 				await expect(panel).toContainText("Prompt adherence 0.6789.");
+				await expect(
+					panel.getByText("Negative prompt: Avoid flares <<<image_2>>> [URL hidden]"),
+				).toBeVisible();
+				expect(JSON.stringify(reply)).not.toMatch(/notes\.example|private-glare/);
 			}
 			const roles = frames.map((url, i) => ({ url, role: i === 0 ? "first_frame" : "last_frame" }));
 			const outgoing = !magi
@@ -838,7 +854,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 							metadata: audioType ? { audio_type: audioType } : { movement_amplitude: movement },
 						}),
 						...(max && { metadata: { extra: { prompt_expansion_mode: expansion } } }),
-						...(kling && { metadata: { cfg_scale: 0.6789 } }),
+						...(kling && { metadata: { cfg_scale: 0.6789, negative_prompt: klingNegative } }),
 						...(klingFlash && { resolution: "720p", dynamic_range: "sdr" }),
 					}
 				: {
@@ -868,6 +884,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						: grok
 							? { prompt: "[Prompt hidden]", image: labels[0], last_frame: labels[1] }
 							: { client_business_id: "[Siluet assigns a correlation ID at Queue]" }),
+				...(kling && {
+					metadata: { cfg_scale: 0.6789, negative_prompt: "[Negative prompt hidden]" },
+				}),
 				...(omni && {
 					prompt: expect.any(String),
 					metadata: {
@@ -914,7 +933,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				acceptUnknown: true,
 				...(magi && { acknowledgeD4: true }),
 			};
-			const invalidClaims = omni
+			const invalidClaims = hasNegativePrompt
 				? [
 						{
 							draft: {
@@ -1022,7 +1041,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
-			if (max || vidu || flash || seedance2 || hailuo || grok || klingFlash || omni) {
+			if (max || vidu || flash || seedance2 || hailuo || grok || klingFlash || hasNegativePrompt) {
 				const privateSettings =
 					/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)|prompt_optimizer|Optimize prompt|last_frame_image/;
 				const report = await ownerRequest(page).get(
@@ -1034,6 +1053,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					expect(text).not.toMatch(privateData);
 					expect(text).not.toMatch(privateSettings);
 					expect(text).not.toContain(prompt);
+					if (kling) expect(text).not.toMatch(/Avoid flares|private-glare/);
 					if (omni) expect(text).not.toMatch(/moonlit reeds|silver sparks|private-negative/);
 				}
 			}
@@ -1082,6 +1102,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 
 for (const model of [
 	"grok-video-1.5",
+	"kling-v3",
 	"kling-v3-omni",
 	"MiniMax-H3-Max",
 	"seedance-2-5-flash",
@@ -1096,7 +1117,8 @@ async function checkRefusedFrames(page: Page, model: string) {
 	const flash = model === "seedance-2-5-flash";
 	const grok = model === "grok-video-1.5";
 	const omni = model === "kling-v3-omni";
-	const frameRefusal = grok || omni || model === "seedance-2";
+	const kling = model === "kling-v3";
+	const frameRefusal = grok || kling || omni || model === "seedance-2";
 	const initial = grok || omni || flash ? httpStart : first;
 	const h3 = model === "MiniMax-H3-Max";
 	const setting = h3 ? "balanced" : "480p";
@@ -1134,8 +1156,14 @@ async function checkRefusedFrames(page: Page, model: string) {
 		const end = page.getByRole("textbox", { name: "Ending frame" });
 		await start.fill(initial);
 		await end.fill(last);
+		const adherence = page.getByLabel("Prompt adherence (optional)");
+		const negative = page.getByRole("textbox", { name: "Negative prompt" });
 		if (omni) await composeOmniPair(page, "direct");
-		else {
+		else if (kling) {
+			await editor.fill(prompt);
+			await adherence.fill("0");
+			await negative.fill(` ${klingNegative} `);
+		} else {
 			await editor.fill(prompt);
 			await control.selectOption(setting);
 		}
@@ -1163,17 +1191,18 @@ async function checkRefusedFrames(page: Page, model: string) {
 			).toBeVisible();
 		const again = page.getByRole("link", { name: "Run again", exact: true });
 		await expect(again).toBeVisible();
-		if (omni) {
+		if (kling || omni) {
 			await server.stop();
 			server = await startStudio(directory, port, false, env);
 			await page.reload();
 		}
 		await again.click();
 		await expect(picker).toHaveValue(`toapis:${model}`);
-		if (omni) {
-			await expect(page.getByRole("textbox", { name: /Negative prompt/i })).toHaveValue(
-				omniNegative,
-			);
+		if (kling) {
+			await expect(negative).toHaveValue(klingNegative);
+			await expect(adherence).toHaveValue("0");
+		} else if (omni) {
+			await expect(negative).toHaveValue(omniNegative);
 			await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toHaveValue(
 				omniOptions.mode,
 			);

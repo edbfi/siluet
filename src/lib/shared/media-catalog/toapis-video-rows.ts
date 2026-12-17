@@ -7,7 +7,7 @@ import type { VideoComposerRow } from "./queue-row";
 import { seedance2FrameModels } from "./seedance-2-frames";
 import { h3FrameComposers, promptExpansion } from "./toapis/video/h3-frames";
 import { hailuoFrameRows, hailuoTextRows } from "./toapis/video/hailuo";
-import { adherence, klingFrameComposers } from "./toapis/video/legacy-kling-frames";
+import { adherence, klingFrameComposers, klingNegative } from "./toapis/video/legacy-kling-frames";
 import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
 import { grokReferenceLimit } from "./toapis-grok-frames";
@@ -582,7 +582,7 @@ const klingV3Base = {
 const klingV3 = {
 	...klingV3Base,
 	key: textKey("kling-v3"),
-	fields: [...klingV3Base.fields, adherence],
+	fields: [...klingV3Base.fields, adherence, klingNegative],
 } as const satisfies VideoComposerRow;
 /**
  * Kling v2.6 text-to-video: 5 or 10 s (59–65), `std` and `pro` (46–53) and the three text ratios
@@ -599,6 +599,7 @@ const klingV26 = {
 		{ wire: "audio", kind: "boolean", preselect: false },
 		klingWatermark,
 		adherence,
+		klingNegative,
 	],
 	combinations: [{ when: { mode: "std" }, refuses: { audio: [true] } }],
 } as const satisfies VideoComposerRow;
@@ -626,6 +627,7 @@ const kling30Turbo = {
 const klingV3Omni = {
 	...klingV3Base,
 	key: textKey("kling-v3-omni"),
+	fields: [...klingV3Base.fields, klingNegative],
 } as const satisfies VideoComposerRow;
 
 /**
@@ -678,19 +680,8 @@ export const klingOmniFrames = (
 ).map(
 	(operation) =>
 		({
-			...klingV3Base,
+			...klingV3Omni,
 			key: { ...klingV3Omni.key, operation },
-			fields: [
-				...klingV3Base.fields,
-				{
-					wire: "metadata.negative_prompt",
-					kind: "free-text",
-					optional: true,
-					maxLength: 2500,
-					maxBytes: 10000,
-					omitted: "Up to 2,500 characters. Leave empty to omit. ToAPIs does not state a default.",
-				},
-			],
 			frames:
 				operation === "first-frame-to-video"
 					? [{ role: "start" }]
