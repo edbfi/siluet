@@ -118,6 +118,7 @@ for (const action of ["review", "submit"] as const) {
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
+		["text-to-video", {}, undefined, "wan2.6"],
 		["first-frame-to-video", { frames: [image] }, undefined, "wan2.6"],
 		["first-frame-to-video", { frames: [image] }, undefined, "kling-v3-omni"],
 		[
@@ -182,7 +183,14 @@ for (const action of ["review", "submit"] as const) {
 							: flashFrame
 								? { watermark: false }
 								: model === "wan2.6"
-									? { resolution: "1080p", watermark: false, prompt_extend: true, audio: true }
+									? {
+											...(operation === "text-to-video"
+												? { size: "1920*1080" }
+												: { resolution: "1080p" }),
+											watermark: false,
+											prompt_extend: true,
+											audio: true,
+										}
 									: model === "happyhorse-1.1"
 										? {
 												resolution: "720P",

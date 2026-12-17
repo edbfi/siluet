@@ -594,6 +594,9 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 			"watermark",
 			"prompt_extend",
 			"seed",
+			"metadata.negative_prompt",
+			"metadata.template",
+			"metadata.shot_type",
 		]);
 	});
 

@@ -2,7 +2,7 @@ import { fieldLabel } from "../../../../shared/image-studio/derived";
 import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isHailuoFrame, isHailuoText } from "../../../../shared/media-catalog/hailuo";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
-import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
+import { isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import { frameValueLabel } from "../../../../shared/video-studio/derived-video";
 import type { c2Profile } from "../../../providers/poyo/c2-qualification";
 import {
@@ -101,14 +101,15 @@ export function reviewWording(
 
 	// Sign the exact settings for Review only. Jobs retain their disclosures even with prompt storage off.
 	const hailuo = isHailuoFrame(row.key) || isHailuoText(row.key);
-	const wanImage = isWan26Frame(row.key);
-	const prompt = wanImage && resolved.provider === "toapis" && resolved.body.prompt;
-	const template = wanImage && resolved.options["metadata.template"];
+	const wan26 = isWan26Generation(row.key);
+	const prompt = wan26 && resolved.provider === "toapis" && resolved.body.prompt;
+	const template = wan26 && resolved.options["metadata.template"];
 	const negative =
-		(wanImage || isKlingOmniFrame(row.key)) && resolved.options["metadata.negative_prompt"];
+		(wan26 || isKlingOmniFrame(row.key)) && resolved.options["metadata.negative_prompt"];
 	const settings = row.fields.filter(
 		(field) =>
 			field.kind === "number" ||
+			field.wire === "metadata.shot_type" ||
 			field.wire === "metadata.movement_amplitude" ||
 			field.wire === "metadata.audio_type" ||
 			field.wire === "metadata.extra.prompt_expansion_mode" ||
@@ -134,8 +135,8 @@ export function reviewWording(
 							if (wire === "metadata.audio_type" && resolved.options.audio === false)
 								return "Audio type omitted because audio is off.";
 							if (value === undefined) return `${label} omitted (${omitted}).`;
-							if (wire === "metadata.audio_type")
-								return `Audio type ${value} (${frameValueLabel(wire, value).toLowerCase()}).`;
+							if (wire === "metadata.shot_type" || wire === "metadata.audio_type")
+								return `${label} ${value} (${frameValueLabel(wire, value).toLowerCase()}).`;
 							if (wire === "metadata.extra.prompt_expansion_mode") {
 								const effect =
 									value === "quality"

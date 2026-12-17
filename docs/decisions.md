@@ -284,6 +284,10 @@ Extend [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c HappyH
 
 The guide assigns the ratio to reference mode (111). Show the selected tier and ratio with the number of ordered image positions, counting repeats. Neither the text check nor the reference images determine output pixels. Retain the two 1080P edge holds, unknown-price consent, pre-download format hold and D6 verification. No new spend or Gallery allowance.
 
+### Wan 2.6 text settings on ToAPIs
+
+**2026-12-16.** Qualify [three optional settings](SPEC-catalog-engine.md#wan-26-optional-text-settings-on-toapis) on the existing `wan2.6` explicit-size text operation. The guide names both shot types and shows a nested negative prompt alongside `multi`. Its template field accepts a name without listing presets. Use the same free-text handling as image mode and leave all three fields absent unless chosen. The ten documented output sizes and the existing unknown-price approval still apply. The image operation excludes shot type. Reference audio requires separate input and delivery checks.
+
 ### Wan 2.6 public image on ToAPIs
 
 **2026-12-16.** Extend [rules 1 and 2](#toapis-text-to-video-admission) to the [Wan image operation](SPEC-catalog-engine.md#wan-26-public-image-on-toapis). The guide describes image-to-video with one image. Keep the existing starting-frame key without promising an exact first frame. Rule 4 carries MP4 alone. Lines 74–104 and 187–195 give resolution precedence and ten ordinary sizes. The image example omits the ratio (244–254). Admit that choice on the table’s nominal 16:9 default (191). The input range describes the image. No output-following rule is documented. Use fact 8’s nominal check and verify the actual clip in Gallery. Keep the text contradiction confined to its recorded request. Flash and video references stay separate.

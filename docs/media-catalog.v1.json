@@ -207,7 +207,7 @@
 		},
 		"toapis-wan26-text": {
 			"addedSinceBaseline": true,
-			"review": "listed pixel dimensions, duration, audio, watermark, prompt rewriting and optional seed, the open-absent filtering disclosure, no-lookup warning, output count and format disclosures, unknown total and Gallery limits",
+			"review": "listed pixel dimensions, duration, audio, watermark, prompt rewriting, optional seed, negative prompt, shot type and effect template, the open-absent filtering disclosure, no-lookup warning, output count and format disclosures, unknown total and Gallery limits",
 			"queue": "one signed text-to-video request with size and disable_nsfw false, without resolution or aspect_ratio, tracked by its acknowledged task ID under the submitting key with unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
@@ -4875,10 +4875,10 @@
 					},
 					"sources": ["wan2.6"],
 					"d4": "open-absent",
-					"variant": "Text queues the listed explicit sizes without resolution or aspect_ratio. One public image queues with resolution and optional aspect_ratio. Video references stay pending.",
+					"variant": "Text queues the listed explicit sizes and optional shot type without resolution or aspect_ratio. Both modes allow a negative prompt and effect template. One public image queues with resolution and optional aspect_ratio. Video references stay pending.",
 					"gaps": [
 						"Text tier and ratio requests stay held. The 720p 16:9 text check omitted disable_nsfw and returned 1920 × 1080.",
-						"Image mode holds local files and custom metadata.audio_url."
+						"Image mode holds local files. Both modes hold custom metadata.audio_url."
 					]
 				},
 				{

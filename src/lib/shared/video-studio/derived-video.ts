@@ -33,7 +33,7 @@ import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-mat
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame, omniMarkerProblem } from "../media-catalog/toapis-kling-omni";
-import { isWan26Frame } from "../media-catalog/toapis-wan26";
+import { isWan26Frame, isWan26Generation } from "../media-catalog/toapis-wan26";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -272,13 +272,15 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 		if (marker) errors.prompt = marker;
 	} else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
+	const wanText = isWan26Generation(row.key) && row.key.operation === "text-to-video";
+	if (wanText && !prompt.isWellFormed()) errors.prompt = "Enter valid Unicode text.";
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
 		const value = options[field.wire];
 		const given =
 			typeof value === "string" &&
 			(field.wire === "metadata.negative_prompt" ||
-				(field.wire === "metadata.template" && isWan26Frame(row.key)))
+				(field.wire === "metadata.template" && isWan26Generation(row.key)))
 				? value.trim()
 				: value;
 		// A cleared text field is omitted. ToAPIs numbers and switches still reject an empty string.
@@ -289,6 +291,15 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 				(row.key.provider !== "toapis" || field.kind === "free-text"))
 		) {
 			if (!field.optional) errors[field.wire] = fieldError(field, undefined) as string;
+			continue;
+		}
+		if (
+			wanText &&
+			field.kind === "free-text" &&
+			typeof given === "string" &&
+			!given.isWellFormed()
+		) {
+			errors[field.wire] = "Enter valid Unicode text.";
 			continue;
 		}
 		const error = fieldError(field, given);
@@ -457,6 +468,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		"metadata.extra.prompt_expansion_mode": expansion,
 		"metadata.negative_prompt": negative,
 		"metadata.template": template,
+		"metadata.shot_type": shot_type,
 		"metadata.temperature": temperature,
 		"metadata.topP": topP,
 		"metadata.cfg_scale": cfg_scale,
@@ -487,6 +499,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(typeof movement_amplitude === "string" && { movement_amplitude }),
 		...(typeof audio_type === "string" && { audio_type }),
 		...(typeof expansion === "string" && { extra: { prompt_expansion_mode: expansion } }),
+		...(typeof shot_type === "string" && { shot_type }),
 		...(typeof template === "string" && { template }),
 		...(typeof negative === "string" && { negative_prompt: negative }),
 		...(typeof temperature === "number" && { temperature }),
@@ -558,6 +571,8 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
  */
 export function frameValueLabel(wire: string, value: Value) {
 	if (wire === "duration" && value === -1) return "Smart";
+	if (wire === "metadata.shot_type")
+		return value === "multi" ? "Cinematic cuts" : "Single continuous shot";
 	if (wire === "metadata.audio_type") {
 		if (value === "all") return "Speech and sound effects";
 		if (value === "speech_only") return "Speech only";

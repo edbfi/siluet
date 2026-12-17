@@ -550,6 +550,34 @@ test("Run again restores Flash duration and watermark with a fresh starting fram
 	expect(prefill).not.toHaveProperty("frames");
 });
 
+test("Run again restores Wan 2.6 text settings and leaves omitted fields unset", () => {
+	const key = { ...wan26FrameCandidate.key, operation: "text-to-video" } as const;
+	const options = {
+		duration: 11,
+		size: "1280*720",
+		prompt_extend: false,
+		audio: false,
+		watermark: true,
+		seed: 0,
+	};
+	const text = { "metadata.negative_prompt": "Fog", "metadata.template": "Rain" };
+	const saved = {
+		v: 1,
+		provider: "toapis",
+		model: key.model,
+		operation: key.operation,
+		options,
+	} as const;
+	const withShot = { ...options, "metadata.shot_type": "multi" };
+	const restored = videoPrefill({ ...saved, options: withShot, text }, "Daybreak");
+	expect(restored).toMatchObject({
+		derived: key,
+		draft: { prompt: "Daybreak" },
+		options: { ...withShot, ...text },
+	});
+	expect(videoPrefill({ ...saved, text: {} }, "Daybreak").options).toEqual(options);
+});
+
 test("Run again restores Wan 2.6 image settings and saved texts without an image link", () => {
 	const { key } = wan26FrameCandidate;
 	const options = {

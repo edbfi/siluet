@@ -630,7 +630,6 @@ function wan26Options(): DerivedOption[] {
 	const labelHold =
 		"frame evidence is missing for the tier-and-ratio production wire with disable_nsfw: false";
 	const metadata = unresolved("optional metadata may be omitted");
-	const freeText = { state: "unknown", reason: "free text: question 6", question: 6 } as const;
 	return [
 		{
 			field: "prompt",
@@ -694,14 +693,12 @@ function wan26Options(): DerivedOption[] {
 			kind: "free-text",
 			domain: { maxLength: 500 },
 			default: metadata,
-			gap: freeText,
 		},
 		{
 			field: "metadata.shot_type",
 			kind: "enum",
 			domain: { values: ["single", "multi"] },
 			default: metadata,
-			gap: { state: "pending", reason: "uses nested object" },
 		},
 		{
 			field: "metadata.audio_url",
@@ -718,7 +715,7 @@ function wan26Options(): DerivedOption[] {
 			kind: "free-text",
 			domain: {},
 			default: metadata,
-			gap: freeText,
+			gap: { state: "unknown", reason: "free text: question 6", question: 6 },
 		},
 	];
 }
@@ -1219,7 +1216,7 @@ function documentedMediaOptions(key: VideoQueueRow["key"]) {
 			if (option.field === "size" || option.field === "metadata.shot_type") return [];
 			if (option.field === "prompt")
 				return { ...option, default: unresolved("the prompt may be omitted with an image") };
-			if (["resolution", "aspect_ratio", "metadata.negative_prompt"].includes(option.field)) {
+			if (option.field === "resolution" || option.field === "aspect_ratio") {
 				const { gap: _, ...offered } = option;
 				return offered;
 			}

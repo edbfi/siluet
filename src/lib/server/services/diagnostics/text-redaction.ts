@@ -455,10 +455,16 @@ export function echoesPrivateInput(
 	);
 	const secret = secrets({ credential, texts: [...texts, ...media], urls: [...media, ...urls] });
 	if (knownSpans(view, secret).length) return true;
-	// A short value can be the entire payload even if the prefix ends with a word character.
+	// A task ID can wrap a short input between separators. Skip the provider's
+	// own prefix so a prompt like "video" doesn't invalidate every video_ ID.
+	const payload = view.text.slice(
+		prefixes.find((prefix) => view.text.startsWith(prefix))?.length ?? 0,
+	);
 	return (
-		secret.inputs.some(({ input }) => prefixes.some((prefix) => view.text === prefix + input)) ||
-		echoSpans(view, secret, true).length > 0
+		secret.inputs.some(
+			({ input }) =>
+				input.length < 8 && new RegExp(`(?:^|[-_])${RegExp.escape(input)}(?:[-_]|$)`).test(payload),
+		) || echoSpans(view, secret, true).length > 0
 	);
 }
 

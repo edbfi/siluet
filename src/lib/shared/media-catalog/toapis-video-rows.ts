@@ -168,16 +168,43 @@ export const wan26Sizes = [
 ] as const;
 export const wan26TextKey = textKey("wan2.6");
 
+const wan26Settings = [
+	{ wire: "audio", kind: "boolean", preselect: true },
+	{ wire: "watermark", kind: "boolean", preselect: false },
+	{ wire: "prompt_extend", kind: "boolean", preselect: true },
+	{ wire: "seed", kind: "integer", optional: true },
+	{
+		wire: "metadata.negative_prompt",
+		kind: "free-text",
+		optional: true,
+		maxLength: 500,
+		maxBytes: 2000,
+		omitted: "Up to 500 characters. Leave empty to omit.",
+	},
+	{
+		wire: "metadata.template",
+		kind: "free-text",
+		optional: true,
+		maxBytes: 4000,
+		omitted:
+			"Leave empty to omit. ToAPIs lists no template names. Siluet allows up to 4,000 UTF-8 bytes.",
+	},
+] as const;
+
 const wan26 = {
 	key: wan26TextKey,
 	prompt: { min: 1, max: 1500, maxBytes: 6000, documented: true },
 	fields: [
 		{ wire: "duration", kind: "integer", min: 2, max: 15, preselect: 5 },
 		{ wire: "size", kind: "enum", values: wan26Sizes, preselect: "1920*1080" },
-		{ wire: "audio", kind: "boolean", preselect: true },
-		{ wire: "watermark", kind: "boolean", preselect: false },
-		{ wire: "prompt_extend", kind: "boolean", preselect: true },
-		{ wire: "seed", kind: "integer", optional: true },
+		...wan26Settings,
+		{
+			wire: "metadata.shot_type",
+			kind: "enum",
+			values: ["single", "multi"],
+			optional: true,
+			omitted: "ToAPIs does not state a default",
+		},
 	],
 	combinations: [],
 } as const satisfies VideoComposerRow;
@@ -195,23 +222,7 @@ export const wan26Frame = {
 			values: ["16:9", "9:16", "1:1", "4:3", "3:4"],
 			optional: true,
 		},
-		...wan26.fields.slice(2),
-		{
-			wire: "metadata.negative_prompt",
-			kind: "free-text",
-			optional: true,
-			maxLength: 500,
-			maxBytes: 2000,
-			omitted: "Up to 500 characters. Leave empty to omit.",
-		},
-		{
-			wire: "metadata.template",
-			kind: "free-text",
-			optional: true,
-			maxBytes: 4000,
-			omitted:
-				"Leave empty to omit. ToAPIs lists no template names. Siluet allows up to 4,000 UTF-8 bytes.",
-		},
+		...wan26Settings,
 	],
 	combinations: [],
 	frames: [{ role: "start" }],

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
+import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import bundledToapis from "../../../../../pricing/v1/toapis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -31,6 +32,8 @@ import {
 } from "./derived-video";
 import { seedVideoAccess, settle } from "./toapis-video.fixture";
 
+import { videoAction } from "./video-http";
+
 const model = wan26TextKey.model;
 const credential = "fixture-key";
 const origin = "https://api.toapis.com";
@@ -52,6 +55,31 @@ const textRequest = {
 	retryLimit: 0,
 };
 const expectedPost = JSON.stringify({ ...options, disable_nsfw: false, model, prompt });
+const textPrompt = "Copper lanterns https://harbor.example.org/lantern-key";
+const textNegative = "No ripples https://water.example.org/ripple-key";
+const textTemplate = "Amber wash https://paint.example.org/amber-key";
+const textLinks = /harbor\.example|water\.example|paint\.example|lantern-key|ripple-key|amber-key/;
+const textContents = /Copper lanterns|No ripples|Amber wash|refusal-echo|accepted-echo|poll-echo/;
+const configuredText = {
+	...textRequest,
+	draft: {
+		...textRequest.draft,
+		prompt: textPrompt,
+		options: {
+			...options,
+			"metadata.negative_prompt": `  ${textNegative}  `,
+			"metadata.shot_type": "multi",
+			"metadata.template": `  ${textTemplate}  `,
+		},
+	},
+};
+const configuredPost = {
+	...options,
+	disable_nsfw: false,
+	model,
+	prompt: textPrompt,
+	metadata: { negative_prompt: textNegative, shot_type: "multi", template: textTemplate },
+};
 const frame = "http://pier.example.org/still.jpg?sig=private-frame%2B1#crop";
 const upgraded = frame.replace("http:", "https:").split("#")[0];
 const imagePrompt = "Pull back https://example.net/private-prompt";
@@ -242,6 +270,8 @@ async function claim(request: WanRequest = textRequest) {
 	const job = await runtime.queue.submit("owner", click);
 	if (!("jobId" in job)) throw new Error(JSON.stringify(job));
 	if (request === textRequest) expect(posts).toEqual([expectedPost]);
+	else if (request === configuredText)
+		expect(posts.map((body) => JSON.parse(body))).toEqual([configuredPost]);
 	else expect(posts.map((body) => JSON.parse(body))).toEqual([imagePost]);
 	return { ...runtime, jobId: job.jobId, click };
 }
@@ -435,6 +465,218 @@ test.each([
 	expect(reads).toEqual([]);
 	expect(transfers).toEqual([]);
 });
+
+test("text Review hides links, masks the preview and signs all three settings", async () => {
+	runtime = await open();
+	const { review, click } = await reviewRequest(configuredText);
+	expect(review.wording.scalarOptions).toEqual(
+		expect.arrayContaining([
+			"Prompt: Copper lanterns [URL hidden]",
+			"Negative prompt: No ripples [URL hidden]",
+			"Effect template: Amber wash [URL hidden]",
+			expect.stringContaining("Shot type multi (cinematic cuts)"),
+		]),
+	);
+	expect(JSON.stringify(review)).not.toMatch(textLinks);
+	expect(review.preview as Record<string, unknown>).toEqual({
+		...configuredPost,
+		prompt: "[Prompt hidden]",
+		metadata: {
+			negative_prompt: "[Negative prompt hidden]",
+			shot_type: "multi",
+			template: "[Effect template hidden]",
+		},
+	});
+	const { draft } = click;
+	const chosen = configuredText.draft.options;
+	for (const edit of [
+		{ prompt: textPrompt.replace("lantern-key", "changed") },
+		...Object.entries({
+			"metadata.negative_prompt": chosen["metadata.negative_prompt"].replace("ripple-key", "new"),
+			"metadata.template": chosen["metadata.template"].replace("amber-key", "changed"),
+			"metadata.shot_type": "single",
+		}).map(([name, value]) => ({ options: { ...draft.options, [name]: value } })),
+		{ options },
+	]) {
+		const altered = { ...click, draft: { ...draft, ...edit } };
+		expect(await runtime.queue.submit("owner", altered)).toEqual({ error: "invalid" });
+	}
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(posts).toEqual([]);
+});
+
+test("text Review discloses omissions and blank text preserves the earlier POST bytes", async () => {
+	runtime = await open();
+	const blankOptions = { ...options, "metadata.negative_prompt": "  ", "metadata.template": "  " };
+	const { review, click } = await reviewRequest({
+		...textRequest,
+		draft: { ...textRequest.draft, options: blankOptions },
+	});
+	expect(review.preview).not.toHaveProperty("metadata");
+	const wording = review.wording.scalarOptions?.join(" ");
+	for (const label of ["Negative prompt", "Shot type", "Effect template"])
+		expect(wording).toContain(`${label} omitted`);
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ jobId: expect.any(String) });
+	expect(posts).toEqual([expectedPost]);
+});
+
+test("text Review blocks a listing replaced during pricing", async () => {
+	runtime = await open(derivedVideoRows, async () => {
+		await db.use((tx) =>
+			tx.run(sql`UPDATE provider_inventory SET models='["wan2.6-flash"]' WHERE scope='video'`),
+		);
+		return feeds;
+	});
+	const { review } = await reviewRequest(configuredText);
+	expect(review.access).toMatchObject({ state: "absent" });
+	expect(review.blockers.length).toBeGreaterThan(0);
+	expect(posts).toEqual([]);
+});
+
+test.each(["Review", "submit"])("text %s catches access expiry during pricing", async (phase) => {
+	let expire = false;
+	runtime = await open(derivedVideoRows, async () => {
+		if (expire) now += inventoryFreshMs;
+		expire = false;
+		return feeds;
+	});
+	const { review, click, draft } = await reviewRequest(configuredText);
+	expect(review.access).toMatchObject({ state: "listed" });
+	expire = true;
+	const blocked = {
+		access: { state: "stale" },
+		acceptUnknown: false,
+		blockers: expect.arrayContaining([expect.any(String)]),
+	};
+	if (phase === "Review") {
+		expect(await runtime.queue.review("owner", draft)).toMatchObject(blocked);
+	} else {
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: blocked,
+		});
+	}
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(posts).toEqual([]);
+	expect(reads).toEqual([]);
+});
+
+test("Wan text refuses rounded integers on creation and replay but accepts exact exponents", async () => {
+	runtime = await open();
+	const { click } = await reviewRequest(textRequest);
+	const raw = JSON.stringify({ ...textRequest, acceptUnknown: true, token: click.token }).replace(
+		'"duration":2',
+		'"duration":2.0000000000000001',
+	);
+	const submitRaw = (body: string) =>
+		videoAction(
+			{
+				request: new Request("https://studio.test/video/queue", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body,
+				}),
+				locals: { owner: "owner", studio: { derivedVideoQueue: runtime?.queue } },
+			} as unknown as Parameters<typeof videoAction>[0],
+			"submit",
+		);
+	expect((await submitRaw(raw)).status).toBe(400);
+	expect(posts).toHaveLength(0);
+	const job = await runtime.queue.submit("owner", click);
+	expect(job).toHaveProperty("jobId");
+	expect((await submitRaw(raw)).status).toBe(400);
+	const replay = await submitRaw(raw.replace("2.0000000000000001", "2e0"));
+	expect(await replay.json()).toEqual(job);
+	expect(posts).toHaveLength(1);
+});
+
+const privateMarker = "private-wan-effect";
+test.each([
+	["prompt", privateMarker, privateMarker],
+	["metadata.negative_prompt", privateMarker, privateMarker],
+	["metadata.template", privateMarker, privateMarker],
+	["metadata.template", privateMarker, "tsk_vid_private-wan-effect"],
+	["metadata.negative_prompt", privateMarker, "tsk_vid_PRIVATE-WAN-EFFECT"],
+	["metadata.template", "Secret", "tsk_vid_SECRET"],
+	["metadata.template", "Dawn", "tsk_vid_DAWN_42"],
+	["prompt", "Secret", "video_sEcReT"],
+])("Wan text keeps an echoed %s (%s) out of the task ID %s", async (field, marker, id) => {
+	const draft = {
+		...textRequest.draft,
+		...(field === "prompt" ? { prompt: marker } : { options: { ...options, [field]: marker } }),
+	};
+	runtime = await open();
+	const { click } = await reviewRequest({ ...textRequest, draft });
+	submit = () => acknowledgement({ id });
+	const job = await runtime.queue.submit("owner", click);
+	if (!("jobId" in job)) throw new Error(JSON.stringify(job));
+	const reopened = await restart();
+	expect(await reopened.queue.submit("owner", click)).toEqual(job);
+	await reopened.jobs.refresh(job.jobId);
+	expect(await imageJobStore(db).get(job.jobId)).toMatchObject({
+		state: "unknown",
+		task_id: null,
+	});
+	expect(JSON.stringify(await reopened.jobs.list()).toLowerCase()).not.toContain(
+		marker.toLowerCase(),
+	);
+	expect(posts).toHaveLength(1);
+	expect(reads).toEqual([]);
+});
+
+test("Wan text keeps a legitimate ID containing an unrelated short substring", async () => {
+	runtime = await open();
+	const draft = { ...textRequest.draft, options: { ...options, "metadata.template": "Secret" } };
+	const { click } = await reviewRequest({ ...textRequest, draft });
+	const id = "tsk_vid_SECRETARY";
+	submit = () => acknowledgement({ id });
+	const job = await runtime.queue.submit("owner", click);
+	if (!("jobId" in job)) throw new Error(JSON.stringify(job));
+	expect(await imageJobStore(db).get(job.jobId)).toMatchObject({ state: "waiting", task_id: id });
+});
+
+test.each(["refusal", "acknowledgement"])(
+	"text %s keeps provider echoes private through restart and replay",
+	async (outcome) => {
+		using errors = spyOn(console, "error");
+		using warnings = spyOn(console, "warn");
+		using logs = spyOn(console, "log");
+		const echo = JSON.stringify(configuredPost);
+		const refused = outcome === "refusal";
+		submit = () =>
+			refused
+				? Response.json(
+						{ error: { code: "unsupported_value", message: `refusal-echo ${echo}` } },
+						{ status: 400 },
+					)
+				: acknowledgement({ message: `accepted-echo ${echo}` });
+		const { jobId, jobs, click } = await claim(configuredText);
+		const initial = await jobs.list();
+		expect(initial).toMatchObject([
+			refused ? { state: "rejected", taskId: null } : { state: "waiting", taskId },
+		]);
+		const stored = await imageJobStore(db).get(jobId);
+		status = () =>
+			finish({
+				status: "failed",
+				result: undefined,
+				error: { message: `poll-echo ${echo}` },
+			});
+		const reopened = await restart();
+		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId });
+		await refresh(reopened, jobId);
+		const final = await reopened.jobs.list();
+		expect(final).toMatchObject([{ state: refused ? "rejected" : "failed" }]);
+		expect(reads).toEqual(refused ? [] : [`${endpoint}/${taskId}`]);
+		expect(posts).toHaveLength(1);
+		expect(transfers).toEqual([]);
+		const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
+		const durable = await imageJobStore(db).get(jobId);
+		const observed = inspect([initial, stored, final, durable, messages], { depth: null });
+		expect(observed).not.toMatch(textLinks);
+		expect(observed).not.toMatch(textContents);
+	},
+);
 
 const linksFor = (id: string) =>
 	db.use((tx) => tx.all(sql`SELECT * FROM job_result_link WHERE job_id=${id}`));
