@@ -77,7 +77,12 @@ const cells = {
 };
 
 const fields = [
-	{ wire: "duration", kind: "integer", min: 2, max: 45, preselect: 5 },
+	{
+		wire: "duration",
+		kind: "enum",
+		values: [-1, ...Array.from({ length: 44 }, (_, i) => i + 2)],
+		preselect: 5,
+	},
 	{ wire: "resolution", kind: "enum", values: Object.keys(pixels), preselect: "1080p" },
 	{
 		wire: "ratio",

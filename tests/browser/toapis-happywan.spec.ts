@@ -41,6 +41,7 @@ function clipProvider(file: string, listed = model) {
 				status: "completed",
 				progress: 100,
 				prompt: "provider-echo",
+				billing: { status: "settled", credits: "5", cost_usd: "0.025" },
 				result: {
 					type: "video",
 					data: [{ url: "https://93.184.216.34/result/video?key=secret-result", format: "mp4" }],
@@ -143,8 +144,14 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 			if (frames.length) await page.getByRole("textbox", { name: "Starting frame" }).fill(first);
 			if (frames.length === 2) await page.getByRole("textbox", { name: "Ending frame" }).fill(last);
 			await page.getByLabel("Ratio", { exact: true }).selectOption(ratio);
-			await page.getByLabel("Duration (seconds)", { exact: true }).selectOption("45");
+			const duration = page.getByLabel("Duration (seconds)", { exact: true });
+			await expect(duration).toHaveValue("5");
+			await duration.selectOption({ label: "Smart" });
 
+			const panel = page.getByRole("region", { name: "Review", exact: true });
+			const smart = panel.getByText(
+				/Smart duration.*ToAPIs chooses.*reserves credits.*45 seconds.*actual duration/,
+			);
 			const inspect = page.waitForResponse("**/video/review");
 			await page.getByRole("button", { name: "Review request" }).click();
 			let review = await inspect;
@@ -155,6 +162,8 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 				expect(blocked.preview.reference_images[0]).toBe("[Reference image 1 URL hidden]");
 				await expect(page.locator("#video-access")).toContainText("did not list happywan ");
 				await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
+				await expect(smart).toBeVisible();
+				await expect(panel.getByRole("checkbox")).toHaveCount(0);
 				provider.listStandard();
 				const renewed = page.waitForResponse("**/video/review");
 				await page.getByRole("button", { name: "Check again: ToAPIs model access" }).click();
@@ -179,7 +188,7 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 					model,
 					operation,
 					prompt: prompt ? ` ${prompt} ` : "",
-					options: { duration: 45, resolution: "1080p", ratio, audio: true, watermark: false },
+					options: { duration: -1, resolution: "1080p", ratio, audio: true, watermark: false },
 					...(frames.length && { frames }),
 					...(imageCount && { references, ...(referenceAudio && { referenceAudio }) }),
 				},
@@ -204,11 +213,11 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 			].slice(0, frames.length);
 			expect(reply.frames).toEqual(labels);
 			expect(JSON.stringify(reply)).not.toMatch(/start\.png|end\.jpg|private-first|private-last/);
-			const panel = page.getByRole("region", { name: "Review", exact: true });
 			await expect(panel).toContainText(
 				`HappyWan Standard is the ToAPIs representative for ${operation}`,
 			);
 			await expect(panel).toContainText("45 seconds plus 1 second for rounding");
+			await expect(smart).toBeVisible();
 			await expect(panel).toContainText("lost or unexpected reply");
 			await expect(panel).toContainText("no documented lookup");
 			await expect(panel).toContainText("never sends the request again");
@@ -296,6 +305,7 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 				`/gallery/${jobId}`,
 				{ timeout: 30_000 },
 			);
+			await expect(job).toContainText("5 ToAPIs credits");
 			if (imageCount)
 				await expect(job).toContainText(
 					`Reference image ${imageCount}${referenceAudio ? " · Reference audio 1" : ""}`,
@@ -303,7 +313,7 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 			expect(provider.bodies).toEqual([
 				{
 					model,
-					duration: 45,
+					duration: -1,
 					resolution: "1080p",
 					ratio,
 					reference_task_type: imageCount ? "reference" : "auto",

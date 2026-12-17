@@ -31,6 +31,7 @@ import {
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
+import { readDraft } from "./draft-http";
 
 const credential = "offline-happywan";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -137,10 +138,12 @@ afterEach(async () => {
 });
 
 async function review(row: Candidate) {
+	const draft = createDerivedVideoDraft(row, "Moonlit lake", links, references);
 	const request = {
 		operationKey: row.key,
 		draft: {
-			...createDerivedVideoDraft(row, "Moonlit lake", links, references),
+			...draft,
+			options: { ...draft.options, duration: -1 },
 			...(row.references && { referenceAudio }),
 		},
 		count: 1,
@@ -281,6 +284,7 @@ async function claim(row: Candidate) {
 	expect(stored.business_id).toBeNull();
 	expect(posts).toHaveLength(1);
 	expect(posts[0]).not.toHaveProperty("client_business_id");
+	expect(posts[0].duration).toBe(-1);
 	expect(JSON.parse(stored.contract ?? "{}")).toMatchObject({
 		recovery: "uncorrelated",
 		submitObjects: ["generation.task"],
@@ -358,7 +362,7 @@ for (const row of happyWanCandidates) {
 		const again = await loadRunAgain(app, "video", new URLSearchParams({ from: id }));
 		expect(again).toMatchObject({
 			prompt: "Moonlit lake",
-			draft: { operation: row.key.operation },
+			draft: { operation: row.key.operation, options: { duration: -1 } },
 		});
 		const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
 		expect(JSON.stringify([stored, rejected, again, messages])).not.toMatch(
@@ -493,6 +497,17 @@ const paired = happyWanCandidates.find(
 );
 if (!paired) throw new Error("Missing HappyWan paired frames");
 
+test("HappyWan accepts exact Smart duration but refuses fractions rounded to it", async () => {
+	const { body, click } = await review(paired);
+	async function parse(literal: string) {
+		const raw = JSON.stringify(body).replace('"duration":-1', `"duration":${literal}`);
+		const request = new Request("https://studio.test/video/queue", { method: "POST", body: raw });
+		return parseDerivedVideoRequest(await readDraft(request, "video"), "submit");
+	}
+	expect(await parse("-10e-1")).toEqual(click);
+	expect(await parse("-1.00000000000000001")).toBeNull();
+});
+
 test("HappyWan refuses changes to signed frames, held options and missing consent before dispatch", async () => {
 	const { click, body } = await review(paired);
 	const { draft } = click;
@@ -503,6 +518,7 @@ test("HappyWan refuses changes to signed frames, held options and missing consen
 		{ draft: { ...draft, frames: [...links].reverse() } },
 		{ draft: { ...draft, frames: [links[0].replace("X", "Z"), links[1]] } },
 		{ draft: { ...draft, options: { ...draft.options, ratio: "4:3" } } },
+		{ draft: { ...draft, options: { ...draft.options, duration: 5 } } },
 	])
 		expect(await app.queue.submit("owner", { ...click, ...change })).toEqual({ error: "invalid" });
 	for (const field of ["callback_url", "trace_id", "client_business_id"]) {

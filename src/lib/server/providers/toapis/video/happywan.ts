@@ -254,7 +254,8 @@ export const happyWanCandidates = happyWanComposers.map(({ frames, references, .
 		save: {
 			seconds: 45,
 			basis: "provider",
-			quote: "Output video duration in seconds: integer in `[2, 45]`",
+			quote:
+				"Output video duration in seconds: integer in `[2, 45]`, or `-1` for smart auto duration.",
 		},
 		accountRegion: true,
 		d4: { d4: "declared" },

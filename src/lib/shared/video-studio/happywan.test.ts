@@ -53,8 +53,10 @@ function check(row: VideoComposerRow) {
 	expect(valid({ prompt: ` ${astral} ` })).toBe(true);
 	expect(valid({ prompt: `${astral}a` })).toBe(false);
 	expect(row.prompt.maxBytes).toBe(100_000);
-	for (const duration of [2, 45]) expect(accepts({ duration })).toBe(true);
-	for (const duration of [1, -1, 46, 2.1, "2", null]) expect(accepts({ duration })).toBe(false);
+	for (let duration = 2; duration <= 45; duration++) expect(accepts({ duration })).toBe(true);
+	expect(accepts({ duration: -1 })).toBe(true);
+	for (const duration of [-2, 0, 1, 46, 2.1, "-1", "2", null])
+		expect(accepts({ duration })).toBe(false);
 	for (const [field, value] of Object.entries(options)) {
 		const rest = { ...options } as Record<string, unknown>;
 		delete rest[field];
@@ -176,6 +178,13 @@ for (const row of happyWanCandidates) {
 			expect(wording.samePath).toMatch(/Prime was not tested individually/);
 		expect(wording.evidence?.url).toContain("/happywan/generation");
 		expect(wording.acceptance).toBe(unknownTotalAcceptance);
+		const smart = derivedVideoWording(row, { ...options, duration: -1 });
+		expect(smart.scalarOptions?.join(" ")).toMatch(
+			/Smart.*ToAPIs chooses.*reserves credits.*45 seconds.*actual duration/i,
+		);
+		expect(smart.price).toBe(wording.price);
+		expect(wording.scalarOptions?.join(" ")).not.toContain("Smart");
+		expect(smart.acceptance).toBe(unknownTotalAcceptance);
 		expect(wording.terms).toMatch(
 			/one potentially billable submission.*no uploads.*no submission retries/i,
 		);
