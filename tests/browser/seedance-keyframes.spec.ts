@@ -129,8 +129,17 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			await page.keyboard.type(end);
 			await expect(review).toBeEnabled();
 			await duration.selectOption("30");
+			await page.getByText("Advanced options", { exact: true }).press("Enter");
+			const seed = page.getByRole("textbox", { name: "Seed (optional)" });
+			await expect(seed).toHaveValue("");
+			await seed.fill("4294967296");
+			await expect(review).toBeDisabled();
+			await seed.fill("0");
+			await page.getByRole("checkbox", { name: "Watermark" }).check();
 			const two = await reviewed(page);
 			await expect(panel.getByText(/^30 seconds.*actual token usage/)).toBeVisible();
+			await expect(panel.getByText(/^Seed 0.*repeatability/)).toBeVisible();
+			await expect(panel.getByText(/^Watermark on.*style/)).toBeVisible();
 			await expectVideoOutput(panel, "720p · adaptive");
 			expect(two.frames).toEqual([`Starting frame · ${frameHost}`, `Ending frame · ${frameHost}`]);
 			expect(two.blockers).toEqual([]);
@@ -173,6 +182,8 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 			prompt,
 			video_operation: "generate",
 			duration: 30,
+			seed: 0,
+			watermark: true,
 			aspect_ratio: "adaptive",
 			resolution: "720p",
 			generate_audio: true,

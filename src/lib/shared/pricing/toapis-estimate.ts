@@ -76,20 +76,20 @@ function standardImageOptions(options: Record<string, unknown>): boolean {
 function standardVideoOptions(
 	options: Record<string, unknown>,
 	operation: string,
-	allowMiniTextScalars: boolean,
+	allowScalars: boolean,
 ): boolean {
 	return Object.entries(options).every(([key, setting]) => {
 		if (key === "return_last_frame") return setting === false;
 		if (key === "video_operation") return setting === operation;
 		if (key === "seed")
 			return (
-				allowMiniTextScalars &&
+				allowScalars &&
 				typeof setting === "number" &&
 				Number.isInteger(setting) &&
 				setting >= miniSeedLimits.min &&
 				setting <= miniSeedLimits.max
 			);
-		if (key === "watermark") return allowMiniTextScalars && typeof setting === "boolean";
+		if (key === "watermark") return allowScalars && typeof setting === "boolean";
 		// Media lives outside the option object and is classified separately.
 		return [
 			"disable_nsfw",
@@ -312,28 +312,23 @@ export function estimateToapis(
 	const isFlashEdit = model === "seedance-2-5-flash" && operation === "edit";
 	if (model !== "seedance-2-5" && !isMini && !isFlashEdit) return unknown("unsupported-model");
 	if (!isPricingRecord(options)) return unknown("unsupported-input");
+	const studioTier = options.resolution === "480p" || options.resolution === "720p";
 	if (
 		isFlashEdit &&
 		(sourceCount !== 1 ||
 			input.sourceKinds?.length !== 1 ||
 			input.sourceKinds[0] !== "video" ||
-			(options.resolution !== "480p" && options.resolution !== "720p"))
+			!studioTier)
 	)
 		return unknown("unsupported-input");
-	if (
-		isMini &&
-		((operation !== "generate" && operation !== "animate" && operation !== "interpolate") ||
-			(options.resolution !== "480p" && options.resolution !== "720p"))
-	)
-		return unknown("unsupported-input");
-	const wireOperation =
-		operation === "animate" || operation === "interpolate" ? "generate" : operation;
+	const frame = operation === "animate" || operation === "interpolate";
+	const wireOperation = frame ? "generate" : operation;
+	if (isMini && (wireOperation !== "generate" || !studioTier)) return unknown("unsupported-input");
 	const videoInput = seedanceVideoInput(input);
-	const allowMiniTextScalars = isMini && operation === "generate" && sourceCount === 0;
-	if (
-		videoInput === undefined ||
-		!standardVideoOptions(options, wireOperation, allowMiniTextScalars)
-	)
+	const text = operation === "generate" && sourceCount === 0;
+	const allowScalars =
+		(isMini && text) || (model === "seedance-2-5" && studioTier && (text || frame));
+	if (videoInput === undefined || !standardVideoOptions(options, wireOperation, allowScalars))
 		return unknown("unsupported-input");
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	if (!feed) return unknown("missing-feed");

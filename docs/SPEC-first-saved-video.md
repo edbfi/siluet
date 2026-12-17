@@ -6,7 +6,7 @@ The [provider privacy decision](decisions.md#provider-privacy-notices) supersede
 
 ## Compose and review
 
-Use the [workspace](../design/workspace/index.html) layout with model family, provider and **Create video** above the prompt, output controls and the Review panel. Label the route **Seedance 2.5 · ToAPIs**, independent of any Poyo.ai connection. Show a framing guide before generation. Offer the six fixed aspect ratios below, integer duration, resolution and **Generate audio** in Advanced options. Default to 16:9, five seconds, 720p and audio on, as in the workspace. Show MP4 in Review. Provide no media staging controls for this operation.
+Use the [workspace](../design/workspace/index.html) layout with model family, provider and **Create video** above the prompt, output controls and the Review panel. Label the route **Seedance 2.5 · ToAPIs**, independent of any Poyo.ai connection. Show a framing guide before generation. Offer the six fixed aspect ratios below, integer duration, resolution and **Generate audio**. Include **Seed** and **Watermark** alongside **Generate audio** in Advanced options. Default to 16:9, five seconds, 720p and audio on, as in the workspace. Show MP4 in Review. Provide no media staging controls for this operation.
 
 Use labeled native controls or the existing accessible equivalents, including a keyboard-operable single-select aspect ratio group. Expose selection and errors in text, with visible focus. On narrow screens, keep the composer and Review in reading order without horizontal scrolling. Announce Review and significant Jobs and Save transitions through status text without repeatedly announcing polling progress. Associate input errors and Queue availability explanations with their controls. The Gallery viewer uses named native playback controls, inline playback, no autoplay, and a Download link that remains available if the browser cannot play the verified file. When playback fails, status text says so and points to Download. This slice adds no caption generation or caption files. [HTML media controls](https://html.spec.whatwg.org/multipage/media.html#attr-media-controls)
 
@@ -27,6 +27,8 @@ Send one Bearer-authenticated JSON `POST https://api.toapis.com/v1/videos/genera
 | `aspect_ratio` | `"16:9"`, `"9:16"`, `"1:1"`, `"4:3"`, `"3:4"` or `"21:9"` |
 | `resolution` | `"480p"` or `"720p"` |
 | `generate_audio` | Selected JSON boolean |
+| [`seed`](SPEC-catalog-engine.md#seed-and-watermark-on-toapis-seedance-25) | Optional integer from −1 through 4,294,967,295 |
+| [`watermark`](SPEC-catalog-engine.md#seed-and-watermark-on-toapis-seedance-25) | Optional boolean, provider default false |
 | `output_format` | `"mp4"` |
 | `return_last_frame` | `false` |
 | `disable_nsfw` | Top-level JSON boolean `false`, fixed by D4 |

@@ -2,6 +2,16 @@ import { flashEditOperation, type SeedanceOperation } from "../media-catalog/reg
 import { readFrames } from "./keyframes";
 // ToAPIs Seedance 2.5 generation guide, lines 54–64. Edits follow the source.
 export const seedanceDuration = { minimum: 4, maximum: 30 } as const;
+// ToAPIs Seedance 2.5 generation guide, lines 108–116. Also used for extension.
+export const seedanceSeedLimits = { minimum: -1, maximum: 0xffffffff } as const;
+export function seedanceSeed(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= seedanceSeedLimits.minimum &&
+		value <= seedanceSeedLimits.maximum
+	);
+}
 export const videoRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 /** The tiers ToAPIs Seedance offers; the default is the largest (G16). */
 export const seedanceResolutions = ["480p", "720p"] as const;
@@ -38,8 +48,23 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 	const normalizedTier =
 		operation === flashEditOperation && typeof tier === "string" ? tier.toLowerCase() : tier;
 	const resolution = seedanceResolutions.find((value) => value === normalizedTier);
+	const controls: { seed?: number; watermark?: boolean } = {};
+	if (!edit) {
+		if ("seed" in d) {
+			if (!seedanceSeed(d.seed)) return null;
+			controls.seed = d.seed;
+		}
+		if ("watermark" in d) {
+			if (typeof d.watermark !== "boolean") return null;
+			controls.watermark = d.watermark;
+		}
+	}
 	if (
-		Object.keys(d).some((k) => (keys ? !keys.includes(k) : !Object.hasOwn(videoDefaults, k))) ||
+		Object.keys(d).some(
+			(k) =>
+				!Object.hasOwn(controls, k) &&
+				(keys ? !keys.includes(k) : !Object.hasOwn(videoDefaults, k)),
+		) ||
 		duration === null ||
 		!resolution ||
 		!("generate_audio" in d) ||
@@ -62,6 +87,7 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 		output_format: "mp4",
 		return_last_frame: false,
 		disable_nsfw: false,
+		...controls,
 	} as const;
 	const model = operation.key.model;
 	const roles = frames.map(({ url, role }) => ({ url, role }));

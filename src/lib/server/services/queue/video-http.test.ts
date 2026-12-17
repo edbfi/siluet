@@ -100,7 +100,7 @@ test("the Queue route answers 503 while shutting down, so the page says nothing 
 });
 
 for (const { key, roles } of [seedanceOperation, ...seedanceKeyframeOperations]) {
-	test(`Seedance ${key.operation} refuses rounded durations on Review and Queue`, async () => {
+	test(`Seedance ${key.operation} refuses rounded integers on Review and Queue`, async () => {
 		const payload = JSON.stringify({
 			operationKey: key,
 			draft: {
@@ -111,6 +111,7 @@ for (const { key, roles } of [seedanceOperation, ...seedanceKeyframeOperations])
 				resolution: "720p",
 				generate_audio: true,
 				duration: 30,
+				seed: 0,
 			},
 			count: 1,
 			retryLimit: 0,
@@ -119,9 +120,10 @@ for (const { key, roles } of [seedanceOperation, ...seedanceKeyframeOperations])
 		for (const submit of [post, queue]) {
 			for (const [literal, status] of [
 				['"duration":30.00000000000000001', 400],
-				['"duration":3e1', 200],
+				['"duration":30,"seed":4294967295.00000000001', 400],
+				['"duration":3e1,"seed":-0', 200],
 			] as const) {
-				const { response, seen } = submit(payload.replace('"duration":30', literal), {
+				const { response, seen } = submit(payload.replace('"duration":30,"seed":0', literal), {
 					ok: true,
 				});
 				expect((await response).status).toBe(status);

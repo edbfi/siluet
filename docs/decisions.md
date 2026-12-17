@@ -232,6 +232,10 @@ Under [Docs first](#docs-first) and [G8](SPEC-catalog-engine.md#video-save-limit
 
 **Approved for offline implementation, 2026-12-15 (council).** Apply [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c subsets](SPEC-catalog-engine.md#happywan-public-references-on-toapis) on the two existing multimodal keys. Both use the [same HappyWan response and task route](#happywan-text-and-frame-links-on-toapis). The reference rules add no count field or multi-clip promise. Infer one clip with JPEG export off and check the raw count before download. The business-ID claim still lacks a documented lookup path. Accept only a matching `generation.task`, omit the business ID and make no reads on a lost or unexpected reply. Never resubmit. MP4 and the output ratios are explicit for this mode. No paid check or new Gallery allowance.
 
+### Seed and watermark on ToAPIs Seedance 2.5
+
+**2026-12-15.** Offer [the documented controls](SPEC-catalog-engine.md#seed-and-watermark-on-toapis-seedance-25) on text and both frame modes. A blank seed leaves generation control to ToAPIs. Omitting watermark when off preserves the previous request and uses the documented default. Show what a creator selected without promising identical clips or a particular watermark style.
+
 ### Explicit length on ToAPIs Seedance 2.5
 
 **2026-12-15 (council).** The owner’s [documented input policy](#d2--full-image-and-video-model-coverage) and [December direction](#d5--verify-gallery-images-before-saving) resolve the earlier picker deferral. Qualify [4–30 seconds](SPEC-video-save-limits.md#explicit-seedance-25-durations) on text and both frame modes. The earlier ten-second limit was a Studio choice. The documented maximum already governs Save on these keys. A longer choice can increase the creator’s charge, so keep five seconds selected and explain the deposit and settlement before approval. No paid check or new Gallery limit is needed.

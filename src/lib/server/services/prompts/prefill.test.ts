@@ -256,3 +256,27 @@ test("a saved Flash edit only restores its operation and options when enabled", 
 		message: "Attach the files or links again. Siluet doesn't keep them.",
 	});
 });
+
+test("Run again keeps Seedance zero and false and resets only an invalid seed", () => {
+	const saved: PromptDraft = {
+		v: 1,
+		provider: "toapis",
+		model: "seedance-2-5",
+		operation: "first-frame-to-video",
+		options: { seed: 0, watermark: false },
+		text: {},
+	};
+	expect(videoPrefill(saved, prompt)).toMatchObject({
+		generation: { seed: 0, watermark: false },
+		message: "Attach the files or links again. Siluet doesn't keep them.",
+	});
+	const changed = videoPrefill(
+		{ ...saved, options: { seed: 4294967296, watermark: true } },
+		prompt,
+	);
+	expect(changed).toMatchObject({
+		generation: { seed: undefined, watermark: true },
+		message:
+			"Some options changed back to their defaults. Attach the files or links again. Siluet doesn't keep them.",
+	});
+});

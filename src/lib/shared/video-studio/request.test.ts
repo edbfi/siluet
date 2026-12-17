@@ -200,6 +200,53 @@ test("the Seedance request is unchanged by the provider dispatch", () => {
 	});
 });
 
+test("Seedance generation sends the chosen seed and watermark without changing media or pricing inputs", () => {
+	for (const { key, roles } of [seedanceOperation, ...seedanceKeyframeOperations]) {
+		const options = {
+			prompt: "Drift",
+			duration: 5,
+			resolution: "480p",
+			generate_audio: false,
+			...(roles.length
+				? { frames: roles.map((role, i) => ({ role, url: `https://cdn.example.com/${i}.png` })) }
+				: { aspect_ratio: "16:9" }),
+		};
+		const parse = (extra: object) =>
+			parseVideo({ ...raw, operationKey: key, draft: { ...options, ...extra } });
+		const omitted = parse({});
+		if (!omitted) throw Error("Missing generation fixture");
+		for (const extra of [
+			{ seed: -1 },
+			{ seed: 0, watermark: false },
+			{ seed: 4294967295, watermark: true },
+			{ watermark: true },
+		]) {
+			const selected = parse(extra);
+			expect(selected?.body).toStrictEqual({ ...omitted.body, ...extra });
+			expect(selected?.options).toMatchObject(extra);
+			const notes = selected?.disclosures.join(" ");
+			if (extra.seed !== undefined) {
+				expect(notes).toContain(`Seed ${extra.seed}`);
+				expect(notes).toContain("repeatability");
+			}
+			if (extra.seed === -1) expect(notes).toContain("special meaning");
+			if (extra.watermark !== undefined)
+				expect(notes).toContain(extra.watermark ? "Watermark on" : "Watermark off");
+		}
+		for (const change of [
+			{ seed: -2 },
+			{ seed: 4294967296 },
+			{ seed: 1.5 },
+			{ seed: "1" },
+			{ seed: null },
+			{ watermark: 0 },
+			{ watermark: "true" },
+			{ watermark: null },
+		])
+			expect(parse(change)).toBeNull();
+	}
+});
+
 describe("Seedance keyframes", () => {
 	const [animate, interpolate] = seedanceKeyframeOperations;
 	const start = "https://cdn.example.com/a.png?X-Amz-Signature=start";
@@ -362,6 +409,8 @@ describe("Seedance source-video edit", () => {
 		["image_with_roles", { ...editDraft, image_with_roles: [] }],
 		["video_with_roles", { ...editDraft, video_with_roles: [] }],
 		["a non-boolean audio flag", { ...editDraft, generate_audio: "true" }],
+		["a generation seed", { ...editDraft, seed: 1 }],
+		["a watermark", { ...editDraft, watermark: true }],
 		[
 			"a private host",
 			{ ...editDraft, frames: [{ role: "reference_video", url: "http://10.0.0.2/a.mp4" }] },
