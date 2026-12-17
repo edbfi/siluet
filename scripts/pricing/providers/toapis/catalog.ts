@@ -20,6 +20,8 @@ export type GuideSpec = Readonly<{
 	tier: readonly string[];
 	/** Parameters every quote row carries with this one value. */
 	fixed?: Readonly<Record<string, string>>;
+	/** A required quote duration omitted from the visible labels but retained in the feed. */
+	durationTier?: "5s";
 	/** The reviewed API terms for the mixed-mode Nano Banana 3 Standard guide. */
 	ordinaryTask?: Readonly<{
 		markdownUrl: string;
@@ -114,7 +116,21 @@ export const bestEffortGuides = [
 		tier: ["has_video_input", "resolution"],
 	},
 	guide("viduq3-fast", "viduq3-fast", "Viduq3 Fast"),
+	// A rate limit stops collection, so keep existing guides ahead of these additions.
+	seedanceGuide("seedance-2", "Seedance 2.0"),
+	seedanceGuide("seedance-2-fast", "Seedance 2 Fast"),
 ] as const satisfies readonly GuideSpec[];
+
+function seedanceGuide(model: string, title: string): GuideSpec {
+	return {
+		model,
+		slug: model,
+		title,
+		unit: "million-total-tokens",
+		tier: ["has_video_input", "resolution"],
+		durationTier: "5s",
+	};
+}
 
 /** A per-request image guide, priced by resolution unless `tier` says otherwise. */
 function guide(

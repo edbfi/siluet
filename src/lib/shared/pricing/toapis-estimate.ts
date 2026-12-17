@@ -347,9 +347,10 @@ export function estimateToapis(
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	if (!feed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(feed.observedAt)) return unknown("invalid-clock");
-	// Seedance is billed by video input and resolution; a resolution without its own rate stays
-	// unknown, so 1080p is never quoted at 720p's rate.
+	// Standard and Fast publish token quotes for five seconds only.
+	if (seedance2Frame && options.duration !== 5) return unknown("rate-unavailable");
 	const rate = findToapisRate(feed, model, {
+		...(seedance2Frame && { duration: "5s" }),
 		has_video_input: String(videoInput),
 		resolution: typeof options.resolution === "string" ? options.resolution : "",
 	});

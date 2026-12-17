@@ -1122,8 +1122,8 @@ const seedance2Rows = [
 		["seedance-2-fast", "480p", "1.1"],
 		["seedance-2-fast", "720p", "1.2"],
 	].flatMap(([model, resolution, usd]) => [
-		{ model, tier: { resolution, has_video_input: "false" }, usd },
-		{ model, tier: { resolution, has_video_input: "true" }, usd: "9" },
+		{ model, tier: { resolution, duration: "5s", has_video_input: "false" }, usd },
+		{ model, tier: { resolution, duration: "5s", has_video_input: "true" }, usd: "9" },
 	]),
 ];
 const seedance2Models = {
@@ -1223,6 +1223,7 @@ for (const [model, low, high] of [
 			...seedance("720p", ["image"]),
 			model,
 			operation: "animate",
+			options: { resolution: "720p", duration: 5 },
 			count: 1,
 			retryLimit: 0,
 		};
@@ -1245,8 +1246,23 @@ for (const [model, low, high] of [
 					row.tier.has_video_input !== "false",
 			),
 		});
-		for (const feed of [toapisRates, wrongGuide, missingTier])
+		const untagged = feedWith({
+			models: seedance2Models,
+			rates: seedance2Rows.map((row) => {
+				if (row.model !== model) return row;
+				const { duration, ...tier } = row.tier;
+				return { ...row, tier };
+			}),
+		});
+		for (const feed of [toapisRates, wrongGuide, missingTier, untagged])
 			expect(estimatePrice(feed, input, now)).toEqual({ ...unknown, reason: "rate-unavailable" });
+		for (const duration of [4, 15, "5", undefined]) {
+			const options = { ...input.options, duration };
+			expect(estimatePrice(seedance2Rates, { ...input, options }, now)).toEqual({
+				...unknown,
+				reason: "rate-unavailable",
+			});
+		}
 		for (const change of [
 			{ operation: "interpolate" },
 			{ sourceKinds: ["video"] },
