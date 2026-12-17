@@ -35,7 +35,11 @@ import {
 	sameQueueKey,
 } from "../media-catalog/queue-row";
 import { isSeedance2Frame } from "../media-catalog/seedance-2-frames";
-import { isGrokFrame } from "../media-catalog/toapis-grok-frames";
+import {
+	grokReferenceLimit,
+	isGrokMedia,
+	isGrokReference,
+} from "../media-catalog/toapis-grok-frames";
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
@@ -429,14 +433,15 @@ export function estimateDerivedPrice(
 		)
 			return unknown("unsupported-input");
 	}
-	if (isGrokFrame(row.key)) {
+	if (isGrokMedia(row.key)) {
+		const refs = isGrokReference(row.key);
 		const paired = operation === "first-and-last-frame-to-video";
 		const { image, last_frame, duration, resolution, aspect_ratio } = input;
 		const expected = [
 			"model",
 			"prompt",
 			"video_generation_mode",
-			"image",
+			refs ? "reference_images" : "image",
 			"duration",
 			"resolution",
 			"aspect_ratio",
@@ -446,11 +451,22 @@ export function estimateDerivedPrice(
 		if (
 			!hasKeys(input, expected) ||
 			model !== row.key.model ||
-			input.video_generation_mode !== "first_frame_image_to_video" ||
+			input.video_generation_mode !==
+				(refs ? "reference_images_to_video" : "first_frame_image_to_video") ||
 			input.disable_nsfw !== false ||
-			typeof image !== "string" ||
-			image !== image.trim() ||
-			frameUrlProblem("first_frame", image) ||
+			(refs
+				? !Array.isArray(input.reference_images) ||
+					input.reference_images.length < 1 ||
+					input.reference_images.length > grokReferenceLimit ||
+					Array.from(input.reference_images).some(
+						(link) =>
+							typeof link !== "string" ||
+							link !== link.trim() ||
+							frameUrlProblem("first_frame", link),
+					)
+				: typeof image !== "string" ||
+					image !== image.trim() ||
+					frameUrlProblem("first_frame", image)) ||
 			(paired &&
 				(typeof last_frame !== "string" ||
 					last_frame !== last_frame.trim() ||

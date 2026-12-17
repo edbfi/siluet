@@ -1,5 +1,9 @@
 import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
-import { isGrokFrame } from "../../../shared/media-catalog/toapis-grok-frames";
+import {
+	grokReferenceLimit,
+	isGrokMedia,
+	isGrokReference,
+} from "../../../shared/media-catalog/toapis-grok-frames";
 import type { frameInputProof } from "./contracts/frame-input";
 // The recoverable contract a claimed catalog job stores (catalog engine spec, "Claims and
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
@@ -347,8 +351,12 @@ export function contractRecovery(contract: string | null) {
 			containerChecked: stored.container === "checked",
 			...(isFlashEditKey(stored.operationKey) && { flashEdit: true as const }),
 			...(stored.operationKey &&
-				(isGeminiOmniFrame(stored.operationKey) || isGrokFrame(stored.operationKey)) && {
-					frameInput: { key: stored.operationKey, proof: stored.imageInput },
+				(isGeminiOmniFrame(stored.operationKey) || isGrokMedia(stored.operationKey)) && {
+					frameInput: {
+						key: stored.operationKey,
+						proof: stored.imageInput,
+						references: stored.references,
+					},
 				}),
 			...((isSeedance2Frame(stored.operationKey) || isFlashFrame(stored.operationKey)) && {
 				strictMp4: "seedance-frame" as const,
@@ -357,7 +365,7 @@ export function contractRecovery(contract: string | null) {
 				strictMp4: "primary" as const,
 			}),
 			...((isHappyHorseFrame(stored.operationKey) ||
-				isGrokFrame(stored.operationKey) ||
+				isGrokMedia(stored.operationKey) ||
 				isGeminiOmniFrame(stored.operationKey)) && {
 				strictMp4: "single-clip-frame" as const,
 			}),
@@ -570,8 +578,9 @@ export function contractReferenceMedia(contract: string | null, job?: VideoJobId
 			return counts && { references: counts.image, referenceAudio: counts.audio === 1 };
 		}
 		const kind = key && seedanceReferenceKind(key);
-		const max =
-			kind === "video"
+		const max = isGrokReference(key)
+			? grokReferenceLimit
+			: kind === "video"
 				? miniVideoReferenceLimits.max
 				: kind === "image" || isMuseKey(key) || isHappyHorseReference(key)
 					? toapisImageLinks.max
@@ -841,6 +850,8 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 			isSeedanceImageAudioCounts(mediaCounts)
 		);
 	if (mediaCounts !== undefined) return false;
+	// A damaged count must not interrupt billing reads. distinctFrameOutput checks it before delivery.
+	if (isGrokReference(key)) return true;
 	if (kind === "video") return isReferenceCount(count, miniVideoReferenceLimits.max);
 	if (
 		kind === "image" ||

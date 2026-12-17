@@ -224,8 +224,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Kling 4.0 adds a verified video reference operation.
 	// Vidu Q3 Pro text verifies the optional metadata controls.
 	// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired public frames.
-	// Gemini Omni 1.1 Official verifies one public starting image.
-	expect(shipped).toHaveLength(69);
+	// Gemini Omni 1.1 Official verifies one public starting image. Grok 1.5 verifies image references.
+	expect(shipped).toHaveLength(70);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1286,7 +1286,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(307);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(306);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2439,13 +2439,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1430,
+		pending: 1429,
 		envelope: 260,
-		withoutPath: 765,
+		withoutPath: 766,
 		total: 2455,
 	});
-	expect(result.tagBlocking).toBe(628);
-	expect(result.blocking).toEqual({ A: 338, B: 0, "B-local": 0, C: 148, D: 142, E: 0 });
+	expect(result.tagBlocking).toBe(627);
+	expect(result.blocking).toEqual({ A: 337, B: 0, "B-local": 0, C: 148, D: 142, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2486,8 +2486,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 260,
-		pending: 1435,
-		withoutPath: 765,
+		pending: 1434,
+		withoutPath: 766,
 		total: 2460,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -4020,7 +4020,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 69, contract-covered 279, pending 307, unsupported 20, unknown 75.",
+		"Keys: verified 70, contract-covered 279, pending 306, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4081,9 +4081,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Seedance 2 adds six verified, eighteen contract-covered, ten pending and twelve unknown options.
 	// Hailuo adds five verified paired options, twelve single-frame options and one held cell.
 	// HappyHorse adds five verified starting-frame options.
+	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3685 (Poyo.ai 2261, ToAPIs 1424); verified 323, contract-covered 1289, pending 1383, unsupported 0, unknown 690.",
+		"3690 (Poyo.ai 2261, ToAPIs 1429); verified 327, contract-covered 1289, pending 1383, unsupported 0, unknown 691.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4273,8 +4274,8 @@ test("Poyo.ai HappyWan holds six local slots and counts only edit's source-follo
 });
 
 describe("G11a admission review", () => {
-	const keyItem = (model: string, operation: string) =>
-		result.items.find(
+	const keyItem = (model: string, operation: string, from = result) =>
+		from.items.find(
 			(item) =>
 				item.provider === "toapis" &&
 				item.model === model &&
@@ -4601,9 +4602,8 @@ describe("G11a admission review", () => {
 		}
 	});
 
-	test("Grok verifies the pair, covers the start and keeps image references pending", () => {
+	test("Grok verifies the pair, covers the start and keeps both frame holds", () => {
 		const model = "grok-video-1.5";
-		expect(keyItem(model, "image-reference-to-video")?.state).toBe("pending");
 		const slots = toapisFrameAdmissions(result.items).filter((slot) => slot.model === model);
 		expect(slots).toHaveLength(3);
 		for (const slot of slots) expect(slot).toMatchObject({ links: "Queue", files: "Held" });
@@ -4618,6 +4618,28 @@ describe("G11a admission review", () => {
 				),
 			).toMatchObject({ state: "unknown", question: 10 });
 		}
+	});
+
+	test("Grok verifies reference mode without counting provider exclusions as Gallery holds", () => {
+		const model = "grok-video-1.5";
+		const operation = "image-reference-to-video";
+		expect(keyItem(model, operation)).toMatchObject({ state: "verified", slice: "G11c" });
+		expect(tagKinds(model, operation)).toEqual([]);
+		expect(
+			result.items.filter(
+				(item) => item.model === model && item.operation === operation && item.option,
+			),
+		).toMatchObject([
+			{ option: "prompt", state: "unknown", question: 10 },
+			{ option: "duration", state: "verified" },
+			{ option: "resolution", state: "verified", values: '"480p", "720p"' },
+			{
+				option: "aspect_ratio",
+				state: "verified",
+				values: '"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"',
+			},
+			{ option: "reference_images", state: "verified", values: "1–7" },
+		]);
 	});
 
 	test("HappyHorse opens one public starting frame with an optional prompt and the full seed range", () => {
@@ -4983,8 +5005,12 @@ describe("G11a admission review", () => {
 		expect(
 			staleResult.listed.some(({ key }) => key.model === "gemini-omni-flash-preview-official"),
 		).toBeFalse();
+		expect(tagKinds("grok-video-1.5", "image-reference-to-video", staleResult)).toEqual(["A"]);
+		expect(keyItem("grok-video-1.5", "image-reference-to-video", staleResult)?.reason).toContain(
+			"G11c: Queue waits for a review",
+		);
 		expect(staleResult.blocking.A).toBe(
-			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 2,
+			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 3,
 		);
 	});
 

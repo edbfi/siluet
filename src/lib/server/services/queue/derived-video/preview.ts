@@ -8,7 +8,7 @@ import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
-import { isGrokFrame } from "../../../../shared/media-catalog/toapis-grok-frames";
+import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
@@ -100,7 +100,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...body,
 						...(body.prompt !== undefined && {
 							prompt:
-								isGrokFrame(row.key) ||
+								isGrokMedia(row.key) ||
 								isSeedance2Frame(row.key) ||
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||

@@ -48,6 +48,7 @@ import { mp4FileProblem, mp4Summary } from "./mp4.ts";
 // Adding, removing and moving references keeps keyboard focus on the list.
 let {
 	hints,
+	imageLinkHint,
 	references,
 	kind,
 	values = $bindable(),
@@ -61,6 +62,7 @@ let {
 	onchange,
 }: {
 	hints: typeof referenceHints;
+	imageLinkHint?: string;
 	references: NonNullable<VideoComposerRow["references"]>;
 	kind: SeedanceReferenceKind | null;
 	values: string[];
@@ -93,11 +95,12 @@ const wavHold = $derived(
 	mixed && (audioCount > 1 ? hints.wavMultiple : values[audioStart] && hints.wavLink),
 );
 const urlHint = (index: number) =>
-	references.httpsOnly
+	imageLinkHint ??
+	(references.httpsOnly
 		? hints.image
 		: kind === "image-audio"
 			? hints.pair[index >= audioStart ? 1 : 0]
-			: hints[kind ?? "poyo"];
+			: hints[kind ?? "poyo"]);
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
 const total = $derived(values.length + groups.flat().length);
 const byId = (id: string) => document.getElementById(id);
@@ -162,7 +165,7 @@ async function move(index: number, by: -1 | 1) {
 	}
 	const audio = index >= audioStart;
 	status = `${labelFor(index)} moved to position ${target + 1 - (audio ? audioStart : 0)} of ${audio ? audioCount : audioStart}.`;
-	onchange(mixed && values[index] === values[target]);
+	onchange(!files[index] && !files[target] && values[index] === values[target]);
 	await tick();
 	const preferred = byId(
 		`${inputId(target)}-${by === -1 ? "up" : "down"}`,

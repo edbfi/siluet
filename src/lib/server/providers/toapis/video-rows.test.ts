@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import catalog from "../../../../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { grokFrames, toapisVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
+import {
+	grokFrames,
+	grokReferences,
+	toapisVideoRows,
+} from "../../../shared/media-catalog/toapis-video-rows";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import {
 	buildToapisDerivedVideoBody,
@@ -583,13 +587,44 @@ describe("the rule 3 text rows", () => {
 		}
 	});
 
-	test("replacing the Grok generation date holds both frame operations", () => {
+	test("Grok prices only accept the explicit reference selector and its supported settings", () => {
+		const row = toapisVideoQueueRowFor(grokReferences.key);
+		if (!row) throw Error("Missing Grok references");
+		const link = "http://images.example.com/cloud.png?sig=blue#crop";
+		const body = {
+			model: row.key.model,
+			prompt: "Drift",
+			video_generation_mode: "reference_images_to_video",
+			reference_images: [link, link],
+			duration: 8,
+			resolution: "720p",
+			aspect_ratio: "16:9",
+			disable_nsfw: false,
+		};
+		expect(estimateDerivedPrice({}, row, body, 0)).toMatchObject({ reason: "unsupported-model" });
+		for (const edit of [
+			{ resolution: "1080p" },
+			{ aspect_ratio: "21:9" },
+			{ image: link },
+			{ video_generation_mode: "first_frame_image_to_video" },
+			{ reference_images: [] },
+			{ reference_images: Array(8).fill(link) },
+			{ reference_images: [{ url: link }] },
+		]) {
+			expect(estimateDerivedPrice({}, row, { ...body, ...edit }, 0)).toMatchObject({
+				reason: "unsupported-input",
+			});
+		}
+	});
+
+	test("replacing the Grok generation date holds both frame operations and references", () => {
 		const guide = inventory.text.find((entry) => entry.model === "grok-video-1.5");
 		if (!guide || !("accessed" in guide)) throw new Error("Missing Grok guide");
 		const date = guide.accessed;
 		try {
 			guide.accessed = "2026-12-15";
-			for (const { key } of grokFrames) expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+			for (const { key } of [...grokFrames, grokReferences])
+				expect(toapisVideoQueueRowFor(key)).toBeUndefined();
 		} finally {
 			guide.accessed = date;
 		}

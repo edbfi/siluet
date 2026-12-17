@@ -13,7 +13,7 @@ import {
 	seedanceOperation,
 } from "../../../shared/media-catalog/registry";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
-import { isGrokFrame } from "../../../shared/media-catalog/toapis-grok-frames";
+import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
 import {
 	geminiOmni11TextKey,
 	geminiOmniTextKey,
@@ -46,6 +46,8 @@ import type { PromptDraft } from "./snapshot";
 
 // Only these operations require a fresh Queue row before restoring saved options.
 function videoHoldMessage(key: QueueKey) {
+	if (isGrokReference(key))
+		return "Grok image reference requests are on hold. Your prompt is filled in.";
 	if (isGrokFrame(key)) return "Grok frame requests are on hold. Your prompt is filled in.";
 	if (isGeminiOmniFrame(key))
 		return "Gemini Omni image requests are on hold. Your prompt is filled in.";

@@ -1,7 +1,10 @@
 import { isGeminiOmniFrame } from "../../../../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../../../../shared/media-catalog/hailuo";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
-import { isGrokFrame } from "../../../../../../shared/media-catalog/toapis-grok-frames";
+import {
+	isGrokMedia,
+	isGrokReference,
+} from "../../../../../../shared/media-catalog/toapis-grok-frames";
 import { statedShape } from "../../../../../../shared/video-studio/frame-shape";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
@@ -37,7 +40,11 @@ export function admittedVideoWording(
 ) {
 	const admitted = admittedText[row.key.model];
 	const hailuo = isHailuoFrame(row.key);
-	const grok = isGrokFrame(row.key);
+	const grok = isGrokMedia(row.key);
+	const references =
+		isGrokReference(row.key) && Array.isArray(input?.reference_images)
+			? input.reference_images.length
+			: 0;
 	const gemini = isGeminiOmniFrame(row.key);
 	const wanFrames = row.frames && toapisWanFrame(row.key);
 	if (
@@ -78,6 +85,8 @@ export function admittedVideoWording(
 	const scalarOptions = scalarWording(row, input);
 	const framing = grok
 		? [
+				references &&
+					`${references} reference image${references === 1 ? "" : "s"} · ${input?.resolution} · ${input?.aspect_ratio}. These images guide the result without setting a starting frame. ToAPIs does not guarantee that it accepts repeated links or how the image order affects the result.`,
 				`${input?.duration} seconds. ToAPIs receives each complete link, including the signed query. Siluet never opens these links and cannot verify the images. Use JPEG, PNG, WebP or ICO up to 25 MiB, at least 8 px per side and 512 pixels total.`,
 				"Availability depends on your account. The selected mode can limit the ratios. Image guidance can vary with mode and content.",
 				row.key.operation === "first-and-last-frame-to-video" &&
@@ -98,7 +107,9 @@ export function admittedVideoWording(
 		samePath:
 			grok || hailuo
 				? [
-						`Siluet tested the full request and recovery process offline on ${grok ? "Grok Video 1.5" : "MiniMax-Hailuo-02"} with starting and ending frames.`,
+						references
+							? "Siluet tested the full request and recovery process offline on Grok Video 1.5 with image references."
+							: `Siluet tested the full request and recovery process offline on ${grok ? "Grok Video 1.5" : "MiniMax-Hailuo-02"} with starting and ending frames.`,
 						row.key.operation === "first-frame-to-video" &&
 							"Starting frames alone share this path without a separate full recovery test.",
 						row.key.model === "MiniMax-Hailuo-2.3" &&

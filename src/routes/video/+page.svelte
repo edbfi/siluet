@@ -81,7 +81,7 @@ import {
 	releasedVideoOperations,
 	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
-import { isGrokFrame } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
+import { isGrokFrame, isGrokReference } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import {
 	expandToapisVideoComposerRows,
 	expandVideoComposerRows,
@@ -1337,6 +1337,9 @@ const frame = css({
 							{#key localVideo}
 								<VideoReferenceFields
 									hints={data.referenceHints}
+									imageLinkHint={isGrokReference(derivedRow.key)
+										? data.frameHints.grok.link
+										: undefined}
 									references={derivedRow.references}
 									kind={seedanceReferences}
 									bind:values={derivedReferences}

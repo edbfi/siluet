@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
-import { grokFrames } from "../../../../shared/media-catalog/toapis-video-rows";
+import { grokFrames, grokReferences } from "../../../../shared/media-catalog/toapis-video-rows";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import inventory from "../video-rows-inventory.json";
 import { admitted, media } from "./contract";
@@ -49,6 +49,7 @@ export const grokContracts = {
 };
 
 const pins: Record<string, string> = {
+	"image-reference-to-video": "32fb130c4a6d497a5da77cb514f890553312353393bee8944c9c93ebdd59a47c",
 	"first-frame-to-video": "36fb8c9e8fdc683aa28e389f00449f0516d0d2c7d5b67f927bfdd835640594c2",
 	"first-and-last-frame-to-video":
 		"e2ac90435e9aba5d4fde098124e8033ba1bfa39b6cf97f0c4b8ee2296abbadf2",
@@ -93,10 +94,47 @@ export const grokFrameCandidates = grokFrames.map((row) => {
 	return { ...descriptor, contract: contractDigest(descriptor) } satisfies VideoQueueRow;
 });
 
-export function grokFrameEvidenceProblem(row: VideoQueueRow) {
+// Even a single reference requires the reference selector (generation 23–25, 52).
+const referenceNote = {
+	key: grokReferences.key,
+	page: grokContract.page.sha256,
+	reviewed: "2026-12-16",
+	statusGuide: frameStatus,
+};
+const referenceDescriptor = {
+	...grokContract,
+	...grokReferences,
+	catalog: frameCatalog,
+	errorGuide: frameErrors,
+	source: `${reference}/videos/grok-video-1.5/generation`,
+	countNote: {
+		...referenceNote,
+		lines: [23, 25, 48, 52, 70, 153, 167, 185, 232],
+		statusLines: [395, 397, 501],
+	},
+	recoveryNote: { ...referenceNote, lines: [167, 187, 193, 197, 220, 232] },
+	fixed: { video_generation_mode: "reference_images_to_video", disable_nsfw: false },
+	recorded: grokContract.recorded?.filter(({ wire }) => wire !== "reference_images"),
+	references: {
+		...grokReferences.references,
+		wire: "reference_images",
+		documentedMax: grokReferences.references.max,
+		localMax: 0,
+	},
+	rateKey: null,
+} as const;
+export const grokReferenceCandidate = {
+	...referenceDescriptor,
+	contract: contractDigest(referenceDescriptor),
+} satisfies VideoQueueRow;
+
+function evidenceChanged(
+	row: VideoQueueRow,
+	candidate: typeof grokReferenceCandidate | (typeof grokFrameCandidates)[number] | undefined,
+) {
 	const key = row.key;
-	const candidate = grokFrameCandidates.find((item) => item.key.operation === key.operation);
-	return !candidate ||
+	return (
+		!candidate ||
 		inventory.text.find((entry) => entry.model === key.model)?.accessed !==
 			candidate.page.accessed ||
 		frameEvidenceChanged(
@@ -106,10 +144,36 @@ export function grokFrameEvidenceProblem(row: VideoQueueRow) {
 				page: candidate.page.sha256,
 				record: "00ca43c2d8e294fef611a70f1a4d9d292bd31dcaadbafde0b71ce0fac374b991",
 			},
-			pins[key.operation],
+			pins[candidate.key.operation],
 		)
+	);
+}
+
+export function grokReferenceEvidenceProblem(row: VideoQueueRow) {
+	return evidenceChanged(row, grokReferenceCandidate)
+		? "Grok reference evidence changed. Review and Queue are on hold."
+		: null;
+}
+
+export function grokFrameEvidenceProblem(row: VideoQueueRow) {
+	const candidate = grokFrameCandidates.find((item) => item.key.operation === row.key.operation);
+	return evidenceChanged(row, candidate)
 		? "Grok frame evidence changed. Review and Queue are on hold."
 		: null;
+}
+
+export function grokReferenceBodyProblem(body: unknown, draft: DerivedVideoDraft) {
+	const { duration, resolution, aspect_ratio } = draft.options;
+	return !isDeepStrictEqual(body, {
+		model: "grok-video-1.5",
+		prompt: draft.prompt,
+		video_generation_mode: "reference_images_to_video",
+		reference_images: draft.references,
+		duration,
+		resolution,
+		aspect_ratio,
+		disable_nsfw: false,
+	});
 }
 
 export function grokFrameBodyProblem(body: unknown, draft: DerivedVideoDraft) {

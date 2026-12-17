@@ -30,7 +30,7 @@ import type {
 	VideoQueueRow,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
-import { isGrokFrame } from "../media-catalog/toapis-grok-frames";
+import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -371,10 +371,14 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 						: min === max
 							? `Add exactly ${max} reference image${max === 1 ? "" : "s"}.`
 							: `Add ${min} to ${max} reference images.`;
+		const grok = isGrokReference(row.key);
 		for (const [index, link] of references.entries()) {
-			const problem = kind
-				? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
-				: poyoReferenceProblem(index + 1, link);
+			const problem = grok
+				? frameUrlProblem("first_frame", link) &&
+					"Enter a public HTTP or HTTPS image URL without credentials, up to 2,048 UTF-8 bytes."
+				: kind
+					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
+					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
 		}
 		// Keep repeated links in one group. Report cross-role reuse on the offending audio slot.
@@ -490,7 +494,9 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 								})),
 							}),
 		...(isMuseKey(row.key) && row.references && { image_urls: references }),
-		...((isHappyHorseReference(row.key) || isToapisHappyWanReference(row.key)) &&
+		...((isGrokReference(row.key) ||
+			isHappyHorseReference(row.key) ||
+			isToapisHappyWanReference(row.key)) &&
 			row.references && { reference_images: references }),
 		...(isToapisHappyWanReference(row.key) &&
 			draft.referenceAudio && {

@@ -11,6 +11,7 @@ import {
 	extTextKey,
 	geminiOmni11TextKey,
 	geminiOmniTextKey,
+	grokReferences,
 	grokTextKey,
 	h3TextKey,
 	happyHorseFrame,
@@ -260,6 +261,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		key: { ...grokTextKey, operation: "first-and-last-frame-to-video" },
 		classes: ["frames", "enum", "integer"],
 		profile: "toapis-grok-frames",
+		evidence: { d4: "declared" },
+	},
+	{
+		key: grokReferences.key,
+		classes: ["image references", "enum", "integer"],
+		profile: "toapis-grok-image-references",
 		evidence: { d4: "declared" },
 	},
 	{

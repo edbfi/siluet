@@ -49,6 +49,7 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 							job.id,
 							recovery.frameInput.key,
 							recovery.frameInput.proof,
+							recovery.frameInput.references,
 						)
 					: undefined,
 			});
