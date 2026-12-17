@@ -40,6 +40,11 @@ export function happyWanWording(
 	]
 		.filter(Boolean)
 		.join(" ");
+	const scalarOptions = scalarWording(row, input);
+	if (input?.duration === -1)
+		scalarOptions.push(
+			"Smart duration. ToAPIs chooses the length, reserves credits for up to 45 seconds of output and settles on the actual duration.",
+		);
 	const prime = row.key.model === "happywan-prime";
 	return {
 		samePath: `HappyWan Standard is the ToAPIs representative for ${row.key.operation} in offline fixtures. Options from ToAPIs’ API reference read ${row.page?.accessed} (${row.page?.sha256}).${prime ? " Prime uses the same request path. Prime was not tested individually." : ""}`,
@@ -54,7 +59,7 @@ export function happyWanWording(
 		d4: [seedreamEligibilityNote],
 		output: `${unstatedCountDisclosure} MP4 and the default 24 fps give no guarantee of codec or file size.`,
 		save: `Gallery saves MP4 clips up to ${row.save?.seconds} seconds plus ${saveAllowanceSeconds} second for rounding. It accepts AVC SDR with optional AAC-LC audio, up to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A billable clip outside those limits stays with ToAPIs.`,
-		scalarOptions: scalarWording(row, input),
+		scalarOptions,
 		access: toapisAccessNote,
 		references: null,
 		price: row.references

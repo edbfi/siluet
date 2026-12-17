@@ -31,10 +31,9 @@ export const happyWanControlKey =
 // https://github.com/edbfi/siluet/actions/runs/49123617746
 // Linux verifier maxima across four clips (arm64 control and x64 square).
 // Save and both delivery workloads use the same 46 s AVC control.
-// Removing only the new rule 2 evidence and dispatch policy must reproduce
-// the measured descriptor. Bind this run separately to the production row.
+// The measured descriptor predates rule 2 and Smart duration. Pin the current row separately.
 const calibrationDigest = "4c103db123e7b8eacb3930b1979c4cb2d9850d7c26a9fb4a2d354c339e2b93fe";
-const digest = "0a0f8772428b97d92f3e9dcc4be6d0a6c38da6b199c3b61342625c506712fe8b";
+const digest = "5f2ef5992a6acc146a0e4a9c83d5454587c258910021b6c3424b5e99a06a915b";
 // Bind the separate Poyo.ai run to its exact Standard text contract under the same ceilings.
 const poyoDigest = "971dd5620502610c3b8da99844e2d1ceefb8cdd7f82728eb29269287e47d0eab";
 export function happyWanControl() {
@@ -55,8 +54,18 @@ export function happyWanControl() {
 		recovery: _mode,
 		recoveryNote: _note,
 		submitObjects: _objects,
-		...historical
+		...measured
 	} = candidate;
+	// Restore only the explicit duration field and its source wording for the calibration hash.
+	const historical = {
+		...measured,
+		fields: measured.fields.map((field) =>
+			field.wire === "duration"
+				? { wire: "duration", kind: "integer", min: 2, max: 45, preselect: 5 }
+				: field,
+		),
+		save: { ...measured.save, quote: "Output video duration in seconds: integer in `[2, 45]`" },
+	};
 	if (
 		createHash("sha256").update(canonicalJson(historical)).digest("hex") !== calibrationDigest ||
 		contract !== digest ||

@@ -1027,7 +1027,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // HappyWan Standard now offers all 50 image positions.
 			18 - // Four pending Vidu settings replace one hold on six keys.
 			2 - // Nano Banana 3 Standard covers output format on text and edit.
-			5, // Search and reasoning on both, plus reference detail on edits.
+			5 - // Search and reasoning on both, plus reference detail on edits.
+			8, // Smart removes one duration hold on each ToAPIs HappyWan generation key.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1157,7 +1158,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // HappyWan Standard now offers all 50 image positions.
 			18 - // Four pending Vidu settings replace one hold on six keys.
 			2 - // Nano Banana 3 Standard covers output format on text and edit.
-			5, // Search and reasoning on both, plus reference detail on edits.
+			5 - // Search and reasoning on both, plus reference detail on edits.
+			8, // Smart removes one duration hold on each ToAPIs HappyWan generation key.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -3015,10 +3017,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1466,
+		pending: 1458,
 		envelope: 245,
 		withoutPath: 746,
-		total: 2457,
+		total: 2449,
 	});
 	// Of 749 keys, 334 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3223,9 +3225,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 245,
-		pending: 1471,
+		pending: 1463,
 		withoutPath: 746,
-		total: 2462,
+		total: 2454,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4764,7 +4766,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3580 (Poyo.ai 2261, ToAPIs 1319); verified 275, contract-covered 1243, pending 1391, unsupported 0, unknown 671.",
+		"3572 (Poyo.ai 2261, ToAPIs 1311); verified 275, contract-covered 1243, pending 1383, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5218,7 +5220,6 @@ describe("G11a admission review", () => {
 				);
 				expect(held.map((item) => item.values).sort()).toEqual(
 					[
-						"-1",
 						...(operation === "multimodal-reference-to-video"
 							? [
 									'"auto"',

@@ -472,6 +472,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
  * or off.
  */
 export function frameValueLabel(wire: string, value: Value) {
+	if (wire === "duration" && value === -1) return "Smart";
 	if (wire === "metadata.audio_type") {
 		if (value === "all") return "Speech and sound effects";
 		if (value === "speech_only") return "Speech only";

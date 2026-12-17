@@ -167,8 +167,7 @@ const unresolved = (reason: string) => ({ state: "unresolved", reason }) as cons
 const resolved = (value: string | number | boolean) => ({ state: "resolved", value }) as const;
 const sentAlways = unresolved("the page states no default; Siluet always sends it");
 
-// HappyWan generation 50–119. The grid retains adaptive at each tier, and
-// smart duration has a billing hold independent of the 45-second Save limit.
+// HappyWan generation 13 and 50–119. Smart and explicit seconds share the 45-second output cap.
 function happyWanOptions(): DerivedOption[] {
 	return [
 		{
@@ -182,12 +181,6 @@ function happyWanOptions(): DerivedOption[] {
 			kind: "integer",
 			domain: { values: [-1, ...integers(2, 45)] },
 			default: resolved(5),
-			held: {
-				values: [-1],
-				slice: "G11a",
-				envelope: false,
-				reason: "Smart duration preauthorizes 45 seconds and settles on the actual duration",
-			},
 		},
 		{
 			field: "resolution",

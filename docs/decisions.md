@@ -230,6 +230,10 @@ Under [Docs first](#docs-first) and [G8](SPEC-catalog-engine.md#video-save-limit
 
 **Approved for offline implementation, 2026-12-15 (council).** Apply [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c subsets](SPEC-catalog-engine.md#happywan-public-references-on-toapis) on the two existing multimodal keys. Both use the [same HappyWan response and task route](#happywan-text-and-frame-links-on-toapis). The reference rules add no count field or multi-clip promise. Infer one clip with JPEG export off and check the raw count before download. The business-ID claim still lacks a documented lookup path. Accept only a matching `generation.task`, omit the business ID and make no reads on a lost or unexpected reply. Never resubmit. MP4 and the output ratios are explicit for this mode. No paid check or new Gallery allowance.
 
+### Smart duration on ToAPIs HappyWan
+
+**2026-12-15.** Keep five seconds as the default. Offer [Smart](SPEC-catalog-engine.md#smart-duration-on-toapis-happywan) explicitly because the provider places automatic generation under its 45-second output cap. Creators need to know about the temporary credit reservation before they agree to an unknown charge. The existing Save profile already covers this duration. Keep other automatic settings under their own evidence rules.
+
 ### MAGI-2 text and frame links on ToAPIs
 
 **Approved for implementation, 2026-12-14.** Apply [rule 1](#toapis-text-to-video-admission) to MAGI-2 text and extend it to its first-frame and first-and-last-frame operations only. The [generation page](https://docs.toapis.com/docs/en/api-reference/videos/magi-2/generation.md) rejects `n` and describes retrieval of the first item without guaranteeing one output. Bind a separate [count note and warning](SPEC-catalog-engine.md#magi-2-on-toapis) to each key.

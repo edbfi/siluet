@@ -19,7 +19,11 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 					media === "video" &&
 					(key === "duration" || key === "seed" || key === "count" || key === "retryLimit")
 				) {
-					if (decimalOption(context?.source ?? "") !== value) lossyExtension.add(this);
+					if (decimalOption(context?.source ?? "") !== value) {
+						lossyExtension.add(this);
+						// A rounded fraction must never select Smart in nested ToAPIs options.
+						if (key === "duration" && value === -1) lossy.add(this);
+					}
 				} else if (
 					(key === "metadata.temperature" ||
 						key === "metadata.topP" ||
