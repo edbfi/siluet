@@ -4,6 +4,7 @@ import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
+import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
@@ -95,6 +96,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...body,
 						...(body.prompt !== undefined && {
 							prompt:
+								isSeedance2Frame(row.key) ||
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
 								isLegacyKlingFrame(row.key) ||

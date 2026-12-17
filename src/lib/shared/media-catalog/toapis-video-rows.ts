@@ -5,6 +5,7 @@ import { hailuoTextRows } from "./hailuo";
 import { happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
+import { seedance2FrameModels } from "./seedance-2-frames";
 import { h3FrameComposers, promptExpansion } from "./toapis/video/h3-frames";
 import { adherence, klingFrameComposers } from "./toapis/video/legacy-kling-frames";
 import { magiComposers } from "./toapis/video/magi";
@@ -84,6 +85,21 @@ const miniFrames = frameOperations.map(
 			frames: operationRoles[operation].map((role) => ({ role })),
 			...(operation === miniLocalFrameKey.operation && { localFrames: true as const }),
 		}) satisfies VideoComposerRow,
+);
+
+// Standard and Fast share Mini’s fixed choices. Start at five seconds and use public links only.
+export const seedance2FrameComposers = seedance2FrameModels.flatMap((model) =>
+	frameOperations.map(
+		(operation) =>
+			({
+				...mini,
+				key: { ...mini.key, model, operation },
+				fields: miniFields.map((field) =>
+					field.wire === "duration" ? { ...field, preselect: 5 } : field,
+				),
+				frames: operationRoles[operation].map((role) => ({ role })),
+			}) as const satisfies VideoComposerRow,
+	),
 );
 
 const textKey = (model: string) => ({ ...mini.key, model, operation: "text-to-video" }) as const;
@@ -706,6 +722,7 @@ export const toapisVideoRows = [
 	...klingFrameComposers,
 	...viduFrameComposers,
 	...flashFrameComposers,
+	...seedance2FrameComposers,
 	...h3FrameComposers,
 	...happyWanComposers,
 	...museComposers,

@@ -2,6 +2,7 @@ import { json, type RequestEvent } from "@sveltejs/kit";
 import { decimalOption } from "../../../shared/image-studio/decimal";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
+import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { isRecord } from "../../providers/connection-check";
@@ -45,6 +46,7 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 		const key = body.operationKey;
 		const toapis = key.provider === "toapis";
 		const nestedIntegers =
+			isSeedance2Frame(key) ||
 			isFlashFrame(key) ||
 			(toapis &&
 				key.model === miniTextKey.model &&

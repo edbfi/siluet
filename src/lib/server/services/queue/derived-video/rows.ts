@@ -7,6 +7,7 @@ import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
+import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../../shared/media-catalog/vidu-frames";
 import {
@@ -49,6 +50,10 @@ import {
 } from "../../../providers/toapis/video/minimax-h3";
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
+import {
+	seedance2FrameBodyProblem,
+	seedance2FrameEvidenceProblem,
+} from "../../../providers/toapis/video/seedance-2-frames";
 import {
 	viduEvidenceProblem,
 	viduFrameBodyProblem,
@@ -135,6 +140,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
 		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
 	}
+	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);
 	if (isFlashFrame(row.key)) return flashFrameEvidenceProblem(row);
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
 	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
@@ -181,6 +187,8 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isSeedance2Frame(row.key) && seedance2FrameBodyProblem(row, body, validated.draft))
+		return null;
 	if (isFlashFrame(row.key) && flashFrameBodyProblem(row, body, validated.draft)) return null;
 	if (happyWanReferenceBodyProblem(row, body, validated.draft)) return null;
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;

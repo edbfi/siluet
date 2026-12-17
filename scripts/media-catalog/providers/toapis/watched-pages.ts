@@ -49,7 +49,7 @@ export function toapisWatchedPages() {
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md",
 			sha256: "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
-			note: "standard Mini model, input and 4-15 second output contract",
+			note: "Seedance 2 Mini inputs, Standard and Fast frame roles, and 4–15 second output",
 		},
 		{
 			kind: "toapis-guide",
@@ -67,7 +67,7 @@ export function toapisWatchedPages() {
 			kind: "toapis-guide",
 			url: seedancePricingGuide.url,
 			sha256: seedancePricingGuide.sha256,
-			note: "G11d Flash edit preauthorization and actual token settlement",
+			note: "Seedance estimated deposit and actual token settlement",
 		},
 		{
 			kind: "toapis-guide",

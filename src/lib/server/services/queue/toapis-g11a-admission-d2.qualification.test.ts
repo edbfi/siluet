@@ -1,6 +1,7 @@
 // G11a admission review: the Ext wire's seven D2 fixtures on its representative `seedance-2-ext`,
 // descriptor fixtures for 2.5 flash and 2.5 Ext, the multi-item result and the stale count note.
-// G11b also qualifies the paired Flash frame lifecycle and both public frame requests.
+// G11b qualifies paired Flash and Seedance 2 Standard frames, with starting frames and
+// Seedance 2 Fast covered by their respective contracts.
 // Offline fixtures only: every provider and CDN answer below is invented.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
@@ -60,6 +61,8 @@ const textRequest = (model: string, options: Record<string, unknown>) => ({
 const ext = "seedance-2-ext";
 const ext25 = "seedance-2.5-ext";
 const flash = "seedance-2-5-flash";
+const standard = "seedance-2";
+const fast = "seedance-2-fast";
 const extRequest = textRequest(ext, { seconds: 5, size: "16:9" });
 const flashRequest = textRequest(flash, {
 	duration: 5,
@@ -69,41 +72,67 @@ const flashRequest = textRequest(flash, {
 	watermark: false,
 });
 const firstUrl = "http://start.example.com/first%20frame.png?sig=flash-first%2B1&x=2#start";
+const secureFirst = firstUrl.replace("http:", "https:");
 const lastUrl = "https://end.example.com/last.webp?x=3&sig=flash-last%2F2#end";
 const start = "first-frame-to-video";
 const pair = "first-and-last-frame-to-video";
-function flashFrames(operation: typeof start | typeof pair) {
+function frameRequest(
+	id: typeof flash | typeof standard | typeof fast,
+	operation: typeof start | typeof pair,
+) {
+	const first = id === flash ? firstUrl : secureFirst;
+	const options = { resolution: "720p", duration: 5, generate_audio: true };
 	return {
-		...flashRequest,
-		operationKey: { ...key(flash), operation },
+		operationKey: { ...key(id), operation },
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
 		draft: {
-			...flashRequest.draft,
+			model: id,
 			operation,
-			options: { resolution: "720p", duration: 5, generate_audio: true, watermark: false },
-			frames: [`  ${firstUrl}  `, ...(operation === pair ? [`  ${lastUrl}  `] : [])],
+			prompt: `  ${prompt}  `,
+			options:
+				id === flash ? { ...options, watermark: false } : { ...options, aspect_ratio: "16:9" },
+			frames: [`  ${first}  `, ...(operation === pair ? [`  ${lastUrl}  `] : [])],
 		},
 	};
 }
-const pairedFlash = flashFrames(pair);
-type Request = ReturnType<typeof textRequest> | ReturnType<typeof flashFrames>;
+const pairedFlash = frameRequest(flash, pair);
+const pairedStandard = frameRequest(standard, pair);
+const fastStart = frameRequest(fast, start);
+type Request = ReturnType<typeof textRequest> | ReturnType<typeof frameRequest>;
 
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
-const flashPrice = decodePricingFeeds(
-	toapisFeed({
-		...toapisSnapshot,
-		models: {
-			...toapisSnapshot.models,
-			[flash]: { ...toapisSnapshot.models["seedance-2-5"], source: flash },
-		},
-		rates: [
-			...toapisSnapshot.rates,
-			{ model: flash, tier: { resolution: "480p", has_video_input: "false" }, usd: "1.25" },
-			{ model: flash, tier: { resolution: "720p", has_video_input: "false" }, usd: "1.75" },
-			{ model: flash, tier: { resolution: "480p", has_video_input: "true" }, usd: "2.25" },
-			{ model: flash, tier: { resolution: "720p", has_video_input: "true" }, usd: "2.75" },
-		],
-	}),
-);
+// Keep each model’s pricing guide separate, with a video-input decoy in each tier.
+const frameRates = {
+	[flash]: { "480p": "1.25", "720p": "1.75" },
+	[standard]: { "480p": "3.25", "720p": "3.75" },
+	[fast]: { "480p": "4.25", "720p": "4.75" },
+};
+function framePrice(without?: string) {
+	const entries = Object.entries(frameRates).filter(([id]) => id !== without);
+	return decodePricingFeeds(
+		toapisFeed({
+			...toapisSnapshot,
+			models: {
+				...toapisSnapshot.models,
+				...Object.fromEntries(
+					entries.map(([id]) => [id, { ...toapisSnapshot.models["seedance-2-5"], source: id }]),
+				),
+			},
+			rates: [
+				...toapisSnapshot.rates,
+				...entries.flatMap(([model, rates]) =>
+					Object.entries(rates).flatMap(([resolution, usd]) => [
+						{ model, tier: { resolution, has_video_input: "false" }, usd },
+						{ model, tier: { resolution, has_video_input: "true" }, usd: "2.25" },
+					]),
+				),
+			],
+		}),
+	);
+}
+const pricedFrames = framePrice();
 let now: number;
 let directory: string;
 let db: RuntimeInstallation;
@@ -131,6 +160,7 @@ const finished = (
 		generation,
 		expires_at: Math.floor(now / 1000) + (expired ? -1 : 1000),
 		billing: { status: "settled", credits: "12.5", cost_usd: "0.125" },
+		usage: { total_tokens: 721 },
 		result: { type: "video", data },
 	});
 
@@ -151,7 +181,7 @@ beforeEach(async () => {
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([ext, ext25, flash])})`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([ext, ext25, flash, standard, fast])})`),
 	);
 });
 afterEach(async () => {
@@ -261,19 +291,6 @@ async function restart() {
 	runtime = await open();
 	return runtime;
 }
-
-test("Flash paired frames cannot claim a row withdrawn while checking the price", async () => {
-	const rows = { ...derivedVideoRows };
-	let withdraw = false;
-	runtime = await open(rows, price, () => {
-		if (withdraw) rows.row = () => undefined;
-	});
-	const { click } = await review(runtime, pairedFlash);
-	withdraw = true;
-	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
-	expect(await runtime.jobs.list()).toHaveLength(0);
-	expect(requests).toEqual([]);
-});
 
 test("Flash paired frames hold a conflicting generation format but keep the billed output link", async () => {
 	const api = await queueOnce(pairedFlash);
@@ -387,11 +404,21 @@ test("seedance-2-ext sends the exact Ext body with disable_nsfw false, then save
 	expect(posts).toHaveLength(1);
 });
 
-for (const operation of [start, pair] as const) {
-	const request = flashFrames(operation);
+for (const request of [
+	frameRequest(flash, start),
+	pairedFlash,
+	frameRequest(standard, start),
+	pairedStandard,
+	fastStart,
+	frameRequest(fast, pair),
+]) {
+	const { model: id, operation } = request.draft;
+	const isFlash = id === flash;
+	const limit = isFlash ? 30 : 15;
+	const rates = frameRates[id];
 	const paired = operation === pair;
 	const wire = [
-		{ role: "first_frame", url: firstUrl },
+		{ role: "first_frame", url: isFlash ? firstUrl : secureFirst },
 		...(paired ? [{ role: "last_frame", url: lastUrl }] : []),
 	];
 	const labels = [
@@ -399,15 +426,28 @@ for (const operation of [start, pair] as const) {
 		...(paired ? ["Ending frame · end.example.com"] : []),
 	];
 
+	test(`${id} ${operation} cannot claim a row withdrawn while checking the price`, async () => {
+		const rows = { ...derivedVideoRows };
+		let withdraw = false;
+		runtime = await open(rows, price, () => {
+			if (withdraw) rows.row = () => undefined;
+		});
+		const { click } = await review(runtime, request);
+		withdraw = true;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		expect(await runtime.jobs.list()).toHaveLength(0);
+		expect(requests).toEqual([]);
+	});
+
 	test.each([
-		["720p", "1.75", {}],
-		["480p", "1.25", { duration: 30, generate_audio: false, watermark: true, seed: 0 }],
+		["720p", rates["720p"], {}],
+		["480p", rates["480p"], { duration: limit, generate_audio: false, watermark: true, seed: 0 }],
 	] as const)(
-		`Flash ${operation} %s binds the exact rate, links and approval to one POST`,
+		`${id} ${operation} %s binds the exact rate, links and approval to one POST`,
 		async (resolution, usd, settings) => {
 			const options = { ...request.draft.options, resolution, ...settings };
 			const draft = { ...request.draft, options };
-			runtime = await open(derivedVideoRows, flashPrice);
+			runtime = await open(derivedVideoRows, pricedFrames);
 			const { reviewed, click } = await review(runtime, { ...request, draft });
 			expect(reviewed).toMatchObject({
 				requiresConsent: true,
@@ -418,15 +458,42 @@ for (const operation of [start, pair] as const) {
 				quote: {
 					status: "unknown",
 					reason: "token-usage-unknown",
-					advertisedUnitRate: { usd, unit: "million-total-tokens" },
+					advertisedUnitRate: {
+						usd,
+						unit: "million-total-tokens",
+						source: { url: `https://toapis.com/model-guide/${id}` },
+					},
 				},
 			});
 			expect(reviewed).not.toHaveProperty("requiresTerms");
 			expect(reviewed.wording.acceptance).toBe(
 				"I accept the unknown price and Gallery Save limitations.",
 			);
-			expect(reviewed.wording.save).toContain("up to 30 seconds");
-			expect(reviewed.wording.output).toBe(unstatedCountDisclosure);
+			expect(reviewed.wording.save).toContain(`up to ${limit} seconds`);
+			if (isFlash) expect(reviewed.wording.output).toBe(unstatedCountDisclosure);
+			else {
+				expect(reviewed.wording.output).toContain(unstatedCountDisclosure);
+				expect(reviewed.wording.output).toContain("Jobs keeps no result links");
+				expect(reviewed.wording.samePath).toContain(
+					"Seedance 2 Standard with starting and ending frames",
+				);
+				expect(reviewed.wording.samePath.includes("not tested individually")).toBe(
+					id !== standard || !paired,
+				);
+				expect(reviewed.wording.samePath).toContain(
+					"2026-12-09 (8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950)",
+				);
+				const scalars = reviewed.wording.scalarOptions?.join(" ");
+				expect(scalars).toContain(
+					`${options.duration} seconds · 24 fps · Audio ${options.generate_audio ? "on" : "off"}.`,
+				);
+				expect(scalars).toContain(resolution === "720p" ? "Seed unset." : "Seed 0 selected.");
+				expect(scalars).toContain(resolution === "720p" ? "Watermark unset." : "Watermark is on.");
+				expect(reviewed.wording.price).toMatch(/deposit.*actual/i);
+				expect(reviewed.wording.selection).toBe(`Selected output · ${resolution} · 16:9`);
+				expect(reviewed.wording.framing).toMatch(/signed query.*2:5.*5:2/);
+				expect(reviewed.wording.routing).toContain("20 minutes per round");
+			}
 			expect(reviewed.preview).toMatchObject({
 				image_with_roles: wire.map(({ role }, i) => ({ role, url: labels[i] })),
 			});
@@ -450,15 +517,17 @@ for (const operation of [start, pair] as const) {
 			}
 			expect(requests).toEqual([]);
 			const claim = await runtime.queue.submit("owner", click);
-			if (!("jobId" in claim)) throw new Error("Missing Flash claim.");
+			if (!("jobId" in claim)) throw new Error("Missing frame claim.");
 			expect(posts).toEqual([
 				{
-					model: flash,
+					model: id,
 					prompt,
 					...options,
-					video_operation: "generate",
-					aspect_ratio: "adaptive",
-					output_format: "mp4",
+					...(isFlash && {
+						video_operation: "generate",
+						aspect_ratio: "adaptive",
+						output_format: "mp4",
+					}),
 					return_last_frame: false,
 					disable_nsfw: false,
 					image_with_roles: wire,
@@ -468,21 +537,33 @@ for (const operation of [start, pair] as const) {
 			expect(requests).toEqual([`POST ${endpoint}`]);
 			expect(transfers).toBe(0);
 			const job = await db.use((c) =>
-				c.get<{ quote: string; save_seconds: number; accepted_unknown: number }>(
-					sql`SELECT * FROM image_job WHERE id=${claim.jobId}`,
-				),
+				c.get<{
+					quote: string;
+					save_seconds: number;
+					accepted_unknown: number;
+					video_terms: string;
+				}>(sql`SELECT * FROM image_job WHERE id=${claim.jobId}`),
 			);
-			expect(job).toMatchObject({ save_seconds: 30, accepted_unknown: 1 });
+			expect(job).toMatchObject({ save_seconds: limit, accepted_unknown: 1 });
+			expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
+				expect.arrayContaining([
+					reviewed.wording.output,
+					reviewed.wording.save,
+					reviewed.wording.price,
+					reviewed.wording.samePath,
+					seedreamEligibilityNote,
+				]),
+			);
 			expect(JSON.parse(job?.quote ?? "null")).toEqual(reviewed.quote);
 			expect(JSON.stringify(job)).not.toMatch(/flash-first|flash-last|start\.example|end\.example/);
 		},
 	);
 
-	test(`Flash ${operation} needs approval without a rate and rechecks access at claim`, async () => {
+	test(`${id} ${operation} needs approval without a rate and rechecks access at claim`, async () => {
 		const row = derivedVideoRows.row(request.operationKey);
-		if (!row) throw new Error("Missing Flash frame row.");
+		if (!row) throw new Error("Missing frame row.");
 		expect(createDerivedVideoDraft(row).options).toEqual(request.draft.options);
-		runtime = await open();
+		runtime = await open(derivedVideoRows, framePrice(id));
 		const { reviewed, click } = await review(runtime, request);
 		expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
 		expect(reviewed.quote).not.toHaveProperty("advertisedUnitRate");
@@ -490,10 +571,10 @@ for (const operation of [start, pair] as const) {
 			error: "invalid",
 		});
 		await runtime.close();
-		runtime = await open(derivedVideoRows, flashPrice);
+		runtime = await open(derivedVideoRows, pricedFrames);
 		expect(await runtime.queue.submit("owner", click)).toMatchObject({
 			error: "stale",
-			review: { acceptUnknown: false, quote: { advertisedUnitRate: { usd: "1.75" } } },
+			review: { acceptUnknown: false, quote: { advertisedUnitRate: { usd: rates["720p"] } } },
 		});
 		const fresh = await review(runtime, request);
 		await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
@@ -503,95 +584,136 @@ for (const operation of [start, pair] as const) {
 	});
 }
 
+test("Seedance 2 refuses insecure and repeated frame links before any transfer", async () => {
+	runtime = await open();
+	for (const [request, frames] of [
+		[pairedStandard, [firstUrl, lastUrl]],
+		[pairedStandard, [secureFirst, lastUrl.replace("https:", "http:")]],
+		[pairedStandard, [secureFirst, ` ${secureFirst} `]],
+		[fastStart, [firstUrl]],
+	] as const) {
+		const input = parseDerivedVideoRequest(
+			{ ...request, draft: { ...request.draft, frames } },
+			"review",
+		);
+		expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
+	}
+	expect(requests).toEqual([]);
+	expect(transfers).toBe(0);
+});
+
 const output = { url: resultUrl, format: "mp4" };
-test.each([
-	["no clips", []],
-	["two clips", [output, { ...output, url: backupUrl }]],
+const withBackup = () => finished(false, [{ ...output, fallback_url: backupUrl }]);
+const frameBilling = { status: "settled", credits: "12.5", usd: "0.125", totalTokens: 721 };
+const twoClips = ["two clips", [output, { ...output, url: backupUrl }]] as const;
+const invalidFrameResults = [
+	["an empty result", []],
+	twoClips,
+	["one clip plus an invalid item", [output, null]],
 	["an input role", [{ ...output, role: "first_frame" }]],
 	["a failed item", [{ ...output, status: "failed" }]],
 	["a conflicting task", [{ ...output, task_id: "other" }]],
 	["a different format", [{ ...output, format: "mov" }]],
-] as const)("Flash paired frames refuse %s before any media read", async (_, items) => {
-	const api = await queueOnce(pairedFlash);
-	now += 10_000;
-	status = () => finished(false, [...items]);
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	expect(transfers).toBe(0);
-	expect(posts).toHaveLength(1);
-	const [job] = await api.jobs.list();
-	if (items.some((item) => "task_id" in item)) expect(job).toHaveProperty("state", "waiting");
-	else
-		expect(job).toMatchObject({
+] as const;
+for (const [label, draft, seconds] of [
+	["Flash paired-frame generation", pairedFlash, 31],
+	["Seedance 2 Standard paired-frame generation", pairedStandard, 16],
+	["Seedance 2 Fast starting-frame generation", fastStart, 16],
+] as const) {
+	const cases = draft === fastStart ? [twoClips] : invalidFrameResults;
+	test.each(cases)(`${label} holds %s before any media read`, async (_, items) => {
+		const api = await queueOnce(draft);
+		now += 10_000;
+		status = () => finished(false, [...items]);
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		expect(transfers).toBe(0);
+		expect(posts).toHaveLength(1);
+		const [job] = await api.jobs.list();
+		if (items.length !== 1) {
+			const links = await db.use((c) =>
+				c.all(sql`SELECT * FROM job_result_link WHERE job_id=${api.id}`),
+			);
+			expect(links).toHaveLength(0);
+			expect(await createGallery(db).list()).toHaveLength(0);
+		}
+		if (items.some((item) => item && "task_id" in item))
+			expect(job).toHaveProperty("state", "waiting");
+		else
+			expect(job).toMatchObject({
+				state: "completed",
+				library: "unsupported",
+				billing: frameBilling,
+			});
+	});
+
+	const edge = retimeClip(h264Aac(), seconds, 2);
+	test(`${label} saves the ${seconds}-second backup after an inaccessible primary`, async () => {
+		media = () => new Response(null, { status: 404 });
+		backup = () => {
+			expect(transfers).toBe(2);
+			return new Response(edge);
+		};
+		const api = await queueOnce(draft);
+		now += 10_000;
+		status = withBackup;
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({
+			state: "completed",
+			library: "saved",
+			billing: frameBilling,
+		});
+		expect(transfers).toBe(2);
+		expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+		const saved = await createGallery(db).openVideo(api.id);
+		if (!saved) throw new Error("Missing frame backup.");
+		try {
+			expect(await saved.handle.readFile()).toEqual(edge);
+		} finally {
+			await saved.handle.close();
+		}
+	});
+
+	test(`${label} keeps both encrypted links after restart when the billed clip is one tick too long`, async () => {
+		const edit = "moov/trak#0/edts/elst";
+		media = () => new Response(setField(edge, edit, 8, payload(edge, edit).readUInt32BE(8) + 1));
+		const api = await queueOnce(draft);
+		now += 10_000;
+		status = withBackup;
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		const reopened = await restart();
+		expect((await reopened.jobs.list())[0]).toMatchObject({
 			state: "completed",
 			library: "unsupported",
-			billing: { status: "settled", credits: "12.5" },
+			billing: frameBilling,
 		});
-});
-
-const edge = retimeClip(h264Aac(), 31, 2);
-const withBackup = () =>
-	finished(false, [{ url: resultUrl, fallback_url: backupUrl, format: "mp4" }]);
-test("Flash paired frames save the 31-second backup after an inaccessible primary", async () => {
-	media = () => new Response(null, { status: 404 });
-	backup = () => {
-		expect(transfers).toBe(2);
-		return new Response(edge);
-	};
-	const api = await queueOnce(pairedFlash);
-	now += 10_000;
-	status = withBackup;
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
-	expect(transfers).toBe(2);
-	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
-	const saved = await createGallery(db).openVideo(api.id);
-	if (!saved) throw new Error("Missing Flash backup.");
-	try {
-		expect(await saved.handle.readFile()).toEqual(edge);
-	} finally {
-		await saved.handle.close();
-	}
-});
-
-test("Flash paired frames keep both encrypted links after restart when the billed clip is one tick too long", async () => {
-	const edit = "moov/trak#0/edts/elst";
-	media = () => new Response(setField(edge, edit, 8, payload(edge, edit).readUInt32BE(8) + 1));
-	const api = await queueOnce(pairedFlash);
-	now += 10_000;
-	status = withBackup;
-	await api.jobs.refresh(api.id);
-	await settle(api);
-	const reopened = await restart();
-	expect((await reopened.jobs.list())[0]).toMatchObject({
-		state: "completed",
-		library: "unsupported",
-		billing: { status: "settled", credits: "12.5", usd: "0.125" },
-	});
-	expect(await createGallery(db).list()).toHaveLength(0);
-	const rows = await db.use((c) =>
-		c.all(sql`SELECT * FROM job_result_link WHERE job_id=${api.id} AND ciphertext IS NOT NULL`),
-	);
-	expect(rows).toHaveLength(2);
-	expect(JSON.stringify(rows)).not.toMatch(/ext-result-fixture|flash-copy/);
-	const links = resultLinkStore(db, () => now);
-	for (const [role, url] of [
-		["primary", resultUrl],
-		["alternate", backupUrl],
-	] as const) {
-		const link = await db.use((c) =>
-			c.transaction((tx) => links.disclose(tx, api.id, { position: 1, role })),
+		expect(await createGallery(db).list()).toHaveLength(0);
+		const rows = await db.use((c) =>
+			c.all(sql`SELECT * FROM job_result_link WHERE job_id=${api.id} AND ciphertext IS NOT NULL`),
 		);
-		expect(link?.url).toBe(url);
-	}
-	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
-	expect(transfers).toBe(1);
-});
+		expect(rows).toHaveLength(2);
+		expect(JSON.stringify(rows)).not.toMatch(/ext-result-fixture|flash-copy/);
+		const links = resultLinkStore(db, () => now);
+		for (const [role, url] of [
+			["primary", resultUrl],
+			["alternate", backupUrl],
+		] as const) {
+			const link = await db.use((c) =>
+				c.transaction((tx) => links.disclose(tx, api.id, { position: 1, role })),
+			);
+			expect(link?.url).toBe(url);
+		}
+		expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+		expect(transfers).toBe(1);
+	});
+}
 
 const lifecycle = [
 	["Ext", extRequest],
 	["Flash paired-frame generation", pairedFlash],
+	["Seedance 2 Standard paired-frame generation", pairedStandard],
 ] as const;
 
 // 2. Confirmed rejection.
@@ -617,15 +739,84 @@ test.each(lifecycle)("%s replays a confirmed disable_nsfw rejection", async (_, 
 	expect(transfers).toBe(0);
 });
 
+const assetError = {
+	code: "invalid_private_assets",
+	type: "invalid_request_error",
+	message: `Reviewer saw ${secureFirst} and ${lastUrl}`,
+};
+
+test("Seedance 2 confirms an asset refusal only without task attributes", async () => {
+	submit = () => Response.json({ error: assetError }, { status: 400 });
+	const { jobs, queue, id, click } = await queueOnce(pairedStandard);
+	const [job] = await jobs.list();
+	expect(job).toMatchObject({
+		state: "rejected",
+		taskId: null,
+		canLookup: false,
+		retryable: false,
+	});
+	expect(job.message).toContain("refused a frame before creating a task");
+	expect(JSON.stringify(job)).not.toMatch(/Reviewer saw|flash-first|flash-last/);
+	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(requests).toEqual([`POST ${endpoint}`]);
+	expect(transfers).toBe(0);
+});
+
+test("Seedance 2 drops unverified failure details while keeping reported billing", async () => {
+	const { jobs, id } = await queueOnce(pairedStandard);
+	status = () =>
+		Response.json({
+			...envelope(),
+			status: "failed",
+			error: {
+				code: "reviewer_code",
+				reason: "reference_media_unreadable",
+				message: assetError.message,
+			},
+			billing: { status: "pending" },
+		});
+	now += 10_000;
+	await jobs.refresh(id);
+	const [job] = await jobs.list();
+	expect(job).toMatchObject({
+		state: "failed",
+		message: "The provider reported that the job failed.",
+		billing: { status: "pending" },
+	});
+	const stored = await db.use((c) => c.get(sql`SELECT * FROM image_job WHERE id=${id}`));
+	expect(JSON.stringify([job, stored])).not.toMatch(
+		/Reviewer saw|reviewer_code|reference_media_unreadable|flash-first|flash-last/,
+	);
+	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+	expect(transfers).toBe(0);
+});
+
 // 3. Uncertain submission.
-test.each(lifecycle)("%s recovers a lost reply only by business ID", async (_, draft) => {
-	submit = () =>
-		draft === pairedFlash
-			? new Response(
-					JSON.stringify({ ...envelope(), status: "queued" }).replace("{", '{"id":"other",'),
-				)
-			: new Response(null, { status: 502 });
-	const { jobs, id } = await queueOnce(draft);
+const duplicateId = () =>
+	new Response(JSON.stringify({ ...envelope(), status: "queued" }).replace("{", '{"id":"other",'));
+test.each([
+	["Ext lost reply", extRequest, () => new Response(null, { status: 502 })],
+	["Flash duplicate ID", pairedFlash, duplicateId],
+	["Seedance 2 Standard duplicate ID", pairedStandard, duplicateId],
+	["Seedance 2 Fast duplicate ID", fastStart, duplicateId],
+	[
+		"Seedance 2 Standard wrong model",
+		pairedStandard,
+		() => Response.json({ ...envelope(), model: fast, status: "queued" }),
+	],
+	[
+		"Seedance 2 Fast wrong object",
+		fastStart,
+		() => Response.json({ ...envelope(), object: "video.task", status: "queued" }),
+	],
+	[
+		"Seedance 2 asset refusal with a task",
+		pairedStandard,
+		() => Response.json({ ...envelope(), error: assetError }, { status: 400 }),
+	],
+] as const)("%s recovers only by business ID", async (_, draft, reply) => {
+	submit = reply;
+	const { jobs, id, click } = await queueOnce(draft);
 	const business = `siluet-${id}`;
 	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
 	status = () => Response.json({ ...envelope(), client_business_id: "wrong", status: "queued" });
@@ -636,7 +827,7 @@ test.each(lifecycle)("%s recovers a lost reply only by business ID", async (_, d
 	status = () =>
 		Response.json({
 			...envelope(),
-			model: "seedance-2-5",
+			model: model === standard ? fast : model === fast ? standard : "seedance-2-5",
 			client_business_id: business,
 			status: "queued",
 		});
@@ -647,6 +838,9 @@ test.each(lifecycle)("%s recovers a lost reply only by business ID", async (_, d
 	now += 5000;
 	await jobs.lookup(id);
 	expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
+	const reopened = await restart();
+	expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect((await reopened.jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
 	expect(reads).toEqual([business, business, business]);
 	expect(posts).toHaveLength(1);
 });

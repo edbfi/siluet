@@ -118,6 +118,13 @@ for (const action of ["review", "submit"] as const) {
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
+		["first-frame-to-video", { frames: [image] }, undefined, "seedance-2-fast"],
+		[
+			"first-and-last-frame-to-video",
+			{ frames: [image, "https://images.example.com/last.png"] },
+			undefined,
+			"seedance-2",
+		],
 		["first-frame-to-video", { frames: [image] }, undefined, "seedance-2-5-flash"],
 		["text-to-video", {}],
 		["first-frame-to-video", { frames: [image] }],
@@ -143,7 +150,7 @@ for (const action of ["review", "submit"] as const) {
 					...media,
 					options: {
 						resolution: "720p",
-						...(model === miniTextKey.model ? { aspect_ratio: "16:9" } : { watermark: false }),
+						...(model === "seedance-2-5-flash" ? { watermark: false } : { aspect_ratio: "16:9" }),
 						generate_audio: true,
 						duration: 10,
 						seed: 42,

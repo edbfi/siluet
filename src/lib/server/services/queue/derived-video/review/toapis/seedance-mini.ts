@@ -26,29 +26,38 @@ export function miniFrameStatement(frame?: CheckedFrame) {
 	return `ToAPIs lists JPEG, PNG or WebP images up to 30 MB each, with aspect ratios from 2:5 to 5:2 and recommended dimensions of 300–6,000 px. ${check} ToAPIs does not say whether the selected ratio or the starting frame sets this clip's shape. Gallery checks the completed MP4 against its limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A larger billable clip stays with ToAPIs.`;
 }
 
-const miniPageUrl = "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";
+export const seedance2PageUrl =
+	"https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";
 
-export function miniScalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
+export function seedance2Scalars(
+	edition: "Mini" | "Standard" | "Fast",
+	input?: Readonly<Record<string, unknown>>,
+) {
 	const seed = input?.seed;
 	const watermark = input?.watermark;
 	const scalar: string[] = [];
 	if (seed === undefined) scalar.push("Seed unset.");
 	else {
 		scalar.push(`Seed ${String(seed)} selected. ToAPIs gives no repeatability guarantee.`);
-		if (seed === -1) scalar.push("ToAPIs documents no special meaning for seed -1 on Mini.");
+		if (seed === -1) scalar.push(`ToAPIs documents no special meaning for seed -1 on ${edition}.`);
 	}
 	if (watermark === undefined)
-		scalar.push("Watermark unset. ToAPIs leaves Mini's watermark default unspecified.");
+		scalar.push(`Watermark unset. ToAPIs leaves ${edition}'s watermark default unspecified.`);
 	else if (watermark === true)
 		scalar.push("Watermark is on. ToAPIs does not document the watermark style.");
 	else scalar.push("Watermark is off.");
+	return scalar;
+}
+
+export function miniScalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
+	const scalar = seedance2Scalars("Mini", input);
 	if (row.key.operation !== "text-to-video") return { scalarOptions: scalar };
 	const save = saveDisclosure({ save: row.save ?? null });
 	return {
 		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for optional seed and watermark on text-to-video. Options from ToAPIs’ API reference read ${row.page?.accessed} (${row.page?.sha256}).`,
 		scalarOptions: scalar,
 		save: [save, videoLimits].filter(Boolean).join(" "),
-		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
+		evidence: row.page && { url: seedance2PageUrl, date: row.page.accessed },
 	};
 }
 
@@ -77,7 +86,7 @@ function miniImageAudioWording(
 			: multiple
 				? "Standard Seedance 2 Mini is the verified ToAPIs representative for up to nine public reference images with one public audio reference in generation."
 				: "Standard Seedance 2 Mini is the verified ToAPIs representative for one public reference image with one public audio reference in generation.",
-		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
+		evidence: row.page && { url: seedance2PageUrl, date: row.page.accessed },
 		routing: [
 			assetReviewDisclosure,
 			"ToAPIs offers optional likeness and voiceprint groups for media depicting real people. Siluet omits both, and acceptance of real-person media without them is unverified.",
@@ -127,7 +136,7 @@ export function miniReferenceWording(
 	const multipleVideos = video && Array.isArray(links) && links.length > 1;
 	return {
 		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for ${video ? "one to three public video references" : "public image references"} in generation.`,
-		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
+		evidence: row.page && { url: seedance2PageUrl, date: row.page.accessed },
 		routing: seedanceMediaNotes,
 		framing: toapisFraming(input),
 		references: video

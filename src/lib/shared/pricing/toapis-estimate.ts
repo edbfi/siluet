@@ -322,11 +322,12 @@ export function estimateToapis(
 	const isFlash = model === "seedance-2-5-flash";
 	const flashEdit = isFlash && operation === "edit";
 	const flashFrame = isFlash && frame;
-	if (model !== "seedance-2-5" && !isMini && !flashEdit && !flashFrame)
+	const seedance2Frame = frame && (model === "seedance-2" || model === "seedance-2-fast");
+	if (model !== "seedance-2-5" && !isMini && !flashEdit && !flashFrame && !seedance2Frame)
 		return unknown("unsupported-model");
 	if (!isPricingRecord(options)) return unknown("unsupported-input");
 	const studioTier = options.resolution === "480p" || options.resolution === "720p";
-	if (isFlash && !studioTier) return unknown("unsupported-input");
+	if ((isFlash || seedance2Frame) && !studioTier) return unknown("unsupported-input");
 	if (
 		flashEdit &&
 		(sourceCount !== 1 || input.sourceKinds?.length !== 1 || input.sourceKinds[0] !== "video")
@@ -337,7 +338,10 @@ export function estimateToapis(
 	const videoInput = seedanceVideoInput(input);
 	const text = operation === "generate" && sourceCount === 0;
 	const allowScalars =
-		isMini || flashFrame || (model === "seedance-2-5" && studioTier && (text || frame));
+		isMini ||
+		flashFrame ||
+		seedance2Frame ||
+		(model === "seedance-2-5" && studioTier && (text || frame));
 	if (videoInput === undefined || !standardVideoOptions(options, wireOperation, allowScalars))
 		return unknown("unsupported-input");
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
@@ -352,7 +356,8 @@ export function estimateToapis(
 	if (
 		!rate ||
 		feed.models[model]?.unit !== "million-total-tokens" ||
-		(flashFrame && feed.models[model].source !== model)
+		// Even editions on one generation page publish separate pricing guides.
+		((flashFrame || seedance2Frame) && feed.models[model].source !== model)
 	)
 		return unknown("rate-unavailable");
 	const expiry = toapisRateExpiryMs(feed, model);

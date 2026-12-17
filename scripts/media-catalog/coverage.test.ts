@@ -223,8 +223,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Standard adds one verified Poyo.ai reference operation.
 	// Kling 4.0 adds a verified video reference operation.
 	// Vidu Q3 Pro text verifies the optional metadata controls.
-	// Seedance 2.5 Flash verifies paired public frames.
-	expect(shipped).toHaveLength(64);
+	// Seedance 2.5 Flash and Seedance 2 Standard each verify paired public frames.
+	expect(shipped).toHaveLength(65);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -428,6 +428,7 @@ test("the tag-blocking count matches the ledger", () => {
 			20 + // Five oversized 1080p frames on each of the four Flux 3.1 keys.
 			2 + // The measured Flash edit holds MOV and last-frame delivery.
 			4 + // Both Flash frame operations hold MOV and last-frame delivery.
+			6 + // Seedance 2 Standard and Fast hold last-frame export. Standard also holds its higher tiers.
 			4 + // H3 Standard 2K and Max 1080P, each on both frame modes.
 			20 + // G8 holds all five 1080p ratios for each Vidu Q3 frame operation.
 			6 + // Legacy Kling holds four 1080p and two 4k automatic cells.
@@ -554,6 +555,17 @@ test("the tag-blocking count matches the ledger", () => {
 			'"1080P"',
 			"G11b",
 		]),
+		...frameOperations.flatMap((operation) => [
+			["seedance-2", operation, "resolution", '"1080p", "4k"', "G11b"],
+			["seedance-2", operation, "return_last_frame", "true", "G11b"],
+		]),
+		...frameOperations.map((operation) => [
+			"seedance-2-fast",
+			operation,
+			"return_last_frame",
+			"true",
+			"G11b",
+		]),
 		["seedance-2-mini", "text-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "first-frame-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "first-and-last-frame-to-video", "return_last_frame", "true", "G11a"],
@@ -607,7 +619,7 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
-	expect(frames).toHaveLength(135);
+	expect(frames).toHaveLength(141);
 	expect(
 		frames.filter(
 			(item) =>
@@ -768,6 +780,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			20 + // Five oversized 1080p frames on each of the four Flux 3.1 keys.
 			2 + // The measured Flash edit holds MOV and last-frame delivery.
 			4 + // Both Flash frame operations hold MOV and last-frame delivery.
+			6 + // Seedance 2 Standard and Fast hold last-frame export. Standard also holds its higher tiers.
 			4 + // H3 Standard 2K and Max 1080P, each on both frame modes.
 			20 + // G8 holds all five 1080p ratios for each Vidu Q3 frame operation.
 			6 + // Legacy Kling holds four 1080p and two 4k automatic cells.
@@ -878,6 +891,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // Hailuo 02’s refused 512P at 6 s.
 			1 + // The Flash edit has no documented prompt limit.
 			4 + // Two Flash frame keys retain the prompt and Auto duration gaps.
+			12 + // Seedance 2 Standard and Fast keep prompt, Auto duration and Adaptive open on four keys.
 			3 + // Muse Video holds both prompt bounds and the omitted reference ratio.
 			1 + // HappyHorse image references also hold metadata.seed zero.
 			6 + // H3 Standard, Highspeed and Lite omit a documented maximum for seed on both modes.
@@ -1153,6 +1167,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 + // MAGI-2 covers seven items and holds 21:9 on references.
 			5 + // Hailuo adds four net pending items and one refused pair.
 			7 + // The Flash edit adds four net pending items, two Gallery holds and one prompt gap.
+			18 + // Four Seedance 2 likeness gaps replace four keys. Six Gallery holds and twelve unknowns join.
 			8 + // The two Flash likeness groups replace the pending keys. Each adds two unknowns and two Gallery holds.
 			24 + // G11c replaces two keys with 26 held options.
 			48 + // HappyWan replaces six pending keys with 54 held options.
@@ -1795,7 +1810,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(318);
+	// Seedance 2 Standard and Fast each qualify both public frame keys (−4).
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(314);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -3037,11 +3053,11 @@ test("the release count increases when either G6b registration is removed", () =
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
 		pending: 1435,
-		envelope: 249,
-		withoutPath: 750,
-		total: 2434,
+		envelope: 255,
+		withoutPath: 762,
+		total: 2452,
 	});
-	// Of 749 keys, 336 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 340 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -3152,9 +3168,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// Kling 4.0 covers two Poyo video classes. Both reference models already count under C.
 	// H3 Max qualifies the enum on three keys, each still counted under D.
 	// Nano Banana 3 Standard clears both incomplete composers. Both Gallery holds remain.
-	// Both Flash frame keys move from A to C and D.
-	expect(result.tagBlocking).toBe(625);
-	expect(result.blocking).toEqual({ A: 349, B: 0, "B-local": 0, C: 142, D: 134, E: 0 });
+	// The two Flash and four Seedance 2 frame keys move from A to C and D.
+	expect(result.tagBlocking).toBe(629);
+	expect(result.blocking).toEqual({ A: 345, B: 0, "B-local": 0, C: 146, D: 138, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3244,10 +3260,10 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 249,
+		envelope: 255,
 		pending: 1440,
-		withoutPath: 750,
-		total: 2439,
+		withoutPath: 762,
+		total: 2457,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4372,8 +4388,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// Hailuo 02 keeps the refused 512P at 6 s setting (+1). The Flash edit holds public links (+1).
 		// Three legacy Kling frame operations omit metadata.
 		// Nested objects keep two Gemini Omni, one Muse and six Vidu Q3 keys.
-		// Flash omits likeness groups and Auto on both frame keys.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(82);
+		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(86);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4742,7 +4758,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 64, contract-covered 272, pending 318, unsupported 20, unknown 75.",
+		"Keys: verified 65, contract-covered 275, pending 314, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4800,8 +4816,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	// Flash frames add five verified options on paired, five contract-covered on starting and five gaps each.
+	// Seedance 2 adds six verified, eighteen contract-covered, ten pending and twelve unknown options.
 	expect(report).toContain(
-		"3592 (Poyo.ai 2261, ToAPIs 1331); verified 299, contract-covered 1252, pending 1366, unsupported 0, unknown 675.",
+		"3638 (Poyo.ai 2261, ToAPIs 1377); verified 305, contract-covered 1270, pending 1376, unsupported 0, unknown 687.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5091,6 +5108,71 @@ describe("G11a admission review", () => {
 		expect(tagKinds("MiniMax-Hailuo-02", "first-and-last-frame-to-video")).toEqual(["A"]);
 		expect(tagKinds("MiniMax-Hailuo-2.3-Fast", "first-frame-to-video")).toEqual(["A"]);
 	});
+
+	test.each(["seedance-2", "seedance-2-fast"])(
+		"%s covers exactly the two public frame operations and keeps the text count hold",
+		(model) => {
+			const standard = model === "seedance-2";
+			const slots = toapisFrameAdmissions(result.items).filter((slot) => slot.model === model);
+			expect(slots).toHaveLength(3);
+			for (const slot of slots) expect(slot).toMatchObject({ links: "Queue", files: "Held" });
+			expect(keyItem(model, "text-to-video")).toMatchObject({
+				state: "pending",
+				reason: expect.stringContaining("first missing fact: count:"),
+			});
+			for (const operation of [
+				"image-reference-to-video",
+				"video-reference-to-video",
+				"multimodal-reference-to-video",
+			])
+				expect(keyItem(model, operation)?.state).toBe("pending");
+			for (const operation of frameOperations) {
+				const state =
+					standard && operation === "first-and-last-frame-to-video"
+						? "verified"
+						: "contract-covered";
+				const items = result.items.filter(
+					(item) =>
+						item.provider === "toapis" && item.model === model && item.operation === operation,
+				);
+				expect(keyItem(model, operation)).toMatchObject({ state, slice: "G11b" });
+				expect(tagKinds(model, operation)).toEqual(["C", "D"]);
+				expect(
+					items
+						.filter((item) => item.option && item.state === state)
+						.map((item) => [item.option, item.values]),
+				).toEqual([
+					["duration", "4–15"],
+					["resolution", '"480p", "720p"'],
+					["aspect_ratio", '"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"'],
+					["generate_audio", "false, true"],
+					["seed", "-1–4294967295"],
+					["watermark", "false, true"],
+				]);
+				expect(items.filter((item) => item.state !== state)).toMatchObject([
+					{ option: "prompt", state: "unknown", question: 11 },
+					{ option: "duration", state: "unknown", values: "-1, 0", question: 11 },
+					...(standard
+						? [{ option: "resolution", state: "pending", values: '"1080p", "4k"', envelope: true }]
+						: []),
+					{ option: "aspect_ratio", state: "unknown", values: '"adaptive"', question: 11 },
+					{ option: "return_last_frame", state: "pending", values: "true", envelope: true },
+					{ option: "real_avatar_group_id", state: "pending" },
+				]);
+				const row = toapisVideoCoverageRows().find(
+					(row) => row.model === model && row.operations.includes(operation),
+				);
+				expect(row?.options.find(({ field }) => field === "duration")?.default).toEqual({
+					state: "resolved",
+					value: 0,
+				});
+				expect(row?.options.find(({ field }) => field === "aspect_ratio")?.default).toEqual({
+					state: "resolved",
+					value: standard ? "adaptive" : "16:9",
+				});
+			}
+		},
+	);
 
 	test("Flash public frames fix Adaptive and retain Auto, likeness and delivery gaps", () => {
 		const model = "seedance-2-5-flash";
@@ -5551,6 +5633,8 @@ describe("G11a admission review", () => {
 		);
 		for (const model of [
 			"seedance-2-5-flash",
+			"seedance-2",
+			"seedance-2-fast",
 			"MiniMax-H3",
 			"MiniMax-H3-Highspeed",
 			"MiniMax-H3-Lite",
@@ -5558,7 +5642,9 @@ describe("G11a admission review", () => {
 		])
 			for (const operation of frameOperations)
 				expect(tagKinds(model, operation, staleResult)).toEqual(["A"]);
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 28 + 1 + 8 + 2 + 3 + 1 + 8 + 4 + 4 + 2);
+		expect(staleResult.blocking.A).toBe(
+			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 1 + 8 + 4 + 4 + 2 + 4,
+		);
 	});
 
 	test("only a row that fixes the last frame offers it", () => {

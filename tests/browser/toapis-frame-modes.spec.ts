@@ -65,6 +65,8 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	["magi-2", "text-to-video", "4:3", "Text to video", []],
 	["magi-2", "first-frame-to-video", "1:1", "Animate a still", [first]],
 	["magi-2", "first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
+	["seedance-2", "first-and-last-frame-to-video", "16:9", "First and last frame", [first, last]],
+	["seedance-2-fast", "first-frame-to-video", "9:16", "Animate a still", [first]],
 	["seedance-2-5-flash", "first-frame-to-video", "adaptive", "Animate a still", [flashStart]],
 	[
 		"seedance-2-5-flash",
@@ -95,13 +97,15 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	],
 ] as const) {
 	const flash = model === "seedance-2-5-flash";
-	const flashTier = frames.length === 1 ? "480p" : "720p";
+	const fast = model === "seedance-2-fast";
+	const seedance2 = model === "seedance-2" || fast;
+	const seedanceTier = frames.length === 1 ? "480p" : "720p";
 	const vidu = model === "viduq3-pro";
 	const tier = frames.length === 0 ? "1080p" : frames.length === 1 ? "540p" : "720p";
 	const movement = frames.length === 0 ? "auto" : frames.length === 1 ? "small" : "large";
 	const magi = model === "magi-2";
 	const automatic = ratio === null;
-	const usesRoles = automatic || flash;
+	const usesRoles = automatic || flash || seedance2;
 	const kling = model === "kling-v3";
 	const max = model === "MiniMax-H3-Max";
 	const expansion = frames.length === 0 ? "balanced" : frames.length === 1 ? "disabled" : "quality";
@@ -119,8 +123,16 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				: automatic
 					? { duration: 5, resolution: "768p", watermark: false }
 					: flash
-						? { duration: 5, resolution: flashTier, generate_audio: true, watermark: false }
-						: { duration: 5, aspect_ratio: ratio, generate_audio: true };
+						? { duration: 5, resolution: seedanceTier, generate_audio: true, watermark: false }
+						: seedance2
+							? {
+									duration: 5,
+									resolution: seedanceTier,
+									aspect_ratio: ratio,
+									generate_audio: fast,
+									...(fast && { seed: 0, watermark: false }),
+								}
+							: { duration: 5, aspect_ratio: ratio, generate_audio: true };
 	const reviewOnly = magi && frames.length === 1;
 	test(`${model} ${operation}${vidu ? (audioType ? " audio type" : " movement") : ""} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
@@ -169,6 +181,11 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			await promptField.fill("   ");
 			await expect(reviewButton).toBeDisabled();
 			await promptField.fill(` ${prompt} `);
+			if (seedance2) {
+				await starting.fill(first.replace("https:", "http:"));
+				await expect(reviewButton).toBeDisabled();
+				await starting.fill(first);
+			}
 			await expect(
 				page.getByText(
 					vidu
@@ -179,22 +196,40 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 								? "ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF."
 								: flash
 									? "Public HTTP or HTTPS link"
-									: "ToAPIs lists JPEG, PNG and WebP.",
+									: seedance2
+										? "Public HTTPS image URL"
+										: "ToAPIs lists JPEG, PNG and WebP.",
 					{ exact: false },
 				),
 			).toHaveCount(frames.length);
 			await expect(page.locator('input[type="file"]')).toHaveCount(0);
-			if (flash) {
-				await expect(page.getByRole("radio", { name: /^(?:\d+:\d+|adaptive)$/i })).toHaveCount(0);
-				await expect(page.getByRole("combobox", { name: /\bratio\b/i })).toHaveCount(0);
-				await expect(page.getByText(/Adaptive.*ToAPIs chooses/)).toBeVisible();
+			if (flash || seedance2) {
 				const resolution = page.getByRole("combobox", { name: "Resolution" });
 				await expect(resolution.getByRole("option")).toHaveText(["480p", "720p"]);
 				await expect(resolution).toHaveValue("720p");
-				if (flashTier === "480p") await resolution.selectOption(flashTier);
-				await expect(page.getByLabel("Generate audio", { exact: true })).toBeChecked();
-				await expect(page.getByLabel("Watermark", { exact: true })).not.toBeChecked();
-				await expect(page.getByLabel("Seed (optional)", { exact: true })).toHaveValue("");
+				if (seedanceTier === "480p") await resolution.selectOption(seedanceTier);
+				const audio = page.getByLabel("Generate audio", { exact: true });
+				const watermark = page.getByLabel("Watermark", { exact: true });
+				const seed = page.getByLabel("Seed (optional)", { exact: true });
+				await expect(audio).toBeChecked();
+				await expect(seed).toHaveValue("");
+				if (flash) {
+					await expect(page.getByRole("radio", { name: /^(?:\d+:\d+|adaptive)$/i })).toHaveCount(0);
+					await expect(page.getByRole("combobox", { name: /\bratio\b/i })).toHaveCount(0);
+					await expect(page.getByText(/Adaptive.*ToAPIs chooses/)).toBeVisible();
+					await expect(watermark).not.toBeChecked();
+				} else {
+					await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+					await expect(page.getByRole("radio", { name: /^adaptive$/i })).toHaveCount(0);
+					await expect(watermark).toHaveValue("unset");
+					if (fast) {
+						await page.getByRole("radio", { name: ratio, exact: true }).check();
+						await seed.fill("0");
+						await watermark.selectOption("false");
+					} else {
+						await audio.uncheck();
+					}
+				}
 			} else if (automatic) {
 				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toHaveCount(0);
 				await expect(
@@ -224,7 +259,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				"Match the starting frame to the selected ratio. If the ratios differ, the video may depart from the starting frame.";
 			await expect(
 				page.getByText("ToAPIs does not say whether the selected ratio", { exact: false }),
-			).toHaveCount(vidu && frames.length ? 1 : 0);
+			).toHaveCount(seedance2 || (vidu && frames.length) ? 1 : 0);
 			await expect(page.getByText(matchStart, { exact: true })).toHaveCount(
 				magi && frames.length ? 1 : 0,
 			);
@@ -288,7 +323,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			const consent = panel.getByRole("checkbox", {
 				name: "I accept the unknown price and Gallery Save limitations.",
 			});
-			if (flash) {
+			if (flash || seedance2) {
 				// Only the signature changes. The same hostname and role still need fresh consent.
 				const frame =
 					frames.length === 2 ? page.getByRole("textbox", { name: "Ending frame" }) : starting;
@@ -355,20 +390,40 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			].slice(0, frames.length);
 			expect(reply.frames).toEqual(labels);
 			expect(JSON.stringify(reply)).not.toMatch(/start\.png|end\.jpg|private-first|private-last/);
-			if (flash) {
+			if (flash || seedance2) {
 				expect(reply.quote.status).toBe("unknown");
-				await expectVideoOutput(panel, `${flashTier} · adaptive`);
+				await expectVideoOutput(panel, `${seedanceTier} · ${ratio}`);
+				if (seedance2) {
+					const { output } = reply.wording;
+					expect(output).toContain("ToAPIs does not state how many clips this model returns.");
+					expect(output).toContain("ToAPIs still charges for the request");
+					expect(output).toContain("If several clips arrive, Jobs keeps no result links.");
+					await expect(panel).toContainText(output, { useInnerText: true });
+					await expect(panel).not.toContainText(prompt);
+				}
 				for (const text of [
-					"Adaptive · ToAPIs chooses",
 					"receives each complete link, including the signed query",
-					"5 seconds · 24 fps · Audio on",
+					`5 seconds · 24 fps · Audio ${flash || fast ? "on" : "off"}`,
 					"estimated token deposit",
 					"backup link for the same clip",
-					"One clip, zero retries, zero new uploads",
 					"Fallback may be available on eligible accounts and regions. Its availability and price are unknown.",
 					"20 minutes per round",
-					"30 seconds",
-					"64 MiB",
+					...(flash
+						? [
+								"Adaptive · ToAPIs chooses",
+								"One clip, zero retries, zero new uploads",
+								"30 seconds",
+								"64 MiB",
+							]
+						: [
+								"Clip count unknown, zero retries, zero new uploads",
+								"15 seconds",
+								"2026-12-09",
+								"8159090",
+								"Seedance 2 Standard with starting and ending frames",
+								fast ? "Seed 0 selected" : "Seed unset",
+								fast ? "Watermark is off" : "Watermark unset",
+							]),
 				])
 					await expect(panel).toContainText(text, { useInnerText: true });
 			} else if (max) {
@@ -470,6 +525,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						prompt,
 						...options,
 						disable_nsfw: false,
+						...(seedance2 && { return_last_frame: false }),
 						...(flash && {
 							video_operation: "generate",
 							aspect_ratio: "adaptive",
@@ -583,7 +639,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
-			if (max || vidu || flash) {
+			if (max || vidu || flash || seedance2) {
 				const report = await ownerRequest(page).get(
 					`${origin}/settings/diagnostics/__data.json?job=${jobId}&report=latest`,
 				);
@@ -645,7 +701,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	});
 }
 
-for (const model of ["MiniMax-H3-Max", "seedance-2-5-flash"]) {
+for (const model of ["MiniMax-H3-Max", "seedance-2-5-flash", "seedance-2"]) {
 	test(`${model} Run again restores only the reviewed settings after refusal`, async ({ page }) => {
 		await checkRefusedFrames(page, model);
 	});
@@ -654,7 +710,8 @@ for (const model of ["MiniMax-H3-Max", "seedance-2-5-flash"]) {
 async function checkRefusedFrames(page: Page, model: string) {
 	const flash = model === "seedance-2-5-flash";
 	const initial = flash ? flashStart : first;
-	const setting = flash ? "480p" : "balanced";
+	const h3 = model === "MiniMax-H3-Max";
+	const setting = h3 ? "balanced" : "480p";
 	const scratch = await createOwnerDirectory();
 	const posts: unknown[] = [];
 	const provider = startProviderFixtures(async (request, path) => {
@@ -662,10 +719,8 @@ async function checkRefusedFrames(page: Page, model: string) {
 			return Response.json({ success: true, object: "list", data: [{ id: model }] });
 		if (path !== "/toapis/video-submit") return null;
 		posts.push(await request.json());
-		return Response.json(
-			{ error: { code: "invalid_request", message: "Request refused" } },
-			{ status: 400 },
-		);
+		const code = model === "seedance-2" ? "invalid_private_assets" : "invalid_request";
+		return Response.json({ error: { code, message: "Request refused" } }, { status: 400 });
 	});
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
@@ -686,7 +741,7 @@ async function checkRefusedFrames(page: Page, model: string) {
 		const picker = page.getByLabel("Video model and provider");
 		await picker.selectOption(`toapis:${model}`);
 		await page.getByRole("radio", { name: "First and last frame", exact: true }).check();
-		const control = page.getByRole("combobox", { name: flash ? "Resolution" : "Prompt expansion" });
+		const control = page.getByRole("combobox", { name: h3 ? "Prompt expansion" : "Resolution" });
 		const prompt = "A glider over fields";
 		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
 		const start = page.getByRole("textbox", { name: "Starting frame" });
@@ -703,6 +758,10 @@ async function checkRefusedFrames(page: Page, model: string) {
 		await consent.check();
 		await page.getByRole("button", { name: "Queue 1 request" }).click();
 		await viewQueuedJob(page);
+		if (model === "seedance-2")
+			await expect(
+				page.getByText("ToAPIs refused a frame before creating a task.", { exact: false }),
+			).toBeVisible();
 		const again = page.getByRole("link", { name: "Run again", exact: true });
 		await expect(again).toBeVisible();
 		await again.click();
@@ -717,7 +776,7 @@ async function checkRefusedFrames(page: Page, model: string) {
 		await end.fill(last);
 		await review.click();
 		await expect(consent).not.toBeChecked();
-		if (!flash) {
+		if (h3) {
 			await picker.selectOption("toapis:MiniMax-H3");
 			await expect(control).toHaveCount(0);
 			await picker.selectOption(`toapis:${model}`);

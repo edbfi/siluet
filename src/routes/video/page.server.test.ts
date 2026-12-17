@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-frames.ts";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
+import { seedance2FrameCandidates } from "#lib/server/providers/toapis/video/seedance-2-frames.ts";
 import { viduFrameCandidates } from "#lib/server/providers/toapis/video/vidu-frames.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import inventory from "#lib/server/providers/toapis/video-rows-inventory.json";
@@ -60,7 +61,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(179);
+	expect(rows).toHaveLength(183);
 	expect(data.frameHints).toMatchObject({
 		followingNote: "ToAPIs automatically follows the input shape.",
 	});
@@ -369,6 +370,39 @@ for (const stale of [...omniModels, "catalog"])
 			}
 		} finally {
 			pin.sha256 = original;
+		}
+	});
+
+for (const model of ["seedance-2", "seedance-2-fast"])
+	test(`${model} keeps a qualified frame mode selected and moves to Review only when both are held`, async () => {
+		const choice = { provider: "toapis", model };
+		const locals = { studio: { cleaning: { read: async () => null } } };
+		const url = new URL(`http://localhost/video?model=toapis:${model}`);
+		const page = async () => (await load({ locals, url } as never)) as Record<string, unknown>;
+		const rows = seedance2FrameCandidates.filter(({ key }) => key.model === model);
+		const [start, pair] = rows;
+		const originals = rows.map(({ countNote }) => countNote.statusGuide);
+		try {
+			Object.assign(start.countNote, { statusGuide: "0".repeat(64) });
+			const partial = await page();
+			expect(partial.initialDerived).toEqual(pair.key);
+			expect(partial.queueVideoModels).toContainEqual(choice);
+			expect(partial.operationHolds).toContainEqual(
+				expect.objectContaining({ ...choice, operations: [start.key.operation] }),
+			);
+
+			Object.assign(pair.countNote, { statusGuide: "0".repeat(64) });
+			const held = await page();
+			expect(held.initialReviewOnly).toMatchObject({
+				...choice,
+				operations: [start.key.operation, pair.key.operation],
+				reason: expect.stringContaining("current evidence"),
+			});
+			expect(held.queueVideoModels).not.toContainEqual(choice);
+			expect(held.reviewOnlyVideoRows).toContainEqual(held.initialReviewOnly);
+		} finally {
+			for (const [i, row] of rows.entries())
+				Object.assign(row.countNote, { statusGuide: originals[i] });
 		}
 	});
 

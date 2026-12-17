@@ -48,6 +48,7 @@ import {
 	isHappyWanReference,
 } from "../../../shared/media-catalog/poyo-happywan";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
+import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import { toapisImageLinks } from "../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
@@ -339,7 +340,9 @@ export function contractRecovery(contract: string | null) {
 				stored.recovery === "uncorrelated" ? ("uncorrelated" as const) : ("business-id" as const),
 			containerChecked: stored.container === "checked",
 			...(isFlashEditKey(stored.operationKey) && { flashEdit: true as const }),
-			...(isFlashFrame(stored.operationKey) && { strictMp4: "flash-frame" as const }),
+			...((isSeedance2Frame(stored.operationKey) || isFlashFrame(stored.operationKey)) && {
+				strictMp4: "seedance-frame" as const,
+			}),
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),

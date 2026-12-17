@@ -1,4 +1,5 @@
 import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
+import { isSeedance2FrameModel } from "../../../shared/media-catalog/seedance-2-frames";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type CheckFetch, isRecord } from "../connection-check";
@@ -207,6 +208,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
 			const checkIdentity =
 				happyExtension ||
+				(isSeedance2FrameModel(body.model) && "image_with_roles" in body) ||
 				(body.model === "seedance-2-5-flash" &&
 					body.video_operation === "generate" &&
 					"image_with_roles" in body) ||
@@ -281,7 +283,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					| "primary"
 					| "allow-fallback"
 					| "retry-missing-primary"
-					| "flash-frame"
+					| "seedance-frame"
 					| "strict-frame"
 					| "seedance-extension"
 					| "happywan-extension";
@@ -318,12 +320,13 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			const media = result.result;
 			const strictEdit = flashEdit && expectedModel === flashEditOperation.key.model;
-			const flashFrame =
-				strictMp4 === "flash-frame" && expectedModel === flashEditOperation.key.model;
+			const seedanceFrame =
+				strictMp4 === "seedance-frame" &&
+				(expectedModel === flashEditOperation.key.model || isSeedance2FrameModel(expectedModel));
 			const extension =
 				strictMp4 === "seedance-extension" &&
 				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
-			const checkIdentity = flashFrame || extension || happyExtension;
+			const checkIdentity = seedanceFrame || extension || happyExtension;
 			if (
 				checkIdentity &&
 				(response.ambiguous || !consistentTaskIdentity(result, expectedModel, business))
@@ -341,7 +344,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? media.data[0]
 					: null;
 			const output = item ? toapisOutput(item, "video") : undefined;
-			const readUrl = happyExtension || flashFrame ? resultLinkUrl : imageResultUrl;
+			const readUrl = happyExtension || seedanceFrame ? resultLinkUrl : imageResultUrl;
 			const resultUrl = item && readUrl(item.url);
 			const unsupportedVideoResult =
 				completed &&
@@ -349,7 +352,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? !item ||
 						heldFormat(item) ||
 						// tasks/video-status.md:438 also reports the generated container.
-						(flashFrame && heldFormat(result.generation, "output_format")) ||
+						(seedanceFrame && heldFormat(result.generation, "output_format")) ||
 						(checkIdentity &&
 							(conflictingOutput(output) || (isRecord(media) && conflictingResult(media)))) ||
 						(strictMp4 === "strict-frame"
@@ -365,7 +368,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 										(!isRecord(media.data[0]) || (container && heldFormat(media.data[0]))))))));
 			const billing = videoBilling(result.billing);
 			const tokens =
-				(strictEdit || extension || flashFrame) && isRecord(result.usage)
+				(strictEdit || extension || seedanceFrame) && isRecord(result.usage)
 					? result.usage.total_tokens
 					: null;
 			const observation: Observation = {

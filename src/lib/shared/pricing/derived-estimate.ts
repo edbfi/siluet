@@ -28,6 +28,7 @@ import {
 	type QueueRow,
 	sameQueueKey,
 } from "../media-catalog/queue-row";
+import { isSeedance2Frame } from "../media-catalog/seedance-2-frames";
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
@@ -455,7 +456,10 @@ export function estimateDerivedPrice(
 	else if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
 		const parsed = readFrames(toapisFrameRoles[operation], image_with_roles);
 		if ("error" in parsed || video_with_roles !== undefined) return unknown("unsupported-input");
-		if (isH3Frame(row.key) || isLegacyKlingFrame(row.key)) {
+		if (isSeedance2Frame(row.key)) {
+			if (parsed.frames.some(({ url }) => !/^https:/i.test(url)))
+				return unknown("unsupported-input");
+		} else if (isH3Frame(row.key) || isLegacyKlingFrame(row.key)) {
 			const metadata = options.metadata;
 			const extra =
 				isPricingRecord(metadata) && Object.keys(metadata).length === 1

@@ -13,6 +13,7 @@ import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
+import { seedance2FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
 import { viduEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
@@ -31,6 +32,7 @@ import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
 import { isMuseKey } from "../../src/lib/shared/media-catalog/muse";
 import type { QueueField, VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
+import { isSeedance2Frame } from "../../src/lib/shared/media-catalog/seedance-2-frames";
 import {
 	seedance25Fields,
 	seedance25Page,
@@ -58,6 +60,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
 	(isFlashFrame(row.key) ? flashFrameEvidenceProblem(row, statusGuide) : null) ??
+	(isSeedance2Frame(row.key) ? seedance2FrameEvidenceProblem(row, statusGuide) : null) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
@@ -82,7 +85,7 @@ const textAndReferenceOptions: readonly VerifiedOptions[] = rows
 	}));
 
 /**
- * Standard Seedance 2 Mini's documented options and held values, beside the exact Queue rows.
+ * Seedance 2's documented options and held values, beside the exact Queue rows.
  * https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
  */
 const adaptive = {
@@ -123,7 +126,7 @@ const sharedOptions: DerivedOption[] = [
 		field: "watermark",
 		kind: "boolean",
 		domain: { values: [false, true] },
-		default: { state: "unresolved", reason: "Mini's watermark default is not documented" },
+		default: { state: "unresolved", reason: "the watermark default is not documented" },
 	},
 ];
 
@@ -1031,6 +1034,72 @@ function extOptions(max: number, ratios: string[], seconds: number): DerivedOpti
 	];
 }
 
+const seedance2Prompt: DerivedOption = {
+	field: "prompt",
+	kind: "free-text",
+	domain: {},
+	default: { state: "unresolved", reason: "a prompt is required" },
+	gap: {
+		state: "unknown",
+		reason:
+			"the page recommends up to 500 Chinese characters or 1,000 English words; Siluet enforces its 4,000-byte envelope",
+		question: 11,
+	},
+};
+
+// Seedance 2 generation lines 60–85, 193–242 and 289–301. Record the guide defaults
+// here even where Siluet starts with explicit choices to keep the output bounded.
+function seedance2FrameOptions(model: string): DerivedOption[] {
+	const standard = model === "seedance-2";
+	const higherTiers = standard ? ["1080p", "4k"] : [];
+	return [
+		seedance2Prompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { minimum: 4, maximum: 15 },
+			default: resolved(0),
+			unlisted: {
+				values: "-1, 0",
+				state: "unknown",
+				reason: "the guide gives no maximum output length for Auto duration",
+				question: 11,
+			},
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["480p", "720p", ...higherTiers] },
+			default: resolved("720p"),
+			...(standard && {
+				held: {
+					values: higherTiers,
+					slice: "G11b",
+					reason: "Gallery has yet to qualify 1080p and 4k across all permitted input ratios",
+					envelope: true,
+				},
+			}),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] },
+			default: resolved(standard ? "adaptive" : "16:9"),
+			unlisted: adaptive,
+		},
+		{
+			field: "generate_audio",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(true),
+		},
+		...sharedOptions.map((option) =>
+			option.held ? { ...option, held: { ...option.held, slice: "G11b" } } : option,
+		),
+		likenessGroup,
+	];
+}
+
 // Flash generation lines 60–76. Frames require Adaptive and accept an optional likeness group.
 function flashFrameOptions(): DerivedOption[] {
 	const common = admittedOptions["seedance-2-5-flash"]
@@ -1116,11 +1185,11 @@ export function toapisVideoCoverageRows(
 ): DerivedRow[] {
 	const coverage = rows.map((row): DerivedRow => {
 		const stale = noteProblem(row, statusGuide);
-		if (isFlashFrame(row.key))
+		if (isFlashFrame(row.key) || isSeedance2Frame(row.key))
 			return {
 				...coverageRow(row),
 				...(stale && { countHeld: true as const, pending: [`G11b: ${stale}`] }),
-				options: flashFrameOptions(),
+				options: isFlashFrame(row.key) ? flashFrameOptions() : seedance2FrameOptions(row.key.model),
 			};
 		const admitted = isToapisHappyWanReference(row.key)
 			? happyWanReferenceOptions()
@@ -1191,18 +1260,7 @@ export function toapisVideoCoverageRows(
 		return {
 			...coverageRow(row),
 			options: [
-				{
-					field: "prompt",
-					kind: "free-text",
-					domain: {},
-					default: { state: "unresolved", reason: "a prompt is required" },
-					gap: {
-						state: "unknown",
-						reason:
-							"the page recommends up to 500 Chinese characters or 1,000 English words; Siluet enforces its 4,000-byte envelope",
-						question: 11,
-					},
-				},
+				seedance2Prompt,
 				...options,
 				...sharedOptions,
 				text ? textTools : likenessGroup,

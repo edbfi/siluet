@@ -1110,6 +1110,165 @@ test.each([
 	});
 });
 
+const httpFirst = { ...first, url: "http://frames.example.com/start" };
+
+// Standard and Fast share API documentation, but each has its own pricing guide.
+const seedance2Guide = { ...page, source: "seedance-2", unit: "million-total-tokens" };
+const seedance2Rows = [
+	...toapisSnapshot.rates,
+	...[
+		["seedance-2", "480p", "3.1"],
+		["seedance-2", "720p", "3.2"],
+		["seedance-2-fast", "480p", "1.1"],
+		["seedance-2-fast", "720p", "1.2"],
+	].flatMap(([model, resolution, usd]) => [
+		{ model, tier: { resolution, has_video_input: "false" }, usd },
+		{ model, tier: { resolution, has_video_input: "true" }, usd: "9" },
+	]),
+];
+const seedance2Models = {
+	...toapisSnapshot.models,
+	"seedance-2": seedance2Guide,
+	"seedance-2-fast": { ...seedance2Guide, source: "seedance-2-fast", cacheAgeSeconds: 60 },
+};
+const seedance2Rates = feedWith({ models: seedance2Models, rates: seedance2Rows });
+
+for (const [model, low, high] of [
+	["seedance-2", "3.1", "3.2"],
+	["seedance-2-fast", "1.1", "1.2"],
+]) {
+	const unknown = { status: "unknown", maxAttempts: 1 } as const;
+	test.each([
+		["first-frame-to-video", [first]],
+		["first-and-last-frame-to-video", [first, last]],
+	] as const)(
+		`${model} %s quotes only its own fresh no-video tier for ordered HTTPS frames`,
+		(operation, frames) => {
+			const row: PricedRow = {
+				key: { provider: "toapis", model, route: "POST /v1/videos/generations", operation },
+				rateKey: model,
+				basis: "fixture-basis",
+				price: undefined,
+				fields: [],
+			};
+			const toapis = decodeToapisPricingFeed(seedance2Rates);
+			if (!toapis) throw new Error("Invalid Seedance 2 pricing fixture.");
+			const expiry = toapisRateExpiryMs(toapis, model);
+			const body = {
+				model,
+				prompt: "Animate",
+				image_with_roles: frames,
+				resolution: "720p",
+				duration: 5,
+				aspect_ratio: "16:9",
+				generate_audio: true,
+				return_last_frame: false,
+				disable_nsfw: false,
+			};
+			for (const [resolution, usd, scalars] of [
+				["480p", low, {}],
+				["720p", high, { seed: 0, watermark: false }],
+			] as const) {
+				expect(
+					estimateDerivedPrice({ toapis }, row, { ...body, resolution, ...scalars }, expiry - 1),
+				).toMatchObject({
+					...unknown,
+					reason: "token-usage-unknown",
+					advertisedUnitRate: {
+						unit: "million-total-tokens",
+						usd,
+						source: { url: `https://toapis.com/model-guide/${model}` },
+						expiresAt: new Date(expiry).toISOString(),
+					},
+				});
+			}
+			expect(estimateDerivedPrice({ toapis }, row, body, expiry)).toEqual({
+				...unknown,
+				reason: "expired-feed",
+			});
+			expect(estimateDerivedPrice({}, row, body, now)).toEqual({
+				...unknown,
+				reason: "missing-feed",
+			});
+			for (const change of [
+				{ model: model === "seedance-2" ? "seedance-2-fast" : "seedance-2" },
+				{ image_with_roles: frames.length === 1 ? [first, last] : [first] },
+				{ image_with_roles: [httpFirst, ...frames.slice(1)] },
+				...(frames.length === 1
+					? [{ image_with_roles: [last] }]
+					: [
+							{ image_with_roles: [last, first] },
+							{ image_with_roles: [first, { ...last, url: first.url }] },
+							{ image_with_roles: [first, { ...last, url: httpFirst.url }] },
+						]),
+				{ image_with_roles: [referenceImage, ...frames.slice(1)] },
+				{ image_urls: [first.url] },
+				{ video_with_roles: [video] },
+				{ audio_with_roles: [audio] },
+				{ resolution: "720P" },
+				{ resolution: "1080p" },
+				{ seed: "0" },
+				{ watermark: "false" },
+			]) {
+				expect(estimateDerivedPrice({ toapis }, row, { ...body, ...change }, now)).toEqual({
+					...unknown,
+					reason: "unsupported-input",
+				});
+			}
+		},
+	);
+
+	test(`${model} does not borrow a rate from another guide, tier, edition or operation`, () => {
+		const input = {
+			...seedance("720p", ["image"]),
+			model,
+			operation: "animate",
+			count: 1,
+			retryLimit: 0,
+		};
+		const wrongGuide = feedWith({
+			models: {
+				...seedance2Models,
+				[model]: {
+					...seedance2Guide,
+					source: model === "seedance-2" ? "seedance-2-fast" : "seedance-2",
+				},
+			},
+			rates: seedance2Rows,
+		});
+		const missingTier = feedWith({
+			models: seedance2Models,
+			rates: seedance2Rows.filter(
+				(row) =>
+					row.model !== model ||
+					row.tier.resolution !== "720p" ||
+					row.tier.has_video_input !== "false",
+			),
+		});
+		for (const feed of [toapisRates, wrongGuide, missingTier])
+			expect(estimatePrice(feed, input, now)).toEqual({ ...unknown, reason: "rate-unavailable" });
+		for (const change of [
+			{ operation: "interpolate" },
+			{ sourceKinds: ["video"] },
+			{ sourceKinds: ["audio"] },
+		] as const)
+			expect(estimatePrice(seedance2Rates, { ...input, ...change }, now)).toEqual({
+				...unknown,
+				reason: "unsupported-input",
+			});
+		for (const change of [
+			{ operation: "generate", sourceCount: 0, sourceKinds: [] },
+			{ operation: "generate" },
+			{ operation: "edit", sourceKinds: ["video"] },
+			{ model: `${model}-global` },
+		] as const)
+			expect(estimatePrice(seedance2Rates, { ...input, ...change }, now)).toEqual({
+				...unknown,
+				reason: "unsupported-model",
+			});
+	});
+}
+
 const flashModel = "seedance-2-5-flash";
 const flashRates = feedWith({
 	models: {
@@ -1125,7 +1284,6 @@ const flashRates = feedWith({
 	],
 });
 
-const httpFirst = { ...first, url: "http://frames.example.com/start" };
 test.each([
 	["first-frame-to-video", [httpFirst]],
 	["first-and-last-frame-to-video", [first, last]],
