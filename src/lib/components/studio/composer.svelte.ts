@@ -20,6 +20,7 @@ export type Approval = {
 };
 type Update = { composer: string; revision: number; close?: true };
 
+type Notify = (body: Update, signal?: AbortSignal) => Promise<boolean>;
 type PreviewRequest = { composer: string; revision: number; preview: string };
 export type ClaimTarget = {
 	composer: string;
@@ -80,13 +81,13 @@ export class StudioComposer {
 		if (answer === null) this.#claimed = undefined;
 		this.preview = answer ?? undefined;
 	}
-	#notify: (update: Update) => void;
+	#notify: Notify;
 	#intent = $state.raw<Intent | null>(null);
 	#finishing = false;
 	revision = $state(0);
 	message = $state("");
 	lastJob = $state("");
-	constructor(notify: (update: Update) => void) {
+	constructor(notify: Notify) {
 		this.#notify = notify;
 	}
 	/** Matching a ratio during preparation changes the resolved draft without revoking Review. */
@@ -123,7 +124,19 @@ export class StudioComposer {
 					? "Queue cancelled · the draft changed"
 					: "Review cancelled · the draft changed"),
 		);
-		if (this.#used) this.#notify({ composer: this.#id, revision: this.revision });
+		if (this.#used) void this.#notify({ composer: this.#id, revision: this.revision });
+	}
+	/** An edit notification can be lost. Confirm the new revision before retrying an older Queue. */
+	confirmEdits({ composer, revision }: Pick<Update, "composer" | "revision">) {
+		if (revision === this.revision) return true;
+		// Session renewal can still be waiting when the POST signal aborts.
+		const signal = AbortSignal.timeout(5000);
+		return Promise.race([
+			this.#notify({ composer, revision: this.revision }, signal),
+			new Promise<boolean>((resolve) => {
+				signal.onabort = () => resolve(false);
+			}),
+		]);
 	}
 	review(attachments: readonly string[]) {
 		this.#used = true;
@@ -132,7 +145,7 @@ export class StudioComposer {
 	}
 	close() {
 		this.cancel();
-		if (this.#used) this.#notify({ composer: this.#id, revision: this.revision, close: true });
+		if (this.#used) void this.#notify({ composer: this.#id, revision: this.revision, close: true });
 		this.#used = false;
 		this.#id = crypto.randomUUID();
 		this.lastJob = "";
@@ -210,9 +223,12 @@ export function studioComposer(
 			siluetSession: session,
 			body: JSON.stringify(body),
 		} as SessionInit);
-	const composer = new StudioComposer((body) => {
-		void post(body).catch(() => {});
-	});
+	const composer = new StudioComposer((body, signal) =>
+		post(body, signal).then(
+			(response) => response.ok,
+			() => false,
+		),
+	);
 	$effect.pre(() => {
 		const attachments = copies.files.map(({ position, copy }) => [position, copy.attachment]);
 		const key = JSON.stringify([provider(), fields("batch"), copies.revision, attachments]);

@@ -946,7 +946,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // Mini offers the full one-to-three-video range.
 			3 - // Seed, watermark and fixed duration leave pending.
 			2 + // The Kling pair is verified, leaving its wider series inputs and cells pending.
-			5 - // G11c lists the image-and-audio key's pending options in place of its key.
+			4 - // G11c lists the image-and-audio key's pending options in place of its key.
 			1 - // Seedream 5.0 Pro's sequential-image-set is provider-unsupported (T1).
 			2 - // Images offers Ideogram 4.6's count on its text and edit keys.
 			6 - // S2: Images offers Flux 3 Klein's, Grok Imagine 2.0's and Ideogram 4.5's counts.
@@ -1074,7 +1074,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // G14a qualifies one H3 Max text envelope item.
 			2 - // The Kling pair is verified, leaving its wider series inputs and cells pending.
 			2 + // G14b qualifies two Seedance 2 text envelope items.
-			9 - // G11c verifies the image-and-audio key and lists its 10 uncovered options.
+			8 - // G11c verifies the image-and-audio key and lists its nine uncovered options.
 			1 - // Seedream 5.0 Pro's sequential-image-set leaves pending as unsupported (T1).
 			2 - // Images offers Ideogram 4.6's count on its text and edit keys.
 			6 - // S2: Images offers Flux 3 Klein's, Grok Imagine 2.0's and Ideogram 4.5's counts.
@@ -3021,10 +3021,10 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1447,
+		pending: 1446,
 		envelope: 245,
 		withoutPath: 746,
-		total: 2438,
+		total: 2437,
 	});
 	// Of 749 keys, 334 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3229,9 +3229,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 245,
-		pending: 1452,
+		pending: 1451,
 		withoutPath: 746,
-		total: 2443,
+		total: 2442,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4658,7 +4658,7 @@ test("G11c promotes Mini's image-and-audio key and keeps its tails, C and D visi
 		'aspect_ratio "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"': "verified: offered in full",
 		"duration 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15": "verified: offered in full",
 		"generate_audio false, true": "verified: offered in full",
-		"image_with_roles 1–9": "pending: composer offers 1–1 of 1–9",
+		"image_with_roles 1–9": "verified: offered in full",
 		"audio_with_roles 1–3": "pending: composer offers 1–1 of 1–3",
 		"video_with_roles 1–3": "pending: not offered by the composer",
 		"seed -1–4294967295": "pending: not offered by the composer",
@@ -4769,7 +4769,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	expect(report).toContain(
-		"3572 (Poyo.ai 2261, ToAPIs 1311); verified 286, contract-covered 1243, pending 1372, unsupported 0, unknown 671.",
+		"3572 (Poyo.ai 2261, ToAPIs 1311); verified 287, contract-covered 1243, pending 1371, unsupported 0, unknown 671.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

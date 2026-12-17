@@ -54,19 +54,21 @@ export function frameHold(
 /** Lowercase names for local slots, by role and position. */
 export const localSlotNames = (
 	positions: readonly number[],
-	{ usesMp4, localVideo, referenceCount, derivedRow, localReferences }: VideoFiles,
+	{ usesMp4, localVideo, referenceCount, derivedRow, localReferences, localWav }: VideoFiles,
 ) =>
 	usesMp4
 		? "source clip"
-		: localVideo
-			? referenceCount === 1
-				? "video reference"
-				: labelList(positions, undefined, "video reference")
-			: labelList(
-					positions,
-					{ frames: derivedRow?.frames?.map(({ role }) => role) ?? [] },
-					localReferences ? "reference image" : "reference",
-				);
+		: localWav
+			? "audio reference"
+			: localVideo
+				? referenceCount === 1
+					? "video reference"
+					: labelList(positions, undefined, "video reference")
+				: labelList(
+						positions,
+						{ frames: derivedRow?.frames?.map(({ role }) => role) ?? [] },
+						localReferences ? "reference image" : "reference",
+					);
 
 /** The current slots to renew and what to show, or null for the shared refusal paths. */
 export function frameRefusal(

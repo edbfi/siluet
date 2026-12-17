@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import { klingReferenceKey } from "../../../shared/video-studio/kling-references";
-import { seedanceImageAudioCounts } from "../../../shared/video-studio/seedance-references";
 import type { ImageJob } from "../../db/image-job-store";
 import { imagePollWindowMs } from "../../db/poll-windows";
 import { imageJobContract, toapisVideoJobContract, videoJobContract } from "../queue/contract";
@@ -1072,7 +1071,7 @@ test("ToAPIs HappyWan Jobs never borrow the roles of a different reference contr
 			{ references: 2 },
 		),
 		toapisVideoJobContract(miniImageAudioKey, "f".repeat(64), "fixture", undefined, {
-			mediaCounts: seedanceImageAudioCounts,
+			mediaCounts: { image: 1, audio: 1 },
 		}),
 		toapisVideoJobContract(
 			{ ...miniImageAudioKey, model: "happywan", operation: "first-frame-to-video" },
@@ -1133,7 +1132,7 @@ test("Mini Jobs names a confirmed refusal after the local WAV was uploaded", () 
 		file_phase: "edit-recorded",
 		file_references: 2,
 		contract: toapisVideoJobContract(miniImageAudioKey, "fixture", "fixture", undefined, {
-			mediaCounts: seedanceImageAudioCounts,
+			mediaCounts: { image: 1, audio: 1 },
 		}),
 	} as const;
 	const slot = { position: 2, outcome: "stored", attempts: 1, uncertain: 0 } as const;
@@ -1152,6 +1151,51 @@ test("Mini Jobs names a confirmed refusal after the local WAV was uploaded", () 
 		summarizeJob({ ...stopped, file_phase: "stored", file_stop: "expired-link" }, true, now)
 			.message,
 	).toBe("The hosted link for the audio reference expired before the video was sent.");
+});
+
+test("Mini Jobs locates a WAV after all stored images and never guesses roles from bad counts", () => {
+	const job = {
+		...h3,
+		...miniImageAudioKey,
+		state: "rejected",
+		rejection: "media-input",
+		task_id: null,
+		business_id: "siluet-job",
+		contract: toapisVideoJobContract(miniImageAudioKey, "d".repeat(64), "old", undefined, {
+			mediaCounts: { image: 9, audio: 1 },
+		}),
+	} as const;
+	const references = [
+		...Array.from({ length: 9 }, (_, i) => `Reference image ${i + 1}`),
+		"Audio reference",
+	];
+	const linked = summarizeJob(job, true, now);
+	expect(linked.references).toEqual(references);
+	expect(linked.message).toContain("each URL");
+	const wav = {
+		...job,
+		file_owner: "fixture",
+		file_phase: "edit-recorded",
+		file_references: 10,
+	} as const;
+	const slot = { position: 10, outcome: "stored", attempts: 1, uncertain: 0 } as const;
+	const uploaded = summarizeJob(wav, true, now, null, [slot]);
+	expect(uploaded.file?.slots[0].label).toBe("Audio reference");
+	expect(uploaded.message).toContain("a reference image or the uploaded audio");
+	const stopped = { ...wav, file_phase: "stored", rejection: null, file_stop_slot: 10 } as const;
+	expect(
+		summarizeJob({ ...stopped, file_stop: "duplicate", file_other_slot: 2 }, true, now).message,
+	).toBe(
+		"The upload for the audio reference returned the same link as reference image 2, so the video was not sent.",
+	);
+	const contract = JSON.stringify({
+		...JSON.parse(job.contract),
+		references: 2,
+		mediaCounts: { image: 10, audio: 1 },
+	});
+	const invalid = summarizeJob({ ...job, contract }, true, now);
+	expect(invalid.references).toBeUndefined();
+	expect(invalid.message).toBe("The provider rejected the request's media input.");
 });
 
 test("an unavailable set's old revision never stands in for a failed or running Download again", () => {

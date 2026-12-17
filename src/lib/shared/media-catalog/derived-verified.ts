@@ -300,7 +300,7 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "open-absent" },
 	},
 	{
-		// One public reference image beside one public audio reference (G11c).
+		// Ordered public reference images beside one public audio reference (G11c).
 		key: miniImageAudioKey,
 		classes: ["reference audio"],
 		profile: "toapis-mini-image-audio-reference",

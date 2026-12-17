@@ -9,13 +9,11 @@ import {
 	seedanceEditOperation,
 	seedanceKeyframeOperations,
 } from "../../../shared/media-catalog/registry";
+import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import { h3LocalReferenceKey } from "../../../shared/video-studio/h3-local-references";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import { poyoReferenceLabel } from "../../../shared/video-studio/poyo-references";
-import {
-	seedanceImageAudioSlots,
-	seedanceReferenceLabel,
-} from "../../../shared/video-studio/seedance-references";
+import { seedanceReferenceLabel } from "../../../shared/video-studio/seedance-references";
 import type { FileSlotRow } from "../../db/file-attempt";
 import { contractSources } from "../../db/file-positions";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
@@ -30,8 +28,6 @@ import {
 	contractWanVideo,
 	isToapisHappyWanReferenceJob,
 } from "../queue/contract";
-
-export const audioPosition = seedanceImageAudioSlots.indexOf("audio") + 1;
 
 export type FileSlotSummary = Omit<FileSlotRow, "job_id">;
 
@@ -53,11 +49,16 @@ const keyframeOperations: readonly (string | null)[] = seedanceKeyframeOperation
 );
 
 function videoInputs(job: ImageJob) {
-	const media = contractReferenceMedia(job.contract, job);
-	// HappyWan's versioned counts are its only source of input roles.
-	const contract = isToapisHappyWanReferenceJob(job) ? null : job.contract;
+	// The two multimodal operations have separate count contracts. Never infer their roles
+	// from generic frame or reference fields if those counts are missing or invalid.
+	const mini =
+		job.provider === miniImageAudioKey.provider &&
+		job.model === miniImageAudioKey.model &&
+		job.operation === miniImageAudioKey.operation;
+	const media = mini ? undefined : contractReferenceMedia(job.contract, job);
+	const contract = mini || isToapisHappyWanReferenceJob(job) ? null : job.contract;
 	return {
-		mediaCounts: contractMediaCounts(contract),
+		mediaCounts: mini ? contractMediaCounts(job.contract) : undefined,
 		frames: contractFrames(contract, job),
 		referenceCount: media?.references,
 		referenceAudio: media?.referenceAudio,
@@ -83,7 +84,7 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 		return "reference";
 	if (referenceKind === "image") return "mini-image";
 	if (referenceKind === "video") return "mini-video";
-	if (referenceKind === "image-audio") return "mini-image-audio";
+	if (inputs.mediaCounts) return "mini-image-audio";
 	if (job.operation === seedanceEditOperation.key.operation) return "source";
 	return keyframeOperations.includes(job.operation) ? "frame" : "other";
 }
@@ -135,10 +136,16 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 		referenceUploads?.shared ?? (roles ? contractShared(job.contract) : undefined) ?? {};
 	const max = localReferences ? (job.file_references ?? 0) : (roles?.length ?? 0);
 	const slotWord = localReferences ? "reference image" : "reference";
+	const counts = inputs?.mediaCounts;
+	const mixedLabels =
+		counts &&
+		Array.from({ length: counts.image + counts.audio }, (_, i) =>
+			seedanceReferenceLabel("image-audio", i + 1, counts.image + counts.audio),
+		);
 	const uploadLabel = (position: number) => {
 		if (local === "video") return seedanceReferenceLabel("video", position, referenceCount);
 		if (local === "source" && position === 1) return "Source clip";
-		if (local === "audio" && position === audioPosition) return "Audio reference";
+		if (local === "audio" && mixedLabels?.[position - 1]) return mixedLabels[position - 1];
 		const assigned = slots.find((slot) => slot.position === position)?.assignment;
 		if (assigned && assigned.positions.length > 1)
 			return labelList(assigned.positions, sources, slotWord);
@@ -159,8 +166,6 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 			job.file_phase === "upload-unknown");
 
 	const wanVideo = referenceCount === 1 && job.provider === "poyo" && inputs?.wanVideo;
-	// The image-and-audio key names its slots from its stored per-medium counts (G11c).
-	const mediaCounts = inputs?.mediaCounts;
 
 	const labels = {
 		...(sources &&
@@ -187,11 +192,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 				...(inputs?.subjectViews?.map((n, i) => `@Element${i + 1} · ${n} views`) ?? []),
 			],
 		}),
-		...(mediaCounts && {
-			references: seedanceImageAudioSlots.map((_, index) =>
-				seedanceReferenceLabel("image-audio", index + 1),
-			),
-		}),
+		...(mixedLabels && { references: mixedLabels }),
 		...(job.file_phase && {
 			filePhase: job.file_phase,
 			file: {
@@ -208,7 +209,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 		sources,
 		uploadLabel,
 		local,
-		referenceCount,
+		referenceCount: counts?.image ?? referenceCount,
 		referenceUploads,
 		stoppedBeforeGeneration,
 		labels,

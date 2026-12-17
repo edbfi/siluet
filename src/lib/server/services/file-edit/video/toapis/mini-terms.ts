@@ -23,7 +23,7 @@ import { statements } from "../../../queue/derived-video";
 import type { derivedVideoWording } from "../../../queue/derived-video/review";
 import { closedAbsentProblem } from "../../../queue/video";
 import { miniMp4Disclosure, miniMp4Profile, miniMp4References } from "../../mini-mp4";
-import { wavDisclosure, wavReferences, wavTransferTerms } from "../../mini-wav";
+import { wavDisclosure, wavWording } from "../../mini-wav";
 import { matchesCleaning } from "../../staged-files";
 import { frameDisclosure, frameTypedSlots } from "../../video-frames";
 import type { MiniFileRequest, ResolvedMini } from "./mini-request";
@@ -64,11 +64,7 @@ export function miniReviewTerms(
 				terms:
 					"I agree to let ToAPIs use the reviewed video references, including any source audio. I accept Gallery’s Save limits.",
 			}),
-			...(wav && {
-				samePath: "Standard Seedance 2 Mini uses a public reference image and a local WAV.",
-				references: wavReferences,
-				terms: wavTransferTerms,
-			}),
+			...(wav && wavWording(live)),
 		};
 		const blockers = [
 			saveLimitProblem({ save: row.save ?? null }),

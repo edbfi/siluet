@@ -60,8 +60,8 @@ const miniReferences = [
 	{
 		...mini,
 		key: miniImageAudioKey,
-		// One reference image, then one audio reference, in fixed slots.
-		references: { min: 2, max: 2, media: ["image", "audio"] },
+		// One to nine ordered image links followed by one audio reference.
+		references: { min: 2, max: toapisImageLinks.max + 1, media: ["image", "audio"] },
 	},
 ] as const satisfies readonly VideoComposerRow[];
 

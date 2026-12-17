@@ -713,10 +713,10 @@ test("a Mini WAV claim prefills its operation with empty media slots and no Revi
 		await again(page, "mini-wav").click();
 		await expect(page).toHaveURL(`${origin}/video`);
 		await expect(draft(page)).toHaveValue(videoPrompt);
-		await expect(page.getByRole("radio", { name: "Guide with an image and audio" })).toBeChecked();
+		await expect(page.getByRole("radio", { name: "Guide with images and audio" })).toBeChecked();
 		await expect(page.getByRole("combobox", { name: "Duration" })).toHaveValue("7");
 		await expect(page.getByText(attach, { exact: true })).toBeVisible();
-		const media = page.getByRole("group", { name: "Reference image and audio", exact: true });
+		const media = page.getByRole("group", { name: "Reference images and audio", exact: true });
 		await expect(media.getByRole("textbox", { name: "Reference image", exact: true })).toHaveValue(
 			"",
 		);

@@ -38,7 +38,7 @@ SILUET_SEEDANCE_QUALIFICATION="$mode" SILUET_SEEDANCE_FIXTURE_BUILD="$fixture" \
   journeys seedance 1 tests/browser/catalog-text-to-video.spec.ts --grep 'Seedance (held|fixture)'
 
 journeys wav 1 tests/browser/mini-local-wav.spec.ts
-journeys mini-public-wav 1 tests/browser/toapis-seedance-mini.spec.ts --grep "one image and one WAV reference"
+journeys mini-public-wav 1 tests/browser/toapis-seedance-mini.spec.ts --grep "Mini queues ordered images and"
 
 journeys source-edit 1 tests/browser/seedance-source-edit.spec.ts
 

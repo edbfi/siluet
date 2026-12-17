@@ -265,8 +265,8 @@ export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 }
 
 /**
- * Counts are for the role array on the selected operation. A mixed row offers one entry on each
- * of its media's arrays (G11c).
+ * Counts are for the role array on the selected operation. Mini reserves its final slot
+ * for one audio reference and every earlier slot for images (G11c).
  */
 export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVideoQueueRowFor>>) {
 	const media = row.references?.media;
@@ -282,7 +282,10 @@ export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVide
 				[row.references.wire]: { minimum: row.references.min, maximum: row.references.max },
 			}),
 		...Object.fromEntries(
-			(media ?? []).map((medium) => [seedanceMediaWires[medium].wire, { minimum: 1, maximum: 1 }]),
+			(media ?? []).map((medium) => [
+				seedanceMediaWires[medium].wire,
+				{ minimum: 1, maximum: medium === "image" && row.references ? row.references.max - 1 : 1 },
+			]),
 		),
 	};
 }

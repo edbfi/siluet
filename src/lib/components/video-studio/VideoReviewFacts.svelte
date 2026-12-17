@@ -66,7 +66,7 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 					? "Video reference"
 					: "Video references"
 				: seedanceReferences === "image-audio"
-					? "Reference image and audio"
+					? "Reference images and audio"
 					: isHappyWanReference(operationKey) || isToapisHappyWanReference(operationKey)
 						? "Reference images and optional audio"
 						: "Reference images"}

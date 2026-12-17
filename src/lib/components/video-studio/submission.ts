@@ -3,6 +3,7 @@ import { flashEditOperation } from "#lib/shared/media-catalog/registry.ts";
 import type { DerivedVideoDraft } from "#lib/shared/video-studio/derived-video.ts";
 import type { FrameRole } from "#lib/shared/video-studio/keyframes.ts";
 import type { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
+import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { type Accepted, type Editor, queueEnvelope, reviewSlot } from "../studio/batch.ts";
 import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import { frameRoles, type Operation } from "./released.ts";
@@ -73,6 +74,9 @@ export function videoBody(
 			referenceVideo,
 			referenceAudio,
 		} = selection;
+		// Public Mini audio needs an explicit role. The tagged WAV stays in the final file slot.
+		const audioLink =
+			seedanceReferenceKind(row.key) === "image-audio" && !referenceFiles[references.length - 1];
 		return JSON.stringify({
 			...envelope,
 			...(ratioChosen !== undefined && { ratioChosen }),
@@ -89,12 +93,14 @@ export function videoBody(
 				}),
 				...(referenceVideo !== undefined
 					? { referenceVideo }
-					: row.references && {
-							referenceAudio,
-							references: references.map((url, index) =>
-								localVideo || referenceFiles[index] ? stageSlot(index) : url,
-							),
-						}),
+					: audioLink
+						? { references: references.slice(0, -1), referenceAudio: references.at(-1) }
+						: row.references && {
+								referenceAudio,
+								references: references.map((url, index) =>
+									localVideo || referenceFiles[index] ? stageSlot(index) : url,
+								),
+							}),
 			},
 			operationKey: row.key,
 			count: 1,

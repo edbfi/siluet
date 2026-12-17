@@ -409,7 +409,7 @@ export async function createDerivedVideoQueue(
 												},
 											}
 										: seedanceReferenceKind(row.key) === "image-audio"
-											? { mediaCounts: seedanceImageAudioCounts }
+											? { mediaCounts: seedanceImageAudioCounts(references.length) }
 											: { references: references.length || undefined }),
 									...(uncorrelated
 										? {

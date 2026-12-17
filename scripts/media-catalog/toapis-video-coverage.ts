@@ -150,7 +150,7 @@ const roleCount = (wire: string, documentedMax: number | null): DerivedOption =>
 
 /**
  * The reference arrays a row's coverage counts. A mixed row (G11c) keeps each documented array
- * visible: the image and audio counts past one, and the video combinations it does not send.
+ * visible: the image range, the audio count past one, and the video combinations it does not send.
  */
 function referenceCounts(row: (typeof rows)[number]): DerivedOption[] {
 	const { references } = row;

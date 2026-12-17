@@ -54,7 +54,6 @@ let {
 	kling,
 	files = $bindable([]),
 	copies,
-	localWav = false,
 	mp4Hint,
 	errors,
 	onchange,
@@ -67,11 +66,10 @@ let {
 	kling: boolean;
 	files?: (File | null)[];
 	copies?: LocalCopies;
-	localWav?: boolean;
 	mp4Hint?: string;
 	errors: Partial<Record<string, string>>;
 	/** Called after a change that is not typing, so the page sets its Review aside. */
-	onchange: () => void;
+	onchange: (swappedEqualLinks?: boolean) => void;
 } = $props();
 
 let status = $state("");
@@ -83,13 +81,14 @@ const labelFor = (index: number) =>
 	kind ? seedanceReferenceLabel(kind, index + 1, values.length) : poyoReferenceLabel(index + 1);
 const media = $derived(kind === "video" ? "video" : "image");
 const localVideo = $derived(kind === "video" && !!copies);
-// The image-and-audio slots are fixed: one image, then one audio clip, each with its own hint.
-const fixed = $derived(kind === "image-audio");
+// Mini keeps a single audio slot after the ordered images, including while its WAV prepares.
+const mixed = $derived(kind === "image-audio");
+const movable = $derived(values.length - Number(mixed));
 const urlHint = (index: number) =>
 	references.httpsOnly
 		? hints.image
 		: kind === "image-audio"
-			? hints.pair[index]
+			? hints.pair[index === movable ? 1 : 0]
 			: hints[kind ?? "poyo"];
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
 const total = $derived(values.length + groups.flat().length);
@@ -116,26 +115,27 @@ async function focusInput(index: number) {
 	(byId(inputId(index)) ?? byId(`${inputId(index)}-file`) ?? add)?.focus();
 }
 async function append() {
-	values = [...values, ""];
+	const index = movable;
+	values.splice(index, 0, "");
 	if (copies) {
-		files = [...files, null];
-		fileErrors = [...fileErrors, ""];
+		files.splice(index, 0, null);
+		fileErrors.splice(index, 0, "");
 	}
 	status = "";
 	onchange();
-	await focusInput(values.length - 1);
+	await focusInput(index);
 }
 async function remove(index: number) {
 	const label = labelFor(index);
-	values = values.filter((_, at) => at !== index);
+	values.splice(index, 1);
 	if (copies) {
-		files = files.filter((_, at) => at !== index);
-		fileErrors = fileErrors.filter((_, at) => at !== index);
+		files.splice(index, 1);
+		fileErrors.splice(index, 1);
 	}
 	status = `${label} removed.`;
 	onchange();
 	// Focus stays on the list: the reference that took its place, the one before it, or Add.
-	await focusInput(Math.min(index, values.length - 1));
+	await focusInput(Math.min(index, movable - 1));
 }
 async function move(index: number, by: -1 | 1) {
 	const target = index + by;
@@ -149,8 +149,8 @@ async function move(index: number, by: -1 | 1) {
 		files = reorder(files);
 		fileErrors = reorder(fileErrors);
 	}
-	status = `${labelFor(index)} moved to position ${target + 1} of ${values.length}.`;
-	onchange();
+	status = `${labelFor(index)} moved to position ${target + 1} of ${movable}.`;
+	onchange(mixed && values[index] === values[target]);
 	await tick();
 	const preferred = byId(
 		`${inputId(target)}-${by === -1 ? "up" : "down"}`,
@@ -170,7 +170,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	try {
 		const problem = localVideo
 			? mp4FileProblem(file)
-			: localWav
+			: mixed
 				? file.size > maxWavAttachedBytes
 					? "The attached WAV exceeds 32 MB."
 					: null
@@ -189,6 +189,20 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 }
 </script>
 
+{#snippet addReference()}
+	{#if total < references.max}
+		<button
+			class={referenceAction}
+			type="button"
+			bind:this={add}
+			disabled={checking}
+			onclick={append}
+		>
+			Add a reference {media}
+		</button>
+	{/if}
+{/snippet}
+
 <fieldset
 	class={[requestFieldset, css({ display: "grid", gap: "0.75rem" })]}
 	aria-describedby={kind === "video" || copies ? `${id}-count` : undefined}
@@ -198,14 +212,14 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			? values.length > 1
 				? "Video references"
 				: "Reference video"
-			: fixed
-				? "Reference image and audio"
+			: mixed
+				? "Reference images and audio"
 				: "Reference images"}
 	</legend>
 	<p class={style.note} id={`${id}-count`} role={localVideo ? "status" : undefined}>
 		{localVideo
 			? mp4Hint
-			: fixed
+			: mixed
 				? hints.pairCount
 				: copies
 					? `Add ${references.min} to ${references.max} public image links or local files, in the order to send them. ${hints.h3ReferenceFileLimits}`
@@ -216,11 +230,14 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	</p>
 	{#each values as _, index (index)}
 		{@const label = labelFor(index)}
-		{@const local = copies && (!fixed || (localWav && index === 1))}
+		{@const local = copies && (!mixed || index === movable)}
 		{@const error = errors[referenceErrorKey(index + 1)]}
 		{@const file = local ? files[index] : null}
 		{@const staged = copies?.at(index + 1)}
 		{@const copy = file && staged?.file === file ? staged : null}
+		{#if mixed && index === movable}
+			{@render addReference()}
+		{/if}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
 			{#if file}
 				<p class={requestLabel}>
@@ -294,14 +311,14 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 				{:else}
 					<label class={requestField}>
 						<span class={requestLabel}
-							>{localVideo ? label : localWav ? "Attach WAV" : `${label} file`}</span
+							>{localVideo ? label : mixed ? "Attach WAV" : `${label} file`}</span
 						>
 						<input
 							type="file"
 							id={`${inputId(index)}-file`}
 							accept={localVideo
 								? "video/mp4,.mp4"
-								: localWav
+								: mixed
 									? "audio/wav,.wav"
 									: referenceFileAccept(null)}
 							class={css({ maxWidth: "100%" })}
@@ -312,14 +329,10 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					</label>
 				{/if}
 				<p class={style.note} id={`${inputId(index)}-status`} role="status">
-					{fileErrors[index]
-						? `${label}. ${fileErrors[index]}`
-						: localWav && !file
-							? hints.wav
-							: ""}
+					{fileErrors[index] ? `${label}. ${fileErrors[index]}` : mixed && !file ? hints.wav : ""}
 				</p>
 			{/if}
-			{#if !fixed && (kind !== "video" || values.length > 1)}
+			{#if index < movable && ((kind !== "video" && !mixed) || movable > 1)}
 				<div class={actions}>
 					<button
 						class={referenceAction}
@@ -335,7 +348,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 						class={referenceAction}
 						type="button"
 						id={`${inputId(index)}-down`}
-						disabled={checking || index === values.length - 1}
+						disabled={checking || index === movable - 1}
 						onclick={() => move(index, 1)}
 						aria-label={`Move down ${label.toLowerCase()}`}
 					>
@@ -354,16 +367,8 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			{/if}
 		</div>
 	{/each}
-	{#if !fixed && total < references.max}
-		<button
-			class={referenceAction}
-			type="button"
-			bind:this={add}
-			disabled={checking}
-			onclick={append}
-		>
-			Add a reference {media}
-		</button>
+	{#if !mixed}
+		{@render addReference()}
 	{/if}
 	{#if kling}
 		<p class={style.note} role="status" id="kling-help">
@@ -438,7 +443,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		</button>
 	{:else if kind === "video"}
 		<p class={style.note}>{values.length > 1 ? hints.videosPrompt : hints.videoPrompt}</p>
-	{:else if fixed}
+	{:else if mixed}
 		<p class={style.note}>{hints.pairPrompt}</p>
 	{:else if kind === "image"}
 		<p class={style.note}>{hints.imagePrompt}</p>

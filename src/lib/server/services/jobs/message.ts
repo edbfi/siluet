@@ -1,12 +1,6 @@
 import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { layerCountText, layerOperation } from "../../../shared/gallery/positioned-layers";
-import {
-	capitalised,
-	type FrameSources,
-	labelInSentence,
-	type SlotSources,
-	slotLabel,
-} from "../../../shared/image-studio/references";
+import { capitalised, labelInSentence, slotLabel } from "../../../shared/image-studio/references";
 import { isLegacyKlingFrameJob } from "../../../shared/media-catalog/legacy-kling-frames";
 import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { isViduFrameJob } from "../../../shared/media-catalog/vidu-frames";
@@ -14,25 +8,25 @@ import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
 import { hasModelHandoff, type ImageJob, type StatusNote } from "../../db/image-job-store";
 import type { Rejection } from "../../providers/image-job";
 import { isProductionOriginal } from "../queue/review-signature";
-import { audioPosition, type FileSlotSummary, type JobMedia, type MediaKind } from "./media";
+import type { FileSlotSummary, JobMedia, MediaKind } from "./media";
 
 /**
  * Why a file job stopped before its edit, naming the slots it concerns, by role where it has them.
  * A local-frame video's (G8c) names its frames and says "video" for "edit".
  */
-function fileStopMessage(
-	job: ImageJob,
-	sources: SlotSources | FrameSources | undefined,
-	references: JobMedia["local"],
-	uploadLabel: (position: number) => string,
-) {
+function fileStopMessage(job: ImageJob, media: JobMedia) {
+	const { local: references, sources, uploadLabel, referenceCount } = media;
 	const slot = job.file_stop_slot;
 	const what = references || (sources && "frames" in sources) ? "video" : "edit";
 	const slotName = (position: number | null) => {
 		if (position === null) return "the file";
 		if (references === "source") return "the source clip";
-		if (references === "audio")
-			return position === audioPosition ? "the audio reference" : "the reference image";
+		if (references === "audio") {
+			const label = uploadLabel(position).toLowerCase();
+			return referenceCount === 1 || position === (referenceCount ?? 0) + 1
+				? `the ${label}`
+				: label;
+		}
 		return references ? uploadLabel(position) : labelInSentence(position, sources);
 	};
 	switch (job.file_stop) {
@@ -172,7 +166,9 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 	if (local === "video" && job.file_phase === "edit-recorded")
 		return "ToAPIs refused the uploaded video references before creating a task. Check the video limits shown in Review.";
 	if (local === "audio" && job.file_phase === "edit-recorded")
-		return "The WAV uploaded successfully. ToAPIs refused the reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.";
+		return `The WAV uploaded successfully. ToAPIs refused ${referenceCount === 1 ? "the" : "a"} reference image or the uploaded audio before creating a task. Check the image and audio limits shown in Review.`;
+	if (kind === "mini-image-audio" && (referenceCount ?? 0) > 1)
+		return "ToAPIs refused a reference image or the audio reference before creating a task. Check that each URL is publicly reachable without credentials, that each image is a JPEG, PNG or WebP within 30 MB, and that the audio is a WAV or MP3 that is 2–15 seconds long and within 15 MB.";
 	if (local === "source" && job.file_phase === "edit-recorded")
 		return "ToAPIs refused the uploaded clip before creating a task. Check the video limits shown in Review.";
 	if (kind === "source" && job.model === seedanceEditOperation.key.model && !job.file_phase)
@@ -192,7 +188,7 @@ export function jobMessage(
 	expired: boolean,
 	savedLayers: number | undefined,
 ) {
-	const { video, kind, local, sources, uploadLabel, stoppedBeforeGeneration } = media;
+	const { video, kind, local, stoppedBeforeGeneration } = media;
 	let message =
 		note === "unsupported-image-set" && isKlingSet(job)
 			? klingSeriesNote
@@ -233,7 +229,7 @@ export function jobMessage(
 	}
 	if (job.file_stop === "cooldown" && job.retry_at !== null)
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
-	else if (job.file_stop) message = fileStopMessage(job, sources, local, uploadLabel) ?? message;
+	else if (job.file_stop) message = fileStopMessage(job, media) ?? message;
 	else if (job.skipped === "retry-evidence")
 		message = "Not submitted. New task evidence ruled out this retry.";
 	else if (job.skipped)

@@ -13,3 +13,10 @@ export function receiptUse(provider: ProviderId, receipt: Deadline, now: number)
 		? "reusable"
 		: "first-use-only";
 }
+
+/** Match the HTTP destination without changing the literal signed link. */
+export function receiptDestination(url: string) {
+	const destination = new URL(url);
+	destination.hash = "";
+	return destination.href;
+}

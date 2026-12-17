@@ -1,5 +1,5 @@
 import "../runes.fixture.ts";
-import { expect, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { get } from "svelte/store";
 import { queueIntent } from "#lib/shared/activity/queue-intent.ts";
 
@@ -7,7 +7,10 @@ const { StudioComposer } = await import("./composer.svelte.ts");
 
 function setup() {
 	const updates: object[] = [];
-	const composer = new StudioComposer((body) => updates.push(body));
+	const composer = new StudioComposer(async (body) => {
+		updates.push(body);
+		return true;
+	});
 	composer.sync("A");
 	const first = composer.review(["a", "a", "b"]);
 	const provisional = {
@@ -38,6 +41,30 @@ test("every edit after Review advances the same composer through undo and close"
 	);
 	expect(composer.review([]).composer).not.toBe(next.composer);
 });
+test("Retry confirms only newer edits and stops waiting if session renewal stalls", async () => {
+	const notify = mock(() => new Promise<boolean>(() => {}));
+	const composer = new StudioComposer(notify);
+	const batch = composer.review([]);
+	expect(await composer.confirmEdits(batch)).toBe(true);
+	expect(notify).not.toHaveBeenCalled();
+
+	composer.changed();
+	const deadline = new AbortController();
+	const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+	try {
+		const confirmation = composer.confirmEdits(batch);
+		expect(timeout).toHaveBeenCalledWith(5000);
+		expect(notify).toHaveBeenLastCalledWith(
+			{ composer: batch.composer, revision: composer.revision },
+			deadline.signal,
+		);
+		deadline.abort();
+		expect(await confirmation).toBe(false);
+	} finally {
+		timeout.mockRestore();
+	}
+});
+
 test("one explicit final Review consumes the pending token and exactly the accepted flags once", async () => {
 	const { composer, provisional, flags } = setup();
 	composer.wait(provisional, flags, "Example");

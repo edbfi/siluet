@@ -341,18 +341,17 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 							: `Add ${min} to ${max} reference images.`;
 		for (const [index, link] of references.entries()) {
 			const problem = kind
-				? seedanceReferenceProblem(kind, index + 1, link)
+				? seedanceReferenceProblem(kind, index + 1, link, references.length)
 				: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
 		}
 		// ToAPIs refuses one link across media types; the audio slot names the repeat.
 		if (
 			kind === "image-audio" &&
-			references.length === 2 &&
-			references[0] === references[1] &&
-			!errors[referenceErrorKey(2)]
+			references.slice(0, -1).includes(references[references.length - 1]) &&
+			!errors[referenceErrorKey(references.length)]
 		)
-			errors[referenceErrorKey(2)] = seedanceCrossMediaRepeat;
+			errors[referenceErrorKey(references.length)] = seedanceCrossMediaRepeat;
 	}
 	return { errors, chosen, prompt, frames, references, referenceVideo, referenceAudio };
 }
@@ -459,10 +458,14 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(kind === "video" && {
 			video_with_roles: references.map((url) => ({ url, role: "reference_video" as const })),
 		}),
-		// One reference image, then one audio reference, each on its own role array (G11c).
+		// The audio slot follows the ordered images in the composer (G11c).
 		...(kind === "image-audio" && {
-			image_with_roles: [{ url: references[0], role: "reference_image" as const }],
-			audio_with_roles: [{ url: references[1], role: "reference_audio" as const }],
+			image_with_roles: references
+				.slice(0, -1)
+				.map((url) => ({ url, role: "reference_image" as const })),
+			audio_with_roles: [
+				{ url: references[references.length - 1], role: "reference_audio" as const },
+			],
 		}),
 	};
 }

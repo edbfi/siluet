@@ -71,7 +71,7 @@ const operationNames: Record<VideoQueueOperation, string> = {
 	"reference-to-video": "Guide with reference images",
 	"image-reference-to-video": "Guide with reference images",
 	"video-reference-to-video": "Guide with reference videos",
-	"multimodal-reference-to-video": "Guide with an image and audio",
+	"multimodal-reference-to-video": "Guide with images and audio",
 };
 
 const flashMp4 = localMp4Qualified && localFlashMp4Qualified;
