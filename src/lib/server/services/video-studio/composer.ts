@@ -67,7 +67,7 @@ import {
 } from "#lib/shared/media-staging/limits.ts";
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import { imageFrameHints } from "#lib/shared/video-studio/keyframes.ts";
-import { poyoFrameHint } from "#lib/shared/video-studio/poyo-frames.ts";
+import { frameUploadGuidance, poyoFrameHint } from "#lib/shared/video-studio/poyo-frames.ts";
 import { referenceHints } from "#lib/shared/video-studio/reference-hints.ts";
 import {
 	editAcceptance,
@@ -291,6 +291,11 @@ export function prepareVideoComposer(
 		operationHolds,
 		referenceHints,
 		frameHints: {
+			poyoUploads: Object.fromEntries(
+				videoComposerRows
+					.filter((row) => row.key.provider === "poyo" && row.localFrames)
+					.map(({ key }) => [key.model, frameUploadGuidance(key.model)]),
+			),
 			poyoFrameHint,
 			imageFrameHints,
 			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,

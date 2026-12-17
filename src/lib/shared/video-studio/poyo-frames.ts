@@ -92,14 +92,19 @@ function largerCap(model: string) {
 		: `Poyo.ai documents frames up to ${cap} MB for this model.`;
 }
 
-/** What a frame slot states before a file is chosen: both limits, and a larger quoted cap. */
-export function frameLimitNote(model: string) {
-	return [
-		"Frames upload to Poyo.ai's file service, up to 10,000,000 bytes (10 MB) each. This is Siluet's upload limit; the service states none for images. Siluet first prepares files up to 16 MiB.",
-		largerCap(model),
-	]
-		.filter(Boolean)
-		.join(" ");
+const standardGuidance = {
+	note: "Frames upload to Poyo.ai's file service, up to 10,000,000 bytes (10 MB) each. This is Siluet's upload limit; the service states none for images. Siluet first prepares files up to 16 MiB.",
+	advice: "Export a smaller image. Poyo.ai states no frame size for this model.",
+} as const;
+
+/** Static guidance shared by the picker and its 413 response. */
+export function frameUploadGuidance(model: string, { links = true } = {}) {
+	const cap = largerCap(model);
+	if (!cap) return standardGuidance;
+	return {
+		note: `${standardGuidance.note} ${cap}`,
+		advice: `Export a smaller image${links ? " or use a public link" : ""}. ${cap}`,
+	};
 }
 
 /** A size in MB rounded up to one decimal, so a file over the limit never reads as the limit. */
@@ -110,16 +115,15 @@ const megabytesUp = (bytes: number) => `${(Math.ceil(bytes / 100_000) / 10).toFi
  * the row's quoted cap. Only a row that quotes more than 10 MB, and still queues frame links,
  * suggests a link.
  */
-export function frameLimitMessage(answer: unknown, model: string, { links = true } = {}) {
+export function frameLimitMessage(
+	answer: unknown,
+	guidance?: ReturnType<typeof frameUploadGuidance>,
+) {
 	const { size, position } = (answer ?? {}) as Record<string, unknown>;
 	const role = position === 2 ? "ending frame" : "starting frame";
 	const over =
 		typeof size === "number" && Number.isSafeInteger(size)
 			? `the ${role} is ${size.toLocaleString("en-US")} bytes (${megabytesUp(size)})`
 			: `the ${role} is larger`;
-	const cap = largerCap(model);
-	const advice = cap
-		? `Export a smaller image${links ? " or use a public link" : ""}. ${cap}`
-		: "Export a smaller image. Poyo.ai states no frame size for this model.";
-	return `Siluet uploads frames up to ${uploadLimit.toLocaleString("en-US")} bytes (10 MB) to Poyo.ai's file service; ${over}. ${advice}`;
+	return `Siluet uploads frames up to ${uploadLimit.toLocaleString("en-US")} bytes (10 MB) to Poyo.ai's file service; ${over}. ${guidance?.advice ?? "Export a smaller image."}`;
 }

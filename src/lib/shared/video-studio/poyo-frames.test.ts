@@ -4,7 +4,12 @@ import { fileByteLimit } from "../image-studio/file-edit";
 import { canonicalJson } from "../media-catalog/canonical";
 import { videoQueueRows } from "../media-catalog/video-queue";
 import { maxLocalImageBytes } from "../media-staging/limits";
-import { frameCaps, frameLimitMessage, frameLimitNote, poyoFrameNote } from "./poyo-frames";
+import {
+	frameCaps,
+	frameUploadGuidance,
+	frameLimitMessage as message,
+	poyoFrameNote,
+} from "./poyo-frames";
 
 const ratio = [{ wire: "aspect_ratio" }];
 
@@ -89,13 +94,13 @@ describe("local frame limits (G8c)", () => {
 	test("every frame slot states Siluet's upload limit, the preparation limit and a larger quoted cap", () => {
 		const base =
 			"Frames upload to Poyo.ai's file service, up to 10,000,000 bytes (10 MB) each. This is Siluet's upload limit; the service states none for images. Siluet first prepares files up to 16 MiB.";
-		expect(frameLimitNote("h3-max-turbo")).toBe(base);
-		expect(frameLimitNote("veo3.1-lite-official")).toBe(base);
-		expect(frameLimitNote("h3-max")).toBe(
+		expect(frameUploadGuidance("h3-max-turbo").note).toBe(base);
+		expect(frameUploadGuidance("veo3.1-lite-official").note).toBe(base);
+		expect(frameUploadGuidance("h3-max").note).toBe(
 			`${base} H3 Max's page accepts frames up to 30 MB (read 2026-11-30).`,
 		);
 		for (const [model, cap] of capQuotes)
-			expect(frameLimitNote(model)).toBe(
+			expect(frameUploadGuidance(model).note).toBe(
 				`${base} Poyo.ai documents frames up to ${cap} MB for this model.`,
 			);
 	});
@@ -142,9 +147,13 @@ describe("local frame limits (G8c)", () => {
 test("the stated frame limits are the enforced ones", () => {
 	const upload = `${fileByteLimit.poyo.toLocaleString("en-US")} bytes (${fileByteLimit.poyo / 1_000_000} MB)`;
 	const preparation = `${maxLocalImageBytes / 1024 ** 2} MiB`;
-	expect(frameLimitNote("h3-max")).toContain(`up to ${upload} each`);
-	expect(frameLimitNote("h3-max")).toContain(`prepares files up to ${preparation}.`);
+	expect(frameUploadGuidance("h3-max").note).toContain(`up to ${upload} each`);
+	expect(frameUploadGuidance("h3-max").note).toContain(`prepares files up to ${preparation}.`);
 	expect(frameLimitMessage({ size: 12_000_000, position: 1 }, "h3-max")).toStartWith(
 		`Siluet uploads frames up to ${upload} to Poyo.ai's file service;`,
 	);
 });
+
+function frameLimitMessage(answer: unknown, model: string, options?: { links: boolean }) {
+	return message(answer, frameUploadGuidance(model, options));
+}
