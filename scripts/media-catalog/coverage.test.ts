@@ -868,7 +868,6 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			20 + // 31c3c39 review: HappyWan's anyOf duration keeps its eight held keys and their twelve frame items pending.
 			1 + // Rule 3: grok-video-1.5's prompt limit,
 			9 + // MiniMax-H3's six 2K cells, and the seed bounds of H3, Highspeed and Lite.
-			1 + // happyhorse-1.1's top-level seed 0, which the page passes only in metadata.
 			3 + // Both Gemini Omni prompt limits, and Gemini Omni Flash's omitted duration.
 			5 + // T3: the Seedream sets' three prompt limits and 4.0's two 4K tiers.
 			2 + // Vidu Q3 Pro and Turbo each leave the seed bounds unknown.
@@ -902,7 +901,6 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // Two Flash frame keys retain the prompt and Auto duration gaps.
 			12 + // Seedance 2 Standard and Fast keep prompt, Auto duration and Adaptive open on four keys.
 			3 + // Muse Video holds both prompt bounds and the omitted reference ratio.
-			1 + // HappyHorse image references also hold metadata.seed zero.
 			6 + // H3 Standard, Highspeed and Lite omit a documented maximum for seed on both modes.
 			4 + // Vidu Q3 frame seed bounds are unstated.
 			3 - // Kling v2.6 and v3 negative prompts remain under question 6.
@@ -1137,7 +1135,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 			1 + // Rule 3: grok-video-1.5's key leaves; its held cell and prompt limit join.
 			7 + // Four H3 keys leave. Max holds 21:9 and expansion mode, and nine items lack a path.
-			2 + // happyhorse-1.1's key leaves; its two held cells and seed 0 join.
+			1 + // HappyHorse text replaces one pending key with two held 1080P cells.
 			9 + // Both Gemini Omni keys leave; 1.1's two 4K cells and the eleven items above join.
 			2 + // Both Vidu Q3 keys leave, and their metadata and two seed bounds join.
 			9 - // Four Kling keys leave. Four metadata items, six 4k cells and three negative prompts join.
@@ -1183,7 +1181,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			24 + // G11c replaces two keys with 26 held options.
 			48 + // HappyWan replaces six pending keys with 54 held options.
 			5 + // Muse Video replaces two pending keys with seven held options. MAGI-2 is neutral.
-			2 + // HappyHorse image references replace one pending key with three held options.
+			1 + // HappyHorse image references replace one pending key with two held 1080P cells.
 			4 + // Eight H3 keys leave pending. Four tier holds, two expansion options and six seed bounds remain.
 			24 + // Four Vidu Q3 keys leave, adding four metadata gaps, four seed bounds and twenty tier holds.
 			11 - // Kling replaces four pending keys with six tier holds and nine metadata gaps.
@@ -3028,8 +3026,8 @@ test("the release count increases when either G6b registration is removed", () =
 	// and leaves its prompt limit without a path (+1). It covers the four MiniMax H3 text keys
 	// (pending −4), lists Max's expansion mode (pending +1), holds its 1080P at 21:9
 	// (envelope +1), and leaves H3's six 2K cells and three seed bounds without a path (+9). It
-	// verifies happyhorse-1.1's text key (pending −1), holds its 1080P at 9:21 and 21:9 (envelope
-	// +2) and leaves its top-level seed 0 without a path (+1). It covers both Gemini Omni Official
+	// verifies happyhorse-1.1's text key (pending −1) and holds its 1080P at 9:21 and 21:9
+	// (envelope +2). It covers both Gemini Omni Official
 	// text keys (pending −2), lists their temperature, topP and task (pending +6), holds 1.1's 4K
 	// (envelope +2) and leaves both prompt limits and Flash's omitted duration without a path (+3).
 	// T3: Seedream 4.0's, 4.5's and 5.0's sequential sets queue (pending −3) and their text and edit
@@ -3068,8 +3066,8 @@ test("the release count increases when either G6b registration is removed", () =
 	expect(uncovered(result.items)).toEqual({
 		pending: 1431,
 		envelope: 256,
-		withoutPath: 762,
-		total: 2449,
+		withoutPath: 760,
+		total: 2447,
 	});
 	// Of 749 keys, 344 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -3257,8 +3255,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// HappyWan and Nano Banana 3 keys (pending +20). T2's six ToAPIs Images keys (pending −6).
 	// Rule 3 admits grok-video-1.5's text key
 	// (pending −1, envelope +1, without a path +1) and the four MiniMax H3 text keys (pending −3,
-	// envelope +1, without a path +9), and happyhorse-1.1's (pending −1, envelope +2, without a
-	// path +1), and both Gemini Omni Official keys' (pending +4, envelope +2, without a path +3).
+	// envelope +1, without a path +9), and happyhorse-1.1's (pending −1, envelope +2),
+	// and both Gemini Omni Official keys' (pending +4, envelope +2, without a path +3).
 	// T3's three sets and six pinned counts (pending −5, without a path +5). Batch 2 admits both
 	// Vidu Q3 text keys (without a path +2) and the four Kling text keys (envelope +6, without a
 	// path +3). The one-output notes follow the test above (pending −40, envelope +3, without a
@@ -3277,8 +3275,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 256,
 		pending: 1436,
-		withoutPath: 762,
-		total: 2454,
+		withoutPath: 760,
+		total: 2452,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4800,8 +4798,8 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Rule 3's grok-video-1.5 adds five: three verified, its held 1080p 21:9 cell pending and its
 	// prompt limit unknown. The four MiniMax H3 text keys add 30: 19 contract-covered, Max's
 	// expansion mode pending, its held 21:9 cell pending, and nine unknown (H3's 2K cells and three
-	// seed bounds). happyhorse-1.1 adds nine: six verified, its two held cells pending and its
-	// top-level seed 0 unknown. Both Gemini Omni keys add 17: six contract-covered, eight pending
+	// seed bounds). HappyHorse text adds six verified options and two pending 1080P cells.
+	// Both Gemini Omni keys add 17: six contract-covered, eight pending
 	// (temperature, topP and task each, and 1.1's two 4K cells) and three unknown (both prompt limits
 	// and Flash's omitted duration). T3's three sequential sets add 25 option items (contract-covered
 	// 16, pending four nested objects, five unknown), and their text and edit keys' six held `n`
@@ -4835,7 +4833,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Hailuo adds five verified paired options, twelve single-frame options and one held cell.
 	// HappyHorse adds five verified starting-frame options.
 	expect(report).toContain(
-		"3661 (Poyo.ai 2261, ToAPIs 1400); verified 315, contract-covered 1282, pending 1377, unsupported 0, unknown 687.",
+		"3659 (Poyo.ai 2261, ToAPIs 1398); verified 315, contract-covered 1282, pending 1377, unsupported 0, unknown 685.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5380,20 +5378,16 @@ describe("G11a admission review", () => {
 		});
 	});
 
-	test("HappyHorse text and image references keep the two envelope holds and seed zero gap", () => {
+	test("HappyHorse text and image references verify the full seed range and keep both envelope holds", () => {
 		const model = "happyhorse-1.1";
 		expect(tagKinds(model, "video-edit")).toEqual(["A"]);
 		for (const operation of ["text-to-video", "image-reference-to-video"]) {
 			expect(keyItem(model, operation)?.state).toBe("verified");
 			expect(tagKinds(model, operation)).toEqual(["D"]);
-			const seedZero = result.items.filter(
-				(item) =>
-					item.model === model &&
-					item.operation === operation &&
-					item.option === "seed" &&
-					item.values === "0",
+			const seeds = result.items.filter(
+				(item) => item.model === model && item.operation === operation && item.option === "seed",
 			);
-			expect(seedZero).toMatchObject([{ state: "unknown", question: 11 }]);
+			expect(seeds).toMatchObject([{ state: "verified", values: "0–2147483647" }]);
 		}
 		expect(
 			result.items.find(

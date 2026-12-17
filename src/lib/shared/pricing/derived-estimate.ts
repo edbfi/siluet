@@ -15,7 +15,11 @@ import { isFlashFrame } from "../media-catalog/flash-frames";
 import { grokStartKey, grokStartRateKey } from "../media-catalog/grok-frame";
 import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHailuoFrame } from "../media-catalog/hailuo";
-import { isHappyHorseFrame, isHappyHorseReference } from "../media-catalog/happyhorse";
+import {
+	isHappyHorseFrame,
+	isHappyHorseGeneration,
+	isHappyHorseReference,
+} from "../media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
@@ -413,6 +417,16 @@ export function estimateDerivedPrice(
 	} = input;
 	let priceMode = "generate";
 	let sourceKinds: Array<"image" | "video" | "audio"> = [];
+	if (isHappyHorseGeneration(row.key)) {
+		const { seed, metadata } = options;
+		if (
+			metadata !== undefined
+				? seed !== undefined || !hasKeys(metadata, ["seed"]) || metadata.seed !== 0
+				: seed !== undefined &&
+					(typeof seed !== "number" || !Number.isInteger(seed) || seed < 1 || seed > 2_147_483_647)
+		)
+			return unknown("unsupported-input");
+	}
 	const horseFrame = isHappyHorseFrame(row.key);
 	if (horseFrame || isViduFrame(row.key)) {
 		const urls = options.image_urls;
@@ -431,16 +445,12 @@ export function estimateDerivedPrice(
 					url === url.trim() &&
 					!frameUrlProblem("first_frame", url, "https"),
 			) ||
-			(horseFrame && (options.action !== "image-to-video" || options.seed === 0)) ||
+			(horseFrame && options.action !== "image-to-video") ||
 			Object.keys(options).some((wire) => {
 				if (wire === "image_urls" || wire === "disable_nsfw" || (horseFrame && wire === "action"))
 					return false;
 				if (wire === "metadata")
-					return horseFrame
-						? options.seed !== undefined ||
-								!hasKeys(options.metadata, ["seed"]) ||
-								options.metadata.seed !== 0
-						: !viduMetadataOptions(options.metadata, options.audio);
+					return !horseFrame && !viduMetadataOptions(options.metadata, options.audio);
 				return wire.includes(".") || !row.fields.some((field) => field.wire === wire);
 			})
 		)
@@ -524,7 +534,7 @@ export function estimateDerivedPrice(
 				? options.action !== "reference-to-video" ||
 					Object.keys(options).some(
 						(wire) =>
-							!["action", "disable_nsfw", "reference_images"].includes(wire) &&
+							!["action", "disable_nsfw", "reference_images", "metadata"].includes(wire) &&
 							!row.fields.some((field) => field.wire === wire),
 					)
 				: options.reference_images !== undefined) ||

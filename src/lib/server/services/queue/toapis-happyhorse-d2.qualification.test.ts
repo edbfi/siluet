@@ -4,6 +4,7 @@
 // responses; only the result link is replaced by a fixture CDN link. Offline fixtures only.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
+import type { RequestEvent } from "@sveltejs/kit";
 import { sql } from "drizzle-orm";
 import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -49,6 +50,7 @@ import {
 	uncorrelatedDisclosure,
 	unstatedCountDisclosure,
 } from "./derived-video/review/toapis/disclosures";
+import { videoAction } from "./video-http";
 
 const credential = "fixture-happyhorse-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -339,6 +341,12 @@ const sentBody = (options: Record<string, unknown> = start) => ({
 	prompt,
 });
 
+const referenceBody = (body = sentBody()) => ({
+	...body,
+	action: "reference-to-video",
+	reference_images: references,
+});
+
 // 1. Acceptance.
 test("happyhorse-1.1 sends its text-action body once without a business ID, reads only its task ID and saves the clip", async () => {
 	runtime = await open();
@@ -618,9 +626,10 @@ test.each([
 	["a first frame", { image_urls: ["https://example.com/first.jpg"] }],
 	["reference images", { reference_images: ["https://example.com/a.jpg"] }],
 	["a forged D4 value", { disable_nsfw: true }],
-	["seed 0", { seed: 0 }],
+	["a negative seed", { seed: -1 }],
 	["a seed past 2^31-1", { seed: 2_147_483_648 }],
 	["a metadata seed", { metadata: { seed: 0 } }],
+	["a dotted seed", { "metadata.seed": 0 }],
 	["the seconds alias", { duration: undefined, seconds: 5 }],
 ])("refuses %s with zero POSTs", async (_, edit) => {
 	runtime = await open();
@@ -630,6 +639,46 @@ test.each([
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
 	expect(requests).toEqual([]);
 });
+
+for (const request of [happyhorseRequest, referenceRequest]) {
+	test(`${request.operationKey.operation} · Queue binds explicit seed zero and rejects underflow`, async () => {
+		runtime = await open();
+		const draft = { ...request.draft, options: { ...start, seed: 0 } };
+		const { reviewed } = await review(runtime, { ...request, draft });
+		expect(reviewed).toMatchObject({ blockers: [], requiresConsent: true, acceptUnknown: false });
+		expect(reviewed.wording.scalarOptions).toContain(
+			"Seed 0 selected. ToAPIs gives no repeatability guarantee.",
+		);
+		const locals = { owner: "owner", studio: { derivedVideoQueue: runtime.queue } };
+		const queue = (body: string) =>
+			videoAction(
+				{
+					request: new Request("https://studio.test/video/queue", {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body,
+					}),
+					locals,
+				} as unknown as RequestEvent,
+				"submit",
+			);
+		const click = { ...request, draft, token: reviewed.token, acceptUnknown: true };
+		const raw = JSON.stringify(click);
+		for (const body of [
+			JSON.stringify({ ...click, acceptUnknown: false }),
+			JSON.stringify({ ...click, draft: request.draft }),
+			raw.replace('"seed":0', '"seed":1'),
+			raw.replace('"seed":0', '"seed":1e-512'),
+		])
+			expect((await queue(body)).status).toBe(400);
+		expect(requests).toEqual([]);
+		expect((await queue(raw)).status).toBe(200);
+		const body = { ...sentBody(), metadata: { seed: 0 } };
+		expect(rawPosts).toEqual([
+			JSON.stringify(request === referenceRequest ? referenceBody(body) : body),
+		]);
+	});
+}
 
 test("21:9 and 9:21 queue at 720P, with a seed and a watermark", async () => {
 	for (const aspect_ratio of ["21:9", "9:21"]) {
@@ -744,7 +793,7 @@ test("HappyHorse image links bind order, consent, disclosures and settings and r
 	expect(reviewed.references).toEqual(
 		labels.map((label, i) => `${label} · ${new URL(references[i]).hostname}`),
 	);
-	const body = { ...sentBody(), action: "reference-to-video", reference_images: references };
+	const body = referenceBody();
 	expect(reviewed.preview).toEqual({
 		...body,
 		reference_images: labels.map((label) => `[${label} URL hidden]`),
@@ -785,7 +834,7 @@ test("HappyHorse image links bind order, consent, disclosures and settings and r
 	expect(await imageJobStore(db).list()).toEqual([]);
 	const result = await runtime.queue.submit("owner", click);
 	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
-	expect(posts).toEqual([body]);
+	expect(rawPosts).toEqual([JSON.stringify(body)]);
 	const stored = await jobRow(result.jobId);
 	expect(JSON.parse(stored?.contract ?? "{}")).toMatchObject({
 		operationKey: referenceRequest.operationKey,

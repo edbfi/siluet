@@ -341,8 +341,8 @@ const h3Max = h3("MiniMax-H3-Max", h3MaxTiers, 5, {
 /**
  * HappyHorse 1.1 text-to-video (rule 3), with `action: "text-to-video"` fixed: the two tiers (103–
  * 105) and nine ratios (113–122), 3–15 s from its 5 s default (93–95), the watermark (default
- * `false`, 132–134) and an optional seed. Top-level seed `0` is passed only as `metadata.seed`
- * (128), so the composer offers 1–2,147,483,647. The prompt is up to 5,000 characters and cannot
+ * `false`, 132–134) and an optional seed. Only explicit zero uses `metadata.seed` (128).
+ * Positive seeds use the top-level field. The prompt is up to 5,000 characters and cannot
  * contain `<|` or `|>` (51). 1080P at 21:9 and 9:21 is over Gallery's limits by label; its check
  * measured 1280 × 720 at 720P 16:9, the label reading, so 1080P at 16:9 starts the composer (G16).
  */
@@ -365,7 +365,7 @@ const happyhorse = {
 		{ wire: "duration", kind: "integer", min: 3, max: 15, preselect: 5 },
 		{ wire: "resolution", kind: "enum", values: happyhorseTiers, preselect: "1080P" },
 		{ wire: "aspect_ratio", kind: "enum", values: happyhorseRatios, preselect: "16:9" },
-		{ wire: "seed", kind: "integer", optional: true, min: 1, max: 2_147_483_647 },
+		{ wire: "seed", kind: "integer", optional: true, min: 0, max: 2_147_483_647 },
 		{ wire: "watermark", kind: "boolean", preselect: false },
 	],
 	combinations: [],
@@ -654,7 +654,7 @@ const [horseDuration, horseResolution, , horseSeed, horseWatermark] = happyhorse
 export const happyHorseFrame = {
 	key: happyHorseFrameKey,
 	prompt: { ...happyhorse.prompt, optional: true },
-	fields: [horseDuration, horseResolution, { ...horseSeed, min: 0 }, horseWatermark],
+	fields: [horseDuration, horseResolution, horseSeed, horseWatermark],
 	frames: [{ role: "start" }],
 	combinations: [],
 } as const satisfies VideoComposerRow;

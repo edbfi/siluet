@@ -527,17 +527,12 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 			domain: { values: ["16:9", "9:16", "1:1", "4:3", "3:4", "4:5", "5:4", "9:21", "21:9"] },
 			default: resolved("16:9"),
 		},
+		// Generation line 128 sends zero as metadata.seed on all three admitted actions.
 		{
 			field: "seed",
 			kind: "integer",
-			domain: { minimum: 1, maximum: 2_147_483_647 },
+			domain: { minimum: 0, maximum: 2_147_483_647 },
 			default: unresolved("optional; omitted when unset"),
-			unlisted: {
-				values: "0",
-				state: "unknown",
-				reason: "the page passes seed 0 only as metadata.seed, a nested object",
-				question: 11,
-			},
 		},
 		{
 			field: "watermark",
@@ -1191,7 +1186,7 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 function documentedFrameOptions(key: VideoQueueRow["key"]) {
 	if (isFlashFrame(key)) return flashFrameOptions();
 	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
-	// HappyHorse generation 53, 111 and 128. Zero uses metadata.seed on this action only.
+	// HappyHorse generation lines 53 and 111 allow a blank prompt and ignore the ratio.
 	if (isHappyHorseFrame(key))
 		return admittedOptions[key.model].flatMap<DerivedOption>((option) => {
 			if (option.field === "aspect_ratio") return [];
@@ -1199,13 +1194,6 @@ function documentedFrameOptions(key: VideoQueueRow["key"]) {
 				return {
 					...option,
 					default: unresolved("the prompt may be omitted with a starting frame"),
-				};
-			if (option.field === "seed")
-				return {
-					field: "seed",
-					kind: "integer",
-					domain: { minimum: 0, maximum: 2_147_483_647 },
-					default: option.default,
 				};
 			return option;
 		});
