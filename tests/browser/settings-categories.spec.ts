@@ -307,6 +307,10 @@ test("Clear diagnostics asks first, holds while it runs, reports a failure in th
 				if (fields?.canClear === undefined) continue;
 				node.data[fields.state] = "unavailable";
 				node.data[fields.canClear] = false;
+				const status = node.data[fields.status];
+				node.data[status.word] = "Unavailable";
+				node.data[status.tone] = "neutral";
+				status.note = node.data.push("Diagnostics could not be opened for this run.") - 1;
 			}
 			return route.fulfill({ response, json });
 		},

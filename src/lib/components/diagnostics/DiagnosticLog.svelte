@@ -6,7 +6,8 @@ import { page } from "$app/state";
 import EventRow from "./EventRow.svelte";
 import LogFilters from "./LogFilters.svelte";
 
-let { log }: { log: LogView } = $props();
+type LogPage = Omit<LogView, "report" | "notice"> & { notice: string | null };
+let { log }: { log: LogPage } = $props();
 let heading = $state<HTMLHeadingElement>();
 const path = "/settings/diagnostics";
 const href = (edge?: "before" | "after", cursor?: string) => {
@@ -50,13 +51,6 @@ function showNewest(event: MouseEvent) {
 		replace: target === location.pathname + location.search,
 	});
 }
-
-const notices = {
-	cleared: "Diagnostics were cleared.",
-	"no-older": "No older events.",
-	"no-newer": "No newer events.",
-	"read-failed": "Siluet could not read diagnostic events. Try Show newest.",
-} as const;
 </script>
 
 <section class={setting.row} data-stack aria-labelledby="diagnostic-log-title">
@@ -72,7 +66,7 @@ const notices = {
 		{/key}
 	</div>
 	{#if log.notice}
-		<p class={setting.para}>{notices[log.notice]}</p>
+		<p class={setting.para}>{log.notice}</p>
 	{/if}
 	<nav class={setting.control} aria-label="Diagnostic log pages" data-sveltekit-preload-data="off">
 		{#if log.newer}

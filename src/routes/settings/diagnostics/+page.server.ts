@@ -2,11 +2,44 @@ import { fail } from "@sveltejs/kit";
 import { readLog } from "#lib/server/services/diagnostics/log.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
+const reportStatus = {
+	unavailable: "This event's report is no longer available.",
+	"no-events":
+		"No diagnostic events remain for this job. They are kept for 30 days, or until diagnostics are cleared.",
+	"no-problem": "No provider problem to report for this job.",
+};
+const states = {
+	available: { tone: "success", word: "Recording", note: null },
+	paused: {
+		tone: "stale",
+		word: "Paused",
+		note: "Writes are paused because the diagnostics store or the disk is full. Siluet tries again within a minute; clearing diagnostics frees the space now.",
+	},
+	unavailable: {
+		tone: "neutral",
+		word: "Unavailable",
+		note: "Diagnostics could not be opened for this run, so nothing is recorded. Restarting Siluet tries again.",
+	},
+} as const;
+const notices = {
+	cleared: "Diagnostics were cleared.",
+	"no-older": "No older events.",
+	"no-newer": "No newer events.",
+	"read-failed": "Siluet could not read diagnostic events. Try Show newest.",
+} as const;
+
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const { diagnostics } = locals.studio;
 	await diagnostics.ready;
-	const log = await readLog(diagnostics, url.searchParams);
-	return { state: diagnostics.state(), canClear: diagnostics.canClear(), log };
+	const { report, notice, ...log } = await readLog(diagnostics, url.searchParams);
+	const state = diagnostics.state();
+	return {
+		state,
+		canClear: diagnostics.canClear(),
+		status: states[state],
+		report: typeof report === "string" ? reportStatus[report] : report,
+		log: { ...log, notice: notice && notices[notice] },
+	};
 };
 
 export const actions = {

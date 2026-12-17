@@ -605,7 +605,7 @@ test("Hailuo 2.3 Run again restores explicit defaults and omissions without rest
 		expect(report.ok()).toBe(true);
 		const payload = await report.text();
 		// Text-only requests create no upload events for a provider report.
-		expect(payload).toContain("no-events");
+		expect(payload).toContain("No diagnostic events remain for this job.");
 		for (const text of [payload, server.diagnostics()]) {
 			expect(text).not.toMatch(
 				/prompt_optimizer|fast_pretreatment|aigc_watermark|Optimize prompt|Speed up prompt|Add watermark/,

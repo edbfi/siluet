@@ -36,12 +36,22 @@ describe("Settings › Diagnostics", () => {
 	test("load reports the store's state and whether Clear can run", async () => {
 		expect(await load(studio("available").event)).toMatchObject({
 			state: "available",
+			status: { word: "Recording", tone: "success", note: null },
 			canClear: true,
 		});
-		expect(await load(studio("paused").event)).toMatchObject({ state: "paused", canClear: true });
+		expect(await load(studio("paused").event)).toMatchObject({
+			state: "paused",
+			canClear: true,
+			status: { word: "Paused", tone: "stale", note: expect.stringContaining("Writes are paused") },
+		});
 		expect(await load(studio("unavailable").event)).toMatchObject({
 			state: "unavailable",
 			canClear: false,
+			status: {
+				word: "Unavailable",
+				tone: "neutral",
+				note: expect.stringContaining("Diagnostics could not be opened"),
+			},
 		});
 	});
 
