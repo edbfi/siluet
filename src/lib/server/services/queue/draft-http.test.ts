@@ -59,7 +59,11 @@ for (const action of ["review", "submit"] as const) {
 					model,
 					operation,
 					prompt: "Clouds",
-					options: { size: "1:1", ...samplingRequest(model, {}).options, literal: null },
+					options: {
+						size: "1:1",
+						...samplingRequest(model, {}, { mimeType: "image/jpeg" }).options,
+						literal: null,
+					},
 					...(staged && { references: [file] }),
 				},
 				count: 1,
@@ -92,19 +96,28 @@ for (const action of ["review", "submit"] as const) {
 				expect(await post(`"unrelated":${nested}`)).toEqual({ status: 400, seen: [] });
 			});
 		}
-		test.each(['"metadata.temperature":1e-400', '"metadata.topP":0.10000000000000001'])(
-			`${endpoint} refuses lossy JSON %s before dispatch`,
-			async (literals) => {
-				expect(await post(literals)).toEqual({ status: 400, seen: [] });
-			},
-		);
-		test(`${endpoint} keeps equivalent JSON sampling numbers`, async () => {
+		test.each([
+			'"metadata.temperature":1e-400',
+			'"metadata.topP":0.10000000000000001',
+			'"metadata.imageOutputOptions.compressionQuality":73.0000000000000001',
+		])(`${endpoint} refuses lossy JSON %s before dispatch`, async (literals) => {
+			expect(await post(literals)).toEqual({ status: 400, seen: [] });
+		});
+		test(`${endpoint} keeps equivalent JSON option numbers`, async () => {
 			const { status, seen } = await post(
-				'"metadata.temperature":-0,"metadata.topP":1e-400,"metadata.topP":9.500e-1',
+				'"metadata.temperature":-0,"metadata.topP":1e-400,"metadata.topP":9.500e-1,"metadata.imageOutputOptions.compressionQuality":7.3e1',
 			);
 			expect(status).toBe(200);
 			expect(seen).toMatchObject([
-				{ draft: { options: { "metadata.temperature": -0, "metadata.topP": 0.95 } } },
+				{
+					draft: {
+						options: {
+							"metadata.temperature": -0,
+							"metadata.topP": 0.95,
+							"metadata.imageOutputOptions.compressionQuality": 73,
+						},
+					},
+				},
 			]);
 		});
 	}

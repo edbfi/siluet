@@ -13,6 +13,7 @@ import {
 	qualifiedClasses,
 	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
+import { geminiOutput } from "../../src/lib/shared/media-catalog/gemini-output";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import {
@@ -22,6 +23,11 @@ import {
 	wan26Frame,
 	wan26TextKey,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
+import {
+	geminiOutputModels,
+	samplingModels,
+	samplingRepresentative,
+} from "../../tests/fixtures/gemini-sampling";
 import {
 	assignment,
 	type CoverageItem,
@@ -54,7 +60,7 @@ import { pickerRows } from "./picker";
 import { queueRow } from "./queue-build";
 import { toapisRows } from "./toapis-derive";
 import { toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
-import { offeredToapisVideo, verifiedOptions as optionsOf } from "./verified";
+import { type Offered, offeredToapisVideo, verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
 /** Orders tuples by their JSON, independent of the ledger's key order. */
@@ -2439,9 +2445,9 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1423,
+		pending: 1415,
 		envelope: 266,
-		withoutPath: 761,
+		withoutPath: 769,
 		total: 2450,
 	});
 	expect(result.tagBlocking).toBe(624);
@@ -2486,8 +2492,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 266,
-		pending: 1428,
-		withoutPath: 761,
+		pending: 1420,
+		withoutPath: 769,
 		total: 2455,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -2928,16 +2934,11 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				.map(({ family }) => family),
 		).toEqual([]);
 	});
-	test("only Gemini 3.1 Flash Official text verifies sampling, leaving the six nested holds", () => {
-		const representative = "gemini-3.1-flash-image-official";
-		for (const model of [
-			representative,
-			"gemini-3-pro-image-official",
-			"gemini-2.5-flash-image-official",
-		]) {
+	test("only Gemini 3.1 Flash Official text verifies sampling, leaving safety and thinking holds", () => {
+		for (const model of samplingModels) {
 			for (const wire of ["metadata.temperature", "metadata.topP"])
 				expect(ofToapis(model, wire).map(({ operation, state }) => [operation, state])).toEqual([
-					["text-to-image", model === representative ? "verified" : "contract-covered"],
+					["text-to-image", model === samplingRepresentative ? "verified" : "contract-covered"],
 					["reference-image-edit", "contract-covered"],
 				]);
 			for (const op of ["text-to-image", "reference-image-edit"]) {
@@ -2946,7 +2947,6 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				);
 				expect(items.filter((item) => item.state === "pending").map((item) => item.option)).toEqual(
 					[
-						"metadata.imageOutputOptions",
 						...(!model.includes("2.5") ? ["metadata.thinkingConfig"] : []),
 						"metadata.safetySettings",
 					],
@@ -2963,34 +2963,87 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			}
 		}
 	});
+	test("Gemini Official splits each output object into format and JPEG quality obligations", () => {
+		const values = '"image/png", "image/jpeg", "image/webp"';
+		for (const model of geminiOutputModels) {
+			expect(ofToapis(model, "metadata.imageOutputOptions")).toEqual([]);
+			expect(ofToapis(model, geminiOutput.mime)).toMatchObject([
+				{
+					operation: "text-to-image",
+					state: model === samplingRepresentative ? "verified" : "contract-covered",
+					values,
+				},
+				{ operation: "reference-image-edit", state: "contract-covered", values },
+			]);
+			expect(ofToapis(model, geminiOutput.quality)).toMatchObject([
+				{ operation: "text-to-image", state: "unknown", question: 11, values: "JPEG only" },
+				{ operation: "reference-image-edit", state: "unknown", question: 11, values: "JPEG only" },
+			]);
+		}
+	});
+
+	// Change the same control on verified text and contract-covered edits.
+	function geminiStatesAfterChange(wire: string, choice: Offered | undefined) {
+		const replace = (entries: typeof verifiedOptions) =>
+			entries.map((entry) => {
+				if (entry.key.provider !== "toapis" || entry.key.model !== samplingRepresentative)
+					return entry;
+				const offered = { ...entry.offered };
+				if (choice) offered[wire] = choice;
+				else delete offered[wire];
+				return { ...entry, offered };
+			});
+		const reduced = coverage({
+			rows,
+			offered: replace(verifiedOptions),
+			contract: replace(contractOptions(rows)),
+		});
+		return (field: string) =>
+			reduced.items
+				.filter(
+					(item) =>
+						item.provider === "toapis" &&
+						item.model === samplingRepresentative &&
+						item.option === field,
+				)
+				.map((item) => item.state);
+	}
+
+	test("losing JPEG also withdraws quality while losing WebP leaves quality available", () => {
+		for (const formats of [undefined, { values: ["image/png", "image/webp"] }]) {
+			const states = geminiStatesAfterChange(geminiOutput.mime, formats);
+			expect(states(geminiOutput.mime)).toEqual(["pending", "pending"]);
+			expect(states(geminiOutput.quality)).toEqual(["pending", "pending"]);
+		}
+		const states = geminiStatesAfterChange(geminiOutput.mime, {
+			values: ["image/png", "image/jpeg"],
+		});
+		expect(states(geminiOutput.mime)).toEqual(["pending", "pending"]);
+		expect(states(geminiOutput.quality)).toEqual(["unknown", "unknown"]);
+	});
+
+	test("Gemini JPEG quality requires the full integer control and leaves MIME independent", () => {
+		for (const choice of [
+			undefined,
+			{ minimum: 1, maximum: 100 },
+			{ minimum: 0, maximum: 99 },
+			{ minimum: 0, maximum: 100, decimal: true as const },
+		]) {
+			const states = geminiStatesAfterChange(geminiOutput.quality, choice);
+			expect(states(geminiOutput.mime)).toEqual(["verified", "contract-covered"]);
+			expect(states(geminiOutput.quality)).toEqual(["pending", "pending"]);
+		}
+	});
+
 	test("withdrawal, integer substitution and narrowed decimals lose sampling coverage", () => {
-		const model = "gemini-3.1-flash-image-official";
 		const wire = "metadata.topP";
 		for (const choice of [
 			undefined,
 			{ minimum: 0, maximum: 1 },
 			{ decimal: true as const, minimum: 0, maximum: 0.99 },
 		]) {
-			const replace = (entries: typeof verifiedOptions) =>
-				entries.map((entry) => {
-					if (entry.key.provider !== "toapis" || entry.key.model !== model) return entry;
-					const offered = { ...entry.offered };
-					if (choice) offered[wire] = choice;
-					else delete offered[wire];
-					return { ...entry, offered };
-				});
-			const reduced = coverage({
-				rows,
-				offered: replace(verifiedOptions),
-				contract: replace(contractOptions(rows)),
-			});
-			expect(
-				reduced.items
-					.filter(
-						(item) => item.provider === "toapis" && item.model === model && item.option === wire,
-					)
-					.map((item) => item.state),
-			).toEqual(["pending", "pending"]);
+			const states = geminiStatesAfterChange(wire, choice);
+			expect(states(wire)).toEqual(["pending", "pending"]);
 		}
 	});
 	const beforeNested = () =>
@@ -4073,7 +4126,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3724 (Poyo.ai 2261, ToAPIs 1463); verified 351, contract-covered 1300, pending 1387, unsupported 0, unknown 686.",
+		"3732 (Poyo.ai 2261, ToAPIs 1471); verified 352, contract-covered 1307, pending 1379, unsupported 0, unknown 694.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

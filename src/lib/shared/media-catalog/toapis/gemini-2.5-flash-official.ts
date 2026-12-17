@@ -1,4 +1,5 @@
 import type { AdmittedPage } from "./descriptor";
+import { jpegOnly, outputFields } from "./gemini-output";
 
 /** ToAPIs' Gemini 2.5 Flash Official page, typed in full (G10a). Each quote is its line on the page. */
 export const gemini25FlashOfficialPage: AdmittedPage = {
@@ -118,18 +119,7 @@ export const gemini25FlashOfficialPage: AdmittedPage = {
 			values: ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"],
 			optional: true,
 		},
-		{
-			wire: "metadata.imageOutputOptions",
-			kind: "construct",
-			quote: {
-				line: 122,
-				quote: "Image output format configuration",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
-		},
+		...outputFields(130),
 		{
 			wire: "metadata.safetySettings",
 			kind: "construct",
@@ -143,6 +133,6 @@ export const gemini25FlashOfficialPage: AdmittedPage = {
 			},
 		},
 	],
-	combinations: [],
+	combinations: jpegOnly(134),
 	recorded: [],
 };

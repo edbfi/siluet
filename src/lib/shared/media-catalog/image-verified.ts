@@ -51,7 +51,7 @@ export const imageRepresentatives = {
 			route: "POST /v1/images/generations",
 			operation: "text-to-image",
 		},
-		classes: ["number"],
+		classes: ["nested object", "number"],
 		recordingFixture: true,
 	},
 	seedreamOptimization: {

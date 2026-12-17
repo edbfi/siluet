@@ -37,6 +37,7 @@ import type {
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
+import { outputPage } from "../../../shared/media-catalog/toapis/gemini-output";
 import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
@@ -389,12 +390,17 @@ export function validDerivedBody(
 		return false;
 	const { metadata = {}, ...top } = request.body;
 	if (!plain(metadata)) return false;
+	const output = Object.hasOwn(metadata, "imageOutputOptions");
+	const sampling = Object.hasOwn(metadata, "temperature") || Object.hasOwn(metadata, "topP");
 	if (
-		(Object.hasOwn(metadata, "temperature") || Object.hasOwn(metadata, "topP")) &&
+		(output || sampling) &&
 		(key.route !== "POST /v1/images/generations" ||
 			schemas.top.catalog.sha256 !== schemas.metadata.catalog.sha256 ||
 			(key.operation === "reference-image-edit") !== Object.hasOwn(top, "image_urls") ||
-			!samplingPage(key.model, key.operation, schemas.metadata.catalog.sha256))
+			(sampling && !samplingPage(key.model, key.operation, schemas.metadata.catalog.sha256)) ||
+			(output &&
+				(!outputPage(key.model, key.operation, schemas.metadata.catalog.sha256) ||
+					request.method !== "POST")))
 	)
 		return false;
 	// The separate field schemas cannot enforce the Standard guide's format pairing (line 229).

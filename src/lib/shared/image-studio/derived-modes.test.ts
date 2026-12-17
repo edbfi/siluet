@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { toapisQueueRows } from "../../../../scripts/media-catalog/toapis-derive";
 import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
 import { isCustomSizeMatch } from "../media-catalog/custom-size";
+import { geminiOutput } from "../media-catalog/gemini-output";
 import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type {
 	ComposerRow,
@@ -30,6 +31,27 @@ const candidates = (field: QueueField): Json[] =>
 	field.kind === "boolean" ? [true, false] : [...(field.values ?? [])];
 const valid = (row: ComposerRow, options: Record<string, Json>) =>
 	validateDerivedDraft(row, { ...createDerivedDraft(row, prompt), options });
+
+test("leaving JPEG clears even zero or unfinished quality and returning starts blank", () => {
+	const row = toapisRow("gemini-3.1-flash-image-official");
+	const start = createDerivedDraft(row, prompt).options;
+	expect(start[geminiOutput.mime]).toBe("image/png");
+	const jpeg = chooseOption(row, start, geminiOutput.mime, "image/jpeg").options;
+	expect(jpeg[geminiOutput.quality]).toBeUndefined();
+	for (const quality of [0, 100, "1.0000000000000001", "1e-400"]) {
+		const chosen = { ...jpeg, [geminiOutput.quality]: quality };
+		expect(valid(row, chosen).ok).toBe(typeof quality === "number");
+		for (const mime of ["image/png", "image/webp"]) {
+			expect(valid(row, { ...chosen, [geminiOutput.mime]: mime }).ok).toBe(false);
+			const reset = chooseOption(row, chosen, geminiOutput.mime, mime);
+			expect(reset.options).toEqual({ ...start, [geminiOutput.mime]: mime });
+			expect(reset.changes.map(resetAnnouncement)).toEqual(["JPEG quality cleared."]);
+			expect(chooseOption(row, reset.options, geminiOutput.mime, "image/jpeg").options).toEqual(
+				jpeg,
+			);
+		}
+	}
+});
 
 describe("Poyo.ai's rows leave out no field by mode", () => {
 	const customSamples = [

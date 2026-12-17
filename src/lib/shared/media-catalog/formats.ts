@@ -1,6 +1,7 @@
 // Which output formats a row offers, from its evidence alone. Nothing here reads a projection:
 // the browser's reader of the Poyo.ai formats projection, which holds only the rows browser code
 // reads, is ./poyo-formats.ts; the deriver offers every row's formats from its own evidence.
+import { geminiOutputModels } from "./gemini-output";
 import type { StatedType } from "./queue-row";
 
 /**
@@ -77,6 +78,10 @@ export function expectedImageType(
 	key?: { readonly provider: string; readonly model: string },
 ): ExpectedImageType | null {
 	if (format === undefined) return null;
+	if (key?.provider === "toapis" && geminiOutputModels.some((model) => model === key.model)) {
+		const match = Object.values(galleryTypes).find(({ type }) => type === format);
+		if (match) return { format, ...match };
+	}
 	if (!saved(format)) throw new Error(`Gallery does not save ${format}.`);
 	// The output_format quote in toapis/gpt-image-2.5-official.ts documents this fallback.
 	const pngFallback =

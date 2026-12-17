@@ -5,8 +5,8 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { toapisQueueRows, toapisSchemas } from "../../../../../scripts/media-catalog/toapis-derive";
 import {
-	samplingCases,
-	samplingModels,
+	geminiOutputModels,
+	geminiRecordings,
 	samplingRepresentative,
 	samplingRequest,
 } from "../../../../../tests/fixtures/gemini-sampling";
@@ -16,6 +16,7 @@ import { derivedWording } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { qwenNegativePromptKey } from "../../../shared/image-studio/qwen-negative-prompt";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
@@ -23,6 +24,7 @@ import { gemini31FlashOfficialPage } from "../../../shared/media-catalog/toapis/
 import { seedream45Page } from "../../../shared/media-catalog/toapis/seedream-4.5";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { toapisRateExpiryMs } from "../../../shared/pricing/toapis-feed";
+import { imageJobStore } from "../../db/image-job-store";
 import { recordSnapshot } from "../../db/inventory-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -35,7 +37,7 @@ import { createJobTracking } from "../jobs/tracking";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { imagePrefill } from "../prompts/image-prefill";
 import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
-import { parseDerivedRequest } from "./derived";
+import { derivedRows, parseDerivedRequest } from "./derived";
 import { createSubmissionQueue, type DerivedQueueOptions } from "./submission";
 
 const start = 1_800_000_000_000;
@@ -62,7 +64,7 @@ const negative = `  Avoid ${negativeMarker}\nand grain.  `;
 const negativeWire = "metadata.negative_prompt";
 
 describe.each([
-	...samplingModels.map((model) => [model, "text-to-image"] as const),
+	...geminiOutputModels.map((model) => [model, "text-to-image"] as const),
 	["minimax-h3-image", "text-to-image"],
 	["minimax-h3-image", "reference-image-edit"],
 	[qwenNegativePromptKey.model, qwenNegativePromptKey.operation],
@@ -75,7 +77,8 @@ describe.each([
 	["doubao-seedream-5-0-pro-global", "text-to-image"],
 ] as const)("%s %s", (model, operation) => {
 	const gemini = model.startsWith("gemini-");
-	const sampling = samplingRequest(model, samplingCases[0]);
+	const [first, ...others] = geminiRecordings(model);
+	const sampling = samplingRequest(model, first.selection, first.output);
 	const qwen = model.startsWith("qwen-");
 	const seedream = model.startsWith("doubao-seedream-");
 	const representative = model === "doubao-seedream-4-5";
@@ -297,9 +300,9 @@ describe.each([
 		...(token !== undefined && { token }),
 	});
 	/** Review, accept the unknown price and Queue: one claim, its dispatch awaited. */
-	async function queueOnce(chosen = options) {
+	async function queueOnce(chosen = options, rows?: DerivedQueueOptions["rows"]) {
 		if (!runtime) throw new Error("No runtime.");
-		const reviewed = parseDerivedRequest(request(undefined, chosen), "review");
+		const reviewed = parseDerivedRequest(request(undefined, chosen), "review", rows);
 		if (!reviewed) throw new Error(`The ${model} draft does not review.`);
 		const review = await runtime.queue.review("owner", reviewed);
 		if (!("token" in review)) throw new Error(`No Review: ${JSON.stringify(review)}`);
@@ -329,6 +332,15 @@ describe.each([
 		await runtime.jobs.refresh(id);
 		await settle();
 		expect(await summary(id)).toMatchObject({ state: "completed", library: "saved" });
+		if (gemini) {
+			// The requested JPEG stays in the job. Gallery identifies the actual delivery.
+			const job = await imageJobStore(installation).get(id);
+			expect(JSON.parse(job?.contract ?? "{}").formats).toEqual({
+				sent: "image/jpeg",
+				expected: "image/jpeg",
+			});
+			expect(await runtime.gallery.headImage(id)).toMatchObject({ mime: "image/png" });
+		}
 		expect(transfers).toBe(1);
 		expect(posts).toHaveLength(1);
 	});
@@ -399,14 +411,14 @@ describe.each([
 			expect(posts).toEqual([]);
 		});
 	if (gemini) {
-		test.each(samplingCases.slice(1))(
-			"sampling %j preserves presence and numbers through Run again",
-			async (selection) => {
+		test.each(others)(
+			"output and sampling %j preserve presence and numbers through Run again",
+			async ({ selection, output }) => {
 				sentinel = sentinelPrompts(installation);
 				submit = () =>
 					Response.json({ error: { code: "invalid_params", message: prompt } }, { status: 400 });
 				runtime = await open();
-				const expected = samplingRequest(model, selection);
+				const expected = samplingRequest(model, selection, output);
 				const chosen = { size: "1:1", ...expected.options };
 				const { id } = await queueOnce(chosen);
 				await sentinel.expectOnlyInPrompts([prompt]);
@@ -414,17 +426,13 @@ describe.each([
 				if (!saved?.prompt) throw new Error("Missing Gemini draft");
 				const draft = JSON.parse(saved.draft);
 				expect(draft.options).toEqual(chosen);
-				expect(imagePrefill(draft, saved.prompt, "toapis")).toMatchObject({
-					composer: { request: { options: chosen } },
-				});
+				const restored = imagePrefill(draft, saved.prompt, "toapis");
+				expect(restored.composer.request.options).toEqual(chosen);
+				expect(restored.message).toBe("");
 				expect(posts).toEqual([
 					{ model, prompt, size: "1:1", n: 1, disable_nsfw: false, ...expected.wire },
 				]);
-				if (
-					model === samplingRepresentative &&
-					"temperature" in selection &&
-					selection.temperature === 0
-				) {
+				if (model === samplingRepresentative && selection.temperature === 0) {
 					await sentinel.turnOffAndExpectNone([prompt]);
 					const next = await queueOnce(chosen);
 					expect(await sentinel.store.read(next.id)).toBeNull();
@@ -437,18 +445,45 @@ describe.each([
 			const bundled = await loadBundledPricing("toapis");
 			if (bundled?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
 			const toapis = { ...bundled, observedAt: new Date(now).toISOString().replace(".000Z", "Z") };
-			runtime = await open({}, async () => ({ toapis }));
-			const omitted = { size: "1:1", ...samplingRequest(model, {}).options };
+			let withdrawOutput = false;
+			let duringPricing = false;
+			let withdrawn = false;
+			runtime = await open(
+				{
+					rows: { ...derivedRows, row: (key) => (withdrawn ? undefined : queueRowFor(key)) },
+					wording: (...args) => {
+						const wording = derivedWording(...args);
+						return withdrawOutput ? { ...wording, output: undefined } : wording;
+					},
+				},
+				async () => {
+					if (duringPricing) withdrawn = true;
+					return { toapis };
+				},
+			);
+			const omitted = {
+				size: "1:1",
+				...samplingRequest(model, {}, { mimeType: "image/jpeg" }).options,
+			};
+			for (const quality of ["0", 0.1, -1, 101]) {
+				const malformed = request(undefined, { ...omitted, [geminiOutput.quality]: quality });
+				expect(parseDerivedRequest(malformed, "review")).toBeNull();
+			}
 			const input = parseDerivedRequest(request(undefined, omitted), "review");
 			if (!input) throw new Error("Missing Gemini draft");
 			const review = await runtime.queue.review("owner", input);
 			if (!("token" in review)) throw new Error("Missing Gemini Review");
 			expect(review).toMatchObject({
+				wording: {
+					output: { mime: "image/jpeg", quality: expect.stringContaining("undocumented") },
+				},
 				quote: { status: "unknown" },
 				requiresConsent: true,
 				access: { state: "listed" },
 			});
 			for (const [wire, value] of [
+				[geminiOutput.mime, "image/webp"],
+				[geminiOutput.quality, 0],
 				["metadata.temperature", 1],
 				["metadata.topP", 0.95],
 				["metadata.topP", 0],
@@ -465,6 +500,14 @@ describe.each([
 			expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 				error: "invalid",
 			});
+			duringPricing = true;
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			expect(withdrawn).toBeTrue();
+			duringPricing = false;
+			withdrawn = false;
+			withdrawOutput = true;
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			withdrawOutput = false;
 			await installation.use((conn) =>
 				recordSnapshot(conn, {
 					origin: "https://api.toapis.com",
@@ -472,43 +515,74 @@ describe.each([
 					revision: 1,
 					generation: 2,
 					checkedAt: now,
-					result: { outcome: "succeeded", models: samplingModels.filter((id) => id !== model) },
+					result: { outcome: "succeeded", models: geminiOutputModels.filter((id) => id !== model) },
 				}),
 			);
 			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
 			expect(posts).toEqual([]);
+			expect(await runtime.jobs.list()).toEqual([]);
 		});
 		if (model !== samplingRepresentative) return;
-		test("after the sampling upgrade only an already claimed pre-upgrade Review replays", async () => {
+		test.each([
+			["sampling", "bd809621f38eae473b98ee3af7c28cf0c14d29d87aaf03740f843cc07ceb3ce9"],
+			["output formats", "0aa368a522e95a208a4cb68eb0fcb2213985cc89bac0e1fcd6f857df9d741ffd"],
+		])("after the %s upgrade only a previously claimed Review replays", async (upgrade, digest) => {
 			const current = toapisQueueRows([gemini31FlashOfficialPage])[0];
-			const row = { ...current, fields: current.fields.filter((field) => field.kind !== "number") };
+			const numbers = upgrade === "output formats";
+			const row = {
+				...current,
+				combinations: [],
+				fields: current.fields.filter(
+					({ kind, wire }) =>
+						wire !== geminiOutput.mime &&
+						wire !== geminiOutput.quality &&
+						(numbers || kind !== "number"),
+				),
+			};
 			const schemas = toapisSchemas(row, gemini31FlashOfficialPage);
 			const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
-			expect(contract).toBe("bd809621f38eae473b98ee3af7c28cf0c14d29d87aaf03740f843cc07ceb3ce9");
+			expect(contract).toBe(digest);
+			const rows = { row: () => imageQueueRowFor([row], row.key), schemas: () => schemas };
 			runtime = await open({
-				rows: { row: () => imageQueueRowFor([row], row.key), schemas: () => schemas },
+				rows,
 				contracts: () => contract,
 				wording: (row, options) => ({
 					...derivedWording(row, options),
-					samePath:
-						"Options from ToAPIs' model page read 2026-12-09 (6de977f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
+					samePath: numbers
+						? "gemini-3.1-flash-image-official is verified on ToAPIs for number options using recording-provider fixtures. Options from ToAPIs' model page read 2026-12-09 (6de977f)."
+						: "Options from ToAPIs' model page read 2026-12-09 (6de977f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
 				}),
 			});
-			const omitted = { size: "1:1", ...samplingRequest(model, {}).options };
-			const input = parseDerivedRequest(request(undefined, omitted), "review");
+			const omitted = {
+				size: "1:1",
+				"metadata.resolution": "4K",
+				"metadata.grounding": "none",
+				...(numbers && { "metadata.temperature": 0.12345, "metadata.topP": 0.67891 }),
+			};
+			const input = parseDerivedRequest(request(undefined, omitted), "review", rows);
 			if (!input) throw new Error("Missing Gemini draft");
 			const review = await runtime.queue.review("owner", input);
 			if (!("token" in review)) throw new Error("Missing Gemini Review");
 			const unused = parseDerivedRequest(request(review.token, omitted), "submit");
 			if (!unused) throw new Error("Missing Gemini click");
-			const { click, id } = await queueOnce(omitted);
+			const { click, id } = await queueOnce(omitted, rows);
 			await runtime.close();
 			await installation.close();
 			installation = await openRuntimeInstallation(directory);
 			runtime = await open();
+			expect(parseDerivedRequest(request(undefined, omitted), "review")).toBeNull();
 			expect(await runtime.queue.submit("owner", unused)).toMatchObject({ error: "stale" });
 			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
-			expect(posts).toEqual([{ ...body, metadata: { resolution: "4K", grounding: "none" } }]);
+			expect(posts).toEqual([
+				{
+					...body,
+					metadata: {
+						resolution: "4K",
+						grounding: "none",
+						...(numbers && { temperature: 0.12345, topP: 0.67891 }),
+					},
+				},
+			]);
 		});
 	}
 	// Siblings share the representative's recovery path.

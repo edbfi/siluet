@@ -13,7 +13,12 @@ import {
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { d4Wording } from "../media-catalog/filtering";
-import { imageReviewRepresentatives, multipleOutputsClass } from "../media-catalog/image-verified";
+import { geminiOutput } from "../media-catalog/gemini-output";
+import {
+	imageRepresentatives,
+	imageReviewRepresentatives,
+	multipleOutputsClass,
+} from "../media-catalog/image-verified";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import {
 	type QueueField,
@@ -81,8 +86,9 @@ function toapisSamePath(row: GuidanceRow) {
 	const path = set
 		? "doubao-seedream-4-0's fixture-verified sequential set"
 		: "verified minimax-h3-image";
-	const evidence = row.fields.some(({ wire }) => wire === "metadata.temperature")
-		? "Temperature and Top P use the contract verified with recording-provider fixtures on gemini-3.1-flash-image-official text-to-image. This operation was not tested individually."
+	const sampling = row.fields.some(({ wire }) => wire === "metadata.temperature");
+	const evidence = row.fields.some(({ wire }) => wire === geminiOutput.mime)
+		? `Siluet verified output settings${sampling ? ", Temperature and Top P" : ""} offline with recording-provider fixtures on ${imageRepresentatives.geminiSampling.key.model} text-to-image. This operation follows the same contract and was not tested individually. ToAPIs acceptance is unverified.`
 		: row.fields.some(({ wire }) => wire === promptOptimizationWire)
 			? "Prompt optimization was verified with recording-provider fixtures on doubao-seedream-4-5 text-to-image. This operation was not tested individually."
 			: "This model was not tested individually.";
@@ -114,6 +120,8 @@ function verifiedSentence(row: GuidanceRow, schemaSentence: string, localGif: bo
 	const named = classes.every((name) => inputs.has(name)) ? joined : `${joined} options`;
 	if (row.key.provider === "toapis") {
 		const method = verified.recordingFixture ? " using recording-provider fixtures" : "";
+		if (row.fields.some(({ wire }) => wire === geminiOutput.mime))
+			return `${row.key.model} is verified offline for ${named} on text-to-image${method}. ${toapisPage(row)} ToAPIs acceptance is unverified.`;
 		return `${row.key.model} is verified on ToAPIs for ${named}${method}. ${toapisPage(row)}`;
 	}
 	const method = localGif ? " using recording-provider fixtures" : "";
@@ -393,6 +401,7 @@ export type DerivedWording = {
 	readonly tier?: string;
 	/** Optional field defaults and explicit sampling values. */
 	readonly defaults?: readonly string[];
+	readonly output?: { readonly mime: string; readonly quality?: string };
 	readonly colorNote?: string;
 	/**
 	 * With Images above 1: the set's order, each image's size selection and limit, the transfer
@@ -509,6 +518,20 @@ export function draftWording(
 		if (!Object.hasOwn(options, wire)) return [note];
 		return sent && typeof options[wire] === "number" ? [`${sent} set to ${options[wire]}.`] : [];
 	});
+	const mime = options[geminiOutput.mime];
+	const quality = options[geminiOutput.quality];
+	const output =
+		typeof mime === "string" && row.fields.some(({ wire }) => wire === geminiOutput.mime)
+			? {
+					mime,
+					...(mime === "image/jpeg" && {
+						quality:
+							quality === undefined
+								? "JPEG quality left out: model default undocumented."
+								: `JPEG quality set to ${quality}.`,
+					}),
+				}
+			: undefined;
 	// Separate drafts share the projected notes. Append only to a fresh copy.
 	const priceNotes = [...guidance.priceNotes];
 	const positioned = row.key.operation === layerOperation;
@@ -560,6 +583,7 @@ export function draftWording(
 		...(guidance.priceConsent && { priceConsent: guidance.priceConsent }),
 		...(tier && { tier }),
 		...(defaults?.length && { defaults }),
+		...(output && { output }),
 		...(colors.length && { colorNote: `${colors.join(" · ")}. ${guidance.colorPreference}` }),
 		...(images && { images }),
 		gallery: singleSize + (guidance.held8k ?? "") + saveBound + guidance.gallery,

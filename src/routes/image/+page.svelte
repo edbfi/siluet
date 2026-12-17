@@ -52,6 +52,7 @@ import {
 	validateZImageDraft,
 } from "#lib/shared/image-studio/z-image.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
+import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
 import {
 	expandImageComposer,
 	imageChoiceRowFor,
@@ -380,7 +381,8 @@ const active = $derived.by(() => {
 		const request = buildDerivedFor(derivedRow, derivedCheck.draft);
 		const format =
 			derivedCheck.draft.options.output_format ??
-			derivedCheck.draft.options["metadata.output_format"];
+			derivedCheck.draft.options["metadata.output_format"] ??
+			derivedCheck.draft.options[geminiOutput.mime];
 		const sources = derivedRow.references ? (editSources() ?? []) : [];
 		return {
 			entry: { key: derivedRow.key },

@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { createDerivedDraft } from "../../src/lib/shared/image-studio/derived";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { geminiOutput } from "../../src/lib/shared/media-catalog/gemini-output";
 import { imageCountFor } from "../../src/lib/shared/media-catalog/image-counts";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
@@ -31,6 +32,7 @@ import {
 	toapisAdmittedPages,
 	toapisPages,
 } from "../../src/lib/shared/media-catalog/toapis/descriptors";
+import { checkOutputFields } from "../../src/lib/shared/media-catalog/toapis/gemini-output";
 import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { nanoThinkingWire } from "../../src/lib/shared/media-catalog/toapis-nano";
@@ -147,7 +149,9 @@ function operationFields(
 				};
 			return field;
 		});
-	return samplingFields(page, model, operation, fields);
+	const checked = samplingFields(page, model, operation, fields);
+	checkOutputFields(page, model, operation, checked);
+	return checked;
 }
 
 /** A descriptor field as coverage reads a derived option. */
@@ -494,7 +498,10 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 		};
 	}
 	for (const field of row.fields)
-		if (field.wire.startsWith("metadata."))
+		if (field.wire === geminiOutput.mime)
+			metadata.imageOutputOptions = { type: "object", description: quote(field.wire) };
+		else if (field.wire === geminiOutput.quality) continue;
+		else if (field.wire.startsWith("metadata."))
 			metadata[field.wire.slice("metadata.".length)] = declaration(field, quote(field.wire));
 		else top[field.wire] = declaration(field, quote(field.wire));
 	const closed = (properties: Record<string, Schema>, required: string[]): RowSchemas => ({
@@ -514,7 +521,11 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 		]),
 		metadata: closed(
 			metadata,
-			sequential ? ["sequential_image_generation", "sequential_image_generation_options"] : [],
+			metadata.imageOutputOptions
+				? ["imageOutputOptions"]
+				: sequential
+					? ["sequential_image_generation", "sequential_image_generation_options"]
+					: [],
 		),
 	};
 }

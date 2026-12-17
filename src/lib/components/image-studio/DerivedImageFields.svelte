@@ -30,6 +30,8 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "#lib/shared/media-catalog/custom-size.ts";
+import { expectedImageType } from "#lib/shared/media-catalog/formats.ts";
+import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
 import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
 import { promptOptimizationWire } from "#lib/shared/media-catalog/prompt-optimization.ts";
 import type {
@@ -125,6 +127,12 @@ const operationNames: Record<ImageQueueOperation, string> = {
 };
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
+const visibleFields = $derived(
+	row.fields.filter(
+		(field) =>
+			field.wire !== geminiOutput.quality || draft.options[geminiOutput.mime] === "image/jpeg",
+	),
+);
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const nanoStandard = $derived(nanoStandardOperation(row.key));
 const searchNames: Record<string, string> = {
@@ -138,6 +146,7 @@ function valueLabel(field: QueueField, value: unknown) {
 	if (field.wire === "source_language" || field.wire === "target_language")
 		return languageLabel(value);
 	if (field.wire === "output_format") return text.toUpperCase();
+	if (field.wire === geminiOutput.mime) return expectedImageType(text, row.key)?.name;
 	if (field.wire === promptOptimizationWire) return sentence(text);
 	if (nanoStandard) {
 		if (field.wire === "metadata.grounding") return searchNames[text] ?? text;
@@ -290,10 +299,12 @@ function enter(field: QueueField, text: string) {
 	const isText = field.kind === "free-text" || field.kind === "color";
 	const value = isText ? text : text.trim();
 	if (value === "" && field.optional && !isText) return apply(field, undefined);
+	// Keep invalid integers as typed, including unsafe literals that Number would round.
+	const integer = !isText && /^-?\d+$/.test(value) ? Number(value) : NaN;
 	draft.options =
 		value === ""
 			? rest
-			: { ...rest, [field.wire]: !isText && /^-?\d+$/.test(value) ? Number(value) : value };
+			: { ...rest, [field.wire]: Number.isSafeInteger(integer) ? integer : value };
 }
 const groups = $derived(referenceDraft.elements ?? []);
 const offset = (index: number) =>
@@ -505,7 +516,7 @@ function change(index: number, by?: number) {
 {/if}
 {#if row.fields.length}
 	<div class={requestFields} data-derived-fields>
-		{#each row.fields as field (field.wire)}
+		{#each visibleFields as field (field.wire)}
 			{@const leftOut = leftOutLine(row, draft.options, field.wire)}
 			{#if leftOut}
 				<div class={requestField}>

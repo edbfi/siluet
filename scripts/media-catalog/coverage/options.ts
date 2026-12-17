@@ -9,6 +9,7 @@ import {
 	undocumentedTierValues,
 } from "../derive";
 import { happyWanOption } from "../providers/poyo/happywan-coverage";
+import { geminiQualityCoverage } from "../providers/toapis/coverage";
 import { toapisTextLimit } from "../providers/toapis/text-coverage";
 import type { Offered } from "../verified";
 import { type CoverageItem, frameBearing, noMaximumCount } from "./items";
@@ -149,6 +150,10 @@ export function optionObligations(
 	if (first) {
 		items.push(first);
 		return items;
+	}
+	if (key.provider === "toapis") {
+		const quality = geminiQualityCoverage(option.field, covered ? offered : undefined);
+		if (quality) return [...items, { ...base, ...quality }];
 	}
 	// An integer with no documented maximum is unknown, as a count without one is, even when the
 	// composer offers it (question 11). Listed values bound it.

@@ -14,6 +14,7 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "../media-catalog/custom-size";
+import { geminiOutput } from "../media-catalog/gemini-output";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
@@ -104,6 +105,8 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
 const labels: Readonly<Record<string, string>> = {
+	[geminiOutput.mime]: "output format",
+	[geminiOutput.quality]: "JPEG quality",
 	"metadata.template": "effect template",
 	colors: "preferred palette",
 	background_color: "preferred background",
@@ -781,6 +784,7 @@ function nextReset(
  * "Model default", never "undefined".
  */
 export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
+	if (wire === geminiOutput.quality) return "JPEG quality cleared.";
 	const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
 	const value = because.value === undefined ? "Model default" : String(because.value);
 	const offered = `this model does not offer it with a ${value} ${fieldLabel(because.wire)}`;
@@ -792,6 +796,8 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
+	if (field.wire === geminiOutput.quality)
+		return `Siluet accepts whole numbers from ${field.min} to ${field.max}. Leave blank to omit. ToAPIs documents no range or default.`;
 	if (field.kind === "number") {
 		const label =
 			field.wire === "metadata.temperature"

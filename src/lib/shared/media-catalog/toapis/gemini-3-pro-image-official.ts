@@ -1,4 +1,5 @@
 import type { AdmittedPage } from "./descriptor";
+import { jpegOnly, outputFields } from "./gemini-output";
 
 /**
  * ToAPIs' Gemini 3 Pro Image Official page, typed in full (G10a). Each quote is its line on the page.
@@ -146,18 +147,7 @@ export const gemini3ProImageOfficialPage: AdmittedPage = {
 			values: ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"],
 			optional: true,
 		},
-		{
-			wire: "metadata.imageOutputOptions",
-			kind: "construct",
-			quote: {
-				line: 148,
-				quote: "Image output format configuration",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
-		},
+		...outputFields(156),
 		{
 			wire: "metadata.thinkingConfig",
 			kind: "construct",
@@ -184,6 +174,6 @@ export const gemini3ProImageOfficialPage: AdmittedPage = {
 			},
 		},
 	],
-	combinations: [],
+	combinations: jpegOnly(160),
 	recorded: [],
 };

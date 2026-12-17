@@ -1,3 +1,4 @@
+import { geminiOutput } from "../media-catalog/gemini-output";
 import { imagesField } from "../media-catalog/image-counts";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import type { ComposerRow } from "../media-catalog/queue-row";
@@ -24,6 +25,14 @@ export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft
 			metadata.optimize_prompt_options = { mode: draft.options[wire] };
 		else if (wire === nanoThinkingWire)
 			metadata.thinkingConfig = { thinkingLevel: draft.options[wire] };
+		else if (wire === geminiOutput.mime)
+			metadata.imageOutputOptions = {
+				mimeType: draft.options[wire],
+				...(Object.hasOwn(draft.options, geminiOutput.quality) && {
+					compressionQuality: draft.options[geminiOutput.quality],
+				}),
+			};
+		else if (wire === geminiOutput.quality) continue;
 		else if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = draft.options[wire];
 		else top[wire] = draft.options[wire];
 	}

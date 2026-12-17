@@ -8,22 +8,48 @@ export const samplingModels = [
 	"gemini-3-pro-image-official",
 ] as const;
 
-export const samplingCases = [
-	{ temperature: 0.12345, topP: 0.67891 },
-	{ temperature: 0 },
-	{ topP: 1 },
-	{},
-	{ temperature: 2, topP: 0 },
-	{ temperature: 1, topP: 0.95 },
-] as const;
+const nano = "gemini-nano-banana-2.1-official";
+export const geminiOutputModels = [...samplingModels, nano] as const;
 
-export function samplingRequest(model: string, selection: { temperature?: number; topP?: number }) {
+type Sampling = { temperature?: number; topP?: number };
+type Output = { mimeType: string; compressionQuality?: number };
+
+// Pair the six recordings with the sampling cases. Nano Banana 2.1 has no sampling controls.
+export function geminiRecordings(model: string) {
+	const pair = (selection: Sampling, output: Output) => ({
+		selection: model === nano ? {} : selection,
+		output,
+	});
+	return [
+		pair(
+			{ temperature: 0.12345, topP: 0.67891 },
+			{ mimeType: "image/jpeg", compressionQuality: 83 },
+		),
+		pair({ temperature: 0 }, { mimeType: "image/jpeg", compressionQuality: 0 }),
+		pair({ topP: 1 }, { mimeType: "image/jpeg", compressionQuality: 100 }),
+		pair({}, { mimeType: "image/jpeg" }),
+		pair({ temperature: 2, topP: 0 }, { mimeType: "image/webp" }),
+		pair({ temperature: 1, topP: 0.95 }, { mimeType: "image/png" }),
+	];
+}
+
+export function samplingRequest(
+	model: string,
+	selection: Sampling,
+	output: Output = { mimeType: "image/png" },
+) {
 	const tier = model !== "gemini-2.5-flash-image-official";
 	const metadata = { ...(tier && { resolution: "4K", grounding: "none" }), ...selection };
 	return {
-		options: Object.fromEntries(
-			Object.entries(metadata).map(([field, value]) => [`metadata.${field}`, value]),
-		),
-		wire: Object.keys(metadata).length ? { metadata } : {},
+		options: {
+			...Object.fromEntries(
+				Object.entries(metadata).map(([field, value]) => [`metadata.${field}`, value]),
+			),
+			"metadata.imageOutputOptions.mimeType": output.mimeType,
+			...(output.compressionQuality !== undefined && {
+				"metadata.imageOutputOptions.compressionQuality": output.compressionQuality,
+			}),
+		},
+		wire: { metadata: { ...metadata, imageOutputOptions: output } },
 	};
 }

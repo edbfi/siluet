@@ -1,9 +1,10 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
 import { decimalOption } from "../../../shared/image-studio/decimal";
+import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
 import { isRecord } from "../../providers/connection-check";
 import { parseComposer } from "../file-edit/draft-review";
 
-/** Request.json() rounds before validation. Check video numbers and image sampling options,
+/** Request.json() rounds before validation. Check video numbers and image sampling and JPEG quality,
  * keeping the batch intact so even an invalid edit observes its revision. */
 export async function readDraft(request: Request, media: "image" | "video"): Promise<unknown> {
 	const raw = await request.text().catch(() => null);
@@ -15,7 +16,10 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 			function (this: object, key, value, context?: { source?: string }) {
 				if (typeof value !== "number") return value;
 				const check =
-					media === "video" || key === "metadata.temperature" || key === "metadata.topP";
+					media === "video" ||
+					key === "metadata.temperature" ||
+					key === "metadata.topP" ||
+					key === geminiOutput.quality;
 				if (check && decimalOption(context?.source ?? "") !== value) lossy.add(this);
 				return value;
 			},
