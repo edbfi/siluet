@@ -64,15 +64,14 @@ When you click **Queue**, Siluet sends your prompt and the media or links you se
 
 ```sh
 bun run dev
-bun run --bun check
-bun run --bun lint
-bun run --bun test
+prek run --all-files --hook-stage manual
 bun run --bun build
 bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
 bunx --bun --no-install playwright install --only-shell chromium
 bun run --bun smoke
-prek run --all-files --hook-stage manual
 ```
+
+The manual hooks include `bun run --bun check`, `bun run --bun lint` and `bun run --bun test`. Run these individually for focused feedback.
 
 If you use `just`, run it without arguments to list the shortcuts. `just typecheck` runs `bun run --bun check`. `just check` runs the manual prek hooks, including Biome's migration step, which can update `biome.json`.
 

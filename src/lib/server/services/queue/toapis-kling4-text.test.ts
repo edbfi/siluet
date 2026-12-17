@@ -34,6 +34,7 @@ import {
 	unstatedCountDisclosure,
 } from "./derived-video/review/toapis/disclosures";
 import { klingTurboAudioNote } from "./derived-video/review/toapis/model-pages";
+import { reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 
 const credential = "fixture-kling4-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -133,11 +134,7 @@ beforeEach(async () => {
 	media = clip;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
-	await providerStore(db).save("toapis", credential, now, false, 0);
-	await db.use((c) =>
-		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify(models)})`),
-	);
+	await seedVideoAccess(db, credential, now, models);
 });
 afterEach(async () => {
 	await runtime?.close();
@@ -200,18 +197,9 @@ async function open(rows = derivedVideoRows) {
 	};
 }
 
-async function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
+function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
 	model = draft.operationKey.model as Model;
-	const input = parseDerivedVideoRequest(draft, "review");
-	if (!input) throw new Error("Missing draft.");
-	const reviewed = await api.queue.review("owner", input);
-	if (!("token" in reviewed)) throw new Error(`Missing Review: ${JSON.stringify(reviewed)}`);
-	const click = parseDerivedVideoRequest(
-		{ ...draft, token: reviewed.token, acceptUnknown: true },
-		"submit",
-	);
-	if (!click) throw new Error("Missing claim.");
-	return { reviewed, click };
+	return reviewVideo(api.queue, draft);
 }
 
 async function queueOnce(draft: Request = textRequest(kling4, starts[kling4])) {
@@ -220,11 +208,6 @@ async function queueOnce(draft: Request = textRequest(kling4, starts[kling4])) {
 	const claim = await runtime.queue.submit("owner", click);
 	if (!("jobId" in claim)) throw new Error(`Missing claim: ${JSON.stringify(claim)}`);
 	return { ...runtime, id: claim.jobId, click, reviewed };
-}
-
-async function settle(api: Awaited<ReturnType<typeof open>>) {
-	await Bun.sleep(5);
-	await api.autoSave.idle();
 }
 
 const pauseReason = async (id: string) =>

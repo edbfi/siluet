@@ -53,6 +53,7 @@ import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
 import { usesH3Evidence } from "../../providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../providers/toapis/video/numbers";
+import { videoEvidenceProblem } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { fieldSnapshot } from "../prompts/snapshot";
@@ -82,7 +83,6 @@ import {
 	derivedVideoRows,
 	type ResolvedVideo,
 	resolveQueueVideo,
-	videoEvidenceProblem,
 } from "./derived-video/rows";
 import { reviewWording, statements } from "./derived-video/wording";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";

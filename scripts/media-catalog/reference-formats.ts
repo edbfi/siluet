@@ -5,6 +5,7 @@ import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/d
 import { seedream50Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
 import type { CoverageItem } from "./coverage/items";
 import { pinned } from "./derive";
+import { toapisQuoteLinks } from "./providers/toapis/page-paths";
 import catalog from "./sources/poyo-ecfa180.json";
 
 type Format = "WebP" | "GIF";
@@ -214,7 +215,8 @@ export function referenceFormats(items: readonly CoverageItem[]) {
 							offersBriaGif(item)
 						? "Offered for single-frame GIF"
 						: "Held — local format unqualified for this key";
-			const source = `${quote.replaceAll("|", "\\|").replaceAll("\n", " ")} (\`${digest}\`)`;
+			const display = item.provider === "toapis" ? toapisQuoteLinks(quote) : quote;
+			const source = `${display.replaceAll("|", "\\|").replaceAll("\n", " ")} (\`${digest}\`)`;
 			return [
 				`${key} | Public URL | ${link.replaceAll("|", "\\|")} | ${source} |`,
 				`${key} | Local file | ${file} | ${source} |`,

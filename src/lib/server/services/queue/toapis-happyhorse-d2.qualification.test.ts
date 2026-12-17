@@ -50,6 +50,7 @@ import {
 	uncorrelatedDisclosure,
 	unstatedCountDisclosure,
 } from "./derived-video/review/toapis/disclosures";
+import { jobRow, reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 import { videoAction } from "./video-http";
 
 const credential = "fixture-happyhorse-key";
@@ -184,11 +185,7 @@ beforeEach(async () => {
 	media = clip;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
-	await providerStore(db).save("toapis", credential, now, false, 0);
-	await db.use((c) =>
-		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([happyhorse])})`),
-	);
+	await seedVideoAccess(db, credential, now, [happyhorse]);
 });
 afterEach(async () => {
 	await runtime?.close();
@@ -263,18 +260,9 @@ async function open(rows = derivedVideoRows) {
 	};
 }
 
-async function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
+function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
 	model = draft.operationKey.model;
-	const input = parseDerivedVideoRequest(draft, "review");
-	if (!input) throw new Error("Missing draft.");
-	const reviewed = await api.queue.review("owner", input);
-	if (!("token" in reviewed)) throw new Error(`Missing Review: ${JSON.stringify(reviewed)}`);
-	const click = parseDerivedVideoRequest(
-		{ ...draft, token: reviewed.token, acceptUnknown: true },
-		"submit",
-	);
-	if (!click) throw new Error("Missing claim.");
-	return { reviewed, click };
+	return reviewVideo(api.queue, draft);
 }
 
 async function queueOnce(draft: Request = happyhorseRequest) {
@@ -285,11 +273,6 @@ async function queueOnce(draft: Request = happyhorseRequest) {
 	return { ...runtime, id: claim.jobId, click, reviewed };
 }
 
-async function settle(api: Awaited<ReturnType<typeof open>>) {
-	await Bun.sleep(5);
-	await api.autoSave.idle();
-}
-
 async function restart() {
 	await runtime?.close();
 	runtime = undefined;
@@ -298,20 +281,6 @@ async function restart() {
 	runtime = await open();
 	return runtime;
 }
-
-const jobRow = (id: string) =>
-	db.use((c) =>
-		c.get<{
-			business_id: string | null;
-			video_poll_deadline: number | null;
-			task_id: string | null;
-			submission_recorded_at: number | null;
-			contract: string;
-			video_terms: string;
-			save_seconds: number;
-		}>(sql`SELECT business_id, video_poll_deadline, task_id, submission_recorded_at, contract,
-			video_terms, save_seconds FROM image_job WHERE id=${id}`),
-	);
 
 const primary = { position: 1, role: "primary" } as const;
 const disclosePrimary = (id: string) => {
@@ -375,7 +344,7 @@ test("happyhorse-1.1 sends its text-action body once without a business ID, read
 	if (!("jobId" in claim)) throw new Error("Missing claim.");
 	// The check's body shape at this cell: no business, callback or trace field.
 	expect(rawPosts).toEqual([JSON.stringify(sentBody())]);
-	const job = await jobRow(claim.jobId);
+	const job = await jobRow(db, claim.jobId);
 	expect(job).toMatchObject({ business_id: null, video_poll_deadline: null, task_id: taskId });
 	expect(job?.save_seconds).toBe(15);
 	expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
@@ -419,7 +388,7 @@ test("happyhorse-1.1 sends its text-action body once without a business ID, read
 
 allActions("the first status span runs 600 s from the durable acknowledgement", async (request) => {
 	const { id } = await queueOnce(request);
-	const job = await jobRow(id);
+	const job = await jobRow(db, id);
 	const { jobPollDeadline } = await import("../../db/image-job-store");
 	expect(
 		jobPollDeadline({
@@ -480,7 +449,7 @@ allActions(
 		await reopened.jobs.lookup(id);
 		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect((await reopened.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-		expect(await jobRow(id)).toMatchObject({ business_id: null, task_id: null });
+		expect(await jobRow(db, id)).toMatchObject({ business_id: null, task_id: null });
 		expect(reads).toEqual([]);
 		expect(posts).toHaveLength(1);
 	},
@@ -489,7 +458,7 @@ allActions(
 async function expectUncertain(request: Request) {
 	const { jobs, id, click, queue } = await queueOnce(request);
 	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-	expect(await jobRow(id)).toMatchObject({ task_id: null });
+	expect(await jobRow(db, id)).toMatchObject({ task_id: null });
 	now += 10_000;
 	await jobs.refresh(id);
 	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
@@ -835,7 +804,7 @@ test("HappyHorse image links bind order, consent, disclosures and settings and r
 	const result = await runtime.queue.submit("owner", click);
 	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
 	expect(rawPosts).toEqual([JSON.stringify(body)]);
-	const stored = await jobRow(result.jobId);
+	const stored = await jobRow(db, result.jobId);
 	expect(JSON.parse(stored?.contract ?? "{}")).toMatchObject({
 		operationKey: referenceRequest.operationKey,
 		references: 3,
@@ -1232,7 +1201,7 @@ for (const request of [
 		`${request.operationKey.operation} Save preserves billing for %s`,
 		async (_, response, library) => {
 			const api = await queueOnce(request);
-			expect((await jobRow(api.id))?.save_seconds).toBe(15);
+			expect((await jobRow(db, api.id))?.save_seconds).toBe(15);
 			status = () => finished({ data: [{ url: resultUrl, format: null }] });
 			media = response;
 			now += 10_000;
@@ -1276,7 +1245,7 @@ test("Review binds the starting frame, settings, omitted prompt and explicit see
 	const result = await runtime.queue.submit("owner", click);
 	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
 	expect(posts).toEqual([body]);
-	const stored = await jobRow(result.jobId);
+	const stored = await jobRow(db, result.jobId);
 	expect(stored).toMatchObject({ save_seconds: 15, business_id: null, task_id: taskId });
 	expect(JSON.parse(stored?.contract ?? "{}")).toMatchObject({
 		operationKey: frameRequest.operationKey,

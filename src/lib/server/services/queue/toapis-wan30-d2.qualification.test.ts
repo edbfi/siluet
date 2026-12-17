@@ -41,6 +41,7 @@ import {
 	uncorrelatedDisclosure,
 	unstatedCountDisclosure,
 } from "./derived-video/review/toapis/disclosures";
+import { jobRow, reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 
 const credential = "fixture-wan-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -159,11 +160,7 @@ beforeEach(async () => {
 	media = clip;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
-	await providerStore(db).save("toapis", credential, now, false, 0);
-	await db.use((c) =>
-		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([wan, prime])})`),
-	);
+	await seedVideoAccess(db, credential, now, [wan, prime]);
 });
 afterEach(async () => {
 	await runtime?.close();
@@ -235,18 +232,9 @@ async function open(rows = derivedVideoRows) {
 	};
 }
 
-async function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
+function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
 	model = draft.operationKey.model;
-	const input = parseDerivedVideoRequest(draft, "review");
-	if (!input) throw new Error("Missing draft.");
-	const reviewed = await api.queue.review("owner", input);
-	if (!("token" in reviewed)) throw new Error(`Missing Review: ${JSON.stringify(reviewed)}`);
-	const click = parseDerivedVideoRequest(
-		{ ...draft, token: reviewed.token, acceptUnknown: true },
-		"submit",
-	);
-	if (!click) throw new Error("Missing claim.");
-	return { reviewed, click };
+	return reviewVideo(api.queue, draft);
 }
 
 async function queueOnce(draft: Request = wanRequest) {
@@ -257,11 +245,6 @@ async function queueOnce(draft: Request = wanRequest) {
 	return { ...runtime, id: claim.jobId, click, reviewed };
 }
 
-async function settle(api: Awaited<ReturnType<typeof open>>) {
-	await Bun.sleep(5);
-	await api.autoSave.idle();
-}
-
 async function restart() {
 	await runtime?.close();
 	runtime = undefined;
@@ -270,20 +253,6 @@ async function restart() {
 	runtime = await open();
 	return runtime;
 }
-
-const jobRow = (id: string) =>
-	db.use((c) =>
-		c.get<{
-			business_id: string | null;
-			video_poll_deadline: number | null;
-			task_id: string | null;
-			submission_recorded_at: number | null;
-			contract: string;
-			video_terms: string;
-			save_seconds: number;
-		}>(sql`SELECT business_id, video_poll_deadline, task_id, submission_recorded_at, contract,
-			video_terms, save_seconds FROM image_job WHERE id=${id}`),
-	);
 
 const wording = (model: string) => ({
 	samePath:
@@ -339,7 +308,7 @@ test("wan3.0-video sends a negative prompt with the ratio-wire body once without
 	if (!("jobId" in claim)) throw new Error("Missing claim.");
 	// The page's negative prompt is nested in metadata. No alias or business ID.
 	expect(rawPosts).toEqual([JSON.stringify(body)]);
-	const job = await jobRow(claim.jobId);
+	const job = await jobRow(db, claim.jobId);
 	expect(job).toMatchObject({ business_id: null, video_poll_deadline: null, task_id: taskId });
 	expect(job?.save_seconds).toBe(30);
 	expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
@@ -385,7 +354,7 @@ test.each(standardCases)(
 	"%s – the first status span runs 600 s from the durable acknowledgement",
 	async (_, draft) => {
 		const { id } = await queueOnce(draft);
-		const job = await jobRow(id);
+		const job = await jobRow(db, id);
 		const { jobPollDeadline } = await import("../../db/image-job-store");
 		expect(
 			jobPollDeadline({
@@ -419,7 +388,7 @@ test.each([true, false])(
 			);
 		const { jobs, queue, id, click, prompts } = await queueOnce();
 		expect(JSON.stringify(await jobs.list())).not.toContain("sig=private");
-		expect(JSON.stringify(await jobRow(id))).not.toContain("No rain");
+		expect(JSON.stringify(await jobRow(db, id))).not.toContain("No rain");
 		const saved = await loadRunAgain({ jobs, prompts }, "video", new URLSearchParams({ from: id }));
 		if (enabled) {
 			if (!saved || !("draft" in saved)) throw new Error("Missing stored Wan prompt.");
@@ -460,7 +429,7 @@ test.each(standardCases)(
 		await reopened.jobs.lookup(id);
 		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect((await reopened.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-		expect(await jobRow(id)).toMatchObject({ business_id: null, task_id: null });
+		expect(await jobRow(db, id)).toMatchObject({ business_id: null, task_id: null });
 		expect(reads).toEqual([]);
 		expect(posts).toHaveLength(1);
 	},
@@ -497,7 +466,7 @@ test("a status read with object video pauses the job as unknown-status: video is
 	status = () => read(0, { object: "video" });
 	now += 10_000;
 	await api.jobs.refresh(api.id);
-	expect(await jobRow(api.id)).toMatchObject({ task_id: taskId });
+	expect(await jobRow(db, api.id)).toMatchObject({ task_id: taskId });
 	const paused = await db.use((c) =>
 		c.get<{ pause_reason: string }>(sql`SELECT pause_reason FROM image_job WHERE id=${api.id}`),
 	);
@@ -686,7 +655,7 @@ test("Wan queues 1080p portrait and lower-tier widescreen clips", async () => {
 		posts = [];
 		const { id } = await queueOnce(textRequest(wan, { ...start, ratio, resolution }));
 		expect(posts).toEqual([expect.objectContaining({ ratio, resolution })]);
-		expect(await jobRow(id)).toMatchObject({ task_id: taskId });
+		expect(await jobRow(db, id)).toMatchObject({ task_id: taskId });
 		await runtime?.close();
 		runtime = undefined;
 	}
@@ -798,7 +767,7 @@ test("Prime sends its exact body and binds its response model, disclosures and p
 			metadata: { negative_prompt: negative },
 		}),
 	]);
-	expect(JSON.parse((await jobRow(id))?.contract ?? "{}")).toMatchObject({
+	expect(JSON.parse((await jobRow(db, id))?.contract ?? "{}")).toMatchObject({
 		operationKey: key(prime),
 		result: { responseModel: prime },
 		recovery: "uncorrelated",
@@ -1017,7 +986,7 @@ for (const operation of frameOperations) {
 			const result = await runtime.queue.submit("owner", click);
 			if (!("jobId" in result)) throw new Error(JSON.stringify(result));
 			expect(posts).toEqual([body]);
-			const job = await jobRow(result.jobId);
+			const job = await jobRow(db, result.jobId);
 			expect(job).toMatchObject({ business_id: null, task_id: taskId, save_seconds: 30 });
 			expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
 				operationKey: draft.operationKey,
@@ -1065,7 +1034,7 @@ for (const operation of frameOperations) {
 		expect(
 			JSON.stringify([
 				await api.jobs.list(),
-				await jobRow(api.id),
+				await jobRow(db, api.id),
 				await loadRunAgain(api, "video", new URLSearchParams({ from: api.id })),
 				await api.prompts.prefill(api.id),
 			]),

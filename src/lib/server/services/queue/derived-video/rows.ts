@@ -1,11 +1,7 @@
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
-import {
-	isHappyHorseFrame,
-	isHappyHorseReference,
-} from "../../../../shared/media-catalog/happyhorse";
-import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
+import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
@@ -34,48 +30,26 @@ import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video
 import { isPoyoKling4, klingGenerationMatches } from "../../../providers/poyo/catalog/video/kling4";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
-import {
-	flashFrameBodyProblem,
-	flashFrameEvidenceProblem,
-} from "../../../providers/toapis/video/flash-frames";
+import { flashFrameBodyProblem } from "../../../providers/toapis/video/flash-frames";
 import { geminiFrameBodyProblem } from "../../../providers/toapis/video/gemini-omni";
-import {
-	grokFrameBodyProblem,
-	grokFrameEvidenceProblem,
-} from "../../../providers/toapis/video/grok";
+import { grokFrameBodyProblem } from "../../../providers/toapis/video/grok";
 import {
 	hailuoEvidenceProblem,
 	hailuoFrameBodyProblem,
 } from "../../../providers/toapis/video/hailuo";
-import {
-	happyHorseEvidenceProblem,
-	happyHorseFrameBodyProblem,
-} from "../../../providers/toapis/video/happyhorse";
-import {
-	happyWanEvidenceProblem,
-	happyWanReferenceBodyProblem,
-} from "../../../providers/toapis/video/happywan";
-import {
-	klingFrameBodyProblem,
-	klingFrameEvidenceProblem,
-} from "../../../providers/toapis/video/kling-frames";
-import { magiBodyProblem, magiEvidenceProblem } from "../../../providers/toapis/video/magi";
-import {
-	h3BodyProblem,
-	h3EvidenceProblem,
-	usesH3Evidence,
-} from "../../../providers/toapis/video/minimax-h3";
+import { happyHorseFrameBodyProblem } from "../../../providers/toapis/video/happyhorse";
+import { happyWanReferenceBodyProblem } from "../../../providers/toapis/video/happywan";
+import { klingFrameBodyProblem } from "../../../providers/toapis/video/kling-frames";
+import { magiBodyProblem } from "../../../providers/toapis/video/magi";
+import { h3BodyProblem, usesH3Evidence } from "../../../providers/toapis/video/minimax-h3";
 import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
+import { seedance2FrameBodyProblem } from "../../../providers/toapis/video/seedance-2-frames";
+import { viduFrameBodyProblem } from "../../../providers/toapis/video/vidu-frames";
 import {
-	seedance2FrameBodyProblem,
-	seedance2FrameEvidenceProblem,
-} from "../../../providers/toapis/video/seedance-2-frames";
-import {
-	viduEvidenceProblem,
-	viduFrameBodyProblem,
-} from "../../../providers/toapis/video/vidu-frames";
-import { toapisVideoDescriptorFor } from "../../../providers/toapis/video-rows";
+	toapisVideoDescriptorFor,
+	videoEvidenceProblem,
+} from "../../../providers/toapis/video-rows";
 import type { DerivedVideoRequest } from "./request";
 
 /** Where a derived video row and its pinned schemas come from: the current projection by default. */
@@ -148,23 +122,6 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 			? [validated.draft.referenceVideo]
 			: (validated.draft.references ?? []),
 	};
-}
-
-// Check at submission and again when signing the terms after asynchronous reads.
-// Undefined leaves the ordinary count-note check in place.
-export function videoEvidenceProblem(row: VideoQueueRow) {
-	if (row.key.provider === "toapis") {
-		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
-		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
-	}
-	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
-	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);
-	if (isFlashFrame(row.key)) return flashFrameEvidenceProblem(row);
-	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
-	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
-	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
-	if (isHappyHorseReference(row.key) || isHappyHorseFrame(row.key))
-		return happyHorseEvidenceProblem(row);
 }
 
 export function resolveQueueVideo(
