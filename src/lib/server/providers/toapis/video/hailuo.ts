@@ -6,8 +6,12 @@ import {
 	isHailuoFrame,
 	isHailuoText,
 } from "../../../../shared/media-catalog/hailuo";
-import type { RecordedVideoField, VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
-import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
+import {
+	type QueueKey,
+	type RecordedVideoField,
+	sameQueueKey,
+	type VideoQueueRow,
+} from "../../../../shared/media-catalog/queue-row";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { containerNoteProblem } from "../container-notes";
 import { countNoteProblem } from "../count-notes";

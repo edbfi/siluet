@@ -210,11 +210,9 @@ export function prepareVideoComposer(
 		if (first && first.operations.length === rows.length) held.push(first);
 		else operationHolds.push(...holds);
 	}
-	for (const text of [hailuo02Key, hailuo23Key])
+	for (const { provider, model } of [hailuo02Key, hailuo23Key])
 		checkModel(
-			videoComposerRows.filter(
-				({ key }) => key.provider === text.provider && key.model === text.model,
-			),
+			videoComposerRows.filter(({ key }) => key.provider === provider && key.model === model),
 			({ key }) =>
 				toapisVideoQueueRowFor(key)
 					? null
