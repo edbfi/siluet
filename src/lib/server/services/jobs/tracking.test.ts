@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
@@ -21,6 +21,7 @@ import {
 } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { parseVideo } from "../../../shared/video-studio/request";
+import { claimDraftMember } from "../../db/draft-batch";
 import {
 	claimFileSlots,
 	fileAttemptStore,
@@ -39,11 +40,15 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
 import { imageContract } from "../../providers/poyo/image-contracts";
+import { createDraftBatches } from "../file-edit/draft-batches";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { galleryStorage } from "../gallery/storage";
 import { imageJobContract, toapisVideoJobContract } from "../queue/contract";
+import { createQueueDrafts } from "../queue/draft-queue";
 import { positionedContract } from "../queue/positioned-contract";
+import { reviewSigner } from "../queue/review-signature";
+import { pendingTaskChecks, protectSubmission } from "./live-submissions";
 import { createResultExpiry } from "./result-expiry";
 import { createJobTracking, type DeliveryHandoff } from "./tracking";
 
@@ -1338,6 +1343,272 @@ test("startup on a second handle preserves a live dispatch's later acknowledgeme
 		recovering.close();
 		await second.close();
 	}
+});
+
+const klingKey = {
+	provider: "toapis",
+	model: "kling-v3",
+	route: "POST /v1/videos/generations",
+	operation: "text-to-video",
+} as const;
+const klingBusiness = "siluet-00000000-0000-4000-8000-00000000f0ab";
+
+async function insertKling(id = "kling", business = klingBusiness) {
+	const contract = toapisVideoJobContract(klingKey, "e".repeat(64), "reviewed-video-revision");
+	await installation.use((db) =>
+		db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,operation,business_id,video_terms,contract)
+			VALUES (${id},'binding','toapis',1,${JSON.stringify(quote)},'submitting',${now},
+				${klingKey.model},${klingKey.operation},${business},'["terms"]',${contract})`),
+	);
+}
+
+const klingStatus = (id: string) => ({
+	id,
+	object: "generation.task",
+	model: klingKey.model,
+	client_business_id: klingBusiness,
+	status: "in_progress",
+});
+
+test.each(["echoed", "clean", "lost"] as const)(
+	"a second handle cannot look up a live Kling POST before its %s reply is recorded",
+	async (reply) => {
+		await insertKling();
+		await installation.use((db) =>
+			db.transaction((tx) => claimDraftMember(tx, "sender", "kling", "batch", [], () => now), {
+				behavior: "immediate",
+			}),
+		);
+		const sent = Promise.withResolvers<void>();
+		const response = Promise.withResolvers<Response>();
+		const recording = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const candidate = reply === "echoed" ? "video_violet" : "tsk_vid_clean";
+		const calls: string[] = [];
+		const read: CheckFetch = async (_url, request) => {
+			calls.push(request.method ?? "GET");
+			if (request.method !== "POST") return Response.json(klingStatus(candidate));
+			sent.resolve();
+			return response.promise;
+		};
+		// Pause the sender's next database operation after classification, before it can commit.
+		const sender: Installation = {
+			...installation,
+			use: (work) =>
+				installation.use(async (db) => {
+					if (calls.includes("POST")) {
+						recording.resolve();
+						await release.promise;
+					}
+					return work(db);
+				}),
+		};
+		const jobs = createJobTracking(sender, providerStore(sender), { fetch: read, now: () => now });
+		const second = await openInstallation(directory);
+		const recovering = createJobTracking(second, providerStore(second), {
+			fetch: read,
+			now: () => now,
+		});
+		const pending = jobs.dispatchVideo("kling", credential, {
+			provider: "toapis",
+			body: { model: klingKey.model, prompt, metadata: { negative_prompt: "Violet" } },
+			business: klingBusiness,
+			objects: ["video"],
+			checkTaskPrivacy: true,
+		});
+		try {
+			await sent.promise;
+			await fileAttemptStore(second, "other-runtime").recover(now);
+			await recovering.resume();
+			const checkPending = async () => {
+				now += 15_000;
+				await recovering.lookup("kling");
+				expect(await imageJobStore(second).get("kling")).toMatchObject({
+					state: "submitting",
+					task_id: null,
+					read_token: null,
+				});
+				expect(calls).toEqual(["POST"]);
+				expect((await recovering.list())[0]?.canLookup).toBe(false);
+			};
+			await checkPending();
+			response.resolve(
+				reply === "lost"
+					? new Response(null, { status: 503 })
+					: Response.json({ ...klingStatus(candidate), object: "video" }),
+			);
+			await recording.promise;
+			await imageJobStore(second).recover(now);
+			await checkPending();
+			release.resolve();
+			await pending;
+			now += 15_000;
+			await recovering.lookup("kling");
+			expect(calls).toEqual(reply === "lost" ? ["POST", "GET"] : ["POST"]);
+			expect(await imageJobStore(second).get("kling")).toMatchObject({
+				state: reply === "echoed" ? "unknown" : reply === "lost" ? "running" : "waiting",
+				task_id: reply === "echoed" ? null : candidate,
+				pause_reason: reply === "echoed" ? "private-task-id" : null,
+				read_token: null,
+			});
+		} finally {
+			response.resolve(new Response(null, { status: 503 }));
+			release.resolve();
+			await pending;
+			await jobs.close();
+			await recovering.close();
+			await second.close();
+		}
+	},
+);
+
+test.each(["finalization", "recovery", "shutdown", "local retry", "release alone"])(
+	"a withheld Kling submission retries local writes for draft %s",
+	async (retry) => {
+		await insertKling();
+		await installation.use((db) =>
+			db.transaction((tx) => claimDraftMember(tx, "sender", "kling", "batch", [], () => now), {
+				behavior: "immediate",
+			}),
+		);
+		const batches = createDraftBatches(10, () => now);
+		const released = spyOn(batches, "release");
+		const members = createQueueDrafts(
+			installation,
+			await reviewSigner(installation),
+			{ runtime: "sender", batches },
+			() => now,
+		);
+		const calls: string[] = [];
+		const read: CheckFetch = async (_url, request) => {
+			calls.push(request.method ?? "GET");
+			return Response.json({
+				...klingStatus("video_violet"),
+				object: request.method === "POST" ? "video" : "generation.task",
+			});
+		};
+		const timers = manualTimers();
+		const jobs = makeTracking(read, undefined, timers.scheduleRead);
+		const trigger =
+			retry === "release alone"
+				? sql`CREATE TRIGGER refused BEFORE UPDATE OF live ON draft_member BEGIN SELECT RAISE(IGNORE); END`
+				: sql`CREATE TRIGGER refused BEFORE UPDATE OF pause_reason ON image_job
+		WHEN NEW.id='kling' AND NEW.pause_reason='private-task-id' BEGIN SELECT RAISE(FAIL,'refused'); END`;
+		await installation.use((db) => db.run(trigger));
+		await expect(
+			members.dispatch("kling", async () => {
+				try {
+					await jobs.dispatchVideo("kling", credential, {
+						provider: "toapis",
+						body: { model: klingKey.model, prompt, metadata: { negative_prompt: "Violet" } },
+						business: klingBusiness,
+						objects: ["video"],
+						checkTaskPrivacy: true,
+					});
+				} finally {
+					if (retry === "finalization")
+						await installation.use((db) => db.run(sql`DROP TRIGGER refused`));
+				}
+			}),
+		).rejects.toThrow();
+		now += 15_000;
+		await jobs.lookup("kling");
+		if (retry === "release alone") {
+			expect((await imageJobStore(installation).get("kling"))?.pause_reason).toBe(
+				"private-task-id",
+			);
+			expect(timers.due.map(({ delay }) => delay)).toEqual([30_000]);
+			await installation.use((db) => db.run(sql`DROP TRIGGER refused`));
+			await timers.fire();
+			expect(timers.due).toBeEmpty();
+		}
+		if (retry === "local retry") {
+			expect(timers.due.map(({ delay }) => delay)).toEqual([30_000]);
+			await timers.fire();
+			expect(timers.due.map(({ delay }) => delay)).toEqual([30_000]);
+			await installation.use((db) => db.run(sql`DROP TRIGGER refused`));
+			await installation.use((db) =>
+				db.run(sql`CREATE TRIGGER refused BEFORE UPDATE OF live ON draft_member
+				BEGIN SELECT RAISE(FAIL,'refused'); END`),
+			);
+			await timers.fire();
+			expect((await imageJobStore(installation).get("kling"))?.pause_reason).toBe(
+				"private-task-id",
+			);
+			await installation.use((db) => db.run(sql`DROP TRIGGER refused`));
+			await timers.fire();
+			expect(timers.due).toBeEmpty();
+			await jobs.lookup("kling");
+		}
+		if (retry === "recovery") {
+			const store = imageJobStore(installation);
+			await insert("other");
+			await insertKling("later", "siluet-00000000-0000-4000-8000-00000000f0ac");
+			await store.beginDispatch("later", "toapis", now);
+			{
+				using check = protectSubmission(installation.id, "later");
+				check.withhold();
+			}
+			await store.recover(now);
+			expect((await store.get("other"))?.state).toBe("unknown");
+			expect((await store.get("later"))?.pause_reason).toBe("private-task-id");
+			const files = fileAttemptStore(installation, "other-runtime");
+			await files.recover(now);
+			expect((await store.get("kling"))?.state).toBe("submitting");
+			await jobs.lookup("kling");
+			expect(await jobs.close()).toBeFalse();
+			await installation.use((db) => db.run(sql`DROP TRIGGER refused`));
+			const second = await openInstallation(directory);
+			try {
+				await fileAttemptStore(second, "other-runtime").recover(now);
+			} finally {
+				await second.close();
+			}
+			await makeTracking(read).lookup("kling");
+		}
+		if (retry === "shutdown") {
+			await installation.use((db) => db.run(sql`DROP TRIGGER refused`));
+			expect(await jobs.close()).toBeTrue();
+			// A fresh process cannot repair the row using this process's registry.
+			expect(pendingTaskChecks(installation.id)).toEqual([]);
+			expect((await imageJobStore(installation).get("kling"))?.pause_reason).toBe(
+				"private-task-id",
+			);
+			const restarted = await reopen(read);
+			await restarted.resume();
+			await restarted.lookup("kling");
+		}
+		expect(released).toHaveBeenCalledWith("kling");
+		expect(
+			await installation.use((db) =>
+				db.get(sql`SELECT live FROM draft_member WHERE job_id='kling'`),
+			),
+		).toEqual({ live: 0 });
+		expect(calls).toEqual(["POST"]);
+		expect(await imageJobStore(installation).get("kling")).toMatchObject({
+			state: "unknown",
+			task_id: null,
+			pause_reason: "private-task-id",
+		});
+	},
+);
+
+test("a Kling dispatch interrupted before recording a reply still recovers by business ID", async () => {
+	await insertKling();
+	await imageJobStore(installation).beginDispatch("kling", "toapis", now);
+	const calls: string[] = [];
+	const jobs = await reopen(async (url, request) => {
+		calls.push(`${request.method} ${url}`);
+		return Response.json(klingStatus("tsk_vid_recovered"));
+	});
+	now += 15_000;
+	await jobs.resume();
+	await jobs.lookup("kling");
+	expect(calls).toEqual([`GET https://api.toapis.com/v1/videos/generations/${klingBusiness}`]);
+	expect(await imageJobStore(installation).get("kling")).toMatchObject({
+		state: "running",
+		task_id: "tsk_vid_recovered",
+	});
 });
 
 test("Poyo wallet windows can overlap across key replacements", async () => {

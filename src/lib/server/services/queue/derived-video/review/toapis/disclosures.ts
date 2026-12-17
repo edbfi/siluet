@@ -1,4 +1,5 @@
 import { isHappyHorseGeneration } from "../../../../../../shared/media-catalog/happyhorse";
+import { isKlingNegativePrompt } from "../../../../../../shared/media-catalog/legacy-kling-frames";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { isWan26Generation } from "../../../../../../shared/media-catalog/toapis-wan26";
 import {
@@ -49,6 +50,19 @@ export function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string
 		(!isRecord(input?.metadata) || input.metadata.negative_prompt === undefined)
 	)
 		scalar.push("Negative prompt omitted. ToAPIs does not state a default.");
+	if (isKlingNegativePrompt(row.key)) {
+		const source =
+			row.key.model === "kling-v3-omni"
+				? "Siluet infers from the ToAPIs guide that the negative prompt belongs inside metadata."
+				: row.key.model === "kling-v2-6"
+					? "Siluet follows the ToAPIs field rule and example for nesting the negative prompt in metadata. Some generated examples disagree."
+					: "The ToAPIs guide places the negative prompt inside metadata.";
+		scalar.push(
+			source,
+			"Siluet tested this option offline with kling-v3. Provider acceptance is unverified.",
+			"If the task ID repeats your text, Siluet withholds it. Check submission cannot recover a withheld ID. Check your provider history for charges. Provider links may contain submitted text.",
+		);
+	}
 	if (isWan26Generation(row.key) && row.key.operation === "text-to-video") {
 		if (input)
 			scalar.push(

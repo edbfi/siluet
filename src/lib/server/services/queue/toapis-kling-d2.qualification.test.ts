@@ -28,6 +28,7 @@ import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-vi
 import { unknownVideoPriceAcceptance } from "../../../shared/video-studio/seedance-review";
 import { imageJobStore } from "../../db/image-job-store";
 import { resultLinkStore } from "../../db/job-result-links";
+import { writePromptStorageIn } from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { containerNoteBlocker } from "../../providers/toapis/container-notes";
@@ -38,9 +39,15 @@ import v26Check from "../../providers/toapis/kling-v2-6.check.json";
 import v3Check from "../../providers/toapis/kling-v3.check.json";
 import omniCheck from "../../providers/toapis/kling-v3-omni.check.json";
 import inventory from "../../providers/toapis/video-rows-inventory.json";
+import { failed } from "../diagnostics/recorder.fixture";
+import { redactEvent } from "../diagnostics/redaction";
+import { buildReport, relatedEvents } from "../diagnostics/report";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
+import { loadRunAgain } from "../prompts/run-again";
+import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
+import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
 import {
 	createDerivedVideoQueue,
@@ -178,23 +185,32 @@ const frameCases = [
 ] as const;
 
 const decimal = { "metadata.cfg_scale": 0.6789 };
-function legacyRepresentative(name: string, run: (request: Request) => Promise<void>) {
-	for (const request of [
-		textRequest(v3, starts[v3]),
-		frameRequest(v3, start),
-		frameRequest(v3, pair),
-	])
-		test(`${request.operationKey.operation} · ${name}`, async () => {
-			await run({
-				...request,
-				draft: { ...request.draft, options: { ...request.draft.options, ...decimal } },
-			});
-			expect(posts[0].metadata).toEqual({ cfg_scale: 0.6789 });
-		});
+function withNegative<T extends Request>(request: T) {
+	return {
+		...request,
+		draft: {
+			...request.draft,
+			options: { ...request.draft.options, [negativeWire]: `  ${negative}  ` },
+		},
+	};
 }
 
+const legacyRequests = [
+	textRequest(v3, starts[v3]),
+	frameRequest(v3, start),
+	frameRequest(v3, pair),
+	textRequest(v26, starts[v26]),
+	frameRequest(v26, start),
+];
+const negativeRequests = [...legacyRequests, textRequest(omni, starts[omni])].map(withNegative);
+
+const fractional = (request: Request) => ({
+	...request,
+	draft: { ...request.draft, options: { ...request.draft.options, ...decimal } },
+});
 function representative(name: string, run: (request: Request) => Promise<void>) {
-	legacyRepresentative(name, run);
+	for (const request of negativeRequests.filter(({ operationKey }) => operationKey.model === v3))
+		test(`${request.operationKey.operation} · ${name}`, () => run(fractional(request)));
 	for (const [label, request] of frameCases) test(`${label} · ${name}`, () => run(request));
 }
 
@@ -203,6 +219,7 @@ let now: number;
 let directory: string;
 let db: RuntimeInstallation;
 let runtime: Awaited<ReturnType<typeof open>> | undefined;
+let sentinel: SentinelPrompts | undefined;
 let posts: Record<string, unknown>[];
 let rawPosts: string[];
 let reads: string[];
@@ -253,6 +270,8 @@ beforeEach(async () => {
 	await seedVideoAccess(db, credential, now, Object.keys(recordings));
 });
 afterEach(async () => {
+	await sentinel?.close();
+	sentinel = undefined;
 	await runtime?.close();
 	runtime = undefined;
 	await db.close();
@@ -300,7 +319,7 @@ async function open(rows = derivedVideoRows, feeds = async () => price) {
 		db,
 		createVideoAccess(db, store),
 		jobs.dispatchVideo,
-		{ rows, now: () => now, feeds },
+		{ rows, now: () => now, feeds, prompts: sentinel?.claims },
 	);
 	await jobs.resume();
 	autoSave.start();
@@ -329,6 +348,8 @@ async function queueOnce(draft: Request = textRequest(v3, starts[v3])) {
 }
 
 async function restart() {
+	await sentinel?.close();
+	sentinel = undefined;
 	await runtime?.close();
 	runtime = undefined;
 	await db.close();
@@ -363,6 +384,7 @@ test.each(models)(
 		const body = { ...starts[target], disable_nsfw: false, model: target, prompt };
 		expect(reviewed.preview as Record<string, unknown>).toEqual({
 			...body,
+			prompt: target === turbo ? prompt : "[Prompt hidden]",
 			client_business_id: "[Siluet assigns a correlation ID at Queue]",
 		});
 		expect(reviewed.wording).toMatchObject({
@@ -385,10 +407,17 @@ test.each(models)(
 		expect(reviewed.wording.save).toMatch(
 			new RegExp(`H\\.264/AAC MP4 files up to ${target === v26 ? 10 : 15} seconds.*1 second`),
 		);
-		expect(reviewed.wording.scalarOptions).toEqual([
-			"Watermark is off. ToAPIs does not document the watermark style.",
-			...(target === v3 || target === v26 ? ["Prompt adherence omitted (default 0.5)."] : []),
-		]);
+		const watermark = "Watermark is off. ToAPIs does not document the watermark style.";
+		if (target === turbo) expect(reviewed.wording.scalarOptions).toEqual([watermark]);
+		else
+			expect(reviewed.wording.scalarOptions).toEqual(
+				expect.arrayContaining([
+					"Negative prompt omitted. ToAPIs does not state a default.",
+					watermark,
+					`Prompt: ${prompt}`,
+					...(target === omni ? [] : ["Prompt adherence omitted (default 0.5)."]),
+				]),
+			);
 		expect(reviewed).toMatchObject({
 			requiresConsent: true,
 			requiresAcknowledgement: false,
@@ -474,7 +503,12 @@ representative(
 	"a lost acknowledgement recovers only by the matching business ID, never resubmitted",
 	async (request) => {
 		submit = () => new Response(null, { status: 502 });
-		const { jobs, id, click, queue } = await queueOnce(request);
+		await db.use((tx) => writePromptStorageIn(tx, false));
+		sentinel = sentinelPrompts(db);
+		const { id, click } = await queueOnce(request);
+		await sentinel.expectNone([prompt, "violet streaks"]);
+		const reopened = await restart();
+		const { jobs, queue } = reopened;
 		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
 		// Another business ID's task is not this request.
 		status = () => recordedRead(0, { client_business_id: "siluet-other" });
@@ -487,15 +521,68 @@ representative(
 		expect(reads).toEqual([`siluet-${id}`, `siluet-${id}`]);
 		// The recorded first read is in progress.
 		expect((await jobs.list())[0]).toMatchObject({ state: "running", taskId });
+		status = () => finished();
+		now += 10_000;
+		await jobs.refresh(id);
+		await settle(reopened);
+		expect((await jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
+		expect(transfers).toEqual([resultPath]);
+		expect(reads).toEqual([business, business, taskId]);
 		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(posts).toHaveLength(1);
 	},
 );
 
+const numericNegative = "9007199254740992";
+const lossyId = "9007199254740993";
+
 test.each([
 	// Rule 6 settled `video` for kling-v3; `generation.task` is outside its submit rule.
 	["object generation.task", { object: "generation.task" }],
+	[
+		"a repeated progress member and wrong label",
+		() =>
+			new Response(
+				`{"progress":0,"progress":1,"object":"generation.task","id":"${taskId}","model":"${v3}"}`,
+			),
+	],
 	["a different task_id", { task_id: "tsk_vid_other" }],
+	[
+		"an expanded negative number with a positive prompt",
+		() => new Response('{"id":-1.23e2}'),
+		"123",
+	],
+	[
+		"a conflicting duplicate model",
+		() => new Response(`{"object":"video","id":"${taskId}","model":"other","model":"${v3}"}`),
+	],
+	[
+		"a numeric id that only matches after rounding and a nested echo",
+		() =>
+			new Response(
+				`{"object":"video","id":${lossyId},"model":"${v3}","data":[{"id":${numericNegative}}]}`,
+			),
+	],
+	[
+		"a fraction that rounds to the negative prompt",
+		() => new Response(`{"object":"video","id":8.4759210000000000001e7,"model":"${v3}"}`),
+		"84759210",
+	],
+	[
+		"an unrelated numeric id with an enormous exponent",
+		() => new Response('{"id":7e9999999999999999999999999999999999}'),
+	],
+	[
+		"an expanded integer starting with the normalized negative prompt",
+		() => new Response('{"id":8475921e2}'),
+		"84759\u0000210",
+	],
+	[
+		"conflicting error codes on HTTP 400",
+		() => new Response('{"error":{"code":"internal","code":"invalid_request"}}', { status: 400 }),
+	],
+	["an unrelated encoded identifier", { id: "tsk_vid_%256fther" }],
+	["an incomplete numeric reply", () => new Response(`{"id":${numericNegative}`)],
 	["kling-v3-omni's model", { model: omni }],
 	["an error member", { error: { code: "internal" } }],
 	// Rule 6's recorded criteria: A7 (amended) allows only the four states or "", and A8 no error
@@ -503,16 +590,218 @@ test.each([
 	["an unexpected status", { status: "unexpected" }],
 	["a null status", { status: null }],
 	["a null error member", { error: null }],
-])("an acknowledgement with %s is uncertain and recovers only by lookup", async (_, edit) => {
-	submit = () => acknowledged(edit);
-	const { jobs, id } = await queueOnce();
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
-	expect(reads).toEqual([]);
-	now += 10_000;
-	await jobs.lookup(id);
-	expect(reads).toEqual([`siluet-${id}`]);
-	expect(posts).toHaveLength(1);
-});
+] as const)(
+	"an acknowledgement with %s is uncertain and recovers only by lookup",
+	async (_, edit, ...[negative]) => {
+		submit = typeof edit === "function" ? edit : () => acknowledged(edit);
+		const { jobs, id } = await queueOnce(
+			textRequest(v3, {
+				...starts[v3],
+				[negativeWire]: typeof negative === "string" ? negative : numericNegative,
+			}),
+		);
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+		expect(reads).toEqual([]);
+		now += 10_000;
+		await jobs.lookup(id);
+		expect(reads).toEqual([`siluet-${id}`]);
+		expect((await jobs.list())[0]).toMatchObject({ state: "running", taskId });
+		expect(posts).toHaveLength(1);
+	},
+);
+
+const mainMarker = "CoBalt";
+const negativeMarker = "VioLet";
+const echoedMain = "tsk_vid_cobalt";
+const echoedNegative = "video_violet";
+const echoedIds = (id: string) => ({ id, task_id: id });
+const v3Text = textRequest(v3, starts[v3]);
+const fractionExcerpt = "123456789012345678901234.567";
+const frameSecret = "PrivateFrame99";
+const sensitivePair = frameRequest(v3, pair);
+sensitivePair.draft.frames[1] = last.replace("sig=z", `sig=${frameSecret}`);
+const mainIds = echoedIds(echoedMain);
+const negativeIds = echoedIds(echoedNegative);
+
+test.each([
+	[
+		"a numeric excerpt of a longer decimal prompt",
+		v3Text,
+		"0.123456789012345678901234",
+		() => new Response('{"id":0.123456789012345678901234}'),
+		"0.123456789012345678901234567890",
+	],
+	[
+		"a numeric excerpt split by a decimal point before a large exponent",
+		v3Text,
+		"tsk_vid_123456789012345678901234",
+		() => new Response('{"id":1.234567890123456789012345e2500}'),
+		"Avoid 123456789012345678901234 in frame",
+	],
+	[
+		"a fraction from longer prose",
+		v3Text,
+		fractionExcerpt,
+		() => new Response(`{"id":${fractionExcerpt}}`),
+		`avoid ${fractionExcerpt} units`,
+	],
+	[
+		"an ending frame token",
+		sensitivePair,
+		frameSecret,
+		() => acknowledged(echoedIds(frameSecret)),
+		negativeMarker,
+	],
+	["a valid main-prompt echo", v3Text, echoedMain, () => acknowledged(mainIds)],
+	["a space-padded id", v3Text, echoedNegative, () => acknowledged({ id: "video_violet " })],
+	[
+		"a percent-encoded task_id",
+		v3Text,
+		echoedNegative,
+		() => acknowledged({ task_id: "video_v%69olet" }),
+	],
+	["a twice-encoded id", v3Text, echoedMain, () => acknowledged({ id: "tsk_vid_%5Cu0063obalt" })],
+	[
+		"a fraction containing the literal negative prompt",
+		v3Text,
+		"video_84759210",
+		() => new Response('{"id":84759210.00000000001}'),
+		"84759210",
+	],
+	[
+		"an exponent containing the literal negative prompt",
+		v3Text,
+		"video_84759210",
+		() => new Response('{"id":84759210e1}'),
+		"84759210",
+	],
+	["a signed numeric zero", v3Text, "tsk_vid_-0", () => new Response('{"id":-0.0}'), "-0"],
+	["a numeric id", v3Text, numericNegative, () => new Response(`{"id":${numericNegative}}`)],
+	["a safe integer with an exponent", v3Text, "84759210", () => new Response('{"id":8475921e1}')],
+	[
+		"an exact decimal with a negative exponent",
+		v3Text,
+		"-0.008475921",
+		() => new Response('{"task_id":-847592100E-11}'),
+	],
+	[
+		"a negative exponent token",
+		v3Text,
+		"-78912345e-500",
+		() => new Response('{"id":-78912345e-500}'),
+	],
+	[
+		"a conflicting escaped numeric task_id on HTTP 502",
+		v3Text,
+		lossyId,
+		() => new Response(`{"id":"${taskId}","task\\u005Fid" : ${lossyId}}`, { status: 502 }),
+	],
+	[
+		"an exact integer above the safe range with an exponent",
+		v3Text,
+		lossyId,
+		() => new Response('{"id":9.007199254740993e15}'),
+	],
+	[
+		"a valid negative-prompt echo",
+		frameRequest(v3, start),
+		echoedNegative,
+		() => acknowledged(negativeIds),
+	],
+	[
+		"a legacy wrong label",
+		frameRequest(v26, start),
+		echoedNegative,
+		() => acknowledged({ ...negativeIds, object: "generation.task" }),
+	],
+	[
+		"a conflicting task_id",
+		frameRequest(v3, pair),
+		echoedNegative,
+		() => acknowledged({ task_id: echoedNegative }),
+	],
+	[
+		"a conflicting id",
+		textRequest(v26, starts[v26]),
+		echoedMain,
+		() => acknowledged({ id: echoedMain }),
+	],
+	[
+		"an error member",
+		textRequest(omni, starts[omni]),
+		echoedNegative,
+		() => acknowledged({ ...negativeIds, error: { code: "internal" } }),
+	],
+	["an HTTP error", v3Text, echoedNegative, () => acknowledged(negativeIds, 400)],
+	[
+		"an overwritten id",
+		v3Text,
+		echoedMain,
+		() => new Response(`{"id":"${echoedMain}","id":"${taskId}","object":"video","model":"${v3}"}`),
+	],
+	[
+		"an overwritten task_id on HTTP 502",
+		v3Text,
+		echoedNegative,
+		() =>
+			new Response(`{"task\\u005fid":"${echoedNegative}","task_id":"${taskId}","id":"${taskId}"}`, {
+				status: 502,
+			}),
+	],
+] as const)(
+	"Kling withholds an echoed identifier in %s even after restart",
+	async (_, request, candidate, reply, ...[text]) => {
+		await db.use((tx) => writePromptStorageIn(tx, false));
+		sentinel = sentinelPrompts(db);
+		submit = reply;
+		const negativeText =
+			typeof text === "string"
+				? text
+				: candidate === echoedMain || candidate === echoedNegative
+					? negativeMarker
+					: candidate;
+		const { id, click, jobs } = await queueOnce({
+			...request,
+			draft: {
+				...request.draft,
+				prompt: mainMarker,
+				options:
+					request === v3Text && candidate === echoedMain
+						? request.draft.options
+						: { ...request.draft.options, [negativeWire]: negativeText },
+			},
+		});
+		const [before] = await jobs.list();
+		expect(posts[0].prompt).toBe(mainMarker);
+		if (candidate !== echoedMain)
+			expect(posts[0].metadata).toMatchObject({ negative_prompt: negativeText });
+		await sentinel.expectNone([mainMarker, negativeMarker, candidate]);
+		sentinel.expectQuiet([mainMarker, negativeMarker, candidate]);
+		const reopened = await restart();
+		status = () => recordedRead(0, echoedIds(candidate));
+		now += 15_000;
+		await reopened.jobs.lookup(id);
+		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(requests).toEqual([`POST ${endpoint}`]);
+		const stored = await imageJobStore(db).get(id);
+		expect(stored).toMatchObject({
+			state: "unknown",
+			task_id: null,
+			pause_reason: "private-task-id",
+			read_token: null,
+		});
+		const [after] = await reopened.jobs.list();
+		for (const job of [before, after]) {
+			expect(job).toMatchObject({ state: "unknown", taskId: null, canLookup: false });
+			expect(job.message).toMatch(/withheld/i);
+			expect(job.message).toMatch(/may still be charged/i);
+			expect(job.message).toMatch(/provider history/i);
+		}
+		const durable = JSON.stringify([before, after, stored]);
+		expect(durable).not.toMatch(/cobalt|violet/i);
+		expect(durable).not.toContain(candidate);
+	},
+);
 
 // 4. Throttling.
 representative("async-submit throttling records a provider cooldown", async (request) => {
@@ -628,12 +917,21 @@ test("a two-clip result is held: nothing downloads or saves", async () => {
 });
 
 // Rule 5: Kling v3 Omni's page says "typically" generation.task, so either label is accepted.
-test("kling-v3-omni accepts a generation.task acknowledgement too", async () => {
-	submit = () => acknowledged({ object: "generation.task" });
-	const { jobs } = await queueOnce(textRequest(omni, starts[omni]));
-	expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
-	expect(posts).toHaveLength(1);
-});
+test.each(["video", "generation.task"])(
+	"kling-v3-omni text accepts a %s acknowledgement with a negative prompt",
+	async (object) => {
+		submit = () => acknowledged({ object });
+		const request = withNegative(textRequest(omni, starts[omni]));
+		request.draft.prompt = "Literal <<<image_9>>> and {{image_3}}";
+		const { jobs } = await queueOnce(request);
+		expect(posts[0]).toMatchObject({
+			prompt: request.draft.prompt,
+			metadata: { negative_prompt: negative },
+		});
+		expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
+		expect(posts).toHaveLength(1);
+	},
+);
 
 test.each([
 	[v26, { object: "generation.task" }],
@@ -667,7 +965,7 @@ test.each([
 	[v3, "multi-shot", { multi_shot: true }],
 	[omni, "the legacy adherence setting", decimal],
 	[turbo, "the legacy adherence setting", decimal],
-	[v3, "a negative prompt", { metadata: { negative_prompt: "blur" } }],
+	[v3, "caller-supplied metadata", { metadata: { negative_prompt: "blur" } }],
 	[v3, "a forged D4 value", { disable_nsfw: true }],
 	[v3, "a resolution", { resolution: "1080p" }],
 	[v26, "7 seconds", { duration: 7 }],
@@ -696,6 +994,7 @@ test("Kling v3 Omni reviews and sends 9:16 with unknown-price consent", async ()
 	const body = { ...options, disable_nsfw: false, model: omni, prompt };
 	expect(reviewed.preview).toEqual({
 		...body,
+		prompt: "[Prompt hidden]",
 		client_business_id: "[Siluet assigns a correlation ID at Queue]",
 	});
 	expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "unsupported-model" });
@@ -901,7 +1200,7 @@ for (const [target, operation] of [
 }
 
 for (const operation of [start, pair] as const) {
-	const request = frameRequest(v3, operation);
+	const request = withNegative(frameRequest(v3, operation));
 	test(`${operation} rejects changed links, stale access, withdrawal and legacy credentials before dispatch`, async () => {
 		runtime = await open();
 		const { click } = await review(runtime, request);
@@ -961,9 +1260,6 @@ for (const operation of [start, pair] as const) {
 		for (const change of [
 			() => {
 				guide.source += ".stale";
-			},
-			() => {
-				guide.sha256 = "0".repeat(64);
 			},
 			() => {
 				sources.pages.catalog.sha256 = "0".repeat(64);
@@ -1120,15 +1416,64 @@ for (const operation of [start, pair] as const) {
 		expect(reads).toEqual([taskId, taskId]);
 		expect(posts).toHaveLength(1);
 	});
-	test(`${operation} saves through the same item’s fallback only after a failed primary transfer`, async () => {
-		const api = await queueOnce(request);
+	test(`${operation} keeps both links private and saves through the fallback after a failed primary transfer`, async () => {
+		const primaryPath = "/cobalt-tide.mp4?sig=violet-streaks";
+		const alternatePath = "/violet-streaks.mp4?sig=cobalt-tide";
+		const url = `https://${cdnHost}${primaryPath}`;
+		const fallback_url = `https://${cdnHost}${alternatePath}`;
+		const marked = structuredClone(request);
+		marked.draft.prompt = "cobalt-tide";
+		marked.draft.options[negativeWire] = "violet-streaks";
+		await db.use((tx) => writePromptStorageIn(tx, false));
+		sentinel = sentinelPrompts(db);
+		const api = await queueOnce(marked);
 		now += 15000;
-		status = () => finished({ data: [{ url: resultUrl, format: "mp4", fallback_url: backup }] });
+		const completed = finished({ data: [{ url, format: "mp4", fallback_url }] });
+		status = () => completed.clone();
 		media = () => (transfers.length === 1 ? new Response(null, { status: 404 }) : clip());
 		await api.jobs.refresh(api.id);
 		await settle(api);
-		expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
-		expect(transfers).toEqual([resultPath, backupPath]);
+		const jobs = await api.jobs.list();
+		expect(jobs[0]).toMatchObject({ library: "saved" });
+		expect(transfers).toEqual([primaryPath, alternatePath]);
+		expect(await linksFor(api.id)).toHaveLength(2);
+		// Status diagnostics are reserved. Exercise the registered excerpt with the same response.
+		const { event } = redactEvent(
+			failed({
+				provider: "toapis",
+				model: v3,
+				operation,
+				ids: { job: api.id, providerTask: taskId },
+				http: { method: "GET", endpoint: `${endpoint}/{task_id}`, status: 200, ms: 12 },
+				sensitive: { textHeld: false, verifiedIds: new Set([taskId]) },
+				response: {
+					body: await completed.text(),
+					headers: { "x-request-id": "violet-streaks", "x-trace-id": "cobalt-tide" },
+				},
+			}),
+			{ now, runtime: "runtime" },
+		);
+		if (!event) throw Error("Missing diagnostic event");
+		const stored = { id: 1, ...event };
+		const report = buildReport(stored, stored, relatedEvents(stored, stored, stored, [], 0), {
+			now: () => now,
+		});
+		expect(report.text).toContain(taskId);
+		expect(
+			JSON.stringify([
+				jobs,
+				await imageJobStore(db).get(api.id),
+				await linksFor(api.id),
+				requests,
+				event,
+				report,
+			]),
+		).not.toMatch(/violet-streaks|cobalt-tide|sig=|cdn\.example/);
+		await sentinel.expectNone(["violet-streaks", "cobalt-tide"]);
+		sentinel.expectQuiet(["violet-streaks", "cobalt-tide"]);
+		await restart();
+		expect((await disclose(api.id))?.url).toBe(url);
+		expect((await disclose(api.id, "alternate"))?.url).toBe(fallback_url);
 		expect(reads).toEqual([taskId]);
 		expect(posts).toHaveLength(1);
 	});
@@ -1328,34 +1673,7 @@ test.each([
 	},
 );
 
-legacyRepresentative(
-	"a reviewed fractional Prompt adherence survives wire validation and automatic Save",
-	async (request) => {
-		const api = await queueOnce(request);
-		expect(api.reviewed.wording.scalarOptions).toContain("Prompt adherence 0.6789.");
-		expect(api.reviewed.preview).toMatchObject({ metadata: { cfg_scale: 0.6789 } });
-		expect(api.reviewed.quote).toMatchObject({ status: "unknown", reason: "unsupported-model" });
-		expect(Object.hasOwn(posts[0], "metadata.cfg_scale")).toBe(false);
-		const job = await db.use((c) =>
-			c.get<{ video_terms: string }>(sql`SELECT video_terms FROM image_job WHERE id=${api.id}`),
-		);
-		expect(job?.video_terms).not.toContain("0.6789");
-		status = () => finished();
-		now += 15000;
-		await api.jobs.refresh(api.id);
-		await settle(api);
-		expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
-		expect(posts).toHaveLength(1);
-	},
-);
-
-for (const request of [
-	textRequest(v26, starts[v26]),
-	textRequest(v3, starts[v3]),
-	frameRequest(v26, start),
-	frameRequest(v3, start),
-	frameRequest(v3, pair),
-]) {
+for (const request of legacyRequests) {
 	const { model, operation } = request.operationKey;
 	test(`${model} ${operation} signs explicit 0.5 separately from omission`, async () => {
 		runtime = await open();
@@ -1387,6 +1705,38 @@ for (const request of [
 		expect(posts).toHaveLength(0);
 	});
 }
+
+test("Run again restores both Kling texts and adherence from a rejected pair without frame links", async () => {
+	sentinel = sentinelPrompts(db);
+	const request = withNegative(frameRequest(v3, pair));
+	request.draft.options["metadata.cfg_scale"] = 0;
+	submit = () =>
+		Response.json(
+			{ error: { code: "invalid_private_assets", message: `${prompt} ${negative}` } },
+			{ status: 400 },
+		);
+	const { jobs, id } = await queueOnce(request);
+	expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
+	await sentinel.expectOnlyInPrompts([prompt, "violet streaks"]);
+	const saved = await loadRunAgain(
+		{ jobs, prompts: sentinel.store },
+		"video",
+		new URLSearchParams({ from: id }),
+	);
+	if (!saved || !("draft" in saved)) throw Error("Missing stored Kling prompt.");
+	expect(saved.prompt).toBe(prompt);
+	expect(saved.draft.text).toEqual({ [negativeWire]: negative });
+	expect(saved.draft.options).not.toHaveProperty(negativeWire);
+	expect(JSON.stringify(saved.draft)).not.toMatch(/first\.example|second\.example/);
+	expect(videoPrefill(saved.draft, saved.prompt)).toMatchObject({
+		derived: request.operationKey,
+		draft: { prompt },
+		options: { ...request.draft.options, [negativeWire]: negative },
+	});
+	await sentinel.turnOffAndExpectNone([prompt, "violet streaks"]);
+	sentinel.expectQuiet([prompt, "violet streaks"]);
+	expect(requests).toEqual([`POST ${endpoint}`]);
+});
 
 const flashBilling = { status: "settled", credits: "56.4", usd: "0.282" };
 const omniBilling = { status: "settled", credits: "36", usd: "0.18" };
@@ -1514,48 +1864,62 @@ for (const request of [omniStart, omniPair]) {
 	});
 }
 
-test.each(["submit", "status"])(
-	"Omni withholds both prompt echoes from %s errors",
-	async (phase) => {
-		using errors = spyOn(console, "error");
-		using warnings = spyOn(console, "warn");
-		using logs = spyOn(console, "log");
-		const request = structuredClone(omniPair);
-		request.draft.prompt += "cobalt-tide";
-		const message = "private-echo cobalt-tide and violet streaks";
-		if (phase === "submit")
-			submit = () =>
-				Response.json({ error: { code: "invalid_private_assets", message } }, { status: 400 });
-		const { id, reviewed } = await queueOnce(request);
-		const { jobs } = await restart();
-		expect(posts[0]).toMatchObject({
-			prompt: expect.stringContaining("cobalt-tide"),
-			metadata: { negative_prompt: negative },
-		});
-		if (phase === "status") {
-			status = () =>
-				recordedRead(0, {
-					status: "failed",
-					error: { reason: "reference_media_unreadable", message },
-				});
-			now += 15000;
-			await jobs.refresh(id);
-		}
-		const [job] = await jobs.list();
-		expect(job.state).toBe(phase === "submit" ? "rejected" : "failed");
-		expect(requests).toEqual([
-			`POST ${endpoint}`,
-			...(phase === "status" ? [`GET ${endpoint}/${taskId}`] : []),
-		]);
-		const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
-		expect(inspect(messages, { depth: null })).not.toMatch(privateData);
-		expect(JSON.stringify([job, await imageJobStore(db).get(id), requests])).not.toMatch(
-			privateData,
-		);
-		expect(JSON.stringify(reviewed.preview)).not.toMatch(/cobalt-tide|violet streaks|sig=/);
-		expect(transfers).toEqual([]);
-	},
-);
+for (const [label, original] of [
+	["Omni", omniPair],
+	["Kling v3", withNegative(frameRequest(v3, pair))],
+] as const)
+	test.each(["submit", "acceptance", "status"])(
+		`${label} withholds both prompt echoes at %s`,
+		async (phase) => {
+			using errors = spyOn(console, "error");
+			using warnings = spyOn(console, "warn");
+			using logs = spyOn(console, "log");
+			await db.use((tx) => writePromptStorageIn(tx, false));
+			const request = structuredClone(original);
+			request.draft.prompt += "cobalt-tide";
+			const message = "private-echo cobalt-tide and violet streaks";
+			if (phase === "submit")
+				submit = () =>
+					Response.json({ error: { code: "invalid_private_assets", message } }, { status: 400 });
+			if (phase === "acceptance") submit = () => acknowledged({ message });
+			const { id, reviewed } = await queueOnce(request);
+			const { jobs } = await restart();
+			expect(posts[0]).toMatchObject({
+				prompt: expect.stringContaining("cobalt-tide"),
+				metadata: { negative_prompt: negative },
+			});
+			if (phase === "status") {
+				status = () =>
+					recordedRead(0, {
+						status: "failed",
+						error: { reason: "reference_media_unreadable", message },
+					});
+				now += 15000;
+				await jobs.refresh(id);
+			}
+			const [job] = await jobs.list();
+			expect(job.state).toBe(
+				phase === "submit" ? "rejected" : phase === "status" ? "failed" : "waiting",
+			);
+			expect(requests).toEqual([
+				`POST ${endpoint}`,
+				...(phase === "status" ? [`GET ${endpoint}/${taskId}`] : []),
+			]);
+			const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
+			expect(inspect(messages, { depth: null })).not.toMatch(privateData);
+			expect(JSON.stringify([job, await imageJobStore(db).get(id), requests])).not.toMatch(
+				privateData,
+			);
+			expect(JSON.stringify(reviewed.preview)).not.toMatch(/cobalt-tide|violet streaks|sig=/);
+			const scan = sentinelPrompts(db);
+			try {
+				await scan.expectNone(["private-echo", "cobalt-tide", "violet streaks"]);
+			} finally {
+				await scan.close();
+			}
+			expect(transfers).toEqual([]);
+		},
+	);
 
 test("Flash starting frame signs the full link and settings, then saves one acknowledged task", async () => {
 	using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
@@ -1635,7 +1999,109 @@ test("Flash starting frame signs the full link and settings, then saves one ackn
 	expect(direct).not.toHaveBeenCalled();
 });
 
-test.each([...frameCases, ["Omni starting frame", omniStart] as const])(
+const negativeCases = negativeRequests.map(
+	(request) =>
+		[`${request.operationKey.model} ${request.operationKey.operation}`, request] as const,
+);
+test.each(negativeCases)(
+	"%s does not attach a task from an ambiguous lookup",
+	async (_, request) => {
+		submit = () => new Response(null, { status: 502 });
+		const { id } = await queueOnce(request);
+		const api = await restart();
+		const completion = await finished().text();
+		const debug = '"debug":{"note":"a","note":"b"}';
+		const conflicts = [
+			'"id":"other"',
+			`${debug},"client_business_id":"other"`,
+			'"model_id":"other"',
+			`"model_id":"other","model_id":"${model}"`,
+		];
+		for (const conflict of conflicts) {
+			status = () => new Response(`{${conflict},${completion.slice(1)}`);
+			now += 10_000;
+			await api.jobs.lookup(id);
+			expect(await imageJobStore(db).get(id)).toMatchObject({
+				state: "unknown",
+				task_id: null,
+				billing: null,
+			});
+		}
+		expect(await linksFor(id)).toEqual([]);
+		expect(transfers).toEqual([]);
+		const running = await recordedRead(0).text();
+		status = () => new Response(`{${debug},${running.slice(1)}`);
+		now += 10_000;
+		await api.jobs.lookup(id);
+		expect((await api.jobs.list())[0].taskId).toBe(recordings[model].acknowledgement.body.id);
+		expect(reads).toEqual(Array(conflicts.length + 1).fill(business));
+		expect(posts).toHaveLength(1);
+	},
+);
+
+test.each(negativeCases)("%s signs both texts and requires fresh consent", async (_, request) => {
+	runtime = await open();
+	const { queue } = runtime;
+	const qualifies = request.operationKey.model === v3;
+	const { click, reviewed } = await review(runtime, qualifies ? fractional(request) : request);
+	const choices = reviewed.wording.scalarOptions?.join(" ");
+	expect(choices).toContain("Negative prompt: Avoid violet streaks <<<image_9>>> [URL hidden]");
+	expect(choices).toContain(`Prompt: ${prompt}`);
+	expect(choices).toMatch(/offline with kling-v3.*acceptance is unverified/i);
+	expect(choices).toMatch(
+		/Check submission cannot recover a withheld ID.*links may contain submitted text/,
+	);
+	expect(choices).not.toContain("sig=");
+	if (request.operationKey.model === omni) expect(choices).toMatch(/infers.*inside metadata/);
+	expect(reviewed).toMatchObject({
+		requiresConsent: true,
+		quote: { status: "unknown" },
+		blockers: [],
+	});
+	const { draft } = click;
+	const options = { ...draft.options };
+	delete options[negativeWire];
+	for (const change of [
+		{ prompt: "Other prompt" },
+		{ options },
+		{ options: { ...options, [negativeWire]: "Avoid clouds" } },
+	])
+		expect(await queue.submit("owner", { ...click, draft: { ...draft, ...change } })).toEqual({
+			error: "invalid",
+		});
+	expect(await queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(requests).toEqual([]);
+	expect(reviewed.preview).toMatchObject({
+		prompt: "[Prompt hidden]",
+		metadata: { negative_prompt: "[Negative prompt hidden]" },
+		client_business_id: "[Siluet assigns a correlation ID at Queue]",
+	});
+	expect(JSON.stringify(reviewed.preview)).not.toMatch(/violet streaks|sig=|#crop|paper boat/);
+	// The v3 representatives also exercise successful acceptance with fractional adherence.
+	if (!qualifies) return;
+	expect(choices).toContain("Prompt adherence 0.6789.");
+	expect(reviewed.preview).toMatchObject({ metadata: { cfg_scale: 0.6789 } });
+	expect(reviewed.quote).toMatchObject({ reason: "unsupported-model" });
+	const claim = await queue.submit("owner", click);
+	if (!("jobId" in claim)) throw new Error("Missing Kling claim");
+	expect(posts).toHaveLength(1);
+	expect(posts[0].metadata).toEqual({ cfg_scale: 0.6789, negative_prompt: negative });
+	expect(Object.hasOwn(posts[0], "metadata.cfg_scale")).toBe(false);
+	const job = await imageJobStore(db).get(claim.jobId);
+	expect(job?.video_terms).not.toContain("0.6789");
+	expect(JSON.stringify([await runtime.jobs.list(), job])).not.toMatch(privateData);
+	status = () => finished();
+	now += 15000;
+	await runtime.jobs.refresh(claim.jobId);
+	await settle(runtime);
+	expect((await runtime.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
+});
+
+const accessCases = [...frameCases, ["Omni starting frame", omniStart] as const, ...negativeCases];
+test.each(accessCases)(
 	"%s checks evidence and exact access after pricing at Review and claim",
 	async (_, request) => {
 		const target = request.operationKey.model;

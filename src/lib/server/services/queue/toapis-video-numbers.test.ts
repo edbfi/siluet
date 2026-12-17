@@ -299,7 +299,7 @@ for (const [model, operation] of keys) {
 			{ cfg_scale: 0.5 },
 			{ "metadata.task": "extend" },
 			{ "metadata.camera_control": 1 },
-			{ "metadata.negative_prompt": "x" },
+			...(gemini ? [{ "metadata.negative_prompt": "x" }] : []),
 			{ [gemini ? cfg : temperature]: 0 },
 		];
 		for (const wire of wires)

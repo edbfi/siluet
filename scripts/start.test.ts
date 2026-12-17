@@ -78,8 +78,15 @@ test("a foreign launcher refuses before selecting a port", async () => {
 	}
 });
 
-const terminalSignals = ["SIGINT", "SIGHUP", "SIGKILL", "second interrupt"] as const;
-test.each(terminalSignals)("the launcher delivers %s to a draining server", async (scenario) => {
+const terminalSignals = [
+	"SIGINT",
+	"SIGHUP",
+	"SIGKILL",
+	"launcher loss during request drain",
+	"second interrupt",
+	"interrupt during storage close",
+] as const;
+test.each(terminalSignals)("server shutdown on %s", async (scenario) => {
 	const root = await mkdtemp(join(tmpdir(), "siluet-interrupt-"));
 	try {
 		await mkdir(join(root, "scripts"));
@@ -89,12 +96,20 @@ test.each(terminalSignals)("the launcher delivers %s to a draining server", asyn
 		await writeFile(
 			join(root, "build/index.js"),
 			`
+			const closing = ${scenario === "interrupt during storage close"};
+			if (closing) process.emit("siluet:ready", () => {}, async () => {
+				console.log("draining");
+				await Bun.sleep(2000);
+			});
 			let draining = false;
 			function shutdown() {
 				if (draining) process.exit(1);
 				draining = true;
-                console.log("draining");
-				setTimeout(async () => { await Bun.write("drained","yes"); process.exit(0); },200);
+				if (closing) return process.emit("sveltekit:shutdown");
+				console.log("draining");
+				const finish = async () => { await Bun.write("drained","yes"); process.exit(0); };
+				if (${scenario === "launcher loss during request drain"}) process.once("disconnect", finish);
+				else setTimeout(finish,200);
 			}
 			process.on("SIGINT",shutdown);
 			process.on("SIGTERM",shutdown);
@@ -110,7 +125,11 @@ test.each(terminalSignals)("the launcher delivers %s to a draining server", asyn
 		const reader = child.stdout.getReader();
 		const { value } = await reader.read();
 		expect(new TextDecoder().decode(value).trim()).toBe("ready");
-		if (scenario === "SIGKILL") {
+		if (scenario === "SIGKILL" || scenario === "launcher loss during request drain") {
+			if (scenario !== "SIGKILL") {
+				process.kill(-child.pid, "SIGINT");
+				expect(new TextDecoder().decode((await reader.read()).value).trim()).toBe("draining");
+			}
 			const watcher = watch(root);
 			try {
 				const finished = once(watcher, "change", { signal: AbortSignal.timeout(2500) });
@@ -122,12 +141,13 @@ test.each(terminalSignals)("the launcher delivers %s to a draining server", asyn
 			}
 			return;
 		}
-		process.kill(-child.pid, scenario === "second interrupt" ? "SIGINT" : scenario);
+		const force = scenario === "second interrupt" || scenario === "interrupt during storage close";
+		process.kill(-child.pid, force ? "SIGINT" : scenario);
 		const drained = new TextDecoder().decode((await reader.read()).value).trim();
 		expect(drained).toBe("draining");
-		if (scenario === "second interrupt") process.kill(-child.pid, "SIGINT");
+		if (force) process.kill(-child.pid, "SIGINT");
 		const code = await child.exited;
-		expect(code).toBe(scenario === "second interrupt" ? 1 : 0);
+		expect(code).toBe(force ? 1 : 0);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

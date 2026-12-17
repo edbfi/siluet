@@ -217,7 +217,9 @@ function fieldOffer(field: QueueField): Offered {
 		case "enum":
 			return { values: field.values ?? [], ...((field.custom || field.ratio) && { custom: true }) };
 		case "free-text":
-			return field.maxLength === undefined
+			// A byte cap can exclude four-byte characters even when the code point limit fits.
+			return field.maxLength === undefined ||
+				(field.maxBytes !== undefined && field.maxBytes < 4 * field.maxLength)
 				? { maxBytes: field.maxBytes ?? 0 }
 				: { maxCodePoints: field.maxLength };
 		case "boolean":

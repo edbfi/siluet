@@ -23,7 +23,7 @@ import {
 } from "../media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
-import { isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
+import { isKlingNegativePrompt, isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
 import { isPoyoHappyWan } from "../media-catalog/poyo-happywan";
@@ -564,20 +564,35 @@ export function estimateDerivedPrice(
 						field.kind === "enum" &&
 						field.values?.some((value) => value === extra.prompt_expansion_mode),
 				);
-			const adherence =
-				isLegacyKlingFrame(row.key) &&
-				(model === "kling-v3" || model === "kling-v2-6") &&
-				row.fields.some(
-					(field) => field.wire === "metadata.cfg_scale" && field.kind === "number",
-				) &&
+			const klingSettings =
+				isKlingNegativePrompt(row.key) &&
 				isPricingRecord(metadata) &&
-				Object.keys(metadata).length === 1 &&
-				typeof metadata.cfg_scale === "number" &&
-				metadata.cfg_scale >= 0 &&
-				metadata.cfg_scale <= 1;
+				Object.keys(metadata).length > 0 &&
+				Object.entries(metadata).every(([name, value]) => {
+					if (name === "cfg_scale")
+						return (
+							row.fields.some(
+								(field) => field.wire === "metadata.cfg_scale" && field.kind === "number",
+							) &&
+							typeof value === "number" &&
+							value >= 0 &&
+							value <= 1
+						);
+					return (
+						name === "negative_prompt" &&
+						typeof value === "string" &&
+						!!value &&
+						value === value.trim() &&
+						value.isWellFormed() &&
+						[...value].length <= 2500 &&
+						row.fields.some(
+							(field) => field.wire === "metadata.negative_prompt" && field.kind === "free-text",
+						)
+					);
+				});
 			if (
 				Object.keys(options).some((wire) => {
-					if (wire === "metadata") return !adherence && !expansion;
+					if (wire === "metadata") return !klingSettings && !expansion;
 					return (
 						wire !== "disable_nsfw" &&
 						!(model === "kling-v2-6" && wire === "audio" && options.audio === false) &&

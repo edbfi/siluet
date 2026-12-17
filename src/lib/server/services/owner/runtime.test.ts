@@ -16,6 +16,8 @@ import * as runtimeInstallation from "../../db/runtime-installation";
 import { UnsupportedPlatformError } from "../../platform";
 import { readLog } from "../diagnostics/log";
 import { consoleLines } from "../diagnostics/recorder";
+import { pendingTaskChecks, protectSubmission } from "../jobs/live-submissions";
+import * as expiry from "../jobs/result-expiry";
 import * as tracking from "../jobs/tracking";
 import * as promptClaims from "../prompts/claims";
 import * as promptStores from "../prompts/store";
@@ -354,6 +356,69 @@ test("overlapping dev reloads close and open the runtime one at a time", async (
 		expect(await third.hasOwner()).toBe(false);
 	} finally {
 		await third.close();
+	}
+});
+
+test("shutdown persists a pending task hold even if result link cleanup fails", async () => {
+	process.env.SILUET_SERVER_PORT = "5999";
+	process.env.SILUET_SERVER_ORIGIN = "http://127.0.0.1:5999";
+	const lifecycle: EventEmitter = process;
+	lifecycle.once("siluet:ready", () => {});
+	const create = expiry.createResultExpiry;
+	spyOn(expiry, "createResultExpiry").mockImplementationOnce((installation, ...args) => {
+		const service = create(installation, ...args);
+		return {
+			...service,
+			async close() {
+				await service.close();
+				throw new Error("result link cleanup failed");
+			},
+		};
+	});
+	const runtime = await initializeOwner(false);
+	const second = await openInstallation(directory);
+	try {
+		await second.use(async (db) => {
+			await db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,dispatch_started_at)
+				VALUES ('kling','binding','toapis',1,'{}','submitting','kling-v3',1,1)`);
+			await db.run(sql`CREATE TRIGGER refused BEFORE UPDATE OF pause_reason ON image_job
+				WHEN NEW.pause_reason='private-task-id' BEGIN SELECT RAISE(FAIL,'refused'); END`);
+		});
+		using check = protectSubmission(second.id, "kling");
+		check.withhold();
+		const connected = Object.getOwnPropertyDescriptor(process, "connected");
+		if (!connected) throw Error("No IPC status");
+		const warned = Promise.withResolvers<void>();
+		const warning = spyOn(console, "error").mockImplementation(() => warned.resolve());
+		Object.defineProperty(process, "connected", { value: true, configurable: true });
+		try {
+			const closing = runtime.close();
+			await Promise.race([warned.promise, closing]);
+			expect(warning).toHaveBeenCalledTimes(1);
+			await second.use((db) => db.run(sql`DROP TRIGGER refused`));
+			await expect(closing).rejects.toThrow("result link cleanup failed");
+		} finally {
+			Object.defineProperty(process, "connected", connected);
+		}
+	} finally {
+		await second.close();
+		lifecycle.removeAllListeners("siluet:stopping");
+		lifecycle.removeAllListeners("sveltekit:shutdown");
+	}
+	expect(pendingTaskChecks(runtime.installationId)).toEqual([]);
+	const reopened = await openInstallation(directory);
+	try {
+		expect(
+			await reopened.use((db) =>
+				db.get(sql`SELECT state,task_id,pause_reason FROM image_job WHERE id='kling'`),
+			),
+		).toEqual({
+			state: "unknown",
+			task_id: null,
+			pause_reason: "private-task-id",
+		});
+	} finally {
+		await reopened.close();
 	}
 });
 

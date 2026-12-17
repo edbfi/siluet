@@ -680,3 +680,27 @@ test.each([
 		}
 	},
 );
+test.each(["kling-v2-6", "kling-v3", "kling-v3-omni"])(
+	"withdrawn %s text evidence keeps the starting frame available",
+	async (model) => {
+		const choice = { provider: "toapis", model } as const;
+		const row = toapisVideoQueueRowFor({
+			...choice,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		});
+		if (!row) throw Error("Missing Kling text descriptor");
+		const { contract } = row;
+		try {
+			Object.assign(row, { contract: "0".repeat(64) });
+			const locals = { studio: { cleaning: { read: async () => null } } };
+			const url = new URL(`http://localhost/video?model=toapis:${model}`);
+			expect(await load({ locals, url } as never)).toMatchObject({
+				initialDerived: { ...choice, operation: "first-frame-to-video" },
+				operationHolds: [expect.objectContaining({ ...choice, operations: ["text-to-video"] })],
+			});
+		} finally {
+			Object.assign(row, { contract });
+		}
+	},
+);

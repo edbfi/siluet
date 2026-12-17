@@ -48,7 +48,6 @@ export const klingOmniFrameCandidates = klingOmniFrames.map((row) => {
 			wire: "metadata.image_list",
 			quote: "For first/end frame semantics, use `first_frame` or `end_frame`.",
 		})),
-		recorded: base.recorded?.filter(({ wire }) => wire !== "metadata"),
 		rateKey: null,
 	} as const;
 	return { ...descriptor, contract: contractDigest(descriptor) } satisfies VideoQueueRow;

@@ -460,37 +460,47 @@ function automatonOf(entry: Input) {
 	return entry.automaton;
 }
 
-/** Check a validated task ID before any submitted text or media leaves memory. */
+/** Check even malformed acknowledgement IDs before submitted text or media leaves memory. */
 export function echoesPrivateInput(
 	id: string,
 	credential: string,
 	texts: readonly string[],
 	media: readonly string[],
 	prefixes: readonly string[],
+	expandedDecimal = false,
 ) {
-	const view = normalize(id);
 	// A bare URL credential can be much shorter than a prose excerpt. Include links
 	// typed into a prompt or other text field alongside the explicit media inputs.
 	const urls = texts.flatMap((text) =>
 		urlSpans(text).map(({ start, end }) => text.slice(start, end)),
 	);
 	const secret = secrets({ credential, texts: [...texts, ...media], urls: [...media, ...urls] });
-	if (knownSpans(view, secret).length) return true;
-	// A task ID can wrap a short input between separators. Skip the provider's
-	// own prefix so a prompt like "video" doesn't invalidate every video_ ID.
-	const payload = view.text.slice(
-		prefixes.find((prefix) => view.text.startsWith(prefix))?.length ?? 0,
-	);
-	return (
-		secret.inputs.some(
-			({ input }) =>
-				input.length < 8 && new RegExp(`(?:^|[-_])${RegExp.escape(input)}(?:[-_]|$)`).test(payload),
-		) || echoSpans(view, secret, true).length > 0
-	);
+	// A malformed ID can still expose submitted text. Compare every bounded
+	// decoding pass, without treating an unrelated escape as evidence of an echo.
+	const forms = anyEscape.test(id) || control.test(id) ? projectionPasses(id).all : [{ text: id }];
+	return forms.some(({ text }) => {
+		const view = normalize(text);
+		if (knownSpans(view, secret).length) return true;
+		// A computed minus sign belongs to the number. It is never a task ID separator.
+		if (expandedDecimal) return echoSpans(view, secret, true, true).length > 0;
+		const candidate = view.text.trim();
+		// A task ID can wrap a short input between separators. Skip the provider's
+		// own prefix so a prompt like "video" doesn't invalidate every video_ ID.
+		const payload = candidate.slice(
+			prefixes.find((prefix) => candidate.startsWith(prefix))?.length ?? 0,
+		);
+		return (
+			secret.inputs.some(
+				({ input }) =>
+					input.length < 8 &&
+					new RegExp(`(?:^|[-_])${RegExp.escape(input)}(?:[-_]|$)`).test(payload),
+			) || echoSpans(view, secret, true).length > 0
+		);
+	});
 }
 
 /** Echoed input (item 5): 24-character runs, whole short inputs and, optionally, word runs. */
-function echoSpans(view: View, secret: Secrets, excerpts: boolean) {
+function echoSpans(view: View, secret: Secrets, excerpts: boolean, expandedDecimal = false) {
 	const found: Found[] = [];
 	const label = "[prompt hidden]";
 	const textWords = excerpts ? words(view.text) : [];
@@ -500,6 +510,15 @@ function echoSpans(view: View, secret: Secrets, excerpts: boolean) {
 	for (const { word } of textWords) before.push(before[before.length - 1] + word.length);
 	for (const entry of secret.inputs) {
 		const { input } = entry;
+		// Only Siluet’s decimal expansion can introduce a prefix that was never
+		// sent. Require equality there for short standalone numeric prompts.
+		if (
+			expandedDecimal &&
+			input.length < run &&
+			/^[-+]?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/.test(input) &&
+			input !== view.text
+		)
+			continue;
 		if (input.length < run)
 			found.push(...occurrences(view, input, label, input.length >= 8 ? "none" : "word"));
 		else if (view.text.length >= run) {

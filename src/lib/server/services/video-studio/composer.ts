@@ -47,6 +47,7 @@ import { isFlashFrame } from "#lib/shared/media-catalog/flash-frames.ts";
 import { isGeminiOmniFrame } from "#lib/shared/media-catalog/gemini-omni.ts";
 import { hailuo02Key, hailuo23Key, isHailuoFrame } from "#lib/shared/media-catalog/hailuo.ts";
 import { isHappyHorseFrame } from "#lib/shared/media-catalog/happyhorse.ts";
+import { isKlingNegativePrompt } from "#lib/shared/media-catalog/legacy-kling-frames.ts";
 import { isMagiKey } from "#lib/shared/media-catalog/magi.ts";
 import {
 	parsePickerToken,
@@ -336,6 +337,13 @@ export function prepareVideoComposer(
 		...sourceHolds(klingOmniFrameCandidates, klingOmniFrameEvidenceProblem),
 		...sourceHolds([klingFlashFrameCandidate], klingFlashFrameEvidenceProblem),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
+		...sourceHolds(
+			videoComposerRows.filter(
+				({ key }) => key.operation === "text-to-video" && isKlingNegativePrompt(key),
+			),
+			({ key }) =>
+				toapisVideoQueueRowFor(key) ? null : "Kling text requests require current evidence",
+		),
 	];
 	function checkModel<Row extends Pick<VideoQueueRow, "key">>(
 		rows: readonly Row[],

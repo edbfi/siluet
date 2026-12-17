@@ -2,10 +2,11 @@ import { sql } from "drizzle-orm";
 import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
+import { retryTaskHolds } from "../../db/draft-send";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
+	canLookupSubmission,
 	cycleSpan,
-	hasCorrelation,
 	hasModelHandoff,
 	type ImageJob,
 	imageJobStore,
@@ -47,6 +48,7 @@ import type { VideoDelivery } from "../video-media/download";
 import { batchHistory } from "./batch-history";
 import { createHistoryReader } from "./history-reader";
 import { type Snapshot, summarizeSnapshot } from "./job-snapshot";
+import { awaitingPrivacyHold, pendingTaskChecks, protectSubmission } from "./live-submissions";
 import { retryEvidence, statusUpdate } from "./observation";
 import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./polling";
 import { jobAdapters, submitVideo } from "./providers/adapters";
@@ -211,8 +213,7 @@ export function createJobTracking(
 		if (
 			closed ||
 			!job ||
-			!hasModelHandoff(job) ||
-			(lookup ? !hasCorrelation(job) || job.state !== "unknown" || job.task_id : !job.task_id) ||
+			(lookup ? !canLookupSubmission(job) : !hasModelHandoff(job) || !job.task_id) ||
 			(job.next_read_at ?? job.created_at + 5000) > now()
 		)
 			return null;
@@ -273,7 +274,7 @@ export function createJobTracking(
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
 		const current =
-			reviewed || extension || linksOnly
+			reviewed || extension || linksOnly || lookup
 				? await store.currentRead(reserved, token)
 				: { ...reserved, authorized: true };
 		const guardedImage = reviewed && !isVideoJob(reserved);
@@ -572,9 +573,20 @@ export function createJobTracking(
 		return work;
 	}
 
+	// Retry only a local write. A failed acknowledgement must never repeat the POST.
+	let cancelHoldRetry: (() => void) | undefined;
+	function scheduleHoldRetry() {
+		if (closed || cancelHoldRetry) return;
+		cancelHoldRetry = scheduleRead(async () => {
+			cancelHoldRetry = undefined;
+			if (closed) return;
+			if (!(await supervise(retryTaskHolds(installation, now())))) scheduleHoldRetry();
+		}, 30_000);
+	}
+
 	async function summarize(snapshot: Snapshot) {
 		const readable = snapshot.jobs.some(
-			(job) => hasModelHandoff(job) && (job.task_id || hasCorrelation(job)),
+			(job) => (hasModelHandoff(job) && job.task_id) || canLookupSubmission(job),
 		)
 			? await credentials.jobReadability()
 			: () => false;
@@ -599,6 +611,10 @@ export function createJobTracking(
 				!(await store.beginDispatch(id, provider, started, production ? current : check))
 			)
 				return;
+			using _privacy =
+				target.provider === "toapis" && target.checkTaskPrivacy
+					? protectSubmission(installation.id, id)
+					: null;
 			if (provider === "poyo")
 				await store.recordBefore(
 					id,
@@ -620,15 +636,25 @@ export function createJobTracking(
 			);
 			if ("blocked" in response) return;
 			const { result } = response;
-			const job = await store.recordSubmission(
-				id,
-				result,
-				now(),
-				pollCadence[provider].initial,
-				response.retryAt,
-				undefined,
-				check,
-			);
+			const withheld = result.kind === "unknown" && result.reason === "private-task-id";
+			let job: ImageJob | undefined;
+			try {
+				job = await store.recordSubmission(
+					id,
+					result,
+					now(),
+					pollCadence[provider].initial,
+					response.retryAt,
+					undefined,
+					check,
+				);
+			} finally {
+				// Keep the fence through draft release, even if the hold itself was saved.
+				if (withheld) {
+					_privacy?.withhold();
+					scheduleHoldRetry();
+				}
+			}
 			if (job) {
 				if (job.state === "rejected") await finishBalance(job);
 				schedule(job);
@@ -745,6 +771,10 @@ export function createJobTracking(
 		resume() {
 			start ??= (async () => {
 				await store.recover(now());
+				if (
+					pendingTaskChecks(installation.id).some((id) => awaitingPrivacyHold(installation.id, id))
+				)
+					scheduleHoldRetry();
 				for (const job of await store.list()) schedule(job);
 				for (const batch of await batches.list()) await finishBatchWallet(batch.id);
 			})();
@@ -752,11 +782,13 @@ export function createJobTracking(
 		},
 
 		/** Stop new work, then settle every dispatch and status read before storage closes. */
-		close() {
+		async close() {
 			closed = true;
 			shutdown.resolve();
 			polling.close();
-			return Promise.allSettled([...dispatches, ...inFlight.values()]);
+			cancelHoldRetry?.();
+			await Promise.allSettled([...dispatches, ...inFlight.values()]);
+			return retryTaskHolds(installation, now());
 		},
 
 		...createHistoryReader(installation, credentials.jobReadability, now),

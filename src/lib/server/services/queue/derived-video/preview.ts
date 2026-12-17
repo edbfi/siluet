@@ -5,7 +5,10 @@ import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni"
 import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
 import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
-import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
+import {
+	isKlingNegativePrompt,
+	isLegacyKlingFrame,
+} from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
@@ -109,6 +112,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
 								isWan26Generation(row.key) ||
+								isKlingNegativePrompt(row.key) ||
 								isKlingOmniFrame(row.key) ||
 								isKlingFlashFrame(row.key) ||
 								isLegacyKlingFrame(row.key) ||
@@ -141,7 +145,9 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								}),
 								...(body.metadata.negative_prompt !== undefined && {
 									negative_prompt:
-										isWan26Generation(row.key) || isKlingOmniFrame(row.key)
+										isWan26Generation(row.key) ||
+										isKlingNegativePrompt(row.key) ||
+										isKlingOmniFrame(row.key)
 											? "[Negative prompt hidden]"
 											: redactPrompt(body.metadata.negative_prompt),
 								}),

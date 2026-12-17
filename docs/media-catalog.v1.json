@@ -195,13 +195,13 @@
 		},
 		"toapis-kling-frames": {
 			"addedSinceBaseline": true,
-			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, 720p std mode, optional Prompt adherence and optional Sound billing, undocumented filtering controls, inferred count and MP4, unknown charge and Gallery limits",
+			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, 720p std mode, optional Prompt adherence and Negative prompt, optional Sound billing, undocumented filtering controls, inferred count and MP4, unknown charge and Gallery limits",
 			"queue": "one signed std submission with ordered image_with_roles, disable_nsfw false and unknown-total consent, legacy video acknowledgement, business ID lookup and no resubmission",
 			"optionCoverage": "partial"
 		},
 		"toapis-kling-text": {
 			"addedSinceBaseline": true,
-			"review": "duration, Kling mode, ratio, audio, watermark and optional Prompt adherence, what each mode makes, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
+			"review": "duration, Kling mode, ratio, audio, watermark, optional Prompt adherence and Negative prompt, what each mode makes, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
 			"queue": "one signed text-to-video generation under Siluet's business ID, accepting the legacy Kling reply its paid check recorded and recovering by that ID, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},

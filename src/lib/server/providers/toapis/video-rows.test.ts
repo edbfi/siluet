@@ -22,6 +22,7 @@ import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
 import { containerNoteBlocker, containerNoteProblem } from "./container-notes";
 import { countNoteBlocker, countNoteProblem } from "./count-notes";
 import { contractDigest } from "./video/frame-evidence";
+import { videoNumberProblem } from "./video/numbers";
 import { wan26EvidenceProblem, wan26FrameCandidate } from "./video/wan26-frame";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
@@ -972,6 +973,38 @@ describe("batch 2's text rows", () => {
 		},
 	);
 
+	for (const model of ["kling-v2-6", "kling-v3", "kling-v3-omni"])
+		test(`${model} text requires the negative prompt field even after rehashing`, () => {
+			const row = text(model);
+			const { contract, fields, ...rest } = row;
+			const withdrawn = {
+				...rest,
+				fields: fields.filter(({ wire }) => wire !== "metadata.negative_prompt"),
+			};
+			for (const digest of [contract, contractDigest(withdrawn)])
+				expect(videoNumberProblem({ ...withdrawn, contract: digest })).toBeTruthy();
+		});
+
+	test("Omni text requires its own current generation guide", () => {
+		const { key } = text("kling-v3-omni");
+		const guide = inventory.text.find(({ model }) => model === key.model);
+		if (!guide) throw Error(key.model);
+		const before = { ...guide };
+		for (const edit of [
+			{ disposition: "pending" },
+			{ sha256: "a".repeat(64) },
+			{ source: "other" },
+		]) {
+			try {
+				Object.assign(guide, edit);
+				expect(toapisVideoQueueRowFor(key)).toBeUndefined();
+			} finally {
+				Object.assign(guide, before);
+			}
+		}
+		expect(toapisVideoQueueRowFor(key)).toBeDefined();
+	});
+
 	test("Vidu Q3 and Kling v3 Omni offer every listed common ratio on each admitted text tier", () => {
 		const vidu = ["16:9", "9:16", "4:3", "3:4", "1:1"];
 		for (const [model, tier, tiers, ratios] of [
@@ -1026,6 +1059,122 @@ describe("batch 2's text rows", () => {
 			"watermark",
 		]);
 	});
+});
+
+describe("Kling negative prompts", () => {
+	const negative = "metadata.negative_prompt";
+	const links = [
+		"https://example.com/start.jpg?start=%2F#start",
+		"https://example.com/end.jpg?end=%20#end",
+	];
+	const cases = [
+		["kling-v2-6", "text-to-video", 0],
+		["kling-v2-6", "first-frame-to-video", 1],
+		["kling-v3", "text-to-video", 0],
+		["kling-v3", "first-frame-to-video", 1],
+		["kling-v3", "first-and-last-frame-to-video", 2],
+		["kling-v3-omni", "text-to-video", 0],
+	] as const;
+	for (const [model, operation, count] of cases) {
+		const key = {
+			provider: "toapis",
+			route: "POST /v1/videos/generations",
+			model,
+			operation,
+		} as const;
+		const frames = links.slice(0, count);
+		const prompt = "Sunlight on a lake";
+		const fixedAudio = model === "kling-v2-6" && count === 1;
+		const options = {
+			duration: 5,
+			mode: count ? "std" : "pro",
+			...(!count && { aspect_ratio: "16:9" }),
+			...(!fixedAudio && { audio: false }),
+			watermark: false,
+		};
+		const draft = { model, operation, prompt, options, ...(count > 0 && { frames }) };
+
+		test(`${model} ${operation} preserves request bytes on omission and nests only the chosen settings`, () => {
+			const row = toapisVideoQueueRowFor(key);
+			if (!row) throw Error(model);
+			expect(createDerivedVideoDraft(row, prompt, frames)).toEqual(draft);
+			const body = (edit: Record<string, unknown>) => {
+				const result = validateDerivedVideoDraft(row, {
+					...draft,
+					options: { ...options, ...edit },
+				});
+				if (!result.ok) throw Error(JSON.stringify(result.errors));
+				return buildToapisDerivedVideoBody(row, result.draft);
+			};
+			const base = {
+				...options,
+				disable_nsfw: false,
+				...(fixedAudio && { audio: false }),
+				model,
+				prompt,
+			};
+			const image_with_roles = frames.map((url, i) => ({
+				role: i ? "last_frame" : "first_frame",
+				url,
+			}));
+			const negative_prompt = "mist, <<<image_2>>>\n[[video_3]]";
+			for (const cfg_scale of model === "kling-v3-omni" ? [undefined] : [undefined, 0, 0.5, 1]) {
+				const choice = cfg_scale === undefined ? {} : { "metadata.cfg_scale": cfg_scale };
+				const prior = {
+					...base,
+					...(cfg_scale !== undefined && { metadata: { cfg_scale } }),
+					...(count > 0 && { image_with_roles }),
+				};
+				for (const edit of [choice, { ...choice, [negative]: " \t\n " }])
+					expect(JSON.stringify(body(edit))).toBe(JSON.stringify(prior));
+				const merged = body({ ...choice, [negative]: `  ${negative_prompt}  ` });
+				expect<unknown>(merged).toEqual({
+					...prior,
+					metadata: { ...prior.metadata, negative_prompt },
+				});
+				expect(estimateDerivedPrice({}, row, merged, 0)).toMatchObject({
+					status: "unknown",
+					reason: "unsupported-model",
+				});
+			}
+		});
+
+		test(`${model} ${operation} accepts only the named, independently bounded negative text`, () => {
+			const row = toapisVideoQueueRowFor(key);
+			if (!row) throw Error(model);
+			expect(row.fields.find(({ wire }) => wire === negative)).toMatchObject({
+				kind: "free-text",
+				optional: true,
+				maxLength: 2500,
+				maxBytes: 10_000,
+			});
+			const limit = "🌊".repeat(2500);
+			const main = model === "kling-v3-omni" ? "Literal <<<image_3>>>" : "🪷".repeat(2500);
+			const check = (edit: Record<string, unknown>) =>
+				validateDerivedVideoDraft(row, {
+					...draft,
+					prompt: ` ${main} `,
+					options: { ...options, ...edit },
+				});
+			const valid = check({ [negative]: ` ${limit} ` });
+			if (!valid.ok) throw Error(JSON.stringify(valid.errors));
+			expect(buildToapisDerivedVideoBody(row, valid.draft)).toMatchObject({
+				prompt: main,
+				metadata: { negative_prompt: limit },
+			});
+			for (const value of ["a".repeat(2501), "\uD800", "\uDC00", null, false, 1, {}, ["x"]])
+				expect(check({ [negative]: value }).ok).toBeFalse();
+			for (const edit of [
+				{ negative_prompt: "x" },
+				{ "metadata.negativePrompt": "x" },
+				{ metadata: { negative_prompt: "x" } },
+				{ [negative]: "x", "metadata.camera_control": {} },
+			])
+				expect(check(edit).ok).toBeFalse();
+			if (model === "kling-v3-omni")
+				expect(check({ [negative]: "x", "metadata.cfg_scale": 0 }).ok).toBeFalse();
+		});
+	}
 });
 
 test("Omni sends the guide’s ordered image list with explicit settings and no text rate", () => {

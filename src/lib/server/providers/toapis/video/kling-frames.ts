@@ -86,12 +86,12 @@ export function klingFrameDescriptorFor(key: QueueKey) {
 // descriptor's digest cannot qualify a new combination of evidence or fields.
 const frameContracts: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	"kling-v2-6": {
-		"first-frame-to-video": "380d85ad72c2b81b1839f078c8489af6ff4993403705919bc17d62c01e12f88e",
+		"first-frame-to-video": "fddd88fd4081e5daea3f37dca762aa76cdd81c1a28c4fde8d1822bde83587a1a",
 	},
 	"kling-v3": {
-		"first-frame-to-video": "71dcc7b66bb3b9ffbec23af67715552f78c9703bf680c272478b30a77b02d22f",
+		"first-frame-to-video": "f8bbde2e53fd73daa95413b6e9bb23ffd0a550ffaa2b6fe5d809206c8e8c73a5",
 		"first-and-last-frame-to-video":
-			"34380798e3d5bddf836ff13fb4d81adbe1e56b8ca0b4262add7f92f7813ce306",
+			"36682dfa1f84ce2fa81c86f0358f555c47943c29ca88abd40e2eea29b902b9d3",
 	},
 	"kling-3.0-turbo": {
 		"first-frame-to-video": "8f9f10858b1f67c8f7d50cf12b209437fce7da830a4d2debe6e2ea79379e25ba",
@@ -126,14 +126,18 @@ export function klingFrameBodyProblem(
 	const { duration, audio, watermark } = draft.options;
 	const [first, last] = draft.frames ?? [];
 	const cfg = draft.options["metadata.cfg_scale"];
+	const negative = draft.options["metadata.negative_prompt"];
+	const metadata = cfg !== undefined || negative !== undefined;
+	if (metadata && (model === "kling-3.0-turbo" || !klingFrameDescriptorFor(row.key))) return true;
+	if (cfg !== undefined && (typeof cfg !== "number" || !Number.isFinite(cfg) || cfg < 0 || cfg > 1))
+		return true;
 	if (
-		cfg !== undefined &&
-		(!klingFrameDescriptorFor(row.key) ||
-			(model !== "kling-v2-6" && model !== "kling-v3") ||
-			typeof cfg !== "number" ||
-			!Number.isFinite(cfg) ||
-			cfg < 0 ||
-			cfg > 1)
+		negative !== undefined &&
+		(typeof negative !== "string" ||
+			!negative ||
+			negative.trim() !== negative ||
+			!negative.isWellFormed() ||
+			[...negative].length > 2500)
 	)
 		return true;
 	return !isDeepStrictEqual(JSON.parse(JSON.stringify(body)), {
@@ -146,7 +150,12 @@ export function klingFrameBodyProblem(
 			? { resolution: "720p" }
 			: { mode: "std", audio: model === "kling-v2-6" ? false : audio }),
 		// JSON serializes either sign of zero as 0. Deep strict equality distinguishes them.
-		...(cfg !== undefined && { metadata: { cfg_scale: cfg === 0 ? 0 : cfg } }),
+		...(metadata && {
+			metadata: {
+				...(cfg !== undefined && { cfg_scale: cfg === 0 ? 0 : cfg }),
+				...(negative !== undefined && { negative_prompt: negative }),
+			},
+		}),
 		image_with_roles: [
 			{ url: first, role: "first_frame" },
 			...(operation === "first-and-last-frame-to-video" ? [{ url: last, role: "last_frame" }] : []),

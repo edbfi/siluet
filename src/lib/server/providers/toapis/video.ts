@@ -2,6 +2,7 @@ import { isGeminiOmniModel } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoModel } from "../../../shared/media-catalog/hailuo";
 import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
 import { isSeedance2FrameModel } from "../../../shared/media-catalog/seedance-2-frames";
+import { klingNegative } from "../../../shared/media-catalog/toapis/video/legacy-kling-frames";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type CheckFetch, isRecord } from "../connection-check";
@@ -50,6 +51,51 @@ type Observation = TaskObservation & {
 /** The `object` values a submit acknowledgement may carry; every status read is `generation.task`. */
 export type SubmitObject = "generation.task" | "video";
 const taskObject: readonly SubmitObject[] = ["generation.task"];
+const taskIdentifiers = ["id", "task_id"] as const;
+const acknowledgementFields = [
+	...taskIdentifiers,
+	"client_business_id",
+	"model",
+	"model_id",
+	"object",
+	"success",
+	"status",
+	"error",
+];
+// On lookup also reject duplicates inside fields used for tracking and delivery.
+const lookupFields = [...acknowledgementFields, "billing", "result", "expires_at", "progress"];
+const withheldTask = { kind: "unknown", reason: "private-task-id" } as const;
+
+// JSON.parse already validated the token. Move the point on the original digits:
+// even a parsed safe integer can be a rounded fraction.
+function decimalForEchoCheck(token: string) {
+	const sign = token.startsWith("-") ? "-" : "";
+	const [coefficient, exponent = "0"] = token.slice(sign.length).split(/[eE]/);
+	const [whole, fraction = ""] = coefficient.split(".");
+	const digits = (whole + fraction).replace(/^0+/, "");
+	if (!digits) return `${sign}0`;
+	const point = digits.length - fraction.length + Number(exponent);
+	let end = digits.length;
+	while (digits[end - 1] === "0") end--;
+	const significant = digits.slice(0, end);
+	// Preserve every significant digit. A longer zero run cannot add a match
+	// beyond the longest submitted field, even for an unbounded exponent.
+	const zeros = (count: number) => "0".repeat(Math.min(count, klingNegative.maxLength));
+	if (point >= end) return sign + significant + zeros(point - end);
+	if (point <= 0) return `${sign}0.${zeros(-point)}${significant}`;
+	return `${sign}${significant.slice(0, point)}.${significant.slice(point)}`;
+}
+
+type TaskEcho = (candidate: string, expandedDecimal?: boolean) => boolean;
+function numericTaskEcho(token: string, privateTaskId: TaskEcho) {
+	if (privateTaskId(token)) return true;
+	const decimal = decimalForEchoCheck(token);
+	return (
+		(decimal !== token && privateTaskId(decimal, true)) ||
+		(decimal === "-0" && privateTaskId("0", true))
+	);
+}
+
 /**
  * A task envelope for the exact model. Without a business ID (G11a decision 2) the task ID alone
  * correlates it, and any `client_business_id` it carries is not Siluet's.
@@ -237,6 +283,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			business: string | null,
 			objects: readonly SubmitObject[] = taskObject,
 			statuses?: readonly string[],
+			privateTaskId?: TaskEcho,
 		): Promise<Submission> {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
@@ -274,11 +321,30 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					"image_with_roles" in body) ||
 				(body.video_operation === "extend" &&
 					(body.model === "seedance-2-5" || body.model === "seedance-2-5-flash"));
+			const numberTokens: string[] = [];
 			const response = await requestImageJson(read, toapisVideoSubmitUrl, key, {
-				checkMembers: checkIdentity,
+				checkMembers: privateTaskId ? { names: taskIdentifiers, numberTokens } : checkIdentity,
 				method: "POST",
 				body: payload,
 			});
+			// Inspect both candidates before accepting, refusing or discarding the envelope.
+			// A repeated identifier hides its earlier value from JSON.parse.
+			if (privateTaskId && isRecord(response.body)) {
+				if (
+					taskIdentifiers.some((name) => response.ambiguousFields?.has(name)) ||
+					numberTokens.some((token) => numericTaskEcho(token, privateTaskId))
+				)
+					return withheldTask;
+				for (const name of taskIdentifiers) {
+					const value = response.body[name];
+					if (typeof value === "string" && privateTaskId(value)) return withheldTask;
+				}
+				if (
+					(!response.ok && response.ambiguous) ||
+					acknowledgementFields.some((name) => response.ambiguousFields?.has(name))
+				)
+					return { kind: "unknown" };
+			}
 			// Even a refusal can hide a task behind a repeated JSON member.
 			if (checkIdentity && response.ambiguous) return { kind: "unknown" };
 			const result = task(
@@ -354,12 +420,14 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			expectedModel: string = seedanceOperation.key.model,
 			{
 				container = false,
+				requireUniqueLookup = false,
 				flashEdit = false,
 				withholdOutput = false,
 				strictMp4,
 				distinctOutput,
 			}: {
 				container?: boolean;
+				requireUniqueLookup?: boolean;
 				flashEdit?: boolean;
 				withholdOutput?: boolean;
 				distinctOutput?: (url: unknown) => boolean;
@@ -399,6 +467,10 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			if (
 				!result ||
 				!state ||
+				(taskId === null &&
+					requireUniqueLookup &&
+					(lookupFields.some((field) => response.ambiguousFields?.has(field)) ||
+						!consistentTaskIdentity(result, expectedModel, business, { wanMedia: false }))) ||
 				(taskId ? result.id !== taskId : result.client_business_id !== business) ||
 				("task_id" in result && result.task_id !== result.id) ||
 				(state !== "failed" && result.error != null)

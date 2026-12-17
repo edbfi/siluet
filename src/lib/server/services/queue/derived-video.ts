@@ -17,7 +17,10 @@ import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailu
 import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywan-reference";
-import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
+import {
+	isKlingNegativePrompt,
+	isLegacyKlingFrame,
+} from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { isHappyWanReference, isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
@@ -294,6 +297,11 @@ export async function createDerivedVideoQueue(
 				current.access.checkedAt === checked.access.checkedAt
 			)
 				current.skipped = true;
+			if (
+				isKlingNegativePrompt(row.key) &&
+				resolveQueueVideo(live, rows, "review")?.row.contract !== row.contract
+			)
+				return invalid;
 			const evidence = accessAt(current, now());
 			const { line, blockers, bound, digest, quote, requiresConsent, estimateTerms } = terms(
 				resolved,
@@ -401,6 +409,7 @@ export async function createDerivedVideoQueue(
 						usesH3Evidence(live.key) ||
 						isGrokMedia(live.key) ||
 						isWan26Generation(live.key) ||
+						isKlingNegativePrompt(live.key) ||
 						isKlingOmniFrame(live.key) ||
 						isKlingFlashFrame(live.key) ||
 						isHailuoFrame(live.key) ||
@@ -553,6 +562,7 @@ export async function createDerivedVideoQueue(
 					body,
 					business,
 					objects: row.submitObjects,
+					...(isKlingNegativePrompt(row.key) && { checkTaskPrivacy: true }),
 					statuses: row.submitStatuses,
 				});
 		});

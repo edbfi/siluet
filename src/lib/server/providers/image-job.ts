@@ -14,7 +14,7 @@ export type Submission =
 	| { kind: "accepted"; taskId: string }
 	| { kind: "rejected"; reason: Rejection }
 	| { kind: "throttled"; retryAfter: string | null }
-	| { kind: "unknown" };
+	| { kind: "unknown"; reason?: "private-task-id" };
 
 export type TaskState = "waiting" | "running" | "completed" | "failed";
 export type TaskFailureReason = "reference_media_unreadable";
@@ -78,18 +78,24 @@ export const statusTimeoutMs = 5_000;
 export const maxImageResponseBytes = 256 * 1024;
 const oversizedBody = Symbol("oversized response");
 
+type TopLevelCheck = { names: readonly string[]; numberTokens: string[] };
+type MemberCheck = boolean | TopLevelCheck;
+
 // JSON.parse keeps the last value of a repeated member. Keep that behavior for
 // tracking and Save, but never retain a link from an ambiguous status document.
 // Scan only valid, byte-bounded JSON. Decode escaped names in their own object scope.
 // When every duplicate is inside one array, report its path as well. A caller
 // discarding that entire array can still use the unambiguous envelope.
-function repeatedMember(json: string): { arrayPath?: string[] } | null {
+// On submit check the envelope and its error, keeping numeric tokens only for top-level IDs.
+type Duplicate = { fields: Set<string>; arrayPath?: string[] };
+function repeatedMember(json: string, topLevel?: TopLevelCheck): Duplicate | null {
 	const objects: { keys: Set<string>; name: string }[] = [];
 	let arrays = 0,
 		outerDepth = 0;
-	let duplicate: { arrayPath: string[] } | null = null;
+	let duplicate: Duplicate | null = null;
 	let leftArray = false;
-	for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}[\]]/g)) {
+	for (const match of json.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}[\]]/g)) {
+		const [token] = match;
 		if (token === "{") objects.push({ keys: new Set(), name: "" });
 		else if (token === "}") objects.pop();
 		else if (token === "[") {
@@ -97,21 +103,37 @@ function repeatedMember(json: string): { arrayPath?: string[] } | null {
 		} else if (token === "]") {
 			if (--arrays === 0 && duplicate) leftArray = true;
 		} else if (token.endsWith(":")) {
+			const root = !arrays && objects.length === 1;
+			if (topLevel && !root && objects[0]?.name !== "error") continue;
 			const scope = objects.at(-1);
-			if (!scope) return {};
+			if (!scope) throw new Error("Missing JSON object.");
 			const name: string = JSON.parse(token.slice(0, -1));
+			const identifier = topLevel && root && topLevel.names.includes(name);
 			scope.name = name;
 			if (scope.keys.has(name)) {
-				if (!arrays || leftArray) return {};
-				duplicate ??= { arrayPath: objects.slice(0, outerDepth).map((object) => object.name) };
+				// Keep scanning after unrelated duplicates. A later one can affect
+				// task identity even when the first occurs in an unused subtree.
+				duplicate ??= {
+					fields: new Set<string>(),
+					arrayPath: arrays ? objects.slice(0, outerDepth).map((object) => object.name) : undefined,
+				};
+				duplicate.fields.add(objects[0].name);
+				if (!arrays || leftArray) duplicate.arrayPath = undefined;
+				if (identifier) return duplicate;
 			}
 			scope.keys.add(name);
+			if (identifier) {
+				// JSON.parse validated the document, but may have rounded a numeric identifier.
+				const value = json.slice(match.index + token.length);
+				const number = /^\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(value);
+				if (number) topLevel.numberTokens.push(number[1]);
+			}
 		}
 	}
 	return duplicate;
 }
 
-async function boundedJson(response: Response, maxBytes: number, checkMembers: boolean) {
+async function boundedJson(response: Response, maxBytes: number, checkMembers: MemberCheck) {
 	if (!response.body) return null;
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder();
@@ -124,7 +146,10 @@ async function boundedJson(response: Response, maxBytes: number, checkMembers: b
 				if (!size) return null;
 				json += decoder.decode();
 				const body: unknown = JSON.parse(json);
-				return { body, duplicate: checkMembers ? repeatedMember(json) : null };
+				const duplicate = checkMembers
+					? repeatedMember(json, checkMembers === true ? undefined : checkMembers)
+					: null;
+				return { body, duplicate };
 			}
 			size += value.byteLength;
 			if (size > maxBytes) {
@@ -142,7 +167,7 @@ export async function requestImageJson(
 	read: CheckFetch,
 	url: string,
 	key: string,
-	request?: { method: string; body: unknown; checkMembers?: boolean },
+	request?: { method: string; body: unknown; checkMembers?: MemberCheck },
 	maxResponseBytes = maxImageResponseBytes,
 ) {
 	try {
@@ -159,7 +184,7 @@ export async function requestImageJson(
 		const decoded = await boundedJson(
 			response,
 			maxResponseBytes,
-			!request || !!request.checkMembers,
+			request ? (request.checkMembers ?? false) : true,
 		).catch(() => undefined);
 		const unreadable = decoded === undefined || decoded === oversizedBody;
 		return {
@@ -171,6 +196,7 @@ export async function requestImageJson(
 			retryAfter: response.headers.get("Retry-After"),
 			body: unreadable ? null : (decoded?.body ?? null),
 			ambiguous: !unreadable && !!decoded?.duplicate,
+			ambiguousFields: !unreadable ? decoded?.duplicate?.fields : undefined,
 			ambiguousArray: !unreadable ? decoded?.duplicate?.arrayPath : undefined,
 			unreadable,
 			oversized: decoded === oversizedBody,
@@ -186,6 +212,7 @@ export async function requestImageJson(
 			body: null,
 			unreadable: false,
 			ambiguous: false,
+			ambiguousFields: undefined,
 			ambiguousArray: undefined,
 			oversized: false,
 		};

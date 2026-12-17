@@ -2,6 +2,7 @@ import type { ProviderId } from "../../../../shared/providers/connections";
 import type { Installation } from "../../../db/installation";
 import { type CheckFetch, isRecord } from "../../../providers/connection-check";
 import type { Submission } from "../../../providers/image-job";
+import type { ToapisVideoBody } from "../../../providers/toapis/video";
 import { echoesPrivateInput } from "../../diagnostics/text-redaction";
 import type { VideoTarget } from "../../queue/video";
 import { poyoJobs } from "./poyo";
@@ -17,6 +18,22 @@ export function jobAdapters(installation: Installation, read?: CheckFetch) {
 }
 
 export type JobAdapters = ReturnType<typeof jobAdapters>;
+
+// A withheld identifier must be recognized before the provider adapter discards
+// conflicting or ambiguous fields. The approved operation selects this check.
+function privateTaskId(body: ToapisVideoBody, key: string) {
+	const metadata = isRecord(body.metadata) ? body.metadata : undefined;
+	const texts = [body.prompt, metadata?.negative_prompt].filter(
+		(value): value is string => typeof value === "string",
+	);
+	const frames = Array.isArray(body.image_with_roles)
+		? body.image_with_roles.flatMap((entry: unknown) =>
+				isRecord(entry) && typeof entry.url === "string" ? [entry.url] : [],
+			)
+		: [];
+	return (id: string, expandedDecimal = false) =>
+		echoesPrivateInput(id, key, texts, frames, ["tsk_vid_", "video_"], expandedDecimal);
+}
 
 export async function submitVideo(
 	adapters: JobAdapters,
@@ -34,6 +51,7 @@ export async function submitVideo(
 				target.business,
 				target.objects,
 				target.statuses,
+				target.checkTaskPrivacy ? privateTaskId(target.body, key) : undefined,
 			);
 			// Accepted IDs enter durable job storage and polling URLs even with prompt storage off.
 			const { body } = target;
