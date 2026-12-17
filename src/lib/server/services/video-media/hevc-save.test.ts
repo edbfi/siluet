@@ -722,8 +722,8 @@ test("C2 accepts all simultaneous Save bounds and refuses one over each", async 
 	const path = join(directory, "c2-maxima.mp4");
 	const profile = saveProfile(30, undefined, "bt709");
 	const fixture = await writeC2BoundClip(path);
+	expect(Bun.file(path).size).toBe(videoByteLimit);
 	expect(fixture).toMatchObject({
-		bytes: videoByteLimit,
 		moovBytes: movieByteLimit,
 		videoSamples: 1860,
 		audioSamples: 1567,
