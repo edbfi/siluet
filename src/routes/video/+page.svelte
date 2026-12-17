@@ -963,11 +963,9 @@ async function act(
 					isToapisHappyWanReference(derivedRow.key)
 				: matchesReview(result, editor, slots));
 		if (replay) {
-			const { operationKey, batch } = JSON.parse(replay);
-			if (
-				seedanceReferenceKind(operationKey) === "image-audio" &&
-				!(await composer.confirmEdits(batch))
-			) {
+			const confirmed = await composer.confirmEdits(JSON.parse(replay).batch);
+			if (!mounted || generation !== prefillGeneration) return;
+			if (!confirmed) {
 				notice = "The retry could not be confirmed. Check Jobs before queuing.";
 				return;
 			}

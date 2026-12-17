@@ -219,7 +219,14 @@ async function seed(directory: string, unavailable: boolean, seedreamHistory = f
 			"video",
 			videoPrompt,
 			miniImageAudioKey.model,
-			{ duration: 7, resolution: "720p", aspect_ratio: "16:9", generate_audio: false },
+			{
+				duration: 7,
+				resolution: "720p",
+				aspect_ratio: "16:9",
+				generate_audio: false,
+				seed: 0,
+				watermark: false,
+			},
 			miniImageAudioKey.operation,
 			{},
 			miniImageAudioKey.provider,
@@ -715,6 +722,10 @@ test("a Mini WAV claim prefills its operation with empty media slots and no Revi
 		await expect(draft(page)).toHaveValue(videoPrompt);
 		await expect(page.getByRole("radio", { name: "Guide with images and audio" })).toBeChecked();
 		await expect(page.getByRole("combobox", { name: "Duration" })).toHaveValue("7");
+		await expect(page.getByRole("textbox", { name: "Seed (optional)", exact: true })).toHaveValue(
+			"0",
+		);
+		await expect(page.getByRole("combobox", { name: "Watermark" })).toHaveValue("false");
 		await expect(page.getByText(attach, { exact: true })).toBeVisible();
 		const media = page.getByRole("group", { name: "Reference images and audio", exact: true });
 		await expect(media.getByRole("textbox", { name: "Reference image", exact: true })).toHaveValue(

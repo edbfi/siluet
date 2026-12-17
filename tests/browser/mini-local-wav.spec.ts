@@ -60,6 +60,7 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 					duration: 10,
 					resolution: journey === "pending" ? "480p" : "720p",
 					aspect_ratio: journey === "pending" ? "21:9" : "16:9",
+					...(journey === "pending" && { seed: 0, watermark: false }),
 					generate_audio: true,
 					disable_nsfw: false,
 					return_last_frame: false,
@@ -219,13 +220,26 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 					reviewing = atReview();
 				}
 			}
+			const queue = panel.getByRole("button", { name: "Queue 1 request" });
+			const transfer = panel.getByRole("checkbox", {
+				name: /agree to send (the|all) complete reference image link/,
+			});
+			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
+			const upload = panel.getByRole("checkbox", {
+				name: "I accept the unknown cost of the new uploads.",
+			});
 			if (journey === "pending") {
 				await page.getByRole("combobox", { name: "Resolution" }).selectOption("480p");
 				await page.getByRole("radio", { name: "21:9", exact: true }).check();
+				const seed = page.getByRole("textbox", { name: "Seed (optional)", exact: true });
+				const watermark = page.getByRole("combobox", { name: "Watermark", exact: true });
+				await seed.fill("0");
+				await watermark.selectOption({ label: "Off" });
 				await requestReview.click();
 				const provisional = await (await reviewing).json();
 				expect(provisional).toMatchObject({
 					provisional: true,
+					preview: { seed: 0, watermark: false },
 					unresolved: ["audio properties"],
 					files: [],
 					token: expect.any(String),
@@ -239,6 +253,26 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 				await expect(page.getByText("Preparing files · will open Review when ready")).toBeVisible();
 				expect(fixture.requests).toHaveLength(preflight);
 				release.resolve();
+				// Even restoring the setting must leave the previous approvals behind.
+				for (const field of ["seed", "watermark"]) {
+					const current = await reviewing;
+					expect(current.ok()).toBe(true);
+					expect((await current.json()).preview).toMatchObject({ seed: 0, watermark: false });
+					await transfer.check();
+					await total.check();
+					await upload.check();
+					await expect(queue).toBeEnabled();
+					if (field === "seed") await seed.fill("-1");
+					else await watermark.selectOption({ label: "On" });
+					await expect(queue).toHaveCount(0);
+					if (field === "seed") await seed.fill("0");
+					else await watermark.selectOption({ label: "Off" });
+					reviewing = atReview();
+					await requestReview.click();
+					await expect(queue).toBeDisabled();
+					for (const approval of [transfer, total, upload])
+						await expect(approval).not.toBeChecked();
+				}
 			} else {
 				await expect(
 					page.getByText(
@@ -284,13 +318,16 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			await expect(panel.getByText(`Slot ${wavPosition} · Copy 1 · First upload`)).toBeVisible();
 			await expect(panel.getByText(/2\.000 seconds.*8,000 Hz.*16-bit PCM.*mono/)).toBeVisible();
 			await expect(panel.getByText(/The cost of a new upload is unknown/)).toBeVisible();
+			if (journey === "pending") {
+				await expect(panel.getByText(/Seed 0 selected.*no repeatability guarantee/)).toBeVisible();
+				await expect(panel.getByText("Watermark is off.", { exact: true })).toBeVisible();
+			}
 			await panel.getByText("Outgoing request", { exact: true }).click();
 			await expect(
 				panel.getByText("1 upload · POST https://api.toapis.com/v1/uploads/audios", {
 					exact: true,
 				}),
 			).toBeVisible();
-			const queue = panel.getByRole("button", { name: "Queue 1 request" });
 			const askQueue = (data: unknown) =>
 				ownerRequest(page).post(`${origin}${queuePath}`, { headers: { origin }, data });
 			const reviewed = response.request().postDataJSON();
@@ -303,7 +340,14 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			};
 			accepted.draft.references[wavPosition - 1] = { kind: "file", stage };
 			if (provisionalToken) {
-				expect(preview).toMatchObject({ resolution: "480p", aspect_ratio: "21:9" });
+				expect(preview).toMatchObject({
+					resolution: "480p",
+					aspect_ratio: "21:9",
+					seed: 0,
+					watermark: false,
+				});
+				expect(reviewed.draft.options).toMatchObject({ seed: 0, watermark: false });
+				expect(JSON.parse((await panel.locator("pre").textContent()) ?? "{}")).toEqual(preview);
 				const draft = {
 					...accepted.draft,
 					options: { ...accepted.draft.options, resolution: "720p" },
@@ -336,17 +380,10 @@ for (const journey of ["ready", "pending", "original", "refused"] as const) {
 			expect(refusedUpload.status()).toBe(409);
 			expect(fixture.requests).toHaveLength(preflight);
 			await expect(queue).toBeDisabled();
-			const transfer = panel.getByRole("checkbox", {
-				name: /agree to send (the|all) complete reference image link/,
-			});
-			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
 			await transfer.check();
 			await expect(queue).toBeDisabled();
 			await total.check();
 			await expect(queue).toBeDisabled();
-			const upload = panel.getByRole("checkbox", {
-				name: "I accept the unknown cost of the new uploads.",
-			});
 			await expect(upload).not.toBeChecked();
 			await upload.check();
 			await expect(queue).toBeEnabled();

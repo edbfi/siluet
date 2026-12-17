@@ -541,7 +541,8 @@ export function estimateDerivedPrice(
 			slots.length < 1 ||
 			slots.length > (video ? miniVideoReferenceLimits.max : 9) ||
 			!Array.from(slots).every(
-				(slot) => isPricingRecord(slot) && slot.role === role && typeof slot.url === "string",
+				(slot) =>
+					hasKeys(slot, ["url", "role"]) && slot.role === role && typeof slot.url === "string",
 			)
 		)
 			return unknown("unsupported-input");

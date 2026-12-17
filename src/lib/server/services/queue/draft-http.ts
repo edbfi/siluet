@@ -1,7 +1,13 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
 import { decimalOption } from "../../../shared/image-studio/decimal";
+import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
+import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
+import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { isRecord } from "../../providers/connection-check";
 import { parseComposer } from "../file-edit/draft-review";
+
+const textOrFrames = (operation: unknown) =>
+	operation === "text-to-video" || (typeof operation === "string" && isFrameOperation(operation));
 
 /** Request.json() rounds before validation. Check submitted decimal options and video integers,
  * keeping the batch intact so even an invalid edit observes its revision. */
@@ -40,7 +46,12 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 			body.operationKey.provider === "toapis" &&
 			isRecord(body.draft) &&
 			isRecord(body.draft.options) &&
-			lossy.has(body.draft.options)
+			(lossy.has(body.draft.options) ||
+				(lossyInteger.has(body.draft.options) &&
+					body.operationKey.model === miniTextKey.model &&
+					body.operationKey.route === miniTextKey.route &&
+					(textOrFrames(body.operationKey.operation) ||
+						seedanceReferenceKind(body.operationKey) !== null)))
 		)
 			body.draft.options = null;
 		// Check generation and extension before a rounded fraction can become a valid choice.
@@ -51,10 +62,7 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 			(body.operationKey.operation === "video-extension" ||
 				(body.operationKey.provider === "toapis" &&
 					body.operationKey.model === "seedance-2-5" &&
-					typeof body.operationKey.operation === "string" &&
-					["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"].includes(
-						body.operationKey.operation,
-					))) &&
+					textOrFrames(body.operationKey.operation))) &&
 			isRecord(body.draft) &&
 			(lossyInteger.has(body.draft) || lossyInteger.has(body))
 		)

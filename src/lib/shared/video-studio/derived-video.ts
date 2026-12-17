@@ -16,15 +16,13 @@ import {
 import { isMagiKey } from "../media-catalog/magi";
 import { isMuseKey } from "../media-catalog/muse";
 import { isHappyWanReference } from "../media-catalog/poyo-happywan";
-import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/queue-row";
-import {
-	type QueueField,
-	type QueueKey,
-	sameQueueKey,
-	type VideoQueueOperation,
+import type {
+	QueueField,
+	VideoComposerRow,
+	VideoQueueOperation,
+	VideoQueueRow,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
-import { miniTextKey } from "../media-catalog/toapis-mini";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -49,8 +47,6 @@ import {
 	seedanceVideoReferenceCountError,
 } from "./seedance-references";
 import { wanGuidance } from "./wan-guidance";
-
-export const isMiniTextVideo = (key: QueueKey) => sameQueueKey(key, miniTextKey);
 
 type Value = string | number | boolean;
 

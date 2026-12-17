@@ -4,8 +4,10 @@ import {
 	samplingRepresentative as model,
 	samplingRequest,
 } from "../../../../../tests/fixtures/gemini-sampling";
+import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
 import { fileAction } from "../file-edit/http";
 import { queueAction } from "./http";
+import { videoAction } from "./video-http";
 
 const file = {
 	kind: "file",
@@ -104,6 +106,88 @@ for (const action of ["review", "submit"] as const) {
 			expect(seen).toMatchObject([
 				{ draft: { options: { "metadata.temperature": -0, "metadata.topP": 0.95 } } },
 			]);
+		});
+	}
+}
+
+const image = "https://images.example.com/first.png";
+for (const action of ["review", "submit"] as const) {
+	const submit = action === "submit";
+	const local = (mime: string) =>
+		submit
+			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
+			: { kind: "pending", draft: file.stage.draft, generation: 1 };
+	for (const [operation, media, service] of [
+		["text-to-video", {}],
+		["first-frame-to-video", { frames: [image] }],
+		["first-and-last-frame-to-video", { frames: [image, "https://images.example.com/last.png"] }],
+		["image-reference-to-video", { references: [image] }],
+		["video-reference-to-video", { references: ["https://videos.example.com/a.mp4"] }],
+		[
+			"multimodal-reference-to-video",
+			{ references: [image], referenceAudio: "https://audio.example.com/a.wav" },
+		],
+		["first-frame-to-video", { frames: [local("image/png")] }, "frames"],
+		["video-reference-to-video", { references: [local("video/mp4")] }, "miniMp4"],
+		["multimodal-reference-to-video", { references: [image, local("audio/wav")] }, "wav"],
+	] as const) {
+		const endpoint = `/video/${service ? "file-" : ""}${submit ? "queue" : "review"}`;
+		test(`${endpoint} requires lossless Mini integers for ${operation}`, async () => {
+			const raw = JSON.stringify({
+				operationKey: { ...miniTextKey, operation },
+				draft: {
+					model: miniTextKey.model,
+					operation,
+					prompt: "Clouds",
+					...media,
+					options: {
+						resolution: "720p",
+						aspect_ratio: "16:9",
+						generate_audio: true,
+						duration: 10,
+						seed: 42,
+					},
+				},
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: submit,
+				...(submit && { token: "reviewed" }),
+				...(submit &&
+					(service || operation === "multimodal-reference-to-video") && { acceptTerms: true }),
+			});
+			for (const [literal, status] of [
+				['"duration":10.0,"seed":42e0', 200],
+				['"duration":10.0000000000000001,"seed":42', 400],
+				['"duration":10,"seed":42.000000000000001', 400],
+				['"duration":10,"seed":4294967295.0000000001', 400],
+				['"duration":10,"seed":1e-400', 400],
+			] as const) {
+				const seen: unknown[] = [];
+				const queue = {
+					[action]: async (_scope: unknown, input: unknown) => {
+						seen.push(input);
+						return { ok: true };
+					},
+				};
+				const event = {
+					request: new Request(`https://studio.test${endpoint}`, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: raw.replace('"duration":10,"seed":42', literal),
+					}),
+					locals: {
+						owner: "creator",
+						session: { username: "creator", digest: "d".repeat(64) },
+						studio: service ? { files: { [service]: queue } } : { derivedVideoQueue: queue },
+					},
+				} as unknown as RequestEvent;
+				const response = service
+					? await fileAction(event, action, "video")
+					: await videoAction(event, action);
+				expect(response.status, literal).toBe(status);
+				if (status === 400) expect(seen).toEqual([]);
+				else expect(seen).toMatchObject([{ draft: { options: { duration: 10, seed: 42 } } }]);
+			}
 		});
 	}
 }

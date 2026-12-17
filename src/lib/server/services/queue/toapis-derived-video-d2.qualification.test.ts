@@ -1422,20 +1422,26 @@ test("Mini refuses forged scalar, duration, ratio, media and tool values before 
 	expect(requests).toEqual([]);
 });
 
-test("the other Mini keys refuse either text scalar in an otherwise valid draft", async () => {
+test("Mini signs optional seed and watermark on each media operation and still holds Global", async () => {
 	runtime = await open();
-	for (const original of [
-		twoFrames,
-		frameRequest("first-frame-to-video"),
-		...referenceRequests.map(referenceRequest),
-	]) {
-		const { click } = await reviewOnce(runtime, original);
+	for (const original of [frameRequest("first-frame-to-video"), ...mediaRejectionRequests]) {
+		const { review, click } = await reviewOnce(runtime, original);
+		expect(review.wording.scalarOptions).toEqual([
+			"Seed unset.",
+			"Watermark unset. ToAPIs leaves Mini's watermark default unspecified.",
+		]);
 		for (const scalar of [{ seed: 0 }, { watermark: false }]) {
 			const draft = { ...original.draft, options: { ...original.draft.options, ...scalar } };
-			const input = parseDerivedVideoRequest({ ...original, draft });
-			if (!input) throw new Error("The shared parser should accept the draft shape.");
-			expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
-			expect(await runtime.queue.submit("owner", { ...click, draft: input.draft })).toEqual({
+			const selected = await reviewOnce(runtime, { ...original, draft });
+			expect(selected.review.preview).toMatchObject(scalar);
+			expect(selected.review.wording.scalarOptions).toContain(
+				"seed" in scalar
+					? "Seed 0 selected. ToAPIs gives no repeatability guarantee."
+					: "Watermark is off.",
+			);
+			expect(
+				await runtime.queue.submit("owner", { ...click, draft: selected.click.draft }),
+			).toEqual({
 				error: "invalid",
 			});
 		}
