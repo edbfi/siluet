@@ -365,6 +365,7 @@ const serverOnly = [
 	"src/lib/shared/media-catalog/derived-verified.ts",
 	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/image-verified.ts",
+	"src/lib/shared/media-catalog/poyo-formats.json",
 	"src/lib/shared/media-catalog/poyo-picker.json",
 	"src/lib/shared/media-catalog/poyo-queue.json",
 	"src/lib/shared/media-catalog/poyo-video-queue.json",
@@ -374,11 +375,8 @@ const serverOnly = [
 	"src/lib/shared/media-catalog/toapis-video-rows.ts",
 ];
 
-/**
- * ToAPIs' video composers, page descriptors and rules (G10a D2): every module in `toapis/` but
- * released Seedream 5.5's, which the shipped composer reads for its formats.
- */
-const toapisDescriptor = /(src\/lib\/shared\/media-catalog\/toapis\/(?!seedream-5\.5\.ts$).+\.ts)$/;
+// Image and video composers receive only the choices derived from ToAPIs descriptors.
+const toapisDescriptor = /(src\/lib\/shared\/media-catalog\/toapis\/.+\.ts)$/;
 
 /**
  * Panda's style runtime. The build transform resolves each css() and recipe call to class names,

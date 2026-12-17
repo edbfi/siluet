@@ -1,6 +1,4 @@
-// Which output formats a row offers, from its evidence alone. Nothing here reads a projection:
-// the browser's reader of the Poyo.ai formats projection, which holds only the rows browser code
-// reads, is ./poyo-formats.ts; the deriver offers every row's formats from its own evidence.
+// Format selection from row evidence. The server reads Seedream's projection in poyo-formats.ts.
 import { geminiOutputModels } from "./gemini-output";
 import type { StatedType } from "./queue-row";
 

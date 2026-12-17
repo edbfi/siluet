@@ -10,6 +10,7 @@ import {
 } from "#lib/shared/image-studio/derived.ts";
 import { draftWording } from "#lib/shared/image-studio/derived-review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
+import { seedreamChoices } from "#lib/shared/image-studio/seedream.ts";
 import { seedreamEligibilityNote } from "#lib/shared/image-studio/seedream-options.ts";
 import { zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
 import { decodeProjection } from "#lib/shared/media-catalog/decode-projection.ts";
@@ -43,6 +44,7 @@ test("Image Studio loads key refusals and expands its packed composer projection
 	const data = await load({ locals, url: new URL("http://localhost/image") } as never);
 	if (!data) throw new Error("Missing Image Studio page data.");
 	expect(asked).toEqual(["poyo"]);
+	expect(data.seedreamChoices).toEqual(seedreamChoices);
 	expect(data.refusals).toEqual([{ model: "flux-dev", refusedAt: 1_799_000_000_000 }]);
 	expect(data.eligibleProviders).toEqual(["poyo"]);
 	expect(data).not.toHaveProperty("poyoImageComposer");

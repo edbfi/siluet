@@ -89,9 +89,9 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 		"The client bundle includes the server-only src/lib/server/providers/poyo/image-contracts.json.",
 	);
 	expect(run(10_000, "ssr", contracts)).toEqual([]);
-	// G10a: ToAPIs' schemas, contract digests, page descriptors and rules stay on the server; only
-	// released Seedream 5.5's descriptor module reaches the shipped composer.
+	// Only the derived choices reach the browser, including on Seedream 5.5.
 	for (const path of [
+		"src/lib/shared/media-catalog/toapis/seedream-5.5.ts",
 		"src/lib/server/providers/toapis/queue-schemas.json",
 		"src/lib/server/providers/toapis/image-contracts.json",
 		"src/lib/shared/media-catalog/toapis/minimax-h3-image.ts",
@@ -109,15 +109,6 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 		);
 		expect(run(10_000, "ssr", leakedToapis)).toEqual([]);
 	}
-	const shipped = {
-		...bundle,
-		"_app/immutable/chunks/seedream.js": {
-			type: "chunk",
-			code: "x",
-			moduleIds: ["/repo/src/lib/shared/media-catalog/toapis/seedream-5.5.ts"],
-		},
-	};
-	expect(run(10_000, "client", shipped)).toEqual([]);
 	// The reviewed catalog rules are the server's and the deriver's; the browser reads only what
 	// the projections carry, such as a tier field's verified cells (G16).
 	const rules = {
@@ -149,6 +140,7 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 
 test("projections served in page data stay out of client chunks", () => {
 	for (const name of [
+		"poyo-formats",
 		"poyo-picker",
 		"toapis-picker",
 		"poyo-queue",

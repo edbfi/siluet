@@ -45,7 +45,7 @@ import {
 	buildSeedreamRequest,
 	createSeedreamDraft,
 	validateSeedreamDraft,
-} from "#lib/shared/image-studio/seedream.ts";
+} from "#lib/shared/image-studio/seedream-draft.ts";
 import {
 	buildZImageRequest,
 	createZImageDraft,
@@ -106,7 +106,7 @@ const headingId = "studio-review-title";
 const reviewOnlyHeadingId = "studio-review-only-title";
 const freshComposer = (): ComposerDraft => ({
 	model: "seedream-5.5",
-	request: createSeedreamDraft(data.eligibleProviders[0] ?? null),
+	request: createSeedreamDraft(data.seedreamChoices, data.eligibleProviders[0] ?? null),
 	references: createReferenceDraft(),
 });
 let composer = $state<ComposerDraft>(untrack(() => initialMemory.draft ?? freshComposer()));
@@ -274,7 +274,14 @@ function switchModel(id: string) {
 			? { model: id, request: createZImageDraft(operation, prompt), privateName: "" }
 			: {
 					model: seedreamModel.id,
-					request: { ...createSeedreamDraft(data.eligibleProviders[0] ?? null, operation), prompt },
+					request: {
+						...createSeedreamDraft(
+							data.seedreamChoices,
+							data.eligibleProviders[0] ?? null,
+							operation,
+						),
+						prompt,
+					},
 					references: createReferenceDraft(),
 				};
 	previewIndex = 0;
@@ -369,7 +376,7 @@ const duplicateWarning = $derived.by(() => {
 });
 const seedream = $derived(
 	composer.model === "seedream-5.5"
-		? validateSeedreamDraft(composer.request, data.eligibleProviders)
+		? validateSeedreamDraft(data.seedreamChoices, composer.request, data.eligibleProviders)
 		: null,
 );
 const zImage = $derived(
@@ -494,6 +501,7 @@ $effect(() => {
 				{#key draftVersion}
 					{#if composer.model === "seedream-5.5" && seedream}
 						<SeedreamFields
+							choices={data.seedreamChoices}
 							guidance={reviewCatalog.review.seedream}
 							onEdit={editDraft}
 							{keepProvider}
