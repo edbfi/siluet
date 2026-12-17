@@ -224,6 +224,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
+			const grokReference =
+				body.model === "grok-video-1.5" &&
+				body.video_generation_mode === "reference_images_to_video";
 			const grokFrame =
 				body.model === "grok-video-1.5" &&
 				body.video_generation_mode === "first_frame_image_to_video";
@@ -234,6 +237,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				horseFrame ||
 				happyExtension ||
 				grokFrame ||
+				grokReference ||
 				geminiFrame ||
 				hailuoFrame ||
 				(isSeedance2FrameModel(body.model) && "image_with_roles" in body) ||
@@ -284,6 +288,10 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 								Array.isArray(body.image_urls) &&
 								body.image_urls.length === 1) ||
 							(body.model === "muse-video" && "image_urls" in body) ||
+							(grokReference &&
+								business === null &&
+								Array.isArray(body.reference_images) &&
+								body.reference_images.length > 0) ||
 							(grokFrame && business === null && typeof body.image === "string") ||
 							((horseFrame || geminiFrame) &&
 								business === null &&

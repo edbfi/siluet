@@ -357,11 +357,11 @@ test.each(providers)(
 			// Vidu Q3 Pro also verifies the text metadata controls.
 			// Kling 4.0 verifies starting frames and subjects with reference images.
 			// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired frames on ToAPIs.
-			// Gemini Omni 1.1 Official verifies image mode.
-			review: provider === "poyo" ? 23 : 46,
-			queue: provider === "poyo" ? 23 : 46,
-			partialOptions: provider === "poyo" ? 23 : 46,
-			addedSinceBaseline: provider === "poyo" ? 21 : 44,
+			// Gemini Omni 1.1 Official verifies image mode. Grok 1.5 verifies image references.
+			review: provider === "poyo" ? 23 : 47,
+			queue: provider === "poyo" ? 23 : 47,
+			partialOptions: provider === "poyo" ? 23 : 47,
+			addedSinceBaseline: provider === "poyo" ? 21 : 45,
 		});
 	},
 );

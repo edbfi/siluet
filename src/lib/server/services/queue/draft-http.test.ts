@@ -119,6 +119,7 @@ for (const action of ["review", "submit"] as const) {
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
 		["text-to-video", {}, undefined, "grok-video-1.5"],
+		["image-reference-to-video", { references: [image] }, undefined, "grok-video-1.5"],
 		["first-frame-to-video", { frames: [image] }, undefined, "grok-video-1.5"],
 		[
 			"first-and-last-frame-to-video",

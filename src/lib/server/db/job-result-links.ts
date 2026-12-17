@@ -3,7 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { parseReferenceUrl } from "../../shared/image-studio/references";
 import { isGeminiOmniFrame } from "../../shared/media-catalog/gemini-omni";
-import { isGrokFrame } from "../../shared/media-catalog/toapis-grok-frames";
+import { isGrokMedia } from "../../shared/media-catalog/toapis-grok-frames";
 import {
 	legacyToapisOrigin,
 	type ToapisOrigin,
@@ -438,11 +438,17 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 			operation: job.operation,
 			route: "POST /v1/videos/generations",
 		};
-		const guarded = isGeminiOmniFrame(key) || isGrokFrame(key);
+		const guarded = isGeminiOmniFrame(key) || isGrokMedia(key);
 		const input = guarded ? contractRecovery(job.contract)?.frameInput : undefined;
 		const distinct =
 			input && input.key.model === job.model && input.key.operation === job.operation
-				? distinctFrameOutput(await availableReviewSignerIn(db), id, input.key, input.proof)
+				? distinctFrameOutput(
+						await availableReviewSignerIn(db),
+						id,
+						input.key,
+						input.proof,
+						input.references,
+					)
 				: undefined;
 		const intact = keys && window.seal === keys.sealHistory(historyData(window));
 		const heads: Heads = intact ? JSON.parse(window.heads) : {};

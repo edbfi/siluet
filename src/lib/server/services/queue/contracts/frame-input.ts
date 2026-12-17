@@ -1,5 +1,10 @@
 import { isFrameOperation, operationRoles } from "../../../../shared/media-catalog/frame-roles";
-import { isGrokFrame } from "../../../../shared/media-catalog/toapis-grok-frames";
+import {
+	grokReferenceLimit,
+	isGrokFrame,
+	isGrokMedia,
+	isGrokReference,
+} from "../../../../shared/media-catalog/toapis-grok-frames";
 import type { reviewSigner } from "../review-signature";
 
 type Sign = Awaited<ReturnType<typeof reviewSigner>>;
@@ -22,12 +27,16 @@ function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[]) {
 		key.model,
 		key.route,
 		key.operation,
-		isGrokFrame(key) ? roles.map((role, i) => [role, tags[i]]) : tags[0],
+		isGrokReference(key)
+			? tags
+			: isGrokFrame(key)
+				? roles.map((role, i) => [role, tags[i]])
+				: tags[0],
 	);
 }
 
 export function frameInputProof(sign: Sign, id: string, key: FrameKey, inputs: readonly string[]) {
-	const grok = isGrokFrame(key);
+	const grok = isGrokMedia(key);
 	const tags = inputs.map((input) => tagFor(sign, id, new URL(input), grok));
 	const binding = bind(sign, id, key, tags);
 	return grok ? { tags, binding } : { tag: tags[0], binding };
@@ -39,21 +48,25 @@ export function distinctFrameOutput(
 	id: string,
 	key: FrameKey,
 	proof: unknown,
+	referenceCount?: unknown,
 ) {
-	if (
-		!sign ||
-		!proof ||
-		typeof proof !== "object" ||
-		!("binding" in proof) ||
-		!key.operation ||
-		!isFrameOperation(key.operation)
-	)
+	if (!sign || !proof || typeof proof !== "object" || !("binding" in proof) || !key.operation)
 		return;
-	const grok = isGrokFrame(key);
+	const grok = isGrokMedia(key);
+	// Every ordered position is signed, including repeated URLs. Match the count kept for Jobs.
+	const count = isGrokReference(key)
+		? typeof referenceCount === "number" &&
+			referenceCount >= 1 &&
+			referenceCount <= grokReferenceLimit
+			? referenceCount
+			: undefined
+		: isFrameOperation(key.operation)
+			? operationRoles[key.operation].length
+			: undefined;
 	const tags = grok ? "tags" in proof && proof.tags : "tag" in proof && [proof.tag];
 	if (
 		!Array.isArray(tags) ||
-		tags.length !== operationRoles[key.operation].length ||
+		tags.length !== count ||
 		!tags.every((tag) => typeof tag === "string" && /^[0-9a-f]{64}$/.test(tag)) ||
 		proof.binding !== bind(sign, id, key, tags)
 	)

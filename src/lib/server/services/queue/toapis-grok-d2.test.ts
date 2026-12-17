@@ -1,5 +1,5 @@
-// The text and paired-frame D2 fixtures use the redacted acknowledgement and status reads
-// from Grok's December 9 text check. Frame inputs and CDN links are synthetic. Offline only.
+// The Grok D2 fixtures use the redacted acknowledgement and status reads from the December 9
+// text check. Frame inputs, image references and CDN links are synthetic. Offline only.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
@@ -67,7 +67,8 @@ const key = (
 	operation:
 		| "text-to-video"
 		| "first-frame-to-video"
-		| "first-and-last-frame-to-video" = "text-to-video",
+		| "first-and-last-frame-to-video"
+		| "image-reference-to-video" = "text-to-video",
 ) => ({
 	provider: "toapis" as const,
 	model,
@@ -89,7 +90,7 @@ type Request = ReturnType<typeof textRequest>;
 const first = "http://dawn.example.org/pond.jpg?sig=private-start%2B1#light";
 const last = "https://dusk.example.org/boat.png?sig=private-end%2F2#dark";
 const inputSecrets =
-	/dawn\.example|dusk\.example|pond\.jpg|boat\.png|private-start|private-end|#light|#dark|private-echo/;
+	/dawn\.example|dusk\.example|lake\d\.example|sky\.jpg|private-sky|#cloud|pond\.jpg|boat\.png|private-start|private-end|#light|#dark|private-echo/;
 function frameRequest(paired: boolean) {
 	const operationKey = key(grok, paired ? "first-and-last-frame-to-video" : "first-frame-to-video");
 	const frames = paired ? [first, last] : [first];
@@ -105,10 +106,35 @@ function frameRequest(paired: boolean) {
 }
 const single = frameRequest(false);
 const pair = frameRequest(true);
-const lifecycle = [
-	["text", grokRequest],
+const referenceOptions = { ...start, resolution: "720p" };
+const links = [
+	first,
+	...Array.from(
+		{ length: 5 },
+		(_, i) => `https://lake${i}.example.org/sky.jpg?sig=private-sky${i}#cloud`,
+	),
+	last,
+];
+function referenceRequest(references: string[]) {
+	const operationKey = key(grok, "image-reference-to-video");
+	return {
+		...grokRequest,
+		operationKey,
+		draft: {
+			...grokRequest.draft,
+			operation: operationKey.operation,
+			options: referenceOptions,
+			references: references.map((link) => `  ${link}  `),
+		},
+	};
+}
+const repeated = [first, last, first, ...links.slice(1, 5)];
+const references = referenceRequest(repeated);
+const imageRequests = [
 	["paired frames", pair],
+	["ordered references", references],
 ] as const;
+const lifecycle = [["text", grokRequest], ...imageRequests] as const;
 const billing = { status: "settled", credits: "2.04", usd: "0.0102" };
 
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
@@ -285,6 +311,12 @@ const frameBody = (paired: boolean) => ({
 	...(paired && { last_frame: last }),
 });
 
+const referenceBody = (images: string[]) => ({
+	...sentBody(referenceOptions),
+	video_generation_mode: "reference_images_to_video",
+	reference_images: images,
+});
+
 // 1. Acceptance.
 test("grok-video-1.5 sends its text-mode body once without a business ID, reads only its task ID and saves the clip", async () => {
 	runtime = await open();
@@ -339,59 +371,9 @@ test("grok-video-1.5 sends its text-mode body once without a business ID, reads 
 	await verifySave(runtime, claim.jobId);
 });
 
-for (const request of [single, pair]) {
-	const paired = request === pair;
-	const { operation } = request.operationKey;
-	const labels = ["Starting frame · dawn.example.org", "Ending frame · dusk.example.org"].slice(
-		0,
-		paired ? 2 : 1,
-	);
-
-	test(`${operation} scopes the offline and MP4 checks and asks for one fresh approval`, async () => {
-		runtime = await open();
-		const { reviewed } = await review(runtime, request);
-		expect(reviewed).toMatchObject({
-			requiresConsent: true,
-			acceptUnknown: false,
-			requiresAcknowledgement: false,
-			quote: { status: "unknown" },
-			blockers: [],
-			wording: {
-				selection: "Selected output · 1080p · 16:9",
-				acceptance: unknownVideoPriceAcceptance,
-				d4: wording.d4,
-				output: expect.stringContaining(wording.output),
-				routing: expect.stringContaining(uncorrelatedDisclosure),
-				evidence: wording.evidence,
-			},
-		});
-		expect(reviewed).not.toHaveProperty("requiresTerms");
-		const { samePath, framing, save, scalarOptions } = reviewed.wording;
-		expect(samePath).toContain(recorded.page.sha256);
-		expect(samePath).toMatch(/starting and ending frames|paired frames/i);
-		expect(samePath).toMatch(/offline/i);
-		expect(/individually|separate|alone/i.test(samePath)).toBe(!paired);
-		expect(samePath).toMatch(/MP4.*text|text.*MP4/);
-		expect(samePath).toContain(" toapis.com");
-		expect(samePath).toContain("New requests go to api.toapis.com.");
-		expect(save).toContain(grokDurationNote);
-		expect(save).toMatch(/15 seconds.*1 second/);
-		expect([framing, ...(scalarOptions ?? [])].join(" ")).toContain("8 seconds");
-		expect(framing).toMatch(/(complete|full).*link/i);
-		expect(framing).toMatch(/JPEG.*PNG.*WebP.*ICO.*25 MiB.*8.*512/);
-		expect(framing).toMatch(/mode.*content/);
-		expect(framing).toMatch(/account/i);
-		expect(/ending frame.*reject|reject.*ending frame/i.test(framing ?? "")).toBe(paired);
-		expect(JSON.stringify(reviewed.wording)).not.toMatch(/Seedance|20 minutes|2\.04|0\.0102/);
-
-		expect(requests).toEqual([]);
-	});
-
-	test(`${operation} signs the complete links, masks the preview and sends only the selected roles`, async () => {
-		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
-		runtime = await open();
-		const { click, reviewed } = await review(runtime, request);
-		const { samePath, framing } = reviewed.wording;
+test("frame and reference requests match the generation guide with the fixed D4 setting", () => {
+	for (const request of [single, pair]) {
+		const paired = request === pair;
 		// Generation guide lines 132–149 and 170–183, plus the fixed D4 field.
 		const example = {
 			prompt: paired
@@ -416,30 +398,149 @@ for (const request of [single, pair]) {
 			...example.options,
 			disable_nsfw: false,
 		});
-		const body = frameBody(paired);
-		expect(reviewed.frames).toEqual(labels);
+	}
+
+	// Generation guide lines 153–168, plus the fixed D4 field.
+	const example = ["https://example.com/reference-a.jpg", "https://example.com/reference-b.jpg"];
+	const guide = referenceRequest(example);
+	guide.draft.prompt = "A cinematic product shot with a slow camera push-in";
+	const parsed = parseDerivedVideoRequest(guide, "review");
+	expect<unknown>(parsed && resolveQueueVideo(parsed, derivedVideoRows)?.body).toEqual({
+		model: "grok-video-1.5",
+		prompt: guide.draft.prompt,
+		video_generation_mode: "reference_images_to_video",
+		reference_images: example,
+		duration: 8,
+		resolution: "720p",
+		aspect_ratio: "16:9",
+		disable_nsfw: false,
+	});
+});
+
+test("one through seven references keep their order and repeats in explicit reference mode", () => {
+	for (let count = 1; count <= 7; count++) {
+		const images = repeated.slice(0, count);
+		const input = parseDerivedVideoRequest(referenceRequest(images), "review");
+		expect<unknown>(input && resolveQueueVideo(input, derivedVideoRows)?.body).toEqual(
+			referenceBody(images),
+		);
+	}
+});
+
+function signedLinkEdits(draft: typeof pair.draft | typeof references.draft) {
+	if ("references" in draft) {
+		const links = draft.references;
+		return [
+			{ references: [links[1], links[0], ...links.slice(2)] },
+			{ references: links.slice(1) },
+			{ references: links.with(2, links[2].replace("private-start", "changed")) },
+			{ references: links.with(6, links[6].replace("#cloud", "#other")) },
+		];
+	}
+	const { frames } = draft;
+	const edits = [{ frames: frames.map((link) => link.replace("private-start", "changed")) }];
+	if (frames.length === 2)
+		edits.push(
+			{ frames: frames.map((link) => link.replace("private-end", "changed")) },
+			{ frames: frames.map((link) => link.replace("#dark", "#other")) },
+			{ frames: [...frames].reverse() },
+		);
+	return edits;
+}
+
+for (const request of [single, pair, references]) {
+	const paired = request === pair;
+	const { operation } = request.operationKey;
+	test(`${operation} scopes the offline and MP4 checks and asks for one fresh approval`, async () => {
+		runtime = await open();
+		const { reviewed } = await review(runtime, request);
+		expect(reviewed).toMatchObject({
+			requiresConsent: true,
+			acceptUnknown: false,
+			requiresAcknowledgement: false,
+			quote: { status: "unknown" },
+			blockers: [],
+			wording: {
+				acceptance: unknownVideoPriceAcceptance,
+				d4: wording.d4,
+				output: expect.stringContaining(wording.output),
+				routing: expect.stringContaining(uncorrelatedDisclosure),
+				evidence: wording.evidence,
+			},
+		});
+		expect(reviewed).not.toHaveProperty("requiresTerms");
+		const { samePath, framing, save, scalarOptions } = reviewed.wording;
+		expect(samePath).toContain(recorded.page.sha256);
+		if (request === references) {
+			expect(samePath).toMatch(/reference/i);
+			const guidance = [
+				reviewed.wording.selection,
+				framing,
+				...(scalarOptions ?? []),
+				...(reviewed.wording.references ?? []),
+			].join(" ");
+			expect(guidance).toContain("720p · 16:9");
+			expect(guidance).toMatch(/7 reference images/i);
+			expect(guidance).toMatch(/repeat/i);
+			expect(guidance).toMatch(/order/i);
+			expect(guidance).toMatch(/starting frame|first frame/i);
+		} else {
+			expect(reviewed.wording.selection).toBe("Selected output · 1080p · 16:9");
+			expect(samePath).toMatch(/starting and ending frames|paired frames/i);
+			expect(/individually|separate|alone/i.test(samePath)).toBe(!paired);
+		}
+		expect(samePath).toMatch(/offline/i);
+		expect(samePath).toMatch(/MP4.*text|text.*MP4/);
+		expect(samePath).toContain(" toapis.com");
+		expect(samePath).toContain("New requests go to api.toapis.com.");
+		expect(save).toContain(grokDurationNote);
+		expect(save).toMatch(/15 seconds.*1 second/);
+		expect([framing, ...(scalarOptions ?? [])].join(" ")).toContain("8 seconds");
+		expect(framing).toMatch(/(complete|full).*link/i);
+		expect(framing).toMatch(/JPEG.*PNG.*WebP.*ICO.*25 MiB.*8.*512/);
+		expect(framing).toMatch(/mode.*content/);
+		expect(framing).toMatch(/account/i);
+		expect(/ending frame.*reject|reject.*ending frame/i.test(framing ?? "")).toBe(paired);
+		expect(JSON.stringify(reviewed.wording)).not.toMatch(/Seedance|20 minutes|2\.04|0\.0102/);
+
+		expect(requests).toEqual([]);
+	});
+
+	test(`${operation} signs the complete links, masks the preview and sends only the selected inputs`, async () => {
+		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
+		runtime = await open();
+		const { click, reviewed } = await review(runtime, request);
+		const { samePath, framing } = reviewed.wording;
+		const body = request === references ? referenceBody(repeated) : frameBody(paired);
+		const labels =
+			request === references
+				? repeated.map((_, i) => `Reference image ${i + 1}`)
+				: ["Starting frame · dawn.example.org", "Ending frame · dusk.example.org"].slice(
+						0,
+						paired ? 2 : 1,
+					);
+		if (request === references) {
+			expect(reviewed.references).toEqual(
+				labels.map((label, i) => `${label} · ${new URL(repeated[i]).hostname}`),
+			);
+			expect(reviewed.frames).toEqual([]);
+		} else expect(reviewed.frames).toEqual(labels);
 		expect(reviewed.preview as Record<string, unknown>).toEqual({
 			...body,
 			prompt: "[Prompt hidden]",
-			image: labels[0],
-			...(paired && { last_frame: labels[1] }),
+			...(request === references
+				? { reference_images: labels.map((label) => `[${label} URL hidden]`) }
+				: { image: labels[0], ...(paired && { last_frame: labels[1] }) }),
 		});
 		expect(JSON.stringify(reviewed)).not.toMatch(
-			/pond\.jpg|boat\.png|private-start|private-end|#light|#dark/,
+			/pond\.jpg|boat\.png|sky\.jpg|private-|#light|#dark|#cloud/,
 		);
 		expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 			error: "invalid",
 		});
 		for (const edit of [
-			{ options: { ...start, duration: 7 } },
-			{ frames: request.draft.frames.map((link) => link.replace("private-start", "changed")) },
-			...(paired
-				? [
-						{ frames: request.draft.frames.map((link) => link.replace("private-end", "changed")) },
-						{ frames: request.draft.frames.map((link) => link.replace("#dark", "#other")) },
-						{ frames: [...request.draft.frames].reverse() },
-					]
-				: []),
+			...signedLinkEdits(request.draft),
+			{ options: { ...request.draft.options, duration: 7 } },
 		]) {
 			expect(
 				await runtime.queue.submit("owner", { ...click, draft: { ...click.draft, ...edit } }),
@@ -447,7 +548,7 @@ for (const request of [single, pair]) {
 		}
 		expect(requests).toEqual([]);
 		const claim = await runtime.queue.submit("owner", click);
-		if (!("jobId" in claim)) throw new Error("Missing frame claim.");
+		if (!("jobId" in claim)) throw new Error("Missing image claim.");
 		expect(posts).toEqual([body]);
 		expect(requests).toEqual([`POST ${endpoint}`]);
 		const job = await jobRow(db, claim.jobId);
@@ -457,9 +558,13 @@ for (const request of [single, pair]) {
 			task_id: taskId,
 			save_seconds: 15,
 		});
-		expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
+		const contract = JSON.parse(job?.contract ?? "{}");
+		if (request === references) expect(contract).not.toHaveProperty("frames");
+		expect(contract).toMatchObject({
 			operationKey: request.operationKey,
-			frames: paired ? ["start", "end"] : ["start"],
+			...(request === references
+				? { references: 7 }
+				: { frames: paired ? ["start", "end"] : ["start"] }),
 			imageInput: { tags: labels.map(() => expect.any(String)), binding: expect.any(String) },
 			result: { responseModel: grok },
 			recovery: "uncorrelated",
@@ -475,9 +580,13 @@ for (const request of [single, pair]) {
 				reviewed.wording.output,
 			]),
 		);
-		expect(JSON.stringify(await imageJobStore(db).get(claim.jobId))).not.toMatch(inputSecrets);
-		if (paired) await verifySave(runtime, claim.jobId);
-		expect(resolvedHosts).toEqual(paired ? [cdnHost] : []);
+		if (request !== single) await verifySave(runtime, claim.jobId);
+		const jobs = await runtime.jobs.list();
+		if (request === references) expect(jobs[0].references).toEqual(labels);
+		expect(JSON.stringify([jobs, await imageJobStore(db).get(claim.jobId)])).not.toMatch(
+			inputSecrets,
+		);
+		expect(resolvedHosts).toEqual(request === single ? [] : [cdnHost]);
 		expect(direct).not.toHaveBeenCalled();
 	});
 
@@ -578,10 +687,14 @@ test.each(lifecycle)(
 		using errors = spyOn(console, "error");
 		using warnings = spyOn(console, "warn");
 		using logs = spyOn(console, "log");
-		submit = () =>
-			Response.json(
-				{
-					error: {
+		const refusal =
+			request === references
+				? {
+						code: "invalid_private_assets",
+						param: "reference_images",
+						message: `private-echo ${repeated.join(" ")}`,
+					}
+				: {
 						code: "invalid_request",
 						type: "invalid_request_error",
 						param: request === pair ? "last_frame" : "video_generation_mode",
@@ -589,13 +702,16 @@ test.each(lifecycle)(
 							request === pair
 								? `private-echo ${first} ${last}`
 								: "Mode does not match the media fields",
-					},
-				},
-				{ status: 400 },
-			);
+					};
+		submit = () => Response.json({ error: refusal }, { status: 400 });
 		const { jobs, queue, id, click } = await queueOnce(request);
-		expect((await jobs.list())[0]).toMatchObject({ state: "rejected" });
-		expect(posts).toEqual([request === pair ? frameBody(true) : sentBody()]);
+		const [job] = await jobs.list();
+		expect(job.state).toBe("rejected");
+		if (request === references) {
+			expect(job.message).toMatch(/refused .*reference image/i);
+			expect(job.message).not.toMatch(/reference image \d|frame/i);
+			expect(posts).toEqual([referenceBody(repeated)]);
+		} else expect(posts).toEqual([request === pair ? frameBody(true) : sentBody()]);
 		const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
 		expect(
 			JSON.stringify([await jobs.list(), await imageJobStore(db).get(id), messages]),
@@ -757,15 +873,15 @@ test.each(lifecycle)(
 		const { id, click, jobs } = claimed;
 		const unused = await review(claimed, request);
 		expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
-		// Text loses both the credential and row. The frame row loses only its count evidence.
+		// Text loses both the credential and row. Image inputs lose only their count evidence.
 		if (request === grokRequest) await providerStore(db).remove("toapis");
 		const reopened = await restart(
-			request === pair
+			request !== grokRequest
 				? editedRows({ countNote: null })
 				: { row: () => undefined, schemas: () => undefined },
 		);
 		const { queue } = reopened;
-		if (request === pair)
+		if (request !== grokRequest)
 			expect((await review(reopened, request)).reviewed.blockers.length).toBeGreaterThan(0);
 		expect(await queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
 		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
@@ -796,6 +912,24 @@ test.each([
 	runtime = await open();
 	const input = parseDerivedVideoRequest(textRequest(grok, { ...start, ...edit }), "review");
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
+	expect(requests).toEqual([]);
+});
+
+test.each([
+	["1080p at 16:9", { options: start }],
+	["720p at 21:9", { options: { ...referenceOptions, aspect_ratio: "21:9" } }],
+	["no images", { references: [] }],
+	["eight images", { references: [...links, first] }],
+])("ordered references refuse %s at Review and Queue without dispatch", async (_, edit) => {
+	runtime = await open();
+	const { click } = await review(runtime, references);
+	const draft = { ...references.draft, ...edit };
+	const input = parseDerivedVideoRequest({ ...references, draft }, "review");
+	if (input) expect(await runtime.queue.review("owner", input)).not.toHaveProperty("token");
+	expect(
+		await runtime.queue.submit("owner", { ...click, draft: { ...click.draft, ...edit } }),
+	).toEqual({ error: "invalid" });
+	expect(await imageJobStore(db).list()).toEqual([]);
 	expect(requests).toEqual([]);
 });
 
@@ -866,18 +1000,6 @@ async function expectHeld(api: Awaited<ReturnType<typeof open>>, id: string) {
 	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
 }
 
-test.each([
-	["no clips", []],
-	[
-		"multiple items including a conflicting task",
-		[{ url: resultUrl, task_id: "tsk_vid_other" }, { url: `${resultUrl}&second` }],
-	],
-] as const)("paired frames keep billing but no delivery for %s", async (_, data) => {
-	const api = await queueOnce(pair);
-	status = () => finished({ data: [...data] });
-	await expectHeld(api, api.id);
-});
-
 async function expectEncryptedLinks(id: string, urls: { primary: string; alternate?: string }) {
 	const rows = await storedLinks(id);
 	expect(JSON.stringify(rows)).not.toMatch(inputSecrets);
@@ -899,14 +1021,24 @@ async function expectEncryptedLinks(id: string, urls: { primary: string; alterna
 }
 
 const upgraded = first.replace("http:", "https:").split("#")[0];
-for (const [label, echo] of [
-	["HTTP starting frame over HTTPS", upgraded],
-	["HTTPS ending frame", last.split("#")[0]],
+// Use seven distinct links so a match in another slot cannot hide a missed comparison.
+const distinct = referenceRequest(links);
+for (const [request, label, echo] of [
+	[pair, "HTTP starting frame over HTTPS", upgraded],
+	[pair, "HTTPS ending frame", last.split("#")[0]],
+	...links.map(
+		(link, i) =>
+			[
+				distinct,
+				`reference image ${i + 1}`,
+				link.replace("http:", "https:").split("#")[0],
+			] as const,
+	),
 ] as const) {
 	test.each(["primary", "fallback"])(
-		`paired frames exclude the ${label} echoed as %s after restart`,
+		`exclude the ${label} echoed as %s after restart`,
 		async (role) => {
-			const { id } = await queueOnce(pair);
+			const { id } = await queueOnce(request);
 			const api = await restart();
 			const primary = role === "primary";
 			const item = primary
@@ -935,70 +1067,116 @@ for (const [label, echo] of [
 	);
 }
 
-test.each(["missing", "reordered"])(
-	"paired frames with %s comparison tags withhold a distinct result after restart",
-	async (change) => {
-		const { id } = await queueOnce(pair);
-		const contract = JSON.parse((await jobRow(db, id))?.contract ?? "{}");
-		const tags: string[] = contract.imageInput?.tags;
-		expect(tags).toHaveLength(2);
-		expect(tags[0]).not.toBe(tags[1]);
-		if (change === "missing") tags.pop();
-		else tags.reverse();
-		await db.use((tx) =>
-			tx.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id=${id}`),
-		);
-		const api = await restart();
-		status = () => finished();
-		await expectHeld(api, id);
+test("after restart a redirect to the upgraded seventh reference stops before resolving its host", async () => {
+	const { id } = await queueOnce(referenceRequest(links.toReversed()));
+	const api = await restart();
+	status = () => finished();
+	media = () => Response.redirect(upgraded, 302);
+	await refresh(api, id);
+	expect(resolvedHosts).toEqual([cdnHost]);
+	expect(transfers).toBe(1);
+	expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", billing });
+	expect(await createGallery(db).list()).toEqual([]);
+	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+	await expectEncryptedLinks(id, { primary: resultUrl });
+});
+
+test.each([
+	["starting-only", single],
+	["ordered references", references],
+] as const)(
+	"%s MOV keeps an encrypted result with pending billing and discards provider echoes",
+	async (_, request) => {
+		const api = await queueOnce(request);
+		// Same path as the input, but the result has its own signed query.
+		const output = upgraded.replace("private-start", "grok-result-fixture");
+		status = () =>
+			read(completedIndex, {
+				expires_at: Math.floor(now / 1000) + 1000,
+				billing: { status: "pending" },
+				message: `private-echo ${first}`,
+				...(request === single ? { image: first } : { reference_images: repeated }),
+				result: { type: "video", data: [{ url: output, format: "mov" }] },
+			});
+		await refresh(api, api.id);
+		const reopened = await restart();
+		const jobs = await reopened.jobs.list();
+		expect(jobs).toMatchObject([
+			{ state: "completed", library: "unsupported", billing: { status: "pending" } },
+		]);
+		expect(JSON.stringify([jobs, await imageJobStore(db).get(api.id)])).not.toMatch(inputSecrets);
+		expect(transfers).toBe(0);
+		await expectEncryptedLinks(api.id, { primary: output });
 	},
 );
-
-test("starting-only MOV keeps an encrypted result with pending billing and discards provider echoes", async () => {
-	const api = await queueOnce(single);
-	// Same path as the input, but the result has its own signed query.
-	const output = upgraded.replace("private-start", "grok-result-fixture");
-	status = () =>
-		read(completedIndex, {
-			expires_at: Math.floor(now / 1000) + 1000,
-			billing: { status: "pending" },
-			message: `private-echo ${first}`,
-			image: first,
-			result: { type: "video", data: [{ url: output, format: "mov" }] },
-		});
-	await refresh(api, api.id);
-	const reopened = await restart();
-	const jobs = await reopened.jobs.list();
-	expect(jobs).toMatchObject([
-		{ state: "completed", library: "unsupported", billing: { status: "pending" } },
-	]);
-	expect(JSON.stringify([jobs, await imageJobStore(db).get(api.id)])).not.toMatch(inputSecrets);
-	expect(transfers).toBe(0);
-	await expectEncryptedLinks(api.id, { primary: output });
-});
 
 const edge = retimeClip(h264Aac(), 16, 2);
 const editList = "moov/trak#0/edts/elst";
-test.each([
-	["16 seconds", edge, "saved"],
-	[
-		"one tick over 16 seconds",
-		setField(edge, editList, 8, payload(edge, editList).readUInt32BE(8) + 1),
-		"unsupported",
-	],
-] as const)(
-	"paired frames check %s and keep both encrypted links after restart",
-	async (_, bytes, library) => {
-		const api = await queueOnce(pair);
-		const backup = `https://${cdnHost}/backup.mp4?sig=private-backup`;
-		status = () => finished({ data: [{ url: resultUrl, fallback_url: backup, format: "mp4" }] });
-		media = () => new Response(bytes, { headers: { "content-type": "video/mp4" } });
-		await refresh(api, api.id);
-		const reopened = await restart();
-		expect((await reopened.jobs.list())[0]).toMatchObject({ state: "completed", library, billing });
-		expect(await createGallery(db).list()).toHaveLength(library === "saved" ? 1 : 0);
-		expect(transfers).toBe(1);
-		expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
-		await expectEncryptedLinks(api.id, { primary: resultUrl, alternate: backup });
-	},
-);
+for (const [label, request] of imageRequests) {
+	test.each([
+		["no clips", []],
+		[
+			"multiple items including a conflicting task",
+			[{ url: resultUrl, task_id: "tsk_vid_other" }, { url: `${resultUrl}&second` }],
+		],
+	] as const)(`${label} keep billing but no delivery for %s`, async (_, data) => {
+		const api = await queueOnce(request);
+		status = () => finished({ data: [...data] });
+		await expectHeld(api, api.id);
+	});
+
+	const corruptions = ["a missing tag", "reordered tags"];
+	if (request === references) corruptions.push("a mismatched count", "no count");
+	test.each(corruptions)(
+		`${label} with %s withhold a distinct result after restart`,
+		async (change) => {
+			const { id } = await queueOnce(request);
+			const contract = JSON.parse((await jobRow(db, id))?.contract ?? "{}");
+			const tags: string[] = contract.imageInput?.tags;
+			expect(tags).toHaveLength(request === pair ? 2 : 7);
+			expect(tags[0]).not.toBe(tags[1]);
+			if (change === "a missing tag") tags.splice(request === pair ? 1 : 2, 1);
+			else if (change === "a mismatched count") contract.references--;
+			else if (change === "no count") delete contract.references;
+			else {
+				// For references, leave both ends intact to exercise the middle of the signed list.
+				const i = request === pair ? 0 : 3;
+				[tags[i], tags[i + 1]] = [tags[i + 1], tags[i]];
+			}
+			await db.use((tx) =>
+				tx.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id=${id}`),
+			);
+			const api = await restart();
+			status = () => finished();
+			await expectHeld(api, id);
+		},
+	);
+
+	test.each([
+		["16 seconds", edge, "saved"],
+		[
+			"one tick over 16 seconds",
+			setField(edge, editList, 8, payload(edge, editList).readUInt32BE(8) + 1),
+			"unsupported",
+		],
+	] as const)(
+		`${label} check %s and keep both encrypted links after restart`,
+		async (_, bytes, library) => {
+			const api = await queueOnce(request);
+			const backup = `https://${cdnHost}/backup.mp4?sig=private-backup`;
+			status = () => finished({ data: [{ url: resultUrl, fallback_url: backup, format: "mp4" }] });
+			media = () => new Response(bytes, { headers: { "content-type": "video/mp4" } });
+			await refresh(api, api.id);
+			const reopened = await restart();
+			expect((await reopened.jobs.list())[0]).toMatchObject({
+				state: "completed",
+				library,
+				billing,
+			});
+			expect(await createGallery(db).list()).toHaveLength(library === "saved" ? 1 : 0);
+			expect(transfers).toBe(1);
+			expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+			await expectEncryptedLinks(api.id, { primary: resultUrl, alternate: backup });
+		},
+	);
+}

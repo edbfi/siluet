@@ -17,7 +17,7 @@ import {
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
-import { isGrokFrame } from "../../../shared/media-catalog/toapis-grok-frames";
+import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
 import {
 	miniImageAudioKey,
 	toapisBaseVideoRows,
@@ -25,7 +25,13 @@ import {
 import { isViduFrame, isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { flashFrameDescriptorFor, flashFrameEvidenceProblem } from "./video/flash-frames";
 import { geminiContracts, geminiOmniFrameCandidates } from "./video/gemini-omni";
-import { grokContracts, grokFrameCandidates, grokFrameEvidenceProblem } from "./video/grok";
+import {
+	grokContracts,
+	grokFrameCandidates,
+	grokFrameEvidenceProblem,
+	grokReferenceCandidate,
+	grokReferenceEvidenceProblem,
+} from "./video/grok";
 import { hailuoContracts, hailuoEvidenceProblem, hailuoFrameDescriptorFor } from "./video/hailuo";
 import {
 	happyHorseCandidate,
@@ -120,6 +126,7 @@ export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) 
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isGrokReference(key)) return grokReferenceCandidate;
 	if (isGrokFrame(key)) return grokFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isGeminiOmniFrame(key))
 		return geminiOmniFrameCandidates.find((row) => sameQueueKey(row.key, key));
@@ -157,6 +164,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
 		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
 	}
+	if (isGrokReference(row.key)) return grokReferenceEvidenceProblem(row);
 	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
 	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);
 	if (isFlashFrame(row.key)) return flashFrameEvidenceProblem(row);

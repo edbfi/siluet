@@ -18,6 +18,10 @@ import {
 	type VideoQueueOperation,
 } from "../../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
+import {
+	grokReferenceLimit,
+	isGrokReference,
+} from "../../../../shared/media-catalog/toapis-grok-frames";
 import { toapisImageLinks } from "../../../../shared/media-catalog/toapis-image-links";
 import {
 	miniVideoReferenceLimits,
@@ -118,7 +122,7 @@ export function parseDerivedVideoRequest(
 	const imageLinks =
 		plain(key) &&
 		key.operation === "image-reference-to-video" &&
-		(isMuseKey(key) || isHappyHorseReference(key));
+		(isMuseKey(key) || isHappyHorseReference(key) || isGrokReference(key));
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
@@ -154,15 +158,18 @@ export function parseDerivedVideoRequest(
 		)
 	)
 		return null;
-	const maxReferences = happyLinks
-		? happyWanReferenceLimit
-		: standard
-			? happyWanImageLimit
-			: referenceKind === "video"
-				? miniVideoReferenceLimits.max
-				: referenceKind === "image" || miniAudio || imageLinks
-					? toapisImageLinks.max
-					: referenceCap;
+	const maxReferences =
+		plain(key) && isGrokReference(key)
+			? grokReferenceLimit
+			: happyLinks
+				? happyWanReferenceLimit
+				: standard
+					? happyWanImageLimit
+					: referenceKind === "video"
+						? miniVideoReferenceLimits.max
+						: referenceKind === "image" || miniAudio || imageLinks
+							? toapisImageLinks.max
+							: referenceCap;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||

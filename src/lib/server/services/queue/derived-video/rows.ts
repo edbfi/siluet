@@ -9,7 +9,7 @@ import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
-import { isGrokFrame } from "../../../../shared/media-catalog/toapis-grok-frames";
+import { isGrokFrame, isGrokReference } from "../../../../shared/media-catalog/toapis-grok-frames";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../../shared/media-catalog/vidu-frames";
 import {
@@ -32,7 +32,10 @@ import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { flashFrameBodyProblem } from "../../../providers/toapis/video/flash-frames";
 import { geminiFrameBodyProblem } from "../../../providers/toapis/video/gemini-omni";
-import { grokFrameBodyProblem } from "../../../providers/toapis/video/grok";
+import {
+	grokFrameBodyProblem,
+	grokReferenceBodyProblem,
+} from "../../../providers/toapis/video/grok";
 import {
 	hailuoEvidenceProblem,
 	hailuoFrameBodyProblem,
@@ -163,6 +166,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isGrokReference(row.key) && grokReferenceBodyProblem(body, validated.draft)) return null;
 	if (isGrokFrame(row.key) && grokFrameBodyProblem(body, validated.draft)) return null;
 	if (isGeminiOmniFrame(row.key) && geminiFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isHappyHorseFrame(row.key) && happyHorseFrameBodyProblem(body, validated.draft)) return null;

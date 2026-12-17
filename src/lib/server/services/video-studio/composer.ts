@@ -75,7 +75,12 @@ import {
 	sourceClipHint,
 } from "#lib/shared/video-studio/source-edit.ts";
 import ledger from "../../../../../docs/media-catalog.v1.json";
-import { grokFrameCandidates, grokFrameEvidenceProblem } from "../../providers/toapis/video/grok";
+import {
+	grokFrameCandidates,
+	grokFrameEvidenceProblem,
+	grokReferenceCandidate,
+	grokReferenceEvidenceProblem,
+} from "../../providers/toapis/video/grok";
 
 const operationNames: Record<VideoQueueOperation, string> = {
 	"text-to-video": "Text to video",
@@ -192,6 +197,7 @@ export function prepareVideoComposer(
 	const held: ReviewOnlyRow[] = [];
 	// Text stays available when only a media operation has lost its evidence.
 	const operationHolds = [
+		...sourceHolds([grokReferenceCandidate], grokReferenceEvidenceProblem),
 		...sourceHolds(grokFrameCandidates, grokFrameEvidenceProblem),
 		...sourceHolds(flashFrameCandidates, flashFrameEvidenceProblem),
 		...sourceHolds(

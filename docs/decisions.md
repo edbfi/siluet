@@ -284,6 +284,10 @@ Extend [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c HappyH
 
 The guide assigns the ratio to reference mode (111). Show the selected tier and ratio with the number of ordered image positions, counting repeats. Neither the text check nor the reference images determine output pixels. Retain the two 1080P edge holds, unknown-price consent, pre-download format hold and D6 verification. No new spend or Gallery allowance.
 
+### Grok Video 1.5 public image references on ToAPIs
+
+**2026-12-16.** Extend [rules 1 and 2](#toapis-text-to-video-admission) to the [Grok Video 1.5 reference action](SPEC-catalog-engine.md#grok-video-15-public-image-references-on-toapis). The guide requires the explicit reference selector to distinguish even one reference from a starting frame. It accepts both public URL schemes. Keep one ordered string array and count repeated positions. The provider documents task-ID polling but no business-ID lookup, output count or multiple clips. Rule 4 carries MP4 alone from the exact ID’s text check. All 14 documented tier and ratio choices pass the nominal D6 check. Gallery verifies the actual clip. No change to spend, access or media allowances.
+
 ### Grok Video 1.5 public frames on ToAPIs
 
 **2026-12-16.** The guide names a first-frame mode and documents an optional ending image with its own example. Include both [frame operations](SPEC-catalog-engine.md#grok-video-15-public-frames-on-toapis) under [D2](#docs-first). A single reference uses another selector. Keep the guide’s public HTTP and HTTPS links and explicit video ratios. The 1080p ultrawide label implies 2,520 × 1,080 under the ordinary edge check, so track that Gallery gap independently on each action until wider delivery qualifies. Apply [rules 1 and 2](#toapis-text-to-video-admission) separately to the two actions. Carry MP4 alone under rule 4 from this ID’s text check. No new spend or media allowance.

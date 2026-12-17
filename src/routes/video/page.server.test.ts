@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { grokFrameCandidates } from "#lib/server/providers/toapis/video/grok.ts";
+import {
+	grokFrameCandidates,
+	grokReferenceCandidate,
+} from "#lib/server/providers/toapis/video/grok.ts";
 import { hailuoFrameCandidates } from "#lib/server/providers/toapis/video/hailuo.ts";
 import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-frames.ts";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
@@ -534,24 +537,29 @@ test("stale HappyWan media evidence holds only the affected reference key in the
 	}
 });
 
+const grokMediaCandidates = [...grokFrameCandidates, grokReferenceCandidate];
 test.each([
-	["Hailuo", hailuoFrameCandidates],
-	["Grok", grokFrameCandidates],
+	["Hailuo", hailuoFrameCandidates, "first-and-last-frame-to-video"],
+	["Grok frames", grokMediaCandidates, "first-and-last-frame-to-video"],
+	["Grok references", grokMediaCandidates, "image-reference-to-video"],
 ] as const)(
-	"withdrawn %s ending-frame evidence holds only the pair in Studio and Run again",
-	async (_, candidates) => {
-		const pair = candidates.find(({ key }) => key.operation === "first-and-last-frame-to-video");
-		if (!pair) throw Error("Missing frame pair");
-		const note = pair.framingNote;
+	"withdrawn %s evidence holds only the affected operation in Studio and Run again",
+	async (_, candidates, operation) => {
+		const affected = candidates.find(({ key }) => key.operation === operation);
+		if (!affected) throw Error("Missing operation");
+		const note = "framingNote" in affected ? affected.framingNote : affected.countNote;
 		const previous = note.page;
 		try {
 			Object.assign(note, { page: "0".repeat(64) });
 			const locals = { studio: { cleaning: { read: async () => null } } };
-			const url = new URL(`http://localhost/video?model=toapis:${pair.key.model}`);
+			const url = new URL(`http://localhost/video?model=toapis:${affected.key.model}`);
 			const data = await load({ locals, url } as never);
 			expect(data).toMatchObject({
 				operationHolds: [
-					expect.objectContaining({ model: pair.key.model, operations: [pair.key.operation] }),
+					expect.objectContaining({
+						model: affected.key.model,
+						operations: [affected.key.operation],
+					}),
 				],
 			});
 			for (const { key } of candidates) {
@@ -566,7 +574,7 @@ test.each([
 					},
 					"Pier",
 				);
-				if (key === pair.key) expect(restored).not.toHaveProperty("derived");
+				if (key === affected.key) expect(restored).not.toHaveProperty("derived");
 				else expect(restored).toHaveProperty("derived", key);
 			}
 		} finally {

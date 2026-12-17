@@ -5,7 +5,10 @@ import {
 	measuredFlashEvidenceProblem,
 } from "../../src/lib/server/providers/toapis/flash-edit";
 import { flashFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/flash-frames";
-import { grokFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/grok";
+import {
+	grokFrameEvidenceProblem,
+	grokReferenceEvidenceProblem,
+} from "../../src/lib/server/providers/toapis/video/grok";
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
@@ -43,7 +46,10 @@ import {
 	seedance25Fields,
 	seedance25Page,
 } from "../../src/lib/shared/media-catalog/toapis/seedance-2-5";
-import { isGrokFrame } from "../../src/lib/shared/media-catalog/toapis-grok-frames";
+import {
+	isGrokFrame,
+	isGrokReference,
+} from "../../src/lib/shared/media-catalog/toapis-grok-frames";
 import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mini";
 import {
 	miniDocumentedFields,
@@ -69,6 +75,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	(isFlashFrame(row.key) ? flashFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isSeedance2Frame(row.key) ? seedance2FrameEvidenceProblem(row, statusGuide) : null) ??
 	(isGrokFrame(row.key) ? grokFrameEvidenceProblem(row) : null) ??
+	(isGrokReference(row.key) ? grokReferenceEvidenceProblem(row) : null) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
@@ -307,6 +314,33 @@ function hailuoOptions(tiers: string[]): DerivedOption[] {
 	];
 }
 
+// Grok generation lines 68–90 exclude 1080p and 21:9 only in reference mode.
+function grokOptions(references: boolean): DerivedOption[] {
+	const ratios = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"];
+	return [
+		envelopePrompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(1, 15) },
+			default: resolved(8),
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: references ? ["480p", "720p"] : ["480p", "720p", "1080p"] },
+			default: resolved("720p"),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: references ? ratios : [...ratios, "21:9"] },
+			default: resolved("16:9"),
+		},
+		...(references ? [roleCount("reference_images", 7)] : []),
+	];
+}
+
 // Muse generation 39–98. Only a reference request can omit the ratio to follow the image.
 function museOptions(references: boolean): DerivedOption[] {
 	return [
@@ -454,27 +488,7 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 		},
 	],
 	// https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation
-	"grok-video-1.5": [
-		envelopePrompt,
-		{
-			field: "duration",
-			kind: "integer",
-			domain: { values: integers(1, 15) },
-			default: resolved(8),
-		},
-		{
-			field: "resolution",
-			kind: "enum",
-			domain: { values: ["480p", "720p", "1080p"] },
-			default: resolved("720p"),
-		},
-		{
-			field: "aspect_ratio",
-			kind: "enum",
-			domain: { values: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"] },
-			default: resolved("16:9"),
-		},
-	],
+	"grok-video-1.5": grokOptions(false),
 	// Hailuo 02 lines 136–140 and 2.3 lines 122–125. The 02 pair excludes 512P.
 	"MiniMax-Hailuo-02": hailuoOptions(["512P", "768P", "1080P"]),
 	"MiniMax-Hailuo-2.3": hailuoOptions(["768P", "1080P"]),
@@ -1187,7 +1201,8 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 	? [...textAndReferenceOptions, admittedFlashEdit.coverage]
 	: textAndReferenceOptions;
 
-function documentedFrameOptions(key: VideoQueueRow["key"]) {
+function documentedMediaOptions(key: VideoQueueRow["key"]) {
+	if (isGrokReference(key)) return grokOptions(true);
 	if (isFlashFrame(key)) return flashFrameOptions();
 	if (isGeminiOmniFrame(key) || isGrokFrame(key)) return [...admittedOptions[key.model]];
 	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
@@ -1214,12 +1229,15 @@ export function toapisVideoCoverageRows(
 ): DerivedRow[] {
 	const coverage = rows.map((row): DerivedRow => {
 		const stale = noteProblem(row, statusGuide);
-		const frameOptions = documentedFrameOptions(row.key);
-		if (frameOptions)
+		const mediaOptions = documentedMediaOptions(row.key);
+		if (mediaOptions)
 			return {
 				...coverageRow(row),
-				...(stale && { countHeld: true as const, pending: [`G11b: ${stale}`] }),
-				options: frameOptions,
+				...(stale && {
+					countHeld: true as const,
+					pending: [`${row.references ? "G11c" : "G11b"}: ${stale}`],
+				}),
+				options: mediaOptions,
 			};
 		const admitted = isToapisHappyWanReference(row.key)
 			? happyWanReferenceOptions()

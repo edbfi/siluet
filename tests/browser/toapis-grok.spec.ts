@@ -1,4 +1,4 @@
-// G11a built journeys for Grok’s explicit generation mode and Hailuo’s tier table.
+// Built journeys for Grok’s explicit generation mode and Hailuo’s tier table.
 // Replay the recorded acknowledgements and completions against a synthetic H.264/AAC clip.
 import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
@@ -362,6 +362,191 @@ async function reopenOffline(page: Page, check: typeof grok | typeof hailuo) {
 		await rm(cacheHome, { recursive: true, force: true });
 	}
 }
+
+test("ToAPIs grok-video-1.5 queues seven reordered image references once and reopens the saved clip offline", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const directory = await createOwnerDirectory();
+	const cacheHome = await createOwnerDirectory();
+	const bytes = h264Aac();
+	const bodies: unknown[] = [];
+	const provider = recordedProvider(grok, bytes, Math.floor(Date.now() / 1000) + 86_400, (body) =>
+		bodies.push(body),
+	);
+	let offline = false;
+	const fixture = startProviderFixtures((request, path) =>
+		offline ? new Response(null, { status: 503 }) : provider(request, path),
+	);
+	const env = { ...fixture.env, XDG_CACHE_HOME: cacheHome };
+	const external: string[] = [];
+	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		server = await startStudio(directory, "0", false, env);
+		const { origin, port } = server.origin;
+		await page.route("**/*", (route) => {
+			const url = route.request().url();
+			if (new URL(url).origin === origin) return route.continue();
+			external.push(url);
+			return route.abort();
+		});
+		await openModel(page, server, grok.model);
+		await page.getByRole("radio", { name: "Guide with reference images" }).check();
+		const prompt = "Follow the heron as it glides across the reeds.";
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(` ${prompt} `);
+		const resolution = page.getByRole("combobox", { name: "Resolution", exact: true });
+		const duration = page.getByRole("combobox", { name: "Duration (seconds)", exact: true });
+		await expect(resolution).toHaveValue("720p");
+		await expect(duration).toHaveValue("8");
+		await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+		await resolution.selectOption("480p");
+		await duration.selectOption("6");
+		await page.getByRole("radio", { name: "2:3", exact: true }).check();
+
+		const heron = "http://heron.example.org/wing.jpg?sig=private%2Bwing&v=2#crop";
+		const sky = "https://sky.example.org/dusk.png?v=3&sig=private%2Fsky";
+		const links = [
+			heron,
+			"https://pond.example.org/water.png?sig=private-pond",
+			"http://bank.example.org/reeds.webp?sig=private-bank",
+			"https://nest.example.org/twigs.jpg?sig=private-nest",
+			heron,
+			sky,
+			heron,
+		];
+		const group = page.getByRole("group", { name: "Reference images" });
+		await expect(group).toContainText("Public HTTP or HTTPS image link, up to 2,048 UTF-8 bytes.");
+		await expect(group).not.toContainText("Poyo.ai");
+		await expect(group.locator('input[type="file"]')).toHaveCount(0);
+		const add = group.getByRole("button", { name: "Add a reference image" });
+		for (const [index, link] of links.entries()) {
+			if (index) await add.click();
+			await group.getByRole("textbox", { name: `Reference image ${index + 1}` }).fill(link);
+		}
+		await expect(add).toHaveCount(0);
+		const panel = page.getByRole("region", { name: "Review", exact: true });
+		const review = panel.getByRole("button", { name: "Review request" });
+		const consent = panel.getByRole("checkbox", { name: priceAcceptance, exact: true });
+		const queue = panel.getByRole("button", { name: "Queue 1 request" });
+		await review.click();
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		await consent.check();
+		await expect(queue).toBeEnabled();
+
+		// Moving the repeated link changes only the order of the already approved inputs.
+		await group.getByRole("button", { name: "Move up reference image 7" }).press("Enter");
+		await expect(group.getByRole("button", { name: "Move up reference image 6" })).toBeFocused();
+		await expect(queue).toHaveCount(0);
+		const ordered = [...links.slice(0, 5), heron, sky];
+		await review.click();
+		await expect(panel.getByRole("checkbox")).toHaveCount(1);
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		await expect(panel.locator("details").filter({ hasText: "Outgoing request" })).toHaveJSProperty(
+			"open",
+			false,
+		);
+		await expect(
+			panel.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+		).toHaveText(ordered.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`));
+		for (const term of [
+			"7 reference images",
+			"These images guide the result without setting a starting frame.",
+			"ToAPIs does not guarantee that it accepts repeated links or how the image order affects the result.",
+			"480p · 2:3",
+			/\b6\s*(?:seconds|s\b)/,
+			lookup,
+			"ToAPIs may still charge for the clip, Siluet cannot find it, and Siluet never sends the request again.",
+			count,
+			eligibility,
+			/complete link|full link/i,
+			"25 MiB",
+			"512 pixels",
+			/H\.264\/AAC MP4 files up to 15 seconds.+1 second/,
+			"api.toapis.com",
+			grok.page.sha256,
+		])
+			await expect(panel).toContainText(term, { useInnerText: true });
+		const body = {
+			model: grok.model,
+			video_generation_mode: "reference_images_to_video",
+			prompt,
+			duration: 6,
+			resolution: "480p",
+			aspect_ratio: "2:3",
+			disable_nsfw: false,
+			reference_images: ordered,
+		};
+		await panel.getByText("Outgoing request", { exact: true }).click();
+		expect(JSON.parse(await panel.locator("pre").innerText())).toEqual({
+			...body,
+			prompt: "[Prompt hidden]",
+			reference_images: ordered.map((_, i) => `[Reference image ${i + 1} URL hidden]`),
+		});
+		await expect(panel).not.toContainText(/sig=private|#crop/);
+		await expect(panel).not.toContainText(prompt);
+		expect(bodies).toEqual([]);
+
+		await consent.check();
+		// Swapping equal links is still an edit, even though the outgoing body stays identical.
+		await page.route("**/video/queue", (route) => route.abort(), { times: 1 });
+		await queue.click();
+		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		await expect(retry).toBeVisible();
+		await group.getByRole("button", { name: "Move up reference image 6" }).click();
+		await retry.click();
+		await expect(
+			page.getByText("The interrupted request was never queued. Nothing was sent."),
+		).toBeVisible();
+		expect(bodies).toEqual([]);
+
+		await review.click();
+		await expect(consent).not.toBeChecked();
+		await consent.check();
+		const queuing = page.waitForResponse("**/video/queue");
+		await queue.click();
+		const queued = await queuing;
+		expect(queued.ok()).toBe(true);
+		const { jobId } = await queued.json();
+		await viewQueuedJob(page, jobId);
+		const gallery = `/gallery/${jobId}`;
+		await expect(page.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
+			"href",
+			gallery,
+			{ timeout: 30_000 },
+		);
+		expect(bodies).toEqual([body]);
+		await server.stop();
+		server = undefined;
+		const outbound = fixture.requests.length;
+		offline = true;
+		server = await startStudio(directory, port, false, env);
+		await page.goto(origin + gallery);
+		await expect(await loadSavedVideo(page)).toBeVisible();
+		const download = page.waitForEvent("download");
+		await page.getByRole("link", { name: "Download video", exact: true }).press("Enter");
+		expect(await readFile(await (await download).path())).toEqual(bytes);
+		expect(fixture.requests).toHaveLength(outbound);
+		expect(external).toEqual([]);
+		const key = providerFixtureKeys.restricted;
+		expect(
+			fixture.requests.filter(
+				({ method, path }) =>
+					method !== "GET" || !["/toapis/models", "/toapis/video-models"].includes(path),
+			),
+		).toEqual([
+			{ path: "/toapis/video-submit", method: "POST", key },
+			{ path: `/toapis/video-status/${grok.acknowledgement.body.id}`, method: "GET", key },
+			{ path: "/media/video", method: "GET", key: null },
+		]);
+	} finally {
+		await server?.stop();
+		await fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+		await rm(cacheHome, { recursive: true, force: true });
+	}
+});
 
 test("Hailuo 2.3 Run again restores explicit defaults and omissions without restoring consent", async ({
 	page,

@@ -10,6 +10,7 @@ import { h3FrameComposers, promptExpansion } from "./toapis/video/h3-frames";
 import { adherence, klingFrameComposers } from "./toapis/video/legacy-kling-frames";
 import { magiComposers } from "./toapis/video/magi";
 import { museComposers } from "./toapis/video/muse";
+import { grokReferenceLimit } from "./toapis-grok-frames";
 import { toapisImageLinks } from "./toapis-image-links";
 import {
 	miniImageAudioMax,
@@ -658,6 +659,19 @@ export const happyHorseFrame = {
 	frames: [{ role: "start" }],
 	combinations: [],
 } as const satisfies VideoComposerRow;
+// Grok generation 68–90. Reference mode excludes 1080p and 21:9.
+export const grokReferences = {
+	key: { ...grok.key, operation: "image-reference-to-video" },
+	prompt: grok.prompt,
+	fields: [
+		grok.fields[0],
+		{ ...grok.fields[1], values: grokTiers.filter((tier) => tier !== "1080p"), preselect: "720p" },
+		{ ...grok.fields[2], values: grokRatios.filter((ratio) => ratio !== "21:9") },
+	],
+	combinations: [],
+	references: { min: 1, max: grokReferenceLimit, order: { caveat: true } },
+} as const satisfies VideoComposerRow;
+
 // Grok’s examples use the same video tiers and ratios with one or both frames.
 export const grokFrames = (["first-frame-to-video", "first-and-last-frame-to-video"] as const).map(
 	(operation) =>
@@ -762,4 +776,5 @@ export const toapisVideoRows = [
 	happyHorseFrame,
 	...geminiOmniFrames,
 	...grokFrames,
+	grokReferences,
 ] as const;
