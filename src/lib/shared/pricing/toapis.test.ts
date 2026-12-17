@@ -1110,6 +1110,130 @@ test.each([
 	});
 });
 
+const flashModel = "seedance-2-5-flash";
+const flashRates = feedWith({
+	models: {
+		...toapisSnapshot.models,
+		[flashModel]: { ...toapisSnapshot.models["seedance-2-5"], source: flashModel },
+	},
+	rates: [
+		...toapisSnapshot.rates,
+		{ model: flashModel, tier: { resolution: "480p", has_video_input: "false" }, usd: "3.25" },
+		{ model: flashModel, tier: { resolution: "720p", has_video_input: "false" }, usd: "4.75" },
+		{ model: flashModel, tier: { resolution: "480p", has_video_input: "true" }, usd: "2.25" },
+		{ model: flashModel, tier: { resolution: "720p", has_video_input: "true" }, usd: "2.75" },
+	],
+});
+
+const httpFirst = { ...first, url: "http://frames.example.com/start" };
+test.each([
+	["first-frame-to-video", [httpFirst]],
+	["first-and-last-frame-to-video", [first, last]],
+] as const)("Flash %s quotes only its fresh no-video tier", (operation, frames) => {
+	const model = flashModel;
+	const row: PricedRow = {
+		key: { provider: "toapis", model, route: "POST /v1/videos/generations", operation },
+		rateKey: model,
+		basis: "fixture-basis",
+		price: undefined,
+		fields: [],
+	};
+	const toapis = decodeToapisPricingFeed(flashRates);
+	if (!toapis) throw new Error("Invalid Flash pricing fixture.");
+	const expiry = toapisRateExpiryMs(toapis, model);
+	const unknown = { status: "unknown", maxAttempts: 1 } as const;
+	const body = {
+		model,
+		prompt: "Animate",
+		image_with_roles: frames,
+		resolution: "720p",
+		video_operation: "generate",
+		aspect_ratio: "adaptive",
+		duration: 5,
+		seed: 0,
+		watermark: false,
+		generate_audio: true,
+		output_format: "mp4",
+		return_last_frame: false,
+		disable_nsfw: false,
+	};
+	for (const [resolution, usd] of [
+		["480p", "3.25"],
+		["720p", "4.75"],
+	]) {
+		expect(
+			estimateDerivedPrice({ toapis }, row, { ...body, resolution }, expiry - 1),
+		).toMatchObject({
+			...unknown,
+			reason: "token-usage-unknown",
+			advertisedUnitRate: {
+				unit: "million-total-tokens",
+				usd,
+				source: { url: "https://toapis.com/model-guide/seedance-2-5-flash" },
+				expiresAt: new Date(expiry).toISOString(),
+			},
+		});
+	}
+	for (const change of [
+		{ image_with_roles: [] },
+		{ image_with_roles: [last] },
+		{ image_with_roles: [last, first] },
+		{ image_with_roles: frames.length === 1 ? [first, last] : [first] },
+		{ video_with_roles: [video] },
+		{ audio_with_roles: [audio] },
+		{ resolution: "1080p" },
+		{ resolution: "720P" },
+	]) {
+		expect(estimateDerivedPrice({ toapis }, row, { ...body, ...change }, now)).toEqual({
+			...unknown,
+			reason: "unsupported-input",
+		});
+	}
+});
+
+test.each([
+	["animate", ["image"]],
+	["interpolate", ["image", "image"]],
+] as const)("Flash %s needs the exact image count and its own rate", (operation, kinds) => {
+	const input = {
+		...seedance("720p", kinds),
+		model: flashModel,
+		operation,
+		count: 1,
+		retryLimit: 0,
+	};
+	expect(estimatePrice(toapisRates, input, now)).toEqual({
+		status: "unknown",
+		reason: "rate-unavailable",
+		maxAttempts: 1,
+	});
+	const wrongGuide = structuredClone(flashRates);
+	wrongGuide.models[flashModel].source = "seedance-2-5";
+	expect(estimatePrice(wrongGuide, input, now)).toEqual({
+		status: "unknown",
+		reason: "rate-unavailable",
+		maxAttempts: 1,
+	});
+	const other = operation === "animate" ? "interpolate" : "animate";
+	for (const change of [{ operation: other }, { sourceKinds: kinds.map(() => "video" as const) }])
+		expect(estimatePrice(flashRates, { ...input, ...change }, now)).toEqual({
+			status: "unknown",
+			reason: "unsupported-input",
+			maxAttempts: 1,
+		});
+});
+
+test("Flash text and reference generation do not inherit frame rates", () => {
+	for (const kinds of [[], ["image"]] as const) {
+		const input = { ...seedance("720p", kinds), model: flashModel, count: 1, retryLimit: 0 };
+		expect(estimatePrice(flashRates, input, now)).toEqual({
+			status: "unknown",
+			reason: "unsupported-model",
+			maxAttempts: 1,
+		});
+	}
+});
+
 test("Flash edit shows only the fresh Flash rate for one video at the selected tier", () => {
 	const model = "seedance-2-5-flash";
 	const input: PriceInput = {

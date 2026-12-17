@@ -355,10 +355,11 @@ test.each(providers)(
 			// Gemini 3.1 Flash Official qualifies ToAPIs image numbers.
 			// Vidu Q3 Pro also verifies the text metadata controls.
 			// Kling 4.0 verifies starting frames and subjects with reference images.
-			review: provider === "poyo" ? 23 : 40,
-			queue: provider === "poyo" ? 23 : 40,
-			partialOptions: provider === "poyo" ? 23 : 40,
-			addedSinceBaseline: provider === "poyo" ? 21 : 38,
+			// Seedance 2.5 Flash verifies paired frames on ToAPIs.
+			review: provider === "poyo" ? 23 : 41,
+			queue: provider === "poyo" ? 23 : 41,
+			partialOptions: provider === "poyo" ? 23 : 41,
+			addedSinceBaseline: provider === "poyo" ? 21 : 39,
 		});
 	},
 );

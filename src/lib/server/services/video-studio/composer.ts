@@ -6,6 +6,10 @@ import {
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import {
+	flashFrameCandidates,
+	flashFrameEvidenceProblem,
+} from "#lib/server/providers/toapis/video/flash-frames.ts";
+import {
 	happyHorseCandidate,
 	happyHorseEvidenceProblem,
 } from "#lib/server/providers/toapis/video/happyhorse.ts";
@@ -179,6 +183,7 @@ export function prepareVideoComposer(
 	const held: ReviewOnlyRow[] = [];
 	// Text stays available when only a media operation has lost its evidence.
 	const operationHolds = [
+		...sourceHolds(flashFrameCandidates, flashFrameEvidenceProblem),
 		...sourceHolds(
 			happyWanCandidates.filter((row) => row.references),
 			happyWanEvidenceProblem,
@@ -258,6 +263,10 @@ export function prepareVideoComposer(
 				klingFrameCandidates.map(({ key }) => [key.model, klingFrameHints(key.model)]),
 			),
 			followingNote: "ToAPIs automatically follows the input shape.",
+			flash: {
+				link: "Public HTTP or HTTPS link to a JPEG, PNG or WebP image up to 30 MB. Links can use up to 2,048 UTF-8 bytes. Siluet never opens them.",
+				note: "Adaptive · ToAPIs chooses the clip’s shape. Use images with an aspect ratio between 2:5 and 5:2, preferably 300–6,000 px per edge.",
+			},
 			h3Link:
 				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF. Siluet never opens the link.",
 			viduLink:

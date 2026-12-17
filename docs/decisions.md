@@ -238,6 +238,10 @@ Under [Docs first](#docs-first) and [G8](SPEC-catalog-engine.md#video-save-limit
 
 **Approved for offline implementation, 2026-12-15 (council).** Apply [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c subsets](SPEC-catalog-engine.md#happywan-public-references-on-toapis) on the two existing multimodal keys. Both use the [same HappyWan response and task route](#happywan-text-and-frame-links-on-toapis). The reference rules add no count field or multi-clip promise. Infer one clip with JPEG export off and check the raw count before download. The business-ID claim still lacks a documented lookup path. Accept only a matching `generation.task`, omit the business ID and make no reads on a lost or unexpected reply. Never resubmit. MP4 and the output ratios are explicit for this mode. No paid check or new Gallery allowance.
 
+### Seedance 2.5 Flash public frames on ToAPIs
+
+**2026-12-15.** Under the [owner’s documented-options direction](#docs-first), qualify [Flash starting and paired frames](SPEC-catalog-engine.md#seedance-25-flash-public-frames-on-toapis) offline. The page requires Adaptive and documents both tiers. The permitted input shapes fit the G8 check at both tiers, but do not establish output dimensions. Admit mandatory Adaptive on these two keys with the existing signed Save limitations and actual-file checks. Apply count rule 1 separately because the same page and status route state no output count and describe no multiple outputs. Preserve eligible links under [Provider results in Jobs](#provider-results-in-jobs). Neither decision depends on an edit exception or an assumed BytePlus mapping. Keep one submission and existing access and spending controls. No paid checks.
+
 ### Seed and watermark on ToAPIs Seedance 2.5
 
 **2026-12-15.** Offer [the documented controls](SPEC-catalog-engine.md#seed-and-watermark-on-toapis-seedance-25) on text and both frame modes. A blank seed leaves generation control to ToAPIs. Omitting watermark when off preserves the previous request and uses the documented default. Show what a creator selected without promising identical clips or a particular watermark style.

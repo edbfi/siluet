@@ -83,9 +83,9 @@ function happyWanUsage(value: unknown) {
 	};
 }
 
-// A conflicting extension task must stop tracking before billing or Save,
+// A conflicting nested identity must stop tracking before billing or Save,
 // including when its file is malformed or the task reports a failure.
-function extensionIdentity(
+function consistentTaskIdentity(
 	task: Record<string, unknown> & { id: string },
 	model: string,
 	business: string | null,
@@ -106,15 +106,11 @@ function extensionIdentity(
 	);
 }
 
-/**
- * Whether a completed item's `format` holds it before download, on a row whose container a paid
- * check settled (G11a Wan 3.0 amendment): a string other than `mp4`, compared case-insensitively
- * and not trimmed, or a value that is not a string. Absent or null leaves the file to D6.
- */
-const heldFormat = (item: unknown) =>
-	isRecord(item) &&
-	item.format != null &&
-	(typeof item.format !== "string" || item.format.toLowerCase() !== "mp4");
+// A conflicting container holds Save. An absent or null format leaves the file to D6.
+function heldFormat(item: unknown, key: "format" | "output_format" = "format") {
+	const format = isRecord(item) ? item[key] : null;
+	return format != null && (typeof format !== "string" || format.toLowerCase() !== "mp4");
+}
 // A recognizable video item can lack a usable primary. An empty object,
 // unrelated metadata or a malformed link field cannot establish that case.
 function malformedFrameItem(item: Record<string, unknown>, primary: string | null) {
@@ -209,17 +205,20 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
-			const extension =
+			const checkIdentity =
 				happyExtension ||
+				(body.model === "seedance-2-5-flash" &&
+					body.video_operation === "generate" &&
+					"image_with_roles" in body) ||
 				(body.video_operation === "extend" &&
 					(body.model === "seedance-2-5" || body.model === "seedance-2-5-flash"));
 			const response = await requestImageJson(read, toapisVideoSubmitUrl, key, {
-				checkMembers: extension,
+				checkMembers: checkIdentity,
 				method: "POST",
 				body: payload,
 			});
 			// Even a refusal can hide a task behind a repeated JSON member.
-			if (extension && response.ambiguous) return { kind: "unknown" };
+			if (checkIdentity && response.ambiguous) return { kind: "unknown" };
 			const result = task(
 				response.body,
 				business,
@@ -232,7 +231,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				return result &&
 					result.error == null &&
 					(!happyExtension || states.has(result.status)) &&
-					(!extension || extensionIdentity(result, body.model, business)) &&
+					(!checkIdentity || consistentTaskIdentity(result, body.model, business)) &&
 					(!("task_id" in result) || result.task_id === result.id) &&
 					(!statuses ||
 						(!("error" in result) &&
@@ -282,6 +281,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					| "primary"
 					| "allow-fallback"
 					| "retry-missing-primary"
+					| "flash-frame"
 					| "strict-frame"
 					| "seedance-extension"
 					| "happywan-extension";
@@ -318,12 +318,15 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			const media = result.result;
 			const strictEdit = flashEdit && expectedModel === flashEditOperation.key.model;
+			const flashFrame =
+				strictMp4 === "flash-frame" && expectedModel === flashEditOperation.key.model;
 			const extension =
 				strictMp4 === "seedance-extension" &&
 				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
+			const checkIdentity = flashFrame || extension || happyExtension;
 			if (
-				(extension || happyExtension) &&
-				(response.ambiguous || !extensionIdentity(result, expectedModel, business))
+				checkIdentity &&
+				(response.ambiguous || !consistentTaskIdentity(result, expectedModel, business))
 			)
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			const completed = state === "completed";
@@ -338,13 +341,16 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? media.data[0]
 					: null;
 			const output = item ? toapisOutput(item, "video") : undefined;
-			const resultUrl = item && (happyExtension ? resultLinkUrl : imageResultUrl)(item.url);
+			const readUrl = happyExtension || flashFrame ? resultLinkUrl : imageResultUrl;
+			const resultUrl = item && readUrl(item.url);
 			const unsupportedVideoResult =
 				completed &&
 				(strictEdit || strictMp4
 					? !item ||
 						heldFormat(item) ||
-						((extension || happyExtension) &&
+						// tasks/video-status.md:438 also reports the generated container.
+						(flashFrame && heldFormat(result.generation, "output_format")) ||
+						(checkIdentity &&
 							(conflictingOutput(output) || (isRecord(media) && conflictingResult(media)))) ||
 						(strictMp4 === "strict-frame"
 							? malformedFrameItem(item, resultUrl)
@@ -359,7 +365,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 										(!isRecord(media.data[0]) || (container && heldFormat(media.data[0]))))))));
 			const billing = videoBilling(result.billing);
 			const tokens =
-				(strictEdit || extension) && isRecord(result.usage) ? result.usage.total_tokens : null;
+				(strictEdit || extension || flashFrame) && isRecord(result.usage)
+					? result.usage.total_tokens
+					: null;
 			const observation: Observation = {
 				kind: "observed",
 				taskId: result.id,
@@ -393,7 +401,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					!unsupportedVideoResult &&
 					item &&
 					(!strictMp4 || resultUrl)
-						? imageResultUrl(item.fallback_url)
+						? readUrl(item.fallback_url)
 						: null,
 				...limits,
 			};

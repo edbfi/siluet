@@ -1,5 +1,6 @@
 import { parseReferenceUrl } from "../../../../shared/image-studio/references";
 import { redactPrompt } from "../../../../shared/image-studio/review";
+import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
@@ -94,7 +95,10 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...body,
 						...(body.prompt !== undefined && {
 							prompt:
-								isH3Frame(row.key) || isLegacyKlingFrame(row.key) || isViduFrame(row.key)
+								isFlashFrame(row.key) ||
+								isH3Frame(row.key) ||
+								isLegacyKlingFrame(row.key) ||
+								isViduFrame(row.key)
 									? "[Prompt hidden]"
 									: redactPrompt(body.prompt),
 						}),

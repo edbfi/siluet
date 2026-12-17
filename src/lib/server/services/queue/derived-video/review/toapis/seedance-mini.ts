@@ -13,7 +13,7 @@ import {
 import { type CheckedFrame, count, type DerivedVideoWording } from "../common";
 import { toapisFraming, unknownTotalAcceptance, videoLimits } from "./disclosures";
 
-export const miniMediaNotes = [
+export const seedanceMediaNotes = [
 	assetReviewDisclosure,
 	"ToAPIs offers an optional verified likeness group for media depicting real people. Siluet omits it, and portrait acceptance without it is unknown.",
 	fallbackPriceDisclosure,
@@ -128,7 +128,7 @@ export function miniReferenceWording(
 	return {
 		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for ${video ? "one to three public video references" : "public image references"} in generation.`,
 		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
-		routing: miniMediaNotes,
+		routing: seedanceMediaNotes,
 		framing: toapisFraming(input),
 		references: video
 			? [

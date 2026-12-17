@@ -6,6 +6,7 @@
 import { sql } from "drizzle-orm";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
+import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
@@ -364,6 +365,7 @@ export async function createDerivedVideoQueue(
 				if (
 					(sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
+						isFlashFrame(live.key) ||
 						isPoyoHappyWan(live.key) ||
 						isVeoImage(live.key) ||
 						usesEstimateTerms(live.key) ||

@@ -11,6 +11,7 @@ import {
 	qualifiedLayerMembers,
 } from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
+import { isFlashFrame } from "../media-catalog/flash-frames";
 import { grokStartKey, grokStartRateKey } from "../media-catalog/grok-frame";
 import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
@@ -496,7 +497,8 @@ export function estimateDerivedPrice(
 				parsed.frames.some(({ url }) => !/^https:/i.test(url))
 			)
 				return unknown("unsupported-input");
-		} else if (model !== "seedance-2-mini") return unknown("unsupported-input");
+		} else if (model !== "seedance-2-mini" && !isFlashFrame(row.key))
+			return unknown("unsupported-input");
 		priceMode = operation === "first-frame-to-video" ? "animate" : "interpolate";
 		sourceKinds = parsed.frames.map(() => "image");
 	} else if (

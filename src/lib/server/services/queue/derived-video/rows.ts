@@ -1,3 +1,4 @@
+import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
@@ -26,6 +27,10 @@ import { happyWanGenerationMatches } from "../../../providers/poyo/catalog/video
 import { isPoyoKling4, klingGenerationMatches } from "../../../providers/poyo/catalog/video/kling4";
 import { queueSchemas } from "../../../providers/poyo/queue-schemas";
 import { currentC2, videoQueueRowFor } from "../../../providers/poyo/video-queue";
+import {
+	flashFrameBodyProblem,
+	flashFrameEvidenceProblem,
+} from "../../../providers/toapis/video/flash-frames";
 import { hailuoEvidenceProblem } from "../../../providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
 import {
@@ -130,6 +135,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
 		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
 	}
+	if (isFlashFrame(row.key)) return flashFrameEvidenceProblem(row);
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
 	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
 	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
@@ -175,6 +181,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isFlashFrame(row.key) && flashFrameBodyProblem(row, body, validated.draft)) return null;
 	if (happyWanReferenceBodyProblem(row, body, validated.draft)) return null;
 	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
 	if (usesH3Evidence(row.key) && h3BodyProblem(row, body, validated.draft)) return null;

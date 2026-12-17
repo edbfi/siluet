@@ -4,6 +4,7 @@ import {
 	measuredFlashEvidence,
 	measuredFlashEvidenceProblem,
 } from "../../src/lib/server/providers/toapis/flash-edit";
+import { flashFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/flash-frames";
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
@@ -20,6 +21,7 @@ import {
 	localFlashMp4Qualified,
 	localMp4Qualified,
 } from "../../src/lib/server/services/file-edit/mp4-qualification";
+import { isFlashFrame } from "../../src/lib/shared/media-catalog/flash-frames";
 import { isH3Frame } from "../../src/lib/shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../src/lib/shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
@@ -55,6 +57,7 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.flatMap(({ key }) => {
 const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStatusGuide.sha256) =>
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
+	(isFlashFrame(row.key) ? flashFrameEvidenceProblem(row, statusGuide) : null) ??
 	hailuoEvidenceProblem(row, statusGuide) ??
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
@@ -1028,6 +1031,20 @@ function extOptions(max: number, ratios: string[], seconds: number): DerivedOpti
 	];
 }
 
+// Flash generation lines 60–76. Frames require Adaptive and accept an optional likeness group.
+function flashFrameOptions(): DerivedOption[] {
+	const common = admittedOptions["seedance-2-5-flash"]
+		.filter(({ field }) => field !== "tools" && field !== "aspect_ratio")
+		.map((option) =>
+			option.held ? { ...option, held: { ...option.held, slice: "G11b" } } : option,
+		);
+	return [
+		...common,
+		{ field: "aspect_ratio", kind: "enum", domain: { values: ["adaptive"] }, default: sentAlways },
+		likenessGroup,
+	];
+}
+
 /** G11d's edit obligations under the approved evidence, once the exact key is admitted. */
 export function flashEditCoverage(evidence: ReturnType<typeof measuredFlashEvidence>) {
 	if (!localMp4Qualified || !localFlashMp4Qualified) return null;
@@ -1098,6 +1115,13 @@ export function toapisVideoCoverageRows(
 	statusGuide: string = videoStatusGuide.sha256,
 ): DerivedRow[] {
 	const coverage = rows.map((row): DerivedRow => {
+		const stale = noteProblem(row, statusGuide);
+		if (isFlashFrame(row.key))
+			return {
+				...coverageRow(row),
+				...(stale && { countHeld: true as const, pending: [`G11b: ${stale}`] }),
+				options: flashFrameOptions(),
+			};
 		const admitted = isToapisHappyWanReference(row.key)
 			? happyWanReferenceOptions()
 			: isMuseKey(row.key)
@@ -1112,7 +1136,6 @@ export function toapisVideoCoverageRows(
 									!(row.key.model === "kling-v2-6" && option.field === "audio"),
 							)
 						: admittedOptions[row.key.model];
-		const stale = noteProblem(row, statusGuide);
 		if (admitted)
 			return {
 				...coverageRow(row),

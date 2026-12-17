@@ -51,6 +51,7 @@ import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { fileUnavailableMessage, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { reviewPriceExpiry, watchReviewExpiry } from "#lib/shared/image-studio/review-price.ts";
+import { isFlashFrame } from "#lib/shared/media-catalog/flash-frames.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
 import { isMagiKey } from "#lib/shared/media-catalog/magi.ts";
@@ -332,6 +333,7 @@ function frameGuidance(row: VideoComposerRow) {
 					? firstFrame.reviewDetail
 					: poyoFrameNote(row),
 		};
+	if (isFlashFrame(row.key)) return hints.flash;
 	if (isViduFrame(row.key)) return { link: hints.viduLink, note: hints.miniNote };
 	if (isMagiKey(row.key)) return { link: hints.magiLink, note: hints.magiNote };
 	const kling = hints.kling[row.key.model];

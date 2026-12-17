@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-14) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 749, of which Poyo.ai 373 (23 verified) and ToAPIs 376 (40 verified). Engine slices hold 499, Phase 3 191 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 749, of which Poyo.ai 373 (23 verified) and ToAPIs 376 (41 verified). Engine slices hold 499, Phase 3 191 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 63, contract-covered 271, pending 320, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3572 (Poyo.ai 2261, ToAPIs 1311); verified 294, contract-covered 1247, pending 1360, unsupported 0, unknown 671. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 64, contract-covered 272, pending 318, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3592 (Poyo.ai 2261, ToAPIs 1331); verified 299, contract-covered 1252, pending 1366, unsupported 0, unknown 675. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 623.** It counts operations, not options: Blocking operations (A) 351; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 140; operations that can queue with output Gallery cannot save yet (D) 132; items a guard catches (E) 0.
+**Tag-blocking count: 625.** It counts operations, not options: Blocking operations (A) 349; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 142; operations that can queue with output Gallery cannot save yet (D) 134; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 
@@ -41,7 +41,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
 | G11a | ToAPIs | `text-to-video` | 47 | 13 |
 | G11b | ToAPIs | `first-frame-to-video` | 46 | 6 |
-| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 7 |
+| G11b | ToAPIs | `first-and-last-frame-to-video` | 29 | 8 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 2 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
@@ -233,9 +233,9 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `seedance-2-5` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `seedance-2-5` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
 | `seedance-2-5` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
-| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
 | `sora-2-vvip` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | unsupported | Held |
 | `veo3.1-fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `veo3.1-fast` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
@@ -766,7 +766,7 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | ToAPIs `qwen-image-3.0` | `prompt`: question 10: character limit not documented; prompts truncate at 4,500 tokens |
 | ToAPIs `qwen-image-3.0-pro` | `prompt`: question 10: character limit not documented; prompts truncate at 4,500 tokens |
 | ToAPIs `seedance-2-5` | `prompt`: question 10: the page states no prompt limit and Siluet enforces its 4,000-byte envelope; `duration`: question 11: automatic duration has no documented output bound; `tools`: uses nested object; `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `resolution × aspect_ratio`: question 11: 480p × adaptive: no stated frame; `resolution × aspect_ratio`: question 11: 720p × adaptive: no stated frame; `resolution × aspect_ratio`: question 11: 1080p × 21:9: no stated frame; `resolution × aspect_ratio`: question 11: 1080p × adaptive: no stated frame; `resolution × aspect_ratio`: question 11: 4k × 21:9: no stated frame; `resolution × aspect_ratio`: question 11: 4k × 16:9: no stated frame; `resolution × aspect_ratio`: question 11: 4k × 4:3: no stated frame; `resolution × aspect_ratio`: question 11: 4k × 1:1: no stated frame; `resolution × aspect_ratio`: question 11: 4k × 3:4: no stated frame; `resolution × aspect_ratio`: question 11: 4k × 9:16: no stated frame; `resolution × aspect_ratio`: question 11: 4k × adaptive: no stated frame; `resolution × aspect_ratio`, `seed`, `watermark`: not offered by the composer; `real_avatar_group_id`: the composer omits the likeness group ID, whose format and length are undocumented; `resolution`: adaptive framing at 1080p and 4k has no qualified Gallery bound; `video_with_roles`: composer offers 1–1 of 1–10 |
-| ToAPIs `seedance-2-5-flash` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope; `duration`: question 11: -1 lets the model choose the duration, and no output duration bound is documented; `aspect_ratio`: question 11: the adaptive ratio has no documented output frame bound; `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `tools`: uses nested object; `seed`, `watermark`, `real_avatar_group_id`: not offered by the composer; `video_with_roles`: composer offers 1–1 of 1–5; `video_with_roles[].url`: public source links are held because Flash edits require a measured local file |
+| ToAPIs `seedance-2-5-flash` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope; `duration`: question 11: -1 lets the model choose the duration, and no output duration bound is documented; `aspect_ratio`: question 11: the adaptive ratio has no documented output frame bound; `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `tools`: uses nested object; `real_avatar_group_id`, `seed`, `watermark`: not offered by the composer; `video_with_roles`: composer offers 1–1 of 1–5; `video_with_roles[].url`: public source links are held because Flash edits require a measured local file |
 | ToAPIs `seedance-2-ext` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope |
 | ToAPIs `seedance-2-mini` | `prompt`: question 11: the page recommends up to 500 Chinese characters or 1,000 English words; Siluet enforces its 4,000-byte envelope; `duration`: question 11: the sources disagree on Mini Auto support and give no actual output duration bound; `aspect_ratio`: question 11: the adaptive ratio has no documented output frame bound; `return_last_frame`: Gallery cannot save the separate last-frame image; `tools`: uses nested object; `duration`: composer omits -1, 0; `real_avatar_group_id`, `video_with_roles`: not offered by the composer |
 | ToAPIs `seedance-2.5-ext` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope |
