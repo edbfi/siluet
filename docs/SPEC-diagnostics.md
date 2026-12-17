@@ -6,7 +6,9 @@
 
 When an upload or another provider call keeps failing, the creator needs to see what happened and hand the provider's support a report they can trust to hold no secrets. Siluet records structured events in a private local store, shows them in Settings and builds a copyable report. Siluet never sends either anywhere.
 
-## Today
+## Before implementation (2026-12-09)
+
+This section records the design baseline. See [`startDiagnostics` in the owner runtime](../src/lib/server/services/owner/runtime.ts) for the installed service.
 
 - **Output.** Server code writes a few fixed `console.error` and `console.info` lines (`src/hooks.server.ts:19-37`, `src/lib/server/services/owner/runtime.ts:56,199-207,240`, [`unremovedScratch`](../src/lib/server/services/gallery/storage.ts), [`submitShipped`](../src/lib/server/services/queue/submission.ts)). The launcher forks the server and pipes its stdout and stderr to its own (`scripts/start.ts:29-37`), so they reach whatever terminal or service manager runs `bun run start`. Nothing is kept, structured or correlated. `runtime.ts:199-200` prints the claim token, which must stay on the console only.
 - **Redaction.** `redactPrompt` hides links in prompt text for Review's request preview, including schemeless, bare-host and `user:pass@` forms (`src/lib/shared/image-studio/review.ts:40-106`). The request previews replace media URLs with labels (`src/lib/shared/video-studio/request.ts:92-101`, `src/lib/server/services/queue/derived-video.ts:295-306`, `src/lib/components/image-studio/outgoing-body.ts`). No code redacts anything for a log.

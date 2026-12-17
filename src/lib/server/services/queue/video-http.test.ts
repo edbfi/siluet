@@ -17,9 +17,9 @@ function event(path: string, body: unknown, result: object) {
 	const queue = (name: string) => {
 		const answer = (action: string) => async (_owner: string, input: unknown) => {
 			seen.push({ queue: name, action, input });
-			return result;
+			return action === "observe" ? null : result;
 		};
-		return { review: answer("review"), submit: answer("submit") };
+		return { review: answer("review"), submit: answer("submit"), observe: answer("observe") };
 	};
 	const value = {
 		request: new Request(`http://studio.test${path}`, {
@@ -29,6 +29,7 @@ function event(path: string, body: unknown, result: object) {
 		}),
 		locals: {
 			owner: "owner",
+			session: { username: "owner", digest: "d".repeat(64) },
 			studio: { videoQueue: queue("shipped"), derivedVideoQueue: queue("derived") },
 		},
 	} as unknown as RequestEvent;
@@ -57,16 +58,41 @@ test("a derived text-to-video key goes to the derived queue, and H3 Max keeps it
 	});
 	expect((await derived.response).status).toBe(200);
 	expect(derived.seen.map(({ queue }) => queue)).toEqual(["derived"]);
-	const shipped = post({
+	const request = {
 		draft: { prompt: "A kite over dunes", duration: 5, resolution: "768p", aspect_ratio: "16:9" },
 		operationKey: h3MaxOperation.key,
 		count: 1,
 		retryLimit: 0,
 		acceptTerms: false,
-	});
+	};
+	const raw = JSON.stringify(request);
+	const rounded = post(raw.replace('"duration":5', '"duration":5.0000000000000001'));
+	expect((await rounded.response).status).toBe(400);
+	expect(rounded.seen).toEqual([]);
+	const shipped = post(raw.replace('"duration":5', '"duration":5e0'));
 	expect((await shipped.response).status).toBe(200);
 	expect(shipped.seen.map(({ queue }) => queue)).toEqual(["shipped"]);
 	expect((await post({ operationKey: row.key }).response).status).toBe(400);
+});
+
+test("a rounded frame rate still observes the batch revision before refusing Review", async () => {
+	const ltx = videoQueueRows.find(
+		({ key }) => key.model === "ltx-2.5-fast" && key.operation === "text-to-video",
+	);
+	if (!ltx) throw new Error("Missing LTX text row");
+	const batch = { composer: crypto.randomUUID(), revision: 2, attachments: [] };
+	const raw = JSON.stringify({
+		batch,
+		operationKey: ltx.key,
+		draft: createDerivedVideoDraft(ltx, "Clouds"),
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	const rounded = raw.replace('"fps":25', '"fps":25.000000000000001');
+	const { event: value, seen } = event("/video/review", rounded, { token: "t" });
+	expect((await videoAction(value, "review")).status).toBe(400);
+	expect(seen).toMatchObject([{ queue: "shipped", action: "observe", input: batch }]);
 });
 
 test("the Queue route answers 503 while shutting down, so the page says nothing was sent", async () => {
