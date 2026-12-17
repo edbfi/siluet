@@ -35,7 +35,7 @@ const roleQuotes = {
 	end: "`first_frame` + `last_frame` for first-last-frame video generation",
 } as const;
 
-// A reference row offers its own tiers and ratios; image-and-audio narrows them to one cell.
+// Mini permits both tiers at all six fixed ratios, including image and audio together.
 const cellsOf = (fields: readonly { wire: string; values?: readonly unknown[] }[]) => {
 	const values = (wire: string) =>
 		(fields.find((field) => field.wire === wire)?.values ?? []) as readonly string[];

@@ -65,6 +65,7 @@ const price = decodePricingFeeds(
 		},
 		rates: [
 			...toapisSnapshot.rates,
+			{ model, tier: { resolution: "480p", has_video_input: "false" }, usd: "1.23456" },
 			{
 				model,
 				tier: { resolution: "720p", has_video_input: "false" },
@@ -1702,11 +1703,25 @@ const imageAudioPost = (jobId: string, audio = true) =>
 		.replace("siluet-fixture-job-id", `siluet-${jobId}`)
 		.replace('"generate_audio":true', `"generate_audio":${audio}`);
 
-test.each([true, false])(
-	"Mini sends the exact image-and-audio request bytes with Generate audio %p",
-	async (audio) => {
-		const { id } = await queueOnce(imageAudioRequest(undefined, { generate_audio: audio }));
-		expect(posts).toEqual([imageAudioPost(id, audio)]);
+const miniAudioSizes = ["480p", "720p"].flatMap((resolution) =>
+	["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"].map((aspect_ratio) => ({
+		resolution,
+		aspect_ratio,
+		generate_audio: true,
+	})),
+);
+test.each([...miniAudioSizes, { resolution: "720p", aspect_ratio: "16:9", generate_audio: false }])(
+	"Mini sends the exact image-and-audio request bytes for %p",
+	async (options) => {
+		const { id, review } = await queueOnce(imageAudioRequest(undefined, options));
+		const { resolution, aspect_ratio, generate_audio } = options;
+		expect(posts).toEqual([
+			imageAudioPost(id, generate_audio).replace("720p", resolution).replace("16:9", aspect_ratio),
+		]);
+		expect(review.quote).toMatchObject({
+			status: "unknown",
+			advertisedUnitRate: { usd: resolution === "480p" ? "1.23456" : "1.88806" },
+		});
 		expect(resolutions).toEqual([]);
 		expect(transfers).toBe(0);
 	},
@@ -1776,6 +1791,12 @@ test("Mini image-and-audio Review binds both links, both acceptances and the no-
 	expect(wording.price).toContain("pre-authorizes an estimated token deposit at submission");
 	expect(wording.routing).toContain("likeness and voiceprint groups");
 	expect(wording.save).toContain("15 seconds");
+
+	// A size change needs fresh terms even when the new choice is supported.
+	for (const [field, value] of Object.entries({ resolution: "480p", aspect_ratio: "9:16" })) {
+		const draft = { ...click.draft, options: { ...click.draft.options, [field]: value } };
+		expect(await api.queue.submit("owner", { ...click, draft })).toEqual({ error: "invalid" });
+	}
 
 	// Both acceptances are required as boolean true; anything else creates no job.
 	const raw = { ...draftRequest, token: review.token, acceptUnknown: true, acceptTerms: true };
@@ -1920,8 +1941,8 @@ test("Mini image-and-audio refuses invalid, forged and omitted inputs without pr
 		{ draft: { ...original.draft, options: withoutRatio } },
 		{ draft: { ...original.draft, options: withoutDuration } },
 		withOptions({ aspect_ratio: "adaptive" }),
-		withOptions({ aspect_ratio: "9:16" }),
-		withOptions({ resolution: "480p" }),
+		withOptions({ aspect_ratio: "9:21" }),
+		withOptions({ resolution: "1080p" }),
 		withOptions({ duration: 0 }),
 		withOptions({ duration: -1 }),
 		withOptions({ duration: 16 }),
