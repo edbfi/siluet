@@ -1,7 +1,7 @@
 // The output formats of the derived Poyo.ai image rows: each row's exact ID and, where its schema
 // has the option, the `output_format` values both sources accept and the effective default when
 // it is resolved, or the reason the deriver could not offer it. `bun run catalog:derive` writes
-// the browser's projection of them, poyo-formats.json, with only the rows browser code reads.
+// poyo-formats.json with only the rows the server uses to prepare the released composer.
 // Which of these values Siluet offers is decided in the browser-safe formats module.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { FormatRow } from "../../src/lib/shared/media-catalog/formats";
@@ -31,15 +31,12 @@ export function formatRows(rows: DerivedRow[] = deriveRows()): FormatRow[] {
 		});
 }
 
-/**
- * The rows the browser reads: Seedream 5.5's, for its one caller, `seedream.ts`. A model the
- * browser starts reading formats for joins here.
- */
-const browserRows = new Set<string>([seedreamRoutes.poyo.model]);
+/** Only Seedream 5.5 needs this projection for its dedicated composer. */
+const composerRows = new Set<string>([seedreamRoutes.poyo.model]);
 
-/** Canonical compact JSON of the browser's rows, with the one final newline the hooks expect. */
+/** Canonical compact JSON of the composer's rows, with the one final newline the hooks expect. */
 export function renderFormats(rows?: DerivedRow[]) {
-	return `${canonicalJson({ rows: formatRows(rows).filter(({ model }) => browserRows.has(model)) })}\n`;
+	return `${canonicalJson({ rows: formatRows(rows).filter(({ model }) => composerRows.has(model)) })}\n`;
 }
 
 export const formatsPath = new URL(

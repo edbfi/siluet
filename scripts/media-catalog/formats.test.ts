@@ -18,8 +18,7 @@ test("the formats projection reproduces byte for byte, canonical and small", () 
 	expect(Buffer.byteLength(committed)).toBeLessThan(8 * 1024);
 });
 
-test("the browser's formats projection ships only the row its one caller reads", () => {
-	// `seedream.ts` reads Seedream 5.5's formats; no other browser code reads this projection.
+test("the formats projection contains only the row the Seedream composer needs", () => {
 	const shipped = poyoFormatRows;
 	expect(shipped.map(({ model }) => model)).toEqual([seedreamRoutes.poyo.model]);
 	expect(shipped[0]).toStrictEqual({

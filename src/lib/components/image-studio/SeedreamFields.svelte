@@ -6,13 +6,13 @@ import {
 } from "#lib/shared/image-studio/composer-draft.ts";
 import { referenceCap } from "#lib/shared/image-studio/references.ts";
 import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
+import type { SeedreamChoices } from "#lib/shared/image-studio/seedream.ts";
 import {
 	type SeedreamDraft,
 	type SeedreamOperation,
-	seedreamFormats,
 	switchSeedreamDraft,
 	type validateSeedreamDraft,
-} from "#lib/shared/image-studio/seedream.ts";
+} from "#lib/shared/image-studio/seedream-draft.ts";
 import {
 	poyoPromptLimits,
 	type SeedreamProvider,
@@ -25,7 +25,6 @@ import {
 	releasedProviders,
 	seedreamModel,
 } from "#lib/shared/media-catalog/registry.ts";
-import { standardPromptSupported } from "#lib/shared/media-catalog/toapis/seedream-5.5.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
 import type { LocalCopies } from "../studio/local-copy.svelte.ts";
@@ -82,6 +81,7 @@ const providerRadio = css({
 });
 
 let {
+	choices,
 	guidance,
 	eligibleProviders,
 	onEdit,
@@ -97,6 +97,7 @@ let {
 	ratioSource = $bindable(),
 	validation,
 }: {
+	choices: SeedreamChoices;
 	guidance: ImageReviewGuidance["seedream"];
 	eligibleProviders: readonly SeedreamProvider[];
 	onEdit: () => void;
@@ -150,7 +151,7 @@ $effect(() => {
 });
 
 function select(provider: SeedreamProvider | null, operation: SeedreamOperation = draft.operation) {
-	const next = switchSeedreamDraft(draft, provider, operation);
+	const next = switchSeedreamDraft(choices, draft, provider, operation);
 	if (next === draft) return;
 	if (draft.provider) {
 		rememberedOptions.set(`${draft.provider}/${draft.operation}`, {
@@ -333,7 +334,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 			<div class={[requestField, requestLabel]}>
 				<label for={`${id}-format`}>Output format</label>
 				<select class={requestControl} id={`${id}-format`} bind:value={draft.options.outputFormat}>
-					{#each seedreamFormats(draft.provider).values as format (format)}
+					{#each choices.formats[draft.provider].values as format (format)}
 						<option
 							value={format}
 							disabled={format !== "png" && draft.options.background === "transparent"}
@@ -348,7 +349,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 			<p class={[requestHelp, css({ marginTop: "0.375rem" })]}>Transparency requires PNG.</p>
 		{/if}
 		{#if draft.provider === "toapis"}
-			{#if standardPromptSupported}
+			{#if choices.standardPromptSupported}
 				<div class={[requestField, requestLabel]}>
 					<label for={`${id}-optimization`}>Prompt optimization (optional)</label>
 					<select
