@@ -150,13 +150,21 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	},
 	{
 		key: wan26Frame.key,
-		classes: ["frames", "enum", "integer", "boolean", "optional seed", "free text"],
+		classes: [
+			"frames",
+			"enum",
+			"integer",
+			"boolean",
+			"optional seed",
+			"free text",
+			"reference audio",
+		],
 		profile: "toapis-wan26-frame",
 		evidence: { d4: "open-absent" },
 	},
 	{
 		key: wan26TextKey,
-		classes: ["enum", "integer", "boolean", "optional seed"],
+		classes: ["enum", "integer", "boolean", "optional seed", "reference audio"],
 		profile: "toapis-wan26-text",
 		evidence: { d4: "open-absent" },
 	},

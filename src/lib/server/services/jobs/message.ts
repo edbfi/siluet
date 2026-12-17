@@ -153,11 +153,13 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 		return `Poyo.ai could not use a reference image and created no task. ${referenceUploads?.allLocal ? fileAdvice : `Check that each public link points to a readable still image. ${fileAdvice}`}`;
 	}
 	if (job.provider === "poyo" && kind === "frame") return poyoFrameRejection(job);
+	if (job.provider === "toapis" && job.model === "wan2.6")
+		return "ToAPIs refused the media before creating a task. Check that each link is public and the files meet the limits shown in Review.";
 	if (job.provider === "toapis" && isGeminiOmniModel(job.model) && kind === "frame")
 		return "ToAPIs refused the starting image before creating a task. Check that the link is public and the image is readable.";
 	if (
 		job.provider === "toapis" &&
-		(job.model === "wan2.6" || job.model === "happyhorse-1.1" || job.model === "kling-4.0-flash") &&
+		(job.model === "happyhorse-1.1" || job.model === "kling-4.0-flash") &&
 		kind === "frame"
 	)
 		return "ToAPIs refused the starting frame before creating a task. Check that the public link points to a readable image within the limits shown in Review.";

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { queueRows } from "../../../shared/media-catalog/image-queue";
 import { flashEditOperation } from "../../../shared/media-catalog/registry";
+import inventory from "../../providers/toapis/video-rows-inventory.json";
 import { imagePrefill } from "./image-prefill";
 import { sameModel } from "./restore-options";
 import type { PromptDraft } from "./snapshot";
@@ -218,6 +219,45 @@ test("restores video text and seed, and leaves media slots empty even for a prom
 		composer: { request: { prompt: "", references: [] }, sources: [] },
 		message: "Attach the files or links again. Siluet doesn't keep them.",
 	});
+});
+
+test("Wan 2.6 Run again restores only reviewed settings and leaves media empty", () => {
+	const guide = inventory.text.find(({ model }) => model === "wan2.6");
+	if (!guide) throw new Error("Missing Wan 2.6 guide.");
+	const digest = guide.sha256;
+	const link = "https://audio.example.org/a.mp3?sig=example";
+	for (const operation of ["text-to-video", "first-frame-to-video"] as const) {
+		const options = {
+			duration: 5,
+			watermark: false,
+			prompt_extend: true,
+			audio: false,
+			...(operation === "text-to-video" ? { size: "1280*720" } : { resolution: "720p" }),
+		};
+		const text = { "metadata.template": link };
+		const saved: PromptDraft = {
+			v: 1,
+			provider: "toapis",
+			model: "wan2.6",
+			operation,
+			options,
+			text,
+		};
+		const restored = videoPrefill(saved, link);
+		expect(restored.derived?.operation).toBe(operation);
+		expect(restored.options).toStrictEqual({ ...options, ...text });
+		expect(restored).not.toHaveProperty("referenceAudio");
+		expect(restored.draft).not.toHaveProperty("referenceAudio");
+		try {
+			guide.sha256 = "0".repeat(64);
+			const held = videoPrefill(saved, link);
+			expect(held.derived).toBeUndefined();
+			expect(held.message).toContain("on hold");
+			expect(held.draft.prompt).toBe(link);
+		} finally {
+			guide.sha256 = digest;
+		}
+	}
 });
 
 test("Run again keeps blank, zero and positive HappyHorse seeds distinct", () => {

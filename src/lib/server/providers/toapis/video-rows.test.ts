@@ -8,17 +8,21 @@ import {
 	klingFlashFrame,
 	klingOmniFrames,
 	toapisVideoRows,
+	wan26TextKey,
 } from "../../../shared/media-catalog/toapis-video-rows";
+import { wanMediaAddress } from "../../../shared/media-catalog/toapis-wan26";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import {
 	buildToapisDerivedVideoBody,
+	createDerivedVideoDraft,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
 import { labelFrame } from "../../../shared/video-studio/frame-geometry";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
 import { containerNoteBlocker, containerNoteProblem } from "./container-notes";
 import { countNoteBlocker, countNoteProblem } from "./count-notes";
-import { wan26FrameCandidate } from "./video/wan26-frame";
+import { contractDigest } from "./video/frame-evidence";
+import { wan26EvidenceProblem, wan26FrameCandidate } from "./video/wan26-frame";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
 import { videoStatusGuide } from "./video-status-guide";
@@ -1273,13 +1277,14 @@ test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
 		submitObjects: ["video", "generation.task"],
 		save: { seconds: 15, basis: "provider" },
 	});
-	expect(row.recorded?.find(({ wire }) => wire === "metadata.audio_url")).toEqual({
-		wire: "metadata.audio_url",
-		type: "string",
-		reason: "held",
-		line: 181,
-		quote: "Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
-	});
+	for (const descriptor of [row, wan26FrameCandidate]) {
+		expect(descriptor.recorded?.some(({ wire }) => wire === "metadata.audio_url")).toBe(false);
+		expect(descriptor.wanAudio).toEqual({
+			wire: "metadata.audio_url",
+			line: 181,
+			quote: "Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
+		});
+	}
 	const sizes = [
 		"1280*720",
 		"720*1280",
@@ -1384,3 +1389,96 @@ test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
 		expect(validateDerivedVideoDraft(row, { ...draft, options }).ok).toBe(false);
 	expect(toapisVideoQueueRowFor({ ...key, operation: "video-reference-to-video" })).toBeUndefined();
 });
+
+const wanImage = "http://cdn.example.org/path/photo?token=1#crop";
+const wanAudio = "https://cdn.example.org/path/photo?token=2#play";
+const audioLimit = `${"https://cdn.example.org/".padEnd(2044, "a")}🎶`;
+
+test("Wan compares upgraded fetch addresses without rewriting a signed link", () => {
+	const url = new URL("http://sound.example.org:80/a?clip=%2B&clip=2#play");
+	const original = url.href;
+	expect(wanMediaAddress(url)).toBe("https://sound.example.org/a?clip=%2B&clip=2");
+	expect(url.href).toBe(original);
+});
+
+for (const key of [wan26TextKey, wan26FrameCandidate.key]) {
+	const row = toapisVideoQueueRowFor(key);
+	if (!row) throw new Error("Missing Wan 2.6 descriptor.");
+	const draft = createDerivedVideoDraft(row, "Rain", [wanImage]);
+	const frame = key.operation === "first-frame-to-video";
+	test(`Wan 2.6 ${key.operation} requires its reviewed audio evidence even after rehashing`, () => {
+		const { wanAudio, contract, ...withdrawn } = row;
+		if (!wanAudio) throw new Error("Missing audio evidence.");
+		expect(wan26EvidenceProblem(row)).toBeNull();
+		for (const descriptor of [withdrawn, { ...withdrawn, wanAudio: { ...wanAudio, line: 180 } }]) {
+			for (const digest of [contract, contractDigest(descriptor)]) {
+				expect(wan26EvidenceProblem({ ...descriptor, contract: digest })).toBeTruthy();
+			}
+		}
+	});
+	test(`Wan 2.6 ${key.operation} merges audio with settings and keeps the sound switch independent`, () => {
+		for (const audio of [true, false]) {
+			const options = {
+				...draft.options,
+				audio,
+				"metadata.negative_prompt": "Fog",
+				"metadata.template": "Sun",
+				...(!frame && { "metadata.shot_type": "multi" }),
+			};
+			const base = buildToapisDerivedVideoBody(row, { ...draft, options });
+			for (const link of [
+				wanAudio,
+				"http://sound.example.org/clip.wav?a=%2B#intro",
+				"https://cdn.example.org/song.mp3",
+				audioLimit,
+			]) {
+				const checked = validateDerivedVideoDraft(row, {
+					...draft,
+					options,
+					referenceAudio: `  ${link}  `,
+				});
+				if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+				expect(checked.draft.referenceAudio).toBe(link);
+				const body = buildToapisDerivedVideoBody(row, checked.draft);
+				expect(body).toEqual({ ...base, metadata: { ...base.metadata, audio_url: link } });
+				expect(estimateDerivedPrice({}, row, body, 0)).toMatchObject({
+					reason: "unsupported-model",
+				});
+			}
+		}
+	});
+	test(`Wan 2.6 ${key.operation} refuses invalid audio, aliases and duplicate media before pricing`, () => {
+		for (const link of [
+			"",
+			" ",
+			undefined,
+			null,
+			[wanAudio],
+			{ url: wanAudio },
+			`${wanAudio}\ud800`,
+			`${audioLimit}!`,
+			"file:///local.wav",
+			"https://a:b@example.org/song",
+			"https://localhost/test",
+			"http://127.0.0.1/song",
+			"data:audio/wav;base64,YQ==",
+			...(frame ? [wanImage, "https://CDN.example.org:443/path/./photo?token=1#play"] : []),
+		]) {
+			expect(validateDerivedVideoDraft(row, { ...draft, referenceAudio: link }).ok).toBe(false);
+		}
+		for (const alias of [
+			"audio_url",
+			"metadata.audio_url",
+			"referenceAudioUrls",
+			"references",
+			"referenceVideo",
+			"audio_with_roles",
+		]) {
+			const edit = { [alias]: wanAudio };
+			expect(validateDerivedVideoDraft(row, { ...draft, ...edit }).ok).toBe(false);
+			expect(
+				validateDerivedVideoDraft(row, { ...draft, options: { ...draft.options, ...edit } }).ok,
+			).toBe(false);
+		}
+	});
+}

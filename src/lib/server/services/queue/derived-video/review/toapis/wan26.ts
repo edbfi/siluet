@@ -15,9 +15,19 @@ import {
 import { admittedText } from "./model-pages";
 
 export const wan26Hints = {
+	audio:
+		"Public HTTP or HTTPS link, up to 2,048 UTF-8 bytes. Use WAV or MP3, 3–30 seconds, up to 15 MB.",
 	link: "Public HTTP or HTTPS link, up to 2,048 UTF-8 bytes. Use JPG/JPEG, PNG, BMP or WebP up to 10 MB, 360–2,000 pixels per edge and a ratio from 1:3 to 3:1.",
 	note: "The image guides the video. ToAPIs does not promise an exact first frame or a matching shape.",
 };
+
+export const wan26AudioDisclosures = [
+	wan26Hints.audio,
+	"ToAPIs receives the full audio link, including the query and fragment. Siluet does not open the link or check the audio.",
+	"ToAPIs does not say how the reference affects the result or the charge, even when you request silence.",
+	"An ambiguous reply can leave Siluet unable to track a charged request.",
+	"If you save prompts, Siluet also saves links you type into text fields such as the prompt, negative prompt or effect template. Run again leaves media fields empty.",
+];
 
 export function wan26FrameWording(
 	row: VideoQueueRow,

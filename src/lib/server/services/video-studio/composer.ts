@@ -43,23 +43,33 @@ import {
 import { klingFrameHints } from "#lib/server/services/queue/derived-video/review/toapis/kling.ts";
 import { magiFrameNote } from "#lib/server/services/queue/derived-video/review/toapis/magi.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
-import { hailuo02Key, hailuo23Key } from "#lib/shared/media-catalog/hailuo.ts";
+import { isFlashFrame } from "#lib/shared/media-catalog/flash-frames.ts";
+import { isGeminiOmniFrame } from "#lib/shared/media-catalog/gemini-omni.ts";
+import { hailuo02Key, hailuo23Key, isHailuoFrame } from "#lib/shared/media-catalog/hailuo.ts";
+import { isHappyHorseFrame } from "#lib/shared/media-catalog/happyhorse.ts";
+import { isMagiKey } from "#lib/shared/media-catalog/magi.ts";
 import {
 	parsePickerToken,
 	queuedVideoChoices,
 	type ReviewOnlyRow,
 	reviewOnlyVideoRows,
 } from "#lib/shared/media-catalog/picker.ts";
-import type { VideoQueueOperation, VideoQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
+import type {
+	VideoComposerRow,
+	VideoQueueOperation,
+	VideoQueueRow,
+} from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
 import { seedance2FrameModels } from "#lib/shared/media-catalog/seedance-2-frames.ts";
+import { isGrokFrame } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import {
 	geminiOmni11TextKey,
 	geminiOmniFrames,
 	geminiOmniTextKey,
 } from "#lib/shared/media-catalog/toapis-video-rows.ts";
+import { isWan26Frame, isWan26Generation } from "#lib/shared/media-catalog/toapis-wan26.ts";
 import type * as videoQueue from "#lib/shared/media-catalog/video-queue.ts";
-import { viduModels } from "#lib/shared/media-catalog/vidu-frames.ts";
+import { isViduFrame, viduModels } from "#lib/shared/media-catalog/vidu-frames.ts";
 import {
 	localImageLimit,
 	maxMp4AttachedBytes,
@@ -67,7 +77,11 @@ import {
 } from "#lib/shared/media-staging/limits.ts";
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import { imageFrameHints } from "#lib/shared/video-studio/keyframes.ts";
-import { frameUploadGuidance, poyoFrameHint } from "#lib/shared/video-studio/poyo-frames.ts";
+import {
+	frameUploadGuidance,
+	poyoFrameHint,
+	poyoFrameNote,
+} from "#lib/shared/video-studio/poyo-frames.ts";
 import { referenceHints } from "#lib/shared/video-studio/reference-hints.ts";
 import {
 	editAcceptance,
@@ -89,10 +103,6 @@ import {
 	klingOmniFrameCandidates,
 	klingOmniFrameEvidenceProblem,
 } from "../../providers/toapis/video/kling-omni-frames";
-import {
-	wan26FrameCandidate,
-	wan26FrameEvidenceProblem,
-} from "../../providers/toapis/video/wan26-frame";
 import { wan26Hints } from "../queue/derived-video/review/toapis/wan26";
 
 const operationNames: Record<VideoQueueOperation, string> = {
@@ -131,6 +141,15 @@ function poyoVideoHint(rows: typeof videoQueue.videoComposerRows) {
 	return `Poyo.ai Seedance 2.5 can queue ${modes}.${operations.length > queue.length ? ` Its other modes are Review only: ${reason}.` : ""}`;
 }
 const queueNotes = {
+	newTotal: "Choose a new total longer than the replacement clip.",
+	total: "Total length includes the source clip.",
+	clipLimit: "The videos exceed 15 seconds in total. Choose shorter clips.",
+	estimate: "I accept the estimate and Gallery Save limitations.",
+	maximum: "I accept the maximum and Gallery Save limitations.",
+	retry:
+		"Retry sends the same Queue request. If it was already accepted, Retry returns the original job.",
+	beforeQueue: "Review the prompt and settings before queuing one request.",
+	unknown: "I accept that the generation price is unknown.",
 	checkFailed: "The model check is unavailable. Try again.",
 	tooShort: "Choose a total longer than the new clip, then review the request.",
 	expired: "Review expired. Review the request again before queuing.",
@@ -177,6 +196,69 @@ const firstFrameGuidance = new Map(
 		},
 	]),
 );
+const hints = {
+	wan26: { link: wan26Hints.link, note: wan26Hints.note },
+	miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,
+	magiNote: magiFrameNote,
+	kling: Object.fromEntries(
+		[...klingFrameCandidates, klingFlashFrameCandidate, ...klingOmniFrameCandidates].map(
+			({ key }) => [key.model, klingFrameHints(key.model)],
+		),
+	),
+	followingNote: "ToAPIs automatically follows the input shape.",
+	grok: {
+		link: "Public HTTP or HTTPS image link, up to 2,048 UTF-8 bytes. Siluet never opens it.",
+		note: "Use JPEG, PNG, WebP or ICO up to 25 MiB, at least 8 px per side and 512 pixels total. Your account and mode can limit the duration and available ratios.",
+	},
+	flash: {
+		link: "Public HTTP or HTTPS link to a JPEG, PNG or WebP image up to 30 MB. Links can use up to 2,048 UTF-8 bytes. Siluet never opens them.",
+		note: "Adaptive · ToAPIs chooses the clip’s shape. Use images with an aspect ratio between 2:5 and 5:2, preferably 300–6,000 px per edge.",
+	},
+	h3Link:
+		"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF. Siluet never opens the link.",
+	happyHorse: {
+		link: "Public HTTPS link to a JPEG, PNG, BMP or WebP up to 10 MB. Use up to 2,048 UTF-8 bytes. Siluet never opens the link.",
+		note: "Use dimensions of at least 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs chooses the output shape. A prompt is optional and can guide motion and style.",
+	},
+	hailuoLink:
+		"Public HTTPS link to a JPEG, PNG or WebP under 20 MB. Use up to 2,048 UTF-8 bytes per link. Siluet never opens it.",
+	hailuoStart:
+		"Use a short edge above 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs chooses the output shape.",
+	hailuoPair:
+		"Use a short edge above 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs follows the starting frame and crops a differently sized ending frame.",
+	geminiNote:
+		"ToAPIs uses the image to guide the video. It does not promise to reproduce the image as the first frame.",
+	viduLink: "Public HTTPS link to a still image, up to 2,048 UTF-8 bytes. Siluet never opens it.",
+	magiLink:
+		"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs lists JPEG, PNG and WebP. Siluet never opens the link.",
+	miniNote:
+		"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
+};
+function frameGuidance(row: VideoComposerRow) {
+	const firstFrame = firstFrameGuidance.get(row.key.model);
+	if (row.key.provider === "poyo")
+		return {
+			link: poyoFrameHint,
+			note:
+				firstFrame?.kling4 && firstFrame.reviewDetail
+					? firstFrame.reviewDetail
+					: poyoFrameNote(row),
+		};
+	if (isHailuoFrame(row.key))
+		return { link: hints.hailuoLink, note: row.following ? hints.hailuoPair : hints.hailuoStart };
+	if (isWan26Frame(row.key)) return hints.wan26;
+	if (isHappyHorseFrame(row.key)) return hints.happyHorse;
+	if (isGeminiOmniFrame(row.key)) return { link: hints.viduLink, note: hints.geminiNote };
+	if (isGrokFrame(row.key)) return hints.grok;
+	if (isFlashFrame(row.key)) return hints.flash;
+	if (isViduFrame(row.key)) return { link: hints.viduLink, note: hints.miniNote };
+	if (isMagiKey(row.key)) return { link: hints.magiLink, note: hints.magiNote };
+	const kling = hints.kling[row.key.model];
+	if (kling) return kling;
+	return row.following
+		? { link: hints.h3Link, note: hints.followingNote }
+		: { link: referenceHints.image, note: hints.miniNote };
+}
 const routes = ledger.families
 	.filter((family) => releasedFamilies.includes(family.id))
 	.map((family) => ({
@@ -251,7 +333,6 @@ export function prepareVideoComposer(
 			h3FrameCandidates.filter(({ key }) => key.model !== "MiniMax-H3-Max"),
 			h3FrameEvidenceProblem,
 		),
-		...sourceHolds([wan26FrameCandidate], wan26FrameEvidenceProblem),
 		...sourceHolds(klingOmniFrameCandidates, klingOmniFrameEvidenceProblem),
 		...sourceHolds([klingFlashFrameCandidate], klingFlashFrameEvidenceProblem),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
@@ -278,6 +359,13 @@ export function prepareVideoComposer(
 			seedance2FrameCandidates.filter(({ key }) => key.model === model),
 			seedance2FrameEvidenceProblem,
 		);
+	checkModel(
+		videoComposerRows.filter(({ key }) => isWan26Generation(key)),
+		({ key }) =>
+			toapisVideoQueueRowFor(key)
+				? null
+				: "Wan 2.6 requests for this operation require current evidence",
+	);
 	checkModel(museCandidates, museEvidenceProblem);
 	checkModel(magiCandidates, magiEvidenceProblem);
 	for (const key of [geminiOmniTextKey, geminiOmni11TextKey])
@@ -336,45 +424,21 @@ export function prepareVideoComposer(
 					.filter((row) => row.key.provider === "poyo" && row.localFrames)
 					.map(({ key }) => [key.model, frameUploadGuidance(key.model)]),
 			),
-			wan26: wan26Hints,
-			poyoFrameHint,
-			imageFrameHints,
-			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,
-			magiNote: magiFrameNote,
-			kling: Object.fromEntries(
-				[...klingFrameCandidates, klingFlashFrameCandidate, ...klingOmniFrameCandidates].map(
-					({ key }) => [key.model, klingFrameHints(key.model)],
-				),
+			byRow: Object.fromEntries(
+				videoComposerRows
+					.filter((row) => row.frames)
+					.map(
+						(row) =>
+							[
+								`${row.key.provider}/${row.key.model}/${row.key.operation}`,
+								frameGuidance(row),
+							] as const,
+					),
 			),
-			followingNote: "ToAPIs automatically follows the input shape.",
-			grok: {
-				link: "Public HTTP or HTTPS image link, up to 2,048 UTF-8 bytes. Siluet never opens it.",
-				note: "Use JPEG, PNG, WebP or ICO up to 25 MiB, at least 8 px per side and 512 pixels total. Your account and mode can limit the duration and available ratios.",
-			},
-			flash: {
-				link: "Public HTTP or HTTPS link to a JPEG, PNG or WebP image up to 30 MB. Links can use up to 2,048 UTF-8 bytes. Siluet never opens them.",
-				note: "Adaptive · ToAPIs chooses the clip’s shape. Use images with an aspect ratio between 2:5 and 5:2, preferably 300–6,000 px per edge.",
-			},
-			h3Link:
-				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF. Siluet never opens the link.",
-			happyHorse: {
-				link: "Public HTTPS link to a JPEG, PNG, BMP or WebP up to 10 MB. Use up to 2,048 UTF-8 bytes. Siluet never opens the link.",
-				note: "Use dimensions of at least 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs chooses the output shape. A prompt is optional and can guide motion and style.",
-			},
-			hailuoLink:
-				"Public HTTPS link to a JPEG, PNG or WebP under 20 MB. Use up to 2,048 UTF-8 bytes per link. Siluet never opens it.",
-			hailuoStart:
-				"Use a short edge above 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs chooses the output shape.",
-			hailuoPair:
-				"Use a short edge above 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs follows the starting frame and crops a differently sized ending frame.",
-			geminiNote:
-				"ToAPIs uses the image to guide the video. It does not promise to reproduce the image as the first frame.",
-			viduLink:
-				"Public HTTPS link to a still image, up to 2,048 UTF-8 bytes. Siluet never opens it.",
-			magiLink:
-				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs lists JPEG, PNG and WebP. Siluet never opens the link.",
-			miniNote:
-				"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
+			imageFrameHints,
+			wanAudio: wan26Hints.audio,
+			grokLink: hints.grok.link,
+			miniLimit: hints.miniLimit,
 		},
 		localMp4Qualified,
 		localMp4AudioQualified: localMp4Qualified && localMp4AudioQualified,
@@ -396,6 +460,11 @@ export function prepareVideoComposer(
 		},
 		flashEditAvailable,
 		sourceEditCopy: {
+			extension:
+				"ToAPIs chooses the framing. Describe how to extend the source clip in your prompt.",
+			flashEdit: "Edit length follows the source clip. ToAPIs chooses the framing.",
+			regularEdit: "Edit length and framing follow the source clip.",
+			still: "BytePlus says the video keeps the starting frame’s aspect ratio.",
 			regularHint: sourceClipHint,
 			flashHint: flashSourceHint,
 			regularAcceptance: editAcceptance,

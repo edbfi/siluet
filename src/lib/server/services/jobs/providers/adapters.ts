@@ -43,7 +43,10 @@ export async function submitVideo(
 				("size" in body || "image_urls" in body)
 			) {
 				const metadata = isRecord(body.metadata) ? body.metadata : undefined;
-				const media = Array.isArray(body.image_urls) ? body.image_urls : [];
+				const media = [
+					metadata?.audio_url,
+					...(Array.isArray(body.image_urls) ? body.image_urls : []),
+				].filter((value): value is string => typeof value === "string");
 				const texts = [body.prompt, metadata?.negative_prompt, metadata?.template].filter(
 					(value): value is string => typeof value === "string",
 				);

@@ -1,14 +1,28 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { chmod, cp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { legacyToapisOrigin, toapisOrigin } from "../../shared/providers/toapis-origin";
+import { createResultExpiry } from "../services/jobs/result-expiry";
+import { createResultLinkDisclosure } from "../services/jobs/result-link-disclosure";
+import { createOwnerAccess } from "../services/owner/access";
+import { createBearers } from "../services/owner/bearers";
+import { toapisVideoJobContract } from "../services/queue/contract";
+import { wanBinding } from "../services/queue/contracts/wan-input";
 import type { ImageJob } from "./image-job-store";
 import { openInstallation } from "./installation";
-import { type ResultLink, type ResultObservation, resultLinkStore } from "./job-result-links";
+import {
+	blockWanRedirects,
+	type ResultLink,
+	type ResultObservation,
+	resultLinkStore,
+	watchWanDisclosures,
+} from "./job-result-links";
+import * as proofs from "./owner-proofs";
 import { providerKeyFilename } from "./provider-key";
 import { providerStore } from "./provider-store";
+import { reviewSignerIn } from "./review-signature";
 
 const day = 86_400_000;
 const submitted = 1_800_000_000_000;
@@ -88,6 +102,499 @@ async function fixture(provider: "poyo" | "toapis" = "poyo") {
 	};
 }
 
+const wanId = "1f0c4e6a-4a2d-6d10-8012-f393fe129a12";
+
+test.each(["wan2.6", "other"])(
+	"Wan audio delivery cannot be inferred from a missing binding and contract (%s)",
+	async (model) => {
+		await using f = await fixture("toapis");
+		await f.installation.use((db) =>
+			db.run(sql`UPDATE image_job SET id=${wanId},model=${model},operation='text-to-video',
+			binding=${"b".repeat(64)} WHERE id='a'`),
+		);
+		await f.record([link], wanId);
+		expect((await f.metadata(wanId)).some((row) => row.state === "available")).toBe(false);
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+	},
+);
+
+const audio = "http://audio.example.net/voice.wav?key=private#verse";
+const alternate = {
+	...link,
+	role: "alternate",
+	url: url.replace("QUERY_MARKER", "other"),
+} as const;
+
+const operationKey = {
+	provider: "toapis",
+	model: "wan2.6",
+	operation: "text-to-video",
+	route: "POST /v1/videos/generations",
+} as const;
+
+async function wanJob(f: Awaited<ReturnType<typeof fixture>>) {
+	const contract = JSON.stringify({
+		operationKey,
+		rowDigest: "d".repeat(64),
+		wanInputs: { v: 1, audio: true },
+	});
+	await f.installation.use(async (db) => {
+		const binding = wanBinding(
+			await reviewSignerIn(db),
+			wanId,
+			contract,
+			"b".repeat(64),
+			undefined,
+			audio,
+		);
+		await db.run(sql`UPDATE image_job SET id=${wanId},model='wan2.6',operation='text-to-video',
+			contract=${contract},binding=${binding} WHERE id='a'`);
+	});
+	await f.record([link, alternate], wanId);
+	const job = await f.installation.use((db) =>
+		db.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${wanId}`),
+	);
+	if (!job) throw Error("Missing Wan fixture");
+	return job;
+}
+
+test("Wan blocks every known redirect to an input across fragments, roles, Refresh and restart", async () => {
+	await using f = await fixture("toapis");
+	const job = await wanJob(f);
+	const initial = await f.disclose(1, "primary", wanId);
+	expect(initial).toMatchObject({ url, watch: true });
+	expect((await f.metadata(wanId)).some((row) => "watch" in row)).toBe(false);
+	const secondary = await f.disclose(1, "alternate", wanId);
+	expect(secondary?.url).toBe(alternate.url);
+	const intermediate = "https://cdn.example.net/next?sig=second";
+	await blockWanRedirects(f.installation, { ...job, task_id: "stale" }, [url]);
+	expect(await f.disclose(1, "primary", wanId)).toEqual(initial);
+	await blockWanRedirects(f.installation, job, [url.replace("#FRAGMENT_MARKER", ""), intermediate]);
+	expect(await f.disclose(1, "primary", wanId)).toBeNull();
+	expect(await f.disclose(1, "alternate", wanId)).toEqual(secondary);
+	const metadata = await f.metadata(wanId);
+	expect(metadata.find((entry) => entry.role === "primary")).toEqual({
+		...primary,
+		state: "unavailable",
+		deadline: submitted + 30 * day,
+		kind: "retention",
+	});
+	const window = await f.installation.use((db) => db.get(sql`SELECT * FROM job_result_window`));
+	expect(JSON.stringify(window)).not.toMatch(/QUERY_MARKER|second|example\./);
+	await f.restart();
+	await f.record(
+		[
+			{ ...link, url: `${intermediate}#later` },
+			{ ...alternate, url: `${url}changed` },
+		],
+		wanId,
+	);
+	expect(await f.disclose(1, "primary", wanId)).toBeNull();
+	expect(await f.disclose(1, "alternate", wanId)).toEqual(secondary);
+	await f.record([{ ...link, url: alternate.url }], wanId);
+	expect((await f.disclose(1, "primary", wanId))?.url).toBe(alternate.url);
+	f.at(submitted + 30 * day);
+	expect(await f.disclose(1, "primary", wanId)).toBeNull();
+	await f.sweep();
+	expect(await f.installation.use((db) => db.all(sql`SELECT * FROM job_result_window`))).toEqual(
+		[],
+	);
+});
+
+test("Wan closes only active watchers for that installation and job, before storage", async () => {
+	await using f = await fixture("toapis");
+	await using other = await fixture("toapis");
+	const job = await wanJob(f);
+	const closed: string[] = [];
+	const detached = watchWanDisclosures(f.installation, wanId, () => closed.push("detached"));
+	detached();
+	const another = watchWanDisclosures(other.installation, wanId, () =>
+		closed.push("other installation"),
+	);
+	const sibling = watchWanDisclosures(f.installation, "b", () => closed.push("other job"));
+	const broken = watchWanDisclosures(f.installation, wanId, () => {
+		throw Error("disconnected");
+	});
+	const leave = watchWanDisclosures({ ...f.installation }, wanId, () => {
+		closed.push("first");
+		leave();
+	});
+	const stop = watchWanDisclosures(f.installation, wanId, () => closed.push("second"));
+	const pending = blockWanRedirects(f.installation, job, [url]);
+	expect(closed).toEqual(["first", "second"]);
+	await pending;
+	stop();
+	broken();
+	leave();
+	await blockWanRedirects(f.installation, job, [url]);
+	expect(closed).toEqual(["first", "second"]);
+	another();
+	sibling();
+});
+
+test("Wan blocks disclosure already queued ahead of redirect storage", async () => {
+	await using f = await fixture("toapis");
+	const job = await wanJob(f);
+	const queued = f.disclose(1, "primary", wanId);
+	const metadata = f.metadata(wanId);
+	const first = blockWanRedirects({ ...f.installation }, job, [url]);
+	const between = f.disclose(1, "alternate", wanId);
+	const second = blockWanRedirects(f.installation, job, ["https://example.net/hop"]);
+	await Promise.all([first, second]);
+	expect(await queued).toBeNull();
+	expect((await metadata).some((item) => item.state === "available" || item.revision)).toBe(false);
+	expect(await between).toBeNull();
+	expect((await f.disclose(1, "alternate", wanId))?.url).toBe(alternate.url);
+});
+
+async function blockExclusionWrites(f: Awaited<ReturnType<typeof fixture>>, failure = "abort") {
+	const refuse = failure === "abort" ? sql`RAISE(ABORT,'disk full')` : sql`RAISE(IGNORE)`;
+	await f.installation.use(async (db) => {
+		await db.run(sql`CREATE TRIGGER full BEFORE UPDATE ON job_result_window
+			BEGIN SELECT ${refuse}; END`);
+		await db.run(sql`CREATE TRIGGER blocked BEFORE INSERT ON job_result_cutoff
+			BEGIN SELECT ${refuse}; END`);
+		await db.run(sql`CREATE TRIGGER closed BEFORE UPDATE OF link_expires_at ON image_job
+			BEGIN SELECT ${refuse}; END`);
+	});
+	return () =>
+		f.installation.use(async (db) => {
+			await db.run(sql`DROP TRIGGER full`);
+			await db.run(sql`DROP TRIGGER blocked`);
+			await db.run(sql`DROP TRIGGER closed`);
+		});
+}
+
+async function startExpiry(f: Awaited<ReturnType<typeof fixture>>, now = () => observed) {
+	const timers = new Map<number, () => Promise<void>>();
+	const expiry = createResultExpiry(f.installation, now, (run, delay) => {
+		const at = now() + delay;
+		timers.set(at, run);
+		return () => timers.delete(at);
+	});
+	await expiry.start();
+	expect([...timers.keys()]).toEqual([submitted + 30 * day]);
+	return { timers, expiry };
+}
+
+test.each(["job_result_cutoff", "image_job"])(
+	"Save wakes expiry for a Wan redirect cutoff committed to %s",
+	async (table) => {
+		await using f = await fixture("toapis");
+		const job = await wanJob(f);
+		const { timers, expiry } = await startExpiry(f);
+		if (table === "image_job")
+			await f.installation.use((db) =>
+				db.run(sql`CREATE TRIGGER blocked BEFORE INSERT ON job_result_cutoff
+					BEGIN SELECT RAISE(ABORT,'disk full'); END`),
+			);
+		const key = await readFile(f.key);
+		await rm(f.key);
+		await blockWanRedirects({ ...f.installation }, job, [url]);
+		await writeFile(f.key, key, { mode: 0o600 });
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		expect((await f.metadata(wanId))[0]).toMatchObject({ state: "expired", kind: "retention" });
+		expect([...timers.keys()]).toEqual([observed]);
+		await timers.get(observed)?.();
+		expect([...timers.keys()]).toEqual([submitted + 30 * day]);
+		expect(
+			await f.installation.use((db) =>
+				db.get(sql`SELECT count(ciphertext) AS live FROM job_result_link WHERE job_id=${wanId}`),
+			),
+		).toEqual({ live: 0 });
+		await expiry.close();
+	},
+);
+
+test.each(["timer", "shutdown"])(
+	"Wan exclusion survives restart when storage recovers before the expiry %s",
+	async (recovery) => {
+		await using f = await fixture("toapis");
+		const job = await wanJob(f);
+		let now = observed;
+		const { timers, expiry } = await startExpiry(f, () => now);
+		const recover = await blockExclusionWrites(f);
+		await expect(blockWanRedirects({ ...f.installation }, job, [url])).rejects.toThrow();
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		if (recovery === "timer") {
+			// A later failure must not postpone the first retry.
+			now += 1000;
+			await expect(blockWanRedirects(f.installation, job, [alternate.url])).rejects.toThrow();
+			// Storage stays full through one retry. A second failure must back off too.
+			for (const attempt of [1, 2]) {
+				if (attempt === 2) await recover();
+				now = observed + attempt * 30_000;
+				f.at(now);
+				expect([...timers.keys()]).toEqual([now]);
+				const fire = timers.get(now);
+				if (!fire) throw Error("Missing exclusion retry");
+				timers.delete(now);
+				await fire();
+			}
+			// Verify persistence before close can repair a missed retry.
+			expect(
+				await f.installation.use((db) =>
+					db.get(sql`SELECT deadline FROM job_result_cutoff
+				WHERE job_id=${wanId}`),
+				),
+			).toEqual({ deadline: 0 });
+			expect([...timers.keys()]).toEqual([submitted + 30 * day]);
+		} else await recover();
+		await expiry.close();
+		expect(timers.size).toBe(0);
+		await f.restart();
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		expect(await f.disclose(1, "alternate", wanId)).toBeNull();
+	},
+);
+
+test("shutdown reports a still-unwritable Wan exclusion and stops retrying", async () => {
+	await using f = await fixture("toapis");
+	const job = await wanJob(f);
+	let scheduled = 0;
+	const expiry = createResultExpiry(
+		f.installation,
+		() => observed,
+		() => {
+			scheduled++;
+			return () => scheduled--;
+		},
+	);
+	await expiry.start();
+	await blockExclusionWrites(f);
+	await expect(blockWanRedirects(f.installation, job, [url])).rejects.toThrow();
+	await expect(expiry.close()).rejects.toThrow("Could not save result link exclusions.");
+	expect(scheduled).toBe(0);
+	expect(await f.disclose(1, "primary", wanId)).toBeNull();
+});
+
+test.each([
+	["abort", "redirect"],
+	["ignore", "redirect"],
+	["abort", "Refresh"],
+	["abort", "sweep"],
+] as const)(
+	"Wan holds all links if all three exclusion writes %s and storage recovers at the next %s",
+	async (failure, recovery) => {
+		await using f = await fixture("toapis");
+		const job = await wanJob(f);
+		const recover = await blockExclusionWrites(f, failure);
+		const first = blockWanRedirects({ ...f.installation }, job, [url]);
+		const recovered = recover();
+		const second =
+			recovery === "redirect"
+				? blockWanRedirects(f.installation, job, [alternate.url])
+				: recovery === "sweep"
+					? f.sweep()
+					: f.record([link, alternate], wanId);
+		await expect(first).rejects.toThrow();
+		await Promise.all([recovered, second]);
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		expect(await f.disclose(1, "alternate", wanId)).toBeNull();
+		expect(
+			(await f.metadata(wanId)).some((item) => item.state === "available" || item.revision),
+		).toBe(false);
+		// Restart before any other write can repair the previous failure.
+		await f.restart();
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		expect(await f.disclose(1, "alternate", wanId)).toBeNull();
+		await f.record([link, alternate], wanId);
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		expect(await f.disclose(1, "alternate", wanId)).toBeNull();
+	},
+);
+
+test("an ignored Wan window update cannot remove the redirect cutoff on Refresh", async () => {
+	await using f = await fixture("toapis");
+	const job = await wanJob(f);
+	await f.installation.use((db) =>
+		db.run(sql`CREATE TRIGGER ignored BEFORE UPDATE ON job_result_window
+		BEGIN SELECT RAISE(IGNORE); END`),
+	);
+	await blockWanRedirects(f.installation, job, [url]);
+	expect(await f.disclose(1, "primary", wanId)).toBeNull();
+	await f.record([link, alternate], wanId);
+	await f.installation.use((db) => db.run(sql`DROP TRIGGER ignored`));
+	await f.restart();
+	await f.record([link, alternate], wanId);
+	expect(await f.disclose(1, "primary", wanId)).toBeNull();
+	expect(await f.disclose(1, "alternate", wanId)).toBeNull();
+});
+
+async function legacyWanJob(f: Awaited<ReturnType<typeof fixture>>) {
+	const id = crypto.randomUUID();
+	const priorTextDigest = "ffe2fa192f4fe98c3fc3985129892ee9006668d4b924d3c3763c627a5a639295";
+	const contract = toapisVideoJobContract(
+		operationKey,
+		priorTextDigest,
+		"a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
+		undefined,
+		{ uncorrelated: true, submitObjects: ["video", "generation.task"], containerChecked: true },
+	);
+	await f.installation.use((db) =>
+		db.run(sql`UPDATE image_job SET id=${id},model='wan2.6',operation='text-to-video',
+			contract=${contract},binding=${"b".repeat(64)} WHERE id='a'`),
+	);
+	await f.record([link], id);
+	return id;
+}
+
+test.each([
+	["missing", "legacy"],
+	["damaged", "legacy"],
+	["missing", "new"],
+	["damaged", "new"],
+] as const)(
+	"Wan text after %s history uses the %s input rules on Refresh",
+	async (damage, generation) => {
+		await using f = await fixture("toapis");
+		const id = generation === "legacy" ? await legacyWanJob(f) : (await wanJob(f)).id;
+		expect((await f.disclose(1, "primary", id))?.url).toBe(url);
+		await f.installation.use(async (db) => {
+			if (damage === "missing") {
+				await db.run(sql`DELETE FROM job_result_link`);
+				await db.run(sql`DELETE FROM job_result_window`);
+			} else await db.run(sql`UPDATE job_result_window SET history='[]'`);
+		});
+		await f.restart();
+		f.at(submitted + day);
+		await f.record([{ ...link, url: alternate.url }], id);
+		const refreshed = await f.disclose(1, "primary", id);
+		if (generation === "legacy")
+			expect(refreshed).toMatchObject({ url: alternate.url, deadline: submitted + 30 * day });
+		else expect(refreshed).toBeNull();
+		f.at(submitted + 30 * day);
+		expect(await f.disclose(1, "primary", id)).toBeNull();
+	},
+);
+
+test.each(["binding", "task", "binding and key"] as const)(
+	"Wan remembers redirects seen while the %s changed after Save started",
+	async (damage) => {
+		await using f = await fixture("toapis");
+		const job = await wanJob(f);
+		const secondary = await f.disclose(1, "alternate", wanId);
+		expect(secondary?.url).toBe(alternate.url);
+		const key = await readFile(f.key);
+		await f.installation.use((db) =>
+			db.run(
+				damage === "task"
+					? sql`UPDATE image_job SET task_id='changed' WHERE id=${wanId}`
+					: sql`UPDATE image_job SET binding='changed' WHERE id=${wanId}`,
+			),
+		);
+		if (damage === "binding and key") await rm(f.key);
+		await blockWanRedirects(f.installation, job, [url]);
+		if (damage === "binding and key") await writeFile(f.key, key, { mode: 0o600 });
+		await f.installation.use((db) =>
+			db.run(
+				sql`UPDATE image_job SET binding=${job.binding},task_id=${job.task_id} WHERE id=${wanId}`,
+			),
+		);
+		await f.restart();
+		const expected = damage === "binding and key" ? null : secondary;
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		expect(await f.disclose(1, "alternate", wanId)).toEqual(expected);
+		await f.record([{ ...link, url: `${url}new` }, alternate], wanId);
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		expect(await f.disclose(1, "alternate", wanId)).toEqual(expected);
+	},
+);
+
+test("a late redirect report preserves a replacement without readmitting the original", async () => {
+	await using f = await fixture("toapis");
+	const job = await wanJob(f);
+	const changed = { ...link, url: "https://cdn.example.net/replacement" };
+	await f.record([changed], wanId);
+	const replacement = await f.disclose(1, "primary", wanId);
+	expect(replacement?.url).toBe(changed.url);
+	await blockWanRedirects(f.installation, job, [url]);
+	await f.restart();
+	await f.record([link], wanId);
+	expect(await f.disclose(1, "primary", wanId)).toEqual(replacement);
+});
+
+test("an older signed Wan window cannot restore a redirecting URL", async () => {
+	await using f = await fixture("toapis");
+	const job = await wanJob(f);
+	const old = await f.installation.use((db) =>
+		db.get<{ history: string; heads: string; seal: string }>(
+			sql`SELECT history,heads,seal FROM job_result_window`,
+		),
+	);
+	if (!old) throw Error("Missing Wan window");
+	await blockWanRedirects(f.installation, job, [url]);
+	await f.installation.use((db) =>
+		db.run(
+			sql`UPDATE job_result_window SET history=${old.history},heads=${old.heads},seal=${old.seal}`,
+		),
+	);
+	await f.restart();
+	expect(await f.disclose(1, "primary", wanId)).toBeNull();
+	await f.record([link], wanId);
+	expect(await f.disclose(1, "primary", wanId)).toBeNull();
+	expect((await f.disclose(1, "alternate", wanId))?.url).toBe(alternate.url);
+});
+
+test("Wan metadata and disclosure require the current signer and a distinct retained URL", async () => {
+	await using f = await fixture("toapis");
+	await wanJob(f);
+	const echo = audio.replace("http:", "https:").replace("#verse", "#result");
+	await f.record(
+		[
+			{ ...link, url: echo },
+			{ ...alternate, url: "https://cdn.example.org/new" },
+		],
+		wanId,
+	);
+	expect((await f.disclose(1, "primary", wanId))?.url).toBe(url);
+	expect((await f.disclose(1, "alternate", wanId))?.url).toBe(alternate.url);
+	await f.installation.use((db) =>
+		db.run(sql`UPDATE image_review_key SET secret=lower(hex(randomblob(32)))`),
+	);
+	await f.restart();
+	expect((await f.metadata(wanId)).some((row) => row.state === "available")).toBe(false);
+	expect(await f.disclose(1, "alternate", wanId)).toBeNull();
+});
+
+test.each(["write", "key", "history", "cutoff"])(
+	"Wan closes disclosure if redirect exclusion loses its %s",
+	async (failure) => {
+		await using f = await fixture("toapis");
+		const job = await wanJob(f);
+		const key = await readFile(f.key);
+		if (failure === "write" || failure === "cutoff") {
+			if (failure === "cutoff")
+				await f.installation.use((db) =>
+					db.run(
+						sql`CREATE TRIGGER blocked BEFORE INSERT ON job_result_cutoff BEGIN SELECT RAISE(ABORT,'disk full'); END`,
+					),
+				);
+			await f.installation.use((db) =>
+				db.run(sql`CREATE TRIGGER full BEFORE UPDATE ON job_result_window
+			BEGIN SELECT RAISE(ABORT,'disk full'); END`),
+			);
+		} else if (failure === "key") await rm(f.key);
+		await blockWanRedirects(f.installation, job, [url]);
+		if (failure === "write" || failure === "cutoff") {
+			await f.installation.use((db) => db.run(sql`DROP TRIGGER full`));
+			if (failure === "cutoff") await f.installation.use((db) => db.run(sql`DROP TRIGGER blocked`));
+		} else if (failure === "key") await writeFile(f.key, key, { mode: 0o600 });
+		else await f.installation.use((db) => db.run(sql`UPDATE job_result_window SET history='[]'`));
+		await f.restart();
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		await f.record([link, alternate], wanId);
+		expect((await f.metadata(wanId)).some((row) => row.state === "available")).toBe(false);
+		expect(await f.disclose(1, "primary", wanId)).toBeNull();
+		expect(await f.disclose(1, "alternate", wanId)).toBeNull();
+		expect(
+			await f.installation.use((db) =>
+				db.get(sql`SELECT state,billing FROM image_job WHERE id=${wanId}`),
+			),
+		).toEqual({ state: "completed", billing: "{}" });
+	},
+);
+
 test("Jobs keeps rejected positions after restart without displacing usable siblings", async () => {
 	await using f = await fixture();
 	await f.record([link], "a", observed, [
@@ -149,6 +656,7 @@ test("Jobs can discard a reply for a link replaced under the same deadline", asy
 	const [before] = await f.metadata();
 	expect(before.revision).toMatch(/^[a-f0-9]{32}$/);
 	expect((await f.disclose())?.revision).toBe(before.revision);
+	expect(await f.disclose()).not.toHaveProperty("watch");
 	await f.record([{ ...link, url: `${url}new` }]);
 	const [after] = await f.metadata();
 	expect(after.deadline).toBe(before.deadline);
@@ -808,3 +1316,66 @@ test.each(["before", "after"] as const)(
 		expect(await f.disclose(1, "alternate")).toBeNull();
 	},
 );
+
+test("Wan redirects during the final session check withhold an already decrypted link", async () => {
+	using _clock = spyOn(Date, "now").mockReturnValue(observed);
+	await using f = await fixture("toapis");
+	const bearers = createBearers();
+	const access = createOwnerAccess(f.installation, Date.now, undefined, bearers);
+	const { bearer } = await access.claim(
+		access.rotate(),
+		"owner",
+		"a local fixture password",
+		"browser",
+	);
+	const digest = bearers.session(bearer);
+	if (!digest) throw Error("Missing session");
+	const job = await wanJob(f);
+	const disclose = createResultLinkDisclosure(f.installation, bearers);
+	const selection = { id: wanId, ...primary };
+	expect((await disclose(digest, bearer, selection))?.url).toBe(url);
+	const check = proofs.requireSession;
+	let checks = 0;
+	let blocked: Promise<void> | undefined;
+	const session = spyOn(proofs, "requireSession").mockImplementation(async (...args) => {
+		if (++checks === 2) blocked = blockWanRedirects(f.installation, job, [url]);
+		await check(...args);
+	});
+	try {
+		const response = await disclose(digest, bearer, selection);
+		expect(checks).toBe(2);
+		expect(response).toBeNull();
+	} finally {
+		session.mockRestore();
+		await blocked;
+	}
+	expect(await disclose(digest, bearer, selection)).toBeNull();
+});
+
+test("Wan Refresh closes only the replaced slot, leaving rejected observations and siblings alone", async () => {
+	await using f = await fixture("toapis");
+	await wanJob(f);
+	const closed: string[] = [];
+	const first = watchWanDisclosures(f.installation, wanId, () => closed.push("primary"), primary);
+	const other = watchWanDisclosures(
+		f.installation,
+		wanId,
+		() => closed.push("alternate"),
+		alternate,
+	);
+	const replacement = { ...link, url: url.replace("QUERY_MARKER", "changed") };
+	await f.record([replacement], wanId, observed - 1);
+	await f.record([], wanId);
+	expect(closed).toEqual([]);
+	const sibling = await f.disclose(1, "alternate", wanId);
+	expect(sibling?.url).toBe(alternate.url);
+	await f.record([replacement, alternate], wanId, observed + 1);
+	expect((await f.disclose(1, "primary", wanId))?.url).toBe(replacement.url);
+	expect(closed).toEqual(["primary"]);
+	expect(await f.disclose(1, "alternate", wanId)).toEqual(sibling);
+	await f.record([{ ...alternate, url }], wanId, observed);
+	expect(closed).toEqual(["primary"]);
+	expect(await f.disclose(1, "alternate", wanId)).toEqual(sibling);
+	first();
+	other();
+});

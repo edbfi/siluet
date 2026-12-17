@@ -36,6 +36,7 @@ import {
 	standardPromptSupported,
 } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mini";
+import { isWan26Generation } from "../../src/lib/shared/media-catalog/toapis-wan26";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import { labelVerdict } from "../../src/lib/shared/video-studio/frame-geometry";
 import { promptEnvelope } from "../../src/lib/shared/video-studio/prompt-limit";
@@ -296,6 +297,10 @@ export function offeredToapisVideo(row: VideoQueueRow): Record<string, Offered> 
 	return {
 		...queueRowOffered(row),
 		...(isToapisHappyWanReference(row.key) && { audio_with_roles: { minimum: 0, maximum: 1 } }),
+		...(isWan26Generation(row.key) &&
+			row.wanAudio && {
+				[row.wanAudio.wire]: { minimum: 0, maximum: 1 },
+			}),
 		...Object.fromEntries(fixed.map(([wire, value]) => [wire, { values: [value] }])),
 		...referenceOffers(row),
 	};

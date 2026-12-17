@@ -330,6 +330,12 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	 * the exception that reaches the wire: the provider adapter assigns it at dispatch.
 	 */
 	readonly recorded?: readonly RecordedVideoField[];
+	/** Optional public audio on Wan 2.6 text and one-image requests. */
+	readonly wanAudio?: {
+		readonly wire: "metadata.audio_url";
+		readonly line: number;
+		readonly quote: string;
+	};
 	/**
 	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
 	 * optional prompt may be left empty, and is then omitted from the request.

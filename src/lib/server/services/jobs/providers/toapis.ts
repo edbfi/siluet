@@ -9,12 +9,13 @@ import { createToapisImage } from "../../../providers/toapis/image";
 import { createToapisVideo } from "../../../providers/toapis/video";
 import { contractReader, contractRecovery, contractSetSave } from "../../queue/contract";
 import { distinctFrameOutput } from "../../queue/contracts/frame-input";
+import { wanDelivery, wanStatusOnly, wanStatusProfile } from "../../queue/contracts/wan-input";
 import { held, type StatusReader } from "./status";
 
 export function toapisJobs(installation: Installation, read?: CheckFetch) {
 	const image = createToapisImage(read);
 	const video = createToapisVideo(read);
-	const statusReader: StatusReader = ({ key, origin }) => {
+	const statusReader: StatusReader = ({ key, origin, revision }) => {
 		if (!origin) return null;
 		const auth = { key, origin };
 		return async (job) => {
@@ -22,6 +23,15 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 			const { contract, model, task_id, business_id: business } = job;
 			const media = isVideoJob(job) ? "video" : "image";
 			const reader = contractReader(contract, media, job.provider, job);
+			const statusOnly = reader !== "current" && wanStatusOnly(job);
+			if (statusOnly) {
+				// The separate read contract only permits tracking the acknowledged task.
+				if (revision !== job.revision) return held;
+				return video.status(auth, null, task_id, model, {
+					strictMp4: statusOnly === "media" ? "single-clip-frame" : undefined,
+					withholdOutput: true,
+				});
+			}
 			if (reader === "held") return held;
 			if (media === "image") {
 				const set = contractSetSave(contract);
@@ -39,19 +49,35 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 				(reader === "shipped" && model !== seedanceOperation.key.model)
 			)
 				return held;
+			const signer =
+				recovery?.frameInput || model === "wan2.6"
+					? await installation.use(availableReviewSignerIn)
+					: undefined;
+			const wan = wanDelivery(job, signer);
+			const withholdOutput = wan !== undefined && !wan.distinctOutput;
+			// A damaged delivery contract can misstate audio presence in either direction.
+			const profile = withholdOutput ? wanStatusProfile(job) : undefined;
 			return video.status(auth, business, task_id, model, {
 				container: recovery?.containerChecked ?? false,
 				flashEdit: recovery?.flashEdit ?? false,
-				strictMp4: recovery?.strictMp4,
-				distinctOutput: recovery?.frameInput
-					? distinctFrameOutput(
-							await installation.use(availableReviewSignerIn),
-							job.id,
-							recovery.frameInput.key,
-							recovery.frameInput.proof,
-							recovery.frameInput.references,
-						)
-					: undefined,
+				strictMp4:
+					profile === "media"
+						? "single-clip-frame"
+						: profile === "text"
+							? undefined
+							: recovery?.strictMp4,
+				withholdOutput,
+				distinctOutput: wan
+					? wan.distinctOutput
+					: recovery?.frameInput
+						? distinctFrameOutput(
+								signer,
+								job.id,
+								recovery.frameInput.key,
+								recovery.frameInput.proof,
+								recovery.frameInput.references,
+							)
+						: undefined,
 			});
 		};
 	};

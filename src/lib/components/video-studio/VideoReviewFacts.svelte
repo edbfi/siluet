@@ -4,6 +4,7 @@ import { fileUploadRoutes } from "#lib/shared/image-studio/file-edit.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
 import { isHappyWanReference } from "#lib/shared/media-catalog/poyo-happywan.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
+import { isWan26Generation } from "#lib/shared/media-catalog/toapis-wan26.ts";
 import type { SeedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { cx } from "#styled-system/css";
 import type { Operation } from "./released.ts";
@@ -70,7 +71,9 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 					? "Reference images and audio"
 					: isHappyWanReference(operationKey) || isToapisHappyWanReference(operationKey)
 						? "Reference images and optional audio"
-						: "Reference images"}
+						: isWan26Generation(operationKey)
+							? "Reference audio"
+							: "Reference images"}
 	>
 		{#each reviewed.references as reference (reference)}
 			<li>{reference}</li>

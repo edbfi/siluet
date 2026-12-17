@@ -9,6 +9,7 @@ import {
 	hasModelHandoff,
 	type ImageJob,
 	imageJobStore,
+	isExtensionRead,
 	isReadPaused,
 	isVideoJob,
 	jobCredentialAccess,
@@ -37,8 +38,8 @@ import {
 	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
-import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
+import { wanDelivery, wanStatusProfile } from "../queue/contracts/wan-input";
 import { isProductionH3, reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
@@ -76,6 +77,7 @@ export type ResultDelivery =
 			taskId?: string;
 			expiresAt?: number;
 			extension?: ReturnType<typeof deliveryIdentity>;
+			wan?: ReturnType<typeof deliveryIdentity>;
 	  })
 	| SetDelivery
 	| PositionedDelivery;
@@ -249,7 +251,7 @@ export function createJobTracking(
 		const closesAt = cycle?.open ? cycle.closesAt : Infinity;
 		// Explicit Retry recovers the same extension Save as the worker.
 		// Neither can extend the original delivery window.
-		const extension = isExtensionClaim(reserved);
+		const extension = isExtensionRead(reserved);
 		const saveDeadline =
 			(save || (extension && purpose === "retry")) && isVideoJob(reserved)
 				? reserved.expires_at
@@ -265,6 +267,8 @@ export function createJobTracking(
 		const trialAllowed =
 			!reviewed ||
 			production ||
+			// The Wan adapter validates the read contract independently of delivery markers.
+			wanStatusProfile(reserved) !== undefined ||
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
@@ -407,6 +411,9 @@ export function createJobTracking(
 			if (stoppedSet) handOff(id, null);
 			return { delivery: null, job: saved, statusOnly: true };
 		}
+		// Wan rechecks the input proof on every transfer. Bind the status
+		// reservation without retaining a closure over the old signer.
+		const wan = resultUrl && wanDelivery(reserved, undefined);
 		const expiresAt =
 			deliveryExpiry !== null && (saved.expires_at === null || deliveryExpiry < saved.expires_at)
 				? deliveryExpiry
@@ -421,7 +428,9 @@ export function createJobTracking(
 						? {
 								url: resultUrl,
 								fallback: observation.fallback ?? null,
-								...(observation.distinctOutput && { distinctOutput: observation.distinctOutput }),
+								...(wan
+									? { wan: deliveryIdentity(reserved) }
+									: observation.distinctOutput && { distinctOutput: observation.distinctOutput }),
 								...(extension && { extension: deliveryIdentity(saved) }),
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),
 								...(isVideoJob(saved) && expiresAt !== null && { expiresAt }),

@@ -33,7 +33,7 @@ import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-mat
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame, omniMarkerProblem } from "../media-catalog/toapis-kling-omni";
-import { isWan26Frame, isWan26Generation } from "../media-catalog/toapis-wan26";
+import { isWan26Frame, isWan26Generation, wanAudioProblem } from "../media-catalog/toapis-wan26";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -182,7 +182,9 @@ export function validateDerivedVideoDraft(
 	const audio =
 		plain(value) &&
 		Object.hasOwn(value, "referenceAudio") &&
-		(isHappyWanReference(row.key) || isToapisHappyWanReference(row.key));
+		(isHappyWanReference(row.key) ||
+			isToapisHappyWanReference(row.key) ||
+			isWan26Generation(row.key));
 	const grouped =
 		plain(value) &&
 		seedanceReferenceKind(row.key) === "image-audio" &&
@@ -194,19 +196,16 @@ export function validateDerivedVideoDraft(
 			!Number.isInteger(value.audioCount))
 	)
 		return { ok: false, errors: { references: seedanceImageAudioCountError } };
+	const mediaKeys = row.frames ? frameDraftKeys : row.references ? referenceDraftKeys : draftKeys;
 	const keys = grouped
 		? [...referenceDraftKeys, "audioCount"]
 		: guidance
 			? videoDraftKeys
-			: row.frames
-				? frameDraftKeys
-				: row.references
-					? audio
-						? [...referenceDraftKeys, "referenceAudio"]
-						: plain(value) && klingReferences(row.key)
-							? klingDraftKeys(referenceDraftKeys, value)
-							: referenceDraftKeys
-					: draftKeys;
+			: audio
+				? [...mediaKeys, "referenceAudio"]
+				: row.references && plain(value) && klingReferences(row.key)
+					? klingDraftKeys(referenceDraftKeys, value)
+					: mediaKeys;
 	if (
 		!plain(value) ||
 		Object.keys(value).length !== keys.length ||
@@ -272,15 +271,14 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 		if (marker) errors.prompt = marker;
 	} else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
-	const wanText = isWan26Generation(row.key) && row.key.operation === "text-to-video";
-	if (wanText && !prompt.isWellFormed()) errors.prompt = "Enter valid Unicode text.";
+	const wan = isWan26Generation(row.key);
+	if (wan && !prompt.isWellFormed()) errors.prompt = "Enter valid Unicode text.";
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
 		const value = options[field.wire];
 		const given =
 			typeof value === "string" &&
-			(field.wire === "metadata.negative_prompt" ||
-				(field.wire === "metadata.template" && isWan26Generation(row.key)))
+			(field.wire === "metadata.negative_prompt" || (field.wire === "metadata.template" && wan))
 				? value.trim()
 				: value;
 		// A cleared text field is omitted. ToAPIs numbers and switches still reject an empty string.
@@ -293,12 +291,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			if (!field.optional) errors[field.wire] = fieldError(field, undefined) as string;
 			continue;
 		}
-		if (
-			wanText &&
-			field.kind === "free-text" &&
-			typeof given === "string" &&
-			!given.isWellFormed()
-		) {
+		if (wan && field.kind === "free-text" && typeof given === "string" && !given.isWellFormed()) {
 			errors[field.wire] = "Enter valid Unicode text.";
 			continue;
 		}
@@ -344,6 +337,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 						)
 					: poyoFrameProblem(slot.role, frames[index]);
 			if (problem) errors[frameErrorKey(slot.role)] = problem;
+			else if (wan && !frames[index].isWellFormed())
+				errors[frameErrorKey(slot.role)] = "Enter valid Unicode text.";
 		}
 		if (
 			row.key.provider === "toapis" &&
@@ -358,7 +353,11 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	let references: string[] | undefined;
 	let referenceVideo: string | undefined;
 	let referenceAudio: string | undefined;
-	if (value.referenceVideo !== undefined) {
+	if (wan && Object.hasOwn(value, "referenceAudio")) {
+		if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
+		const issue = wanAudioProblem(referenceAudio, frames?.[0]);
+		if (issue) errors.referenceAudio = issue;
+	} else if (value.referenceVideo !== undefined) {
 		referenceVideo = value.referenceVideo.trim();
 		if (!referenceVideo || !parseReferenceUrl(referenceVideo))
 			errors.referenceVideo = "Enter a public HTTP or HTTPS video URL without credentials.";
@@ -499,6 +498,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(typeof movement_amplitude === "string" && { movement_amplitude }),
 		...(typeof audio_type === "string" && { audio_type }),
 		...(typeof expansion === "string" && { extra: { prompt_expansion_mode: expansion } }),
+		...(isWan26Generation(row.key) && draft.referenceAudio && { audio_url: draft.referenceAudio }),
 		...(typeof shot_type === "string" && { shot_type }),
 		...(typeof template === "string" && { template }),
 		...(typeof negative === "string" && { negative_prompt: negative }),

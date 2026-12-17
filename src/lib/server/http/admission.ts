@@ -47,6 +47,7 @@ export const endpointRoutes: ReadonlySet<string> = new Set([
 	"/jobs/batch/prompt",
 	"/jobs/prompts/state",
 	"/jobs/result-link",
+	"/jobs/result-link/watch",
 	"/owner/challenge",
 	"/owner/claim",
 	"/owner/composer",

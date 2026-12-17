@@ -1,7 +1,7 @@
 import { expect, jest, spyOn, test } from "bun:test";
 import { g13Bounds } from "../../../../../tests/fixtures/gallery-bounds";
 import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
-import { downloadImage, encodedLimit, imageDeadlines } from "./download";
+import { deliveryResponse, downloadImage, encodedLimit, imageDeadlines } from "./download";
 
 const source = "https://images.example.org/image?signature=private";
 const resolve = async () => "93.184.216.34";
@@ -390,3 +390,36 @@ test("on the 8K profile a body stalled past 241 s fails, and shutdown still abor
 		jest.useRealTimers();
 	}
 }, 60_000);
+
+test("an HTTP input at the redirect limit suppresses the entire alternate chain before DNS", async () => {
+	const input = "http://audio.example.org/tide.wav?sig=private";
+	const chain = Array.from({ length: 6 }, (_, i) => `https://files.example.org/${i}`);
+	const blocked: (readonly string[])[] = [];
+	const delivery = {
+		url: source,
+		fallback: chain[0],
+		distinctOutput: (url: string) => url !== input,
+		onInputRedirect: async (urls: readonly string[]) => {
+			blocked.push(urls);
+		},
+	};
+	const resolved: string[] = [];
+	await expect(
+		deliveryResponse(
+			delivery,
+			{
+				resolve: async (host) => {
+					resolved.push(host);
+					return resolve();
+				},
+				request: async (url) =>
+					url.pathname === "/image"
+						? new Response(null, { status: 404 })
+						: Response.redirect(chain[Number(url.pathname.slice(1)) + 1] ?? input),
+			},
+			new AbortController().signal,
+		),
+	).rejects.toThrow();
+	expect(blocked).toEqual([chain]);
+	expect(resolved).toEqual(["images.example.org", ...chain.map(() => "files.example.org")]);
+});

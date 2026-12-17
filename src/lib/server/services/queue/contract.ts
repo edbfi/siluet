@@ -56,6 +56,7 @@ import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalo
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import { toapisImageLinks } from "../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
+import { isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
 import {
@@ -274,6 +275,7 @@ export function toapisVideoJobContract(
 		submitObjects,
 		containerChecked,
 		imageInput,
+		wanInputs,
 	}: {
 		references?: number;
 		mediaCounts?: SeedanceMediaCounts | HappyWanMediaCounts;
@@ -287,6 +289,7 @@ export function toapisVideoJobContract(
 		/** The container rests on a paid check, so a completed `format` other than MP4 is held. */
 		containerChecked?: true;
 		imageInput?: ReturnType<typeof frameInputProof>;
+		wanInputs?: { v: 1; audio: boolean };
 	} = {},
 ) {
 	const { provider, model, route, operation } = operationKey;
@@ -307,6 +310,7 @@ export function toapisVideoJobContract(
 		...(submitObjects && { submitObjects }),
 		...(containerChecked && { container: "checked" }),
 		...(imageInput && { imageInput }),
+		...(wanInputs && { wanInputs }),
 	});
 }
 
@@ -362,7 +366,11 @@ export function contractRecovery(contract: string | null) {
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),
-			...((isHappyHorseFrame(stored.operationKey) || requiresInputProof(stored.operationKey)) && {
+			...((isHappyHorseFrame(stored.operationKey) ||
+				requiresInputProof(stored.operationKey) ||
+				(isWan26Generation(stored.operationKey) &&
+					stored.wanInputs?.v === 1 &&
+					stored.wanInputs.audio === true)) && {
 				strictMp4: "single-clip-frame" as const,
 			}),
 			...(isH3Frame(stored.operationKey) && { strictMp4: "retry-missing-primary" as const }),
@@ -718,6 +726,7 @@ type StoredContract = {
 	recovery?: unknown;
 	submitObjects?: unknown;
 	imageInput?: unknown;
+	wanInputs?: { v?: unknown; audio?: unknown };
 	container?: unknown;
 };
 type JobOperation = { model: string; operation: string | null; file_references?: number | null };
@@ -888,6 +897,31 @@ export function contractSeedanceReferenceKind(contract: string | null) {
 	}
 }
 
+function matchesToapisVideoAdapter(contract: StoredContract, model: string) {
+	return (
+		contract.adapter === toapisVideoAdapter &&
+		contract.statusRoute === toapisVideoStatusRoute &&
+		contract.result?.envelope === toapisVideoAdapter &&
+		contract.result.responseModel === model
+	);
+}
+
+// Wan's separate status profile can preserve billing when the descriptor or
+// delivery fields are damaged. A different reader or recovery rule still holds.
+export function matchesWanStatusContract(value: unknown, job: JobOperation) {
+	const stored = value as StoredContract | null;
+	const key = stored?.operationKey;
+	return (
+		stored?.v === 1 &&
+		isWan26Generation(key) &&
+		key?.model === job.model &&
+		key.operation === job.operation &&
+		matchesToapisVideoAdapter(stored, job.model) &&
+		stored.recovery === "uncorrelated" &&
+		knownSubmitObjects(stored.submitObjects)
+	);
+}
+
 function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 	const key = contract.operationKey;
 	const flash =
@@ -906,10 +940,7 @@ function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 		contract.revision.trim().length > 0 &&
 		typeof contract.rowDigest === "string" &&
 		/^[0-9a-f]{64}$/.test(contract.rowDigest) &&
-		contract.adapter === toapisVideoAdapter &&
-		contract.statusRoute === toapisVideoStatusRoute &&
-		contract.result?.envelope === toapisVideoAdapter &&
-		contract.result.responseModel === job.model &&
+		matchesToapisVideoAdapter(contract, job.model) &&
 		contract.formats?.expected === "video/mp4" &&
 		(contract.formats.sent === null || contract.formats.sent === "mp4") &&
 		(flash

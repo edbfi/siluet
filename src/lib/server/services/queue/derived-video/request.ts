@@ -27,6 +27,7 @@ import {
 	miniVideoReferenceLimits,
 	seedanceMediaWires,
 } from "../../../../shared/media-catalog/toapis-mini";
+import { isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
 import { isRequestedSecondKey } from "../../../../shared/pricing/requested-second";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
@@ -75,7 +76,6 @@ const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
 const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
-const audioDraftKeys = [...referenceDraftKeys, "referenceAudio"];
 const multiAudioDraftKeys = [...referenceDraftKeys, "referenceAudioUrls"];
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
@@ -132,7 +132,9 @@ export function parseDerivedVideoRequest(
 	const standard = plain(key) && isHappyWanReference(key);
 	const miniAudio = referenceKind === "image-audio";
 	const audio =
-		(happyLinks || standard || miniAudio) && plain(draft) && Object.hasOwn(draft, "referenceAudio");
+		(happyLinks || standard || miniAudio || (plain(key) && isWan26Generation(key))) &&
+		plain(draft) &&
+		Object.hasOwn(draft, "referenceAudio");
 	const multiAudio = miniAudio && plain(draft) && Object.hasOwn(draft, "referenceAudioUrls");
 	if (multiAudio) {
 		const links = draft.referenceAudioUrls;
@@ -158,6 +160,7 @@ export function parseDerivedVideoRequest(
 		)
 	)
 		return null;
+	const mediaKeys = framed ? frameDraftKeys : referenced ? referenceDraftKeys : draftKeys;
 	const maxReferences =
 		plain(key) && isGrokReference(key)
 			? grokReferenceLimit
@@ -201,17 +204,13 @@ export function parseDerivedVideoRequest(
 			draft,
 			guidance
 				? videoDraftKeys
-				: framed
-					? frameDraftKeys
-					: referenced
-						? audio
-							? audioDraftKeys
-							: multiAudio
-								? multiAudioDraftKeys
-								: klingReferences(key)
-									? klingDraftKeys(referenceDraftKeys, draft)
-									: referenceDraftKeys
-						: draftKeys,
+				: audio
+					? [...mediaKeys, "referenceAudio"]
+					: multiAudio
+						? multiAudioDraftKeys
+						: referenced && klingReferences(key)
+							? klingDraftKeys(referenceDraftKeys, draft)
+							: mediaKeys,
 		) ||
 		(referenced &&
 			(!Array.isArray(draft.references) ||

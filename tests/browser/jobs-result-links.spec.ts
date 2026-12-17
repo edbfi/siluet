@@ -250,11 +250,53 @@ test("Jobs keeps provider links after key and Gallery removal, and local files a
 		await expect(page.locator("[data-library]")).toHaveText("File missing from Gallery");
 		await expect(list).toContainText("Image · File missing");
 		await expect(page.locator(`#job-${lost} img`)).toHaveCount(0);
+		// Exercise the watched Copy path with this fixture's real signed link.
+		// Only Wan links normally request a watch. Keep the stream open while
+		// the local service answers Show and both Copy checks.
+		const watched = await page.evaluateHandle(() => {
+			const actual = window.fetch;
+			let revision = "";
+			window.fetch = Object.assign(
+				async (input: RequestInfo | URL, init?: RequestInit) => {
+					if (input === "/jobs/result-link/watch") {
+						window.fetch = actual;
+						return new Response(new ReadableStream(), { headers: { "X-Revision": revision } });
+					}
+					const response = await actual(input, init);
+					if (revision || input !== "/jobs/result-link") return response;
+					const value = await response.json();
+					revision = value.revision;
+					return Response.json({ ...value, watch: true });
+				},
+				{ preconnect: actual.preconnect },
+			);
+			const values: string[] = [];
+			Object.defineProperty(navigator, "clipboard", {
+				value: {
+					async write([item]: ClipboardItem[]) {
+						const blob = await item.getType("text/plain");
+						values.push(await blob.text());
+					},
+				},
+			});
+			return values;
+		});
 		await show.press("Enter");
 		await expect(list.getByText(signed(lost), { exact: true })).toBeVisible();
-		await list.getByRole("button", { name: "Hide provider link" }).press("Enter");
+		await copy.press("Enter");
+		await expect(list).toContainText("Link copied");
+		expect(await watched.jsonValue()).toEqual([signed(lost)]);
+		// Save can withdraw the link before the next Jobs refresh.
+		await page.route("**/jobs/result-link", (route) => route.fulfill({ status: 404 }), {
+			times: 1,
+		});
+		await copy.press("Enter");
+		await expect(show).toBeVisible();
+		await expect(copy).toHaveCount(0);
+		await expect(list).not.toContainText(markers);
+		expect(await watched.jsonValue()).toEqual([signed(lost)]);
 		await signOutDuringRead(page, origin);
-		expect(reads).toEqual(["POST", "POST", "POST"]);
+		expect(reads).toEqual(Array(6).fill("POST"));
 		expect(studio.diagnostics()).not.toMatch(markers);
 		expect(media).toEqual(opened);
 		expect(outbound).toEqual([]);

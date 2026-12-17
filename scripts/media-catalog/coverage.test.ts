@@ -18,6 +18,7 @@ import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descripto
 import {
 	miniImageAudioKey,
 	miniLocalFrameKey,
+	wan26Frame,
 	wan26TextKey,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import {
@@ -2437,13 +2438,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1425,
+		pending: 1423,
 		envelope: 266,
 		withoutPath: 767,
-		total: 2458,
+		total: 2456,
 	});
-	expect(result.tagBlocking).toBe(626);
-	expect(result.blocking).toEqual({ A: 333, B: 0, "B-local": 0, C: 149, D: 144, E: 0 });
+	expect(result.tagBlocking).toBe(625);
+	expect(result.blocking).toEqual({ A: 333, B: 0, "B-local": 0, C: 148, D: 144, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2484,9 +2485,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 266,
-		pending: 1430,
+		pending: 1428,
 		withoutPath: 767,
-		total: 2463,
+		total: 2461,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3627,8 +3628,8 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Three legacy Kling frame operations omit metadata.
 		// Nested objects keep four Gemini Omni, one Muse and six Vidu Q3 keys.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
-		// Wan 2.6 omits custom audio on text and image requests. Text also holds tier and ratio.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(89);
+		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(88);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4083,7 +4084,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3724 (Poyo.ai 2261, ToAPIs 1463); verified 346, contract-covered 1297, pending 1389, unsupported 0, unknown 692.",
+		"3724 (Poyo.ai 2261, ToAPIs 1463); verified 348, contract-covered 1297, pending 1387, unsupported 0, unknown 692.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4873,7 +4874,27 @@ describe("G11a admission review", () => {
 		}
 	});
 
-	test("Wan 2.6 covers explicit sizes and text settings while holding tier, ratio and custom audio", () => {
+	test.each([wan26TextKey, wan26Frame.key])(
+		"Wan 2.6 qualifies one optional reference audio URL on $operation",
+		(key) => {
+			const representative = derivedVerifiedOperations.find((entry) => sameKey(entry.key, key));
+			expect(representative?.classes).toContain(untestedClasses.referenceAudio);
+			const row = toapisVideoQueueRowFor(key);
+			if (!row) throw new Error("Missing Wan 2.6 Queue row");
+			expect(offeredToapisVideo(row)["metadata.audio_url"]).toEqual({ minimum: 0, maximum: 1 });
+			const { wanAudio: _, ...withoutAudio } = row;
+			const offered = verifiedOptions.map((entry) =>
+				sameKey(entry.key, key) ? { ...entry, offered: offeredToapisVideo(withoutAudio) } : entry,
+			);
+			const reduced = coverage({ rows, offered });
+			expect(
+				reduced.items.find((item) => sameKey(item, key) && item.option === "metadata.audio_url"),
+			).toMatchObject({ state: "pending", reason: "not offered by the composer" });
+			expect(tagKinds(key.model, key.operation, reduced)).toEqual(["C"]);
+		},
+	);
+
+	test("Wan 2.6 covers explicit sizes and text settings while holding tier and ratio", () => {
 		const text = result.items.filter((item) => sameKey(item, wan26TextKey));
 		const held = expect.stringContaining("tier-and-ratio production wire with disable_nsfw: false");
 		expect(text.find(({ option }) => !option)?.state).toBe("verified");
@@ -4905,11 +4926,7 @@ describe("G11a admission review", () => {
 				values: "up to 500 characters",
 			},
 			{ option: "metadata.shot_type", state: "verified", values: '"single", "multi"' },
-			{
-				option: "metadata.audio_url",
-				state: "pending",
-				reason: "custom reference audio is held (WAV or MP3, 3–30 seconds, up to 15 MB)",
-			},
+			{ option: "metadata.audio_url", state: "verified", values: "0–1" },
 			{
 				option: "metadata.template",
 				state: "unknown",
@@ -4948,17 +4965,17 @@ describe("G11a admission review", () => {
 		).toMatchObject([
 			{ option: "metadata.negative_prompt", state: "pending" },
 			{ option: "metadata.shot_type", state: "pending", reason: 'composer omits "multi"' },
-			{ option: "metadata.audio_url", state: "pending" },
+			{ option: "metadata.audio_url", state: "verified" },
 			{ option: "metadata.template", state: "unknown", question: 6 },
 		]);
 		expect(tagKinds("wan2.6", "text-to-video", reduced)).toEqual(["C"]);
 	});
 
-	test("Wan 2.6 verifies one public image and holds custom audio, video references and Flash", () => {
+	test("Wan 2.6 verifies one public image and holds video references and Flash", () => {
 		const model = "wan2.6";
 		const operation = "first-frame-to-video";
 		expect(keyItem(model, operation)).toMatchObject({ state: "verified", slice: "G11b" });
-		expect(tagKinds(model, operation)).toEqual(["C"]);
+		expect(tagKinds(model, operation)).toEqual([]);
 		expect(
 			toapisFrameAdmissions(result.items).filter((slot) => slot.model === model),
 		).toMatchObject([{ slot: "start", links: "Queue", files: "Held" }]);
@@ -4983,11 +5000,7 @@ describe("G11a admission review", () => {
 			{ option: "prompt_extend", state: "verified", values: "false, true" },
 			{ option: "seed", state: "unknown", question: 11 },
 			{ option: "metadata.negative_prompt", state: "verified", values: "up to 500 characters" },
-			{
-				option: "metadata.audio_url",
-				state: "pending",
-				reason: expect.stringContaining("custom reference audio"),
-			},
+			{ option: "metadata.audio_url", state: "verified", values: "0–1" },
 			{ option: "metadata.template", state: "unknown", question: 10 },
 		]);
 		// Unknown provider bounds still allow these fields within the local limits.

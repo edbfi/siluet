@@ -15,6 +15,7 @@ import { wan26FrameCandidate } from "#lib/server/providers/toapis/video/wan26-fr
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import inventory from "#lib/server/providers/toapis/video-rows-inventory.json";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
+import type { prepareVideoComposer } from "#lib/server/services/video-studio/composer.ts";
 import { queuedVideoChoices, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
 import {
@@ -68,9 +69,17 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(data.frameHints).toMatchObject({
-		followingNote: "ToAPIs automatically follows the input shape.",
-	});
+	const frames = rows.filter((row) => row.frames);
+	const frameHints = data.frameHints as ReturnType<typeof prepareVideoComposer>["frameHints"];
+	expect(Object.keys(frameHints.byRow)).toHaveLength(frames.length);
+	for (const {
+		key: { provider, model, operation },
+	} of frames) {
+		const { link, note } = frameHints.byRow[`${provider}/${model}/${operation}`];
+		expect(link).toBeTruthy();
+		if (provider === "toapis" && model.startsWith("MiniMax-H3"))
+			expect(note).toBe("ToAPIs automatically follows the input shape.");
+	}
 	const automatic = rows.filter(
 		({ key, frames }) =>
 			key.provider === "toapis" &&
@@ -96,6 +105,10 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 	).toEqual(["text-to-video", "image-reference-to-video"]);
 	expect(JSON.stringify(rows)).toBe(JSON.stringify(videoComposerRows));
 	expect(data.sourceEditCopy).toEqual({
+		extension: "ToAPIs chooses the framing. Describe how to extend the source clip in your prompt.",
+		flashEdit: "Edit length follows the source clip. ToAPIs chooses the framing.",
+		regularEdit: "Edit length and framing follow the source clip.",
+		still: "BytePlus says the video keeps the starting frame’s aspect ratio.",
 		regularHint: sourceClipHint,
 		flashHint: flashSourceHint,
 		regularAcceptance: editAcceptance,

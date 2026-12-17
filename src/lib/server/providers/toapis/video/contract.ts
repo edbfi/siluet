@@ -9,7 +9,7 @@ export const admitted = (
 	save: { seconds: number; quote: string },
 	contract: Pick<
 		VideoQueueRow,
-		"fixed" | "d4" | "recorded" | "recovery" | "submitObjects" | "submitStatuses"
+		"fixed" | "d4" | "recorded" | "recovery" | "submitObjects" | "submitStatuses" | "wanAudio"
 	> & {
 		accountRegion?: true;
 		accessed?: string;
@@ -44,6 +44,7 @@ export const admitted = (
 		...(contract.recovery && { recovery: contract.recovery }),
 		...(contract.submitObjects && { submitObjects: contract.submitObjects }),
 		...(contract.submitStatuses && { submitStatuses: contract.submitStatuses }),
+		...(contract.wanAudio && { wanAudio: contract.wanAudio }),
 		fixed: contract.fixed,
 		recorded: contract.recorded,
 		d4: contract.d4,

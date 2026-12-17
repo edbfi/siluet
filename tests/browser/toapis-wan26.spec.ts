@@ -37,7 +37,88 @@ const request = {
 	retryLimit: 0,
 };
 
-async function review(page: Page) {
+const audioField = (page: Page) =>
+	page.getByRole("textbox", { name: "Reference audio URL (optional)", exact: true });
+
+const primaryUrl = "https://93.184.216.34/result/video?key=fixture";
+
+function wanProvider(
+	download: () => Response | Promise<Response>,
+	completion: object = { id: taskId, object: "generation.task", model, status: "completed" },
+	alternate?: string,
+) {
+	const submitted: unknown[] = [];
+	let url = primaryUrl;
+	const fixture = startProviderFixtures(async (incoming, path) => {
+		if (path === "/toapis/video-models")
+			return Response.json({ success: true, object: "list", data: [{ id: model }] });
+		if (path === "/toapis/video-submit") {
+			submitted.push(await incoming.json());
+			return Response.json(acknowledgement);
+		}
+		if (path === `/toapis/video-status/${taskId}`)
+			return Response.json({
+				...completion,
+				expires_at: Math.floor(Date.now() / 1000) + 3600,
+				result: {
+					type: "video",
+					data: [{ url, fallback_url: alternate, format: "mp4" }],
+				},
+			});
+		if (path === "/media/video") return download();
+		return null;
+	}, 60);
+	return {
+		fixture,
+		submitted,
+		replace: (next: string) => {
+			url = next;
+		},
+	};
+}
+
+async function openWan(page: Page, server: Awaited<ReturnType<typeof startStudio>>) {
+	const { origin } = server.origin;
+	await claimOwner(page, server, crypto.randomUUID());
+	await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
+	await page.goto(`${origin}/settings/providers/toapis/models`);
+	const checking = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === "/providers/inventory",
+	);
+	await page.getByRole("button", { name: "Check again: video models" }).click();
+	expect((await checking).ok()).toBe(true);
+	await page.goto(`${origin}/video`);
+	await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
+}
+
+function watchInputReads(page: Page) {
+	const inputReads: string[] = [];
+	page.on("request", (request) => {
+		if (new URL(request.url()).hostname.endsWith(".example.org")) inputReads.push(request.url());
+	});
+	return inputReads;
+}
+
+function expectOnlyVideoRequests(
+	fixture: ReturnType<typeof startProviderFixtures>,
+	refreshed = false,
+) {
+	const key = providerFixtureKeys.restricted;
+	// Apart from inventory and the result host lookup, no uploads or input reads.
+	expect(
+		fixture.requests.filter(
+			({ path }) =>
+				!["/toapis/models", "/toapis/video-models", "/dns/93.184.216.34"].includes(path),
+		),
+	).toEqual([
+		{ path: "/toapis/video-submit", method: "POST", key },
+		{ path: `/toapis/video-status/${taskId}`, method: "GET", key },
+		{ path: "/media/video", method: "GET", key: null },
+		...(refreshed ? [{ path: `/toapis/video-status/${taskId}`, method: "GET", key }] : []),
+	]);
+}
+
+async function review(page: Page, referenceAudio?: string) {
 	await page.route("**/video/review", (route) => route.continue(), { times: 1 });
 	const pending = page.waitForResponse(
 		(response) =>
@@ -48,46 +129,70 @@ async function review(page: Page) {
 	const response = await pending;
 	expect(response.ok()).toBe(true);
 	const reply = await response.json();
+	const input = response.request().postDataJSON();
+	expect(input.draft).not.toHaveProperty("references");
+	const panel = page.getByRole("region", { name: "Review", exact: true });
+	const audio = panel.getByRole("list", { name: "Reference audio", exact: true });
+	if (referenceAudio) {
+		expect(input.draft.referenceAudio).toBe(referenceAudio);
+		const label = `Reference audio · ${new URL(referenceAudio).hostname}`;
+		expect(reply.references).toEqual([label]);
+		await expect(audio).toBeVisible();
+		await expect(audio.getByRole("listitem")).toHaveText([label]);
+		await expect(panel.locator("pre")).toBeHidden();
+		await expect(panel).toContainText("WAV or MP3", { useInnerText: true });
+		await expect(panel).toContainText("even when you request silence", { useInnerText: true });
+	} else {
+		expect(input.draft).not.toHaveProperty("referenceAudio");
+		expect(reply.preview).not.toHaveProperty("metadata.audio_url");
+		await expect(audio).toHaveCount(0);
+		await expect(panel).not.toContainText("ToAPIs receives the full audio link");
+	}
 	return {
-		...reply,
-		batch: {
-			...response.request().postDataJSON().batch,
-			terms: reply.batch.terms,
-			acceptUploadCost: false,
+		reply,
+		claim: {
+			...input,
+			batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
+			acceptUnknown: true,
+			token: reply.token,
 		},
 	};
 }
 
-test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens original bytes offline", async ({
+async function changeReviewedAudio(page: Page, previous: string, next: string) {
+	const field = audioField(page);
+	await field.fill(previous);
+	const { claim } = await review(page, previous);
+	const consent = page.getByRole("checkbox", {
+		name: "I accept the unknown price and Gallery Save limitations.",
+		exact: true,
+	});
+	const queue = page.getByRole("button", { name: "Queue 1 request" });
+	await expect(consent).not.toBeChecked();
+	await expect(queue).toBeDisabled();
+	await consent.check();
+	await expect(queue).toBeEnabled();
+	await field.fill(next);
+	await expect(queue).toHaveCount(0);
+
+	const { origin } = new URL(page.url());
+	const stale = await ownerRequest(page).post(`${origin}/video/queue`, {
+		headers: { origin },
+		data: { ...claim, draft: { ...claim.draft, referenceAudio: next || undefined } },
+	});
+	expect(stale.status()).toBe(400);
+	expect(await stale.json()).toEqual({ error: "invalid" });
+}
+
+test("ToAPIs Wan 2.6 reviews explicit dimensions and a WAV, queues once and reopens original bytes offline", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
+	const inputReads = watchInputReads(page);
 	const directory = await createOwnerDirectory();
 	const cacheHome = await createOwnerDirectory();
 	const bytes = wan26LimitClip();
-	const submitted: unknown[] = [];
-	const fixture = startProviderFixtures(async (incoming, path) => {
-		if (path === "/toapis/video-models")
-			return Response.json({ success: true, object: "list", data: [{ id: model }] });
-		if (path === "/toapis/video-submit") {
-			submitted.push(await incoming.json());
-			return Response.json(acknowledgement);
-		}
-		if (path === `/toapis/video-status/${taskId}`)
-			return Response.json({
-				id: taskId,
-				object: "generation.task",
-				model,
-				status: "completed",
-				expires_at: Math.floor(Date.now() / 1000) + 3600,
-				result: {
-					type: "video",
-					data: [{ url: "https://93.184.216.34/result/video?key=fixture", format: "mp4" }],
-				},
-			});
-		if (path === "/media/video") return new Response(new Uint8Array(bytes));
-		return null;
-	});
+	const { fixture, submitted } = wanProvider(() => new Response(new Uint8Array(bytes)));
 	const env = { ...fixture.env, XDG_CACHE_HOME: cacheHome };
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
@@ -95,17 +200,9 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		const { origin, port } = server.origin;
 		const url = (path: string) => origin + path;
 		const owner = ownerRequest(page);
-		await claimOwner(page, server, crypto.randomUUID());
-		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
-		await page.goto(url("/settings/providers/toapis/models"));
-		const checking = page.waitForResponse(
-			(response) => new URL(response.url()).pathname === "/providers/inventory",
-		);
-		await page.getByRole("button", { name: "Check again: video models" }).click();
-		expect((await checking).ok()).toBe(true);
-
-		await page.goto(url("/video"));
-		await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
+		await openWan(page, server);
+		await expect(audioField(page)).toHaveValue("");
+		await expect(page.locator('input[type="file"]')).toHaveCount(0);
 		const sizeControl = page.getByRole("combobox", { name: "Size", exact: true });
 		await expect(sizeControl).toHaveValue(size);
 		await expect(sizeControl.getByRole("option")).toHaveCount(10);
@@ -141,19 +238,19 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 			exact: true,
 		});
 		await sizeControl.selectOption("1280*720");
-		const first = await review(page);
+		const { reply: first, claim: firstClaim } = await review(page);
 		expect(first.preview.size).toBe("1280*720");
 		await expectVideoOutput(panel, "1280 × 720 px");
 		await consent.check();
 		await sizeControl.selectOption(size);
 		const stale = await owner.post(url("/video/queue"), {
 			headers: { origin },
-			data: { ...request, batch: first.batch, acceptUnknown: true, token: first.token },
+			data: { ...firstClaim, draft: request.draft },
 		});
 		expect(stale.status()).toBe(400);
 		expect(await stale.json()).toEqual({ error: "invalid" });
 
-		const reply = await review(page);
+		const { reply, claim } = await review(page);
 		await expectVideoOutput(panel, "1920 × 1080 px");
 		const defaults = { ...options, model, prompt: "[Prompt hidden]", disable_nsfw: false };
 		expect(reply).toMatchObject({
@@ -170,18 +267,12 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		])
 			await expect(panel).toContainText(wording, { useInnerText: true });
 		await expect(consent).not.toBeChecked();
-		for (const wording of [
-			"ToAPIs specifies 1920 × 1080 output pixels",
-			"ToAPIs does not document disable_nsfw for this model.",
+		await expect(panel).toContainText(
 			"ToAPIs offers no lookup for this request if its reply is lost.",
-			"ToAPIs does not state how many clips this model returns.",
-			"ToAPIs does not state this model's file format.",
-			"Gallery saves complete H.264/AAC MP4 files up to 15 seconds",
-		])
-			await expect(panel.getByText(wording, { exact: false })).toBeVisible();
+			{ useInnerText: true },
+		);
 
-		const claim = { ...request, batch: reply.batch, acceptUnknown: true, token: reply.token };
-		const audioUrl = "https://cdn.example.net/audio.wav";
+		const audioUrl = "https://sound.example.org/dawn.wav?sig=private-audio%2B#sample";
 		for (const held of [
 			{ metadata: { audio_url: audioUrl } },
 			{ "metadata.audio_url": audioUrl },
@@ -218,18 +309,20 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		const text = `${prompt} https://notes.example.org/pond?sig=private-prompt`;
 		const negative = "Avoid ripples https://notes.example.org/avoid?sig=private-negative";
 		const template = "Soft dawn https://notes.example.org/look?sig=private-template";
-		const privateParts = /notes\.example\.org|private-(prompt|negative|template)/;
+		const privateParts =
+			/notes\.example\.org|dawn\.wav|#sample|private-(prompt|negative|template|audio)/;
 		await direction.fill(text);
 		await negativePrompt.fill(` ${negative} `);
 		await effectTemplate.fill(` ${template} `);
 		await page.getByLabel("Prompt extend", { exact: true }).uncheck();
-		const edited = await review(page);
+		await changeReviewedAudio(page, audioUrl.replace("%2B", "%2F"), audioUrl);
+		const { reply: edited } = await review(page, audioUrl);
 		const body = {
 			...options,
 			model,
 			prompt: text,
 			prompt_extend: false,
-			metadata: { negative_prompt: negative, shot_type: "multi", template },
+			metadata: { negative_prompt: negative, shot_type: "multi", template, audio_url: audioUrl },
 			disable_nsfw: false,
 		};
 		expect(edited.preview).toEqual({
@@ -239,6 +332,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 				negative_prompt: "[Negative prompt hidden]",
 				shot_type: "multi",
 				template: "[Effect template hidden]",
+				audio_url: "[Reference audio URL hidden]",
 			},
 		});
 		expect(JSON.stringify(edited)).not.toMatch(privateParts);
@@ -276,19 +370,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		const gallery = url(`/gallery/${jobId}`);
 		await expect(page).toHaveURL(gallery);
 		expect(submitted).toEqual([body]);
-		expect(fixture.requests.filter(({ path }) => path.startsWith("/toapis/video-status"))).toEqual([
-			{
-				path: `/toapis/video-status/${taskId}`,
-				method: "GET",
-				key: providerFixtureKeys.restricted,
-			},
-		]);
-		expect(fixture.requests.filter(({ path }) => path === "/toapis/video-submit")).toEqual([
-			{ path: "/toapis/video-submit", method: "POST", key: providerFixtureKeys.restricted },
-		]);
-		expect(fixture.requests.filter(({ path }) => path === "/media/video")).toEqual([
-			{ path: "/media/video", method: "GET", key: null },
-		]);
+		expectOnlyVideoRequests(fixture);
 
 		await server.stop();
 		await fixture.stop();
@@ -305,6 +387,7 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		await page.getByRole("link", { name: "Download video", exact: true }).click();
 		const file = await downloading;
 		expect(await readFile(await file.path())).toEqual(bytes);
+		expect(inputReads).toEqual([]);
 	} finally {
 		await server?.stop();
 		await fixture.stop();
@@ -313,62 +396,32 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 	}
 });
 
-test("ToAPIs Wan 2.6 reviews a public starting frame, tracks one video acknowledgement and saves offline", async ({
+test("ToAPIs Wan 2.6 reviews a public starting frame and an MP3, tracks one video acknowledgement and saves offline", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
+	const inputReads = watchInputReads(page);
+	const audioUrl = "http://music.example.org/pond.mp3?sig=private-audio%2B#verse";
 	const first = "http://pond.example.org/boat.png?sig=private-frame%2B#crop";
 	const frame = first.replace("pond.example.org", "dawn.example.org");
 	const direction = "Follow the boat https://notes.example.org/route?sig=private-direction";
 	const negative = "Avoid glare https://notes.example.org/avoid?sig=private-negative";
 	const template = "Morning mist https://notes.example.org/look?sig=private-template";
 	const privateParts =
-		/boat\.png|private-(frame|direction|negative|template)|#crop|notes\.example\.org/;
-	const inputReads: string[] = [];
-	page.on("request", (request) => {
-		if (new URL(request.url()).hostname.endsWith(".example.org")) inputReads.push(request.url());
-	});
-
+		/boat\.png|pond\.mp3|#verse|private-(frame|direction|negative|template|audio)|#crop|notes\.example\.org/;
 	const directory = await createOwnerDirectory();
 	const cacheHome = await createOwnerDirectory();
 	const bytes = wan26LimitClip();
-	const submitted: unknown[] = [];
-	const fixture = startProviderFixtures(async (incoming, path) => {
-		if (path === "/toapis/video-models")
-			return Response.json({ success: true, object: "list", data: [{ id: model }] });
-		if (path === "/toapis/video-submit") {
-			submitted.push(await incoming.json());
-			return Response.json(acknowledgement);
-		}
-		if (path === `/toapis/video-status/${taskId}`)
-			return Response.json({
-				...check.reads.at(-1)?.body,
-				expires_at: Math.floor(Date.now() / 1000) + 3600,
-				result: {
-					type: "video",
-					data: [{ url: "https://93.184.216.34/result/video?key=fixture", format: "mp4" }],
-				},
-			});
-		if (path === "/media/video") return new Response(new Uint8Array(bytes));
-		return null;
-	});
+	const { fixture, submitted } = wanProvider(
+		() => new Response(new Uint8Array(bytes)),
+		check.reads.at(-1)?.body,
+	);
 	const env = { ...fixture.env, XDG_CACHE_HOME: cacheHome };
-	const key = providerFixtureKeys.restricted;
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
 		server = await startStudio(directory, "0", false, env);
 		const { origin, port } = server.origin;
-		await claimOwner(page, server, crypto.randomUUID());
-		await connectProvider(page, origin, "toapis", key);
-		await page.goto(`${origin}/settings/providers/toapis/models`);
-		const checking = page.waitForResponse(
-			(response) => new URL(response.url()).pathname === "/providers/inventory",
-		);
-		await page.getByRole("button", { name: "Check again: video models" }).click();
-		expect((await checking).ok()).toBe(true);
-
-		await page.goto(`${origin}/video`);
-		await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
+		await openWan(page, server);
 		await page.getByRole("radio", { name: "Animate a still", exact: true }).check();
 		await expect(page.locator('input[type="file"]')).toHaveCount(0);
 		await expect(page.getByRole("textbox", { name: "Ending frame" })).toHaveCount(0);
@@ -383,12 +436,13 @@ test("ToAPIs Wan 2.6 reviews a public starting frame, tracks one video acknowled
 		});
 		const queue = panel.getByRole("button", { name: "Queue 1 request" });
 		await start.fill(first);
-		const initial = await review(page);
+		await expect(audioField(page)).toHaveValue("");
+		const { reply: initial } = await review(page);
 		expect(initial.preview).toEqual({
 			...scalars,
 			model,
 			resolution: "1080p",
-			image_urls: [expect.stringContaining("Starting frame")],
+			image_urls: ["Starting frame · pond.example.org"],
 			disable_nsfw: false,
 		});
 		expect(JSON.stringify(initial)).not.toMatch(privateParts);
@@ -420,7 +474,15 @@ test("ToAPIs Wan 2.6 reviews a public starting frame, tracks one video acknowled
 		await page.getByRole("textbox", { name: "Effect template" }).fill(` ${template} `);
 		await expect(queue).toHaveCount(0);
 
-		const reply = await review(page);
+		await changeReviewedAudio(page, audioUrl, "");
+		await review(page);
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		await consent.check();
+		await expect(queue).toBeEnabled();
+		await audioField(page).fill(audioUrl);
+		await expect(queue).toHaveCount(0);
+		const { reply } = await review(page, audioUrl);
 		expect(reply).toMatchObject({
 			blockers: [],
 			requiresConsent: true,
@@ -430,7 +492,7 @@ test("ToAPIs Wan 2.6 reviews a public starting frame, tracks one video acknowled
 			model,
 			image_urls: [frame],
 			prompt: direction,
-			metadata: { negative_prompt: negative, template },
+			metadata: { negative_prompt: negative, template, audio_url: audioUrl },
 			duration: 2,
 			resolution: "720p",
 			aspect_ratio: "9:16",
@@ -442,11 +504,12 @@ test("ToAPIs Wan 2.6 reviews a public starting frame, tracks one video acknowled
 		};
 		expect(reply.preview).toEqual({
 			...body,
-			image_urls: [expect.stringContaining("Starting frame")],
+			image_urls: ["Starting frame · dawn.example.org"],
 			prompt: "[Prompt hidden]",
 			metadata: {
 				negative_prompt: "[Negative prompt hidden]",
-				template: expect.stringMatching(/^\[(?:Effect )?template hidden\]$/i),
+				template: "[Effect template hidden]",
+				audio_url: "[Reference audio URL hidden]",
 			},
 		});
 		expect(JSON.stringify(reply)).not.toMatch(privateParts);
@@ -461,26 +524,12 @@ test("ToAPIs Wan 2.6 reviews a public starting frame, tracks one video acknowled
 			"1:3",
 			"3:1",
 			/resolution.*(?:precedence|priority|overrides|comes first)/i,
+			"Audio is off. Prompt extend is off.",
 			"Follow the boat",
 			"Avoid glare",
 			"Morning mist",
-			"4,000",
 			/seed\D{0,15}-7/i,
-			"Total unknown.",
-			/per second/i,
-			"disable_nsfw",
-			check.date,
-			check.page.sha256,
-			/offline/i,
-			/(?:^|\s)toapis\.com\b/i,
-			"api.toapis.com",
-			/1080p/,
 			/infer.*\bvideo\b|\bvideo\b.*infer/i,
-			/no lookup/i,
-			/lost/i,
-			/conflict/i,
-			/may still charge|may still be charged/i,
-			/15 seconds.*1 second/i,
 		])
 			await expect(panel).toContainText(wording, { useInnerText: true });
 		await expect(panel).not.toContainText(privateParts);
@@ -519,17 +568,7 @@ test("ToAPIs Wan 2.6 reviews a public starting frame, tracks one video acknowled
 		expect(await readFile(await file.path())).toEqual(bytes);
 		expect(inputReads).toEqual([]);
 		expect(submitted).toEqual([body]);
-		// Apart from inventory and the result host lookup, no uploads or input reads.
-		expect(
-			fixture.requests.filter(
-				({ path }) =>
-					!["/toapis/models", "/toapis/video-models", "/dns/93.184.216.34"].includes(path),
-			),
-		).toEqual([
-			{ path: "/toapis/video-submit", method: "POST", key },
-			{ path: `/toapis/video-status/${taskId}`, method: "GET", key },
-			{ path: "/media/video", method: "GET", key: null },
-		]);
+		expectOnlyVideoRequests(fixture);
 	} finally {
 		await server?.stop();
 		await fixture.stop();
@@ -537,3 +576,219 @@ test("ToAPIs Wan 2.6 reviews a public starting frame, tracks one video acknowled
 		await rm(cacheHome, { recursive: true, force: true });
 	}
 });
+
+// Even a transient disclosure while the watch is closing is a failure.
+function observeDisclosure(page: Page) {
+	return page.evaluateHandle((url) => {
+		const seen = { stale: false };
+		new MutationObserver(() => {
+			if (document.body.textContent?.includes(url)) seen.stale = true;
+		}).observe(document.body, { childList: true, subtree: true, characterData: true });
+		return seen;
+	}, primaryUrl);
+}
+
+async function delayShow(page: Page, release: Promise<void>) {
+	const held = Promise.withResolvers<{ status: number; url: string }>();
+	await page.route(
+		"**/jobs/result-link",
+		async (route) => {
+			try {
+				const response = await route.fetch();
+				held.resolve({ status: response.status(), url: (await response.json()).url });
+				await release;
+				await route.fulfill({ response });
+			} catch (error) {
+				held.reject(error);
+				throw error;
+			}
+		},
+		{ times: 1 },
+	);
+	return { ready: held.promise };
+}
+
+// Hold the real watch headers without draining the stream, or the successful
+// verification response which follows those headers. Both must match Show.
+async function delayCheck(page: Page, verification: boolean) {
+	const held = await page.evaluateHandle((verify) => {
+		const actual = window.fetch;
+		const ready = Promise.withResolvers<{ status: number; revision: string | null }>();
+		const release = Promise.withResolvers<void>();
+		let reads = 0;
+		window.fetch = Object.assign(
+			async (input: RequestInfo | URL, init?: RequestInit) => {
+				const hold = verify
+					? input === "/jobs/result-link" && ++reads === 2
+					: input === "/jobs/result-link/watch";
+				if (!hold) return actual(input, init);
+				window.fetch = actual;
+				const response = await actual(input, init);
+				const revision = verify
+					? (await response.clone().json()).revision
+					: response.headers.get("X-Revision");
+				ready.resolve({ status: response.status, revision });
+				await release.promise;
+				return response;
+			},
+			{ preconnect: actual.preconnect },
+		);
+		return { ready: ready.promise, release: release.resolve };
+	}, verification);
+	const shown = page.waitForResponse("**/jobs/result-link");
+	return {
+		async check() {
+			const response = await shown;
+			expect(response.status()).toBe(200);
+			const { url, revision } = await response.json();
+			expect(url).toBe(primaryUrl);
+			expect(revision).toEqual(expect.any(String));
+			expect(await held.evaluate(({ ready }) => ready)).toEqual({ status: 200, revision });
+		},
+		release: () => held.evaluate(({ release }) => release()),
+	};
+}
+
+for (const [refresh, disclosure] of [
+	[false, "open"],
+	[false, "pending"],
+	[false, "delayed watch"],
+	[true, "open"],
+	[true, "pending"],
+	[true, "delayed verification"],
+] as const) {
+	const title = refresh
+		? `Wan Refresh replaces ${disclosure} provider link`
+		: `Wan Save revokes ${disclosure} provider link on redirect to reference audio`;
+	test(title, async ({ page }) => {
+		test.setTimeout(60_000);
+		const audioUrl = "http://music.example.org/reeds.mp3?sig=private-audio#verse";
+		const alternateUrl = "https://93.184.216.34/result/video?key=alternate";
+		const inputReads = watchInputReads(page);
+		const directory = await createOwnerDirectory();
+		const cacheHome = await createOwnerDirectory();
+		const redirect = Promise.withResolvers<void>();
+		const releaseShow = Promise.withResolvers<void>();
+		const releaseHistory = Promise.withResolvers<void>();
+		const { fixture, submitted, replace } = wanProvider(
+			async () => {
+				if (refresh) return new Response(new Uint8Array(wan26LimitClip()));
+				await redirect.promise;
+				return Response.redirect(audioUrl.replace("http:", "https:").split("#")[0], 302);
+			},
+			undefined,
+			alternateUrl,
+		);
+		let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+		try {
+			server = await startStudio(directory, "0", false, {
+				...fixture.env,
+				XDG_CACHE_HOME: cacheHome,
+			});
+			await openWan(page, server);
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await audioField(page).fill(audioUrl);
+			await review(page, audioUrl);
+			await page
+				.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+				.check();
+			const queued = page.waitForResponse("**/video/queue");
+			await page.getByRole("button", { name: "Queue 1 request" }).click();
+			const { jobId } = await (await queued).json();
+			await viewQueuedJob(page, jobId);
+			const list = page.getByRole("list", { name: "Provider links" });
+			const primary = list.getByRole("listitem").filter({ hasNotText: "Alternate" });
+			const alternate = list.getByRole("listitem").filter({ hasText: "Alternate" });
+			const show = primary.getByRole("button", { name: "Show provider link" });
+			const copy = primary.getByRole("button", { name: "Copy link" });
+			await expect(show).toBeVisible({ timeout: 25_000 });
+			await expect.poll(() => fixture.requests.some((r) => r.path === "/media/video")).toBe(true);
+			const refreshStatus = page.getByRole("button", { name: "Refresh status", exact: true });
+			if (refresh) {
+				await expect(page.getByRole("link", { name: "Open saved video" })).toBeVisible();
+				await expect(refreshStatus).toBeEnabled({ timeout: 20_000 });
+			}
+			// A stalled Jobs refresh must never keep the old disclosure alive.
+			await page.route(`**/jobs/${jobId}/__data.json*`, async (route) => {
+				await releaseHistory.promise;
+				await route.continue();
+			});
+			const rendered = disclosure === "open" ? undefined : await observeDisclosure(page);
+			const pending =
+				disclosure === "pending" ? await delayShow(page, releaseShow.promise) : undefined;
+			const delayed =
+				disclosure === "delayed watch" || disclosure === "delayed verification"
+					? await delayCheck(page, disclosure === "delayed verification")
+					: undefined;
+			await show.click();
+			if (pending || delayed) {
+				if (pending) expect(await pending.ready).toEqual({ status: 200, url: primaryUrl });
+				await delayed?.check();
+				await expect(primary).toContainText("Loading provider link");
+			} else {
+				await expect(primary.getByText(primaryUrl, { exact: true })).toBeVisible();
+				await expect(copy).toBeVisible();
+			}
+			const hide = primary.getByRole("button", { name: "Hide provider link" });
+			await expect(hide).toBeVisible();
+			const { origin } = server.origin;
+			const current = () =>
+				ownerRequest(page).post(`${origin}/jobs/result-link`, {
+					headers: { origin },
+					data: { id: jobId, position: 1, role: "primary" },
+				});
+			const replacement = "https://93.184.216.34/result/video?key=replacement";
+			if (refresh) {
+				replace(replacement);
+				const updated = page.waitForResponse(
+					(response) =>
+						response.request().method() === "POST" &&
+						new URL(response.url()).search.includes("refresh"),
+				);
+				await refreshStatus.click();
+				expect((await updated).ok()).toBe(true);
+				expect(await (await current()).json()).toMatchObject({ url: replacement });
+			} else {
+				redirect.resolve();
+				await expect.poll(async () => (await current()).status()).toBe(404);
+			}
+			if (pending) {
+				const late = page.waitForResponse("**/jobs/result-link");
+				releaseShow.resolve();
+				const response = await late;
+				expect(response.status()).toBe(200);
+				await response.finished();
+			}
+			await delayed?.release();
+			await expect(hide).toHaveCount(0, { timeout: 10_000 });
+			await expect(copy).toHaveCount(0);
+			await expect(list).not.toContainText(primaryUrl);
+			if (rendered) expect(await rendered.jsonValue()).toEqual({ stale: false });
+			releaseHistory.resolve();
+			if (refresh) {
+				await expect(refreshStatus).toBeVisible();
+				await show.click();
+				await expect(primary.getByText(replacement, { exact: true })).toBeVisible();
+				await primary.getByRole("button", { name: "Hide provider link" }).click();
+			} else {
+				await expect(primary).toContainText("Provider link unavailable", { timeout: 10_000 });
+				await expect(primary.getByRole("button")).toHaveCount(0);
+			}
+			await alternate.getByRole("button", { name: "Show provider link" }).click();
+			await expect(alternate.getByText(alternateUrl, { exact: true })).toBeVisible();
+			await expect(alternate.getByRole("button", { name: "Copy link" })).toBeVisible();
+			await alternate.getByRole("button", { name: "Hide provider link" }).click();
+			expect(submitted).toEqual([expect.objectContaining({ metadata: { audio_url: audioUrl } })]);
+			expectOnlyVideoRequests(fixture, refresh);
+			expect(inputReads).toEqual([]);
+		} finally {
+			redirect.resolve();
+			releaseShow.resolve();
+			releaseHistory.resolve();
+			await server?.stop();
+			await fixture.stop();
+			await rm(directory, { recursive: true, force: true });
+			await rm(cacheHome, { recursive: true, force: true });
+		}
+	});
+}

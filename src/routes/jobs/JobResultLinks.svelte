@@ -47,21 +47,7 @@ $effect.pre(() => {
 	return () => clearTimeout(timer);
 });
 
-function matches(file: ResultFile, other: ResultFile) {
-	return (
-		file.position === other.position &&
-		file.role === other.role &&
-		file.revision === other.revision &&
-		file.deadline === other.deadline &&
-		file.kind === other.kind &&
-		file.state === other.state
-	);
-}
-
-const opened = $derived.by(() => {
-	const link = active;
-	return link && files.find((file) => matches(file, link.file));
-});
+const opened = $derived(active && files.find(active.available));
 $effect.pre(() => {
 	if (active && (active.id !== id || !opened || opened.deadline <= time)) close();
 });
@@ -73,17 +59,26 @@ async function toggle(file: ResultFile) {
 
 	const client = sessionClient();
 	const { installation, remountKey } = client;
+	const session = client.bound()?.sessionId;
 	const unchanged = client.watchSession();
 	const job = id;
-	if (!installation || client.mode !== "bound") return;
+	if (!installation || !session || client.mode !== "bound") return;
 	const link = discloseLink(id, file, () =>
-		job === id && !client.leaving && client.remountKey === remountKey && unchanged()
+		job === id &&
+		opened &&
+		!client.leaving &&
+		client.remountKey === remountKey &&
+		client.bound()?.sessionId === session &&
+		unchanged()
 			? clock()
 			: null,
 	);
 	active = link;
 	const notices = createNotices(installation, close);
-	link.signal.addEventListener("abort", notices.close);
+	link.signal.addEventListener("abort", () => {
+		notices.close();
+		if (active === link) close();
+	});
 	notice = "Loading provider link…";
 	const value = await link.show();
 	if (active !== link) return;
@@ -95,9 +90,14 @@ async function toggle(file: ResultFile) {
 async function copy() {
 	const link = active;
 	if (!link) return;
-	const copied = await link.copy((value) => navigator.clipboard.writeText(value));
+	const copied = await link.copy((value) =>
+		typeof value === "string"
+			? navigator.clipboard.writeText(value)
+			: navigator.clipboard.write([new ClipboardItem({ "text/plain": value })]),
+	);
 	if (active !== link) return;
-	if (copied === undefined) return close();
+	if (link.signal.aborted) return close();
+	if (copied === undefined) return;
 	notice = copied ? "Link copied" : "Copy failed. Copy the selected link manually.";
 	if (!copied && preview) window.getSelection()?.selectAllChildren(preview);
 }
