@@ -187,6 +187,12 @@
 			"queue": "one signed submission with one first_frame in image_with_roles, disable_nsfw false and unknown-total consent, generation.task acknowledgement, manual business ID lookup after an uncertain reply and no resubmission",
 			"optionCoverage": "partial"
 		},
+		"toapis-kling-omni-frames": {
+			"addedSinceBaseline": true,
+			"review": "public starting and ending frames by host and prompt order, optional negative prompt, 3–15 seconds at std or pro, ratio, audio, watermark, filtering uncertainty, unstated count, earlier MP4 evidence, unknown price and Gallery limits",
+			"queue": "one signed submission with first_frame then end_frame in metadata.image_list, disable_nsfw false and unknown-total consent, generation.task or video acknowledgement, manual business ID lookup after an uncertain reply and no resubmission",
+			"optionCoverage": "partial"
+		},
 		"toapis-kling-frames": {
 			"addedSinceBaseline": true,
 			"review": "public HTTPS starting and optional ending frames by role and host, automatic framing, 720p std mode, optional Prompt adherence and optional Sound billing, undocumented filtering controls, inferred count and MP4, unknown charge and Gallery limits",
@@ -4324,10 +4330,11 @@
 						"video-edit",
 						"subject-and-motion-reference-to-video"
 					],
+					"support": { "first-and-last-frame-to-video": "toapis-kling-omni-frames" },
 					"contract": "documented",
 					"sources": ["kling-v3-omni"],
 					"d4": "open-absent",
-					"variant": "Omni placeholder syntax for asset references. video_list refer_type=base is source edit, feature is motion/feature guide. Second frame role is end_frame and requires first_frame. mode std/pro."
+					"variant": "Omni placeholder syntax for asset references. video_list refer_type=base is source edit, feature is motion/feature guide. In metadata.image_list, end_frame requires first_frame. ToAPIs lists std, pro and 4k. Gallery holds 4k."
 				},
 				{
 					"ids": ["kling-video-o1"],

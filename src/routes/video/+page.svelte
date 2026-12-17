@@ -82,6 +82,7 @@ import {
 	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
 import { isGrokFrame, isGrokReference } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
+import { isKlingOmniFrame } from "#lib/shared/media-catalog/toapis-kling-omni.ts";
 import {
 	expandToapisVideoComposerRows,
 	expandVideoComposerRows,
@@ -323,6 +324,19 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 		)
 		.map((row) => row.key.operation);
 const poyo = $derived(provider === "poyo");
+let promptField = $state<HTMLTextAreaElement>();
+function insertFrameMarker(index: number) {
+	if (!promptField) return;
+	promptField.setRangeText(
+		`<<<image_${index}>>>`,
+		promptField.selectionStart,
+		promptField.selectionEnd,
+		"end",
+	);
+	draft.prompt = promptField.value;
+	edit();
+	promptField.focus();
+}
 function frameGuidance(row: VideoComposerRow) {
 	const hints = data.frameHints;
 	if (row.key.provider === "poyo")
@@ -408,9 +422,9 @@ async function checkAgain() {
 			await act(false);
 			return;
 		}
-		notice = answer?.message ?? "The model check is unavailable. Try again.";
+		notice = answer?.message ?? data.queueNotes.checkFailed;
 	} catch {
-		notice = "The model check is unavailable. Try again.";
+		notice = data.queueNotes.checkFailed;
 	} finally {
 		checking = false;
 	}
@@ -528,11 +542,6 @@ function switchMode(key: string) {
 	frames = noFrames();
 	edit();
 }
-// The ToAPIs note names the Poyo.ai modes and the picker's reason for any remaining hold.
-const poyoSeedance = $derived(data.poyoSeedance);
-const poyoSeedanceModes = new Intl.ListFormat("en").format(
-	derivedOperationsOf("poyo", "seedance-2.5").map((mode) => data.operationNames[mode]),
-);
 // Extension shares the edition's source picker and resolution controls with editing.
 function extensionControls(model: ExtensionModel) {
 	return model === "seedance-2-5" ? seedanceEditOperation : flashEditOperation;
@@ -717,7 +726,7 @@ beforeNavigate(({ shallow, willUnload }) => {
 async function finishWaiting() {
 	await tick();
 	if (extending && composer.waiting && !totals?.selected) {
-		composer.cancel("Choose a total longer than the new clip, then review the request.");
+		composer.cancel(data.queueNotes.tooShort);
 		clearReview();
 		return;
 	}
@@ -823,15 +832,13 @@ $effect(() => {
 	if (!reviewed || expiresAt === undefined) return;
 	const watch = watchReviewExpiry(expiresAt, (time) => {
 		if (time < expiresAt) return;
-		composer.cancel("Review expired. Review the request again before queuing.");
+		composer.cancel(data.queueNotes.expired);
 		reviewed = null;
 		acceptTerms = false;
 		acceptTransfer = false;
 		acceptChargeRisk = false;
 		// An interrupted Queue may already be claimed; its retry is the safe next step.
-		notice = attempt
-			? "The reviewed rates expired. Retry the interrupted request or check Jobs before reviewing again."
-			: "The reviewed rates expired. Review the request again before queuing.";
+		notice = attempt ? data.queueNotes.expiredRetry : data.queueNotes.expiredRates;
 	});
 	window.addEventListener("focus", watch.refresh);
 	document.addEventListener("visibilitychange", watch.refresh);
@@ -955,7 +962,7 @@ async function act(
 			(isHappyWanReference(derivedRow.key) || isToapisHappyWanReference(derivedRow.key)) &&
 			new TextEncoder().encode(body).length > 512 * 1024
 		) {
-			notice = "This request exceeds 512 KiB. Shorten the links or prompt and review again.";
+			notice = data.queueNotes.tooLarge;
 			return;
 		}
 		const matches = (result: VideoReview | undefined) =>
@@ -1023,7 +1030,7 @@ async function act(
 			if (replay && answer?.error === "stale") {
 				attempt = null;
 				if (JSON.parse(replay).token === reviewed?.token) clearReview();
-				notice = "The interrupted request was never queued. Nothing was sent.";
+				notice = data.queueNotes.notQueued;
 				return;
 			}
 			const refusal = frameRefusal(response.status, answer, videoFiles, data);
@@ -1049,19 +1056,17 @@ async function act(
 				refusal?.error === "stale" || refusal?.error === "invalid" || refusal?.error === "changed";
 			if (replay !== undefined) {
 				if (!unclaimed) {
-					notice =
-						"The retry could not be confirmed. Sign in again if needed, then check Jobs before queuing.";
+					notice = data.queueNotes.retryFailed;
 					return;
 				}
 				attempt = null;
 				// A newer Review keeps its consent; the refused one does not.
 				if (JSON.parse(replay).token !== reviewed?.token) {
-					notice = "The interrupted request was never queued. Nothing was sent.";
+					notice = data.queueNotes.notQueued;
 					return;
 				}
 				clearReview();
-				notice =
-					"The interrupted request was never queued. Nothing was sent. Review the request again before queuing.";
+				notice = data.queueNotes.reviewAgain;
 				return;
 			}
 			if (queue && !unclaimed) throw new Error("Queue interrupted.");
@@ -1087,9 +1092,7 @@ async function act(
 				return;
 			}
 			clearReview();
-			notice =
-				fileUnavailableMessage(refusal?.error, "Review") ??
-				"Review the current request and its terms again.";
+			notice = fileUnavailableMessage(refusal?.error, "Review") ?? data.queueNotes.terms;
 			return;
 		}
 		const result = answer;
@@ -1122,9 +1125,7 @@ async function act(
 			attempt = { body, target };
 		} else if (revision === composer.revision) clearReview();
 		else return;
-		notice = queue
-			? "The Queue response was interrupted. Retry the same reviewed request or check Jobs."
-			: "Review is unavailable. Try again.";
+		notice = queue ? data.queueNotes.interrupted : data.queueNotes.unavailable;
 	} finally {
 		pending = false;
 	}
@@ -1256,11 +1257,25 @@ const frame = css({
 						rows="4"
 						class={requestControl}
 						required={!derivedRow?.prompt.optional}
+						bind:this={promptField}
 						bind:value={draft.prompt}
 						aria-describedby="prompt-help"
 						aria-invalid={!!promptError && !!draft.prompt}
 					></textarea></label
 				>
+				{#if derivedRow?.frames && isKlingOmniFrame(derivedRow.key)}
+					<div class={style.actions}>
+						{#each derivedRow.frames as { role }, i (role)}
+							<button
+								type="button"
+								class={studioButton({ appearance: "secondary" })}
+								onclick={() => insertFrameMarker(i + 1)}
+							>
+								Insert {role === "start" ? "starting" : "ending"} frame marker
+							</button>
+						{/each}
+					</div>
+				{/if}
 				<p class={style.note} id="prompt-help">
 					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
 					{#if guidance}
@@ -1769,15 +1784,11 @@ const frame = css({
 			<p class={style.note}>
 				{disconnected === provider
 					? `Connect ${providerNames[provider]} to queue.`
-					: derivedRow && poyo
-						? `Poyo.ai confirms account access through your balance check. ${derivedRow.key.model} access for this key is unverified until Poyo.ai accepts a request.`
-						: poyo
-							? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
-							: !derivedRow && !flashEdit && poyoSeedance
-								? poyoSeedance.queue?.length
-									? `Poyo.ai Seedance 2.5 can queue ${poyoSeedanceModes}.${poyoSeedance.operations.length > poyoSeedance.queue.length ? ` Its other modes are Review only: ${poyoSeedance.reason}.` : ""}`
-									: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
-								: ""}
+					: poyo
+						? `Poyo.ai confirms account access through your balance check. ${derivedRow?.key.model ?? "H3 Max"} access for this key is unverified until Poyo.ai accepts a request.`
+						: !derivedRow && !flashEdit
+							? data.poyoVideoHint
+							: ""}
 				<a href={`/settings/providers/${provider}`}>{providerNames[provider]} settings</a>
 			</p>
 		</section>

@@ -44,7 +44,7 @@ function clipProvider(model: string, bytes: Buffer) {
 				});
 			}
 			return Response.json(
-				model === "kling-v3" || model.startsWith("MiniMax-Hailuo-")
+				model === "kling-v3" || model === "kling-v3-omni" || model.startsWith("MiniMax-Hailuo-")
 					? { ...task, object: "video", task_id: task.id, status: "" }
 					: { ...task, status: "queued" },
 			);
@@ -73,6 +73,58 @@ function clipProvider(model: string, bytes: Buffer) {
 			offline = true;
 		},
 	};
+}
+
+const omniPrompt = "<<<image_1>>> to <<<image_2>>> over moonlit reeds.";
+const omniNegative =
+	"No silver sparks in <<<image_2>>> https://avoid.example.com/glare?sig=private-negative";
+const omniOptions = {
+	duration: 12,
+	mode: "std",
+	aspect_ratio: "9:16",
+	audio: true,
+	watermark: true,
+};
+
+async function composeOmniPair(page: Page, entry: "keyboard" | "direct") {
+	const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+	const negative = page.getByRole("textbox", { name: /Negative prompt/i });
+	const review = page.getByRole("button", { name: "Review request" });
+	const mode = page.getByRole("combobox", { name: "Mode", exact: true });
+	const duration = page.getByLabel("Duration (seconds)", { exact: true });
+	const audio = page.getByLabel("Audio", { exact: true });
+	const watermark = page.getByLabel("Watermark", { exact: true });
+	if (entry === "keyboard") {
+		await expect(mode).toHaveValue("pro");
+		await expect(mode.locator('option[value="4k"]')).toBeDisabled();
+		await expect(duration).toHaveValue("5");
+		await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+		await expect(audio).not.toBeChecked();
+		await expect(watermark).not.toBeChecked();
+		await expect(negative).toHaveValue("");
+	}
+	await mode.selectOption(omniOptions.mode);
+	await duration.selectOption(String(omniOptions.duration));
+	await page.getByRole("radio", { name: omniOptions.aspect_ratio, exact: true }).check();
+	await audio.check();
+	await watermark.check();
+	await negative.fill(` ${omniNegative} `);
+	if (entry === "direct") return prompt.fill(omniPrompt);
+
+	// Move the caret inside existing prose. The negative field cannot supply a missing marker.
+	await prompt.fill("  to  over moonlit reeds. ");
+	await expect(review).toBeDisabled();
+	await prompt.press("Home");
+	await prompt.press("ArrowRight");
+	await page.getByRole("button", { name: "Insert starting frame marker" }).press("Enter");
+	await expect(prompt).toBeFocused();
+	await expect(prompt).toHaveValue(" <<<image_1>>> to  over moonlit reeds. ");
+	await expect(review).toBeDisabled();
+	for (const _ of " to ") await page.keyboard.press("ArrowRight");
+	await page.getByRole("button", { name: "Insert ending frame marker" }).press("Space");
+	await expect(prompt).toBeFocused();
+	await expect(prompt).toHaveValue(` ${omniPrompt} `);
+	await expect(review).toBeEnabled();
 }
 
 const textRefusal = /refused[^.]*text|text[^.]*refused/i;
@@ -153,6 +205,13 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	["MiniMax-H3", "first-frame-to-video", null, "Animate a still", [first]],
 	["MiniMax-H3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 	["kling-4.0-flash", "first-frame-to-video", null, "Animate a still", [httpStart]],
+	[
+		"kling-v3-omni",
+		"first-and-last-frame-to-video",
+		"9:16",
+		"First and last frame",
+		[httpStart, last],
+	],
 	["kling-v3", "first-frame-to-video", null, "Animate a still", [first]],
 	["kling-v3", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
 	["viduq3-pro", "text-to-video", "3:4", "Text to video", []],
@@ -183,6 +242,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	const hailuo = hailuoPair || model === "MiniMax-Hailuo-2.3";
 	const usesRoles = (automatic && !hailuo) || flash || seedance2;
 	const kling = model === "kling-v3";
+	const omni = model === "kling-v3-omni";
 	const klingFlash = model === "kling-4.0-flash";
 	const max = model === "MiniMax-H3-Max";
 	const expansion = frames.length === 0 ? "balanced" : frames.length === 1 ? "disabled" : "quality";
@@ -215,7 +275,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 								}
 							: grok
 								? { duration: 6, resolution: "720p", aspect_ratio: ratio }
-								: { duration: 5, aspect_ratio: ratio, generate_audio: true };
+								: omni
+									? omniOptions
+									: { duration: 5, aspect_ratio: ratio, generate_audio: true };
 	const reviewOnly = magi && frames.length === 1;
 	test(`${klingFlash ? "Kling 4.0 Flash" : model} ${operation}${vidu ? (audioType ? " audio type" : " movement") : ""} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
@@ -248,7 +310,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect((await checking).ok()).toBe(true);
 			await page.goto(`${origin}/video`);
 			await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
-			const prompt = "A paper boat sails through the reeds.";
+			const prompt = omni ? omniPrompt : "A paper boat sails through the reeds.";
 			if (hailuoPair) await switchToHailuoPair(page, prompt);
 			else await page.getByRole("radio", { name: mode, exact: true }).check();
 			const reviewButton = page.getByRole("button", { name: "Review request" });
@@ -264,7 +326,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			}
 			await promptField.fill("   ");
 			await expect(reviewButton).toBeDisabled();
-			await promptField.fill(` ${prompt} `);
+			if (!omni) await promptField.fill(` ${prompt} `);
 			if (seedance2 || hailuo) {
 				await starting.fill(httpStart);
 				await expect(reviewButton).toBeDisabled();
@@ -284,7 +346,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 									? "Public HTTP or HTTPS link"
 									: seedance2
 										? "Public HTTPS image URL"
-										: grok
+										: grok || omni
 											? /public HTTP or HTTPS/i
 											: "ToAPIs lists JPEG, PNG and WebP.",
 					{ exact: false },
@@ -346,6 +408,8 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						/^(?:Mode|Audio|Generate audio|Aspect ratio|Prompt adherence|Ending frame)\b/i,
 					),
 				).toHaveCount(0);
+			} else if (omni) {
+				await composeOmniPair(page, "keyboard");
 			} else if (automatic) {
 				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toHaveCount(0);
 				await expect(
@@ -450,7 +514,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			const consent = panel.getByRole("checkbox", {
 				name: "I accept the unknown price and Gallery Save limitations.",
 			});
-			if (flash || seedance2 || hailuo || grok || klingFlash) {
+			if (flash || seedance2 || hailuo || grok || klingFlash || omni) {
 				// Only the signature changes. The same hostname and role still need fresh consent.
 				const frame =
 					frames.length === 2 ? page.getByRole("textbox", { name: "Ending frame" }) : starting;
@@ -497,7 +561,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 								? { ...options, "metadata.cfg_scale": 0.6789 }
 								: hailuoPair
 									? { ...options, "metadata.prompt_optimizer": false }
-									: options,
+									: omni
+										? { ...options, "metadata.negative_prompt": ` ${omniNegative} ` }
+										: options,
 					...(frames.length && { frames }),
 				},
 				count: 1,
@@ -523,7 +589,29 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(JSON.stringify(reply)).not.toMatch(
 				/start\.png|end\.jpg|private-first|private-last|#opening|#closing/,
 			);
-			if (klingFlash) {
+			if (omni) {
+				expect(reply.quote.status).toBe("unknown");
+				expect(reply.requiresConsent).toBe(true);
+				await expect(panel.locator("pre")).not.toBeVisible();
+				for (const text of [
+					"Clip count unknown, zero submission retries, zero new uploads",
+					"No silver sparks",
+					"9:16",
+					/12\s*(?:seconds|s\b)/,
+					/Sound/i,
+					"15 seconds",
+					"api.toapis.com",
+				])
+					await expect(panel).toContainText(text, { useInnerText: true });
+				await expect(panel).not.toContainText(/moonlit reeds|avoid\.example|private-negative/);
+				await panel.getByText("Outgoing request", { exact: true }).click();
+				const preview = panel.locator("pre");
+				await expect(preview).toBeVisible();
+				await expect(preview).not.toContainText(
+					/moonlit reeds|silver sparks|<<<image_|avoid\.example|private-negative/,
+				);
+				expect(JSON.parse(await preview.innerText())).toEqual(reply.preview);
+			} else if (klingFlash) {
 				expect(reply.quote.status).toBe("unknown");
 				expect(reply.requiresConsent).toBe(true);
 				await expectVideoOutput(panel, "720p");
@@ -780,6 +868,16 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						: grok
 							? { prompt: "[Prompt hidden]", image: labels[0], last_frame: labels[1] }
 							: { client_business_id: "[Siluet assigns a correlation ID at Queue]" }),
+				...(omni && {
+					prompt: expect.any(String),
+					metadata: {
+						negative_prompt: expect.any(String),
+						image_list: [
+							{ image_url: expect.stringMatching(/Starting frame/i), type: "first_frame" },
+							{ image_url: expect.stringMatching(/Ending frame/i), type: "end_frame" },
+						],
+					},
+				}),
 				...(usesRoles
 					? {
 							prompt: "[Prompt hidden]",
@@ -816,15 +914,26 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				acceptUnknown: true,
 				...(magi && { acknowledgeD4: true }),
 			};
-			const invalidClaims = hailuoPair
+			const invalidClaims = omni
 				? [
-						{ acceptUnknown: false },
-						{ draft: { ...input.draft, options: { ...input.draft.options, resolution: "1080P" } } },
-						{ draft: { ...input.draft, frames: [first, last.replace("https:", "http:")] } },
+						{
+							draft: {
+								...input.draft,
+								options: { ...input.draft.options, "metadata.negative_prompt": "No mist" },
+							},
+						},
 					]
-				: operation === "text-to-video" && magi
-					? [{ acceptUnknown: false }, { acknowledgeD4: undefined }]
-					: [];
+				: hailuoPair
+					? [
+							{ acceptUnknown: false },
+							{
+								draft: { ...input.draft, options: { ...input.draft.options, resolution: "1080P" } },
+							},
+							{ draft: { ...input.draft, frames: [first, last.replace("https:", "http:")] } },
+						]
+					: operation === "text-to-video" && magi
+						? [{ acceptUnknown: false }, { acknowledgeD4: undefined }]
+						: [];
 			for (const change of invalidClaims) {
 				const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
 					headers: { origin },
@@ -883,6 +992,15 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(provider.bodies).toEqual([
 				{
 					...outgoing,
+					...(omni && {
+						metadata: {
+							negative_prompt: omniNegative,
+							image_list: [
+								{ image_url: httpStart, type: "first_frame" },
+								{ image_url: last, type: "end_frame" },
+							],
+						},
+					}),
 					...(usesRoles
 						? { image_with_roles: roles }
 						: magi && frames.length && { image_urls: [first], last_frame_url: last }),
@@ -904,7 +1022,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
-			if (max || vidu || flash || seedance2 || hailuo || grok || klingFlash) {
+			if (max || vidu || flash || seedance2 || hailuo || grok || klingFlash || omni) {
 				const privateSettings =
 					/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)|prompt_optimizer|Optimize prompt|last_frame_image/;
 				const report = await ownerRequest(page).get(
@@ -916,6 +1034,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					expect(text).not.toMatch(privateData);
 					expect(text).not.toMatch(privateSettings);
 					expect(text).not.toContain(prompt);
+					if (omni) expect(text).not.toMatch(/moonlit reeds|silver sparks|private-negative/);
 				}
 			}
 			await server.stop();
@@ -961,7 +1080,13 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	});
 }
 
-for (const model of ["grok-video-1.5", "MiniMax-H3-Max", "seedance-2-5-flash", "seedance-2"]) {
+for (const model of [
+	"grok-video-1.5",
+	"kling-v3-omni",
+	"MiniMax-H3-Max",
+	"seedance-2-5-flash",
+	"seedance-2",
+]) {
 	test(`${model} Run again restores only the reviewed settings after refusal`, async ({ page }) => {
 		await checkRefusedFrames(page, model);
 	});
@@ -970,7 +1095,9 @@ for (const model of ["grok-video-1.5", "MiniMax-H3-Max", "seedance-2-5-flash", "
 async function checkRefusedFrames(page: Page, model: string) {
 	const flash = model === "seedance-2-5-flash";
 	const grok = model === "grok-video-1.5";
-	const initial = grok || flash ? httpStart : first;
+	const omni = model === "kling-v3-omni";
+	const frameRefusal = grok || omni || model === "seedance-2";
+	const initial = grok || omni || flash ? httpStart : first;
 	const h3 = model === "MiniMax-H3-Max";
 	const setting = h3 ? "balanced" : "480p";
 	const scratch = await createOwnerDirectory();
@@ -980,18 +1107,16 @@ async function checkRefusedFrames(page: Page, model: string) {
 			return Response.json({ success: true, object: "list", data: [{ id: model }] });
 		if (path !== "/toapis/video-submit") return null;
 		posts.push(await request.json());
-		const code = grok || model === "seedance-2" ? "invalid_private_assets" : "invalid_request";
+		const code = frameRefusal ? "invalid_private_assets" : "invalid_request";
 		return Response.json({ error: { code, message: "Request refused" } }, { status: 400 });
 	});
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
 		const directory = join(scratch, "studio");
 		await mkdir(directory, { mode: 0o700 });
-		server = await startStudio(directory, "0", false, {
-			...provider.env,
-			XDG_CACHE_HOME: join(scratch, "cache"),
-		});
-		const { origin } = server.origin;
+		const env = { ...provider.env, XDG_CACHE_HOME: join(scratch, "cache") };
+		server = await startStudio(directory, "0", false, env);
+		const { origin, port } = server.origin;
 		await claimOwner(page, server, crypto.randomUUID());
 		await connectProvider(page, origin, "toapis", key);
 		await page.goto(`${origin}/settings/providers/toapis/models`);
@@ -1003,38 +1128,60 @@ async function checkRefusedFrames(page: Page, model: string) {
 		await picker.selectOption(`toapis:${model}`);
 		await page.getByRole("radio", { name: "First and last frame", exact: true }).check();
 		const control = page.getByRole("combobox", { name: h3 ? "Prompt expansion" : "Resolution" });
-		const prompt = "A glider over fields";
+		const prompt = omni ? omniPrompt : "A glider over fields";
 		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
 		const start = page.getByRole("textbox", { name: "Starting frame" });
 		const end = page.getByRole("textbox", { name: "Ending frame" });
-		await editor.fill(prompt);
-		await control.selectOption(setting);
+		await start.fill(initial);
+		await end.fill(last);
+		if (omni) await composeOmniPair(page, "direct");
+		else {
+			await editor.fill(prompt);
+			await control.selectOption(setting);
+		}
 		const duration = page.getByLabel("Duration (seconds)", { exact: true });
-		const ratio = page.getByRole("radio", { name: "21:9", exact: true });
+		const ratio = page.getByRole("radio", {
+			name: omni ? omniOptions.aspect_ratio : "21:9",
+			exact: true,
+		});
 		if (grok) {
 			await duration.selectOption("6");
 			await ratio.check();
 		}
-		await start.fill(initial);
-		await end.fill(last);
 		const review = page.getByRole("button", { name: "Review request" });
 		await review.click();
 		const consent = page.getByRole("checkbox", {
 			name: "I accept the unknown price and Gallery Save limitations.",
 		});
 		await consent.check();
-		await page.getByRole("button", { name: "Queue 1 request" }).click();
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		await queue.click();
 		await viewQueuedJob(page);
-		if (grok || model === "seedance-2")
+		if (frameRefusal)
 			await expect(
 				page.getByText("ToAPIs refused a frame before creating a task.", { exact: false }),
 			).toBeVisible();
 		const again = page.getByRole("link", { name: "Run again", exact: true });
 		await expect(again).toBeVisible();
+		if (omni) {
+			await server.stop();
+			server = await startStudio(directory, port, false, env);
+			await page.reload();
+		}
 		await again.click();
-		await expect(control).toHaveValue(setting);
-		if (grok) {
-			await expect(duration).toHaveValue("6");
+		await expect(picker).toHaveValue(`toapis:${model}`);
+		if (omni) {
+			await expect(page.getByRole("textbox", { name: /Negative prompt/i })).toHaveValue(
+				omniNegative,
+			);
+			await expect(page.getByRole("combobox", { name: "Mode", exact: true })).toHaveValue(
+				omniOptions.mode,
+			);
+			await expect(page.getByLabel("Audio", { exact: true })).toBeChecked();
+			await expect(page.getByLabel("Watermark", { exact: true })).toBeChecked();
+		} else await expect(control).toHaveValue(setting);
+		if (grok || omni) {
+			await expect(duration).toHaveValue(omni ? String(omniOptions.duration) : "6");
 			await expect(ratio).toBeChecked();
 		}
 		await expect(editor).toHaveValue(prompt);
@@ -1046,7 +1193,9 @@ async function checkRefusedFrames(page: Page, model: string) {
 		await start.fill(initial);
 		await end.fill(last);
 		await review.click();
+		await expect(consent).toBeVisible();
 		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
 		if (h3) {
 			await picker.selectOption("toapis:MiniMax-H3");
 			await expect(control).toHaveCount(0);

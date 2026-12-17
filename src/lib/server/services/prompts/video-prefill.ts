@@ -15,6 +15,7 @@ import {
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-flash";
+import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import {
 	geminiOmni11TextKey,
 	geminiOmniTextKey,
@@ -64,7 +65,7 @@ function videoHoldMessage(key: QueueKey) {
 		return "HappyHorse 1.1 image references are on hold. Your prompt is filled in.";
 	if (usesH3Evidence(key))
 		return "MiniMax H3 requests for this mode are on hold. Your prompt is filled in.";
-	if (isKlingFlashFrame(key) || isLegacyKlingFrame(key))
+	if (isKlingOmniFrame(key) || isKlingFlashFrame(key) || isLegacyKlingFrame(key))
 		return "Kling frame requests are on hold. Your prompt is filled in.";
 	if (key.provider === "toapis" && isViduModel(key.model))
 		return "Vidu Q3 requests for this mode are on hold. Your prompt is filled in.";

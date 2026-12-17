@@ -118,6 +118,13 @@ for (const action of ["review", "submit"] as const) {
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
+		["first-frame-to-video", { frames: [image] }, undefined, "kling-v3-omni"],
+		[
+			"first-and-last-frame-to-video",
+			{ frames: [image, "https://images.example.com/last.png"] },
+			undefined,
+			"kling-v3-omni",
+		],
 		["first-frame-to-video", { frames: [image] }, undefined, "kling-4.0-flash"],
 		["text-to-video", {}, undefined, "grok-video-1.5"],
 		["image-reference-to-video", { references: [image] }, undefined, "grok-video-1.5"],
@@ -153,7 +160,8 @@ for (const action of ["review", "submit"] as const) {
 		["multimodal-reference-to-video", { references: [image, local("audio/wav")] }, "wav"],
 	] as const) {
 		const flashFrame = model === "kling-4.0-flash";
-		const noSeed = model === "grok-video-1.5" || flashFrame;
+		const omni = model === "kling-v3-omni";
+		const noSeed = model === "grok-video-1.5" || flashFrame || omni;
 		const endpoint = `/video/${service ? "file-" : ""}${submit ? "queue" : "review"}`;
 		test(`${endpoint} requires lossless ${model} integers for ${operation}`, async () => {
 			const raw = JSON.stringify({
@@ -161,24 +169,30 @@ for (const action of ["review", "submit"] as const) {
 				draft: {
 					model,
 					operation,
-					prompt: "Clouds",
+					prompt: omni
+						? operation === "first-frame-to-video"
+							? "<<<image_1>>>"
+							: "<<<image_1>>> <<<image_2>>>"
+						: "Clouds",
 					...media,
 					options: {
-						...(flashFrame
-							? { watermark: false }
-							: model === "happyhorse-1.1"
-								? {
-										resolution: "720P",
-										watermark: false,
-										...(operation !== "first-frame-to-video" && { aspect_ratio: "16:9" }),
-									}
-								: {
-										resolution: "720p",
-										...(model === "seedance-2-5-flash"
-											? { watermark: false }
-											: { aspect_ratio: "16:9" }),
-										...(!noSeed && { generate_audio: true }),
-									}),
+						...(omni
+							? { mode: "pro", aspect_ratio: "16:9", watermark: false, audio: false }
+							: flashFrame
+								? { watermark: false }
+								: model === "happyhorse-1.1"
+									? {
+											resolution: "720P",
+											watermark: false,
+											...(operation !== "first-frame-to-video" && { aspect_ratio: "16:9" }),
+										}
+									: {
+											resolution: "720p",
+											...(model === "seedance-2-5-flash"
+												? { watermark: false }
+												: { aspect_ratio: "16:9" }),
+											...(!noSeed && { generate_audio: true }),
+										}),
 						duration: 10,
 						...(!noSeed && { seed: 42 }),
 					},

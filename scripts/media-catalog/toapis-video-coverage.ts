@@ -14,6 +14,7 @@ import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
 import { klingFlashFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-flash-frame";
 import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-frames";
+import { klingOmniFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-omni-frames";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
@@ -52,6 +53,7 @@ import {
 	isGrokReference,
 } from "../../src/lib/shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../src/lib/shared/media-catalog/toapis-kling-flash";
+import { isKlingOmniFrame } from "../../src/lib/shared/media-catalog/toapis-kling-omni";
 import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mini";
 import {
 	miniDocumentedFields,
@@ -82,6 +84,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
 	(isKlingFlashFrame(row.key) ? klingFlashFrameEvidenceProblem(row, statusGuide) : null) ??
+	(isKlingOmniFrame(row.key) ? klingOmniFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	viduEvidenceProblem(row, statusGuide) ??
 	(isHappyHorseFrame(row.key) || isHappyHorseReference(row.key)
@@ -1210,6 +1213,13 @@ function documentedMediaOptions(key: VideoQueueRow["key"]) {
 	// Kling 4.0 Flash generation line 55 says the ratio has no effect with a starting frame.
 	if (isKlingFlashFrame(key))
 		return admittedOptions[key.model].filter(({ field }) => field !== "aspect_ratio");
+	// Omni generation lines 170–172. Only the frame operations offer the negative prompt.
+	if (isKlingOmniFrame(key))
+		return admittedOptions[key.model].map((option) => {
+			if (option.field !== "metadata.negative_prompt") return option;
+			const { gap: _, ...negativePrompt } = option;
+			return negativePrompt;
+		});
 	if (isGeminiOmniFrame(key) || isGrokFrame(key)) return [...admittedOptions[key.model]];
 	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
 	// HappyHorse generation lines 53 and 111 allow a blank prompt and ignore the ratio.

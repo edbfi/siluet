@@ -1,5 +1,7 @@
 import { fieldLabel } from "../../../../shared/image-studio/derived";
+import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isHailuoFrame, isHailuoText } from "../../../../shared/media-catalog/hailuo";
+import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
 import { frameValueLabel } from "../../../../shared/video-studio/derived-video";
 import type { c2Profile } from "../../../providers/poyo/c2-qualification";
 import {
@@ -98,6 +100,7 @@ export function reviewWording(
 
 	// Sign the exact settings for Review only. Jobs retain their disclosures even with prompt storage off.
 	const hailuo = isHailuoFrame(row.key) || isHailuoText(row.key);
+	const negative = isKlingOmniFrame(row.key) && resolved.options["metadata.negative_prompt"];
 	const settings = row.fields.filter(
 		(field) =>
 			field.kind === "number" ||
@@ -111,39 +114,41 @@ export function reviewWording(
 		resolved.options["metadata.prompt_optimizer"] === false &&
 		resolved.options["metadata.fast_pretreatment"] === true;
 
-	const bound = settings.length
-		? {
-				...disclosed,
-				scalarOptions: [
-					...(disclosed.scalarOptions ?? []),
-					...settings.map(({ wire, omitted }) => {
-						const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
-						const value = resolved.options[wire];
-						if (wire === "metadata.audio_type" && resolved.options.audio === false)
-							return "Audio type omitted because audio is off.";
-						if (value === undefined) return `${label} omitted (${omitted}).`;
-						if (wire === "metadata.audio_type")
-							return `Audio type ${value} (${frameValueLabel(wire, value).toLowerCase()}).`;
-						if (wire === "metadata.extra.prompt_expansion_mode") {
-							const effect =
-								value === "quality"
-									? "stronger expansion"
-									: value === "balanced"
-										? "moderate expansion"
-										: "original prompt";
-							return `Prompt expansion set to ${value} (${effect}).`;
-						}
-						if (typeof value === "boolean") return `${label} set to ${value ? "on" : "off"}.`;
-						return `${label} ${value}.`;
-					}),
-					...(fasterWithoutOptimization
-						? [
-								"The provider does not document what faster processing does when prompt optimization is off.",
-							]
-						: []),
-				],
-			}
-		: disclosed;
+	const bound =
+		settings.length || negative
+			? {
+					...disclosed,
+					scalarOptions: [
+						...(disclosed.scalarOptions ?? []),
+						...(typeof negative === "string" ? [`Negative prompt: ${redactPrompt(negative)}`] : []),
+						...settings.map(({ wire, omitted }) => {
+							const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
+							const value = resolved.options[wire];
+							if (wire === "metadata.audio_type" && resolved.options.audio === false)
+								return "Audio type omitted because audio is off.";
+							if (value === undefined) return `${label} omitted (${omitted}).`;
+							if (wire === "metadata.audio_type")
+								return `Audio type ${value} (${frameValueLabel(wire, value).toLowerCase()}).`;
+							if (wire === "metadata.extra.prompt_expansion_mode") {
+								const effect =
+									value === "quality"
+										? "stronger expansion"
+										: value === "balanced"
+											? "moderate expansion"
+											: "original prompt";
+								return `Prompt expansion set to ${value} (${effect}).`;
+							}
+							if (typeof value === "boolean") return `${label} set to ${value ? "on" : "off"}.`;
+							return `${label} ${value}.`;
+						}),
+						...(fasterWithoutOptimization
+							? [
+									"The provider does not document what faster processing does when prompt optimization is off.",
+								]
+							: []),
+					],
+				}
+			: disclosed;
 	const frameProblem =
 		frame && !allowance ? "This 1080p frame awaits Gallery qualification." : null;
 	return { bound, jobWording, allowance, frameCell, frameProblem, scope };
