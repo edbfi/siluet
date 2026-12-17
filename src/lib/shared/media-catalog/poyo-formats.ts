@@ -5,10 +5,7 @@ import projection from "./poyo-formats.json";
 export const poyoFormatRows = projection.rows as FormatRow[];
 const rows = new Map(poyoFormatRows.map((row) => [row.model, row]));
 
-/**
- * The offered formats of a derived Poyo.ai image row, read from the formats projection, which
- * holds only the rows that need a separate format lookup.
- */
+/** Read the Seedream 5.5 row selected by composerRows in scripts/media-catalog/formats.ts. */
 export function poyoOutputFormats(model: string): OutputFormats {
 	const row = rows.get(model);
 	if (!row) throw new Error(`${model} is a Poyo.ai model without a projected formats row.`);

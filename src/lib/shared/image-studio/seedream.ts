@@ -28,7 +28,8 @@ export function seedreamFormats(provider: SeedreamProvider) {
 	return { values: offered.values, preselected: offered.preselected };
 }
 
-// Resolve both providers once. The initial draft needs these choices before the catalog expands.
+// Send both providers’ choices in page data so Image Studio can create its first draft
+// before decodeProjection finishes unpacking the catalog.
 export const seedreamChoices = {
 	formats: { poyo: seedreamFormats("poyo"), toapis: seedreamFormats("toapis") },
 	standardPromptSupported,
