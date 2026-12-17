@@ -57,13 +57,13 @@ for (const model of geminiOutputModels) {
 	const nano = model === "gemini-nano-banana-2.1-official";
 	const text: PromptDraft["text"] = nano ? { "metadata.systemInstruction": "Use ink." } : {};
 
-	test(`Run again restores ${model} format and optional JPEG quality without consent or media`, () => {
+	test(`Run again restores ${model} format, quality and thinking without consent or media`, () => {
 		const operation = "reference-image-edit";
 		const key = { provider: "toapis", model, operation } as const;
 		const row = queueRowFor({ ...key, route: "POST /v1/images/generations" });
 		if (!row) throw new Error("Missing Gemini edit row");
-		for (const { selection, output } of geminiRecordings(model)) {
-			const request = samplingRequest(model, selection, output);
+		for (const { selection, output, thinking } of geminiRecordings(model)) {
+			const request = samplingRequest(model, selection, output, thinking);
 			const options = { size: "3:2", ...request.options };
 			const body = { prompt, ...request.wire, image_urls: ["https://example.org/private.png"] };
 			const { draft } = fieldSnapshot(

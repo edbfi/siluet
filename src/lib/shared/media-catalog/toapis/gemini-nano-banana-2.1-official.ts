@@ -1,5 +1,8 @@
 import type { AdmittedPage } from "./descriptor";
 import { jpegOnly, outputFields } from "./gemini-output";
+import { thinkingSettings } from "./gemini-thinking";
+
+const thinking = thinkingSettings("gemini-nano-banana-2.1-official");
 
 /**
  * ToAPIs' Gemini Nano Banana 2.1 Official page, typed in full (G10a). Each quote is its line on the page.
@@ -153,19 +156,7 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 			optional: true,
 		},
 		...outputFields(176),
-		{
-			wire: "metadata.thinkingConfig",
-			kind: "construct",
-			quote: {
-				line: 184,
-				quote:
-					"Thinking mode configuration. When enabled, the model reasons before generating images, improving results for complex scenes",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
-		},
+		...thinking.fields,
 		{
 			wire: "metadata.personGeneration",
 			kind: "enum",
@@ -191,6 +182,6 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 			},
 		},
 	],
-	combinations: jpegOnly(180),
+	combinations: [...jpegOnly(180), ...thinking.combinations],
 	recorded: [],
 };

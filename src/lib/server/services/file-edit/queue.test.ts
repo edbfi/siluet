@@ -2,10 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import { toapisQueueRows, toapisSchemas } from "../../../../../scripts/media-catalog/toapis-derive";
 import {
+	beforeThinking,
 	geminiOutputModels,
 	geminiRecordings,
+	invalidThinking,
+	samplingRepresentative,
 	samplingRequest,
+	withdrawThinkingRule,
 } from "../../../../../tests/fixtures/gemini-sampling";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
@@ -17,11 +22,14 @@ import {
 	type StageDescriptor,
 } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { d4Acknowledgement } from "../../../shared/media-catalog/filtering";
 import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
+import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
 import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { Schema } from "../../../shared/media-catalog/schema";
+import { gemini31FlashOfficialPage } from "../../../shared/media-catalog/toapis/gemini-3.1-flash-official";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { readFileSlots } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
@@ -483,6 +491,17 @@ describe("derived file edits", () => {
 			posts,
 			edited: edited.promise,
 			settled,
+			listModels: (generation: number, models: string[]) =>
+				db.use((tx) =>
+					recordSnapshot(tx, {
+						origin: "https://api.toapis.com",
+						scope: "image",
+						revision: 1,
+						generation,
+						checkedAt: Date.now(),
+						result: { outcome: "succeeded", models },
+					}),
+				),
 			credentials,
 			async close() {
 				await api.close();
@@ -607,8 +626,8 @@ describe("derived file edits", () => {
 
 	for (const model of geminiOutputModels)
 		test.each(geminiRecordings(model))(
-			`${model} binds output and sampling %j before uploading mixed references`,
-			async ({ selection, output }) => {
+			`${model} binds output, sampling and thinking %j before uploading mixed references`,
+			async ({ selection, output, thinking, priorDefault }) => {
 				// Check refusal, replay and redaction once per edit key.
 				const checkBinding = output.compressionQuality === 83;
 				let diagnostics: Diagnostics | undefined;
@@ -616,60 +635,94 @@ describe("derived file edits", () => {
 				if (checkBinding) diagnostics = await createDiagnostics(h.db.directory, { interval: null });
 				try {
 					const row = toapis(model);
-					const list = (generation: number, models: string[]) =>
-						h.db.use((tx) =>
-							recordSnapshot(tx, {
-								origin: "https://api.toapis.com",
-								scope: "image",
-								revision: 1,
-								generation,
-								checkedAt: Date.now(),
-								result: { outcome: "succeeded", models },
-							}),
-						);
-					await list(2, [model]);
+					await h.listModels(2, [model]);
 					const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
-					const expected = samplingRequest(model, selection, output);
-					const request = (review?: Reviewed, change: Record<string, number | string> = {}) => {
+					const expected = samplingRequest(model, selection, output, thinking);
+					const request = (
+						review?: Reviewed,
+						options: Record<string, number | string> = expected.options,
+					) => {
 						const raw = body(
 							row,
 							[remote, review?.files[0].stage ?? stage],
 							review && { token: review.token, acceptUnknown: true },
 						);
-						Object.assign(raw.draft.options, expected.options, change);
+						Object.assign(raw.draft.options, options);
 						return parse(raw);
 					};
 					const review = await h.api.review(h.scope, request());
 					if (!("token" in review)) throw new Error("Expected Gemini Review");
 					expect(review.requiresConsent).toBe(true);
 					let submit = request(review);
+					if (thinking === "HIGH" || thinking === 0 || priorDefault) {
+						expect(review).toMatchObject({ wording: { thinking: expect.any(String) } });
+						const changedChoice = samplingRequest(
+							model,
+							selection,
+							output,
+							thinking === "HIGH" ? 0 : "HIGH",
+						);
+						expect(await h.api.submit(h.scope, request(review, changedChoice.options))).toEqual({
+							error: "invalid",
+						});
+						let withdrawn = false;
+						const changed = await h.queue({
+							loadFeeds: async () => {
+								withdrawn = true;
+								return {};
+							},
+							rows: withdrawThinkingRule(derivedRows, () => withdrawn && thinking === undefined),
+							wording: (...args) => {
+								const wording = derivedWording(...args);
+								return withdrawn && thinking !== undefined
+									? { ...wording, thinking: undefined }
+									: wording;
+							},
+						});
+						try {
+							expect(await changed.submit(h.scope, submit)).toEqual({ error: "stale" });
+							expect(withdrawn).toBeTrue();
+							expect(await imageJobStore(h.db).list()).toEqual([]);
+							expect(h.uploads).toEqual([]);
+							expect(h.posts).toEqual([]);
+						} finally {
+							await changed.close();
+						}
+					}
 					if (checkBinding) {
 						expect(await h.api.submit(h.scope, { ...submit, acceptUnknown: false })).toEqual({
 							error: "invalid",
 						});
-						for (const [wire, value] of [
-							[geminiOutput.mime, "image/webp"],
-							[geminiOutput.mime, "image/jpg"],
-							[geminiOutput.quality, "83"],
-							[geminiOutput.quality, 12.5],
-							[geminiOutput.quality, 101],
-							["metadata.imageOutputOptions.extra", 1],
-						] as const) {
-							const change = { [wire]: value };
-							expect(await h.api.review(h.scope, request(undefined, change))).toEqual({
+						const omitted = samplingRequest(model, selection, output).options;
+						for (const malformed of [
+							{ ...expected.options, [geminiOutput.mime]: "image/webp" },
+							{ ...expected.options, [geminiOutput.mime]: "image/jpg" },
+							{ ...expected.options, [geminiOutput.quality]: "83" },
+							{ ...expected.options, [geminiOutput.quality]: 12.5 },
+							{ ...expected.options, [geminiOutput.quality]: 101 },
+							{ ...expected.options, "metadata.imageOutputOptions.extra": 1 },
+							...invalidThinking(model).map((change) => ({ ...omitted, ...change })),
+						]) {
+							expect(await h.api.review(h.scope, request(undefined, malformed))).toEqual({
 								error: "invalid",
 							});
-							expect(await h.api.submit(h.scope, request(review, change))).toEqual({
+							expect(await h.api.submit(h.scope, request(review, malformed))).toEqual({
 								error: "invalid",
 							});
 						}
 						expect(
-							await h.api.submit(h.scope, request(review, { [geminiOutput.quality]: 0 })),
+							await h.api.submit(
+								h.scope,
+								request(review, { ...expected.options, [geminiOutput.quality]: 0 }),
+							),
 						).toEqual({ error: "invalid" });
 						if ("temperature" in selection)
 							for (const value of [0.4532, "0.5", 3])
 								expect(
-									await h.api.submit(h.scope, request(review, { "metadata.temperature": value })),
+									await h.api.submit(
+										h.scope,
+										request(review, { ...expected.options, "metadata.temperature": value }),
+									),
 								).toEqual({ error: "invalid" });
 						// The draft and schema still fit, but the guide no longer matches the pin.
 						const schemas = derivedRows.schemas(row.key);
@@ -698,14 +751,14 @@ describe("derived file edits", () => {
 						} finally {
 							await withdrawn.close();
 						}
-						await list(
+						await h.listModels(
 							3,
 							geminiOutputModels.filter((id) => id !== model),
 						);
 						expect(await h.api.submit(h.scope, submit)).toMatchObject({ error: "stale" });
 						expect(h.uploads).toEqual([]);
 						expect(h.posts).toEqual([]);
-						await list(4, [model]);
+						await h.listModels(4, [model]);
 						const fresh = await h.api.review(h.scope, request());
 						if (!("token" in fresh)) throw new Error("Missing renewed Review");
 						submit = request(fresh);
@@ -719,17 +772,17 @@ describe("derived file edits", () => {
 						expected: output.mimeType,
 					});
 					expect(h.uploads).toEqual([1]);
-					expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([
-						{
-							model,
-							prompt,
-							size: "1:1",
-							n: 1,
-							disable_nsfw: false,
-							image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
-							...expected.wire,
-						},
-					]);
+					const sent = {
+						model,
+						prompt,
+						size: "1:1",
+						n: 1,
+						disable_nsfw: false,
+						image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
+						...expected.wire,
+					};
+					expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([sent]);
+					if (priorDefault) expect(JSON.stringify(h.posts[0].body)).toBe(JSON.stringify(sent));
 					if (diagnostics)
 						await expectPrivateUpload(diagnostics, claim.jobId, model, job, "0.12345", "0.67891");
 				} finally {
@@ -738,6 +791,44 @@ describe("derived file edits", () => {
 				}
 			},
 		);
+	test("Flash replays an edit claimed before thinking controls and rejects unused approval", async () => {
+		const row = beforeThinking(toapisQueueRows([gemini31FlashOfficialPage])[1]);
+		const schemas = toapisSchemas(row, gemini31FlashOfficialPage);
+		const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
+		expect(contract).toBe("f30db99457a79dde6bb21c4f3b1200a8f2941e7cc0abcdeedfd3de2c3d405bce");
+		const h = await harness();
+		const previous = await h.queue({
+			rows: {
+				row: () => imageQueueRowFor([row], row.key),
+				schemas: () => schemas,
+			},
+			contracts: () => contract,
+		});
+		try {
+			const model = samplingRepresentative;
+			await h.listModels(2, [model]);
+			const slots = [remote, await h.staged(1, h.scope.draft, { width: 512, height: 512 })];
+			const current = toapis(model);
+			const review = await previous.review(h.scope, parse(body(current, slots)));
+			if (!("token" in review)) throw new Error("Missing prior Flash Review");
+			const submit = click(current, slots, review);
+			expect(await h.api.submit(h.scope, submit)).toEqual({ error: "stale" });
+			expect(await imageJobStore(h.db).list()).toEqual([]);
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+			const claim = await previous.submit(h.scope, submit);
+			if (!("jobId" in claim)) throw new Error("Missing prior Flash claim");
+			await h.settled(claim.jobId);
+			expect(await h.api.submit(h.scope, submit)).toEqual(claim);
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toHaveLength(1);
+			expect(h.posts[0].body).not.toHaveProperty("metadata.thinkingConfig");
+		} finally {
+			await previous.close();
+			await h.close();
+		}
+	});
+
 	const seedreamCases = [
 		["doubao-seedream-4-5", "reference-image-edit", "4K"],
 		["doubao-seedream-4-5", "sequential-image-set", "4K"],

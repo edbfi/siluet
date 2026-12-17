@@ -15,6 +15,7 @@ import {
 	typedRatioError,
 } from "../media-catalog/custom-size";
 import { geminiOutput } from "../media-catalog/gemini-output";
+import { geminiThinking } from "../media-catalog/gemini-thinking";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
@@ -107,6 +108,8 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 const labels: Readonly<Record<string, string>> = {
 	[geminiOutput.mime]: "output format",
 	[geminiOutput.quality]: "JPEG quality",
+	[geminiThinking.level]: "thinking level",
+	[geminiThinking.budget]: "thinking budget",
 	"metadata.template": "effect template",
 	colors: "preferred palette",
 	background_color: "preferred background",
@@ -420,6 +423,10 @@ export function validateImageDraft(
 		if (!combinationApplies(combination, chosen)) continue;
 		for (const [wire, values] of Object.entries(combination.refuses))
 			if (refusedBy(values, chosen[wire]) && !errors[wire]) {
+				if (isThinkingField(wire)) {
+					errors[wire] = "Siluet sends only one thinking setting.";
+					continue;
+				}
 				const [whenWire] = Object.keys(combination.when);
 				// A field refused whatever its value is named; a refused value is named itself.
 				const anyValue = values.some((value) => matchLabel(value) === "any value");
@@ -778,6 +785,10 @@ function nextReset(
 	return undefined;
 }
 
+export function isThinkingField(wire: string) {
+	return wire === geminiThinking.level || wire === geminiThinking.budget;
+}
+
 /**
  * The status line a change announces: "Resolution changed to 1K: auto uses 1K", "Resolution
  * restored to 4K.", a boolean "turned off", or a field left out. A cleared field's value is named
@@ -786,6 +797,7 @@ function nextReset(
 export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 	if (wire === geminiOutput.quality) return "JPEG quality cleared.";
 	const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
+	if (isThinkingField(wire)) return `${label} cleared. Siluet sends only one thinking setting.`;
 	const value = because.value === undefined ? "Model default" : String(because.value);
 	const offered = `this model does not offer it with a ${value} ${fieldLabel(because.wire)}`;
 	if (from === undefined) return `${label} restored to ${String(to)}.`;
@@ -796,6 +808,10 @@ export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 
 /** The help under an optional field: what leaving it empty does. */
 export function optionalHelp(field: QueueField) {
+	if (field.wire === geminiThinking.level)
+		return "ToAPIs recommends a level. Leave both settings blank to let the model choose.";
+	if (field.wire === geminiThinking.budget)
+		return `Legacy option. Enter a whole number from ${field.min} to ${field.max?.toLocaleString("en-US")} tokens. Setting a budget clears the level.`;
 	if (field.wire === geminiOutput.quality)
 		return `Siluet accepts whole numbers from ${field.min} to ${field.max}. Leave blank to omit. ToAPIs documents no range or default.`;
 	if (field.kind === "number") {

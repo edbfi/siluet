@@ -9,7 +9,11 @@ import {
 	undocumentedTierValues,
 } from "../derive";
 import { happyWanOption } from "../providers/poyo/happywan-coverage";
-import { geminiQualityCoverage } from "../providers/toapis/coverage";
+import {
+	flashLevelDispute,
+	geminiQualityCoverage,
+	geminiThinkingGap,
+} from "../providers/toapis/coverage";
 import { toapisTextLimit } from "../providers/toapis/text-coverage";
 import type { Offered } from "../verified";
 import { type CoverageItem, frameBearing, noMaximumCount } from "./items";
@@ -69,6 +73,10 @@ export function optionObligations(
 		reason: "the catalog and the API schema disagree",
 		question: 8,
 	}));
+	if (key.provider === "toapis") {
+		const dispute = flashLevelDispute(key, option.field);
+		if (dispute) disputed.push({ ...base, ...dispute });
+	}
 	// The key's own reasons: the row's, then its operation's output reason. An option on a key
 	// held by an output question is pending with it, not unknown.
 	const reasons = keyReasons(row, key.operation);
@@ -244,12 +252,14 @@ export function optionObligations(
 			? { ...domain, values: domain.values?.filter((value) => !split.includes(value)) }
 			: domain;
 		const listed = range(remaining);
-		const gap = offerGap(
-			remaining,
-			choice,
-			option.kind,
-			row.media === "video" && frameBearing.has(option.field),
-		);
+		const gap =
+			(key.provider === "toapis" ? geminiThinkingGap(option, choice) : undefined) ??
+			offerGap(
+				remaining,
+				choice,
+				option.kind,
+				row.media === "video" && frameBearing.has(option.field),
+			);
 		items.push(
 			gap
 				? {

@@ -1,5 +1,8 @@
 import type { AdmittedPage } from "./descriptor";
 import { jpegOnly, outputFields } from "./gemini-output";
+import { thinkingSettings } from "./gemini-thinking";
+
+const thinking = thinkingSettings("gemini-3.1-flash-image-official");
 
 /**
  * ToAPIs' Gemini 3.1 Flash Official page, typed in full (G10a). Each quote is its line on the page.
@@ -164,19 +167,7 @@ export const gemini31FlashOfficialPage: AdmittedPage = {
 			optional: true,
 		},
 		...outputFields(153),
-		{
-			wire: "metadata.thinkingConfig",
-			kind: "construct",
-			quote: {
-				line: 161,
-				quote:
-					"Thinking mode configuration. When enabled, the model reasons before generating images, improving results for complex scenes",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
-		},
+		...thinking.fields,
 		{
 			wire: "metadata.safetySettings",
 			kind: "construct",
@@ -190,6 +181,6 @@ export const gemini31FlashOfficialPage: AdmittedPage = {
 			},
 		},
 	],
-	combinations: jpegOnly(157),
+	combinations: [...jpegOnly(157), ...thinking.combinations],
 	recorded: [],
 };

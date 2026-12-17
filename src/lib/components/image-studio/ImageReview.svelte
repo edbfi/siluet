@@ -884,6 +884,12 @@ $effect(() => {
 			{:else if wording?.promptNote}
 				{@render fact("Prompt limit", wording.promptNote)}
 			{/if}
+			{#if wording?.thinking}
+				<div class={styles.fact}>
+					<dt class={styles.term}>Reasoning</dt>
+					<dd class={styles.detail} data-studio-thinking>{wording.thinking}</dd>
+				</div>
+			{/if}
 			{#if review?.framing}
 				{@render fact("Framing", review.framing)}
 			{/if}

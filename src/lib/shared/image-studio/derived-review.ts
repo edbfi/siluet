@@ -14,6 +14,7 @@ import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { d4Wording } from "../media-catalog/filtering";
 import { geminiOutput } from "../media-catalog/gemini-output";
+import { geminiThinking } from "../media-catalog/gemini-thinking";
 import {
 	imageRepresentatives,
 	imageReviewRepresentatives,
@@ -59,7 +60,7 @@ import {
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
 import { localGifClass, offersBriaGif } from "./bria-gif";
-import { fieldLabel, optionalHelp, withImages } from "./derived";
+import { fieldLabel, isThinkingField, optionalHelp, withImages } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { isQwenWebpKey, localWebpClass } from "./local-webp";
 import { colorPreference, isRecraftRaster, parseColor } from "./recraft-colors";
@@ -75,8 +76,12 @@ export const poyoSamePathSentence = (schemaSentence: string) =>
 /** A ToAPIs row's family sentence: options from its page, named by date and digest (G10a). */
 function toapisPage(row: GuidanceRow) {
 	if (!row.page) throw new Error(`ToAPIs ${row.key.model} has no page.`);
-	return `Options from ToAPIs' model page read ${row.page.accessed} (${row.page.sha256.slice(0, 7)}).`;
+	const page = offersThinking(row) ? row.key.model : "model";
+	return `Options from ToAPIs' ${page} page read ${row.page.accessed} (${row.page.sha256.slice(0, 7)}).`;
 }
+
+const offersThinking = (row: GuidanceRow) =>
+	row.fields.some(({ wire }) => wire === geminiThinking.level);
 
 function toapisSamePath(row: GuidanceRow) {
 	const page = toapisPage(row);
@@ -88,7 +93,7 @@ function toapisSamePath(row: GuidanceRow) {
 		: "verified minimax-h3-image";
 	const sampling = row.fields.some(({ wire }) => wire === "metadata.temperature");
 	const evidence = row.fields.some(({ wire }) => wire === geminiOutput.mime)
-		? `Siluet verified output settings${sampling ? ", Temperature and Top P" : ""} offline with recording-provider fixtures on ${imageRepresentatives.geminiSampling.key.model} text-to-image. This operation follows the same contract and was not tested individually. ToAPIs acceptance is unverified.`
+		? `Siluet verified output${offersThinking(row) ? " and thinking" : ""} settings${sampling ? ", Temperature and Top P" : ""} offline with recording-provider fixtures on ${imageRepresentatives.geminiSampling.key.model} text-to-image. This operation follows the same contract and was not tested individually. ToAPIs acceptance is unverified.`
 		: row.fields.some(({ wire }) => wire === promptOptimizationWire)
 			? "Prompt optimization was verified with recording-provider fixtures on doubao-seedream-4-5 text-to-image. This operation was not tested individually."
 			: "This model was not tested individually.";
@@ -121,7 +126,7 @@ function verifiedSentence(row: GuidanceRow, schemaSentence: string, localGif: bo
 	if (row.key.provider === "toapis") {
 		const method = verified.recordingFixture ? " using recording-provider fixtures" : "";
 		if (row.fields.some(({ wire }) => wire === geminiOutput.mime))
-			return `${row.key.model} is verified offline for ${named} on text-to-image${method}. ${toapisPage(row)} ToAPIs acceptance is unverified.`;
+			return `${row.key.model} is verified offline for ${named}${offersThinking(row) ? ", including thinking settings," : ""} on text-to-image${method}. ${toapisPage(row)} ToAPIs acceptance is unverified.`;
 		return `${row.key.model} is verified on ToAPIs for ${named}${method}. ${toapisPage(row)}`;
 	}
 	const method = localGif ? " using recording-provider fixtures" : "";
@@ -251,6 +256,13 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			? `This request uses Seedream 5.5 Layer Decomposition. ${schemaSentence}`
 			: (verifiedSentence(row, schemaSentence, false) ??
 				(toapis ? toapisSamePath(row) : poyoSamePathSentence(schemaSentence)));
+	const budget = row.fields.find(({ wire }) => wire === geminiThinking.budget);
+	const levelHint =
+		row.key.model === "gemini-3-pro-image-official"
+			? " Gemini 3 Pro primarily uses LOW and HIGH."
+			: row.key.model === "gemini-3.1-flash-image-official"
+				? " Siluet offers only MINIMAL and HIGH for Gemini 3.1 Flash."
+				: "";
 	const gifPath = verifiedSentence(row, schemaSentence, true);
 	// ToAPIs pages and Kling Image 4.0 (kling-4-0-image.md:49) bound each reference file.
 	const fileLimits = row.references?.file
@@ -319,7 +331,13 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 				: undefined;
 	const followsAuto = toapis && row.fields.some((field) => field.follows === "auto");
 	return {
-		samePath,
+		samePath: budget ? samePath + levelHint : samePath,
+		...(budget?.max !== undefined && {
+			thinking: {
+				max: budget.max,
+				omitted: "The model chooses how much to think. ToAPIs states no exact default.",
+			},
+		}),
 		...(colors && { colorPreference }),
 		...(row.references && {
 			reference: {
@@ -401,6 +419,7 @@ export type DerivedWording = {
 	readonly tier?: string;
 	/** Optional field defaults and explicit sampling values. */
 	readonly defaults?: readonly string[];
+	readonly thinking?: string;
 	readonly output?: { readonly mime: string; readonly quality?: string };
 	readonly colorNote?: string;
 	/**
@@ -498,6 +517,17 @@ export function languageLabel(value: unknown) {
 	return value === "auto" ? "Detect automatically" : displayLanguage.of(String(value));
 }
 
+/** An unfinished budget is neither a token count nor a request for the default. */
+function thinkingLine(rule: ReviewGuidance["thinking"], options: Options) {
+	if (!rule) return;
+	const level = options[geminiThinking.level];
+	if (typeof level === "string") return `Thinking level set to ${level}.`;
+	const budget = options[geminiThinking.budget];
+	if (budget === undefined) return rule.omitted;
+	if (typeof budget === "number" && Number.isInteger(budget) && budget >= 0 && budget <= rule.max)
+		return `Legacy thinking budget set to ${budget} token${budget === 1 ? "" : "s"}.`;
+}
+
 /**
  * Everything a derived Review shows and binds besides the request and its price. Given the
  * draft's options, it also states the billed tier and each omitted optional field's default; given
@@ -518,6 +548,7 @@ export function draftWording(
 		if (!Object.hasOwn(options, wire)) return [note];
 		return sent && typeof options[wire] === "number" ? [`${sent} set to ${options[wire]}.`] : [];
 	});
+	const thinking = thinkingLine(guidance.thinking, options);
 	const mime = options[geminiOutput.mime];
 	const quality = options[geminiOutput.quality];
 	const output =
@@ -584,6 +615,7 @@ export function draftWording(
 		...(tier && { tier }),
 		...(defaults?.length && { defaults }),
 		...(output && { output }),
+		...(thinking && { thinking }),
 		...(colors.length && { colorNote: `${colors.join(" · ")}. ${guidance.colorPreference}` }),
 		...(images && { images }),
 		gallery: singleSize + (guidance.held8k ?? "") + saveBound + guidance.gallery,
@@ -626,15 +658,18 @@ export const refusalNote = (refusedAt: number) =>
 	`Poyo.ai refused this model for this key on ${new Date(refusedAt).toISOString().slice(0, 10)}.`;
 
 /**
- * The values each field cannot take with the others chosen, under the row's combinations: listed
+ * The values to disable with the other choices, under the row's combinations: listed
  * values, a custom-size matcher or `{any: true}`. `refusedBy()` asks whether one value is among them.
  */
 export function refusedValues(row: ReviewedRow, options: Readonly<Record<string, unknown>>) {
 	const refused: Record<string, ValueMatch[]> = {};
 	for (const combination of row.combinations) {
 		if (!combinationApplies(combination, options)) continue;
-		for (const [wire, values] of Object.entries(combination.refuses))
+		for (const [wire, values] of Object.entries(combination.refuses)) {
+			// Either thinking control can replace its peer through chooseOption.
+			if (isThinkingField(wire)) continue;
 			refused[wire] = [...new Set([...(refused[wire] ?? []), ...values])];
+		}
 	}
 	return refused;
 }

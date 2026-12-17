@@ -5,10 +5,13 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { toapisQueueRows, toapisSchemas } from "../../../../../scripts/media-catalog/toapis-derive";
 import {
+	beforeThinking,
 	geminiOutputModels,
 	geminiRecordings,
+	invalidThinking,
 	samplingRepresentative,
 	samplingRequest,
+	withdrawThinkingRule,
 } from "../../../../../tests/fixtures/gemini-sampling";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
@@ -17,6 +20,7 @@ import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { qwenNegativePromptKey } from "../../../shared/image-studio/qwen-negative-prompt";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
+import { geminiThinking } from "../../../shared/media-catalog/gemini-thinking";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
@@ -78,7 +82,7 @@ describe.each([
 ] as const)("%s %s", (model, operation) => {
 	const gemini = model.startsWith("gemini-");
 	const [first, ...others] = geminiRecordings(model);
-	const sampling = samplingRequest(model, first.selection, first.output);
+	const sampling = samplingRequest(model, first.selection, first.output, first.thinking);
 	const qwen = model.startsWith("qwen-");
 	const seedream = model.startsWith("doubao-seedream-");
 	const representative = model === "doubao-seedream-4-5";
@@ -158,6 +162,7 @@ describe.each([
 	let runtime: Awaited<ReturnType<typeof open>> | undefined;
 	let sentinel: SentinelPrompts | undefined;
 	let posts: unknown[];
+	let lastPost: string;
 	let reads: number;
 	let transfers: number;
 	let submit: () => Response;
@@ -179,7 +184,8 @@ describe.each([
 		expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${credential}`);
 		if (init.method === "POST") {
 			expect(url).toBe("https://api.toapis.com/v1/images/generations");
-			posts.push(JSON.parse(String(init.body)));
+			lastPost = String(init.body);
+			posts.push(JSON.parse(lastPost));
 			return submit();
 		}
 		expect(url).toBe(`https://api.toapis.com/v1/images/generations/${taskId}`);
@@ -412,13 +418,13 @@ describe.each([
 		});
 	if (gemini) {
 		test.each(others)(
-			"output and sampling %j preserve presence and numbers through Run again",
-			async ({ selection, output }) => {
+			"output, sampling and thinking %j preserve presence and numbers through Run again",
+			async ({ selection, output, thinking, priorDefault }) => {
 				sentinel = sentinelPrompts(installation);
 				submit = () =>
 					Response.json({ error: { code: "invalid_params", message: prompt } }, { status: 400 });
 				runtime = await open();
-				const expected = samplingRequest(model, selection, output);
+				const expected = samplingRequest(model, selection, output, thinking);
 				const chosen = { size: "1:1", ...expected.options };
 				const { id } = await queueOnce(chosen);
 				await sentinel.expectOnlyInPrompts([prompt]);
@@ -429,9 +435,9 @@ describe.each([
 				const restored = imagePrefill(draft, saved.prompt, "toapis");
 				expect(restored.composer.request.options).toEqual(chosen);
 				expect(restored.message).toBe("");
-				expect(posts).toEqual([
-					{ model, prompt, size: "1:1", n: 1, disable_nsfw: false, ...expected.wire },
-				]);
+				const sent = { model, prompt, size: "1:1", n: 1, disable_nsfw: false, ...expected.wire };
+				expect(posts).toEqual([sent]);
+				if (priorDefault) expect(lastPost).toBe(JSON.stringify(sent));
 				if (model === samplingRepresentative && selection.temperature === 0) {
 					await sentinel.turnOffAndExpectNone([prompt]);
 					const next = await queueOnce(chosen);
@@ -469,6 +475,8 @@ describe.each([
 				const malformed = request(undefined, { ...omitted, [geminiOutput.quality]: quality });
 				expect(parseDerivedRequest(malformed, "review")).toBeNull();
 			}
+			for (const change of invalidThinking(model))
+				expect(parseDerivedRequest(request(undefined, { ...omitted, ...change }))).toBeNull();
 			const input = parseDerivedRequest(request(undefined, omitted), "review");
 			if (!input) throw new Error("Missing Gemini draft");
 			const review = await runtime.queue.review("owner", input);
@@ -484,6 +492,8 @@ describe.each([
 			for (const [wire, value] of [
 				[geminiOutput.mime, "image/webp"],
 				[geminiOutput.quality, 0],
+				[geminiThinking.level, "HIGH"],
+				[geminiThinking.budget, 0],
 				["metadata.temperature", 1],
 				["metadata.topP", 0.95],
 				["metadata.topP", 0],
@@ -522,23 +532,81 @@ describe.each([
 			expect(posts).toEqual([]);
 			expect(await runtime.jobs.list()).toEqual([]);
 		});
+		if (first.thinking !== undefined)
+			test.each([
+				[
+					"omission",
+					undefined,
+					"The model chooses how much to think. ToAPIs states no exact default.",
+				],
+				["level", "HIGH", "Thinking level set to HIGH."],
+				["budget", 0, "Legacy thinking budget set to 0 tokens."],
+			] as const)(
+				"claim rechecks the signed thinking %s after pricing",
+				async (_choice, thinking, statement) => {
+					let duringPricing = false;
+					let withdrawn = false;
+					runtime = await open(
+						{
+							rows: withdrawThinkingRule(derivedRows, () => withdrawn && thinking === undefined),
+							wording: (...args) => {
+								const wording = derivedWording(...args);
+								return withdrawn && thinking !== undefined
+									? { ...wording, thinking: undefined }
+									: wording;
+							},
+						},
+						async () => {
+							withdrawn = duringPricing;
+							return {};
+						},
+					);
+					const chosen = {
+						size: "1:1",
+						...samplingRequest(model, {}, undefined, thinking).options,
+					};
+					const input = parseDerivedRequest(request(undefined, chosen));
+					if (!input) throw new Error("Missing thinking draft");
+					const review = await runtime.queue.review("owner", input);
+					if (!("token" in review)) throw new Error("Missing thinking Review");
+					expect(review).toMatchObject({ wording: { thinking: statement } });
+					const change = samplingRequest(model, {}, undefined, thinking === "HIGH" ? 0 : "HIGH");
+					const edited = parseDerivedRequest(
+						request(review.token, { size: "1:1", ...change.options }),
+						"submit",
+					);
+					if (!edited) throw new Error("Missing modified thinking submission");
+					expect(await runtime.queue.submit("owner", edited)).toEqual({ error: "invalid" });
+					const click = parseDerivedRequest(request(review.token, chosen), "submit");
+					if (!click) throw new Error("Missing thinking submission");
+					duringPricing = true;
+					expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+					expect(withdrawn).toBeTrue();
+					expect(posts).toEqual([]);
+					expect(await runtime.jobs.list()).toEqual([]);
+				},
+			);
 		if (model !== samplingRepresentative) return;
 		test.each([
 			["sampling", "bd809621f38eae473b98ee3af7c28cf0c14d29d87aaf03740f843cc07ceb3ce9"],
 			["output formats", "0aa368a522e95a208a4cb68eb0fcb2213985cc89bac0e1fcd6f857df9d741ffd"],
+			["thinking", "d2fbe15e569d5176a6a254f48a228a656c1348ee2be06b2ca9273262a194641f"],
 		])("after the %s upgrade only a previously claimed Review replays", async (upgrade, digest) => {
-			const current = toapisQueueRows([gemini31FlashOfficialPage])[0];
-			const numbers = upgrade === "output formats";
-			const row = {
-				...current,
-				combinations: [],
-				fields: current.fields.filter(
-					({ kind, wire }) =>
-						wire !== geminiOutput.mime &&
-						wire !== geminiOutput.quality &&
-						(numbers || kind !== "number"),
-				),
-			};
+			const current = beforeThinking(toapisQueueRows([gemini31FlashOfficialPage])[0]);
+			const numbers = upgrade !== "sampling";
+			const output = upgrade === "thinking";
+			const row = output
+				? current
+				: {
+						...current,
+						combinations: [],
+						fields: current.fields.filter(
+							({ kind, wire }) =>
+								wire !== geminiOutput.mime &&
+								wire !== geminiOutput.quality &&
+								(numbers || kind !== "number"),
+						),
+					};
 			const schemas = toapisSchemas(row, gemini31FlashOfficialPage);
 			const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
 			expect(contract).toBe(digest);
@@ -548,9 +616,11 @@ describe.each([
 				contracts: () => contract,
 				wording: (row, options) => ({
 					...derivedWording(row, options),
-					samePath: numbers
-						? "gemini-3.1-flash-image-official is verified on ToAPIs for number options using recording-provider fixtures. Options from ToAPIs' model page read 2026-12-09 (6de977f)."
-						: "Options from ToAPIs' model page read 2026-12-09 (6de977f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
+					samePath: output
+						? "gemini-3.1-flash-image-official is verified offline for nested object and number options on text-to-image using recording-provider fixtures. Options from ToAPIs' model page read 2026-12-09 (6de977f). ToAPIs acceptance is unverified."
+						: numbers
+							? "gemini-3.1-flash-image-official is verified on ToAPIs for number options using recording-provider fixtures. Options from ToAPIs' model page read 2026-12-09 (6de977f)."
+							: "Options from ToAPIs' model page read 2026-12-09 (6de977f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
 				}),
 			});
 			const omitted = {
@@ -558,6 +628,7 @@ describe.each([
 				"metadata.resolution": "4K",
 				"metadata.grounding": "none",
 				...(numbers && { "metadata.temperature": 0.12345, "metadata.topP": 0.67891 }),
+				...(output && { [geminiOutput.mime]: "image/png" }),
 			};
 			const input = parseDerivedRequest(request(undefined, omitted), "review", rows);
 			if (!input) throw new Error("Missing Gemini draft");
@@ -570,7 +641,8 @@ describe.each([
 			await installation.close();
 			installation = await openRuntimeInstallation(directory);
 			runtime = await open();
-			expect(parseDerivedRequest(request(undefined, omitted), "review")).toBeNull();
+			// Pre-thinking drafts with an explicit format still review under the current contract.
+			expect(Boolean(parseDerivedRequest(request(undefined, omitted), "review"))).toBe(output);
 			expect(await runtime.queue.submit("owner", unused)).toMatchObject({ error: "stale" });
 			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 			expect(posts).toEqual([
@@ -580,6 +652,7 @@ describe.each([
 						resolution: "4K",
 						grounding: "none",
 						...(numbers && { temperature: 0.12345, topP: 0.67891 }),
+						...(output && { imageOutputOptions: { mimeType: "image/png" } }),
 					},
 				},
 			]);

@@ -4,11 +4,13 @@
 
 import { customSizeError, typedRatioError } from "../custom-size";
 import { geminiOutput } from "../gemini-output";
+import { geminiThinking } from "../gemini-thinking";
 import { promptOptimizationWire } from "../prompt-optimization";
 import type { ReviewedRule } from "../schema";
 import { nanoStandardModel, nanoThinkingLevels, nanoThinkingWire } from "../toapis-nano";
 import { toapisAdmittedPages } from "./descriptors";
 import { outputPage, validOutputOptions } from "./gemini-output";
+import { thinkingPage, validThinking } from "./gemini-thinking";
 
 /**
  * A sequential set's `metadata.sequential_image_generation_options` (T3): exactly `{max_images: N}`
@@ -95,6 +97,27 @@ const fieldRules = toapisAdmittedPages.flatMap((page) =>
 						validOutputOptions(value)
 							? null
 							: "requires a supported mimeType and allows compressionQuality only for JPEG",
+				},
+			];
+		}
+		if (
+			field.wire === geminiThinking.level &&
+			thinkingPage(page.models[0], "text-to-image", page.markdownSha256)
+		) {
+			return [
+				{
+					id: `toapis ${page.models[0]} thinkingConfig`,
+					model: page.models[0],
+					operations: ["text-to-image", "reference-image-edit"],
+					source: "catalog",
+					schemaSha256: page.markdownSha256,
+					field: "thinkingConfig",
+					constructs: ["nested object"],
+					quote: field.quote.quote,
+					check: (value) =>
+						validThinking(page.models[0], value)
+							? null
+							: "requires one supported thinkingLevel or a whole thinkingBudget from 0 to 24576",
 				},
 			];
 		}

@@ -9,6 +9,7 @@ import ledger from "../../docs/media-catalog.v1.json";
 import { createDerivedDraft } from "../../src/lib/shared/image-studio/derived";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { geminiOutput } from "../../src/lib/shared/media-catalog/gemini-output";
+import { geminiThinking } from "../../src/lib/shared/media-catalog/gemini-thinking";
 import { imageCountFor } from "../../src/lib/shared/media-catalog/image-counts";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
@@ -34,6 +35,7 @@ import {
 } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { checkOutputFields } from "../../src/lib/shared/media-catalog/toapis/gemini-output";
 import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
+import { checkThinkingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-thinking";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { nanoThinkingWire } from "../../src/lib/shared/media-catalog/toapis-nano";
 import type { DerivedOption, DerivedRow } from "./derive";
@@ -151,6 +153,7 @@ function operationFields(
 		});
 	const checked = samplingFields(page, model, operation, fields);
 	checkOutputFields(page, model, operation, checked);
+	checkThinkingFields(page, model, operation, checked);
 	return checked;
 }
 
@@ -501,6 +504,9 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 		if (field.wire === geminiOutput.mime)
 			metadata.imageOutputOptions = { type: "object", description: quote(field.wire) };
 		else if (field.wire === geminiOutput.quality) continue;
+		else if (field.wire === geminiThinking.level)
+			metadata.thinkingConfig = { type: "object", description: quote(field.wire) };
+		else if (field.wire === geminiThinking.budget) continue;
 		else if (field.wire.startsWith("metadata."))
 			metadata[field.wire.slice("metadata.".length)] = declaration(field, quote(field.wire));
 		else top[field.wire] = declaration(field, quote(field.wire));

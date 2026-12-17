@@ -12,7 +12,11 @@ import {
 	klingSetKey,
 } from "../../../shared/gallery/kling-image-set";
 import { layerOperation, poyoLayerModel } from "../../../shared/gallery/positioned-layers";
-import { type DerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
+import {
+	type DerivedDraft,
+	isThinkingField,
+	validateDerivedDraft,
+} from "../../../shared/image-studio/derived";
 import { buildDerivedFor, type ImageTemplate } from "../../../shared/image-studio/derived-request";
 import { poyoImageUrl } from "../../../shared/image-studio/poyo-derived";
 import {
@@ -36,9 +40,10 @@ import type {
 } from "../../../shared/media-catalog/queue-row";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
-import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
+import { boundRules, type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { outputPage } from "../../../shared/media-catalog/toapis/gemini-output";
 import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
+import { thinkingPage } from "../../../shared/media-catalog/toapis/gemini-thinking";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
@@ -291,6 +296,19 @@ export function resolveDerived(
 	const schemas = rows.schemas(live.key);
 	const contract = contracts(live.key);
 	if (!found || !schemas || !contract) return null;
+	// A signed omission also relies on the current rule. Earlier rows offered neither field.
+	if (live.key.provider === "toapis" && found.fields.some(({ wire }) => isThinkingField(wire))) {
+		if (!("metadata" in schemas)) return null;
+		const { schema, sha256 } = schemas.metadata.catalog;
+		const rules = boundRules(schema, {
+			model: live.key.model,
+			operation: live.key.operation,
+			source: "catalog",
+			sha256,
+			rules: toapisRules,
+		});
+		if (!rules.some((rule) => rule.field === "thinkingConfig")) return null;
+	}
 	if (live.draft.elementViews && isKlingSet(live.key)) {
 		// A claim must still resolve both the edit representative and the ordered series.
 		const editKey = { ...klingSetKey, operation: "reference-image-edit" } as const;
@@ -390,14 +408,17 @@ export function validDerivedBody(
 		return false;
 	const { metadata = {}, ...top } = request.body;
 	if (!plain(metadata)) return false;
+	const thinking = !nanoStandardOperation(key) && Object.hasOwn(metadata, "thinkingConfig");
 	const output = Object.hasOwn(metadata, "imageOutputOptions");
 	const sampling = Object.hasOwn(metadata, "temperature") || Object.hasOwn(metadata, "topP");
 	if (
-		(output || sampling) &&
+		(output || sampling || thinking) &&
 		(key.route !== "POST /v1/images/generations" ||
 			schemas.top.catalog.sha256 !== schemas.metadata.catalog.sha256 ||
 			(key.operation === "reference-image-edit") !== Object.hasOwn(top, "image_urls") ||
 			(sampling && !samplingPage(key.model, key.operation, schemas.metadata.catalog.sha256)) ||
+			(thinking &&
+				(!output || !thinkingPage(key.model, key.operation, schemas.metadata.catalog.sha256))) ||
 			(output &&
 				(!outputPage(key.model, key.operation, schemas.metadata.catalog.sha256) ||
 					request.method !== "POST")))
