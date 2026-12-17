@@ -53,9 +53,10 @@ for (const row of rows.filter((row) => models.includes(row.key.model))) {
 		const base = buildToapisDerivedTemplate(row, draft);
 		expect(draft.options).not.toHaveProperty([temperature]);
 		expect(draft.options).not.toHaveProperty([topP]);
-		expect(base.body.metadata).toEqual(
-			key.model === models[0] ? undefined : { resolution: "4K", grounding: "none" },
-		);
+		expect(base.body.metadata).toEqual({
+			...(key.model !== models[0] && { resolution: "4K", grounding: "none" }),
+			imageOutputOptions: { mimeType: "image/png" },
+		});
 		for (const [wire, name, max] of [
 			[temperature, "temperature", 2],
 			[topP, "topP", 1],
@@ -99,7 +100,15 @@ for (const row of rows.filter((row) => models.includes(row.key.model))) {
 			{ metadata: { metadata: { topP: 0 } } },
 		]) {
 			expect(
-				validDerivedBody(key, schemas, { ...base, body: Object.assign({}, base.body, invalid) }),
+				validDerivedBody(key, schemas, {
+					...base,
+					body: Object.assign(
+						{},
+						base.body,
+						invalid,
+						invalid.metadata && { metadata: { ...base.body.metadata, ...invalid.metadata } },
+					),
+				}),
 			).toBe(false);
 		}
 		const { samePath } = derivedWording(offer, draft.options);
@@ -130,7 +139,7 @@ for (const row of rows.filter((row) => models.includes(row.key.model))) {
 			};
 			expect<unknown>(request.body).toEqual({
 				...base.body,
-				...(Object.keys(metadata).length && { metadata }),
+				metadata,
 			});
 			expect(validDerivedBody(key, schemas, request)).toBe(true);
 			if (t !== undefined || p !== undefined) {

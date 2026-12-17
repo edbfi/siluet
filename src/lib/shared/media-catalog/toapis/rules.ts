@@ -3,10 +3,12 @@
 // corresponding enum, range or ratio, never a free-form object.
 
 import { customSizeError, typedRatioError } from "../custom-size";
+import { geminiOutput } from "../gemini-output";
 import { promptOptimizationWire } from "../prompt-optimization";
 import type { ReviewedRule } from "../schema";
 import { nanoStandardModel, nanoThinkingLevels, nanoThinkingWire } from "../toapis-nano";
 import { toapisAdmittedPages } from "./descriptors";
+import { outputPage, validOutputOptions } from "./gemini-output";
 
 /**
  * A sequential set's `metadata.sequential_image_generation_options` (T3): exactly `{max_images: N}`
@@ -75,6 +77,27 @@ const reviewedPromptPages = new Map([
 
 const fieldRules = toapisAdmittedPages.flatMap((page) =>
 	page.fields.flatMap((field): ReviewedRule[] => {
+		if (
+			field.wire === geminiOutput.mime &&
+			outputPage(page.models[0], "text-to-image", page.markdownSha256)
+		) {
+			return [
+				{
+					id: `toapis ${page.models[0]} imageOutputOptions`,
+					model: page.models[0],
+					operations: ["text-to-image", "reference-image-edit"],
+					source: "catalog",
+					schemaSha256: page.markdownSha256,
+					field: "imageOutputOptions",
+					constructs: ["nested object"],
+					quote: field.quote.quote,
+					check: (value) =>
+						validOutputOptions(value)
+							? null
+							: "requires a supported mimeType and allows compressionQuality only for JPEG",
+				},
+			];
+		}
 		if (
 			field.wire === nanoThinkingWire &&
 			field.kind === "enum" &&

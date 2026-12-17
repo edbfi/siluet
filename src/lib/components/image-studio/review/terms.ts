@@ -37,6 +37,12 @@ export function hasDisclosure(
 	}
 	const wording = terms.wording;
 	if (!wording) return false;
+	if (
+		wording.output?.mime !== bound?.output?.mime ||
+		wording.output?.quality !== bound?.output?.quality ||
+		(bound?.output && wording.samePath !== bound.samePath)
+	)
+		return false;
 	const lines = wording.d4;
 	if (
 		!Array.isArray(lines) ||

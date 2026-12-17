@@ -63,8 +63,8 @@
 		},
 		"toapis-gemini-image-sampling": {
 			"addedSinceBaseline": true,
-			"review": "Gemini 3.1 Flash Official text-to-image with optional Temperature and Top P, omission defaults, unknown cost and unverified filtering",
-			"queue": "one reviewed image request with each supplied decimal in metadata, followed by task polling and automatic Save",
+			"review": "Gemini 3.1 Flash Official text-to-image with optional Temperature and Top P, output format, optional JPEG quality, omission defaults, unknown cost and unverified filtering",
+			"queue": "one reviewed image request with sampling values and imageOutputOptions in metadata, followed by task polling and automatic Save of the delivered format",
 			"optionCoverage": "partial"
 		},
 		"toapis-seedream-prompt-optimization": {

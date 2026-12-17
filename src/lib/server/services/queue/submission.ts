@@ -5,6 +5,7 @@ import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
+import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
 import type { ImageQueueRow, ReadQueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
@@ -367,8 +368,8 @@ export async function createSubmissionQueue(
 				const positioned = positionedContractFor(request);
 				// Admission can change during the asynchronous price and credential reads.
 				if (
-					reviewed.original &&
-					positioned &&
+					((reviewed.original && positioned) ||
+						Object.hasOwn(live.draft.options, geminiOutput.mime)) &&
 					resolveDerived(live, rows, contracts, manualPins)?.row.contract !== row.contract
 				)
 					return stale;

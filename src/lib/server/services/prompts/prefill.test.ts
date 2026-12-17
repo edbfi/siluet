@@ -1,11 +1,17 @@
 import { expect, test } from "bun:test";
+import {
+	geminiOutputModels,
+	geminiRecordings,
+	samplingRequest,
+} from "../../../../../tests/fixtures/gemini-sampling";
 import { validateDerivedDraft } from "../../../shared/image-studio/derived";
-import { queueRows } from "../../../shared/media-catalog/image-queue";
+import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
+import { queueRowFor, queueRows } from "../../../shared/media-catalog/image-queue";
 import { flashEditOperation } from "../../../shared/media-catalog/registry";
 import inventory from "../../providers/toapis/video-rows-inventory.json";
 import { imagePrefill } from "./image-prefill";
-import { sameModel } from "./restore-options";
-import type { PromptDraft } from "./snapshot";
+import { attachAgain, optionsChanged, sameModel } from "./restore-options";
+import { fieldSnapshot, type PromptDraft } from "./snapshot";
 import { videoPrefill } from "./video-prefill";
 
 const prompt = "Picture a lighthouse in the rain";
@@ -46,6 +52,67 @@ test("restores a positioned layer request without its source", () => {
 	});
 	expect(message).toBe("Attach the files or links again. Siluet doesn't keep them.");
 });
+
+for (const model of geminiOutputModels) {
+	const nano = model === "gemini-nano-banana-2.1-official";
+	const text: PromptDraft["text"] = nano ? { "metadata.systemInstruction": "Use ink." } : {};
+
+	test(`Run again restores ${model} format and optional JPEG quality without consent or media`, () => {
+		const operation = "reference-image-edit";
+		const key = { provider: "toapis", model, operation } as const;
+		const row = queueRowFor({ ...key, route: "POST /v1/images/generations" });
+		if (!row) throw new Error("Missing Gemini edit row");
+		for (const { selection, output } of geminiRecordings(model)) {
+			const request = samplingRequest(model, selection, output);
+			const options = { size: "3:2", ...request.options };
+			const body = { prompt, ...request.wire, image_urls: ["https://example.org/private.png"] };
+			const { draft } = fieldSnapshot(
+				"image",
+				key,
+				body,
+				{ ...options, ...text, acceptUnknown: true },
+				row.fields,
+			);
+			expect(draft).toStrictEqual({ v: 1, ...key, options, text });
+			const { composer, message } = imagePrefill(draft, prompt, "poyo");
+			expect(composer.request).toStrictEqual({
+				model,
+				operation,
+				prompt,
+				options: { ...options, ...text },
+				references: [],
+			});
+			expect(composer).not.toHaveProperty("acceptUnknown");
+			expect(composer).toMatchObject({ sources: [], references: { slots: [{ privateName: "" }] } });
+			expect(message).toBe(attachAgain);
+		}
+	});
+
+	test.each(["text-to-image", "reference-image-edit"])(
+		`Run again adds PNG to an older ${model} %s draft and keeps its other settings`,
+		(operation) => {
+			const options = {
+				size: "3:2",
+				...(model !== "gemini-2.5-flash-image-official" && {
+					"metadata.resolution": "2K",
+					"metadata.grounding": "web",
+				}),
+				...(!nano && { "metadata.temperature": 0.125, "metadata.topP": 0 }),
+			};
+			const saved: PromptDraft = { v: 1, provider: "toapis", model, operation, options, text };
+			const { composer, message } = imagePrefill(saved, prompt, "toapis");
+			expect(composer.request.options).toStrictEqual({
+				...options,
+				...text,
+				[geminiOutput.mime]: "image/png",
+			});
+			expect(message).toBe(
+				operation === "reference-image-edit" ? `${optionsChanged} ${attachAgain}` : optionsChanged,
+			);
+			expect(Object.hasOwn(saved.options, geminiOutput.mime)).toBe(false);
+		},
+	);
+}
 
 test("Nano Banana 3 Standard restores valid controls without references and defaults stale choices", () => {
 	const restore = (background: string, format?: string, controls = {}) => {

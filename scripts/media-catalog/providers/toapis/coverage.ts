@@ -1,7 +1,41 @@
 import { qualifiedClasses } from "../../../../src/lib/shared/media-catalog/eligibility";
+import { geminiOutput } from "../../../../src/lib/shared/media-catalog/gemini-output";
 import { manyReferencesClass } from "../../../../src/lib/shared/media-catalog/review-evidence";
 import type { Key } from "../../assignment";
 import type { DerivedRow } from "../../derive";
+import type { Offered } from "../../verified";
+
+// The guides document an integer for JPEG only. Siluet's control range is not a provider bound.
+export function geminiQualityCoverage(field: string, offered: Record<string, Offered> | undefined) {
+	if (field !== geminiOutput.quality) return;
+	const values = "JPEG only";
+	const mime = offered?.[geminiOutput.mime];
+	const quality = offered?.[geminiOutput.quality];
+	if (!mime || !("values" in mime) || !mime.values.includes("image/jpeg"))
+		return {
+			values,
+			state: "pending",
+			reason: "JPEG quality requires the JPEG output format",
+		} as const;
+	if (
+		!quality ||
+		!("minimum" in quality) ||
+		quality.decimal ||
+		quality.minimum !== 0 ||
+		quality.maximum !== 100
+	)
+		return {
+			values,
+			state: "pending",
+			reason: "composer does not offer whole-number JPEG quality from 0 to 100",
+		} as const;
+	return {
+		values,
+		state: "unknown",
+		question: 11,
+		reason: "JPEG quality range and default not documented",
+	} as const;
+}
 
 /** Seedance 2.5's generation/edit and Mini's reference inputs. */
 const toapisVideoClasses = [

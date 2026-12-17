@@ -122,7 +122,10 @@ test.each(["gemini-nano-banana-2.1-official", model])(
 					metadata: {
 						grounding: "none",
 						systemInstruction: instruction,
-						...(id !== model && { resolution: "4K" }),
+						...(id !== model && {
+							resolution: "4K",
+							imageOutputOptions: { mimeType: "image/png" },
+						}),
 					},
 					n: 1,
 					disable_nsfw: false,

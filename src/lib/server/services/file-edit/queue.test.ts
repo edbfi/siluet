@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import {
-	samplingCases,
-	samplingModels,
+	geminiOutputModels,
+	geminiRecordings,
 	samplingRequest,
 } from "../../../../../tests/fixtures/gemini-sampling";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -18,6 +18,7 @@ import {
 } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { d4Acknowledgement } from "../../../shared/media-catalog/filtering";
+import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { Schema } from "../../../shared/media-catalog/schema";
@@ -604,15 +605,15 @@ describe("derived file edits", () => {
 			expect(JSON.stringify({ job, page, report })).not.toContain(secret);
 	}
 
-	for (const model of samplingModels)
-		test.each(samplingCases)(
-			`${model} binds sampling %j before uploading mixed references`,
-			async (selection) => {
-				// Only the two distinctive fractions also exercise refusal, replay and redaction.
-				const fractions = "temperature" in selection && selection.temperature === 0.12345;
+	for (const model of geminiOutputModels)
+		test.each(geminiRecordings(model))(
+			`${model} binds output and sampling %j before uploading mixed references`,
+			async ({ selection, output }) => {
+				// Check refusal, replay and redaction once per edit key.
+				const checkBinding = output.compressionQuality === 83;
 				let diagnostics: Diagnostics | undefined;
 				const h = await harness({}, false, { record: (event) => diagnostics?.record(event) });
-				if (fractions) diagnostics = await createDiagnostics(h.db.directory, { interval: null });
+				if (checkBinding) diagnostics = await createDiagnostics(h.db.directory, { interval: null });
 				try {
 					const row = toapis(model);
 					const list = (generation: number, models: string[]) =>
@@ -628,7 +629,7 @@ describe("derived file edits", () => {
 						);
 					await list(2, [model]);
 					const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
-					const expected = samplingRequest(model, selection);
+					const expected = samplingRequest(model, selection, output);
 					const request = (review?: Reviewed, change: Record<string, number | string> = {}) => {
 						const raw = body(
 							row,
@@ -642,17 +643,64 @@ describe("derived file edits", () => {
 					if (!("token" in review)) throw new Error("Expected Gemini Review");
 					expect(review.requiresConsent).toBe(true);
 					let submit = request(review);
-					if (fractions) {
+					if (checkBinding) {
 						expect(await h.api.submit(h.scope, { ...submit, acceptUnknown: false })).toEqual({
 							error: "invalid",
 						});
-						for (const value of [0.4532, "0.5", 3])
-							expect(
-								await h.api.submit(h.scope, request(review, { "metadata.temperature": value })),
-							).toEqual({ error: "invalid" });
+						for (const [wire, value] of [
+							[geminiOutput.mime, "image/webp"],
+							[geminiOutput.mime, "image/jpg"],
+							[geminiOutput.quality, "83"],
+							[geminiOutput.quality, 12.5],
+							[geminiOutput.quality, 101],
+							["metadata.imageOutputOptions.extra", 1],
+						] as const) {
+							const change = { [wire]: value };
+							expect(await h.api.review(h.scope, request(undefined, change))).toEqual({
+								error: "invalid",
+							});
+							expect(await h.api.submit(h.scope, request(review, change))).toEqual({
+								error: "invalid",
+							});
+						}
+						expect(
+							await h.api.submit(h.scope, request(review, { [geminiOutput.quality]: 0 })),
+						).toEqual({ error: "invalid" });
+						if ("temperature" in selection)
+							for (const value of [0.4532, "0.5", 3])
+								expect(
+									await h.api.submit(h.scope, request(review, { "metadata.temperature": value })),
+								).toEqual({ error: "invalid" });
+						// The draft and schema still fit, but the guide no longer matches the pin.
+						const schemas = derivedRows.schemas(row.key);
+						if (!schemas || !("metadata" in schemas)) throw new Error("Missing Gemini schemas");
+						const repin = ({ catalog }: typeof schemas.metadata) => ({
+							catalog: { ...catalog, sha256: "0".repeat(64) },
+							rest: null,
+						});
+						let repinned = false;
+						const withdrawn = await h.queue({
+							loadFeeds: async () => {
+								repinned = true;
+								return {};
+							},
+							rows: {
+								row: queueRowFor,
+								schemas: () =>
+									repinned
+										? { top: repin(schemas.top), metadata: repin(schemas.metadata) }
+										: schemas,
+							},
+						});
+						try {
+							expect(await withdrawn.submit(h.scope, submit)).toEqual({ error: "stale" });
+							expect(repinned).toBeTrue();
+						} finally {
+							await withdrawn.close();
+						}
 						await list(
 							3,
-							samplingModels.filter((id) => id !== model),
+							geminiOutputModels.filter((id) => id !== model),
 						);
 						expect(await h.api.submit(h.scope, submit)).toMatchObject({ error: "stale" });
 						expect(h.uploads).toEqual([]);
@@ -665,7 +713,11 @@ describe("derived file edits", () => {
 					const claim = await h.api.submit(h.scope, submit);
 					if (!("jobId" in claim)) throw new Error("Missing Gemini claim");
 					const { job } = await h.settled(claim.jobId);
-					if (fractions) expect(await h.api.submit(h.scope, submit)).toEqual(claim);
+					if (checkBinding) expect(await h.api.submit(h.scope, submit)).toEqual(claim);
+					expect(JSON.parse(job.contract ?? "{}").formats).toEqual({
+						sent: output.mimeType,
+						expected: output.mimeType,
+					});
 					expect(h.uploads).toEqual([1]);
 					expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([
 						{
@@ -879,7 +931,12 @@ describe("derived file edits", () => {
 						disable_nsfw: false,
 						...(official
 							? {
-									metadata: { resolution: "4K", grounding: "none", systemInstruction: text },
+									metadata: {
+										resolution: "4K",
+										grounding: "none",
+										systemInstruction: text,
+										imageOutputOptions: { mimeType: "image/png" },
+									},
 								}
 							: {
 									resolution: "2K",
@@ -897,7 +954,12 @@ describe("derived file edits", () => {
 				expect(draft.text).toEqual({ [wire]: text });
 				expect(draft.options).not.toHaveProperty([wire]);
 				expect(imagePrefill(draft, saved.prompt, "toapis")).toMatchObject({
-					composer: { request: { options: { [wire]: text } } },
+					composer: {
+						request: {
+							options: { [wire]: text, ...(official && { [geminiOutput.mime]: "image/png" }) },
+						},
+						sources: [],
+					},
 				});
 				await sentinel.turnOffAndExpectNone([marker, prompt], [h.stages.directory]);
 				sentinel.expectQuiet([marker, prompt]);

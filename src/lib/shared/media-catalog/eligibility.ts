@@ -5,6 +5,7 @@
 
 import { isKlingSet } from "../gallery/kling-image-set";
 import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
+import { geminiOutput } from "./gemini-output";
 import { promptOptimizationWire } from "./prompt-optimization";
 import { isVideoQueueOperation } from "./queue-row";
 import { nanoThinkingWire } from "./toapis-nano";
@@ -101,13 +102,17 @@ export type OptionShape = {
 
 /**
  * The class of one option the row sends. A reviewed rule whose domain is a listed set projects
- * as an enum. Prompt optimization and reasoning use scalar controls for nested wire objects.
+ * as an enum. Prompt optimization, reasoning and Gemini formats use scalar controls for nested objects.
  */
 export function optionClass({ field, kind, domain }: OptionShape) {
 	if (kind === "color" && field === "colors") return "nested object";
 	if (kind === "color" && field === "background_color") return "anyOf";
-	if ((field === promptOptimizationWire || field === nanoThinkingWire) && kind === "enum")
+	if (
+		kind === "enum" &&
+		(field === promptOptimizationWire || field === nanoThinkingWire || field === geminiOutput.mime)
+	)
 		return "nested object";
+	if (kind === "integer" && field === geminiOutput.quality) return "nested object";
 	if (field === "prompt") return "prompt";
 	if (field === "output_format") return "output_format";
 	if (kind === "enum" || (kind === "rule" && domain.values)) return "enum";

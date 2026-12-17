@@ -1,4 +1,5 @@
 import type { AdmittedPage } from "./descriptor";
+import { jpegOnly, outputFields } from "./gemini-output";
 
 /**
  * ToAPIs' Gemini Nano Banana 2.1 Official page, typed in full (G10a). Each quote is its line on the page.
@@ -151,18 +152,7 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 			default: 32768,
 			optional: true,
 		},
-		{
-			wire: "metadata.imageOutputOptions",
-			kind: "construct",
-			quote: {
-				line: 168,
-				quote: "Image output format configuration",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
-		},
+		...outputFields(176),
 		{
 			wire: "metadata.thinkingConfig",
 			kind: "construct",
@@ -201,6 +191,6 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 			},
 		},
 	],
-	combinations: [],
+	combinations: jpegOnly(180),
 	recorded: [],
 };

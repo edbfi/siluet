@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-14.json";
 import { priorOfficialText } from "../../../../tests/fixtures/toapis-nano-official";
 import { d4Disclosure } from "../media-catalog/filtering";
+import { geminiOutput } from "../media-catalog/gemini-output";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/review-evidence";
-import { derivedWording, samePathSentence } from "./catalog-review";
+import { derivedWording, reviewGuidance, samePathSentence } from "./catalog-review";
 import { createDerivedDraft } from "./derived";
 import { largeGalleryStatement, statedOutput } from "./derived-review";
 import { briaWebpKey, qwenWebpKey } from "./local-webp";
@@ -191,6 +192,43 @@ test("transparent background does not imply PNG on an unrelated image row", () =
 	const row = toapisRow("gemini-nano-banana-2.1-official");
 	expect(statedOutput(row, { background: "transparent" })).toBeUndefined();
 	expect(statedOutput({ ...row, expected: "webp" }, { background: "transparent" })).toBe("webp");
+});
+
+test("Gemini Official Review binds only the requested format and applicable JPEG quality", () => {
+	const representative = "gemini-3.1-flash-image-official";
+	for (const model of [
+		representative,
+		"gemini-2.5-flash-image-official",
+		"gemini-3-pro-image-official",
+		"gemini-nano-banana-2.1-official",
+	]) {
+		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+			const row = toapisRow(model, operation);
+			const draft = createDerivedDraft(row);
+			const start = derivedWording(row, draft.options);
+			expect(start.output).toEqual({ mime: "image/png" });
+			expect(start.samePath).toContain(row.page?.sha256.slice(0, 7) ?? "missing page");
+			expect(start.samePath).toContain(representative);
+			expect(start.samePath).toContain("recording-provider fixtures");
+			expect(start.samePath).toContain("ToAPIs acceptance is unverified.");
+			expect(reviewGuidance(row).help[geminiOutput.quality]).toContain("0 to 100");
+			const jpeg = { ...draft.options, [geminiOutput.mime]: "image/jpeg" };
+			expect(derivedWording(row, jpeg).output).toEqual({
+				mime: "image/jpeg",
+				quality: "JPEG quality left out: model default undocumented.",
+			});
+			for (const quality of [0, 100]) {
+				expect(derivedWording(row, { ...jpeg, [geminiOutput.quality]: quality }).output).toEqual({
+					mime: "image/jpeg",
+					quality: `JPEG quality set to ${quality}.`,
+				});
+			}
+			expect(derivedWording(row, { [geminiOutput.mime]: "image/webp" }).output).toEqual({
+				mime: "image/webp",
+			});
+		}
+	}
+	expect(derivedWording(toapisRow("gemini-nano-banana-3")).output).toBeUndefined();
 });
 
 test("Nano Banana 3 Standard explains Auto on edits", () => {

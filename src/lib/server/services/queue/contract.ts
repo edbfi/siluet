@@ -115,7 +115,12 @@ export function derivedImageOutput(request: ImageTemplate): {
 		}
 		case toapisImageUrl: {
 			const { body } = request;
-			return output(body.output_format ?? body.metadata?.output_format, body.n);
+			const options = body.metadata?.imageOutputOptions;
+			const mime =
+				options && typeof options === "object" && "mimeType" in options
+					? options.mimeType
+					: undefined;
+			return output(body.output_format ?? body.metadata?.output_format ?? mime, body.n);
 		}
 	}
 }
