@@ -21,23 +21,6 @@ let status = $state("");
 $effect(() => {
 	if (!open) error = null;
 });
-const reportStatus = {
-	unavailable: "This event's report is no longer available.",
-	"no-events":
-		"No diagnostic events remain for this job. They are kept for 30 days, or until diagnostics are cleared.",
-	"no-problem": "No provider problem to report for this job.",
-};
-const states = {
-	available: { tone: "success", word: "Recording" },
-	paused: { tone: "stale", word: "Paused" },
-	unavailable: { tone: "neutral", word: "Unavailable" },
-} as const;
-const stateText = {
-	paused:
-		"Writes are paused because the diagnostics store or the disk is full. Siluet tries again within a minute; clearing diagnostics frees the space now.",
-	unavailable:
-		"Diagnostics could not be opened for this run, so nothing is recorded. Restarting Siluet tries again.",
-};
 </script>
 
 <svelte:head><title>Diagnostics · Settings · Siluet</title></svelte:head>
@@ -48,7 +31,7 @@ const stateText = {
 			<div class={setting.text}>
 				<div class={setting.title}>
 					<h2 id="events-title">Diagnostic events</h2>
-					<span class={badges[states[data.state].tone]}>{states[data.state].word}</span>
+					<span class={badges[data.status.tone]}>{data.status.word}</span>
 				</div>
 				<p class={setting.para}>
 					Siluet records redacted events about uploads and requests on this computer, so a failure
@@ -58,8 +41,8 @@ const stateText = {
 				<p class={setting.para}>
 					Events are kept for 30 days, within 16 MiB. Signing out keeps them.
 				</p>
-				{#if data.state !== "available"}
-					<p class={setting.alert}>{stateText[data.state]}</p>
+				{#if data.status.note}
+					<p class={setting.alert}>{data.status.note}</p>
 				{/if}
 			</div>
 		</section>
@@ -135,11 +118,11 @@ const stateText = {
 				</ConfirmDialog>
 			</form>
 		</section>
-		{#if typeof data.log.report === "string"}
-			<p class={[setting.row, setting.para]} role="status">{reportStatus[data.log.report]}</p>
-		{:else if data.log.report}
-			{#key data.log.report}
-				<ReportDialog report={data.log.report} />
+		{#if typeof data.report === "string"}
+			<p class={[setting.row, setting.para]} role="status">{data.report}</p>
+		{:else if data.report}
+			{#key data.report}
+				<ReportDialog report={data.report} />
 			{/key}
 		{/if}
 		{#if data.state !== "unavailable"}
