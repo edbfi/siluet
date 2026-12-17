@@ -1,4 +1,4 @@
-// Rule 3: the action wire's built-app journey on its representative `happyhorse-1.1`, from Queue
+// HappyHorse 1.1 text, reference images and a starting frame share the journey from Queue
 // without a business ID, open-absent D4 and a `video` acknowledgement with a matching `task_id` to
 // verified Save, offline reopen and byte-identical download. Offline fixtures only; the clip is the
 // synthetic H.264/AAC fixture.
@@ -56,22 +56,24 @@ function happyhorseProvider(bytes: Buffer, expiresAt: number, submitted: (body: 
 	};
 }
 
-for (const operation of ["text-to-video", "image-reference-to-video"] as const) {
+const operations = ["text-to-video", "image-reference-to-video", "first-frame-to-video"] as const;
+for (const operation of operations) {
 	test(`ToAPIs happyhorse-1.1 queues one uncorrelated ${operation} task and reopens its saved clip offline`, async ({
 		page,
 		browserName,
 	}) => journey(page, operation, browserName));
 }
-async function journey(
-	page: Page,
-	operation: "text-to-video" | "image-reference-to-video",
-	browserName: string,
-) {
+async function journey(page: Page, operation: (typeof operations)[number], browserName: string) {
 	const guided = operation === "image-reference-to-video";
+	const framed = operation === "first-frame-to-video";
+	const hasImages = guided || framed;
 	const first = "https://boat.example.org/one.jpg?sig=private-first#crop";
 	const second = "https://sky.example.org/two.png?sig=private-second";
 	const references = [first, second, first];
-	const privateData = /boat\.example|sky\.example|private-first|private-second|secret-result|#crop/;
+	const signedParts = /one\.jpg|two\.png|private-first|private-second|#crop/;
+	const privateData = new RegExp(
+		`boat\\.example|sky\\.example|secret-result|${signedParts.source}`,
+	);
 	const hostReads: string[] = [];
 	page.on("request", (request) => {
 		if (/(boat|sky)\.example/.test(request.url())) hostReads.push(request.url());
@@ -121,19 +123,32 @@ async function journey(
 		).toBeVisible();
 		await expect(page.getByRole("radio", { name: "Text to video", exact: true })).toBeChecked();
 		const panel = page.getByRole("region", { name: "Review", exact: true });
+		const reviewButton = panel.getByRole("button", { name: "Review request" });
+		const queue = panel.getByRole("button", { name: "Queue 1 request" });
 		const consent = panel.getByRole("checkbox", {
 			name: guided ? "I accept the unknown total charge." : priceAcceptance,
 			exact: true,
 		});
 		const missingSize =
 			/[\d,]+ × [\d,]+|exact (pixel sizes|dimensions)|unknown dimensions|pixels are unknown/i;
-		if (guided) {
+		const start = page.getByRole("textbox", { name: "Starting frame" });
+		if (framed) {
+			await page.getByRole("radio", { name: "Animate a still", exact: true }).check();
+			await expect(page.locator('input[type="file"]')).toHaveCount(0);
+			await expect(page.getByRole("textbox", { name: "Ending frame" })).toHaveCount(0);
+			await expect(page.getByRole("group", { name: "Aspect ratio" })).toHaveCount(0);
+			await expect(page.getByRole("combobox", { name: /\bratio\b/i })).toHaveCount(0);
+			await expect(page.getByRole("radio", { name: /^\d+:\d+$/ })).toHaveCount(0);
+			await start.fill(first.replace("https:", "http:"));
+			await expect(reviewButton).toBeDisabled();
+			await start.fill(first.replace("private-first", "private-second"));
+		} else if (guided) {
 			await page.getByRole("radio", { name: "Guide with reference images" }).check();
 			const group = page.getByRole("group", { name: "Reference images" });
 			await expect(group.locator('input[type="file"]')).toHaveCount(0);
 			await group.getByRole("textbox", { name: "Reference image 1" }).fill(second);
 			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-			await page.getByRole("button", { name: "Review request" }).click();
+			await reviewButton.click();
 			await expect(panel.getByText(/1080P · 16:9 · 1 reference image\./)).toBeVisible();
 			await expect(panel).not.toContainText(missingSize);
 			await expect(panel.getByRole("checkbox")).toHaveCount(1);
@@ -145,32 +160,46 @@ async function journey(
 			}
 			await group.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
 		}
-		// The largest tier at the page's 16:9 (G16); 9:21 and 21:9 are held at 1080P.
 		const resolution = page.getByRole("combobox", { name: "Resolution", exact: true });
 		const duration = page.getByRole("combobox", { name: "Duration (seconds)", exact: true });
 		const ratio = (value: string) => page.getByRole("radio", { name: value, exact: true });
 		const promptBox = page.getByRole("textbox", { name: "Prompt", exact: true });
 		await expect(resolution).toHaveValue("1080P");
-		await expect(ratio("16:9")).toBeChecked();
 		await expect(duration).toHaveValue("5");
 		await expect(duration.getByRole("option")).toHaveCount(13);
-		for (const value of ["9:21", "21:9"]) await expect(ratio(value)).toBeDisabled();
-		for (const value of ["9:16", "1:1", "4:3", "3:4", "4:5", "5:4"])
-			await expect(ratio(value)).toBeEnabled();
 		await expect(page.getByLabel("Watermark", { exact: true })).not.toBeChecked();
 		const seed = page.getByRole("textbox", { name: "Seed (optional)", exact: true });
 		await expect(seed).toHaveValue("");
 		// The page refuses `<|` and `|>` in the prompt: the composer says so before Review.
 		await promptBox.fill("A horse <|gallops");
 		await expect(page.getByText(/Remove “<\|” and “\|>” from the prompt/).first()).toBeVisible();
-		await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
-		await promptBox.fill(` ${prompt} `);
-		// At 720P every ratio is offered.
-		await resolution.selectOption("720P");
-		await expect(ratio("9:21")).toBeEnabled();
-		await ratio("9:21").check();
-		await duration.selectOption("4");
-		await seed.fill("42");
+		await expect(reviewButton).toBeDisabled();
+		const draftPrompt = framed ? "   " : ` ${prompt} `;
+		await promptBox.fill(draftPrompt);
+		if (framed) {
+			await expect(promptBox).not.toHaveAttribute("required");
+			await expect(resolution.getByRole("option")).toHaveText(["720P", "1080P"]);
+			// A query-only link change and an explicit zero each require fresh approval.
+			for (const change of [() => start.fill(first), () => seed.fill("0")]) {
+				await reviewButton.click();
+				await expect(consent).not.toBeChecked();
+				await consent.check();
+				await expect(queue).toBeEnabled();
+				await change();
+				await expect(queue).toHaveCount(0);
+			}
+		} else {
+			await expect(ratio("16:9")).toBeChecked();
+			for (const value of ["9:21", "21:9"]) await expect(ratio(value)).toBeDisabled();
+			for (const value of ["9:16", "1:1", "4:3", "3:4", "4:5", "5:4"])
+				await expect(ratio(value)).toBeEnabled();
+			// At 720P every ratio is offered.
+			await resolution.selectOption("720P");
+			await expect(ratio("9:21")).toBeEnabled();
+			await ratio("9:21").check();
+			await duration.selectOption("4");
+			await seed.fill("42");
+		}
 
 		// Intercept so Chromium exposes the composer identity for the signed Queue request.
 		await page.route("**/video/review", (route) => route.continue(), { times: 1 });
@@ -179,29 +208,35 @@ async function journey(
 				new URL(response.url()).pathname === "/video/review" &&
 				response.request().method() === "POST",
 		);
-		await page.getByRole("button", { name: "Review request" }).click();
+		await reviewButton.click();
 		const review = await reviewing;
 		expect(review.ok()).toBe(true);
 		const reply = await review.json();
-		expect(JSON.stringify(reply)).not.toMatch(/private-first|private-second|#crop/);
+		expect(JSON.stringify(reply)).not.toMatch(signedParts);
 		expect(reply.blockers).toEqual([]);
 		expect(reply.requiresConsent).toBe(true);
 		expect(reply.quote.status).toBe("unknown");
+		const output = framed
+			? { duration: 5, resolution: "1080P" }
+			: { duration: 4, resolution: "720P", aspect_ratio: "9:21" };
 		const body = {
-			duration: 4,
-			resolution: "720P",
-			aspect_ratio: "9:21",
-			seed: 42,
+			...output,
 			watermark: false,
-			action: guided ? "reference-to-video" : "text-to-video",
-			...(guided && { reference_images: references }),
 			disable_nsfw: false,
 			model,
-			prompt,
+			...(framed
+				? { action: "image-to-video", image_urls: [first], metadata: { seed: 0 } }
+				: {
+						action: guided ? "reference-to-video" : "text-to-video",
+						...(guided && { reference_images: references }),
+						prompt,
+						seed: 42,
+					}),
 		};
 		// No business ID: ToAPIs offers no lookup on this page.
 		expect(reply.preview).toEqual({
 			...body,
+			...(framed && { image_urls: [expect.stringContaining("Starting frame")] }),
 			...(guided && {
 				reference_images: references.map((_, i) => `[Reference image ${i + 1} URL hidden]`),
 			}),
@@ -210,11 +245,31 @@ async function journey(
 			await expect(panel.getByText(sentence, { exact: false })).toBeVisible();
 		await expect(
 			panel.getByText(
-				guided
+				hasImages
 					? /verified offline.*toapis\.com.*api\.toapis\.com/
 					: /verified ToAPIs representative for text-to-video with an action/,
 			),
 		).toBeVisible();
+		if (framed) {
+			await expect(panel.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText([
+				"Starting frame · boat.example.org",
+			]);
+			await expect(panel.locator("pre")).toBeHidden();
+			for (const setting of [
+				"Clip count unknown, zero submission retries, zero new uploads",
+				"1080P",
+				/\b5 (s\b|seconds)/,
+				/seed 0/i,
+				/watermark (is )?off/i,
+				/prompt (is )?omitted|no prompt/i,
+				"10 MB",
+				"300",
+				"2:5",
+				"5:2",
+				"ToAPIs chooses the output shape.",
+			])
+				await expect(panel).toContainText(setting, { useInnerText: true });
+		}
 		if (guided) {
 			await expect(
 				panel.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
@@ -224,6 +279,8 @@ async function journey(
 				"Reference image 3 · boat.example.org",
 			]);
 			await expect(panel.getByText(/720P · 9:21 · 3 reference images\./)).toBeVisible();
+		}
+		if (hasImages) {
 			await expect(panel).not.toContainText(missingSize);
 			await expect(panel.getByRole("checkbox")).toHaveCount(1);
 			await expect(panel).toContainText("Whether ToAPIs accepts it or applies it is unverified");
@@ -231,8 +288,8 @@ async function journey(
 			await panel.getByText("Outgoing request", { exact: true }).click();
 			await expect(panel.locator("pre")).toBeVisible();
 			expect(JSON.parse((await panel.locator("pre").textContent()) ?? "")).toEqual(reply.preview);
-			await expect(panel).toContainText("including queries and fragments");
-			await expect(panel).not.toContainText(/private-first|private-second|#crop/);
+			if (guided) await expect(panel).toContainText("including queries and fragments");
+			await expect(panel).not.toContainText(signedParts);
 		}
 		await expect(panel.getByText(/H\.264\/AAC MP4 files up to 15 seconds.+1 second/)).toBeVisible();
 		await expect(panel.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
@@ -244,7 +301,6 @@ async function journey(
 			"href",
 			"https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation",
 		);
-		const queue = page.getByRole("button", { name: "Queue 1 request" });
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
 		const draftRequest = {
@@ -256,15 +312,10 @@ async function journey(
 			draft: {
 				model,
 				operation,
-				prompt: ` ${prompt} `,
+				prompt: draftPrompt,
 				// In the page's order: the starting values, then the seed it was given.
-				options: {
-					duration: 4,
-					resolution: "720P",
-					aspect_ratio: "9:21",
-					watermark: false,
-					seed: 42,
-				},
+				options: { ...output, watermark: false, seed: framed ? 0 : 42 },
+				...(framed && { frames: [first] }),
 				...(guided && { references }),
 			},
 			operationKey: {
@@ -276,7 +327,7 @@ async function journey(
 			count: 1,
 			retryLimit: 0,
 		};
-		// Unchecked consent, and a held cell forged after Review, send nothing.
+		// Unchecked consent and an unsupported tier/ratio combination send nothing.
 		for (const refusal of [
 			{ ...draftRequest, acceptUnknown: false },
 			{
@@ -284,7 +335,7 @@ async function journey(
 				acceptUnknown: true,
 				draft: {
 					...draftRequest.draft,
-					options: { ...draftRequest.draft.options, resolution: "1080P" },
+					options: { ...draftRequest.draft.options, resolution: "1080P", aspect_ratio: "9:21" },
 				},
 			},
 		]) {
@@ -314,8 +365,10 @@ async function journey(
 		const job = page.locator(`#job-${jobId}`);
 		await viewQueuedJob(page, jobId);
 		await expect(job.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
-		if (guided) {
-			await expect(job).toContainText("Reference image 1 · Reference image 2 · Reference image 3");
+		if (hasImages) {
+			await expect(job).toContainText(
+				framed ? "Starting frame" : "Reference image 1 · Reference image 2 · Reference image 3",
+			);
 			expect(await page.content()).not.toMatch(privateData);
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
@@ -384,6 +437,9 @@ async function journey(
 		expect(await readFile(await file.path())).toEqual(bytes);
 		expect(fixture.requests).toHaveLength(providerRequests);
 		expect(hostReads).toEqual([]);
+		expect(fixture.requests.filter(({ path }) => path.startsWith("/media/"))).toEqual([
+			{ path: "/media/video", method: "GET", key: null },
+		]);
 		expect(
 			fixture.requests.filter(
 				({ method, path }) => method === "POST" && path !== "/dns/93.184.216.34",

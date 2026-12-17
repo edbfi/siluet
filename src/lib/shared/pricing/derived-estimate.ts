@@ -15,7 +15,7 @@ import { isFlashFrame } from "../media-catalog/flash-frames";
 import { grokStartKey, grokStartRateKey } from "../media-catalog/grok-frame";
 import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHailuoFrame } from "../media-catalog/hailuo";
-import { isHappyHorseReference } from "../media-catalog/happyhorse";
+import { isHappyHorseFrame, isHappyHorseReference } from "../media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
@@ -413,7 +413,8 @@ export function estimateDerivedPrice(
 	} = input;
 	let priceMode = "generate";
 	let sourceKinds: Array<"image" | "video" | "audio"> = [];
-	if (isViduFrame(row.key)) {
+	const horseFrame = isHappyHorseFrame(row.key);
+	if (horseFrame || isViduFrame(row.key)) {
 		const urls = options.image_urls;
 		const count = operation === "first-frame-to-video" ? 1 : 2;
 		if (
@@ -430,17 +431,21 @@ export function estimateDerivedPrice(
 					url === url.trim() &&
 					!frameUrlProblem("first_frame", url, "https"),
 			) ||
-			Object.keys(options).some(
-				(wire) =>
-					wire !== "image_urls" &&
-					wire !== "disable_nsfw" &&
-					(wire === "metadata"
-						? !viduMetadataOptions(options.metadata, options.audio)
-						: wire.includes(".") || !row.fields.some((field) => field.wire === wire)),
-			)
+			(horseFrame && (options.action !== "image-to-video" || options.seed === 0)) ||
+			Object.keys(options).some((wire) => {
+				if (wire === "image_urls" || wire === "disable_nsfw" || (horseFrame && wire === "action"))
+					return false;
+				if (wire === "metadata")
+					return horseFrame
+						? options.seed !== undefined ||
+								!hasKeys(options.metadata, ["seed"]) ||
+								options.metadata.seed !== 0
+						: !viduMetadataOptions(options.metadata, options.audio);
+				return wire.includes(".") || !row.fields.some((field) => field.wire === wire);
+			})
 		)
 			return unknown("unsupported-input");
-		// Neither ID has a rate for frame generation. Text charges are not a quote.
+		// None of these models has a rate for frame generation. Text charges are not a quote.
 		return unknown("unsupported-model");
 	} else if (isMagiKey(row.key)) {
 		const count = magiSourceCount(operation, input);

@@ -8,7 +8,7 @@ import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailuo";
-import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
+import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isToapisHappyWanReference } from "../../../shared/media-catalog/happywan-reference";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
@@ -166,6 +166,7 @@ export async function createDerivedVideoQueue(
 		);
 		const evidenceProblem = videoEvidenceProblem(row);
 		const containerProblem =
+			isHappyHorseFrame(row.key) ||
 			isHappyHorseReference(row.key) ||
 			usesH3Evidence(row.key) ||
 			isLegacyKlingFrame(row.key) ||
@@ -273,7 +274,12 @@ export async function createDerivedVideoQueue(
 			// A manual check or key change can supersede a fresh listing during pricing.
 			// Read it under the same installation lock as the editor grant.
 			let current = snapshot;
-			if (snapshot.provider === "toapis" && isToapisHappyWanReference(row.key)) {
+			if (
+				snapshot.provider === "toapis" &&
+				(isToapisHappyWanReference(row.key) ||
+					isHappyHorseFrame(row.key) ||
+					isHappyHorseReference(row.key))
+			) {
 				current = await readVideoAccess(tx, row.key, saved?.revision ?? null, now());
 				if (current.provider === "toapis" && current.access.state === "stale" && snapshot.skipped)
 					current.skipped = true;
@@ -379,6 +385,7 @@ export async function createDerivedVideoQueue(
 						row.fields.some((field) => field.kind === "number") ||
 						isLegacyKlingFrame(live.key) ||
 						(live.key.provider === "toapis" && isViduModel(live.key.model)) ||
+						isHappyHorseFrame(live.key) ||
 						isHappyHorseReference(live.key)) &&
 					resolveQueueVideo(live, rows)?.row.contract !== row.contract
 				)

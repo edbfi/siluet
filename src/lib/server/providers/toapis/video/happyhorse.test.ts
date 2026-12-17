@@ -74,9 +74,6 @@ test("HappyHorse image references use the exact action and preserve order and co
 			reference_images: references,
 		});
 	}
-	const frame = { ...key, operation: "first-frame-to-video" } as const;
-	expect(toapisVideoQueueRowFor(frame)).toBeUndefined();
-	expect(videoQueueRowFor(frame)).toBeUndefined();
 });
 
 test("HappyHorse pricing rejects malformed image references before checking for rates", () => {
@@ -191,4 +188,63 @@ test("HappyHorse reference validation enforces all 18 cells and rejects unrelate
 	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "🥕".repeat(5000) }).ok).toBeTrue();
 	for (const prompt of ["", "<|x", "|>", "🥕".repeat(5001)])
 		expect(validateDerivedVideoDraft(row, { ...draft, prompt }).ok).toBeFalse();
+});
+
+test("HappyHorse animates one still with an optional prompt and a separate wire for zero seed", () => {
+	const frameKey = { ...key, operation: "first-frame-to-video" } as const;
+	const row = toapisVideoQueueRowFor(frameKey);
+	if (!row) throw Error("Missing HappyHorse starting frame");
+	const initial = createDerivedVideoDraft(row, "   ");
+	const base = { duration: 5, resolution: "1080P", watermark: false };
+	expect(videoQueueRowFor(frameKey)?.key).toEqual(frameKey);
+	expect(initial.options).toEqual(base);
+	const resolve = (options: Record<string, unknown>, prompt = "   ", frames = [` ${first} `]) => {
+		const result = validateDerivedVideoDraft(row, {
+			...initial,
+			prompt,
+			frames,
+			options: { ...base, ...options },
+		});
+		return result.ok ? buildToapisDerivedVideoBody(row, result.draft) : null;
+	};
+	const body = {
+		...base,
+		model: key.model,
+		action: "image-to-video",
+		image_urls: [first],
+		disable_nsfw: false,
+	};
+	expect(resolve({})).toStrictEqual(body);
+	const estimate = (change: Record<string, unknown>) =>
+		estimateDerivedPrice({}, row, { ...body, ...change }, Date.now());
+	expect(estimate({ metadata: { seed: 0 } })).toMatchObject({
+		status: "unknown",
+		reason: "unsupported-model",
+	});
+	for (const change of [
+		{ action: "text-to-video" },
+		{ image_urls: [first, last] },
+		{ seed: 0 },
+		{ seed: 7, metadata: { seed: 0 } },
+		{ metadata: { seed: 1 } },
+		{ aspect_ratio: "16:9" },
+	])
+		expect(estimate(change)).toMatchObject({ reason: "unsupported-input" });
+	expect(resolve({ seed: 0 })).toStrictEqual({ ...body, metadata: { seed: 0 } });
+	expect<Record<string, unknown> | null>(resolve({ seed: 2147483647 }, "  Wind  ")).toStrictEqual({
+		...body,
+		seed: 2147483647,
+		prompt: "Wind",
+	});
+	for (const edit of [
+		{ seed: -1 },
+		{ seed: 2147483648 },
+		{ seed: 0.1 },
+		{ "metadata.seed": 0 },
+		{ aspect_ratio: "16:9" },
+		{ image_urls: [first] },
+	])
+		expect(resolve(edit)).toBeNull();
+	for (const frames of [[], [first, last], [first.replace("https:", "http:")]])
+		expect(resolve({}, "", frames)).toBeNull();
 });

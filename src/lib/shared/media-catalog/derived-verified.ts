@@ -12,6 +12,7 @@ import {
 	geminiOmniTextKey,
 	grokTextKey,
 	h3TextKey,
+	happyHorseFrame,
 	happyHorseReferences,
 	happyhorseTextKey,
 	klingV3TextKey,
@@ -279,6 +280,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		classes: ["number"],
 		classOptionsOnly: true,
 		profile: "toapis-gemini-video-sampling",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: happyHorseFrame.key,
+		classes: ["frames", "enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-happyhorse-frame",
 		evidence: { d4: "open-absent" },
 	},
 	{

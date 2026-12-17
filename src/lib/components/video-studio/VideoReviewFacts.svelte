@@ -1,11 +1,9 @@
 <script lang="ts">
 import * as style from "#lib/components/studio/review-styles.ts";
 import { fileUploadRoutes } from "#lib/shared/image-studio/file-edit.ts";
-import { isHailuoFrame } from "#lib/shared/media-catalog/hailuo.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
 import { isHappyWanReference } from "#lib/shared/media-catalog/poyo-happywan.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
-import { isSeedance2Frame } from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import type { SeedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { cx } from "#styled-system/css";
 import type { Operation } from "./released.ts";
@@ -48,10 +46,9 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 	</p>
 {/if}
 {#if reviewed.frames.length}
-	{@const hailuoFrame = isHailuoFrame(operationKey)}
 	<p>
-		{hailuoFrame || isSeedance2Frame(operationKey) ? "Clip count unknown" : "One clip"},
-		{hailuoFrame || usesMp4 ? "zero submission retries" : "zero retries"},
+		{reviewed.frameSummary ??
+			(usesMp4 ? "One clip, zero submission retries" : "One clip, zero retries")},
 		{newUploads ? uploadsWord(newUploads) : "zero new uploads"}
 	</p>
 	<ul class={cx(style.mediaList, style.detail)} aria-label={editing ? "Source clip" : "Frames"}>

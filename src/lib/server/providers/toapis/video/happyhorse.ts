@@ -1,14 +1,18 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
-import { canonicalJson } from "../../../../shared/media-catalog/canonical";
+import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
 import { sameQueueKey, type VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
-import { happyHorseReferences } from "../../../../shared/media-catalog/toapis-video-rows";
+import {
+	happyHorseFrame,
+	happyHorseReferences,
+} from "../../../../shared/media-catalog/toapis-video-rows";
+import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { containerNoteProblem } from "../container-notes";
 import { errorGuide } from "../error-guide";
 import inventory from "../video-rows-inventory.json";
 import { videoStatusGuide } from "../video-status-guide";
 import { admitted, media } from "./contract";
+import { contractDigest, frameEvidenceChanged, reference } from "./frame-evidence";
 
 /**
  * HappyHorse 1.1 (rule 3): no `client_business_id`, so recovery is uncorrelated (decision 2); the
@@ -114,17 +118,72 @@ const horseDescriptor = {
 	},
 	rateKey: "happyhorse-1.1:image-reference-to-video",
 } as const;
-const contractDigest = (descriptor: unknown) =>
-	createHash("sha256").update(canonicalJson(descriptor)).digest("hex");
+
 export const happyHorseCandidate = Object.freeze({
 	...horseDescriptor,
 	contract: contractDigest(horseDescriptor),
 }) satisfies VideoQueueRow;
 
-const horseHold = (source: string) =>
-	`HappyHorse image references are on hold until Siluet reviews the ${source}.`;
+// First-frame action, generation 47–65, 91–134 and 155–170. Only the MP4 sample
+// carries over. Count and task-ID recovery are reviewed for this exact key.
+const frameNote = {
+	key: happyHorseFrame.key,
+	reviewed: "2026-12-16",
+	page: referencePage,
+	statusGuide: referenceStatus,
+};
+const frameDescriptor = {
+	...happyhorseContract,
+	...happyHorseFrame,
+	catalog: referenceCatalog,
+	errorGuide: referenceErrors,
+	source: `${reference}/videos/happyhorse/generation`,
+	countNote: { ...frameNote, statusLines: [395, 397, 501] },
+	recoveryNote: { ...frameNote, lines: [214, 222, 242, 248, 256] },
+	framingNote: {
+		key: frameNote.key,
+		page: referencePage,
+		reviewed: frameNote.reviewed,
+		lines: [55, 65, 111, 155, 170],
+	},
+	fixed: { action: "image-to-video", disable_nsfw: false },
+	frames: [
+		{
+			role: "start",
+			index: 0,
+			wire: "image_urls",
+			quote: "First-frame image URL for image-to-video.",
+		},
+	],
+	recorded: happyhorseContract.recorded?.filter(
+		({ wire }) => wire !== "image_urls" && wire !== "metadata",
+	),
+	rateKey: null,
+} as const;
+export const happyHorseFrameCandidate = Object.freeze({
+	...frameDescriptor,
+	contract: contractDigest(frameDescriptor),
+}) satisfies VideoQueueRow;
+
+export function happyHorseFrameBodyProblem(body: unknown, draft: DerivedVideoDraft) {
+	const { duration, resolution, seed, watermark } = draft.options;
+	return !isDeepStrictEqual(body, {
+		model: happyHorseFrame.key.model,
+		action: "image-to-video",
+		disable_nsfw: false,
+		duration,
+		resolution,
+		watermark,
+		image_urls: [draft.frames?.[0]],
+		...(draft.prompt && { prompt: draft.prompt }),
+		...(seed === 0 ? { metadata: { seed: 0 } } : seed !== undefined && { seed }),
+	});
+}
 
 export function happyHorseEvidenceProblem(row: VideoQueueRow) {
+	const frame = isHappyHorseFrame(row.key);
+	const horseHold = (source: string) =>
+		`HappyHorse ${frame ? "starting frames" : "image references"} are on hold until Siluet reviews the ${source}.`;
 	const { contract, ...descriptor } = row;
 	const current = inventory.text.find((entry) => entry.model === happyHorseReferences.key.model);
 	if (
@@ -136,6 +195,7 @@ export function happyHorseEvidenceProblem(row: VideoQueueRow) {
 	if (
 		current?.disposition !== "covered" ||
 		current.sha256 !== referencePage ||
+		(frame && current.accessed !== frameDescriptor.page.accessed) ||
 		row.page?.sha256 !== referencePage ||
 		row.basis !== referencePage
 	)
@@ -148,11 +208,12 @@ export function happyHorseEvidenceProblem(row: VideoQueueRow) {
 		row.errorGuide !== referenceErrors
 	)
 		return horseHold("error guide");
-	if (!isDeepStrictEqual(row.countNote, referenceEvidence)) return horseHold("output count note");
+	if (!isDeepStrictEqual(row.countNote, frame ? frameDescriptor.countNote : referenceEvidence))
+		return horseHold("output count note");
 	if (
 		row.recovery !== "uncorrelated" ||
 		!("recoveryNote" in row) ||
-		!isDeepStrictEqual(row.recoveryNote, referenceEvidence)
+		!isDeepStrictEqual(row.recoveryNote, frame ? frameDescriptor.recoveryNote : referenceEvidence)
 	)
 		return horseHold("recovery note");
 	const note = row.containerNote;
@@ -166,6 +227,17 @@ export function happyHorseEvidenceProblem(row: VideoQueueRow) {
 		return horseHold("container note");
 	if (note.record !== referenceRecord || containerNoteProblem(row))
 		return horseHold("MP4 check record");
+	if (frame) {
+		if (!("framingNote" in row) || !isDeepStrictEqual(row.framingNote, frameDescriptor.framingNote))
+			return horseHold("framing note");
+		return frameEvidenceChanged(
+			row,
+			{ source: frameDescriptor.source, page: referencePage, record: referenceRecord },
+			"336003ce5b8d596137611ac329a223c875bcf461da2518af71723baa3b34c97d",
+		)
+			? horseHold("operation contract")
+			: null;
+	}
 	if (
 		!sameQueueKey(row.key, happyHorseReferences.key) ||
 		contract !== referenceContract ||

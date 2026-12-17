@@ -3,6 +3,7 @@ import { decimalOption } from "../../../shared/image-studio/decimal";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import { isHailuoFrame } from "../../../shared/media-catalog/hailuo";
+import { isHappyHorseFrame } from "../../../shared/media-catalog/happyhorse";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
@@ -47,6 +48,7 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 		const key = body.operationKey;
 		const toapis = key.provider === "toapis";
 		const nestedIntegers =
+			isHappyHorseFrame(key) ||
 			isHailuoFrame(key) ||
 			isSeedance2Frame(key) ||
 			isFlashFrame(key) ||

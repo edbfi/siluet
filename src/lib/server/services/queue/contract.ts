@@ -33,7 +33,7 @@ import {
 } from "../../../shared/media-catalog/frame-roles";
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailuo";
-import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
+import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import {
 	happyWanReferenceLimit,
@@ -346,6 +346,7 @@ export function contractRecovery(contract: string | null) {
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),
+			...(isHappyHorseFrame(stored.operationKey) && { strictMp4: "happyhorse-frame" as const }),
 			...(isH3Frame(stored.operationKey) && { strictMp4: "retry-missing-primary" as const }),
 			...((isLegacyKlingFrame(stored.operationKey) || isViduFrame(stored.operationKey)) && {
 				strictMp4: "strict-frame" as const,
