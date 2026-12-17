@@ -12,6 +12,7 @@ import {
 	textFrameProfiles,
 } from "../../../providers/poyo/text-frame-qualification";
 import type { DerivedVideoWording } from "./review/common";
+import { wan26AudioDisclosures } from "./review/toapis/wan26";
 import type { ResolvedVideo } from "./rows";
 
 /** The statements a claim stores beside the job, as a shipped video job stores its disclosures. */
@@ -102,6 +103,7 @@ export function reviewWording(
 	// Sign the exact settings for Review only. Jobs retain their disclosures even with prompt storage off.
 	const hailuo = isHailuoFrame(row.key) || isHailuoText(row.key);
 	const wan26 = isWan26Generation(row.key);
+	const audio = wan26 && resolved.provider === "toapis" && resolved.body.metadata?.audio_url;
 	const prompt = wan26 && resolved.provider === "toapis" && resolved.body.prompt;
 	const template = wan26 && resolved.options["metadata.template"];
 	const negative =
@@ -121,9 +123,12 @@ export function reviewWording(
 		resolved.options["metadata.fast_pretreatment"] === true;
 
 	const bound =
-		settings.length || prompt || negative || template
+		settings.length || prompt || negative || template || audio
 			? {
 					...disclosed,
+					...(audio && {
+						references: [...(disclosed.references ?? []), ...wan26AudioDisclosures],
+					}),
 					scalarOptions: [
 						...(disclosed.scalarOptions ?? []),
 						...(typeof prompt === "string" ? [`Prompt: ${redactPrompt(prompt)}`] : []),

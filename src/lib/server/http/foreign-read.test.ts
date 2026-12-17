@@ -9,6 +9,7 @@ describe("reads private to this origin", () => {
 	const routes = [
 		"/settings/diagnostics",
 		"/jobs/result-link",
+		"/jobs/result-link/watch",
 		"/image/files/[draft]/[handle]",
 		"/video/files/[draft]/audio",
 		"/video/files/[draft]/video",

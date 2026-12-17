@@ -51,13 +51,8 @@ import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { fileUnavailableMessage, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { reviewPriceExpiry, watchReviewExpiry } from "#lib/shared/image-studio/review-price.ts";
-import { isFlashFrame } from "#lib/shared/media-catalog/flash-frames.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
-import { isGeminiOmniFrame } from "#lib/shared/media-catalog/gemini-omni.ts";
-import { isHailuoFrame } from "#lib/shared/media-catalog/hailuo.ts";
-import { isHappyHorseFrame } from "#lib/shared/media-catalog/happyhorse.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
-import { isMagiKey } from "#lib/shared/media-catalog/magi.ts";
 import {
 	parsePickerToken,
 	pickerToken,
@@ -81,14 +76,13 @@ import {
 	releasedVideoOperations,
 	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
-import { isGrokFrame, isGrokReference } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
+import { isGrokReference } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import { isKlingOmniFrame } from "#lib/shared/media-catalog/toapis-kling-omni.ts";
-import { isWan26Frame } from "#lib/shared/media-catalog/toapis-wan26.ts";
+import { isWan26Generation } from "#lib/shared/media-catalog/toapis-wan26.ts";
 import {
 	expandToapisVideoComposerRows,
 	expandVideoComposerRows,
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
-import { isViduFrame } from "#lib/shared/media-catalog/vidu-frames.ts";
 import {
 	extensionMp4ProfileHeader,
 	flashMp4ProfileHeader,
@@ -106,7 +100,7 @@ import {
 import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references.ts";
 import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
 import { klingLink, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
-import { poyoFrameLabels, poyoFrameNote } from "#lib/shared/video-studio/poyo-frames.ts";
+import { poyoFrameLabels } from "#lib/shared/video-studio/poyo-frames.ts";
 import { referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
 import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
 import { seedanceSeed, videoDefaults } from "#lib/shared/video-studio/seedance.ts";
@@ -338,31 +332,6 @@ function insertFrameMarker(index: number) {
 	edit();
 	promptField.focus();
 }
-function frameGuidance(row: VideoComposerRow) {
-	const hints = data.frameHints;
-	if (row.key.provider === "poyo")
-		return {
-			link: hints.poyoFrameHint,
-			note:
-				firstFrame?.kling4 && firstFrame.reviewDetail
-					? firstFrame.reviewDetail
-					: poyoFrameNote(row),
-		};
-	if (isHailuoFrame(row.key))
-		return { link: hints.hailuoLink, note: row.following ? hints.hailuoPair : hints.hailuoStart };
-	if (isWan26Frame(row.key)) return hints.wan26;
-	if (isHappyHorseFrame(row.key)) return hints.happyHorse;
-	if (isGeminiOmniFrame(row.key)) return { link: hints.viduLink, note: hints.geminiNote };
-	if (isGrokFrame(row.key)) return hints.grok;
-	if (isFlashFrame(row.key)) return hints.flash;
-	if (isViduFrame(row.key)) return { link: hints.viduLink, note: hints.miniNote };
-	if (isMagiKey(row.key)) return { link: hints.magiLink, note: hints.magiNote };
-	const kling = hints.kling[row.key.model];
-	if (kling) return kling;
-	return row.following
-		? { link: hints.h3Link, note: hints.followingNote }
-		: { link: data.referenceHints.image, note: hints.miniNote };
-}
 const derivedToapisFrames = $derived(provider === "toapis" && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(
@@ -478,7 +447,7 @@ const derivedErrors = $derived.by(() => {
 			if (!klingLink(url)) errors[url ? "kling" : "draft"] = klingError;
 	}
 	return localVideo && overMiniDuration(localCopies.files)
-		? { ...errors, references: "The videos exceed 15 seconds in total. Choose shorter clips." }
+		? { ...errors, references: data.queueNotes.clipLimit }
 		: errors;
 });
 // The last pending slot can put the group over its limit, even before Review when ready is pressed.
@@ -1287,8 +1256,12 @@ const frame = css({
 				{#if derivedRow}
 					<!-- A fresh component per row, so a reset announced on one row never returns with it. -->
 					{#key `${pickerToken(derivedRow.key)} ${derivedRow.key.operation}`}
+						{@const wan26 = isWan26Generation(derivedRow.key)}
 						{#if derivedRow.frames}
-							{@const frameHelp = frameGuidance(derivedRow)}
+							{@const frameHelp =
+								data.frameHints.byRow[
+									`${provider}/${derivedRow.key.model}/${derivedRow.key.operation}`
+								]}
 							<PoyoFrameFields
 								onchange={edit}
 								roles={frameRoleNames(derivedRow)}
@@ -1351,7 +1324,7 @@ const frame = css({
 								<VideoReferenceFields
 									hints={data.referenceHints}
 									imageLinkHint={isGrokReference(derivedRow.key)
-										? data.frameHints.grok.link
+										? data.frameHints.grokLink
 										: undefined}
 									references={derivedRow.references}
 									kind={seedanceReferences}
@@ -1370,29 +1343,35 @@ const frame = css({
 									}}
 								/>
 							{/key}
-							{#if isHappyWanReference(derivedRow.key) || isToapisHappyWanReference(derivedRow.key)}
-								<label class={requestField}>
-									<span class={requestLabel}
-										>Reference audio 1 · prompt name {poyo ? "Audio1" : "Audio 1"} (optional)</span
-									>
-									<input
-										type="text"
-										inputmode="url"
-										autocomplete="off"
-										spellcheck="false"
-										class={requestControl}
-										bind:value={referenceAudio}
-										aria-describedby="happywan-audio"
-										aria-invalid={!!derivedErrors.referenceAudio}
-									>
-								</label>
-								<p class={style.note} id="happywan-audio">
-									{derivedErrors.referenceAudio ||
-										(poyo
+						{/if}
+						{#if wan26 ||
+							isHappyWanReference(derivedRow.key) ||
+							isToapisHappyWanReference(derivedRow.key)}
+							<label class={requestField}>
+								<span class={requestLabel}>
+									{wan26
+										? "Reference audio URL (optional)"
+										: `Reference audio 1 · prompt name ${poyo ? "Audio1" : "Audio 1"} (optional)`}
+								</span>
+								<input
+									type="text"
+									inputmode="url"
+									autocomplete="off"
+									spellcheck="false"
+									class={requestControl}
+									bind:value={referenceAudio}
+									aria-describedby="reference-audio"
+									aria-invalid={!!derivedErrors.referenceAudio}
+								>
+							</label>
+							<p class={style.note} id="reference-audio">
+								{derivedErrors.referenceAudio ||
+									(wan26
+										? data.frameHints.wanAudio
+										: poyo
 											? data.referenceHints.happyWanAudio
 											: data.referenceHints.toapisHappyWanAudio)}
-								</p>
-							{/if}
+							</p>
 						{/if}
 						<DerivedVideoFields
 							{guidance}
@@ -1420,12 +1399,12 @@ const frame = css({
 								: data.sourceEditCopy.regularHint,
 						}}
 						note={extending
-							? "ToAPIs chooses the framing. Describe how to extend the source clip in your prompt."
+							? data.sourceEditCopy.extension
 							: flashEdit
-								? "Edit length follows the source clip. ToAPIs chooses the framing."
+								? data.sourceEditCopy.flashEdit
 								: roles.includes("reference_video")
-									? "Edit length and framing follow the source clip."
-									: "BytePlus says the video keeps the starting frame’s aspect ratio."}
+									? data.sourceEditCopy.regularEdit
+									: data.sourceEditCopy.still}
 					/>
 					{#if localMp4}
 						<Mp4Source
@@ -1521,9 +1500,7 @@ const frame = css({
 					</div>
 					<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
 						{#if extending}
-							{totals && !totals.selected
-								? "Choose a new total longer than the replacement clip."
-								: "Total length includes the source clip."}
+							{totals && !totals.selected ? data.queueNotes.newTotal : data.queueNotes.total}
 						{:else}
 							{frameStatus}
 						{/if}
@@ -1638,8 +1615,7 @@ const frame = css({
 			{/if}
 			{#if attempt}
 				<p id="queue-retry">
-					Retry sends the same Queue request. If it was already accepted, Retry returns the original
-					job.
+					{data.queueNotes.retry}
 				</p>
 				<button
 					type="button"
@@ -1732,7 +1708,7 @@ const frame = css({
 							{#if reviewed.quote.status === "unknown"}
 								<label
 									><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-									I accept that the generation price is unknown.</label
+									{data.queueNotes.unknown}</label
 								>
 							{/if}
 						{:else}
@@ -1741,9 +1717,9 @@ const frame = css({
 								{usesMp4
 									? reviewed.acceptance
 									: reviewed.quote.status === "known"
-										? "I accept the estimate and Gallery Save limitations."
+										? data.queueNotes.estimate
 										: reviewed.quote.status === "maximum"
-											? "I accept the maximum and Gallery Save limitations."
+											? data.queueNotes.maximum
 											: (reviewed.acceptance ??
 												(editing
 													? data.sourceEditCopy.regularAcceptance
@@ -1781,7 +1757,7 @@ const frame = css({
 					</button>
 				{/if}
 			{:else}
-				<p>Review the prompt and settings before queuing one request.</p>
+				<p>{data.queueNotes.beforeQueue}</p>
 			{/if}
 			<p class={style.note}>
 				{disconnected === provider

@@ -162,26 +162,31 @@ function rawHost(raw: string, hostname: string) {
  * Start from the wire spelling, even if URL validation failed. A fragment can
  * itself contain parameters. Check both literal plus and form-decoded space.
  */
-function resultParts(raw: string, short: Set<string>) {
+function linkParameters(raw: string, short?: Set<string>) {
 	const values = new Set<string>();
 	const bare = (value: string) => {
 		if (!value) return true;
 		// Classify after decoding. Otherwise %51%37%39 would add Q79 as a
 		// replacement, even though its bare echo must withhold the field.
 		const forms = anyEscape.test(value) ? projections(value)?.map((p) => p.text) : [value];
-		if (!forms) return false;
+		// Result links must withhold ambiguous values. Input links ignore short
+		// values and keep scanning other parameters when decoding hits its limit.
+		if (!forms) return !short;
 		const target = forms.some((form) => [...form].length < 8) ? short : values;
-		for (const form of forms) target.add(form);
+		for (const form of forms) target?.add(form);
 		return true;
 	};
 	const suffix = (part: string) => {
 		if (part.length < 2) return true;
-		values.add(part);
 		const body = part.slice(1);
-		if (/[=&]/u.test(body)) values.add(body);
+		// Only result links treat short pairs and their delimiters as sensitive.
+		if (short) {
+			values.add(part);
+			if (/[=&]/u.test(body)) values.add(body);
+		}
 		for (const pair of body.split("&")) {
 			const equal = pair.indexOf("=");
-			if (equal >= 0) values.add(pair);
+			if (short && equal >= 0) values.add(pair);
 			if (!bare(pair.slice(equal + 1))) return false;
 		}
 		return true;
@@ -233,13 +238,29 @@ function urlParts(raw: string, result: boolean): Known[] {
 	if (url.username) parts.push({ value: url.username, label: "[URL hidden]", boundary: "none" });
 	if (url.password) parts.push({ value: url.password, label: "[URL hidden]", boundary: "none" });
 	if (result) return parts;
-	// Like the fragment, a query value carries a credential only from 8 characters; a
-	// shorter one, such as `v=1`, would hide every matching digit in the event.
+	// Count decoded code points before case folding can expand them (ß to ss).
+	// Keep the wire spelling too, as spellings() matches both forms.
+	const inputValue = (value: string) => {
+		if ([...safeDecode(value).trim()].length >= 8)
+			parts.push({ value, label: "[URL hidden]", boundary: "none" });
+	};
+	// URLSearchParams may leave a JSON escape after decoding a percent escape.
+	// Keep each bounded spelling even if a different component is over-encoded.
+	const inputForms = (value: string) =>
+		anyEscape.test(value) || control.test(value)
+			? projectionPasses(value).all.map(({ text }) => text)
+			: [value];
 	for (const value of url.searchParams.values())
-		if (value.length >= 8) parts.push({ value, label: "[URL hidden]", boundary: "none" });
-	const fragment = url.hash.slice(1);
-	if (fragment.length >= 8)
-		parts.push({ value: fragment, label: "[URL hidden]", boundary: "none" });
+		for (const form of inputForms(value)) inputValue(form);
+	if (url.hash.length > 8) {
+		// A fragment may carry its own query or name-value pairs. Cover a token
+		// echoed by itself, including when the delimiters were percent-encoded.
+		for (const hash of inputForms(url.hash)) {
+			inputValue(hash.slice(1));
+			if (!/[?=&]/u.test(hash)) continue;
+			for (const value of linkParameters(hash) ?? []) inputValue(value);
+		}
+	}
 	return parts;
 }
 
@@ -294,7 +315,7 @@ export function secrets(sensitive: Sensitive = {}, dataDirectory?: string | null
 		}
 		if (!resultsHeld) break;
 		for (const raw of candidates) {
-			const parts = resultParts(raw, short);
+			const parts = linkParameters(raw, short);
 			if (!parts) {
 				resultsHeld = false;
 				break;
@@ -639,14 +660,14 @@ function decoded(source: Projection, literal = false): Projection {
  * decoding percent and JSON string escapes together. A stage holding a tab, newline or
  * other line control also counts without it, and each decoding pass starts from both, so
  * neither a raw nor a decoded control character splits a match or an escape, while words it
- * separates still read as words. That is at most 2, 4 and 8 projections per stage. Null
- * when a third pass would still decode something new, so a value encoded past the budget
- * is withheld rather than kept. Within the same two passes, either pass can instead decode
+ * separates still read as words. That is at most 2, 4 and 8 projections per stage. Flag
+ * when a third pass would still decode something new, but keep the bounded projections
+ * for finding input URL components. Within the same two passes, either pass can instead decode
  * percent and `\uXXXX` escapes alone, keeping other backslash sequences as written, so a
  * literal `\n` in a known value still matches beside an encoded character. Those
  * projections are added only where they differ, which needs a backslash sequence.
  */
-function projections(text: string): Projection[] | null {
+function projectionPasses(text: string) {
 	// One entry per UTF-16 code unit, as every offset here counts them.
 	const identity: Projection = {
 		text,
@@ -677,7 +698,7 @@ function projections(text: string): Projection[] | null {
 	for (let pass = 0; pass < 2 && pending(stages[pass]); pass++)
 		stages.push(add(stages[pass].map(full)));
 	const last = stages[stages.length - 1];
-	if (pending(last) && fresh(last.map(full)).length > 0) return null;
+	const overLimit = pending(last) && fresh(last.map(full)).length > 0;
 	if (stages.length > 1) {
 		const once = add(stages[0].map(literal));
 		add([
@@ -685,7 +706,13 @@ function projections(text: string): Projection[] | null {
 			...stages[1].map(literal),
 		]);
 	}
-	return all;
+	return { all, overLimit };
+}
+
+// Provider text and result links require complete decoding within the budget.
+function projections(text: string): Projection[] | null {
+	const { all, overLimit } = projectionPasses(text);
+	return overLimit ? null : all;
 }
 
 type TextResult = { text: string; withheld: false; cut: boolean } | { withheld: true };

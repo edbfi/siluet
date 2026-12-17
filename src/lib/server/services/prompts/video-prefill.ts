@@ -20,7 +20,7 @@ import {
 	geminiOmni11TextKey,
 	geminiOmniTextKey,
 } from "../../../shared/media-catalog/toapis-video-rows";
-import { isWan26Frame } from "../../../shared/media-catalog/toapis-wan26";
+import { isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { videoComposerRows } from "../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { offersCell } from "../../../shared/video-studio/cells";
@@ -49,7 +49,8 @@ import type { PromptDraft } from "./snapshot";
 
 // Only these operations require a fresh Queue row before restoring saved options.
 function videoHoldMessage(key: QueueKey) {
-	if (isWan26Frame(key)) return "Wan 2.6 image requests are on hold. Your prompt is filled in.";
+	if (isWan26Generation(key))
+		return `Wan 2.6 ${key.operation === "text-to-video" ? "text" : "image"} requests are on hold. Your prompt is filled in.`;
 	if (isGrokReference(key))
 		return "Grok image reference requests are on hold. Your prompt is filled in.";
 	if (isGrokFrame(key)) return "Grok frame requests are on hold. Your prompt is filled in.";

@@ -15,6 +15,7 @@ import { resultExpiresAt } from "../services/jobs/result-window";
 import { recoverableSavePause } from "../services/jobs/state";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
+import { wanStatusProfile } from "../services/queue/contracts/wan-input";
 import { isProductionH3, isProductionOriginal } from "../services/queue/review-signature";
 import { permitsExtension } from "./extension-read";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
@@ -68,6 +69,7 @@ const revokeSave = (
 const revokeExtensionSave = revokeSave(sql`operation='video-extension'`);
 
 export type ImageJob = {
+	binding?: string;
 	/** A local-file edit's upload and edit boundary (null for every other job). */
 	file_phase: FilePhase | null;
 	file_owner: string | null;
@@ -147,6 +149,12 @@ export function isVideoJob(job: JobKind | undefined) {
 /** A ToAPIs correlation ID: lookup without a task ID, identity checks and settled billing. */
 export function hasCorrelation(job: JobKind) {
 	return job.business_id != null;
+}
+
+// A damaged delivery binding can resemble an extension. An acknowledged Wan
+// job has an independent status profile, and never needs an upload handoff.
+export function isExtensionRead(job: ImageJob) {
+	return isExtensionClaim(job) && !wanStatusProfile(job);
 }
 
 const modelHandoffPhases: readonly FilePhase[] = ["edit-unknown", "edit-recorded"];
@@ -682,7 +690,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					return (
 						row && {
 							...row,
-							authorized: isExtensionClaim(job)
+							authorized: isExtensionRead(job)
 								? await permitsExtension(tx, job, "read")
 								: !isProductionOriginal(job.id) || (await authenticStatus(tx, job)),
 						}
@@ -708,7 +716,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			const { id, provider, task_id } = job;
 			const production = isProductionOriginal(id);
 			// Only a business-ID lookup may learn a task ID during the read.
-			const extension = isExtensionClaim(job);
+			const extension = isExtensionRead(job);
 			const fenced = production || update.reviewed || job.operation === layerOperation;
 			const identity = extension
 				? sameStatusJob(job)

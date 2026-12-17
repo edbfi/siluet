@@ -1,5 +1,6 @@
 import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import { permitsExtension } from "../../db/extension-read";
 import * as items from "../../db/gallery-items";
@@ -29,11 +30,15 @@ import {
 	reconcileStagingCharge,
 	type StagingCharge,
 } from "../../db/gallery-staging";
-import type { ImageJob } from "../../db/image-job-store";
+import { currentCredential, type ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction as Write } from "../../db/installation";
+import { sameDelivery } from "../../db/job-delivery";
+import { availableReviewSignerIn } from "../../db/review-signature";
 import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { closeAfterFailure } from "../media-staging/disk-space";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
+import { wanDelivery } from "../queue/contracts/wan-input";
 import type { verifyVideoFile } from "../video-media/verify-video";
 import { fileIdentity, linkCaptured } from "./file-integrity";
 import {
@@ -86,6 +91,26 @@ export async function syncDirectory(path: string) {
 	const handle = await open(path, "r");
 	await handle.sync().catch((error: unknown) => closeAfterFailure(handle, error));
 	await handle.close();
+}
+
+/** Re-authenticate the exact delivery in the same transaction that checks its writer. */
+async function wanOutput(tx: Write, job: ImageJob) {
+	if (
+		!job.task_id ||
+		job.business_id !== null ||
+		job.video_terms === null ||
+		job.save_seconds !== 15 ||
+		!job.save_attempt
+	)
+		return;
+	const output = wanDelivery(job, await availableReviewSignerIn(tx))?.distinctOutput;
+	if (
+		!output ||
+		!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
+		AND state='completed' AND save_attempt=${job.save_attempt} AND save_hold IS NULL AND ${currentCredential}`))
+	)
+		return;
+	return output;
 }
 
 export function galleryStorage(installation: Installation, record?: RecordEvent) {
@@ -457,6 +482,9 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				}
 			});
 		},
+		wanOutput(job: ImageJob) {
+			return use((db) => db.transaction((tx) => wanOutput(tx, job)));
+		},
 		publishVideo(
 			target: string | ImageJob,
 			scratch: string,
@@ -467,7 +495,10 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			return locked(async (tx): Promise<Publication> => {
 				if (
 					typeof target !== "string" &&
-					(target.save_attempt !== token || !(await permitsExtension(tx, target, "save")))
+					(target.save_attempt !== token ||
+						!(isExtensionClaim(target)
+							? await permitsExtension(tx, target, "save")
+							: await wanOutput(tx, target)))
 				)
 					return "fenced";
 				if (!(await items.fence(tx, id, token))) return "fenced";

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { parseReferenceUrl } from "../../shared/image-studio/references";
+import { isWan26Generation, wanMediaAddress } from "../../shared/media-catalog/toapis-wan26";
 import {
 	legacyToapisOrigin,
 	type ToapisOrigin,
@@ -10,6 +11,7 @@ import {
 import { originalLinkLifetimeMs } from "../services/jobs/result-window";
 import { contractRecovery } from "../services/queue/contract";
 import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
+import { wanDelivery } from "../services/queue/contracts/wan-input";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
@@ -17,6 +19,17 @@ import { type ResultKeys as Keys, resultCrypto } from "./job-result-crypto";
 import { availableReviewSignerIn } from "./review-signature";
 import { statusCycle } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
+import {
+	hasFailedWanExclusions,
+	holdWanRedirects,
+	revokeWanDisclosures,
+	sweepWanDisclosures,
+	wanCutoffSaved,
+	wanDisclosureHeld,
+	wanExclusionFailed,
+} from "./wan-disclosures";
+
+export { watchWanDisclosures } from "./wan-disclosures";
 
 const poyoOrigin = "https://api.poyo.ai";
 type Origin = typeof poyoOrigin | ToapisOrigin;
@@ -47,7 +60,7 @@ type Window = {
 	gaps: string;
 	seal: string | null;
 };
-type Head = Limit & { observed_at: number; seal: string | null };
+type Head = Limit & { observed_at: number; seal: string | null; revision?: string };
 type Heads = Record<string, Head>;
 type Failure = { deadline: number; end_at: number; covers_first: number };
 type Stored = Slot & Head & { ciphertext: string | null };
@@ -60,7 +73,29 @@ export type ResultMetadata = Slot &
 type Entry = [position: number, role: Slot["role"], digest: string, deadline: number];
 // An inconsistent but signed window limits later admissions even after an
 // upsert reconciles its heads. Existing authenticated deliveries keep their clocks.
-type History = Entry[] | { entries: Entry[]; admitUntil: number };
+type WindowHistory = { entries: Entry[]; admitUntil?: number; redirects?: string[] };
+type History = Entry[] | WindowHistory;
+const historyFields = (history: History): WindowHistory =>
+	Array.isArray(history) ? { entries: history } : history;
+
+const videoKey = ({ provider, model, operation }: ImageJob) => ({
+	provider,
+	model,
+	operation,
+	route: "POST /v1/videos/generations",
+});
+const isWan = (job: ImageJob) => isWan26Generation(videoKey(job));
+
+async function wanGuard(db: Reader, job: ImageJob) {
+	// Even a mismatched model or operation can carry a Wan ID or binding.
+	return wanDelivery(job, isWan(job) ? await availableReviewSignerIn(db) : undefined);
+}
+
+const redirectDigest = (keys: Keys, url: string) => keys.digest(wanMediaAddress(new URL(url)));
+
+function blocked(history: History, keys: Keys, url: string) {
+	return !Array.isArray(history) && history.redirects?.includes(redirectDigest(keys, url));
+}
 
 const valid = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const safeUrl = (url: string) =>
@@ -76,6 +111,8 @@ function limit(
 	failed?: Failure,
 	observedExpiry?: number | null,
 ): Limit {
+	// closeWanLinks uses zero for a local cutoff. ToAPIs expiry timestamps are positive.
+	if (job.link_expires_at === 0 && isWan(job)) return { deadline: 0, kind: "retention" };
 	const start = job.submission_recorded_at ?? job.created_at;
 	const cap = start + statusCycle.endMs[job.provider];
 	// Layer status synthesizes expires_at for Save from the first delivery.
@@ -115,6 +152,8 @@ function retained(limit: Limit, cutoff: number): Limit {
 	return cutoff < limit.deadline ? { deadline: cutoff, kind: "retention" } : limit;
 }
 
+const revisionOf = (ciphertext: string) =>
+	createHash("sha256").update(ciphertext).digest("hex").slice(0, 32);
 const slotKey = ({ position, role }: Slot) => `${position}:${role}`;
 const historyData = (w: Window) => [w.end_at, w.kind, w.cutoff, w.history, w.heads, w.gaps];
 const linkData = (row: Slot & Limit & { observed_at: number }) => [
@@ -158,10 +197,10 @@ async function checkAdmissions(
 	keys: Keys,
 ) {
 	const keep = new Set<string>();
-	if (Array.isArray(history) && (await headsMatch(db, id, heads))) return { history, keep };
+	const prior = historyFields(history);
+	if (prior.admitUntil === undefined && (await headsMatch(db, id, heads))) return { history, keep };
 
-	const entries = Array.isArray(history) ? history : history.entries;
-	const admitUntil = Array.isArray(history) ? fallback : Math.min(history.admitUntil, fallback);
+	const admitUntil = Math.min(prior.admitUntil ?? Infinity, fallback);
 	// A Refresh can also return an intact sibling. Do not trade it for
 	// a delivery that the damaged history would cut short.
 	const longer = await db.all<Stored>(sql`SELECT * FROM job_result_link
@@ -174,7 +213,7 @@ async function checkAdmissions(
 		)
 			keep.add(slotKey(row));
 	}
-	return { history: { entries, admitUntil }, keep };
+	return { history: { ...prior, admitUntil }, keep };
 }
 
 async function authorized(tx: InstallationTransaction, job: ImageJob, origin: Origin) {
@@ -205,6 +244,21 @@ async function writeWindow(tx: InstallationTransaction, id: string, w: Window) {
 		VALUES (${id},${w.origin},${w.end_at},${w.kind},${w.cutoff},${w.history},${w.heads},${w.gaps},${w.seal})
 		ON CONFLICT(job_id) DO UPDATE SET end_at=excluded.end_at,kind=excluded.kind,
 		cutoff=excluded.cutoff,history=excluded.history,heads=excluded.heads,gaps=excluded.gaps,seal=excluded.seal`);
+}
+
+// An ignored upsert can resolve successfully without storing the new cutoff.
+// Verify it before releasing any independent cutoff or clearing ciphertext.
+async function sealWindow(tx: InstallationTransaction, id: string, window: Window, keys: Keys) {
+	window.seal = keys.sealHistory(historyData(window));
+	await writeWindow(tx, id, window);
+	const stored = await readWindow(tx, id);
+	if (
+		!stored ||
+		stored.origin !== window.origin ||
+		stored.seal !== window.seal ||
+		keys.sealHistory(historyData(stored)) !== window.seal
+	)
+		throw Error("Result window not saved");
 }
 
 async function writeLink(tx: InstallationTransaction, id: string, row: Stored, at: number) {
@@ -251,7 +305,7 @@ async function writeBatch(
 	let floor = 0;
 	for (;;) {
 		try {
-			await tx.transaction(async (nested) => {
+			return await tx.transaction(async (nested) => {
 				const heads = { ...priorHeads };
 				if (create) await writeWindow(nested, id, window);
 				let earliest = Infinity;
@@ -259,19 +313,24 @@ async function writeBatch(
 					const written = await writeLink(nested, id, row, Math.max(floor, now()));
 					if (!written) continue;
 					const { observed_at, deadline, kind } = row;
-					heads[slotKey(row)] = { observed_at, deadline, kind, seal: written.seal };
+					heads[slotKey(row)] = {
+						observed_at,
+						deadline,
+						kind,
+						seal: written.seal,
+						...(written.seal && row.revision && { revision: row.revision }),
+					};
 					if (written.seal && priorHeads[slotKey(row)]?.deadline > deadline)
 						earliest = Math.min(earliest, deadline);
 				}
 				window.heads = JSON.stringify(heads);
-				window.seal = keys.sealHistory(historyData(window));
-				await writeWindow(nested, id, window);
+				await sealWindow(nested, id, window, keys);
 				if (failed) await nested.run(sql`DELETE FROM job_result_cutoff WHERE job_id=${id}`);
 				floor = Math.max(floor, now());
 				if (earliest <= floor && floor < end) throw retry;
 				await clearExpired(nested, expiredForJob(id, end, floor));
+				return heads;
 			});
-			return;
 		} catch (error) {
 			if (error !== retry) throw error;
 		}
@@ -290,8 +349,7 @@ function prepare(
 ) {
 	const { job, observedAt, links } = observation;
 	const end = lifetime(job, observedAt, { deadline: window.end_at, kind: window.kind });
-	const history = Array.isArray(stored) ? stored : stored.entries;
-	const admitUntil = Array.isArray(stored) ? Infinity : stored.admitUntil;
+	const { entries: history, admitUntil = Infinity } = historyFields(stored);
 	const rows: Stored[] = [];
 	for (const { position, role, url } of links) {
 		if (
@@ -299,7 +357,8 @@ function prepare(
 			position < 1 ||
 			position > 100 ||
 			(role !== "primary" && role !== "alternate") ||
-			!safeUrl(url)
+			!safeUrl(url) ||
+			blocked(stored, keys, url)
 		)
 			continue;
 		const digest = keys.digest(url);
@@ -324,7 +383,115 @@ function prepare(
 	return rows;
 }
 
+async function excludeRedirects(
+	tx: InstallationTransaction,
+	installation: Installation,
+	job: ImageJob,
+	urls: readonly string[],
+) {
+	// Save can learn of a redirect after the job row changed. The window
+	// authenticates the original task and binding for this denial-only write.
+	const window = await readWindow(tx, job.id);
+	if (!window) throw Error("Missing redirect history");
+	using crypto = resultCrypto(installation);
+	const keys = await crypto.forJob(job, window.origin);
+	if (!keys || window.seal !== keys.sealHistory(historyData(window))) {
+		// Ignore a stale report only if this window belongs to a different task.
+		const other = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${job.id}
+			AND state='completed' AND task_id IS NOT ${job.task_id}`);
+		const current = other && (await crypto.forJob(other, window.origin));
+		if (current && window.seal === current.sealHistory(historyData(window))) return;
+		throw Error("Unavailable redirect history");
+	}
+	// A failed report may concern a different URL whose address is no longer
+	// available. Persist the whole-job cutoff before sealing this next report.
+	if (wanExclusionFailed(installation, job.id)) window.cutoff = 0;
+	const history = historyFields(JSON.parse(window.history));
+	const redirects = new Set(history.redirects);
+	for (const url of urls) redirects.add(redirectDigest(keys, url));
+	if (redirects.size > 32) throw Error("Full redirect history");
+	// Drop any matching ciphertext and change its signed head. Restoring
+	// an earlier window alone must not undo the exclusion on Refresh.
+	const heads: Heads = JSON.parse(window.heads);
+	const rows = await tx.all<Stored>(sql`SELECT * FROM job_result_link
+		WHERE job_id=${job.id} AND ciphertext IS NOT NULL`);
+	for (const row of rows) {
+		if (!row.ciphertext) continue;
+		if (window.cutoff !== 0) {
+			const url = keys.decrypt(linkData(row), row.ciphertext);
+			if (!redirects.has(redirectDigest(keys, url))) continue;
+		}
+		await tx.run(sql`UPDATE job_result_link SET ciphertext=NULL,seal=NULL
+			WHERE job_id=${job.id} AND position=${row.position} AND role=${row.role}`);
+		heads[slotKey(row)].seal = null;
+		delete heads[slotKey(row)].revision;
+	}
+	window.heads = JSON.stringify(heads);
+	window.history = JSON.stringify({ ...history, redirects: [...redirects] });
+	await sealWindow(tx, job.id, window, keys);
+}
+
+// Save has already stopped before following a redirect into an input. Record the
+// whole path, including any intermediate URL a later status read might advertise.
+export async function blockWanRedirects(
+	installation: Installation,
+	job: ImageJob,
+	urls: readonly string[],
+): Promise<void> {
+	if (!urls.length || !isWan(job)) return;
+	// A disclosure may already be queued on the installation connection.
+	const finish = holdWanRedirects(installation, job.id);
+	try {
+		await persistWanRedirects(installation, job, urls);
+	} catch {
+		finish(limit(job).deadline);
+		throw Error("Could not save result link exclusions.");
+	}
+	finish();
+}
+
+async function persistWanRedirects(
+	installation: Installation,
+	job: ImageJob,
+	urls: readonly string[],
+) {
+	await installation.use(async (db) => {
+		try {
+			await db.transaction((tx) => excludeRedirects(tx, installation, job, urls), {
+				behavior: "immediate",
+			});
+		} catch {
+			// Restoring the original binding must not reopen an observed redirect.
+			// The stable job ID can close disclosure even if its proof is damaged.
+			await closeWanLinks(db, sql`id=${job.id}`, limit(job).deadline);
+			wanCutoffSaved(installation);
+		}
+	});
+}
+
+async function closeWanLinks(db: Pick<Reader, "get">, current: SQL, end: number) {
+	try {
+		const saved =
+			await db.get(sql`INSERT INTO job_result_cutoff(job_id,deadline,end_at,covers_first)
+		SELECT id,0,${end},0 FROM image_job WHERE ${current}
+		ON CONFLICT(job_id) DO UPDATE SET deadline=0,end_at=MIN(end_at,excluded.end_at) RETURNING job_id`);
+		if (!saved) throw Error("Redirect cutoff not saved");
+	} catch {
+		// An existing job can still be updated when no new row fits.
+		const saved = await db.get(
+			sql`UPDATE image_job SET link_expires_at=0 WHERE ${current} RETURNING id`,
+		);
+		if (!saved) throw Error("Redirect cutoff not saved");
+	}
+}
+
 export function resultLinkStore(installation: Installation, now: () => number = Date.now) {
+	function drainExclusions(db: Reader) {
+		return sweepWanDisclosures(installation, now(), (id, end) =>
+			closeWanLinks(db, sql`id=${id} AND state='completed'`, end),
+		);
+	}
+
 	/** Call only for an authorized completed observation inside recordStatus's immediate transaction. */
 	async function record(tx: InstallationTransaction, observation: ResultObservation) {
 		const { job, observedAt, firstCompletion, origin } = observation;
@@ -344,12 +511,17 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		using crypto = resultCrypto(installation);
 		const keys = await crypto.forJob(job, origin).catch(() => null);
 		const signed = keys && prior && prior.seal === keys.sealHistory(historyData(prior));
-		const fallback = lifetime(job, job.submission_recorded_at ?? job.created_at, end).deadline;
+		// A damaged Wan history might have contained an exclusion. Only exact
+		// legacy text claims had no media and keep the ordinary submission bound.
+		const fallback = wanDelivery(job, undefined)
+			? 0
+			: lifetime(job, job.submission_recorded_at ?? job.created_at, end).deadline;
 		const window: Window = {
 			origin,
 			end_at: end.deadline,
 			kind: end.kind,
-			cutoff: prior?.cutoff ?? null,
+			// Once storage recovers, carry a failed runtime exclusion across restart.
+			cutoff: wanExclusionFailed(installation, job.id) ? 0 : (prior?.cutoff ?? null),
 			history: "[]",
 			heads: "{}",
 			gaps: "[]",
@@ -378,15 +550,67 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				for (const { position, role, state } of observation.gaps ?? []) {
 					gaps.set(slotKey({ position, role }), { position, role, state });
 				}
-				const rows = prepare(observation, window, history, keep, keys, now);
-				for (const row of rows) gaps.delete(slotKey(row));
+				let delivery = observation;
+				const guard = observation.links.length && (await wanGuard(tx, job));
+				if (guard) {
+					const links = observation.links.filter(({ url }) => guard.distinctOutput?.(url));
+					const held = observation.links.some(
+						(link) => link.role === "primary" && !links.includes(link),
+					);
+					delivery = { ...observation, links: held ? [] : links };
+				}
+				const rows = prepare(delivery, window, history, keep, keys, now);
+				for (const row of rows) {
+					gaps.delete(slotKey(row));
+					if (!guard || !row.ciphertext) continue;
+					// Refresh still advances the observation clock and uses a fresh nonce.
+					// Keep the signed disclosure revision only for an identical live link.
+					row.revision = revisionOf(row.ciphertext);
+					if (!signed || !heads[slotKey(row)]?.seal) continue;
+					const [previous] = await read(tx, crypto, job.id, row);
+					if (
+						previous?.url &&
+						previous.metadata.deadline === row.deadline &&
+						previous.metadata.kind === row.kind &&
+						previous.url === keys.decrypt(linkData(row), row.ciphertext)
+					)
+						row.revision = previous.metadata.revision;
+				}
 				window.gaps = JSON.stringify([...gaps.values()]);
-				await writeBatch(tx, job.id, window, heads, rows, keys, !prior, Boolean(failed), now);
+				const saved = await writeBatch(
+					tx,
+					job.id,
+					window,
+					heads,
+					rows,
+					keys,
+					!prior,
+					Boolean(failed),
+					now,
+				);
+				// Revoke while the write still owns the connection, before any new
+				// disclosure can read the replacement. A rollback just closes the view.
+				if (
+					!signed ||
+					prior.end_at !== window.end_at ||
+					prior.cutoff !== window.cutoff ||
+					prior.kind !== window.kind
+				) {
+					revokeWanDisclosures(installation, job.id);
+				} else {
+					revokeWanDisclosures(installation, job.id, (slot) => {
+						const key = slotKey(slot);
+						const before = heads[key];
+						const after = saved[key];
+						return (before?.revision ?? before?.seal) !== (after?.revision ?? after?.seal);
+					});
+				}
 				return;
 			} catch {
 				// The savepoint preserves any earlier ciphertext and the outer status write.
 			}
 		}
+		revokeWanDisclosures(installation, job.id);
 		const cutoff = Math.min(window.cutoff ?? Infinity, lifetime(job, observedAt, end).deadline);
 		await tx.run(sql`INSERT INTO job_result_cutoff(job_id,deadline,end_at,covers_first)
 			VALUES (${job.id},${cutoff},${end.deadline},${firstCompletion ? 1 : 0})
@@ -430,14 +654,10 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		const keys = await crypto.forJob(job, window.origin).catch(() => null);
 		// The link store has its own encryption key. Recheck the input binding even
 		// when a link was admitted before a change to the Review signer.
-		const key = {
-			provider: job.provider,
-			model: job.model,
-			operation: job.operation,
-			route: "POST /v1/videos/generations",
-		};
-		const guarded = requiresInputProof(key);
-		const input = guarded ? contractRecovery(job.contract)?.frameInput : undefined;
+		const key = videoKey(job);
+		const wan = await wanGuard(db, job);
+		const guarded = !!wan || requiresInputProof(key);
+		const input = guarded && !wan ? contractRecovery(job.contract)?.frameInput : undefined;
 		const distinct =
 			input && input.key.model === job.model && input.key.operation === job.operation
 				? distinctFrameOutput(
@@ -447,9 +667,10 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 						input.proof,
 						input.references,
 					)
-				: undefined;
+				: wan?.distinctOutput;
 		const intact = keys && window.seal === keys.sealHistory(historyData(window));
 		const heads: Heads = intact ? JSON.parse(window.heads) : {};
+		const history: History = intact && wan ? JSON.parse(window.history) : [];
 		const cutoff = Math.min(window.cutoff ?? Infinity, failed?.deadline ?? Infinity);
 		if (gaps && intact) {
 			const present = new Set(rows.map(slotKey));
@@ -465,17 +686,30 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 			if (valid(deadline) && deadline <= now()) metadata.state = "expired";
 			else if (
 				valid(deadline) &&
+				!wanDisclosureHeld(installation, id) &&
 				(!guarded || distinct) &&
 				intact &&
 				ciphertext &&
 				heads[slotKey(row)]?.seal === row.seal &&
 				keys.sealLink(linkData(row), ciphertext) === row.seal
 			) {
+				// Only explicit disclosure and Wan input checks need the plaintext.
+				let url: string | undefined;
+				if (slot || wan) {
+					try {
+						url = keys.decrypt(linkData(row), ciphertext);
+						if (!safeUrl(url) || (distinct && !distinct(url)) || blocked(history, keys, url))
+							return { metadata };
+					} catch {
+						return { metadata };
+					}
+				}
 				metadata.state = "available";
-				// Randomized per write. Expose neither the seal nor a stable URL digest.
-				metadata.revision = createHash("sha256").update(ciphertext).digest("hex").slice(0, 32);
+				// Expose neither the seal nor a stable URL digest.
+				metadata.revision = heads[slotKey(row)].revision ?? revisionOf(ciphertext);
+				return { metadata, url: slot ? url : undefined, wan: !!wan };
 			}
-			return { metadata, keys, row, distinct };
+			return { metadata };
 		});
 	}
 
@@ -498,21 +732,24 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		async disclose(tx: InstallationTransaction, id: string, slot: Slot) {
 			using crypto = resultCrypto(installation);
 			const item = (await read(tx, crypto, id, slot))[0];
-			if (item?.metadata.state !== "available" || !item.keys || !item.row.ciphertext) return null;
-			try {
-				const url = item.keys.decrypt(linkData(item.row), item.row.ciphertext);
-				return safeUrl(url) &&
-					(!item.distinct || item.distinct(url)) &&
-					now() < item.metadata.deadline
-					? { ...item.metadata, url }
-					: null;
-			} catch {
-				return null;
-			}
+			return item?.url &&
+				item.metadata.state === "available" &&
+				now() < item.metadata.deadline &&
+				!wanDisclosureHeld(installation, id)
+				? { ...item.metadata, url: item.url, ...(item.wan && { watch: true as const }) }
+				: null;
+		},
+		async drainWanExclusions() {
+			if (!hasFailedWanExclusions(installation)) return;
+			await installation.use(drainExclusions);
+			if (hasFailedWanExclusions(installation))
+				throw Error("Could not save result link exclusions.");
 		},
 		sweep() {
-			return installation.use((db) =>
-				db.transaction(
+			return installation.use(async (db) => {
+				// Commit exclusions independently, even if ordinary cleanup fails.
+				if (hasFailedWanExclusions(installation)) await drainExclusions(db);
+				await db.transaction(
 					async (tx) => {
 						const at = now();
 						const closed = sql`SELECT job_id FROM job_result_window WHERE end_at<=${at}
@@ -524,12 +761,14 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 							tx,
 							sql`(deadline<=${at} OR job_id IN
 							(SELECT job_id FROM job_result_window WHERE cutoff<=${at}
-							 UNION SELECT job_id FROM job_result_cutoff WHERE deadline<=${at}))`,
+							 UNION SELECT job_id FROM job_result_cutoff WHERE deadline<=${at})
+							 OR EXISTS (SELECT 1 FROM image_job j
+								 WHERE j.id=job_result_link.job_id AND j.link_expires_at<=${at}))`,
 						);
 					},
 					{ behavior: "immediate" },
-				),
-			);
+				);
+			});
 		},
 	};
 }

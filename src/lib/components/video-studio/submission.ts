@@ -1,5 +1,6 @@
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { flashEditOperation } from "#lib/shared/media-catalog/registry.ts";
+import { isWan26Generation } from "#lib/shared/media-catalog/toapis-wan26.ts";
 import type { DerivedVideoDraft } from "#lib/shared/video-studio/derived-video.ts";
 import type { FrameRole } from "#lib/shared/video-studio/keyframes.ts";
 import type { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
@@ -93,6 +94,7 @@ export function videoBody(
 						frameFiles[index] ? stageSlot(index) : (frames[role] ?? ""),
 					),
 				}),
+				...(isWan26Generation(row.key) && referenceAudio && { referenceAudio }),
 				...(referenceVideo !== undefined
 					? { referenceVideo }
 					: audioLink

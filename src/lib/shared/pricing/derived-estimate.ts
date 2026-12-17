@@ -45,7 +45,7 @@ import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../media-catalog/toapis-kling-omni";
 import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
-import { isWan26Frame } from "../media-catalog/toapis-wan26";
+import { isWan26Generation } from "../media-catalog/toapis-wan26";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
@@ -419,7 +419,7 @@ export function estimateDerivedPrice(
 		isGeminiOmniFrame(row.key) ||
 		isKlingFlashFrame(row.key) ||
 		isKlingOmniFrame(row.key) ||
-		isWan26Frame(row.key)
+		isWan26Generation(row.key)
 	)
 		return unknown("unsupported-model");
 	const { operation } = row.key;

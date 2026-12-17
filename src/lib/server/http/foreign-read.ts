@@ -9,6 +9,7 @@ export function foreignRead({ route, isDataRequest, headers }: Request, origin: 
 	if (
 		!(route?.startsWith("/image/files/") || route?.startsWith("/video/files/")) &&
 		route !== "/jobs/result-link" &&
+		route !== "/jobs/result-link/watch" &&
 		!(isDataRequest && route === "/settings/diagnostics")
 	)
 		return false;

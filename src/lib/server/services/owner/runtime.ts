@@ -26,7 +26,7 @@ import type { CaptureBudget } from "../gallery/capture";
 import { createGallery } from "../gallery/gallery";
 import { createSlots } from "../gallery/slots";
 import { createResultExpiry } from "../jobs/result-expiry";
-import { createResultLinkDisclosure } from "../jobs/result-link-disclosure";
+import { createResultLinkDisclosure, createResultLinkWatch } from "../jobs/result-link-disclosure";
 import { createJobTracking } from "../jobs/tracking";
 import { createStreamedMp4Preparation } from "../media-cleanup/mp4-preparation";
 import { createMediaPreparation } from "../media-cleanup/preparation";
@@ -298,15 +298,20 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 					// No seam admits a new claim, and each admitted one has queued its prompt or skipped it.
 					await claimAdmission.close();
 					// File Queue stops admitting at once; claimed file and job dispatches drain together.
-					await Promise.all([files.close(), jobs.close(), resultExpiry.close()]);
+					await Promise.all([files.close(), jobs.close()]);
 					await Promise.all(runtimeEntry(installation).sourceReceives);
 					await runtimeEntry(installation).preparation?.settled;
 					await stages.close();
 					// Active saves give their claims back before storage closes.
 					await autoSave.close();
-					// Queued saves write before the prompt connection, then studio.db, close.
-					await promptStore.close();
-					await installation.close();
+					try {
+						// Save can report a redirect until its final transfer settles.
+						await resultExpiry.close();
+					} finally {
+						// Release both stores even if the last exclusion write failed.
+						await promptStore.close();
+						await installation.close();
+					}
 				} catch (e) {
 					// Each caller prints its own line; the event flushes as diagnostics close.
 					record({ type: "app.runtime.close-failed" });
@@ -335,6 +340,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			});
 			lifecycle.emit("siluet:ready", ready);
 		}
+		const discloseResultLink = createResultLinkDisclosure(ownerInstallation, bearers);
 		const browserSessions = createBrowserSessions({
 			access,
 			challenges: createChallenges(),
@@ -369,7 +375,12 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			videoQueue,
 			derivedVideoQueue,
 			jobs,
-			discloseResultLink: createResultLinkDisclosure(ownerInstallation, bearers),
+			discloseResultLink,
+			watchResultLink: createResultLinkWatch(
+				ownerInstallation,
+				discloseResultLink,
+				shutdown.signal,
+			),
 			gallery,
 			autoSave,
 			queue,

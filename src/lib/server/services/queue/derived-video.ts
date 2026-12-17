@@ -3,6 +3,7 @@ import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-fl
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
+import { wanAccepted, wanBinding, wanDelivery, wanTerms } from "./contracts/wan-input";
 // Queue requests for derived video rows (catalog engine spec, "Claims and
 // replay"). Review resolves the row in the current video projection. A submit is parsed
 // structurally and never looks the row up: its signature is checked first, then a claimed Review
@@ -88,7 +89,7 @@ import {
 } from "./derived-video/rows";
 import { reviewWording, statements } from "./derived-video/wording";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
-import { reviewSigner, tokenFormat } from "./review-signature";
+import { reviewSigner, tokenFormat, wanId, wanReviewId, wanToken } from "./review-signature";
 import { closedAbsentProblem, type VideoTarget } from "./video";
 
 export { redacted } from "./derived-video/preview";
@@ -313,14 +314,17 @@ export async function createDerivedVideoQueue(
 				...videoPreview(resolved, live.draft.referenceVideo !== undefined),
 			};
 			if (digest === null) return { ...details, inspection: true as const };
-			const id = crypto.randomUUID();
+			const id = isWan26Generation(row.key) ? wanReviewId(now()) : crypto.randomUUID();
 			return { ...details, token: [id, digest, signature(id, digest, owner, live)].join(".") };
 		});
 	}
 
 	async function submit(owner: string, input: DerivedVideoRequest, editor?: Editor) {
 		const live = structuredClone(input);
-		const match = typeof live.token === "string" && tokenFormat.exec(live.token);
+		const wan = isWan26Generation(live.key);
+		const match =
+			typeof live.token === "string" &&
+			(tokenFormat.exec(live.token) ?? (wan && wanToken.exec(live.token)));
 		if (!match) return invalid;
 		const [, id, reviewed, signed] = match;
 		const accepted = acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4);
@@ -331,10 +335,20 @@ export async function createDerivedVideoQueue(
 				: sign("accepted-terms-v1", accepted, live.acceptTerms);
 		const binding = members.verify(editor, signed, signature(id, reviewed, owner, live), consent);
 		if (!binding) return invalid;
-		const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
-		const replay = (row: { binding: string }) =>
-			row.binding === binding ? { jobId: id } : invalid;
-		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
+		type Claim = { binding: string; contract: string | null };
+		const existing = sql`SELECT binding, contract FROM image_job WHERE id=${id}`;
+		const replay = (row: Claim) => {
+			const currentWan = wanId.test(id);
+			if ((currentWan ? wanAccepted(row.binding) : row.binding) !== binding) return invalid;
+			if (wan && !currentWan) {
+				// Earlier text has no guard. The original frame must match its signed input tag.
+				const guard = wanDelivery({ ...row, ...live.key, id }, sign);
+				const frame = live.draft.frames?.[0].trim();
+				if (frame ? guard?.distinctOutput?.(frame) !== false : guard !== undefined) return invalid;
+			}
+			return { jobId: id };
+		};
+		const prior = await installation.use((db) => db.get<Claim>(existing));
 		if (prior) return replay(prior);
 		const resolved = resolveQueueVideo(live, rows);
 		if (!resolved) return stale;
@@ -359,7 +373,7 @@ export async function createDerivedVideoQueue(
 		if (ticket === null) return closing;
 		const claim = await members
 			.claim(owner, editor, id, draft(resolved, context.saved?.revision ?? 0), async (tx) => {
-				const competing = await tx.get<{ binding: string }>(existing);
+				const competing = await tx.get<Claim>(existing);
 				if (competing) return replay(competing);
 				const snapshot = await readVideoAccess(
 					tx,
@@ -403,6 +417,7 @@ export async function createDerivedVideoQueue(
 				if (
 					!context.saved ||
 					revision !== context.saved.revision ||
+					(wan && !wanId.test(id)) ||
 					current.digest !== reviewed ||
 					current.blockers.length
 				)
@@ -421,14 +436,16 @@ export async function createDerivedVideoQueue(
 								// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
 								row.fixed?.output_format === "mp4" ? "mp4" : undefined,
 								{
-									...(requiresInputProof(row.key) && {
-										imageInput: frameInputProof(
-											sign,
-											id,
-											row.key,
-											isGrokReference(row.key) ? references : resolved.frames,
-										),
-									}),
+									...(wan
+										? { wanInputs: { v: 1, audio: live.draft.referenceAudio !== undefined } }
+										: requiresInputProof(row.key) && {
+												imageInput: frameInputProof(
+													sign,
+													id,
+													row.key,
+													isGrokReference(row.key) ? references : resolved.frames,
+												),
+											}),
 									...(isToapisHappyWanReference(row.key)
 										? {
 												mediaCounts: {
@@ -478,8 +495,27 @@ export async function createDerivedVideoQueue(
 									frameAllowance: current.allowance,
 									frameCell: current.frameCell,
 								});
+				const claimBinding = wan
+					? wanBinding(
+							sign,
+							id,
+							contract,
+							binding,
+							resolved.frames[0],
+							live.draft.referenceAudio?.trim(),
+						)
+					: binding;
+				const disclosures = statements(current.jobWording);
+				const storedTerms = wan
+					? wanTerms(
+							disclosures,
+							row.key.operation,
+							context.saved.revision,
+							live.draft.referenceAudio !== undefined,
+						)
+					: disclosures;
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
-						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.jobWording))},${business},${save},${contract})`);
+						VALUES(${id},${claimBinding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(storedTerms)},${business},${save},${contract})`);
 				return {
 					key: context.saved.key,
 					storage: prompts && (await readPromptStorageIn(tx)),

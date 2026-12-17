@@ -138,14 +138,14 @@ export const wanContracts = {
 					}),
 				),
 				media("metadata.reference_urls", "string[]", 158, "Supports 1 to 3 reference videos", 3),
-				{
-					wire: "metadata.audio_url",
-					type: "string",
-					reason: "held",
-					line: 181,
-					quote: "Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
-				},
 			],
+			// Only image and video references select another mode (21–29).
+			// The guide does not say how this link interacts with generated audio (136).
+			wanAudio: {
+				wire: "metadata.audio_url",
+				line: 181,
+				quote: "Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
+			},
 		},
 	),
 	"wan3.0-video": wanContract("wan3.0-video"),

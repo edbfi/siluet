@@ -19,6 +19,7 @@ import {
 	type SaveHold,
 } from "../../db/image-job-store";
 import { deliveryIdentity } from "../../db/job-delivery";
+import { blockWanRedirects } from "../../db/job-result-links";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
@@ -42,6 +43,7 @@ import {
 import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
+import { wanDelivery } from "../queue/contracts/wan-input";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import { isProductionH3, reviewSigner } from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
@@ -293,8 +295,10 @@ export function createAutoSave(
 	const extensionAllowed = (job: ImageJob) =>
 		installation.use((db) => db.transaction((tx) => permitsExtension(tx, job, "save")));
 
-	async function extensionStopped(job: ImageJob, token: string, expiresAt?: number) {
-		return !(await extensionAllowed(job)) || (await videoStopped(job.id, token, expiresAt));
+	async function requireWanOutput(job: ImageJob) {
+		const output = await storage.wanOutput(job);
+		if (!output) throw new UnsupportedGalleryImage();
+		return output;
 	}
 
 	async function publish(job: ImageJob, token: string, delivery: ResultDelivery) {
@@ -319,21 +323,31 @@ export function createAutoSave(
 		const path = storage.scratchPath(token);
 		try {
 			const extension = isExtensionClaim(job);
-			const bytes = await transferVideo(
-				delivery,
-				path,
-				transport,
-				signal,
-				() =>
-					extension
-						? extensionStopped(job, token, delivery.expiresAt)
-						: videoStopped(job.id, token, delivery.expiresAt),
-				extension,
-			);
+			// A cached link can outlive the Review signer. Rebuild the input check
+			// using the current key rather than trusting a cached predicate.
+			const output = delivery.wan && (await requireWanOutput(job));
+			if (output && !output(delivery.url)) throw new UnsupportedGalleryImage();
+			const source = output
+				? {
+						url: delivery.url,
+						fallback: delivery.fallback && output(delivery.fallback) ? delivery.fallback : null,
+						distinctOutput: output,
+						onInputRedirect: (chain: readonly string[]) =>
+							blockWanRedirects(installation, job, chain),
+					}
+				: delivery;
+			const guarded = extension || !!output;
+			const stopped = async () => {
+				if (extension && !(await extensionAllowed(job))) return true;
+				if (await videoStopped(job.id, token, delivery.expiresAt)) return true;
+				if (output) await requireWanOutput(job);
+				return false;
+			};
+			const bytes = await transferVideo(source, path, transport, signal, stopped, guarded);
 			// The limit the job was reviewed and claimed with (D6); null keeps the legacy rule.
 			const info = await verifyVideoFile(path, profile, undefined, () => signal.throwIfAborted());
 			signal.throwIfAborted();
-			return await storage.publishVideo(extension ? job : job.id, path, token, {
+			return await storage.publishVideo(guarded ? job : job.id, path, token, {
 				...bytes,
 				...info,
 			});
@@ -358,7 +372,8 @@ export function createAutoSave(
 		const marked = hasOriginalClaim(job);
 		const extension = isExtensionClaim(job);
 		const captures = extension ? undefined : capturesFor(id);
-		const target = marked || extension ? job : id;
+		const wan = wanDelivery(job, undefined);
+		const target = marked || extension || wan ? job : id;
 		const taken = deliveries.get(id);
 		// A completion may wait for a staging slot or a retry after the task changed.
 		const belongs = (delivery: ResultDelivery) =>
@@ -414,6 +429,7 @@ export function createAutoSave(
 				if (hasSetBinding(job)) contract = setContract(job);
 			}
 			if (!delivery) {
+				if (wan) await requireWanOutput(job);
 				if (isProductionOriginal(id) && now() >= originalRetryUntil(job))
 					throw new StaleResultLink();
 				const read = await readForSave(id, token);
@@ -520,7 +536,7 @@ export function createAutoSave(
 						expired: (deadline) => (deadline != null && deadline <= now()) || expired(job),
 					}),
 				);
-			} else if (captures) {
+			} else if (captures && !wan) {
 				if (!("url" in delivery)) throw new UnsupportedGalleryImage();
 				const publication = await captures.transfer(job, token, delivery, signal);
 				if (publication === "saved") keep = delivery;
@@ -625,6 +641,14 @@ export function createAutoSave(
 	}
 
 	function matchesTask(job: ImageJob, delivery: ResultDelivery) {
+		const wan = wanDelivery(job, undefined);
+		if (wan || "wan" in delivery)
+			return (
+				!!wan &&
+				isVideoJob(job) &&
+				"wan" in delivery &&
+				isDeepStrictEqual(delivery.wan, deliveryIdentity(job))
+			);
 		if (isExtensionClaim(job) || "extension" in delivery)
 			return (
 				isExtensionClaim(job) &&

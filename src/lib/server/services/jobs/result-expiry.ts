@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Installation } from "../../db/installation";
 import { resultLinkStore } from "../../db/job-result-links";
+import { hasFailedWanExclusions, onWanExclusionCleanup } from "../../db/wan-disclosures";
 import { scheduleReadTimer } from "./polling";
 
 // Match sweep's two actions. A past cutoff stops being actionable once the last
@@ -11,6 +12,8 @@ async function nextDeadline(installation: Installation) {
 			SELECT MIN(end_at) AS due FROM job_result_window
 			UNION ALL SELECT MIN(end_at) FROM job_result_cutoff
 			UNION ALL SELECT MIN(deadline) FROM job_result_link WHERE ciphertext IS NOT NULL
+			UNION ALL SELECT MIN(j.link_expires_at) FROM job_result_link l
+				JOIN image_job j ON j.id=l.job_id WHERE l.ciphertext IS NOT NULL
 			UNION ALL SELECT MIN(cutoff) FROM job_result_window w WHERE cutoff IS NOT NULL
 				AND EXISTS (SELECT 1 FROM job_result_link l WHERE l.job_id=w.job_id AND l.ciphertext IS NOT NULL)
 			UNION ALL SELECT MIN(deadline) FROM job_result_cutoff c
@@ -33,6 +36,23 @@ export function createResultExpiry(
 	let changed = false;
 	let retrying = false;
 	let closed = false;
+	let armedFor = Infinity;
+	let exclusionDue = Infinity;
+
+	function arm(due: number) {
+		cancel?.();
+		armedFor = due;
+		cancel = schedule(wake, Math.max(0, due - now()));
+	}
+
+	// A failed redirect write changes no SQL deadline. Keep the first retry
+	// through later Save failures and status commits, respecting earlier expiry.
+	const unsubscribe = onWanExclusionCleanup(installation, (reason) => {
+		if (reason === "cutoff") return void refresh(false);
+		if (retrying) return;
+		exclusionDue = Math.min(exclusionDue, now() + retryMs);
+		if (!active && exclusionDue < armedFor) arm(exclusionDue);
+	});
 
 	function retry() {
 		retrying = true;
@@ -42,16 +62,20 @@ export function createResultExpiry(
 	async function check(sweep: boolean) {
 		try {
 			const started = sweep ? now() : null;
-			if (sweep) await links.sweep();
+			if (sweep) {
+				await links.sweep();
+				// A refused cutoff can coexist with successful ordinary cleanup.
+				exclusionDue = hasFailedWanExclusions(installation) ? now() + retryMs : Infinity;
+			}
 			while (!closed) {
 				// A status commit during the query invalidates its answer.
 				changed = false;
-				const due = await nextDeadline(installation);
+				const due = Math.min((await nextDeadline(installation)) ?? Infinity, exclusionDue);
 				if (changed) continue;
-				if (closed || due === null) return;
+				if (closed || due === Infinity) return;
 				// A sweep that left an already-due record must not spin.
 				if (started !== null && due <= started) retry();
-				else cancel = schedule(wake, Math.max(0, due - now()));
+				else arm(due);
 				return;
 			}
 		} catch {
@@ -74,6 +98,8 @@ export function createResultExpiry(
 			return active;
 		}
 		cancel?.();
+		cancel = undefined;
+		armedFor = Infinity;
 		active = check(sweep);
 		return active;
 	}
@@ -83,8 +109,10 @@ export function createResultExpiry(
 		changed: () => refresh(false),
 		async close() {
 			closed = true;
+			unsubscribe();
 			cancel?.();
 			await active;
+			await links.drainWanExclusions();
 		},
 	};
 }

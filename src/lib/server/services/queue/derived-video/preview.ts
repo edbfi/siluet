@@ -85,6 +85,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 			: !referenceKind
 				? body.audio_with_roles?.map(({ url }) => url)
 				: undefined;
+	const wanAudio = provider === "toapis" && isWan26Generation(row.key) && body.metadata?.audio_url;
 	const kling = provider === "poyo" && klingReferences(row.key);
 	const frameLabels = poyoFrameLabelsFor(
 		kling && frames.length ? [{ role: "start" }] : (row.frames ?? []),
@@ -123,6 +124,9 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.metadata && {
 							metadata: {
 								...body.metadata,
+								...(body.metadata.audio_url !== undefined && {
+									audio_url: "[Reference audio URL hidden]",
+								}),
 								...(body.metadata.template !== undefined && {
 									template: "[Effect template hidden]",
 								}),
@@ -204,6 +208,9 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 			: isSeedance2Frame(row.key)
 				? { frameSummary: "Clip count unknown, zero retries" }
 				: {}),
+		...(wanAudio && {
+			references: [`Reference audio · ${parseReferenceUrl(wanAudio)?.hostname}`],
+		}),
 		...(row.references && {
 			references: hasReferenceVideo
 				? [`Reference video · ${parseReferenceUrl(references[0])?.hostname}`]

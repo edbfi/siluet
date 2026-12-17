@@ -5,6 +5,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { openInstallation } from "../../db/installation";
 import { providerKeyFilename } from "../../db/provider-key";
+import { holdWanRedirects } from "../../db/wan-disclosures";
 import { createResultExpiry } from "./result-expiry";
 
 async function fixture() {
@@ -71,6 +72,47 @@ test("keyless cleanup follows link, cutoff and history deadlines and leaves Save
 	await f.fire(700);
 	expect(await f.remaining()).toEqual({ live: 0, windows: 0, cutoffs: 0, save: 20 });
 	expect(f.timers.size).toBe(0);
+});
+
+test("a failed exclusion uses an earlier expiry timer and wakes an idle service", async () => {
+	await using f = await fixture();
+	await f.expiry.start();
+	// One unwritable cutoff must not stall other jobs or their next deadline.
+	holdWanRedirects(f.installation, "missing")(700);
+	holdWanRedirects(f.installation, "job")(700);
+	await f.fire(200);
+	expect(await f.remaining()).toMatchObject({ live: 0, cutoffs: 1 });
+	await f.fire(700);
+	expect(f.timers.size).toBe(0);
+
+	holdWanRedirects(f.installation, "job")(60_000);
+	await f.expiry.changed();
+	await f.fire(30_700);
+	expect(await f.remaining()).toMatchObject({ cutoffs: 1 });
+	await f.fire(60_000);
+	expect(f.timers.size).toBe(0);
+});
+
+test("closing an older expiry service preserves the replacement’s exclusion timer", async () => {
+	await using f = await fixture();
+	let retry: number | undefined;
+	const next = createResultExpiry(
+		f.installation,
+		() => 100,
+		(_, delay) => {
+			retry = delay;
+			return () => {
+				retry = undefined;
+			};
+		},
+	);
+	try {
+		await f.expiry.close();
+		holdWanRedirects(f.installation, "job")(60_000);
+		expect(retry).toBe(30_000);
+	} finally {
+		await next.close();
+	}
 });
 
 test("a failed write's independent cutoff shortens cleanup even during a reschedule", async () => {

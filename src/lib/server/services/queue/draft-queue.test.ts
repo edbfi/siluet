@@ -994,3 +994,56 @@ test("H3 draft members have independent task seals and a changed middle member s
 	expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toHaveLength(2);
 	expect(posts).toHaveLength(2);
 });
+for (const operation of ["first-frame-to-video", "text-to-video"])
+	for (const audio of [false, true])
+		test(`Wan ${operation} batches identical requests ${audio ? "with" : "without"} reference audio`, async () => {
+			const store = providerStore(db);
+			await store.save("toapis", "fixture", now(), false, 0);
+			const model = "wan2.6";
+			const key = { provider: "toapis", route: "POST /v1/videos/generations", model, operation };
+			const inventory = createInventory(db, store, {
+				now,
+				read: async () => Response.json({ success: true, object: "list", data: [{ id: model }] }),
+			});
+			await inventory.check("video");
+			const image = operation === "first-frame-to-video";
+			const input = {
+				operationKey: key,
+				draft: {
+					model,
+					operation,
+					prompt: "Wind in the reeds",
+					options: {
+						duration: 5,
+						audio: true,
+						prompt_extend: true,
+						watermark: false,
+						...(image ? { resolution: "720p" } : { size: "1280*720" }),
+					},
+					...(image && { frames: ["https://frame.example.org/1.jpg"] }),
+					...(audio && { referenceAudio: "https://music.example.org/a.mp3?sig=secret" }),
+				},
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+				batch,
+			};
+			const ids = [];
+			for (let i = 1; i <= 2; i++) {
+				const offered = await request("review", input);
+				expect(offered.batch.position).toBe(i);
+				const click = {
+					...input,
+					token: offered.token,
+					acceptUnknown: true,
+					batch: { ...batch, terms: offered.batch.terms, acceptUploadCost: false },
+				};
+				const claimed = await request("submit", click);
+				expect(claimed).toHaveProperty("jobId");
+				expect(await request("submit", click)).toEqual(claimed);
+				ids.push(claimed.jobId);
+			}
+			expect(new Set(ids).size).toBe(2);
+			expect(posts).toHaveLength(2);
+			expect(posts[0]).toEqual(posts[1]);
+		});

@@ -53,8 +53,7 @@ const descriptor = {
 		},
 	],
 	recorded: base.recorded?.filter(
-		({ wire, reason }) =>
-			reason === "alias" || wire === "metadata.audio_url" || wire === "metadata.reference_urls",
+		({ wire, reason }) => reason === "alias" || wire === "metadata.reference_urls",
 	),
 	rateKey: null,
 } as const;
@@ -63,18 +62,20 @@ export const wan26FrameCandidate = {
 	contract: contractDigest(descriptor),
 } satisfies VideoQueueRow;
 
-export function wan26FrameEvidenceProblem(row: VideoQueueRow, statusGuide?: string) {
+export function wan26EvidenceProblem(row: VideoQueueRow, statusGuide?: string) {
 	if (
 		inventory.text.find((entry) => entry.model === key.model)?.accessed !==
 			descriptor.page.accessed ||
 		frameEvidenceChanged(
 			row,
 			{ source, page: note.page, record: acknowledgementNote.record },
-			"ab0427f3a584028a55da337220a30b135778d0d3d8771f4253b6a5e74d3177db",
+			row.key.operation === "text-to-video"
+				? "98305b6a0b9e2253ca5027d2ed0666332b83ccfddc7a0edbd8460e0deaf11a0e"
+				: "a5f42af8c93fe8be72df4766ffdcdcab7dc8c1463cafb75f1cedcbbba0fa42bd",
 			statusGuide,
 		)
 	)
-		return "Wan 2.6 image requests require current evidence.";
+		return "Wan 2.6 requests for this operation require current evidence.";
 	return null;
 }
 
@@ -93,6 +94,7 @@ export function wan26FrameBodyProblem(
 		"metadata.negative_prompt": negative_prompt,
 		"metadata.template": template,
 	} = draft.options;
+	const audio_url = draft.referenceAudio;
 	return !isDeepStrictEqual(body, {
 		model: key.model,
 		...(draft.prompt && { prompt: draft.prompt }),
@@ -105,8 +107,12 @@ export function wan26FrameBodyProblem(
 		disable_nsfw: false,
 		...(aspect_ratio && { aspect_ratio }),
 		...(seed !== undefined && { seed }),
-		...((negative_prompt || template) && {
-			metadata: { ...(negative_prompt && { negative_prompt }), ...(template && { template }) },
+		...((negative_prompt || template || audio_url) && {
+			metadata: {
+				...(negative_prompt && { negative_prompt }),
+				...(template && { template }),
+				...(audio_url && { audio_url }),
+			},
 		}),
 	});
 }

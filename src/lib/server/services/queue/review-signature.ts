@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import type { Installation } from "../../db/installation";
 import { reviewSignerIn } from "../../db/review-signature";
 
-const uuid = (version: 4 | 5 | 8) =>
+const uuid = (version: 4 | 5 | 6 | 8) =>
 	`[0-9a-f]{8}-[0-9a-f]{4}-${version}[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`;
-const token = (version: 4 | 5 | 8) =>
+const token = (version: 4 | 5 | 6 | 8) =>
 	new RegExp(`^(${uuid(version)})\\.([a-f0-9]{64})\\.([a-f0-9]{64})$`);
 export const reviewIdV4 = new RegExp(`^${uuid(4)}$`);
 export const tokenFormat = token(4);
@@ -39,4 +39,25 @@ export function productionReviewId() {
 
 export function reviewSigner(installation: Installation) {
 	return installation.use(reviewSignerIn);
+}
+
+export const wanToken = token(6);
+export const wanId = new RegExp(`^${uuid(6)}$`);
+
+// RFC 9562 UUIDv6. Timestamp in 100 ns units since the Gregorian epoch.
+// Fresh random sequence and multicast node for every Review, including within a millisecond.
+export function wanReviewId(now: number) {
+	const time = (BigInt(Math.trunc(now)) * 10000n + 0x01b21dd213814000n)
+		.toString(16)
+		.padStart(15, "0");
+	const random = crypto.getRandomValues(Buffer.alloc(8));
+	random[0] = (random[0] & 63) | 0x80;
+	random[2] |= 1;
+	return [
+		time.slice(0, 8),
+		time.slice(8, 12),
+		`6${time.slice(12)}`,
+		random.toString("hex", 0, 2),
+		random.toString("hex", 2),
+	].join("-");
 }

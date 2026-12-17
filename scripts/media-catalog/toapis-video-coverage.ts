@@ -21,7 +21,7 @@ import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
 import { seedance2FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
 import { viduEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
-import { wan26FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/wan26-frame";
+import { wan26EvidenceProblem } from "../../src/lib/server/providers/toapis/video/wan26-frame";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
@@ -61,7 +61,7 @@ import {
 	toapisVideoRows,
 	wan26Sizes,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
-import { isWan26Frame } from "../../src/lib/shared/media-catalog/toapis-wan26";
+import { isWan26Frame, isWan26Generation } from "../../src/lib/shared/media-catalog/toapis-wan26";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { descriptorOption } from "./toapis-derive";
 import { offeredToapisVideo, type VerifiedOptions } from "./verified";
@@ -89,7 +89,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	(isKlingOmniFrame(row.key) ? klingOmniFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	viduEvidenceProblem(row, statusGuide) ??
-	(isWan26Frame(row.key) ? wan26FrameEvidenceProblem(row, statusGuide) : null) ??
+	(isWan26Generation(row.key) ? wan26EvidenceProblem(row, statusGuide) : null) ??
 	(isHappyHorseFrame(row.key) || isHappyHorseReference(row.key)
 		? happyHorseEvidenceProblem(row)
 		: null) ??
@@ -701,14 +701,11 @@ function wan26Options(): DerivedOption[] {
 			default: metadata,
 		},
 		{
+			// Count optional links. The wire takes a single string (179–181).
 			field: "metadata.audio_url",
-			kind: "construct",
-			domain: {},
+			kind: "integer",
+			domain: { minimum: 0, maximum: 1 },
 			default: metadata,
-			gap: {
-				state: "pending",
-				reason: "custom reference audio is held (WAV or MP3, 3–30 seconds, up to 15 MB)",
-			},
 		},
 		{
 			field: "metadata.template",

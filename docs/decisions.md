@@ -284,6 +284,14 @@ Extend [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c HappyH
 
 The guide assigns the ratio to reference mode (111). Show the selected tier and ratio with the number of ordered image positions, counting repeats. Neither the text check nor the reference images determine output pixels. Retain the two 1080P edge holds, unknown-price consent, pre-download format hold and D6 verification. No new spend or Gallery allowance.
 
+### Wan 2.6 public reference audio on ToAPIs
+
+**2026-12-16.** Qualify [one optional audio link](SPEC-catalog-engine.md#wan-26-public-reference-audio-on-toapis) for `wan2.6` explicit-size text and public image requests. The shared guide places `audio_url` in metadata (146–185). Only video references and image inputs select a different mode (21–29). Unlike shot type, audio has no stated mode restriction. The generated-audio switch requests sound or silence (132–138). Allow either choice and disclose the undocumented interaction. No joint input and output duration bound or audio rate is stated. Keep Flash, video references and local files separate.
+
+Earlier text jobs can lack media proof. An independent job ID must distinguish new claims even after loss of both the binding marker and the contract. Reserve UUIDv6 for these input checks on both Wan operations. This preserves existing UUID-shaped identifiers without a database change. UUIDv4 already identifies earlier jobs, UUIDv5 and UUIDv8 select original delivery and UUIDv7 is reserved for the shared Gallery issuer. This input check grants no Gallery allowance. Only the authenticated binding authorizes delivery. Keep that proof outside the identical contract required for repeated members of one draft. Preserve matching billing when media verification fails.
+
+A known redirect back to an input can expose it through a result link. Suppress that URL once observed, with no disclosure-time fetch. The final Jobs check decides disclosure because a link already sent to the owner can arrive before a later withdrawal notice. An extra check would leave the same race. Keep the existing opt-in storage of prose, including links typed there. Suppressing a whole field would silently change a creator’s saved draft. A media control never contributes a saved link.
+
 ### Wan 2.6 text settings on ToAPIs
 
 **2026-12-16.** Qualify [three optional settings](SPEC-catalog-engine.md#wan-26-optional-text-settings-on-toapis) on the existing `wan2.6` explicit-size text operation. The guide names both shot types and shows a nested negative prompt alongside `multi`. Its template field accepts a name without listing presets. Use the same free-text handling as image mode and leave all three fields absent unless chosen. The ten documented output sizes and the existing unknown-price approval still apply. The image operation excludes shot type. Reference audio requires separate input and delivery checks.

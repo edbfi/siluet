@@ -1,7 +1,8 @@
 import type { Installation } from "../../db/installation";
-import { type ResultLink, resultLinkStore } from "../../db/job-result-links";
+import { type ResultLink, resultLinkStore, watchWanDisclosures } from "../../db/job-result-links";
 import { requireSession } from "../../db/owner-proofs";
 import { policy, transact } from "../../db/security-state";
+import { wanDisclosureHeld } from "../../db/wan-disclosures";
 import { staleProof } from "../owner/access-error";
 import type { Bearers } from "../owner/bearers";
 
@@ -21,14 +22,75 @@ export function createResultLinkDisclosure(installation: Installation, bearers: 
 			return result;
 		});
 		if (bearers.session(bearer) !== digest) throw staleProof();
-		if (!link) return null;
+		// Save can observe a redirect during the last session read or commit.
+		if (!link || (link.watch && wanDisclosureHeld(installation, id))) return null;
 		return {
 			revision: link.revision,
+			...(link.watch && { watch: true }),
 			url: link.url,
 			deadline: link.deadline,
 			kind: link.kind,
 			position,
 			role,
 		};
+	};
+}
+
+// Subscribe before rechecking a delayed disclosure. Only the revision crosses
+// this connection. The client clears its view on EOF, cancellation or failure.
+export function createResultLinkWatch(
+	installation: Installation,
+	disclose: ReturnType<typeof createResultLinkDisclosure>,
+	shutdown: AbortSignal,
+) {
+	let pending = 0;
+	return async (digest: string, bearer: string, selection: Selection, request: AbortSignal) => {
+		if (pending >= 32 || request.aborted || shutdown.aborted) return null;
+		pending++;
+		let closed = false;
+		let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+		let heartbeat: ReturnType<typeof setInterval> | undefined;
+		const unsubscribe = watchWanDisclosures(installation, selection.id, close, selection);
+		request.addEventListener("abort", close);
+		shutdown.addEventListener("abort", close);
+		function close() {
+			if (closed) return;
+			closed = true;
+			pending--;
+			unsubscribe();
+			request.removeEventListener("abort", close);
+			shutdown.removeEventListener("abort", close);
+			clearInterval(heartbeat);
+			controller?.close();
+		}
+		try {
+			const link = await disclose(digest, bearer, selection);
+			if (closed || !link?.watch || !link.revision || Date.now() >= link.deadline) return null;
+			const until = link.deadline;
+			const pulse = new TextEncoder().encode(":\n\n");
+			const body = new ReadableStream<Uint8Array>({
+				start(stream) {
+					controller = stream;
+					stream.enqueue(pulse);
+					heartbeat = setInterval(() => {
+						if (Date.now() >= until || !stream.desiredSize) close();
+						else stream.enqueue(pulse);
+					}, 5000);
+				},
+				cancel() {
+					controller = undefined;
+					close();
+				},
+			});
+			return new Response(body, {
+				headers: {
+					"X-Revision": link.revision,
+					"Content-Type": "text/event-stream",
+					"Cache-Control": "private, no-store",
+				},
+			});
+		} finally {
+			if (!controller) close();
+		}
 	};
 }

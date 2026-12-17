@@ -4875,10 +4875,10 @@
 					},
 					"sources": ["wan2.6"],
 					"d4": "open-absent",
-					"variant": "Text queues the listed explicit sizes and optional shot type without resolution or aspect_ratio. Both modes allow a negative prompt and effect template. One public image queues with resolution and optional aspect_ratio. Video references stay pending.",
+					"variant": "Text queues the listed explicit sizes and optional shot type without resolution or aspect_ratio. Both modes allow a negative prompt, effect template and one public reference audio link. One public image queues with resolution and optional aspect_ratio. Video references stay pending.",
 					"gaps": [
 						"Text tier and ratio requests stay held. The 720p 16:9 text check omitted disable_nsfw and returned 1920 × 1080.",
-						"Image mode holds local files. Both modes hold custom metadata.audio_url."
+						"Local media files stay pending."
 					]
 				},
 				{
