@@ -1301,22 +1301,52 @@ test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
 	for (const size of sizes) {
 		const [width, height] = size.split("*").map(Number);
 		expect(fitsLabelFrame({ width, height })).toBe(true);
-		const options = { ...scalars, size };
-		const checked = validateDerivedVideoDraft(row, { ...draft, options });
-		if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
-		expect(buildToapisDerivedVideoBody(row, checked.draft) as Record<string, unknown>).toEqual({
-			...options,
-			model: key.model,
-			prompt: "A quiet pier",
-			disable_nsfw: false,
-		});
+		for (const shot of [undefined, "single", "multi"])
+			for (const negative of [undefined, "Fog"])
+				for (const effect of [undefined, "Rain"]) {
+					const options = {
+						...scalars,
+						size,
+						...(shot && { "metadata.shot_type": shot }),
+						...(negative && { "metadata.negative_prompt": " Fog " }),
+						...(effect && { "metadata.template": " Rain " }),
+					};
+					const checked = validateDerivedVideoDraft(row, { ...draft, options });
+					if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+					const metadata = {
+						...(shot && { shot_type: shot }),
+						...(negative && { negative_prompt: negative }),
+						...(effect && { template: effect }),
+					};
+					expect(
+						buildToapisDerivedVideoBody(row, checked.draft) as Record<string, unknown>,
+					).toEqual({
+						...scalars,
+						size,
+						model: key.model,
+						prompt: "A quiet pier",
+						disable_nsfw: false,
+						...(Object.keys(metadata).length > 0 && { metadata }),
+					});
+				}
 	}
 	const exact = { ...scalars, duration: 15, size: "1280*720", seed: 0 };
-	const seeded = validateDerivedVideoDraft(row, { ...draft, options: exact });
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "\uD800", options: exact }).ok).toBe(
+		false,
+	);
+	const limits = {
+		"metadata.negative_prompt": "🌊".repeat(500),
+		"metadata.template": "🎃".repeat(1000),
+	};
+	const seeded = validateDerivedVideoDraft(row, { ...draft, options: { ...exact, ...limits } });
 	if (!seeded.ok) throw new Error(JSON.stringify(seeded.errors));
 	expect(buildToapisDerivedVideoBody(row, seeded.draft) as Record<string, unknown>).toMatchObject({
 		duration: 15,
 		seed: 0,
+		metadata: {
+			negative_prompt: limits["metadata.negative_prompt"],
+			template: limits["metadata.template"],
+		},
 	});
 	const tierSelections = ["720p", "1080p"].flatMap((resolution) =>
 		["16:9", "9:16", "1:1", "4:3", "3:4"].map((aspect_ratio) => ({
@@ -1327,6 +1357,15 @@ test("Wan 2.6 admits only its documented explicit text sizes within D6", () => {
 	);
 	for (const options of [
 		scalars,
+		{ ...exact, "metadata.negative_prompt": "\uD800" },
+		{ ...exact, "metadata.template": "\uDC00" },
+		{ ...exact, "metadata.negative_prompt": "x".repeat(501) },
+		{ ...exact, "metadata.template": `${limits["metadata.template"]}x` },
+		{ ...exact, "metadata.shot_type": "" },
+		{ ...exact, "metadata.shot_type": "auto" },
+		{ ...exact, shot_type: "multi" },
+		{ ...exact, negative_prompt: "Fog" },
+		{ ...exact, template: "Rain" },
 		...tierSelections,
 		{ ...scalars, size: "1280*720", duration: 16 },
 		{ ...scalars, size: "1280*720", seed: 1.5 },

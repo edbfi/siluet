@@ -1,5 +1,6 @@
 import { isHappyHorseGeneration } from "../../../../../../shared/media-catalog/happyhorse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { isWan26Generation } from "../../../../../../shared/media-catalog/toapis-wan26";
 import {
 	labelFrameLimits,
 	videoByteLimit,
@@ -48,6 +49,17 @@ export function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string
 		(!isRecord(input?.metadata) || input.metadata.negative_prompt === undefined)
 	)
 		scalar.push("Negative prompt omitted. ToAPIs does not state a default.");
+	if (isWan26Generation(row.key) && row.key.operation === "text-to-video") {
+		if (input)
+			scalar.push(
+				`The clip is set to ${input.duration} seconds. Audio is ${input.audio ? "on" : "off"}. Prompt extend is ${input.prompt_extend ? "on" : "off"}.`,
+			);
+		if (!isRecord(input?.metadata) || input.metadata.template === undefined)
+			scalar.push("Effect template omitted.");
+		scalar.push(
+			"ToAPIs lists no defaults for shot type, negative prompt or effect template and gives no template names. Siluet limits the name to 4,000 UTF-8 bytes. These options have only been tested offline.",
+		);
+	}
 	if (offers("seed")) {
 		const seed =
 			isHappyHorseGeneration(row.key) && isRecord(input?.metadata) && input.metadata.seed === 0

@@ -37,12 +37,17 @@ export async function submitVideo(
 			);
 			// Accepted IDs enter durable job storage and polling URLs even with prompt storage off.
 			const { body } = target;
-			if (result.kind === "accepted" && body.model === "wan2.6" && Array.isArray(body.image_urls)) {
+			if (
+				result.kind === "accepted" &&
+				body.model === "wan2.6" &&
+				("size" in body || "image_urls" in body)
+			) {
 				const metadata = isRecord(body.metadata) ? body.metadata : undefined;
+				const media = Array.isArray(body.image_urls) ? body.image_urls : [];
 				const texts = [body.prompt, metadata?.negative_prompt, metadata?.template].filter(
 					(value): value is string => typeof value === "string",
 				);
-				if (echoesPrivateInput(result.taskId, key, texts, body.image_urls, ["tsk_vid_", "video_"]))
+				if (echoesPrivateInput(result.taskId, key, texts, media, ["tsk_vid_", "video_"]))
 					return { kind: "unknown" };
 			}
 			return result;

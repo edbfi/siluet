@@ -18,6 +18,7 @@ import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descripto
 import {
 	miniImageAudioKey,
 	miniLocalFrameKey,
+	wan26TextKey,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import {
 	assignment,
@@ -35,6 +36,7 @@ import {
 	poyoFrameAdmissions,
 	renderInventory,
 	retiredPageFor,
+	sameKey,
 	summary,
 	type TagItem,
 	type TagKind,
@@ -2435,10 +2437,10 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1426,
+		pending: 1425,
 		envelope: 266,
-		withoutPath: 768,
-		total: 2460,
+		withoutPath: 767,
+		total: 2458,
 	});
 	expect(result.tagBlocking).toBe(626);
 	expect(result.blocking).toEqual({ A: 333, B: 0, "B-local": 0, C: 149, D: 144, E: 0 });
@@ -2482,9 +2484,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 266,
-		pending: 1431,
-		withoutPath: 768,
-		total: 2465,
+		pending: 1430,
+		withoutPath: 767,
+		total: 2463,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3625,7 +3627,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Three legacy Kling frame operations omit metadata.
 		// Nested objects keep four Gemini Omni, one Muse and six Vidu Q3 keys.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
-		// Wan 2.6 image requests omit custom audio.
+		// Wan 2.6 omits custom audio on text and image requests. Text also holds tier and ratio.
 		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(89);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
@@ -4081,7 +4083,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3724 (Poyo.ai 2261, ToAPIs 1463); verified 345, contract-covered 1296, pending 1390, unsupported 0, unknown 693.",
+		"3724 (Poyo.ai 2261, ToAPIs 1463); verified 346, contract-covered 1297, pending 1389, unsupported 0, unknown 692.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4313,7 +4315,7 @@ describe("G11a admission review", () => {
 		expect(keyItem("seedance-2.5-ext", "text-to-video")?.state).toBe("contract-covered");
 		expect(tagKinds("seedance-2-ext", "text-to-video")).toEqual([]);
 		expect(tagKinds("seedance-2.5-ext", "text-to-video")).toEqual([]);
-		// Wan 2.6's metadata gaps use the existing family classes and their representatives.
+		// Wan 2.6's metadata settings use the existing family classes and their representatives.
 		expect(
 			result.tag
 				.filter(({ kind, family }) => kind === "B" && family === "ToAPIs video")
@@ -4871,49 +4873,85 @@ describe("G11a admission review", () => {
 		}
 	});
 
-	test("Wan 2.6 verifies explicit sizes and lists its held text options", () => {
-		const text = result.items.filter(
-			({ provider, model, operation }) =>
-				provider === "toapis" && model === "wan2.6" && operation === "text-to-video",
-		);
+	test("Wan 2.6 covers explicit sizes and text settings while holding tier, ratio and custom audio", () => {
+		const text = result.items.filter((item) => sameKey(item, wan26TextKey));
+		const held = expect.stringContaining("tier-and-ratio production wire with disable_nsfw: false");
 		expect(text.find(({ option }) => !option)?.state).toBe("verified");
-		expect(
-			text.find(({ option, state }) => option === "size" && state === "verified")?.values,
-		).toBe(
-			'"1280*720", "720*1280", "960*960", "1088*832", "832*1088", "1920*1080", "1080*1920", "1440*1440", "1632*1248", "1248*1632"',
+		const settings = text.filter(
+			({ option }) =>
+				option?.startsWith("metadata.") ||
+				option === "size" ||
+				option === "resolution" ||
+				option === "aspect_ratio",
 		);
-		expect(
-			text.find(({ option, state }) => option === "size" && state === "unknown"),
-		).toMatchObject({
-			values: "other WIDTH*HEIGHT sizes",
-			question: 11,
-		});
-		for (const [field, values] of [
-			["resolution", '"720p", "1080p"'],
-			["aspect_ratio", '"16:9", "9:16", "1:1", "4:3", "3:4"'],
-		]) {
-			expect(text.find(({ option }) => option === field)).toMatchObject({
+		expect(settings).toMatchObject([
+			{ option: "size", state: "unknown", values: "other WIDTH*HEIGHT sizes", question: 11 },
+			{
+				option: "size",
+				state: "verified",
+				values:
+					'"1280*720", "720*1280", "960*960", "1088*832", "832*1088", "1920*1080", "1080*1920", "1440*1440", "1632*1248", "1248*1632"',
+			},
+			{ option: "resolution", state: "pending", values: '"720p", "1080p"', reason: held },
+			{
+				option: "aspect_ratio",
 				state: "pending",
-				values,
-				reason: expect.stringContaining("tier-and-ratio production wire with disable_nsfw: false"),
-			});
-		}
-		for (const [option, state, reason, question] of [
-			["metadata.negative_prompt", "unknown", "free text: question 6", 6],
-			["metadata.template", "unknown", "free text: question 6", 6],
-			["metadata.shot_type", "pending", "uses nested object", undefined],
-			[
-				"metadata.audio_url",
-				"pending",
-				"custom reference audio is held (WAV or MP3, 3–30 seconds, up to 15 MB)",
-				undefined,
-			],
-		] as const) {
-			const items = text.filter((item) => item.option === option);
-			expect(items).toHaveLength(1);
-			expect(items[0]).toMatchObject({ state, reason, ...(question && { question }) });
-		}
+				values: '"16:9", "9:16", "1:1", "4:3", "3:4"',
+				reason: held,
+			},
+			{
+				option: "metadata.negative_prompt",
+				state: "contract-covered",
+				values: "up to 500 characters",
+			},
+			{ option: "metadata.shot_type", state: "verified", values: '"single", "multi"' },
+			{
+				option: "metadata.audio_url",
+				state: "pending",
+				reason: "custom reference audio is held (WAV or MP3, 3–30 seconds, up to 15 MB)",
+			},
+			{
+				option: "metadata.template",
+				state: "unknown",
+				question: 10,
+				reason: "character limit not documented",
+			},
+		]);
+		const entry = verifiedOptions.find(({ key }) => sameKey(key, wan26TextKey));
+		expect(entry?.offered).toMatchObject({
+			"metadata.negative_prompt": { maxCodePoints: 500 },
+			"metadata.shot_type": { values: ["single", "multi"] },
+			"metadata.template": { maxBytes: 4000 },
+		});
 		expect(tagKinds("wan2.6", "text-to-video")).toEqual(["C"]);
+	});
+
+	test("Wan 2.6 text loses coverage for narrowed settings even while its other holds remain", () => {
+		const offered = verifiedOptions.map((entry) =>
+			sameKey(entry.key, wan26TextKey)
+				? {
+						...entry,
+						offered: {
+							...entry.offered,
+							"metadata.negative_prompt": { maxCodePoints: 499 },
+							"metadata.shot_type": { values: ["single"] },
+							"metadata.template": { maxBytes: 3999 },
+						},
+					}
+				: entry,
+		);
+		const reduced = coverage({ rows, offered });
+		expect(
+			reduced.items.filter(
+				(item) => sameKey(item, wan26TextKey) && item.option?.startsWith("metadata."),
+			),
+		).toMatchObject([
+			{ option: "metadata.negative_prompt", state: "pending" },
+			{ option: "metadata.shot_type", state: "pending", reason: 'composer omits "multi"' },
+			{ option: "metadata.audio_url", state: "pending" },
+			{ option: "metadata.template", state: "unknown", question: 6 },
+		]);
+		expect(tagKinds("wan2.6", "text-to-video", reduced)).toEqual(["C"]);
 	});
 
 	test("Wan 2.6 verifies one public image and holds custom audio, video references and Flash", () => {
@@ -5395,16 +5433,16 @@ test("Hailuo loses each missing or narrowed switch independently of the 512P hol
 	}
 });
 
-test("aggregate video nested object holds leave 13 options pending on 11 keys", () => {
+test("aggregate video nested object holds leave 12 options pending on 10 keys", () => {
 	const pending = result.items.filter(
 		(item) =>
 			item.provider === "toapis" &&
 			item.route === "POST /v1/videos/generations" &&
 			item.reason === "uses nested object",
 	);
-	expect(pending).toHaveLength(13);
+	expect(pending).toHaveLength(12);
 	const keys = new Set(pending.map((item) => `${item.model} ${item.operation}`));
-	expect(keys.size).toBe(11);
+	expect(keys.size).toBe(10);
 	expect(pending.every((item) => item.state === "pending")).toBe(true);
 	for (const name of keys)
 		expect(

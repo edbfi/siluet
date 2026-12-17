@@ -69,7 +69,10 @@ const wanContract = (model: string) =>
 export const wanContracts = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/wan2.6/generation
 	// Lines 74–90 state output pixels for the separate size input. Lines 271–286
-	// show a text request with size and without resolution. Rule 7 binds MP4 and the submit
+	// show a text request with size, metadata.negative_prompt and metadata.shot_type.
+	// Lines 165–185 allow 500 characters, single or multi, and a template name
+	// with no published length limit. Only text and reference video accept shot type.
+	// Rule 7 binds MP4 and the submit
 	// objects for this text key. The measured tier request supplies no explicit-size frame evidence.
 	"wan2.6": admitted(
 		"wan2.6",
@@ -134,43 +137,13 @@ export const wanContracts = {
 						quote: "Compatible aliases: `input_reference`, `reference_images`, `images`, `image`",
 					}),
 				),
-				{
-					wire: "metadata",
-					type: "object",
-					reason: "held",
-					line: 148,
-					quote: "Model-specific extended parameters",
-				},
 				media("metadata.reference_urls", "string[]", 158, "Supports 1 to 3 reference videos", 3),
-				{
-					wire: "metadata.negative_prompt",
-					type: "string",
-					reason: "held",
-					line: 167,
-					quote:
-						"Negative prompt — describe content you do not want in the video, maximum **500 characters**",
-				},
-				{
-					wire: "metadata.shot_type",
-					type: "string",
-					values: ["single", "multi"],
-					reason: "held",
-					line: 173,
-					quote: "Shot type (applies to text-to-video and reference video modes)",
-				},
 				{
 					wire: "metadata.audio_url",
 					type: "string",
 					reason: "held",
 					line: 181,
 					quote: "Custom reference audio URL (WAV or MP3, 3-30 seconds, up to 15 MB)",
-				},
-				{
-					wire: "metadata.template",
-					type: "string",
-					reason: "held",
-					line: 185,
-					quote: "Video effect template name",
 				},
 			],
 		},

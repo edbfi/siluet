@@ -111,7 +111,15 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		await expect(sizeControl.getByRole("option")).toHaveCount(10);
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveCount(0);
 		await expect(page.getByLabel("Aspect ratio", { exact: true })).toHaveCount(0);
-		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		const direction = page.getByRole("textbox", { name: "Prompt", exact: true });
+		const negativePrompt = page.getByRole("textbox", { name: "Negative prompt" });
+		const effectTemplate = page.getByRole("textbox", { name: "Effect template" });
+		await expect(negativePrompt).toHaveValue("");
+		await expect(effectTemplate).toHaveValue("");
+		const shot = page.getByRole("combobox", { name: "Shot type" });
+		await expect(shot).toHaveValue("");
+		await expect(shot.getByRole("option", { name: "Single continuous shot" })).toBeEnabled();
+		await direction.fill(prompt);
 
 		const legacy = await owner.post(url("/video/review"), {
 			headers: { origin },
@@ -147,14 +155,20 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 
 		const reply = await review(page);
 		await expectVideoOutput(panel, "1920 × 1080 px");
-		const body = { ...options, model, prompt, disable_nsfw: false };
+		const defaults = { ...options, model, prompt: "[Prompt hidden]", disable_nsfw: false };
 		expect(reply).toMatchObject({
-			preview: body,
 			blockers: [],
 			requiresConsent: true,
 			quote: { status: "unknown" },
 		});
-		expect(reply.preview).toEqual(body);
+		expect(reply.preview).toEqual(defaults);
+		for (const wording of [
+			"Negative prompt omitted",
+			"Shot type omitted (ToAPIs does not state a default).",
+			"Prompt extend is on.",
+			"Effect template omitted",
+		])
+			await expect(panel).toContainText(wording, { useInnerText: true });
 		await expect(consent).not.toBeChecked();
 		for (const wording of [
 			"ToAPIs specifies 1920 × 1080 output pixels",
@@ -197,6 +211,58 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeDisabled();
 		await consent.check();
+		await expect(queue).toBeEnabled();
+		await shot.selectOption({ label: "Cinematic cuts" });
+		await expect(queue).toHaveCount(0);
+
+		const text = `${prompt} https://notes.example.org/pond?sig=private-prompt`;
+		const negative = "Avoid ripples https://notes.example.org/avoid?sig=private-negative";
+		const template = "Soft dawn https://notes.example.org/look?sig=private-template";
+		const privateParts = /notes\.example\.org|private-(prompt|negative|template)/;
+		await direction.fill(text);
+		await negativePrompt.fill(` ${negative} `);
+		await effectTemplate.fill(` ${template} `);
+		await page.getByLabel("Prompt extend", { exact: true }).uncheck();
+		const edited = await review(page);
+		const body = {
+			...options,
+			model,
+			prompt: text,
+			prompt_extend: false,
+			metadata: { negative_prompt: negative, shot_type: "multi", template },
+			disable_nsfw: false,
+		};
+		expect(edited.preview).toEqual({
+			...body,
+			prompt: "[Prompt hidden]",
+			metadata: {
+				negative_prompt: "[Negative prompt hidden]",
+				shot_type: "multi",
+				template: "[Effect template hidden]",
+			},
+		});
+		expect(JSON.stringify(edited)).not.toMatch(privateParts);
+		await expectVideoOutput(panel, "1920 × 1080 px");
+		for (const wording of [
+			`Prompt: ${prompt} [URL hidden]`,
+			"Negative prompt: Avoid ripples [URL hidden]",
+			"Effect template: Soft dawn [URL hidden]",
+			"Shot type multi (cinematic cuts).",
+			"5 seconds. Audio is on. Prompt extend is off.",
+			"4,000",
+		])
+			await expect(panel).toContainText(wording, { useInnerText: true });
+		await expect(panel).not.toContainText(privateParts);
+		await panel.getByText("Outgoing request", { exact: true }).click();
+		const preview = panel.locator("pre");
+		await expect(preview).toBeVisible();
+		expect(JSON.parse(await preview.innerText())).toEqual(edited.preview);
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		expect(submitted).toEqual([]);
+
+		await consent.check();
+		await page.route("**/video/queue", (route) => route.continue(), { times: 1 });
 		const queuing = page.waitForResponse(
 			(response) => new URL(response.url()).pathname === "/video/queue",
 		);
@@ -227,7 +293,10 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		await server.stop();
 		await fixture.stop();
 		server = await startStudio(directory, port, false, env);
-		const replay = await owner.post(url("/video/queue"), { headers: { origin }, data: claim });
+		const replay = await owner.post(url("/video/queue"), {
+			headers: { origin },
+			data: queued.request().postDataJSON(),
+		});
 		expect(replay.ok()).toBe(true);
 		expect(await replay.json()).toEqual({ jobId });
 		await page.goto(gallery);
@@ -236,7 +305,6 @@ test("ToAPIs Wan 2.6 reviews explicit dimensions, queues once and reopens origin
 		await page.getByRole("link", { name: "Download video", exact: true }).click();
 		const file = await downloading;
 		expect(await readFile(await file.path())).toEqual(bytes);
-		expect(submitted).toEqual([body]);
 	} finally {
 		await server?.stop();
 		await fixture.stop();

@@ -1,7 +1,7 @@
 import { isGrokMedia, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
-import { isWan26Frame } from "../../../shared/media-catalog/toapis-wan26";
+import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 // Queue requests for derived video rows (catalog engine spec, "Claims and
 // replay"). Review resolves the row in the current video projection. A submit is parsed
@@ -386,7 +386,7 @@ export async function createDerivedVideoQueue(
 						isMagiKey(live.key) ||
 						usesH3Evidence(live.key) ||
 						isGrokMedia(live.key) ||
-						isWan26Frame(live.key) ||
+						isWan26Generation(live.key) ||
 						isKlingOmniFrame(live.key) ||
 						isKlingFlashFrame(live.key) ||
 						isHailuoFrame(live.key) ||
