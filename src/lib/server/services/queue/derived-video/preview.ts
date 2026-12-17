@@ -10,6 +10,7 @@ import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
+import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
@@ -105,6 +106,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isSeedance2Frame(row.key) ||
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
+								isKlingOmniFrame(row.key) ||
 								isKlingFlashFrame(row.key) ||
 								isLegacyKlingFrame(row.key) ||
 								isGeminiOmniFrame(row.key) ||
@@ -119,11 +121,19 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.metadata && {
 							metadata: {
 								...body.metadata,
+								...(body.metadata.image_list && {
+									image_list: body.metadata.image_list.map(({ type }, i) => ({
+										type,
+										image_url: frameLabels[i],
+									})),
+								}),
 								...(body.metadata.last_frame_image !== undefined && {
 									last_frame_image: frameLabels[1],
 								}),
 								...(body.metadata.negative_prompt !== undefined && {
-									negative_prompt: redactPrompt(body.metadata.negative_prompt),
+									negative_prompt: isKlingOmniFrame(row.key)
+										? "[Negative prompt hidden]"
+										: redactPrompt(body.metadata.negative_prompt),
 								}),
 							},
 						}),
@@ -177,7 +187,8 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 					},
 		frames: frameLabels,
-		...(isKlingFlashFrame(row.key) ||
+		...(isKlingOmniFrame(row.key) ||
+		isKlingFlashFrame(row.key) ||
 		isGrokFrame(row.key) ||
 		isHailuoFrame(row.key) ||
 		isHappyHorseFrame(row.key)

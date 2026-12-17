@@ -6,6 +6,7 @@ import {
 import { hailuoFrameCandidates } from "#lib/server/providers/toapis/video/hailuo.ts";
 import { klingFlashFrameCandidate } from "#lib/server/providers/toapis/video/kling-flash-frame.ts";
 import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-frames.ts";
+import { klingOmniFrameCandidates } from "#lib/server/providers/toapis/video/kling-omni-frames.ts";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { seedance2FrameCandidates } from "#lib/server/providers/toapis/video/seedance-2-frames.ts";
@@ -58,11 +59,10 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		pair: [expect.stringContaining("JPEG"), expect.stringContaining("WAV")],
 	});
 	expect(data).not.toHaveProperty("queuedVideoChoices");
-	expect(data.poyoSeedance).toEqual(
-		[...queuedVideoChoices, ...reviewOnlyVideoRows].find(
-			({ provider, model }) => provider === "poyo" && model === "seedance-2.5",
-		),
+	expect(data.poyoVideoHint).toBe(
+		"Poyo.ai Seedance 2.5 can queue Text to video, Animate a still, First and last frame, and Guide with reference images.",
 	);
+	expect(data).not.toHaveProperty("poyoSeedance");
 	const rows = [
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
@@ -549,9 +549,27 @@ test("Run again restores Flash duration and watermark with a fresh starting fram
 	expect(prefill).not.toHaveProperty("frames");
 });
 
+test("Run again restores both Omni texts and settings with blank frame slots", () => {
+	const { key } = klingOmniFrameCandidates[1];
+	const options = { duration: 11, aspect_ratio: "1:1", mode: "std", watermark: true, audio: true };
+	const text = { "metadata.negative_prompt": "No <<<element_3>>> or glare" };
+	const prompt = "{{image_1}} to [[image_2]]";
+	const prefill = videoPrefill(
+		{ v: 1, provider: "toapis", model: key.model, operation: key.operation, options, text },
+		prompt,
+	);
+	expect(prefill).toMatchObject({
+		derived: key,
+		draft: { prompt },
+		options: { ...options, ...text },
+	});
+	expect(prefill).not.toHaveProperty("frames");
+});
+
 const grokMediaCandidates = [...grokFrameCandidates, grokReferenceCandidate];
 test.each([
 	["Hailuo", hailuoFrameCandidates, "first-and-last-frame-to-video"],
+	["Kling v3 Omni", klingOmniFrameCandidates, "first-and-last-frame-to-video"],
 	["Kling 4.0 Flash", [klingFlashFrameCandidate], "first-frame-to-video"],
 	["Grok frames", grokMediaCandidates, "first-and-last-frame-to-video"],
 	["Grok references", grokMediaCandidates, "image-reference-to-video"],

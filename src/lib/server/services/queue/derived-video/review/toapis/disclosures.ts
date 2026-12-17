@@ -43,7 +43,10 @@ export function toapisFraming(input?: Readonly<Record<string, unknown>>) {
 export function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
 	const offers = (wire: string) => row.fields.some((field) => field.wire === wire);
 	const scalar: string[] = [];
-	if (offers("metadata.negative_prompt") && !input?.metadata)
+	if (
+		offers("metadata.negative_prompt") &&
+		(!isRecord(input?.metadata) || input.metadata.negative_prompt === undefined)
+	)
 		scalar.push("Negative prompt omitted. ToAPIs does not state a default.");
 	if (offers("seed")) {
 		const seed =

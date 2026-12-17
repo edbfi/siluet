@@ -163,10 +163,21 @@ for (const [model, operation] of operations) {
 test("Kling automatic framing requires coverage of the entire input range", () => {
 	expect(statedShape("720p")?.ratio).toBeGreaterThanOrEqual(2.5);
 	for (const held of ["1080p", "4k"]) expect(statedShape(held)).toBeNull();
-	for (const model of ["kling-v2-6", "kling-3.0-turbo", "kling-v3-omni"])
+	for (const model of ["kling-v2-6", "kling-3.0-turbo"])
 		expect(
 			toapisVideoQueueRowFor({ provider: "toapis", route, model, operation: pair }),
 		).toBeUndefined();
+	const omni = toapisVideoQueueRowFor({
+		provider: "toapis",
+		route,
+		model: "kling-v3-omni",
+		operation: pair,
+	});
+	expect(omni?.fields.find(({ wire }) => wire === "aspect_ratio")).toMatchObject({
+		kind: "enum",
+		values: ["16:9", "9:16", "1:1"],
+		preselect: "16:9",
+	});
 });
 
 test("Kling frames bind their own rule 6 criteria, count and input-following notes and checked MP4", () => {

@@ -225,7 +225,7 @@ test("the tag-blocking count matches the ledger", () => {
 	// Vidu Q3 Pro text verifies the optional metadata controls.
 	// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired public frames.
 	// Gemini Omni 1.1 Official verifies one public starting image. Grok 1.5 verifies image references.
-	expect(shipped).toHaveLength(71);
+	expect(shipped).toHaveLength(72);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -391,6 +391,14 @@ test("the tag-blocking count matches the ledger", () => {
 		["seedance-2", '"4:3" × "1080p"'],
 		["seedance-2", '"3:4" × "1080p"'],
 	]);
+	const kling4k = (model: string, operation: string) =>
+		['"4k" × "16:9"', '"4k" × "9:16"', '"4k" × "1:1"'].map((values) => [
+			model,
+			operation,
+			"mode × aspect_ratio",
+			values,
+			operation === "text-to-video" ? "G11a" : "G11b",
+		]);
 	// G13d accounts for held 8K once per operation.
 	expect(
 		envelope
@@ -470,21 +478,13 @@ test("the tag-blocking count matches the ledger", () => {
 			(values) => ["kling-4.0", "text-to-video", "resolution × aspect_ratio", values, "G11a"],
 		),
 		["kling-v2-6", "first-frame-to-video", "mode", '"pro"', "G11b"],
-		// Only non-Omni has the two frame admissions.
-		...["kling-v3", "kling-v3-omni"].flatMap((model) => [
-			...['"4k" × "16:9"', '"4k" × "9:16"', '"4k" × "1:1"'].map((values) => [
-				model,
-				"text-to-video",
-				"mode × aspect_ratio",
-				values,
-				"G11a",
-			]),
-			...(model === "kling-v3"
-				? frameOperations.flatMap((operation) =>
-						['"pro"', '"4k"'].map((value) => [model, operation, "mode", value, "G11b"]),
-					)
-				: []),
-		]),
+		...kling4k("kling-v3", "text-to-video"),
+		...frameOperations.flatMap((operation) =>
+			['"pro"', '"4k"'].map((value) => ["kling-v3", operation, "mode", value, "G11b"]),
+		),
+		...["text-to-video", ...frameOperations].flatMap((operation) =>
+			kling4k("kling-v3-omni", operation),
+		),
 		...["text-to-video", ...frameOperations].map((operation) => [
 			"magi-2",
 			operation,
@@ -572,7 +572,7 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
-	expect(frames).toHaveLength(146);
+	expect(frames).toHaveLength(152);
 	expect(
 		frames.filter(
 			(item) =>
@@ -1170,7 +1170,7 @@ test("Nano Banana 3 Official's nested options and continuation stay pending on b
 	}
 });
 
-test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phase 3", () => {
+test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () => {
 	const route = "POST /v1/videos/generations";
 	const frames = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
 	const alias = "image-reference-to-video";
@@ -1249,19 +1249,15 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 				.map(({ kind }) => kind),
 		).toEqual(["A"]);
 	}
-	// Batch 2 covers Omni's text key; its other operations stay pending.
-	expect(modelKeys("kling-v3-omni").map(({ operation, state }) => [operation, state])).toEqual(
-		[
-			...frames,
-			"image-reference-to-video",
-			"video-reference-to-video",
-			"video-edit",
-			"subject-and-motion-reference-to-video",
-		].map((operation) => [
-			operation,
-			operation === "text-to-video" ? "contract-covered" : "pending",
-		]),
-	);
+	expect(modelKeys("kling-v3-omni").map(({ operation, state }) => [operation, state])).toEqual([
+		["text-to-video", "contract-covered"],
+		["first-frame-to-video", "contract-covered"],
+		["first-and-last-frame-to-video", "verified"],
+		["image-reference-to-video", "pending"],
+		["video-reference-to-video", "pending"],
+		["video-edit", "pending"],
+		["subject-and-motion-reference-to-video", "pending"],
+	]);
 	// G11c verifies standard Mini's image-and-audio key; T1 moves Seedream 5.0 Pro's sequential set to unsupported.
 	// Vendor frame bounds leave eight text keys pending on their output evidence; three more queue.
 	// Model-page notes then queue two of the eight, and Seedream 5.0 Pro's text and edit.
@@ -1286,7 +1282,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(305);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(303);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2439,13 +2435,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1428,
-		envelope: 260,
+		pending: 1426,
+		envelope: 266,
 		withoutPath: 766,
-		total: 2454,
+		total: 2458,
 	});
 	expect(result.tagBlocking).toBe(626);
-	expect(result.blocking).toEqual({ A: 336, B: 0, "B-local": 0, C: 148, D: 142, E: 0 });
+	expect(result.blocking).toEqual({ A: 334, B: 0, "B-local": 0, C: 148, D: 144, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2485,10 +2481,10 @@ test("the release count increases when either G6b registration is removed", () =
 test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 260,
-		pending: 1433,
+		envelope: 266,
+		pending: 1431,
 		withoutPath: 766,
-		total: 2459,
+		total: 2463,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4020,7 +4016,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 71, contract-covered 279, pending 305, unsupported 20, unknown 75.",
+		"Keys: verified 72, contract-covered 280, pending 303, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4084,7 +4080,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3693 (Poyo.ai 2261, ToAPIs 1432); verified 330, contract-covered 1289, pending 1383, unsupported 0, unknown 691.",
+		"3713 (Poyo.ai 2261, ToAPIs 1452); verified 337, contract-covered 1296, pending 1389, unsupported 0, unknown 691.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4529,6 +4525,25 @@ describe("G11a admission review", () => {
 		}
 	});
 
+	test("Kling v3 Omni opens public frames with negative text and holds only 4k for Gallery", () => {
+		const model = "kling-v3-omni";
+		const slots = toapisFrameAdmissions(result.items).filter((slot) => slot.model === model);
+		expect(slots).toHaveLength(3);
+		for (const slot of slots) expect(slot).toMatchObject({ links: "Queue", files: "Held" });
+		for (const operation of frameOperations) {
+			const state = operation === "first-frame-to-video" ? "contract-covered" : "verified";
+			expect(tagKinds(model, operation)).toEqual(["D"]);
+			expect(
+				result.items.find(
+					(item) =>
+						item.model === model &&
+						item.operation === operation &&
+						item.option === "metadata.negative_prompt",
+				),
+			).toMatchObject({ state, slice: "G11b", values: "up to 2500 characters" });
+		}
+	});
+
 	test("Kling 4.0 Flash verifies only the public starting frame and keeps the text and reference holds", () => {
 		const model = "kling-4.0-flash";
 		const operation = "first-frame-to-video";
@@ -4902,7 +4917,7 @@ describe("G11a admission review", () => {
 			expect(keyItem("wan2.6", operation)?.state).toBe("pending");
 	});
 
-	test("Vidu text keeps its residual metadata holds and Omni holds negative prompt and 4k", () => {
+	test("Vidu text keeps its residual metadata holds and Omni text holds negative prompt and 4k", () => {
 		const gaps = (model: string) =>
 			result.items
 				.filter(
@@ -5030,6 +5045,7 @@ describe("G11a admission review", () => {
 			"MiniMax-H3-Max",
 			"MiniMax-Hailuo-02",
 			"grok-video-1.5",
+			"kling-v3-omni",
 		])
 			for (const operation of frameOperations)
 				expect(tagKinds(model, operation, staleResult)).toEqual(["A"]);
@@ -5049,7 +5065,7 @@ describe("G11a admission review", () => {
 			"G11c: Queue waits for a review",
 		);
 		expect(staleResult.blocking.A).toBe(
-			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 3 + 1,
+			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 3 + 1 + 2,
 		);
 	});
 

@@ -626,6 +626,32 @@ const kling4Flash = {
 	combinations: [],
 } as const satisfies VideoComposerRow;
 
+// Omni frames use explicit video ratios, independently of the shape of either image.
+export const klingOmniFrames = (
+	["first-frame-to-video", "first-and-last-frame-to-video"] as const
+).map(
+	(operation) =>
+		({
+			...klingV3Base,
+			key: { ...klingV3Omni.key, operation },
+			fields: [
+				...klingV3Base.fields,
+				{
+					wire: "metadata.negative_prompt",
+					kind: "free-text",
+					optional: true,
+					maxLength: 2500,
+					maxBytes: 10000,
+					omitted: "Up to 2,500 characters. Leave empty to omit. ToAPIs does not state a default.",
+				},
+			],
+			frames:
+				operation === "first-frame-to-video"
+					? [{ role: "start" }]
+					: [{ role: "start" }, { role: "end" }],
+		}) as const satisfies VideoComposerRow,
+);
+
 export const klingFlashFrame = {
 	key: { ...kling4Flash.key, operation: "first-frame-to-video" },
 	prompt: kling4Prompt,
@@ -787,4 +813,5 @@ export const toapisVideoRows = [
 	...grokFrames,
 	grokReferences,
 	klingFlashFrame,
+	...klingOmniFrames,
 ] as const;

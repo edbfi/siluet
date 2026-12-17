@@ -32,6 +32,7 @@ import type {
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
+import { isKlingOmniFrame, omniMarkerProblem } from "../media-catalog/toapis-kling-omni";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -148,6 +149,8 @@ function fieldError(field: QueueField, value: unknown) {
 	if (field.kind === "boolean")
 		return typeof value === "boolean" ? null : `Choose on or off for ${label}.`;
 	if (field.kind === "free-text") {
+		if (typeof value === "string" && field.maxLength && [...value].length > field.maxLength)
+			return `Use at most ${field.maxLength.toLocaleString("en-US")} characters for ${label}.`;
 		const bytes = typeof value === "string" ? new TextEncoder().encode(value).length : Infinity;
 		return bytes <= (field.maxBytes ?? 0)
 			? null
@@ -263,7 +266,10 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	} else if (!prompt || [...prompt].length < row.prompt.min)
 		errors.prompt = `Use at least ${row.prompt.min.toLocaleString("en-US")} characters for this model.`;
 	else if (problem) errors.prompt = problem;
-	else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
+	else if (isKlingOmniFrame(row.key)) {
+		const marker = omniMarkerProblem(prompt, row.key.operation === "first-and-last-frame-to-video");
+		if (marker) errors.prompt = marker;
+	} else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
@@ -312,7 +318,10 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 					? frameUrlProblem(
 							toapisFrameRole[slot.role],
 							frames[index],
-							isFlashFrame(row.key) || isGrokFrame(row.key) || isKlingFlashFrame(row.key)
+							isFlashFrame(row.key) ||
+								isGrokFrame(row.key) ||
+								isKlingFlashFrame(row.key) ||
+								isKlingOmniFrame(row.key)
 								? "http-or-https"
 								: "https",
 						)
@@ -435,7 +444,7 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 
 /** The reviewed fields sent to ToAPIs' unified video route. */
 export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
-	// Only reviewed settings, selectors and the Hailuo ending frame can create metadata. Never expand arbitrary dotted paths.
+	// Only reviewed settings, selectors and explicit frame fields can create metadata. Never expand arbitrary dotted paths.
 	const {
 		"metadata.movement_amplitude": movement_amplitude,
 		"metadata.audio_type": audio_type,
@@ -459,6 +468,13 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 	if (zeroSeed) delete options.seed;
 	const metadata = {
 		...(zeroSeed && { seed: 0 }),
+		...(isKlingOmniFrame(row.key) &&
+			frames && {
+				image_list: frames.map((image_url, index) => ({
+					image_url,
+					type: index ? "end_frame" : "first_frame",
+				})),
+			}),
 		...(isGeminiOmniFrame(row.key) && { task: "image_to_video" }),
 		...(isHailuoFrame(row.key) && frames?.[1] && { last_frame_image: frames[1] }),
 		...(typeof movement_amplitude === "string" && { movement_amplitude }),
@@ -490,6 +506,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 					: isMagiKey(row.key) && frames
 						? { image_urls: [frames[0]], ...(frames.length === 2 && { last_frame_url: frames[1] }) }
 						: row.frames &&
+							!isKlingOmniFrame(row.key) &&
 							frames && {
 								image_with_roles: row.frames.map(({ role }, i) => ({
 									role: toapisFrameRole[role],

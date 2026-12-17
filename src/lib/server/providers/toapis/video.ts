@@ -232,8 +232,13 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				body.video_generation_mode === "first_frame_image_to_video";
 			const geminiFrame = isGeminiOmniModel(body.model) && "image_urls" in body;
 			const horseFrame = body.model === "happyhorse-1.1" && body.action === "image-to-video";
+			const omniFrame =
+				body.model === "kling-v3-omni" &&
+				isRecord(body.metadata) &&
+				Array.isArray(body.metadata.image_list);
 			const hailuoFrame = isHailuoModel(body.model) && "image_urls" in body;
 			const checkIdentity =
+				omniFrame ||
 				(body.model === "kling-4.0-flash" && "image_with_roles" in body) ||
 				horseFrame ||
 				happyExtension ||
@@ -282,7 +287,8 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? business === null && isViduFrameBody(body)
 					: body.model === "magi-2"
 						? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
-						: "image_with_roles" in body ||
+						: omniFrame ||
+							"image_with_roles" in body ||
 							"video_with_roles" in body ||
 							(hailuoFrame &&
 								business === null &&
@@ -379,6 +385,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				strictMp4 === "single-clip-frame" &&
 				(isGeminiOmniModel(expectedModel) ||
 					expectedModel === "grok-video-1.5" ||
+					expectedModel === "kling-v3-omni" ||
 					expectedModel === "kling-4.0-flash");
 			const hailuoFrame = strictMp4 === "allow-fallback" && isHailuoModel(expectedModel);
 			const singleClipFrame =

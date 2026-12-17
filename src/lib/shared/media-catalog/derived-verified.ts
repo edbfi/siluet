@@ -351,6 +351,17 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			}) as const,
 	),
 	{
+		key: {
+			provider: "toapis",
+			model: "kling-v3-omni",
+			route: "POST /v1/videos/generations",
+			operation: "first-and-last-frame-to-video",
+		},
+		classes: ["frames", "enum", "integer", "boolean", "free text"],
+		profile: "toapis-kling-omni-frames",
+		evidence: { d4: "open-absent" },
+	},
+	{
 		key: klingFlashFrame.key,
 		classes: ["frames", "integer", "boolean"],
 		profile: "toapis-kling-flash-frame",

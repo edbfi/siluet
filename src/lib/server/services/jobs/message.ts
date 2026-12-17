@@ -164,7 +164,9 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 	if (job.provider === "toapis" && job.model === "magi-2" && kind === "frame")
 		return "ToAPIs refused a frame before creating a task. Check that each link is public and points to a readable JPEG, PNG or WebP image without requiring credentials.";
 	if (
-		(job.provider === "toapis" && job.model === "grok-video-1.5" && kind === "frame") ||
+		(job.provider === "toapis" &&
+			(job.model === "grok-video-1.5" || job.model === "kling-v3-omni") &&
+			kind === "frame") ||
 		toapisWanFrame(job) ||
 		isLegacyKlingFrameJob(job) ||
 		isViduFrameJob(job) ||

@@ -85,6 +85,10 @@ import {
 	klingFlashFrameCandidate,
 	klingFlashFrameEvidenceProblem,
 } from "../../providers/toapis/video/kling-flash-frame";
+import {
+	klingOmniFrameCandidates,
+	klingOmniFrameEvidenceProblem,
+} from "../../providers/toapis/video/kling-omni-frames";
 
 const operationNames: Record<VideoQueueOperation, string> = {
 	"text-to-video": "Text to video",
@@ -109,6 +113,35 @@ const videoChoices = queuedVideoChoices
 const poyoSeedance = [...queuedVideoChoices, ...reviewOnlyVideoRows].find(
 	({ provider, model }) => provider === "poyo" && model === "seedance-2.5",
 );
+// The note beside ToAPIs describes the Poyo.ai choices in picker order.
+function poyoVideoHint(rows: typeof videoQueue.videoComposerRows) {
+	if (!poyoSeedance) return "";
+	const { queue, operations, reason } = poyoSeedance;
+	if (!queue?.length) return `Poyo.ai Seedance 2.5 is Review only: ${reason}.`;
+	const modes = new Intl.ListFormat("en").format(
+		rows
+			.filter(({ key }) => key.provider === "poyo" && key.model === "seedance-2.5")
+			.map(({ key }) => operationNames[key.operation]),
+	);
+	return `Poyo.ai Seedance 2.5 can queue ${modes}.${operations.length > queue.length ? ` Its other modes are Review only: ${reason}.` : ""}`;
+}
+const queueNotes = {
+	checkFailed: "The model check is unavailable. Try again.",
+	tooShort: "Choose a total longer than the new clip, then review the request.",
+	expired: "Review expired. Review the request again before queuing.",
+	expiredRetry:
+		"The reviewed rates expired. Retry the interrupted request or check Jobs before reviewing again.",
+	expiredRates: "The reviewed rates expired. Review the request again before queuing.",
+	tooLarge: "This request exceeds 512 KiB. Shorten the links or prompt and review again.",
+	notQueued: "The interrupted request was never queued. Nothing was sent.",
+	retryFailed:
+		"The retry could not be confirmed. Sign in again if needed, then check Jobs before queuing.",
+	reviewAgain:
+		"The interrupted request was never queued. Nothing was sent. Review the request again before queuing.",
+	terms: "Review the current request and its terms again.",
+	interrupted: "The Queue response was interrupted. Retry the same reviewed request or check Jobs.",
+	unavailable: "Review is unavailable. Try again.",
+};
 const derived = new Set(
 	[...queuedVideoChoices, ...reviewOnlyVideoRows]
 		.map(({ provider, model }) => `${provider} ${model}`)
@@ -213,6 +246,7 @@ export function prepareVideoComposer(
 			h3FrameCandidates.filter(({ key }) => key.model !== "MiniMax-H3-Max"),
 			h3FrameEvidenceProblem,
 		),
+		...sourceHolds(klingOmniFrameCandidates, klingOmniFrameEvidenceProblem),
 		...sourceHolds([klingFlashFrameCandidate], klingFlashFrameEvidenceProblem),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
 	];
@@ -301,10 +335,9 @@ export function prepareVideoComposer(
 			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,
 			magiNote: magiFrameNote,
 			kling: Object.fromEntries(
-				[...klingFrameCandidates, klingFlashFrameCandidate].map(({ key }) => [
-					key.model,
-					klingFrameHints(key.model),
-				]),
+				[...klingFrameCandidates, klingFlashFrameCandidate, ...klingOmniFrameCandidates].map(
+					({ key }) => [key.model, klingFrameHints(key.model)],
+				),
 			),
 			followingNote: "ToAPIs automatically follows the input shape.",
 			grok: {
@@ -373,7 +406,8 @@ export function prepareVideoComposer(
 		// Serve each compact composer projection with the authenticated Video page.
 		poyoVideoComposer,
 		toapisVideoComposer,
-		poyoSeedance,
+		poyoVideoHint: poyoVideoHint(videoComposerRows),
+		queueNotes,
 		extensionHolds,
 		firstFrameGuidance,
 		reviewOnlyVideoRows: held.length ? [...reviewRows, ...held] : reviewRows,

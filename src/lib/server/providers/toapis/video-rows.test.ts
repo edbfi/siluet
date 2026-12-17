@@ -6,6 +6,7 @@ import {
 	grokFrames,
 	grokReferences,
 	klingFlashFrame,
+	klingOmniFrames,
 	toapisVideoRows,
 } from "../../../shared/media-catalog/toapis-video-rows";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -1020,6 +1021,102 @@ describe("batch 2's text rows", () => {
 			"watermark",
 		]);
 	});
+});
+
+test("Omni sends the guide’s ordered image list with explicit settings and no text rate", () => {
+	const row = toapisVideoQueueRowFor(klingOmniFrames[1].key);
+	if (!row) throw Error("Missing Omni frame pair");
+	const prompt = "Transition from <<<image_1>>> to <<<image_2>>>";
+	const frames = ["https://example.com/start.jpg", "https://example.com/end.jpg"];
+	const options = {
+		duration: 5,
+		mode: "pro",
+		aspect_ratio: "16:9",
+		watermark: false,
+		audio: false,
+	};
+	const draft = {
+		model: "kling-v3-omni",
+		operation: "first-and-last-frame-to-video",
+		prompt,
+		frames,
+		options,
+	} as const;
+	const body = buildToapisDerivedVideoBody(row, draft);
+	const image_list = [
+		{ image_url: frames[0], type: "first_frame" },
+		{ image_url: frames[1], type: "end_frame" },
+	];
+	expect<unknown>(body).toEqual({
+		model: draft.model,
+		prompt,
+		...options,
+		disable_nsfw: false,
+		metadata: { image_list },
+	});
+	expect(estimateDerivedPrice({}, row, body, 0)).toMatchObject({ reason: "unsupported-model" });
+	const aliases = `{{image_1}} then [[image_2]] then \${image_1}`;
+	const text = (prompt: string, negative: string) =>
+		validateDerivedVideoDraft(row, {
+			...draft,
+			prompt,
+			options: { ...options, "metadata.negative_prompt": negative },
+		});
+	const negative = `<<<video_3>>>${"🪷".repeat(2500 - "<<<video_3>>>".length)}`;
+	expect(text(`${aliases} and bare image_3 in prose`, "").ok).toBe(true);
+	expect(
+		validateDerivedVideoDraft(klingOmniFrames[0], {
+			...draft,
+			operation: "first-frame-to-video",
+			frames: [frames[0]],
+		}),
+	).toMatchObject({ ok: false, errors: { prompt: expect.stringContaining("ending marker") } });
+	for (const prose of [
+		"costs 5$<<<image_1>>> then [[image_2]]",
+		`${prompt} with image_noise > 0`,
+		"Start [with <<<image_1>>>] then cut to <<<image_2>>>",
+		`${prompt} [hold on image_2]`,
+		`[image_1 fades] ${prompt}`,
+		"[<<<image_1>>> to {{image_2}}]",
+		"[Start with [[image_1]]] and finish with [[image_2]]",
+	])
+		expect(text(prose, "").ok, prose).toBe(true);
+	const valid = text(aliases, negative);
+	if (!valid.ok) throw Error("Valid aliases and independent negative text refused");
+	expect(buildToapisDerivedVideoBody(row, valid.draft)).toEqual({
+		...body,
+		prompt: aliases,
+		metadata: { image_list, negative_prompt: negative },
+	});
+	expect(text(aliases, "a".repeat(2501)).ok).toBe(false);
+	expect(text(`${prompt} [[image_3]]`, "")).toMatchObject({
+		ok: false,
+		errors: { prompt: expect.stringContaining("image_3") },
+	});
+	for (const invalid of [
+		"[[image_2]] {{image_1}}",
+		"{{image_1}}",
+		...[
+			" [[[image_1]]",
+			" then image_3 >>>",
+			" then image_3>>>",
+			" and element_2}}",
+			" <<< image_1 >>>",
+			"<<video_1>>",
+			"<<<image_1>>>>",
+			"<<<<image_1>>>",
+			"{{{image_1}}",
+			"[[image_2]]}",
+			"<<<Image_1>>>",
+			"{{image_01}}",
+			"{{image_1]]",
+			"<<<video_1>>>",
+			"<<<image_two>>>",
+			"{{video_intro}}",
+			`\${element_1}`,
+		].map((value) => prompt + value),
+	])
+		expect(text(invalid, "").ok, invalid).toBe(false);
 });
 
 describe("the rule 7 Kling 4.0 text rows", () => {

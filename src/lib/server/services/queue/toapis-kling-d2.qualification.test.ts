@@ -6,8 +6,10 @@
 // Queue assigned; only the result link is replaced by a fixture CDN link. Offline fixtures only.
 // The Flash starting frame uses the same D2 cases with a synthetic generation.task acknowledgement.
 // The text check’s video label exercises manual recovery only on this operation.
+// Omni uses the guide's paired example for D2. Rule 5 permits both labels on its frame keys.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
+import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { installLegacyToapis } from "../../../../../tests/fixtures/legacy-toapis";
@@ -121,7 +123,8 @@ const taskId = v3Check.acknowledgement.body.id;
 type Request = ReturnType<typeof textRequest>;
 const first = "https://first.example.org/image?sig=x%2By#crop";
 const last = "https://second.example.org/last?sig=z";
-const privateData = /first\.example|second\.example|sig=|#crop|private-echo/;
+const privateData =
+	/first\.example|second\.example|sig=|#crop|private-echo|violet streaks|cobalt-tide/;
 const start = "first-frame-to-video";
 const pair = "first-and-last-frame-to-video";
 function frameRequest(target: Model, operation: typeof start | typeof pair) {
@@ -139,14 +142,40 @@ function frameRequest(target: Model, operation: typeof start | typeof pair) {
 	};
 }
 
-const flashInput = first.replace("https:", "http:");
-const upgraded = flashInput.replace("http:", "https:").split("#")[0];
+const httpFirst = first.replace("https:", "http:");
+const upgraded = httpFirst.replace("http:", "https:").split("#")[0];
 const flashBase = textRequest(flash, { duration: 5, watermark: true });
 const flashFrame = {
 	...flashBase,
 	operationKey: { ...flashBase.operationKey, operation: start },
-	draft: { ...flashBase.draft, operation: start, frames: [`  ${flashInput}  `] },
+	draft: { ...flashBase.draft, operation: start, frames: [`  ${httpFirst}  `] },
 };
+
+const negativeWire = "metadata.negative_prompt";
+const negative = "Avoid violet streaks <<<image_9>>> https://example.net/hide?sig=negative";
+function omniFrame(operation: typeof start | typeof pair) {
+	const paired = operation === pair;
+	const base = textRequest(omni, {
+		...modeStart,
+		[negativeWire]: paired ? `  ${negative}  ` : "  ",
+	});
+	return {
+		...base,
+		operationKey: { ...base.operationKey, operation },
+		draft: {
+			...base.draft,
+			operation,
+			prompt: paired ? "  Transition from <<<image_1>>> to <<<image_2>>>  " : "Animate {{image_1}}",
+			frames: paired ? [` ${httpFirst} `, last] : [httpFirst],
+		},
+	};
+}
+const omniPair = omniFrame(pair);
+const omniStart = omniFrame(start);
+const frameCases = [
+	["Flash starting frame", flashFrame],
+	["Omni frame pair", omniPair],
+] as const;
 
 const decimal = { "metadata.cfg_scale": 0.6789 };
 function legacyRepresentative(name: string, run: (request: Request) => Promise<void>) {
@@ -166,7 +195,7 @@ function legacyRepresentative(name: string, run: (request: Request) => Promise<v
 
 function representative(name: string, run: (request: Request) => Promise<void>) {
 	legacyRepresentative(name, run);
-	test(`Flash starting frame · ${name}`, () => run(flashFrame));
+	for (const [label, request] of frameCases) test(`${label} · ${name}`, () => run(request));
 }
 
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
@@ -187,8 +216,8 @@ let status: () => Response;
 let media: () => Response | Promise<Response>;
 const clip = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
 /** The model's recorded acknowledgement: `video`, a matching `task_id` and an empty status. */
-const acknowledged = (edit: Record<string, unknown> = {}) =>
-	Response.json({ ...recordings[model].acknowledgement.body, ...edit });
+const acknowledged = (edit: Record<string, unknown> = {}, http = 200) =>
+	Response.json({ ...recordings[model].acknowledgement.body, ...edit }, { status: http });
 /** A recorded read, carrying the business ID Queue sent in place of the check's own. */
 const recordedRead = (index: number, edit: Record<string, unknown> = {}) => {
 	const { body, billing } = recordings[model].reads.at(index) as (typeof v3Check.reads)[number];
@@ -1240,6 +1269,7 @@ for (const [target, seconds, operation] of [
 	[v3, 16, pair],
 	[turbo, 16, start],
 	[flash, 21, start],
+	[omni, 16, pair],
 ] as const)
 	test.each([true, false])(
 		`${target} ${operation} accepts exactly ${seconds}s including rounding, one tick over=%p`,
@@ -1251,7 +1281,11 @@ for (const [target, seconds, operation] of [
 					over ? setField(edge, path, 8, payload(edge, path).readUInt32BE(8) + 1) : edge,
 				);
 			const draft =
-				target === flash ? structuredClone(flashFrame) : frameRequest(target, operation);
+				target === flash
+					? structuredClone(flashFrame)
+					: target === omni
+						? omniFrame(operation)
+						: frameRequest(target, operation);
 			if (target !== v26) draft.draft.options.duration = 3;
 			if (target === v3) draft.draft.options.audio = operation === pair;
 			const api = await queueOnce(draft);
@@ -1355,6 +1389,173 @@ for (const request of [
 }
 
 const flashBilling = { status: "settled", credits: "56.4", usd: "0.282" };
+const omniBilling = { status: "settled", credits: "36", usd: "0.18" };
+
+for (const request of [omniStart, omniPair]) {
+	const paired = request === omniPair;
+	test(`Omni ${request.operationKey.operation} binds its own texts, roles, settings and consent to one POST`, async () => {
+		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
+		runtime = await open();
+		const { reviewed, click } = await review(runtime, request);
+		const labels = [
+			"Starting frame · first.example.org",
+			"Ending frame · second.example.org",
+		].slice(0, paired ? 2 : 1);
+		expect(reviewed).toMatchObject({
+			access: { state: "listed" },
+			quote: { status: "unknown" },
+			requiresConsent: true,
+			acceptUnknown: false,
+			requiresAcknowledgement: false,
+			blockers: [],
+			frames: labels,
+			wording: { acceptance: unknownVideoPriceAcceptance, d4: [d4Disclosure("toapis")] },
+			preview: {
+				prompt: "[Prompt hidden]",
+				metadata: {
+					image_list: labels.map((image_url, index) => ({
+						image_url,
+						type: index === 0 ? "first_frame" : "end_frame",
+					})),
+					...(paired && { negative_prompt: "[Negative prompt hidden]" }),
+				},
+				client_business_id: "[Siluet assigns a correlation ID at Queue]",
+			},
+		});
+		expect(reviewed).not.toHaveProperty("requiresTerms");
+		expect(JSON.stringify(reviewed)).not.toMatch(/sig=|#crop/);
+		expect(reviewed.wording.scalarOptions?.join(" ")).toContain(
+			paired ? "Avoid violet streaks <<<image_9>>> [URL hidden]" : "Negative prompt omitted",
+		);
+		if (!paired) expect(reviewed.preview).not.toHaveProperty("metadata.negative_prompt");
+		const { queue } = runtime;
+		expect(await queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+			error: "invalid",
+		});
+		const other = await review(runtime, paired ? omniStart : omniPair);
+		expect(await queue.submit("owner", { ...other.click, token: reviewed.token })).toEqual({
+			error: "invalid",
+		});
+		const { draft } = click;
+		const frames = request.draft.frames;
+		for (const edit of [
+			{ prompt: `${draft.prompt} slowly` },
+			{ frames: frames.with(0, frames[0].replace("#crop", "#new")) },
+			...(paired ? [{ frames: frames.toReversed() }, { frames: frames.with(1, `${last}2`) }] : []),
+			...Object.entries({
+				[negativeWire]: "Avoid clouds",
+				mode: "std",
+				duration: 15,
+				aspect_ratio: "1:1",
+				audio: true,
+				watermark: true,
+			}).map(([name, value]) => ({ options: { ...draft.options, [name]: value } })),
+		])
+			expect(await queue.submit("owner", { ...click, draft: { ...draft, ...edit } })).toEqual({
+				error: "invalid",
+			});
+		expect(requests).toEqual([]);
+		if (paired)
+			submit = () =>
+				acknowledged(
+					{
+						object: "generation.task",
+						success: true,
+						client_business_id: business,
+						status: undefined,
+					},
+					202,
+				);
+		const claim = await queue.submit("owner", click);
+		if (!("jobId" in claim)) throw Error("Missing Omni claim.");
+		const id = claim.jobId;
+		expect(posts).toEqual([
+			{
+				model: omni,
+				...modeStart,
+				prompt: request.draft.prompt.trim(),
+				disable_nsfw: false,
+				client_business_id: `siluet-${id}`,
+				metadata: {
+					image_list: [
+						{ image_url: httpFirst, type: "first_frame" },
+						...(paired ? [{ image_url: last, type: "end_frame" }] : []),
+					],
+					...(paired && { negative_prompt: negative }),
+				},
+			},
+		]);
+		const job = await imageJobStore(db).get(id);
+		expect(job).toMatchObject({ business_id: business, task_id: taskId, save_seconds: 15 });
+		const contract = JSON.parse(job?.contract ?? "{}");
+		expect(contract).toMatchObject({
+			operationKey: request.operationKey,
+			frames: paired ? ["start", "end"] : ["start"],
+			submitObjects: expect.arrayContaining(["video", "generation.task"]),
+			container: "checked",
+			imageInput: { tags: labels.map(() => expect.any(String)), binding: expect.any(String) },
+		});
+		expect(new Set(contract.imageInput.tags).size).toBe(labels.length);
+		expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
+			expect.arrayContaining([
+				reviewed.wording.output,
+				reviewed.wording.access,
+				reviewed.wording.save,
+				reviewed.wording.routing,
+				d4Disclosure("toapis"),
+			]),
+		);
+		expect(reviewed.wording.routing).toContain(pages[omni].sha256);
+		expect(reviewed.wording.routing).toContain("Check submission");
+		expect(await completeFrame(runtime, id)).toMatchObject({ library: "saved" });
+		expect(resolvedHosts).toEqual([cdnHost]);
+		expect(transfers).toEqual([resultPath]);
+		expect(direct).not.toHaveBeenCalled();
+	});
+}
+
+test.each(["submit", "status"])(
+	"Omni withholds both prompt echoes from %s errors",
+	async (phase) => {
+		using errors = spyOn(console, "error");
+		using warnings = spyOn(console, "warn");
+		using logs = spyOn(console, "log");
+		const request = structuredClone(omniPair);
+		request.draft.prompt += "cobalt-tide";
+		const message = "private-echo cobalt-tide and violet streaks";
+		if (phase === "submit")
+			submit = () =>
+				Response.json({ error: { code: "invalid_private_assets", message } }, { status: 400 });
+		const { id, reviewed } = await queueOnce(request);
+		const { jobs } = await restart();
+		expect(posts[0]).toMatchObject({
+			prompt: expect.stringContaining("cobalt-tide"),
+			metadata: { negative_prompt: negative },
+		});
+		if (phase === "status") {
+			status = () =>
+				recordedRead(0, {
+					status: "failed",
+					error: { reason: "reference_media_unreadable", message },
+				});
+			now += 15000;
+			await jobs.refresh(id);
+		}
+		const [job] = await jobs.list();
+		expect(job.state).toBe(phase === "submit" ? "rejected" : "failed");
+		expect(requests).toEqual([
+			`POST ${endpoint}`,
+			...(phase === "status" ? [`GET ${endpoint}/${taskId}`] : []),
+		]);
+		const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
+		expect(inspect(messages, { depth: null })).not.toMatch(privateData);
+		expect(JSON.stringify([job, await imageJobStore(db).get(id), requests])).not.toMatch(
+			privateData,
+		);
+		expect(JSON.stringify(reviewed.preview)).not.toMatch(/cobalt-tide|violet streaks|sig=/);
+		expect(transfers).toEqual([]);
+	},
+);
 
 test("Flash starting frame signs the full link and settings, then saves one acknowledged task", async () => {
 	using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
@@ -1382,8 +1583,8 @@ test("Flash starting frame signs the full link and settings, then saves one ackn
 		error: "invalid",
 	});
 	for (const edit of [
-		{ frames: [flashInput.replace("x%2By", "changed")] },
-		{ frames: [flashInput.replace("#crop", "#other")] },
+		{ frames: [httpFirst.replace("x%2By", "changed")] },
+		{ frames: [httpFirst.replace("#crop", "#other")] },
 		{ prompt: "Other motion" },
 		{ options: { ...click.draft.options, duration: 20 } },
 		{ options: { ...click.draft.options, watermark: false } },
@@ -1405,7 +1606,7 @@ test("Flash starting frame signs the full link and settings, then saves one ackn
 			dynamic_range: "sdr",
 			disable_nsfw: false,
 			client_business_id: `siluet-${id}`,
-			image_with_roles: [{ role: "first_frame", url: flashInput }],
+			image_with_roles: [{ role: "first_frame", url: httpFirst }],
 		},
 	]);
 	const job = await imageJobStore(db).get(id);
@@ -1428,131 +1629,185 @@ test("Flash starting frame signs the full link and settings, then saves one ackn
 		checkedContainerDisclosure,
 	])
 		expect(terms).toContain(disclosure);
-	expect(await completeFlash(runtime, id)).toMatchObject({ library: "saved" });
+	expect(await completeFrame(runtime, id)).toMatchObject({ library: "saved" });
 	expect(resolvedHosts).toEqual([cdnHost]);
 	expect(transfers).toEqual([resultPath]);
 	expect(direct).not.toHaveBeenCalled();
 });
 
-test("Flash checks evidence and exact access after pricing at Review and claim", async () => {
-	const guide = inventory.text.find((row) => row.model === flash);
-	if (!guide) throw Error(flash);
-	const digest = guide.sha256;
-	let withdraw: (() => void | Promise<void>) | undefined;
-	runtime = await open(derivedVideoRows, async () => {
-		await withdraw?.();
-		return price;
-	});
-	const { click } = await review(runtime, flashFrame);
-	const { queue } = runtime;
-	try {
-		withdraw = () => {
-			guide.sha256 = "0".repeat(64);
-		};
-		const blocked = { blockers: [expect.stringContaining("current evidence")] };
-		expect(await queue.review("owner", click)).toMatchObject(blocked);
-		guide.sha256 = digest;
-		expect(await queue.submit("owner", click)).toMatchObject({ error: "stale", review: blocked });
-	} finally {
-		guide.sha256 = digest;
-	}
-	withdraw = undefined;
-	now += inventoryFreshMs;
-	for (const state of ["stale", "absent"]) {
-		if (state === "absent") {
-			now -= inventoryFreshMs;
-			// Replace the listing during Review. Claim already holds the installation lock.
-			withdraw = async () => {
-				withdraw = undefined;
-				await db.use((tx) =>
-					tx.run(sql`UPDATE provider_inventory SET models='["kling-4.0"]' WHERE scope='video'`),
-				);
+test.each([...frameCases, ["Omni starting frame", omniStart] as const])(
+	"%s checks evidence and exact access after pricing at Review and claim",
+	async (_, request) => {
+		const target = request.operationKey.model;
+		const guide = inventory.text.find((row) => row.model === target);
+		if (!guide) throw Error(target);
+		const digest = guide.sha256;
+		let withdraw: (() => void | Promise<void>) | undefined;
+		runtime = await open(derivedVideoRows, async () => {
+			await withdraw?.();
+			return price;
+		});
+		const { click } = await review(runtime, request);
+		const { queue } = runtime;
+		try {
+			withdraw = () => {
+				guide.sha256 = "0".repeat(64);
 			};
+			const blocked = { blockers: [expect.stringContaining("current evidence")] };
+			expect(await queue.review("owner", click)).toMatchObject(blocked);
+			guide.sha256 = digest;
+			expect(await queue.submit("owner", click)).toMatchObject({ error: "stale", review: blocked });
+		} finally {
+			guide.sha256 = digest;
 		}
-		const { reviewed } = await review(runtime, flashFrame);
-		expect(reviewed.access).toMatchObject({ state });
-		expect(reviewed.blockers.length).toBeGreaterThan(0);
+		// Expire the original listing while the claim is pricing under the lock.
+		withdraw = () => {
+			withdraw = undefined;
+			now += inventoryFreshMs;
+		};
+		expect(await queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		for (const state of ["stale", "absent"]) {
+			if (state === "absent") {
+				now -= inventoryFreshMs;
+				// Replace the listing during Review. Claim already holds the installation lock.
+				withdraw = async () => {
+					withdraw = undefined;
+					await db.use((tx) =>
+						tx.run(sql`UPDATE provider_inventory SET models='["kling-4.0"]' WHERE scope='video'`),
+					);
+				};
+			}
+			const { reviewed } = await review(runtime, request);
+			expect(reviewed.access).toMatchObject({ state });
+			expect(reviewed.blockers.length).toBeGreaterThan(0);
+			expect(await queue.submit("owner", click)).toMatchObject({
+				error: "stale",
+				review: { access: { state }, acceptUnknown: false },
+			});
+		}
+		// A fresh listing on a replacement key cannot authorize the old click.
+		await providerStore(db).save("toapis", "rotated", now, false, 1);
+		await db.use((tx) =>
+			tx.run(sql`INSERT INTO provider_inventory VALUES
+				('toapis','https://api.toapis.com','video',2,2,${now},'succeeded',${JSON.stringify([target])})`),
+		);
 		expect(await queue.submit("owner", click)).toMatchObject({
 			error: "stale",
-			review: { access: { state }, acceptUnknown: false },
+			review: { access: { state: "listed" }, acceptUnknown: false },
 		});
-	}
-	expect(await runtime.jobs.list()).toEqual([]);
-	expect(requests).toEqual([]);
-});
+		expect(await runtime.jobs.list()).toEqual([]);
+		expect(requests).toEqual([]);
+	},
+);
 
-test.each([
-	{ id: undefined },
-	{ task_id: "tsk_vid_other" },
-	{ model: "kling-4.0" },
-	{ client_business_id: "siluet-other" },
-	{ status: "unknown" },
-	{ status: null },
-	{ error: null },
-	{ success: false },
-])("Flash generation.task with %p cannot establish submission", async (edit) => {
-	submit = () => acknowledged({ object: "generation.task", ...edit });
-	const { jobs } = await queueOnce(flashFrame);
+for (const [label, request] of frameCases)
+	test.each([
+		{ id: undefined },
+		{ task_id: "tsk_vid_other" },
+		{ model: "kling-4.0" },
+		{ client_business_id: "siluet-other" },
+		{ status: "unknown" },
+		{ status: null },
+		{ error: null },
+		{ success: false },
+		{ success: 1 },
+		{ object: "image" },
+	])(`${label} generation.task with %p cannot establish submission`, async (edit) => {
+		submit = () => acknowledged({ object: "generation.task", ...edit });
+		const { jobs } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({
+			state: "unknown",
+			canLookup: true,
+			taskId: null,
+		});
+		expect(requests).toEqual([`POST ${endpoint}`]);
+	});
+
+test("Omni starting frame cannot attach a matching video ID on HTTP 400", async () => {
+	submit = () => acknowledged({ success: true }, 400);
+	const { jobs } = await queueOnce(omniStart);
 	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true, taskId: null });
 	expect(requests).toEqual([`POST ${endpoint}`]);
 });
 
-test("Flash rejects an ambiguous acknowledgement and never looks up with a replacement key", async () => {
-	submit = () =>
-		new Response(
-			`{"object":"video","object":"generation.task","model":"${flash}","id":"${taskId}"}`,
-		);
-	const { jobs, id } = await queueOnce(flashFrame);
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
-	await providerStore(db).save("toapis", "rotated", now, false, 1);
-	now += 15000;
-	await jobs.lookup(id);
-	expect(requests).toEqual([`POST ${endpoint}`]);
-});
-
-test("Flash video reply needs manual lookup and attaches once by exact business ID after restart", async () => {
-	submit = () => acknowledged();
-	const { id, click } = await queueOnce(flashFrame);
-	const { jobs, queue } = await restart();
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	const uncertain = { state: "unknown", canLookup: true, taskId: null };
-	expect((await jobs.list())[0]).toMatchObject(uncertain);
-	expect(requests).toEqual([`POST ${endpoint}`]);
-	const conflicts = [
-		{ client_business_id: undefined },
-		{ client_business_id: `${business}-other` },
-		{ object: "video" },
-		{ model: "kling-4.0" },
-		{ task_id: "tsk_vid_other" },
-		{ status: "" },
-		{ id: undefined },
-	];
-	for (const change of conflicts) {
-		status = () => recordedRead(0, change);
+test.each([
+	["Flash", flashFrame],
+	["Omni", omniStart],
+] as const)(
+	"%s starting frame rejects an ambiguous acknowledgement and never looks up with a replacement key",
+	async (_, request) => {
+		submit = () =>
+			new Response(
+				`{"object":"video","object":"generation.task","model":"${request.operationKey.model}","id":"${taskId}"}`,
+			);
+		const { jobs, id } = await queueOnce(request);
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+		await providerStore(db).save("toapis", "rotated", now, false, 1);
 		now += 15000;
 		await jobs.lookup(id);
+		expect(requests).toEqual([`POST ${endpoint}`]);
+	},
+);
+
+test.each(frameCases)(
+	"%s needs manual lookup and attaches once by exact business ID after restart",
+	async (_, request) => {
+		// Flash cannot accept the recorded video label. Omni cannot accept it on an HTTP error.
+		submit = () => acknowledged({}, request === flashFrame ? 200 : 502);
+		const { id, click } = await queueOnce(request);
+		const { jobs, queue } = await restart();
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		const uncertain = { state: "unknown", canLookup: true, taskId: null };
 		expect((await jobs.list())[0]).toMatchObject(uncertain);
-	}
-	status = () => recordedRead(0);
-	now += 15000;
-	await Promise.all([jobs.lookup(id), jobs.lookup(id)]);
-	expect((await jobs.list())[0]).toMatchObject({ state: "running", taskId, canLookup: false });
-	now += 15000;
-	await jobs.lookup(id);
-	expect(requests).toEqual([
-		`POST ${endpoint}`,
-		...Array(conflicts.length + 1).fill(`GET ${endpoint}/siluet-${id}`),
-	]);
-	status = () => recordedRead(0, { object: "video" });
-	await jobs.refresh(id);
-	expect(await imageJobStore(db).get(id)).toMatchObject({
-		pause_reason: "unknown-status",
-		task_id: taskId,
-	});
-	expect(reads.at(-1)).toBe(taskId);
-	expect(posts).toHaveLength(1);
-	expect(transfers).toEqual([]);
-});
+		expect(requests).toEqual([`POST ${endpoint}`]);
+		const conflicts = [
+			{ client_business_id: undefined },
+			{ client_business_id: `${business}-other` },
+			{ object: "video" },
+			{ model: "kling-4.0" },
+			{ task_id: "tsk_vid_other" },
+			{ success: false },
+			{ status: "" },
+			{ id: undefined },
+		];
+		for (const change of conflicts) {
+			status = () => recordedRead(0, change);
+			now += 15000;
+			await jobs.lookup(id);
+			expect((await jobs.list())[0]).toMatchObject(uncertain);
+		}
+		status = () => recordedRead(0);
+		now += 15000;
+		await Promise.all([jobs.lookup(id), jobs.lookup(id)]);
+		expect((await jobs.list())[0]).toMatchObject({ state: "running", taskId, canLookup: false });
+		now += 15000;
+		await jobs.lookup(id);
+		expect(requests).toEqual([
+			`POST ${endpoint}`,
+			...Array(conflicts.length + 1).fill(`GET ${endpoint}/siluet-${id}`),
+		]);
+		for (const conflict of [
+			{ object: "video" },
+			{ id: "tsk_vid_other" },
+			{
+				status: "completed",
+				result: { type: "video", data: [{ url: resultUrl, task_id: "tsk_vid_other" }] },
+			},
+		]) {
+			status = () => recordedRead(0, conflict);
+			now += 15000;
+			await jobs.refresh(id);
+			expect(await imageJobStore(db).get(id)).toMatchObject({
+				pause_reason: "unknown-status",
+				task_id: taskId,
+			});
+		}
+		expect(reads.slice(-3)).toEqual([taskId, taskId, taskId]);
+		expect(await linksFor(id)).toEqual([]);
+		expect(posts).toHaveLength(1);
+		expect(transfers).toEqual([]);
+	},
+);
 
 const linksFor = (id: string) =>
 	db.use((tx) => tx.all(sql`SELECT * FROM job_result_link WHERE job_id=${id}`));
@@ -1561,24 +1816,27 @@ const disclose = (id: string, role: "primary" | "alternate" = "primary") =>
 		tx.transaction((t) => resultLinkStore(db, () => now).disclose(t, id, { position: 1, role })),
 	);
 
-async function damageTag(id: string, damage: "invalid" | "missing") {
+async function damageTag(id: string, damage: "invalid" | "missing" | "reversed") {
 	const contract = JSON.parse((await imageJobStore(db).get(id))?.contract ?? "{}");
 	const tags: string[] = contract.imageInput.tags;
-	expect(tags).toHaveLength(1);
-	if (damage === "missing") tags.pop();
+	expect(tags).toHaveLength(model === omni ? 2 : 1);
+	if (damage === "reversed") tags.reverse();
+	else if (damage === "missing") tags.pop();
 	else tags[0] = "0".repeat(64);
 	await db.use((tx) =>
 		tx.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id=${id}`),
 	);
 }
 
-async function completeFlash(api: Awaited<ReturnType<typeof open>>, id: string, data?: unknown[]) {
+async function completeFrame(api: Awaited<ReturnType<typeof open>>, id: string, data?: unknown[]) {
 	status = () => finished({ data });
 	now += 15000;
 	await api.jobs.refresh(id);
 	await settle(api);
 	const jobs = await api.jobs.list();
-	expect(jobs).toMatchObject([{ state: "completed", billing: flashBilling }]);
+	expect(jobs).toMatchObject([
+		{ state: "completed", billing: model === omni ? omniBilling : flashBilling },
+	]);
 	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
 	expect(JSON.stringify([jobs, await imageJobStore(db).get(id), await linksFor(id)])).not.toMatch(
 		privateData,
@@ -1586,50 +1844,70 @@ async function completeFlash(api: Awaited<ReturnType<typeof open>>, id: string, 
 	return jobs[0];
 }
 
-test.each([
-	["zero clips", [], null],
-	[
-		"multiple clips despite conflicting item identity",
-		[{ url: resultUrl, task_id: "tsk_vid_other" }, { url: upgraded }],
-		null,
-	],
-	["an upgraded input as primary", [{ url: upgraded, fallback_url: resultUrl }], null],
-	["a missing tag", [{ url: resultUrl }], "missing"],
-	["an invalid tag", [{ url: resultUrl }], "invalid"],
-] as const)(
-	"Flash keeps billing but withholds delivery after restart with %s",
-	async (_, data, damage) => {
-		const { id } = await queueOnce(flashFrame);
-		if (damage) await damageTag(id, damage);
-		const api = await restart();
-		expect(await completeFlash(api, id, [...data])).toMatchObject({
-			library: "unsupported",
-			retryable: false,
-		});
-		expect(await linksFor(id)).toEqual([]);
-		expect(resolvedHosts).toEqual([]);
-		expect(transfers).toEqual([]);
-		expect(await createGallery(db).list()).toEqual([]);
-	},
-);
+for (const [label, request] of frameCases)
+	test.each([
+		["zero clips", [], null],
+		[
+			"multiple clips despite conflicting item identity",
+			[{ url: resultUrl, task_id: "tsk_vid_other" }, { url: upgraded }],
+			null,
+		],
+		["a missing tag", [{ url: resultUrl }], "missing"],
+		["an invalid tag", [{ url: resultUrl }], "invalid"],
+		...(request === omniPair
+			? [["reordered tags", [{ url: resultUrl }], "reversed"] as const]
+			: []),
+	] as const)(
+		`${label} keeps billing but withholds delivery after restart with %s`,
+		async (_, data, damage) => {
+			const { id } = await queueOnce(request);
+			if (damage) await damageTag(id, damage);
+			const api = await restart();
+			expect(await completeFrame(api, id, [...data])).toMatchObject({
+				library: "unsupported",
+				retryable: false,
+			});
+			expect(await linksFor(id)).toEqual([]);
+			expect(resolvedHosts).toEqual([]);
+			expect(transfers).toEqual([]);
+			expect(await createGallery(db).list()).toEqual([]);
+		},
+	);
 
-test.each(["fallback", "redirect"])(
-	"Flash stops a %s to the upgraded input before DNS after restart",
-	async (path) => {
-		const { id } = await queueOnce(flashFrame);
-		const api = await restart();
-		media = () =>
-			path === "redirect" ? Response.redirect(upgraded, 302) : new Response(null, { status: 404 });
-		await completeFlash(api, id, [
-			{ url: resultUrl, ...(path === "fallback" && { fallback_url: upgraded }) },
-		]);
-		expect(resolvedHosts).toEqual([cdnHost]);
-		expect(transfers).toEqual([resultPath]);
-		expect(await createGallery(db).list()).toEqual([]);
-		expect(await linksFor(id)).toHaveLength(1);
-		expect((await disclose(id))?.url).toBe(resultUrl);
-	},
-);
+for (const [label, request, echo] of [
+	["Flash starting frame", flashFrame, upgraded],
+	["Omni starting frame over HTTPS", omniPair, upgraded],
+	["Omni ending frame", omniPair, last],
+] as const)
+	test.each(["primary", "fallback", "redirect"])(
+		`${label} as %s stops before DNS after restart`,
+		async (path) => {
+			const { id } = await queueOnce(request);
+			const api = await restart();
+			media = () =>
+				path === "redirect" ? Response.redirect(echo, 302) : new Response(null, { status: 404 });
+			if (path === "primary") {
+				expect(
+					await completeFrame(api, id, [{ url: echo, fallback_url: resultUrl }]),
+				).toMatchObject({
+					library: "unsupported",
+					retryable: false,
+				});
+				expect(await linksFor(id)).toEqual([]);
+				expect(resolvedHosts).toEqual([]);
+				expect(transfers).toEqual([]);
+			} else {
+				await completeFrame(api, id, [
+					{ url: resultUrl, ...(path === "fallback" && { fallback_url: echo }) },
+				]);
+				expect(resolvedHosts).toEqual([cdnHost]);
+				expect(transfers).toEqual([resultPath]);
+				expect(await linksFor(id)).toHaveLength(1);
+				expect((await disclose(id))?.url).toBe(resultUrl);
+			}
+			expect(await createGallery(db).list()).toEqual([]);
+		},
+	);
 
 test("Flash retries through a distinct backup and keeps both encrypted links", async () => {
 	submit = () =>
@@ -1638,23 +1916,26 @@ test("Flash retries through a distinct backup and keeps both encrypted links", a
 	const backup = `https://${cdnHost}/backup.mp4?sig=backup`;
 	media = () => (transfers.length === 1 ? new Response(null, { status: 404 }) : clip());
 	expect(
-		await completeFlash(api, api.id, [{ url: resultUrl, fallback_url: backup }]),
+		await completeFrame(api, api.id, [{ url: resultUrl, fallback_url: backup }]),
 	).toMatchObject({ library: "saved" });
 	expect(transfers).toEqual([resultPath, "/backup.mp4?sig=backup"]);
 	expect((await disclose(api.id))?.url).toBe(resultUrl);
 	expect((await disclose(api.id, "alternate"))?.url).toBe(backup);
 });
 
-test("Flash retains a distinct MOV without downloading it and rechecks the input proof on disclosure", async () => {
-	const api = await queueOnce(flashFrame);
-	const url = upgraded.replace("x%2By", "different");
-	expect(await completeFlash(api, api.id, [{ url, format: "mov" }])).toMatchObject({
-		library: "unsupported",
-	});
-	await restart();
-	expect((await disclose(api.id))?.url).toBe(url);
-	await damageTag(api.id, "invalid");
-	expect(await disclose(api.id)).toBeNull();
-	expect(resolvedHosts).toEqual([]);
-	expect(transfers).toEqual([]);
-});
+test.each(frameCases)(
+	"%s retains a distinct MOV without downloading it and rechecks the input proof on disclosure",
+	async (_, request) => {
+		const api = await queueOnce(request);
+		const url = upgraded.replace("x%2By", "different");
+		expect(await completeFrame(api, api.id, [{ url, format: "mov" }])).toMatchObject({
+			library: "unsupported",
+		});
+		await restart();
+		expect((await disclose(api.id))?.url).toBe(url);
+		await damageTag(api.id, "invalid");
+		expect(await disclose(api.id)).toBeNull();
+		expect(resolvedHosts).toEqual([]);
+		expect(transfers).toEqual([]);
+	},
+);

@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10 and to `ecfa180` on 2026-12-12, with its OpenAPI specs re-read on 2026-12-14) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 750, of which Poyo.ai 373 (23 verified) and ToAPIs 377 (48 verified). Engine slices hold 500, Phase 3 191 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 750, of which Poyo.ai 373 (23 verified) and ToAPIs 377 (49 verified). Engine slices hold 500, Phase 3 191 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 71, contract-covered 279, pending 305, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3693 (Poyo.ai 2261, ToAPIs 1432); verified 330, contract-covered 1289, pending 1383, unsupported 0, unknown 691. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 72, contract-covered 280, pending 303, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3713 (Poyo.ai 2261, ToAPIs 1452); verified 337, contract-covered 1296, pending 1389, unsupported 0, unknown 691. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 626.** A, C and D affect 550 distinct operations. A single operation can count under both C and D. Blocking operations (A) 336; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 148; operations that can queue with output Gallery cannot save yet (D) 142; items a guard catches (E) 0.
+**Tag-blocking count: 626.** A, C and D affect 550 distinct operations. A single operation can count under both C and D. Blocking operations (A) 334; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 148; operations that can queue with output Gallery cannot save yet (D) 144; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 
@@ -41,7 +41,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
 | G11a | ToAPIs | `text-to-video` | 47 | 13 |
 | G11b | ToAPIs | `first-frame-to-video` | 46 | 9 |
-| G11b | ToAPIs | `first-and-last-frame-to-video` | 30 | 11 |
+| G11b | ToAPIs | `first-and-last-frame-to-video` | 30 | 12 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 3 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
@@ -194,9 +194,9 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `kling-v3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `kling-v3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
 | `kling-v3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
-| `kling-v3-omni` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
-| `kling-v3-omni` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
-| `kling-v3-omni` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `kling-v3-omni` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `kling-v3-omni` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `kling-v3-omni` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
 | `kling-video-o1` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `kling-video-o1` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `kling-video-o1` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
