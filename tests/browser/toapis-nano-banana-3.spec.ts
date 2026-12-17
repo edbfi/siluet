@@ -20,6 +20,7 @@ const consent =
 const unit = "$0.02 (about 4 ToAPIs credits) per delivered image";
 const official = "gemini-nano-banana-3-official";
 const reference = "https://images.example.com/orchard.webp";
+const second = "https://images.example.com/leaf.png";
 const hosted = "https://storage.example.com/upload.png";
 const editPrompt = "Combine the orchard and leaf into a poster on ivory paper";
 
@@ -100,7 +101,7 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 		if (status) {
 			const [, id, index] = status;
 			const { model, output_format } = submissions[Number(index) - 1];
-			const count = index === "3" ? 2 : 1;
+			const count = index === "4" ? 2 : 1;
 			return Response.json({
 				id,
 				object,
@@ -163,8 +164,10 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 		await expect(page.getByRole("button", { name: "Review request" })).toHaveCount(0);
 		await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveCount(0);
 		expect(fixture.requests).toHaveLength(calls);
-		for (const operation of ["text-to-image", "reference-image-edit"]) {
-			const edit = operation === "reference-image-edit";
+		for (const source of ["text", "urls", "mixed"]) {
+			const edit = source !== "text";
+			const mixed = source === "mixed";
+			const operation = edit ? "reference-image-edit" : "text-to-image";
 			const prompt = edit ? editPrompt : "A leaf silhouette with a transparent background";
 			const output = edit ? "jpeg" : "png";
 			if (edit) await page.goto(`${origin}/image`);
@@ -178,6 +181,23 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 			await expect(tier).toHaveValue("4K");
 			await expect(tier.locator("option")).toHaveText(["1K", "2K", "4K"]);
 			await tier.selectOption("1K");
+			const search = page.getByLabel("Search", { exact: true });
+			const reasoning = page.getByLabel("Reasoning", { exact: true });
+			const detail = page.getByLabel("Reference detail", { exact: true });
+			await expect(search).toHaveValue("none");
+			await expect(search.locator("option")).toHaveText([
+				"Off",
+				"Web search",
+				"Image search",
+				"Web and image search",
+			]);
+			await expect(reasoning).toHaveValue("auto");
+			await reasoning.selectOption(edit ? "high" : "min");
+			await search.selectOption(edit ? "web_image" : "web");
+			if (edit) {
+				await expect(detail).toHaveValue("ultra_high");
+				await detail.selectOption("medium");
+			} else await expect(detail).toHaveCount(0);
 			const background = page.getByLabel("Background", { exact: true });
 			const format = page.getByLabel("Output format", { exact: true });
 			const jpeg = format.locator('option[value="jpeg"]');
@@ -206,14 +226,21 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 				});
 				await url.fill(reference);
 				await url.press("Enter");
-				const file = page.getByLabel("Reference image 2", { exact: true });
-				await file.setInputFiles({ name: "orchard.png", mimeType: "image/png", buffer: png });
-				await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+				if (mixed) {
+					const file = page.getByLabel("Reference image 2", { exact: true });
+					await file.setInputFiles({ name: "orchard.png", mimeType: "image/png", buffer: png });
+					await expect(file).toHaveAccessibleDescription(/Cleaned copy ready/);
+				} else {
+					await page.getByText("Use a URL", { exact: true }).last().press("Enter");
+					const next = page.getByLabel("HTTP or HTTPS URL for reference image 2", { exact: true });
+					await next.fill(second);
+					await next.press("Enter");
+				}
 			}
 			const before = fixture.requests.length;
 			const review = page.getByRole("region", { name: "Review request" });
-			const reviewPath = edit ? "/image/file-review" : "/image/review";
-			const queuePath = edit ? "/image/file-queue" : "/image/queue";
+			const reviewPath = mixed ? "/image/file-review" : "/image/review";
+			const queuePath = mixed ? "/image/file-queue" : "/image/queue";
 			// The draft preview prices the same wire body without calling Review.
 			await expect(review.getByText(unit)).toBeVisible();
 			const reviewResponse = page.waitForResponse(origin + reviewPath);
@@ -234,6 +261,8 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 				edit ? "JPEG, requested as jpeg" : "PNG, requested as png",
 			);
 			await expect(review.getByText(unit)).toContainText("Total unknown.");
+			await expect(review.getByText(/no surcharge for search/)).toContainText("no citation links");
+			await expect(review).not.toContainText(/per query|deposit/i);
 			await expect(review.getByText(/up to 30 images/)).toContainText("Gallery saves none");
 			await expect(review.getByRole("link", { name: "ToAPIs model guide" })).toHaveAttribute(
 				"href",
@@ -255,7 +284,7 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 			const upload = review.getByRole("checkbox", {
 				name: "I accept the unknown cost of the new uploads.",
 			});
-			if (edit) {
+			if (mixed) {
 				await expect(queue).toBeDisabled();
 				await expect(upload).not.toBeChecked();
 				await upload.check();
@@ -269,22 +298,27 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 				...input,
 				token,
 				acceptUnknown: true,
-				batch: { ...input.batch, terms: batch.terms, acceptUploadCost: edit },
+				batch: { ...input.batch, terms: batch.terms, acceptUploadCost: mixed },
 			};
-			if (edit) claim.draft.references[1] = { kind: "file", stage: renewed[0].stage };
+			if (mixed) claim.draft.references[1] = { kind: "file", stage: renewed[0].stage };
 			const post = (path: string, data: unknown) =>
 				ownerRequest(page).post(origin + path, { headers: { origin }, data });
 			expect((await post(queuePath, { ...claim, acceptUnknown: false })).status()).toBe(400);
-			if (edit) {
+			if (mixed) {
 				const draft = {
 					...claim.draft,
 					options: { ...claim.draft.options, background: "transparent", output_format: "jpeg" },
 				};
 				expect((await post(reviewPath, { ...input, draft })).status()).toBe(400);
 				expect((await post(queuePath, { ...claim, draft })).status()).toBe(400);
+				const changed = {
+					...claim.draft,
+					options: { ...claim.draft.options, "metadata.thinkingConfig": "medium" },
+				};
+				expect((await post(queuePath, { ...claim, draft: changed })).status()).toBe(400);
 				const noUpload = { ...claim, batch: { ...claim.batch, acceptUploadCost: false } };
 				expect((await post(queuePath, noUpload)).status()).toBe(409);
-			} else {
+			} else if (!edit) {
 				for (const change of [
 					{ task: "upscale" },
 					{ task: "layer" },
@@ -360,8 +394,13 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 				output_format: output,
 				n: 1,
 				disable_nsfw: false,
-				metadata: { resolution: "1K" },
-				...(edit && { image_urls: [reference, hosted] }),
+				metadata: {
+					resolution: "1K",
+					grounding: edit ? "web_image" : "web",
+					thinkingConfig: { thinkingLevel: edit ? "high" : "min" },
+					...(edit && { media_resolution: "medium" }),
+				},
+				...(edit && { image_urls: [reference, mixed ? hosted : second] }),
 			});
 		}
 		expect(files.map(({ name, type }) => [name, type])).toEqual([["reference.png", "image/png"]]);
@@ -401,9 +440,9 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 		await expect(heldJob.getByText("16 ToAPIs credits · $0.08 USD")).toBeVisible();
 		await expect(heldJob.getByRole("link", { name: "Open saved image" })).toHaveCount(0);
 		await expect(heldJob.getByRole("button", { name: /Save|Retry download/ })).toHaveCount(0);
-		expect(downloads).toBe(2);
-		expect(submissions[2]).toMatchObject({ model: standard, n: 1, image_urls: [reference] });
-		expect(submissions[2]).not.toHaveProperty("task");
+		expect(downloads).toBe(3);
+		expect(submissions[3]).toMatchObject({ model: standard, n: 1, image_urls: [reference] });
+		expect(submissions[3]).not.toHaveProperty("task");
 		await fixture.stop();
 		stopped = true;
 		for (const [path, format] of galleries) {
@@ -413,7 +452,7 @@ test("Nano Banana 3 saves Standard text and edits, while Official stays Review o
 			expect(media.headers()["content-type"]).toBe(`image/${format}`);
 			expect(await media.body()).toEqual(originals[format]);
 		}
-		expect(submissions).toHaveLength(3);
+		expect(submissions).toHaveLength(4);
 	} finally {
 		await studio?.stop();
 		if (!stopped) await fixture.stop();

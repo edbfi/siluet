@@ -1,3 +1,6 @@
+export const nanoThinkingWire = "metadata.thinkingConfig";
+export const nanoThinkingLevels = ["min", "medium", "high", "auto"] as const;
+
 export const nanoStandardModel = "gemini-nano-banana-3";
 
 /** The two ordinary requests covered by the Standard guide's delivery warning. */

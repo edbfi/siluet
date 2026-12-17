@@ -33,6 +33,7 @@ import {
 } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
+import { nanoThinkingWire } from "../../src/lib/shared/media-catalog/toapis-nano";
 import type { DerivedOption, DerivedRow } from "./derive";
 import sources from "./sources/toapis-pages.json";
 
@@ -440,7 +441,8 @@ export type ToapisRowSchemas = { readonly top: RowSchemas; readonly metadata: Ro
 
 /** Nested objects and custom strings need a reviewed rule beside their declaration. */
 function declaration(field: QueueField, quote: string): Schema {
-	if (field.wire === promptOptimizationWire) return { type: "object", description: quote };
+	if (field.wire === promptOptimizationWire || field.wire === nanoThinkingWire)
+		return { type: "object", description: quote };
 	if (field.kind === "boolean") return { type: "boolean" };
 	if (field.kind === "free-text")
 		return { type: "string", minLength: 1, maxLength: field.maxLength };

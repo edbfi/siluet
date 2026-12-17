@@ -247,6 +247,18 @@ function requestedImages(
 const readsCount = (rate: PoyoRate, row: PricedRow) =>
 	row.price?.count !== undefined || (rate.kind === "per-image-by-resolution" && !imagesField(row));
 
+/** Standard includes the offered search, reasoning and reference detail at the output tier rate. */
+function standardMetadataSupported(row: PricedRow, metadata: Record<string, unknown>) {
+	return Object.entries(metadata).every(([name, value]) => {
+		const field = row.fields.find(({ wire }) => wire === `metadata.${name}`);
+		if (name === "thinkingConfig") {
+			if (!hasKeys(value, ["thinkingLevel"])) return false;
+			value = value.thinkingLevel;
+		}
+		return typeof value === "string" && field?.values?.includes(value);
+	});
+}
+
 function toapisQuote(
 	feed: ToapisPricingFeed | undefined,
 	row: PricedRow,
@@ -259,15 +271,13 @@ function toapisQuote(
 	const referenceCount = Array.isArray(references) ? references.length : 0;
 	if (model === nanoStandardModel) {
 		const { resolution } = metadata;
-		const supported = row.fields.find(({ wire }) => wire === "metadata.resolution")?.values;
 		if (
 			!nanoStandardOperation(row.key) ||
 			input.n !== 1 ||
 			Object.hasOwn(input, "task") ||
 			(references !== undefined && !Array.isArray(references)) ||
-			(metadata.grounding !== undefined && metadata.grounding !== "none") ||
 			typeof resolution !== "string" ||
-			!supported?.includes(resolution) ||
+			!standardMetadataSupported(row, metadata) ||
 			(operation === "text-to-image" ? referenceCount !== 0 : referenceCount === 0)
 		)
 			return unknown("unsupported-input");

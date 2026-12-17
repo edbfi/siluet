@@ -1,8 +1,8 @@
 /**
  * ToAPIs Gemini grounding billing evidence (G10a, re-sourced 2026-12-09).
  *
- * Until 2026-12-09 the earlier API pages stated "$0.014 per query". Since then those pages state only the
- * per-query billing and the 4-query deposit, and point to "the model pricing page" for the rate.
+ * For billable search, the API pages originally stated "$0.014 per query". On 2026-12-09 they
+ * listed per-query billing and the 4-query deposit, pointing to the model pricing page for the rate.
  * Read anonymously on 2026-12-09, the public model guide of each Official ID lists the rate in its
  * pricing table; the guide is rendered HTML that changes between reads, so it is cited by URL,
  * date and quote without a digest. Neither the guide nor the public catalog
@@ -12,6 +12,17 @@
  * published rates, from `shared/pricing/toapis-grounding-rate.ts`; the test keeps them equal.
  */
 const observedAt = "2026-12-09";
+
+/** Standard's generation guide includes search in the image rate (see also lines 790, 795–797). */
+export const nanoStandardGroundingEvidence = {
+	model: "gemini-nano-banana-3",
+	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation",
+	markdownSha256: "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f",
+	observedAt: "2026-12-12",
+	line: 454,
+	quote:
+		"In standard generation and reference editing, you can enable web and image search grounding (`metadata.grounding`), tune reasoning depth (`metadata.thinkingConfig.thinkingLevel`), set reference image fidelity (`metadata.media_resolution`), and choose top-level `output_format` at no extra surcharge. Note that Standard edition responses do not return `grounding_metadata` citation links",
+} as const;
 
 /** Where the per-query rate comes from, or why there is none. */
 type ToapisGroundingRate =

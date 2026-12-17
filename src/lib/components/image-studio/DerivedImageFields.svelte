@@ -38,6 +38,7 @@ import type {
 	QueueField,
 } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
+import { nanoStandardOperation, nanoThinkingWire } from "#lib/shared/media-catalog/toapis-nano.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
 import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
@@ -125,14 +126,27 @@ const operationNames: Record<ImageQueueOperation, string> = {
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const valueLabel = (field: QueueField, value: unknown) =>
-	field.wire === "source_language" || field.wire === "target_language"
-		? languageLabel(value)
-		: field.wire === "output_format"
-			? String(value).toUpperCase()
-			: field.wire === promptOptimizationWire
-				? sentence(String(value))
-				: String(value);
+const nanoStandard = $derived(nanoStandardOperation(row.key));
+const searchNames: Record<string, string> = {
+	none: "Off",
+	web: "Web search",
+	image: "Image search",
+	web_image: "Web and image search",
+};
+function valueLabel(field: QueueField, value: unknown) {
+	const text = String(value);
+	if (field.wire === "source_language" || field.wire === "target_language")
+		return languageLabel(value);
+	if (field.wire === "output_format") return text.toUpperCase();
+	if (field.wire === promptOptimizationWire) return sentence(text);
+	if (nanoStandard) {
+		if (field.wire === "metadata.grounding") return searchNames[text] ?? text;
+		if (field.wire === nanoThinkingWire)
+			return text === "min" ? "Minimal" : text === "auto" ? "Automatic" : sentence(text);
+		if (field.wire === "metadata.media_resolution") return sentence(text.replace("_", " "));
+	}
+	return text;
+}
 const hint = $derived(
 	`${row.prompt.min.toLocaleString("en-US")}–${derivedPromptLimit(row, sources.length).toLocaleString("en-US")} characters`,
 );
@@ -501,7 +515,9 @@ function change(index: number, by?: number) {
 			{:else if field.kind === "enum"}
 				<div class={[requestField, requestLabel]}>
 					<label for={`${id}-${field.wire}`}
-						>{sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label
+						>{nanoStandard && field.wire === "metadata.grounding"
+							? "Search"
+							: sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label
 					>
 					<select
 						class={requestControl}

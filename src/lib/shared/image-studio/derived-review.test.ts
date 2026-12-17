@@ -201,6 +201,16 @@ test("Nano Banana 3 Standard explains Auto on edits", () => {
 	expect(derivedWording(row, { size: "16:9" }).edit?.order).not.toContain("Auto size");
 });
 
+test("Nano Banana 3 Standard explains search only when enabled", () => {
+	const row = toapisRow("gemini-nano-banana-3");
+	const off = derivedWording(row, createDerivedDraft(row).options);
+	const on = derivedWording(row, { "metadata.grounding": "image" });
+	expect(on.priceNotes).toEqual([
+		...(off.priceNotes ?? []),
+		"On Standard, ToAPIs adds no surcharge for search and returns no citation links.",
+	]);
+});
+
 test("the historical Nano Banana 3 Official offer explains token settlement, delivery risk and the separate grounding deposit", () => {
 	const row = priorOfficialText();
 	const off = derivedWording(row, { "metadata.grounding": "none" });
