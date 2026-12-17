@@ -405,7 +405,6 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? media.data[0]
 					: null;
 			// Exclude echoes before either Jobs link extraction or Gallery delivery.
-
 			const item = guarded && candidate ? frameOutput(candidate, distinctOutput) : candidate;
 			const output = item ? toapisOutput(item, "video") : undefined;
 			const checkFrameOutput = seedanceFrame || singleClipFrame;

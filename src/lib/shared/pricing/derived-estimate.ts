@@ -1,5 +1,3 @@
-import { isGrokFrame } from "../../shared/media-catalog/toapis-grok-frames";
-import { isGeminiOmniFrame } from "../media-catalog/gemini-omni";
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
 // exact fit: the selected feed, a basis paired with it, the row's own digest in that basis, and
 // a built request body whose values match a published tier or table cell.
@@ -14,6 +12,7 @@ import {
 } from "../gallery/positioned-layers";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { isFlashFrame } from "../media-catalog/flash-frames";
+import { isGeminiOmniFrame } from "../media-catalog/gemini-omni";
 import { grokStartKey, grokStartRateKey } from "../media-catalog/grok-frame";
 import { isH3Frame } from "../media-catalog/h3-frames";
 import { isHailuoFrame } from "../media-catalog/hailuo";
@@ -36,6 +35,7 @@ import {
 	sameQueueKey,
 } from "../media-catalog/queue-row";
 import { isSeedance2Frame } from "../media-catalog/seedance-2-frames";
+import { isGrokFrame } from "../media-catalog/toapis-grok-frames";
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
