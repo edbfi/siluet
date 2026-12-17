@@ -1043,7 +1043,7 @@ imageActions("Review and claim check evidence after pricing", async (request) =>
 	}
 });
 
-imageActions("Review reflects a listing withdrawn during pricing", async (request) => {
+allActions("Review reflects a listing withdrawn during pricing", async (request) => {
 	runtime = await open();
 	const queue = await runtime.queueFor(derivedVideoRows, undefined, async () => {
 		await db.use((tx) =>

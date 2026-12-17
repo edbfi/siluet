@@ -157,7 +157,10 @@ export async function createDerivedVideoQueue(
 		const requiresConsent = isPoyoHappyWan(row.key) || quote.status === "unknown";
 		const estimateTerms = usesEstimateTerms(row.key) && quote.status === "known";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
-		const line = evidence.provider === "toapis" ? accessLine(evidence.access, row.key.model) : null;
+		const line =
+			evidence.provider === "toapis"
+				? accessLine(evidence.access, row.key.model, evidence.skipped)
+				: null;
 		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
 			resolved,
 			wording(row, input),
@@ -238,6 +241,7 @@ export async function createDerivedVideoQueue(
 							blockers,
 						);
 		return {
+			line,
 			blockers,
 			bound,
 			jobWording,
@@ -260,41 +264,34 @@ export async function createDerivedVideoQueue(
 		if (!resolved) return invalid;
 		const { row, provider } = resolved;
 		const { record, saved } = await access.current(provider);
-		const snapshot: VideoAccessEvidence =
-			provider === "poyo"
-				? { provider, record }
-				: inventory && automatic && saved
-					? { provider, ...(await inventory.review(live.key, "video")) }
-					: await installation.use((db) =>
-							readVideoAccess(db, live.key, saved?.revision ?? null, now()),
-						);
+		const checked =
+			provider === "toapis" && inventory && automatic && saved
+				? await inventory.review(live.key, "video")
+				: null;
 		const pricing = await feeds(now());
 		// Sign only after the composer has also finished reading the cleaning settings.
 		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), async (tx) => {
 			// A manual check or key change can supersede a fresh listing during pricing.
 			// Read it under the same installation lock as the editor grant.
-			let current = snapshot;
+			const current: VideoAccessEvidence =
+				provider === "poyo"
+					? { provider, record }
+					: await readVideoAccess(tx, row.key, saved?.revision ?? null, now());
 			if (
-				snapshot.provider === "toapis" &&
-				(isToapisHappyWanReference(row.key) ||
-					isHappyHorseFrame(row.key) ||
-					isHappyHorseReference(row.key))
-			) {
-				current = await readVideoAccess(tx, row.key, saved?.revision ?? null, now());
-				if (current.provider === "toapis" && current.access.state === "stale" && snapshot.skipped)
-					current.skipped = true;
-			}
+				current.provider === "toapis" &&
+				checked?.skipped &&
+				current.access.state === "stale" &&
+				current.access.revision === checked.access.revision &&
+				current.access.checkedAt === checked.access.checkedAt
+			)
+				current.skipped = true;
 			const evidence = accessAt(current, now());
-			const { blockers, bound, digest, quote, requiresConsent, estimateTerms } = terms(
+			const { line, blockers, bound, digest, quote, requiresConsent, estimateTerms } = terms(
 				resolved,
 				evidence,
 				pricing,
 			);
 			if (d4Blocked(row.d4, bound.d4, provider, row.key)) return invalid;
-			const line =
-				evidence.provider === "toapis"
-					? accessLine(evidence.access, row.key.model, evidence.skipped)
-					: null;
 			const details = {
 				quote,
 				requiresConsent,
