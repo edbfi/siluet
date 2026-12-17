@@ -26,10 +26,6 @@ export function extensionDuration(value: unknown): value is number {
 	);
 }
 
-export function extensionSeed(value: unknown): value is number {
-	return typeof value === "number" && Number.isInteger(value) && value >= -1 && value <= 0xffffffff;
-}
-
 export function validExtensionTotal(source: CountedDuration, total: unknown): total is number {
 	const seconds = measuredSeconds(source);
 	return !!seconds && extensionDuration(total) && BigInt(total) * seconds.den > seconds.num;

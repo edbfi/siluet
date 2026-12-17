@@ -39,8 +39,9 @@ test("only the four shipped Seedance 2.5 operations have typed options and retai
 		const fields = (wire: string) => own.filter((item) => item.option === wire);
 		expect(fields("prompt")).toMatchObject([{ state: "unknown", question: 10 }]);
 		expect(fields("generate_audio")).toMatchObject([{ state: "verified" }]);
-		expect(fields("seed")).toMatchObject([{ values: "-1–4294967295", state: "pending" }]);
-		expect(fields("watermark")).toMatchObject([{ state: "pending" }]);
+		const state = mode === "edit" ? "pending" : "verified";
+		expect(fields("seed")).toMatchObject([{ values: "-1–4294967295", state }]);
+		expect(fields("watermark")).toMatchObject([{ values: "false, true", state }]);
 		for (const pinned of ["video_operation", "disable_nsfw", "client_business_id"])
 			expect(fields(pinned)).toEqual([]);
 		if (mode === "edit") {
@@ -90,7 +91,11 @@ test("Seedance 2.5 offers reflect each mode and the explicit generation duration
 			generate_audio: { values: [false, true] },
 			output_format: { values: ["mp4"] },
 			return_last_frame: { values: [false] },
-			...(!edit && { duration: { minimum: 4, maximum: 30 } }),
+			...(!edit && {
+				duration: { minimum: 4, maximum: 30 },
+				seed: { minimum: -1, maximum: 4_294_967_295 },
+				watermark: { values: [false, true] },
+			}),
 			...(text && { aspect_ratio: { values: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] } }),
 			...(edit && { video_with_roles: { minimum: 1, maximum: 1 } }),
 		});

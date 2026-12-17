@@ -159,7 +159,7 @@ test("Mini text scalar options retain the selected no-video tier and its expiry"
 	}
 });
 
-test("scalar pricing requires typed values and the exact Mini generation without media", () => {
+test("Seedance scalar pricing requires typed values and limits Mini to text generation", () => {
 	const model = "seedance-2-mini";
 	const input: PriceInput = {
 		provider: "toapis",
@@ -174,6 +174,7 @@ test("scalar pricing requires typed values and the exact Mini generation without
 	const time = Date.parse(bundled.observedAt) + 1000;
 	const unsupported = { status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const;
 	for (const overrides of [
+		{ resolution: "1080p" },
 		{ seed: -2 },
 		{ seed: 4294967296 },
 		{ seed: 1.5 },
@@ -186,9 +187,9 @@ test("scalar pricing requires typed values and the exact Mini generation without
 		{ watermark: null },
 		{ tools: [{ type: "web_search" }] },
 	]) {
-		expect(
-			estimatePrice(bundled, { ...input, options: { ...input.options, ...overrides } }, time),
-		).toEqual(unsupported);
+		const options = { ...input.options, ...overrides };
+		for (const model of ["seedance-2-mini", "seedance-2-5"])
+			expect(estimatePrice(bundled, { ...input, model, options }, time)).toEqual(unsupported);
 	}
 	for (const media of [
 		{ operation: "animate", sourceCount: 1, sourceKinds: ["image"] },
@@ -198,7 +199,6 @@ test("scalar pricing requires typed values and the exact Mini generation without
 	] as const) {
 		expect(estimatePrice(bundled, { ...input, ...media }, time)).toEqual(unsupported);
 	}
-	expect(estimatePrice(bundled, { ...input, model: "seedance-2-5" }, time)).toEqual(unsupported);
 	expect(estimatePrice(bundled, { ...input, model: "seedance-2-mini-global" }, time)).toMatchObject(
 		{
 			reason: "unsupported-model",
@@ -561,6 +561,56 @@ const seedance = (
 	options: resolution === undefined ? {} : { resolution },
 	sourceKinds,
 	sourceCount: sourceKinds.length,
+});
+
+test.each([
+	["generate", [], -1, false],
+	["animate", ["image"], 0, true],
+	["interpolate", ["image", "image"], 0xffffffff, false],
+] as const)(
+	"Seedance 2.5 %s keeps the no-video rate with seed and watermark",
+	(operation, kinds, seed, watermark) => {
+		const feed = feedWith({
+			rates: toapisSnapshot.rates.map((rate) =>
+				rate.tier.has_video_input === "false" && rate.tier.resolution === "480p"
+					? { ...rate, usd: "8" }
+					: rate,
+			),
+		});
+		for (const [resolution, usd] of [
+			["480p", "8"],
+			["720p", "10"],
+		]) {
+			const input = { ...seedance(resolution, kinds), operation };
+			for (const settings of [{ seed }, { watermark }, { seed, watermark }]) {
+				const options = { resolution, video_operation: "generate", ...settings };
+				expect(estimatePrice(feed, { ...input, options }, now)).toMatchObject({
+					status: "unknown",
+					reason: "token-usage-unknown",
+					advertisedUnitRate: { unit: "million-total-tokens", usd },
+				});
+			}
+		}
+	},
+);
+
+test.each([
+	["generate", ["image"]],
+	["generate", ["video"]],
+	["animate", ["image", "image"]],
+	["interpolate", ["image"]],
+	["interpolate", ["image", "video"]],
+	["edit", ["video"]],
+] as const)("Seedance 2.5 refuses scalar pricing for %s with %j", (operation, kinds) => {
+	const input = { ...seedance("720p", kinds), operation };
+	for (const settings of [{ seed: 0 }, { watermark: true }]) {
+		const options = { ...input.options, ...settings };
+		expect(estimatePrice(toapisRates, { ...input, options }, now)).toEqual({
+			status: "unknown",
+			reason: "unsupported-input",
+			maxAttempts: 20,
+		});
+	}
 });
 
 test.each([
@@ -1038,6 +1088,10 @@ test("Flash edit shows only the fresh Flash rate for one video at the selected t
 	expect(estimatePrice(toapisRates, input, now)).toMatchObject({
 		status: "unknown",
 		reason: "rate-unavailable",
+	});
+	const options = { ...input.options, watermark: false };
+	expect(estimatePrice(feed, { ...input, options }, now)).toMatchObject({
+		reason: "unsupported-input",
 	});
 	const fresh = estimatePrice(feed, input, now);
 	expect(fresh).toMatchObject({

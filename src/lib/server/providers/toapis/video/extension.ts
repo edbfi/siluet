@@ -1,10 +1,9 @@
 import { slotPlaceholder } from "../../../../shared/image-studio/file-edit";
 import { promptEnvelope, promptProblem } from "../../../../shared/video-studio/prompt-limit";
-import { seedanceResolutions } from "../../../../shared/video-studio/seedance";
+import { seedanceResolutions, seedanceSeed } from "../../../../shared/video-studio/seedance";
 import {
 	type ExtensionModel,
 	extensionDuration,
-	extensionSeed,
 } from "../../../../shared/video-studio/seedance-extension";
 import { isRecord } from "../../connection-check";
 import { usableUploadUrl } from "../../file-upload";
@@ -34,7 +33,7 @@ export function pendingExtensionDraft(input: unknown) {
 		return null;
 	const draft = { prompt: text, duration, resolution: tier, generate_audio, watermark };
 	if (!Object.hasOwn(input, "seed")) return draft;
-	return extensionSeed(seed) ? { ...draft, seed } : null;
+	return seedanceSeed(seed) ? { ...draft, seed } : null;
 }
 
 // Only a pending Review may leave the total unselected. A wire body always requires it.

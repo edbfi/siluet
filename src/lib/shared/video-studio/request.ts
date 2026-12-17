@@ -93,6 +93,15 @@ export function parseVideo(value: unknown) {
 	const request = seedance && seedanceRequest(seedance, d, prompt);
 	if (!seedance || !request) return null;
 	const disclosures = videoReviewDisclosures(seedance);
+	const { seed, watermark } = request.options;
+	if (watermark !== undefined)
+		disclosures.unshift(
+			watermark ? "Watermark on. ToAPIs does not document the watermark style." : "Watermark off.",
+		);
+	if (seed !== undefined)
+		disclosures.unshift(
+			`Seed ${seed}. ToAPIs gives no repeatability guarantee.${seed === -1 ? " The guide does not say whether -1 has a special meaning." : ""}`,
+		);
 	// Keep earlier 4–10 second Reviews replayable with their original terms.
 	if (request.options.duration > 10)
 		disclosures.unshift(

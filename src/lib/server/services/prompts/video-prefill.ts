@@ -24,10 +24,11 @@ import {
 import {
 	seedanceDuration,
 	seedanceResolutions,
+	seedanceSeed,
 	videoDefaults,
 	videoRatios,
 } from "../../../shared/video-studio/seedance";
-import { extensionDuration, extensionSeed } from "../../../shared/video-studio/seedance-extension";
+import { extensionDuration } from "../../../shared/video-studio/seedance-extension";
 import {
 	extensionCountNote,
 	extensionEvidence,
@@ -62,7 +63,7 @@ export function videoPrefill(
 		const watermark = typeof options.watermark === "boolean" ? options.watermark : undefined;
 		// The saved total is a preference until the new source has been measured.
 		const duration = extensionDuration(options.duration) ? options.duration : undefined;
-		const seed = extensionSeed(options.seed) ? options.seed : undefined;
+		const seed = seedanceSeed(options.seed) ? options.seed : undefined;
 		const changed =
 			!resolution ||
 			audio === undefined ||
@@ -93,6 +94,10 @@ export function videoPrefill(
 	if (shipped) {
 		const { options } = saved;
 		const descriptor = "descriptor" in shipped ? shipped.descriptor : null;
+		const generation = !descriptor && shipped.mode !== "edit";
+		const seed = generation && seedanceSeed(options.seed) ? options.seed : undefined;
+		const watermark =
+			generation && typeof options.watermark === "boolean" ? options.watermark : undefined;
 		const media = "roles" in shipped && shipped.roles.length > 0;
 		const defaults = { ...videoDefaults, ...descriptor?.defaults, prompt };
 		const draft = { ...defaults };
@@ -117,9 +122,12 @@ export function videoPrefill(
 			draft.generate_audio = options.generate_audio;
 		return {
 			model: shipped.key,
+			...(generation &&
+				(seed !== undefined || watermark !== undefined) && { generation: { seed, watermark } }),
 			draft,
 			message: prefillMessage(
-				(options.resolution !== undefined && options.resolution !== draft.resolution) ||
+				(generation && (options.seed !== seed || options.watermark !== watermark)) ||
+					(options.resolution !== undefined && options.resolution !== draft.resolution) ||
 					(!media &&
 						options.aspect_ratio !== undefined &&
 						options.aspect_ratio !== draft.aspect_ratio) ||

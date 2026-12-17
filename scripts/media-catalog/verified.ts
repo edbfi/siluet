@@ -40,6 +40,7 @@ import { promptEnvelope } from "../../src/lib/shared/video-studio/prompt-limit";
 import {
 	seedanceDuration,
 	seedanceResolutions,
+	seedanceSeedLimits,
 	videoRatios,
 } from "../../src/lib/shared/video-studio/seedance";
 import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
@@ -148,7 +149,11 @@ function seedanceChoices({
 		return_last_frame: { values: [false] },
 	};
 	if (mode === "edit") offered.video_with_roles = { minimum: roles.length, maximum: roles.length };
-	else offered.duration = seedanceDuration;
+	else {
+		offered.duration = seedanceDuration;
+		offered.seed = seedanceSeedLimits;
+		offered.watermark = { values: [false, true] };
+	}
 	if (mode !== "generate") return { key, offered };
 	offered.aspect_ratio = { values: videoRatios };
 	return {

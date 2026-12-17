@@ -106,10 +106,9 @@ import {
 } from "#lib/shared/video-studio/poyo-frames.ts";
 import { referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
 import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
-import { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
+import { seedanceSeed, videoDefaults } from "#lib/shared/video-studio/seedance.ts";
 import {
 	type ExtensionModel,
-	extensionSeed,
 	extensionTotals,
 } from "#lib/shared/video-studio/seedance-extension.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
@@ -192,7 +191,7 @@ let watermark = $state(false);
 // Keep the original text so a fraction cannot round to a valid integer.
 let seedText = $state("");
 const seed = $derived(/^-?\d+$/.test(seedText) ? Number(seedText) : undefined);
-const invalidSeed = $derived(seedText !== "" && !extensionSeed(seed));
+const invalidSeed = $derived(seedText !== "" && !seedanceSeed(seed));
 const extensionModel = $derived(
 	data.mp4Hints.extension &&
 		!reviewOnly &&
@@ -202,6 +201,13 @@ const extensionModel = $derived(
 		: null,
 );
 const extending = $derived(extensionSelected && !!extensionModel);
+const generatingSeedance = $derived(
+	!derivedRow &&
+		!reviewOnly &&
+		!extending &&
+		currentModel === "seedance-2-5" &&
+		operation.mode !== "edit",
+);
 const localFlash = $derived(!extending && flashEdit && data.localFlashMp4Qualified);
 const localMp4 = $derived(
 	extending ||
@@ -276,7 +282,8 @@ const totals = $derived.by(() => {
 });
 const preparing = $derived(localCopies.files.some(({ copy }) => !!copy.pendingSlot));
 const canReviewFiles = $derived(
-	(!extending || (!!sourceFile && !invalidSeed && (preparing || !!totals?.selected))) &&
+	(!(extending || generatingSeedance) || !invalidSeed) &&
+		(!extending || (!!sourceFile && (preparing || !!totals?.selected))) &&
 		localFiles.every((file, index) => {
 			if (!file) return !localVideo && !localFlash;
 			const copy = localCopies.at(index + 1);
@@ -555,8 +562,10 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		reviewOnly = null;
 		extensionSelected = !!saved?.extension;
 		requestedTotal = saved?.extension?.duration;
-		seedText = saved?.extension?.seed?.toString() ?? "";
-		watermark = saved?.extension?.watermark ?? false;
+		const controls =
+			saved?.extension ?? (saved && "generation" in saved ? saved.generation : undefined);
+		seedText = controls?.seed?.toString() ?? "";
+		watermark = controls?.watermark ?? false;
 		attempt = null;
 		clearReview();
 		prefillNotice = message;
@@ -666,9 +675,8 @@ const composer = studioComposer(
 			currentModel,
 			composerOperation,
 			// Measuring a new source can choose the minimum without cancelling Review when ready.
-			...(extending
-				? [purpose === "review" ? requestedTotal : totals?.selected, seedText, watermark]
-				: []),
+			...(extending ? [purpose === "review" ? requestedTotal : totals?.selected] : []),
+			...(extending || generatingSeedance ? [seedText, watermark] : []),
 			heldReview?.model,
 			draft,
 			options,
@@ -710,7 +718,13 @@ const selectedOperation = $derived(
 );
 function chooseOperation(value: string) {
 	if (pending) return;
-	if (value !== composerOperation) sourceFile = null;
+	if (value !== composerOperation) {
+		sourceFile = null;
+		if (extending || value === extensionOperation) {
+			seedText = "";
+			watermark = false;
+		}
+	}
 	if (value === extensionOperation && extensionModel && !extending) {
 		operation = extensionControls(extensionModel);
 		derivedRow = null;
@@ -718,8 +732,6 @@ function chooseOperation(value: string) {
 		frames = noFrames();
 		frameStatus = "";
 		requestedTotal = undefined;
-		seedText = "";
-		watermark = false;
 		extensionSelected = true;
 		return edit();
 	}
@@ -750,6 +762,10 @@ function chooseOperation(value: string) {
 	edit();
 }
 function switchModel(id: string) {
+	if (extending) {
+		seedText = "";
+		watermark = false;
+	}
 	sourceFile = null;
 	frameStatus = "";
 	extensionSelected = false;
@@ -782,6 +798,8 @@ function switchModel(id: string) {
 	operation = target;
 	frames = noFrames();
 	draft = switchDraft(target, draft);
+	seedText = "";
+	watermark = false;
 	edit();
 }
 // An expired estimate withdraws consent and needs a fresh Review.
@@ -906,6 +924,9 @@ async function act(
 						usesMp4,
 						acceptTerms,
 						acceptTransfer,
+						generation: generatingSeedance
+							? { seed, watermark: watermark || undefined }
+							: undefined,
 						extension: extending
 							? {
 									duration: preparing ? (requestedTotal ?? null) : (totals?.selected ?? null),
@@ -1469,19 +1490,19 @@ const frame = css({
 						<label
 							><input type="checkbox" bind:checked={draft.generate_audio}> Generate audio</label
 						>
-						{#if extending}
+						{#if extending || generatingSeedance}
 							<label><input type="checkbox" bind:checked={watermark}> Watermark</label>
 							<label class={requestField}
 								>Seed (optional)
 								<input
 									class={requestControl}
 									type="text"
-									aria-describedby="extension-seed"
+									aria-describedby="seedance-seed"
 									aria-invalid={invalidSeed}
 									bind:value={seedText}
 								>
 							</label>
-							<p id="extension-seed" class={requestHelp}>
+							<p id="seedance-seed" class={requestHelp}>
 								{invalidSeed
 									? "Invalid seed. Enter a whole number from -1 to 4,294,967,295."
 									: "Use a whole number from -1 to 4,294,967,295 or leave this blank."}

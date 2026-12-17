@@ -20,6 +20,7 @@ type Released = {
 	draft: typeof videoDefaults;
 	frames: Record<FrameRole, string>;
 	usesMp4: boolean;
+	generation?: { seed?: number; watermark?: boolean };
 	extension?: { duration: number | null; watermark: boolean; seed?: number };
 	acceptTerms: boolean;
 	acceptTransfer: boolean;
@@ -125,7 +126,7 @@ export function videoBody(
 }
 
 function releasedDraft(
-	{ operation, draft, frames, usesMp4 }: Released,
+	{ operation, draft, frames, usesMp4, generation }: Released,
 	stageSlot: (index: number) => unknown,
 ) {
 	const roles = frameRoles(operation);
@@ -133,9 +134,9 @@ function releasedDraft(
 		const { prompt, duration, resolution, generate_audio } = draft;
 		const slots = usesMp4 ? [stageSlot(0)] : roles.map((role) => ({ role, url: frames[role] }));
 		if (operation.mode === "edit") return { prompt, resolution, generate_audio, frames: slots };
-		return { prompt, duration, resolution, generate_audio, frames: slots };
+		return { prompt, duration, resolution, generate_audio, frames: slots, ...generation };
 	}
-	if (!("descriptor" in operation)) return draft;
+	if (!("descriptor" in operation)) return { ...draft, ...generation };
 	const { prompt, duration, resolution, aspect_ratio } = draft;
 	return { prompt, duration, resolution, aspect_ratio };
 }

@@ -843,11 +843,15 @@ describe("Seedance keyframes", () => {
 			{ role: "last_frame", url: end },
 		],
 	};
-	const parse = (operation: SeedanceOperation, frames = keyframeDraft.frames) => {
+	const parse = (
+		operation: SeedanceOperation,
+		frames = keyframeDraft.frames,
+		controls?: { seed: number; watermark: boolean },
+	) => {
 		const parsed = parseVideo({
 			...raw,
 			operationKey: operation.key,
-			draft: { ...keyframeDraft, frames: frames.slice(0, operation.roles.length) },
+			draft: { ...keyframeDraft, ...controls, frames: frames.slice(0, operation.roles.length) },
 		});
 		if (!parsed) throw new Error("Invalid keyframe fixture.");
 		return parsed;
@@ -987,13 +991,22 @@ describe("Seedance keyframes", () => {
 				},
 			});
 		jobs = tracker();
-		const live = parse(interpolate);
+		const controls = { seed: 0, watermark: true };
+		const live = parse(interpolate, keyframeDraft.frames, controls);
 		const api = await createVideoQueue(db, access, jobs.dispatchVideo, undefined, () => now);
 		const review = await api.review("owner", live);
-		const click = { ...live, token: review.token, acceptTerms: true };
+		const approval = { token: review.token, acceptTerms: true };
+		for (const update of [{ seed: 1 }, { watermark: false }]) {
+			const changed = parse(interpolate, keyframeDraft.frames, { ...controls, ...update });
+			expect(await api.submit("owner", { ...changed, ...approval })).toEqual({ error: "invalid" });
+		}
+		expect(posts).toBe(0);
+		const click = { ...live, ...approval };
 		const first = await api.submit("owner", click);
 		expect(posts).toBe(1);
 		expect(bodies[0]).toMatchObject({
+			seed: 0,
+			watermark: true,
 			disable_nsfw: false,
 			aspect_ratio: "adaptive",
 			image_with_roles: [
@@ -1014,7 +1027,8 @@ describe("Seedance keyframes", () => {
 			() => now,
 		);
 		expect(await restarted.submit("owner", click)).toEqual(first);
-		expect(await restarted.submit("owner", { ...click, ...parse(animate) })).toEqual({
+		const other = parse(animate, keyframeDraft.frames, controls);
+		expect(await restarted.submit("owner", { ...other, ...approval })).toEqual({
 			error: "invalid",
 		});
 		expect(posts).toBe(1);
