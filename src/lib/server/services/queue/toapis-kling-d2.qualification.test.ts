@@ -662,6 +662,12 @@ test.each([
 	],
 	["a twice-encoded id", v3Text, echoedMain, () => acknowledged({ id: "tsk_vid_%5Cu0063obalt" })],
 	[
+		"an id beyond the decoding limit",
+		v3Text,
+		echoedMain,
+		() => acknowledged({ id: "tsk_vid_%252563obalt" }),
+	],
+	[
 		"a fraction containing the literal negative prompt",
 		v3Text,
 		"video_84759210",

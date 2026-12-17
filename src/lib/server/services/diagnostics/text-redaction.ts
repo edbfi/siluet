@@ -475,9 +475,9 @@ export function echoesPrivateInput(
 		urlSpans(text).map(({ start, end }) => text.slice(start, end)),
 	);
 	const secret = secrets({ credential, texts: [...texts, ...media], urls: [...media, ...urls] });
-	// A malformed ID can still expose submitted text. Compare every bounded
-	// decoding pass, without treating an unrelated escape as evidence of an echo.
-	const forms = anyEscape.test(id) || control.test(id) ? projectionPasses(id).all : [{ text: id }];
+	// A later lookup could return the decoded ID after the submitted text is gone.
+	const forms = anyEscape.test(id) || control.test(id) ? projections(id) : [{ text: id }];
+	if (!forms) return true;
 	return forms.some(({ text }) => {
 		const view = normalize(text);
 		if (knownSpans(view, secret).length) return true;
