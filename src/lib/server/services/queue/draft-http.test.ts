@@ -117,7 +117,8 @@ for (const action of ["review", "submit"] as const) {
 		submit
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
-	for (const [operation, media, service] of [
+	for (const [operation, media, service, model = miniTextKey.model] of [
+		["first-frame-to-video", { frames: [image] }, undefined, "seedance-2-5-flash"],
 		["text-to-video", {}],
 		["first-frame-to-video", { frames: [image] }],
 		["first-and-last-frame-to-video", { frames: [image, "https://images.example.com/last.png"] }],
@@ -132,17 +133,17 @@ for (const action of ["review", "submit"] as const) {
 		["multimodal-reference-to-video", { references: [image, local("audio/wav")] }, "wav"],
 	] as const) {
 		const endpoint = `/video/${service ? "file-" : ""}${submit ? "queue" : "review"}`;
-		test(`${endpoint} requires lossless Mini integers for ${operation}`, async () => {
+		test(`${endpoint} requires lossless ${model} integers for ${operation}`, async () => {
 			const raw = JSON.stringify({
-				operationKey: { ...miniTextKey, operation },
+				operationKey: { ...miniTextKey, model, operation },
 				draft: {
-					model: miniTextKey.model,
+					model,
 					operation,
 					prompt: "Clouds",
 					...media,
 					options: {
 						resolution: "720p",
-						aspect_ratio: "16:9",
+						...(model === miniTextKey.model ? { aspect_ratio: "16:9" } : { watermark: false }),
 						generate_audio: true,
 						duration: 10,
 						seed: 42,
@@ -155,12 +156,14 @@ for (const action of ["review", "submit"] as const) {
 				...(submit &&
 					(service || operation === "multimodal-reference-to-video") && { acceptTerms: true }),
 			});
-			for (const [literal, status] of [
-				['"duration":10.0,"seed":42e0', 200],
-				['"duration":10.0000000000000001,"seed":42', 400],
-				['"duration":10,"seed":42.000000000000001', 400],
-				['"duration":10,"seed":4294967295.0000000001', 400],
-				['"duration":10,"seed":1e-400', 400],
+			for (const [original, literal, status] of [
+				['"duration":10,"seed":42', '"duration":10.0,"seed":42e0', 200],
+				['"duration":10', '"duration":10.0000000000000001', 400],
+				['"seed":42', '"seed":42.000000000000001', 400],
+				['"seed":42', '"seed":4294967295.0000000001', 400],
+				['"seed":42', '"seed":1e-400', 400],
+				['"count":1', '"count":1.0000000000000001', 400],
+				['"retryLimit":0', '"retryLimit":1e-400', 400],
 			] as const) {
 				const seen: unknown[] = [];
 				const queue = {
@@ -173,7 +176,7 @@ for (const action of ["review", "submit"] as const) {
 					request: new Request(`https://studio.test${endpoint}`, {
 						method: "POST",
 						headers: { "content-type": "application/json" },
-						body: raw.replace('"duration":10,"seed":42', literal),
+						body: raw.replace(original, literal),
 					}),
 					locals: {
 						owner: "creator",

@@ -133,6 +133,12 @@
 			"queue": "one signed submission with audio, disable_nsfw false and unknown-total consent, no resubmission or business ID, reads only by acknowledged task ID",
 			"optionCoverage": "partial"
 		},
+		"toapis-flash-frames": {
+			"addedSinceBaseline": true,
+			"review": "public starting and ending frames by role and host, mandatory Adaptive framing at 480p or 720p, duration, seed, audio, watermark, asset review, inferred count, estimated token deposit, unknown total and Gallery limits",
+			"queue": "one signed generation with ordered image_with_roles, disable_nsfw false and unknown-total consent, business ID recovery, one MP4 with optional backup link, no resubmission",
+			"optionCoverage": "partial"
+		},
 		"toapis-vidu-frames": {
 			"addedSinceBaseline": true,
 			"review": "public HTTPS frames by role and host, tier and requested ratio with uncertain framing, audio, optional seed, movement amplitude and audio type with audio on, filtering uncertainty, inferred count and MP4, unknown price and Gallery limits",
@@ -4494,6 +4500,7 @@
 				},
 				{
 					"ids": ["seedance-2-5-flash"],
+					"support": { "first-and-last-frame-to-video": "toapis-flash-frames" },
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [

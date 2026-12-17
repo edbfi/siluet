@@ -60,7 +60,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 		...expandVideoComposerRows(data.poyoVideoComposer as TabulatedVideoComposer),
 		...expandToapisVideoComposerRows(data.toapisVideoComposer as TabulatedVideoComposer),
 	];
-	expect(rows).toHaveLength(177);
+	expect(rows).toHaveLength(179);
 	expect(data.frameHints).toMatchObject({
 		followingNote: "ToAPIs automatically follows the input shape.",
 	});

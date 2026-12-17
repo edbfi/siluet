@@ -97,9 +97,11 @@ for (const width of [1100, 320]) {
 			).toContainText("for this key at");
 
 			await page.goto(`${origin}/video?model=toapis:${model}`);
-			const edit = page.getByRole("radio", { name: "Edit video" });
-			await page.getByRole("radio", { name: /Create video|Text to video/ }).press("ArrowRight");
-			await expect(edit).toBeChecked();
+			await page.getByRole("radio", { name: "Text to video" }).focus();
+			for (const name of ["Animate a still", "First and last frame", "Edit video"]) {
+				await page.keyboard.press("ArrowRight");
+				await expect(page.getByRole("radio", { name })).toBeChecked();
+			}
 			await page.keyboard.press("Tab");
 			const promptField = page.getByRole("textbox", { name: "Prompt" });
 			await expect(promptField).toBeFocused();

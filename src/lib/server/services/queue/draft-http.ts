@@ -1,5 +1,6 @@
 import { json, type RequestEvent } from "@sveltejs/kit";
 import { decimalOption } from "../../../shared/image-studio/decimal";
+import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import { miniTextKey } from "../../../shared/media-catalog/toapis-mini";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
@@ -40,30 +41,28 @@ export async function readDraft(request: Request, media: "image" | "video"): Pro
 				return value;
 			},
 		);
+		if (!isRecord(body) || !isRecord(body.operationKey) || !isRecord(body.draft)) return body;
+		const key = body.operationKey;
+		const toapis = key.provider === "toapis";
+		const nestedIntegers =
+			isFlashFrame(key) ||
+			(toapis &&
+				key.model === miniTextKey.model &&
+				key.route === miniTextKey.route &&
+				(textOrFrames(key.operation) || seedanceReferenceKind(key) !== null));
+		const options = body.draft.options;
 		if (
-			isRecord(body) &&
-			isRecord(body.operationKey) &&
-			body.operationKey.provider === "toapis" &&
-			isRecord(body.draft) &&
-			isRecord(body.draft.options) &&
-			(lossy.has(body.draft.options) ||
-				(lossyInteger.has(body.draft.options) &&
-					body.operationKey.model === miniTextKey.model &&
-					body.operationKey.route === miniTextKey.route &&
-					(textOrFrames(body.operationKey.operation) ||
-						seedanceReferenceKind(body.operationKey) !== null)))
+			toapis &&
+			isRecord(options) &&
+			(lossy.has(options) || (nestedIntegers && lossyInteger.has(options)))
 		)
 			body.draft.options = null;
-		// Check generation and extension before a rounded fraction can become a valid choice.
+		// Count and retry limit live on the envelope, even when generation options are nested.
 		if (
 			media === "video" &&
-			isRecord(body) &&
-			isRecord(body.operationKey) &&
-			(body.operationKey.operation === "video-extension" ||
-				(body.operationKey.provider === "toapis" &&
-					body.operationKey.model === "seedance-2-5" &&
-					textOrFrames(body.operationKey.operation))) &&
-			isRecord(body.draft) &&
+			(nestedIntegers ||
+				key.operation === "video-extension" ||
+				(toapis && key.model === "seedance-2-5" && textOrFrames(key.operation))) &&
 			(lossyInteger.has(body.draft) || lossyInteger.has(body))
 		)
 			body.draft = null;

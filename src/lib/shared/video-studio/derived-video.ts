@@ -5,6 +5,7 @@ import { decimalError } from "../image-studio/decimal";
 import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
+import { isFlashFrame } from "../media-catalog/flash-frames";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import {
@@ -300,7 +301,11 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 		for (const [index, slot] of row.frames.entries()) {
 			const problem =
 				row.key.provider === "toapis"
-					? frameUrlProblem(toapisFrameRole[slot.role], frames[index], "https")
+					? frameUrlProblem(
+							toapisFrameRole[slot.role],
+							frames[index],
+							isFlashFrame(row.key) ? "http-or-https" : "https",
+						)
 					: poyoFrameProblem(slot.role, frames[index]);
 			if (problem) errors[frameErrorKey(slot.role)] = problem;
 		}

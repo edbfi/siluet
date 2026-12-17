@@ -24,6 +24,7 @@ import {
 	type SlotSources,
 } from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
+import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
 import {
 	type FrameRole,
@@ -338,6 +339,7 @@ export function contractRecovery(contract: string | null) {
 				stored.recovery === "uncorrelated" ? ("uncorrelated" as const) : ("business-id" as const),
 			containerChecked: stored.container === "checked",
 			...(isFlashEditKey(stored.operationKey) && { flashEdit: true as const }),
+			...(isFlashFrame(stored.operationKey) && { strictMp4: "flash-frame" as const }),
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),

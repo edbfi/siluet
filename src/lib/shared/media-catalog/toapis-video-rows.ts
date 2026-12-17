@@ -90,6 +90,8 @@ const textKey = (model: string) => ({ ...mini.key, model, operation: "text-to-vi
 // No G11a page states a prompt limit (question 10): Siluet's 4,000-byte envelope applies.
 const envelopePrompt = mini.prompt;
 
+const flashResolutions = ["480p", "720p"] as const;
+
 /**
  * Seedance 2.5 flash text-to-video (G11a admission review): the Seedance wire, both tiers, the six
  * explicit ratios and 4–30 seconds; `adaptive` and `-1` stay held. The page's default duration is
@@ -100,7 +102,7 @@ const flash = {
 	prompt: envelopePrompt,
 	fields: [
 		{ wire: "duration", kind: "integer", min: 4, max: 30, preselect: 5 },
-		{ wire: "resolution", kind: "enum", values: ["480p", "720p"], preselect: "720p" },
+		{ wire: "resolution", kind: "enum", values: flashResolutions, preselect: "720p" },
 		{ ...miniFields[2] },
 		{ wire: "generate_audio", kind: "boolean", preselect: true },
 		{ wire: "seed", kind: "integer", optional: true, ...miniSeedLimits },
@@ -108,6 +110,19 @@ const flash = {
 	],
 	combinations: [],
 } as const satisfies VideoComposerRow;
+
+// Flash generation lines 62–76. Adaptive is mandatory, not a selectable shape.
+// The guide makes no promise that the clip follows the starting frame.
+export const flashFrameComposers = frameOperations.map(
+	(operation) =>
+		({
+			...flash,
+			key: { ...flash.key, operation },
+			fields: flash.fields.filter((field) => field.wire !== "aspect_ratio"),
+			frames: operationRoles[operation].map((role) => ({ role })),
+			cells: rectangular({ resolution: flashResolutions }),
+		}) as const satisfies VideoComposerRow,
+);
 
 /** The Ext wire (G11a admission review): `seconds` and a ratio in `size` at a fixed 720p. */
 const ext = (model: string, maxSeconds: number, ratios: readonly string[], preselect: number) =>
@@ -690,6 +705,7 @@ export const toapisVideoRows = [
 	...toapisBaseVideoRows,
 	...klingFrameComposers,
 	...viduFrameComposers,
+	...flashFrameComposers,
 	...h3FrameComposers,
 	...happyWanComposers,
 	...museComposers,

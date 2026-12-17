@@ -318,24 +318,26 @@ export function estimateToapis(
 		return estimateToapisSeedream(feed, input, nowMs, maxAttempts);
 	const unknown = (reason: Unknown): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
 	const isMini = model === "seedance-2-mini";
-	const isFlashEdit = model === "seedance-2-5-flash" && operation === "edit";
-	if (model !== "seedance-2-5" && !isMini && !isFlashEdit) return unknown("unsupported-model");
+	const frame = operation === "animate" || operation === "interpolate";
+	const isFlash = model === "seedance-2-5-flash";
+	const flashEdit = isFlash && operation === "edit";
+	const flashFrame = isFlash && frame;
+	if (model !== "seedance-2-5" && !isMini && !flashEdit && !flashFrame)
+		return unknown("unsupported-model");
 	if (!isPricingRecord(options)) return unknown("unsupported-input");
 	const studioTier = options.resolution === "480p" || options.resolution === "720p";
+	if (isFlash && !studioTier) return unknown("unsupported-input");
 	if (
-		isFlashEdit &&
-		(sourceCount !== 1 ||
-			input.sourceKinds?.length !== 1 ||
-			input.sourceKinds[0] !== "video" ||
-			!studioTier)
+		flashEdit &&
+		(sourceCount !== 1 || input.sourceKinds?.length !== 1 || input.sourceKinds[0] !== "video")
 	)
 		return unknown("unsupported-input");
-	const frame = operation === "animate" || operation === "interpolate";
 	const wireOperation = frame ? "generate" : operation;
 	if (isMini && (wireOperation !== "generate" || !studioTier)) return unknown("unsupported-input");
 	const videoInput = seedanceVideoInput(input);
 	const text = operation === "generate" && sourceCount === 0;
-	const allowScalars = isMini || (model === "seedance-2-5" && studioTier && (text || frame));
+	const allowScalars =
+		isMini || flashFrame || (model === "seedance-2-5" && studioTier && (text || frame));
 	if (videoInput === undefined || !standardVideoOptions(options, wireOperation, allowScalars))
 		return unknown("unsupported-input");
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
@@ -347,7 +349,11 @@ export function estimateToapis(
 		has_video_input: String(videoInput),
 		resolution: typeof options.resolution === "string" ? options.resolution : "",
 	});
-	if (!rate || feed.models[model]?.unit !== "million-total-tokens")
+	if (
+		!rate ||
+		feed.models[model]?.unit !== "million-total-tokens" ||
+		(flashFrame && feed.models[model].source !== model)
+	)
 		return unknown("rate-unavailable");
 	const expiry = toapisRateExpiryMs(feed, model);
 	if (nowMs >= expiry) return unknown("expired-feed");

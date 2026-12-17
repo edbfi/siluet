@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h264Aac } from "../fixtures/video/mp4-boxes";
@@ -13,6 +13,7 @@ import { expectVideoOutput } from "./video-output";
 
 const key = providerFixtureKeys.restricted;
 const first = "https://first.example.com/start.png?sig=private-first%2B#opening";
+const flashStart = first.replace("https:", "http:");
 const last = "https://last.example.com/end.jpg?sig=private-last#closing";
 const privateData =
 	/start\.png|end\.jpg|private-first|private-last|secret-result|provider-echo|first\.example|last\.example/;
@@ -64,6 +65,14 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	["magi-2", "text-to-video", "4:3", "Text to video", []],
 	["magi-2", "first-frame-to-video", "1:1", "Animate a still", [first]],
 	["magi-2", "first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
+	["seedance-2-5-flash", "first-frame-to-video", "adaptive", "Animate a still", [flashStart]],
+	[
+		"seedance-2-5-flash",
+		"first-and-last-frame-to-video",
+		"adaptive",
+		"First and last frame",
+		[flashStart, last],
+	],
 	["MiniMax-H3-Max", "text-to-video", "16:9", "Text to video", []],
 	["MiniMax-H3-Max", "first-frame-to-video", null, "Animate a still", [first]],
 	["MiniMax-H3-Max", "first-and-last-frame-to-video", null, "First and last frame", [first, last]],
@@ -85,11 +94,14 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 		"sound-effect_only",
 	],
 ] as const) {
+	const flash = model === "seedance-2-5-flash";
+	const flashTier = frames.length === 1 ? "480p" : "720p";
 	const vidu = model === "viduq3-pro";
 	const tier = frames.length === 0 ? "1080p" : frames.length === 1 ? "540p" : "720p";
 	const movement = frames.length === 0 ? "auto" : frames.length === 1 ? "small" : "large";
 	const magi = model === "magi-2";
 	const automatic = ratio === null;
+	const usesRoles = automatic || flash;
 	const kling = model === "kling-v3";
 	const max = model === "MiniMax-H3-Max";
 	const expansion = frames.length === 0 ? "balanced" : frames.length === 1 ? "disabled" : "quality";
@@ -106,7 +118,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				? { duration: 5, mode: "std", audio: false, watermark: false }
 				: automatic
 					? { duration: 5, resolution: "768p", watermark: false }
-					: { duration: 5, aspect_ratio: ratio, generate_audio: true };
+					: flash
+						? { duration: 5, resolution: flashTier, generate_audio: true, watermark: false }
+						: { duration: 5, aspect_ratio: ratio, generate_audio: true };
 	const reviewOnly = magi && frames.length === 1;
 	test(`${model} ${operation}${vidu ? (audioType ? " audio type" : " movement") : ""} at ${ratio ?? "automatic"} ${reviewOnly ? "reviews only the starting frame" : "saves and reopens offline"}`, async ({
 		page,
@@ -143,13 +157,14 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			const prompt = "A paper boat sails through the reeds.";
 			const reviewButton = page.getByRole("button", { name: "Review request" });
 			const promptField = page.getByRole("textbox", { name: "Prompt", exact: true });
-			if (frames.length) await page.getByRole("textbox", { name: "Starting frame" }).fill(first);
+			const starting = page.getByRole("textbox", { name: "Starting frame" });
+			if (frames[0]) await starting.fill(frames[0]);
 			if (frames.length === 2) {
 				const end = page.getByRole("textbox", { name: "Ending frame" });
-				await end.fill(first);
+				await end.fill(frames[0]);
 				await expect(page.getByText("Choose two distinct frames.", { exact: false })).toBeVisible();
 				await expect(reviewButton).toBeDisabled();
-				await end.fill(last);
+				await end.fill(frames[1]);
 			}
 			await promptField.fill("   ");
 			await expect(reviewButton).toBeDisabled();
@@ -162,12 +177,25 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 							? "Use JPEG or PNG"
 							: automatic
 								? "ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF."
-								: "ToAPIs lists JPEG, PNG and WebP.",
+								: flash
+									? "Public HTTP or HTTPS link"
+									: "ToAPIs lists JPEG, PNG and WebP.",
 					{ exact: false },
 				),
 			).toHaveCount(frames.length);
 			await expect(page.locator('input[type="file"]')).toHaveCount(0);
-			if (automatic) {
+			if (flash) {
+				await expect(page.getByRole("radio", { name: /^(?:\d+:\d+|adaptive)$/i })).toHaveCount(0);
+				await expect(page.getByRole("combobox", { name: /\bratio\b/i })).toHaveCount(0);
+				await expect(page.getByText(/Adaptive.*ToAPIs chooses/)).toBeVisible();
+				const resolution = page.getByRole("combobox", { name: "Resolution" });
+				await expect(resolution.getByRole("option")).toHaveText(["480p", "720p"]);
+				await expect(resolution).toHaveValue("720p");
+				if (flashTier === "480p") await resolution.selectOption(flashTier);
+				await expect(page.getByLabel("Generate audio", { exact: true })).toBeChecked();
+				await expect(page.getByLabel("Watermark", { exact: true })).not.toBeChecked();
+				await expect(page.getByLabel("Seed (optional)", { exact: true })).toHaveValue("");
+			} else if (automatic) {
 				await expect(page.getByRole("radio", { name: "16:9", exact: true })).toHaveCount(0);
 				await expect(
 					page.getByText(
@@ -255,6 +283,24 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
 			}
 			if (kling) await page.getByLabel("Prompt adherence (optional)").fill("0.6789");
+			const panel = page.getByRole("region", { name: "Review", exact: true });
+			const queue = page.getByRole("button", { name: "Queue 1 request" });
+			const consent = panel.getByRole("checkbox", {
+				name: "I accept the unknown price and Gallery Save limitations.",
+			});
+			if (flash) {
+				// Only the signature changes. The same hostname and role still need fresh consent.
+				const frame =
+					frames.length === 2 ? page.getByRole("textbox", { name: "Ending frame" }) : starting;
+				const link = await frame.inputValue();
+				await frame.fill(link.replace("?sig=", "?sig=previous-"));
+				await reviewButton.click();
+				await consent.check();
+				await expect(queue).toBeEnabled();
+				await frame.fill(link);
+				await expect(queue).toHaveCount(0);
+				await expect(consent).toHaveCount(0);
+			}
 			const reviewing = page.waitForResponse("**/video/review");
 			await reviewButton.click();
 			const review = await reviewing;
@@ -309,8 +355,23 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			].slice(0, frames.length);
 			expect(reply.frames).toEqual(labels);
 			expect(JSON.stringify(reply)).not.toMatch(/start\.png|end\.jpg|private-first|private-last/);
-			const panel = page.getByRole("region", { name: "Review", exact: true });
-			if (max) {
+			if (flash) {
+				expect(reply.quote.status).toBe("unknown");
+				await expectVideoOutput(panel, `${flashTier} · adaptive`);
+				for (const text of [
+					"Adaptive · ToAPIs chooses",
+					"receives each complete link, including the signed query",
+					"5 seconds · 24 fps · Audio on",
+					"estimated token deposit",
+					"backup link for the same clip",
+					"One clip, zero retries, zero new uploads",
+					"Fallback may be available on eligible accounts and regions. Its availability and price are unknown.",
+					"20 minutes per round",
+					"30 seconds",
+					"64 MiB",
+				])
+					await expect(panel).toContainText(text, { useInnerText: true });
+			} else if (max) {
 				await expectVideoOutput(panel, automatic ? "768P" : "1080P · 16:9");
 				await expect(panel.locator("pre")).not.toBeVisible();
 				for (const text of [
@@ -409,6 +470,12 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 						prompt,
 						...options,
 						disable_nsfw: false,
+						...(flash && {
+							video_operation: "generate",
+							aspect_ratio: "adaptive",
+							output_format: "mp4",
+							return_last_frame: false,
+						}),
 						...(vidu && {
 							metadata: audioType ? { audio_type: audioType } : { movement_amplitude: movement },
 						}),
@@ -429,7 +496,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				...(vidu
 					? frames.length && { prompt: "[Prompt hidden]", image_urls: labels }
 					: { client_business_id: "[Siluet assigns a correlation ID at Queue]" }),
-				...(automatic
+				...(usesRoles
 					? {
 							prompt: "[Prompt hidden]",
 							image_with_roles: roles.map(({ role }, i) => ({ role, url: labels[i] })),
@@ -437,16 +504,12 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					: magi && frames.length && { image_urls: ["[Starting frame URL hidden]"] }),
 				...(magi && frames.length === 2 && { last_frame_url: "[Ending frame URL hidden]" }),
 			});
-			const queue = page.getByRole("button", { name: "Queue 1 request" });
 			const risk = panel.getByRole("checkbox", {
 				name: /ToAPIs allows only the fields listed for MAGI-2/,
 			});
 			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
 			if (!magi) {
 				await expect(panel.getByRole("checkbox")).toHaveCount(1);
-				const consent = panel.getByRole("checkbox", {
-					name: "I accept the unknown price and Gallery Save limitations.",
-				});
 				await expect(consent).not.toBeChecked();
 				await expect(queue).toBeDisabled();
 				if (vidu) await consent.press("Space");
@@ -508,7 +571,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(provider.bodies).toEqual([
 				{
 					...outgoing,
-					...(automatic
+					...(usesRoles
 						? { image_with_roles: roles }
 						: magi && frames.length && { image_urls: [first], last_frame_url: last }),
 					...(vidu
@@ -520,7 +583,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
 				privateData,
 			);
-			if (max || vidu) {
+			if (max || vidu || flash) {
 				const report = await ownerRequest(page).get(
 					`${origin}/settings/diagnostics/__data.json?job=${jobId}&report=latest`,
 				);
@@ -529,8 +592,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)/,
 				);
 				for (const text of [server.diagnostics(), await report.text()]) {
+					expect(text).not.toMatch(privateData);
 					expect(text).not.toMatch(
-						/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)|private-first|private-last/,
+						/audio_type|Audio type|speech_only|sound-effect_only|movement_amplitude|Movement amplitude|prompt_expansion_mode|Prompt expansion (set|omitted)/,
 					);
 					expect(text).not.toContain(prompt);
 				}
@@ -581,10 +645,16 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	});
 }
 
-test("MiniMax-H3-Max Run again restores only the reviewed settings after refusal", async ({
-	page,
-}) => {
-	const model = "MiniMax-H3-Max";
+for (const model of ["MiniMax-H3-Max", "seedance-2-5-flash"]) {
+	test(`${model} Run again restores only the reviewed settings after refusal`, async ({ page }) => {
+		await checkRefusedFrames(page, model);
+	});
+}
+
+async function checkRefusedFrames(page: Page, model: string) {
+	const flash = model === "seedance-2-5-flash";
+	const initial = flash ? flashStart : first;
+	const setting = flash ? "480p" : "balanced";
 	const scratch = await createOwnerDirectory();
 	const posts: unknown[] = [];
 	const provider = startProviderFixtures(async (request, path) => {
@@ -616,14 +686,14 @@ test("MiniMax-H3-Max Run again restores only the reviewed settings after refusal
 		const picker = page.getByLabel("Video model and provider");
 		await picker.selectOption(`toapis:${model}`);
 		await page.getByRole("radio", { name: "First and last frame", exact: true }).check();
-		const control = page.getByRole("combobox", { name: "Prompt expansion" });
+		const control = page.getByRole("combobox", { name: flash ? "Resolution" : "Prompt expansion" });
 		const prompt = "A glider over fields";
 		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
 		const start = page.getByRole("textbox", { name: "Starting frame" });
 		const end = page.getByRole("textbox", { name: "Ending frame" });
 		await editor.fill(prompt);
-		await control.selectOption("balanced");
-		await start.fill(first);
+		await control.selectOption(setting);
+		await start.fill(initial);
 		await end.fill(last);
 		const review = page.getByRole("button", { name: "Review request" });
 		await review.click();
@@ -636,22 +706,27 @@ test("MiniMax-H3-Max Run again restores only the reviewed settings after refusal
 		const again = page.getByRole("link", { name: "Run again", exact: true });
 		await expect(again).toBeVisible();
 		await again.click();
-		await expect(control).toHaveValue("balanced");
+		await expect(control).toHaveValue(setting);
 		await expect(editor).toHaveValue(prompt);
 		await expect(start).toHaveValue("");
 		await expect(end).toHaveValue("");
-		await start.fill(first);
+		await expect(review).toBeDisabled();
+		await expect(consent).toHaveCount(0);
+		expect(await page.content()).not.toMatch(privateData);
+		await start.fill(initial);
 		await end.fill(last);
 		await review.click();
 		await expect(consent).not.toBeChecked();
-		await picker.selectOption("toapis:MiniMax-H3");
-		await expect(control).toHaveCount(0);
-		await picker.selectOption(`toapis:${model}`);
-		await expect(control).toHaveValue("");
+		if (!flash) {
+			await picker.selectOption("toapis:MiniMax-H3");
+			await expect(control).toHaveCount(0);
+			await picker.selectOption(`toapis:${model}`);
+			await expect(control).toHaveValue("");
+		}
 		expect(posts).toHaveLength(1);
 	} finally {
 		await server?.stop();
 		provider.stop();
 		await rm(scratch, { recursive: true, force: true });
 	}
-});
+}

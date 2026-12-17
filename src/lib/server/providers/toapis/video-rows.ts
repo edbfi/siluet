@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
@@ -18,6 +19,7 @@ import {
 	toapisBaseVideoRows,
 } from "../../../shared/media-catalog/toapis-video-rows";
 import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
+import { flashFrameDescriptorFor, flashFrameEvidenceProblem } from "./video/flash-frames";
 import { geminiContracts } from "./video/gemini-omni";
 import { grokContracts } from "./video/grok";
 import { hailuoContracts, hailuoEvidenceProblem } from "./video/hailuo";
@@ -104,6 +106,7 @@ export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) 
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isFlashFrame(key)) return flashFrameDescriptorFor(key);
 	if (isH3Frame(key)) return h3FrameDescriptorFor(key);
 	if (isLegacyKlingFrame(key)) return klingFrameDescriptorFor(key);
 	if (isViduFrame(key)) return viduFrameDescriptorFor(key);
@@ -129,6 +132,7 @@ export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined
 	if (row && (videoNumberProblem(row) || hailuoEvidenceProblem(row) || h3EvidenceProblem(row)))
 		return;
 	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
+	if (row && isFlashFrame(key) && flashFrameEvidenceProblem(row)) return;
 	if (row && viduEvidenceProblem(row)) return;
 	if (row && isHappyHorseReference(key) && happyHorseEvidenceProblem(row)) return;
 	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
