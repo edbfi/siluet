@@ -2,8 +2,6 @@ import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { parseReferenceUrl } from "../../shared/image-studio/references";
-import { isGeminiOmniFrame } from "../../shared/media-catalog/gemini-omni";
-import { isGrokMedia } from "../../shared/media-catalog/toapis-grok-frames";
 import {
 	legacyToapisOrigin,
 	type ToapisOrigin,
@@ -11,7 +9,7 @@ import {
 } from "../../shared/providers/toapis-origin";
 import { originalLinkLifetimeMs } from "../services/jobs/result-window";
 import { contractRecovery } from "../services/queue/contract";
-import { distinctFrameOutput } from "../services/queue/contracts/frame-input";
+import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
@@ -438,7 +436,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 			operation: job.operation,
 			route: "POST /v1/videos/generations",
 		};
-		const guarded = isGeminiOmniFrame(key) || isGrokMedia(key);
+		const guarded = requiresInputProof(key);
 		const input = guarded ? contractRecovery(job.contract)?.frameInput : undefined;
 		const distinct =
 			input && input.key.model === job.model && input.key.operation === job.operation

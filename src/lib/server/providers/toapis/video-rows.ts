@@ -18,6 +18,7 @@ import {
 } from "../../../shared/media-catalog/queue-row";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
+import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-flash";
 import {
 	miniImageAudioKey,
 	toapisBaseVideoRows,
@@ -45,6 +46,10 @@ import {
 	happyWanEvidenceProblem,
 } from "./video/happywan";
 import { klingContracts } from "./video/kling";
+import {
+	klingFlashFrameCandidate,
+	klingFlashFrameEvidenceProblem,
+} from "./video/kling-flash-frame";
 import { klingFrameDescriptorFor, klingFrameEvidenceProblem } from "./video/kling-frames";
 import { magiDescriptorFor, magiEvidenceProblem } from "./video/magi";
 import {
@@ -126,6 +131,7 @@ export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) 
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isKlingFlashFrame(key)) return klingFlashFrameCandidate;
 	if (isGrokReference(key)) return grokReferenceCandidate;
 	if (isGrokFrame(key)) return grokFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isGeminiOmniFrame(key))
@@ -164,6 +170,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
 		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
 	}
+	if (isKlingFlashFrame(row.key)) return klingFlashFrameEvidenceProblem(row);
 	if (isGrokReference(row.key)) return grokReferenceEvidenceProblem(row);
 	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
 	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);

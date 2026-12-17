@@ -1,10 +1,8 @@
-import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
 import {
 	grokReferenceLimit,
-	isGrokMedia,
 	isGrokReference,
 } from "../../../shared/media-catalog/toapis-grok-frames";
-import type { frameInputProof } from "./contracts/frame-input";
+import { type frameInputProof, requiresInputProof } from "./contracts/frame-input";
 // The recoverable contract a claimed catalog job stores (catalog engine spec, "Claims and
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
@@ -351,7 +349,7 @@ export function contractRecovery(contract: string | null) {
 			containerChecked: stored.container === "checked",
 			...(isFlashEditKey(stored.operationKey) && { flashEdit: true as const }),
 			...(stored.operationKey &&
-				(isGeminiOmniFrame(stored.operationKey) || isGrokMedia(stored.operationKey)) && {
+				requiresInputProof(stored.operationKey) && {
 					frameInput: {
 						key: stored.operationKey,
 						proof: stored.imageInput,
@@ -364,9 +362,7 @@ export function contractRecovery(contract: string | null) {
 			...((isHappyWanKey(stored.operationKey) || isHailuoText(stored.operationKey)) && {
 				strictMp4: "primary" as const,
 			}),
-			...((isHappyHorseFrame(stored.operationKey) ||
-				isGrokMedia(stored.operationKey) ||
-				isGeminiOmniFrame(stored.operationKey)) && {
+			...((isHappyHorseFrame(stored.operationKey) || requiresInputProof(stored.operationKey)) && {
 				strictMp4: "single-clip-frame" as const,
 			}),
 			...(isH3Frame(stored.operationKey) && { strictMp4: "retry-missing-primary" as const }),

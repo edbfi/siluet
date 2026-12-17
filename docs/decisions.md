@@ -284,6 +284,10 @@ Extend [rules 1 and 2](#toapis-text-to-video-admission) only to the [G11c HappyH
 
 The guide assigns the ratio to reference mode (111). Show the selected tier and ratio with the number of ordered image positions, counting repeats. Neither the text check nor the reference images determine output pixels. Retain the two 1080P edge holds, unknown-price consent, pre-download format hold and D6 verification. No new spend or Gallery allowance.
 
+### Kling 4.0 Flash public starting frame on ToAPIs
+
+**2026-12-16.** Extend [rule 1](#toapis-text-to-video-admission) to the [Kling 4.0 Flash starting frame](SPEC-catalog-engine.md#kling-40-flash-public-starting-frame-on-toapis). Its guide gives no count or multiple-output instruction. Rule 4 carries MP4 alone from this ID’s text check. Rule 7’s acknowledgement exception remains text-only. Require the documented `generation.task` on frame submission and recover uncertainty through the documented business ID lookup. The entire input-following 2:5 to 5:2 range fits G8 at 720p under both readings. Gallery checks the actual file. No new spend, access or media allowance.
+
 ### Grok Video 1.5 public image references on ToAPIs
 
 **2026-12-16.** Extend [rules 1 and 2](#toapis-text-to-video-admission) to the [Grok Video 1.5 reference action](SPEC-catalog-engine.md#grok-video-15-public-image-references-on-toapis). The guide requires the explicit reference selector to distinguish even one reference from a starting frame. It accepts both public URL schemes. Keep one ordered string array and count repeated positions. The provider documents task-ID polling but no business-ID lookup, output count or multiple clips. Rule 4 carries MP4 alone from the exact ID’s text check. All 14 documented tier and ratio choices pass the nominal D6 check. Gallery verifies the actual clip. No change to spend, access or media allowances.

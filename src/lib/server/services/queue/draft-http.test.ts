@@ -118,6 +118,7 @@ for (const action of ["review", "submit"] as const) {
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
+		["first-frame-to-video", { frames: [image] }, undefined, "kling-4.0-flash"],
 		["text-to-video", {}, undefined, "grok-video-1.5"],
 		["image-reference-to-video", { references: [image] }, undefined, "grok-video-1.5"],
 		["first-frame-to-video", { frames: [image] }, undefined, "grok-video-1.5"],
@@ -151,7 +152,8 @@ for (const action of ["review", "submit"] as const) {
 		["video-reference-to-video", { references: [local("video/mp4")] }, "miniMp4"],
 		["multimodal-reference-to-video", { references: [image, local("audio/wav")] }, "wav"],
 	] as const) {
-		const grok = model === "grok-video-1.5";
+		const flashFrame = model === "kling-4.0-flash";
+		const noSeed = model === "grok-video-1.5" || flashFrame;
 		const endpoint = `/video/${service ? "file-" : ""}${submit ? "queue" : "review"}`;
 		test(`${endpoint} requires lossless ${model} integers for ${operation}`, async () => {
 			const raw = JSON.stringify({
@@ -162,21 +164,23 @@ for (const action of ["review", "submit"] as const) {
 					prompt: "Clouds",
 					...media,
 					options: {
-						...(model === "happyhorse-1.1"
-							? {
-									resolution: "720P",
-									watermark: false,
-									...(operation !== "first-frame-to-video" && { aspect_ratio: "16:9" }),
-								}
-							: {
-									resolution: "720p",
-									...(model === "seedance-2-5-flash"
-										? { watermark: false }
-										: { aspect_ratio: "16:9" }),
-									...(!grok && { generate_audio: true }),
-								}),
+						...(flashFrame
+							? { watermark: false }
+							: model === "happyhorse-1.1"
+								? {
+										resolution: "720P",
+										watermark: false,
+										...(operation !== "first-frame-to-video" && { aspect_ratio: "16:9" }),
+									}
+								: {
+										resolution: "720p",
+										...(model === "seedance-2-5-flash"
+											? { watermark: false }
+											: { aspect_ratio: "16:9" }),
+										...(!noSeed && { generate_audio: true }),
+									}),
 						duration: 10,
-						...(!grok && { seed: 42 }),
+						...(!noSeed && { seed: 42 }),
 					},
 				},
 				count: 1,
@@ -188,11 +192,11 @@ for (const action of ["review", "submit"] as const) {
 			});
 			const maxSeed = model === "happyhorse-1.1" ? 2147483647 : 4294967295;
 			for (const [original, literal, status] of [
-				grok
+				noSeed
 					? (['"duration":10', '"duration":10.0', 200] as const)
 					: (['"duration":10,"seed":42', '"duration":10.0,"seed":42e0', 200] as const),
 				['"duration":10', '"duration":10.0000000000000001', 400],
-				...(grok
+				...(noSeed
 					? []
 					: ([
 							['"seed":42', '"seed":42.000000000000001', 400],
@@ -228,7 +232,7 @@ for (const action of ["review", "submit"] as const) {
 				if (status === 400) expect(seen).toEqual([]);
 				else
 					expect(seen).toMatchObject([
-						{ draft: { options: { duration: 10, ...(!grok && { seed: 42 }) } } },
+						{ draft: { options: { duration: 10, ...(!noSeed && { seed: 42 }) } } },
 					]);
 			}
 		});

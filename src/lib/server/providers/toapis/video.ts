@@ -234,6 +234,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const horseFrame = body.model === "happyhorse-1.1" && body.action === "image-to-video";
 			const hailuoFrame = isHailuoModel(body.model) && "image_urls" in body;
 			const checkIdentity =
+				(body.model === "kling-4.0-flash" && "image_with_roles" in body) ||
 				horseFrame ||
 				happyExtension ||
 				grokFrame ||
@@ -260,7 +261,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				happyExtension ? taskObject : objects,
 			);
 			// Rule 3: a `task_id` beside `id` names the same task, here and on every status read.
-			// A rule 6 row also holds its recorded criteria: a listed status and no `error` member.
+			// Rows with status criteria also reject an unlisted status or any `error` member.
 			if (response.ok)
 				return result &&
 					result.error == null &&
@@ -376,7 +377,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
 			const guarded =
 				strictMp4 === "single-clip-frame" &&
-				(isGeminiOmniModel(expectedModel) || expectedModel === "grok-video-1.5");
+				(isGeminiOmniModel(expectedModel) ||
+					expectedModel === "grok-video-1.5" ||
+					expectedModel === "kling-4.0-flash");
 			const hailuoFrame = strictMp4 === "allow-fallback" && isHailuoModel(expectedModel);
 			const singleClipFrame =
 				guarded ||

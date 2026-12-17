@@ -4,6 +4,7 @@ import {
 	grokReferenceCandidate,
 } from "#lib/server/providers/toapis/video/grok.ts";
 import { hailuoFrameCandidates } from "#lib/server/providers/toapis/video/hailuo.ts";
+import { klingFlashFrameCandidate } from "#lib/server/providers/toapis/video/kling-flash-frame.ts";
 import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-frames.ts";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
@@ -537,9 +538,21 @@ test("stale HappyWan media evidence holds only the affected reference key in the
 	}
 });
 
+test("Run again restores Flash duration and watermark with a fresh starting frame slot", () => {
+	const { key } = klingFlashFrameCandidate;
+	const options = { duration: 19, watermark: true };
+	const prefill = videoPrefill(
+		{ v: 1, provider: "toapis", model: key.model, operation: key.operation, options, text: {} },
+		"Clouds",
+	);
+	expect(prefill).toMatchObject({ derived: key, options });
+	expect(prefill).not.toHaveProperty("frames");
+});
+
 const grokMediaCandidates = [...grokFrameCandidates, grokReferenceCandidate];
 test.each([
 	["Hailuo", hailuoFrameCandidates, "first-and-last-frame-to-video"],
+	["Kling 4.0 Flash", [klingFlashFrameCandidate], "first-frame-to-video"],
 	["Grok frames", grokMediaCandidates, "first-and-last-frame-to-video"],
 	["Grok references", grokMediaCandidates, "image-reference-to-video"],
 ] as const)(

@@ -9,6 +9,7 @@ import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-klin
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
+import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
@@ -104,6 +105,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isSeedance2Frame(row.key) ||
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
+								isKlingFlashFrame(row.key) ||
 								isLegacyKlingFrame(row.key) ||
 								isGeminiOmniFrame(row.key) ||
 								isHappyHorseFrame(row.key) ||
@@ -175,7 +177,10 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 					},
 		frames: frameLabels,
-		...(isGrokFrame(row.key) || isHailuoFrame(row.key) || isHappyHorseFrame(row.key)
+		...(isKlingFlashFrame(row.key) ||
+		isGrokFrame(row.key) ||
+		isHailuoFrame(row.key) ||
+		isHappyHorseFrame(row.key)
 			? { frameSummary: "Clip count unknown, zero submission retries" }
 			: isSeedance2Frame(row.key)
 				? { frameSummary: "Clip count unknown, zero retries" }

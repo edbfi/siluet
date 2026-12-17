@@ -17,6 +17,7 @@ import {
 	happyHorseFrame,
 	happyHorseReferences,
 	happyhorseTextKey,
+	klingFlashFrame,
 	klingV3TextKey,
 	miniImageAudioKey,
 	wan26TextKey,
@@ -349,6 +350,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 				evidence: { d4: "open-absent" },
 			}) as const,
 	),
+	{
+		key: klingFlashFrame.key,
+		classes: ["frames", "integer", "boolean"],
+		profile: "toapis-kling-flash-frame",
+		evidence: { d4: "open-absent" },
+	},
 	{
 		// Kling's `mode` on the `aspect_ratio` wire with business-ID recovery and the legacy Kling
 		// acknowledgement its paid check settled (rule 6): `video` with an empty status, open-absent D4.

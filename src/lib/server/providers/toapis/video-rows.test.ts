@@ -5,6 +5,7 @@ import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import {
 	grokFrames,
 	grokReferences,
+	klingFlashFrame,
 	toapisVideoRows,
 } from "../../../shared/media-catalog/toapis-video-rows";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -1066,6 +1067,34 @@ describe("the rule 7 Kling 4.0 text rows", () => {
 			expect(row.fields.map(({ wire }) => wire)).not.toContain("audio");
 		},
 	);
+
+	test("Flash accepts the guide’s first-frame request with an unknown price and a distinct submit rule", () => {
+		const row = toapisVideoQueueRowFor(klingFlashFrame.key);
+		if (!row) throw Error("Missing Flash starting frame");
+		expect(row.submitObjects).toEqual(["generation.task"]);
+		expect(row.recovery).toBeUndefined();
+		expect(row.save?.seconds).toBe(20);
+		const url = "https://example.com/first.png";
+		const prompt = "Starting from the first frame, the character slowly turns toward the window";
+		const body = buildToapisDerivedVideoBody(row, {
+			model: row.key.model,
+			operation: "first-frame-to-video",
+			prompt,
+			frames: [url],
+			options: { duration: 5, watermark: false },
+		});
+		expect<unknown>(body).toEqual({
+			model: "kling-4.0-flash",
+			prompt,
+			duration: 5,
+			watermark: false,
+			resolution: "720p",
+			dynamic_range: "sdr",
+			disable_nsfw: false,
+			image_with_roles: [{ url, role: "first_frame" }],
+		});
+		expect(estimateDerivedPrice({}, row, body, 0)).toMatchObject({ reason: "unsupported-model" });
+	});
 
 	test("Kling 4.0 offers 720p and 1080p at four ratios, holding 1080p 21:9 and 4k over the caps", () => {
 		const { cells, fields } = text("kling-4.0");

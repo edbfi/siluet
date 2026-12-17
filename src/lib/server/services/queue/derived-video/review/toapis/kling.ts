@@ -13,6 +13,11 @@ import {
 import { admittedText } from "./model-pages";
 
 export function klingFrameHints(model: string) {
+	if (model === "kling-4.0-flash")
+		return {
+			link: "Public HTTP or HTTPS link, up to 2,048 UTF-8 bytes. Use JPEG or PNG up to 30 MB, at least 300 px per side and a ratio from 2:5 to 5:2.",
+			note: "The video follows the starting frame’s shape. You can refer to it as @image_1 in your prompt.",
+		};
 	const turbo = model === "kling-3.0-turbo";
 	const size =
 		model === "kling-v3"
@@ -32,6 +37,7 @@ export function klingFrameWording(
 	const { model, operation } = row.key;
 	const admitted = admittedText[model];
 	const { link, note } = klingFrameHints(model);
+	const flash = model === "kling-4.0-flash";
 	const turbo = model === "kling-3.0-turbo";
 	const pair =
 		operation === "first-and-last-frame-to-video"
@@ -46,10 +52,14 @@ export function klingFrameWording(
 	const tier = turbo ? "" : " This mode requests 720p.";
 	const duration = input?.duration === undefined ? "" : ` · ${input.duration} seconds`;
 	return {
-		samePath: `${model} · ${operation}${duration}.${tier} ${sound}`,
+		samePath: flash
+			? `Kling 4.0 Flash · Starting frame${duration} · 720p SDR. ToAPIs accepts 3–20 seconds and gives no watermark default. There is no audio control. The text check returned an audio track. Silence is not guaranteed.`
+			: `${model} · ${operation}${duration}.${tier} ${sound}`,
 		evidence: row.page && { url: admitted.page, date: row.page.accessed, title: admitted.title },
-		routing: `kling-v3 is the offline representative for ${operation}.${model === "kling-v3" ? "" : " This operation is contract-covered and was not tested individually."} ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}). Only this model’s December 9 text check at toapis.com supports the inferred MP4 and acknowledgement. These frames and the new host api.toapis.com were untested in that check. The hosts may differ.${turbo ? "" : " The paid check did not test Prompt adherence."}`,
-		output: `Siluet expects one clip. ${unstatedCountDisclosure} ${checkedContainerDisclosure}`,
+		routing: flash
+			? `Siluet tested this starting frame mode offline. ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}). Only the December 9 text check at toapis.com supports the MP4 assumption. New requests go to api.toapis.com. The text check received a “video” reply. If a frame request gets the same reply, Jobs shows “May have been submitted”. Click “Check submission” to look up the reserved business ID before tracking and automatic Save can start. Each click checks once without sending the request again.`
+			: `kling-v3 is the offline representative for ${operation}.${model === "kling-v3" ? "" : " This operation is contract-covered and was not tested individually."} ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}). Only this model’s December 9 text check at toapis.com supports the inferred MP4 and acknowledgement. These frames and the new host api.toapis.com were untested in that check. The hosts may differ.${turbo ? "" : " The paid check did not test Prompt adherence."}`,
+		output: `Siluet expects one clip. ${unstatedCountDisclosure} ${checkedContainerDisclosure}${flash ? " With zero or multiple clips, there is no Save or provider link in Jobs. You may still be charged if tracking or delivery fails." : ""}`,
 		save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits} Gallery checks for SDR AVC with optional AAC-LC and limits the MP4 metadata (moov) to 4 MiB.`,
 		framing: `${note} ToAPIs chooses the pixels.${pair}`,
 		scalarOptions: scalarWording(row, input),

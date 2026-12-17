@@ -81,6 +81,10 @@ import {
 	grokReferenceCandidate,
 	grokReferenceEvidenceProblem,
 } from "../../providers/toapis/video/grok";
+import {
+	klingFlashFrameCandidate,
+	klingFlashFrameEvidenceProblem,
+} from "../../providers/toapis/video/kling-flash-frame";
 
 const operationNames: Record<VideoQueueOperation, string> = {
 	"text-to-video": "Text to video",
@@ -209,6 +213,7 @@ export function prepareVideoComposer(
 			h3FrameCandidates.filter(({ key }) => key.model !== "MiniMax-H3-Max"),
 			h3FrameEvidenceProblem,
 		),
+		...sourceHolds([klingFlashFrameCandidate], klingFlashFrameEvidenceProblem),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
 	];
 	function checkModel<Row extends Pick<VideoQueueRow, "key">>(
@@ -291,7 +296,10 @@ export function prepareVideoComposer(
 			miniLimit: `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`,
 			magiNote: magiFrameNote,
 			kling: Object.fromEntries(
-				klingFrameCandidates.map(({ key }) => [key.model, klingFrameHints(key.model)]),
+				[...klingFrameCandidates, klingFlashFrameCandidate].map(({ key }) => [
+					key.model,
+					klingFrameHints(key.model),
+				]),
 			),
 			followingNote: "ToAPIs automatically follows the input shape.",
 			grok: {
