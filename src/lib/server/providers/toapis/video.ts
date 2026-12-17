@@ -1,3 +1,4 @@
+import { isHailuoModel } from "../../../shared/media-catalog/hailuo";
 import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
 import { isSeedance2FrameModel } from "../../../shared/media-catalog/seedance-2-frames";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
@@ -84,12 +85,14 @@ function happyWanUsage(value: unknown) {
 	};
 }
 
-// A conflicting nested identity must stop tracking before billing or Save,
-// including when its file is malformed or the task reports a failure.
+// A conflicting identity stops tracking even on malformed files and failed tasks.
+// On completed Hailuo frames an invalid count holds every clip, so only the
+// task and result envelopes determine whether billing belongs to this job.
 function consistentTaskIdentity(
 	task: Record<string, unknown> & { id: string },
 	model: string,
 	business: string | null,
+	singleClipOnly = false,
 ) {
 	const consistent = (entry: unknown) =>
 		!isRecord(entry) ||
@@ -100,6 +103,7 @@ function consistentTaskIdentity(
 				!("client_business_id" in entry) ||
 				entry.client_business_id === business));
 	const result = task.result;
+	if (singleClipOnly) return linkEnvelopes(task, result, true).every(consistent);
 	return (
 		consistent(task) &&
 		consistent(result) &&
@@ -206,8 +210,10 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
+			const hailuoFrame = isHailuoModel(body.model) && "image_urls" in body;
 			const checkIdentity =
 				happyExtension ||
+				hailuoFrame ||
 				(isSeedance2FrameModel(body.model) && "image_with_roles" in body) ||
 				(body.model === "seedance-2-5-flash" &&
 					body.video_operation === "generate" &&
@@ -251,6 +257,10 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
 						: "image_with_roles" in body ||
 							"video_with_roles" in body ||
+							(hailuoFrame &&
+								business === null &&
+								Array.isArray(body.image_urls) &&
+								body.image_urls.length === 1) ||
 							(body.model === "muse-video" && "image_urls" in body) ||
 							(happyWan(body.model) &&
 								business === null &&
@@ -326,13 +336,15 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const extension =
 				strictMp4 === "seedance-extension" &&
 				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
-			const checkIdentity = seedanceFrame || extension || happyExtension;
+			const hailuoFrame = strictMp4 === "allow-fallback" && isHailuoModel(expectedModel);
+			const completed = state === "completed";
+			const checkIdentity = hailuoFrame || seedanceFrame || extension || happyExtension;
 			if (
 				checkIdentity &&
-				(response.ambiguous || !consistentTaskIdentity(result, expectedModel, business))
+				(response.ambiguous ||
+					!consistentTaskIdentity(result, expectedModel, business, hailuoFrame && completed))
 			)
 				return { kind: "paused", reason: "unknown-status", ...limits };
-			const completed = state === "completed";
 			// Check the raw count before inspecting even the first item.
 			const item =
 				completed &&
@@ -344,7 +356,8 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? media.data[0]
 					: null;
 			const output = item ? toapisOutput(item, "video") : undefined;
-			const readUrl = happyExtension || seedanceFrame ? resultLinkUrl : imageResultUrl;
+			const checkFrameOutput = seedanceFrame || hailuoFrame;
+			const readUrl = happyExtension || checkFrameOutput ? resultLinkUrl : imageResultUrl;
 			const resultUrl = item && readUrl(item.url);
 			const unsupportedVideoResult =
 				completed &&
@@ -352,7 +365,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? !item ||
 						heldFormat(item) ||
 						// tasks/video-status.md:438 also reports the generated container.
-						(seedanceFrame && heldFormat(result.generation, "output_format")) ||
+						(checkFrameOutput && heldFormat(result.generation, "output_format")) ||
 						(checkIdentity &&
 							(conflictingOutput(output) || (isRecord(media) && conflictingResult(media)))) ||
 						(strictMp4 === "strict-frame"

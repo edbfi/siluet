@@ -1,4 +1,5 @@
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
+import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
@@ -32,7 +33,10 @@ import {
 	flashFrameBodyProblem,
 	flashFrameEvidenceProblem,
 } from "../../../providers/toapis/video/flash-frames";
-import { hailuoEvidenceProblem } from "../../../providers/toapis/video/hailuo";
+import {
+	hailuoEvidenceProblem,
+	hailuoFrameBodyProblem,
+} from "../../../providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../../providers/toapis/video/happyhorse";
 import {
 	happyWanEvidenceProblem,
@@ -187,6 +191,7 @@ export function resolveQueueVideo(
 	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
+	if (isHailuoFrame(row.key) && hailuoFrameBodyProblem(body, validated.draft)) return null;
 	if (isSeedance2Frame(row.key) && seedance2FrameBodyProblem(row, body, validated.draft))
 		return null;
 	if (isFlashFrame(row.key) && flashFrameBodyProblem(row, body, validated.draft)) return null;

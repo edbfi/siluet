@@ -42,6 +42,7 @@ import {
 import { klingFrameHints } from "#lib/server/services/queue/derived-video/review/toapis/kling.ts";
 import { magiFrameNote } from "#lib/server/services/queue/derived-video/review/toapis/magi.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
+import { hailuo02Key, hailuo23Key } from "#lib/shared/media-catalog/hailuo.ts";
 import {
 	parsePickerToken,
 	queuedVideoChoices,
@@ -209,6 +210,14 @@ export function prepareVideoComposer(
 		if (first && first.operations.length === rows.length) held.push(first);
 		else operationHolds.push(...holds);
 	}
+	for (const { provider, model } of [hailuo02Key, hailuo23Key])
+		checkModel(
+			videoComposerRows.filter(({ key }) => key.provider === provider && key.model === model),
+			({ key }) =>
+				toapisVideoQueueRowFor(key)
+					? null
+					: "Hailuo requests require current evidence for these operations",
+		);
 	for (const model of seedance2FrameModels)
 		checkModel(
 			seedance2FrameCandidates.filter(({ key }) => key.model === model),
@@ -279,6 +288,12 @@ export function prepareVideoComposer(
 			},
 			h3Link:
 				"Public HTTPS image URL, up to 2,048 UTF-8 bytes. ToAPIs accepts JPEG, PNG, WebP, HEIC and HEIF. Siluet never opens the link.",
+			hailuoLink:
+				"Public HTTPS link to a JPEG, PNG or WebP under 20 MB. Use up to 2,048 UTF-8 bytes per link. Siluet never opens it.",
+			hailuoStart:
+				"Use a short edge above 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs chooses the output shape.",
+			hailuoPair:
+				"Use a short edge above 300 px and an aspect ratio between 2:5 and 5:2. ToAPIs follows the starting frame and crops a differently sized ending frame.",
 			viduLink:
 				"Public HTTPS link to a still image, up to 2,048 UTF-8 bytes. Siluet never opens it.",
 			magiLink:

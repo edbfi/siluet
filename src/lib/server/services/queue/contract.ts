@@ -32,7 +32,7 @@ import {
 	operationRoles,
 } from "../../../shared/media-catalog/frame-roles";
 import { isH3Frame } from "../../../shared/media-catalog/h3-frames";
-import { isHailuoText } from "../../../shared/media-catalog/hailuo";
+import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailuo";
 import { isHappyHorseReference } from "../../../shared/media-catalog/happyhorse";
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import {
@@ -350,7 +350,8 @@ export function contractRecovery(contract: string | null) {
 			...((isLegacyKlingFrame(stored.operationKey) || isViduFrame(stored.operationKey)) && {
 				strictMp4: "strict-frame" as const,
 			}),
-			...((isMuseKey(stored.operationKey) ||
+			...((isHailuoFrame(stored.operationKey) ||
+				isMuseKey(stored.operationKey) ||
 				isMagiKey(stored.operationKey) ||
 				isHappyHorseReference(stored.operationKey)) && {
 				strictMp4: "allow-fallback" as const,

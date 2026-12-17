@@ -1,12 +1,32 @@
-import { hailuo02Key, hailuo23Key, isHailuoText } from "../../../../shared/media-catalog/hailuo";
-import type { RecordedVideoField, VideoQueueRow } from "../../../../shared/media-catalog/queue-row";
+import { isDeepStrictEqual } from "node:util";
+import {
+	hailuo02Key,
+	hailuo23Key,
+	hailuoFrameRows,
+	isHailuoFrame,
+	isHailuoText,
+} from "../../../../shared/media-catalog/hailuo";
+import {
+	type QueueKey,
+	type RecordedVideoField,
+	sameQueueKey,
+	type VideoQueueRow,
+} from "../../../../shared/media-catalog/queue-row";
+import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import { containerNoteProblem } from "../container-notes";
 import { countNoteProblem } from "../count-notes";
 import refused from "../MiniMax-Hailuo-02.check.json";
 import inventory from "../video-rows-inventory.json";
 import { videoStatusGuide } from "../video-status-guide";
 import { admitted, media } from "./contract";
-import { contractDigest, reference } from "./frame-evidence";
+import {
+	contractDigest,
+	frameCatalog,
+	frameErrors,
+	frameEvidenceChanged,
+	frameStatus,
+	reference,
+} from "./frame-evidence";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo/generation.md
 // https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo-2.3/generation.md
@@ -40,6 +60,7 @@ const metadataWires = new Set([
 const blocker = "Queue waits for a review of this Hailuo model’s generation and status evidence.";
 
 export function hailuoEvidenceProblem(row: VideoQueueRow, guide: string = videoStatusGuide.sha256) {
+	if (isHailuoFrame(row.key)) return frameProblem(row, guide);
 	if (!isHailuoText(row.key))
 		return row.fields.some(({ wire }) => metadataWires.has(wire)) ? blocker : null;
 	const { contract, ...descriptor } = row;
@@ -114,3 +135,103 @@ export const hailuoContracts = {
 	[hailuo02Key.model]: { ...hailuoContract(hailuo02Key.model), refusedTier: refusal },
 	[hailuo23Key.model]: hailuoContract(hailuo23Key.model),
 };
+
+// G11b rule 4 carries only the exact edition’s text MP4 sample. The generation
+// tables and the status guide independently support the single-clip count note.
+const records = {
+	[hailuo02Key.model]: "4c9cd4ddf60f4dd208a488421013257a0a7c525cbd9855c692cf6659667ca2a0",
+	[hailuo23Key.model]: "810474129eda42d452b540892eee2306cfa3f5235fa61ecbfe32c363c48a192e",
+};
+const pins: Readonly<Record<string, string>> = {
+	"MiniMax-Hailuo-02/first-frame-to-video":
+		"aff56a6c1ae935338ad3d0c76d4756fbade913780136b61d6505af5d7f46b248",
+	"MiniMax-Hailuo-02/first-and-last-frame-to-video":
+		"723ea6122bbc97bed28447c62e8ebf1a254bda3ea39f499fa8e429f407472e3a",
+	"MiniMax-Hailuo-2.3/first-frame-to-video":
+		"876f064e79552439129a12a9d691b76baeb4160cdc386ec9efd6890131c74b08",
+};
+export const hailuoFrameCandidates = hailuoFrameRows.map((composer) => {
+	const { key } = composer;
+	const standard = key.model === hailuo02Key.model;
+	const paired = key.operation === "first-and-last-frame-to-video";
+	const base = hailuoContract(key.model);
+	const page = pages[key.model];
+	const reviewed = "2026-12-16";
+	const evidence = { key, reviewed, page, statusGuide: frameStatus };
+	const descriptor = {
+		...base,
+		...composer,
+		catalog: frameCatalog,
+		errors: frameErrors,
+		source: `${reference}/videos/minimax-hailuo${standard ? "" : "-2.3"}/generation`,
+		countNote: {
+			...evidence,
+			lines: standard ? [136, 138, 140] : [122, 125],
+			statusLines: [395, 397, 501],
+		},
+		recoveryNote: { ...evidence, lines: standard ? [168, 199, 223, 255] : [153, 184, 205, 237] },
+		framingNote: {
+			key,
+			reviewed,
+			page,
+			lines: standard ? (paired ? [72, 92, 96, 98, 138] : [72, 96, 138]) : [73, 76, 122, 125],
+		},
+		...(standard && !paired && { refusedTier: refusal }),
+		frames: composer.frames.map(({ role }) =>
+			role === "start"
+				? { role, index: 0, wire: "image_urls", quote: "First frame image URL array." }
+				: {
+						role,
+						wire: "metadata.last_frame_image",
+						quote: "Last frame image URL for **first-last-frame generation mode**.",
+					},
+		),
+		recorded: base.recorded?.filter(
+			({ wire }) => wire !== "image_urls" && (!paired || wire !== "metadata.last_frame_image"),
+		),
+		rateKey: null,
+	} as const;
+	return Object.freeze({ ...descriptor, contract: contractDigest(descriptor) });
+}) satisfies readonly VideoQueueRow[];
+
+export const hailuoFrameDescriptorFor = (key: QueueKey) =>
+	hailuoFrameCandidates.find((candidate) => sameQueueKey(candidate.key, key));
+
+function frameProblem(row: VideoQueueRow, guide: string) {
+	const candidate = hailuoFrameDescriptorFor(row.key);
+	if (!candidate) return blocker;
+	const { key, source } = candidate;
+	if (
+		inventory.text.find((entry) => entry.model === key.model)?.accessed !== candidate.page.accessed
+	)
+		return blocker;
+	if (candidate.refusedTier && digest !== refusal.record) return blocker;
+	return frameEvidenceChanged(
+		row,
+		{ source, page: pages[key.model], record: records[key.model] },
+		pins[`${key.model}/${key.operation}`],
+		guide,
+	)
+		? blocker
+		: null;
+}
+
+export function hailuoFrameBodyProblem(body: unknown, draft: DerivedVideoDraft) {
+	const { duration, resolution } = draft.options;
+	const metadata: Record<string, unknown> = {};
+	for (const wire of metadataWires) {
+		if (Object.hasOwn(draft.options, wire))
+			metadata[wire.slice("metadata.".length)] = draft.options[wire];
+	}
+	if (draft.operation === "first-and-last-frame-to-video")
+		metadata.last_frame_image = draft.frames?.[1];
+	return !isDeepStrictEqual(body, {
+		model: draft.model,
+		prompt: draft.prompt,
+		duration,
+		resolution,
+		disable_nsfw: false,
+		image_urls: [draft.frames?.[0]],
+		...(Object.keys(metadata).length && { metadata }),
+	});
+}

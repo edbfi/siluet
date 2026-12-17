@@ -1,5 +1,5 @@
 import { fieldLabel } from "../../../../shared/image-studio/derived";
-import { isHailuoText } from "../../../../shared/media-catalog/hailuo";
+import { isHailuoFrame, isHailuoText } from "../../../../shared/media-catalog/hailuo";
 import { frameValueLabel } from "../../../../shared/video-studio/derived-video";
 import type { c2Profile } from "../../../providers/poyo/c2-qualification";
 import {
@@ -97,7 +97,7 @@ export function reviewWording(
 			: jobWording;
 
 	// Sign the exact settings for Review only. Jobs retain their disclosures even with prompt storage off.
-	const hailuo = isHailuoText(row.key);
+	const hailuo = isHailuoFrame(row.key) || isHailuoText(row.key);
 	const settings = row.fields.filter(
 		(field) =>
 			field.kind === "number" ||

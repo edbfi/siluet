@@ -2,6 +2,7 @@ import { parseReferenceUrl } from "../../../../shared/image-studio/references";
 import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isH3Frame } from "../../../../shared/media-catalog/h3-frames";
+import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
@@ -100,14 +101,20 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
 								isLegacyKlingFrame(row.key) ||
+								isHailuoFrame(row.key) ||
 								isViduFrame(row.key)
 									? "[Prompt hidden]"
 									: redactPrompt(body.prompt),
 						}),
-						...(body.metadata?.negative_prompt !== undefined && {
+						...(body.metadata && {
 							metadata: {
 								...body.metadata,
-								negative_prompt: redactPrompt(body.metadata.negative_prompt),
+								...(body.metadata.last_frame_image !== undefined && {
+									last_frame_image: frameLabels[1],
+								}),
+								...(body.metadata.negative_prompt !== undefined && {
+									negative_prompt: redactPrompt(body.metadata.negative_prompt),
+								}),
 							},
 						}),
 						...(body.reference_images && {
@@ -115,7 +122,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 						...(body.image_urls && {
 							image_urls: body.image_urls.map((_, i) =>
-								isViduFrame(row.key)
+								isHailuoFrame(row.key) || isViduFrame(row.key)
 									? frameLabels[i]
 									: isMagiKey(row.key)
 										? "[Starting frame URL hidden]"

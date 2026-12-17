@@ -1,4 +1,4 @@
-import { isHailuoText } from "../../../src/lib/shared/media-catalog/hailuo";
+import { isHailuoFrame, isHailuoText } from "../../../src/lib/shared/media-catalog/hailuo";
 import { isMagiKey } from "../../../src/lib/shared/media-catalog/magi";
 import {
 	type HeldCell,
@@ -107,7 +107,7 @@ export function cellObligations(
 		);
 	}
 	// Both Hailuo guides list 1080P only at 6 s. The separate 512P × 6 s refusal still counts.
-	if (isHailuoText(key))
+	if (isHailuoText(key) || isHailuoFrame(key))
 		grid = grid.filter((cell) => cell.resolution !== "1080P" || cell.duration === 6);
 	for (const cell of grid)
 		if (!named.some((other) => sameCell(fields, other, cell)))

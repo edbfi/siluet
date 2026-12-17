@@ -223,8 +223,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Standard adds one verified Poyo.ai reference operation.
 	// Kling 4.0 adds a verified video reference operation.
 	// Vidu Q3 Pro text verifies the optional metadata controls.
-	// Seedance 2.5 Flash and Seedance 2 Standard each verify paired public frames.
-	expect(shipped).toHaveLength(65);
+	// Seedance 2.5 Flash, Seedance 2 Standard and Hailuo 02 verify paired public frames.
+	expect(shipped).toHaveLength(66);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -429,6 +429,7 @@ test("the tag-blocking count matches the ledger", () => {
 			2 + // The measured Flash edit holds MOV and last-frame delivery.
 			4 + // Both Flash frame operations hold MOV and last-frame delivery.
 			6 + // Seedance 2 Standard and Fast hold last-frame export. Standard also holds its higher tiers.
+			1 + // Hailuo 02 paired frames hold 1080P at six seconds.
 			4 + // H3 Standard 2K and Max 1080P, each on both frame modes.
 			20 + // G8 holds all five 1080p ratios for each Vidu Q3 frame operation.
 			6 + // Legacy Kling holds four 1080p and two 4k automatic cells.
@@ -555,6 +556,13 @@ test("the tag-blocking count matches the ledger", () => {
 			'"1080P"',
 			"G11b",
 		]),
+		[
+			"MiniMax-Hailuo-02",
+			"first-and-last-frame-to-video",
+			"resolution × duration",
+			'"1080P" × 6',
+			"G11b",
+		],
 		...frameOperations.flatMap((operation) => [
 			["seedance-2", operation, "resolution", '"1080p", "4k"', "G11b"],
 			["seedance-2", operation, "return_last_frame", "true", "G11b"],
@@ -619,7 +627,7 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
-	expect(frames).toHaveLength(141);
+	expect(frames).toHaveLength(142);
 	expect(
 		frames.filter(
 			(item) =>
@@ -781,6 +789,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // The measured Flash edit holds MOV and last-frame delivery.
 			4 + // Both Flash frame operations hold MOV and last-frame delivery.
 			6 + // Seedance 2 Standard and Fast hold last-frame export. Standard also holds its higher tiers.
+			1 + // Hailuo 02 paired frames hold 1080P at six seconds.
 			4 + // H3 Standard 2K and Max 1080P, each on both frame modes.
 			20 + // G8 holds all five 1080p ratios for each Vidu Q3 frame operation.
 			6 + // Legacy Kling holds four 1080p and two 4k automatic cells.
@@ -1057,7 +1066,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // Smart removes one duration hold on each ToAPIs HappyWan generation key.
 			3 - // Explicit 4–30 s on ToAPIs Seedance 2.5 text and both frame keys.
 			6 - // Seed and watermark on the same three generation keys.
-			10, // Mini adds both options to two frame and three reference operations.
+			10 - // Mini adds both options to two frame and three reference operations.
+			3, // Hailuo admits three public frame modes.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1193,7 +1203,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // Smart removes one duration hold on each ToAPIs HappyWan generation key.
 			3 - // Explicit 4–30 s on ToAPIs Seedance 2.5 text and both frame keys.
 			6 - // Seed and watermark on the same three generation keys.
-			10, // Mini adds both options to two frame and three reference operations.
+			10 - // Mini adds both options to two frame and three reference operations.
+			2, // Three Hailuo frame keys leave pending and one 1080P hold joins.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1810,8 +1821,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
 	// Four ToAPIs Nano Banana 3 keys become contract-covered. C1 leaves Wan 2.5 pending.
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
-	// Seedance 2 Standard and Fast each qualify both public frame keys (−4).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(314);
+	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(311);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -3052,12 +3063,12 @@ test("the release count increases when either G6b registration is removed", () =
 	// G14c qualifies five text cells (envelope −5).
 	// Qwen Image 3.0 verifies one negative prompt and contract-covers three (without a path −4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1435,
-		envelope: 255,
+		pending: 1432,
+		envelope: 256,
 		withoutPath: 762,
-		total: 2452,
+		total: 2450,
 	});
-	// Of 749 keys, 340 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 749 keys, 343 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -3169,8 +3180,9 @@ test("the release count increases when either G6b registration is removed", () =
 	// H3 Max qualifies the enum on three keys, each still counted under D.
 	// Nano Banana 3 Standard clears both incomplete composers. Both Gallery holds remain.
 	// The two Flash and four Seedance 2 frame keys move from A to C and D.
-	expect(result.tagBlocking).toBe(629);
-	expect(result.blocking).toEqual({ A: 345, B: 0, "B-local": 0, C: 146, D: 138, E: 0 });
+	// Hailuo removes three A blockers and adds one D for the 02 pair at 1080P.
+	expect(result.tagBlocking).toBe(627);
+	expect(result.blocking).toEqual({ A: 342, B: 0, "B-local": 0, C: 146, D: 139, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -3260,10 +3272,10 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	// G14c qualifies five text cells (envelope −5).
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 255,
-		pending: 1440,
+		envelope: 256,
+		pending: 1437,
 		withoutPath: 762,
-		total: 2457,
+		total: 2455,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4758,7 +4770,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 65, contract-covered 275, pending 314, unsupported 20, unknown 75.",
+		"Keys: verified 66, contract-covered 277, pending 311, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4817,8 +4829,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	// Flash frames add five verified options on paired, five contract-covered on starting and five gaps each.
 	// Seedance 2 adds six verified, eighteen contract-covered, ten pending and twelve unknown options.
+	// Hailuo adds five verified paired options, twelve single-frame options and one held cell.
 	expect(report).toContain(
-		"3638 (Poyo.ai 2261, ToAPIs 1377); verified 305, contract-covered 1270, pending 1376, unsupported 0, unknown 687.",
+		"3656 (Poyo.ai 2261, ToAPIs 1395); verified 310, contract-covered 1282, pending 1377, unsupported 0, unknown 687.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5081,15 +5094,18 @@ describe("G11a admission review", () => {
 		);
 	});
 
-	test("Hailuo qualifies three switches per text key and keeps only 02’s refused pair in C", () => {
-		for (const model of ["MiniMax-Hailuo-02", "MiniMax-Hailuo-2.3"]) {
-			const standard = model === "MiniMax-Hailuo-02";
-			expect(keyItem(model, "text-to-video")?.state).toBe(
-				standard ? "verified" : "contract-covered",
-			);
-			expect(tagKinds(model, "text-to-video")).toEqual(standard ? ["C"] : []);
+	test("Hailuo verifies 02 text and paired frames and covers each starting frame by contract", () => {
+		for (const [model, operation, state, blockers] of [
+			["MiniMax-Hailuo-02", "text-to-video", "verified", ["C"]],
+			["MiniMax-Hailuo-02", "first-frame-to-video", "contract-covered", []],
+			["MiniMax-Hailuo-02", "first-and-last-frame-to-video", "verified", ["D"]],
+			["MiniMax-Hailuo-2.3", "text-to-video", "contract-covered", []],
+			["MiniMax-Hailuo-2.3", "first-frame-to-video", "contract-covered", []],
+		] as const) {
+			expect(keyItem(model, operation)?.state).toBe(state);
+			expect(tagKinds(model, operation)).toEqual([...blockers]);
 			const items = result.items.filter(
-				(item) => item.model === model && item.operation === "text-to-video",
+				(item) => item.model === model && item.operation === operation,
 			);
 			expect(
 				items
@@ -5097,16 +5113,34 @@ describe("G11a admission review", () => {
 					.map(({ option, state, values }) => [option, state, values]),
 			).toEqual(
 				["metadata.prompt_optimizer", "metadata.fast_pretreatment", "metadata.aigc_watermark"].map(
-					(option) => [option, standard ? "verified" : "contract-covered", "false, true"],
+					(option) => [option, state, "false, true"],
 				),
 			);
-			expect(
-				items.filter((item) => item.option === "resolution × duration").map((item) => item.values),
-			).toEqual(standard ? ['"512P" × 6'] : []);
-			expect(tagKinds(model, "first-frame-to-video")).toEqual(["A"]);
+			expect(items.filter((item) => item.option === "resolution × duration")).toMatchObject(
+				blockers[0] === "C"
+					? [{ values: '"512P" × 6', state: "unknown", question: 11 }]
+					: blockers[0] === "D"
+						? [{ values: '"1080P" × 6', state: "pending", envelope: true }]
+						: [],
+			);
 		}
-		expect(tagKinds("MiniMax-Hailuo-02", "first-and-last-frame-to-video")).toEqual(["A"]);
 		expect(tagKinds("MiniMax-Hailuo-2.3-Fast", "first-frame-to-video")).toEqual(["A"]);
+	});
+
+	test("dropping 02’s 512P at six seconds on a starting frame adds a separate C", () => {
+		const model = "MiniMax-Hailuo-02";
+		const operation = "first-frame-to-video";
+		const contract = contractOptions(rows).map((entry) => {
+			if (entry.key.model !== model || entry.key.operation !== operation || !entry.cells)
+				return entry;
+			const offered = entry.cells.offered.filter(
+				(cell) => cell.resolution !== "512P" || cell.duration !== 6,
+			);
+			return { ...entry, cells: { ...entry.cells, offered } };
+		});
+		const reduced = coverage({ rows, contract });
+		expect(tagKinds(model, operation, reduced)).toEqual(["C"]);
+		expect(reduced.blocking).toEqual({ ...result.blocking, C: result.blocking.C + 1 });
 	});
 
 	test.each(["seedance-2", "seedance-2-fast"])(
@@ -5618,7 +5652,7 @@ describe("G11a admission review", () => {
 		).toEqual(["A", "A", "A"]);
 		// The three Wan text keys, the other eight rule 3 keys, batch 2's six and both Kling 4.0 keys bind the
 		// same status guide through their count or container notes, so they join A too.
-		// The same guide binds all four Wan frame keys, both Hailuo text keys and eight HappyWan keys. Both Muse Video keys and three MAGI-2 keys use it too.
+		// The same guide binds all four Wan frame keys, all five admitted Hailuo keys and eight HappyWan keys. Both Muse Video keys and three MAGI-2 keys use it too.
 		// HappyHorse image references use that status guide for count and MP4.
 		// The measured Flash edit also depends on the status guide.
 		expect(staleResult.tag).toContainEqual(
@@ -5639,11 +5673,13 @@ describe("G11a admission review", () => {
 			"MiniMax-H3-Highspeed",
 			"MiniMax-H3-Lite",
 			"MiniMax-H3-Max",
+			"MiniMax-Hailuo-02",
 		])
 			for (const operation of frameOperations)
 				expect(tagKinds(model, operation, staleResult)).toEqual(["A"]);
+		expect(tagKinds("MiniMax-Hailuo-2.3", "first-frame-to-video", staleResult)).toEqual(["A"]);
 		expect(staleResult.blocking.A).toBe(
-			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 1 + 8 + 4 + 4 + 2 + 4,
+			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 1 + 8 + 4 + 4 + 2 + 4 + 3,
 		);
 	});
 
@@ -5896,8 +5932,7 @@ test("Hailuo loses each missing or narrowed switch independently of the 512P hol
 	for (const values of [undefined, [true], [false]]) {
 		const reduce = (entries: typeof verifiedOptions) =>
 			entries.map((entry) => {
-				if (!models.includes(entry.key.model) || entry.key.operation !== "text-to-video")
-					return entry;
+				if (!models.includes(entry.key.model)) return entry;
 				const offered = { ...entry.offered };
 				for (const wire of wires) {
 					if (values) offered[wire] = { values };
@@ -5911,21 +5946,21 @@ test("Hailuo loses each missing or narrowed switch independently of the 512P hol
 			contract: reduce(contractOptions(rows)),
 		});
 		for (const model of models) {
+			const operations = model === "MiniMax-Hailuo-02" ? 3 : 2;
 			for (const option of wires)
 				expect(
-					reduced.items.find(
-						(item) =>
-							item.model === model && item.operation === "text-to-video" && item.option === option,
-					)?.state,
-				).toBe("pending");
+					reduced.items.filter(
+						(item) => item.model === model && item.option === option && item.state === "pending",
+					),
+				).toHaveLength(operations);
 			expect(
 				reduced.tag.filter(({ kind, key }) => kind === "C" && key?.model === model),
-			).toHaveLength(1);
+			).toHaveLength(operations);
 		}
 	}
 });
 
-test("aggregate video nested object holds leave 13 options pending on 11 keys and all five Hailuo frame slots held", () => {
+test("aggregate video nested object holds leave 13 options pending on 11 keys", () => {
 	const pending = result.items.filter(
 		(item) =>
 			item.provider === "toapis" &&
@@ -5943,11 +5978,18 @@ test("aggregate video nested object holds leave 13 options pending on 11 keys an
 					kind === "C" && key?.provider === "toapis" && `${key.model} ${key.operation}` === name,
 			),
 		).toHaveLength(1);
+});
+
+test("Hailuo opens four public links and keeps Fast and all files held", () => {
 	const slots = toapisFrameAdmissions(result.items).filter((slot) =>
 		slot.model.startsWith("MiniMax-Hailuo"),
 	);
 	expect(slots).toHaveLength(5);
-	for (const slot of slots) expect(slot).toMatchObject({ links: "pending", files: "Held" });
+	for (const slot of slots)
+		expect(slot).toMatchObject({
+			links: slot.model === "MiniMax-Hailuo-2.3-Fast" ? "pending" : "Queue",
+			files: "Held",
+		});
 });
 
 test("H3 Max loses C only with the full prompt expansion domain on each operation", () => {

@@ -14,6 +14,7 @@ import { billedTierOf } from "../media-catalog/billed-tier";
 import { isFlashFrame } from "../media-catalog/flash-frames";
 import { grokStartKey, grokStartRateKey } from "../media-catalog/grok-frame";
 import { isH3Frame } from "../media-catalog/h3-frames";
+import { isHailuoFrame } from "../media-catalog/hailuo";
 import { isHappyHorseReference } from "../media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
@@ -400,6 +401,7 @@ export function estimateDerivedPrice(
 		return catalogPrice(feeds, row, input, nowMs, imageCountFor(row.key), videoPricing);
 	}
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
+	if (isHailuoFrame(row.key)) return unknown("unsupported-model");
 	const { operation } = row.key;
 	const {
 		model,

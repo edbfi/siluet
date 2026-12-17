@@ -1,6 +1,8 @@
+import { isHailuoFrame } from "../../../../../../shared/media-catalog/hailuo";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { statedShape } from "../../../../../../shared/video-studio/frame-shape";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
+import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
 import { toapisWanFrame } from "../../../../../../shared/video-studio/wan-frames";
 import {
 	checkedContainerDisclosure,
@@ -32,26 +34,45 @@ export function admittedVideoWording(
 	input?: Readonly<Record<string, unknown>>,
 ) {
 	const admitted = admittedText[row.key.model];
+	const hailuo = isHailuoFrame(row.key);
 	const wanFrames = row.frames && toapisWanFrame(row.key);
-	if (!admitted || (!wanFrames && row.key.operation !== "text-to-video") || !row.page) return {};
+	if (!admitted || (!hailuo && !wanFrames && row.key.operation !== "text-to-video") || !row.page)
+		return {};
 	const read =
 		`Options from ToAPIs’ API reference read ${row.page.accessed} (${row.page.sha256}).` +
 		(row.containerNote
 			? " Siluet ran its check on toapis.com. New requests go to api.toapis.com."
 			: "");
 	const scalarOptions = scalarWording(row, input);
-	const framing = wanFrames ? wanFrameStatement(input) : admitted.framing?.(input);
+	const framing = hailuo
+		? hailuoFrameStatement(row, input)
+		: wanFrames
+			? wanFrameStatement(input)
+			: admitted.framing?.(input);
 	const framePath =
 		wanFrames &&
 		`wan3.0-video is the ToAPIs representative for ${row.key.operation} in offline fixtures. ${read} Siluet checked the file format with a paid text request on this model.`;
 	return {
-		samePath: framePath
-			? admitted.representative
-				? `Same request path as Standard. ${framePath} This mode was not individually tested on Prime.`
-				: framePath
-			: admitted.representative
-				? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
-				: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
+		...(hailuo && { acceptance: unknownVideoPriceAcceptance }),
+		samePath: hailuo
+			? [
+					"Siluet tested the full request and recovery process offline on MiniMax-Hailuo-02 with starting and ending frames.",
+					!row.following &&
+						"Starting frames alone share this path without a separate full recovery test.",
+					row.key.model === "MiniMax-Hailuo-2.3" &&
+						"Siluet also tested Save and offline reopen for 2.3 with a starting frame.",
+					"The earlier MP4 check used a text request on this model.",
+					read,
+				]
+					.filter(Boolean)
+					.join(" ")
+			: framePath
+				? admitted.representative
+					? `Same request path as Standard. ${framePath} This mode was not individually tested on Prime.`
+					: framePath
+				: admitted.representative
+					? `${admitted.shares ? `Same ${admitted.shares} as` : "Same request path as"} verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
+					: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
 		save: [saveDisclosure({ save: row.save ?? null }), admitted.durationNote, videoLimits]
 			.filter(Boolean)
 			.join(" "),
@@ -64,10 +85,31 @@ export function admittedVideoWording(
 			].join(" "),
 		}),
 		// Wan's page documents no fallback; its Review states the missing lookup instead.
-		...(row.recovery === "uncorrelated" && { routing: uncorrelatedDisclosure }),
+		...(row.recovery === "uncorrelated" && {
+			routing: hailuo
+				? uncorrelatedDisclosure +
+					" If the primary download fails, Gallery can try a backup link for the same clip without generating another video."
+				: uncorrelatedDisclosure,
+		}),
 		...(admitted.routing !== undefined && { routing: admitted.routing ?? undefined }),
 		...(framing && { framing }),
 		...(scalarOptions.length && { scalarOptions }),
 		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};
+}
+
+function hailuoFrameStatement(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
+	return [
+		input?.duration !== undefined && `${input.duration} seconds.`,
+		`ToAPIs receives each complete link, including the signed query. Siluet never opens these links and cannot verify the images. Use JPEG, PNG or WebP under 20 MB, with the short edge above 300 px and an aspect ratio between 2:5 and 5:2.`,
+		row.following
+			? "ToAPIs follows the starting frame and crops a differently sized ending frame."
+			: "ToAPIs chooses the clip’s shape.",
+		row.refusedTier &&
+			input?.duration === 6 &&
+			input.resolution === "512P" &&
+			"ToAPIs refused a 512P, 6-second text request, gave no reason and may have charged for it. Acceptance with an image is unconfirmed.",
+	]
+		.filter(Boolean)
+		.join(" ");
 }

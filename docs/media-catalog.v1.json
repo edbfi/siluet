@@ -109,6 +109,12 @@
 			"queue": "one signed text-to-video request with disable_nsfw false and no ratio or business ID, tracked by its acknowledged task ID under the submitting key with unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-hailuo-frames": {
+			"addedSinceBaseline": true,
+			"review": "starting and ending frame hosts, unverified media, cropping, duration, tier, metadata defaults, filtering uncertainty, no lookup, inferred count and MP4, unknown price and Gallery limits",
+			"queue": "one signed request with the starting link in image_urls and the ending link in metadata.last_frame_image, disable_nsfw false, unknown-total consent, no business ID, uploads or retries, tracked by task ID only",
+			"optionCoverage": "partial"
+		},
 		"toapis-happyhorse-image-references": {
 			"addedSinceBaseline": true,
 			"review": "ordered public HTTPS image links by host, unverified media, chosen tier and ratio and exact image count including repeats, seed and watermark, filtering uncertainty, inferred count and MP4, earlier host, no lookup, unknown price and Gallery limits",
@@ -4384,7 +4390,10 @@
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
-					"support": { "text-to-video": "toapis-hailuo-text" },
+					"support": {
+						"text-to-video": "toapis-hailuo-text",
+						"first-and-last-frame-to-video": "toapis-hailuo-frames"
+					},
 					"contract": "documented",
 					"d4": "open-absent",
 					"sources": ["minimax-hailuo"],
