@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import type { RequestEvent } from "@sveltejs/kit";
 import { POST } from "../../../../routes/video/queue/+server";
-import { h3MaxOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
+import {
+	h3MaxOperation,
+	seedanceKeyframeOperations,
+	seedanceOperation,
+} from "../../../shared/media-catalog/registry";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { videoQueueRows } from "../../providers/poyo/video-queue";
 import { videoAction } from "./video-http";
@@ -95,30 +99,34 @@ test("the Queue route answers 503 while shutting down, so the page says nothing 
 	expect(shipped.seen.map(({ queue, action }) => `${queue}.${action}`)).toEqual(["shipped.submit"]);
 });
 
-test("Seedance refuses rounded durations on Review and Queue", async () => {
-	const payload = JSON.stringify({
-		operationKey: seedanceOperation.key,
-		draft: {
-			prompt: "A kite",
-			aspect_ratio: "16:9",
-			resolution: "720p",
-			generate_audio: true,
-			duration: 30,
-		},
-		count: 1,
-		retryLimit: 0,
-		acceptTerms: false,
-	});
-	for (const submit of [post, queue]) {
-		for (const [literal, status] of [
-			['"duration":30.00000000000000001', 400],
-			['"duration":3e1', 200],
-		] as const) {
-			const { response, seen } = submit(payload.replace('"duration":30', literal), {
-				ok: true,
-			});
-			expect((await response).status).toBe(status);
-			expect(seen).toHaveLength(status === 200 ? 1 : 0);
+for (const { key, roles } of [seedanceOperation, ...seedanceKeyframeOperations]) {
+	test(`Seedance ${key.operation} refuses rounded durations on Review and Queue`, async () => {
+		const payload = JSON.stringify({
+			operationKey: key,
+			draft: {
+				prompt: "A kite",
+				...(roles.length
+					? { frames: roles.map((role, i) => ({ role, url: `https://example.org/${i}.png` })) }
+					: { aspect_ratio: "16:9" }),
+				resolution: "720p",
+				generate_audio: true,
+				duration: 30,
+			},
+			count: 1,
+			retryLimit: 0,
+			acceptTerms: false,
+		});
+		for (const submit of [post, queue]) {
+			for (const [literal, status] of [
+				['"duration":30.00000000000000001', 400],
+				['"duration":3e1', 200],
+			] as const) {
+				const { response, seen } = submit(payload.replace('"duration":30', literal), {
+					ok: true,
+				});
+				expect((await response).status).toBe(status);
+				expect(seen).toHaveLength(status === 200 ? 1 : 0);
+			}
 		}
-	}
-});
+	});
+}
