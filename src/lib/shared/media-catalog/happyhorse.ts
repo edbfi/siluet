@@ -23,3 +23,5 @@ function matches(key: Selection, operation: string) {
 export const isHappyHorseFrame = (key: Selection) => matches(key, happyHorseFrameKey.operation);
 export const isHappyHorseReference = (key: Selection) =>
 	matches(key, happyHorseReferenceKey.operation);
+export const isHappyHorseGeneration = (key: Selection) =>
+	matches(key, "text-to-video") || isHappyHorseReference(key) || isHappyHorseFrame(key);

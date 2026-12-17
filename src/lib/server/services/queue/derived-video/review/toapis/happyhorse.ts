@@ -46,7 +46,7 @@ export function happyHorseWording(
 					"Siluet checks the links and their count. It never opens them and cannot verify the images. ToAPIs does not specify file or size limits for reference images.",
 				],
 		price: `Siluet has no rate for HappyHorse 1.1 ${mode}.`,
-		scalarOptions: scalarWording(row, frame && input?.metadata ? { ...input, seed: 0 } : input),
+		scalarOptions: scalarWording(row, input),
 		evidence: row.page && { url: page, date: row.page.accessed, title },
 		acceptance: frame ? unknownVideoPriceAcceptance : unknownTotalAcceptance,
 	};

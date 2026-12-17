@@ -118,6 +118,8 @@ for (const action of ["review", "submit"] as const) {
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
+		["text-to-video", {}, undefined, "happyhorse-1.1"],
+		["image-reference-to-video", { references: [image] }, undefined, "happyhorse-1.1"],
 		["first-frame-to-video", { frames: [image] }, undefined, "happyhorse-1.1"],
 		["first-frame-to-video", { frames: [image] }, undefined, "seedance-2-fast"],
 		[
@@ -151,7 +153,11 @@ for (const action of ["review", "submit"] as const) {
 					...media,
 					options: {
 						...(model === "happyhorse-1.1"
-							? { resolution: "720P", watermark: false }
+							? {
+									resolution: "720P",
+									watermark: false,
+									...(operation !== "first-frame-to-video" && { aspect_ratio: "16:9" }),
+								}
 							: {
 									resolution: "720p",
 									...(model === "seedance-2-5-flash"

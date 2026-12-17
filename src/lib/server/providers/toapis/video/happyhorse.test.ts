@@ -76,6 +76,28 @@ test("HappyHorse image references use the exact action and preserve order and co
 	}
 });
 
+for (const operation of ["text-to-video", "image-reference-to-video"] as const) {
+	test(`HappyHorse ${operation} pricing accepts zero only on its documented wire`, () => {
+		const row = toapisVideoQueueRowFor({ ...key, operation });
+		if (!row) throw Error(operation);
+		const body = buildToapisDerivedVideoBody(row, {
+			...draft,
+			operation,
+			options: { ...draft.options, seed: 0 },
+		});
+		const estimate = (change: Record<string, unknown>) =>
+			estimateDerivedPrice({}, row, { ...body, ...change }, Date.now());
+		expect(estimate({})).toMatchObject({ status: "unknown", reason: "unsupported-model" });
+		for (const change of [
+			{ seed: 7 },
+			{ metadata: { seed: 1 } },
+			{ metadata: { seed: 0, extra: true } },
+			{ metadata: undefined, seed: 0 },
+		])
+			expect(estimate(change)).toMatchObject({ reason: "unsupported-input" });
+	});
+}
+
 test("HappyHorse pricing rejects malformed image references before checking for rates", () => {
 	const row = toapisVideoQueueRowFor(key);
 	if (!row) throw new Error("Missing HappyHorse reference row");
@@ -165,7 +187,8 @@ test("HappyHorse reference validation enforces all 18 cells and rejects unrelate
 		{ watermark: 1 },
 		{ seed: 2_147_483_648 },
 		{ seed: 1.5 },
-		{ seed: 0 },
+		{ seed: -1 },
+		{ "metadata.seed": 0 },
 		{ metadata: { seed: 0 } },
 		{ size: "16:9" },
 		{ action: "video-edit" },

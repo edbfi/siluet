@@ -7,7 +7,11 @@ import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { isFlashFrame } from "../media-catalog/flash-frames";
 import { isHailuoFrame } from "../media-catalog/hailuo";
-import { isHappyHorseFrame, isHappyHorseReference } from "../media-catalog/happyhorse";
+import {
+	isHappyHorseFrame,
+	isHappyHorseGeneration,
+	isHappyHorseReference,
+} from "../media-catalog/happyhorse";
 import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import {
 	nearestTier,
@@ -442,7 +446,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 	);
 	const frames = draft.frames;
 	// HappyHorse explicitly requires a different field for zero (generation line 128).
-	const zeroSeed = isHappyHorseFrame(row.key) && options.seed === 0;
+	const zeroSeed = isHappyHorseGeneration(row.key) && options.seed === 0;
 	if (zeroSeed) delete options.seed;
 	const metadata = {
 		...(zeroSeed && { seed: 0 }),

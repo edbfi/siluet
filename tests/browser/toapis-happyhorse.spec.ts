@@ -179,15 +179,6 @@ async function journey(page: Page, operation: (typeof operations)[number], brows
 		if (framed) {
 			await expect(promptBox).not.toHaveAttribute("required");
 			await expect(resolution.getByRole("option")).toHaveText(["720P", "1080P"]);
-			// A query-only link change and an explicit zero each require fresh approval.
-			for (const change of [() => start.fill(first), () => seed.fill("0")]) {
-				await reviewButton.click();
-				await expect(consent).not.toBeChecked();
-				await consent.check();
-				await expect(queue).toBeEnabled();
-				await change();
-				await expect(queue).toHaveCount(0);
-			}
 		} else {
 			await expect(ratio("16:9")).toBeChecked();
 			for (const value of ["9:21", "21:9"]) await expect(ratio(value)).toBeDisabled();
@@ -198,7 +189,20 @@ async function journey(page: Page, operation: (typeof operations)[number], brows
 			await expect(ratio("9:21")).toBeEnabled();
 			await ratio("9:21").check();
 			await duration.selectOption("4");
-			await seed.fill("42");
+			if (guided) await seed.fill("42");
+		}
+
+		// Review a blank or positive seed before selecting zero. A signed-query edit
+		// on the starting frame also clears approval.
+		const changes = framed ? [() => start.fill(first)] : [];
+		changes.push(() => seed.fill("0"));
+		for (const change of changes) {
+			await reviewButton.click();
+			await expect(consent).not.toBeChecked();
+			await consent.check();
+			await expect(queue).toBeEnabled();
+			await change();
+			await expect(queue).toHaveCount(0);
 		}
 
 		// Intercept so Chromium exposes the composer identity for the signed Queue request.
@@ -224,13 +228,13 @@ async function journey(page: Page, operation: (typeof operations)[number], brows
 			watermark: false,
 			disable_nsfw: false,
 			model,
+			metadata: { seed: 0 },
 			...(framed
-				? { action: "image-to-video", image_urls: [first], metadata: { seed: 0 } }
+				? { action: "image-to-video", image_urls: [first] }
 				: {
 						action: guided ? "reference-to-video" : "text-to-video",
 						...(guided && { reference_images: references }),
 						prompt,
-						seed: 42,
 					}),
 		};
 		// No business ID: ToAPIs offers no lookup on this page.
@@ -250,16 +254,19 @@ async function journey(page: Page, operation: (typeof operations)[number], brows
 					: /verified ToAPIs representative for text-to-video with an action/,
 			),
 		).toBeVisible();
+		await expect(panel.locator("pre")).toBeHidden();
+		await expect(
+			panel.getByText("Seed 0 selected. ToAPIs gives no repeatability guarantee."),
+		).toBeVisible();
+		await expect(panel.getByRole("checkbox")).toHaveCount(1);
 		if (framed) {
 			await expect(panel.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText([
 				"Starting frame · boat.example.org",
 			]);
-			await expect(panel.locator("pre")).toBeHidden();
 			for (const setting of [
 				"Clip count unknown, zero submission retries, zero new uploads",
 				"1080P",
 				/\b5 (s\b|seconds)/,
-				/seed 0/i,
 				/watermark (is )?off/i,
 				/prompt (is )?omitted|no prompt/i,
 				"10 MB",
@@ -282,7 +289,6 @@ async function journey(page: Page, operation: (typeof operations)[number], brows
 		}
 		if (hasImages) {
 			await expect(panel).not.toContainText(missingSize);
-			await expect(panel.getByRole("checkbox")).toHaveCount(1);
 			await expect(panel).toContainText("Whether ToAPIs accepts it or applies it is unverified");
 			await expect(panel).toContainText("Siluet has no rate for HappyHorse");
 			await panel.getByText("Outgoing request", { exact: true }).click();
@@ -314,7 +320,7 @@ async function journey(page: Page, operation: (typeof operations)[number], brows
 				operation,
 				prompt: draftPrompt,
 				// In the page's order: the starting values, then the seed it was given.
-				options: { ...output, watermark: false, seed: framed ? 0 : 42 },
+				options: { ...output, watermark: false, seed: 0 },
 				...(framed && { frames: [first] }),
 				...(guided && { references }),
 			},

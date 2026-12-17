@@ -699,7 +699,7 @@ describe("the rule 3 text rows", () => {
 			"watermark",
 		]);
 		expect(row.fields.find(({ wire }) => wire === "seed")).toMatchObject({
-			min: 1,
+			min: 0,
 			max: 2_147_483_647,
 		});
 		expect(row.recorded?.map(({ wire, line, reason }) => [wire, line, reason])).toEqual([
@@ -709,7 +709,6 @@ describe("the rule 3 text rows", () => {
 			["audio_setting", 85, "another operation's option"],
 			["seconds", 95, "alias"],
 			["size", 124, "alias"],
-			["metadata", 128, "alias"],
 		]);
 		const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
 		for (const platform of ["callback_url", "trace_id", "client_business_id"])

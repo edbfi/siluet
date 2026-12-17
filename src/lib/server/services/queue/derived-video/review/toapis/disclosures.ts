@@ -1,8 +1,10 @@
+import { isHappyHorseGeneration } from "../../../../../../shared/media-catalog/happyhorse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import {
 	labelFrameLimits,
 	videoByteLimit,
 } from "../../../../../../shared/video-studio/frame-limits";
+import { isRecord } from "../../../../../providers/connection-check";
 import { count, referenceSummary } from "../common";
 
 /** What Review shows and binds on a row bound to a one-output count note (G11a decision 1). */
@@ -44,7 +46,10 @@ export function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string
 	if (offers("metadata.negative_prompt") && !input?.metadata)
 		scalar.push("Negative prompt omitted. ToAPIs does not state a default.");
 	if (offers("seed")) {
-		const seed = input?.seed;
+		const seed =
+			isHappyHorseGeneration(row.key) && isRecord(input?.metadata) && input.metadata.seed === 0
+				? 0
+				: input?.seed;
 		if (seed === undefined) scalar.push("Seed unset.");
 		else {
 			scalar.push(`Seed ${String(seed)} selected. ToAPIs gives no repeatability guarantee.`);

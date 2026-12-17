@@ -67,14 +67,6 @@ const happyhorseContract = admitted(
 				quote:
 					"Compatible fields `size`, `metadata.aspect_ratio`, and `metadata.size` are also accepted.",
 			},
-			{
-				wire: "metadata",
-				type: "object",
-				reason: "alias",
-				line: 128,
-				quote:
-					"Random seed for reproducible generation, integer `0` to `2147483647` (use `metadata.seed` if passing `0` explicitly).",
-			},
 		],
 	},
 );
@@ -90,7 +82,7 @@ const referenceStatus: string = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c
 const referenceCatalog = "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486";
 const referenceRecord = "a0ee85c6dd0441bd1d06a4f7996aa8ff24bf4fff2731d70ee61d792016320ba6";
 const referenceErrors = "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a";
-const referenceContract = "cb66b67b2f23d77ecad1f351f9898c0ee4ce0cca004d6d587c6777b6e3347594";
+const referenceContract = "e508cbdb99415f295b976e0540de3edbfdb8ec76af895613a34c358b1c2fd789";
 const referenceEvidence = {
 	key: happyHorseReferences.key,
 	reviewed: "2026-12-14",
@@ -155,9 +147,7 @@ const frameDescriptor = {
 			quote: "First-frame image URL for image-to-video.",
 		},
 	],
-	recorded: happyhorseContract.recorded?.filter(
-		({ wire }) => wire !== "image_urls" && wire !== "metadata",
-	),
+	recorded: happyhorseContract.recorded?.filter(({ wire }) => wire !== "image_urls"),
 	rateKey: null,
 } as const;
 export const happyHorseFrameCandidate = Object.freeze({

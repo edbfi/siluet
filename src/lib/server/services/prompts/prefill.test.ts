@@ -220,6 +220,25 @@ test("restores video text and seed, and leaves media slots empty even for a prom
 	});
 });
 
+test("Run again keeps blank, zero and positive HappyHorse seeds distinct", () => {
+	for (const operation of ["text-to-video", "image-reference-to-video"] as const) {
+		for (const seed of [undefined, 0, 42]) {
+			const options = {
+				duration: 5,
+				resolution: "720P",
+				aspect_ratio: "9:16",
+				watermark: false,
+				...(seed !== undefined && { seed }),
+			};
+			const result = videoPrefill(
+				{ v: 1, provider: "toapis", model: "happyhorse-1.1", operation, options, text: {} },
+				prompt,
+			);
+			expect(result.options).toStrictEqual(options);
+		}
+	}
+});
+
 test("uses a supported Poyo video framing cell and retains other valid fields", () => {
 	const result = videoPrefill(
 		{
