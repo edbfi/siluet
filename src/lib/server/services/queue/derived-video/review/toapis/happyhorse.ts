@@ -32,7 +32,7 @@ export function happyHorseWording(
 		access: toapisAccessNote,
 		framing:
 			frame && input
-				? `${input.resolution} · ${input.duration} seconds. ${input.prompt ? "" : "Prompt omitted. "}ToAPIs chooses the output shape and ignores the aspect ratio setting.`
+				? `${input.resolution} · ${input.duration} seconds. ${input.prompt ? "" : "Prompt omitted. "}ToAPIs chooses the output shape.`
 				: settings
 					? `${settings}. The images guide the content. ToAPIs chooses the pixels at the selected tier and ratio.`
 					: null,

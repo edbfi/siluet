@@ -266,7 +266,7 @@ async function journey(page: Page, operation: (typeof operations)[number], brows
 				"300",
 				"2:5",
 				"5:2",
-				/ToAPIs chooses/i,
+				"ToAPIs chooses the output shape.",
 			])
 				await expect(panel).toContainText(setting, { useInnerText: true });
 		}

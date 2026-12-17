@@ -994,7 +994,7 @@ imageActions("Review and claim check evidence after pricing", async (request) =>
 	}
 });
 
-test("HappyHorse starting-frame Review reflects a listing withdrawn during pricing", async () => {
+imageActions("Review reflects a listing withdrawn during pricing", async (request) => {
 	runtime = await open();
 	const queue = await runtime.queueFor(derivedVideoRows, undefined, async () => {
 		await db.use((tx) =>
@@ -1002,7 +1002,7 @@ test("HappyHorse starting-frame Review reflects a listing withdrawn during prici
 		);
 		return price;
 	});
-	const { reviewed } = await review({ ...runtime, queue }, frameRequest);
+	const { reviewed } = await review({ ...runtime, queue }, request);
 	expect(reviewed.access?.state).toBe("absent");
 	expect(reviewed.blockers).toHaveLength(1);
 	expect(requests).toEqual([]);

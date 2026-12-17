@@ -276,7 +276,9 @@ export async function createDerivedVideoQueue(
 			let current = snapshot;
 			if (
 				snapshot.provider === "toapis" &&
-				(isToapisHappyWanReference(row.key) || isHappyHorseFrame(row.key))
+				(isToapisHappyWanReference(row.key) ||
+					isHappyHorseFrame(row.key) ||
+					isHappyHorseReference(row.key))
 			) {
 				current = await readVideoAccess(tx, row.key, saved?.revision ?? null, now());
 				if (current.provider === "toapis" && current.access.state === "stale" && snapshot.skipped)
