@@ -83,6 +83,7 @@ import {
 } from "#lib/shared/media-catalog/registry.ts";
 import { isGrokFrame, isGrokReference } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import { isKlingOmniFrame } from "#lib/shared/media-catalog/toapis-kling-omni.ts";
+import { isWan26Frame } from "#lib/shared/media-catalog/toapis-wan26.ts";
 import {
 	expandToapisVideoComposerRows,
 	expandVideoComposerRows,
@@ -349,6 +350,7 @@ function frameGuidance(row: VideoComposerRow) {
 		};
 	if (isHailuoFrame(row.key))
 		return { link: hints.hailuoLink, note: row.following ? hints.hailuoPair : hints.hailuoStart };
+	if (isWan26Frame(row.key)) return hints.wan26;
 	if (isHappyHorseFrame(row.key)) return hints.happyHorse;
 	if (isGeminiOmniFrame(row.key)) return { link: hints.viduLink, note: hints.geminiNote };
 	if (isGrokFrame(row.key)) return hints.grok;

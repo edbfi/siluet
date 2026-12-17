@@ -211,6 +211,12 @@
 			"queue": "one signed text-to-video request with size and disable_nsfw false, without resolution or aspect_ratio, tracked by its acknowledged task ID under the submitting key with unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-wan26-frame": {
+			"addedSinceBaseline": true,
+			"review": "one public HTTP or HTTPS image by host, 2–15 seconds at 720p or 1080p, optional ratio, prompt, negative prompt, template and seed, audio, watermark, prompt rewriting, filtering uncertainty, inferred acknowledgement and MP4, unstated count, unknown total and Gallery limits",
+			"queue": "one signed submission with one image_urls link, disable_nsfw false and unknown-total consent, generation.task or video acknowledgement, reads only by acknowledged task ID and no resubmission",
+			"optionCoverage": "partial"
+		},
 		"toapis-wan-text": {
 			"addedSinceBaseline": true,
 			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting, optional seed and optional negative prompt, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
@@ -4863,12 +4869,16 @@
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "first-frame-to-video", "video-reference-to-video"],
 					"contract": "documented",
-					"support": { "text-to-video": "toapis-wan26-text" },
+					"support": {
+						"text-to-video": "toapis-wan26-text",
+						"first-frame-to-video": "toapis-wan26-frame"
+					},
 					"sources": ["wan2.6"],
 					"d4": "open-absent",
-					"variant": "Text queues the listed explicit sizes without resolution or aspect_ratio. Frame and video-reference modes stay pending.",
+					"variant": "Text queues the listed explicit sizes without resolution or aspect_ratio. One public image queues with resolution and optional aspect_ratio. Video references stay pending.",
 					"gaps": [
-						"Tier and ratio requests stay held. The 720p 16:9 check omitted disable_nsfw and returned 1920 × 1080."
+						"Text tier and ratio requests stay held. The 720p 16:9 text check omitted disable_nsfw and returned 1920 × 1080.",
+						"Image mode holds local files and custom metadata.audio_url."
 					]
 				},
 				{

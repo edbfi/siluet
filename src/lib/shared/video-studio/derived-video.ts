@@ -33,6 +33,7 @@ import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-mat
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame, omniMarkerProblem } from "../media-catalog/toapis-kling-omni";
+import { isWan26Frame } from "../media-catalog/toapis-wan26";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -275,8 +276,12 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	for (const field of row.fields) {
 		const value = options[field.wire];
 		const given =
-			field.wire === "metadata.negative_prompt" && typeof value === "string" ? value.trim() : value;
-		// A cleared negative prompt is omitted. ToAPIs numbers and switches still reject an empty string.
+			typeof value === "string" &&
+			(field.wire === "metadata.negative_prompt" ||
+				(field.wire === "metadata.template" && isWan26Frame(row.key)))
+				? value.trim()
+				: value;
+		// A cleared text field is omitted. ToAPIs numbers and switches still reject an empty string.
 		if (
 			!Object.hasOwn(options, field.wire) ||
 			(field.optional &&
@@ -320,6 +325,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 							frames[index],
 							isFlashFrame(row.key) ||
 								isGrokFrame(row.key) ||
+								isWan26Frame(row.key) ||
 								isKlingFlashFrame(row.key) ||
 								isKlingOmniFrame(row.key)
 								? "http-or-https"
@@ -450,6 +456,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		"metadata.audio_type": audio_type,
 		"metadata.extra.prompt_expansion_mode": expansion,
 		"metadata.negative_prompt": negative,
+		"metadata.template": template,
 		"metadata.temperature": temperature,
 		"metadata.topP": topP,
 		"metadata.cfg_scale": cfg_scale,
@@ -480,6 +487,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(typeof movement_amplitude === "string" && { movement_amplitude }),
 		...(typeof audio_type === "string" && { audio_type }),
 		...(typeof expansion === "string" && { extra: { prompt_expansion_mode: expansion } }),
+		...(typeof template === "string" && { template }),
 		...(typeof negative === "string" && { negative_prompt: negative }),
 		...(typeof temperature === "number" && { temperature }),
 		...(typeof topP === "number" && { topP }),
@@ -499,7 +507,11 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		...(Object.keys(metadata).length > 0 && { metadata }),
 		...(isGrokFrame(row.key) && frames
 			? { image: frames[0], ...(frames.length === 2 && { last_frame: frames[1] }) }
-			: (isViduFrame(row.key) || isHappyHorseFrame(row.key) || isGeminiOmniFrame(row.key)) && frames
+			: (isViduFrame(row.key) ||
+						isHappyHorseFrame(row.key) ||
+						isGeminiOmniFrame(row.key) ||
+						isWan26Frame(row.key)) &&
+					frames
 				? { image_urls: frames }
 				: isHailuoFrame(row.key) && frames
 					? { image_urls: [frames[0]] }

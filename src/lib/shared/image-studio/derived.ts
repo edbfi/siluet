@@ -104,6 +104,7 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
 const labels: Readonly<Record<string, string>> = {
+	"metadata.template": "effect template",
 	colors: "preferred palette",
 	background_color: "preferred background",
 	n: "images",

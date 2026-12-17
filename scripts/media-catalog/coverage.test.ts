@@ -225,7 +225,7 @@ test("the tag-blocking count matches the ledger", () => {
 	// Vidu Q3 Pro text verifies the optional metadata controls.
 	// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired public frames.
 	// Gemini Omni 1.1 Official verifies one public starting image. Grok 1.5 verifies image references.
-	expect(shipped).toHaveLength(72);
+	expect(shipped).toHaveLength(73);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1282,7 +1282,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(303);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(302);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2437,11 +2437,11 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1426,
 		envelope: 266,
-		withoutPath: 766,
-		total: 2458,
+		withoutPath: 768,
+		total: 2460,
 	});
 	expect(result.tagBlocking).toBe(626);
-	expect(result.blocking).toEqual({ A: 334, B: 0, "B-local": 0, C: 148, D: 144, E: 0 });
+	expect(result.blocking).toEqual({ A: 333, B: 0, "B-local": 0, C: 149, D: 144, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2483,8 +2483,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 266,
 		pending: 1431,
-		withoutPath: 766,
-		total: 2463,
+		withoutPath: 768,
+		total: 2465,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3625,7 +3625,8 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Three legacy Kling frame operations omit metadata.
 		// Nested objects keep four Gemini Omni, one Muse and six Vidu Q3 keys.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(88);
+		// Wan 2.6 image requests omit custom audio.
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(89);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4016,7 +4017,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 72, contract-covered 280, pending 303, unsupported 20, unknown 75.",
+		"Keys: verified 73, contract-covered 280, pending 302, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4080,7 +4081,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3713 (Poyo.ai 2261, ToAPIs 1452); verified 337, contract-covered 1296, pending 1389, unsupported 0, unknown 691.",
+		"3724 (Poyo.ai 2261, ToAPIs 1463); verified 345, contract-covered 1296, pending 1390, unsupported 0, unknown 693.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4913,8 +4914,55 @@ describe("G11a admission review", () => {
 			expect(items[0]).toMatchObject({ state, reason, ...(question && { question }) });
 		}
 		expect(tagKinds("wan2.6", "text-to-video")).toEqual(["C"]);
-		for (const operation of ["first-frame-to-video", "video-reference-to-video"])
-			expect(keyItem("wan2.6", operation)?.state).toBe("pending");
+	});
+
+	test("Wan 2.6 verifies one public image and holds custom audio, video references and Flash", () => {
+		const model = "wan2.6";
+		const operation = "first-frame-to-video";
+		expect(keyItem(model, operation)).toMatchObject({ state: "verified", slice: "G11b" });
+		expect(tagKinds(model, operation)).toEqual(["C"]);
+		expect(
+			toapisFrameAdmissions(result.items).filter((slot) => slot.model === model),
+		).toMatchObject([{ slot: "start", links: "Queue", files: "Held" }]);
+		const options = result.items.filter(
+			(item) =>
+				item.provider === "toapis" &&
+				item.model === model &&
+				item.operation === operation &&
+				item.option,
+		);
+		expect(options).toMatchObject([
+			{ option: "prompt", state: "verified", values: "up to 1500 characters" },
+			{
+				option: "duration",
+				state: "verified",
+				values: "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15",
+			},
+			{ option: "resolution", state: "verified", values: '"720p", "1080p"' },
+			{ option: "aspect_ratio", state: "verified", values: '"16:9", "9:16", "1:1", "4:3", "3:4"' },
+			{ option: "audio", state: "verified", values: "false, true" },
+			{ option: "watermark", state: "verified", values: "false, true" },
+			{ option: "prompt_extend", state: "verified", values: "false, true" },
+			{ option: "seed", state: "unknown", question: 11 },
+			{ option: "metadata.negative_prompt", state: "verified", values: "up to 500 characters" },
+			{
+				option: "metadata.audio_url",
+				state: "pending",
+				reason: expect.stringContaining("custom reference audio"),
+			},
+			{ option: "metadata.template", state: "unknown", question: 10 },
+		]);
+		// Unknown provider bounds still allow these fields within the local limits.
+		const entry = verifiedOptions.find(
+			({ key }) => key.provider === "toapis" && key.model === model && key.operation === operation,
+		);
+		expect(entry?.offered).toMatchObject({
+			seed: { minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
+			"metadata.template": { maxBytes: 4000 },
+		});
+		expect(tagKinds(model, "video-reference-to-video")).toEqual(["A"]);
+		for (const mode of [operation, "video-reference-to-video"])
+			expect(tagKinds("wan2.6-flash", mode)).toEqual(["A"]);
 	});
 
 	test("Vidu text keeps its residual metadata holds and Omni text holds negative prompt and 4k", () => {
@@ -5022,7 +5070,7 @@ describe("G11a admission review", () => {
 		).toEqual(["A", "A", "A"]);
 		// The three Wan text keys, the other eight rule 3 keys, batch 2's six and both Kling 4.0 keys bind the
 		// same status guide through their count or container notes, so they join A too.
-		// The same guide binds all four Wan frame keys, all five admitted Hailuo keys and eight HappyWan keys. Both Muse Video keys and three MAGI-2 keys use it too.
+		// The same guide binds all five Wan frame keys, all five admitted Hailuo keys and eight HappyWan keys. Both Muse Video keys and three MAGI-2 keys use it too.
 		// HappyHorse image references and the starting frame use that status guide for count and MP4.
 		// The measured Flash edit also depends on the status guide.
 		expect(staleResult.tag).toContainEqual(
@@ -5052,6 +5100,7 @@ describe("G11a admission review", () => {
 		for (const model of [
 			"MiniMax-Hailuo-2.3",
 			"kling-4.0-flash",
+			"wan2.6",
 			"happyhorse-1.1",
 			"gemini-omni-flash-preview-official",
 			"gemini-omni-1.1-flash-preview-official",
@@ -5065,7 +5114,7 @@ describe("G11a admission review", () => {
 			"G11c: Queue waits for a review",
 		);
 		expect(staleResult.blocking.A).toBe(
-			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 3 + 1 + 2,
+			result.blocking.A + 28 + 1 + 8 + 2 + 3 + 2 + 8 + 4 + 4 + 2 + 4 + 3 + 2 + 3 + 1 + 2 + 1,
 		);
 	});
 

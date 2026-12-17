@@ -20,6 +20,7 @@ import {
 	klingFlashFrame,
 	klingV3TextKey,
 	miniImageAudioKey,
+	wan26Frame,
 	wan26TextKey,
 	wanTextKey,
 } from "./toapis-video-rows";
@@ -145,6 +146,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		key: extTextKey,
 		classes: ["enum", "integer"],
 		profile: "toapis-ext-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: wan26Frame.key,
+		classes: ["frames", "enum", "integer", "boolean", "optional seed", "free text"],
+		profile: "toapis-wan26-frame",
 		evidence: { d4: "open-absent" },
 	},
 	{

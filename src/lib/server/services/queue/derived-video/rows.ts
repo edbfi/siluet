@@ -12,6 +12,7 @@ import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-fr
 import { isGrokFrame, isGrokReference } from "../../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../../shared/media-catalog/vidu-frames";
 import {
@@ -53,6 +54,7 @@ import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
 import { seedance2FrameBodyProblem } from "../../../providers/toapis/video/seedance-2-frames";
 import { viduFrameBodyProblem } from "../../../providers/toapis/video/vidu-frames";
+import { wan26FrameBodyProblem } from "../../../providers/toapis/video/wan26-frame";
 import {
 	toapisVideoDescriptorFor,
 	videoEvidenceProblem,
@@ -171,6 +173,7 @@ export function resolveQueueVideo(
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
 	if (isKlingOmniFrame(row.key) && klingOmniFrameBodyProblem(body, validated.draft)) return null;
+	if (isWan26Frame(row.key) && wan26FrameBodyProblem(body, validated.draft)) return null;
 	if (isKlingFlashFrame(row.key) && klingFlashFrameBodyProblem(body, validated.draft)) return null;
 	if (isGrokReference(row.key) && grokReferenceBodyProblem(body, validated.draft)) return null;
 	if (isGrokFrame(row.key) && grokFrameBodyProblem(body, validated.draft)) return null;

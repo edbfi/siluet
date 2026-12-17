@@ -118,6 +118,7 @@ for (const action of ["review", "submit"] as const) {
 			? { kind: "file", stage: { ...file.stage, mime, generation: 1 } }
 			: { kind: "pending", draft: file.stage.draft, generation: 1 };
 	for (const [operation, media, service, model = miniTextKey.model] of [
+		["first-frame-to-video", { frames: [image] }, undefined, "wan2.6"],
 		["first-frame-to-video", { frames: [image] }, undefined, "kling-v3-omni"],
 		[
 			"first-and-last-frame-to-video",
@@ -180,19 +181,21 @@ for (const action of ["review", "submit"] as const) {
 							? { mode: "pro", aspect_ratio: "16:9", watermark: false, audio: false }
 							: flashFrame
 								? { watermark: false }
-								: model === "happyhorse-1.1"
-									? {
-											resolution: "720P",
-											watermark: false,
-											...(operation !== "first-frame-to-video" && { aspect_ratio: "16:9" }),
-										}
-									: {
-											resolution: "720p",
-											...(model === "seedance-2-5-flash"
-												? { watermark: false }
-												: { aspect_ratio: "16:9" }),
-											...(!noSeed && { generate_audio: true }),
-										}),
+								: model === "wan2.6"
+									? { resolution: "1080p", watermark: false, prompt_extend: true, audio: true }
+									: model === "happyhorse-1.1"
+										? {
+												resolution: "720P",
+												watermark: false,
+												...(operation !== "first-frame-to-video" && { aspect_ratio: "16:9" }),
+											}
+										: {
+												resolution: "720p",
+												...(model === "seedance-2-5-flash"
+													? { watermark: false }
+													: { aspect_ratio: "16:9" }),
+												...(!noSeed && { generate_audio: true }),
+											}),
 						duration: 10,
 						...(!noSeed && { seed: 42 }),
 					},

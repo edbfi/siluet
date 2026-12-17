@@ -157,7 +157,7 @@ function mediaRejection(job: ImageJob, media: JobMedia) {
 		return "ToAPIs refused the starting image before creating a task. Check that the link is public and the image is readable.";
 	if (
 		job.provider === "toapis" &&
-		(job.model === "happyhorse-1.1" || job.model === "kling-4.0-flash") &&
+		(job.model === "wan2.6" || job.model === "happyhorse-1.1" || job.model === "kling-4.0-flash") &&
 		kind === "frame"
 	)
 		return "ToAPIs refused the starting frame before creating a task. Check that the public link points to a readable image within the limits shown in Review.";

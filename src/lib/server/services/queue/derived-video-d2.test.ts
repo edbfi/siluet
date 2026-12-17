@@ -98,7 +98,11 @@ const row = () => {
 const withSeed = { aspect_ratio: "16:9", audio: false, duration: 5, resolution: "720p", seed: 42 };
 const { seed: _seed, ...withoutSeed } = withSeed;
 // wan2.5 sends an explicit frame and free text under Siluet's 4,000-byte envelope (question 10).
-const negative = { aspect_ratio: "1280*720", duration: 5, negative_prompt: "blurry, low contrast" };
+const negative = {
+	aspect_ratio: "1280*720",
+	duration: 5,
+	negative_prompt: "  blurry, low contrast  ",
+};
 
 let now: number;
 let directory: string;

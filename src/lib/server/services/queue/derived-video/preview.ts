@@ -11,6 +11,7 @@ import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-fr
 import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
 import { klingReferences, viewLabel } from "../../../../shared/video-studio/kling-references";
@@ -106,6 +107,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isSeedance2Frame(row.key) ||
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||
+								isWan26Frame(row.key) ||
 								isKlingOmniFrame(row.key) ||
 								isKlingFlashFrame(row.key) ||
 								isLegacyKlingFrame(row.key) ||
@@ -121,6 +123,9 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.metadata && {
 							metadata: {
 								...body.metadata,
+								...(body.metadata.template !== undefined && {
+									template: "[Effect template hidden]",
+								}),
 								...(body.metadata.image_list && {
 									image_list: body.metadata.image_list.map(({ type }, i) => ({
 										type,
@@ -131,9 +136,10 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 									last_frame_image: frameLabels[1],
 								}),
 								...(body.metadata.negative_prompt !== undefined && {
-									negative_prompt: isKlingOmniFrame(row.key)
-										? "[Negative prompt hidden]"
-										: redactPrompt(body.metadata.negative_prompt),
+									negative_prompt:
+										isWan26Frame(row.key) || isKlingOmniFrame(row.key)
+											? "[Negative prompt hidden]"
+											: redactPrompt(body.metadata.negative_prompt),
 								}),
 							},
 						}),
@@ -142,6 +148,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 						...(body.image_urls && {
 							image_urls: body.image_urls.map((_, i) =>
+								isWan26Frame(row.key) ||
 								isGeminiOmniFrame(row.key) ||
 								isHappyHorseFrame(row.key) ||
 								isHailuoFrame(row.key) ||
@@ -190,6 +197,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 		...(isKlingOmniFrame(row.key) ||
 		isKlingFlashFrame(row.key) ||
 		isGrokFrame(row.key) ||
+		isWan26Frame(row.key) ||
 		isHailuoFrame(row.key) ||
 		isHappyHorseFrame(row.key)
 			? { frameSummary: "Clip count unknown, zero submission retries" }
