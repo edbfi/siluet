@@ -73,7 +73,7 @@ function audioFrameLength(fps: ClipShape["fps"], overrides: BoundOverride) {
 }
 
 /** Uses the authored closed AVC GOP for the requested frame. */
-export async function writeTextFrameClip(
+export async function writeTextFrameBounds(
 	path: string,
 	shape: ClipShape,
 	overrides: BoundOverride = {},
@@ -97,19 +97,22 @@ export async function writeTextFrameClip(
 					config[31] = fps;
 					return config;
 				});
-	const fixture = await writeRepeatedVideoClip(
-		path,
-		source,
-		shape,
-		overrides,
-		undefined,
-		gopFrames,
-	);
+	return writeRepeatedVideoClip(path, source, shape, overrides, undefined, gopFrames);
+}
+
+/** Transfer and playback checks also need the identity of the complete file. */
+export async function writeTextFrameClip(
+	path: string,
+	shape: ClipShape,
+	overrides: BoundOverride = {},
+) {
+	const fixture = await writeTextFrameBounds(path, shape, overrides);
 	return {
 		...fixture,
+		...(await fileIdentity(path)),
 		encoding: {
 			video: "AVC Constrained Baseline Level 4.2, 8-bit 4:2:0",
-			audio: `AAC-LC, mono, 48 kHz, ${audioFrameLength(fps, overrides)} PCM samples per access unit`,
+			audio: `AAC-LC, mono, 48 kHz, ${audioFrameLength(shape.fps, overrides)} PCM samples per access unit`,
 			colour: "Limited range, BT.709 matrix, unspecified primaries and transfer in SPS",
 		},
 	};
@@ -269,6 +272,5 @@ export async function writeRepeatedVideoClip(
 		audioSamples,
 		encodedSampleBytes: videoBytes + audio.length,
 		paddingBytes: moovPadding + freeBytes,
-		...(await fileIdentity(path)),
 	};
 }

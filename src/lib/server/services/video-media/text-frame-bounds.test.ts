@@ -11,7 +11,7 @@ import {
 	rewrite,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { allMaxima, textFrameModels } from "../../../../../tests/fixtures/video/text-frame-cases";
-import { writeTextFrameClip } from "../../../../../tests/fixtures/video/text-frame-mp4";
+import { writeTextFrameBounds } from "../../../../../tests/fixtures/video/text-frame-mp4";
 import { textFrameProfiles } from "../../providers/poyo/text-frame-qualification";
 import { downloadVideo } from "./download";
 import { TruncatedVideoError, UnsupportedVideoError } from "./errors";
@@ -25,7 +25,7 @@ test("the combined-maxima fixtures exercise exact and one-over D6 resource bound
 			const { allowance, shape } = allMaxima(model);
 			const limit = textFrameProfiles[model].seconds;
 			const exact = join(directory, "exact.mp4");
-			const { videoSamples, audioSamples } = await writeTextFrameClip(exact, shape);
+			const { videoSamples, audioSamples } = await writeTextFrameBounds(exact, shape);
 			await expect(verifyVideoFile(exact, limit, allowance)).resolves.toEqual({
 				width: shape.width,
 				height: shape.height,
@@ -44,12 +44,12 @@ test("the combined-maxima fixtures exercise exact and one-over D6 resource bound
 				[{ videoSamples: videoSamples + 1 }, "sample count"],
 				[{ audioSamples: audioSamples + 1 }, "sample count"],
 			] as const) {
-				await writeTextFrameClip(over, shape, bounds);
+				await writeTextFrameBounds(over, shape, bounds);
 				await expect(verifyVideoFile(over, limit, allowance)).rejects.toThrow(error);
 				await rm(over);
 			}
 			const overTime = join(directory, "over-time.mp4");
-			await writeTextFrameClip(
+			await writeTextFrameBounds(
 				overTime,
 				{ ...shape, fps: 24, seconds: shape.seconds + 1 },
 				{ bytes: 512 * 1024 },

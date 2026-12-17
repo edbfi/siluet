@@ -73,6 +73,8 @@ bun run --bun smoke
 
 The manual hooks include `bun run --bun check`, `bun run --bun lint` and `bun run --bun test`. Run these individually for focused feedback.
 
+Unit tests use two workers by default. On a machine with spare CPU and memory, try `export SILUET_TEST_WORKERS=4` in your shell. Both the manual run and the commit hook use that setting. Use `unset SILUET_TEST_WORKERS` to restore the default.
+
 If you use `just`, run it without arguments to list the shortcuts. `just typecheck` runs `bun run --bun check`. `just check` runs the manual prek hooks, including Biome's migration step, which can update `biome.json`.
 
 ### Adding a provider

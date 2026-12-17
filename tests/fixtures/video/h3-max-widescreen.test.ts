@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { open } from "node:fs/promises";
-import { widescreenTransferBytes, withWidescreenTransferFixture } from "./h3-max-widescreen";
+import { withWidescreenTransferFixture } from "./h3-max-widescreen";
 import { topLevelBox } from "./mp4-boxes";
 
 test("the 64 MiB fixture preserves its encoded MP4, followed by one free box", async () => {
+	const expectedBytes = 64 * 1024 * 1024;
 	await withWidescreenTransferFixture(async (fixture) => {
 		const file = await open(fixture.path, "r");
 		try {
@@ -16,10 +17,8 @@ test("the 64 MiB fixture preserves its encoded MP4, followed by one free box", a
 			);
 			expect(topLevelBox(encoded, "moov").length).toBe(8957);
 			expect(prefix.toString("ascii", fixture.encodedBytes + 4)).toBe("free");
-			expect(prefix.readUInt32BE(fixture.encodedBytes)).toBe(
-				widescreenTransferBytes - fixture.encodedBytes,
-			);
-			expect((await file.stat()).size).toBe(widescreenTransferBytes);
+			expect(prefix.readUInt32BE(fixture.encodedBytes)).toBe(expectedBytes - fixture.encodedBytes);
+			expect((await file.stat()).size).toBe(expectedBytes);
 		} finally {
 			await file.close();
 		}

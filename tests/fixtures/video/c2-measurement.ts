@@ -8,7 +8,7 @@ import {
 	writeC2BoundClip,
 } from "./c2-hevc";
 import { rewrite } from "./mp4-boxes";
-import { writeRepeatedVideoClip, writeTextFrameClip } from "./text-frame-mp4";
+import { fileIdentity, writeRepeatedVideoClip, writeTextFrameClip } from "./text-frame-mp4";
 
 export const c2Cases = ["playable", "maxima", "slices"] as const;
 export type C2Case = (typeof c2Cases)[number] | "control";
@@ -77,6 +77,7 @@ export async function writeC2Measurement(path: string, kind: C2Case) {
 	return {
 		kind,
 		...clip,
+		...(await fileIdentity(path)),
 		codec: "hevc-main10" as const,
 		colour: "bt709" as const,
 		encoding: {

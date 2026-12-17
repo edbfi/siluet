@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { happyWanClips } from "../../../../../tests/fixtures/video/happywan";
 import { locate, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
-import { writeTextFrameClip } from "../../../../../tests/fixtures/video/text-frame-mp4";
+import { writeTextFrameBounds } from "../../../../../tests/fixtures/video/text-frame-mp4";
 import { happyWanPreviewTrial } from "./limits";
 import { verifyVideoFile } from "./verify-video";
 
@@ -17,8 +17,8 @@ test("HappyWan 45 s clips fit the ordinary 1080p profile at 24 fps and 64 MiB", 
 			["9:16", 1080, 1920],
 		] as const) {
 			const path = join(directory, `${width}.mp4`);
-			const fixture = await writeTextFrameClip(path, happyWanClips[ratio]);
-			expect(fixture.bytes).toBe(64 * 1024 * 1024);
+			await writeTextFrameBounds(path, happyWanClips[ratio]);
+			expect(Bun.file(path).size).toBe(64 * 1024 * 1024);
 			await expect(verifyVideoFile(path, 45)).resolves.toEqual({
 				width,
 				height,
@@ -45,7 +45,7 @@ test("wide HappyWan previews leave ordinary 45 s Save limits in place", async ()
 			[1088, 1920],
 		]) {
 			const path = join(directory, `${width}.mp4`);
-			await writeTextFrameClip(path, { width, height, seconds: 45, fps: 24 });
+			await writeTextFrameBounds(path, { width, height, seconds: 45, fps: 24 });
 			await expect(verifyVideoFile(path, 45)).rejects.toThrow("picture size");
 			await expect(verifyVideoFile(path, happyWanPreviewTrial)).resolves.toMatchObject({
 				width,
@@ -112,8 +112,8 @@ test.each([
 			[{ frameLength: 1024 }, 2174],
 		] as const) {
 			const path = join(directory, `${audioSamples}.mp4`);
-			const fixture = await writeTextFrameClip(path, shape, overrides);
-			expect(fixture.bytes).toBe(64 * mib);
+			await writeTextFrameBounds(path, shape, overrides);
+			expect(Bun.file(path).size).toBe(64 * mib);
 			const headers = Buffer.from(await Bun.file(path).slice(0, 48).arrayBuffer());
 			expect(locate(headers, "moov")[0].size).toBe(4 * mib);
 			await expect(verifyVideoFile(path, profile)).resolves.toEqual({
@@ -134,12 +134,12 @@ test.each([
 			[{ audioSamples: 2318 }, "sample count"],
 			[{ frameLength: 1024, audioSamples: 2175 }, "sample count"],
 		] as const) {
-			await writeTextFrameClip(over, shape, { bytes: 5 * mib, ...bounds });
+			await writeTextFrameBounds(over, shape, { bytes: 5 * mib, ...bounds });
 			await expect(verifyVideoFile(over, profile)).rejects.toThrow(detail);
 			await rm(over);
 		}
 		// Hold both sample counts fixed. The AAC edit and movie grow by one 1 ms movie tick.
-		await writeTextFrameClip(
+		await writeTextFrameBounds(
 			over,
 			{ ...shape, seconds: 46.001 },
 			{
