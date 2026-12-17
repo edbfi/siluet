@@ -991,6 +991,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 });
 
 test("built Image Studio cleans an attached local copy automatically before its Review", async ({
+	browserName,
 	context,
 	page,
 }) => {
@@ -1439,8 +1440,15 @@ test("built Image Studio cleans an attached local copy automatically before its 
 			await fileStatus("Cleaned copy ready.");
 			const src = (await cleaned.getAttribute("data-source")) ?? "";
 			expect((await ownerRequest(page).get(new URL(src, origin).href)).status()).toBe(200);
-			// The keepalive DELETE leaves with the old document; the server drops the copy
-			// long before its 15-minute idle deadline.
+			// WebKit cancels the old document's keepalive DELETE while routing is enabled.
+			// Observe requests during reload so the server can retire the copy normally.
+			if (browserName === "webkit") {
+				context.on("request", (request) => {
+					const url = new URL(request.url());
+					if (url.origin !== origin.origin) outbound.push(url.origin);
+				});
+				await context.unroute("**/*");
+			}
 			await page.reload();
 			await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toBeVisible();
 			await gone(src);
