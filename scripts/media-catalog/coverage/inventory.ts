@@ -3,6 +3,7 @@ import { poyoFrameAdmissions } from "../providers/poyo/happywan-coverage";
 import { poyoLinkOnlyVideoReferences } from "../providers/poyo/inputs";
 import { toapisFrameAdmissions } from "../providers/toapis/frame-admissions";
 import { evidenceText, type operationAliases } from "../providers/toapis/kling-coverage";
+import { toapisQuoteLinks } from "../providers/toapis/page-paths";
 import { referenceFormats } from "../reference-formats";
 import {
 	type CoverageItem,
@@ -45,6 +46,11 @@ export function summary({
 	const phase3 = count(keys, (key) => key.slice.startsWith("P3"));
 	const questions = count(keys, (key) => key.slice.startsWith("Q"));
 	const { blocking, tagBlocking } = tally(tag);
+	const operations = new Set<string>();
+	for (const { kind, key } of tag) {
+		if (key && (kind === "A" || kind === "C" || kind === "D"))
+			operations.add(JSON.stringify([key.provider, key.model, key.route, key.operation]));
+	}
 	const states = (list: CoverageItem[]) =>
 		coverageStates
 			.map((state) => `${state} ${count(list, (item) => item.state === state)}`)
@@ -64,7 +70,7 @@ export function summary({
 					"",
 				]
 			: []),
-		`**Tag-blocking count: ${tagBlocking}.** It counts operations, not options: Blocking operations (A) ${blocking.A}; untested classes (B) ${blocking.B}; local-file kinds (B-local) ${blocking["B-local"]}; operations that can queue with an incomplete composer (C) ${blocking.C}; operations that can queue with output Gallery cannot save yet (D) ${blocking.D}; items a guard catches (E) ${blocking.E}.`,
+		`**Tag-blocking count: ${tagBlocking}.** A, C and D affect ${operations.size} distinct operations. A single operation can count under both C and D. Blocking operations (A) ${blocking.A}; untested classes (B) ${blocking.B}; local-file kinds (B-local) ${blocking["B-local"]}; operations that can queue with an incomplete composer (C) ${blocking.C}; operations that can queue with output Gallery cannot save yet (D) ${blocking.D}; items a guard catches (E) ${blocking.E}.`,
 		"",
 		`Untested classes: ${byFamily(tag.filter((item) => item.kind === "B"))}. Local-file kinds: ${byFamily(tag.filter((item) => item.kind === "B-local"))}.`,
 		"",
@@ -218,10 +224,11 @@ function unsupportedPairs(
 	return [
 		"| Provider | ID | Operation | Reason | Evidence |",
 		"| --- | --- | --- | --- | --- |",
-		...pairs.map(
-			(item) =>
-				`| ${policies[item.provider].name} | \`${item.model}\` | \`${item.operation}\` | ${item.reason.replaceAll("|", "\\|")} | ${(item.evidence ?? "none").replaceAll("|", "\\|")} |`,
-		),
+		...pairs.map((item) => {
+			const evidence = item.evidence ?? "none";
+			const display = item.provider === "toapis" ? toapisQuoteLinks(evidence) : evidence;
+			return `| ${policies[item.provider].name} | \`${item.model}\` | \`${item.operation}\` | ${item.reason.replaceAll("|", "\\|")} | ${display.replaceAll("|", "\\|")} |`;
+		}),
 		"",
 		"## Operation aliases",
 		"",

@@ -1026,7 +1026,7 @@ Connecting a ToAPIs key stores the image inventory snapshot with the credential.
 
 ### The tag-blocking count
 
-Item states stay as above, and the tag-blocking count sits on top of them. It counts operations, not options. An operation **can queue** when its key is verified or Queue-eligible. An operation that cannot queue is Blocking unless it is a listed gap or provider unsupported. A listed gap can also be one omitted value on an operation that can queue.
+Item states stay as above, and the tag-blocking count sits on top of them. Count each blocking kind as defined below. One operation can contribute to both C and D. An operation **can queue** when its key is verified or Queue-eligible. An operation that cannot queue is Blocking unless it is a listed gap or provider unsupported. A listed gap can also be one omitted value on an operation that can queue.
 
 - **Listed gap.** It never blocks, and the release notes name it. The list is closed:
   1. an image operation whose docs don't state its output count: [question 9](#open-questions), a reviewed silent page, and question 6's Qwen rows;
@@ -1960,7 +1960,7 @@ Qualify `number` with [D2’s seven fixtures](decisions.md#verification-by-contr
 
 ### Vidu Q3 frame links on ToAPIs
 
-**G11b · Approved for implementation 2026-12-14, pending qualification.** On `POST /v1/videos/generations`, qualify `first-frame-to-video` and `first-and-last-frame-to-video` separately for `viduq3-pro` and `viduq3-turbo`. Require all ten [G11a checks](#video-save-limits), the [Vidu decision](decisions.md#vidu-q3-frame-links-on-toapis) and offline proof for each admission. Keep text, other IDs including `viduq3` and `viduq3-pro-fast`, and all six local frame slots unchanged.
+**G11b · Approved for implementation 2026-12-14.** On `POST /v1/videos/generations`, qualify `first-frame-to-video` and `first-and-last-frame-to-video` separately for `viduq3-pro` and `viduq3-turbo`. Require all ten [G11a checks](#video-save-limits), the [Vidu decision](decisions.md#vidu-q3-frame-links-on-toapis) and offline proof for each admission. Keep text, other IDs including `viduq3` and `viduq3-pro-fast`, and all six local frame slots unchanged.
 
 **Evidence.** Bind each key to these December 14 Markdown SHA-256 pins. Record the request fields, roles, omissions and framing against generation, and separate one-clip and task-ID recovery notes against generation and status. Bind that ID’s own [container note](../src/lib/server/providers/toapis/container-notes.ts) to the same route and guide digests. Watch all four pages with `catalog:drift`. Missing, withdrawn, stale or crossed evidence or contracts block new claims until reviewed, including after a re-pin.
 

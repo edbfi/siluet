@@ -41,6 +41,7 @@ import {
 	unstatedCountDisclosure,
 } from "./derived-video/review/toapis/disclosures";
 import { reviewSigner } from "./review-signature";
+import { jobRow, reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 
 const credential = "fixture-omni-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -147,11 +148,7 @@ beforeEach(async () => {
 	media = clip;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
-	await providerStore(db).save("toapis", credential, now, false, 0);
-	await db.use((c) =>
-		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([omni, omni11])})`),
-	);
+	await seedVideoAccess(db, credential, now, [omni, omni11]);
 });
 afterEach(async () => {
 	await runtime?.close();
@@ -220,18 +217,9 @@ async function open(rows = derivedVideoRows, wording = derivedVideoWording) {
 	};
 }
 
-async function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
+function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
 	model = draft.operationKey.model;
-	const input = parseDerivedVideoRequest(draft, "review");
-	if (!input) throw new Error("Missing draft.");
-	const reviewed = await api.queue.review("owner", input);
-	if (!("token" in reviewed)) throw new Error(`Missing Review: ${JSON.stringify(reviewed)}`);
-	const click = parseDerivedVideoRequest(
-		{ ...draft, token: reviewed.token, acceptUnknown: true },
-		"submit",
-	);
-	if (!click) throw new Error("Missing claim.");
-	return { reviewed, click };
+	return reviewVideo(api.queue, draft);
 }
 
 async function queueOnce(draft: Request) {
@@ -251,30 +239,11 @@ async function restart(rows = derivedVideoRows) {
 	return runtime;
 }
 
-async function settle(api: Awaited<ReturnType<typeof open>>) {
-	await Bun.sleep(5);
-	await api.autoSave.idle();
-}
-
 async function refreshAndSettle(api: Awaited<ReturnType<typeof queueOnce>>) {
 	now += 10_000;
 	await api.jobs.refresh(api.id);
 	await settle(api);
 }
-
-const jobRow = (id: string) =>
-	db.use((c) =>
-		c.get<{
-			business_id: string | null;
-			video_poll_deadline: number | null;
-			task_id: string | null;
-			submission_recorded_at: number | null;
-			contract: string;
-			video_terms: string;
-			save_seconds: number;
-		}>(sql`SELECT business_id, video_poll_deadline, task_id, submission_recorded_at, contract,
-			video_terms, save_seconds FROM image_job WHERE id=${id}`),
-	);
 
 const output = `ToAPIs returns one video. ${checkedContainerDisclosure}`;
 const pages: Record<string, { path: string; title: string; sha256: string }> = {
@@ -339,7 +308,7 @@ test.each([omni, omni11])(
 		const claim = await runtime.queue.submit("owner", click);
 		if (!("jobId" in claim)) throw new Error("Missing claim.");
 		expect(rawPosts).toEqual([JSON.stringify(body)]);
-		const job = await jobRow(claim.jobId);
+		const job = await jobRow(db, claim.jobId);
 		expect(job).toMatchObject({ business_id: null, video_poll_deadline: null, task_id: taskId });
 		expect(job?.save_seconds).toBe(10);
 		expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
@@ -375,7 +344,7 @@ test.each([omni, omni11])(
 async function expectUncertain(request: Request) {
 	const { jobs, id, click, queue } = await queueOnce(request);
 	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-	expect(await jobRow(id)).toMatchObject({ task_id: null });
+	expect(await jobRow(db, id)).toMatchObject({ task_id: null });
 	now += 10_000;
 	await jobs.refresh(id);
 	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
@@ -464,7 +433,7 @@ describe.each([omni, omni11])("%s image mode", (target) => {
 		expect(
 			reviewed.wording.samePath.includes("did not undergo the full lifecycle individually"),
 		).toBe(target === omni);
-		const job = await jobRow(id);
+		const job = await jobRow(db, id);
 		expect(job).toMatchObject({
 			business_id: null,
 			video_poll_deadline: null,
@@ -965,7 +934,7 @@ describe.each([
 			"Temperature 1.2345.",
 			"Top P 0.6789.",
 		]);
-		expect((await jobRow(api.id))?.video_terms).not.toMatch(/1\.2345|0\.6789/);
+		expect((await jobRow(db, api.id))?.video_terms).not.toMatch(/1\.2345|0\.6789/);
 		status = () => finished();
 		await refreshAndSettle(api);
 		expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });

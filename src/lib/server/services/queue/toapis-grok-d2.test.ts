@@ -40,6 +40,7 @@ import {
 } from "./derived-video/review/toapis/disclosures";
 import { grokDurationNote } from "./derived-video/review/toapis/model-pages";
 import { resolveQueueVideo } from "./derived-video/rows";
+import { jobRow, reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 
 const credential = "fixture-grok-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -159,11 +160,7 @@ beforeEach(async () => {
 	media = clip;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
-	await providerStore(db).save("toapis", credential, now, false, 0);
-	await db.use((c) =>
-		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded',${JSON.stringify([grok])})`),
-	);
+	await seedVideoAccess(db, credential, now, [grok]);
 });
 afterEach(async () => {
 	await runtime?.close();
@@ -230,18 +227,9 @@ async function open(rows = derivedVideoRows, feeds = async () => price) {
 	};
 }
 
-async function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
+function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
 	model = draft.operationKey.model;
-	const input = parseDerivedVideoRequest(draft, "review");
-	if (!input) throw new Error("Missing draft.");
-	const reviewed = await api.queue.review("owner", input);
-	if (!("token" in reviewed)) throw new Error(`Missing Review: ${JSON.stringify(reviewed)}`);
-	const click = parseDerivedVideoRequest(
-		{ ...draft, token: reviewed.token, acceptUnknown: true },
-		"submit",
-	);
-	if (!click) throw new Error("Missing claim.");
-	return { reviewed, click };
+	return reviewVideo(api.queue, draft);
 }
 
 async function queueOnce(draft: Request = grokRequest) {
@@ -252,11 +240,6 @@ async function queueOnce(draft: Request = grokRequest) {
 	return { ...runtime, id: claim.jobId, click, reviewed };
 }
 
-async function settle(api: Awaited<ReturnType<typeof open>>) {
-	await Bun.sleep(5);
-	await api.autoSave.idle();
-}
-
 async function restart(rows = derivedVideoRows) {
 	await runtime?.close();
 	runtime = undefined;
@@ -265,20 +248,6 @@ async function restart(rows = derivedVideoRows) {
 	runtime = await open(rows);
 	return runtime;
 }
-
-const jobRow = (id: string) =>
-	db.use((c) =>
-		c.get<{
-			business_id: string | null;
-			video_poll_deadline: number | null;
-			task_id: string | null;
-			submission_recorded_at: number | null;
-			contract: string;
-			video_terms: string;
-			save_seconds: number;
-		}>(sql`SELECT business_id, video_poll_deadline, task_id, submission_recorded_at, contract,
-			video_terms, save_seconds FROM image_job WHERE id=${id}`),
-	);
 
 const storedLinks = (id: string) =>
 	db.use((tx) => tx.all(sql`SELECT * FROM job_result_link WHERE job_id=${id}`));
@@ -344,7 +313,7 @@ test("grok-video-1.5 sends its text-mode body once without a business ID, reads 
 	if (!("jobId" in claim)) throw new Error("Missing claim.");
 	// The check's body shape at this cell: no business, callback or trace field.
 	expect(rawPosts).toEqual([JSON.stringify(sentBody())]);
-	const job = await jobRow(claim.jobId);
+	const job = await jobRow(db, claim.jobId);
 	expect(job).toMatchObject({ business_id: null, video_poll_deadline: null, task_id: taskId });
 	expect(job?.save_seconds).toBe(15);
 	expect(JSON.parse(job?.video_terms ?? "[]")).toEqual(
@@ -481,7 +450,7 @@ for (const request of [single, pair]) {
 		if (!("jobId" in claim)) throw new Error("Missing frame claim.");
 		expect(posts).toEqual([body]);
 		expect(requests).toEqual([`POST ${endpoint}`]);
-		const job = await jobRow(claim.jobId);
+		const job = await jobRow(db, claim.jobId);
 		expect(job).toMatchObject({
 			business_id: null,
 			video_poll_deadline: null,
@@ -589,7 +558,7 @@ async function verifySave(api: Awaited<ReturnType<typeof open>>, id: string) {
 
 test("the first status span runs 600 s from the durable acknowledgement", async () => {
 	const { id } = await queueOnce();
-	const job = await jobRow(id);
+	const job = await jobRow(db, id);
 	expect(
 		jobPollDeadline({
 			business_id: job?.business_id ?? null,
@@ -654,7 +623,7 @@ test.each(lifecycle)(
 		await reopened.jobs.lookup(id);
 		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect((await reopened.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: false });
-		expect(await jobRow(id)).toMatchObject({ business_id: null, task_id: null });
+		expect(await jobRow(db, id)).toMatchObject({ business_id: null, task_id: null });
 		expect(reads).toEqual([]);
 		expect(posts).toHaveLength(1);
 	},
@@ -970,7 +939,7 @@ test.each(["missing", "reordered"])(
 	"paired frames with %s comparison tags withhold a distinct result after restart",
 	async (change) => {
 		const { id } = await queueOnce(pair);
-		const contract = JSON.parse((await jobRow(id))?.contract ?? "{}");
+		const contract = JSON.parse((await jobRow(db, id))?.contract ?? "{}");
 		const tags: string[] = contract.imageInput?.tags;
 		expect(tags).toHaveLength(2);
 		expect(tags[0]).not.toBe(tags[1]);

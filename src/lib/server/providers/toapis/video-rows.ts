@@ -22,7 +22,7 @@ import {
 	miniImageAudioKey,
 	toapisBaseVideoRows,
 } from "../../../shared/media-catalog/toapis-video-rows";
-import { isViduFrame } from "../../../shared/media-catalog/vidu-frames";
+import { isViduFrame, isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { flashFrameDescriptorFor, flashFrameEvidenceProblem } from "./video/flash-frames";
 import { geminiContracts, geminiOmniFrameCandidates } from "./video/gemini-omni";
 import { grokContracts, grokFrameCandidates, grokFrameEvidenceProblem } from "./video/grok";
@@ -41,7 +41,12 @@ import {
 import { klingContracts } from "./video/kling";
 import { klingFrameDescriptorFor, klingFrameEvidenceProblem } from "./video/kling-frames";
 import { magiDescriptorFor, magiEvidenceProblem } from "./video/magi";
-import { h3Contracts, h3EvidenceProblem, h3FrameDescriptorFor } from "./video/minimax-h3";
+import {
+	h3Contracts,
+	h3EvidenceProblem,
+	h3FrameDescriptorFor,
+	usesH3Evidence,
+} from "./video/minimax-h3";
 import { museDescriptorFor, museEvidenceProblem } from "./video/muse";
 import { videoNumberProblem } from "./video/numbers";
 import { seedanceContracts } from "./video/seedance";
@@ -142,23 +147,30 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 	};
 }
 
+/**
+ * Recheck family evidence at lookup, submission and signing after asynchronous reads.
+ * A blocker holds the row. Null clears the family's own check, while undefined
+ * leaves Review's ordinary count-note check in place.
+ */
+export function videoEvidenceProblem(row: VideoQueueRow) {
+	if (row.key.provider === "toapis") {
+		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
+		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
+	}
+	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
+	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);
+	if (isFlashFrame(row.key)) return flashFrameEvidenceProblem(row);
+	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);
+	if (isHappyWanKey(row.key)) return happyWanEvidenceProblem(row);
+	if (isMagiKey(row.key)) return magiEvidenceProblem(row);
+	if (isHappyHorseReference(row.key) || isHappyHorseFrame(row.key))
+		return happyHorseEvidenceProblem(row);
+}
+
 export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
 	const row = toapisVideoDescriptorFor(key);
-	if (row && (videoNumberProblem(row) || hailuoEvidenceProblem(row) || h3EvidenceProblem(row)))
-		return;
-	if (row && isGrokFrame(key) && grokFrameEvidenceProblem(row)) return;
-	if (row && isLegacyKlingFrame(key) && klingFrameEvidenceProblem(row)) return;
-	if (row && isSeedance2Frame(key) && seedance2FrameEvidenceProblem(row)) return;
-	if (row && isFlashFrame(key) && flashFrameEvidenceProblem(row)) return;
-	if (row && viduEvidenceProblem(row)) return;
-	if (
-		row &&
-		(isHappyHorseReference(key) || isHappyHorseFrame(key)) &&
-		happyHorseEvidenceProblem(row)
-	)
-		return;
-	if (row && isHappyWanKey(key) && happyWanEvidenceProblem(row)) return;
-	if (row && isMagiKey(key) && magiEvidenceProblem(row)) return;
-	if (row && isMuseKey(key) && museEvidenceProblem(row)) return;
+	if (!row || !sameQueueKey(row.key, key)) return;
+	if (videoNumberProblem(row) || hailuoEvidenceProblem(row) || videoEvidenceProblem(row)) return;
+	if (isMuseKey(key) && museEvidenceProblem(row)) return;
 	return row;
 }
