@@ -8,7 +8,7 @@ import { toapisHappyWanExtension } from "./happywan-extension";
 import { toapisExtensionEvidence } from "./happywan-extension-evidence";
 
 const models = ["happywan", "happywan-prime"] as const;
-const page = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
+const page = "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56";
 const statusGuide = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
 
 for (const model of models) {
@@ -24,9 +24,18 @@ for (const model of models) {
 		expect(JSON.parse(JSON.stringify(evidence))).toStrictEqual(evidence);
 		expect(evidence.key).toEqual(key);
 		expect(evidence.sources.generation.sha256).toBe(page);
+		expect(evidence.sources.catalog.line).toBe(model === "happywan" ? 197 : 198);
+		expect(evidence.omitted.dynamic_range.default).toBe("sdr");
+		expect(evidence.held).toEqual({
+			reference_task_type: "auto",
+			output_format: "mov",
+			return_last_frame: true,
+			direction: "both",
+			...(model === "happywan-prime" && { resolution: "4K", dynamic_range: "hdr" }),
+		});
 		expect(evidence.sources.status.sha256).toBe(statusGuide);
 		expect(evidence.sources.catalog.sha256).toBe(
-			"f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
+			"4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9",
 		);
 		expect(evidence.sources.errors.sha256).toBe(
 			"73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a",
@@ -37,7 +46,7 @@ for (const model of models) {
 			evidence.ratioNote,
 			evidence.mediaNote,
 		])
-			expect(note).toMatchObject({ key, reviewed: "2026-12-15", page, statusGuide });
+			expect(note).toMatchObject({ key, reviewed: "2026-12-18", page, statusGuide });
 		expect(evidence.countNote).toMatchObject({ rule: 1, stated: false, requiredRawItems: 1 });
 		expect(evidence.recoveryNote).toMatchObject({
 			rule: 2,

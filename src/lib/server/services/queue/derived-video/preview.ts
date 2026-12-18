@@ -156,17 +156,9 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.reference_images && {
 							reference_images: body.reference_images.map((_, i) => hiddenReference(i + 1)),
 						}),
-						...(body.image_urls && {
+						...("image_urls" in body && {
 							image_urls: body.image_urls.map((_, i) =>
-								isWan26Frame(row.key) ||
-								isGeminiOmniFrame(row.key) ||
-								isHappyHorseFrame(row.key) ||
-								isHailuoFrame(row.key) ||
-								isViduFrame(row.key)
-									? frameLabels[i]
-									: isMagiKey(row.key)
-										? "[Starting frame URL hidden]"
-										: hiddenReference(i + 1),
+								isMagiKey(row.key) ? "[Starting frame URL hidden]" : frameLabels[i],
 							),
 						}),
 						...("last_frame_url" in body && { last_frame_url: "[Ending frame URL hidden]" }),

@@ -58,7 +58,7 @@ export function klingFlashFrameEvidenceProblem(row: VideoQueueRow, statusGuide?:
 				page: note.page,
 				record: "06cfdb60d7954e224b07278986f92b0fc7dee25ea7106f23ddccd2c2cf286894",
 			},
-			"8263dc9dffece47d61eee83f65db087cc434d802216b853315a6c1e25988980e",
+			"eaa86a247cd067392df2daae214a067371714a33a50fdaa7e6b7ac045a2dc78d",
 			statusGuide,
 		) ||
 		(statedShape("720p")?.ratio ?? 0) < 2.5

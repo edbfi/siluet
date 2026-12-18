@@ -27,6 +27,11 @@ export function toapisWatchedPages() {
 		sources: { keyList, snapshot, upload, imageStatus },
 		lifecycleMarkdownPins,
 	} = ledger.providers.toapis;
+	const { sources } = ledger.providers.toapis;
+	const museRedirect = {
+		status: 308,
+		location: "/docs/en/api-reference/images/muse-image-2/generation.md",
+	};
 	const { modelList, catalog, index, llms } = toapisPages.pages;
 	const toapis: WatchedPage[] = [
 		{ ...modelList, kind: "toapis-model-list", url: `${keyList}.md` },
@@ -61,7 +66,7 @@ export function toapisWatchedPages() {
 			kind: "toapis-guide",
 			url: errorGuide.url,
 			sha256: errorGuide.sha256,
-			note: "HappyWan references, Muse Video, MAGI-2, HappyHorse reference, MiniMax H3 and legacy Kling frame request refusals",
+			note: "HappyWan references, MAGI-2, HappyHorse reference, MiniMax H3 and legacy Kling frame request refusals",
 		},
 		{
 			kind: "toapis-guide",
@@ -104,6 +109,43 @@ export function toapisWatchedPages() {
 			url: `${seedance25Page.url}.md`,
 			sha256: seedance25Page.markdownSha256,
 			note: `descriptor: ${seedance25Page.model} (${seedance25Page.accessed})`,
+		},
+		{
+			kind: "toapis-guide",
+			url: `${sources["dashscope-synthesis"]}.md`,
+			sha256: "fa17432b1fa3ddd653fb0e15c12ddae2d81f2129f5d25337c5aa992b06f5a882",
+			note: "DashScope synthesis on both HappyWan and Wan 3.0 editions",
+		},
+		{
+			kind: "toapis-guide",
+			url: `${sources["dashscope-task"]}.md`,
+			sha256: "b95d1fa1cd589298bf190f6cd5f1684aa3c45911ee4c62f1e66fd39b396dde5e",
+			note: "DashScope task states, billing and result",
+		},
+		{
+			kind: "toapis-guide",
+			url: `${sources["mj:upscale"]}.md`,
+			sha256: "17e956e1af12057c68f5beb6047517d63f8dce06fef75baaad2d7c13017331f4",
+			note: "Midjourney tile selection and HD upscale",
+		},
+		{
+			kind: "toapis-guide",
+			url: `${sources["mj:video"]}.md`,
+			sha256: "de59803b7e3f6c75073fa564b0d6dd6aaa3f75d308cfbd14f8615593868617ba",
+			note: "Midjourney standalone frames and parent tasks",
+		},
+		{
+			kind: "toapis-guide",
+			url: `${sources["mj:remix-strong"]}.md`,
+			sha256: "07e130000a0680f896e336dc8b3f3e00b31e7c0cb4016c6afea6c58e70fa123c",
+			note: "Midjourney strong and subtle remix",
+		},
+		{
+			kind: "toapis-guide",
+			url: `${sources["muse-image"]}.md`,
+			sha256: sha256(redirectText(museRedirect)),
+			redirect: museRedirect,
+			note: "Muse Image availability",
 		},
 		...toapisDescriptorPages.map(
 			(page): WatchedPage => ({

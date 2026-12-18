@@ -203,14 +203,14 @@ test.each(editions)("refuses non-local, unnumbered and out-of-profile requests o
 		expect(parseExtensionRequest({ ...value, draft: { ...draft, ...patch } }, "review")).toBeNull();
 });
 
-function build(f: ReturnType<typeof fixture>, draft: object = f.draft) {
+function build(f: ReturnType<typeof fixture>, draft: object = f.draft, signedTerms?: string) {
 	const live = parseExtensionRequest({ ...f.value, draft }, "review");
 	if (!live) throw new Error("Missing draft");
 	const terms = extensionReviewTerms(mac, live, f.source, f.context);
 	if (!terms) throw new Error("Missing terms");
 	const base = videoReviewTokens(mac).videoToken(
 		review,
-		terms.terms,
+		signedTerms ?? terms.terms,
 		f.source.scope,
 		terms.reviewed,
 	);
@@ -545,4 +545,15 @@ test("missing listing, invalid signature and missing URL array fail closed", () 
 	const send = extensionDispatch(mac, submit, source, context, signedFor);
 	if (!send) throw new Error("Missing send");
 	expect(Reflect.apply(send.build, null, [undefined])).toBeNull();
+});
+
+test.each(editions)("the previous %s Review cannot authorize a new upload", (model) => {
+	// Signed terms of this fixture with the 2026-12-15 catalog and framing evidence.
+	const original = {
+		"seedance-2-5": "2b9471e8090b508ffa8b1c145f155457ce15f2a4704e13f327c690c051e932ae",
+		"seedance-2-5-flash": "5bf06f08e0f153220cbc4bf3e8d441454d9ed8b7bc119b361cdacb808efe1097",
+	};
+	const f = fixture(model);
+	const { submit } = build(f, f.draft, original[model]);
+	expect(extensionDispatch(mac, submit, f.source, f.context, signedFor)).toBeNull();
 });

@@ -7,6 +7,7 @@ import type { VideoTarget } from "../video";
 import { generationV1, matchesGeneration } from "./happywan-generation-v1";
 import { generationV2 } from "./happywan-generation-v2";
 import { generationV3 } from "./happywan-generation-v3";
+import { generationV4 } from "./happywan-generation-v4";
 import { sharedVersion } from "./shared-video-binding";
 import type { sharedVideoReview } from "./shared-video-review";
 import type { Signer } from "./single-claim";
@@ -113,6 +114,7 @@ const readers = {
 		1: { "single-video": generationV1, set: null, layer: null },
 		2: { "single-video": generationV2, set: null, layer: null },
 		3: { "single-video": generationV3, set: null, layer: null },
+		4: { "single-video": generationV4, set: null, layer: null },
 	},
 } as const;
 

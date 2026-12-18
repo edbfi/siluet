@@ -2,7 +2,7 @@ import type { generationV1 } from "./happywan-generation-v1";
 import { generationV2 } from "./happywan-generation-v2";
 
 // 0460d4a changes only the catalog hash in the Poyo.ai generation evidence.
-// Both providers issue v3. Keep the eight ToAPIs pins and delivery limits from v2.
+// Both providers issued v3 with the eight ToAPIs pins and delivery limits from v2.
 export const generationV3: typeof generationV1 = {
 	...generationV2,
 	poyoRevision: "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",

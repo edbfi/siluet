@@ -49,10 +49,10 @@ export const grokContracts = {
 };
 
 const pins: Record<string, string> = {
-	"image-reference-to-video": "32fb130c4a6d497a5da77cb514f890553312353393bee8944c9c93ebdd59a47c",
-	"first-frame-to-video": "36fb8c9e8fdc683aa28e389f00449f0516d0d2c7d5b67f927bfdd835640594c2",
+	"image-reference-to-video": "9a2cb63c54a4a2e93dcd646f36e29c8d659e0dbdf3d27736343d103c54399d04",
+	"first-frame-to-video": "535bcc922f6a91367d3ac177559fb227e5f0d5fbe9996a495b38f59f0b273293",
 	"first-and-last-frame-to-video":
-		"e2ac90435e9aba5d4fde098124e8033ba1bfa39b6cf97f0c4b8ee2296abbadf2",
+		"dc92826618fc6fe9cfe79d3633801a0decc901e18d70b4f26c21ee1c9787fc7d",
 };
 
 // The ending frame is optional in first-frame mode (66, 170–183).

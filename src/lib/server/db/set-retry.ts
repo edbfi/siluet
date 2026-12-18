@@ -34,7 +34,7 @@ const sharedProfile = (
 
 /** Match sharedClosed for Jobs and Activity. Provider and preview operations
  * authenticate the complete claim independently. */
-export const originalWorkEnabled = sql`(NOT ${sharedOriginal} OR ${sharedProfile(2)} OR ${sharedProfile(3)})`;
+export const originalWorkEnabled = sql`(NOT ${sharedOriginal} OR ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)})`;
 
 // Only known offline trials can be excluded from possible wallet activity.
 // A damaged production marker must not silently clear an uncertain charge.

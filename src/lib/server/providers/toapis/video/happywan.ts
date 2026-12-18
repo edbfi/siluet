@@ -18,32 +18,52 @@ import { errorGuide } from "../error-guide";
 import inventory from "../video-rows-inventory.json";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation.md
-// Lines 41–177. The composer, fixed values and ordered slots type the fields sent.
+// Lines 45–196. The composer, fixed values and ordered slots type the fields sent.
 // Omit the business ID, other media, aliases and metadata.
-const recorded: readonly RecordedVideoField[] = [
+// Prime adds UHD/DCI for 4K text and references only (92). HDR needs Prime 4K (105–114).
+// Keep those options out of the composer and use the default SDR without sending a field.
+const recorded = (prime: boolean, frames: boolean): readonly RecordedVideoField[] => [
 	{
 		wire: "video_operation",
 		type: "string",
 		values: ["generate", "edit", "extend"],
 		reason: "alias",
-		line: 67,
+		line: 71,
 		quote: "Also accepts the unified platform field `video_operation`",
 	},
 	{
 		wire: "aspect_ratio",
 		type: "string",
-		values: ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+		values: [
+			"adaptive",
+			"21:9",
+			"16:9",
+			"4:3",
+			"1:1",
+			"3:4",
+			"9:16",
+			...(prime && !frames ? ["UHD", "DCI"] : []),
+		],
 		default: "adaptive",
 		reason: "alias",
-		line: 84,
+		line: 88,
 		quote: "alias `aspect_ratio` is also accepted",
+	},
+	{
+		wire: "dynamic_range",
+		type: "string",
+		values: prime ? ["sdr", "hdr"] : ["sdr"],
+		default: "sdr",
+		reason: "held",
+		line: 113,
+		quote: "`sdr` (default): Standard dynamic range",
 	},
 	{
 		wire: "generate_audio",
 		type: "boolean",
 		default: true,
 		reason: "alias",
-		line: 101,
+		line: 120,
 		quote: "alias `generate_audio` accepted",
 	},
 	{
@@ -51,7 +71,7 @@ const recorded: readonly RecordedVideoField[] = [
 		type: "object[]",
 		reason: "another operation's media",
 		maxItems: 50,
-		line: 128,
+		line: 147,
 		quote: "Up to 50 `reference_image` items",
 	},
 	{
@@ -59,7 +79,7 @@ const recorded: readonly RecordedVideoField[] = [
 		type: "string[]",
 		reason: "another operation's media",
 		maxItems: 50,
-		line: 132,
+		line: 151,
 		quote: "Up to `50` images, max `30 MB` each.",
 	},
 	{
@@ -67,7 +87,7 @@ const recorded: readonly RecordedVideoField[] = [
 		type: "object[]",
 		reason: "another operation's media",
 		maxItems: 10,
-		line: 136,
+		line: 155,
 		quote: "Up to `10` clips",
 	},
 	{
@@ -75,7 +95,7 @@ const recorded: readonly RecordedVideoField[] = [
 		type: "object[]",
 		reason: "alias",
 		maxItems: 10,
-		line: 136,
+		line: 155,
 		quote: 'also compatible with `video_list` items `{ "video_url": "..." }`). Up to `10` clips',
 	},
 	{
@@ -83,28 +103,28 @@ const recorded: readonly RecordedVideoField[] = [
 		type: "object[]",
 		reason: "another operation's media",
 		maxItems: 10,
-		line: 145,
+		line: 164,
 		quote: "Reference audio array. Up to `10` clips",
 	},
 	{
 		wire: "metadata",
 		type: "object",
 		reason: "held",
-		line: 154,
+		line: 173,
 		quote: "Optional extension object.",
 	},
 	{
 		wire: "metadata.media",
 		type: "object[]",
 		reason: "held",
-		line: 154,
+		line: 173,
 		quote: "pass `metadata.media` as an ordered array",
 	},
 	{
 		wire: "client_business_id",
 		type: "string",
 		reason: "business identifier",
-		line: 158,
+		line: 177,
 		quote:
 			"Caller-supplied business ID (such as an order ID) that can also be used to query task status.",
 	},
@@ -112,14 +132,14 @@ const recorded: readonly RecordedVideoField[] = [
 		wire: "callback_url",
 		type: "string",
 		reason: "callback",
-		line: 162,
+		line: 181,
 		quote: "ToAPIs task completion webhook URL.",
 	},
 	{
 		wire: "trace_id",
 		type: "string",
 		reason: "trace",
-		line: 166,
+		line: 185,
 		quote: "Optional caller-defined trace ID for reconciliation.",
 	},
 ];
@@ -127,14 +147,13 @@ const recorded: readonly RecordedVideoField[] = [
 const digest = (descriptor: unknown) =>
 	createHash("sha256").update(canonicalJson(descriptor)).digest("hex");
 
-// Generation 20, 158, 201–229 and 331–341 specify generation.task, model and ID.
+// Generation 24, 177, 224–252 and 366–376 specify generation.task, model and ID.
 // Status 5, 22 and 51–53 do not establish which route accepts the business ID.
 // Rule 2 uses only an acknowledged task ID. Never look up an uncertain submission.
-// Public model catalog (models.md), lines 195–196, lists both exact IDs.
-const accessDate = (operation: string) =>
-	operation === "multimodal-reference-to-video" ? "2026-12-15" : "2026-12-13";
-const catalog = "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486";
-const generation = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
+// Public model catalog (models.md), lines 197–198, lists both exact IDs.
+const reviewed = "2026-12-18";
+const catalog = "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9";
+const generation = "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56";
 
 // Keep the reviewed keys and hashes independent of the composers and drift pins.
 // Rule 1: no count field or multi-clip promise. JPEG export is off. Status 397
@@ -148,7 +167,6 @@ const notes = (["happywan", "happywan-prime"] as const).flatMap((model) =>
 			"multimodal-reference-to-video",
 		] as const
 	).map((operation) => {
-		const reviewed = accessDate(operation);
 		const key = {
 			provider: "toapis",
 			model,
@@ -160,14 +178,14 @@ const notes = (["happywan", "happywan-prime"] as const).flatMap((model) =>
 			countNote: {
 				key,
 				reviewed,
-				page: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+				page: "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56",
 				statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 			},
-			// Rule 2: generation 20, 158 and 213 with status 5, 22 and 51–53.
+			// Rule 2: generation 24, 177 and 236 with status 5, 22 and 51–53.
 			recoveryNote: {
 				key,
 				reviewed,
-				page: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+				page: "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56",
 				statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 			},
 			// Generation permits either subset on both editions. The worked example also includes video.
@@ -175,11 +193,11 @@ const notes = (["happywan", "happywan-prime"] as const).flatMap((model) =>
 				mediaNote: {
 					key,
 					reviewed,
-					page: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+					page: "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56",
 					statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 					errors: "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a",
 					errorLine: 59,
-					lines: [16, 24, 52, 54, 63, 101, 132, 145, 148, 154, 189],
+					lines: [20, 28, 56, 58, 67, 120, 151, 164, 167, 173, 208],
 					order: "reference inputs by array order per modality",
 					images: {
 						wire: "reference_images",
@@ -199,18 +217,18 @@ const notes = (["happywan", "happywan-prime"] as const).flatMap((model) =>
 				},
 			}),
 			// Adaptive is recommended for frames and required for edits/extensions.
-			// The example (251–265) only shows adaptive. Test fixed ratios offline.
+			// The example (286–300) only shows adaptive. Test fixed ratios offline.
 			...(operation !== "text-to-video" && {
 				ratioNote: {
 					key,
 					reviewed,
-					page: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+					page: "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56",
 					...(operation === "multimodal-reference-to-video"
 						? {
-								lines: [63, 84, 95, 189, 199] as const,
+								lines: [67, 88, 100, 208, 218] as const,
 								statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 							}
-						: { lines: [84, 89, 188, 199] as const }),
+						: { lines: [88, 94, 207, 218] as const }),
 				},
 			}),
 		};
@@ -224,7 +242,7 @@ export const happyWanCandidates = happyWanComposers.map(({ frames, references, .
 		...notes.find((note) => sameQueueKey(note.key, key)),
 		...composer,
 		catalog,
-		page: { sha256: generation, accessed: accessDate(key.operation) },
+		page: { sha256: generation, accessed: reviewed },
 		count: null,
 		recovery: "uncorrelated",
 		submitObjects: ["generation.task"],
@@ -234,7 +252,7 @@ export const happyWanCandidates = happyWanComposers.map(({ frames, references, .
 			output_format: "mp4",
 			return_last_frame: false,
 		},
-		recorded: recorded.filter(({ wire }) =>
+		recorded: recorded(key.model === "happywan-prime", !!frames).filter(({ wire }) =>
 			references
 				? wire !== "reference_images" && wire !== "audio_with_roles"
 				: !frames || wire !== "image_with_roles",
@@ -272,10 +290,18 @@ export function happyWanDescriptorFor(key: QueueKey) {
 export function happyWanEvidenceProblem(row: VideoQueueRow) {
 	const { contract, ...descriptor } = row;
 	const candidate = happyWanDescriptorFor(row.key);
-	const current = inventory.text.find((entry) => entry.model === row.key.model);
+	const entries = inventory.text.filter((entry) => entry.model === row.key.model);
+	const current = entries[0];
 	const pending = (source: string) =>
 		`Queue is blocked for HappyWan until Siluet reviews the ToAPIs ${source}.`;
-	if (current?.disposition !== "covered" || current.sha256 !== generation)
+	if (
+		entries.length !== 1 ||
+		current?.disposition !== "covered" ||
+		current.source !== "https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation" ||
+		current.redirect !== undefined ||
+		current.accessed !== reviewed ||
+		current.sha256 !== generation
+	)
 		return pending("generation page");
 	if (sources.pages.catalog.sha256 !== catalog) return pending("model catalog");
 	if (

@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10, to `ecfa180` on 2026-12-12 and to `0460d4a` on 2026-12-18) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 768, of which Poyo.ai 391 (23 verified) and ToAPIs 377 (50 verified). Engine slices hold 509, Phase 3 194 and evidence questions 65. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 806, of which Poyo.ai 391 (23 verified) and ToAPIs 415 (50 verified). Engine slices hold 518, Phase 3 223 and evidence questions 65. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 73, contract-covered 280, pending 314, unsupported 20, unknown 81. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3733 (Poyo.ai 2294, ToAPIs 1439); verified 358, contract-covered 1321, pending 1370, unsupported 0, unknown 684. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 73, contract-covered 276, pending 356, unsupported 20, unknown 81. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3751 (Poyo.ai 2294, ToAPIs 1457); verified 358, contract-covered 1312, pending 1402, unsupported 0, unknown 679. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 632.** A, C and D affect 567 distinct operations. A single operation can count under both C and D. Blocking operations (A) 351; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 137; operations that can queue with output Gallery cannot save yet (D) 144; items a guard catches (E) 0.
+**Tag-blocking count: 672.** A, C and D affect 607 distinct operations. A single operation can count under both C and D. Blocking operations (A) 393; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 135; operations that can queue with output Gallery cannot save yet (D) 144; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 
@@ -35,19 +35,19 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G8 | Poyo.ai | `first-frame-to-video` | 31 | 1 |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 25 | 1 |
 | G8b | Poyo.ai | `reference-to-video` | 24 | 4 |
-| G10a | ToAPIs | `text-to-image` | 44 | 5 |
-| G10b | ToAPIs | `reference-image-edit` | 44 | 3 |
+| G10a | ToAPIs | `text-to-image` | 45 | 5 |
+| G10b | ToAPIs | `reference-image-edit` | 45 | 3 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
-| G11a | ToAPIs | `text-to-video` | 47 | 13 |
-| G11b | ToAPIs | `first-frame-to-video` | 46 | 10 |
-| G11b | ToAPIs | `first-and-last-frame-to-video` | 30 | 12 |
+| G11a | ToAPIs | `text-to-video` | 50 | 13 |
+| G11b | ToAPIs | `first-frame-to-video` | 48 | 10 |
+| G11b | ToAPIs | `first-and-last-frame-to-video` | 31 | 12 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
 | G11c | ToAPIs | `image-reference-to-video` | 23 | 3 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
 | G11c | ToAPIs | `multimodal-reference-to-video` | 3 | 2 |
 | G11c | ToAPIs | `frame-and-image-reference-to-video` | 2 |  |
-| G11d | ToAPIs | `video-edit` | 11 | 1 |
+| G11d | ToAPIs | `video-edit` | 12 | 1 |
 | Q · documented MP4 output | Poyo.ai | `first-frame-to-video` | 3 |  |
 | Q · documented MP4 output | Poyo.ai | `reference-to-video` | 2 |  |
 | Q · documented MP4 output | Poyo.ai | `first-and-last-frame-to-video` | 1 |  |
@@ -61,6 +61,14 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | Q · documented output bound | ToAPIs | `text-to-webpage-image` | 1 |  |
 | Q · file and webpage references (accepted types, who fetches) | ToAPIs | `file-reference-to-video` | 2 |  |
 | Q · file and webpage references (accepted types, who fetches) | ToAPIs | `webpage-reference-to-video` | 2 |  |
+| P3 · DashScope video synthesis | ToAPIs | `first-and-last-frame-to-video` | 4 |  |
+| P3 · DashScope video synthesis | ToAPIs | `first-frame-to-video` | 4 |  |
+| P3 · DashScope video synthesis | ToAPIs | `multimodal-reference-to-video` | 4 |  |
+| P3 · DashScope video synthesis | ToAPIs | `text-to-video` | 4 |  |
+| P3 · DashScope video synthesis | ToAPIs | `file-reference-to-video` | 2 |  |
+| P3 · DashScope video synthesis | ToAPIs | `video-edit` | 2 |  |
+| P3 · DashScope video synthesis | ToAPIs | `video-extension` | 2 |  |
+| P3 · DashScope video synthesis | ToAPIs | `webpage-reference-to-video` | 2 |  |
 | P3 · GIF and SVG output | Poyo.ai | `text-to-svg` | 3 |  |
 | P3 · GIF and SVG output | Poyo.ai | `text-to-gif` | 2 |  |
 | P3 · GIF and SVG output | Poyo.ai | `image-to-svg` | 1 |  |
@@ -86,6 +94,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · Midjourney actions | Poyo.ai | `zoom` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `blend` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `edits` | 1 |  |
+| P3 · Midjourney actions | ToAPIs | `first-and-last-frame-to-video` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `high-variation` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `image-to-video` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `imagine` | 1 |  |
@@ -96,6 +105,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · Midjourney actions | ToAPIs | `remix-strong` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `remix-subtle` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `reroll` | 1 |  |
+| P3 · Midjourney actions | ToAPIs | `select-tile` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `upscale` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `variation` | 1 |  |
 | P3 · Midjourney actions | ToAPIs | `zoom` | 1 |  |
@@ -112,7 +122,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · audio and avatar inputs | Poyo.ai | `public-avatar-and-driving-audio-to-video` | 2 |  |
 | P3 · audio and avatar inputs | Poyo.ai | `public-avatar-and-text-to-video` | 2 |  |
 | P3 · draft and draft-to-final chain | Poyo.ai | `draft-to-final-video` | 1 |  |
-| P3 · draft and draft-to-final chain | ToAPIs | `draft-to-final-video` | 1 |  |
+| P3 · draft and draft-to-final chain | ToAPIs | `draft-to-final-video` | 2 |  |
 | P3 · draft and draft-to-final chain | ToAPIs | `draft-video-generation` | 1 |  |
 | P3 · image upscaling | ToAPIs | `image-upscaling` | 2 |  |
 | P3 · layer decomposition | Poyo.ai | `image-layer-decomposition` | 1 | 1 |
@@ -143,7 +153,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · subjects and non-URL characters | ToAPIs | `subjects-to-video` | 1 |  |
 | P3 · video extension | Poyo.ai | `video-extension` | 4 |  |
 | P3 · video extension | ToAPIs | `video-extension` | 8 |  |
-| P3 · video or audio references | ToAPIs | `multimodal-reference-to-video` | 14 |  |
+| P3 · video or audio references | ToAPIs | `multimodal-reference-to-video` | 16 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-media-reference-to-video` | 3 |  |
 | P3 · video or audio references | ToAPIs | `image-and-video-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-motion-reference-to-video` | 2 |  |
@@ -201,6 +211,8 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `kling-video-o1` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `kling-video-o1` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `kling-video-o1` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `midjourney` | `POST /v1/midjourney/generations/video` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `midjourney` | `POST /v1/midjourney/generations/video` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
 | `magi-2` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `magi-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
 | `magi-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
@@ -224,6 +236,10 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `MiniMax-Hailuo-02` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
 | `MiniMax-Hailuo-2.3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `MiniMax-Hailuo-2.3-Fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `pixverse-v7` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-4.5-preview` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-4.5-preview` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `kling-4.5-preview` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
 | `seedance-2` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `seedance-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
 | `seedance-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
@@ -271,6 +287,18 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
 | `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
 | `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
+| `happywan` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-frame-to-video` | Starting frame | pending | Held |
+| `happywan` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `happywan` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `happywan-prime` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-frame-to-video` | Starting frame | pending | Held |
+| `happywan-prime` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `happywan-prime` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `wan3.0-video` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `wan3.0-video-prime` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video-prime` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video-prime` | `POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
 <!-- /catalog:coverage -->
 
 ## HappyWan generation
@@ -474,6 +502,10 @@ The [18 December 2026 catalog](https://github.com/PoyoAPI/poyo-devtools/blob/046
 - Only [Video Upscaler](https://docs.poyo.ai/api-manual/tools-series/video-upscaler.md) changed among earlier media entries. Both inputs lower maximum scale from 8 to 4. One output is documented. Keep the cost unbound because the catalog prices each request and the [guide](https://poyo.ai/models/video-upscaler) prices each output megapixel.
 
 Existing Queue choices and rates are unchanged. Rebind the Image Translator and Layerize evidence, the Kling 4.0 generation evidence and the HappyWan generation and extension evidence to this catalog. Keep issued profiles and the earlier Layerize row and evidence together. The [HappyWan reader](SPEC-gallery-sizes.md#one-delivery-contract) preserves earlier jobs.
+
+## ToAPIs refresh on 2026-12-18
+
+The [catalog and guides](SPEC-media-catalog.md#toapis-documentation-on-18-december-2026) add 38 held keys. Twelve cover Muse 2, PixVerse V7 and Kling 4.5 Preview. Two distinguish Midjourney inputs. The 24 DashScope keys use a separate route from unified video generation, even when the IDs match. Their two HappyWan extension keys are separate from the eight ToAPIs keys in the video extension group. The [four earlier Muse keys](decisions.md#toapis-muse-availability) also move to A. Keep the earlier evidence below for historical claims.
 
 ## ToAPIs IDs listed since 2026-12-09
 
@@ -785,7 +817,7 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | ToAPIs `grok-video-1.5` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope; `resolution × aspect_ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits |
 | ToAPIs `happyhorse-1.1` | `resolution × aspect_ratio`: 1080P × 9:21: 1,080 × 2,520 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 1080P × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 1080P × 9:21: exceeds Gallery’s ordinary 1,920 px edge limit under G11a check 8; `resolution × aspect_ratio`: 1080P × 21:9: exceeds Gallery’s ordinary 1,920 px edge limit under G11a check 8 |
 | ToAPIs `happywan` | `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `audio_with_roles`: Siluet cannot measure the 45-second total across links; `video_with_roles`, `reference combinations`: not offered by the composer; `reference_task_type`: Siluet specifies reference mode explicitly |
-| ToAPIs `happywan-prime` | `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `audio_with_roles`: Siluet cannot measure the 45-second total across links; `video_with_roles`, `reference combinations`: not offered by the composer; `reference_task_type`: Siluet specifies reference mode explicitly |
+| ToAPIs `happywan-prime` | `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `resolution × ratio`: 4K MP4 exceeds the qualified Gallery limits; `dynamic_range`: HDR requires 4K and separate Gallery qualification; `audio_with_roles`: Siluet cannot measure the 45-second total across links; `video_with_roles`, `reference combinations`: not offered by the composer; `reference_task_type`: Siluet specifies reference mode explicitly |
 | ToAPIs `kling-3.0-turbo` | `resolution`: 1080p has no frame bound covering 2:5 to 5:2 within Gallery's limits. |
 | ToAPIs `kling-4.0` | `dynamic_range`: HDR is 10-bit output Gallery cannot save yet; `resolution × aspect_ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 16:9: 3,840 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 9:16: 2,160 × 3,840 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 1:1: 2,160 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 21:9: 5,040 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: not offered by the composer |
 | ToAPIs `kling-4.0-flash` | `aspect_ratio`: composer omits "auto" |
@@ -795,8 +827,6 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | ToAPIs `kling-v3-omni` | `mode × aspect_ratio`: 4k × 16:9: 3,840 × 2,160 by label, over Gallery's video frame limits; `mode × aspect_ratio`: 4k × 9:16: 2,160 × 3,840 by label, over Gallery's video frame limits; `mode × aspect_ratio`: 4k × 1:1: 2,160 × 2,160 by label, over Gallery's video frame limits |
 | ToAPIs `magi-2` | `aspect_ratio`: 1080p at 21:9 fails Gallery’s ordinary edge limit under G11a check 8. |
 | ToAPIs `minimax-h3-image` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
-| ToAPIs `muse-image` | `prompt`: question 10: prompt limit not documented |
-| ToAPIs `muse-video` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope; `metadata.nsfw_check`, `metadata.language`: uses nested object; `aspect_ratio`: question 11: following a reference gives no documented frame bound |
 | ToAPIs `qwen-image-3.0` | `prompt`: question 10: character limit not documented; prompts truncate at 4,500 tokens |
 | ToAPIs `qwen-image-3.0-pro` | `prompt`: question 10: character limit not documented; prompts truncate at 4,500 tokens |
 | ToAPIs `seedance-2` | `prompt`: question 11: the page recommends up to 500 Chinese characters or 1,000 English words; Siluet enforces its 4,000-byte envelope; `duration`: question 11: the guide gives no maximum output length for Auto duration; `resolution`: Gallery has yet to qualify 1080p and 4k across all permitted input ratios; `aspect_ratio`: question 11: the adaptive ratio has no documented output frame bound; `return_last_frame`: Gallery cannot save the separate last-frame image; `real_avatar_group_id`: not offered by the composer |
@@ -921,9 +951,9 @@ Free-text fields (`prompt`, `negative_prompt`, `text` and similar) whose catalog
 | Poyo.ai | 5,000 code points | `flux-3-klein`, `flux-3-klein-edit`, `flux-dev`, `flux-schnell`, `grok-imagine-image-quality`, `nano-banana-2-lite`, `nano-banana-2-lite-edit`, `seedream-5.0-pro`, `seedream-5.0-pro-edit` | `prompt` |
 | Poyo.ai | 4,000 UTF-8 bytes | `flux-3-max/image-to-video`, `flux-3-max/keyframes-to-video`, `flux-3-max/text-to-video`, `flux-3.1-fast/text-to-video`, `flux-3.1/image-to-video`, `flux-3.1/reference-to-video`, `flux-3.1/text-to-video`, `flux-3/extend-video`, `flux-3/first-last-frame-to-video`, `flux-3/image-to-video`, `flux-3/keyframes-to-video`, `flux-3/text-to-video`, `muse-video-2`, `omnihuman-2.0`, `seedance-2.5`, `seedance-2.5-flash`, `veo3.1-fast-official`, `veo3.1-lite`, `veo3.1-lite-official`, `veo3.1-quality-official` | `prompt` |
 | Poyo.ai | 4,000 UTF-8 bytes | `kling-2.1/pro`, `kling-2.1/standard`, `kling-2.5-turbo-pro`, `wan2.5-image-to-video`, `wan2.5-text-to-video` | `negative_prompt` |
-| ToAPIs | 5,000 code points | `doubao-seedream-4-0`, `doubao-seedream-4-5`, `doubao-seedream-5-0`, `doubao-seedream-5-0-lite`, `doubao-seedream-5-0-pro`, `doubao-seedream-5-0-pro-global`, `doubao-seedream-5-5`, `flux-2-flex`, `flux-2-pro`, `gemini-2.5-flash-image-official`, `gemini-2.5-flash-image-preview`, `gemini-3-pro-image-official`, `gemini-3-pro-image-preview`, `gemini-3.1-flash-image-official`, `gemini-3.1-flash-image-preview`, `gemini-nano-banana-2.1`, `gemini-nano-banana-2.1-official`, `gemini-nano-banana-3`, `gemini-nano-banana-3-official`, `grok-image`, `grok-image-2.0`, `muse-image`, `qwen-image-3.0`, `qwen-image-3.0-pro` | `prompt` |
+| ToAPIs | 5,000 code points | `doubao-seedream-4-0`, `doubao-seedream-4-5`, `doubao-seedream-5-0`, `doubao-seedream-5-0-lite`, `doubao-seedream-5-0-pro`, `doubao-seedream-5-0-pro-global`, `doubao-seedream-5-5`, `flux-2-flex`, `flux-2-pro`, `gemini-2.5-flash-image-official`, `gemini-2.5-flash-image-preview`, `gemini-3-pro-image-official`, `gemini-3-pro-image-preview`, `gemini-3.1-flash-image-official`, `gemini-3.1-flash-image-preview`, `gemini-nano-banana-2.1`, `gemini-nano-banana-2.1-official`, `gemini-nano-banana-3`, `gemini-nano-banana-3-official`, `grok-image`, `grok-image-2.0`, `qwen-image-3.0`, `qwen-image-3.0-pro` | `prompt` |
 | ToAPIs | 5,000 code points | `gemini-nano-banana-2.1-official` | `metadata.systemInstruction` |
-| ToAPIs | 4,000 UTF-8 bytes | `gemini-omni-1.1-flash-preview-official`, `gemini-omni-flash-preview-official`, `grok-video-1.5`, `muse-video`, `seedance-2-5`, `seedance-2-5-flash`, `seedance-2-ext`, `seedance-2.5-ext`, `wan3.0-video`, `wan3.0-video-prime` | `prompt` |
+| ToAPIs | 4,000 UTF-8 bytes | `gemini-omni-1.1-flash-preview-official`, `gemini-omni-flash-preview-official`, `grok-video-1.5`, `seedance-2-5`, `seedance-2-5-flash`, `seedance-2-ext`, `seedance-2.5-ext`, `wan3.0-video`, `wan3.0-video-prime` | `prompt` |
 | ToAPIs | 4,000 UTF-8 bytes | `wan2.6` | `metadata.template` |
 | ToAPIs | 4,000 UTF-8 bytes | `wan3.0-video`, `wan3.0-video-prime` | `metadata.negative_prompt` |
 <!-- /catalog:coverage -->
@@ -1211,6 +1241,16 @@ Public links follow the existing wire contract and remain unchecked. Local files
 | toapis | `magi-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | `last_frame_url` | WebP | Local file | Held — local format unqualified for this key | Optional single public HTTP(S) image URL (JPG / PNG / WEBP) specifying the ending frame. (`28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3`) |
 | toapis | `magi-2` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_urls` | WebP | Public URL | Held — P3 · video or audio references | Public HTTP(S) image URLs (JPG / PNG / WEBP). Upload local images first via [Upload Images](https://docs.toapis.com/docs/en/api-reference/uploads/images). (`28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3`) |
 | toapis | `magi-2` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | Public HTTP(S) image URLs (JPG / PNG / WEBP). Upload local images first via [Upload Images](https://docs.toapis.com/docs/en/api-reference/uploads/images). (`28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3`) |
+| toapis | `muse-video-2` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_urls` | WebP | Public URL | Held — P3 · video or audio references | Public HTTP(S) reference image URLs (JPG, PNG, or WEBP), up to `20` images. Upload local images first via the [Upload Image API](https://docs.toapis.com/docs/en/api-reference/uploads/images). (`fc7a85218b30e62a01a2665e1cf7f09719625a77ddccfa752b8a234dd67ee423`) |
+| toapis | `muse-video-2` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | Public HTTP(S) reference image URLs (JPG, PNG, or WEBP), up to `20` images. Upload local images first via the [Upload Image API](https://docs.toapis.com/docs/en/api-reference/uploads/images). (`fc7a85218b30e62a01a2665e1cf7f09719625a77ddccfa752b8a234dd67ee423`) |
+| toapis | `pixverse-v7` | `POST /v1/videos/generations` | `first-frame-to-video` | `image_urls` | WebP | Public URL | Held — G11b | \| Image \| JPG, JPEG, PNG, WebP \| Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported \| (`13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0`) |
+| toapis | `pixverse-v7` | `POST /v1/videos/generations` | `first-frame-to-video` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | \| Image \| JPG, JPEG, PNG, WebP \| Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported \| (`13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0`) |
+| toapis | `pixverse-v7` | `POST /v1/videos/generations` | `first-frame-to-video` | `image_urls` | GIF | Public URL | Provider unsupported | \| Image \| JPG, JPEG, PNG, WebP \| Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported \| (`13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0`) |
+| toapis | `pixverse-v7` | `POST /v1/videos/generations` | `first-frame-to-video` | `image_urls` | GIF | Local file | Provider unsupported | \| Image \| JPG, JPEG, PNG, WebP \| Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported \| (`13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0`) |
+| toapis | `pixverse-v7` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_references` | WebP | Public URL | Held — P3 · video or audio references | \| Image \| JPG, JPEG, PNG, WebP \| Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported \| (`13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0`) |
+| toapis | `pixverse-v7` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_references` | WebP | Local file | Held — local format unqualified for this key | \| Image \| JPG, JPEG, PNG, WebP \| Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported \| (`13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0`) |
+| toapis | `pixverse-v7` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_references` | GIF | Public URL | Provider unsupported | \| Image \| JPG, JPEG, PNG, WebP \| Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported \| (`13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0`) |
+| toapis | `pixverse-v7` | `POST /v1/videos/generations` | `multimodal-reference-to-video` | `image_references` | GIF | Local file | Provider unsupported | \| Image \| JPG, JPEG, PNG, WebP \| Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported \| (`13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0`) |
 | toapis | `seedance-2-mini` | `POST /v1/videos/generations` | `first-frame-to-video` | `image_with_roles` | WebP | Public URL | Offered unchecked | Image URL (`jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB`). (`8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950`) |
 | toapis | `seedance-2-mini` | `POST /v1/videos/generations` | `first-frame-to-video` | `image_with_roles` | WebP | Local file | Held — local format unqualified for this key | Image URL (`jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB`). (`8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950`) |
 | toapis | `seedance-2-mini` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | `image_with_roles` | WebP | Public URL | Offered unchecked | Image URL (`jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB`). (`8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950`) |

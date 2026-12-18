@@ -134,11 +134,7 @@ test("the picker's four groups never write to a row", () => {
 		...frozenRows<ReviewOnlyRow>("./toapis-picker.json"),
 	];
 	expect(rows).toStrictEqual([...pickerRows]);
-	// 170 Poyo.ai rows since 31c3c39 added HappyWan, HappyWan Prime, MAGI-2 and Nano Banana 3, 174
-	// since the docs index listed Flux 3.1's four IDs (2026-12-10), and 40 ToAPIs image rows since
-	// its ledger added both Nano Banana 3 pages. The 11 Midjourney IDs bring Poyo.ai to 185.
-	// The ToAPIs ledger adds Seedream Lite, Pro Global and Muse Image for Review only.
-	expect(rows).toHaveLength(191 + 43);
+	expect(rows).toHaveLength(191 + 44);
 	// The video Review-only list adds ToAPIs' held text keys after the projected rows.
 	expect(pickerGroups(rows)).toStrictEqual({
 		queueImageRows,

@@ -55,7 +55,7 @@ for (const row of rows)
 				),
 			);
 			expect(built.cells?.held).toEqual([]);
-			// Alibaba API, lines 622–641. Only fixed ratios have published dimensions.
+			// Alibaba API, Video aspect ratios and pixel dimensions. Only fixed ratios have published dimensions.
 			const quoted = statedFrames
 				.filter(
 					(frame) => frame.models.includes(row.model) && frame.operations?.includes(operation),

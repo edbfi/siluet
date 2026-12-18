@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import type { sharedVideoReview } from "./shared-video-review";
 
-// Frozen HappyWan generation profile. All three claim versions use the same
-// settings, provider evidence and delivery terms. Their row pins differ.
+// Frozen HappyWan trial profile. Later versions retain these settings and
+// delivery limits and bind the provider evidence for each revision.
 // Keep this reader independent of the current catalog and runtime limits.
 const MiB = 1024 * 1024;
 const capture = { bytes: 512 * MiB, headersMs: 60_000, stallMs: 30_000, totalMs: 600_000 };

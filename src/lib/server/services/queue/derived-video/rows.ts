@@ -4,7 +4,6 @@ import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
 import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
-import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
@@ -50,7 +49,6 @@ import { klingFrameBodyProblem } from "../../../providers/toapis/video/kling-fra
 import { klingOmniFrameBodyProblem } from "../../../providers/toapis/video/kling-omni-frames";
 import { magiBodyProblem } from "../../../providers/toapis/video/magi";
 import { h3BodyProblem, usesH3Evidence } from "../../../providers/toapis/video/minimax-h3";
-import { museBodyProblem } from "../../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
 import { seedance2FrameBodyProblem } from "../../../providers/toapis/video/seedance-2-frames";
 import { viduFrameBodyProblem } from "../../../providers/toapis/video/vidu-frames";
@@ -184,7 +182,6 @@ export function resolveQueueVideo(
 		return null;
 	if (isFlashFrame(row.key) && flashFrameBodyProblem(row, body, validated.draft)) return null;
 	if (happyWanReferenceBodyProblem(row, body, validated.draft)) return null;
-	if (isMuseKey(row.key) && museBodyProblem(row, body, purpose)) return null;
 	if (usesH3Evidence(row.key) && h3BodyProblem(row, body, validated.draft)) return null;
 	if (isLegacyKlingFrame(row.key) && klingFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isViduModel(row.key.model) && viduFrameBodyProblem(row, body, validated.draft)) return null;

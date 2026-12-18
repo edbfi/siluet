@@ -106,6 +106,11 @@ const assignments: Record<Provider, Record<string, string>> = {
  * image row queues only after the acknowledgement, which lands with G6.
  */
 export function assignment({ provider, model, route, operation }: Key, d4?: D4State) {
+	if (
+		provider === "toapis" &&
+		route === "POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis"
+	)
+		return p3("DashScope video synthesis");
 	if (provider === "poyo" && /^midjourney(?:-|$)/.test(model)) return p3("Midjourney actions");
 	if (provider === "toapis" && route.startsWith("POST /v1/midjourney/"))
 		return p3("Midjourney actions");

@@ -17,7 +17,6 @@ import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis
 import { klingOmniFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-omni-frames";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
-import { museEvidenceProblem } from "../../src/lib/server/providers/toapis/video/muse";
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
 import { seedance2FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
 import { viduEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
@@ -41,7 +40,6 @@ import { isHappyWanKey } from "../../src/lib/shared/media-catalog/happywan";
 import { isToapisHappyWanReference } from "../../src/lib/shared/media-catalog/happywan-reference";
 import { isLegacyKlingFrame } from "../../src/lib/shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
-import { isMuseKey } from "../../src/lib/shared/media-catalog/muse";
 import type { QueueField, VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import { isSeedance2Frame } from "../../src/lib/shared/media-catalog/seedance-2-frames";
@@ -62,6 +60,8 @@ import {
 	wan26Sizes,
 } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import { isWan26Frame, isWan26Generation } from "../../src/lib/shared/media-catalog/toapis-wan26";
+import type { Key } from "./assignment";
+import type { CoverageItem } from "./coverage/items";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { descriptorOption } from "./toapis-derive";
 import { offeredToapisVideo, type VerifiedOptions } from "./verified";
@@ -94,8 +94,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 		? happyHorseEvidenceProblem(row)
 		: null) ??
 	(isHappyWanKey(row.key) ? happyWanEvidenceProblem(row) : null) ??
-	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null) ??
-	(isMuseKey(row.key) ? museEvidenceProblem(row, statusGuide) : null);
+	(isMagiKey(row.key) ? magiEvidenceProblem(row, statusGuide) : null);
 
 /**
  * The Queue rows' composer choices, with the frame cells a row offers and holds. A row held by a
@@ -201,7 +200,31 @@ const unresolved = (reason: string) => ({ state: "unresolved", reason }) as cons
 const resolved = (value: string | number | boolean) => ({ state: "resolved", value }) as const;
 const sentAlways = unresolved("the page states no default; Siluet always sends it");
 
-// HappyWan generation 13 and 50–119. Smart and explicit seconds share the 45-second output cap.
+// Generation 92, 105–114 and 132. Count the Prime 4K cells separately so UHD and DCI
+// never combine with the lower tiers. Only MP4 is supported at 4K.
+export function happyWan4kHolds(key: Key, slice: string): CoverageItem[] {
+	if (!isHappyWanKey(key) || key.model !== "happywan-prime") return [];
+	const ratios = ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16", "21:9"];
+	if (key.operation === "text-to-video" || isToapisHappyWanReference(key))
+		ratios.push("UHD", "DCI");
+	const held = { ...key, slice, state: "pending", envelope: true } as const;
+	return [
+		...ratios.map((ratio) => ({
+			...held,
+			option: "resolution × ratio",
+			values: `"4K" × ${JSON.stringify(ratio)}`,
+			reason: "4K MP4 exceeds the qualified Gallery limits",
+		})),
+		{
+			...held,
+			option: "dynamic_range",
+			values: '"hdr"',
+			reason: "HDR requires 4K and separate Gallery qualification",
+		},
+	];
+}
+
+// HappyWan generation 17 and 54–142. Smart and explicit seconds share the 45-second output cap.
 function happyWanOptions(): DerivedOption[] {
 	return [
 		{
@@ -350,44 +373,6 @@ function grokOptions(references: boolean): DerivedOption[] {
 	];
 }
 
-// Muse generation 39–98. Only a reference request can omit the ratio to follow the image.
-function museOptions(references: boolean): DerivedOption[] {
-	return [
-		envelopePrompt,
-		{
-			field: "duration",
-			kind: "integer",
-			domain: { values: integers(2, 10) },
-			default: resolved(10),
-		},
-		{ field: "resolution", kind: "enum", domain: { values: ["720p"] }, default: resolved("720p") },
-		{
-			field: "aspect_ratio",
-			kind: "enum",
-			domain: { values: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "21:9"] },
-			default: resolved("16:9"),
-			...(references && {
-				unlisted: {
-					values: "omitted",
-					state: "unknown",
-					reason: "following a reference gives no documented frame bound",
-					question: 11,
-				},
-			}),
-		},
-		...(references ? [roleCount("image_urls", 9)] : []),
-		...["metadata.nsfw_check", "metadata.language"].map(
-			(field): DerivedOption => ({
-				field,
-				kind: "construct",
-				domain: {},
-				default: unresolved("optional metadata may be omitted"),
-				gap: { state: "pending", reason: "uses nested object" },
-			}),
-		),
-	];
-}
-
 /**
  * The documented text-to-video options of the G11a admission review's three rows, beside their
  * Queue rows. Callback, trace and business IDs are platform fields, and the Ext pages' `duration`
@@ -454,9 +439,6 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
 	"wan3.0-video": wanOptions(),
 	"wan3.0-video-prime": wanOptions(),
-	// https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation
-	happywan: happyWanOptions(),
-	"happywan-prime": happyWanOptions(),
 	// MAGI-2 generation 62–98. The explicit ratio sets the output in all three modes.
 	"magi-2": [
 		{
@@ -1257,10 +1239,11 @@ export function toapisVideoCoverageRows(
 				}),
 				options: mediaOptions,
 			};
+
 		const admitted = isToapisHappyWanReference(row.key)
 			? happyWanReferenceOptions()
-			: isMuseKey(row.key)
-				? museOptions(!!row.references)
+			: isHappyWanKey(row.key)
+				? happyWanOptions()
 				: isHappyHorseReference(row.key)
 					? [...admittedOptions[row.key.model], ...referenceCounts(row)]
 					: isH3Frame(row.key) || isLegacyKlingFrame(row.key)
@@ -1377,10 +1360,21 @@ function coverageRow(row: (typeof rows)[number]): Omit<DerivedRow, "options"> {
 /**
  * A held ToAPIs text-to-video key's first missing admission fact, in the G11a review's order
  * (availability, request, acknowledgement, recovery, status route, count, container, frames,
- * Save bound, D4), as its pending reason names it. None on another key.
+ * Save bound, D4), as its pending reason names it. A missing model listing affects every mode on this route.
  */
-export function heldTextFact(key: { provider: string; model: string; operation: string }) {
-	if (key.provider !== "toapis" || key.operation !== "text-to-video") return [];
+export function heldTextFact(key: {
+	provider: string;
+	route: string;
+	model: string;
+	operation: string;
+}) {
+	if (key.provider !== "toapis" || key.route !== "POST /v1/videos/generations") return [];
 	const entry = inventory.text.find((candidate) => candidate.model === key.model);
+	if (
+		key.operation !== "text-to-video" &&
+		entry?.disposition !== "redirected" &&
+		entry?.disposition !== "availability"
+	)
+		return [];
 	return entry && "firstMissing" in entry ? [`first missing fact: ${entry.firstMissing}`] : [];
 }

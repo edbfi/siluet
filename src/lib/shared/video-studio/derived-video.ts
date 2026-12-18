@@ -22,7 +22,6 @@ import {
 } from "../media-catalog/largest-output";
 import { isKlingNegativePrompt } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
-import { isMuseKey } from "../media-catalog/muse";
 import { isHappyWanReference } from "../media-catalog/poyo-happywan";
 import type {
 	QueueField,
@@ -544,7 +543,6 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 									url: frames[i],
 								})),
 							}),
-		...(isMuseKey(row.key) && row.references && { image_urls: references }),
 		...((isGrokReference(row.key) ||
 			isHappyHorseReference(row.key) ||
 			isToapisHappyWanReference(row.key)) &&
@@ -708,9 +706,6 @@ export function chooseVideoOption(
 	value: Value,
 	match?: { readonly wire: string; readonly shape: Shape },
 ) {
-	// Both Muse selectors disable incompatible pairs. Ignore stale changes too.
-	if (isMuseKey(row.key) && !selectableValue(row, options, wire, value))
-		return { options: { ...options }, changes: [] };
 	const next: Record<string, Value> = { ...options, [wire]: value };
 	const changes: VideoReset[] = [];
 	const move = (field: string, to: Value) => {

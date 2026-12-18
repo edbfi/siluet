@@ -30,7 +30,7 @@ const seedance2 = ["seedance-2"];
 
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
-	// Alibaba API 622–641, guide 46, 163–169 and 259–267. Section pins include table cell boundaries.
+	// Alibaba API, Video aspect ratios and pixel dimensions. The guide confirms Adaptive.
 	...happyWanDimensions.map(
 		({ cell, width, height }): StatedFrame => ({
 			models: poyoHappyWanModels,
@@ -40,10 +40,10 @@ export const statedFrames: readonly StatedFrame[] = [
 			width,
 			height,
 			sources: [
-				{ url: happyWanMaker.api, accessedAt: "2026-12-14", quote: `${width}×${height}` },
+				{ url: happyWanMaker.api, accessedAt: "2026-12-18", quote: `${width}×${height}` },
 				{
 					url: happyWanMaker.guide,
-					accessedAt: "2026-12-14",
+					accessedAt: "2026-12-18",
 					quote: "ratio is adaptive (default) or a specified aspect ratio",
 				},
 			],

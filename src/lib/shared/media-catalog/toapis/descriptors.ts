@@ -25,7 +25,7 @@ import { grokImagePage } from "./grok-image";
 import { klingImage40Page } from "./kling-image-4.0";
 import { klingImage40LongPage } from "./kling-image-4.0-long";
 import { minimaxH3ImagePage } from "./minimax-h3-image";
-import { museImagePage } from "./muse-image";
+import { museImage2Page, museImagePage } from "./muse-image";
 import { qwenImage30Page } from "./qwen-image-3.0";
 import { seedream40Page } from "./seedream-4.0";
 import { seedream45Page } from "./seedream-4.5";
@@ -53,6 +53,8 @@ export const toapisStubPages: readonly ToapisPage[] = [
 	klingImage40LongPage,
 	gemini3ProImageVipPage,
 	gemini31FlashVipPage,
+	museImagePage,
+	museImage2Page,
 ];
 
 /**
@@ -60,7 +62,6 @@ export const toapisStubPages: readonly ToapisPage[] = [
  */
 export const toapisAdmittedPages: readonly AdmittedPage[] = [
 	minimaxH3ImagePage,
-	museImagePage,
 	geminiNanoBanana21Page,
 	geminiNanoBanana21OfficialPage,
 	geminiNanoBanana3Page,
@@ -89,8 +90,8 @@ export const toapisAdmittedPages: readonly AdmittedPage[] = [
 /** Every typed ToAPIs text-to-image page but released Seedream 5.5's: stubs, then admitted pages. */
 export const toapisPages: readonly ToapisPage[] = [...toapisStubPages, ...toapisAdmittedPages];
 
-/** Every ToAPIs descriptor's page. `catalog:drift` watches each at the digest it binds. */
+/** Watch live Markdown separately from Muse Image’s redirect. */
 export const toapisDescriptorPages: readonly DescriptorPage[] = [
 	seedream55Descriptor,
-	...toapisPages,
+	...toapisPages.filter((page) => page !== museImagePage),
 ];

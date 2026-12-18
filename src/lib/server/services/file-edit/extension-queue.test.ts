@@ -54,7 +54,7 @@ import {
 } from "../queue/contracts/seedance-extension";
 import { reviewSigner } from "../queue/review-signature";
 import { createDraftBatches } from "./draft-batches";
-import { insertExtension } from "./extension-claim.fixture";
+import { insertExtension, previousExtension } from "./extension-claim.fixture";
 import { fileAction } from "./http";
 import { inClaim } from "./in-claim.fixture";
 import { parseLocalMp4 } from "./local-mp4";
@@ -866,6 +866,35 @@ test.each(["acknowledged", "uncertain"])(
 		expect(await first.send()).toEqual({ jobId: job.id });
 		expect(await fresh.send()).toHaveProperty("error");
 		expect(await imageJobStore(db).list()).toHaveLength(1);
+		expect(calls).toEqual([upload, submit]);
+	},
+);
+
+test.each(models)(
+	"%s replays the prior signed submission with or without a receipt proof",
+	async (model) => {
+		const api = await queue();
+		const first = await review(api, await stage(model), model);
+		const job = await claimed(first.send);
+		const sign = await reviewSigner(db);
+		await stop();
+		await open(db.directory, openExtensionFixture);
+		time += inventoryFreshMs;
+		withdrawn = true;
+		const restarted = await queue();
+		for (const host of ["files.example.org", undefined]) {
+			const contract = previousExtension(sign, model, job, { host, task: job.task_id });
+			await db.use((tx) =>
+				tx.run(sql`UPDATE image_job SET contract=${contract} WHERE id=${job.id}`),
+			);
+			expect(await restarted.submit(first.accepted, first.click)).toEqual({ jobId: job.id });
+			expect(authenticExtensionClaim(sign, { ...job, contract })).toBe(!!host);
+			await db.use((tx) => tx.run(sql`UPDATE image_job SET task_id='swapped' WHERE id=${job.id}`));
+			expect(await restarted.submit(first.accepted, first.click)).toHaveProperty("error");
+			await db.use((tx) =>
+				tx.run(sql`UPDATE image_job SET task_id=${job.task_id} WHERE id=${job.id}`),
+			);
+		}
 		expect(calls).toEqual([upload, submit]);
 	},
 );

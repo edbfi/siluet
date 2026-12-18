@@ -24,7 +24,6 @@ import {
 	isLegacyKlingFrame,
 } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
-import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { isHappyWanReference, isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
@@ -61,7 +60,6 @@ import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
 import { usesH3Evidence } from "../../providers/toapis/video/minimax-h3";
-import { museEvidenceProblem } from "../../providers/toapis/video/muse";
 import { videoNumberProblem } from "../../providers/toapis/video/numbers";
 import { videoEvidenceProblem } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -238,7 +236,6 @@ export async function createDerivedVideoQueue(
 			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
 			// so does a container note bound to a stale record or digest (rule 3).
 			countProblem,
-			isMuseKey(row.key) ? museEvidenceProblem(row) : null,
 			containerProblem,
 			hailuoEvidenceProblem(row),
 			row.key.provider === "toapis" && !countProblem && !containerProblem
@@ -471,7 +468,6 @@ export async function createDerivedVideoQueue(
 						isPoyoHappyWan(live.key) ||
 						isVeoImage(live.key) ||
 						usesEstimateTerms(live.key) ||
-						isMuseKey(live.key) ||
 						isMagiKey(live.key) ||
 						usesH3Evidence(live.key) ||
 						isGrokMedia(live.key) ||

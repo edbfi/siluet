@@ -42,7 +42,10 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 			expect(sha256).toBeUndefined();
 			expect(entry.redirect).toEqual({
 				status: 308,
-				location: "/docs/en/api-reference/videos/seedance-2-ext/generation.md",
+				location:
+					model === "muse-video"
+						? "/docs/en/api-reference/videos/muse-video-2/generation.md"
+						: "/docs/en/api-reference/videos/seedance-2-ext/generation.md",
 			});
 		} else expect(sha256).toMatch(/^[a-f0-9]{64}$/);
 		const row = toapisVideoQueueRowFor({
@@ -73,10 +76,12 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	expect(byDisposition).toEqual({
 		correlation: 14,
 		"output-count": 4,
-		redirected: 1,
+		redirected: 2,
+		availability: 1,
+		request: 2,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 29,
+		covered: 28,
 	});
 });
 

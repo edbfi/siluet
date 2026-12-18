@@ -5,6 +5,12 @@ export const optionsChanged = "Some options changed back to their defaults.";
 export const attachAgain = "Attach the files or links again. Siluet doesn't keep them.";
 export const modelRetired = "This model is no longer available. Your prompt is filled in.";
 
+export function unavailableModelMessage({ provider, model }: PromptDraft) {
+	return provider === "toapis" && (model === "muse-image" || model === "muse-video")
+		? "New ToAPIs Muse requests are on hold. Your prompt is filled in."
+		: modelRetired;
+}
+
 type Scalar = PromptDraft["options"][string];
 type Options<Value> = Record<string, Value | Scalar>;
 

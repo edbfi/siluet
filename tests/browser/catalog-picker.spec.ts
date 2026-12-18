@@ -94,7 +94,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		expect(await listed(model, "ToAPIs image")).toEqual(toapisRows);
-		expect(toapisRows).toHaveLength(7); // Muse Image can queue. Nano Banana 3 Official remains held.
+		expect(toapisRows).toHaveLength(9);
 		expect(await listed(model, "ToAPIs image · Queue")).toEqual(
 			pickerRows
 				.filter((row) => row.provider === "toapis" && row.queue?.length)

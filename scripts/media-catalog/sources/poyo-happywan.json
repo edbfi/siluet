@@ -14,7 +14,7 @@
 				"tableCells": true,
 				"from": "Request body model string (Required)",
 				"to": "input object (Required)",
-				"sha256": "17a9080e11fb0527b70e81bf4d8966ca4b82e2c02861b4324063239b2d7d0416"
+				"sha256": "cf32c82f5912a65bc62ff8d69bd60b539258b70cf00d454c632d3abd91af970e"
 			},
 			{
 				"tableCells": true,
@@ -26,13 +26,13 @@
 				"tableCells": true,
 				"from": "reference_task_type string (Optional)",
 				"to": "duration integer (Optional)",
-				"sha256": "29f133791997d0a7a0c6b3aa41fd9574faddb95430d9ea8164ea049f8418b840"
+				"sha256": "d57000105b7625041ef8bafb1d3999cb7f13f16b2c033239f9ffd809e3acbe17"
 			},
 			{
 				"tableCells": true,
 				"from": "duration integer (Optional)",
 				"to": "Text-to-video Generate a video using only",
-				"sha256": "96bc9fe8d2b8a69a1e2dcb52aaf4cd92af5dfa7273532ba4b54bee968cac4ea8"
+				"sha256": "2c85ed3f255a8fef09bd0dce16b7fb085c713f45aa9c287b6eb99042287bad1e"
 			},
 			{
 				"tableCells": true,
@@ -44,13 +44,13 @@
 				"tableCells": true,
 				"from": "Media combinations Note Only the following",
 				"to": "Video aspect ratios and pixel dimensions | Resolution",
-				"sha256": "fcb622d36a575a8d59ae2405374fc3cd6dc823c49dcc26ea2c61337304666c5b"
+				"sha256": "efbba863ca114e18b5cd0faba6c272189c2b009f9ea1ba06c6af1aa7f4cfea68"
 			},
 			{
 				"tableCells": true,
 				"from": "Video aspect ratios and pixel dimensions | Resolution",
 				"to": "Error codes If",
-				"sha256": "1b8b13622cb52bb22dde32a3ef9fb0c185102ca8b0e7f252f88ddab7e4dae439"
+				"sha256": "31c126110c6bf0a2becc67782d4619bb06c7de315360790d90ba81de5b1a6a04"
 			}
 		]
 	},
@@ -67,19 +67,19 @@
 				"tableCells": true,
 				"from": "Text-to-video Generate a video from a prompt only",
 				"to": "Image-to-video (first frame/last frame/first and last frames) Use",
-				"sha256": "2edb5975c089890c930e01a2877d23ebd48f671ad7b1b81ab50ab91edef58c67"
+				"sha256": "ff19d3fd84739c3f740ea8991dd704b13e7fd27461f6a765772e67f070c24cec"
 			},
 			{
 				"tableCells": true,
 				"from": "Image-to-video (first frame/last frame/first and last frames) Use",
 				"to": "Multimodal reference-to-video Provide images",
-				"sha256": "a4e9a96ea69ee767318cf2ee9ac36782bedb4e529569c82d4f4a521726efe2ac"
+				"sha256": "871df88c0af403a448e0a25eaf2434103105b73b38349b13bd459851c868a582"
 			},
 			{
 				"tableCells": true,
 				"from": "Multimodal reference-to-video Provide images",
 				"to": "| Example | Input reference assets",
-				"sha256": "76188cf65f1918f1cb9669d385246263562f30b154038db34595dd8308f6601c"
+				"sha256": "3fad9393bd8482fb6411c9857452c8127accf271aeaf123be1440ae9972d5c49"
 			},
 			{
 				"tableCells": true,

@@ -158,6 +158,27 @@ function additionalWebp({ model, operation, route }: CoverageItem): InputQuote[]
 				},
 			];
 	}
+	if (route === "POST /v1/videos/generations") {
+		if (model === "muse-video-2" && operation === "multimodal-reference-to-video")
+			return quotedFormats(
+				"image_urls",
+				[
+					"Public HTTP(S) reference image URLs (JPG, PNG, or WEBP), up to `20` images. Upload local images first via the [Upload Image API](/docs/en/api-reference/uploads/images).",
+				],
+				"fc7a85218b30e62a01a2665e1cf7f09719625a77ddccfa752b8a234dd67ee423",
+			);
+		if (
+			model === "pixverse-v7" &&
+			(operation === "first-frame-to-video" || operation === "multimodal-reference-to-video")
+		)
+			return quotedFormats(
+				operation === "first-frame-to-video" ? "image_urls" : "image_references",
+				[
+					"| Image | JPG, JPEG, PNG, WebP | Up to 10 MB per image; width and height each up to 4096 px; GIF is not supported |",
+				],
+				"13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0",
+			);
+	}
 	if (
 		model !== "magi-2" ||
 		route !== "POST /v1/videos/generations" ||

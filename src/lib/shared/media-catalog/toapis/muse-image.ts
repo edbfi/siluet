@@ -1,43 +1,18 @@
-import type { AdmittedPage } from "./descriptor";
+import type { ToapisPage } from "./descriptor";
 
-// https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md (2026-12-13)
-// GET by task ID (5, 39–43), states (461–468, plus pending on the model page at 100),
-// one URL and Unix expiry (199–219, 359–381), optional billing (389), 30-day
-// retention (514–522). Retry-After covers polling (530). No safe POST retry is stated.
-const statusGuide = "6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f";
+// The December 13 page is historical evidence. On December 18 the URL
+// redirected to another ID, without promising an alias or retiring this one.
+const availability = {
+	state: "pending",
+	reason:
+		"availability: the guide redirects to muse-image-2 and the catalog no longer lists muse-image",
+} as const;
 
-const sizeQuote = {
-	line: 47,
-	quote:
-		"Output image aspect ratio (also accepts `aspect_ratio`). Defaults to `1:1`. Supported values (10 ratios):",
-};
-const countQuote = {
-	line: 62,
-	quote:
-		"Number of images to generate per request, fixed at `1` (values greater than `1` are rejected).",
-};
-const referencesQuote = {
-	line: 66,
-	quote:
-		"Array of reference image URL strings for image-to-image generation or editing (also accepts `reference_images`). Up to `10` images; each URL must be publicly accessible. The reference image count does not change the output image count.",
-};
-
-// The queued generation.task (191–200) uses its id for status and one result URL (206).
-// Dimensions are automatic (56). Flat per-image billing (13) gives no rate.
-export const museImagePage: AdmittedPage = {
+export const museImagePage: ToapisPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation",
 	accessed: "2026-12-13",
 	markdownSha256: "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
 	models: ["muse-image"],
-	evidence: {
-		// Public catalog line 170, image-generation.
-		catalog: "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
-		imageStatus: statusGuide,
-	},
-	origin: {
-		line: 5,
-		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
-	},
 	status: {
 		names: [],
 		links: [
@@ -48,81 +23,33 @@ export const museImagePage: AdmittedPage = {
 			},
 		],
 	},
-	oneOutput: countQuote,
-	count: 1,
-	edit: {
-		max: 10,
-		countQuote: referencesQuote,
-		// No model-specific file limit or order guarantee (18, 66–69).
-		file: {},
-		fileQuote: {
-			line: 18,
-			quote:
-				"`image_urls` only accepts publicly accessible HTTP(S) image URLs, not base64 or Data URI payloads. Use the [Upload Image API](/docs/en/api-reference/uploads/images) to upload local images and obtain URLs first.",
-		},
+	verdicts: { "text-to-image": availability, "reference-image-edit": availability },
+};
+
+const request = {
+	state: "pending",
+	reason: "request: qualify Muse Image 2 independently of muse-image",
+} as const;
+
+export const museImage2Page: ToapisPage = {
+	url: "https://docs.toapis.com/docs/en/api-reference/images/muse-image-2/generation",
+	accessed: "2026-12-18",
+	markdownSha256: "0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
+	models: ["muse-image-2"],
+	status: {
+		names: [],
+		links: [
+			{
+				line: 129,
+				quote:
+					"Use the returned `id` to poll [Get Image Task Status](/docs/en/api-reference/tasks/image-status) for progress and the final image URL.",
+			},
+			{
+				line: 231,
+				quote:
+					"The `id` in the submission response is the task ID. Use the [Image Task Status API](/docs/en/api-reference/tasks/image-status) to retrieve task status and final images (once completed, the image URL is returned at `result.data[0].url`). See [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) for asynchronous notifications.",
+			},
+		],
 	},
-	d4: { state: "open-absent" },
-	saveBound: { mode: "tier", statement: "gallery" },
-	fields: [
-		{
-			wire: "prompt",
-			kind: "free-text",
-			quote: {
-				line: 41,
-				quote:
-					"Text description for image generation or editing. Supports both English and Chinese prompts.",
-			},
-			gap: {
-				state: "unknown",
-				reason: "prompt limit not documented",
-				question: 10,
-			},
-		},
-		{
-			wire: "size",
-			kind: "enum",
-			quote: sizeQuote,
-			values: ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
-			default: "1:1",
-		},
-		{
-			wire: "n",
-			kind: "count",
-			quote: countQuote,
-			min: 1,
-			max: 1,
-			default: 1,
-		},
-	],
-	combinations: [],
-	recorded: [
-		{
-			wire: "aspect_ratio",
-			quote: sizeQuote,
-			reason: "alias",
-		},
-		{
-			wire: "reference_images",
-			quote: referencesQuote,
-			reason: "alias",
-		},
-		{
-			wire: "client_business_id",
-			quote: {
-				line: 78,
-				quote:
-					"Optional business identifier for your task, such as an order or transaction ID. You can query the task by this value through the same status endpoint.",
-			},
-			reason: "business identifier",
-		},
-		{
-			wire: "callback_url",
-			quote: {
-				line: 82,
-				quote:
-					"Optional webhook callback URL invoked when the task completes. Configure and enable [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) on your API Key first.",
-			},
-			reason: "callback",
-		},
-	],
+	verdicts: { "text-to-image": request, "reference-image-edit": request },
 };

@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
-import sources from "../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
+import { priorMuseReview } from "../../../../../tests/fixtures/toapis-muse";
 import {
 	h264Aac,
 	payload,
@@ -15,41 +15,29 @@ import {
 	decodeToapisPricingFeed,
 	type ToapisPricingFeed,
 } from "../../../shared/pricing/toapis-feed";
-import { inventoryFreshMs } from "../../../shared/providers/inventory";
-import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { videoByteLimit } from "../../../shared/video-studio/frame-limits";
 import { imageJobStore } from "../../db/image-job-store";
-import { writePromptStorageIn } from "../../db/prompt-storage";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff } from "../../db/save-intent";
-import { errorGuide } from "../../providers/toapis/error-guide";
-import { museCandidates } from "../../providers/toapis/video/muse";
-import videoInventory from "../../providers/toapis/video-rows-inventory.json";
-import { videoStatusGuide } from "../../providers/toapis/video-status-guide";
+import {
+	toapisVideoDescriptorFor,
+	toapisVideoQueueRowFor,
+} from "../../providers/toapis/video-rows";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
-import { createClaimAdmission, promptClaims } from "../prompts/claims";
-import { loadRunAgain } from "../prompts/run-again";
-import { createPromptStore } from "../prompts/store";
 import { createVideoAccess } from "../providers/video-access";
 import {
 	createDerivedVideoQueue,
-	type DerivedVideoOptions,
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
-import { derivedVideoWording } from "./derived-video/review";
 
 const credential = "offline-muse";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
-const [text, reference] = museCandidates;
-const first = "https://first.example.org/pier.png?sig=X%2b+Y#crop";
-const second = "https://second.example.org/boat.jpg?Sig=%2F";
-const links = [first, second, first];
 const labels = ["Reference image 1", "Reference image 2", "Reference image 3"];
-const prompt = "Moonlight on the lake";
 const task = { object: "generation.task", model: "muse-video", id: "tsk_muse", status: "queued" };
 const item = {
 	url: "https://93.184.216.34/clip.mp4?sig=private",
@@ -64,11 +52,9 @@ const complete = {
 	usage: { output_seconds: 2 },
 };
 const charge = { status: "settled", credits: "5", usd: "0.025" };
-const post = `POST ${endpoint}`;
 const poll = `GET ${endpoint}/${task.id}`;
 const download = `download ${item.url}`;
 const clip = () => new Response(h264Aac());
-const stale = "a".repeat(64);
 
 let cached: ToapisPricingFeed | undefined;
 let directory: string;
@@ -76,8 +62,6 @@ let db: RuntimeInstallation;
 let app: Awaited<ReturnType<typeof open>>;
 let now: number;
 let calls: string[];
-let posts: Record<string, unknown>[];
-let submit: () => Response;
 let status: () => Response;
 let media: (url: URL) => Response;
 
@@ -92,11 +76,8 @@ async function open() {
 			const headers = new Headers(init.headers);
 			if (headers.get("authorization") !== `Bearer ${credential}`)
 				return new Response(null, { status: 401 });
-			if (init.method !== "POST") return status();
-			if (headers.get("content-type") !== "application/json")
-				return new Response(null, { status: 415 });
-			posts.push(JSON.parse(String(init.body)));
-			return submit();
+			if (init.method !== "GET") throw Error("Unexpected submission");
+			return status();
 		},
 		onDelivery: (id, delivery) => saves.deliver(id, delivery),
 	});
@@ -115,25 +96,22 @@ async function open() {
 			},
 		},
 	});
-	const prompts = createPromptStore(db, { now: () => now });
-	const queueFor = (rows = derivedVideoRows, wording?: DerivedVideoOptions["wording"]) =>
-		createDerivedVideoQueue(db, createVideoAccess(db, store), jobs.dispatchVideo, {
-			rows,
-			wording,
+	const queue = await createDerivedVideoQueue(
+		db,
+		createVideoAccess(db, store),
+		jobs.dispatchVideo,
+		{
 			now: () => now,
 			feeds: async () => ({ toapis: cached }),
-			prompts: promptClaims(createClaimAdmission(), prompts),
-		});
+		},
+	);
 	await jobs.resume();
 	saves.start();
 	return {
 		jobs,
 		saves,
-		prompts,
-		queueFor,
-		queue: await queueFor(),
+		queue,
 		async close() {
-			await prompts.close();
 			await jobs.close();
 			await saves.close();
 			await db.close();
@@ -145,16 +123,15 @@ beforeEach(async () => {
 	cached = undefined;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
-	now = Date.parse("2026-12-13T12:00:00Z");
+	now = Date.parse("2026-12-18T12:00:00Z");
 	calls = [];
-	posts = [];
-	submit = () => Response.json(task);
+
 	status = () => Response.json(task);
 	media = clip;
 	await providerStore(db).save("toapis", credential, now, false, 0);
 	await db.use((c) =>
 		c.run(sql`INSERT INTO provider_inventory VALUES
-		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["muse-video"]')`),
+		('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["muse-video","muse-video-2"]')`),
 	);
 	app = await open();
 });
@@ -163,65 +140,30 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function review(row = reference) {
-	const draft = createDerivedVideoDraft(
-		row,
-		` ${prompt} `,
-		undefined,
-		links.map((link) => ` ${link} `),
-	);
-	const request = {
-		operationKey: row.key,
-		draft: { ...draft, options: { ...draft.options, duration: 2 } },
-		count: 1,
-		retryLimit: 0,
-		acceptUnknown: false,
-	};
-	const input = parseDerivedVideoRequest(request);
-	if (!input) throw new Error("Invalid draft");
-	const reviewed = await app.queue.review("owner", input);
-	if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
-	expect(reviewed).toMatchObject({
-		access: { state: "listed" },
-		blockers: [],
-		quote: { status: "unknown", reason: "unsupported-model", maxAttempts: 1 },
-		requiresConsent: true,
-		acceptUnknown: false,
-	});
-	const click = parseDerivedVideoRequest(
-		{ ...request, token: reviewed.token, acceptUnknown: true },
-		"submit",
-	);
-	if (!click) throw new Error("Invalid submit");
-	return { reviewed, click, request };
-}
-
+const reference = "image-reference-to-video";
 const job = async () => (await app.jobs.list())[0];
-
-async function claim(row = reference) {
-	const { click, reviewed } = await review(row);
-	const result = await app.queue.submit("owner", click);
-	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
-	const id = result.jobId;
-	const stored = await imageJobStore(db).get(id);
-	if (!stored?.business_id) throw new Error("Missing business ID");
-	expect(stored.business_id).toBe(`siluet-${id}`);
-	expect(posts).toEqual([
-		{
-			model: "muse-video",
-			prompt,
-			duration: 2,
-			aspect_ratio: "16:9",
-			resolution: "720p",
-			n: 1,
-			disable_nsfw: false,
-			client_business_id: stored.business_id,
-			...(row === reference && { image_urls: links }),
-		},
-	]);
-	return { id, click, reviewed, stored, business: stored.business_id };
+async function review(operation: "text-to-video" | typeof reference = reference) {
+	const prior = await priorMuseReview(db, operation);
+	const click = parseDerivedVideoRequest(prior.click, "submit");
+	if (!click) throw Error("Prior Muse submit refused");
+	return { ...prior, click };
 }
-
+async function claim(operation: "text-to-video" | typeof reference = reference, lost = false) {
+	const prior = await review(operation);
+	await prior.record(now, lost ? null : task.id);
+	const stored = await imageJobStore(db).get(prior.id);
+	if (!stored?.business_id) throw Error("Missing prior Muse job");
+	expect(stored).toMatchObject({
+		business_id: prior.business,
+		accepted_unknown: 1,
+		save_seconds: 10,
+	});
+	expect(stored.video_terms).toContain("disable_nsfw: false");
+	expect(stored.video_terms).toContain("metadata.nsfw_check");
+	expect(stored.video_terms).toContain("metadata.language");
+	expect(await app.queue.submit("owner", prior.click)).toEqual({ jobId: prior.id });
+	return { ...prior, stored };
+}
 async function refresh(id: string, value: unknown) {
 	now += 15_000;
 	status = () => Response.json(value);
@@ -231,36 +173,16 @@ async function refresh(id: string, value: unknown) {
 }
 
 const edge = retimeClip(h264Aac(), 11, 2);
-const sensitive = /first\.example|second\.example|pier\.png|boat\.jpg|sig=|#crop|private-echo/i;
+const sensitive = /one\.example|two\.example|pier\.png|boat\.jpg|sig=|#crop|private-echo/i;
 
-test("Muse sends ordered reference links once and saves 10 s plus 1 s on a 2 s claim", async () => {
+test("A prior 2 s Muse reference claim keeps its redaction and 10 s plus 1 s Save allowance", async () => {
 	using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
 	media = () => new Response(edge);
-	const { id, reviewed, stored } = await claim();
-	const { references, ...redacted } = reviewed;
-	expect(references).toEqual(labels.map((label, i) => `${label} · ${new URL(links[i]).hostname}`));
-	expect(reviewed.preview).toHaveProperty(
-		"image_urls",
-		labels.map((label) => `[${label} URL hidden]`),
-	);
-	expect(stored).toMatchObject({ task_id: task.id, save_seconds: 10, accepted_unknown: 1 });
+	const { id, quote, stored } = await claim();
 	expect(JSON.parse(stored.contract ?? "{}")).toMatchObject({
-		operationKey: reference.key,
-		rowDigest: reference.contract,
 		references: 3,
 		formats: { sent: null, expected: "video/mp4" },
 	});
-	expect(JSON.parse(stored.video_terms ?? "[]")).toEqual(
-		expect.arrayContaining([
-			reviewed.wording.samePath,
-			...reviewed.wording.d4,
-			...(reviewed.wording.references ?? []),
-			reviewed.wording.routing,
-			reviewed.wording.framing,
-			reviewed.wording.save,
-			reviewed.wording.price,
-		]),
-	);
 	expect(await refresh(id, task)).toMatchObject({ state: "waiting" });
 	expect(
 		await refresh(id, { ...task, status: "in_progress", usage: complete.usage }),
@@ -269,54 +191,26 @@ test("Muse sends ordered reference links once and saves 10 s plus 1 s on a 2 s c
 	expect(completed).toMatchObject({
 		state: "completed",
 		library: "saved",
-		quote: reviewed.quote,
+		quote,
 		billing: charge,
 		references: labels,
 	});
 	expect(await createGallery(db).list()).toMatchObject([{ jobId: id, duration: 11 }]);
-	expect(JSON.stringify([redacted, stored, completed])).not.toMatch(sensitive);
-	expect(calls).toEqual([post, poll, poll, poll, download]);
+	expect(JSON.stringify([stored, completed])).not.toMatch(sensitive);
+	expect(calls).toEqual([poll, poll, poll, download]);
 	expect(direct).not.toHaveBeenCalled();
 });
 
-const privateAssets = {
-	error: {
-		code: "invalid_private_assets",
-		type: "invalid_request_error",
-		message: `private-echo ${first}`,
-	},
-};
-
-test("Muse confirms a clean HTTP 400 reference refusal and keeps links out of logs, history and Run again", async () => {
-	using errors = spyOn(console, "error");
-	using warnings = spyOn(console, "warn");
-	using logs = spyOn(console, "log");
-	await db.use((tx) => writePromptStorageIn(tx, true));
-	submit = () => Response.json(privateAssets, { status: 400 });
-	const { id, click, stored } = await claim();
-	const rejected = await job();
-	expect(rejected).toMatchObject({ state: "rejected", retryable: false, canLookup: false });
-	expect(rejected.message).toContain("reference image");
-	const again = await loadRunAgain(app, "video", new URLSearchParams({ from: id }));
-	expect(again).toMatchObject({ prompt, draft: { operation: reference.key.operation } });
-	const messages = [errors, warnings, logs].flatMap((log) => log.mock.calls);
-	expect(JSON.stringify([stored, rejected, again, messages])).not.toMatch(sensitive);
-	expect(await app.queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(calls).toEqual([post]);
-});
-
 const uncertain = { state: "unknown", taskId: null, canLookup: true };
-
-test("Muse treats HTTP 400 with a task as uncertain and recovers only by exact business ID", async () => {
-	submit = () => Response.json({ ...privateAssets, ...task }, { status: 400 });
-	const { id, business } = await claim();
+test("Lost Muse replies recover only by exact business ID", async () => {
+	const { id, business } = await claim(reference, true);
 	expect(await job()).toMatchObject(uncertain);
 	const lookup = `GET ${endpoint}/${business}`;
 	const match = { ...task, client_business_id: business };
 	const conflicts = [
 		task,
 		{ ...match, client_business_id: "other" },
-		{ ...match, model: "other" },
+		{ ...match, model: "muse-video-2" },
 		{ ...match, task_id: "other" },
 		{ ...match, object: "video" },
 	];
@@ -338,51 +232,23 @@ test("Muse treats HTTP 400 with a task as uncertain and recovers only by exact b
 	const failed = await refresh(id, {
 		...task,
 		status: "failed",
-		error: { message: `Images exceed 11 MiB combined: ${first}` },
+		error: { message: "Images exceed 11 MiB combined: https://one.example.org" },
 	});
 	expect(failed).toMatchObject({ state: "failed", taskId: task.id });
 	expect(JSON.stringify(failed)).not.toMatch(sensitive);
-	expect(calls).toEqual([post, ...Array(conflicts.length + 1).fill(lookup), poll, poll]);
+	expect(calls).toEqual([...Array(conflicts.length + 1).fill(lookup), poll, poll]);
 });
 
-test.each([
-	["video acknowledgement", { ...task, object: "video" }],
-	["wrong model", { ...task, model: "other" }],
-	["bad id", { ...task, id: "" }],
-	["conflicting task ID", { ...task, task_id: "other" }],
-] as const)("Muse holds a %s as uncertain", async (_, reply) => {
-	submit = () => Response.json(reply);
-	await claim();
-	expect(await job()).toMatchObject(uncertain);
-	expect(calls).toEqual([post]);
-});
-
-test("Muse holds a conflicting business ID and never looks up under another revision", async () => {
-	submit = () => Response.json({ ...task, client_business_id: "other" });
-	const { id } = await claim();
+test("Muse never looks up under another revision", async () => {
+	const { id, click } = await claim(reference, true);
 	expect(await job()).toMatchObject(uncertain);
 	expect(await providerStore(db).save("toapis", "rotated-offline-key", now, false, 1)).toBe(true);
 	now += 15_000;
 	await app.jobs.lookup(id);
-	expect(calls).toEqual([post]);
-});
 
-test("Muse honors submit throttling without another POST", async () => {
-	submit = () =>
-		Response.json(
-			{ error: { code: "rate_limit_exceeded" } },
-			{ status: 429, headers: { "Retry-After": "30", "X-RateLimit-Category": "async_submit" } },
-		);
-	await claim();
-	expect(await job()).toMatchObject({ throttled: true, submitAfter: now + 30_000 });
-	const next = await review();
-	expect(await app.queue.submit("owner", next.click)).toMatchObject({
-		error: "cooldown",
-		until: now + 30_000,
-	});
-	expect(calls).toEqual([post]);
+	expect(await app.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(calls).toEqual([]);
 });
-
 test("Muse preserves billing on expiry without downloading", async () => {
 	const { id } = await claim();
 	expect(await refresh(id, { ...complete, expires_at: now / 1000 - 1 })).toMatchObject({
@@ -392,7 +258,7 @@ test("Muse preserves billing on expiry without downloading", async () => {
 		retryable: false,
 	});
 	expect(await app.saves.retry(id)).toBe(false);
-	expect(calls).toEqual([post, poll]);
+	expect(calls).toEqual([poll]);
 });
 
 test("Muse retains the charge after failed downloads and saves from the fallback on retry", async () => {
@@ -407,59 +273,22 @@ test("Muse retains the charge after failed downloads and saves from the fallback
 	}
 	expect(await job()).toMatchObject({ library: "failed", retryable: true, billing: charge });
 	const attempts = [download, `download ${item.fallback_url}`];
-	expect(calls).toEqual([post, poll, ...attempts, ...attempts, ...attempts]);
+	expect(calls).toEqual([poll, ...attempts, ...attempts, ...attempts]);
 	media = (url) => (url.href === item.fallback_url ? clip() : new Response(null, { status: 404 }));
 	expect(await app.saves.retry(id)).toBe(true);
 	await app.saves.idle();
 	expect(await job()).toMatchObject({ library: "saved", taskId: task.id, billing: charge });
-	expect(calls).toEqual([post, poll, ...attempts, ...attempts, ...attempts, poll, ...attempts]);
-});
-
-const evidenceBlocker = "Muse Video requires current evidence for this operation.";
-
-test("Muse Review identifies both held modes when a reviewed source changes", async () => {
-	const generation = videoInventory.text.find((item) => item.model === text.key.model);
-	if (!generation?.sha256) throw new Error("Missing generation page");
-	const pins: [{ sha256: string }, string][] = [
-		[sources.pages.catalog, "model catalog"],
-		[generation, "generation page"],
-		[videoStatusGuide, "video status guide"],
-		[errorGuide, "error guide"],
-	];
-	for (const row of museCandidates) {
-		const { click } = await review(row);
-		for (const [pin, source] of pins) {
-			const previous = pin.sha256;
-			try {
-				pin.sha256 = stale;
-				const held = await app.queue.review("owner", click);
-				expect(held).toMatchObject({ blockers: [expect.stringContaining(source)] });
-				expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
-				if (!("token" in held)) throw new Error(JSON.stringify(held));
-				expect(await app.queue.submit("owner", { ...click, token: held.token })).toMatchObject({
-					error: "stale",
-				});
-			} finally {
-				pin.sha256 = previous;
-			}
-		}
-	}
-	expect(calls).toEqual([]);
-	expect(await imageJobStore(db).list()).toEqual([]);
+	expect(calls).toEqual([poll, ...attempts, ...attempts, ...attempts, poll, ...attempts]);
 });
 
 test("Muse replays a lost reply after restart and re-pin using the stored claim", async () => {
-	submit = () => new Response(null, { status: 502 });
-	const { id, click, stored, business } = await claim();
+	const { id, click, stored, business } = await claim(reference, true);
 	expect(await job()).toMatchObject(uncertain);
 	await app.close();
 	db = await openRuntimeInstallation(directory);
 	app = await open();
-	const repinned = await app.queueFor({
-		...derivedVideoRows,
-		row: () => ({ ...reference, page: { ...reference.page, sha256: stale } }),
-	});
-	expect(await repinned.review("owner", click)).toMatchObject({ blockers: [evidenceBlocker] });
+	const repinned = app.queue;
+	expect(await repinned.review("owner", click)).toEqual({ error: "invalid" });
 	expect(await repinned.submit("owner", click)).toEqual({ jobId: id });
 	expect(await repinned.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 		error: "invalid",
@@ -475,59 +304,16 @@ test("Muse replays a lost reply after restart and re-pin using the stored claim"
 		save_seconds: 10,
 		task_id: task.id,
 	});
-	expect(calls).toEqual([post, `GET ${endpoint}/${business}`, poll, download]);
+	expect(calls).toEqual([`GET ${endpoint}/${business}`, poll, download]);
 });
 
-test("Muse text omits all references and cannot confirm a media refusal", async () => {
-	submit = () => Response.json(privateAssets, { status: 400 });
-	const { reviewed, stored } = await claim(text);
-	expect(reviewed).not.toHaveProperty("references");
-	expect(reviewed.preview).not.toHaveProperty("image_urls");
-	expect(JSON.parse(stored.contract ?? "{}")).not.toHaveProperty("references");
-	expect(await job()).toMatchObject(uncertain);
-	expect(calls).toEqual([post]);
-});
-
-for (const row of museCandidates) {
-	test(`Muse ${row.key.operation} signs both omissions and rejects moderation and language overrides`, async () => {
-		const { request, click, reviewed } = await review(row);
-		expect(reviewed.wording.routing).toBe(
-			"Siluet omits the separate moderation option (metadata.nsfw_check) and error language (metadata.language). ToAPIs does not state their defaults.",
-		);
-		const revised = await app.queueFor(derivedVideoRows, (row, body) => ({
-			...derivedVideoWording(row, body),
-			routing: undefined,
-		}));
-		expect(await revised.submit("owner", click)).toMatchObject({ error: "stale" });
-		for (const metadata of [
-			{ nsfw_check: true },
-			{ nsfw_check: false },
-			{ language: "en" },
-			{ language: "zh" },
-		]) {
-			const [[name, value]] = Object.entries(metadata);
-			for (const edit of [metadata, { [`metadata.${name}`]: value }, { metadata }]) {
-				const options = { ...request.draft.options, ...edit };
-				const changed = { ...request, draft: { ...request.draft, options } };
-				const input = parseDerivedVideoRequest(changed);
-				if (input) expect(await app.queue.review("owner", input)).toEqual({ error: "invalid" });
-				const submit = parseDerivedVideoRequest(
-					{ ...changed, token: click.token, acceptUnknown: true },
-					"submit",
-				);
-				if (submit) expect(await app.queue.submit("owner", submit)).toEqual({ error: "invalid" });
-			}
-		}
-		expect(calls).toEqual([]);
-		expect(await imageJobStore(db).list()).toEqual([]);
-	});
-	test(`Muse ${row.key.operation} needs unknown-price consent even when a cached feed lists a rate`, async () => {
-		using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
-		const { model } = row.key;
+for (const operation of ["text-to-video", reference] as const) {
+	test(`ToAPIs ${operation} cannot submit either Muse ID with fresh listings, cached rates and old consent`, async () => {
+		const model = task.model;
 		cached = decodeToapisPricingFeed(
 			toapisFeed({
 				...toapisSnapshot,
-				observedAt: "2026-12-13T11:00:00Z",
+				observedAt: "2026-12-18T11:00:00Z",
 				models: {
 					...toapisSnapshot.models,
 					[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
@@ -536,20 +322,81 @@ for (const row of museCandidates) {
 			}),
 		);
 		if (!cached) throw Error("Invalid Muse Video feed fixture");
-		const { click } = await review(row);
+
+		const { click, request } = await review(operation);
+		for (const model of [task.model, "muse-video-2"]) {
+			const operationKey = { ...click.key, model };
+			const draft = { ...request.draft, model };
+			expect(toapisVideoDescriptorFor(operationKey)).toBeUndefined();
+			expect(toapisVideoQueueRowFor(operationKey)).toBeUndefined();
+			expect(derivedVideoRows.row(operationKey)).toBeUndefined();
+			const input = parseDerivedVideoRequest({ ...request, operationKey, draft });
+			if (input) expect(await app.queue.review("owner", input)).toEqual({ error: "invalid" });
+		}
+		expect(await app.queue.submit("owner", click)).toEqual({ error: "stale" });
+		expect(
+			await app.queue.submit("owner", { ...click, key: { ...click.key, model: "muse-video-2" } }),
+		).toEqual({ error: "invalid" });
+		expect(await imageJobStore(db).list()).toEqual([]);
+		expect(calls).toEqual([]);
+	});
+	test(`Unlisted Muse ${operation} replays, retains links and settles once after restart`, async () => {
+		const { click, id, quote } = await claim(operation);
+		await db.use((tx) => tx.run(sql`UPDATE provider_inventory SET models='["muse-video-2"]'`));
+		await app.close();
+		db = await openRuntimeInstallation(directory);
+		app = await open();
+		expect(await app.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(await app.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 			error: "invalid",
 		});
-		expect(await imageJobStore(db).list()).toEqual([]);
-		expect(calls).toEqual([]);
-		expect(direct).not.toHaveBeenCalled();
+		expect(
+			await app.queue.submit("owner", { ...click, draft: { ...click.draft, prompt: "changed" } }),
+		).toEqual({ error: "invalid" });
+		const link = (role: "primary" | "alternate") =>
+			db.use((conn) =>
+				conn.transaction((tx) =>
+					resultLinkStore(db, () => now).disclose(tx, id, { position: 1, role }),
+				),
+			);
+		expect(await refresh(id, { ...complete, model: "muse-video-2" })).toMatchObject({
+			state: "waiting",
+			tracking: "paused",
+			billing: { status: "unknown" },
+		});
+		expect(await link("primary")).toBeNull();
+		expect(await refresh(id, { ...complete, billing: { status: "pending" } })).toMatchObject({
+			library: "saved",
+			quote,
+			billing: { status: "pending" },
+		});
+		expect((await link("primary"))?.url).toBe(item.url);
+		expect((await link("alternate"))?.url).toBe(item.fallback_url);
+		await app.close();
+		db = await openRuntimeInstallation(directory);
+		app = await open();
+		const refund = operation === reference;
+		expect(
+			await refresh(
+				id,
+				refund
+					? { ...complete, billing: { status: "refunded", credits: "0", cost_usd: "0" } }
+					: complete,
+			),
+		).toMatchObject({
+			library: "saved",
+			quote,
+			billing: refund ? { status: "refunded", credits: "0", usd: "0" } : charge,
+		});
+		expect(await app.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(calls).toEqual([poll, poll, download, poll]);
 	});
 }
-
 test("Muse signs every reference slot including its query and fragment", async () => {
-	const { click, request } = await review();
+	const { click } = await review();
 	const { draft } = click;
-	const [a, b, repeated] = request.draft.references ?? [];
+
+	const [a, b, repeated] = draft.references ?? [];
 	for (const references of [
 		[b, a, repeated],
 		[a, b],
@@ -560,76 +407,9 @@ test("Muse signs every reference slot including its query and fragment", async (
 			error: "invalid",
 		});
 	}
-	for (const references of [[], Array(10).fill(first), [{ url: first }]]) {
-		expect(parseDerivedVideoRequest({ ...request, draft: { ...draft, references } })).toBeNull();
-	}
-	for (const change of [
-		{ references: [first.replace("https:", "http:")] },
-		...[1, 11, 2.1, "2"].map((duration) => ({ options: { ...draft.options, duration } })),
-		{ options: { ...draft.options, aspect_ratio: "21:9" } },
-		{ options: { ...draft.options, resolution: "1080p" } },
-	]) {
-		expect(await app.queue.review("owner", { ...click, draft: { ...draft, ...change } })).toEqual({
-			error: "invalid",
-		});
-	}
 	expect(await imageJobStore(db).list()).toEqual([]);
 	expect(calls).toEqual([]);
 });
-
-test("Muse cannot claim with a fresh listing from the legacy origin", async () => {
-	const { click } = await review();
-	await db.use((tx) =>
-		tx.run(sql`UPDATE provider_inventory SET origin='https://toapis.com' WHERE scope='video'`),
-	);
-	expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
-	expect(await imageJobStore(db).list()).toEqual([]);
-	expect(calls).toEqual([]);
-});
-
-test("Muse closes the claim if its descriptor changes during validation", async () => {
-	const { click } = await review();
-	let current = true;
-	const changed = await app.queueFor({
-		...derivedVideoRows,
-		row: (key) => {
-			const selected = current ? derivedVideoRows.row(key) : undefined;
-			current = false;
-			return selected;
-		},
-	});
-	expect(await changed.submit("owner", click)).toMatchObject({ error: "stale" });
-	expect(await imageJobStore(db).list()).toEqual([]);
-	expect(calls).toEqual([]);
-});
-
-test("Muse refuses a new claim after a pin, disclosure, listing or credential changes", async () => {
-	const { click } = await review();
-	const changed = await app.queueFor({
-		...derivedVideoRows,
-		row: () => ({ ...reference, catalog: stale }),
-	});
-	expect(await changed.submit("owner", click)).toEqual({ error: "stale" });
-	const revised = await app.queueFor(derivedVideoRows, (row, body) => ({
-		...derivedVideoWording(row, body),
-		references: ["Revised combined image limit."],
-	}));
-	expect(await revised.submit("owner", click)).toMatchObject({
-		error: "stale",
-		review: { acceptUnknown: false },
-	});
-	now += inventoryFreshMs;
-	expect(await app.queue.submit("owner", click)).toMatchObject({
-		error: "stale",
-		review: { access: { state: "stale" } },
-	});
-	now -= inventoryFreshMs;
-	expect(await providerStore(db).save("toapis", "rotated-offline-key", now, false, 1)).toBe(true);
-	expect(await app.queue.submit("owner", click)).toMatchObject({ error: "stale" });
-	expect(await imageJobStore(db).list()).toEqual([]);
-	expect(calls).toEqual([]);
-});
-
 test.each([
 	["no results", { type: "video", data: [] }],
 	["two valid items", { type: "video", data: [item, item] }],
@@ -648,7 +428,7 @@ test.each([
 		billing: charge,
 	});
 	expect(await app.saves.retry(id)).toBe(false);
-	expect(calls).toEqual([post, poll]);
+	expect(calls).toEqual([poll]);
 });
 
 // Extend the presented video edit by one movie tick, within mvhd rounding.
@@ -672,5 +452,5 @@ test.each([
 		billing: charge,
 	});
 	expect(await createGallery(db).list()).toEqual([]);
-	expect(calls).toEqual([post, poll, download]);
+	expect(calls).toEqual([poll, download]);
 });

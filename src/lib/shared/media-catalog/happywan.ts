@@ -2,7 +2,7 @@ import { frameOperations, operationRoles } from "./frame-roles";
 import { happyWanReferenceLimit } from "./happywan-reference";
 import type { VideoComposerRow } from "./queue-row";
 
-// ToAPIs HappyWan generation, lines 11–25, 45–128, 187–199.
+// ToAPIs HappyWan generation, lines 15–29, 49–147, 206–222.
 const models = ["happywan", "happywan-prime"] as const;
 const operations = ["text-to-video", ...frameOperations, "multimodal-reference-to-video"] as const;
 const route = "POST /v1/videos/generations";

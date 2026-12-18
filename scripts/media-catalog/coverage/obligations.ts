@@ -9,7 +9,7 @@ import { operationOptions } from "../domains";
 import { poyoActionFields } from "../providers/poyo/inputs";
 import { queueProjection } from "../queue";
 import { toapisQueueRows } from "../toapis-derive";
-import { toapisVideoOptions } from "../toapis-video-coverage";
+import { happyWan4kHolds, toapisVideoOptions } from "../toapis-video-coverage";
 import { queueRowOffered, type VerifiedOptions, verifiedOptions } from "../verified";
 import { cellObligations } from "./cells";
 import { inputObligations } from "./inputs";
@@ -52,18 +52,14 @@ export function operationObligations(
 	// Each held cell's kind (C or D), by its item.
 	const cellKinds = new Map<CoverageItem, "C" | "D">();
 	if (row && !verdict) {
-		const choices = (eligible ? [eligible] : offered).find(
-			(entry) =>
-				entry.key.provider === key.provider &&
-				entry.key.model === key.model &&
-				entry.key.operation === key.operation,
-		)?.offered;
+		const offer = (eligible ? [eligible] : offered).find((entry) => sameKey(entry.key, key));
+		const choices = offer?.offered;
 		const covered = key.verified ? "verified" : eligible ? "contract-covered" : null;
 		// A field a reviewed exclusion removes from this operation is not one of its options.
 		const excluded = excludedOn(row, key.operation);
 		// A covered key with frame cells names each documented combination it does not offer by
 		// the cell, so its frame fields carry no per-field gap item.
-		const cells = (eligible ? [eligible] : offered).find((entry) => sameKey(entry.key, key))?.cells;
+		const cells = offer?.cells;
 		const celled = covered && cells && !keyReasons(row, key.operation).length ? cells : undefined;
 		const representative = key.verified
 			? (row.media === "video" ? videoVerifiedOperations : imageVerifiedOperations).find((entry) =>
@@ -109,6 +105,7 @@ export function operationObligations(
 					: made),
 			);
 		}
+		items.push(...happyWan4kHolds(key, slice));
 		items.push(...inputObligations(key, row, slice, covered, imageClasses));
 		if (celled) items.push(...cellObligations(key, row, slice, celled, choices, cellKinds));
 	} else if (key.verified)

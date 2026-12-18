@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
 	h264Aac,
@@ -7,9 +8,23 @@ import {
 	retimeClip,
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
-import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import {
+	extensionCountNote,
+	extensionEvidence,
+} from "../../providers/toapis/video/extension-evidence";
+import {
+	previousEvidence,
+	previousExtension,
+	previousRows,
+} from "../file-edit/extension-claim.fixture";
 import { contractReader, toapisVideoJobContract } from "../queue/contract";
-import { extensionClaim, isExtensionClaim } from "../queue/contracts/seedance-extension";
+import {
+	authenticExtensionMember,
+	extensionClaim,
+	isExtensionClaim,
+	sealExtensionReceipt,
+} from "../queue/contracts/seedance-extension";
 import {
 	complete,
 	endpoint,
@@ -718,3 +733,95 @@ test("extension retry with an intact handoff reads the same task and saves its c
 	expect(f.transfers).toEqual([primary]);
 	expect(await f.bytes()).toEqual(h264Aac());
 });
+
+test.each(models)("%s issues only the new pair of catalog and framing pins", async (model) => {
+	await using f = await fixture(model);
+	const note = extensionCountNote(model, f.evidence);
+	const digest = (evidence: typeof f.evidence) =>
+		createHash("sha256").update(canonicalJson({ evidence, note })).digest("hex");
+	// Present untrusted historical evidence to the current issuer.
+	const [previous, oldCatalog, oldFraming] = [
+		{ ...f.evidence, ...previousEvidence },
+		{ ...f.evidence, catalog: previousEvidence.catalog },
+		{ ...f.evidence, framing: previousEvidence.framing },
+	] as (typeof f.evidence)[];
+	expect(digest(previous)).toBe(previousRows[model]);
+	expect(JSON.parse(f.issued.contract).rowDigest).toBe(digest(f.evidence));
+	expect(f.evidence).toMatchObject({
+		catalog: "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9",
+		framing: "10a859382c0955a56cec8b70f92857faf47249aebb06fc767cb35f53fac920fe",
+	});
+	for (const stale of [previous, oldCatalog, oldFraming]) {
+		expect(extensionCountNote(model, stale)).toBeNull();
+		expect(extensionClaim(f.sign, f.key, stale, f.claim)).toBeNull();
+	}
+	const claim = { ...f.claim, binding: f.issued.binding };
+	const job = await f.job();
+	if (!job) throw Error("Missing extension");
+	const pending = {
+		...job,
+		state: "submitting",
+		file_phase: "uploaded",
+		task_id: null,
+		submission_recorded_at: null,
+	} as const;
+	const old = previousExtension(f.sign, model, claim);
+	const other = model === models[0] ? models[1] : models[0];
+	for (const contract of [
+		previousExtension(f.sign, model, claim, { rowDigest: previousRows[other] }),
+		previousExtension(f.sign, model, claim, { rowDigest: digest(oldCatalog) }),
+		previousExtension(f.sign, model, claim, { rowDigest: digest(oldFraming) }),
+		previousExtension(f.sign, model, { ...claim, revision: 2 }),
+		old.replace(previousRows[model], digest(f.evidence)),
+	]) {
+		expect(authenticExtensionMember(f.sign, { ...pending, contract }, "replay")).toBeFalse();
+		expect(sealExtensionReceipt(f.sign, { ...pending, contract }, receipt)).toBeUndefined();
+	}
+	expect(sealExtensionReceipt(f.sign, { ...pending, contract: old }, receipt)).toBe(
+		previousExtension(f.sign, model, claim, { host: "uploads.example.net" }),
+	);
+});
+
+test.each(models)(
+	"%s recovers an older signed extension only inside the archive",
+	async (model) => {
+		await using f = await fixture(model, { ack: false });
+		const claim = { ...f.claim, binding: f.issued.binding };
+		const old = (task?: string) =>
+			previousExtension(f.sign, model, claim, { host: "uploads.example.net", task });
+		const proofless = previousExtension(f.sign, model, claim);
+		await f.run(sql`UPDATE image_job SET contract=${proofless}`);
+		await f.lookup();
+		expect(f.reads).toEqual([]);
+		await f.run(sql`UPDATE image_job SET contract=${old()}`);
+		await f.restart(false);
+		await f.lookup();
+		expect(f.reads).toEqual([]);
+		await f.restart();
+		f.status({ ...f.task, status: "queued" });
+		await f.lookup();
+		expect((await f.job())?.contract).toBe(old(taskId));
+		f.status({
+			...f.task,
+			...complete,
+			result: {
+				type: "video",
+				data: [{ url: primary, fallback_url: "https://uploads.example.net/other" }],
+			},
+		});
+		await f.refresh();
+		expect((await f.link("primary"))?.url).toBe(primary);
+		expect(await f.link("alternate")).toBeNull();
+		await f.restart(false);
+		f.advance();
+		await f.start();
+		expect(await f.link("primary")).toBeNull();
+		expect(f.transfers).toEqual([]);
+		await f.restart();
+		await f.start();
+		expect(f.transfers).toEqual([primary]);
+		expect((await f.job())?.contract).toBe(old(taskId));
+		await f.restart(false);
+		expect(await f.bytes()).toEqual(h264Aac());
+	},
+);

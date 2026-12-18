@@ -34,10 +34,10 @@ export const happyWanControlKey =
 // Save and both delivery workloads use the same 46 s AVC control.
 // The measured descriptor predates rule 2 and Smart duration. Pin the current row separately.
 const calibrationDigest = "4c103db123e7b8eacb3930b1979c4cb2d9850d7c26a9fb4a2d354c339e2b93fe";
-const digest = "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06";
+const digest = "69e61e221621a2a166b48e2828939f6e72a014c6033666d465c47333ea44ceac";
 // Bind the separate Poyo.ai run to its exact Standard text contract under the same ceilings.
 export const poyoHappyWanDigest =
-	"dd61231d970352f8294af83fa59d036f6810112e91ae63e3159aa4c0190de292";
+	"86724f546cc2cf494193520561d6c0db633df1cd1504d7d77af1c1d8f681f273";
 export function happyWanControl() {
 	if (happyWanControlKey.provider === "poyo") {
 		const row = videoQueueRowFor(happyWanControlKey);
@@ -71,8 +71,22 @@ export function happyWanControl() {
 			reason: `${cell.resolution} × ${cell.ratio} exceeds Gallery's limits at ${width} × ${height} px.`,
 		})),
 	};
+	// Restore the original generation sources and line references. The new
+	// dynamic_range option was absent when the SDR control was measured.
+	const basis = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
+	const accessed = "2026-12-13";
 	const historical = {
 		...measured,
+		basis,
+		catalog: "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
+		page: { sha256: basis, accessed },
+		countNote: { ...measured.countNote, page: basis, reviewed: accessed },
+		recorded: measured.recorded
+			.filter((field) => field.wire !== "dynamic_range")
+			.map((field) => ({
+				...field,
+				line: field.line - (field.line < 92 ? 4 : 19),
+			})),
 		cells,
 		fields: measured.fields.map((field) =>
 			field.wire === "duration"

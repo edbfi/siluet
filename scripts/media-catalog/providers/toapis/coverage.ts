@@ -128,7 +128,8 @@ export const toapisCoverage = {
 	indexRows(rows: readonly DerivedRow[]) {
 		const byOperation = new Map<string, DerivedRow>();
 		for (const row of rows)
-			for (const operation of row.operations) byOperation.set(`${row.model} ${operation}`, row);
-		return ({ model, operation }: Key) => byOperation.get(`${model} ${operation}`);
+			for (const operation of row.operations)
+				byOperation.set(`${row.model} ${row.route} ${operation}`, row);
+		return ({ model, route, operation }: Key) => byOperation.get(`${model} ${route} ${operation}`);
 	},
 };

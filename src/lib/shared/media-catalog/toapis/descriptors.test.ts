@@ -158,7 +158,7 @@ for (const [model, page] of Object.entries(expected))
 	});
 
 test("question 2 holds exactly the stubs that neither name nor link the status route", () => {
-	expect(toapisStubPages).toHaveLength(8);
+	expect(toapisStubPages).toHaveLength(10);
 	for (const page of toapisPages)
 		expect(
 			Object.values(page.verdicts ?? {}).some(
@@ -181,16 +181,16 @@ test("each descriptor's page is the ledger's source for its IDs and their operat
 			for (const model of page.models) expect(rowOf(model)?.operations).toContain(operation);
 });
 
-test("drift watches each stub's page beside Seedream 5.5's", () => {
+test("drift watches current Markdown separately from the prior Muse redirect", () => {
 	expect(toapisDescriptorPages.map((page) => page.url)).toEqual([
 		`${base}seedream-5.5/generation`,
-		...toapisPages.map((page) => page.url),
+		...toapisPages.filter((page) => !page.models.includes("muse-image")).map((page) => page.url),
 	]);
 });
 
-test("the 25 admitted pages type 37 IDs, each citing the status route and a single-image request", () => {
-	expect(toapisAdmittedPages).toHaveLength(25);
-	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(37);
+test("the 24 admitted pages type 36 IDs, each citing the status route and a single-image request", () => {
+	expect(toapisAdmittedPages).toHaveLength(24);
+	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(36);
 	for (const page of toapisAdmittedPages) {
 		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
 		// Only Seedream 5.0 Pro carries a verdict: its sequential set is provider-unsupported (T1).
@@ -199,13 +199,11 @@ test("the 25 admitted pages type 37 IDs, each citing the status route and a sing
 		);
 		const model = page.models[0];
 		expect(page.accessed).toBe(
-			model === "muse-image"
-				? "2026-12-13"
-				: model === "gemini-nano-banana-3"
-					? "2026-12-17"
-					: model === "gemini-nano-banana-3-official"
-						? "2026-12-12"
-						: "2026-12-09",
+			model === "gemini-nano-banana-3"
+				? "2026-12-17"
+				: model === "gemini-nano-banana-3-official"
+					? "2026-12-12"
+					: "2026-12-09",
 		);
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
 		const host = model === "gemini-nano-banana-3-official" ? "toapis.com" : "api.toapis.com";
@@ -291,5 +289,39 @@ test("T3: Seedream 4.0, 4.5, 5.0 and 5.0 Lite type their sequential set; 5.0 Pro
 		// The page's `n` runs 1–15, and its edit takes 14, the total less one image.
 		expect(page.fields.find((field) => field.wire === "n")).toMatchObject({ min: 1, max: 15 });
 		expect(page.edit?.max).toBe(set.total - 1);
+	}
+});
+
+test("Muse Image availability and Muse Image 2 qualification are independent holds", () => {
+	for (const [model, accessed, markdownSha256, links, reason] of [
+		[
+			"muse-image",
+			"2026-12-13",
+			"4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
+			[206],
+			"availability",
+		],
+		[
+			"muse-image-2",
+			"2026-12-18",
+			"0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
+			[129, 231],
+			"request",
+		],
+	] as const) {
+		const page = toapisStubPages.find((page) => page.models.includes(model));
+		const hold = {
+			state: "pending",
+			reason: expect.stringMatching(new RegExp(`^${reason}: `)),
+		};
+		expect(page).toMatchObject({
+			models: [model],
+			accessed,
+			markdownSha256,
+			url: `${base}${model}/generation`,
+			verdicts: { "text-to-image": hold, "reference-image-edit": hold },
+		});
+		expect(page?.status.names).toEqual([]);
+		expect(page?.status.links.map(({ line }) => line)).toEqual([...links]);
 	}
 });

@@ -53,8 +53,7 @@ const kling30TurboSources = [
 /**
  * Bounds for text rows without a ratio or tier field, each from the vendor's or Poyo.ai's own
  * page (docs first). A bound covers every frame the row's tier can return at the ratios the vendor
- * documents for that mode. BytePlus and Alibaba Cloud render a per-request trace ID into each page,
- * so their bodies' hashes do not reproduce.
+ * documents for that mode.
  */
 export const frameBounds: readonly FrameBound[] = [
 	// Runway's text entry for gen4.5 states 1280×720 and 720×1280 alone. Poyo.ai's six ratios match
@@ -71,9 +70,11 @@ export const frameBounds: readonly FrameBound[] = [
 			),
 		],
 	},
-	// The "Seedance-1.0-pro" billing examples' Long side × short side rows. At 720p the largest are
-	// 1504×640 by edge and area; at 1080p, 1920×1088 and 1664×1248 are over the area cap, 2176×928 over
-	// the edge cap, and 1440×1440 is at the caps.
+	// 2026-12-18 Markdown SHA-256 ef7df80f8f895b601a2b080da9858b875f02145c9df47a8608c55268f4942f95.
+	// BytePlus Markdown 275, 289–304. The Pro examples repeat the same sizes at 5 and 10 s.
+	// At 720p, 1504×640 has the longest edge and largest area. At 1080p,
+	// 1920×1088 and 1664×1248 exceed the area cap, 2176×928 exceeds the edge cap,
+	// and 1440×1440 meets the area cap.
 	...(
 		[
 			[
@@ -102,8 +103,8 @@ export const frameBounds: readonly FrameBound[] = [
 			area,
 			sources: [
 				{
-					url: "https://docs.byteplus.com/en/docs/modelark/model-pricing#seedance-1-0-pro-price-examples",
-					accessedAt: "2026-12-08",
+					url: "https://docs.byteplus.com/docs/en/modelark/model-pricing.md",
+					accessedAt: "2026-12-18",
 					quote: rows.join("\n"),
 				},
 			],

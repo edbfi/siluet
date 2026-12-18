@@ -101,15 +101,15 @@
 		{
 			"model": "happywan",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation",
-			"accessed": "2026-12-13",
-			"sha256": "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+			"accessed": "2026-12-18",
+			"sha256": "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56",
 			"disposition": "covered"
 		},
 		{
 			"model": "happywan-prime",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation",
-			"accessed": "2026-12-13",
-			"sha256": "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+			"accessed": "2026-12-18",
+			"sha256": "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56",
 			"disposition": "covered"
 		},
 		{
@@ -132,6 +132,14 @@
 			"accessed": "2026-12-09",
 			"sha256": "a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43",
 			"disposition": "covered"
+		},
+		{
+			"model": "kling-4.5-preview",
+			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.5-preview/generation",
+			"accessed": "2026-12-18",
+			"sha256": "68c55a7f7e581978237f6b8df49841e68083b97247966d3def115b8313ccbe4f",
+			"disposition": "availability",
+			"firstMissing": "availability: documented but absent from the public catalog"
 		},
 		{
 			"model": "kling-v2-6",
@@ -222,9 +230,29 @@
 		{
 			"model": "muse-video",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/muse-video/generation",
-			"accessed": "2026-12-13",
-			"sha256": "bf1cf11749188eb566c02dfc4914a2d2c8cc23b2b5935abf0487c9975189201e",
-			"disposition": "covered"
+			"accessed": "2026-12-18",
+			"disposition": "redirected",
+			"redirect": {
+				"status": 308,
+				"location": "/docs/en/api-reference/videos/muse-video-2/generation.md"
+			},
+			"firstMissing": "availability: a 308 to muse-video-2 and no catalog or page-list entry"
+		},
+		{
+			"model": "muse-video-2",
+			"source": "https://docs.toapis.com/docs/en/api-reference/videos/muse-video-2/generation",
+			"accessed": "2026-12-18",
+			"sha256": "fc7a85218b30e62a01a2665e1cf7f09719625a77ddccfa752b8a234dd67ee423",
+			"disposition": "request",
+			"firstMissing": "request: settings and output limits await qualification"
+		},
+		{
+			"model": "pixverse-v7",
+			"source": "https://docs.toapis.com/docs/en/api-reference/videos/pixverse-v7/generation",
+			"accessed": "2026-12-18",
+			"sha256": "13b58e50b5172633995725ac41512c5fa018b03059d017c150a3ff5fcab418d0",
+			"disposition": "request",
+			"firstMissing": "request: settings and output limits await qualification"
 		},
 		{
 			"model": "seedance-2",
