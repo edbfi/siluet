@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { browserRSS, common, invocation, metadata } from "../../tests/fixtures/video/wide-journey";
 import { wideClips } from "../../tests/fixtures/video/wide-preview";
-import { checkPlayback, checkWideJourney, wideCases, wideRecord } from "./wide-measurement";
+import figures from "../gallery/h3-figures.json";
+import { checkWideJourney, wideCases, wideRecord } from "./wide-measurement";
 
 const engine = "chromium";
 const journey = wideCases(engine)[0];
@@ -59,12 +61,6 @@ test("only Chromium repeats the two isolated automatic Saves", () => {
 });
 
 const clip = wideClips[1];
-const browserRSS = {
-	intervalMs: 100,
-	samples: 2,
-	peakBytes: 123,
-	sharedPagesCountedPerProcess: true,
-};
 const play = {
 	clip,
 	decoder: { baseline: "probably", wide: "probably" },
@@ -73,6 +69,19 @@ const play = {
 	browserRSS,
 };
 const refusal = { ...play, decoder: { baseline: "", wide: "" }, played: false, timings: null };
+
+function checkPlayback(data: object, expected: (typeof wideClips)[number], browserName: string) {
+	const [playback] = wideCases(browserName).filter(
+		(j) => j.prefix === "GALLERY-WIDE-PLAYBACK" && j.clip === expected,
+	);
+	checkWideJourney(
+		{ ...common, browserName, journey: playback.title, build: "ordinary", ...data },
+		playback,
+		{ ...metadata, browserName },
+		invocation,
+		new Set(),
+	);
+}
 
 test("a measured refusal needs Firefox without either decoder and its own samples", () => {
 	checkPlayback(play, clip, engine);
@@ -87,43 +96,69 @@ test("a measured refusal needs Firefox without either decoder and its own sample
 		expect(() => checkPlayback({ ...refusal, decoder }, clip, "firefox")).toThrow();
 	for (const rss of [null, { ...browserRSS, samples: 1 }, { ...browserRSS, peakBytes: 0 }])
 		expect(() => checkPlayback({ ...refusal, browserRSS: rss }, clip, "firefox")).toThrow();
-	for (const patch of [{ clip: wideClips[2] }, { timings: null }, { played: false }])
+	for (const patch of [
+		{ build: "shared-video" },
+		{ clip: wideClips[2] },
+		{ timings: null },
+		{ played: false },
+	])
 		expect(() => checkPlayback({ ...play, ...patch }, clip, engine)).toThrow();
 });
 
-const metadata = {
-	commit: "a".repeat(40),
-	tree: "b".repeat(40),
-	runId: "1",
-	job: "linux",
-	attempt: "2",
-	runnerImage: "ubuntu24",
-	runnerVersion: "20261218",
-	platform: "linux",
-	arch: "arm64",
-	browserName: engine,
-	bun: "1.4.5",
-	playwright: "1.66.0",
-	turso: "0.8.4",
-	sharp: "0.35.6",
-	vips: "8.18.8",
-	browserVersion: "160.0",
-};
-const invocation = crypto.randomUUID();
-const common = {
-	...metadata,
-	invocation,
-	worker: 123,
-	workerIndex: 0,
-	browserPid: 124,
-	serverPids: [125, 126],
-	unit: 1024,
-	serverPeakBytes: 512 * 1024 * 1024,
-};
+test("four complete range streams must overlap export and release the cancelled reservation", () => {
+	const [delivery] = wideCases(engine).filter((j) => j.prefix === "GALLERY-WIDE-DELIVERY");
+	const bytes = 64 * 2 ** 20;
+	const sample = {
+		...common,
+		journey: delivery.title,
+		build: "ordinary",
+		clip,
+		serverPids: [125],
+		unit: 1024,
+		serverPeakBytes: 3 * bytes,
+		reserved: [bytes, bytes, bytes, bytes],
+		reservedBytes: 4 * bytes,
+		admitted: [bytes],
+		abandonedReservationBytes: bytes,
+		cancelledAtBytes: 1,
+		deliveredBytes: 4 * bytes,
+		delivered: Array.from({ length: 4 }, () => ({ bytes, sha256: clip.sha256 })),
+		offsets: [1, 2, 3, bytes - 1],
+		exportBytes: figures.exportBytes,
+		exportSha256: figures.exportSha256,
+		overlapBytes: 65536,
+		exportMs: 1.5,
+		elapsedMs: 2,
+	};
+	const check = (patch: object) =>
+		checkWideJourney({ ...sample, ...patch }, delivery, metadata, invocation, new Set());
+	check({});
+	for (const patch of [
+		{ reserved: [bytes, bytes, bytes] },
+		{ reservedBytes: 3 * bytes },
+		{ admitted: [] },
+		{ abandonedReservationBytes: 0 },
+		{ cancelledAtBytes: bytes },
+		{ deliveredBytes: 3 * bytes },
+		{ delivered: sample.delivered.slice(1) },
+		{ delivered: [...sample.delivered.slice(0, 3), { bytes, sha256: wideClips[2].sha256 }] },
+		{ offsets: [1, 2, 3, 0] },
+		{ offsets: [1, 2, 3, bytes] },
+		{ exportBytes: bytes },
+		{ exportSha256: clip.sha256 },
+		{ overlapBytes: 0 },
+		{ overlapBytes: figures.exportBytes },
+		{ exportMs: 3 },
+	])
+		expect(() => check(patch)).toThrow();
+});
+
 const [save] = wideCases(engine).filter((j) => j.prefix === "GALLERY-WIDE-SAVE");
 const saveRecord = {
 	...common,
 	journey: save.title,
+	unit: 1024,
+	serverPeakBytes: 512 * 1024 * 1024,
 	mode: "landscape",
 	build: "shared-video",
 	fixture: {
@@ -149,7 +184,7 @@ test("isolated Save binds its guarded build, invocation, fixture and fresh proce
 		{ runId: "2" },
 		{ attempt: "1" },
 		{ job: "mac" },
-		{ arch: "x64" },
+		{ arch: "arm64" },
 		{ browserVersion: "2" },
 		{ browserName: "firefox" },
 		{ workerIndex: 1 },

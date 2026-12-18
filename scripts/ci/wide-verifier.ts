@@ -2,11 +2,11 @@ import { deepStrictEqual, ok, strictEqual } from "node:assert";
 import { wideClips, type writeWideClip } from "../../tests/fixtures/video/wide-preview";
 import type { measureTransfer } from "../gallery/measure-transfer";
 import { runner } from "../gallery/text-frame-measurement";
+import { positiveDuration, positiveInteger } from "./wide-numbers";
 import { wideSource } from "./wide-source";
 
 const mib = 1024 * 1024;
 const prefix = "GALLERY-WIDE ";
-const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
 
 type Reading = Awaited<ReturnType<typeof measureTransfer>> & {
 	fixture: Awaited<ReturnType<typeof writeWideClip>>;
@@ -24,7 +24,7 @@ export function checkWideClip(clip: (typeof wideClips)[number], row: Reading) {
 	strictEqual(fixture.fps, combined ? 60 : 24);
 	strictEqual(fixture.sha256, sha256);
 	strictEqual(fixture.bytes, 64 * mib);
-	ok(positive(fixture.moovBytes) && fixture.moovBytes <= 4 * mib);
+	ok(positiveInteger(fixture.moovBytes) && fixture.moovBytes <= 4 * mib);
 	if (combined) strictEqual(fixture.moovBytes, 4 * mib);
 	strictEqual(fixture.videoSamples, videoSamples);
 	strictEqual(fixture.audioSamples, audioSamples);
@@ -46,14 +46,14 @@ export function checkWideClip(clip: (typeof wideClips)[number], row: Reading) {
 
 	const { download, verify, total } = stagesMs;
 	ok(
-		[download, verify, total].every((ms) => Number.isFinite(ms) && ms > 0) &&
+		[download, verify, total].every(positiveDuration) &&
 			Math.abs(download + verify - total) <= 0.000001,
 		"Invalid wide verifier stage times.",
 	);
 	const { unit, before, downloadPeak, after } = maxRSS;
 	ok(
 		(unit === 1 || unit === 1024) &&
-			[before, downloadPeak, after].every(positive) &&
+			[before, downloadPeak, after].every(positiveInteger) &&
 			before <= downloadPeak &&
 			downloadPeak <= after,
 		"Invalid wide verifier RSS.",
@@ -84,7 +84,7 @@ export function checkWideVerifier(
 		deepStrictEqual(row.runner, expectedRunner);
 		strictEqual(row.scenario, "verifier");
 		strictEqual(row.profile, "wide-avc-trial");
-		ok(positive(row.pid) && !pids.has(row.pid), "Missing or reused wide verifier PID.");
+		ok(positiveInteger(row.pid) && !pids.has(row.pid), "Missing or reused wide verifier PID.");
 		pids.add(row.pid);
 		checkWideClip(wideClips[index], row);
 		unit ??= row.maxRSS.unit;

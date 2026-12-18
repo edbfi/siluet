@@ -2,13 +2,11 @@ import { deepStrictEqual, ok, partialDeepStrictEqual, strictEqual } from "node:a
 import { wideClips } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
 import { checkWideMixed } from "./wide-mixed";
+import { positiveDuration, positiveInteger } from "./wide-numbers";
 import type { wideSource } from "./wide-source";
 
 type Clip = (typeof wideClips)[number];
 type Row = Record<string, unknown>;
-const positive = (n: unknown): n is number =>
-	typeof n === "number" && Number.isSafeInteger(n) && n > 0;
-const elapsed = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 const orientation = ({ width, height }: Clip) => (width > height ? "landscape" : "portrait");
 
 export function wideCases(engine: string) {
@@ -102,7 +100,10 @@ export function wideRecord(report: Row, journey: Journey, engine: string): Row {
 function checkRSS(reading: unknown) {
 	partialDeepStrictEqual(reading, { intervalMs: 100, sharedPagesCountedPerProcess: true });
 	const { peakBytes, samples } = reading as Row;
-	ok(positive(peakBytes) && positive(samples) && samples >= 2, "Invalid wide browser samples.");
+	ok(
+		positiveInteger(peakBytes) && positiveInteger(samples) && samples >= 2,
+		"Invalid wide browser samples.",
+	);
 }
 
 function playback(data: Row, engine: string) {
@@ -112,7 +113,7 @@ function playback(data: Row, engine: string) {
 	return engine === "firefox" && !baseline && !wide ? "explicit refusal" : "frame presented";
 }
 
-export function checkPlayback(data: Row, clip: Clip, engine: string) {
+function checkPlayback(data: Row, clip: Clip, engine: string) {
 	deepStrictEqual(data.clip, clip);
 	if (clip.seconds === 46) checkRSS(data.browserRSS);
 	else strictEqual(data.browserRSS, null);
@@ -120,7 +121,7 @@ export function checkPlayback(data: Row, clip: Clip, engine: string) {
 	strictEqual(data.played, played);
 	if (!played) return strictEqual(data.timings, null);
 	const { loadMs, resizeMs, seekAndPlayMs } = data.timings as Row;
-	ok([loadMs, resizeMs, seekAndPlayMs].every(elapsed), "Missing wide playback timing.");
+	ok([loadMs, resizeMs, seekAndPlayMs].every(positiveDuration), "Missing wide playback timing.");
 }
 
 type Versions = ReturnType<typeof wideSource> &
@@ -149,13 +150,17 @@ function checkStreams(data: Row, clip: Clip) {
 		data.delivered,
 		Array.from({ length: 4 }, () => ({ bytes, sha256: clip.sha256 })),
 	);
-	const partial = (n: unknown) => positive(n) && n < bytes;
+	const partial = (n: unknown) => positiveInteger(n) && n < bytes;
 	ok(Array.isArray(data.offsets) && data.offsets.length === 4 && data.offsets.every(partial));
 	ok(partial(data.cancelledAtBytes));
 	strictEqual(data.exportBytes, figures.exportBytes);
 	strictEqual(data.exportSha256, figures.exportSha256);
-	ok(positive(data.overlapBytes) && data.overlapBytes < figures.exportBytes);
-	ok(elapsed(data.exportMs) && elapsed(data.elapsedMs) && data.exportMs <= data.elapsedMs);
+	ok(positiveInteger(data.overlapBytes) && data.overlapBytes < figures.exportBytes);
+	ok(
+		positiveDuration(data.exportMs) &&
+			positiveDuration(data.elapsedMs) &&
+			data.exportMs <= data.elapsedMs,
+	);
 }
 
 export function checkWideJourney(
@@ -170,7 +175,7 @@ export function checkWideJourney(
 	ok(Array.isArray(data.serverPids));
 	strictEqual(data.serverPids.length, journey.prefix === "GALLERY-WIDE-DELIVERY" ? 1 : 2);
 	for (const pid of [data.worker, data.browserPid, ...data.serverPids]) {
-		ok(positive(pid) && !pids.has(pid), "Expected fresh wide measurement processes.");
+		ok(positiveInteger(pid) && !pids.has(pid), "Expected fresh wide measurement processes.");
 		pids.add(pid);
 	}
 	if (journey.prefix === "GALLERY-WIDE-PLAYBACK" || journey.prefix === "GALLERY-WIDE-DELIVERY")
@@ -179,7 +184,7 @@ export function checkWideJourney(
 		return checkPlayback(data, journey.clip, browserName);
 	if (journey.prefix !== "wide-mixed") {
 		ok(data.unit === 1 || data.unit === 1024);
-		ok(positive(data.serverPeakBytes));
+		ok(positiveInteger(data.serverPeakBytes));
 	}
 	if (journey.prefix === "GALLERY-WIDE-DELIVERY") return checkStreams(data, journey.clip);
 	strictEqual(data.mode, journey.mode);
@@ -199,5 +204,5 @@ export function checkWideJourney(
 	strictEqual(browserName, "chromium");
 	strictEqual(data.viewing, "frame presented");
 	deepStrictEqual(data.calls, { submits: 1, status: 1, downloads: 1, balance: 3 });
-	ok(elapsed(data.saveElapsedMs));
+	ok(positiveDuration(data.saveElapsedMs));
 }

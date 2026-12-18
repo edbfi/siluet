@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { wideMixedPins } from "../../tests/fixtures/video/wide-preview";
+import { browserRSS, common, invocation, metadata } from "../../tests/fixtures/video/wide-journey";
+import { wideClips, wideMixedPins } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
-import { checkWideMixed } from "./wide-mixed";
+import { checkWideJourney, wideCases } from "./wide-measurement";
 
 const mib = 2 ** 20;
 const presented = "frame presented";
@@ -32,8 +33,18 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 		unknownLength: true,
 		...timing,
 	}));
+	const [journey] = wideCases("firefox").filter(
+		(j) => j.prefix === "wide-mixed" && j.mode === mode,
+	);
 	const sample = {
-		fixture: ordinary ? fixture : undefined,
+		...common,
+		browserName: "firefox",
+		browserRSS,
+		decoder: { baseline: "probably", wide: "probably" },
+		journey: journey.title,
+		build: ordinary ? "shared-control" : "shared-video",
+		mode,
+		fixture: ordinary ? fixture : { ...fixture, ...wideClips[mode === "landscape" ? 1 : 2] },
 		calls: { submits: 4, status: 4, downloads: 4, balance: 9 },
 		images,
 		videos,
@@ -61,12 +72,20 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 		offlinePeakBytes: 1500 * mib,
 	};
 	const check = (change: Record<string, unknown> = {}) =>
-		checkWideMixed({ ...sample, ...change }, mode, presented);
+		checkWideJourney(
+			{ ...sample, ...change },
+			journey,
+			{ ...metadata, browserName: "firefox" },
+			invocation,
+			new Set(),
+		);
 
 	test(`wide mixed ${mode} binds playback and offline viewing to decoder support`, () => {
 		check();
 		const refusal = { playback: refused, viewing: ordinary ? [refused, refused] : [refused] };
-		checkWideMixed({ ...sample, ...refusal }, mode, refused);
+		check({ ...refusal, decoder: { baseline: "", wide: "" } });
+		expect(() => check({ browserRSS: null })).toThrow();
+		expect(() => check({ build: ordinary ? "shared-video" : "shared-control" })).toThrow();
 		expect(() => check(refusal)).toThrow();
 		expect(() => check({ playback: refused })).toThrow();
 		expect(() => check({ viewing: refusal.viewing })).toThrow();

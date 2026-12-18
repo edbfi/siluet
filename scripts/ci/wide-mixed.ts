@@ -1,10 +1,9 @@
 import { deepStrictEqual, ok, partialDeepStrictEqual, strictEqual } from "node:assert";
 import { wideMixedPins } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
+import { positiveDuration, positiveInteger } from "./wide-numbers";
 
 const mib = 2 ** 20;
-const positive = (n: unknown): n is number =>
-	typeof n === "number" && Number.isSafeInteger(n) && n > 0;
 
 export function checkWideMixed(
 	data: Record<string, unknown>,
@@ -35,11 +34,16 @@ export function checkWideMixed(
 
 	const { unit, serverPeakBytes, offlinePeakBytes, mixedMs, offlineMs, exportMs } = data;
 	ok(
-		(unit === 1 || unit === 1024) && positive(serverPeakBytes) && positive(offlinePeakBytes),
+		(unit === 1 || unit === 1024) &&
+			positiveInteger(serverPeakBytes) &&
+			positiveInteger(offlinePeakBytes),
 		"Invalid wide mixed server RSS.",
 	);
 	ok(
-		positive(mixedMs) && positive(offlineMs) && positive(exportMs) && exportMs <= mixedMs,
+		positiveInteger(mixedMs) &&
+			positiveInteger(offlineMs) &&
+			positiveInteger(exportMs) &&
+			exportMs <= mixedMs,
 		"Invalid wide mixed timings.",
 	);
 
@@ -59,10 +63,8 @@ export function checkWideMixed(
 		const { waitMs, transferMs } = file;
 		// The workload rounds to milliseconds and both intervals round to microseconds.
 		ok(
-			Number.isFinite(waitMs) &&
-				waitMs > 0 &&
-				Number.isFinite(transferMs) &&
-				transferMs > 0 &&
+			positiveDuration(waitMs) &&
+				positiveDuration(transferMs) &&
 				waitMs + transferMs <= mixedMs + 0.501,
 			"Invalid wide mixed transfer timing.",
 		);
@@ -71,11 +73,14 @@ export function checkWideMixed(
 	ok(
 		Array.isArray(heldBytes) &&
 			heldBytes.length === 3 &&
-			heldBytes.every((bytes, i) => positive(bytes) && bytes < expected[i].size),
+			heldBytes.every((bytes, i) => positiveInteger(bytes) && bytes < expected[i].size),
 		"Expected both images and the first video partially held.",
 	);
 	deepStrictEqual(data.imagesAtD6, heldBytes.slice(0, 2));
-	ok(positive(exportAtD6) && exportAtD6 < figures.exportBytes, "Expected a partial export at D6.");
+	ok(
+		positiveInteger(exportAtD6) && exportAtD6 < figures.exportBytes,
+		"Expected a partial export at D6.",
+	);
 	strictEqual(data.exportAtVerify, exportAtD6);
 	strictEqual(data.exportAtCapture, ordinary ? null : exportAtD6);
 	strictEqual(data.clipBytes, figures.clipBytes);
@@ -83,8 +88,11 @@ export function checkWideMixed(
 	strictEqual(data.exportBytes, figures.exportBytes);
 	strictEqual(data.exportSha256, figures.exportSha256);
 	strictEqual(data.originalBytes, figures.exportBytes);
-	ok(positive(data.readAtPreview) && data.readAtPreview <= 64 * 1024, "Invalid preview read.");
-	ok(positive(data.tileBytes) && data.tileBytes <= 256 * 1024, "Invalid tile size.");
+	ok(
+		positiveInteger(data.readAtPreview) && data.readAtPreview <= 64 * 1024,
+		"Invalid preview read.",
+	);
+	ok(positiveInteger(data.tileBytes) && data.tileBytes <= 256 * 1024, "Invalid tile size.");
 	strictEqual(data.type, "image/webp");
 	deepStrictEqual(data.dimensions, [640, 480]);
 }
