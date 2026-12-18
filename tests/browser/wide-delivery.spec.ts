@@ -1,13 +1,11 @@
 import { rm } from "node:fs/promises";
 import { expect } from "@playwright/test";
-import { report } from "../../scripts/gallery/measure-video-save";
-import { rssUnit, runner } from "../../scripts/gallery/text-frame-measurement";
+import { rssUnit } from "../../scripts/gallery/text-frame-measurement";
 import { filename } from "../../src/lib/server/services/gallery/reads/files";
 import { g13bBounds, galleryBoundsDirectory } from "../fixtures/gallery-bounds";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { startProviderFixtures } from "../fixtures/provider-connections";
 import { wideClips } from "../fixtures/video/wide-preview";
-import { startStudio } from "./built-studio";
 import { restrictToStudio } from "./gallery-capture-session";
 import { fileIdentity } from "./mixed-gallery";
 import { claimOwner } from "./owner-session";
@@ -15,15 +13,16 @@ import { savedMedia } from "./saved-clip";
 import { test } from "./studio-test";
 import { deliveryLoad } from "./text-frame-delivery-load";
 import { peakEnv, readPeak } from "./text-frame-studio";
+import { wideRun } from "./wide-qualification";
 
 test.skip(process.env.SILUET_WIDE_PREVIEW !== "1", "Offline wide preview qualification only");
 for (const clip of wideClips.filter(({ seconds }) => seconds === 46)) {
 	test(`Gallery holds four ${clip.width} × ${clip.height} video streams during a machine export`, async ({
 		page,
-		browserName,
 		browser,
 	}) => {
 		test.setTimeout(120_000);
+		const { startStudio, reportWide } = await wideRun(browser);
 		const unit = await rssUnit();
 		const directory = await createOwnerDirectory();
 		const bounds = await galleryBoundsDirectory();
@@ -48,7 +47,12 @@ for (const clip of wideClips.filter(({ seconds }) => seconds === 46)) {
 			const cancelled = `${directory}/wide-cancelled`;
 			let exportMs = 0;
 			const observed = await deliveryLoad(
-				{ url: `${origin}${saved.clip}/media`, bytes: saved.clipBytes, sha256: clip.sha256 },
+				{
+					url: `${origin}${saved.clip}/media`,
+					range: "bytes=0-",
+					bytes: saved.clipBytes,
+					sha256: clip.sha256,
+				},
 				[],
 				bearer,
 				undefined,
@@ -81,10 +85,8 @@ for (const clip of wideClips.filter(({ seconds }) => seconds === 46)) {
 			expect(provider.requests).toEqual([]);
 			expect(outbound).toEqual([]);
 			const result = {
-				runner: runner(),
-				commit: process.env.GITHUB_SHA ?? null,
-				browserName,
-				browserVersion: browser.version(),
+				build: "ordinary",
+				unit,
 				clip,
 				cancelledAtBytes,
 				...observed,
@@ -95,7 +97,7 @@ for (const clip of wideClips.filter(({ seconds }) => seconds === 46)) {
 				offsets,
 				exportMs,
 			};
-			await report(`GALLERY-WIDE-DELIVERY ${JSON.stringify(result)}`);
+			await reportWide("GALLERY-WIDE-DELIVERY", result);
 		} finally {
 			await studio?.stop();
 			await provider.stop();
