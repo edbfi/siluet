@@ -204,16 +204,16 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						}),
 					},
 		frames: frameLabels,
-		...(isKlingOmniFrame(row.key) ||
+		...(isFlashFrame(row.key) ||
+		isSeedance2Frame(row.key) ||
+		isKlingOmniFrame(row.key) ||
 		isKlingFlashFrame(row.key) ||
 		isGrokFrame(row.key) ||
 		isWan26Frame(row.key) ||
 		isHailuoFrame(row.key) ||
 		isHappyHorseFrame(row.key)
 			? { frameSummary: "Clip count unknown, zero submission retries" }
-			: isSeedance2Frame(row.key)
-				? { frameSummary: "Clip count unknown, zero retries" }
-				: {}),
+			: {}),
 		...(wanAudio && {
 			references: [`Reference audio · ${parseReferenceUrl(wanAudio)?.hostname}`],
 		}),

@@ -716,18 +716,18 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					"receives each complete link, including the signed query",
 					`5 seconds · 24 fps · Audio ${flash || fast ? "on" : "off"}`,
 					"estimated token deposit",
+					"Clip count unknown, zero submission retries, zero new uploads",
 					"backup link for the same clip",
 					"Fallback may be available on eligible accounts and regions. Its availability and price are unknown.",
 					"20 minutes per round",
 					...(flash
 						? [
 								"Adaptive · ToAPIs chooses",
-								"One clip, zero retries, zero new uploads",
+								"ToAPIs does not state how many clips this model returns.",
 								"30 seconds",
 								"64 MiB",
 							]
 						: [
-								"Clip count unknown, zero retries, zero new uploads",
 								"15 seconds",
 								"2026-12-09",
 								"8159090",
