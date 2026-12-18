@@ -229,7 +229,9 @@ export async function createDerivedVideoQueue(
 				: containerNoteProblem(row);
 		const countProblem = evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem;
 		const blockers = [
-			shared === null ? "The original delivery profile changed. Review again." : null,
+			shared === null && !countProblem
+				? "The original delivery profile changed. Review again."
+				: null,
 			reviewManualProblem(row.key, manualPins),
 			frameProblem,
 			saveLimitProblem({ save: row.save ?? null }),
