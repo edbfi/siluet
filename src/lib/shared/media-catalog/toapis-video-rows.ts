@@ -228,7 +228,7 @@ export const wan26Frame = {
 	frames: [{ role: "start" }],
 } as const satisfies VideoComposerRow;
 
-/** Wan 3.0's explicit ratios (67–75) and tiers (83); `adaptive`, the page default (65), is held. */
+/** Wan 3.0's explicit ratios (71–79) and tiers (87); `adaptive`, the page default (69), is held. */
 const wanRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 const wanTiers = ["480p", "720p", "1080p"] as const;
 const wanHeld = [
@@ -254,9 +254,9 @@ const wanCells = {
 
 /**
  * Wan 3.0 text-to-video on the `ratio` wire (G11a Wan 3.0 amendment). Both IDs share one schema
- * (11, 49) and start at 1080p 16:9 (G16). The 480p samples establish no rounding rule for
- * other tiers. The page defaults are 5 s (59), audio on, watermark off and prompt rewriting
- * on (87, 93, 99), each always sent. The seed is a JSON safe integer (105–107, question 11).
+ * (15, 53) and start at 1080p 16:9 (G16). The 480p samples establish no rounding rule for
+ * other tiers. The page defaults are 5 s (63), audio on, watermark off and prompt rewriting
+ * on (91, 97, 103), each always sent. The seed is a JSON safe integer (109–111, question 11).
  */
 const wan = (model: string) =>
 	({
@@ -271,7 +271,7 @@ const wan = (model: string) =>
 			{ wire: "prompt_extend", kind: "boolean", preselect: true },
 			// Any JSON safe integer: validation refuses anything else, and the page states no bounds.
 			{ wire: "seed", kind: "integer", optional: true },
-			// Wan 3.0 generation, lines 143–151. Siluet limits this independent text input.
+			// Wan 3.0 generation, lines 147–155. Siluet limits this independent text input.
 			{
 				wire: "metadata.negative_prompt",
 				kind: "free-text",

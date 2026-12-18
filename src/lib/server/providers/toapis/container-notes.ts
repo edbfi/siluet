@@ -99,7 +99,7 @@ export type ContainerNote = {
 	readonly statusGuide: string;
 	/**
 	 * The page and status guide digests the record ran under, when a later review rebound the note
-	 * to pages it proved differ from those only by ToAPIs' API host. Absent, the record ran under
+	 * after the API host change and Wan 3.0's reviewed guide link. Otherwise the record ran under
 	 * `page` and `statusGuide`.
 	 */
 	readonly recordRanUnder?: { readonly page: string; readonly statusGuide: string };
@@ -111,11 +111,13 @@ export type ContainerNote = {
 	readonly rule7?: Rule7Adoption;
 };
 
-const wanPage = "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89";
+const wanPage = "98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70";
 const guide = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
 // Both checks ran under the 2026-12-08 pins. On 2026-12-09 ToAPIs changed only its API host on
 // both pages, from toapis.com to api.toapis.com (and toapis.cn to api.toapis.cn); the review that
-// day rebound both notes to the new digests.
+// day rebound both notes to the new digests. The 2026-12-18 review removed only the four-line
+// DashScope tip to reproduce the December 9 page. Rule 3 retains these observations only for
+// the six unified Wan 3.0 text and frame keys. The status guide is unchanged.
 const ranUnder = {
 	page: "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
 	statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
@@ -145,7 +147,7 @@ const viduPage = "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443
 export const containerNotes: readonly ContainerNote[] = [
 	{
 		model: "wan3.0-video",
-		reviewed: "2026-12-09",
+		reviewed: "2026-12-18",
 		record: "200132052915298a4d0ee22f6788d7e9a93e8f00a5c9bae874be7cf2a65bff84",
 		page: wanPage,
 		statusGuide: guide,
@@ -153,7 +155,7 @@ export const containerNotes: readonly ContainerNote[] = [
 	},
 	{
 		model: "wan3.0-video-prime",
-		reviewed: "2026-12-09",
+		reviewed: "2026-12-18",
 		record: "d3b47f069b704c0f09aea48f6bc5f3d5e20208e16b3523466e526c80a46bc0a3",
 		page: wanPage,
 		statusGuide: guide,

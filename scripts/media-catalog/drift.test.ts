@@ -842,7 +842,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		note: "G11a inventory: MiniMax-H3, MiniMax-H3-Highspeed, MiniMax-H3-Lite, MiniMax-H3-Max, MiniMax-H3-Max-Turbo",
 	});
 	expect(inventoryWatched.find(({ url }) => url.includes("/wan3.0/"))?.sha256).toBe(
-		"1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
+		"98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70",
 	);
 	// The 308 is pinned as its status and Location, and drift never follows it.
 	const redirect = {

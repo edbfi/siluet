@@ -5049,7 +5049,7 @@
 					"d4": "declared",
 					"variant": "Standard and Prime share the All-in-One interface. File vs webpage exclusive and neither can combine with frames. Frame and reference media mutually exclusive. Source-video edit uses intent and adaptive ratio/duration=-1; extension uses intent and total duration <=30 or -1.",
 					"gaps": [
-						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 163–172 at 2d06c45, read 2026-12-08). The page documents no fallback. This is an eligibility condition, not field rejection."
+						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 167–176 at 98ab2eea, read 2026-12-18). The page documents no fallback. This is an eligibility condition, not field rejection."
 					]
 				},
 				{
@@ -5071,7 +5071,7 @@
 					"d4": "declared",
 					"variant": "Standard and Prime share the All-in-One interface. File vs webpage exclusive and neither can combine with frames. Frame and reference media mutually exclusive. Source-video edit uses intent and adaptive ratio/duration=-1; extension uses intent and total duration <=30 or -1.",
 					"gaps": [
-						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 163–172 at 2d06c45, read 2026-12-08). The page documents no fallback. This is an eligibility condition, not field rejection."
+						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 167–176 at 98ab2eea, read 2026-12-18). The page documents no fallback. This is an eligibility condition, not field rejection."
 					]
 				}
 			]
