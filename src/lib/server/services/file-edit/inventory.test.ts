@@ -134,6 +134,21 @@ test.each([
 	await api.close();
 });
 
+test("file Review uses the listing saved while a local reference was checked", async () => {
+	const { api, inventory, reviewed } = await setup(true);
+	const validate = stages.reviewAll;
+	stages.reviewAll = async (...args) => {
+		const result = await validate(...args);
+		reply = async () => listing("another-model");
+		await inventory.check("image");
+		return result;
+	};
+	const { review } = await reviewed();
+	expect(review.access?.state).toBe("absent");
+	expect(review.blockers).toEqual([String(review.access?.text)]);
+	await api.close();
+});
+
 test("file Review binds a stale listing after stage validation crosses expiry", async () => {
 	const { api, inventory, reviewed } = await setup();
 	await inventory.check("image");

@@ -11,7 +11,7 @@ import {
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { imageCredentialAccess } from "../../../db/image-credential-access";
 import { inventoryAccess } from "../../../db/inventory-store";
-import type { Inventory } from "../../providers/inventory";
+import { type Inventory, sameStaleListing } from "../../providers/inventory";
 import { acknowledgementMatches, requiresAcknowledgement } from "../../queue/acknowledgement";
 import {
 	type DerivedRows,
@@ -66,7 +66,7 @@ export function createImageFileQueue(
 		replayer,
 		batches,
 		admission: { admit, supervise, isClosed },
-		reviews: { issue, signedFor, boundFor, verifyPending },
+		reviews: { issue, confirmListing, signedFor, boundFor, verifyPending },
 	}: FileQueueContext,
 	{
 		inventory,
@@ -83,13 +83,22 @@ export function createImageFileQueue(
 		batches,
 		manualPins,
 	);
-	/** A ToAPIs file Review's access evidence, with one automatic check on a stale snapshot. */
+	/** Only an opened Review may refresh a stale listing. Keep the revision read before pricing. */
 	async function toapisAccess(key: InventoryKey, revision: number, refresh = true) {
-		if (refresh && inventory) return inventory.review(key, "image");
+		const checked = refresh && inventory ? await inventory.review(key, "image") : null;
+		return currentAccess(key, revision, checked);
+	}
+
+	async function currentAccess(
+		key: InventoryKey,
+		revision: number,
+		checked: Awaited<ReturnType<Inventory["review"]>> | null,
+	) {
 		const access = await db.use((tx) =>
 			inventoryAccess(tx, { origin: toapisOrigin, scope: "image", key, readable: revision }, now()),
 		);
-		return { access, skipped: false };
+		const skipped = !!checked?.skipped && sameStaleListing(checked.access, access);
+		return { access, skipped };
 	}
 
 	async function submit(scope: FileScope, live: FileRequest): Promise<Answer> {
@@ -275,6 +284,7 @@ export function createImageFileQueue(
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
 			},
+			confirmListing("image", live.key, access),
 		);
 		if ("error" in answer) return answer;
 		return access && modelAccessAt(access, now()).state !== access.state ? stale() : answer;
@@ -307,9 +317,9 @@ export function createImageFileQueue(
 				readCleaning().catch(() => null),
 			]);
 			if (!saved || !setting) return unavailable;
-			const evidence =
-				provider === "toapis"
-					? await toapisAccess(live.entry.key, saved.revision, !scope.pending)
+			const checked =
+				provider === "toapis" && inventory && !scope.pending
+					? await inventory.review(live.entry.key, "image")
 					: null;
 			const result = await reviewStages(
 				stages,
@@ -318,6 +328,8 @@ export function createImageFileQueue(
 				setting,
 			);
 			if ("stale" in result) return stale(result.stale.map((index) => live.files[index].position));
+			const evidence =
+				provider === "toapis" ? await currentAccess(live.entry.key, saved.revision, checked) : null;
 			const reviewed = renewedReferences(live, result.reviewed);
 			const access = evidence && modelAccessAt(evidence.access, now());
 			const terms = seedreamTerms(
@@ -351,6 +363,7 @@ export function createImageFileQueue(
 					access: line && { state: line.state, text: line.text },
 					blockers: line && !line.queues ? [line.text] : [],
 				},
+				confirmListing("image", live.entry.key, access),
 			);
 			if ("error" in answer) return answer;
 			return access && modelAccessAt(access, now()).state !== access.state ? stale() : answer;

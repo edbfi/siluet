@@ -99,7 +99,7 @@ export function createVideoFileQueue(
 		replayer,
 		batches,
 		admission: { admit, supervise, isClosed },
-		reviews: { issue, signedFor, boundFor, verifyPending },
+		reviews: { issue, confirmListing, signedFor, boundFor, verifyPending },
 	} = context;
 	const { videoSignature, videoToken } = videoReviewTokens(mac);
 	const { mp4Intent, mp4Terms } = mp4ReviewBinding(
@@ -333,14 +333,12 @@ export function createVideoFileQueue(
 			readCleaning().catch(() => null),
 		]);
 		if (!setting) return unavailable;
-		const [result, snapshot] = await Promise.all([
-			reviewStages(stages, scope, [live.files[0].stage], setting),
-			videoInventory(live.key, saved?.revision),
-		]);
+		const result = await reviewStages(stages, scope, [live.files[0].stage], setting);
 		if ("stale" in result) return stale([1]);
 		const [mode] = result.reviewed;
 		const reviewed = { ...live, ...mp4Slots(mode.descriptor) };
 		if (scope.pending) scope.pending.unresolved.push("video properties");
+		const snapshot = await videoInventory(live.key, saved?.revision);
 		const access = modelAccessAt(snapshot, now());
 		const terms = mp4Terms(
 			reviewed,
@@ -375,6 +373,7 @@ export function createVideoFileQueue(
 				requiresConsent: true,
 				requiresAcknowledgement: false,
 			},
+			confirmListing("video", live.key, access),
 		);
 		if ("error" in answer) return answer;
 		return modelAccessAt(access, now()).state === access.state ? answer : stale();
@@ -392,21 +391,19 @@ export function createVideoFileQueue(
 			readCleaning().catch(() => null),
 		]);
 		if (!setting) return unavailable;
-		const [result, snapshot] = await Promise.all([
-			reviewStages<StagedMediaDescriptor>(
-				stages,
-				scope,
-				live.handles.map((h) => h.stage),
-				setting,
-			),
-			videoInventory(live.key, saved?.revision),
-		]);
+		const result = await reviewStages<StagedMediaDescriptor>(
+			stages,
+			scope,
+			live.handles.map((h) => h.stage),
+			setting,
+		);
 		const positions = live.files.map((f) => f.position);
 		if ("stale" in result)
 			return stale(result.stale.flatMap((i) => live.handles[i].positions).sort((a, b) => a - b));
 		const reviewed = renewMiniFiles(live, result.reviewed, scope.pending);
 		if (!reviewed) return stale(positions);
 		if ("error" in reviewed) return reviewed;
+		const snapshot = await videoInventory(live.key, saved?.revision);
 		const access = modelAccessAt(snapshot, now());
 		const terms = miniFileTerms(
 			reviewed,
@@ -443,6 +440,7 @@ export function createVideoFileQueue(
 				acceptUnknown: false,
 				requiresAcknowledgement: false,
 			},
+			confirmListing("video", live.key, access),
 		);
 		if ("error" in answer) return answer;
 		return modelAccessAt(access, now()).state === access.state ? answer : stale();
