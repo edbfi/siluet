@@ -120,7 +120,7 @@ export function activityAnnouncements(started: number) {
 		}
 		for (const item of items) {
 			if ("batch" in item) {
-				const label = `${item.name} batch ${item.batch.slice(0, 8)}`;
+				const label = `${item.name} batch ${shortJobId(item.batch)}`;
 				if ("files" in item)
 					phase(
 						`${item.batch}:${item.file}:${item.copy}`,
@@ -162,7 +162,7 @@ export function activityAnnouncements(started: number) {
 			if (endings.has(key) || time < started) continue;
 			endings.set(key, time);
 			messages.push(
-				`Upload batch ${batch.slice(0, 8)}, file ${file}, copy ${copy}. Upload ${outcome}.`,
+				`Upload batch ${shortJobId(batch)}, file ${file}, copy ${copy}. Upload ${outcome}.`,
 			);
 		}
 		for (const ending of [...recent].reverse()) {
@@ -176,7 +176,7 @@ export function activityAnnouncements(started: number) {
 				ending.phase === "stopped"
 					? dispatchLabel(ending.name, ending.dispatch)
 					: ending.batch
-						? `${ending.name} batch ${ending.batch.slice(0, 8)}, job ${ending.member}`
+						? `${ending.name} batch ${shortJobId(ending.batch)}, job ${ending.member}`
 						: ending.dispatch === undefined
 							? jobLabel(ending.name, ending.job)
 							: dispatchAttempt(ending.name, ending.dispatch, ending.position, ending.attempt);

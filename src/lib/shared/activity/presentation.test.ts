@@ -136,10 +136,11 @@ test("a measured figure belongs to its current transfer, with none during a hold
 
 test("a draft announces each member and numbered copy once, independently of progress", () => {
 	const announce = activityAnnouncements(500);
+	const batch = "019b2760-27d0-7500-b124-a13b1234abcd";
 	const draft = {
 		...file,
-		batch: "ab",
-		href: "/jobs/batch/ab",
+		batch,
+		href: `/jobs/batch/${batch}`,
 		file: 3,
 		copy: 2,
 		counts: { queued: 1, uploading: 0, submitting: 0, tracking: 22, saving: 0 },
@@ -148,21 +149,19 @@ test("a draft announces each member and numbered copy once, independently of pro
 	const activity: Activity = { items: [draft], overflow: 0, recent: [] };
 	expect(activityStatus(draft)).toContain("22 tracking");
 	const message = announce(activity, 550);
-	expect(message).toContain("batch ab, job 2. Tracking generation.");
-	expect(message).toContain("batch ab, file 3, copy 2. Uploading.");
+	expect(message).toContain("batch 1234abcd, job 2. Tracking generation.");
+	expect(message).toContain("batch 1234abcd, file 3, copy 2. Uploading.");
 	draft.members[0].progress++;
 	draft.sent++;
 	expect(announce(activity, 560)).toBe("");
 	activity.items = [];
-	activity.recent = [
-		{ name: file.name, batch: "ab", member: 2, job: "j", phase: "saved", time: 580 },
-	];
+	activity.recent = [{ name: file.name, batch, member: 2, job: "j", phase: "saved", time: 580 }];
 	activity.recentUploads = [
-		{ batch: "ab", file: 3, copy: 2, time: 575, outcome: "stored", uncertain: 0 },
+		{ batch, file: 3, copy: 2, time: 575, outcome: "stored", uncertain: 0 },
 	];
 	const done = announce(activity, 590);
-	expect(done).toContain("batch ab, job 2. Saved to Gallery.");
-	expect(done).toContain("batch ab, file 3, copy 2");
+	expect(done).toContain("batch 1234abcd, job 2. Saved to Gallery.");
+	expect(done).toContain("batch 1234abcd, file 3, copy 2");
 	expect(announce(activity, 600)).toBe("");
 });
 
