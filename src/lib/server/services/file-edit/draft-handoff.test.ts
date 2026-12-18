@@ -14,14 +14,20 @@ import {
 	type InstallationTransaction,
 	openInstallation,
 } from "../../db/installation";
+import { claimOwner } from "../../db/owner-session.fixture";
 import type { CheckFetch } from "../../providers/connection-check";
+import { sendFileVideo } from "../../providers/poyo/file-edit";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
+import { poyoBinding } from "../queue/contracts/poyo-input";
 import { derivedVideoRows } from "../queue/derived-video";
+import { reviewSigner } from "../queue/review-signature";
+import { createFileReplayer } from "./admission/replay";
 import { createDraftBatches } from "./draft-batches";
 import { createDraftHandoff } from "./draft-handoff";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
 import { miniWavSend, parseMiniWav, resolveMiniWav } from "./mini-wav";
 import type { Receipt } from "./numbered-copies";
+import { accepted, frameDispatch, openingFrame, receipt } from "./poyo-handoff.fixture";
 import type { FileDispatch } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
 import { sendFileEdit } from "./submission";
@@ -116,6 +122,7 @@ function image(provider: "toapis" | "poyo" = "toapis") {
 async function claim(
 	job: string,
 	{ draft, live }: { draft: ResolvedDraft; live: FileDispatch } = image(),
+	binding = job,
 ) {
 	const review = batches.review(scope, draft);
 	if (typeof review === "string") throw new Error(review);
@@ -124,8 +131,8 @@ async function claim(
 	if (typeof plan === "string") throw new Error(plan);
 	const batch = terms.batch;
 	await write(async (tx) => {
-		await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id)
-			VALUES (${job},${job},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},10,'waiting',${owner},${live.slots.length},${live.video === "toapis" ? "business" : null})`);
+		await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract)
+			VALUES (${job},${binding},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},10,'waiting',${owner},${live.slots.length},${live.video === "toapis" ? "business" : null},${draft.contract})`);
 		await claimDraftMember(tx, owner, job, batch, plan.assignments, () => time);
 	});
 	plan.commit();
@@ -662,3 +669,77 @@ test("a confirmed model rejection preserves a usable copy for the next fresh cla
 	expect(await assigned("next")).toMatchObject([{ copy: 1, authorized: 0, used: 1 }]);
 	expect(posts).toHaveLength(1);
 });
+
+test.each(["sent", "expire", "no signer", "failed write"] as const)(
+	"Poyo video handoff with a reused receipt and outcome %s",
+	async (outcome) => {
+		const { draft } = image("poyo");
+		const frame = {
+			draft: { ...draft, ...openingFrame, slots: [{ ...draft.slots[1], role: "start" }] },
+			live: frameDispatch(stage, draft.prompt),
+		};
+		const grant = await claim("grant", frame, "a".repeat(64));
+		await store(grant, receipt, 1);
+		const share = await claim("share", frame, accepted);
+		await claimOwner(db, scope.owner, scope.session, now());
+		const replay = createFileReplayer(db, now)(scope, "share", accepted);
+		const lookup = async () => {
+			const stored = await replay.lookup();
+			if (!stored) throw new Error("Missing file claim");
+			return stored;
+		};
+		expect(replay.replay(await lookup())).toEqual({ jobId: "share" });
+		if (outcome === "no signer") await write((tx) => tx.run(sql`DELETE FROM image_review_key`));
+		if (outcome === "failed write")
+			await write((tx) =>
+				tx.run(
+					sql`CREATE TRIGGER refused BEFORE UPDATE OF binding ON image_job BEGIN SELECT RAISE(IGNORE); END`,
+				),
+			);
+		const run = send({
+			video: (...args) => {
+				if (outcome === "expire") time = receipt.expiresAt;
+				return sendFileVideo(...args);
+			},
+		});
+		if (outcome === "no signer" || outcome === "failed write")
+			await expect(run(share)).rejects.toThrow();
+		else await run(share);
+		const row = await jobs().get("share");
+		expect(row?.contract).toBe(openingFrame.contract);
+		if (outcome === "sent") {
+			await run(share);
+			expect(row?.binding).toBe(
+				poyoBinding(await reviewSigner(db), "share", openingFrame.contract, accepted, [
+					receipt.url,
+				]),
+			);
+			expect(posts).toHaveLength(1);
+			expect(posts[0].body).toMatchObject({ input: { image_urls: [receipt.url] } });
+			const previous = await lookup();
+			expect(replay.replay(previous)).toEqual({ jobId: "share" });
+			expect(replay.replay({ ...previous, active: 0 })).toEqual({ error: "invalid" });
+			expect(createFileReplayer(db, now)(scope, "share", "c".repeat(64)).replay(previous)).toEqual({
+				error: "invalid",
+			});
+			expect(await assigned("share")).toMatchObject([{ authorized: 0, used: 1 }]);
+			await run(grant);
+			expect((await jobs().get("grant"))?.binding).toBe(
+				poyoBinding(await reviewSigner(db), "grant", openingFrame.contract, "a".repeat(64), [
+					receipt.url,
+				]),
+			);
+			expect((await claim("later", frame, "c".repeat(64))).batch).toBe(share.batch);
+			await write((tx) => tx.run(sql`UPDATE image_job SET model='h3-max' WHERE id='share'`));
+			expect(replay.replay(await lookup())).toEqual({ error: "invalid" });
+		} else {
+			expect(row).toMatchObject({
+				binding: accepted,
+				file_phase: outcome === "expire" ? "unsent" : "waiting",
+			});
+			expect(posts).toEqual([]);
+			expect(await assigned("share")).toMatchObject([{ used: 0 }]);
+			expect(await starts()).toEqual([]);
+		}
+	},
+);

@@ -17,7 +17,7 @@ for (const [kind, complete] of [
 		if (!job) throw Error("Missing guarded job");
 		const file = { file_type: kind === "H3" ? "video" : "image", file_url: delivery.url };
 		const status = (fields: object, envelope: object = {}) => {
-			const read = poyoJobs(async () =>
+			const read = poyoJobs(fixture.db, async () =>
 				Response.json({
 					code: 200,
 					...envelope,
@@ -52,7 +52,7 @@ test("ordinary Kling set jobs retain their task-only status contract", async () 
 	const { id } = await completedSet(fixture, 2, {});
 	const job = await imageJobStore(fixture.db).get(id);
 	if (!job) throw Error("Missing legacy set job");
-	const read = poyoJobs(async () =>
+	const read = poyoJobs(fixture.db, async () =>
 		Response.json({
 			code: 200,
 			data: { task_id: job.task_id, model_id: "different", status: "running" },

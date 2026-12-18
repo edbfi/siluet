@@ -460,6 +460,8 @@ If combined with [Seedream delivery by job](SPEC-gallery-originals.md#seedream-d
 
 [Provider results in Jobs](SPEC-job-result-links.md) use fresh layout v13. The fingerprint includes the link, window and cutoff tables and the job’s separate link deadline. Startup and recovery refuse v12 before locking or opening it. Keep the old directory and choose a new one.
 
+**Poyo.ai video inputs, 2026-12-18 (council).** For Muse Video 2 and PixVerse V7, [exclude the submitted addresses](SPEC-job-result-links.md#which-files-count) from Jobs and Save. A status response can repeat an input as an output. Seal the ordered input tags in each job’s binding so that repeated batch members keep the same contract. This comparison cannot identify a copy at a different address.
+
 ### Image polling window (G13c)
 
 Agreed with the council on 2026-12-01. The initial automatic tracking window was 300 s for ToAPIs and 120 s for Poyo.ai. 300 s is twice Kling Image 4.0's "one 8K image about 2.5 minutes", the same 2× the 600 s video window gives Poyo.ai's "Videos: 90-300 seconds". The decision relied on the ToAPIs guide then describing image queries across models and channels as free. Poyo.ai's documentation was silent, so its window stayed at 120 s pending the owner's decision.

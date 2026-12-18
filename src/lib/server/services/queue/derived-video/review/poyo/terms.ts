@@ -23,6 +23,7 @@ import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-stud
 import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
 import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";
+import { isPoyoInput } from "../../../contracts/poyo-input";
 import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { documentedFrame, framingStatement } from "./frames";
 import { referenceStatements } from "./references";
@@ -106,7 +107,14 @@ export function poyoWording(
 				(row.samePathNote ? `${videoSamePathLead} ${row.samePathNote}` : videoSamePathSentence)),
 		d4: d4Wording("poyo", row.d4) ?? [],
 		save: saveDisclosure({ save: row.save ?? null }),
-		output: row.outputNote ? `${videoOutputSentence} ${row.outputNote}` : videoOutputSentence,
+		output: [
+			videoOutputSentence,
+			row.outputNote,
+			isPoyoInput(row.key) &&
+				"Siluet blocks result links that match a submitted image or upload address. It cannot identify copies at other addresses.",
+		]
+			.filter(Boolean)
+			.join(" "),
 		access: klingReferences(row.key)
 			? "Siluet checks the key against Poyo.ai’s balance endpoint. Poyo.ai does not publish per-key model access."
 			: poyoAccessNote,

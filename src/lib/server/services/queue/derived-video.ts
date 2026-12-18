@@ -3,6 +3,7 @@ import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-fl
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
+import { isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
 import { matchesSharedBinding, sharedSingleBinding } from "./contracts/shared-video-binding";
 import { originalWording, sharedVideoReview } from "./contracts/shared-video-review";
 import { wanAccepted, wanBinding, wanDelivery, wanTerms } from "./contracts/wan-input";
@@ -391,7 +392,12 @@ export async function createDerivedVideoQueue(
 			if (!row.binding || (!shared && hasOriginalClaim(row))) return invalid;
 			if (!shared) {
 				const currentWan = wanId.test(id);
-				if ((currentWan ? wanAccepted(row.binding) : row.binding) !== binding) return invalid;
+				const priorBinding = currentWan
+					? wanAccepted(row.binding)
+					: isPoyoInput(live.key)
+						? poyoAccepted(row.binding)
+						: row.binding;
+				if (priorBinding !== binding) return invalid;
 				if (wan && !currentWan) {
 					// Earlier text has no guard. The original frame must match its signed input tag.
 					const guard = wanDelivery({ ...row, ...live.key, id }, sign);
@@ -454,7 +460,8 @@ export async function createDerivedVideoQueue(
 				);
 				const pricing = await feeds(now());
 				const until = await nextProviderStart(tx, provider, "submit", now());
-				const liveSigner = shared ? await availableReviewSignerIn(tx) : undefined;
+				const protectedInput = isPoyoInput(row.key);
+				const liveSigner = shared || protectedInput ? await availableReviewSignerIn(tx) : sign;
 				const time = now();
 				const evidence = accessAt(snapshot, time);
 				const revision = videoAccessRevision(evidence);
@@ -499,6 +506,13 @@ export async function createDerivedVideoQueue(
 				if (current.requiresConsent && !live.acceptUnknown) return invalid;
 				if (current.estimateTerms && live.acceptTerms !== true) return invalid;
 				if (until > time) return { error: "cooldown" as const, until };
+				if (
+					!liveSigner ||
+					((shared || protectedInput) &&
+						signature(id, reviewed, owner, live, liveSigner) !==
+							signature(id, reviewed, owner, live))
+				)
+					return invalid;
 				const save = row.save?.seconds ?? null;
 				const contract =
 					live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
@@ -579,7 +593,15 @@ export async function createDerivedVideoQueue(
 								resolved.frames[0],
 								live.draft.referenceAudio?.trim(),
 							)
-						: binding;
+						: protectedInput
+							? poyoBinding(
+									liveSigner,
+									id,
+									contract,
+									binding,
+									row.references ? references : resolved.frames,
+								)
+							: binding;
 				const disclosures = statements(current.jobWording);
 				const storedTerms = wan
 					? wanTerms(
@@ -594,12 +616,6 @@ export async function createDerivedVideoQueue(
 				const video_terms = JSON.stringify(storedTerms);
 				let issued: ReturnType<typeof issueSharedClaim> | undefined;
 				if (current.shared) {
-					if (
-						!liveSigner ||
-						signature(id, reviewed, owner, live, liveSigner) !==
-							signature(id, reviewed, owner, live)
-					)
-						return invalid;
 					issued = issueSharedClaim(
 						liveSigner,
 						{

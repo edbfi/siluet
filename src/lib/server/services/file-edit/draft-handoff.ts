@@ -20,6 +20,7 @@ import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db
 import { contractSources } from "../../db/file-positions";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
+import { sealPoyoHandoff } from "../../db/poyo-handoff";
 import { submitCooldown } from "../../db/provider-gate";
 import { extensionEnabled } from "../../db/runtime-installation";
 import { isRecord } from "../../providers/connection-check";
@@ -397,6 +398,7 @@ export function createDraftHandoff(
 			}
 		});
 		let withdrawn = false;
+		let restoreBinding: Awaited<ReturnType<typeof sealPoyoHandoff>>;
 		const handoff = await fileSendBoundary<Submission, Stop>(
 			db,
 			provider,
@@ -420,6 +422,7 @@ export function createDraftHandoff(
 					))
 				)
 					return { reason: "interrupted" };
+				restoreBinding = await sealPoyoHandoff(tx, job, current, request.body.model, checked.urls);
 			},
 			// Enter the adapter synchronously under the fence. Even a synchronous
 			// throw can lose an acknowledgement and must never reopen the claim.
@@ -427,6 +430,7 @@ export function createDraftHandoff(
 			{
 				check: guard.check,
 				undo: async (tx, time) => {
+					await restoreBinding?.(tx);
 					withdrawn = await stopDraftHandoff(
 						tx,
 						owner,

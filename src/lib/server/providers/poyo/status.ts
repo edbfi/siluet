@@ -145,6 +145,11 @@ export const clearOfErrors = (value: Record<string, unknown>, extension: boolean
 export type PoyoMp4 =
 	| string
 	| {
+			kind: "guarded-video";
+			model: string;
+			distinctOutput: ((url: unknown) => boolean) | undefined;
+	  }
+	| {
 			kind: "happywan-extension";
 			model: (typeof poyoHappyWanModels)[number];
 	  }
@@ -154,11 +159,18 @@ export type PoyoMp4 =
 			distinctOutput: (url: unknown) => boolean;
 	  };
 
-export function consistentPoyoTask(body: Record<string, unknown>, taskId: string, model: string) {
+export function consistentPoyoTask(
+	body: Record<string, unknown>,
+	taskId: string,
+	model: string,
+	discardFiles = false,
+) {
 	const data = isRecord(body.data) ? body.data : null;
 	const matches = (value: unknown) => !isRecord(value) || matchesPoyoIdentity(value, taskId, model);
 	return (
-		matches(body) && matches(data) && (!Array.isArray(data?.files) || data.files.every(matches))
+		matches(body) &&
+		matches(data) &&
+		(discardFiles || !Array.isArray(data?.files) || data.files.every(matches))
 	);
 }
 
@@ -172,7 +184,7 @@ export async function readPoyoStatus(
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
 	const layers = typeof media === "object" && media.kind === "positioned-layers" ? media : null;
-	const { ok, status, body, retryAfter, oversized, ambiguous } = await requestImageJson(
+	const response = await requestImageJson(
 		read,
 		`${statusUrl}/${taskId}`,
 		key,
@@ -181,6 +193,7 @@ export async function readPoyoStatus(
 			? poyoLayerOcrStatusBytes
 			: undefined,
 	);
+	const { ok, status, body, retryAfter, oversized, ambiguous, ambiguousArray } = response;
 	if (layers && oversized)
 		return {
 			kind: "paused",
@@ -195,13 +208,23 @@ export async function readPoyoStatus(
 			? media
 			: null;
 	const h3 = single?.kind === "h3-original";
-	const strictHappyWan = typeof mp4 === "object";
-	const mp4Model = strictHappyWan ? mp4.model : mp4;
-	const strictModel = h3 ? single.model : strictHappyWan ? mp4.model : undefined;
+	const strictVideo = typeof mp4 === "object";
+	const guarded = strictVideo && mp4.kind === "guarded-video";
+	const strictHappyWan = strictVideo && mp4.kind !== "guarded-video";
+	const mp4Model = strictVideo ? mp4.model : mp4;
+	const strictModel = h3 ? single.model : strictVideo ? mp4.model : undefined;
+	// Duplicates confined to the discarded files leave a usable status and charge.
+	const discardFiles =
+		guarded &&
+		ambiguousArray?.length === 2 &&
+		ambiguousArray[0] === "data" &&
+		ambiguousArray[1] === "files";
 	// A conflict must pause before status, credits or file classification.
 	if (
-		(strictHappyWan && ambiguous) ||
-		(strictModel !== undefined && isRecord(body) && !consistentPoyoTask(body, taskId, strictModel))
+		(strictVideo && ambiguous && !discardFiles) ||
+		(strictModel !== undefined &&
+			isRecord(body) &&
+			!consistentPoyoTask(body, taskId, strictModel, discardFiles))
 	)
 		return {
 			kind: "paused",
@@ -240,19 +263,27 @@ export async function readPoyoStatus(
 	const outputs = completed && !ambiguous ? poyoResultFiles(data.files, media) : [];
 	const [output] = outputs;
 	const echoed =
-		strictHappyWan &&
-		mp4.kind === "happywan-original" &&
+		strictVideo &&
+		mp4.kind !== "happywan-extension" &&
 		output &&
 		"entry" in output &&
 		typeof output.url === "string" &&
 		URL.canParse(output.url) &&
-		!mp4.distinctOutput(output.url);
+		!mp4.distinctOutput?.(output.url);
 	const rejectedOutput =
-		strictHappyWan && outputs.length === 1 && (echoed || conflictingOutput(output));
+		strictVideo && outputs.length === 1 && (echoed || conflictingOutput(output));
+	const withhold =
+		guarded &&
+		(!mp4.distinctOutput || discardFiles || conflictingResult(body) || conflictingResult(data));
+	// Ordinary Poyo Jobs links remain available after a local container refusal.
+	// Keep the stricter MP4 declarations specific to the existing measured profiles.
 	const heldVideo =
 		(media === "video" || h3) &&
 		completed &&
-		(unsupportedVideo(data.files, mp4Model) || rejectedOutput);
+		(unsupportedVideo(data.files, guarded ? undefined : mp4Model) || rejectedOutput || withhold);
+	const rejected = guarded
+		? heldVideo
+		: strictHappyWan && mp4.kind === "happywan-original" && rejectedOutput;
 	const observation: TaskObservation = {
 		kind: "observed",
 		state,
@@ -271,18 +302,18 @@ export async function readPoyoStatus(
 			completed && single
 				? originalUrl(data.files, taskId, single)
 				: completed && !heldVideo && typeof media === "string"
-					? resultUrl(data.files, media, strictHappyWan ? resultLinkUrl : imageResultUrl)
+					? resultUrl(data.files, media, strictVideo ? resultLinkUrl : imageResultUrl)
 					: null,
 		expiresAt: null,
 		retryAfter,
 	};
-	if (completed && !ambiguous)
+	if (completed && (!ambiguous || discardFiles))
 		recordResultLinks(
 			observation,
 			{ provider: "poyo", taskId, model: expectedModel },
 			[body, data],
-			echoed ? [] : outputs,
-			rejectedOutput && mp4.kind === "happywan-original" ? "rejected" : undefined,
+			echoed || (guarded && heldVideo) ? [] : outputs,
+			rejected ? "rejected" : guarded ? "ordinary" : undefined,
 		);
 	return observation;
 }

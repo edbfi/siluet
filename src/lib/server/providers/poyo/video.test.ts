@@ -126,6 +126,71 @@ describe("submit outcomes", () => {
 });
 
 describe("status", () => {
+	test("guarded video withholds input echoes and rejected files from both Save and Jobs", async () => {
+		const identity = { provider: "poyo", taskId: task, model: "pixverse-v7" } as const;
+		const input = "https://media.example.org/input";
+		const file = { file_type: "video", file_url: url, fallback_url: input };
+		const distinct = (candidate: unknown) => candidate !== input;
+		const check = (files: unknown[], distinctOutput: typeof distinct | undefined) =>
+			createPoyoVideo(
+				reply({
+					code: 200,
+					data: { task_id: task, status: "finished", credits_amount: 19, files },
+				}),
+			).status("fixture", task, { kind: "guarded-video", model: identity.model, distinctOutput });
+		for (const [files, guard] of [
+			[[file], undefined],
+			[[{ ...file, file_url: input }], distinct],
+			[[{ ...file, label: " input " }], distinct],
+			[[{ ...file, role: "reference" }], distinct],
+			[[{ ...file, success: false }], distinct],
+			[[file, file], distinct],
+		] as const) {
+			const observation = await check([...files], guard);
+			expect(observation).toMatchObject({
+				state: "completed",
+				billing: { status: "reported", credits: "19" },
+				resultUrl: null,
+				unsupportedVideoResult: true,
+			});
+			expect(matchesBillingOnly(observation, identity)).toBe(true);
+			expect(observedResultLinks(observation, identity) ?? []).toBeEmpty();
+		}
+		const output = await check([file], distinct);
+		expect(output).toMatchObject({ state: "completed", resultUrl: url });
+		expect(matchesBillingOnly(output, identity)).toBe(false);
+		expect(observedResultLinks(output, identity)).toEqual([
+			{ position: 1, role: "primary", state: "available", url },
+		]);
+	});
+
+	test("guarded video discards duplicate file fields without trusting duplicate charges", async () => {
+		const identity = { provider: "poyo", taskId: task, model: "muse-video-2" } as const;
+		const check = (extra: string) => {
+			const wire = `{"code":200,"data":{"status":"finished","task_id":"${task}",
+				${extra}"credits_amount":8,"files":[{"file_type":"video","model":"muse-video-2",
+				"model":"discarded","file_url":"${url}"}]}}`;
+			return createPoyoVideo(reply(wire)).status("fixture", task, {
+				kind: "guarded-video",
+				model: identity.model,
+				distinctOutput: () => true,
+			});
+		};
+		const held = await check("");
+		expect(held).toMatchObject({
+			state: "completed",
+			billing: { status: "reported", credits: "8" },
+			resultUrl: null,
+			unsupportedVideoResult: true,
+		});
+		expect(matchesBillingOnly(held, identity)).toBe(true);
+		expect(observedResultLinks(held, identity) ?? []).toBeEmpty();
+		expect(await check('"credits_amount":4,')).toMatchObject({
+			kind: "paused",
+			reason: "unknown-status",
+		});
+	});
+
 	test.each(["mp4", "mov"])(
 		"shared HappyWan settles an echoed %s without Save or Jobs links",
 		async (format) => {
