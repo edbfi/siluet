@@ -283,6 +283,7 @@ for (const [model, width] of [
 			);
 			await expect(panel).toContainText("The total output length includes the source.");
 			await expect(panel).toContainText("BytePlus");
+			await expect(panel).toContainText("Siluet blocks results on the upload host");
 			await expect(panel).toContainText("1 potentially billable video extension");
 			await expect(panel).not.toContainText("per million total tokens");
 			if (flash) await expect(panel).toContainText(/Standard is the reference.*2026-12-15/);

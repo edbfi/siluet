@@ -11,7 +11,7 @@ import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
 import { type FileOperation, validFilePositions } from "./file-positions";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
-import { reviewSignerIn } from "./review-signature";
+import { availableReviewSignerIn, reviewSignerIn } from "./review-signature";
 
 type Reader = Pick<InstallationTransaction, "all" | "get">;
 export type CopyKey = { batch: string; file: number; copy: number };
@@ -200,10 +200,14 @@ export async function claimDraftMember(
 		if (!extensionTrial) throw new DraftContractChanged();
 		// The batch fingerprint already matched every ordered input and resolved option.
 		// Each member has a distinct claim seal and can also have its own task seal.
-		const rows = await tx.all<ImageJob>(sql`SELECT * FROM image_job WHERE id=${job} OR id IN
-			(SELECT job_id FROM draft_member WHERE batch_id=${batch} AND owner=${owner})`);
-		const sign = await reviewSignerIn(tx);
+		const rows = await tx.all<ImageJob & { handoff_at: number | null }>(sql`
+			SELECT *,NULL AS handoff_at FROM image_job WHERE id=${job}
+			UNION ALL SELECT j.*,m.handoff_at FROM draft_member m JOIN image_job j ON j.id=m.job_id
+			WHERE m.batch_id=${batch} AND m.owner=${owner}
+			AND (m.handoff_at IS NULL OR j.dispatch_started_at IS NOT NULL)`);
+		const sign = await availableReviewSignerIn(tx);
 		if (
+			!sign ||
 			rows.length !== position ||
 			rows.some(
 				(member) =>
@@ -212,7 +216,7 @@ export async function claimDraftMember(
 					member.revision !== rows[0].revision ||
 					member.quote !== rows[0].quote ||
 					member.video_terms !== rows[0].video_terms ||
-					!authenticExtensionMember(sign, member),
+					!authenticExtensionMember(sign, member, member.handoff_at !== null),
 			)
 		)
 			throw new DraftContractChanged();

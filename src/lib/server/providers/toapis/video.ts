@@ -464,6 +464,14 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const strictHappyWan = happyExtension || sharedOriginal;
 			if (strictHappyWan && (!happyWan(expectedModel) || business !== null || !isTaskId(taskId)))
 				return { kind: "paused", reason: "unknown-status", retryAfter: null };
+			const extension = strictMp4 === "seedance-extension";
+			if (
+				extension &&
+				(!distinctOutput ||
+					!business ||
+					(expectedModel !== "seedance-2-5" && expectedModel !== "seedance-2-5-flash"))
+			)
+				return { kind: "paused", reason: "held-contract", retryAfter: null };
 			const id = taskId ?? business;
 			if (id === null) return { kind: "paused", reason: "unknown-status", retryAfter: null };
 			const response = await requestImageJson(
@@ -500,9 +508,6 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const seedanceFrame =
 				strictMp4 === "seedance-frame" &&
 				(expectedModel === flashEditOperation.key.model || isSeedance2FrameModel(expectedModel));
-			const extension =
-				strictMp4 === "seedance-extension" &&
-				(expectedModel === "seedance-2-5" || expectedModel === "seedance-2-5-flash");
 			const guarded =
 				strictMp4 === "single-clip-frame" &&
 				(isGeminiOmniModel(expectedModel) ||
@@ -560,7 +565,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				!withholdOutput && completed && isRecord(media) && media.type === "video" ? soleItem : null;
 			// Exclude echoes before either Jobs link extraction or Gallery delivery.
 			const item =
-				sharedOriginal && candidate
+				(sharedOriginal || extension) && candidate
 					? sharedOutput(candidate, distinctOutput)
 					: guarded && candidate
 						? frameOutput(candidate, distinctOutput)
@@ -596,7 +601,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						(media != null && conflictingOutput(toapisOutput(media, "video"))) ||
 						(data != null && (!Array.isArray(data) || (data.length > 0 && !item))) ||
 						(soleItem !== null && conflictingOutput(toapisOutput(soleItem, "video"))));
-			const unsupportedVideoResult = unsupportedShape || rejectedOutput;
+			// A filtered extension can still supply an independent primary. Otherwise
+			// the receipt echo settles billing only, preserving earlier Jobs links.
+			const rejectedEcho =
+				extension && candidate !== item && (rejectedOutput || !resultLinkUrl(resultUrl));
+			const unsupportedVideoResult = unsupportedShape || rejectedOutput || rejectedEcho;
 			const billing = videoBilling(result.billing);
 			const tokens =
 				(strictEdit || extension || seedanceFrame) &&
@@ -660,9 +669,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					{ provider: "toapis", taskId: result.id, model: expectedModel },
 					envelopes,
 					output ? [output] : [],
-					!ordinaryOutput
+					!ordinaryOutput && !rejectedEcho
 						? undefined
-						: response.ambiguous || rejectedOutput
+						: response.ambiguous || rejectedOutput || rejectedEcho
 							? "rejected"
 							: "ordinary",
 				);

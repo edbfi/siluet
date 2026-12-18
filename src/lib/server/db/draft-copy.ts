@@ -2,8 +2,9 @@ import { sql } from "drizzle-orm";
 import { sentAttemptLimit } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
 import {
-	authenticExtensionClaim,
 	isExtensionClaim,
+	pendingExtension,
+	sealExtensionReceipt,
 } from "../services/queue/contracts/seedance-extension";
 import {
 	type CopyKey,
@@ -129,18 +130,22 @@ export async function stopDraftHandoff(
 	job: string,
 	now: number,
 	stop: { reason: FileStop; slot?: number; other?: number; until?: number },
-	undoAt?: number,
+	undo?: { at: number; extensionContract: string | null },
 ) {
-	if (undoAt !== undefined) {
+	if (undo) {
 		const undone = await tx.get(sql`UPDATE draft_member SET handoff_at=NULL
-			WHERE job_id=${job} AND owner=${owner} AND live=1 AND handoff_at=${undoAt}
+			WHERE job_id=${job} AND owner=${owner} AND live=1 AND handoff_at=${undo.at}
 			AND EXISTS(SELECT 1 FROM image_job WHERE id=${job} AND file_owner=${owner}
 				AND file_phase='editing' AND state='submitting' AND task_id IS NULL)
 			RETURNING job_id`);
 		if (!undone) throw new Error("Draft handoff changed.");
 	}
-	if (!(await stopDraftMember(tx, owner, job, stop.reason, now))) return false;
+	if (!(await stopDraftMember(tx, owner, job, stop.reason, now))) {
+		if (undo) throw new Error("Draft handoff changed.");
+		return false;
+	}
 	await tx.run(sql`UPDATE image_job SET file_stop_slot=${stop.slot ?? null},
+		${undo?.extensionContract ? sql`contract=${undo.extensionContract},` : sql.empty()}
 		file_other_slot=${stop.other ?? null},retry_at=${stop.until ?? null} WHERE id=${job}`);
 	return true;
 }
@@ -153,12 +158,25 @@ export async function permitsFileHandoff(
 	draftSlots: number,
 	extensionTrial = false,
 ) {
+	return !!(await fileHandoff(tx, id, draftSlots, extensionTrial, "grant"));
+}
+
+async function fileHandoff(
+	tx: Pick<Tx, "get">,
+	id: string,
+	draftSlots: number,
+	extensionTrial: boolean,
+	step: "grant" | { receiptURL?: string },
+) {
 	const row = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
-	if (!row) return false;
-	if (!isExtensionClaim(row)) return true;
-	if (!extensionTrial || draftSlots !== 1 || row.submission_recorded_at !== null) return false;
+	if (!row) return;
+	if (!isExtensionClaim(row)) return sql.empty();
+	if (!extensionTrial || draftSlots !== 1) return;
 	const sign = await availableReviewSignerIn(tx);
-	return !!sign && authenticExtensionClaim(sign, row);
+	if (!sign) return;
+	if (step === "grant") return pendingExtension(sign, row) ? sql.empty() : undefined;
+	const contract = step.receiptURL && sealExtensionReceipt(sign, row, step.receiptURL);
+	if (contract) return sql`contract=${contract},`;
 }
 
 /** The live dispatcher checks gate, captured key and in-memory receipts in the same boundary. */
@@ -169,9 +187,9 @@ export async function startDraftHandoff(
 	now: number,
 	before?: { balance: string; at: number },
 	extensionTrial = false,
+	receiptURL?: string,
 ) {
 	const slots = await draftAssignments(tx, job);
-	if (!(await permitsFileHandoff(tx, job, slots.length, extensionTrial))) return false;
 	if (
 		slots.some(
 			(s) =>
@@ -181,6 +199,8 @@ export async function startDraftHandoff(
 		)
 	)
 		return false;
+	const contract = await fileHandoff(tx, job, slots.length, extensionTrial, { receiptURL });
+	if (!contract) return false;
 	const marked = await tx.get(sql`UPDATE draft_member SET handoff_at=${now}
 		WHERE job_id=${job} AND owner=${owner} AND live=1 AND handoff_at IS NULL
 		AND EXISTS(SELECT 1 FROM image_job WHERE id=${job} AND state='submitting' AND task_id IS NULL
@@ -192,6 +212,7 @@ export async function startDraftHandoff(
 		await tx.run(sql`UPDATE image_job SET wallet_before=${before.balance},wallet_before_at=${before.at}
 		WHERE id=${job} AND wallet_open=1 AND wallet_before_at IS NULL`);
 	await tx.run(sql`UPDATE image_job SET
+		${contract}
 		updated_at=${now},phase_changed_at=${now},file_phase=${slots.length ? "editing" : null} WHERE id=${job}`);
 	return true;
 }
@@ -214,6 +235,24 @@ export async function startDraftUpload(
 	retry?: boolean,
 	extensionTrial = false,
 ): Promise<Attempt | undefined> {
+	// Pinning and retry delays may have outlived the grant's signed claim.
+	if (extensionTrial) {
+		const grant = await tx.get<ImageJob & { handoff_at: number | null }>(sql`
+			SELECT j.*,m.handoff_at FROM draft_member m JOIN image_job j ON j.id=m.job_id
+			WHERE m.job_id=(SELECT granted_to FROM draft_copy WHERE ${identity(key)})`);
+		if (!grant) return;
+		if (isExtensionClaim(grant)) {
+			const sign = await availableReviewSignerIn(tx);
+			if (
+				!sign ||
+				grant.handoff_at !== null ||
+				grant.file_owner !== owner ||
+				grant.file_phase !== "claimed" ||
+				!pendingExtension(sign, grant)
+			)
+				return;
+		}
+	}
 	const started = await tx.get<{ sequence: number }>(sql`UPDATE draft_copy SET outcome='uploading',
 		first_try_at=COALESCE(first_try_at,${firstTryAt}),retries_used=retries_used+${retry === undefined ? sql`(sequence>0)` : Number(retry)},
 		attempts=attempts+1,sequence=sequence+1,attempt_start=${now}

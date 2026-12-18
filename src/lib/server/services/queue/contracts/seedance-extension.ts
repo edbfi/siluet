@@ -24,7 +24,7 @@ type Claim = Pick<ImageJob, "id" | "revision" | "quote"> & {
 	video_terms: string;
 	file_owner: string;
 };
-type Stored = ImageJob & { binding?: string; accepted_unknown?: number };
+type Issued = ImageJob & Claim & { model: ExtensionModel };
 export const extensionBindingPrefix = "extension-mp4-v1:";
 export const extensionRevision = "m8a-v1";
 // A surviving marker only denies authority. Match the same key and value in
@@ -84,8 +84,14 @@ export function extensionContract(model: ExtensionModel) {
 	};
 }
 
-function sealed(sign: Sign, claim: Claim, model: ExtensionModel, task?: string) {
-	const payload = extensionContract(model);
+function sealed(
+	sign: Sign,
+	claim: Claim,
+	model: ExtensionModel,
+	task?: string,
+	receiptHostTag?: string,
+) {
+	const payload = { ...extensionContract(model), ...(receiptHostTag && { receiptHostTag }) };
 	const { id, binding, revision: credential, file_owner, video_terms, quote } = claim;
 	const seal = sign(
 		"extension-claim-v1",
@@ -145,19 +151,13 @@ export function extensionClaim(
 }
 
 // A stripped contract or changed operation cannot select a legacy reader.
-export function isExtensionClaim(job: Pick<Stored, "operation" | "binding" | "contract">) {
+export function isExtensionClaim(job: Pick<ImageJob, "operation" | "binding" | "contract">) {
 	if (job.operation === "video-extension" || job.binding?.startsWith(extensionBindingPrefix))
 		return true;
 	return !!job.contract && extensionRevisionMarker.test(job.contract);
 }
 
-export function authenticExtensionClaim(sign: Sign, job: Stored) {
-	return job.file_stop === null && authenticExtensionMember(sign, job);
-}
-
-// A stopped upload can still replay its accepted Review or precede an authorized
-// replacement. Authenticating its membership grants no read or Save permission.
-export function authenticExtensionMember(sign: Sign, job: Stored) {
+function matchesSeal(sign: Sign, job: ImageJob, tag?: string): job is Issued {
 	const { id, binding, revision, quote, file_owner, video_terms, model, task_id, contract } = job;
 	return (
 		!!contract &&
@@ -183,7 +183,112 @@ export function authenticExtensionMember(sign: Sign, job: Stored) {
 				{ id, binding, revision, quote, file_owner, video_terms },
 				model,
 				task_id ?? undefined,
+				tag,
 			),
 		)
 	);
+}
+
+// URL canonicalizes case, IDNA and IP literals. Reparse after removing root
+// dots because a numeric host ending in multiple dots can parse as a name.
+function hostTag(sign: Sign, id: string, value: unknown) {
+	const parsed = typeof value === "string" && URL.parse(value);
+	if (!parsed) return;
+	const host = parsed.hostname.replace(/\.+$/, "");
+	if (!host) return;
+	let canonical = URL.parse(`https://${host}/`)?.hostname;
+	if (!canonical) return;
+	const mapped = /^\[::ffff:([a-f0-9]+):([a-f0-9]+)\]$/.exec(canonical);
+	if (mapped) {
+		const high = Number.parseInt(mapped[1], 16);
+		const low = Number.parseInt(mapped[2], 16);
+		canonical = [high >>> 8, high & 255, low >>> 8, low & 255].join(".");
+	}
+	return sign("extension-receipt-host-v1", id, canonical);
+}
+
+export function pendingExtension(sign: Sign, job: ImageJob): job is Issued {
+	return (
+		job.state === "submitting" &&
+		job.file_stop === null &&
+		job.submission_recorded_at === null &&
+		job.task_id === null &&
+		["waiting", "claimed", "uploading", "uploaded"].includes(job.file_phase ?? "") &&
+		matchesSeal(sign, job)
+	);
+}
+
+export function sealExtensionReceipt(sign: Sign, job: ImageJob, receiptURL: string) {
+	if (!pendingExtension(sign, job)) return;
+	const tag = hostTag(sign, job.id, receiptURL);
+	if (tag) return sealed(sign, job, job.model, undefined, tag);
+}
+
+function authenticatedReceipt(sign: Sign, job: ImageJob): string | undefined {
+	if (!job.contract || job.file_stop !== null) return;
+	switch (job.file_phase) {
+		case "editing":
+			if (job.task_id !== null || job.state !== "submitting" || job.submission_recorded_at !== null)
+				return;
+			break;
+		case "edit-unknown":
+			if (job.task_id !== null || job.state !== "unknown") return;
+			break;
+		case "edit-recorded":
+			if (
+				job.submission_recorded_at === null ||
+				(job.task_id === null
+					? job.state !== "rejected"
+					: !["waiting", "running", "completed", "failed"].includes(job.state))
+			)
+				return;
+			break;
+		default:
+			return;
+	}
+	let tag: unknown;
+	try {
+		tag = JSON.parse(job.contract)?.receiptHostTag;
+	} catch {
+		return;
+	}
+	if (typeof tag === "string" && /^[a-f0-9]{64}$/.test(tag) && matchesSeal(sign, job, tag))
+		return tag;
+}
+
+export function authenticExtensionClaim(sign: Sign, job: ImageJob) {
+	return !!authenticatedReceipt(sign, job);
+}
+
+// Exact replay may return a historical job ID even if the original handoff
+// predated receipt tags. New batch members require proof of every prior send.
+export function authenticExtensionMember(sign: Sign, job: ImageJob, handedOff: boolean | "replay") {
+	if (handedOff === "replay") return matchesSeal(sign, job) || authenticExtensionClaim(sign, job);
+	if (handedOff) return authenticExtensionClaim(sign, job);
+	if (job.state === "submitting") return pendingExtension(sign, job);
+	return (
+		job.task_id === null &&
+		(job.state === "unknown"
+			? job.file_phase === "upload-unknown"
+			: job.state === "rejected" &&
+				["unsent", "stored", "upload-rejected"].includes(job.file_phase ?? "")) &&
+		matchesSeal(sign, job)
+	);
+}
+
+export function extensionDistinctOutput(
+	job: ImageJob,
+	sign: Sign | undefined,
+	purpose: "result" | "transfer" = "result",
+) {
+	if (!sign) return;
+	const tag = authenticatedReceipt(sign, job);
+	if (!tag) return;
+	const { id } = job;
+	return (value: unknown) => {
+		// A result needs a comparable host. During transfer only a confirmed
+		// match revokes links. The URL policy still refuses invalid destinations.
+		const candidate = hostTag(sign, id, value);
+		return candidate === undefined ? purpose === "transfer" : !sameContract(tag, candidate);
+	};
 }

@@ -20,6 +20,8 @@ Use a matching completed observation, including a recovered task. Check the issu
 - Preserve [set positions](SPEC-multi-output-image-sets.md#result-save-and-gallery), including gaps, and [base and layer numbers](SPEC-layer-decomposition.md). Show missing, failed and invalid links by position. Keep valid siblings.
 - Require the bounded HTTPS [result URL](../src/lib/server/providers/image-job.ts) and public destination syntax of [mediaResponse](../src/lib/server/services/gallery/download.ts). Reject userinfo, controls, private literals and known policy violations. Only Save connects, checking each resolved peer and redirect.
 
+For [M8a](SPEC-video-extension.md#m8a--measured-seedance-extension), check the sealed upload host and committed handoff on recording and disclosure. A provider key is needed for new reads and writes. Removing it leaves eligible links available until expiry. An echoed primary excludes both roles. A missing primary can leave a distinct alternate. A primary redirect to the upload host closes both roles permanently for this job, even across Refresh and restart. An alternate redirect blocks only its chain. Revoke open disclosures immediately.
+
 Current video requests authorize one video only. Ignore unsolicited last-frame URLs and reject extra files. Qualify the JPEG role with the first [signed delivery contract](SPEC-gallery-sizes.md#one-delivery-contract) that requests both outputs. Keep that delivery gap open until the restart and Save failure checks pass.
 
 ## Retention and recovery

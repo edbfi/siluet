@@ -48,7 +48,7 @@ import {
 } from "../queue/contracts/original-claim";
 import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
-import { isExtensionClaim } from "../queue/contracts/seedance-extension";
+import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed, sharedVersion } from "../queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../queue/contracts/shared-video-claim";
 import { wanDelivery } from "../queue/contracts/wan-input";
@@ -349,22 +349,25 @@ export function createAutoSave(
 			const extension = isExtensionClaim(job);
 			// A cached link can outlive the Review signer. Rebuild the input check
 			// using the current key rather than trusting a cached predicate.
-			const output = delivery.wan && (await requireWanOutput(job));
-			if (output && !output(delivery.url)) throw new UnsupportedGalleryImage();
+			const output = extension
+				? extensionDistinctOutput(job, await installation.use(availableReviewSignerIn), "transfer")
+				: delivery.wan && (await requireWanOutput(job));
+			if ((extension || delivery.wan) && !output?.(delivery.url))
+				throw new UnsupportedGalleryImage();
 			const source = output
 				? {
 						url: delivery.url,
 						fallback: delivery.fallback && output(delivery.fallback) ? delivery.fallback : null,
 						distinctOutput: output,
-						onInputRedirect: (chain: readonly string[]) =>
-							blockWanRedirects(installation, job, chain),
+						onInputRedirect: (chain: readonly string[], role: "primary" | "alternate") =>
+							blockWanRedirects(installation, job, chain, role),
 					}
 				: delivery;
 			const guarded = extension || !!output;
 			const stopped = async () => {
 				if (extension && !(await extensionAllowed(job))) return true;
 				if (await videoStopped(job.id, token, delivery.expiresAt)) return true;
-				if (output) await requireWanOutput(job);
+				if (delivery.wan) await requireWanOutput(job);
 				return false;
 			};
 			const bytes = await transferVideo(source, path, transport, signal, stopped, guarded);

@@ -32,6 +32,7 @@ import { recordSnapshot } from "../../db/inventory-store";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
+import { bindOriginalTask } from "../../db/review-signature";
 import {
 	extensionEnabled,
 	openRuntimeInstallation,
@@ -46,7 +47,11 @@ import { stageFile } from "../media-staging/http";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { createInventory } from "../providers/inventory";
-import { authenticExtensionClaim } from "../queue/contracts/seedance-extension";
+import {
+	authenticExtensionClaim,
+	extensionDistinctOutput,
+	sealExtensionReceipt,
+} from "../queue/contracts/seedance-extension";
 import { reviewSigner } from "../queue/review-signature";
 import { createDraftBatches } from "./draft-batches";
 import { insertExtension } from "./extension-claim.fixture";
@@ -294,13 +299,16 @@ for (const model of models) {
 		const b = await claimed(second.send);
 		expect(b.id).not.toBe(a.id);
 		expect(b.contract).not.toBe(a.contract);
+		const tags = [a, b].map((job) => JSON.parse(job.contract ?? "{}").receiptHostTag);
+		for (const tag of tags) expect(tag).toMatch(/^[a-f0-9]{64}$/);
+		expect(tags[0]).not.toBe(tags[1]);
 		expect(b.task_id).toBe("task-2");
 		const sign = await reviewSigner(db);
 		for (const job of [a, b]) {
 			expect(authenticExtensionClaim(sign, job)).toBeTrue();
 			expect(job.business_id).toBe(`siluet-${job.id}`);
 			expect(JSON.stringify(job)).not.toMatch(
-				/private-upload|private-receipt|Counted source|Continue the sunrise/,
+				/files\.example\.org|private-upload|private-receipt|Counted source|Continue the sunrise/,
 			);
 			expect(await db.use((tx) => draftAssignments(tx, job.id))).toMatchObject([
 				{ file: 1, copy: 1, granted_to: a.id, used: 1 },
@@ -835,6 +843,69 @@ test("a changed acknowledged contract cannot replay or authorize a new sibling",
 	expect(calls).toEqual([upload, submit]);
 });
 
+test.each(["acknowledged", "uncertain"])(
+	"a historical %s job can only replay its exact submission",
+	async (outcome) => {
+		loseAck = outcome === "uncertain";
+		let initial: string | null = null;
+		const api = await queue(true, undefined, async (url) => {
+			if (url === submit) initial = (await imageJobStore(db).list())[0].contract;
+			return transport;
+		});
+		const file = await stage(models[0]);
+		const first = await review(api, file, models[0]);
+		const job = await claimed(first.send);
+		const fresh = await review(api, file, models[0]);
+		await db.use((c) =>
+			c.transaction(async (tx) => {
+				if (!initial) throw Error("No pre-handoff claim");
+				const historical = job.task_id ? await bindOriginalTask(tx, initial, job.task_id) : initial;
+				await tx.run(sql`UPDATE image_job SET contract=${historical} WHERE id=${job.id}`);
+			}),
+		);
+		expect(await first.send()).toEqual({ jobId: job.id });
+		expect(await fresh.send()).toHaveProperty("error");
+		expect(await imageJobStore(db).list()).toHaveLength(1);
+		expect(calls).toEqual([upload, submit]);
+	},
+);
+
+test("the sealed receipt excludes canonical host spellings without resolving them", async () => {
+	const id = crypto.randomUUID();
+	await db.use((c) => c.transaction((tx) => insertExtension(tx, id, "fixture", models[0], time)));
+	const pending = await imageJobStore(db).get(id);
+	if (!pending) throw Error("Missing extension");
+	const sign = await reviewSigner(db);
+	expect(sealExtensionReceipt(sign, pending, "https://.../")).toBeUndefined();
+	for (const [source, other] of [
+		["Bücher.example.", "xn--bcher-kva.example.."],
+		["93.184.216.34", "0x5db8d822..."],
+		["[::ffff:5db8:d822]", "93.184.216.34"],
+		["[2001:4860:0:0::8888]", "[2001:4860::8888]"],
+	]) {
+		const contract = sealExtensionReceipt(sign, pending, `https://${source}/assigned`);
+		if (!contract) throw Error("Missing receipt tag");
+		const sent = { ...pending, contract, file_phase: "edit-unknown", state: "unknown" } as const;
+		const distinct = extensionDistinctOutput(sent, sign);
+		expect(distinct?.(`http://${other}:81/another?signed#fragment`)).toBeFalse();
+		expect(distinct?.("https://cdn.example/result")).toBeTrue();
+		expect(
+			sealExtensionReceipt(sign, { ...pending, contract }, "https://other.example/"),
+		).toBeUndefined();
+	}
+});
+
+test("losing the Review signer after a grant prevents upload", async () => {
+	const api = await queue(true, undefined, async () => {
+		await db.use((c) => c.run(sql`DELETE FROM image_review_key`));
+		return transport;
+	});
+	const first = await review(api, await stage(models[0]), models[0]);
+	const id = await released(first.send);
+	expect(await imageJobStore(db).get(id)).toMatchObject({ state: "rejected", task_id: null });
+	expect(calls).toEqual([]);
+});
+
 async function released(send: () => ReturnType<FileQueue["extension"]["submit"]>) {
 	const result = await send();
 	if (!("jobId" in result)) throw Error(JSON.stringify(result));
@@ -1026,8 +1097,12 @@ test.each(models)(
 								time,
 							),
 						).toBeTrue();
-						if (phase === "editing")
-							expect(await startDraftHandoff(tx, owner, id, time, undefined, trial)).toBeTrue();
+						if (phase === "editing") {
+							expect(await startDraftHandoff(tx, owner, id, time, undefined, trial)).toBeFalse();
+							expect(
+								await startDraftHandoff(tx, owner, id, time, undefined, trial, source),
+							).toBeTrue();
+						}
 					},
 					{ behavior: "immediate" },
 				),

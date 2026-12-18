@@ -41,7 +41,7 @@ import {
 	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
-import { isExtensionClaim } from "../queue/contracts/seedance-extension";
+import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
@@ -266,7 +266,7 @@ export function createJobTracking(
 		if (closed || !reserved) return null;
 		// A Jobs form can outlive the transition to completed. Only an explicit
 		// download action may resume a paused Save after that transition.
-		const linksOnly = purpose === "status" && reserved.state === "completed";
+		let linksOnly = purpose === "status" && reserved.state === "completed";
 		// The span open when an automatic read was reserved bounds its ordinary delay, even if the
 		// read ends later. Refresh, Check submission and Save reads keep their own interval.
 		const cycle = automatic ? cycleAt(cycleSpan(reserved), reservedAt) : null;
@@ -292,9 +292,12 @@ export function createJobTracking(
 			// The Wan adapter validates the read contract independently of delivery markers.
 			wanStatusProfile(reserved) !== undefined ||
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
-		const distinctOutput = isSharedOriginal(id)
-			? sharedDistinctOutput(reserved, await installation.use(availableReviewSignerIn))
-			: undefined;
+		const checkOutput = extension
+			? extensionDistinctOutput
+			: isSharedOriginal(id)
+				? sharedDistinctOutput
+				: undefined;
+		const distinctOutput = checkOutput?.(reserved, await installation.use(availableReviewSignerIn));
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
 		const current =
@@ -328,6 +331,7 @@ export function createJobTracking(
 			// A measured extension has no generic reader. Only the authenticated
 			// claim, task and reservation can select this status contract.
 			else if (
+				distinctOutput &&
 				job.provider === "toapis" &&
 				credential?.origin === toapisOrigin &&
 				credential.revision === reserved.revision
@@ -337,7 +341,7 @@ export function createJobTracking(
 					reserved.business_id,
 					reserved.task_id,
 					reserved.model,
-					{ strictMp4: "seedance-extension" },
+					{ strictMp4: "seedance-extension", distinctOutput },
 				);
 			}
 		}
@@ -383,8 +387,12 @@ export function createJobTracking(
 			origin && expected && update.completedObservation && update.state === "completed"
 				? observedResultLinks(observation, expected)
 				: null;
-		if (billingOnly && update.completedObservation && update.state === "completed")
+		if (billingOnly && update.completedObservation && update.state === "completed") {
+			// A receipt echo on Refresh cannot cancel an existing Save. Recovery
+			// and Retry still need to stop when they cannot obtain a distinct file.
+			if (extension && purpose === undefined && reserved.state === "completed") linksOnly = true;
 			resultLinks = reserved.completion_seen ? null : (resultLinks ?? []);
+		}
 		// Save can accept a video that Jobs declines to retain. The URL still
 		// carries the expiry from this read, even if the stored clock stays put.
 		const deliveryExpiry = update.expiresAt;

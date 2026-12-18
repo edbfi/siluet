@@ -118,7 +118,7 @@ export class DeliveryPolicyError extends Error {
 
 type OutputPolicy = {
 	distinctOutput?: (url: string) => boolean;
-	onInputRedirect?: (chain: readonly string[]) => Promise<void>;
+	onInputRedirect?: (chain: readonly string[], role: "primary" | "alternate") => Promise<void>;
 };
 
 export async function mediaResponse(
@@ -127,7 +127,7 @@ export async function mediaResponse(
 	signal: AbortSignal,
 	stopped?: () => Promise<boolean>,
 	distinctOutput?: OutputPolicy["distinctOutput"],
-	onInputRedirect?: OutputPolicy["onInputRedirect"],
+	onInputRedirect?: (chain: readonly string[]) => Promise<void>,
 ) {
 	let url: URL;
 	try {
@@ -247,9 +247,13 @@ async function headers(
 	signal: AbortSignal,
 	stopped?: () => Promise<boolean>,
 	{ distinctOutput, onInputRedirect }: OutputPolicy = {},
+	role: "primary" | "alternate" = "primary",
 ) {
 	const timeout = Promise.withResolvers<never>();
-	const abort = () => timeout.reject(new DeliveryUnavailable());
+	// A header timeout during exclusion storage cannot turn a refusal
+	// into an unavailable primary and authorize a second download.
+	let refused = false;
+	const abort = () => timeout.reject(refused ? invalid() : new DeliveryUnavailable());
 	signal.addEventListener("abort", abort, { once: true });
 	try {
 		signal.throwIfAborted();
@@ -259,7 +263,11 @@ async function headers(
 			signal,
 			stopped,
 			distinctOutput,
-			onInputRedirect,
+			onInputRedirect &&
+				((chain) => {
+					refused = true;
+					return onInputRedirect(chain, role);
+				}),
 		).then((response) => {
 			if (signal.aborted) void response.body?.cancel().catch(() => {});
 			signal.throwIfAborted();
@@ -300,7 +308,7 @@ export async function deliveryResponse(
 		} catch (error) {
 			if (!(error instanceof DeliveryUnavailable)) throw error;
 			budget.throwIfAborted();
-			return await headers(source.fallback, transport, budget, stopped, source);
+			return await headers(source.fallback, transport, budget, stopped, source, "alternate");
 		} finally {
 			deadline.removeEventListener("abort", stop);
 		}

@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
-import { type SQL, sql } from "drizzle-orm";
-import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { sql } from "drizzle-orm";
 import {
 	h264Aac,
 	payload,
@@ -9,224 +7,27 @@ import {
 	retimeClip,
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
-import { openExtensionFixture } from "../../db/extension-trial.fixture";
-import { imageJobStore } from "../../db/image-job-store";
-import { resultLinkStore } from "../../db/job-result-links";
-import { providerStore } from "../../db/provider-store";
-import { openRuntimeInstallation } from "../../db/runtime-installation";
-import { saveIntentStore } from "../../db/save-intent";
 import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
-import { createAutoSave } from "../gallery/auto-save";
-import { createGallery } from "../gallery/gallery";
 import { contractReader, toapisVideoJobContract } from "../queue/contract";
 import { extensionClaim, isExtensionClaim } from "../queue/contracts/seedance-extension";
-import { reviewSigner } from "../queue/review-signature";
-import { createJobTracking, type ResultDelivery } from "./tracking";
+import {
+	complete,
+	endpoint,
+	fallback,
+	fixture,
+	item,
+	models,
+	primary,
+	receipt,
+	sent,
+	taskId,
+} from "./seedance-extension.fixture";
 
-const models = ["seedance-2-5", "seedance-2-5-flash"] as const;
 test("a missing contract never selects shipped tracking for an extension", () => {
 	expect(
 		contractReader(null, "video", "toapis", { model: models[0], operation: "video-extension" }),
 	).toBe("held");
 });
-
-const primary = "https://93.184.216.34/main.mp4";
-const fallback = "https://93.184.216.34/backup.mp4";
-const endpoint = "https://api.toapis.com/v1/videos/generations/";
-const credential = "private-fixture-key";
-const sent = Date.parse("2026-12-15T00:00:00Z");
-const taskId = "task_extension";
-const item = { url: primary, fallback_url: fallback };
-const complete = {
-	status: "completed",
-	result: { type: "video", data: [item] },
-	billing: { status: "settled", credits: "13", cost_usd: "0.1" },
-	usage: { total_tokens: 127 },
-};
-type Model = (typeof models)[number];
-
-async function fixture(model: Model, { ack = true, rotateBeforeAck = false } = {}) {
-	const directory = await createOwnerDirectory();
-	let db = await openExtensionFixture(directory);
-	const id = crypto.randomUUID();
-	const file_owner = "fixture-dispatch";
-	const key = {
-		provider: "toapis",
-		model,
-		route: "POST /v1/videos/generations",
-		operation: "video-extension",
-	} as const;
-	let now = sent;
-	const advance = () => {
-		now += 15000;
-	};
-	await providerStore(db).save("toapis", credential, now, false, 0, false, []);
-	const sign = await reviewSigner(db);
-	const claim = {
-		id,
-		revision: 1,
-		binding: sign("fixture", id, key, { duration: 4 }),
-		file_owner,
-		quote: '{"status":"unknown"}',
-		video_terms: '["fixture"]',
-	};
-	const evidence = extensionEvidence(model);
-	const issued = extensionClaim(sign, key, evidence, claim);
-	if (!issued) throw new Error("Missing extension contract");
-	const { business_id: business, save_seconds, contract, binding } = issued;
-	const run = (statement: SQL) => db.use((c) => c.run(statement));
-	await run(sql`INSERT INTO image_job(id,binding,revision,provider,quote,accepted_unknown,state,created_at,dispatch_started_at,model,operation,file_owner,file_phase,contract,video_terms,save_seconds,business_id,file_references)
-		VALUES(${id},${binding},1,'toapis',${claim.quote},1,'submitting',${now},${now},${model},'video-extension',${file_owner},'editing',${contract},${claim.video_terms},${save_seconds},${business},1)`);
-	await run(
-		sql`INSERT INTO draft_member(job_id,batch_id,position,owner,handoff_at) VALUES(${id},'draft',1,${file_owner},${now})`,
-	);
-	if (rotateBeforeAck) {
-		expect(
-			await providerStore(db).save(
-				"toapis",
-				"replacement-fixture-key",
-				now + 1,
-				false,
-				1,
-				false,
-				[],
-			),
-		).toBeTrue();
-		now += 2;
-	}
-	await imageJobStore(db).recordSubmission(
-		id,
-		ack ? { kind: "accepted", taskId } : { kind: "unknown" },
-		now,
-		5000,
-		0,
-		file_owner,
-	);
-	await run(sql`UPDATE draft_member SET live=0`);
-	const task = { object: "generation.task", id: taskId, model, client_business_id: business };
-	const reads: string[] = [];
-	const transfers: string[] = [];
-	const deliveries: ResultDelivery[] = [];
-	let status: unknown = { ...task, ...complete };
-	let duringRead: (() => Promise<unknown>) | undefined;
-	let media = (_url: URL): Response | Promise<Response> => new Response(new Uint8Array(h264Aac()));
-	let saves: ReturnType<typeof createAutoSave>;
-	function start() {
-		const store = providerStore(db);
-		const tracking = createJobTracking(db, store, {
-			now: () => now,
-			random: () => 0,
-			scheduleRead: () => () => {},
-			fetch: async (url, init) => {
-				reads.push(url);
-				expect(init.method ?? "GET").toBe("GET");
-				expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${credential}`);
-				await duringRead?.();
-				return Response.json(status);
-			},
-			onDelivery: (job, delivery) => {
-				if (delivery) deliveries.push(delivery);
-				saves.deliver(job, delivery);
-			},
-		});
-		saves = createAutoSave(db, {
-			now: () => now,
-			readForSave: tracking.readForSave,
-			readability: store.jobReadability,
-			transport: {
-				resolve: async () => {
-					throw new Error("Unexpected DNS");
-				},
-				request: async (url, init) => {
-					transfers.push(url.href);
-					expect(new Headers(init.headers).has("authorization")).toBe(false);
-					return media(url);
-				},
-			},
-		});
-		return tracking;
-	}
-	let tracking = start();
-	async function close() {
-		await saves.close();
-		await tracking.close();
-		await db.close();
-	}
-	return {
-		id,
-		business,
-		task,
-		key,
-		claim,
-		issued,
-		evidence,
-		sign,
-		reads,
-		transfers,
-		deliveries,
-		run,
-		advance,
-		onRead: (change: () => Promise<unknown>) => {
-			duringRead = change;
-		},
-		async restart(trial = true) {
-			await close();
-			db = await (trial ? openExtensionFixture : openRuntimeInstallation)(directory);
-			tracking = start();
-		},
-		async [Symbol.asyncDispose]() {
-			await close();
-			await rm(directory, { recursive: true, force: true });
-		},
-		job: () => imageJobStore(db).get(id),
-		needsKey: () => imageJobStore(db).needsCredential("toapis", now),
-		readForSave: () => tracking.readForSave(id),
-		retry: () => saves.retry(id),
-		retryPaused: () => {
-			advance();
-			return tracking.refreshPausedSave(id);
-		},
-		claimSave: () => saveIntentStore(db).claim(id, "test-attempt", now),
-		link: (role: "primary" | "alternate") =>
-			db.use((database) =>
-				database.transaction((tx) =>
-					resultLinkStore(db, () => now).disclose(tx, id, { position: 1, role }),
-				),
-			),
-		refreshDuringSave: async (purpose?: "status") => {
-			advance();
-			await tracking.refresh(id, purpose);
-		},
-		refresh: async () => {
-			advance();
-			await tracking.refresh(id);
-			await saves.idle();
-		},
-		lookup: async () => {
-			advance();
-			await tracking.lookup(id);
-			await saves.idle();
-		},
-		start: async () => {
-			saves.start();
-			await saves.idle();
-		},
-		media: (respond: typeof media) => {
-			media = respond;
-		},
-		status: (value: unknown) => {
-			status = value;
-		},
-		async bytes() {
-			const video = await createGallery(db).openVideo(id);
-			try {
-				return await video?.handle.readFile();
-			} finally {
-				await video?.handle.close();
-			}
-		},
-	};
-}
 
 test("extension status Refresh after restart replaces only the Jobs links", async () => {
 	await using f = await fixture(models[0]);
@@ -236,6 +37,21 @@ test("extension status Refresh after restart replaces only the Jobs links", asyn
 	await f.restart();
 	const before = await f.job();
 	if (!before) throw new Error("Missing completed extension");
+	// A rejected result on either Refresh path cannot displace good links,
+	// shorten the result window or cancel the pending first Save.
+	for (const item of [{ url: receipt, fallback_url: primary }, { url: "data:,invalid" }]) {
+		f.status({
+			...f.task,
+			...complete,
+			expires_at: (sent + 90000) / 1000,
+			result: { type: "video", data: [item] },
+		});
+		await f.refreshDuringSave("status");
+		await f.refresh();
+		expect(await f.job()).toEqual({ ...before, next_read_at: expect.any(Number) });
+		expect((await f.link("primary"))?.url).toBe(primary);
+		expect((await f.link("alternate"))?.url).toBe(fallback);
+	}
 	const url = "https://cdn.example.net/replacement.mp4";
 	f.status({ ...f.task, ...complete, result: { type: "video", data: [{ url }] } });
 	await f.refreshDuringSave("status");
@@ -351,7 +167,10 @@ for (const model of models) {
 				...f.claim,
 				id: crypto.randomUUID(),
 			});
+			const old = JSON.parse(f.issued.contract);
+			if (ack) old.taskSeal = f.sign("original-task-v1", old.seal, taskId);
 			const altered = [
+				JSON.stringify(old),
 				null,
 				"{",
 				"{}",
@@ -369,6 +188,8 @@ for (const model of models) {
 					{ c2: { profile: "hlg" } },
 					{ frameAllowance: "h3-max-1080p-21x9-v1" },
 					{ taskSeal: "a".repeat(64) },
+					{ receiptHostTag: "a".repeat(64) },
+					{ receiptHostTag: undefined },
 				].map((part) => JSON.stringify({ ...wrong, ...part })),
 			];
 			for (const contract of altered) {
@@ -417,6 +238,7 @@ for (const model of models) {
 			[{ type: "video", data: [item, null] }],
 			[{ type: "video", data: [item, item] }],
 			[{ type: "video", data: [{ fallback_url: fallback }] }, undefined, fallback],
+			[{ type: "video", data: [{ url: receipt, fallback_url: fallback }] }],
 			[{ type: "video", data: [{ ...item, role: "reference_video" }] }],
 			[{ type: "video", data: [{ ...item, status: "failed" }] }],
 			[{ type: "video", success: false, data: [item] }],
@@ -447,6 +269,7 @@ for (const model of models) {
 			expect(await f.bytes()).toBeFalsy();
 			expect((await f.link("primary"))?.url).toBe(main);
 			expect((await f.link("alternate"))?.url).toBe(backup);
+			expect(f.resolved).toEqual([]);
 		}
 	});
 	test(`${model} keeps ordinary D6 at a four-second total with and without audio`, async () => {

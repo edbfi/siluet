@@ -7,6 +7,8 @@ import { seedancePricingGuide, videoUploadGuide } from "../flash-edit";
 import inventory from "../video-rows-inventory.json";
 import { videoStatusGuide } from "../video-status-guide";
 
+// The upload and status guides do not establish that receipts and results
+// use separate hosts. M8a withholds even a new path on the upload host.
 // M8a, read offline 2026-12-15. BytePlus 309–315, 522–529 and 563–568.
 // Applying the maker's omni-reference follow rule on these routes is an inference.
 export const extensionFramingGuide = {
