@@ -7,16 +7,16 @@
 			"accessed": "2026-12-18",
 			"silent": {},
 			"sha256": "0080c27e7b9edcae177ea339c9850982a11a4a560897db03eb2c1e768334ab39",
-			"watched": "flux-3.1-image, flux-3.1-image-fast — Each request generates one image and returns `files` containing `{ file_url, file_type: \"image\" }` once the task status reaches `finished`.",
-			"inventoryOnly": true
-		},
-		{
-			"url": "https://poyo.ai/models/flux-3-1-image/llms.txt",
-			"accessed": "2026-12-18",
-			"silent": {},
-			"sha256": "5c98e0ea825167ddec9a70f072702e98fc3e89a33d91ba9e63dc6f20f2fac302",
-			"watched": "flux-3.1-image, flux-3.1-image-fast — operation examples and pricing",
-			"inventoryOnly": true
+			"outputs": {
+				"flux-3.1-image": {
+					"text-to-image": "Each request generates one image",
+					"reference-image-edit": "Each request generates one image"
+				},
+				"flux-3.1-image-fast": {
+					"text-to-image": "Each request generates one image",
+					"reference-image-edit": "Each request generates one image"
+				}
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/flux-3-1-image",
@@ -28,27 +28,50 @@
 					"to": "03 Crisp Typography",
 					"sha256": "8177edf8be3515ba6e71a368946bee989eb94cc571d69ba835064ac9c43b3dd3",
 					"quotes": ["Automatic aspect matching with size set to auto"]
+				},
+				{
+					"from": "03 How do text-to-image and multi-reference editing work",
+					"to": "04 What resolutions",
+					"sha256": "37aeecde44ad963a10026cd00f030cb8470e93d84c241b3f1fa072e9d7f50d66",
+					"quotes": [
+						"at least 256 px per side, up to 20 MB each",
+						"image_urls[0] serves as the base image",
+						"image 1, image 2"
+					]
+				},
+				{
+					"from": "04 What resolutions, aspect ratios, and output formats",
+					"to": "05 How much",
+					"sha256": "b574111041932b2d209dd863a830dabfb5648b7f96cd2339e337194391bb968f",
+					"quotes": ["4K (~16.8 MP)", "size (default auto)"]
+				},
+				{
+					"from": "05 How much does BFL FLUX 3.1 Image API cost",
+					"to": "06 How does",
+					"sha256": "b3011f4d348be56db49cf492c4d19d5a05c343f57220ca9435d98fed9b04f604",
+					"quotes": [
+						"zero extra fee per reference image",
+						"Quality costs 4.8 credits",
+						"44.8 credits",
+						"Fast costs 2.4 credits",
+						"17.6 credits"
+					]
 				}
 			],
 			"visibleHtml": true,
-			"watched": "flux-3.1-image, flux-3.1-image-fast — published input and delivery limits",
-			"inventoryOnly": true
+			"watched": "flux-3.1-image, flux-3.1-image-fast — published input and delivery limits"
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/muse-image-2.md",
 			"accessed": "2026-12-18",
 			"silent": {},
 			"sha256": "ce3c8d90c1fbcc006870ad7dfa6ecc8b90c42ed66b186c60fecab93cd561d141",
-			"watched": "muse-image-2 — Each request generates one image and returns `{ file_url, file_type: \"image\" }` in `files` once the task status reaches `finished`.",
-			"inventoryOnly": true
-		},
-		{
-			"url": "https://poyo.ai/models/muse-image-2/llms.txt",
-			"accessed": "2026-12-18",
-			"silent": {},
-			"sha256": "e2f1620cb24e278370fbd6f215388f62f7412d1f860ee5a7c1c91f37f8900a08",
-			"watched": "muse-image-2 — operation examples and pricing",
-			"inventoryOnly": true
+			"outputs": {
+				"muse-image-2": {
+					"text-to-image": "Each request generates one image",
+					"reference-image-edit": "Each request generates one image"
+				}
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/muse-image-2",
@@ -60,11 +83,22 @@
 					"to": "Resolution Size",
 					"sha256": "8a445fcfc61d4d1902391459e99a96d9c887aa2c298aba6befc185288191d953",
 					"quotes": ["JPEG, PNG or WebP · up to 20 MB each"]
+				},
+				{
+					"from": "03 How much does Meta Muse Image 2 API cost",
+					"to": "04 What resolutions",
+					"sha256": "84dc749515d6c54934a33e59e887cac7ef918f8101e763eb957aabd32e9b9a66",
+					"quotes": ["1–10 reference images all cost 1.8 credits"]
+				},
+				{
+					"from": "05 How do @Image1–@Image10 reference tags",
+					"to": "06 How does",
+					"sha256": "087c9fe215a0e09b53a11f9ce1ea9a9dcde418c41f547ff0574c77dd3b05c600",
+					"quotes": ["case-sensitive 1-based tags (@Image1 through @Image10)"]
 				}
 			],
 			"visibleHtml": true,
-			"watched": "muse-image-2 — published input and delivery limits",
-			"inventoryOnly": true
+			"watched": "muse-image-2 — published input and delivery limits"
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/muse-video-2.md",
@@ -915,6 +949,32 @@
 				}
 			],
 			"note": "The visible size statement still gives 8192×8192 at 1:1 and 10880×6120 at 16:9. The introduction and closing text changed on the 18 December read. The ten comparison rows are unchanged. The price column shows 9 and 18 credits at 4K and 8K against the catalog’s 10 and 30. Watch the complete table including headers and spans so that moved cells also count as drift."
+		},
+		{
+			"url": "https://poyo.ai/models/flux-3-1-image/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "5c98e0ea825167ddec9a70f072702e98fc3e89a33d91ba9e63dc6f20f2fac302",
+			"watched": "flux-3.1-image, flux-3.1-image-fast — operation examples and pricing",
+			"outputSchema": {
+				"sha256": "5c98e0ea825167ddec9a70f072702e98fc3e89a33d91ba9e63dc6f20f2fac302",
+				"problems": [],
+				"edits": [],
+				"media": "image"
+			}
+		},
+		{
+			"url": "https://poyo.ai/models/muse-image-2/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "e2f1620cb24e278370fbd6f215388f62f7412d1f860ee5a7c1c91f37f8900a08",
+			"watched": "muse-image-2 — operation examples and pricing",
+			"outputSchema": {
+				"sha256": "e2f1620cb24e278370fbd6f215388f62f7412d1f860ee5a7c1c91f37f8900a08",
+				"problems": [],
+				"edits": [],
+				"media": "image"
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/happywan/llms.txt",

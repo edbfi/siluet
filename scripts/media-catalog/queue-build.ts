@@ -17,6 +17,7 @@ import {
 import type { FrameRecords } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
 import { firstFrameFramingFor } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
 import { followingRecord } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
+import { fluxOrMuseImage } from "../../src/lib/server/providers/poyo/catalog/image/flux-muse";
 import {
 	translator,
 	translatorCatalogSchema,
@@ -123,6 +124,7 @@ import {
 } from "./holds";
 import { sha256 } from "./project";
 import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
+import { type GuidePage, guideBinds, referenceGuides } from "./providers/poyo/image-guides";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
@@ -621,6 +623,7 @@ const c2 = c2Evidence(
 );
 
 type QueueRowOptions = {
+	readonly pages?: readonly GuidePage[];
 	readonly qualification?: C2Qualification | null;
 	readonly records?: FrameRecords;
 	readonly classes?: readonly string[];
@@ -641,6 +644,7 @@ export function queueRow(
 	operation: QueueOperation = "text-to-image",
 	{
 		records,
+		pages = pageReviews.pages,
 		classes = videoQualifiedClasses(),
 		largest = true,
 		seedanceDigests = seedanceFrameIssuanceDigests,
@@ -648,6 +652,9 @@ export function queueRow(
 		qualification = c2,
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
+	const edit = operation === "reference-image-edit" && fluxOrMuseImage(row.model);
+	if (edit && !referenceGuides[edit].every((pin) => guideBinds(pages, pin)))
+		return "reference guide needs review";
 	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
 	if (model && textFrameIssuers.some((issuer) => issuer.model === model)) {
 		const candidate = buildTextFrameCandidate(row, model, records, classes, largest);
@@ -890,15 +897,28 @@ function buildQueueRow(
 	const text = operation === "text-to-image" || operation === "text-to-video";
 	const slots = isFrameOperation(operation) ? row.frames?.[operation] : undefined;
 	const sentReferences = text || slots ? undefined : row.references;
+	const family = fluxOrMuseImage(row.model);
+	if (
+		family &&
+		sentReferences &&
+		(family === "flux" ? !sentReferences.base : !("promised" in sentReferences.order))
+	)
+		return "reference roles need review";
 	const references =
-		sentReferences && (orderedSet || klingEdit)
+		sentReferences && family
 			? {
 					...sentReferences,
-					min: orderedSet ? 0 : sentReferences.min,
-					file: klingReferenceFile,
-					...(elements && { elements: true as const }),
+					// FLUX image_urls schema and Muse's watched input label. The upload cap is lower.
+					file: { maxBytes: 20_000_000, ...(family === "flux" && { minSide: 256 }) },
 				}
-			: sentReferences;
+			: sentReferences && (orderedSet || klingEdit)
+				? {
+						...sentReferences,
+						min: orderedSet ? 0 : sentReferences.min,
+						file: klingReferenceFile,
+						...(elements && { elements: true as const }),
+					}
+				: sentReferences;
 	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
 	const guides = operation === "reference-image-edit" ? row.guides : undefined;

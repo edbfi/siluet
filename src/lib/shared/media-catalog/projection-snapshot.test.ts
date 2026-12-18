@@ -104,7 +104,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// Kling Image 4.0 records element availability on edit and ordered series inputs.
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"f809c6cfbe8b921afcafd7b06cf39346eec809f439258bd4ca7aba0587f14ae6",
+		"36d0816d4731c98d2e9dc52fd95e7404f3db434a7e645a29bee55953310ac8a5",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -115,7 +115,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
 	// Banana 3's two rows (`f88a284d…` before) and their transparent-JPEG combination (`139778fc…`
 	// before).
-	expect(order(queueRows)).toBe("4bb8e33555e24f1e9f89cca645affb2b78cf6f028c3501ae2b73425624645f50");
+	expect(order(queueRows)).toBe("803f66d6df568b4283a97ac7caa7dda8425686c689d24a64ff1539c39e28787f");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
@@ -152,17 +152,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	// M7 adds Layerize to Queue, followed by G5 image translation, eight HappyWan operations and four Kling 4.0 modes.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"ad3244840e0f3f1ae6ae1d4ac356e6d4c47776cdbe58b426717e9aaf0d5dd179",
+		"da380107502cc64ad3d1eb5f44efc85d880d61e25df7108ce0c8eb4990edf462",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"18df11eee52b275039e386aff3ed46c3a865bb59eb35e6f3e4d40f3788ced284",
+		"d2f0f504e252fe60dc834db71ae533d1c583aada30edaceb22d947cdb86260ae",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"17453e19edf1f394d9b7d20d6f3d2b43189a91f450e5b574231757c7c9039fb6",
+		"4f0d924dab2993d9d0b278b554938a2c0401f2c8c3a3d2884607f087333febe1",
 	);
-	expect(order(rows)).toBe("ac040b387f58ca747ea1fe474ccae306df4423db3f0304f1d7ab232acdb6e534");
+	expect(order(rows)).toBe("7c909e3fe91cffb5f9373a4e3690d487a2c63cd1f9f64dc1c4aca9eb4eccff65");
 });

@@ -2,10 +2,11 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import sharp from "sharp";
 import poyoBundle from "../../pricing/v1/poyo.json";
 import toapisBundle from "../../pricing/v1/toapis.json";
 import type { SeedreamProvider } from "../../src/lib/shared/image-studio/seedream-options";
-import { localFilenameMarker, localImageMarker } from "../fixtures/local-image";
+import { exifOrientation, localFilenameMarker, localImageMarker } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
 import {
@@ -30,6 +31,20 @@ export const privateNames = ["fixture-handbag-private-name", "fixture-table-priv
 export const bundledObservation = { poyo: poyoBundle.sourceDate, toapis: toapisBundle.observedAt };
 // Bundled rates are current from their latest confirmation, which may follow the source date.
 export const bundledCurrent = { poyo: poyoBundle.confirmedAt, toapis: toapisBundle.observedAt };
+
+/** A JPEG of `width × height`, optionally stored sideways (EXIF orientation 6) as a phone does. */
+export async function jpeg(width: number, height: number, sideways = false) {
+	const [w, h] = sideways ? [height, width] : [width, height];
+	const bytes = await sharp({
+		create: { width: w, height: h, channels: 3, background: { r: 90, g: 120, b: 150 } },
+	})
+		.jpeg({ quality: 85 })
+		.toBuffer();
+	const buffer = sideways
+		? Buffer.concat([bytes.subarray(0, 2), exifOrientation(6), bytes.subarray(2)])
+		: bytes;
+	return { name: `photo-${width}x${height}.jpg`, mimeType: "image/jpeg", buffer };
+}
 
 export async function chooseUrl(page: Page, slot: number, url: string) {
 	await page

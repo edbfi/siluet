@@ -32,6 +32,7 @@ import { cellVerdicts, holdSentences } from "./holds";
 import { minimalAttempts } from "./providers/poyo/requests";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
+import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-0460d4a.json";
 
 const rows = deriveRows();
@@ -139,7 +140,7 @@ describe("reference rows are typed from reviewed reference notes", () => {
 	test("Muse Image maps references sequentially while FLUX 3.1 identifies only the primary image", () => {
 		expect(row("muse-image-2").references?.order).toMatchObject({ promised: true });
 		for (const model of ["flux-3.1-image", "flux-3.1-image-fast"])
-			expect(row(model).references?.order).toEqual({ caveat: true });
+			expect(row(model).references).toMatchObject({ base: true, order: { caveat: true } });
 	});
 
 	test("a promised order carries the quote that promises it", () => {
@@ -195,7 +196,7 @@ describe("reference rows are typed from reviewed reference notes", () => {
 	});
 });
 
-describe("each video reference note binds its source and quotes it", () => {
+describe("reference notes bind their sources and quotes", () => {
 	const ledgerRow = (model: string) =>
 		ledger.providers.poyo.rows.find((candidate) => candidate.ids.includes(model)) as LedgerRow;
 	const entryOf = (model: string) =>
@@ -209,6 +210,39 @@ describe("each video reference note binds its source and quotes it", () => {
 			note.model,
 			reviewedReferenceNotes.map((entry) => (entry === note ? next : entry)),
 		);
+
+	test("both schema notes must support an edit role independently of text generation", () => {
+		for (const model of ["flux-3.1-image", "flux-3.1-image-fast", "muse-image-2"]) {
+			for (const side of ["catalog", "rest"]) {
+				const partial = derive(
+					model,
+					reviewedReferenceNotes.filter((note) => note.model !== model || note.source !== side),
+				);
+				expect(queueRow(partial, "reference-image-edit")).toBe("reference roles need review");
+				expect(queueRow(partial, "text-to-image")).toBeObject();
+			}
+		}
+	});
+
+	test("a revised input limit or tag guide holds only the affected edits", () => {
+		for (const [model, section] of [
+			["flux-3.1-image", "03 How do text"],
+			["flux-3.1-image-fast", "03 How do text"],
+			["muse-image-2", "Image Urls Added"],
+			["muse-image-2", "05 How do @Image1"],
+		]) {
+			const pages = structuredClone(pageReviews.pages);
+			const slug = model.startsWith("flux") ? "flux-3-1-image" : model;
+			const guide = pages.find(({ url }) => url === `https://poyo.ai/models/${slug}`);
+			const input = guide?.sections?.find(({ from }) => from.startsWith(section));
+			if (!input) throw new Error(section);
+			input.sha256 = "0".repeat(64);
+			expect(queueRow(row(model), "reference-image-edit", { pages })).toBe(
+				"reference guide needs review",
+			);
+			expect(queueRow(row(model), "text-to-image", { pages })).toBeObject();
+		}
+	});
 
 	test("only Flux and the two Veo Official reference keys can bind image_urls as a video reference wire", () => {
 		const note = videoNotes.find((candidate) => candidate.model === flux) as ReferenceNote;

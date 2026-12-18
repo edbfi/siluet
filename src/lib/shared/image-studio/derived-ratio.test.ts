@@ -62,12 +62,18 @@ test("a follow value keeps its value; an undocumented auto loses only when the s
 		height: 2,
 	});
 	expect(mai).toEqual({ wire: "size", value: undefined, matched: true });
-	// Undocumented auto: nano-banana-pro-edit starts on it and moves to the closest when known.
-	expect(start(edit("nano-banana-pro-edit")).size).toBe("auto");
-	expect(match("nano-banana-pro-edit", 3000, 2000)).toBe("3:2");
-	expect(
-		ratioFor(edit("nano-banana-pro-edit"), start(edit("nano-banana-pro-edit")), null),
-	).toBeNull();
+	// Auto lets the model choose. Only a known input shape supplies a concrete ratio.
+	for (const model of [
+		"nano-banana-pro-edit",
+		"flux-3.1-image",
+		"flux-3.1-image-fast",
+		"muse-image-2",
+	]) {
+		const row = edit(model);
+		expect(start(row).size).toBe("auto");
+		expect(match(model, 3000, 2000)).toBe("3:2");
+		expect(ratioFor(row, start(row), null)).toBeNull();
+	}
 });
 
 test("matching is skipped while the size holds a tier or the tier has a verified entry", () => {

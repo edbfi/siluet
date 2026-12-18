@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
@@ -23,6 +24,7 @@ export async function openReferenceRuntime(
 	installation: RuntimeInstallation,
 	{
 		rows,
+		feeds = {},
 		fetch,
 		transport,
 		now,
@@ -30,6 +32,7 @@ export async function openReferenceRuntime(
 		upload,
 	}: {
 		rows: DerivedRows;
+		feeds?: PricingFeeds;
 		fetch: CheckFetch;
 		transport: Transport;
 		now: () => number;
@@ -57,7 +60,7 @@ export async function openReferenceRuntime(
 		installation,
 		store.credential,
 		jobs,
-		async () => ({}),
+		async () => feeds,
 		now,
 		undefined,
 		undefined,
@@ -76,7 +79,7 @@ export async function openReferenceRuntime(
 			upload,
 			edit: (_provider, saved, request) => createPoyoImage(fetch).submit(saved, request),
 		}),
-		{ loadFeeds: async () => ({}), now, rows },
+		{ loadFeeds: async () => feeds, now, rows },
 	);
 	await gallery.recover();
 	await saveIntentStore(installation).recoverCrashed(now());
@@ -112,6 +115,7 @@ export async function stageReferences(
 	stages: Awaited<ReturnType<typeof openTestStages>>,
 	scope: StageScope,
 	positions: readonly number[],
+	shape = { width: 1, height: 1 },
 ) {
 	const staged = new Map<number, StageDescriptor>();
 	for (const position of positions) {
@@ -128,8 +132,7 @@ export async function stageReferences(
 					transform: "none",
 					revision: 0,
 					rotated: false,
-					width: 1,
-					height: 1,
+					...shape,
 				},
 			),
 		);

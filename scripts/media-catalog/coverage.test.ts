@@ -692,6 +692,17 @@ test("the tag-blocking count matches the ledger", () => {
 			["kling-4.0-image", "reference-image-edit", "resolution", '"4K"', "unknown", 11],
 			// S9: the series offers 4K too.
 			["kling-4.0-image", "sequential-image-set", "resolution", '"4K"', "unknown", 11],
+			// FLUX gives approximate megapixels, without a size for every 4K ratio.
+			...["flux-3.1-image", "flux-3.1-image-fast"].flatMap((model) =>
+				["text-to-image", "reference-image-edit"].map((operation) => [
+					model,
+					operation,
+					"resolution",
+					'"4K"',
+					"unknown",
+					11,
+				]),
+			),
 			// Nano Banana 3's text and edit queue on its docs page's one image (2026-12-10).
 			["nano-banana-3", "text-to-image", "resolution", '"4K"', "unknown", 11],
 			["nano-banana-3", "reference-image-edit", "resolution", '"4K"', "unknown", 11],
@@ -1305,7 +1316,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(356);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(350);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2457,13 +2468,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1504,
+		pending: 1471,
 		envelope: 254,
-		withoutPath: 760,
-		total: 2518,
+		withoutPath: 764,
+		total: 2489,
 	});
-	expect(result.tagBlocking).toBe(672);
-	expect(result.blocking).toEqual({ A: 393, B: 0, "B-local": 0, C: 135, D: 144, E: 0 });
+	expect(result.tagBlocking).toBe(666);
+	expect(result.blocking).toEqual({ A: 387, B: 0, "B-local": 0, C: 135, D: 144, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2504,9 +2515,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 254,
-		pending: 1509,
-		withoutPath: 760,
-		total: 2523,
+		pending: 1476,
+		withoutPath: 764,
+		total: 2494,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4159,7 +4170,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 73, contract-covered 276, pending 356, unsupported 20, unknown 81.",
+		"Keys: verified 73, contract-covered 282, pending 350, unsupported 20, unknown 81.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4223,7 +4234,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3751 (Poyo.ai 2294, ToAPIs 1457); verified 358, contract-covered 1312, pending 1402, unsupported 0, unknown 679.",
+		"3752 (Poyo.ai 2295, ToAPIs 1457); verified 358, contract-covered 1336, pending 1375, unsupported 0, unknown 683.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

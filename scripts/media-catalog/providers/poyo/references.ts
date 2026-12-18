@@ -222,6 +222,9 @@ function referencesOf(
 		// A documented maximum is offered whole (G6b); an undocumented one keeps Siluet's cap.
 		max: documentedMax ?? referenceCap,
 		documentedMax,
+		...(["catalog", "rest"].every((source) =>
+			bound.some((note) => note.base && note.source === source),
+		) && { base: true as const }),
 		order: promised
 			? { promised: true, quote: (ordered[0] as ReferenceNote).quote }
 			: { caveat: true },

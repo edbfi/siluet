@@ -3,8 +3,7 @@ import { poyoQueueRows as queueRows } from "../../../shared/media-catalog/image-
 import { imageContract } from "./image-contracts";
 
 test("each shipped image row's contract digest resolves on the server, and only there", () => {
-	// 68 with G5 translation.
-	expect(queueRows).toHaveLength(68);
+	expect(queueRows).toHaveLength(74);
 	for (const row of queueRows) {
 		expect(row).not.toHaveProperty("contract");
 		expect(imageContract(row.key)).toMatch(/^[0-9a-f]{64}$/);

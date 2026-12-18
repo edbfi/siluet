@@ -22,6 +22,7 @@ import {
 	type ReferenceTableRate,
 	type Unavailable,
 } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
+import { type GuidePage, guideBinds } from "../../../media-catalog/providers/poyo/image-guides.ts";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
 import { type FormPage, type PriceForm, price, priceFormFor, rateKeyFor } from "./forms.ts";
 import h3Contract from "./h3-max-contract.json";
@@ -389,7 +390,7 @@ function reviewed(value: unknown, expected: RuleValue | undefined): boolean {
 // Three levels keep the table's deepest record at the fourth, as every older reader decodes it.
 const maxTableLevels = 3;
 /** A reviewed page; one watched by its quoted sections has no digest, so no form rests on it. */
-type PageReview = { readonly url: string; readonly sha256?: string; readonly accessed?: string };
+type PageReview = GuidePage & { readonly sha256?: string; readonly accessed?: string };
 
 /**
  * The billing table a form projects: every cell of its operation, keyed as the lookup reads. A
@@ -473,6 +474,8 @@ export function formRate(
 		throw new ModelDrift("Its billing lacks a field the reviewed form names.");
 	if (!Object.entries(rule).every(([key, value]) => reviewed(rest[key], value)))
 		throw new ModelDrift("A reviewed billing value changed.");
+	if (form.pricingFaq && !guideBinds(reviews, form.pricingFaq))
+		throw new ModelDrift("The reviewed pricing FAQ changed.");
 	if (form.page && !pageReviewed(form.page, reviews))
 		throw new ModelDrift("The reviewed page its mapping rests on changed.");
 	if (form.prices.steps.filter((step) => !("fixed" in step)).length > maxTableLevels)

@@ -60,7 +60,13 @@ import {
 	toapisGroundingUsdPerQuery,
 } from "../pricing/toapis-grounding-rate";
 import { localGifClass, offersBriaGif } from "./bria-gif";
-import { fieldLabel, isThinkingField, optionalHelp, withImages } from "./derived";
+import {
+	fieldLabel,
+	isThinkingField,
+	optionalHelp,
+	referenceFileByteLimit,
+	withImages,
+} from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { isQwenWebpKey, localWebpClass } from "./local-webp";
 import { colorPreference, isRecraftRaster, parseColor } from "./recraft-colors";
@@ -164,6 +170,8 @@ export const orderSentence = (
 	references: QueueReferences,
 	provider: "toapis" | "poyo" = "poyo",
 ) => {
+	if (provider === "poyo" && references.base)
+		return "The first image is the base. Refer to the images as image 1, image 2 and so on. Poyo.ai does not say whether the order of the other images matters.";
 	const name = provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return "promised" in references.order
 		? provider === "toapis"
@@ -264,10 +272,17 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 				? " Siluet offers only MINIMAL and HIGH for Gemini 3.1 Flash."
 				: "";
 	const gifPath = verifiedSentence(row, schemaSentence, true);
-	// ToAPIs pages and Kling Image 4.0 (kling-4-0-image.md:49) bound each reference file.
-	const fileLimits = row.references?.file
-		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
-		: undefined;
+	// FLUX and Muse show the same input limits beside the slots and in signed Review.
+	const museTags =
+		!toapis &&
+		row.key.model === "muse-image-2" &&
+		row.references &&
+		"promised" in row.references.order;
+	const linked = !toapis && (row.references?.base || museTags) ? row.references?.file : undefined;
+	const fileLimits =
+		row.references?.file && !linked
+			? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
+			: undefined;
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
 	if (isKlingImageEdit(row.key) && row.references?.elements)
 		priceNotes.push(
@@ -338,9 +353,19 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			reference: {
 				...referenceHelp(row, row.references),
 				// For translation, draftWording supplies the selected languages in place of input order.
-				order: translation ? "" : orderSentence(row.references, row.key.provider),
+				order: translation
+					? ""
+					: museTags
+						? "Use @Image1 through @Image10 in the order shown. The tags are case-sensitive. Check them after moving or removing images. Siluet leaves your prompt unchanged."
+						: orderSentence(row.references, row.key.provider),
 				limit:
 					referenceLimitSentence(row.references, row.key.provider) +
+					(linked?.maxBytes
+						? ` For public links, use JPEG, PNG or WebP up to ${linked.maxBytes / 1_000_000} MB each. Siluet does not check linked images. Prepared local JPEG or PNG files can be up to ${referenceFileByteLimit("poyo", row.references) / 1_000_000} MB each.`
+						: "") +
+					(linked?.minSide
+						? ` Every image needs at least ${linked.minSide} pixels per side.`
+						: "") +
 					(row.references.elements
 						? " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Use up to 10 images and elements combined. Use up to 7 elements with 2–4 views each, frontal view first. Each ordinary image and each view uses one of 31 positions. Attach at most 10 local files in total. Poyo.ai uploads are publicly accessible and deleted after 72 hours."
 						: "") +
