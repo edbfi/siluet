@@ -16,6 +16,7 @@ import { peakEnv, readPeak } from "./text-frame-studio";
 import { checkWideClaims, queueWide, saveVideo, wideCalls } from "./wide-mixed-transfers";
 import { wideBuild, wideRun } from "./wide-qualification";
 
+test.skip(process.platform !== "linux", "Wide measurements require Linux /proc");
 test.skip(process.env.SILUET_WIDE_SAVE !== "1", "Guarded wide Save qualification only");
 test.skip(({ browserName }) => browserName !== "chromium", "Match the HappyWan Save control");
 

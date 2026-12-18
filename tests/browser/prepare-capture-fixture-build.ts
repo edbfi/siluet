@@ -3,6 +3,15 @@ import { join } from "node:path";
 import { captureTrial } from "./gallery-capture-fixture";
 import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture";
 
+const [commit, requestedMode] = Bun.argv.slice(3);
+let wideSource: string | undefined;
+if (requestedMode === "shared-control" || requestedMode === "shared-video") {
+	if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Pass the full wide source commit.");
+	const object = process.env.GITHUB_ACTIONS === "true" ? `${commit}^{commit}` : commit;
+	const tree = (await Bun.$`git rev-parse --verify ${`${object}^{tree}`}`.text()).trim();
+	wideSource = `${commit} ${tree} ${requestedMode}`;
+}
+
 // Only the global trial opts into capture for every profile.
 const { root, mode, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
 if (mode === "h3-ordinary") {
@@ -63,10 +72,4 @@ if (code === 0 || !error.includes(offlineRefusal) || (await readdir(root)).inclu
 	);
 
 if (mode === "h3-ordinary") await writeFile(join(root, "h3-source"), Bun.argv[3]);
-if (mode === "shared-control" || mode === "shared-video") {
-	const commit = Bun.argv[3];
-	if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Pass the full wide source commit.");
-	const object = process.env.GITHUB_ACTIONS === "true" ? `${commit}^{commit}` : commit;
-	const tree = (await Bun.$`git rev-parse --verify ${`${object}^{tree}`}`.text()).trim();
-	await writeFile(join(root, "wide-source"), `${commit} ${tree} ${mode}`);
-}
+if (wideSource) await writeFile(join(root, "wide-source"), wideSource);

@@ -19,6 +19,7 @@ import { peakEnv, peakPath, readPeak } from "./text-frame-studio";
 import { checkWideClaims, modes, queueWide, videoPair, wideCalls } from "./wide-mixed-transfers";
 import { decoderSupport, wideBuild, wideRun } from "./wide-qualification";
 
+test.skip(process.platform !== "linux", "Wide measurements require Linux /proc");
 test.skip(process.env.SILUET_WIDE_MIXED_TEST !== "1", "Guarded wide mixed test");
 for (const mode of modes) {
 	const marked = mode !== "ordinary";
