@@ -1,8 +1,6 @@
 import {
 	firstFrameBasis,
 	firstFrameFraming,
-	firstFrameOperation,
-	firstFrameShapeLimit,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import {
@@ -187,12 +185,6 @@ const firstFrameGuidance = new Map(
 			reviewDetail: framing.source
 				? `${firstFrameBasis(framing)} Siluet has a starting-frame range at ${framing.tiers.join(" and ")}.`
 				: undefined,
-			shapeLimits: new Map(
-				framing.tiers.flatMap((tier) => {
-					const ratio = firstFrameShapeLimit(model, firstFrameOperation, tier);
-					return ratio ? [[tier, ratio] as const] : [];
-				}),
-			),
 		},
 	]),
 );

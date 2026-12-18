@@ -52,6 +52,7 @@ import {
 	museVideoModel,
 	validMuseVideoMode,
 } from "../video-studio/muse-video";
+import { isPixverseV7, pixverseModel, validPixverseMode } from "../video-studio/pixverse";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
@@ -412,27 +413,34 @@ export function estimateDerivedPrice(
 	input: Readonly<Record<string, unknown>>,
 	nowMs: number,
 ): PriceEstimate {
-	// Muse shares a billing block across modes. Only the reviewed modes can use the output-only price.
-	const referenceRate = `${museVideoModel}:reference-to-video`;
+	// Muse and PixVerse add source seconds in other modes. Check the operation and
+	// media before applying the output-only price, even outside draft validation.
+	const rateModel = row.rateKey?.split(":", 1)[0];
+	const { model: rowModel, operation: mode } = row.key;
 	if (
-		row.key.model === museVideoModel ||
-		row.rateKey === museVideoModel ||
-		row.rateKey === referenceRate
+		rowModel === pixverseModel ||
+		rateModel === pixverseModel ||
+		rowModel === museVideoModel ||
+		rateModel === museVideoModel
 	) {
-		const expected = row.key.operation === "text-to-video" ? museVideoModel : referenceRate;
-		if (!isMuseVideoGeneration(row.key) || row.rateKey !== expected)
+		const expected = mode === "text-to-video" ? rowModel : `${rowModel}:${mode}`;
+		if (row.rateKey !== expected || !(isPixverseV7(row.key) || isMuseVideoGeneration(row.key)))
 			return unknown("rate-unavailable");
-		if (!isPricingRecord(input) || !validMuseVideoMode(row.key, input))
-			return unknown("unsupported-input");
-		const { duration, resolution } = input;
-		if (
-			resolution !== "720p" ||
-			typeof duration !== "number" ||
-			!Number.isInteger(duration) ||
-			duration < 4 ||
-			duration > 30
-		)
-			return unknown("unsupported-input");
+		if (!isPricingRecord(input)) return unknown("unsupported-input");
+		if (rowModel === pixverseModel) {
+			if (!validPixverseMode(row.key, input)) return unknown("unsupported-input");
+		} else {
+			const { duration, resolution } = input;
+			if (
+				!validMuseVideoMode(row.key, input) ||
+				resolution !== "720p" ||
+				typeof duration !== "number" ||
+				!Number.isInteger(duration) ||
+				duration < 4 ||
+				duration > 30
+			)
+				return unknown("unsupported-input");
+		}
 	}
 	if (row.key.provider !== "toapis" || row.key.route !== "POST /v1/videos/generations") {
 		return catalogPrice(feeds, row, input, nowMs, imageCountFor(row.key), videoPricing);
@@ -721,7 +729,11 @@ const advertisedRate = (
 
 const videoPricing = {
 	credits(rate: PoyoRate, row: PricedRow, input: Readonly<Record<string, unknown>>) {
-		if (row.key.model === museVideoModel) {
+		if (row.key.model === museVideoModel || row.key.model === pixverseModel) {
+			const expected =
+				row.key.model === pixverseModel
+					? { "480p": "5.76", "720p": "11.36", "1080p": "22.72", "2k": "42.72" }
+					: { "720p": "14.4" };
 			const { price } = row;
 			if (
 				!hasKeys(price, ["dims", "seconds"]) ||
@@ -731,8 +743,8 @@ const videoPricing = {
 				price.dims[0] !== "resolution" ||
 				!isPriceTableRate(rate) ||
 				rate.kind !== "per-second-table" ||
-				!hasKeys(rate.table, ["720p"]) ||
-				rate.table["720p"] !== "14.4"
+				!hasKeys(rate.table, Object.keys(expected)) ||
+				Object.entries(expected).some(([tier, value]) => rate.table[tier] !== value)
 			)
 				return "rate-unavailable";
 			return requestCredits(rate, row, input, 1);

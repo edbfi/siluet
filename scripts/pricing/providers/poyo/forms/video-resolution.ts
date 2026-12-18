@@ -49,7 +49,61 @@ const happyPage: FormPage = {
 // charge for the source video and cannot use a duration-only estimate.
 const museOperations = ["text-to-video", "reference-to-video"] as const;
 
+// FAQ 02 prices every tier with or without audio. FAQ 03 adds source seconds only
+// for reference videos, which the estimator refuses even on the reference key.
+const pixverseGuide = "https://poyo.ai/models/pixverse-v7";
+const pixverseOperations = ["text-to-video", "first-frame-to-video", "reference-to-video"] as const;
+
 export const resolutionForms: readonly PriceForm[] = [
+	...pixverseOperations.map(
+		(operation): PriceForm => ({
+			model: "pixverse-v7",
+			operation,
+			kind: "per-second-table",
+			rule: {
+				type: "tiered",
+				unit: "second",
+				credits: null,
+				formula: "resolution_credits_per_second[resolution] * (input_video_seconds + duration)",
+				parameters: {
+					duration: "Output video duration in whole seconds, 3 to 60; defaults to 5.",
+					resolution: "480p, 720p (default), 1080p, or 2k; native audio toggle uses the same rate.",
+					input_video_seconds:
+						"0 for text-to-video, image-to-video, and image/audio reference generation; ceiling of combined actual seconds across reference_video_urls (each clip at least 3 seconds, combined duration up to 30 seconds) when reference videos are supplied.",
+				},
+				input_credits: null,
+				output_credits: null,
+			},
+			prices: {
+				field: "resolution_credits_per_second",
+				steps: [{ wire: "resolution", keys: ["480p", "720p", "1080p", "2k"] }],
+				expected: { "480p": 5.76, "720p": 11.36, "1080p": 22.72, "2k": 42.72 },
+			},
+			quote: "input_video_seconds",
+			seconds: "duration",
+			page: {
+				url: `${pixverseGuide}/llms.txt`,
+				sha256: "3fd1bcdd155d67706b394070943d1256a7f7a6f4ed05f59dd3a77c24720920e7",
+				accessed: "2026-12-18",
+				lines: [
+					"- 480p: 5.76 credits ($0.029) per second",
+					"- 720p: 11.36 credits ($0.057) per second",
+					"- 1080p: 22.72 credits ($0.114) per second",
+					"- 2K: 42.72 credits ($0.214) per second",
+				],
+			},
+			pricingFaqs: [
+				{
+					url: pixverseGuide,
+					sha256: "e033a13e5db86684f5f1e8d42323a441f6aef71c7d5e5e8f7fc849712aa7ffaf",
+				},
+				{
+					url: pixverseGuide,
+					sha256: "902174a072dfed5470d817182a3935f36ea7842e54f9439c860a06c86aa6d6a0",
+				},
+			],
+		}),
+	),
 	...museOperations.map(
 		(operation): PriceForm => ({
 			model: "muse-video-2",
@@ -83,10 +137,12 @@ export const resolutionForms: readonly PriceForm[] = [
 				accessed: "2026-12-18",
 				lines: ["- 720p: 14.4 credits ($0.072) per second"],
 			},
-			pricingFaq: {
-				url: "https://poyo.ai/models/muse-video-2",
-				sha256: "4b30955779bb3ecb609568644123a764c467000cd4e9155e94d2918fec62f44a",
-			},
+			pricingFaqs: [
+				{
+					url: "https://poyo.ai/models/muse-video-2",
+					sha256: "4b30955779bb3ecb609568644123a764c467000cd4e9155e94d2918fec62f44a",
+				},
+			],
 		}),
 	),
 	{

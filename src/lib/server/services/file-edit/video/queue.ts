@@ -2,10 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import type { StagedMediaDescriptor } from "../../../../shared/media-staging/descriptor";
 import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
+import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { inventoryAccess } from "../../../db/inventory-store";
 import { availableReviewSignerIn } from "../../../db/review-signature";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { isVeoImage } from "../../../providers/poyo/catalog/video/schemas";
+import { reviewManualProblem } from "../../../providers/poyo/review-manuals";
 import { measuredFlashEvidence } from "../../../providers/toapis/flash-edit";
 import { toapisVideoUploadUrl } from "../../../providers/toapis/upload";
 import { type PoyoVideoAccess, poyoAccessQuery } from "../../providers/video-access";
@@ -195,6 +197,7 @@ export function createVideoFileQueue(
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		if (shapeTier(row, body.input, live) === "invalid") return invalid;
+		const current = () => resolveVideoFile(live, videoRows)?.row.contract === row.contract;
 		return admit(scope, {
 			...claim,
 			termsNow: () => null,
@@ -202,6 +205,9 @@ export function createVideoFileQueue(
 			video: {
 				acceptTerms: live.acceptTerms === true,
 				poyo: {
+					...(isPixverseV7(live.key) && {
+						currentEvidence: () => current() && !reviewManualProblem(live.key, manualPins),
+					}),
 					async check(trx, modes, revision) {
 						const record = await trx.get<PoyoVideoAccess>(poyoAccessQuery);
 						if (!record || record.revision !== revision) return { refused: stale() };
@@ -217,14 +223,14 @@ export function createVideoFileQueue(
 						const tier = shapeTier(row, body.input, live);
 						if (tier === "invalid") return { refused: invalid };
 						const frame = tier ? startSize(live, modes) : undefined;
-						const shape = tier && frame ? frameShapeAnswer(row.key, tier, frame) : null;
+						const shape = tier && frame ? frameShapeAnswer(row, tier, frame) : null;
 						return shape ? { refused: shape } : { record };
 					},
 					termsNow(revision, feeds, setting, modes, record) {
 						// The feed lookup can cross a catalog withdrawal or schema change.
 						if (
-							(isPoyoKling4(live.key) || isVeoImage(live.key)) &&
-							resolveVideoFile(live, videoRows)?.row.contract !== row.contract
+							(isPixverseV7(live.key) || isPoyoKling4(live.key) || isVeoImage(live.key)) &&
+							!current()
 						)
 							return null;
 						return frameTermsNow(live, resolved, revision, feeds, setting, modes, record);

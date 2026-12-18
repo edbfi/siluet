@@ -58,6 +58,7 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	"kling-4.0-flash": "prose",
 	"magi-2": "prose",
 	"muse-video-2": "prose",
+	"pixverse-v7": "prose",
 	"seedance-2.5-flash": "example",
 	// Wan 3.0 and its Prime, on Alibaba Cloud's pages (decisions, "Vendor frame evidence").
 	"wan3.0-reference-to-video": "prose",

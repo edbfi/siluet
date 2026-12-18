@@ -43,7 +43,7 @@ export function renewFrames(
 	)
 		pending.unresolved.push("aspect ratio");
 	const frame = row.frames && !pendingStart ? startSize(live, modes) : undefined;
-	const shape = tier && frame ? frameShapeAnswer(row.key, tier, frame) : null;
+	const shape = tier && frame ? frameShapeAnswer(row, tier, frame) : null;
 	if (shape) return shape;
 	const reviewed = withStages(
 		live,

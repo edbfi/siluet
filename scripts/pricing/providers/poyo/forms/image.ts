@@ -59,7 +59,7 @@ const fluxImagePrices = {
 const singleImageForms: readonly PriceForm[] = [
 	{
 		model: "flux-3.1-image",
-		pricingFaq: pricingFaq.flux,
+		pricingFaqs: [pricingFaq.flux],
 		kind: "per-image-by-resolution",
 		rule: {
 			...fluxImageRule,
@@ -70,7 +70,7 @@ const singleImageForms: readonly PriceForm[] = [
 	},
 	{
 		model: "flux-3.1-image-fast",
-		pricingFaq: pricingFaq.flux,
+		pricingFaqs: [pricingFaq.flux],
 		kind: "per-image-by-resolution",
 		rule: {
 			...fluxImageRule,
@@ -81,7 +81,7 @@ const singleImageForms: readonly PriceForm[] = [
 	},
 	{
 		model: "muse-image-2",
-		pricingFaq: pricingFaq.muse,
+		pricingFaqs: [pricingFaq.muse],
 		kind: "per-request",
 		rule: {
 			formula: "1.8 credits per image",

@@ -738,6 +738,7 @@ for (const ratio of seedanceQualificationRatios) {
 for (const [model, estimate] of [
 	["magi-2", "70"],
 	["muse-video-2", "72"],
+	["pixverse-v7", "113.6"],
 	["kling-3.0-turbo/standard", "85"],
 	["kling-3.0-turbo/pro", "110"],
 ] as const) {
@@ -770,7 +771,8 @@ for (const [model, estimate] of [
 				name: "I accept the estimate and Gallery Save limitations.",
 			});
 			await expect(save).not.toBeChecked();
-			const closed = model === "magi-2" || model === "muse-video-2";
+			const pixverse = model === "pixverse-v7";
+			const closed = model === "magi-2" || model === "muse-video-2" || pixverse;
 			if (closed) {
 				expect(terms.preview.input).not.toHaveProperty("enable_safety_checker");
 				await save.check();
@@ -800,15 +802,16 @@ for (const [model, estimate] of [
 				...(closed && { acknowledgeD4: true }),
 			});
 			await expect.poll(() => sent).toMatchObject([{ model, input: { duration: 5 } }]);
-			if (model === "muse-video-2")
+			if (model === "muse-video-2" || pixverse)
 				expect(sent).toEqual([
 					{
 						model,
 						input: {
 							prompt: "Sunrise over a lake",
 							duration: 5,
-							resolution: "720p",
+							resolution: pixverse ? "1080p" : "720p",
 							aspect_ratio: "16:9",
+							...(pixverse && { generate_audio: false }),
 						},
 					},
 				]);

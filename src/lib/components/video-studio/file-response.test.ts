@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { videoQueueRowFor as serverRow } from "#lib/server/providers/poyo/video-queue.ts";
+import { frameShapeAnswer } from "#lib/server/services/file-edit/video-frames.ts";
 import { videoQueueRowFor } from "#lib/shared/media-catalog/video-queue.ts";
 import { frameRefusal } from "./file-response.ts";
 
@@ -11,9 +13,11 @@ test("Kling 4.0 paired frames distinguish Siluet’s starting-frame limit from m
 		operation: "first-and-last-frame-to-video",
 	});
 	if (!derivedRow) throw new Error("Missing Kling 4.0 composer");
+	const row = serverRow(derivedRow.key);
+	if (!row) throw new Error("Missing Kling 4.0 contract");
 	const refusal = frameRefusal(
 		400,
-		{ error: "frame-shape", tier: "720p", width: 751, height: 300, position: 1 },
+		frameShapeAnswer(row, "720p", { width: 751, height: 300 }),
 		{
 			derivedRow,
 			referenceCount: 0,
@@ -24,9 +28,6 @@ test("Kling 4.0 paired frames distinguish Siluet’s starting-frame limit from m
 		},
 		{
 			frameHints: { poyoUploads: {} },
-			firstFrameGuidance: new Map([
-				[model, { kling4: true, shapeLimits: new Map([["720p", [5, 2] as const]]) }],
-			]),
 			referenceHints: { h3CombinedMediaMessage: "" },
 		},
 	);

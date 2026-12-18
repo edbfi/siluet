@@ -1,7 +1,11 @@
 import type { changed } from "../acceptance";
 import type { shapeRefusal, uploadRefusal } from "../image/references";
 import type { sizeRefusal } from "../staged-files";
-import type { frameShapeAnswer, unqualifiedLocalFrames } from "../video-frames";
+import type {
+	frameShapeAnswer,
+	miniFrameShapeAnswer,
+	unqualifiedLocalFrames,
+} from "../video-frames";
 
 export const invalid = { error: "invalid" } as const;
 export const busy = { error: "busy" } as const;
@@ -26,4 +30,4 @@ export type Answer =
 	| NonNullable<ReturnType<typeof sizeRefusal>>
 	| NonNullable<ReturnType<typeof shapeRefusal>>
 	| typeof unqualifiedLocalFrames
-	| NonNullable<ReturnType<typeof frameShapeAnswer>>;
+	| NonNullable<ReturnType<typeof frameShapeAnswer | typeof miniFrameShapeAnswer>>;

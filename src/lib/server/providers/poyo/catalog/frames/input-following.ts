@@ -1,3 +1,4 @@
+import { pixverseV7 } from "../video/schemas";
 import type { InputFollowing } from "./evidence";
 import { alibabaWan3, byteplusPage, poyoDocsPage, ratioPage, wan3Models } from "./sources";
 
@@ -41,6 +42,17 @@ export const inputFollowing: readonly InputFollowing[] = [
 			"725226b2f29c0e567028c4ddf3d5c60500d98cc5650938bfa29fd5c87e6775df",
 			"Image-guided generation follows the first image's aspect ratio.",
 		),
+	},
+	{
+		model: "pixverse-v7",
+		operations: first,
+		source: {
+			kind: "schema",
+			source: "catalog",
+			field: "aspect_ratio",
+			sha256: pixverseV7,
+			quote: "Image-to-video derives output proportions from the starting frame in image_urls.",
+		},
 	},
 	{
 		model: "pixverse-v6-max",

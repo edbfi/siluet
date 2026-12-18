@@ -29,6 +29,8 @@ export const referenceHints = {
 	videosPrompt: seedanceVideoReferencePromptHint(2),
 	wav: "16- or 24-bit PCM WAV, mono or stereo, 2–15 seconds. Attach up to 32 MB. The copy sent must fit 15 MB.",
 	poyo: poyoReferenceHint,
+	pixverse:
+		"Use lowercase @image1, @image2 and so on. Follow each tag with a space. Check the tags after moving or removing images. Poyo.ai accepts JPEG, PNG or WebP up to 20 MiB and 10,000 px per side. Its guide lists 20 MB. Siluet does not check linked images. Poyo.ai does not say whether it accepts repeats.",
 	muse: "Tags are case-sensitive. Check the tags after moving or removing images. Poyo.ai accepts JPEG, PNG or WebP up to 20 MB each. Siluet does not check linked images. Poyo.ai does not say whether it accepts repeats.",
 	happyWanMode: "Guide with images and optional audio",
 	toapisHappyWanAudio:

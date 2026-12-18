@@ -4,7 +4,7 @@ import {
 } from "../../../../../shared/media-catalog/poyo-happywan";
 import { vertexVeo31 } from "../../example-containers";
 import { happyWanMaker } from "../video/happywan";
-import { magi2, veoImageModels, veoPairPage } from "../video/schemas";
+import { magi2, pixverseV7, veoImageModels, veoPairPage } from "../video/schemas";
 import type { ExplicitRatio, FrameEvidence } from "./evidence";
 import { alibabaWan3, byteplusPage, ratioPage, runway, wan3Models } from "./sources";
 
@@ -58,6 +58,18 @@ const geminiRatio =
  * OpenAPI input's field description, recorded in page-reviews.json under `ratios`.
  */
 export const explicitRatios: readonly ExplicitRatio[] = [
+	{
+		model: "pixverse-v7",
+		operations: reference,
+		rule: "prose",
+		source: {
+			kind: "schema",
+			source: "catalog",
+			field: "aspect_ratio",
+			sha256: pixverseV7,
+			quote: "Reference-to-video accepts auto (default) and all eight fixed ratios.",
+		},
+	},
 	{
 		model: "muse-video-2",
 		operations: reference,

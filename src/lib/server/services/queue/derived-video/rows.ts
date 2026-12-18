@@ -23,6 +23,7 @@ import {
 	isMuseVideoGeneration,
 	validMuseVideoMode,
 } from "../../../../shared/video-studio/muse-video";
+import { isPixverseV7, validPixverseMode } from "../../../../shared/video-studio/pixverse";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import {
 	type C2Qualification,
@@ -100,6 +101,13 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
+	if (
+		isPixverseV7(live.key) &&
+		(!schemas.rest ||
+			Object.keys(row.fixed ?? {}).length ||
+			!validPixverseMode(live.key, body.input))
+	)
+		return null;
 	if (
 		isMuseVideoGeneration(live.key) &&
 		(!schemas.rest ||

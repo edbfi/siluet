@@ -27,11 +27,19 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
-import { frameShapeFits, frameTier } from "../../../shared/video-studio/frame-shape";
+import {
+	frameRatio,
+	frameShapeFits,
+	frameShapeRefusal,
+	frameTier,
+} from "../../../shared/video-studio/frame-shape";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
-import { firstFrameShapeLimit } from "../../providers/poyo/catalog/frames/first-frame";
+import {
+	firstFrameFramingFor,
+	firstFrameShapeLimit,
+} from "../../providers/poyo/catalog/frames/first-frame";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
@@ -331,22 +339,29 @@ export function startSize(
 		: undefined;
 }
 
-/** A refused starting frame, with zero uploads, or null when it fits the tier's stated shape. */
+/** The tiers a row offers, in its order, as a refused frame names them. */
+const offeredTiers = (row: VideoQueueRow) => [
+	...new Set(
+		(row.cells?.offered ?? [])
+			.map((cell) => cell.resolution)
+			.filter((tier): tier is string => typeof tier === "string"),
+	),
+];
+
+/** Explain the refusal using the same row and staged size that stopped this upload. */
 export function frameShapeAnswer(
-	key: VideoQueueRow["key"],
+	row: VideoQueueRow,
 	tier: string,
-	frame: { width: number; height: number },
+	{ width, height }: { width: number; height: number },
 ) {
-	const shape = firstFrameShapeLimit(key.model, key.operation, tier);
-	return frameShapeFits(tier, frame.width, frame.height, shape)
-		? null
-		: ({
-				error: "frame-shape",
-				position: 1,
-				width: frame.width,
-				height: frame.height,
-				tier,
-			} as const);
+	const { model, operation } = row.key;
+	const shape = firstFrameShapeLimit(model, operation, tier);
+	if (frameShapeFits(tier, width, height, shape)) return null;
+	const message =
+		shape && firstFrameFramingFor(model, operation)?.kling4
+			? `At ${tier} Siluet accepts a starting frame between ${shape[1]}:${shape[0]} and ${shape[0]}:${shape[1]}. Kling recommends this range. Crop your ${width} × ${height} frame (${frameRatio(width, height)}) to fit.`
+			: frameShapeRefusal(tier, width, height, offeredTiers(row), shape);
+	return { error: "frame-shape", position: 1, width, height, tier, message } as const;
 }
 
 /** ToAPIs' inclusive aspect ratio limit is independent of the selected output tier. */

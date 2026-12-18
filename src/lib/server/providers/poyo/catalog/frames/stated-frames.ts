@@ -4,6 +4,7 @@ import {
 	poyoHappyWanModels,
 } from "../../../../../shared/media-catalog/poyo-happywan";
 import { happyWanMaker } from "../video/happywan";
+import { pixverseManual } from "../video/pixverse";
 import type { StatedFrame, StatedSource } from "./evidence";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
 
@@ -30,6 +31,16 @@ const seedance2 = ["seedance-2"];
 
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
+	// The manual gives a pixel size only for 2K widescreen.
+	{
+		models: ["pixverse-v7"],
+		operations: ["text-to-video", "reference-to-video"],
+		tier: "2k",
+		ratio: "16:9",
+		width: 2560,
+		height: 1440,
+		sources: [{ ...pixverseManual, accessedAt: "2026-12-18", quote: "2560×1440" }],
+	},
 	// FAQ 04 names these sizes for all workflows. Only the two generation modes
 	// below have qualified aspect controls. Queue checks the visible section pin.
 	...(

@@ -67,6 +67,7 @@ export type Admission = FileIntent & {
 		acceptTerms: boolean;
 		save: number | null;
 		poyo?: {
+			currentEvidence?: () => boolean;
 			check: (
 				trx: InstallationTransaction,
 				modes: readonly StageMode[],

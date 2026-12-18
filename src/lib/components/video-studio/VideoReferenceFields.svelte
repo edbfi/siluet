@@ -50,6 +50,7 @@ let {
 	hints,
 	imageLinkHint,
 	muse,
+	pixverse,
 	references,
 	kind,
 	values = $bindable(),
@@ -65,6 +66,7 @@ let {
 	hints: typeof referenceHints;
 	imageLinkHint?: string;
 	muse: boolean;
+	pixverse: boolean;
 	references: NonNullable<VideoComposerRow["references"]>;
 	kind: SeedanceReferenceKind | null;
 	values: string[];
@@ -244,6 +246,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					: references.min === references.max
 						? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
 						: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
+		{pixverse ? hints.pixverse : ""}
 		{muse ? `Use @Image1 to @Image10 in slot order. ${hints.muse}` : ""}
 		{errors.references ?? ""}
 	</p>

@@ -20,6 +20,7 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 		({ key }) =>
 			key.operation !== "reference-to-video" &&
 			key.model !== "kling-4.0" &&
+			key.model !== "pixverse-v7" &&
 			!["happywan", "happywan-prime"].includes(key.model) &&
 			!(
 				key.operation === "first-and-last-frame-to-video" &&
@@ -69,6 +70,7 @@ const queued = [
 	"kling-4.0-flash",
 	"magi-2",
 	"muse-video-2",
+	"pixverse-v7",
 	"seedance-2.5-flash",
 	// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
 	"wan3.0-reference-to-video",

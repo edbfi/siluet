@@ -105,7 +105,7 @@ test("HappyWan cannot fall back to Adaptive when the fixed frame evidence change
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("61 model-page entries on 38 pages, plus three text notes from the HappyWan and Muse manuals", () => {
+	test("61 model-page entries on 38 pages, plus four text notes from the HappyWan, Muse and PixVerse manuals", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
@@ -118,7 +118,7 @@ describe("one output per request: per-row model-page evidence", () => {
 		// Turbo, O3 and 4.0 pages add ten. Veo 3.1 Fast's and Quality's entries and notes left at their
 		// retirement (2026-12-10); the Veo 3.1 page binds Lite alone.
 		expect(entries).toHaveLength(61);
-		expect(notes).toHaveLength(50);
+		expect(notes).toHaveLength(51);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -214,6 +214,7 @@ describe("one output per request: per-row model-page evidence", () => {
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"pixverse-v6-max",
+			"pixverse-v7",
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]) {
@@ -224,7 +225,7 @@ describe("one output per request: per-row model-page evidence", () => {
 });
 
 describe("the video queue projection", () => {
-	test("every firm row with an MP4 example queues: booleans and optional seed qualify on wan3.0 (T8), free text on wan2.5 (T9)", () => {
+	test("every firm row with MP4 evidence queues: booleans and optional seed qualify on wan3.0 (T8), free text on wan2.5 (T9)", () => {
 		expect(queued.map((entry) => entry.key.model).sort()).toEqual([
 			"flux-3-max/text-to-video",
 			"flux-3.1-fast/text-to-video",
@@ -257,6 +258,7 @@ describe("the video queue projection", () => {
 			// Their WebM example holds lifted on documentation (2026-12-10).
 			"omni-flash",
 			"pixverse-v6-max",
+			"pixverse-v7",
 			"runway-gen-4.5",
 			"seedance-1.0-pro",
 			"seedance-2",
@@ -286,6 +288,7 @@ describe("the video queue projection", () => {
 			"flux-3/text-to-video",
 			"ltx-2.5-pro",
 			"pixverse-v6-max",
+			"pixverse-v7",
 			"seedance-2-mini",
 		])
 			expect(sends("boolean")).toContain(model);
@@ -341,6 +344,7 @@ describe("the video queue projection", () => {
 			"magi-2",
 			"muse-video-2",
 			"pixverse-v6-max",
+			"pixverse-v7",
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]);
@@ -616,19 +620,22 @@ describe("an example output Gallery cannot save holds the row", () => {
 		}
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
-	test("every queued row's bound example is an MP4, or a WebM whose hold a review lifted", () => {
+	test("every queued row has MP4 evidence or a reviewed WebM exception", () => {
 		// MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard and Pro joined on 2026-12-10, and retired
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
 		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
 		// documentation's frame sizes the same day.
-		expect(queued).toHaveLength(46);
+		expect(queued).toHaveLength(47);
+		const manualEvidence = new Map([
+			["muse-video-2", "H.264 MP4 video file"],
+			["pixverse-v7", "A completed task returns one MP4 video file"],
+		]);
 		for (const entry of queued) {
-			if (entry.key.model === "muse-video-2") {
-				expect(
-					pinned.pages?.["https://docs.poyo.ai/api-manual/video-series/muse-video-2.md"]?.outputs[
-						entry.key.model
-					]["text-to-video"],
-				).toContain("H.264 MP4 video file");
+			const model = entry.key.model;
+			const quote = manualEvidence.get(model);
+			if (quote) {
+				const url = `https://docs.poyo.ai/api-manual/video-series/${model}.md`;
+				expect(pinned.pages?.[url]?.outputs[model]["text-to-video"]).toContain(quote);
 				continue;
 			}
 			if (["happywan", "happywan-prime"].includes(entry.key.model)) {

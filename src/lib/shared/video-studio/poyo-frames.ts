@@ -85,6 +85,8 @@ const uploadLimit = 10_000_000;
 
 /** The sentence naming a row's quoted frame size above Siluet's limit, or null. */
 function largerCap(model: string) {
+	if (model === "pixverse-v7")
+		return "Poyo.ai documents frames up to 20 MiB and 10,000 px per side. Its guide lists 20 MB.";
 	const cap = frameCaps[model];
 	if (typeof cap !== "number") return null;
 	return model === "h3-max"

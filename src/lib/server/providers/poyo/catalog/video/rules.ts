@@ -17,6 +17,7 @@ import {
 	klingFlash,
 	ltxFast,
 	pixverse,
+	pixverseV7,
 	r2v,
 	seedance2,
 	sources,
@@ -236,6 +237,16 @@ export const videoRules: readonly ReviewedRule[] = [
 	// G8: prompts the frame modes may leave out. LTX keeps its prompt required ("Required for
 	// text-to-video and image-to-video").
 	...sources.flatMap((source) => [
+		optionalPrompt(
+			"pixverse-v7",
+			["pixverse-v7"],
+			[ff],
+			source,
+			source === "catalog"
+				? pixverseV7
+				: "1803a9af9a85a9f8d8f645dc6f1a989601942263b70e652b7c2ff7243ff88a86",
+			"optional for image-to-video",
+		),
 		optionalPrompt(
 			"happy-horse",
 			["happy-horse"],

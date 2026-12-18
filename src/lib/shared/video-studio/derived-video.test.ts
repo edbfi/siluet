@@ -46,7 +46,9 @@ test("every projected row starts on an offered cell and sends each frame field e
 		// fewest references (G8b).
 		const draft = createDerivedVideoDraft(
 			row,
-			"A kite over dunes",
+			row.key.model === "pixverse-v7" && row.references
+				? "@image1 over dunes"
+				: "A kite over dunes",
 			row.frames?.map((_, index) => `https://frames.example.com/${index}.png`),
 			row.references &&
 				Array.from(

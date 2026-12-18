@@ -141,6 +141,7 @@ const projected = [
 	// Their WebM example holds lifted on documentation (2026-12-10).
 	"omni-flash",
 	"pixverse-v6-max",
+	"pixverse-v7",
 	"runway-gen-4.5",
 	"seedance-1.0-pro",
 	"seedance-2",

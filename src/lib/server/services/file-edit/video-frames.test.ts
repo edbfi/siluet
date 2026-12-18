@@ -33,6 +33,8 @@ import { sentinelPrompts } from "../prompts/sentinel.fixture";
 import { derivedVideoRows } from "../queue/derived-video";
 import { signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
+import { createDraftBatches } from "./draft-batches";
+import { inClaim } from "./in-claim.fixture";
 import { createFileQueue, type FileQueueOptions } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
@@ -97,12 +99,16 @@ async function open({
 	cacheKey = false,
 	feeds = {},
 	afterPricing,
+	afterWrite,
+	drafts = false,
 	manualPins,
 	prompts,
 }: {
 	cacheKey?: boolean;
 	feeds?: PricingFeeds;
 	afterPricing?: () => void;
+	afterWrite?: () => void;
+	drafts?: boolean;
 	manualPins?: FileQueueOptions["manualPins"];
 	prompts?: PromptClaims;
 } = {}) {
@@ -115,30 +121,38 @@ async function open({
 		cached ??= await store.credential(...args);
 		return cached;
 	};
+	const batches = drafts ? createDraftBatches(8, () => now) : undefined;
+	const options: NonNullable<Parameters<typeof fileDispatcher>[3]> = {
+		now: () => now,
+		balance: async () => "10",
+		async upload(_provider, _key, stage) {
+			await beforeUpload();
+			uploads++;
+			sent.uploads.push((stage as StageDescriptor).digest);
+			return {
+				kind: "ready",
+				url: `https://files.poyo.ai/frame-${uploads}.jpg`,
+				...(drafts && { expiresAt: now + 60_000 }),
+			};
+		},
+		async edit() {
+			posts++;
+			return { kind: "accepted", taskId: "h3-task-1" };
+		},
+		async video(_key, request) {
+			posts++;
+			sent.videos.push(request.body);
+			return submitVideo(request.body);
+		},
+	};
 	const files = await createFileQueue(
-		installation,
+		afterWrite ? inClaim("run", afterWrite)(installation) : installation,
 		"runtime",
 		stages,
 		credential,
-		fileDispatcher(installation, "runtime", () => {}, {
-			now: () => now,
-			balance: async () => "10",
-			async upload(_provider, _key, stage) {
-				await beforeUpload();
-				uploads++;
-				sent.uploads.push((stage as StageDescriptor).digest);
-				return { kind: "ready", url: `https://files.poyo.ai/frame-${uploads}.jpg` };
-			},
-			async edit() {
-				posts++;
-				return { kind: "accepted", taskId: "h3-task-1" };
-			},
-			async video(_key, request) {
-				posts++;
-				sent.videos.push(request.body);
-				return submitVideo(request.body);
-			},
-		}),
+		batches
+			? { batches, schedule: () => {}, options }
+			: fileDispatcher(installation, "runtime", () => {}, options),
 		{
 			loadFeeds: async () => {
 				afterPricing?.();
@@ -153,8 +167,10 @@ async function open({
 	return {
 		stages,
 		files,
+		batches,
 		async close() {
 			await files.close();
+			batches?.shutdown();
 		},
 	};
 }
@@ -181,6 +197,7 @@ async function staged(
 			width,
 			height,
 		},
+		runtime.batches ? { generation: 1 } : {},
 	) as Promise<StageDescriptor>;
 }
 
@@ -310,6 +327,7 @@ describe("Review", () => {
 			width: 3000,
 			height: 1000,
 			tier: "768p",
+			message: expect.stringContaining("3000 × 1000 (3:1)"),
 		});
 		// At 480p the same frame fits (4:1).
 		expect(
@@ -514,10 +532,238 @@ describe("claim and dispatch", () => {
 	async function dispatched(id: string) {
 		for (let wait = 0; wait < 400; wait++) {
 			const phase = (await job(id))?.file_phase;
-			if (phase && !["claimed", "uploading", "uploaded", "editing"].includes(phase)) return;
+			if (phase && !["waiting", "claimed", "uploading", "uploaded", "editing"].includes(phase))
+				return;
 			await Bun.sleep(5);
 		}
 	}
+
+	const pricedAt = (instant: number) => {
+		const observed = new Date(instant).toISOString().replace(/\.\d{3}Z$/, "Z");
+		const poyo = decodePoyoPricingFeed({
+			...poyoFeed,
+			sourceDate: observed,
+			confirmedAt: observed,
+		});
+		if (!poyo) throw new Error("Missing test pricing feed");
+		return { poyo, poyoBasis: { ...poyoBasis, feedSha256: poyoFeedSha256(poyo) } };
+	};
+
+	const pixverse = "pixverse-v7";
+	const pixverseOptions = { resolution: "720p", duration: 5, generate_audio: false };
+
+	test.each([
+		["480p", 1200],
+		["720p", 800],
+	] as const)(
+		"PixVerse V7 checks both oriented %s limits at Review and rechecks at claim",
+		async (tier, edge) => {
+			runtime = await open();
+			const options = { ...pixverseOptions, resolution: tier };
+			override = (row) => row;
+			for (const [width, height] of [
+				[edge, 300],
+				[300, edge],
+			]) {
+				const frame = await staged(width, height);
+				expect(await review(body(pixverse, [frame], options))).toMatchObject({
+					token: expect.any(String),
+					wording: { framing: expect.stringContaining(`${width} × ${height}`) },
+				});
+			}
+			for (const [width, height] of [
+				[edge + 1, 300],
+				[300, edge + 1],
+			]) {
+				const frame = await staged(width, height);
+				const refusal = {
+					error: "frame-shape",
+					position: 1,
+					width,
+					height,
+					tier,
+					message: expect.stringContaining(
+						tier === "720p" ? "choose 480p (1:4 to 4:1)" : "Crop it to an allowed shape.",
+					),
+				};
+				expect(await review(body(pixverse, [frame], options))).toMatchObject(refusal);
+				// A Review issued before the shape restriction cannot bypass the claim check.
+				override = (row) => ({ ...row, following: undefined });
+				const click = await reviewClick(pixverse, [frame], options);
+				override = (row) => row;
+				const accepted = parsed({ ...click, acknowledgeD4: true, acceptTerms: true }, "submit");
+				expect(await runtime.files.frames.submit(scope, accepted)).toMatchObject(refusal);
+			}
+			expect([uploads, posts]).toEqual([0, 0]);
+		},
+	);
+
+	test.each(["known", "unknown"] as const)(
+		"PixVerse V7 checks D4 and price consent before uploading (%s price)",
+		async (price) => {
+			override = (row) => row;
+			const unknown = price === "unknown";
+			const fresh = pricedAt(now);
+			const reviewedFeeds = { ...fresh, poyoBasis: unknown ? undefined : fresh.poyoBasis };
+			const feeds: PricingFeeds = { ...reviewedFeeds };
+			runtime = await open({ feeds });
+			const start = await staged(800, 300);
+			expect(await review(body(pixverse, [start], pixverseOptions))).toMatchObject({
+				quote: unknown ? { status: "unknown" } : { status: "known", perRequest: "56.8" },
+				requiresConsent: unknown,
+				requiresAcknowledgement: true,
+				uploads: 1,
+			});
+			const reviewed = await reviewClick(pixverse, [start], pixverseOptions);
+			const click = { ...reviewed, acknowledgeD4: true, acceptTerms: true };
+			const { frames } = runtime.files;
+			const submit = (value: unknown) => frames.submit(scope, parsed(value, "submit"));
+			for (const refused of [
+				{ ...reviewed, acceptTerms: true },
+				{ ...reviewed, acknowledgeD4: true },
+				{ ...click, acceptUnknown: !unknown },
+			])
+				expect(await submit(refused)).toEqual({ error: "invalid" });
+			feeds.poyoBasis = unknown ? fresh.poyoBasis : undefined;
+			expect(await submit(click)).toEqual({ error: "stale" });
+			if (!unknown) {
+				Object.assign(feeds, pricedAt(now - pricingMaxAgeMs));
+				expect(await submit(click)).toEqual({ error: "stale" });
+			}
+			Object.assign(feeds, reviewedFeeds);
+			expect([uploads, posts]).toEqual([0, 0]);
+
+			if (unknown) submitVideo = async () => ({ kind: "unknown" });
+			const result = await submit(click);
+			if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+			await dispatched(result.jobId);
+			expect(await job(result.jobId)).toMatchObject({
+				accepted_unknown: Number(unknown),
+				save_seconds: 60,
+				file_phase: unknown ? "edit-unknown" : "edit-recorded",
+			});
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			override = () => undefined;
+			runtime = await open();
+			expect(await runtime.files.frames.submit(scope, parsed(click, "submit"))).toEqual(result);
+			expect(sent.uploads).toEqual([start.digest]);
+			expect(sent.videos).toEqual([
+				{
+					model: pixverse,
+					input: {
+						prompt,
+						duration: 5,
+						resolution: "720p",
+						generate_audio: false,
+						image_urls: ["https://files.poyo.ai/frame-1.jpg"],
+					},
+				},
+			]);
+		},
+	);
+
+	test("PixVerse V7 refuses a replaced signing key before uploading the frame", async () => {
+		runtime = await open({ feeds: pricedAt(now) });
+		const reviewed = await reviewClick(pixverse, [await staged(800, 300)], pixverseOptions);
+		const click = parsed({ ...reviewed, acknowledgeD4: true, acceptTerms: true }, "submit");
+		await installation.use((db) =>
+			db.run(sql`UPDATE image_review_key SET secret=${"c".repeat(64)}`),
+		);
+		expect(await runtime.files.frames.submit(scope, click)).toEqual({ error: "invalid" });
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("PixVerse V7 contract change during pricing takes precedence over missing consent", async () => {
+		override = (row) => row;
+		let changed = false;
+		runtime = await open({
+			afterPricing: () => {
+				if (changed) override = (row) => ({ ...row, contract: "0".repeat(64) });
+			},
+		});
+		const reviewed = await reviewClick(pixverse, [await staged(800, 300)], pixverseOptions);
+		changed = true;
+		expect(
+			await runtime.files.frames.submit(
+				scope,
+				parsed({ ...reviewed, acknowledgeD4: true }, "submit"),
+			),
+		).toEqual({ error: "stale" });
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("PixVerse V7 rechecks the contract after writing a batch member that reuses a stored frame", async () => {
+		override = (row) => row;
+		const manualPins: Record<string, string> = { [pixverse]: currentManualPins[pixverse] };
+		let withdraw: "row" | "manual" | undefined;
+		runtime = await open({
+			drafts: true,
+			manualPins,
+			afterWrite: () => {
+				if (withdraw === "row") override = () => undefined;
+				if (withdraw === "manual") delete manualPins[pixverse];
+			},
+		});
+		const batch = {
+			composer: crypto.randomUUID(),
+			revision: 1,
+			attachments: [crypto.randomUUID()],
+		};
+		const start = await staged(800, 300);
+		const { frames } = runtime.files;
+		const reviewBatch = async () => {
+			const request = body(pixverse, [start], pixverseOptions);
+			const result = await frames.review({ ...scope, batch }, parsed(request));
+			if (!("token" in result) || !result.batch) throw new Error(JSON.stringify(result));
+			const accepted = {
+				...scope,
+				batch: { ...batch, terms: result.batch.terms, acceptUploadCost: false },
+			};
+			const click = parsed(
+				{
+					...body(pixverse, [result.files[0].stage as StageDescriptor], pixverseOptions),
+					token: result.token,
+					acceptUnknown: true,
+					acceptTerms: true,
+					acknowledgeD4: true,
+				},
+				"submit",
+			);
+			return { batch: result.batch, submit: () => frames.submit(accepted, click) };
+		};
+		const first = await reviewBatch();
+		expect(first.batch.terms.requiresUploadConsent).toBeFalse();
+		const result = await first.submit();
+		if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+		await dispatched(result.jobId);
+		const reuse = await reviewBatch();
+		expect(reuse.batch).toMatchObject({
+			status: ["stored"],
+			terms: { slots: [{ transfer: "share" }] },
+		});
+		for (const source of ["row", "manual"] as const) {
+			withdraw = source;
+			expect(await reuse.submit()).toEqual({ error: "stale" });
+			expect(await installation.use((db) => db.all(sql`SELECT id FROM image_job`))).toEqual([
+				{ id: result.jobId },
+			]);
+			expect([uploads, posts]).toEqual([1, 1]);
+			override = (row) => row;
+			manualPins[pixverse] = currentManualPins[pixverse];
+		}
+		withdraw = undefined;
+		const retried = await reuse.submit();
+		if (!("jobId" in retried)) throw new Error(JSON.stringify(retried));
+		expect(retried.jobId).not.toBe(result.jobId);
+		await dispatched(retried.jobId);
+		expect(sent.uploads).toEqual([start.digest]);
+		expect(sent.videos.map(({ input }) => input.image_urls)).toEqual([
+			["https://files.poyo.ai/frame-1.jpg"],
+			["https://files.poyo.ai/frame-1.jpg"],
+		]);
+	});
 
 	const kling = "kling-4.0";
 	const klingOptions = { resolution: "720p", duration: 5 };
@@ -699,16 +945,6 @@ describe("claim and dispatch", () => {
 		"%s signs the pair and price before sharing a repeated frame upload",
 		async (model, perRequest) => {
 			override = (row) => row;
-			const pricedAt = (instant: number) => {
-				const observed = new Date(instant).toISOString().replace(/\.\d{3}Z$/, "Z");
-				const poyo = decodePoyoPricingFeed({
-					...poyoFeed,
-					sourceDate: observed,
-					confirmedAt: observed,
-				});
-				if (!poyo) throw new Error("Missing test pricing feed");
-				return { poyo, poyoBasis: { ...poyoBasis, feedSha256: poyoFeedSha256(poyo) } };
-			};
 			const fresh = pricedAt(now - pricingMaxAgeMs + 60000);
 			const feeds: PricingFeeds = { ...fresh };
 			const manualPins: Record<string, string> = { [model]: currentManualPins[model] };
@@ -1212,6 +1448,7 @@ describe("claim and dispatch", () => {
 				width: 3000,
 				height: 1000,
 				tier: "768p",
+				message: expect.stringContaining("3000 × 1000 (3:1)"),
 			});
 			override = (row) => withClass({ ...row, following: undefined } as VideoQueueRow);
 			const both = await queueFrames("h3-max", [wide, link], undefined, async () => {

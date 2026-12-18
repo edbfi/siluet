@@ -71,13 +71,15 @@ test("the video composer's helpers never write to a row", () => {
 	// C1 adds three first-frame keys. Wan 2.2 Fast and Flux 3.1 add three text keys.
 	// Seedance 2.5 adds two frame keys and Flux 3.1 adds one frame and one reference key.
 	// MAGI-2 adds one reference key and Veo Official adds four image modes.
-	expect(rows).toHaveLength(115);
+	expect(rows).toHaveLength(118);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.
 		const draft = createDerivedVideoDraft(
 			row,
-			"A quiet harbor at dawn",
+			row.key.model === "pixverse-v7" && row.references
+				? "Use @image1 for the harbor at dawn"
+				: "A quiet harbor at dawn",
 			row.frames?.map(({ role }) => link(role)),
 			row.references &&
 				Array.from({ length: row.references.min }, (_, index) => link(`reference-${index}`)),

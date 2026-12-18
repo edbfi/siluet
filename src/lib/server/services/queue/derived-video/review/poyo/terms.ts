@@ -1,3 +1,4 @@
+import { slotPlaceholder } from "../../../../../../shared/image-studio/file-edit";
 import {
 	missingKlingReferenceClass,
 	videoVerifiedOperations,
@@ -18,6 +19,7 @@ import {
 	klingCounts,
 	klingReferences,
 } from "../../../../../../shared/video-studio/kling-references";
+import { isPixverseV7 } from "../../../../../../shared/video-studio/pixverse";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
 import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
@@ -94,6 +96,8 @@ export function poyoWording(
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
 	const happy = isPoyoHappyWan(row.key);
+	const linkedStart =
+		row.frames && Array.isArray(input?.image_urls) && input.image_urls[0] !== slotPlaceholder(1);
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
 	return {
 		...(input &&
@@ -120,6 +124,20 @@ export function poyoWording(
 			: poyoAccessNote,
 		framing: framingStatement(row, input, frame) ?? documentedFrame(row, input, frame),
 		references: referenceStatements(row, input),
+		...(isPixverseV7(row.key) && {
+			routing: [
+				row.references &&
+					input &&
+					`Poyo.ai defaults to auto. Siluet sends the selected ratio (${input.aspect_ratio}) because auto has no documented size bound.`,
+				linkedStart &&
+					"Use a JPEG, PNG or WebP up to 20 MiB and 10,000 px per side. The guide lists 20 MB. Siluet cannot check linked frames.",
+				(row.references || linkedStart) &&
+					"For each public link you provide, Queue sends the full URL to Poyo.ai, including its query and fragment.",
+				"Long clips, especially at 1080p, may exceed Gallery’s 64 MiB limit. You can still be charged if Save fails.",
+			]
+				.filter(Boolean)
+				.join(" "),
+		}),
 		...(isPoyoKling4(row.key) && {
 			routing: [
 				input && `${input.duration} seconds · SDR.`,
