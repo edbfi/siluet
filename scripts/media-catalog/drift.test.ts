@@ -2245,6 +2245,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 				url,
 				sha256: undefined,
 				quoted: {
+					visibleHtml: true,
 					quotes: [],
 					sections: [
 						{
@@ -2256,8 +2257,8 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 						{
 							tableCells: true,
 							from: comparison,
-							to: "All three Google Nano Banana models",
-							sha256: "47a10c1b9ccf5099d12151e474a3bdd3e1a99b3bd263b2050045e53107636313",
+							to: "All three models are live on PoYo",
+							sha256: "8268de25e59936bdb7f9d365ebb3ee4926fe980da0b038bb19cd47182ed4239b",
 						},
 					],
 				},
@@ -2293,7 +2294,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			`<td>${rates}</td>`,
 			"<td>1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045)</td>",
 			"<td>Standard: 8 credits ($0.04, 1K/2K) · 14 credits ($0.07, 4K); Official: 18 / 35 credits</td></tr></table>",
-			"<p>All three Google Nano Banana models are live on PoYo.</p>",
+			"<p>All three models are live on PoYo.</p>",
 			`<script>self.__next_f.push([1,"buildId:${build}"])</script></body></html>`,
 		].join("\n");
 	// The authored fixture has one feature row before prices. Use its expected text with the

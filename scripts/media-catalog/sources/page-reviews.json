@@ -893,7 +893,8 @@
 		},
 		{
 			"url": "https://poyo.ai/models/nano-banana-3",
-			"accessed": "2026-12-10",
+			"accessed": "2026-12-18",
+			"visibleHtml": true,
 			"silent": {},
 			"watched": "nano-banana-3 8K sizes and 4K and 8K rates",
 			"sections": [
@@ -909,11 +910,11 @@
 				{
 					"tableCells": true,
 					"from": "Nano Banana 3 API vs Nano Banana 2.1, Nano Banana Pro",
-					"to": "All three Google Nano Banana models",
-					"sha256": "47a10c1b9ccf5099d12151e474a3bdd3e1a99b3bd263b2050045e53107636313"
+					"to": "All three models are live on PoYo",
+					"sha256": "8268de25e59936bdb7f9d365ebb3ee4926fe980da0b038bb19cd47182ed4239b"
 				}
 			],
-			"note": "The rendered model page, read anonymously. Its feature bullet \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and its comparison table's Nano Banana 3 price, \"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)\", against the catalog's 10 and 30 for 4K and 8K, which keeps its rows unpriced. The first section watches the size statement. The second watches the complete model comparison, including the header, row and column spans, and every price cell. The page is watched by these sections rather than its digest because every site deploy changes its build hashes: it moved four times on 2026-12-10 with its visible text unchanged. Both fact sections read the same twice on 2026-12-10 at body ffcd0e33…, and the complete comparison was verified against the later capture."
+			"note": "The visible size statement still gives 8192×8192 at 1:1 and 10880×6120 at 16:9. The introduction and closing text changed on the 18 December read. The ten comparison rows are unchanged. The price column shows 9 and 18 credits at 4K and 8K against the catalog’s 10 and 30. Watch the complete table including headers and spans so that moved cells also count as drift."
 		},
 		{
 			"url": "https://poyo.ai/models/happywan/llms.txt",

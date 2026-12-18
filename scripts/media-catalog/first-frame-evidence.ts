@@ -122,7 +122,11 @@ export const firstFrameEvidence: readonly FrameEvidence[] = [
 		tiers: ["540p", "720p", "1080p", "2k", "4k"],
 		support: ["540p", "720p"],
 		pages: ["vidu", "viduFraming"],
-		framing: ["viduFraming", "Vidu Q4 Image to Video", "follows the image's aspect ratio"],
+		framing: [
+			"viduFraming",
+			"Vidu Q4 API Generation Modes on PoYo 01 Image to Video",
+			"the video keeps the image's aspect ratio",
+		],
 	},
 	{
 		model: "seedance-1.0-pro",
