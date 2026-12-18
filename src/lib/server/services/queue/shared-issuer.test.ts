@@ -24,29 +24,29 @@ import {
 import { unstatedCountDisclosure } from "./derived-video/review/toapis/disclosures";
 import { isSharedOriginal } from "./review-signature";
 
-function queue(f: DeliveryFixture, trial: boolean) {
+function queue(f: DeliveryFixture, issueSharedOriginals: boolean) {
 	return createDerivedVideoQueue(
 		f.db,
 		createVideoAccess(f.db, providerStore(f.db)),
 		async () => {
 			f.calls.push("dispatch");
 		},
-		{ now: () => now, feeds: async () => ({}), ...(trial && { testOnlySharedOriginals: true }) },
+		{ now: () => now, feeds: async () => ({}), issueSharedOriginals },
 	);
 }
 
-test("only the guarded HappyWan Review uses the shared ID and original disclosure", async () => {
+test("only the production HappyWan Review uses the shared ID and original disclosure", async () => {
 	await using f = await openDelivery();
 	const { request } = happyWanRequest("happywan", "text-to-video");
 	const plain = await (await queue(f, false)).review("owner", request);
-	const guarded = await (await queue(f, true)).review("owner", request);
-	if (!("token" in plain) || !("token" in guarded)) throw Error("Missing Review");
+	const production = await (await queue(f, true)).review("owner", request);
+	if (!("token" in plain) || !("token" in production)) throw Error("Missing Review");
 	expect(plain.blockers).toEqual([]);
-	expect(guarded.blockers).toEqual([]);
+	expect(production.blockers).toEqual([]);
 	expect(plain.token[14]).toBe("4");
-	expect(isSharedOriginal(guarded.token.split(".")[0])).toBe(true);
-	expect(guarded.wording.save).toContain("512 MiB");
-	expect(guarded.quote).toEqual(plain.quote);
+	expect(isSharedOriginal(production.token.split(".")[0])).toBe(true);
+	expect(production.wording.save).toContain("512 MiB");
+	expect(production.quote).toEqual(plain.quote);
 	expect(f.calls).toBeEmpty();
 });
 
@@ -55,8 +55,8 @@ test("an unused earlier approval cannot dispatch under a new delivery agreement"
 	const { request } = happyWanRequest("happywan", "text-to-video");
 	const old = await (await queue(f, false)).review("owner", request);
 	if (!("token" in old)) throw Error("Missing earlier Review");
-	const guarded = await queue(f, true);
-	const response = await guarded.submit("owner", {
+	const production = await queue(f, true);
+	const response = await production.submit("owner", {
 		...request,
 		token: old.token,
 		acceptUnknown: true,
@@ -94,15 +94,15 @@ function toapisHappyWan(model: string, duration: number) {
 	return request;
 }
 
-test("guarded ToAPIs Review preserves count and consent for fixed and Smart durations", async () => {
+test("ToAPIs Review preserves count and consent for fixed and Smart durations", async () => {
 	await using f = await openDelivery();
 	await listHappyWan(f);
-	const guarded = await queue(f, true);
+	const production = await queue(f, true);
 	const plain = await queue(f, false);
 	for (const model of ["happywan", "happywan-prime"]) {
 		for (const duration of [5, -1]) {
 			const request = toapisHappyWan(model, duration);
-			const reviewed = await guarded.review("owner", request);
+			const reviewed = await production.review("owner", request);
 			if (!("token" in reviewed)) throw Error("Missing review");
 			expect(reviewed).toMatchObject({ blockers: [], requiresConsent: true, requiresTerms: true });
 			const ordinary = await plain.review("owner", request);
@@ -117,8 +117,56 @@ test("guarded ToAPIs Review preserves count and consent for fixed and Smart dura
 	expect(f.calls).toBeEmpty();
 });
 
+// Reconstruct the two text claims from the offline builds, including the
+// earlier one that predates input tags. Both seals cover the old agreement.
+function reseal(
+	issued: ImageJob,
+	sign: Awaited<ReturnType<typeof reviewSignerIn>>,
+	version: 1 | 2,
+	tags: boolean,
+) {
+	if (!issued.contract || !issued.binding) throw Error("Missing shared contract");
+	const { id, provider } = issued;
+	const { seal: _, taskSeal: _task, ...stored } = JSON.parse(issued.contract);
+	const binding = issued.binding.replace("single-v2:", `single-v${version}:`);
+	if (version === 1) {
+		stored.delivery.version = 1;
+		stored.rowDigest =
+			provider === "poyo"
+				? "971dd5620502610c3b8da99844e2d1ceefb8cdd7f82728eb29269287e47d0eab"
+				: "5f2ef5992a6acc146a0e4a9c83d5454587c258910021b6c3424b5e99a06a915b";
+		stored.delivery.rowDigest = stored.rowDigest;
+	}
+	if (!tags) delete stored.inputTags;
+	const seal = sign(
+		"shared-single-video-claim-v1",
+		id,
+		issued.revision,
+		binding,
+		provider,
+		issued.model,
+		issued.operation,
+		issued.business_id,
+		issued.quote,
+		issued.accepted_unknown,
+		issued.video_terms,
+		issued.save_seconds,
+		issued.created_at,
+		stored,
+	);
+	const taskSeal = sign(
+		"shared-single-video-task-v1",
+		seal,
+		issued.task_id,
+		issued.submission_recorded_at,
+	);
+	const contract = JSON.stringify({ ...stored, seal, taskSeal });
+
+	return { ...issued, binding, contract };
+}
+
 test.each(["poyo", "toapis"] as const)(
-	"the %s guarded HappyWan dispatch and acknowledged task stay bound through replay",
+	"the %s HappyWan dispatch and acknowledged task stay bound through replay",
 	async (provider) => {
 		await using f = await openDelivery();
 		if (provider === "toapis") await listHappyWan(f);
@@ -159,7 +207,7 @@ test.each(["poyo", "toapis"] as const)(
 					check,
 				);
 			},
-			{ now: () => now, feeds: async () => ({}), testOnlySharedOriginals: true },
+			{ now: () => now, feeds: async () => ({}) },
 		);
 		const review = await queue.review("owner", request);
 		if (!("token" in review)) throw Error("Missing Review");
@@ -180,6 +228,16 @@ test.each(["poyo", "toapis"] as const)(
 			business_id: null,
 		});
 		expect(issued?.contract).not.toContain(provider === "poyo" ? "🌅" : "Moonlight");
+		if (!issued?.contract) throw Error("Missing shared contract");
+		expect(issued.binding).toStartWith("original-shared-single-v2:");
+		const sign = await f.db.use(reviewSignerIn);
+		expect(validSharedClaim(reseal(issued, sign, 2, false), sign, "replay")).toBe(false);
+		const trial = reseal(issued, sign, 1, true);
+		await f.db.use((db) =>
+			db.run(
+				sql`UPDATE image_job SET binding=${trial.binding},contract=${trial.contract} WHERE id=${id}`,
+			),
+		);
 		await f.restart();
 		const ordinary = createJobTracking(f.db, providerStore(f.db), {
 			now: () => now + 10_000,
@@ -203,6 +261,11 @@ test.each(["poyo", "toapis"] as const)(
 		} finally {
 			await ordinary.close();
 		}
+		await f.db.use((db) =>
+			db.run(
+				sql`UPDATE image_job SET binding=${issued.binding},contract=${issued.contract} WHERE id=${id}`,
+			),
+		);
 		await providerStore(f.db).remove(provider);
 		const replay = await createDerivedVideoQueue(
 			f.db,
@@ -236,44 +299,22 @@ test.each(["poyo", "toapis"] as const)(
 		]) {
 			await f.db.use((tx) => tx.run(sql`UPDATE image_job SET ${change} WHERE id=${id}`));
 			expect(await replay.submit("owner", click)).toEqual({ error: "invalid" });
-			if (!issued) throw Error("Missing job");
 			await f.db.use((tx) =>
 				tx.run(
 					sql`UPDATE image_job SET task_id=${issued.task_id},submission_recorded_at=${issued.submission_recorded_at},poll_deadline=${issued.poll_deadline},contract=${issued.contract},quote=${issued.quote},save_seconds=${issued.save_seconds} WHERE id=${id}`,
 				),
 			);
 		}
-		// Recreate the sealed trial issued before comparison tags were added.
-		if (!issued?.contract) throw Error("Missing shared contract");
-		const sign = await f.db.use(reviewSignerIn);
-		const { seal: _, taskSeal: _task, inputTags: _tags, ...old } = JSON.parse(issued.contract);
-		const seal = sign(
-			"shared-single-video-claim-v1",
-			id,
-			issued.revision,
-			issued.binding,
-			provider,
-			issued.model,
-			issued.operation,
-			issued.business_id,
-			issued.quote,
-			issued.accepted_unknown,
-			issued.video_terms,
-			issued.save_seconds,
-			issued.created_at,
-			old,
-		);
-		const taskSeal = sign(
-			"shared-single-video-task-v1",
-			seal,
-			issued.task_id,
-			issued.submission_recorded_at,
-		);
-		const contract = JSON.stringify({ ...old, seal, taskSeal });
-		await f.db.use((db) => db.run(sql`UPDATE image_job SET contract=${contract} WHERE id=${id}`));
-		expect(await replay.submit("owner", click)).toEqual({ jobId: id });
-		expect(validSharedClaim({ ...issued, contract }, sign)).toBe(false);
-		expect(sharedDistinctOutput({ ...issued, contract }, sign)).toBeUndefined();
+		for (const job of [trial, reseal(issued, sign, 1, false)]) {
+			await f.db.use((db) =>
+				db.run(
+					sql`UPDATE image_job SET binding=${job.binding},contract=${job.contract} WHERE id=${id}`,
+				),
+			);
+			expect(await replay.submit("owner", click)).toEqual({ jobId: id });
+			expect(validSharedClaim(job, sign)).toBe(false);
+			expect(sharedDistinctOutput(job, sign)).toBeUndefined();
+		}
 		expect(f.calls).toEqual(["dispatch"]);
 	},
 );
@@ -287,28 +328,28 @@ test("an accepted legacy HappyWan request replays only without a crossed deliver
 	const click = { ...request, token: first.token, acceptUnknown: true, acknowledgeD4: true };
 	const id = first.token.split(".")[0];
 	expect(await legacy.submit("owner", click)).toEqual({ jobId: id });
-	const guarded = await queue(f, true);
-	expect(await guarded.submit("owner", click)).toEqual({ jobId: id });
+	const production = await queue(f, true);
+	expect(await production.submit("owner", click)).toEqual({ jobId: id });
 	await f.db.use((tx) =>
 		tx.run(
 			sql`UPDATE image_job SET contract=json_set(contract,'$.delivery',json('{}')) WHERE id=${id}`,
 		),
 	);
-	expect(await guarded.submit("owner", click)).toEqual({ error: "invalid" });
+	expect(await production.submit("owner", click)).toEqual({ error: "invalid" });
 	expect(f.calls).toEqual(["dispatch"]);
 });
 
 test("shared draft members can have independent seals but must agree on delivery settings", async () => {
 	await using f = await openDelivery();
 	await listHappyWan(f);
-	const guarded = await queue(f, true);
+	const production = await queue(f, true);
 	async function add(duration: number) {
 		const request = toapisHappyWan("happywan", duration);
-		const review = await guarded.review("owner", request);
-		if (!("token" in review)) throw Error("Missing guarded Review");
+		const review = await production.review("owner", request);
+		if (!("token" in review)) throw Error("Missing production Review");
 		const id = review.token.split(".")[0];
 		expect(
-			await guarded.submit("owner", {
+			await production.submit("owner", {
 				...request,
 				token: review.token,
 				acceptUnknown: true,
@@ -375,7 +416,7 @@ test.each(["poyo", "toapis"] as const)(
 					check,
 				);
 			},
-			{ now: () => now, feeds: async () => ({}), testOnlySharedOriginals: true },
+			{ now: () => now, feeds: async () => ({}) },
 		);
 		const review = await queue.review("owner", request);
 		if (!("token" in review)) throw Error("Missing shared Review");

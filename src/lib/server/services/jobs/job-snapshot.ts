@@ -11,7 +11,7 @@ import {
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { verifyingJob } from "../../db/job-overview";
 import { previewRevisionSql } from "../../db/save-intent";
-import { isSharedOriginal } from "../queue/review-signature";
+import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { savedSets } from "./set-summary";
 import { type GalleryState, summarizeJob } from "./summary";
 
@@ -26,7 +26,6 @@ export async function selectedJobs(
 	ids: string[],
 	readable: Readable,
 	now: number,
-	testOnlySharedOriginals = false,
 ) {
 	if (!ids.length) return [];
 	const jobs = await readJobHistory(tx, ids);
@@ -41,7 +40,6 @@ export async function selectedJobs(
 		},
 		readable,
 		now,
-		testOnlySharedOriginals,
 	);
 }
 
@@ -52,7 +50,6 @@ export async function summarizeSnapshot(
 	{ jobs: rows, slots: slotRows, ahead }: Snapshot,
 	readable: Readable,
 	now: number,
-	testOnlySharedOriginals = false,
 ) {
 	if (!rows.length) return [];
 	const ids = rows.map((job) => job.id);
@@ -80,7 +77,7 @@ export async function summarizeSnapshot(
 	return rows.map((job) => {
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
-		const closed = !testOnlySharedOriginals && isSharedOriginal(job.id);
+		const closed = sharedClosed(job);
 		const state = entry?.state ?? null;
 		const summary = summarizeJob(
 			job,

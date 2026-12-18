@@ -88,6 +88,8 @@ try {
 	console.log(log.trimEnd());
 	checkWideVerifier(log, source, invocation);
 	for (const mode of ["shared-control", "shared-video"]) {
+		// Standalone runs also need the ordinary build normally supplied by qualify.sh.
+		if (mode === "shared-control" && process.env.SILUET_WIDE_CONTROL) continue;
 		const target = join(scratch, mode);
 		await mkdir(target);
 		await Bun.$`bun tests/browser/prepare-capture-fixture-build.ts ${target} ${commit} ${mode}`;

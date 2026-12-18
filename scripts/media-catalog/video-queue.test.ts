@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { statedFrames } from "../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { outputNotes } from "../../src/lib/server/providers/poyo/catalog/outputs";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
@@ -87,6 +88,18 @@ test("HappyWan requires both branches of the reviewed duration and the exact ope
 		] as const)
 			expect(typeof queueRow(changed, op)).toBe("string");
 	}
+});
+
+test("HappyWan cannot fall back to Adaptive when the fixed frame evidence changes", () => {
+	const happy = row("happywan");
+	const operation = "first-frame-to-video";
+	const stated = statedFrames.map((frame) =>
+		frame.models.includes(happy.model) && frame.tier === "1080p" && frame.ratio === "21:9"
+			? { ...frame, width: 1920 }
+			: frame,
+	);
+	for (const records of [{ explicit: [] }, { stated }])
+		expect(typeof queueRow(happy, operation, { records })).toBe("string");
 });
 
 describe("one output per request: per-row model-page evidence", () => {

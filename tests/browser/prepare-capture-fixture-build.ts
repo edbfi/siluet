@@ -23,14 +23,14 @@ if (mode === "h3-ordinary") {
 		"const issueH3Originals = false;",
 	);
 } else if (mode === "shared-control") {
-	// Run the same guarded source with the default issuance policy.
-} else if (mode === "shared-video") {
-	// The guarded archive opts in only the reviewed HappyWan rows. Keep global capture off.
+	// Preserve earlier claims. Only new HappyWan Reviews use ordinary Save.
 	await replaceOnce(
 		"src/lib/server/services/owner/runtime.ts",
-		"const testOnlySharedOriginals = false;",
-		"const testOnlySharedOriginals = true;",
+		"const issueSharedOriginals = true;",
+		"const issueSharedOriginals = false;",
 	);
+} else if (mode === "shared-video") {
+	// Keep production issuance unchanged under the offline transport guard.
 } else if (mode === "ordinary") {
 	// Keep global capture off. Disable only new production claims in this archive.
 	await replaceOnce(

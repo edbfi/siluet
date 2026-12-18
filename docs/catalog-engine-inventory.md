@@ -5,9 +5,9 @@ Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-
 <!-- catalog:coverage summary -->
 Expanded keys: 750, of which Poyo.ai 373 (23 verified) and ToAPIs 377 (50 verified). Engine slices hold 500, Phase 3 191 and evidence questions 59. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 73, contract-covered 280, pending 302, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3740 (Poyo.ai 2261, ToAPIs 1479); verified 354, contract-covered 1317, pending 1373, unsupported 0, unknown 696. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 73, contract-covered 280, pending 302, unsupported 20, unknown 75. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3652 (Poyo.ai 2213, ToAPIs 1439); verified 358, contract-covered 1321, pending 1301, unsupported 0, unknown 672. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 624.** A, C and D affect 549 distinct operations. A single operation can count under both C and D. Blocking operations (A) 333; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 147; operations that can queue with output Gallery cannot save yet (D) 144; items a guard catches (E) 0.
+**Tag-blocking count: 614.** A, C and D affect 549 distinct operations. A single operation can count under both C and D. Blocking operations (A) 333; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 137; operations that can queue with output Gallery cannot save yet (D) 144; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 
@@ -272,6 +272,18 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
 <!-- /catalog:coverage -->
 
+## HappyWan generation
+
+**Proposed admission, 2026-12-18.** The [21-choice profile](SPEC-gallery-sizes.md#happywan-first) restores 96 selections across 16 generation keys. Each gains 1080p at 21:9, 4:3 and 3:4 plus Adaptive at 480p, 720p and 1080p. Production requires [D8 qualification](SPEC-gallery-sizes.md#proof-before-admission) on the admission commit.
+
+Ten keys leave C. Six retain composer gaps across both editions.
+
+- Both Poyo.ai paired frame keys omit the alternative `last_frame_url` wire.
+- Both [Poyo.ai reference keys](SPEC-catalog-engine.md#poyoai-happywan-public-generation) omit automatic selection, video and some or all audio guidance. Prime also omits images 11–50.
+- Both [ToAPIs reference keys](SPEC-catalog-engine.md#happywan-public-references-on-toapis) omit automatic selection, video, audio alone, multiple audio clips, explicit cross-modal ordering and local inputs.
+
+All 16 retain one D item each for MOV and the additional last-frame JPEG together. Local files, standalone last frame, editing and extension stay held.
+
 ## Poyo.ai HappyWan frame slots
 
 <!-- catalog:coverage poyo-frame-admissions -->
@@ -454,14 +466,14 @@ For `flux-3.1/reference-to-video`, G8b sends 1–8 public image links in `image_
 
 The public catalog (`f8da211…`) lists both Nano Banana 3 IDs (lines 151–152) and both HappyWan IDs (195–196). The [owner admitted all four](decisions.md#owner-decisions-2026-12-09) on 2026-12-09. The ledger placed 20 keys that day (690 → 710), and the Official SVG key joined on 2026-12-10. `catalog:drift` watches the image descriptors and the G11a video inventory.
 
-- `happywan`, `happywan-prime` ([`happywan/generation`](https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation.md), `7b67eb4…`; `b7dbc08…` on 2026-12-08): text-to-video (G11a), first frame and first and last frames (G11b), edit (G11d), and standalone last frame, references and extension (P3). D4 is declared (168–177). Text and public frame links use [task-ID-only recovery](decisions.md#happywan-text-and-frame-links-on-toapis). Standard represents each mode in offline tests. Prime shares its contract. Local frames, standalone last frame, references, edit and extension remain held.
+- `happywan`, `happywan-prime` ([`happywan/generation`](https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation.md), `7b67eb4…`; `b7dbc08…` on 2026-12-08): text-to-video (G11a), first frame and first and last frames (G11b), public references (G11c), edit (G11d), and standalone last frame and extension (P3). D4 is declared (168–177). Text, public frames and [public references](SPEC-catalog-engine.md#happywan-public-references-on-toapis) use [task-ID-only recovery](decisions.md#happywan-text-and-frame-links-on-toapis). Standard represents each mode in offline tests. Prime shares its contract. Local files, standalone last frame, edit and extension remain held.
   - availability, in the catalog and on the page (11, 45–48)
   - acknowledgement: `id`, `object` “always `generation.task`” and `model` (203–217, example 333–341)
   - recovery under rule 2. The page mentions a business ID query (158) without naming its route. The linked status guide takes a task ID (51–53). Omit the business ID. A lost or unexpected reply can leave a charged job untracked. Never retry the submission.
   - status route: linked (20)
-  - count: each of the six [key-specific notes](../src/lib/server/providers/toapis/video/happywan.ts) binds rules 1 and 2 to `7b67eb4` and the status guide’s `36c9dc0`. The page gives no count field or multi-output promise.
+  - count: each of the eight [key-specific notes](../src/lib/server/providers/toapis/video/happywan.ts) binds rules 1 and 2 to `7b67eb4` and the status guide’s `36c9dc0`. The page gives no count field or multi-output promise.
   - container: `output_format` defaults to `mp4` (111–113), sent explicitly as on 2.5 Flash, with `mov` held (D)
-  - frames: the pixel table (193–199) fits all 480p and 720p cells and 1080p at 16:9, 9:16 and 1:1 (1,440², zero margin). 1080p at 4:3 and 3:4 (1,664 × 1,248, 2,076,672 px) and at 21:9 (2,206 px wide) are held (D), and `adaptive`, the default (82–89), is held by tier: C at 480p and 720p, where every cell fits, and D at 1080p, where it may resolve to a held cell.
+  - frames: the [proposed generation profile](#happywan-generation) covers the six fixed ratios in the pixel table (193–199) and Adaptive at each of 480p, 720p and 1080p. Adaptive has no fixed dimensions.
   - Save bound of 45 s for explicit lengths and [Smart](SPEC-catalog-engine.md#smart-duration-on-toapis-happywan) (13, 69–76)
   - D4: declared, with the eligibility note
 
@@ -616,8 +628,8 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | Poyo.ai `hailuo-2.3` | `resolution`: question 11: Poyo.ai does not document this model's video frame size |
 | Poyo.ai `happy-horse` | `resolution`: question 11: 1080p: no qualified starting-frame range |
 | Poyo.ai `happy-horse-1.1` | `aspect_ratio × resolution`: question 11: 1080p × 21:9: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × 9:21: no stated frame; `resolution`: question 11: 1080p: no qualified starting-frame range |
-| Poyo.ai `happywan` | `output_format`: MOV is outside Gallery’s MP4 profile; `return_last_frame`: Returning the last frame adds a JPEG alongside the video; `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame; `aspect_ratio × resolution`: 1080p × 21:9: over Gallery's video frame limits; `aspect_ratio × resolution`: 1080p × 4:3: over Gallery's video frame limits; `aspect_ratio × resolution`: 1080p × 3:4: over Gallery's video frame limits; `last_frame_url`: Alternative paired wire held. Send both images in image_urls.; `reference_task_type`: Automatic selection of reference mode remains pending.; `duration`: Source-following duration is reserved for video edits. |
-| Poyo.ai `happywan-prime` | `output_format`: MOV is outside Gallery’s MP4 profile; `return_last_frame`: Returning the last frame adds a JPEG alongside the video; `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame; `aspect_ratio × resolution`: 1080p × 21:9: over Gallery's video frame limits; `aspect_ratio × resolution`: 1080p × 4:3: over Gallery's video frame limits; `aspect_ratio × resolution`: 1080p × 3:4: over Gallery's video frame limits; `last_frame_url`: Alternative paired wire held. Send both images in image_urls.; `reference_task_type`: Automatic selection of reference mode remains pending.; `duration`: Source-following duration is reserved for video edits. |
+| Poyo.ai `happywan` | `output_format`: MOV is outside Gallery’s MP4 profile; `return_last_frame`: Returning the last frame adds a JPEG alongside the video; `last_frame_url`: Alternative paired wire held. Send both images in image_urls.; `reference_task_type`: Automatic selection of reference mode remains pending.; `duration`: Source-following duration is reserved for video edits. |
+| Poyo.ai `happywan-prime` | `output_format`: MOV is outside Gallery’s MP4 profile; `return_last_frame`: Returning the last frame adds a JPEG alongside the video; `last_frame_url`: Alternative paired wire held. Send both images in image_urls.; `reference_task_type`: Automatic selection of reference mode remains pending.; `duration`: Source-following duration is reserved for video edits. |
 | Poyo.ai `heygen-avatar-6` | `aspect_ratio`, `prompt`, `resolution`, `text`: schema uses oneOf in allOf, x-server-validation; `avatar`, `voice`: domain only in prose: Phase 3 audio and avatars |
 | Poyo.ai `heygen-avatar-6-turbo` | `aspect_ratio`, `prompt`, `resolution`, `text`: schema uses oneOf in allOf, x-server-validation; `avatar`, `voice`: domain only in prose: Phase 3 audio and avatars |
 | Poyo.ai `ideogram-v4.5-edit` | `n`: P3 · multi-output and image sets |
@@ -753,8 +765,8 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | ToAPIs `grok-image-2.0` | `prompt`: question 10: prompt limit not documented |
 | ToAPIs `grok-video-1.5` | `prompt`: question 10: the page states no prompt limit; Siluet enforces its 4,000-byte envelope; `resolution × aspect_ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits |
 | ToAPIs `happyhorse-1.1` | `resolution × aspect_ratio`: 1080P × 9:21: 1,080 × 2,520 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 1080P × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 1080P × 9:21: exceeds Gallery’s ordinary 1,920 px edge limit under G11a check 8; `resolution × aspect_ratio`: 1080P × 21:9: exceeds Gallery’s ordinary 1,920 px edge limit under G11a check 8 |
-| ToAPIs `happywan` | `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `resolution × ratio`: 1080p × 4:3 exceeds Gallery's limits at 1664 × 1248 px.; `resolution × ratio`: 1080p × 3:4 exceeds Gallery's limits at 1248 × 1664 px.; `resolution × ratio`: 1080p × 21:9 exceeds Gallery's limits at 2206 × 946 px.; `resolution × ratio`, `video_with_roles`, `reference combinations`: not offered by the composer; `audio_with_roles`: Siluet cannot measure the 45-second total across links; `reference_task_type`: Siluet specifies reference mode explicitly |
-| ToAPIs `happywan-prime` | `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `resolution × ratio`: 1080p × 4:3 exceeds Gallery's limits at 1664 × 1248 px.; `resolution × ratio`: 1080p × 3:4 exceeds Gallery's limits at 1248 × 1664 px.; `resolution × ratio`: 1080p × 21:9 exceeds Gallery's limits at 2206 × 946 px.; `resolution × ratio`, `video_with_roles`, `reference combinations`: not offered by the composer; `audio_with_roles`: Siluet cannot measure the 45-second total across links; `reference_task_type`: Siluet specifies reference mode explicitly |
+| ToAPIs `happywan` | `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `audio_with_roles`: Siluet cannot measure the 45-second total across links; `video_with_roles`, `reference combinations`: not offered by the composer; `reference_task_type`: Siluet specifies reference mode explicitly |
+| ToAPIs `happywan-prime` | `output_format`: Gallery saves only MP4; `return_last_frame`: Gallery cannot save the separate last-frame image; `audio_with_roles`: Siluet cannot measure the 45-second total across links; `video_with_roles`, `reference combinations`: not offered by the composer; `reference_task_type`: Siluet specifies reference mode explicitly |
 | ToAPIs `kling-3.0-turbo` | `resolution`: 1080p has no frame bound covering 2:5 to 5:2 within Gallery's limits. |
 | ToAPIs `kling-4.0` | `dynamic_range`: HDR is 10-bit output Gallery cannot save yet; `resolution × aspect_ratio`: 1080p × 21:9: 2,520 × 1,080 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 16:9: 3,840 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 9:16: 2,160 × 3,840 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 1:1: 2,160 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: 4k × 21:9: 5,040 × 2,160 by label, over Gallery's video frame limits; `resolution × aspect_ratio`: not offered by the composer |
 | ToAPIs `kling-4.0-flash` | `aspect_ratio`: composer omits "auto" |

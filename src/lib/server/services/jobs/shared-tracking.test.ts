@@ -86,7 +86,7 @@ const scenarios = [
 ] as const;
 for (const provider of ["poyo", "toapis"] as const)
 	test.each(scenarios)(
-		`${provider} guarded HappyWan tracks its acknowledged task %s`,
+		`${provider} HappyWan tracks its signed original delivery %s`,
 		async (scenario) => {
 			await using f = await openDelivery();
 			const { db, calls } = f;
@@ -129,7 +129,6 @@ for (const provider of ["poyo", "toapis"] as const)
 				const db = f.db;
 				const store = providerStore(db);
 				const tracking = createJobTracking(db, store, {
-					testOnlySharedOriginals: true,
 					now: clock,
 					random: () => 0,
 					scheduleRead: () => () => {},
@@ -148,7 +147,6 @@ for (const provider of ["poyo", "toapis"] as const)
 					},
 				});
 				const saves = createAutoSave(db, {
-					testOnlySharedOriginals: true,
 					now: clock,
 					readability: store.jobReadability,
 					readForSave: tracking.readForSave,
@@ -172,7 +170,7 @@ for (const provider of ["poyo", "toapis"] as const)
 					db,
 					createVideoAccess(db, store),
 					tracking.dispatchVideo,
-					{ now: clock, feeds: async () => ({}), testOnlySharedOriginals: true },
+					{ now: clock, feeds: async () => ({}) },
 				);
 				const request = videoRequest(
 					provider,
@@ -289,7 +287,6 @@ test("a credential change between shared claim and dispatch blocks the Poyo.ai b
 	await using f = await openDelivery();
 	const store = providerStore(f.db);
 	const tracking = createJobTracking(f.db, store, {
-		testOnlySharedOriginals: true,
 		now: () => now,
 		random: () => 0,
 		scheduleRead: () => () => {},
@@ -306,7 +303,7 @@ test("a credential change between shared claim and dispatch blocks the Poyo.ai b
 				await store.remove("poyo");
 				await tracking.dispatchVideo(...args);
 			},
-			{ now: () => now, feeds: async () => ({}), testOnlySharedOriginals: true },
+			{ now: () => now, feeds: async () => ({}) },
 		);
 		const request = videoRequest("poyo");
 		const review = await queue.review("owner", request);

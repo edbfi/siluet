@@ -20,7 +20,7 @@ export const isProductionSeedream = (id: string) => reserved.test(id);
 
 export const isProductionH3 = (id: string) => h3Id.test(id);
 export const isSharedOriginal = (id: string) => sharedId.test(id);
-// Shared v1 admits only the single-video kind. The signed claim is checked separately.
+// Shared delivery admits only the single-video kind. The signed claim is checked separately.
 export const isOriginalVideoId = (id: string) => isProductionH3(id) || isSharedOriginal(id);
 export const isProductionOriginal = (id: string) =>
 	isProductionSeedream(id) || isOriginalVideoId(id);

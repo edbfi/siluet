@@ -24,6 +24,8 @@ const match = (model: string, operation: VideoQueueOperation, width: number, hei
 
 test("the closest offered ratio at the row's resolution", () => {
 	const cases: [string, VideoQueueOperation, number, number, string][] = [
+		["happywan", ff, 2206, 946, "21:9"],
+		["happywan-prime", flf, 900, 1200, "3:4"],
 		["seedance-2-mini", ff, 3000, 2000, "4:3"],
 		["gemini-omni-1.1-flash", ff, 3000, 2000, "16:9"],
 		["seedance-2-mini", ff, 2000, 3000, "3:4"],

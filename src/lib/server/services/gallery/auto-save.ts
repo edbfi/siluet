@@ -21,6 +21,7 @@ import {
 } from "../../db/image-job-store";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { blockWanRedirects } from "../../db/job-result-links";
+import { availableReviewSignerIn } from "../../db/review-signature";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
@@ -44,6 +45,8 @@ import {
 import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
+import { sharedClosed, sharedVersion } from "../queue/contracts/shared-video-binding";
+import { validSharedClaim } from "../queue/contracts/shared-video-claim";
 import { wanDelivery } from "../queue/contracts/wan-input";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import {
@@ -76,7 +79,6 @@ import { galleryStorage, type Publication, unremovedScratch } from "./storage";
 import { UnsupportedGalleryImage, verifyImage } from "./verify-image";
 
 type AutoSaveDependencies = {
-	testOnlySharedOriginals?: boolean;
 	/** One status read for this job under its cooldown, gate and key; never a submission. */
 	readForSave: (id: string, attempt: string) => Promise<SaveRead>;
 	/** Whether each job's original key is still current and readable. */
@@ -139,7 +141,6 @@ export function createAutoSave(
 		now = Date.now,
 		transport = direct,
 		captureLimits: requestedLimits,
-		testOnlySharedOriginals = false,
 		transferImage = downloadImage,
 		transferVideo = downloadVideo,
 		frameAllowanceFor = contractFrameAllowance,
@@ -189,9 +190,6 @@ export function createAutoSave(
 		});
 	const production = singles(capture);
 	const trial = captureLimits && singles(captureLimits);
-	// Keep shared jobs in the original staging queue, but never start trial work
-	// when an ordinary installation reopens a fixture directory.
-	const sharedClosed = (id: string) => !testOnlySharedOriginals && isSharedOriginal(id);
 	const capturesFor = (id: string) => (isProductionOriginal(id) ? production : trial);
 	const entry = runtimeEntry(installation);
 	const recovery = captureRecovery(now, settleRetryDelay);
@@ -297,7 +295,7 @@ export function createAutoSave(
 		if (isProductionH3(job.id)) return saveProfile(15);
 		// Single capture authenticates the job again at retrieval and classification.
 		if (isSharedOriginal(job.id)) {
-			if (!testOnlySharedOriginals || !(await installation.use((db) => currentOriginal(db, job))))
+			if (!(await installation.use((db) => currentOriginal(db, job))))
 				throw new UnsupportedGalleryImage();
 			return happyWanPreviewTrial;
 		}
@@ -441,8 +439,7 @@ export function createAutoSave(
 			if (extension && !(await extensionAllowed(job))) throw new UnsupportedGalleryImage();
 			if (layer && !positioned) throw new UnsupportedGalleryImage();
 			if (marked && !positioned) {
-				if (sharedClosed(id) || !(await captures?.permits(job)))
-					throw new UnsupportedGalleryImage();
+				if (!(await captures?.permits(job))) throw new UnsupportedGalleryImage();
 				signal.throwIfAborted();
 				if (hasSetBinding(job)) contract = setContract(job);
 			}
@@ -866,10 +863,11 @@ export function createAutoSave(
 			}
 		for (const row of pendingRows) {
 			const captures = capturesFor(row.job_id);
-			if (!captures || sharedClosed(row.job_id) || !ready(row.job_id)) continue;
+			if (!captures || !ready(row.job_id)) continue;
 			const job = await jobs.get(row.job_id);
 			if (
 				job?.state !== "completed" ||
+				sharedClosed(job) ||
 				job.save_attempt ||
 				job.save_hold === "removed" ||
 				(hasSetBinding(job) && !isProductionOriginal(job.id))
@@ -1009,7 +1007,10 @@ export function createAutoSave(
 			if (active.has(job.id) || recovery.has(job.id)) continue;
 			// Leave authentic fixture work paused. A stripped claim must still
 			// reach the staging check that refuses it before reserving space.
-			if (sharedClosed(job.id) && (await production.permits(job))) continue;
+			if (isSharedOriginal(job.id) && sharedVersion(job.binding) === 1) {
+				const sign = await installation.use(availableReviewSignerIn);
+				if (sign && validSharedClaim(job, sign, "replay")) continue;
+			}
 			if (expired(job, time)) {
 				if (!sets.deferred(job.id) || (job.save_due !== null && job.save_due <= time))
 					begin(job, true);
@@ -1028,7 +1029,7 @@ export function createAutoSave(
 			}
 		}
 		for (const job of manual) {
-			if (sharedClosed(job.id)) continue;
+			if (sharedClosed(job)) continue;
 			if (job.retry_expires !== null)
 				nextEligibility = Math.min(nextEligibility, job.retry_expires);
 			if (job.retry_due > time) {
@@ -1042,7 +1043,7 @@ export function createAutoSave(
 
 		const canSchedule = (job: ImageJob) => {
 			// Paused rows in staging must not block the next eligible writer.
-			if (sharedClosed(job.id) && !staged.has(job.id)) return false;
+			if (sharedClosed(job) && !staged.has(job.id)) return false;
 			if (active.has(job.id) || cleaning.has(job.id) || !canRead(job)) return false;
 			const video = isVideoJob(job);
 			if (video && !capturesFor(job.id)) return false;
@@ -1205,7 +1206,7 @@ export function createAutoSave(
 		},
 		async retryPreview(id: string, revision?: string) {
 			const captures = capturesFor(id);
-			if (!captures || sharedClosed(id) || shutdown.signal.aborted) return false;
+			if (!captures || shutdown.signal.aborted) return false;
 			if (revision !== undefined) {
 				const original = await captures.originals.get(id, 1, shutdown.signal, revision);
 				if (!original?.available || original.classification !== "verified") return false;
@@ -1220,10 +1221,10 @@ export function createAutoSave(
 		},
 		/** Restore a verified single locally. Only a download needs a fresh status read. */
 		async retry(id: string) {
-			if (sharedClosed(id) || shutdown.signal.aborted) return false;
+			if (shutdown.signal.aborted) return false;
 			// The original key must still decrypt, as the Jobs retry flag requires.
 			const job = await jobs.get(id);
-			if (!job || !(await readability())(job)) return false;
+			if (!job || sharedClosed(job) || !(await readability())(job)) return false;
 			const reviewed = hasOriginalClaim(job);
 			const captures = capturesFor(id);
 			if (reviewed && !(await captures?.permits(job))) return false;

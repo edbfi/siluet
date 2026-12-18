@@ -4,7 +4,10 @@ import type { ImageJob } from "../../../db/image-job-store";
 import { isTaskId } from "../../../providers/image-job";
 import { isSharedOriginal, sameContract } from "../review-signature";
 import type { VideoTarget } from "../video";
-import { issuedHappyWanGeneration, type sharedVideoReview } from "./shared-video-review";
+import { matchesTrialGeneration } from "./happywan-generation-v1";
+import { issuedHappyWanGeneration } from "./happywan-generation-v2";
+import { sharedVersion } from "./shared-video-binding";
+import type { sharedVideoReview } from "./shared-video-review";
 import type { Signer } from "./single-claim";
 
 type Sign = Awaited<ReturnType<Signer>>;
@@ -24,8 +27,6 @@ type Agreement = Pick<
 	| "provider"
 	| "business_id"
 >;
-
-export const sharedSingleBinding = (digest: string) => `original-shared-single-v1:${digest}`;
 
 function sealJob(sign: Sign, job: Agreement, contract: object) {
 	return sign(
@@ -108,7 +109,8 @@ export function issueSharedClaim(
 
 const readers = {
 	"shared-original": {
-		1: { "single-video": issuedHappyWanGeneration, set: null, layer: null },
+		1: { "single-video": matchesTrialGeneration, set: null, layer: null },
+		2: { "single-video": issuedHappyWanGeneration, set: null, layer: null },
 	},
 } as const;
 
@@ -119,10 +121,11 @@ export function validSharedClaim(
 	dispatch?: "replay" | { key: string; target: VideoTarget; proof?: string },
 ) {
 	const { id, binding, contract, task_id: task, submission_recorded_at: recorded } = job;
+	const version = sharedVersion(binding);
 	if (
 		!isSharedOriginal(id) ||
-		!binding ||
-		!/^original-shared-single-v1:[0-9a-f]{64}$/.test(binding) ||
+		!version ||
+		(version === 1 && dispatch !== "replay") ||
 		!contract ||
 		job.batch_id !== null ||
 		job.slot !== null ||
@@ -150,11 +153,11 @@ export function validSharedClaim(
 		const profile = stored.delivery;
 		if (
 			profile?.issuer !== "shared-original" ||
-			profile.version !== 1 ||
+			profile.version !== version ||
 			profile.kind !== "single-video"
 		)
 			return false;
-		const read = readers["shared-original"][1]["single-video"];
+		const read = readers["shared-original"][version]["single-video"];
 		if (
 			!read(profile, job) ||
 			!isDeepStrictEqual(profile.operationKey, stored.operationKey) ||
@@ -185,7 +188,7 @@ export function validSharedClaim(
 			return false;
 		// An intact earlier trial can return its job ID locally. Missing input
 		// tags never authorize a provider request, link or transfer.
-		if (dispatch === "replay" && !Object.hasOwn(stored, "inputTags")) return true;
+		if (version === 1 && !Object.hasOwn(stored, "inputTags")) return true;
 		if (
 			!Array.isArray(stored.inputTags) ||
 			stored.inputTags.length !==

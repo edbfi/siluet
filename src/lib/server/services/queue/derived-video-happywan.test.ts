@@ -42,6 +42,8 @@ for (const model of poyoHappyWanModels)
 				});
 			}
 			const invalidDrafts = [
+				{ ...draft, options: { ...draft.options, aspect_ratio: "auto" } },
+				{ ...draft, options: { ...draft.options, aspect_ratio: "adaptive", resolution: "4K" } },
 				...[-1, 0, 1, 2.1, 46].map((duration) => ({
 					...draft,
 					options: { ...draft.options, duration },
@@ -83,20 +85,13 @@ for (const model of poyoHappyWanModels)
 				expect(resolveDerivedVideo({ ...request, draft })).toBeNull();
 			for (const resolution of ["480p", "720p", "1080p"])
 				for (const aspect_ratio of ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"]) {
-					const offered =
-						aspect_ratio !== "adaptive" &&
-						(resolution !== "1080p" || ["16:9", "1:1", "9:16"].includes(aspect_ratio));
 					const options = { ...draft.options, duration: 2, resolution, aspect_ratio };
 					const body = resolveDerivedVideo({ ...request, draft: { ...draft, options } })?.body;
-					expect(body).toEqual(
-						offered ? { model, input: { ...expected.input, ...options } } : undefined,
+					expect(body).toEqual({ model, input: { ...expected.input, ...options } });
+					const words = derivedVideoWording(row, body?.input);
+					expect(references ? words.references?.[0] : words.selection).toContain(
+						`${resolution} · ${aspect_ratio}`,
 					);
-					if (body) {
-						const words = derivedVideoWording(row, body.input);
-						expect(references ? words.references?.[0] : words.selection).toContain(
-							`${resolution} · ${aspect_ratio}`,
-						);
-					}
 				}
 			for (const source of ["catalog", "rest"] as const) {
 				const schemas = structuredClone(derivedVideoRows.schemas(operationKey));

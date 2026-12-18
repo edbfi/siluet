@@ -14,7 +14,17 @@ export async function wideBuild(mode: "shared-video" | "shared-control") {
 	const { SILUET_WIDE_CONTROL: ordinary, SILUET_WIDE_CANDIDATE: candidate } = process.env;
 	if (!ordinary || !candidate || (await realpath(ordinary)) === (await realpath(candidate)))
 		throw new Error("Expected distinct guarded wide builds.");
-	const root = mode === "shared-control" ? ordinary : candidate;
+	return stampedBuild(mode === "shared-control" ? ordinary : candidate, mode);
+}
+
+// Historical controls also run on Apple Silicon, without a wide candidate.
+export async function ordinaryBuild() {
+	const root = process.env.SILUET_WIDE_CONTROL;
+	if (!root) throw new Error("Expected a guarded HappyWan control build.");
+	return stampedBuild(root, "shared-control");
+}
+
+async function stampedBuild(root: string, mode: "shared-video" | "shared-control") {
 	const stamp = await readFile(join(root, "wide-source"), "utf8");
 	const { commit, tree } = wideSource();
 	if (stamp !== `${commit} ${tree} ${mode}`) throw new Error("Wrong wide fixture build.");

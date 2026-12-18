@@ -40,6 +40,7 @@ import {
 	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
+import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { wanDelivery, wanStatusProfile } from "../queue/contracts/wan-input";
@@ -103,7 +104,6 @@ export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => u
 
 type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "jobReadability">;
 type TrackingDependencies = {
-	testOnlySharedOriginals?: boolean;
 	captureLimits?: CaptureBudget;
 	fetch?: CheckFetch;
 	now?: () => number;
@@ -157,7 +157,6 @@ export function createJobTracking(
 	credentials: JobCredentials,
 	{
 		captureLimits,
-		testOnlySharedOriginals = false,
 		fetch: read,
 		now = Date.now,
 		random = Math.random,
@@ -173,9 +172,8 @@ export function createJobTracking(
 	const gatedSend = createSubmitGate(installation, now, random);
 	const adapters = jobAdapters(installation, read);
 	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false));
-	const sharedClosed = (id: string) => !testOnlySharedOriginals && isSharedOriginal(id);
 	function schedule(job: ImageJob) {
-		if (!sharedClosed(job.id)) polling.schedule(job);
+		if (!sharedClosed(job)) polling.schedule(job);
 	}
 	const inFlight = new Map<string, Promise<Observed | "save-cancelled">>();
 	// Consecutive rate-limited reads per provider; the gate time itself is durable.
@@ -225,12 +223,12 @@ export function createJobTracking(
 		lookup: boolean,
 		purpose?: ReadPurpose,
 	): Promise<Observed> {
-		if (sharedClosed(id)) return null;
 		const save = typeof purpose === "object" ? purpose : undefined;
 		const job = await store.get(id);
 		if (
 			closed ||
 			!job ||
+			sharedClosed(job) ||
 			(lookup ? !canLookupSubmission(job) : !hasModelHandoff(job) || !job.task_id) ||
 			(job.next_read_at ?? job.created_at + 5000) > now()
 		)
@@ -289,10 +287,9 @@ export function createJobTracking(
 			// The Wan adapter validates the read contract independently of delivery markers.
 			wanStatusProfile(reserved) !== undefined ||
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
-		const distinctOutput =
-			isSharedOriginal(id) && testOnlySharedOriginals
-				? sharedDistinctOutput(reserved, await installation.use(availableReviewSignerIn))
-				: undefined;
+		const distinctOutput = isSharedOriginal(id)
+			? sharedDistinctOutput(reserved, await installation.use(availableReviewSignerIn))
+			: undefined;
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
 		const current =
@@ -637,14 +634,11 @@ export function createJobTracking(
 		)
 			? await credentials.jobReadability()
 			: () => false;
-		return installation.use((tx) =>
-			summarizeSnapshot(tx, snapshot, readable, now(), testOnlySharedOriginals),
-		);
+		return installation.use((tx) => summarizeSnapshot(tx, snapshot, readable, now()));
 	}
 
 	const runners = {
 		async dispatchVideo(id: string, key: string, request: VideoTarget, proof?: string) {
-			if (sharedClosed(id)) return;
 			const target = structuredClone(request);
 			const { provider } = target;
 			const started = now();
@@ -851,7 +845,7 @@ export function createJobTracking(
 			return retryTaskHolds(installation, now());
 		},
 
-		...createHistoryReader(installation, credentials.jobReadability, now, testOnlySharedOriginals),
+		...createHistoryReader(installation, credentials.jobReadability, now),
 		list: async () => summarize(await store.snapshot()),
 		hasPromptClaim: store.hasPromptClaim,
 		async runAgainTarget(studio: "image" | "video", id: string, slot?: number) {

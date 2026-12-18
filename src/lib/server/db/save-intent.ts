@@ -3,6 +3,8 @@ import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { capture } from "../services/queue/contracts/original-delivery";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
+import { sharedVersion } from "../services/queue/contracts/shared-video-binding";
+import { validSharedClaim } from "../services/queue/contracts/shared-video-claim";
 import { isProductionOriginal } from "../services/queue/review-signature";
 import { permitsExtension } from "./extension-read";
 import { currentOriginal, pendingOriginalRemovals, queueSinglePreview } from "./gallery-original";
@@ -25,6 +27,7 @@ import {
 } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { availableReviewSignerIn } from "./review-signature";
 import { localSetWork } from "./set-capture";
 import {
 	expiredSave as expired,
@@ -34,7 +37,27 @@ import {
 	originalClaimSql,
 	productionId,
 	saveEnd,
+	sharedOriginal,
 } from "./set-retry";
+
+// A committed offline replacement stays private until Remove. Its writer
+// ended before publication and no build will classify or promote it. Drop
+// only its own reservation, leaving both durable files and the job intact.
+async function releaseTrialReplacements(tx: InstallationTransaction) {
+	const pending = await tx.all<ImageJob>(sql`SELECT image_job.* FROM gallery_staging s
+		JOIN gallery_original o ON o.job_id=s.job_id AND o.writing_attempt=s.attempt
+		JOIN image_job ON image_job.id=s.job_id
+		WHERE o.candidate=1 AND o.kind='video' AND ${sharedOriginal}
+		AND image_job.state='completed' AND image_job.save_attempt IS NULL
+		AND NOT EXISTS (SELECT 1 FROM gallery_original_removal WHERE job_id=s.job_id)`);
+	if (!pending.length) return;
+	const sign = await availableReviewSignerIn(tx);
+	if (!sign) return;
+	for (const job of pending) {
+		if (sharedVersion(job.binding) !== 1 || !validSharedClaim(job, sign, "replay")) continue;
+		await tx.run(sql`UPDATE gallery_staging SET attempt=NULL, bytes=0 WHERE job_id=${job.id}`);
+	}
+}
 
 export type UnavailableFile = { job_id: string; mime: string; saved_at: number; digest: string };
 
@@ -478,6 +501,7 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
+						await releaseTrialReplacements(tx);
 						// Before begin() clears save_due, the marker belongs to the previous try.
 						// A new transfer replaces it. If the limit or expiry sends it to local
 						// classification instead, stop prevents charging the same try twice.

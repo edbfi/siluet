@@ -130,7 +130,7 @@ for (const mode of ["text", "references"])
 					await expect(review).toContainText(detail);
 				await expect(review).toContainText("Siluet infers that this also applies on Poyo.ai.");
 			} else await expectVideoOutput(review, "1080p · 16:9");
-			await expect(review).toContainText("Alibaba Cloud lists 1920 × 1080 pixels");
+			await expect(review).toContainText("Alibaba Cloud lists 1,920 × 1,080 pixels");
 			await expect(review).toContainText("Total unknown.");
 			await expect(review).toContainText("32 credits per output second");
 			const d4 = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
@@ -151,6 +151,7 @@ for (const mode of ["text", "references"])
 			const receipt = queued.request().postDataBuffer();
 			if (!receipt) throw new Error("Missing HappyWan Queue request");
 			const { jobId } = await queued.json();
+			expect(jobId[14]).toBe("7");
 			await viewQueuedJob(page, jobId);
 			await expect(page.getByLabel("Billing", { exact: true })).toContainText(
 				"Poyo.ai publishes a rate per output second.",

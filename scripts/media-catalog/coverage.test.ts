@@ -392,10 +392,7 @@ test("the tag-blocking count matches the ledger", () => {
 		]),
 		["h3-max", '"21:9" × "1080p"'],
 		...["happywan", "happywan-prime"].flatMap((model) =>
-			['"mov"', "true", '"21:9" × "1080p"', '"4:3" × "1080p"', '"3:4" × "1080p"'].map((value) => [
-				model,
-				value,
-			]),
+			['"mov"', "true"].map((value) => [model, value]),
 		),
 		["magi-2", '"21:9" × "1080p"'],
 		["seedance-2", '"21:9" × "1080p"'],
@@ -471,13 +468,6 @@ test("the tag-blocking count matches the ledger", () => {
 					return [
 						[model, operation, "output_format", '"mov"', slice],
 						[model, operation, "return_last_frame", "true", slice],
-						...["4:3", "3:4", "21:9"].map((ratio) => [
-							model,
-							operation,
-							"resolution × ratio",
-							`"1080p" × "${ratio}"`,
-							slice,
-						]),
 					];
 				},
 			),
@@ -583,7 +573,7 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
-	expect(frames).toHaveLength(152);
+	expect(frames).toHaveLength(128);
 	expect(
 		frames.filter(
 			(item) =>
@@ -613,8 +603,6 @@ test("the tag-blocking count matches the ledger", () => {
 	).toEqual({
 		"flux-3.1/text-to-video": fluxHolds,
 		"flux-3.1-fast/text-to-video": fluxHolds,
-		happywan: ['"21:9" × "1080p"', '"4:3" × "1080p"', '"3:4" × "1080p"'],
-		"happywan-prime": ['"21:9" × "1080p"', '"4:3" × "1080p"', '"3:4" × "1080p"'],
 		"ltx-2.5-fast": [
 			'"auto" × "1440p"',
 			'"auto" × "4k"',
@@ -2446,13 +2434,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1409,
-		envelope: 266,
-		withoutPath: 771,
-		total: 2446,
+		pending: 1385,
+		envelope: 218,
+		withoutPath: 747,
+		total: 2350,
 	});
-	expect(result.tagBlocking).toBe(624);
-	expect(result.blocking).toEqual({ A: 333, B: 0, "B-local": 0, C: 147, D: 144, E: 0 });
+	expect(result.tagBlocking).toBe(614);
+	expect(result.blocking).toEqual({ A: 333, B: 0, "B-local": 0, C: 137, D: 144, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2492,10 +2480,10 @@ test("the release count increases when either G6b registration is removed", () =
 test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 266,
-		pending: 1414,
-		withoutPath: 771,
-		total: 2451,
+		envelope: 218,
+		pending: 1390,
+		withoutPath: 747,
+		total: 2355,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3754,7 +3742,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Nested objects keep four Gemini Omni, one Muse and six Vidu Q3 keys.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(87);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(81);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4209,7 +4197,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3740 (Poyo.ai 2261, ToAPIs 1479); verified 354, contract-covered 1317, pending 1373, unsupported 0, unknown 696.",
+		"3652 (Poyo.ai 2213, ToAPIs 1439); verified 358, contract-covered 1321, pending 1301, unsupported 0, unknown 672.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4342,31 +4330,15 @@ test("Poyo.ai HappyWan holds six local slots and counts only edit's source-follo
 		const own = slots.filter((slot) => slot.model === model);
 		expect(own).toHaveLength(3);
 		expect(own.every((slot) => slot.links === "Queue" && slot.files === "Held")).toBe(true);
-		const references = result.items.filter(
-			(item) =>
-				item.provider === "poyo" && item.model === model && item.operation === "reference-to-video",
-		);
-		expect(
-			references
-				.filter((item) => item.option === "reference_image_urls")
-				.map((item) => item.values),
-		).toEqual(model === "happywan" ? [] : ["11–50"]);
-		if (model === "happywan")
-			expect(references.find((item) => item.option === "reference_audio_urls")?.values).toBe(
-				"audio alone, 2–10 clips or combinations with video",
-			);
-		expect(references).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					option: "reference_task_type",
-					state: "pending",
-					values: '"auto"',
-				}),
-				...["reference_video_urls", "reference_audio_urls"].map((option) =>
-					expect.objectContaining({ option, state: "pending" }),
-				),
-			]),
-		);
+		const referenceHolds = [
+			["reference_task_type", '"auto"'],
+			["reference_video_urls", undefined],
+			[
+				"reference_audio_urls",
+				model === "happywan" ? "audio alone, 2–10 clips or combinations with video" : undefined,
+			],
+			...(model === "happywan-prime" ? [["reference_image_urls", "11–50"]] : []),
+		];
 		const durations = result.items.filter(
 			(item) =>
 				item.provider === "poyo" &&
@@ -4375,24 +4347,41 @@ test("Poyo.ai HappyWan holds six local slots and counts only edit's source-follo
 				item.values === "-1",
 		);
 		expect(durations.map((item) => item.operation)).toEqual(["video-edit"]);
-		for (const operation of [
-			"text-to-video",
-			"first-frame-to-video",
-			"first-and-last-frame-to-video",
-			"reference-to-video",
-			"video-edit",
-			"video-extension",
-			"last-frame-to-video",
-		]) {
-			// Both reference classes are qualified. The remaining omissions still block.
+		for (const [operation, expected] of Object.entries<("A" | "C" | "D")[]>({
+			"text-to-video": ["D"],
+			"first-frame-to-video": ["D"],
+			"first-and-last-frame-to-video": ["C", "D"],
+			"reference-to-video": ["C", "D"],
+			"video-edit": ["A"],
+			"video-extension": ["A"],
+			"last-frame-to-video": ["A"],
+		})) {
 			const tags = result.tag.filter(
 				({ key }) => key?.provider === "poyo" && key.model === model && key.operation === operation,
 			);
-			const kinds = tags.map((item) => item.kind).sort();
-			expect(kinds).toEqual(
-				["video-edit", "video-extension", "last-frame-to-video"].includes(operation)
-					? ["A"]
-					: ["C", "D"],
+			expect(tags.map((item) => item.kind).sort()).toEqual(expected);
+			if (!expected.includes("D")) continue;
+			const held = result.items.filter(
+				(item) =>
+					item.provider === "poyo" &&
+					item.model === model &&
+					item.operation === operation &&
+					(item.state === "pending" || item.state === "unknown"),
+			);
+			expect(held.every((item) => item.state === "pending")).toBe(true);
+			expect(
+				held.filter((item) => item.envelope).map(({ option, values }) => [option, values]),
+			).toEqual([
+				["output_format", '"mov"'],
+				["return_last_frame", "true"],
+			]);
+			const composer = held.filter((item) => !item.envelope);
+			expect(composer.map(({ option, values }) => [option, values]).sort(byJson)).toEqual(
+				operation === "reference-to-video"
+					? referenceHolds.sort(byJson)
+					: operation === "first-and-last-frame-to-video"
+						? [["last_frame_url", undefined]]
+						: [],
 			);
 		}
 	}
@@ -4940,7 +4929,7 @@ describe("G11a admission review", () => {
 		}
 	});
 
-	test("HappyWan moves eight keys from A to C and D with public links only", () => {
+	test("HappyWan keeps delivery holds on all eight keys and composer holds only on references", () => {
 		const slots = toapisFrameAdmissions(result.items);
 		for (const model of ["happywan", "happywan-prime"]) {
 			for (const operation of [
@@ -4952,42 +4941,29 @@ describe("G11a admission review", () => {
 				expect(keyItem(model, operation)?.state).toBe(
 					model === "happywan" ? "verified" : "contract-covered",
 				);
-				expect(tagKinds(model, operation)).toEqual(["C", "D"]);
+				const references = operation === "multimodal-reference-to-video";
+				expect(tagKinds(model, operation)).toEqual(references ? ["C", "D"] : ["D"]);
 				const held = result.items.filter(
 					(i) =>
 						i.provider === "toapis" &&
 						i.model === model &&
 						i.operation === operation &&
-						i.state === "pending",
+						i.state === "pending" &&
+						!i.envelope,
 				);
-				expect(held.map((item) => item.values).sort()).toEqual(
-					[
-						...(operation === "multimodal-reference-to-video"
-							? [
-									'"auto"',
-									"1–10",
-									"2, 3, 4, 5, 6, 7, 8, 9, 10",
+				expect(held.map(({ option, values }) => [option, values]).sort(byJson)).toEqual(
+					references
+						? [
+								["reference_task_type", '"auto"'],
+								["video_with_roles", "1–10"],
+								["audio_with_roles", "2, 3, 4, 5, 6, 7, 8, 9, 10"],
+								[
+									"reference combinations",
 									'"audio alone", "explicit cross-modal ordering", "local inputs"',
-								]
-							: []),
-						'"mov"',
-						"true",
-						'"480p" × "adaptive"',
-						'"720p" × "adaptive"',
-						'"1080p" × "adaptive"',
-						'"1080p" × "4:3"',
-						'"1080p" × "3:4"',
-						'"1080p" × "21:9"',
-					].sort(),
+								],
+							].sort(byJson)
+						: [],
 				);
-				for (const resolution of ["480p", "720p", "1080p"]) {
-					expect(
-						cellKind(
-							{ provider: "toapis", model, route: "POST /v1/videos/generations", operation },
-							{ cell: { resolution, ratio: "adaptive" }, state: "pending", reason: "not offered" },
-						),
-					).toBe(resolution === "1080p" ? "D" : "C");
-				}
 			}
 			const frames = slots.filter((row) => row.model === model);
 			expect(frames.map((row) => row.slot).sort()).toEqual(["end", "start", "start"]);
@@ -5237,7 +5213,7 @@ describe("G11a admission review", () => {
 		const missing = coverage({ rows, toapis: [...toapisRows(), ...filtered] });
 		for (const model of ["happywan", "happywan-prime"]) {
 			expect(tagKinds(model, "text-to-video", missing)).toEqual(["A"]);
-			expect(tagKinds(model, "first-frame-to-video", missing)).toEqual(["C", "D"]);
+			expect(tagKinds(model, "first-frame-to-video", missing)).toEqual(["D"]);
 		}
 	});
 

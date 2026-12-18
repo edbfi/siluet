@@ -1,4 +1,3 @@
-import { fitsLabelFrame } from "../video-studio/frame-limits";
 import { frameOperations, operationRoles } from "./frame-roles";
 import { happyWanReferenceLimit } from "./happywan-reference";
 import type { VideoComposerRow } from "./queue-row";
@@ -65,15 +64,11 @@ export function happyWanFrame(input?: Readonly<Record<string, unknown>>) {
 }
 const cells = {
 	fields: ["resolution", "ratio"],
-	offered: happyWanDimensions.filter(fitsLabelFrame).map(({ cell }) => cell),
-	held: happyWanDimensions
-		.filter((frame) => !fitsLabelFrame(frame))
-		.map(({ cell, width, height }) => ({
-			cell,
-			state: "pending" as const,
-			envelope: true as const,
-			reason: `${cell.resolution} × ${cell.ratio} exceeds Gallery's limits at ${width} × ${height} px.`,
-		})),
+	offered: [
+		...happyWanDimensions.map(({ cell }) => cell),
+		...Object.keys(pixels).map((resolution) => ({ resolution, ratio: "adaptive" })),
+	],
+	held: [],
 };
 
 const fields = [
@@ -87,7 +82,7 @@ const fields = [
 	{
 		wire: "ratio",
 		kind: "enum",
-		values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+		values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"],
 		preselect: "16:9",
 	},
 	{ wire: "audio", kind: "boolean", preselect: true },

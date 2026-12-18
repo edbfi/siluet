@@ -97,7 +97,7 @@ export type Mp4InputProfile = {
 	extension?: ExtensionModel;
 };
 
-/** Offline qualification only (SPEC-gallery-sizes). No job or frame allowance selects this profile. */
+/** Keep the calibrated profile identity. Only signed HappyWan generation claims select it for Save. */
 export const happyWanPreviewTrial = Object.freeze({
 	kind: "wide-avc-trial",
 	bounds: Object.freeze(saveBounds(45)),

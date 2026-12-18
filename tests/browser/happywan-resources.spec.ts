@@ -1,12 +1,17 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
 import {
 	happyWanControl,
 	happyWanControlKey,
 	reportHappyWan,
 } from "../../scripts/gallery/happywan-measurement";
 import { rssUnit } from "../../scripts/gallery/text-frame-measurement";
+import type { ImageJob } from "../../src/lib/server/db/image-job-store";
+import { openInstallation } from "../../src/lib/server/db/installation";
+import { hasOriginalClaim } from "../../src/lib/server/services/queue/contracts/original-claim";
+import { reviewIdV4, tokenFormat } from "../../src/lib/server/services/queue/review-signature";
 import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
 import { generateGalleryBounds } from "../fixtures/gallery-bounds";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -24,6 +29,7 @@ import { deliveryLoad } from "./text-frame-delivery-load";
 import { originalVideo } from "./text-frame-original";
 import { peakEnv, peakPath, readPeak } from "./text-frame-studio";
 import { verifyGalleryTab } from "./text-frame-tab";
+import { ordinaryBuild } from "./wide-qualification";
 
 test.skip(!process.env.SILUET_HAPPYWAN_PASSED, "Run the guarded HappyWan measurement suite.");
 const { model, provider } = happyWanControlKey;
@@ -49,6 +55,7 @@ async function queueControl(page: Page, origin: string) {
 	expect(review.ok()).toBe(true);
 	const reviewed = await review.json();
 	expect(reviewed.blockers).toEqual([]);
+	expect(reviewed.token).toMatch(tokenFormat);
 	const start = performance.now();
 	const queued = await post("/video/queue", {
 		...input,
@@ -59,6 +66,7 @@ async function queueControl(page: Page, origin: string) {
 	});
 	expect(queued.ok()).toBe(true);
 	const { jobId } = await queued.json();
+	expect(jobId).toBe(reviewed.token.split(".")[0]);
 	await page.goto(`${origin}/jobs/${jobId}`);
 	await expect(page.getByRole("link", { name: "Open saved video" })).toHaveAttribute(
 		"href",
@@ -98,12 +106,20 @@ test(`${provider} HappyWan 46 s control measures automatic Save and offline four
 		offline ? new Response(null, { status: 503 }) : respond(request, route),
 	);
 	const env = { ...fixture.env, XDG_CACHE_HOME: join(scratch, "cache") };
+	const startControl = async (port: string, measure = false) =>
+		startStudio(
+			directory,
+			port,
+			false,
+			measure ? peakEnv(directory, env) : env,
+			await ordinaryBuild(),
+		);
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
 		const video = await writeTextFrameClip(path, happyWanClips.control);
 		const unit = await rssUnit();
 		await mkdir(directory, { mode: 0o700 });
-		server = await startStudio(directory, "0", false, peakEnv(directory, env));
+		server = await startControl("0", true);
 		const { origin, port } = server.origin;
 		const external: string[] = [];
 		await page.route("**/*", (route) => {
@@ -117,6 +133,22 @@ test(`${provider} HappyWan 46 s control measures automatic Save and offline four
 		await server.stop();
 		server = undefined;
 		const savePeak = await readPeak(directory, unit);
+		const db = await openInstallation(directory);
+		try {
+			const job = await db.use((tx) =>
+				tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}`),
+			);
+			if (!job?.contract) throw Error("Missing control contract.");
+			expect(job.id).toMatch(reviewIdV4);
+			expect(JSON.parse(job.contract)).toMatchObject({
+				operationKey: happyWanControlKey,
+				rowDigest: happyWanControl().contract,
+			});
+			expect(hasOriginalClaim(job)).toBe(false);
+		} finally {
+			await db.close();
+		}
+
 		expect(submissions[0]).not.toHaveProperty("client_business_id");
 		expect(submissions).toEqual([
 			poyo
@@ -148,7 +180,7 @@ test(`${provider} HappyWan 46 s control measures automatic Save and offline four
 		const outbound = fixture.requests.length;
 		offline = true;
 		const media = (id: string) => `${origin}/gallery/${id}/media`;
-		server = await startStudio(directory, port, false, env);
+		server = await startControl(port);
 		await page.goto(`${origin}/gallery/${id}`);
 		await expect(await loadSavedVideo(page)).toBeVisible();
 		await originalVideo(path, media(id), await resume(page), origin);
@@ -165,7 +197,7 @@ test(`${provider} HappyWan 46 s control measures automatic Save and offline four
 		const measure = async (images: Awaited<ReturnType<typeof publishDelivery>>["images"]) => {
 			const scenario = images.length ? "mixedDelivery" : "videoDelivery";
 			await rm(peakPath(directory));
-			server = await startStudio(directory, port, false, peakEnv(directory, env));
+			server = await startControl(port, true);
 			await page.goto(`${origin}/gallery`);
 			const cap = page.locator("[data-read-cap]");
 			await expect(cap).toHaveAttribute("data-read-cap", String(594 * 1024 * 1024));
@@ -200,7 +232,7 @@ test(`${provider} HappyWan 46 s control measures automatic Save and offline four
 		).finally(bounds.remove);
 		await measure(extra.images);
 		await page.unroute(tile);
-		server = await startStudio(directory, port, false, env);
+		server = await startControl(port);
 		await verifyGalleryTab(
 			page,
 			origin,

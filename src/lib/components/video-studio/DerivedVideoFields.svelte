@@ -25,6 +25,7 @@ import { providerNames } from "#lib/shared/providers/connections.ts";
 import {
 	boundedSeedHint,
 	chooseVideoOption,
+	followsVideoInput,
 	frameValueLabel,
 	refusalReason,
 	selectableValue,
@@ -86,8 +87,7 @@ const ratioWire = "aspect_ratio";
 const ratioField = $derived(
 	input && row.fields.find((field) => field.wire === ratioWire && field.kind === "enum"),
 );
-/** An offered auto or adaptive: a frame row offers one only where it follows the input. */
-const follows = (value: unknown) => value === "auto" || value === "adaptive";
+const follows = (value: unknown) => followsVideoInput(row, value);
 const ratio = new RatioFollower({
 	role: untrack(() => role),
 	label: () => fieldLabel(ratioWire),

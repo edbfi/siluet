@@ -21,12 +21,10 @@ export function createGallery(
 	installation: RuntimeInstallation,
 	{
 		record,
-		testOnlySharedOriginals = false,
 		verification = createSlots(1),
 		onRemovalCommitted,
 	}: {
 		record?: RecordEvent;
-		testOnlySharedOriginals?: boolean;
 		verification?: ReturnType<typeof createSlots>;
 		onRemovalCommitted?: (id: string) => Promise<void>;
 	} = {},
@@ -43,8 +41,7 @@ export function createGallery(
 			await originals.recover();
 			await exports.recover();
 		},
-		originals: (ids: readonly string[]) =>
-			originalSummaries(installation, ids, testOnlySharedOriginals),
+		originals: (ids: readonly string[]) => originalSummaries(installation, ids),
 		pendingRemovals: (ids: readonly string[]) =>
 			installation.use((db) => pendingOriginalRemovals(db, ids)),
 		removeOriginals: (id: string, confirmation: "remove" | "retry") =>

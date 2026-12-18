@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
+import { poyoHappyWanDigest } from "../../scripts/gallery/happywan-measurement";
 import { originalName } from "../../src/lib/server/db/gallery-original";
 import type { ImageJob } from "../../src/lib/server/db/image-job-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
@@ -11,6 +12,7 @@ import {
 } from "../../src/lib/server/services/queue/contracts/original-claim";
 import { statements } from "../../src/lib/server/services/queue/derived-video/wording";
 import {
+	reviewIdV4,
 	reviewSigner,
 	sharedToken,
 	tokenFormat,
@@ -243,6 +245,8 @@ export async function checkWideClaims(
 			});
 			expect(JSON.parse(job.quote)).toEqual(quote);
 			expect(JSON.parse(job.video_terms ?? "null")).toEqual(disclosures);
+			const contract = JSON.parse(job.contract ?? "null");
+			expect(contract).toMatchObject({ operationKey, rowDigest: poyoHappyWanDigest });
 			const signer = () => reviewSigner(db);
 			expect(hasOriginalClaim(job)).toBe(marked);
 			expect(await permitsCapture(job, captureTrial, signer)).toBe(false);
@@ -254,15 +258,21 @@ export async function checkWideClaims(
 				FROM gallery_original WHERE job_id=${id}`),
 			);
 			if (!marked) {
+				expect(job.id).toMatch(reviewIdV4);
 				expect(originals).toEqual([]);
 				continue;
 			}
-			expect(JSON.parse(job.contract ?? "{}")).toMatchObject({
+			expect(job.binding).toMatch(/^original-shared-single-v2:[0-9a-f]{64}$/);
+			expect(contract).toMatchObject({
+				inputTags: [],
+				seal: expect.stringMatching(/^[0-9a-f]{64}$/),
+				taskSeal: expect.stringMatching(/^[0-9a-f]{64}$/),
 				delivery: {
 					issuer: "shared-original",
-					version: 1,
+					version: 2,
 					kind: "single-video",
 					operationKey,
+					rowDigest: poyoHappyWanDigest,
 					settings: video.options,
 				},
 			});

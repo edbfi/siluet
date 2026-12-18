@@ -65,6 +65,8 @@ bun scripts/ci/qualify-extension.ts "$commit" "${browsers[@]}"
 bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
 bash scripts/ci/qualify-text-frames.sh "${runner%/*}" "${runner#*/}" "${browsers[0]}"
 bash scripts/ci/qualify-c2.sh "${browsers[0]}" "$runner"
+# Both providers measure ordinary Save here. Linux reuses this archive for mixed delivery.
+export SILUET_WIDE_CONTROL="$scratch/shared-control"
 bash scripts/ci/qualify-toapis-video.sh "$runner"
 bash scripts/ci/qualify-gallery-capture.sh "$commit" "${browsers[@]}"
 if [[ "$runner" == linux/* ]]; then

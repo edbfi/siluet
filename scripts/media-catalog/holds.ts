@@ -19,6 +19,8 @@ import {
 } from "../../src/lib/server/providers/poyo/text-frame-qualification";
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
+import { happyWanFrame } from "../../src/lib/shared/media-catalog/happywan";
+import { isPoyoHappyWan } from "../../src/lib/shared/media-catalog/poyo-happywan";
 import type { Cell, HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { assignment } from "./assignment";
@@ -126,7 +128,41 @@ export function videoCells(
 	allowances: readonly TextFrameAllowance[] = [],
 ): OfferedCells {
 	const { fields, cells } = cellVerdicts(row, operation, records);
-	const model = textFrameModel({ provider: "poyo", model: row.model, route: row.route, operation });
+	const key = { provider: "poyo", model: row.model, route: row.route, operation };
+	const model = textFrameModel(key);
+	// One HappyWan contract covers the fixed frames and Adaptive together. A lost
+	// operation note or changed frame must not leave an Adaptive-only operation.
+	if (isPoyoHappyWan(key)) {
+		const qualified = cells.every(({ cell, verdict }) => {
+			if (cell.aspect_ratio === "adaptive")
+				return (
+					verdict.state === "unknown" && ["480p", "720p", "1080p"].includes(String(cell.resolution))
+				);
+			if (
+				(verdict.state !== "offered" && verdict.state !== "envelope") ||
+				verdict.basis.kind !== "stated"
+			)
+				return false;
+			const frame = happyWanFrame({ resolution: cell.resolution, ratio: cell.aspect_ratio });
+			return frame?.width === verdict.frame.width && frame?.height === verdict.frame.height;
+		});
+		const choices = cells.map(({ cell }) => cell);
+		const distinct = new Set(
+			choices.map(({ resolution, aspect_ratio }) => `${resolution}:${aspect_ratio}`),
+		);
+		return qualified && choices.length === 21 && distinct.size === 21
+			? { fields, offered: choices, held: [] }
+			: {
+					fields,
+					offered: [],
+					held: choices.map((cell) => ({
+						cell,
+						state: "unknown",
+						reason: "HappyWan frame evidence changed",
+						question: 11,
+					})),
+				};
+	}
 	const offered = ({ cell, verdict }: (typeof cells)[number]) => {
 		if (verdict.state === "offered") return true;
 		if (!model || verdict.state !== "envelope") return false;

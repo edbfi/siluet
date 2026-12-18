@@ -125,11 +125,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// HappyWan adds Standard and Prime, bound to the reviewed Alibaba sections.
 		// Kling 4.0 adds SDR text with provider and maker guidance (9a780b07… before).
 		// MAGI-2 and both Kling Turbo text contracts bind requested seconds (4ab221b2… before).
+		// HappyWan Standard and Prime add six choices each (cd6fd230… before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("cd6fd230c602be1d07a9ab87a9f12172748f7d222206aa27c6d61d6b22e30998");
+		).toBe("869729954242166197dc253390836ada7a29c9463998054d24d1cff7e1278612");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

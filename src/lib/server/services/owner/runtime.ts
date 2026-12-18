@@ -192,9 +192,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			},
 		);
 		// Tracking hands each completed result to automatic Save after its read commits (D9).
-		const testOnlySharedOriginals = false;
 		const jobs = createJobTracking(installation, store, {
-			testOnlySharedOriginals,
 			captureLimits,
 			commitUnreadable: files.commitUnreadable,
 			onResultLinksChanged: resultExpiry.changed,
@@ -203,7 +201,6 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 		// Save and grid thumbnails share one raster decode across all tabs.
 		const verification = createSlots(1);
 		const autoSave = createAutoSave(installation, {
-			testOnlySharedOriginals,
 			captureLimits,
 			verification,
 			readForSave: jobs.readForSave,
@@ -225,14 +222,14 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			captureLimits,
 			issueH3Originals,
 		);
+		const issueSharedOriginals = true;
 		const derivedVideoQueue = await createDerivedVideoQueue(
 			installation,
 			videoAccess,
 			jobs.dispatchVideo,
-			{ inventory, prompts, drafts, testOnlySharedOriginals },
+			{ inventory, prompts, drafts, issueSharedOriginals },
 		);
 		const gallery = createGallery(installation, {
-			testOnlySharedOriginals,
 			verification,
 			record,
 			onRemovalCommitted: autoSave.discard,
@@ -432,13 +429,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 					if (close && status === "ok") batches.close(scope);
 					return status;
 				}),
-			activity: createActivity(
-				installation,
-				uploadProgress,
-				store.jobReadability,
-				Date.now,
-				testOnlySharedOriginals,
-			),
+			activity: createActivity(installation, uploadProgress, store.jobReadability, Date.now),
 			access,
 			providers,
 			hasOwner: installation.hasOwner,

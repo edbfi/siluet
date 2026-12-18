@@ -34,34 +34,30 @@ const readableSql = (unreadable: readonly Scope[]) =>
  * finished history. Of these, a waiting Save that AutoSave skips is not active: its reads are
  * paused, its key is no longer current, or its scope is among the `unreadable` ones.
  */
-const untracked = (
-	now: number,
-	enabled: SQL,
-	unreadable: readonly Scope[],
-) => sql`(image_job.state='submitting'
+const untracked = (now: number, unreadable: readonly Scope[]) => sql`(image_job.state='submitting'
 	OR (image_job.state='completed' AND image_job.save_hold IS NULL
 		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))
-	AND (image_job.state<>'completed' OR (${enabled} AND (
+	AND ${originalWorkEnabled} AND (image_job.state<>'completed' OR
 		image_job.save_attempt IS NOT NULL OR ${expiredSave(now)}
-		OR (${unpausedSql} AND ${currentCredential}${readableSql(unreadable)}))))`;
+		OR (${unpausedSql} AND ${currentCredential}${readableSql(unreadable)}))`;
 /**
  * Tracked jobs, one provider at a time from the `image_job_tracking` index: only those
  * acknowledged within the provider's retention are read, so jobs past it cost the poll nothing.
  * Of these, a paused, resting or manual job is not active. As on Jobs, a job whose next read
  * falls past its open span rests, and one in an `unreadable` scope is paused.
  */
-const tracked = (now: number, enabled: SQL, unreadable: readonly Scope[]) =>
+const tracked = (now: number, unreadable: readonly Scope[]) =>
 	(Object.keys(statusCycle.endMs) as ProviderId[]).map(
 		(provider) => sql`image_job.state IN ('waiting','running') AND image_job.provider=${provider}
 			AND image_job.submission_recorded_at>${now - statusCycle.endMs[provider]}
-			AND ${enabled} AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}${readableSql(unreadable)}`,
+			AND ${originalWorkEnabled} AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}${readableSql(unreadable)}`,
 	);
 /** The active jobs' `columns`, by index: the planner keeps a partial index only when told to. */
-const active = (now: number, enabled: SQL, unreadable: readonly Scope[], columns: SQL) =>
+const active = (now: number, unreadable: readonly Scope[], columns: SQL) =>
 	sql.join(
 		[
-			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now, enabled, unreadable)}`,
-			...tracked(now, enabled, unreadable).map(
+			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now, unreadable)}`,
+			...tracked(now, unreadable).map(
 				(where) =>
 					sql`SELECT ${columns} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
 			),
@@ -166,17 +162,15 @@ export async function activityRows(
 	windowMs: number,
 	limit: number,
 	readability: () => Promise<(job: JobCredentialScope) => boolean>,
-	testOnlySharedOriginals: boolean,
 ) {
-	const enabled = originalWorkEnabled(testOnlySharedOriginals);
 	const scope = sql`image_job.provider, image_job.revision, image_job.model, ${videoJobSql} AS video`;
 	const scopes = await use((db) =>
 		db.all<Scope>(
 			sql.join(
 				[
 					sql`SELECT ${scope} FROM image_job INDEXED BY image_job_activity
-						WHERE ${untracked(now, enabled, [])} AND ${waitingSave(now)}`,
-					...tracked(now, enabled, []).map(
+						WHERE ${untracked(now, [])} AND ${waitingSave(now)}`,
+					...tracked(now, []).map(
 						(where) =>
 							sql`SELECT ${scope} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
 					),
@@ -196,7 +190,6 @@ export async function activityRows(
 			await db.all<ActiveRow>(sql`WITH request_positions(slot) AS (VALUES (1),(2),(3),(4),(5)),
   work AS MATERIALIZED (${active(
 		now,
-		enabled,
 		unreadable,
 		sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
     image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
@@ -206,7 +199,7 @@ export async function activityRows(
    UNION ALL SELECT image_job.id,image_job.provider,image_job.model,image_job.operation,image_job.state,image_job.file_phase,
    ${videoJobSql},c.granted_at,image_job.created_at,NULL,NULL,NULL,NULL
    FROM draft_copy c INDEXED BY draft_grants CROSS JOIN image_job
-   WHERE c.outcome IN ('granted','uploading','retrying') AND image_job.id=c.granted_to AND image_job.state<>'submitting'
+   WHERE c.outcome IN ('granted','uploading','retrying') AND image_job.id=c.granted_to AND image_job.state<>'submitting' AND ${originalWorkEnabled}
   ), grouped AS MATERIALIZED (
    SELECT work.*, COALESCE(m.batch_id,work.batch_id,work.id) AS group_id,
    m.batch_id AS draft,m.position AS member,

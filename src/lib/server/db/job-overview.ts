@@ -52,11 +52,9 @@ export async function historyState(
 	tx: Tx,
 	readable: (scope: JobCredentialScope) => boolean,
 	now: number,
-	testOnlySharedOriginals = false,
 ) {
 	const { credential, access } = await jobCredentialState(tx, readable);
-	const enabled = originalWorkEnabled(testOnlySharedOriginals);
-	const paused = sql`(NOT (${enabled}) OR NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
+	const paused = sql`(NOT (${originalWorkEnabled}) OR NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
 	const unheld = sql`(image_job.state='completed' AND image_job.save_hold IS NULL)`;
 	const saving = sql`(${unheld} AND (image_job.save_due IS NOT NULL
  AND ${unpausedSql} AND ${credential} AND NOT ${expiredSave(now)})
@@ -66,9 +64,9 @@ export async function historyState(
 	return {
 		now,
 		paused,
-		saving: sql`(${enabled} AND ${saving})`,
-		verifying: sql`(${enabled} AND ${verifyingJob(now, credential)})`,
-		access: testOnlySharedOriginals ? `shared:${access}` : access,
+		saving: sql`(${originalWorkEnabled} AND ${saving})`,
+		verifying: sql`(${originalWorkEnabled} AND ${verifyingJob(now, credential)})`,
+		access,
 	};
 }
 export type HistoryState = Awaited<ReturnType<typeof historyState>>;
@@ -79,11 +77,12 @@ function matches(filter: MemberFilter, { now, paused, saving, verifying }: Histo
 		case "saved":
 			return saved;
 		case "active":
-			return sql`(image_job.state='submitting' OR ${saving} OR ${verifying}
+			return sql`((image_job.state='submitting' AND ${originalWorkEnabled}) OR ${saving} OR ${verifying}
   OR (image_job.state IN ('waiting','running') AND NOT ${paused} AND ${readsInSpanSql(pollDeadlineSql, now)}))`;
 		case "attention":
 			// A saved original outlives its link. A failed or unsupported preview still needs attention.
 			return sql`(image_job.state IN ('failed','unknown','rejected') OR ${removing}
+  OR (image_job.state='submitting' AND NOT ${originalWorkEnabled})
   OR (${paused} AND (image_job.state IN ('waiting','running')
    OR (image_job.state='completed' AND NOT ${saved} AND image_job.save_hold IS NULL
     AND NOT ${verifying} AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
@@ -284,6 +283,7 @@ export function memberAmounts(
  CASE WHEN image_job.skipped IS NOT NULL OR image_job.file_phase IN ('unsent','stored','upload-unknown','upload-rejected') THEN 'unsent'
  WHEN image_job.state='unknown' THEN 'uncertain'
  WHEN image_job.state IN ('rejected','failed') THEN image_job.state
+ WHEN image_job.state='submitting' AND NOT ${originalWorkEnabled} THEN 'paused'
  WHEN image_job.state='submitting' THEN CASE WHEN image_job.file_phase='waiting' THEN 'queued'
  WHEN image_job.file_phase IN ('claimed','uploading','uploaded') THEN 'uploading' ELSE 'submitting' END
  WHEN ${saving} THEN 'saving'

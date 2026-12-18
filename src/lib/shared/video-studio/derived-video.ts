@@ -785,14 +785,21 @@ function oneVideoChange(
 	return rest;
 }
 
-/** The values that follow the input where a frame row offers them (S:312, decision 1). */
+// HappyWan Adaptive considers the prompt too, so it only applies by explicit choice.
+export function followsVideoInput(row: VideoComposerRow, value: unknown) {
+	return (
+		value === "auto" ||
+		(value === "adaptive" &&
+			row.key.provider === "poyo" &&
+			["wan3.0-image-to-video", "wan3.0-prime-image-to-video"].includes(row.key.model))
+	);
+}
+
 const followValues = ["auto", "adaptive"];
 
 /**
- * The aspect ratio a frame row takes for the starting frame's shape (G15): an offered `auto` or
- * `adaptive`, which a frame row offers only where its source quotes that it follows the input,
- * else the closest offered ratio among the cells offered at the current resolution. Null for an
- * unknown shape, a row without a ratio, a tier with a verified entry, or no candidate.
+ * For a known starting frame (G15), prefer a documented follow value, then the closest
+ * offered ratio at this resolution. Leave verified choices and rows without a ratio alone.
  */
 export function videoRatioFor(
 	row: VideoComposerRow,
@@ -806,7 +813,8 @@ export function videoRatioFor(
 		selectableValue(row, options, field.wire, candidate as Value) &&
 		chooseVideoOption(row, options, field.wire, candidate as Value).changes.length === 0;
 	const follow = followValues.find(
-		(candidate) => field.values?.includes(candidate) && passes(candidate),
+		(candidate) =>
+			followsVideoInput(row, candidate) && field.values?.includes(candidate) && passes(candidate),
 	);
 	if (follow) return follow;
 	const value = closestValue(field.values ?? [], shape, field.preselect, passes);

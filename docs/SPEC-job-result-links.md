@@ -4,6 +4,8 @@
 
 ## From a completed job
 
+Exclude [offline HappyWan v1 jobs](SPEC-gallery-sizes.md#one-delivery-contract) from provider link disclosure, status refresh, preview retry and retrieval. Preserve authenticated access to their existing verified local files.
+
 Open the job from [Jobs or its batch](SPEC-upload-activity.md#3-activity). Show the outcome and charge per attempt. For each file show the local copy and provider link separately. Keep the four-thumbnail overview limit. Use a [private thumbnail or video poster](SPEC-gallery-originals.md#1-small-tiles) from the current verified revision where available. Otherwise use a play symbol for a clip and explain “Preview unavailable”, “File missing” or “Removed” as applicable. Never fetch a remote preview or render unchecked bytes.
 
 Show the provider’s expiry or Siluet’s cutoff with “May expire sooner”. **Show provider link** reveals selectable plain text. **Copy link** copies the exact URL including query and fragment. Allow manual selection if copying fails. Explain that anyone with the link may get the file. To view it externally paste it into a browser. The destination sees the visit and the clipboard and browser history may retain the link.
