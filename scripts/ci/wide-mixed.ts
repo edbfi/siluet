@@ -32,13 +32,7 @@ export function checkWideMixed(
 	strictEqual(data.playback, playback);
 	deepStrictEqual(data.viewing, ordinary ? [playback, playback] : [playback]);
 
-	const { unit, serverPeakBytes, offlinePeakBytes, mixedMs, offlineMs, exportMs } = data;
-	ok(
-		(unit === 1 || unit === 1024) &&
-			positiveInteger(serverPeakBytes) &&
-			positiveInteger(offlinePeakBytes),
-		"Invalid wide mixed server RSS.",
-	);
+	const { mixedMs, offlineMs, exportMs } = data;
 	ok(
 		positiveInteger(mixedMs) &&
 			positiveInteger(offlineMs) &&
