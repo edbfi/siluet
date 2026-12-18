@@ -25,6 +25,7 @@ export async function bindOriginalTask(
 	tx: InstallationTransaction,
 	contract: string,
 	taskId: string,
+	sharedRecordedAt?: number,
 ) {
 	let claim: { seal?: unknown } | null;
 	try {
@@ -34,5 +35,10 @@ export async function bindOriginalTask(
 	}
 	if (typeof claim?.seal !== "string") return contract;
 	const sign = await reviewSignerIn(tx);
+	if (sharedRecordedAt !== undefined)
+		return JSON.stringify({
+			...claim,
+			taskSeal: sign("shared-single-video-task-v1", claim.seal, taskId, sharedRecordedAt),
+		});
 	return JSON.stringify({ ...claim, taskSeal: sign("original-task-v1", claim.seal, taskId) });
 }

@@ -3,9 +3,10 @@ import type { ImageJob } from "../../../db/image-job-store";
 import type { InstallationTransaction } from "../../../db/installation";
 import { availableReviewSignerIn } from "../../../db/review-signature";
 import type { CaptureBudget } from "../../gallery/capture";
-import { isProductionH3 } from "../review-signature";
+import { isProductionH3, isSharedOriginal } from "../review-signature";
 import type { VideoTarget } from "../video";
 import { hasOriginalClaim, permitsTrialDispatch } from "./original-claim";
+import { validSharedClaim } from "./shared-video-claim";
 import { authenticH3Claim, type Signer } from "./single-claim";
 
 type DispatchJob = ImageJob & {
@@ -46,7 +47,7 @@ export function videoDispatchCheck(
 		if (!job || job.provider !== target.provider) return false;
 		if (!hasOriginalClaim(job)) return !proof;
 		if (
-			target.provider !== "poyo" ||
+			(!isSharedOriginal(id) && target.provider !== "poyo") ||
 			job.video_terms === null ||
 			job.task_id !== null ||
 			job.state !== "submitting" ||
@@ -56,6 +57,7 @@ export function videoDispatchCheck(
 			return false;
 		const sign = await availableReviewSignerIn(tx);
 		if (!sign) return false;
+		if (isSharedOriginal(id)) return validSharedClaim(job, sign, { target, key, proof });
 		if (!isProductionH3(id)) return !proof && permitsTrialDispatch(job, limits, async () => sign);
 		return (
 			proof === videoDispatchProof(sign, job, key, target) &&

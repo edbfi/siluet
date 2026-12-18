@@ -287,9 +287,12 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			objects: readonly SubmitObject[] = taskObject,
 			statuses?: readonly string[],
 			privateTaskId?: TaskEcho,
+			issuer?: "shared-single-video-v1",
 		): Promise<Submission> {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
+			if (issuer && (!happyWan(body.model) || business !== null))
+				return { kind: "rejected", reason: "validation" };
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
 			const grokReference =
 				body.model === "grok-video-1.5" &&
@@ -309,6 +312,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				Array.isArray(body.metadata.image_list);
 			const hailuoFrame = isHailuoModel(body.model) && "image_urls" in body;
 			const checkIdentity =
+				!!issuer ||
 				wanMedia ||
 				omniFrame ||
 				(body.model === "kling-4.0-flash" && "image_with_roles" in body) ||
@@ -442,11 +446,14 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					| "seedance-frame"
 					| "strict-frame"
 					| "seedance-extension"
-					| "happywan-extension";
+					| "happywan-extension"
+					| "happywan-original";
 			} = {},
 		): Promise<Observation> {
 			const happyExtension = strictMp4 === "happywan-extension";
-			if (happyExtension && (!happyWan(expectedModel) || business !== null || !isTaskId(taskId)))
+			const sharedOriginal = strictMp4 === "happywan-original";
+			const strictHappyWan = happyExtension || sharedOriginal;
+			if (strictHappyWan && (!happyWan(expectedModel) || business !== null || !isTaskId(taskId)))
 				return { kind: "paused", reason: "unknown-status", retryAfter: null };
 			const id = taskId ?? business;
 			if (id === null) return { kind: "paused", reason: "unknown-status", retryAfter: null };
@@ -503,7 +510,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			// Wan 2.6 with an image or reference audio discards non-video items before checking identity.
 			// The task and result envelopes can still establish the charge.
 			const discardNonVideo = wanMedia && (!isRecord(media) || media.type !== "video");
-			const strictIdentity = singleClipFrame || seedanceFrame || extension || happyExtension;
+			const strictIdentity = singleClipFrame || seedanceFrame || extension || strictHappyWan;
 			const singleClipEnvelopes =
 				!strictIdentity || (singleClipFrame && completed)
 					? linkEnvelopes(result, media, !discardNonVideo)
@@ -546,7 +553,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const item = guarded && candidate ? frameOutput(candidate, distinctOutput) : candidate;
 			const output = item ? toapisOutput(item, "video") : undefined;
 			const checkFrameOutput = seedanceFrame || singleClipFrame;
-			const readUrl = happyExtension || checkFrameOutput ? resultLinkUrl : imageResultUrl;
+			const readUrl = strictHappyWan || checkFrameOutput ? resultLinkUrl : imageResultUrl;
 			const resultUrl = item && readUrl(item.url);
 			const unsupportedShape =
 				completed &&
@@ -554,19 +561,25 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					? !item ||
 						heldFormat(item) ||
 						// tasks/video-status.md:438 also reports the generated container.
-						(checkFrameOutput && heldFormat(result.generation, "output_format")) ||
+						((checkFrameOutput || sharedOriginal) &&
+							heldFormat(result.generation, "output_format")) ||
 						(strictMp4 === "strict-frame"
 							? malformedFrameItem(item, resultUrl)
 							: !resultUrl && strictMp4 !== "retry-missing-primary")
 					: container && heldFormat(soleItem));
 			// Only a typed video can supply a clip. Check its role and outcome before Save.
 			// A malformed result cannot establish an empty delivery or a new link deadline.
+			// Shared originals keep strict identity checks even on discarded clips.
+			const ordinaryOutput = !strictIdentity || sharedOriginal;
+			const expiresAt = expiry(result.expires_at);
+			const invalidExpiry = sharedOriginal && "expires_at" in result && expiresAt === null;
 			const rejectedOutput =
 				completed &&
-				(strictIdentity
+				(!ordinaryOutput
 					? (output !== undefined && conflictingOutput(output)) ||
 						(isRecord(media) && conflictingResult(media))
-					: (media != null && conflictingOutput(toapisOutput(media, "video"))) ||
+					: invalidExpiry ||
+						(media != null && conflictingOutput(toapisOutput(media, "video"))) ||
 						(data != null && (!Array.isArray(data) || (data.length > 0 && !candidate))) ||
 						(soleItem !== null && conflictingOutput(toapisOutput(soleItem, "video"))));
 			const unsupportedVideoResult = unsupportedShape || rejectedOutput;
@@ -602,11 +615,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					result.error.reason === "reference_media_unreadable"
 						? "reference_media_unreadable"
 						: null,
-				expiresAt: expiry(result.expires_at),
+				expiresAt,
 				resultUrl: unsupportedVideoResult ? null : resultUrl,
 				...(guarded && distinctOutput && { distinctOutput }),
 				fallback:
-					!happyExtension &&
+					!strictHappyWan &&
 					strictMp4 !== "primary" &&
 					!unsupportedVideoResult &&
 					item &&
@@ -633,7 +646,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					{ provider: "toapis", taskId: result.id, model: expectedModel },
 					envelopes,
 					output ? [output] : [],
-					strictIdentity
+					!ordinaryOutput
 						? undefined
 						: response.ambiguous || rejectedOutput
 							? "rejected"

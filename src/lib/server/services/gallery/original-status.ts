@@ -16,6 +16,8 @@ export function originalStatus({ available, classification, reason }: Original) 
 	switch (classification) {
 		case "verified":
 			return verifiedOriginal;
+		case "unavailable":
+			return "Original saved · Preview unavailable";
 		case "pending":
 			return "Original saved · Verification pending";
 		case "unsupported":

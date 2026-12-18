@@ -9,7 +9,7 @@ import { isViduFrameJob } from "../../../shared/media-catalog/vidu-frames";
 import { toapisWanFrame } from "../../../shared/video-studio/wan-frames";
 import { hasModelHandoff, type ImageJob, type StatusNote } from "../../db/image-job-store";
 import type { Rejection } from "../../providers/image-job";
-import { isProductionOriginal } from "../queue/review-signature";
+import { isProductionOriginal, isSharedOriginal } from "../queue/review-signature";
 import type { FileSlotSummary, JobMedia, MediaKind } from "./media";
 
 /**
@@ -209,6 +209,7 @@ export function jobMessage(
 	lookupPending: boolean,
 	expired: boolean,
 	savedLayers: number | undefined,
+	sharedClosed: boolean,
 ) {
 	const { video, kind, local, stoppedBeforeGeneration } = media;
 	let message =
@@ -217,7 +218,11 @@ export function jobMessage(
 			: note
 				? statusNotes[note]
 				: null;
-	if ((note === "unknown-status" || note === "status-size") && job.state !== "completed")
+	if (
+		!sharedClosed &&
+		(note === "unknown-status" || note === "status-size") &&
+		job.state !== "completed"
+	)
 		message += " Refresh status to check again.";
 	if (note === "unsupported-image-result" && job.save_hold !== "unsupported")
 		message =
@@ -239,7 +244,9 @@ export function jobMessage(
 		message =
 			job.save_hold === "unsupported" || job.save_hold === "webm"
 				? statusNotes["unsupported-video-result"]
-				: "No usable video result was available. Check provider history or Retry download.";
+				: sharedClosed
+					? "No usable video result was available. Check provider history."
+					: "No usable video result was available. Check provider history or Retry download.";
 	// Upload-only attempts have no model charge to check.
 	if (job.state === "unknown" && hasModelHandoff(job) && note !== "private-task-id") {
 		if (note === "missing-task") message = "The provider could not find this task.";
@@ -288,6 +295,8 @@ export function jobMessage(
 		const counts = `${acknowledged} acknowledged ${acknowledged === 1 ? "upload" : "uploads"}${unknown ? ` and ${unknown} unconfirmed` : ""}.`;
 		message = `${job.state === "unknown" ? "" : message ? `${message} ` : ""}${counts} No video request was sent.`;
 	}
+	// A shared task can reach retention without ever producing a file.
+	if (isSharedOriginal(job.id) && job.state !== "completed") return message;
 	if (expired && isProductionOriginal(job.id) && (!message || note === "result-unavailable"))
 		return `The time to retrieve this ${video ? "video" : "image"} has passed.`;
 	if ((!message || video) && expired)

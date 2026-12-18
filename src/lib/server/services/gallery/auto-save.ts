@@ -6,6 +6,7 @@ import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { galleryProfile, largeProfile, namedProfile } from "../../../shared/gallery/limits";
 import { layerOperation } from "../../../shared/gallery/positioned-layers";
 import { permitsExtension } from "../../db/extension-read";
+import { currentOriginal } from "../../db/gallery-original";
 import {
 	galleryStagingStore,
 	imageStagingLimit,
@@ -45,11 +46,16 @@ import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { wanDelivery } from "../queue/contracts/wan-input";
 import { contractPositionedSave } from "../queue/positioned-contract";
-import { isProductionH3, reviewSigner } from "../queue/review-signature";
+import {
+	isOriginalVideoId,
+	isProductionH3,
+	isSharedOriginal,
+	reviewSigner,
+} from "../queue/review-signature";
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import type { C2Colour } from "../video-media/hevc-vui";
-import { saveProfile, videoByteLimit } from "../video-media/limits";
+import { happyWanPreviewTrial, saveProfile, videoByteLimit } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { type CaptureBudget, CaptureCleanupFailed, captureDiskFull } from "./capture";
 import { captureRecovery } from "./capture-recovery";
@@ -70,6 +76,7 @@ import { galleryStorage, type Publication, unremovedScratch } from "./storage";
 import { UnsupportedGalleryImage, verifyImage } from "./verify-image";
 
 type AutoSaveDependencies = {
+	testOnlySharedOriginals?: boolean;
 	/** One status read for this job under its cooldown, gate and key; never a submission. */
 	readForSave: (id: string, attempt: string) => Promise<SaveRead>;
 	/** Whether each job's original key is still current and readable. */
@@ -132,6 +139,7 @@ export function createAutoSave(
 		now = Date.now,
 		transport = direct,
 		captureLimits: requestedLimits,
+		testOnlySharedOriginals = false,
 		transferImage = downloadImage,
 		transferVideo = downloadVideo,
 		frameAllowanceFor = contractFrameAllowance,
@@ -181,6 +189,9 @@ export function createAutoSave(
 		});
 	const production = singles(capture);
 	const trial = captureLimits && singles(captureLimits);
+	// Keep shared jobs in the original staging queue, but never start trial work
+	// when an ordinary installation reopens a fixture directory.
+	const sharedClosed = (id: string) => !testOnlySharedOriginals && isSharedOriginal(id);
 	const capturesFor = (id: string) => (isProductionOriginal(id) ? production : trial);
 	const entry = runtimeEntry(installation);
 	const recovery = captureRecovery(now, settleRetryDelay);
@@ -284,6 +295,12 @@ export function createAutoSave(
 	async function videoProfile(job: ImageJob) {
 		if (isExtensionClaim(job)) return saveProfile(30);
 		if (isProductionH3(job.id)) return saveProfile(15);
+		// Single capture authenticates the job again at retrieval and classification.
+		if (isSharedOriginal(job.id)) {
+			if (!testOnlySharedOriginals || !(await installation.use((db) => currentOriginal(db, job))))
+				throw new UnsupportedGalleryImage();
+			return happyWanPreviewTrial;
+		}
 		// A malformed stored limit fails before any transfer, not after a download.
 		const c2Colour =
 			job.provider === "poyo" && job.model === "seedance-2.5" && job.operation === "text-to-video"
@@ -424,7 +441,8 @@ export function createAutoSave(
 			if (extension && !(await extensionAllowed(job))) throw new UnsupportedGalleryImage();
 			if (layer && !positioned) throw new UnsupportedGalleryImage();
 			if (marked && !positioned) {
-				if (!(await captures?.permits(job))) throw new UnsupportedGalleryImage();
+				if (sharedClosed(id) || !(await captures?.permits(job)))
+					throw new UnsupportedGalleryImage();
 				signal.throwIfAborted();
 				if (hasSetBinding(job)) contract = setContract(job);
 			}
@@ -584,7 +602,7 @@ export function createAutoSave(
 								(await deferFailure(target, token, job.save_tries, failedAt, delivery));
 							if (deferred) return;
 							// Retry may have received its own handoff while cleanup waited.
-							if (isProductionH3(id)) {
+							if (isOriginalVideoId(id)) {
 								if (await interrupted()) return;
 								if (deliveries.get(id) !== delivery) return;
 							}
@@ -619,11 +637,11 @@ export function createAutoSave(
 					keep = delivery;
 			}
 		} finally {
-			const resumed = isProductionH3(id) && (await interrupted());
+			const resumed = isOriginalVideoId(id) && (await interrupted());
 			if (resumed) keep = delivery;
 			captureStops.delete(id);
 			positionedAttempts.delete(id);
-			// A resumed H3 attempt keeps its first URL even when Retry supplied
+			// A resumed video attempt keeps its first URL even when Retry supplied
 			// a recovery link. Never pass it to a new Download again intent.
 			if (deliveries.get(id) === taken) deliveries.delete(id);
 			if (signal.aborted || active.get(id)?.superseded) keep = undefined;
@@ -848,7 +866,7 @@ export function createAutoSave(
 			}
 		for (const row of pendingRows) {
 			const captures = capturesFor(row.job_id);
-			if (!captures || !ready(row.job_id)) continue;
+			if (!captures || sharedClosed(row.job_id) || !ready(row.job_id)) continue;
 			const job = await jobs.get(row.job_id);
 			if (
 				job?.state !== "completed" ||
@@ -955,7 +973,9 @@ export function createAutoSave(
 				!Number.isSafeInteger(link.observedAt)
 			)
 				continue;
-			const end = link.observedAt + originalLinkLifetimeMs;
+			const end = isSharedOriginal(id)
+				? (link.expiresAt ?? 0)
+				: link.observedAt + originalLinkLifetimeMs;
 			if (end > time) waiting.push(end);
 			else if (!active.has(id) && !recovery.has(id)) {
 				// Refresh may already have stopped Save. Its cached link still expires.
@@ -987,6 +1007,9 @@ export function createAutoSave(
 		}
 		for (const job of due) {
 			if (active.has(job.id) || recovery.has(job.id)) continue;
+			// Leave authentic fixture work paused. A stripped claim must still
+			// reach the staging check that refuses it before reserving space.
+			if (sharedClosed(job.id) && (await production.permits(job))) continue;
 			if (expired(job, time)) {
 				if (!sets.deferred(job.id) || (job.save_due !== null && job.save_due <= time))
 					begin(job, true);
@@ -1005,6 +1028,7 @@ export function createAutoSave(
 			}
 		}
 		for (const job of manual) {
+			if (sharedClosed(job.id)) continue;
 			if (job.retry_expires !== null)
 				nextEligibility = Math.min(nextEligibility, job.retry_expires);
 			if (job.retry_due > time) {
@@ -1017,6 +1041,8 @@ export function createAutoSave(
 		const charges = await staging.queued([...staged.keys()]);
 
 		const canSchedule = (job: ImageJob) => {
+			// Paused rows in staging must not block the next eligible writer.
+			if (sharedClosed(job.id) && !staged.has(job.id)) return false;
 			if (active.has(job.id) || cleaning.has(job.id) || !canRead(job)) return false;
 			const video = isVideoJob(job);
 			if (video && !capturesFor(job.id)) return false;
@@ -1179,7 +1205,7 @@ export function createAutoSave(
 		},
 		async retryPreview(id: string, revision?: string) {
 			const captures = capturesFor(id);
-			if (!captures || shutdown.signal.aborted) return false;
+			if (!captures || sharedClosed(id) || shutdown.signal.aborted) return false;
 			if (revision !== undefined) {
 				const original = await captures.originals.get(id, 1, shutdown.signal, revision);
 				if (!original?.available || original.classification !== "verified") return false;
@@ -1194,7 +1220,7 @@ export function createAutoSave(
 		},
 		/** Restore a verified single locally. Only a download needs a fresh status read. */
 		async retry(id: string) {
-			if (shutdown.signal.aborted) return false;
+			if (sharedClosed(id) || shutdown.signal.aborted) return false;
 			// The original key must still decrypt, as the Jobs retry flag requires.
 			const job = await jobs.get(id);
 			if (!job || !(await readability())(job)) return false;
@@ -1214,10 +1240,10 @@ export function createAutoSave(
 			const verified =
 				original?.available && original.classification === "verified" ? original : undefined;
 			if (!(await saves.retry(job, now, storage.retireUnavailableFile, verified))) return false;
-			// A paused H3 writer can outlive its claim, even with no cached URL.
+			// A paused video writer can outlive its claim, even with no cached URL.
 			// Fence it on commit even if the two phases share a timestamp.
 			const writer = active.get(id);
-			if (writer && isProductionH3(id)) writer.superseded = true;
+			if (writer && isOriginalVideoId(id)) writer.superseded = true;
 			deliveries.delete(id);
 			await sets.discard(id);
 			wake();

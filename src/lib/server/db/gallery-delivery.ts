@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { isSharedOriginal } from "../services/queue/review-signature";
 import type { originalRecords } from "./gallery-original";
 import type { Installation } from "./installation";
 
@@ -14,7 +15,11 @@ export const verifyingOriginal = (id: SQL) =>
 	sql`EXISTS(SELECT 1 FROM gallery_original WHERE job_id=${id} AND available=1 AND classification='pending')`;
 
 /** One Jobs page, without private paths, digests, replacement candidates or file reads. */
-export async function originalSummaries({ use }: Installation, ids: readonly string[]) {
+export async function originalSummaries(
+	{ use }: Installation,
+	ids: readonly string[],
+	testOnlySharedOriginals = false,
+) {
 	if (!ids.length) return [];
 	const rows = await use((db) =>
 		db.all<Summary>(sql`SELECT job_id AS jobId, position, revision, kind, size,
@@ -24,7 +29,15 @@ export async function originalSummaries({ use }: Installation, ids: readonly str
 			sql`,`,
 		)}) ORDER BY job_id, position`),
 	);
-	return rows.map((row) => ({ ...row, available: Boolean(row.available) }));
+	return rows.map((row) => ({
+		...row,
+		available: Boolean(row.available),
+		// A closed fixture can still export the original. Only its preview is held.
+		classification:
+			row.classification === "pending" && !testOnlySharedOriginals && isSharedOriginal(row.jobId)
+				? ("unavailable" as const)
+				: row.classification,
+	}));
 }
 
 /** Serialize the short publication step with Remove and replacement promotion. */

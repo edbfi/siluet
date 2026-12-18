@@ -46,7 +46,7 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 			key: string,
 			body: PoyoVideoBody,
 			referenceKey?: QueueKey,
-			issuer?: "h3-max-production-v1",
+			issuer?: "h3-max-production-v1" | "shared-single-video-v1",
 		): Promise<Submission> {
 			if (!isRecord(body.input)) return { kind: "rejected", reason: "validation" };
 			if (
@@ -74,15 +74,16 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 				)
 					return { kind: "rejected", reason: "validation" };
 			}
-			const extension =
-				body.input.reference_task_type === "extend" &&
-				poyoHappyWanModels.some((id) => id === body.model);
+			const strictHappyWan =
+				issuer === "shared-single-video-v1" ||
+				(body.input.reference_task_type === "extend" &&
+					poyoHappyWanModels.some((id) => id === body.model));
 			const response = await requestImageJson(read, poyoVideoSubmitUrl, key, {
-				checkMembers: extension,
+				checkMembers: strictHappyWan,
 				method: "POST",
 				body,
 			});
-			if (extension && response.ambiguous) return { kind: "unknown" };
+			if (strictHappyWan && response.ambiguous) return { kind: "unknown" };
 			const value = response.body;
 			if (isPoyoSubmitLimit(response.status, value))
 				return { kind: "throttled", retryAfter: response.retryAfter };
@@ -90,12 +91,12 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 			if (
 				response.ok &&
 				value.code === 200 &&
-				clearOfErrors(value, extension) &&
+				clearOfErrors(value, strictHappyWan) &&
 				isRecord(value.data) &&
-				clearOfErrors(value.data, extension) &&
+				clearOfErrors(value.data, strictHappyWan) &&
 				isTaskId(value.data.task_id) &&
-				(!extension || consistentPoyoTask(value, value.data.task_id, body.model)) &&
-				(!issuer ||
+				(!strictHappyWan || consistentPoyoTask(value, value.data.task_id, body.model)) &&
+				(issuer !== "h3-max-production-v1" ||
 					(matchesPoyoIdentity(value, value.data.task_id, body.model) &&
 						matchesPoyoIdentity(value.data, value.data.task_id, body.model)))
 			)

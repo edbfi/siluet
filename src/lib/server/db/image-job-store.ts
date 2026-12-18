@@ -17,7 +17,11 @@ import { recoverableSavePause } from "../services/jobs/state";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { wanStatusProfile } from "../services/queue/contracts/wan-input";
-import { isProductionH3, isProductionOriginal } from "../services/queue/review-signature";
+import {
+	isOriginalVideoId,
+	isProductionOriginal,
+	isSharedOriginal,
+} from "../services/queue/review-signature";
 import { retryTaskHolds } from "./draft-send";
 import { permitsExtension } from "./extension-read";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
@@ -73,6 +77,8 @@ const revokeExtensionSave = revokeSave(sql`operation='video-extension'`);
 
 export type ImageJob = {
 	binding?: string;
+	/** Required on full shared delivery rows. Projections may omit the consent flag. */
+	accepted_unknown?: number;
 	/** A local-file edit's upload and edit boundary (null for every other job). */
 	file_phase: FilePhase | null;
 	file_owner: string | null;
@@ -538,7 +544,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 								? { kind: "unknown" }
 								: submission;
 						if (
-							(isProductionH3(id) && !check) ||
+							(isOriginalVideoId(id) && !check) ||
 							(check && !(await check(tx))) ||
 							(isProductionOriginal(id) &&
 								((result.kind === "accepted" && !isTaskId(result.taskId)) ||
@@ -569,7 +575,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							taskId &&
 							(job.binding.startsWith("original-") || isExtensionClaim(job)) &&
 							job.contract
-								? sql`contract=${await bindOriginalTask(tx, job.contract, taskId)},`
+								? sql`contract=${await bindOriginalTask(tx, job.contract, taskId, isSharedOriginal(id) ? now : undefined)},`
 								: sql.empty();
 						const rejection = result.kind === "rejected" ? result.reason : null;
 						if (job.batch_id && rejection)
@@ -787,15 +793,24 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					const pause = sql`${identity} AND ${authority}`;
 					await tx.run(sql`UPDATE image_job SET read_token=NULL,
 						pause_reason=CASE WHEN ${pause} THEN 'held-contract' ELSE pause_reason END
-						${extension || isProductionH3(id) ? sql`,${revokeSave(pause)}` : sql.empty()}
+						${extension || isOriginalVideoId(id) ? sql`,${revokeSave(pause)}` : sql.empty()}
 						WHERE id=${id} AND read_token=${token}`);
 					return;
 				}
 				// An identity conflict fences the writer. Malformed files in a matching completion do not.
-				const pauseTransfer = (isProductionH3(id) || extension) && isReadPaused(update.note);
+				const pauseTransfer = (isOriginalVideoId(id) || extension) && isReadPaused(update.note);
 				if (update.linksOnly && (!pauseTransfer || update.completedObservation)) {
+					// A matching ToAPIs delivery can shorten an outstanding capture's
+					// deadline. Keep the cached URL and the current attempt.
+					const shorten =
+						provider === "toapis" &&
+						isSharedOriginal(id) &&
+						update.saveHold !== "unsupported" &&
+						update.result?.links.some((link) => link.role === "primary")
+							? sql`expires_at=${expiresAt},`
+							: sql.empty();
 					const current = await tx.get<ImageJob>(sql`UPDATE image_job SET read_token=NULL,
-						next_read_at=${update.nextReadAt}, read_failures=${update.failures} WHERE read_token=${token}
+						${shorten}next_read_at=${update.nextReadAt}, read_failures=${update.failures} WHERE read_token=${token}
 						AND ${sameStatusJob(job)} AND state='completed' AND ${currentCredential} RETURNING *`);
 					if (!current) {
 						await tx.run(

@@ -13,6 +13,13 @@ if (mode === "h3-ordinary") {
 		"const issueH3Originals = true;",
 		"const issueH3Originals = false;",
 	);
+} else if (mode === "shared-video") {
+	// The guarded archive opts in only the reviewed HappyWan rows. Keep global capture off.
+	await replaceOnce(
+		"src/lib/server/services/owner/runtime.ts",
+		"const testOnlySharedOriginals = false;",
+		"const testOnlySharedOriginals = true;",
+	);
 } else if (mode === "ordinary") {
 	// Keep global capture off. Disable only new production claims in this archive.
 	await replaceOnce(

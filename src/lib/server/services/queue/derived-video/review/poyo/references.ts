@@ -25,6 +25,12 @@ const referenceNotes: Readonly<Record<string, string>> = {
 		"H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9, 9:16, 5:2 or 2:5. Siluet does not open reference links, so it cannot check their shape, format or file size, and Poyo.ai may refuse them. Poyo.ai rejects a request whose references it cannot use, and Siluet does not resend it.",
 };
 
+function happyWanGuidance(input?: Readonly<Record<string, unknown>>) {
+	return input?.reference_audio_urls
+		? "Alibaba allows fixed ratios for image and audio guidance. Siluet infers that this also applies on Poyo.ai."
+		: "Alibaba allows fixed ratios for image references. Siluet infers that this also applies on Poyo.ai. The images guide content.";
+}
+
 /** A tier and ratio alone never predict the dimensions of the delivered clip. */
 function referenceEvidence(
 	row: Pick<VideoQueueRow, "key" | "cells">,
@@ -39,11 +45,7 @@ function referenceEvidence(
 	const vendor = source?.kind === "vendor" ? source : null;
 	const details: string[] = [];
 	if (isPoyoHappyWan(row.key)) {
-		details.push(
-			input?.reference_audio_urls
-				? "Alibaba allows fixed ratios for image and audio guidance. Siluet infers that this also applies on Poyo.ai."
-				: "Alibaba allows fixed ratios for image references. Siluet infers that this also applies on Poyo.ai. The images guide content.",
-		);
+		details.push(happyWanGuidance(input));
 	} else if (vendor) {
 		const whose =
 			[vendor.host, vendor.maker].filter(Boolean).join(" and ") ||
@@ -72,6 +74,7 @@ function referenceEvidence(
 export function referenceStatements(
 	row: Pick<VideoQueueRow, "key" | "references" | "cells">,
 	input?: Readonly<Record<string, unknown>>,
+	original = false,
 ) {
 	const { references } = row;
 	if (!references) return null;
@@ -83,7 +86,11 @@ export function referenceStatements(
 			? { videos: input?.reference_video_urls }
 			: { images: sent, audio: input?.reference_audio_urls },
 	);
-	const evidence = referenceEvidence(row, input, guidance);
+	const evidence = original
+		? input?.aspect_ratio === "adaptive"
+			? null
+			: happyWanGuidance(input)
+		: referenceEvidence(row, input, guidance);
 	const notes = guidance
 		? [
 				wanClipLimits,

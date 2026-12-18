@@ -1,8 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { ProviderId } from "../../shared/providers/connections";
+import { resultWindowMs } from "../services/jobs/result-window";
 import { resultEnd } from "./set-retry";
-
-const day = 86_400_000;
 
 /**
  * When automatic status reads run (G13e). The owner's direction (2026-12-01): check for
@@ -25,7 +24,7 @@ const day = 86_400_000;
 export const statusCycle = {
 	activeMs: 300_000,
 	cooldownMs: 300_000,
-	endMs: { poyo: 3 * day, toapis: 30 * day },
+	endMs: resultWindowMs,
 } satisfies { activeMs: number; cooldownMs: number; endMs: Record<ProviderId, number> };
 
 /** What the schedule reads from a job: its first span's end, provider, acknowledgement and expiry. */

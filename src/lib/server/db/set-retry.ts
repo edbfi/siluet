@@ -1,5 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import { poyoResultWindowMs } from "../services/jobs/result-window";
+import { poyoResultWindowMs, resultWindowMs } from "../services/jobs/result-window";
 import {
 	originalLayerPrefix,
 	originalSetPrefix,
@@ -10,11 +10,15 @@ export const linksEnd = sql`COALESCE(image_job.expires_at, CASE WHEN image_job.p
 	THEN COALESCE(image_job.submission_recorded_at,image_job.created_at)+${poyoResultWindowMs} END)`;
 export const liveLinks = (now: number) => sql`(${linksEnd} IS NULL OR ${linksEnd}>${now})`;
 
-// Match the reserved UUIDv5 and UUIDv8 namespaces in hasOriginalClaim, including the RFC 9562 variant.
+// Match the reserved UUIDv5, UUIDv7 and UUIDv8 namespaces in hasOriginalClaim, including the RFC 9562 variant.
 const hex = "[0-9a-f]";
-const reservedId = `${hex.repeat(8)}-${hex.repeat(4)}-[58]${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
+const reservedId = `${hex.repeat(8)}-${hex.repeat(4)}-[578]${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
 
 export const productionId = sql`(image_job.id GLOB ${reservedId} AND instr(image_job.id,char(0))=0)`;
+
+export const sharedOriginal = sql`(${productionId} AND substr(image_job.id,15,1)='7')`;
+export const originalWorkEnabled = (testOnlySharedOriginals: boolean) =>
+	testOnlySharedOriginals ? sql`1` : sql`NOT ${sharedOriginal}`;
 
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.
  * GLOB and json_valid read only the prefix before an embedded NUL. */
@@ -32,11 +36,14 @@ export const originalSet = sql`(NOT ${productionId} AND image_job.binding GLOB $
 // SQL twin of resultExpiresAt. SQLite would coerce malformed dates to
 // numbers in arithmetic or compare text as later than every timestamp.
 const from = sql`COALESCE(image_job.submission_recorded_at,image_job.created_at)`;
-const retention = sql`(${from}+${poyoResultWindowMs})`;
-const originalEnd = sql`CASE WHEN typeof(${from})='integer'
-	AND ${retention} BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}
+const retention = sql`(${from}+CASE
+	WHEN image_job.provider='poyo' THEN ${resultWindowMs.poyo}
+	WHEN image_job.provider='toapis' AND substr(image_job.id,15,1)='7' THEN ${resultWindowMs.toapis}
+	END)`;
+const originalEnd = sql`CASE WHEN typeof(${from})='integer' AND ${from}>=0
+	AND ${retention} BETWEEN 0 AND ${Number.MAX_SAFE_INTEGER}
 	AND (image_job.expires_at IS NULL OR (typeof(image_job.expires_at)='integer'
-	AND image_job.expires_at BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}))
+	AND image_job.expires_at BETWEEN 0 AND ${Number.MAX_SAFE_INTEGER}))
 	THEN MIN(${retention},COALESCE(image_job.expires_at,${retention})) ELSE 0 END`;
 export const resultEnd = sql`(CASE WHEN ${productionId} THEN ${originalEnd} ELSE image_job.expires_at END)`;
 

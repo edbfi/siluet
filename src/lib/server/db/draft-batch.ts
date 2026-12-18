@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
 import { authenticExtensionMember } from "../services/queue/contracts/seedance-extension";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
-import { isProductionOriginal } from "../services/queue/review-signature";
+import { isProductionOriginal, isSharedOriginal } from "../services/queue/review-signature";
 import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
 import { type FileOperation, validFilePositions } from "./file-positions";
 import type { ImageJob } from "./image-job-store";
@@ -227,13 +228,23 @@ export async function claimDraftMember(
 				(SELECT job_id FROM draft_member WHERE batch_id=${batch})`);
 			if (rows.length !== position) throw new DraftContractChanged();
 			const sign = await reviewSignerIn(tx);
+			let sharedProfile: unknown;
 			for (const member of rows) {
 				if (
 					member.revision !== rows[0].revision ||
 					member.model !== row.model ||
+					isSharedOriginal(member.id) !== isSharedOriginal(job) ||
 					!(await authenticProductionClaim(member, async () => sign))
 				)
 					throw new DraftContractChanged();
+				// The composer fingerprint covers the exact inputs. Compare authenticated delivery
+				// profiles here, leaving the quote and per-job seals to each fresh Review.
+				if (isSharedOriginal(job)) {
+					if (!member.contract) throw new DraftContractChanged();
+					const profile = JSON.parse(member.contract).delivery;
+					sharedProfile ??= profile;
+					if (!isDeepStrictEqual(sharedProfile, profile)) throw new DraftContractChanged();
+				}
 			}
 		} else if (!extension && !first.same) invalid();
 		const previous = await draftAssignments(tx, first.job_id);

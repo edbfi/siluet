@@ -257,14 +257,18 @@ export function summarizeJob(
 	savedSet?: SetSummary,
 	setRevision?: string,
 	layerCount?: number,
+	sharedClosed = false,
 ): JobSummary {
-	const canRefresh = job.task_id !== null && readable;
+	const canRefresh = job.task_id !== null && readable && !sharedClosed;
 	const media = jobMedia(job, slots);
 	const { video, stoppedBeforeGeneration } = media;
 	const expired = saveExpired(job, now);
 	const report = saveReport(job);
-	const library = libraryState(job, gallery, canRefresh, expired);
-	const retryPreview = library === "failed" && report?.disk && report.preview;
+	const library =
+		sharedClosed && job.save_due !== null && gallery === null && !job.save_hold && !expired
+			? "paused"
+			: libraryState(job, gallery, canRefresh, expired);
+	const retryPreview = !sharedClosed && library === "failed" && report?.disk && report.preview;
 	const ending = activityEnding(job, gallery);
 	// A saved set's counts show only while it is saved; an unavailable revision never stands in
 	// for a running or failed Download again.
@@ -288,7 +292,9 @@ export function summarizeJob(
 	if (library === "unsupported" && job.operation === layerOperation) note = "unsupported-layers";
 	else if (unsupportedSet) note = "unsupported-image-set";
 	else if (malformedImage) note = "unsupported-image-result";
-	else if ((job.task_id || lookupPending) && !readable) note = "credential-changed";
+	else if (sharedClosed && (note === "held-contract" || note === "credential-changed")) note = null;
+	else if (!sharedClosed && (job.task_id || lookupPending) && !readable)
+		note = "credential-changed";
 	else if (
 		note === "unsupported-image-result" &&
 		(library === "saved" || library === "unsupported" || expired)
@@ -302,8 +308,9 @@ export function summarizeJob(
 		lookupPending,
 		expired,
 		library === "saved" ? layerCount : undefined,
+		sharedClosed,
 	);
-	const cycle = trackingCycle(job, note, now);
+	const cycle = trackingCycle(job, sharedClosed && isActive(job) ? "held-contract" : note, now);
 	return {
 		id: job.id,
 		batchId: job.batch_id,
@@ -346,7 +353,12 @@ export function summarizeJob(
 				? job.retry_at
 				: null,
 		...cycle,
-		message,
+		message:
+			sharedClosed && (job.task_id || lookupPending)
+				? [message, "Status checks and downloads from the provider are unavailable in this build."]
+						.filter(Boolean)
+						.join(" ")
+				: message,
 		quote: JSON.parse(job.quote) as PriceEstimate,
 		billing:
 			displayedBilling(storedBilling(job)) ??
@@ -360,7 +372,7 @@ export function summarizeJob(
 				: walletSummary(job),
 		expiresAt: resultExpiresAt(job),
 		canRefresh,
-		canLookup: lookupPending && readable,
+		canLookup: lookupPending && readable && !sharedClosed,
 		progress: job.video_progress ?? null,
 		video,
 		library,

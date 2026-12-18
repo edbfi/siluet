@@ -5,6 +5,7 @@ import {
 	klingFrameRoute,
 } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { seedanceOperation } from "../../../../shared/media-catalog/registry";
+import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { isVideoJob } from "../../../db/image-job-store";
 import type { Installation } from "../../../db/installation";
 import { availableReviewSignerIn } from "../../../db/review-signature";
@@ -14,6 +15,7 @@ import { createToapisVideo } from "../../../providers/toapis/video";
 import { contractReader, contractRecovery, contractSetSave } from "../../queue/contract";
 import { distinctFrameOutput } from "../../queue/contracts/frame-input";
 import { wanDelivery, wanStatusOnly, wanStatusProfile } from "../../queue/contracts/wan-input";
+import { isSharedOriginal } from "../../queue/review-signature";
 import { held, type StatusReader } from "./status";
 
 export function toapisJobs(installation: Installation, read?: CheckFetch) {
@@ -25,6 +27,12 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 		return async (job) => {
 			if (job.provider !== "toapis" || job.operation === layerOperation) return held;
 			const { contract, model, task_id, business_id: business } = job;
+			// Tracking authenticated the issued envelope, job and acknowledged task.
+			if (isSharedOriginal(job.id)) {
+				if (origin !== toapisOrigin || revision !== job.revision || business !== null || !task_id)
+					return held;
+				return video.status(auth, null, task_id, model, { strictMp4: "happywan-original" });
+			}
 			const media = isVideoJob(job) ? "video" : "image";
 			const reader = contractReader(contract, media, job.provider, job);
 			const statusOnly = reader !== "current" && wanStatusOnly(job);

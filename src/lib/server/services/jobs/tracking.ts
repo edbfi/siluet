@@ -41,7 +41,7 @@ import {
 } from "../queue/contracts/original-claim";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { wanDelivery, wanStatusProfile } from "../queue/contracts/wan-input";
-import { isProductionH3, reviewSigner } from "../queue/review-signature";
+import { isOriginalVideoId, isSharedOriginal, reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
@@ -70,6 +70,7 @@ export type OriginalDelivery = Readonly<{
 	jobId: string;
 	taskId: string;
 	observedAt: number;
+	expiresAt?: number;
 	url: string;
 	fallback: null;
 }>;
@@ -100,6 +101,7 @@ export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => u
 
 type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "jobReadability">;
 type TrackingDependencies = {
+	testOnlySharedOriginals?: boolean;
 	captureLimits?: CaptureBudget;
 	fetch?: CheckFetch;
 	now?: () => number;
@@ -120,8 +122,17 @@ function productionDelivery(
 	observedAt: number,
 	now: number,
 ): OriginalDelivery | null {
-	if (!url || !job.task_id || now >= originalLinkExpiresAt(job, observedAt)) return null;
-	return Object.freeze({ jobId: job.id, taskId: job.task_id, observedAt, url, fallback: null });
+	if (!url || !job.task_id) return null;
+	const expiresAt = originalLinkExpiresAt(job, observedAt);
+	if (now >= expiresAt) return null;
+	return Object.freeze({
+		jobId: job.id,
+		taskId: job.task_id,
+		observedAt,
+		...(isSharedOriginal(job.id) && { expiresAt }),
+		url,
+		fallback: null,
+	});
 }
 
 function ownsAttempt(job: ImageJob, attempt?: string): attempt is string {
@@ -144,6 +155,7 @@ export function createJobTracking(
 	credentials: JobCredentials,
 	{
 		captureLimits,
+		testOnlySharedOriginals = false,
 		fetch: read,
 		now = Date.now,
 		random = Math.random,
@@ -159,7 +171,10 @@ export function createJobTracking(
 	const gatedSend = createSubmitGate(installation, now, random);
 	const adapters = jobAdapters(installation, read);
 	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false));
-	const { schedule } = polling;
+	const sharedClosed = (id: string) => !testOnlySharedOriginals && isSharedOriginal(id);
+	function schedule(job: ImageJob) {
+		if (!sharedClosed(job.id)) polling.schedule(job);
+	}
 	const inFlight = new Map<string, Promise<Observed | "save-cancelled">>();
 	// Consecutive rate-limited reads per provider; the gate time itself is durable.
 	const limitedCount: Record<ProviderId, number> = { poyo: 0, toapis: 0 };
@@ -208,6 +223,7 @@ export function createJobTracking(
 		lookup: boolean,
 		purpose?: ReadPurpose,
 	): Promise<Observed> {
+		if (sharedClosed(id)) return null;
 		const save = typeof purpose === "object" ? purpose : undefined;
 		const job = await store.get(id);
 		if (
@@ -329,7 +345,11 @@ export function createJobTracking(
 		const billingOnly = !!expected && matchesBillingOnly(observation, expected);
 		// A billing-only reply cannot extend the prior link. Classify Retry
 		// against that deadline even if it passed while the read was in flight.
-		const deadline = purpose === "retry" && billingOnly ? reserved.expires_at : saveDeadline;
+		// Shared originals also keep the earliest task expiry through the first handoff.
+		const deadline =
+			isSharedOriginal(id) || (purpose === "retry" && billingOnly)
+				? reserved.expires_at
+				: saveDeadline;
 		const { update, resultUrl, resultSet, positionedLayers } = statusUpdate(
 			reserved,
 			deadline !== null &&
@@ -394,7 +414,9 @@ export function createJobTracking(
 						: undefined,
 				statusOnly: production && saveExpired(reserved, finished),
 				originalLinkDeadline:
-					production && resultUrl ? originalLinkExpiresAt(reserved, finished) : undefined,
+					production && resultUrl
+						? originalLinkExpiresAt({ ...reserved, expires_at: update.expiresAt }, finished)
+						: undefined,
 				reviewed,
 				retry,
 				lookup,
@@ -425,7 +447,8 @@ export function createJobTracking(
 		const { job: saved, armed, pending, resumed, stoppedSet } = recorded;
 		// A settlement poll can still detect conflicting billing. It owns no Save handoff.
 		if (linksOnly || (automatic && reserved.state === "completed")) {
-			if (stoppedSet) handOff(id, null);
+			if (stoppedSet || (isSharedOriginal(id) && saved.expires_at !== reserved.expires_at))
+				handOff(id, null);
 			return { delivery: null, job: saved, statusOnly: true };
 		}
 		// Wan rechecks the input proof on every transfer. Bind the status
@@ -454,12 +477,12 @@ export function createJobTracking(
 							}
 						: null;
 		// The reservation binds the previous cutoff through recordStatus. A
-		// Refresh after the first H3 URL is status-only, even for a Save sharing
+		// Refresh after the first signed video URL is status-only, even for a Save sharing
 		// its read. Only D9 recovery can replace a link lost on restart.
 		const statusOnly =
 			!save &&
 			!(purpose === "retry" && resumed) &&
-			isProductionH3(id) &&
+			isOriginalVideoId(id) &&
 			reserved.save_outcome !== null &&
 			result !== null;
 		const delivery = statusOnly || (guardedImage && saveExpired(saved, now())) ? null : result;
@@ -606,11 +629,14 @@ export function createJobTracking(
 		)
 			? await credentials.jobReadability()
 			: () => false;
-		return installation.use((tx) => summarizeSnapshot(tx, snapshot, readable, now()));
+		return installation.use((tx) =>
+			summarizeSnapshot(tx, snapshot, readable, now(), testOnlySharedOriginals),
+		);
 	}
 
 	const runners = {
 		async dispatchVideo(id: string, key: string, request: VideoTarget, proof?: string) {
+			if (sharedClosed(id)) return;
 			const target = structuredClone(request);
 			const { provider } = target;
 			const started = now();
@@ -621,7 +647,7 @@ export function createJobTracking(
 				!!(await tx.get(
 					sql`SELECT 1 FROM image_job j JOIN provider_credential c ON c.provider=j.provider AND c.revision=j.revision WHERE j.id=${id} AND j.state='submitting' AND c.ciphertext IS NOT NULL AND j.submission_recorded_at IS NULL`,
 				));
-			const production = isProductionH3(id);
+			const production = isOriginalVideoId(id);
 			if (
 				closed ||
 				!(await store.beginDispatch(id, provider, started, production ? current : check))
@@ -642,7 +668,17 @@ export function createJobTracking(
 				provider,
 				Infinity,
 				1,
-				() => submitVideo(adapters, key, target, production ? "h3-max-production-v1" : undefined),
+				() =>
+					submitVideo(
+						adapters,
+						key,
+						target,
+						isSharedOriginal(id)
+							? "shared-single-video-v1"
+							: production
+								? "h3-max-production-v1"
+								: undefined,
+					),
 				{
 					job: id,
 					allowed: current,
@@ -719,9 +755,9 @@ export function createJobTracking(
 				const job = await store.get(id);
 				if (job?.state !== "completed") return { kind: "failed" };
 				if (saveExpired(job, now())) return { kind: "expired" };
-				// A paused H3 read already released this attempt in recordStatus.
+				// A paused original video read already released this attempt in recordStatus.
 				const released =
-					isProductionH3(id) &&
+					isOriginalVideoId(id) &&
 					job.save_attempt === null &&
 					job.save_due !== null &&
 					isReadPaused(job.pause_reason);
@@ -807,7 +843,7 @@ export function createJobTracking(
 			return retryTaskHolds(installation, now());
 		},
 
-		...createHistoryReader(installation, credentials.jobReadability, now),
+		...createHistoryReader(installation, credentials.jobReadability, now, testOnlySharedOriginals),
 		list: async () => summarize(await store.snapshot()),
 		hasPromptClaim: store.hasPromptClaim,
 		async runAgainTarget(studio: "image" | "video", id: string, slot?: number) {
