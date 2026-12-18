@@ -79,7 +79,8 @@ export async function refusePublicFlash(page: Page, origin: string) {
 export async function flashComposer(page: Page, origin: string, width: number) {
 	await page.setViewportSize({ width, height: 800 });
 	await page.goto(`${origin}/video?model=toapis:${flashModel}`);
-	await page.getByRole("radio", { name: /Create video|Text to video/ }).press("ArrowRight");
+	await page.getByRole("radio", { name: /Create video|Text to video/ }).focus();
+	for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowRight");
 	await expect(page.getByRole("radio", { name: "Edit video" })).toBeChecked();
 	await page.keyboard.press("Tab");
 	await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toBeFocused();
