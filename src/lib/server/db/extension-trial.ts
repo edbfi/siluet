@@ -1,0 +1,51 @@
+import { sql } from "drizzle-orm";
+import {
+	extensionBindingPrefix,
+	extensionRevision,
+	extensionRevisionMarker,
+	isExtensionClaim,
+} from "../services/queue/contracts/seedance-extension";
+import { wanStatusProfile } from "../services/queue/contracts/wan-input";
+import type { ImageJob } from "./image-job-store";
+import { originalWorkEnabled } from "./set-retry";
+
+// A damaged delivery binding can resemble an extension. An acknowledged Wan
+// job has an independent status profile, and never needs an upload handoff.
+export function isExtensionRead(job: ImageJob) {
+	return isExtensionClaim(job) && !wanStatusProfile(job);
+}
+
+export function extensionClosed(job: ImageJob, enabled: boolean) {
+	return !enabled && isExtensionRead(job);
+}
+
+export const extensionMarker = sql`(image_job.operation IS 'video-extension'
+	OR coalesce(instr(image_job.binding,${extensionBindingPrefix}),0)=1
+	OR CASE WHEN instr(image_job.contract,${extensionRevision}) OR instr(image_job.contract,'\\u')
+		THEN regexp(${extensionRevisionMarker.source},image_job.contract) ELSE 0 END)`;
+
+export const extensionWorkEnabled = (enabled: boolean) =>
+	enabled ? sql`1` : sql`(NOT ${extensionMarker})`;
+
+// Match wanStatusProfile for status projections only. A foreign marker never
+// grants permission to transfer a file or to disclose an address.
+const hex = "[0-9a-f]";
+const wan = `${hex.repeat(8)}-${hex.repeat(4)}-6${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
+const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND image_job.model='wan2.6'
+	AND image_job.id GLOB ${wan} AND instr(image_job.id,char(0))=0
+	AND image_job.submission_recorded_at IS NOT NULL AND image_job.business_id IS NULL
+	AND length(image_job.task_id) BETWEEN 1 AND 256 AND instr(image_job.task_id,char(0))=0
+	AND image_job.task_id NOT GLOB '*[^A-Za-z0-9_-]*'
+	AND image_job.operation IN ('text-to-video','first-frame-to-video')
+	AND instr(image_job.video_terms,char(0))=0 AND json_valid(image_job.video_terms) THEN
+		json_extract(image_job.video_terms,'$.wanStatus.version') IS 'toapis-wan26-uncorrelated-v1'
+		AND json_type(image_job.video_terms,'$.wanStatus.revision') IN ('integer','real')
+		AND json_extract(image_job.video_terms,'$.wanStatus.revision') IS image_job.revision
+		AND json_extract(image_job.video_terms,'$.wanStatus.operation') IS image_job.operation
+		AND json_type(image_job.video_terms,'$.wanStatus.audio') IN ('true','false')
+	ELSE 0 END,0)`;
+
+export const jobWorkEnabled = (enabled: boolean) =>
+	enabled
+		? originalWorkEnabled
+		: sql`(${originalWorkEnabled} AND (NOT ${extensionMarker} OR ${wanStatus}))`;

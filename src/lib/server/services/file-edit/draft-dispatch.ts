@@ -15,6 +15,7 @@ import {
 import type { FileLineJob, StopFileJob } from "../../db/file-attempt";
 import type { StatusCommit } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction } from "../../db/installation";
+import { extensionEnabled } from "../../db/runtime-installation";
 import type { createDraftBatches } from "./draft-batches";
 import type { createDraftClaims } from "./draft-claim";
 import type { Receipt } from "./numbered-copies";
@@ -106,7 +107,13 @@ export function createDraftDispatch(
 				const blocked =
 					action?.kind === "grant" && !(await eligibleDraftGrant(tx, owner, action.key, time));
 				return {
-					changes: await reconcileDraftDispatch(tx, owner, time, blocked ? undefined : action),
+					changes: await reconcileDraftDispatch(
+						tx,
+						owner,
+						time,
+						blocked ? undefined : action,
+						extensionEnabled(db),
+					),
 				};
 			});
 			return changes;

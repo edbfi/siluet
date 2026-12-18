@@ -5,7 +5,11 @@ import { fileAttemptStore } from "../../db/file-attempt";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { modelRefusals } from "../../db/model-refusal";
 import { providerStore } from "../../db/provider-store";
-import { openRuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
+import {
+	extensionEnabled,
+	openRuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import { checkRequestSecurity, cleanUnusedKeys } from "../../db/security-state";
 import { closeRequestlessOnStop } from "../../http/stop-connections";
@@ -18,7 +22,6 @@ import { recordCopyLine } from "../diagnostics/copy-events";
 import { startDiagnostics } from "../diagnostics/recorder";
 import { pinPost } from "../file-edit/dispatch";
 import { createDraftBatches, type DraftScope } from "../file-edit/draft-batches";
-import { localExtensionQualified } from "../file-edit/mp4-qualification";
 import { createFileQueue } from "../file-edit/queue";
 import { createUploadProgress } from "../file-edit/upload-progress";
 import { recordUploadLine } from "../file-edit/waiting-line";
@@ -180,7 +183,10 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 				batches,
 				schedule: (job) => jobs.schedule(job),
 				// Keep both upload and model endpoint pinning under the fixture transport.
-				options: { progress: uploadProgress, ...(localExtensionQualified && { pin: pinPost }) },
+				options: {
+					progress: uploadProgress,
+					...(extensionEnabled(installation) && { pin: pinPost }),
+				},
 			},
 			{
 				readCleaning: cleaning.read,
@@ -188,7 +194,7 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 				inventory,
 				prompts,
 				record,
-				...(localExtensionQualified && { testOnlyExtension: extensionEvidence }),
+				...(extensionEnabled(installation) && { testOnlyExtension: extensionEvidence }),
 			},
 		);
 		// Tracking hands each completed result to automatic Save after its read commits (D9).

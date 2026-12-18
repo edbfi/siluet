@@ -66,6 +66,7 @@ export type GroupTotals = {
 	/** A saved original can still be waiting for its local preview. */
 	verifying?: boolean;
 	checksResumeAt: number | null;
+	pausedSaveExpiresAt?: number;
 	cost: {
 		credits: string | null;
 		reported: string | null;

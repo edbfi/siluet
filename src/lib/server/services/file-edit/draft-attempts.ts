@@ -2,6 +2,7 @@ import type { CopyKey } from "../../db/draft-batch";
 import { type Attempt, draftBackoff, endDraftUpload, startDraftUpload } from "../../db/draft-copy";
 import { draftAttemptDeadline } from "../../db/draft-dispatch";
 import type { Installation, InstallationTransaction } from "../../db/installation";
+import { extensionEnabled } from "../../db/runtime-installation";
 import type { createDraftDispatch } from "./draft-dispatch";
 import { UploadHoldWriteError, type UploadRun } from "./upload-attempts";
 
@@ -31,13 +32,13 @@ export function draftAttempts(
 			usedRetry = used;
 		},
 		dns(first: number) {
-			return write((tx) => draftBackoff(tx, owner, key, first, usedRetry));
+			return write((tx) => draftBackoff(tx, owner, key, first, usedRetry, extensionEnabled(db)));
 		},
 		async begin(tx: InstallationTransaction, at: number, first: number, retry: boolean) {
 			deadline = await draftAttemptDeadline(tx, owner, key, job, at);
 			if (deadline <= at) return false;
 			reservedRetry = retry;
-			marker = await startDraftUpload(tx, owner, key, at, first, retry);
+			marker = await startDraftUpload(tx, owner, key, at, first, retry, extensionEnabled(db));
 			return !!marker;
 		},
 		// An in-transaction guard refusal rolls back the marker without calling undo.

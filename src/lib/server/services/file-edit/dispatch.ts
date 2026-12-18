@@ -15,6 +15,7 @@ import { pinUploadPost } from "../../providers/upload-post";
 import type { RecordInput } from "../diagnostics/redaction";
 import { pollCadence } from "../jobs/providers/cadence";
 import type { ClaimHandle } from "../media-staging/stages";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { submitRetryAt } from "../queue/submit-gate";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
@@ -218,7 +219,8 @@ export function fileDispatcher(
 					return false;
 				model = job.model;
 				operation = job.operation;
-				if (!matchesSourceUpload(live, model, operation)) return await halt({ stop: "unusable" });
+				if (isExtensionClaim(job) || !matchesSourceUpload(live, model, operation))
+					return await halt({ stop: "unusable" });
 				if (provider === "poyo")
 					await jobs.recordBefore(id, await balance(key).catch(() => null), now());
 				for (const { position, positions, handle } of planned) {

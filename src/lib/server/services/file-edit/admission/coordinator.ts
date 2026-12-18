@@ -5,6 +5,7 @@ import {
 	DraftReceiptExpired,
 } from "../../../db/draft-batch";
 import type { Installation } from "../../../db/installation";
+import { extensionEnabled } from "../../../db/runtime-installation";
 import { recordCopyLine } from "../../diagnostics/copy-events";
 import type { RecordInput } from "../../diagnostics/redaction";
 import { type FileStages, StageError } from "../../media-staging/stages";
@@ -93,7 +94,7 @@ export function createFileAdmission({
 
 	async function admit(scope: FileScope, plan: Admission): Promise<Answer> {
 		const { id, binding, live, lookup, replay } = plan;
-		if (scope.pending) return invalid;
+		if (scope.pending || ("extension" in plan.send && !extensionEnabled(db))) return invalid;
 		const proof = plan.proof;
 		const key = `${id}\n${binding}`;
 		const shared = admitting.get(key);

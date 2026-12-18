@@ -5,6 +5,7 @@ import { installLegacyToapis } from "../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { poyoLayerKey } from "../../shared/gallery/positioned-layers";
 import { linksExpireAt } from "../services/jobs/result-window";
+import { fence } from "./gallery-items";
 import { originalRecords } from "./gallery-original";
 import { galleryStagingStore, imageStagingLimit } from "./gallery-staging";
 import { type ImageJob, imageJobStore } from "./image-job-store";
@@ -77,6 +78,14 @@ test("first completion arms once", async () => {
 	expect(await row("job")).toMatchObject({ save_due: now + 60_000 });
 });
 
+const admit = (id: string, at = now + 1) =>
+	saveIntentStore(installation).claimStaged(id, crypto.randomUUID(), {
+		bytes: 10,
+		limit: imageStagingLimit,
+		clock: () => at,
+		canSchedule: () => true,
+	});
+
 test("a layer published after the pending scan blocks only its own retry at admission", async () => {
 	const saves = saveIntentStore(installation);
 	const staging = galleryStagingStore(installation);
@@ -102,13 +111,6 @@ test("a layer published after the pending scan blocks only its own retry at admi
 		),
 	).toBe(true);
 	await saves.defer("layers", attempt, now + 1, 1);
-	const admit = (id: string) =>
-		saves.claimStaged(id, crypto.randomUUID(), {
-			bytes: 10,
-			limit: imageStagingLimit,
-			clock: () => now + 1,
-			canSchedule: () => true,
-		});
 	expect(await admit("layers")).toBeUndefined();
 	expect(await admit("later")).toMatchObject({ id: "later" });
 	expect(await saves.pendingSaves(now + 1)).toEqual([]);
@@ -117,6 +119,75 @@ test("a layer published after the pending scan blocks only its own retry at admi
 	await originals.classify(revision, { classification: "verified" }, async () => true);
 	expect(await admit("layers")).toMatchObject({ id: "layers" });
 });
+
+const deepArray = `${"[".repeat(1500)}0${"]".repeat(1500)}`;
+
+test("a deep ordinary contract with a Unicode escape still admits Save", async () => {
+	const job = "ordinary";
+	const contract = String.raw`{"revision":"legacy","note\"revision":"m8a-v1","note":"m8\u0061-v1","text":"\u2603","other":${deepArray}}`;
+	await insert(
+		job,
+		"completed",
+		sql`UPDATE image_job SET save_due=${now},contract=${contract} WHERE id=${job}`,
+	);
+	const saves = saveIntentStore(installation);
+	expect(await saves.pendingSaves(now)).toMatchObject([{ id: job }]);
+	expect(await saves.claim(job, "token", now)).toMatchObject({ id: job, save_attempt: "token" });
+});
+
+for (const [marker, field] of [
+	["operation", sql`operation='video-extension'`],
+	["binding", sql`binding='extension-mp4-v1:damaged'`],
+	["contract", sql`contract='{ "revision" : "m8a-v1" }'`],
+	["duplicate revision", sql`contract='{ "revision" : "legacy", "revision" : "m8a-v1" }'`],
+	["escaped revision", sql`contract='{"revi\\u0073ion" : "m8\\u0061-v1"}'`],
+	[
+		"deep revision",
+		sql`contract=${String.raw`{ "revision" : "m8\u0061-v1", "other":${deepArray}}`}`,
+	],
+] as const) {
+	test(`an extension ${marker} alone pauses Save without blocking later jobs`, async () => {
+		const saves = saveIntentStore(installation);
+		const staging = galleryStagingStore(installation);
+		await insert(
+			"trial",
+			"completed",
+			sql`UPDATE image_job SET ${field},
+			save_due=${now},save_tries=2,expires_at=${now + 1} WHERE id='trial'`,
+		);
+		const pending = await row("trial");
+		expect(await saves.nextDue(now - 1)).toBeNull();
+		expect(await saves.pendingSaves(now)).toEqual([]);
+		expect(await saves.pendingSaves(now + 1)).toEqual([]);
+		expect(await saves.claim("trial", "token", now)).toBeUndefined();
+		expect(await saves.claimExpired("trial", "token", now + 1)).toBeUndefined();
+
+		await insert("later", "completed", sql`UPDATE image_job SET save_due=${now} WHERE id='later'`);
+		await staging.enqueue("trial");
+		await staging.enqueue("later");
+		expect(await admit("trial", now)).toBeUndefined();
+		expect(await admit("later", now)).toMatchObject({ id: "later" });
+
+		const interrupted = () =>
+			run(sql`UPDATE image_job SET save_attempt='old',
+			save_claimed_at=${now} WHERE id='trial'`);
+		for (const settle of [
+			() => saves.hold("trial", "old", "unsupported", now),
+			() => saves.defer("trial", "old", now + 10, 3),
+			() => saves.expire("trial", "old", now + 1),
+		]) {
+			await interrupted();
+			expect(await settle()).toBe("fenced");
+			expect(await row("trial")).toEqual(pending);
+		}
+		await interrupted();
+		expect(
+			await installation.use((db) => db.transaction((tx) => fence(tx, "trial", "old"))),
+		).toBeFalse();
+		await saves.recoverCrashed(now + 1);
+		expect(await row("trial")).toEqual(pending);
+	});
+}
 
 test("a retained charge counts towards its retry and one extra byte blocks admission", async () => {
 	const saves = saveIntentStore(installation);
@@ -560,7 +631,7 @@ test.each(["queued", "cooldown", "deep contract"])(
 				}),
 			).toMatchObject({ save_attempt: "manual" });
 			// JavaScript can read a delivery marker beyond the database JSON depth limit.
-			const other = phase === "deep contract" ? `${"[".repeat(1500)}0${"]".repeat(1500)}` : "0";
+			const other = phase === "deep contract" ? deepArray : "0";
 			const contract = `{"delivery":null,"other":${other}}`;
 			await run(sql`UPDATE image_job SET contract=${contract} WHERE id='marked'`);
 			await saves.deferMissing("marked", "manual", revision, now + 60000, now);

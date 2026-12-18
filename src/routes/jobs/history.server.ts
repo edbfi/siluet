@@ -64,15 +64,17 @@ async function readPage(studio: Studio, params: RequestEvent["params"], search: 
 	let title = "";
 	let summary = "";
 	let polling = false;
-	let checksResumeAt: number | null = null;
+	let nextRefresh: number | null = null;
 	function schedule({
 		counts,
 		verifying,
-		checksResumeAt: next,
-	}: Pick<Group, "counts" | "verifying" | "checksResumeAt">) {
+		checksResumeAt,
+		pausedSaveExpiresAt,
+	}: Pick<Group, "counts" | "verifying" | "checksResumeAt" | "pausedSaveExpiresAt">) {
 		const { queued, uploading, submitting, saving, tracking } = counts;
 		polling ||= !!(verifying || queued || uploading || submitting || saving || tracking);
-		if (next !== null) checksResumeAt = Math.min(checksResumeAt ?? next, next);
+		for (const at of [checksResumeAt, pausedSaveExpiresAt])
+			if (at != null) nextRefresh = Math.min(nextRefresh ?? at, at);
 	}
 	if (params.jobId) {
 		const detail = await jobs.detail(params.jobId);
@@ -188,7 +190,7 @@ async function readPage(studio: Studio, params: RequestEvent["params"], search: 
 			}
 		}
 	}
-	return { rows, links, copies, title, summary, selected, polling, checksResumeAt };
+	return { rows, links, copies, title, summary, selected, polling, checksResumeAt: nextRefresh };
 }
 
 export async function loadJobs({
@@ -332,6 +334,8 @@ export async function loadJobs({
 		activityStates.set(job.id, job.activityEnding);
 		if (active(job, !!retrying[job.id])) historyDelay = Math.min(historyDelay, historyPollMs);
 		// Refresh local history when a hold expires or automatic status checks resume.
+		if (job.extensionClosed && job.library === "paused" && job.expiresAt !== null)
+			historyDelay = Math.min(historyDelay, Math.max(0, job.expiresAt - now) + 50);
 		for (const at of [job.nextReadAt, job.checksResumeAt, job.submitAfter])
 			if (at && at > now) historyDelay = Math.min(historyDelay, at - now + 50);
 		views[job.id] = jobView(job, details[job.id], now, !!retrying[job.id]);

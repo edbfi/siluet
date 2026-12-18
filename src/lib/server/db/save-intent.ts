@@ -7,6 +7,7 @@ import { sharedVersion } from "../services/queue/contracts/shared-video-binding"
 import { validSharedClaim } from "../services/queue/contracts/shared-video-claim";
 import { isProductionOriginal } from "../services/queue/review-signature";
 import { permitsExtension } from "./extension-read";
+import { extensionMarker, extensionWorkEnabled } from "./extension-trial";
 import { currentOriginal, pendingOriginalRemovals, queueSinglePreview } from "./gallery-original";
 import {
 	cancelMissingRetry,
@@ -28,6 +29,7 @@ import {
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { availableReviewSignerIn } from "./review-signature";
+import { extensionEnabled } from "./runtime-installation";
 import { localSetWork } from "./set-capture";
 import {
 	expiredSave as expired,
@@ -69,34 +71,12 @@ export const saveBackoff: readonly [number, number] = [30_000, 120_000];
 /** An outcome the claimed attempt recorded, or `fenced` when Remove or restart took it back. */
 export type SaveOutcome = "done" | "fenced";
 
-// A layer can commit after the classifier's scan. Check again in the claim
-// transaction, including its FIFO check, before admitting any replacement.
-const waiting = sql`image_job.state='completed' AND image_job.save_due IS NOT NULL
-	AND image_job.save_hold IS NULL AND image_job.save_attempt IS NULL AND ${noGalleryItemSql}
-	AND (image_job.operation IS NOT ${layerOperation} OR NOT EXISTS (
-		SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND classification='pending' AND available=1))`;
-const claimable = (now: number) => sql`${waiting} AND image_job.save_due<=${now}`;
 const watchExpiry = sql`(NOT ${videoJobSql} OR ${originalClaimSql})`;
 
 // A cached URL can expire before a deferred transfer is eligible. Keep
 // this timer after a restart loses the in-memory handoff.
 const linkCutoff = sql`(CASE WHEN ${productionId} AND json_type(save_outcome,'$.retryUntil')='integer'
 	THEN json_extract(save_outcome,'$.retryUntil') END)`;
-
-const automaticStaged = (now: number) =>
-	sql`${claimable(now)} AND NOT ${expired(now)}
-		AND ${unpausedSql} AND ${currentCredential}`;
-
-const missingTarget = (revision?: string | SQL) =>
-	sql`${missingPositions(revision)} AND image_job.save_attempt IS NULL`;
-
-const missingClaimable = (now: number, revision?: string | SQL) =>
-	sql`${missingTarget(revision)} AND ${liveLinks(now)} AND ${unpausedSql} AND ${currentCredential}`;
-
-const queuedMissing = (now: number, revision?: string) =>
-	sql`EXISTS (SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id AND r.due<=${now}
-		AND ${missingClaimable(now, sql`r.revision`)}
-		${revision === undefined ? sql.empty() : sql`AND r.revision=${revision}`})`;
 
 type MissingRequest = ImageJob & {
 	retry_revision: string;
@@ -170,7 +150,31 @@ function saveTarget(target: string | ImageJob) {
 }
 
 /** The durable intent, hold and attempt fence behind automatic Save (D9). */
-export function saveIntentStore({ use }: Installation) {
+export function saveIntentStore(installation: Installation) {
+	const { use } = installation;
+	const enabled = () => extensionWorkEnabled(extensionEnabled(installation));
+	// A layer can commit after the classifier's scan. Check again in the claim
+	// transaction, including its FIFO check, before admitting any replacement.
+	const waiting = () => sql`image_job.state='completed' AND image_job.save_due IS NOT NULL
+		AND image_job.save_hold IS NULL AND image_job.save_attempt IS NULL AND ${enabled()} AND ${noGalleryItemSql}
+		AND (image_job.operation IS NOT ${layerOperation} OR NOT EXISTS (
+			SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND classification='pending' AND available=1))`;
+	const claimable = (now: number) => sql`${waiting()} AND image_job.save_due<=${now}`;
+	const automaticStaged = (now: number) =>
+		sql`${claimable(now)} AND NOT ${expired(now)}
+			AND ${unpausedSql} AND ${currentCredential}`;
+
+	const missingTarget = (revision?: string | SQL) =>
+		sql`${missingPositions(revision)} AND image_job.save_attempt IS NULL`;
+
+	const missingClaimable = (now: number, revision?: string | SQL) =>
+		sql`${missingTarget(revision)} AND ${enabled()} AND ${liveLinks(now)} AND ${unpausedSql} AND ${currentCredential}`;
+
+	const queuedMissing = (now: number, revision?: string) =>
+		sql`EXISTS (SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id AND r.due<=${now}
+			AND ${missingClaimable(now, sql`r.revision`)}
+			${revision === undefined ? sql.empty() : sql`AND r.revision=${revision}`})`;
+
 	/**
 	 * Every outcome applies only to the attempt that still holds the job, under its current key
 	 * and with no hold, as publication does. A replaced key or changed sealed delivery
@@ -180,7 +184,7 @@ export function saveIntentStore({ use }: Installation) {
 		const { id, current } = saveTarget(target);
 		const row = await use(async (db) => {
 			const update = sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL, ${changes}
-				WHERE ${current} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential}
+				WHERE ${current} AND ${enabled()} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential}
 				RETURNING id`;
 			// A failed read can race loss of the draft handoff without changing
 			// the job row. Authenticate it under the same lock as the try charge.
@@ -188,7 +192,8 @@ export function saveIntentStore({ use }: Installation) {
 				typeof target !== "string" && tries !== undefined && isExtensionClaim(target)
 					? await db.transaction(
 							async (tx) =>
-								target.save_attempt === token && (await permitsExtension(tx, target, "save"))
+								target.save_attempt === token &&
+								(await permitsExtension(tx, target, "save", extensionEnabled(installation)))
 									? tx.get(update)
 									: undefined,
 							{ behavior: "immediate" },
@@ -211,7 +216,7 @@ export function saveIntentStore({ use }: Installation) {
 		interrupted(job: ImageJob, token: string) {
 			return use((db) =>
 				db.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
-				AND ${waiting} AND ${currentCredential} AND phase_changed_at IS ${job.phase_changed_at}
+				AND ${waiting()} AND ${currentCredential} AND phase_changed_at IS ${job.phase_changed_at}
 				AND ${linkCutoff} IS NOT NULL
 				AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND attempt=${token})`),
 			);
@@ -225,7 +230,7 @@ export function saveIntentStore({ use }: Installation) {
 					async (tx) => {
 						const hold = (await currentOriginal(tx, id)) ? "failed" : "unsupported";
 						await tx.run(sql`UPDATE image_job SET save_due=NULL,save_hold=${hold},phase_changed_at=${now}
-							WHERE id=${id} AND task_id=${task} AND ${waiting} AND NOT ${expired(now)}
+							WHERE id=${id} AND task_id=${task} AND ${waiting()} AND NOT ${expired(now)}
 							${observed ? sql`AND ${sameDelivery(observed)} AND save_outcome IS ${observed.save_outcome}` : sql.empty()}`);
 					},
 					{ behavior: "immediate" },
@@ -236,7 +241,7 @@ export function saveIntentStore({ use }: Installation) {
 		pendingSaves(now: number) {
 			return use((db) =>
 				db.all<ImageJob>(
-					sql`SELECT * FROM image_job WHERE ${waiting} AND NOT COALESCE((${localSetWork(now)}),0)
+					sql`SELECT * FROM image_job WHERE ${waiting()} AND NOT COALESCE((${localSetWork(now)}),0)
 						AND (save_due<=${now} OR ${linkCutoff}<=${now} OR (${watchExpiry} AND ${expired(now)})) ORDER BY save_due, created_at, id`,
 				),
 			);
@@ -245,11 +250,11 @@ export function saveIntentStore({ use }: Installation) {
 		async nextDue(now: number) {
 			const row = await use((db) =>
 				db.get<{ due: number | null }>(sql`SELECT MIN(due) AS due FROM (
-					SELECT save_due AS due FROM image_job WHERE ${waiting} AND save_due>${now}
+					SELECT save_due AS due FROM image_job WHERE ${waiting()} AND save_due>${now}
 					UNION ALL
-					SELECT ${linkCutoff} AS due FROM image_job WHERE ${waiting} AND ${linkCutoff}>${now}
+					SELECT ${linkCutoff} AS due FROM image_job WHERE ${waiting()} AND ${linkCutoff}>${now}
 					UNION ALL
-					SELECT ${saveEnd} AS due FROM image_job WHERE ${waiting}
+					SELECT ${saveEnd} AS due FROM image_job WHERE ${waiting()}
 						AND ${watchExpiry} AND ${saveEnd}>${now}
 				)`),
 			);
@@ -260,7 +265,7 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, save_claimed_at=${now}
 					WHERE ${current} AND ${claimable(now)}
-					AND (operation IS NOT 'video-extension' OR ${unpausedSql}) RETURNING *`),
+					AND (NOT ${extensionMarker} OR ${unpausedSql}) RETURNING *`),
 			);
 		},
 		/** A staging reservation and its Save fence become durable together, before any transfer. */
@@ -343,7 +348,7 @@ export function saveIntentStore({ use }: Installation) {
 		claimExpired(id: string, token: string, now: number) {
 			return use((db) =>
 				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, save_claimed_at=${now}
-					WHERE id=${id} AND ${waiting} AND ${expired(now)} RETURNING *`),
+					WHERE id=${id} AND ${waiting()} AND ${expired(now)} RETURNING *`),
 			);
 		},
 		/** Try again at `until` with `tries` failures counted. */
@@ -446,7 +451,7 @@ export function saveIntentStore({ use }: Installation) {
 						)`);
 						return tx.all<MissingRequest>(sql`SELECT image_job.*, r.revision AS retry_revision,
 							r.due AS retry_due, ${linksEnd} AS retry_expires
-							FROM gallery_missing_retry r JOIN image_job ON image_job.id=r.job_id`);
+							FROM gallery_missing_retry r JOIN image_job ON image_job.id=r.job_id WHERE ${enabled()}`);
 					},
 					{ behavior: "immediate" },
 				),
@@ -455,9 +460,10 @@ export function saveIntentStore({ use }: Installation) {
 		// After transfer the set's work marker keeps Jobs polling until local publication settles.
 		missingRetryIds: () =>
 			use((db) =>
-				db.all<{ job_id: string }>(sql`SELECT job_id FROM gallery_missing_retry
+				db.all<{ job_id: string }>(sql`SELECT r.job_id FROM gallery_missing_retry r
+					JOIN image_job ON image_job.id=r.job_id WHERE ${enabled()}
 					UNION ALL SELECT id FROM image_job
-					WHERE state='completed' AND save_hold IS NULL AND save_outcome IS NOT NULL
+					WHERE ${enabled()} AND state='completed' AND save_hold IS NULL AND save_outcome IS NOT NULL
 						AND json_type(save_outcome,'$.captureSet') IS 'text'
 						AND json_type(save_outcome,'$.missing') IS 'text'`),
 			),
@@ -474,7 +480,7 @@ export function saveIntentStore({ use }: Installation) {
 			const row = await use(async (db) => {
 				const done = await db.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL,
 					save_due=NULL, phase_changed_at=${now} WHERE ${current} AND save_attempt=${token} AND save_hold IS NULL
-					AND ${expired(now)} RETURNING id`);
+					AND ${enabled()} AND ${expired(now)} RETURNING id`);
 				if (!done)
 					await db.run(
 						sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
@@ -489,8 +495,8 @@ export function saveIntentStore({ use }: Installation) {
 			return settle(id, token, sql`save_due=save_due`);
 		},
 		/**
-		 * A crash during an automatic Save counts one try (D9). A claim left under a Save hold or a
-		 * status-size pause only loses its fence. Automatic Save has a due time, so a due-less claim
+		 * A crash during an automatic Save counts one try (D9). For a held, status-size paused
+		 * or disabled trial job, only release the fence. Automatic Save has a due time, so a due-less claim
 		 * with a set manifest is Retry missing positions, even if a Gallery read marked the set
 		 * unavailable. That manual retry only loses its fence too.
 		 */
@@ -514,7 +520,7 @@ export function saveIntentStore({ use }: Installation) {
 								ELSE MAX(COALESCE(save_due,0),
 									${now}+CASE ${tries} WHEN 1 THEN ${backoff[0]} ELSE ${backoff[1]} END) END
 							WHERE save_attempt IS NOT NULL AND save_hold IS NULL AND pause_reason IS NOT 'status-size'
-								AND ${noGalleryItemSql}
+								AND ${enabled()} AND ${noGalleryItemSql}
 								AND (save_due IS NOT NULL OR (NOT ${captured} AND NOT EXISTS (SELECT 1 FROM gallery_image g
 									WHERE g.job_id=image_job.id AND g.set_attempt IS NOT NULL)))`);
 						await tx.run(
@@ -554,6 +560,8 @@ export function saveIntentStore({ use }: Installation) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
+						if (!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND ${enabled()}`)))
+							return false;
 						if (isProductionOriginal(id) && !(await currentOriginal(tx, id))) return false;
 						if (revision === undefined) return queueSinglePreview(tx, id, now, "retry");
 						const missing = await tx.get<UnavailableFile>(sql`SELECT job_id,mime,saved_at,digest
@@ -589,13 +597,17 @@ export function saveIntentStore({ use }: Installation) {
 							if (!(await currentOriginal(tx, target))) return false;
 						} else {
 							const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE ${current}`);
-							if (!job || (isExtensionClaim(job) && !(await permitsExtension(tx, job, "retry"))))
+							if (
+								!job ||
+								(isExtensionClaim(job) &&
+									!(await permitsExtension(tx, job, "retry", extensionEnabled(installation))))
+							)
 								return false;
 						}
 						// A stale Download again action must not clear an unfinished Remove.
 						if ((await pendingOriginalRemovals(tx, [id])).length) return false;
 						const now = typeof clock === "function" ? clock() : clock;
-						const eligible = sql`image_job.id=${id} AND ${retryableSql(now)} AND ${currentCredential}
+						const eligible = sql`image_job.id=${id} AND ${enabled()} AND ${retryableSql(now)} AND ${currentCredential}
 							AND save_attempt IS NULL AND NOT ${finalSetOutcomeSql}
 							AND json_type(save_outcome,'$.captureSet') IS NULL
 							AND json_type(save_outcome,'$.preview') IS NULL`;

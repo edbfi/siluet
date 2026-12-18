@@ -8,6 +8,7 @@ import {
 	historyLimit,
 	type OverviewQuery,
 } from "../../shared/jobs/history";
+import { extensionMarker, extensionWorkEnabled, jobWorkEnabled } from "./extension-trial";
 import { verifyingOriginal } from "./gallery-delivery";
 import type { ImageBatch } from "./image-batch-store";
 import {
@@ -52,9 +53,14 @@ export async function historyState(
 	tx: Tx,
 	readable: (scope: JobCredentialScope) => boolean,
 	now: number,
+	extensionTrial = false,
 ) {
+	const workEnabled = sql`(${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
 	const { credential, access } = await jobCredentialState(tx, readable);
-	const paused = sql`(NOT (${originalWorkEnabled}) OR NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
+	// Wan may keep its independent status checks even when delivery is disabled.
+	const paused = sql`(NOT (CASE WHEN image_job.state IN ('waiting','running')
+		THEN ${jobWorkEnabled(extensionTrial)} ELSE ${workEnabled} END)
+		OR NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
 	const unheld = sql`(image_job.state='completed' AND image_job.save_hold IS NULL)`;
 	const saving = sql`(${unheld} AND (image_job.save_due IS NOT NULL
  AND ${unpausedSql} AND ${credential} AND NOT ${expiredSave(now)})
@@ -63,26 +69,31 @@ export async function historyState(
 
 	return {
 		now,
+		extensionTrial,
+		workEnabled,
 		paused,
-		saving: sql`(${originalWorkEnabled} AND ${saving})`,
-		verifying: sql`(${originalWorkEnabled} AND ${verifyingJob(now, credential)})`,
+		saving: sql`(${workEnabled} AND ${saving})`,
+		verifying: sql`(${workEnabled} AND ${verifyingJob(now, credential)})`,
 		access,
 	};
 }
 export type HistoryState = Awaited<ReturnType<typeof historyState>>;
 
 type MemberFilter = Exclude<HistoryFilter, "all">;
-function matches(filter: MemberFilter, { now, paused, saving, verifying }: HistoryState) {
+function matches(
+	filter: MemberFilter,
+	{ now, paused, saving, verifying, workEnabled }: HistoryState,
+) {
 	switch (filter) {
 		case "saved":
 			return saved;
 		case "active":
-			return sql`((image_job.state='submitting' AND ${originalWorkEnabled}) OR ${saving} OR ${verifying}
+			return sql`((image_job.state='submitting' AND ${workEnabled}) OR ${saving} OR ${verifying}
   OR (image_job.state IN ('waiting','running') AND NOT ${paused} AND ${readsInSpanSql(pollDeadlineSql, now)}))`;
 		case "attention":
 			// A saved original outlives its link. A failed or unsupported preview still needs attention.
 			return sql`(image_job.state IN ('failed','unknown','rejected') OR ${removing}
-  OR (image_job.state='submitting' AND NOT ${originalWorkEnabled})
+  OR (image_job.state='submitting' AND NOT ${workEnabled})
   OR (${paused} AND (image_job.state IN ('waiting','running')
    OR (image_job.state='completed' AND NOT ${saved} AND image_job.save_hold IS NULL
     AND NOT ${verifying} AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
@@ -134,11 +145,12 @@ function groupFilters(filter: MemberFilter, state: HistoryState) {
 }
 
 // Zero means invalidated by a write. NULL means no dependence on the clock
-// or credentials. A manual job can still change if its key becomes unreadable.
+// or access. A manual job can still change if its key becomes unreadable.
 function nextRefresh(type: HistoryGroup["type"], now: number) {
 	const manual = Number.MAX_SAFE_INTEGER;
 	// Unlink can finish after the job update, without another job or manifest write.
 	const next = sql`CASE WHEN ${removing} THEN 0
+		WHEN image_job.state='submitting' AND ${extensionMarker} THEN ${manual}
 		WHEN image_job.state IN ('waiting','running')
 			THEN COALESCE(${cycleBoundarySql(pollDeadlineSql, now)},${manual})
 		WHEN image_job.state='completed' AND image_job.save_hold IS NULL AND
@@ -156,7 +168,7 @@ function nextRefresh(type: HistoryGroup["type"], now: number) {
 
 // One connection owns the projection. Restart, a backward clock step or
 // changed access rechecks every sensitive group, even after an interrupted read.
-const previous = new WeakMap<Tx, Pick<HistoryState, "now" | "access">>();
+const previous = new WeakMap<Tx, Pick<HistoryState, "now" | "access" | "extensionTrial">>();
 async function refreshFilters(tx: Tx, state: HistoryState) {
 	const last = previous.get(tx);
 	// An earlier fixture build could cache a locally verifying group as
@@ -164,9 +176,9 @@ async function refreshFilters(tx: Tx, state: HistoryState) {
 	if (!last)
 		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_active
 			SET refresh=0 WHERE active=1 AND refresh IS NULL`);
-	const { now, access } = state;
+	const { now, access, extensionTrial } = state;
 	const due =
-		last?.access === access && last.now <= now
+		last?.access === access && last.extensionTrial === extensionTrial && last.now <= now
 			? sql`refresh IS NOT NULL AND refresh<=${now}`
 			: sql`refresh IS NOT NULL`;
 	const pending = await tx.all<{ type: HistoryGroup["type"] }>(
@@ -180,7 +192,7 @@ async function refreshFilters(tx: Tx, state: HistoryState) {
 				saved=${groupFilters("saved", state)[type]},
 				refresh=${nextRefresh(type, now)}
 			WHERE ${due} AND type=${type}`);
-	previous.set(tx, { now, access });
+	previous.set(tx, { now, access, extensionTrial });
 }
 
 /** Diagnostics can name the dispatch itself or one of its attempts. */
@@ -273,7 +285,7 @@ const dialect = new SQLiteDialect();
 export function memberAmounts(
 	tx: Tx,
 	group: HistoryGroup,
-	{ now, paused, saving, verifying }: HistoryState,
+	{ now, paused, saving, verifying, workEnabled }: HistoryState,
 ): AsyncIterable<Member> {
 	const { from, where, position } = groupFrom(group);
 	const query = dialect.sqlToQuery(sql`SELECT ${position} AS position, ${verifying} AS verifying,
@@ -283,7 +295,7 @@ export function memberAmounts(
  CASE WHEN image_job.skipped IS NOT NULL OR image_job.file_phase IN ('unsent','stored','upload-unknown','upload-rejected') THEN 'unsent'
  WHEN image_job.state='unknown' THEN 'uncertain'
  WHEN image_job.state IN ('rejected','failed') THEN image_job.state
- WHEN image_job.state='submitting' AND NOT ${originalWorkEnabled} THEN 'paused'
+ WHEN image_job.state='submitting' AND NOT ${workEnabled} THEN 'paused'
  WHEN image_job.state='submitting' THEN CASE WHEN image_job.file_phase='waiting' THEN 'queued'
  WHEN image_job.file_phase IN ('claimed','uploading','uploaded') THEN 'uploading' ELSE 'submitting' END
  WHEN ${saving} THEN 'saving'

@@ -397,7 +397,7 @@ export function jobDetails(
 		: undefined;
 	if (resultLinks?.some((file) => file.state !== "available"))
 		notes.push(
-			`${job.canRefresh && !closed ? "Refresh status checks for a new link without downloading the file. " : ""}If a link is unavailable, check ${provider} history with task ID ${taskId}.`,
+			`${job.canRefresh && !job.extensionClosed && !closed ? "Refresh status checks for a new link without downloading the file. " : ""}If a link is unavailable, check ${provider} history with task ID ${taskId}.`,
 		);
 	const available = originals.filter((file) => file.available).length;
 	const summary =
@@ -442,7 +442,9 @@ export function jobDetails(
 		!(originals.length && job.library === "unsupported" && (layers || job.unsupportedImageResult))
 	)
 		notes.push(
-			(tracking === "paused" && job.library !== "paused" ? "Tracking paused. " : "") + job.message,
+			(!job.extensionClosed && tracking === "paused" && job.library !== "paused"
+				? "Tracking paused. "
+				: "") + job.message,
 		);
 	if (job.library === "paused" && job.retryable)
 		notes.push("Retry download checks the task again and resumes saving if possible.");
@@ -464,7 +466,11 @@ export function jobDetails(
 			);
 		if (!detail) notes.push("Open the job to manage its originals.");
 	}
-	if (job.filePhase && ["unknown", "rejected", "failed", "unsent"].includes(job.state)) {
+	if (
+		!job.extensionClosed &&
+		job.filePhase &&
+		["unknown", "rejected", "failed", "unsent"].includes(job.state)
+	) {
 		const one = file?.slots.length === 1;
 		notes.push(
 			file?.slots.some((slot) => slot.assignment)
@@ -537,7 +543,7 @@ export function jobDetails(
 		]),
 		inputs: inputSummary(job) ?? "",
 		review:
-			job.state === "unknown" || (video && job.state === "unsent")
+			!job.extensionClosed && (job.state === "unknown" || (video && job.state === "unsent"))
 				? video
 					? `/video?model=${encodeURIComponent(modelDisplay.operation ? job.model : pickerToken(job))}`
 					: "/image"
@@ -559,11 +565,11 @@ export function jobView(
 		label: announcementLabel(job),
 		batchId,
 		jobState: job.state,
-		canRunAgain: canRunAgain(job.state),
+		canRunAgain: !job.extensionClosed && canRunAgain(job.state),
 		libraryState: job.library,
 		file,
 		provider: job.provider,
-		filePhase: job.filePhase,
+		filePhase: job.extensionClosed && job.filePhase === "waiting" ? undefined : job.filePhase,
 		saved: job.library === "saved" ? (video ? "video" : job.set ? "images" : "image") : null,
 		update: announcementUpdate(job, { update, captured, published }),
 		actions: jobActions(job, readCooldown(job, now) !== null, retryRemoval, retrying),

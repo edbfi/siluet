@@ -107,6 +107,8 @@ export type JobSummary = {
 	billing: TaskBilling | null;
 	wallet: JobWallet | null;
 	expiresAt: number | null;
+	/** Uploads, Save and Run again are unavailable. Wan may still allow status checks. */
+	extensionClosed?: true;
 	canRefresh: boolean;
 	canLookup: boolean;
 	progress: number | null;
@@ -257,18 +259,19 @@ export function summarizeJob(
 	savedSet?: SetSummary,
 	setRevision?: string,
 	layerCount?: number,
-	sharedClosed = false,
+	{ statusClosed = false, extensionClosed = false } = {},
 ): JobSummary {
-	const canRefresh = job.task_id !== null && readable && !sharedClosed;
+	const workClosed = statusClosed || extensionClosed;
+	const canRefresh = job.task_id !== null && readable && !statusClosed;
 	const media = jobMedia(job, slots);
 	const { video, stoppedBeforeGeneration } = media;
 	const expired = saveExpired(job, now);
 	const report = saveReport(job);
 	const library =
-		sharedClosed && job.save_due !== null && gallery === null && !job.save_hold && !expired
+		workClosed && job.save_due !== null && gallery === null && !job.save_hold && !expired
 			? "paused"
 			: libraryState(job, gallery, canRefresh, expired);
-	const retryPreview = !sharedClosed && library === "failed" && report?.disk && report.preview;
+	const retryPreview = !workClosed && library === "failed" && report?.disk && report.preview;
 	const ending = activityEnding(job, gallery);
 	// A saved set's counts show only while it is saved; an unavailable revision never stands in
 	// for a running or failed Download again.
@@ -292,8 +295,8 @@ export function summarizeJob(
 	if (library === "unsupported" && job.operation === layerOperation) note = "unsupported-layers";
 	else if (unsupportedSet) note = "unsupported-image-set";
 	else if (malformedImage) note = "unsupported-image-result";
-	else if (sharedClosed && (note === "held-contract" || note === "credential-changed")) note = null;
-	else if (!sharedClosed && (job.task_id || lookupPending) && !readable)
+	else if (statusClosed && (note === "held-contract" || note === "credential-changed")) note = null;
+	else if (!statusClosed && (job.task_id || lookupPending) && !readable)
 		note = "credential-changed";
 	else if (
 		note === "unsupported-image-result" &&
@@ -308,9 +311,9 @@ export function summarizeJob(
 		lookupPending,
 		expired,
 		library === "saved" ? layerCount : undefined,
-		sharedClosed,
+		workClosed,
 	);
-	const cycle = trackingCycle(job, sharedClosed && isActive(job) ? "held-contract" : note, now);
+	const cycle = trackingCycle(job, statusClosed && isActive(job) ? "held-contract" : note, now);
 	return {
 		id: job.id,
 		batchId: job.batch_id,
@@ -345,8 +348,13 @@ export function summarizeJob(
 						ending === "saved" ? setRevision : undefined,
 					)
 				: null,
-		nextReadAt: job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null),
+		...(extensionClosed && { extensionClosed: true as const }),
+		nextReadAt:
+			extensionClosed && statusClosed
+				? null
+				: (job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null)),
 		submitAfter:
+			!extensionClosed &&
 			(job.skipped === "cooldown" || (video && job.throttle)) &&
 			job.retry_at !== null &&
 			job.retry_at > now
@@ -354,7 +362,7 @@ export function summarizeJob(
 				: null,
 		...cycle,
 		message:
-			sharedClosed && (job.task_id || lookupPending)
+			statusClosed && (job.task_id || lookupPending)
 				? [message, "Status checks and downloads from the provider are unavailable in this build."]
 						.filter(Boolean)
 						.join(" ")
@@ -372,13 +380,14 @@ export function summarizeJob(
 				: walletSummary(job),
 		expiresAt: resultExpiresAt(job),
 		canRefresh,
-		canLookup: lookupPending && readable && !sharedClosed,
+		canLookup: lookupPending && readable && !workClosed,
 		progress: job.video_progress ?? null,
 		video,
 		library,
 		...(report?.disk && (library === "failed" || missing) && { diskFull: true as const }),
 		...(retryPreview && { retryPreview: true as const }),
 		retryable:
+			!extensionClosed &&
 			!retryPreview &&
 			canRefresh &&
 			!expired &&
@@ -393,6 +402,7 @@ export function summarizeJob(
 			unsupportedImageResult: true as const,
 		}),
 		missingRetryable:
+			!extensionClosed &&
 			missing &&
 			!report?.capturing &&
 			canRefresh &&

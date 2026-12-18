@@ -1,7 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
-import { authenticExtensionMember } from "../services/queue/contracts/seedance-extension";
+import {
+	authenticExtensionMember,
+	isExtensionClaim,
+} from "../services/queue/contracts/seedance-extension";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { isProductionOriginal, isSharedOriginal } from "../services/queue/review-signature";
 import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
@@ -168,13 +171,15 @@ export async function claimDraftMember(
 	batch: string,
 	slots: readonly DraftSlot[],
 	now: () => number,
+	extensionTrial = false,
 ) {
 	if (await draftDispatchFull(tx)) throw new DraftDispatchFull("Draft dispatch full.");
 	const row = await tx.get<
 		FileOperation & {
 			file_references: number | null;
+			binding: string;
 		}
-	>(sql`SELECT provider,model,operation,contract,file_references FROM image_job
+	>(sql`SELECT provider,model,operation,contract,binding,file_references FROM image_job
 		WHERE id=${job} AND state='submitting' AND task_id IS NULL AND dispatch_started_at IS NULL
 		AND batch_id IS NULL AND slot IS NULL AND attempt IS NULL AND file_dispatch_place=0
 		AND ${
@@ -190,8 +195,9 @@ export async function claimDraftMember(
 	const latest = await tx.get<{ position: number }>(sql`SELECT position FROM draft_member
 		WHERE batch_id=${batch} ORDER BY position DESC LIMIT 1`);
 	const position = (latest?.position ?? 0) + 1;
-	const extension = row.operation === "video-extension";
+	const extension = isExtensionClaim(row);
 	if (extension) {
+		if (!extensionTrial) throw new DraftContractChanged();
 		// The batch fingerprint already matched every ordered input and resolved option.
 		// Each member has a distinct claim seal and can also have its own task seal.
 		const rows = await tx.all<ImageJob>(sql`SELECT * FROM image_job WHERE id=${job} OR id IN

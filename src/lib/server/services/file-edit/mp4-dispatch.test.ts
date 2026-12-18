@@ -12,14 +12,13 @@ import { extensionMp4Profile } from "../../../shared/media-staging/descriptor";
 import { seedanceRequest } from "../../../shared/video-studio/seedance";
 import type { ExtensionModel } from "../../../shared/video-studio/seedance-extension";
 import { draftAssignments } from "../../db/draft-batch";
+import { openExtensionFixture } from "../../db/extension-trial.fixture";
 import { fileAttemptStore } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
-import { reviewSignerIn } from "../../db/review-signature";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 import { extensionBody } from "../../providers/toapis/video/extension";
-import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { summarizeJob } from "../jobs/summary";
 import { createJobTracking } from "../jobs/tracking";
@@ -27,12 +26,12 @@ import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { bodySnapshot } from "../prompts/snapshot";
 import { flashEditRevision, toapisVideoJobContract } from "../queue/contract";
-import { extensionClaim } from "../queue/contracts/seedance-extension";
 import { createDraftBatches, type DraftScope } from "./draft-batches";
 import { createDraftClaims } from "./draft-claim";
 import { matchesDraft } from "./draft-handoff";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
 import { createDraftLine } from "./draft-line";
+import { insertExtension } from "./extension-claim.fixture";
 import type { FileDispatch } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
 import { matchesSourceUpload } from "./source-upload";
@@ -139,7 +138,9 @@ async function setup(
 	tamper = false;
 	submission = undefined;
 	calls.length = posts.length = authorizations.length = 0;
-	db = await openRuntimeInstallation(await createOwnerDirectory());
+	db = await (extension ? openExtensionFixture : openRuntimeInstallation)(
+		await createOwnerDirectory(),
+	);
 	await providerStore(db).save("toapis", "fixture", time, false, 0);
 	await providerStore(db).save("poyo", "fixture", time, true, 0);
 	const scratch = createScratchPool(db);
@@ -251,29 +252,8 @@ async function enqueue(
 		{ scope, draft, terms, job, binding: job, acceptUploadCost: true },
 		async (tx) => {
 			if (extension) {
-				// This fixture starts after admission, with the same per-job seal required at acknowledgement.
-				const model = draft.model;
-				if (model !== "seedance-2-5" && model !== "seedance-2-5-flash")
-					throw Error("Unexpected edition");
-				const sign = await reviewSignerIn(tx);
-				const key = {
-					provider: "toapis",
-					model,
-					route: "POST /v1/videos/generations",
-					operation: "video-extension",
-				} as const;
-				const issued = extensionClaim(sign, key, extensionEvidence(model), {
-					id: job,
-					binding: sign("fixture", job),
-					file_owner: owner,
-					revision: 1,
-					quote: "{}",
-					video_terms: "[]",
-				});
-				if (!issued) throw Error("Missing claim");
-				dispatched = { ...draft, contract: issued.contract };
-				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract,video_terms,save_seconds)
-					VALUES (${job},${issued.binding},'toapis',1,'{}',1,'submitting',${model},'video-extension',${time},'waiting',${owner},1,${issued.business_id},${issued.contract},'[]',30)`);
+				const contract = await insertExtension(tx, job, owner, draft.model, time);
+				dispatched = { ...draft, contract };
 				return true;
 			}
 			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract)

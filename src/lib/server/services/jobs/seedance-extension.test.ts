@@ -9,6 +9,7 @@ import {
 	retimeClip,
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { openExtensionFixture } from "../../db/extension-trial.fixture";
 import { imageJobStore } from "../../db/image-job-store";
 import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
@@ -46,7 +47,7 @@ type Model = (typeof models)[number];
 
 async function fixture(model: Model, { ack = true, rotateBeforeAck = false } = {}) {
 	const directory = await createOwnerDirectory();
-	let db = await openRuntimeInstallation(directory);
+	let db = await openExtensionFixture(directory);
 	const id = crypto.randomUUID();
 	const file_owner = "fixture-dispatch";
 	const key = {
@@ -168,9 +169,9 @@ async function fixture(model: Model, { ack = true, rotateBeforeAck = false } = {
 		onRead: (change: () => Promise<unknown>) => {
 			duringRead = change;
 		},
-		async restart() {
+		async restart(trial = true) {
 			await close();
-			db = await openRuntimeInstallation(directory);
+			db = await (trial ? openExtensionFixture : openRuntimeInstallation)(directory);
 			tracking = start();
 		},
 		async [Symbol.asyncDispose]() {
@@ -178,6 +179,8 @@ async function fixture(model: Model, { ack = true, rotateBeforeAck = false } = {
 			await rm(directory, { recursive: true, force: true });
 		},
 		job: () => imageJobStore(db).get(id),
+		needsKey: () => imageJobStore(db).needsCredential("toapis", now),
+		readForSave: () => tracking.readForSave(id),
 		retry: () => saves.retry(id),
 		retryPaused: () => {
 			advance();
@@ -603,10 +606,39 @@ test("restarted extension Save recovers only by authenticated task and keeps the
 	expect(await f.bytes()).toEqual(h264Aac());
 });
 
+test("an ordinary reopen hides trial links and leaves the first download for the offline fixture", async () => {
+	await using f = await fixture(models[0]);
+	await f.refresh();
+	expect((await f.link("primary"))?.url).toBe(primary);
+	expect(await f.needsKey()).toBeTrue();
+	const pending = await f.job();
+	expect(pending?.save_due).toBeNumber();
+
+	await f.restart(false);
+	f.advance();
+	await f.start();
+	await f.refresh();
+	expect(await f.link("primary")).toBeNull();
+	expect(await f.link("alternate")).toBeNull();
+	expect(await f.needsKey()).toBeFalse();
+	expect(await f.readForSave()).toEqual({ kind: "paused", note: "held-contract" });
+	expect(await f.retry()).toBeFalse();
+	expect(await f.job()).toEqual(pending);
+	expect(f.reads).toEqual([endpoint + taskId]);
+	expect(f.transfers).toEqual([]);
+
+	await f.restart();
+	await f.start();
+	expect(f.transfers).toEqual([primary]);
+	await f.restart(false);
+	expect(await f.bytes()).toEqual(h264Aac());
+});
+
 test("the stored extension contract alone guards a job whose operation and binding went missing", async () => {
 	await using f = await fixture(models[0]);
 	expect(contractReader(f.issued.contract, "video", "toapis")).toBe("held");
-	expect(isExtensionClaim({ operation: null, contract: f.issued.contract })).toBeTrue();
+	const contract = JSON.stringify(JSON.parse(f.issued.contract), null, 2);
+	expect(isExtensionClaim({ operation: null, contract })).toBeTrue();
 	await f.run(sql`UPDATE image_job SET operation=NULL, binding='missing'`);
 	await f.refresh();
 	expect(f.reads).toEqual([]);

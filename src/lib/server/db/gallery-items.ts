@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { SetMime, SetProfile } from "../../shared/gallery/image-set";
 import type { SavedVideoFormat } from "../../shared/gallery/video-format";
+import { extensionWorkEnabled } from "./extension-trial";
 import { removeOriginals } from "./gallery-original";
 import type { PositionedHeader } from "./gallery-positioned";
 import { cancelMissingRetry } from "./gallery-staging";
@@ -100,11 +101,18 @@ export function refreshVideoIdentity(update: GalleryUpdate, row: GalleryRow, sig
 
 // Clear the claimed attempt and the intent it carried out, ending Save's phase. Remove's hold, a
 // newer claim or a replaced key make this miss, so the attempt publishes nothing.
-export async function fence(tx: InstallationTransaction, id: string, token: string) {
+// An extension requires a verified video claim in this transaction even in the trial.
+export async function fence(
+	tx: InstallationTransaction,
+	id: string,
+	token: string,
+	extensionAuthorized = false,
+) {
 	return Boolean(
 		await tx.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL, save_due=NULL, save_tries=0,
 		save_outcome=NULL, phase_changed_at=${Date.now()}
-		WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential} RETURNING id`),
+		WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential}
+		AND ${extensionWorkEnabled(extensionAuthorized)} RETURNING id`),
 	);
 }
 
