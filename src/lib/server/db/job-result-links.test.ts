@@ -8,7 +8,8 @@ import { createResultExpiry } from "../services/jobs/result-expiry";
 import { createResultLinkDisclosure } from "../services/jobs/result-link-disclosure";
 import { createOwnerAccess } from "../services/owner/access";
 import { createBearers } from "../services/owner/bearers";
-import { toapisVideoJobContract } from "../services/queue/contract";
+import { toapisVideoJobContract, videoJobContract } from "../services/queue/contract";
+import { poyoBinding, videoInputGuard } from "../services/queue/contracts/poyo-input";
 import { wanBinding } from "../services/queue/contracts/wan-input";
 import type { ImageJob } from "./image-job-store";
 import { openInstallation } from "./installation";
@@ -1378,4 +1379,98 @@ test("Wan Refresh closes only the replaced slot, leaving rejected observations a
 	expect(await f.disclose(1, "alternate", wanId)).toEqual(sibling);
 	first();
 	other();
+});
+
+test.each([
+	["pixverse-v7", "first-frame-to-video"],
+	["pixverse-v7", "reference-to-video"],
+	["muse-video-2", "reference-to-video"],
+])("a missing %s input proof withholds %s links", async (model, operation) => {
+	await using f = await fixture("poyo");
+	await f.installation.use((db) =>
+		db.run(
+			sql`UPDATE image_job SET model=${model},operation=${operation},video_terms='[]' WHERE id='a'`,
+		),
+	);
+	await f.record();
+	expect(
+		await f.installation.use((db) =>
+			db.get(sql`SELECT count(ciphertext) AS live FROM job_result_link WHERE job_id='a'`),
+		),
+	).toEqual({ live: 0 });
+	expect(await f.disclose()).toBeNull();
+});
+
+test("Poyo reference tags bind every position, including repeats, to the job and its contract", async () => {
+	await using f = await fixture();
+	const sign = await f.installation.use(reviewSignerIn);
+	const key = {
+		provider: "poyo",
+		model: "muse-video-2",
+		operation: "reference-to-video",
+		route: "POST /api/generate/submit",
+	} as const;
+	const contract = videoJobContract(key, "a".repeat(64), { references: 3 });
+	const input = "http://example.org/ref?private#first";
+	const slots = [input, url, input];
+	const binding = poyoBinding(sign, "a", contract, "b".repeat(64), slots);
+	expect(binding).not.toMatch(/private|example|QUERY_MARKER/);
+	expect(() => poyoBinding(sign, "a", contract, "b".repeat(64), slots.slice(1))).toThrow();
+	const job = { ...key, id: "a", contract, binding, save_seconds: 30 };
+	const distinct = videoInputGuard(job, sign)?.distinctOutput;
+	expect(distinct?.("https://example.org/ref?private#other")).toBe(false);
+	expect(distinct?.(url)).toBe(false);
+	expect(distinct?.("https://example.org/ref?different")).toBe(true);
+	const parts = binding.split(".");
+	[parts[2], parts[3]] = [parts[3], parts[2]];
+	for (const damage of [
+		{ binding: parts.join(".") },
+		{ contract: `${contract} ` },
+		{ model: "other" },
+		{ id: "b" },
+		{ save_seconds: 60 },
+	])
+		expect(videoInputGuard({ ...job, ...damage }, sign)).toEqual({ distinctOutput: undefined });
+});
+
+test("Poyo Refresh retains a distinct result but cannot reopen a redirect to a starting frame", async () => {
+	await using f = await fixture();
+	const key = {
+		provider: "poyo",
+		model: "pixverse-v7",
+		operation: "first-frame-to-video",
+		route: "POST /api/generate/submit",
+	} as const;
+	const contract = videoJobContract(key, "d".repeat(64), { frames: ["start"] });
+	const input = "https://media.example.com/first?upload";
+	const binding = poyoBinding(
+		await f.installation.use(reviewSignerIn),
+		"a",
+		contract,
+		"b".repeat(64),
+		[input],
+	);
+	await f.installation.use((db) =>
+		db.run(
+			sql`UPDATE image_job SET model=${key.model},operation=${key.operation},binding=${binding},contract=${contract},video_terms='[]',save_seconds=60 WHERE id='a'`,
+		),
+	);
+	await f.record();
+	await f.restart();
+	await f.record([{ ...link, url: `${input}#echo` }]);
+	expect(await f.disclose()).toMatchObject({ url, watch: true });
+	const job = await f.installation.use((db) =>
+		db.get<ImageJob>(sql`SELECT * FROM image_job WHERE id='a'`),
+	);
+	if (!job) throw Error("Missing Poyo fixture");
+	await blockWanRedirects(f.installation, job, [url]);
+	await f.restart();
+	await f.record();
+	expect(await f.disclose()).toBeNull();
+	await f.record([{ ...link, url: alternate.url }]);
+	expect((await f.disclose())?.url).toBe(alternate.url);
+	await f.installation.use((db) =>
+		db.run(sql`UPDATE image_review_key SET secret=${"c".repeat(64)}`),
+	);
+	expect(await f.disclose()).toBeNull();
 });

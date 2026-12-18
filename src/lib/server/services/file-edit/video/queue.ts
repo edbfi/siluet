@@ -3,6 +3,7 @@ import type { StagedMediaDescriptor } from "../../../../shared/media-staging/des
 import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { inventoryAccess } from "../../../db/inventory-store";
+import { availableReviewSignerIn } from "../../../db/review-signature";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { isVeoImage } from "../../../providers/poyo/catalog/video/schemas";
 import { measuredFlashEvidence } from "../../../providers/toapis/flash-edit";
@@ -13,6 +14,7 @@ import {
 	d4Blocked,
 	requiresAcknowledgement,
 } from "../../queue/acknowledgement";
+import { isPoyoInput } from "../../queue/contracts/poyo-input";
 import { type DerivedVideoRows, derivedVideoRows } from "../../queue/derived-video";
 import { derivedVideoWording } from "../../queue/derived-video/review";
 import { parseReviewToken } from "../acceptance";
@@ -143,12 +145,9 @@ export function createVideoFileQueue(
 		const { lookup, replay } = replayer(scope, id, binding);
 		const prior = await lookup();
 		if (prior) return replay(prior);
-		const signatureMatches = () =>
-			timingSafeEqual(
-				Buffer.from(signed),
-				Buffer.from(signedFor(scope, videoSignature(id, terms, scope, live), categories)),
-			);
-		if (!signatureMatches()) return invalid;
+		const expected = videoSignature(id, terms, scope, live);
+		if (!timingSafeEqual(Buffer.from(signed), Buffer.from(signedFor(scope, expected, categories))))
+			return invalid;
 		const proof = verifyPending(scope, live.slots, categories);
 		if (proof?.error) return proof;
 		const claim = { proof, id, terms, binding, live, lookup, replay };
@@ -207,6 +206,14 @@ export function createVideoFileQueue(
 						const record = await trx.get<PoyoVideoAccess>(poyoAccessQuery);
 						if (!record || record.revision !== revision) return { refused: stale() };
 						if (videoBlockers(row, body, record).length) return { refused: stale() };
+						if (isPoyoInput(row.key)) {
+							const signer = await availableReviewSignerIn(trx);
+							if (
+								!signer ||
+								videoReviewTokens(signer).videoSignature(id, terms, scope, live) !== expected
+							)
+								return { refused: invalid };
+						}
 						const tier = shapeTier(row, body.input, live);
 						if (tier === "invalid") return { refused: invalid };
 						const frame = tier ? startSize(live, modes) : undefined;

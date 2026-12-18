@@ -48,10 +48,10 @@ import {
 } from "../queue/contracts/original-claim";
 import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
+import { videoInputGuard } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed, sharedVersion } from "../queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../queue/contracts/shared-video-claim";
-import { wanDelivery } from "../queue/contracts/wan-input";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import {
 	isOriginalVideoId,
@@ -319,8 +319,8 @@ export function createAutoSave(
 			db.transaction((tx) => permitsExtension(tx, job, "save", extensionEnabled(installation))),
 		);
 
-	async function requireWanOutput(job: ImageJob) {
-		const output = await storage.wanOutput(job);
+	async function requireGuardedOutput(job: ImageJob) {
+		const output = await storage.guardedOutput(job);
 		if (!output) throw new UnsupportedGalleryImage();
 		return output;
 	}
@@ -351,8 +351,8 @@ export function createAutoSave(
 			// using the current key rather than trusting a cached predicate.
 			const output = extension
 				? extensionDistinctOutput(job, await installation.use(availableReviewSignerIn), "transfer")
-				: delivery.wan && (await requireWanOutput(job));
-			if ((extension || delivery.wan) && !output?.(delivery.url))
+				: delivery.guardedInput && (await requireGuardedOutput(job));
+			if ((extension || delivery.guardedInput) && !output?.(delivery.url))
 				throw new UnsupportedGalleryImage();
 			const source = output
 				? {
@@ -367,7 +367,7 @@ export function createAutoSave(
 			const stopped = async () => {
 				if (extension && !(await extensionAllowed(job))) return true;
 				if (await videoStopped(job.id, token, delivery.expiresAt)) return true;
-				if (delivery.wan) await requireWanOutput(job);
+				if (delivery.guardedInput) await requireGuardedOutput(job);
 				return false;
 			};
 			const bytes = await transferVideo(source, path, transport, signal, stopped, guarded);
@@ -403,8 +403,8 @@ export function createAutoSave(
 		const marked = hasOriginalClaim(job);
 		const extension = isExtensionClaim(job);
 		const captures = extension ? undefined : capturesFor(id);
-		const wan = wanDelivery(job, undefined);
-		const target = marked || extension || wan ? job : id;
+		const guardedInput = videoInputGuard(job, undefined);
+		const target = marked || extension || guardedInput ? job : id;
 		const taken = deliveries.get(id);
 		// A completion may wait for a staging slot or a retry after the task changed.
 		const belongs = (delivery: ResultDelivery) =>
@@ -460,7 +460,7 @@ export function createAutoSave(
 				if (hasSetBinding(job)) contract = setContract(job);
 			}
 			if (!delivery) {
-				if (wan) await requireWanOutput(job);
+				if (guardedInput) await requireGuardedOutput(job);
 				if (isProductionOriginal(id) && now() >= originalRetryUntil(job))
 					throw new StaleResultLink();
 				const read = await readForSave(id, token);
@@ -567,7 +567,7 @@ export function createAutoSave(
 						expired: (deadline) => (deadline != null && deadline <= now()) || expired(job),
 					}),
 				);
-			} else if (captures && !wan) {
+			} else if (captures && !guardedInput) {
 				if (!("url" in delivery)) throw new UnsupportedGalleryImage();
 				const publication = await captures.transfer(job, token, delivery, signal);
 				if (publication === "saved") keep = delivery;
@@ -672,13 +672,13 @@ export function createAutoSave(
 	}
 
 	function matchesTask(job: ImageJob, delivery: ResultDelivery) {
-		const wan = wanDelivery(job, undefined);
-		if (wan || "wan" in delivery)
+		const guardedInput = videoInputGuard(job, undefined);
+		if (guardedInput || "guardedInput" in delivery)
 			return (
-				!!wan &&
+				!!guardedInput &&
 				isVideoJob(job) &&
-				"wan" in delivery &&
-				isDeepStrictEqual(delivery.wan, deliveryIdentity(job))
+				"guardedInput" in delivery &&
+				isDeepStrictEqual(delivery.guardedInput, deliveryIdentity(job))
 			);
 		if (isExtensionClaim(job) || "extension" in delivery)
 			return (

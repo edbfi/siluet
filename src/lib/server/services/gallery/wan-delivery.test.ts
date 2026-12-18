@@ -138,7 +138,7 @@ test.each([
 	f.worker.deliver(job.id, {
 		url: "https://cdn.example.org/tide.mp4",
 		fallback: null,
-		wan: deliveryIdentity(job),
+		guardedInput: deliveryIdentity(job),
 	});
 	f.worker.start();
 	await f.worker.idle();
@@ -169,7 +169,7 @@ test("an authenticated Wan job cannot use a cached URL issued for another task",
 	f.start(job.id, undefined, null, h264Aac(), () => ({
 		url: "https://cdn.example.org/tide.mp4",
 		fallback: null,
-		wan: stale,
+		guardedInput: stale,
 	}));
 	await f.worker?.idle();
 	expect(f.calls).toBeEmpty();

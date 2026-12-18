@@ -38,8 +38,8 @@ import { extensionEnabled } from "../../db/runtime-installation";
 import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { closeAfterFailure } from "../media-staging/disk-space";
+import { videoInputGuard } from "../queue/contracts/poyo-input";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
-import { wanDelivery } from "../queue/contracts/wan-input";
 import type { verifyVideoFile } from "../video-media/verify-video";
 import { fileIdentity, linkCaptured } from "./file-integrity";
 import {
@@ -95,16 +95,16 @@ export async function syncDirectory(path: string) {
 }
 
 /** Re-authenticate the exact delivery in the same transaction that checks its writer. */
-async function wanOutput(tx: Write, job: ImageJob) {
+async function guardedOutput(tx: Write, job: ImageJob) {
 	if (
 		!job.task_id ||
 		job.business_id !== null ||
 		job.video_terms === null ||
-		job.save_seconds !== 15 ||
+		(job.provider === "toapis" && job.save_seconds !== 15) ||
 		!job.save_attempt
 	)
 		return;
-	const output = wanDelivery(job, await availableReviewSignerIn(tx))?.distinctOutput;
+	const output = videoInputGuard(job, await availableReviewSignerIn(tx))?.distinctOutput;
 	if (
 		!output ||
 		!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
@@ -483,8 +483,8 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 				}
 			});
 		},
-		wanOutput(job: ImageJob) {
-			return use((db) => db.transaction((tx) => wanOutput(tx, job)));
+		guardedOutput(job: ImageJob) {
+			return use((db) => db.transaction((tx) => guardedOutput(tx, job)));
 		},
 		publishVideo(
 			target: string | ImageJob,
@@ -500,7 +500,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 					(target.save_attempt !== token ||
 						!(extension
 							? await permitsExtension(tx, target, "save", extensionEnabled(installation))
-							: await wanOutput(tx, target)))
+							: await guardedOutput(tx, target)))
 				)
 					return "fenced";
 				if (!(await items.fence(tx, id, token, extension && extensionEnabled(installation))))

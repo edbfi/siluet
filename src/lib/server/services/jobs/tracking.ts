@@ -41,11 +41,12 @@ import {
 	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
+import { videoInputGuard } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
-import { wanDelivery, wanStatusProfile } from "../queue/contracts/wan-input";
+import { wanStatusProfile } from "../queue/contracts/wan-input";
 import { isOriginalVideoId, isSharedOriginal, reviewSigner } from "../queue/review-signature";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
@@ -85,7 +86,7 @@ export type ResultDelivery =
 			taskId?: string;
 			expiresAt?: number;
 			extension?: ReturnType<typeof deliveryIdentity>;
-			wan?: ReturnType<typeof deliveryIdentity>;
+			guardedInput?: ReturnType<typeof deliveryIdentity>;
 	  })
 	| SetDelivery
 	| PositionedDelivery;
@@ -469,9 +470,9 @@ export function createJobTracking(
 				handOff(id, null);
 			return { delivery: null, job: saved, statusOnly: true };
 		}
-		// Wan rechecks the input proof on every transfer. Bind the status
+		// Recheck the input proof on every protected transfer. Bind the status
 		// reservation without retaining a closure over the old signer.
-		const wan = resultUrl && wanDelivery(reserved, undefined);
+		const guardedInput = resultUrl && videoInputGuard(reserved, undefined);
 		const expiresAt =
 			deliveryExpiry !== null && (saved.expires_at === null || deliveryExpiry < saved.expires_at)
 				? deliveryExpiry
@@ -486,8 +487,8 @@ export function createJobTracking(
 						? {
 								url: resultUrl,
 								fallback: observation.fallback ?? null,
-								...(wan
-									? { wan: deliveryIdentity(reserved) }
+								...(guardedInput
+									? { guardedInput: deliveryIdentity(reserved) }
 									: observation.distinctOutput && { distinctOutput: observation.distinctOutput }),
 								...(extension && { extension: deliveryIdentity(saved) }),
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),

@@ -8,6 +8,7 @@ import {
 } from "../../db/file-attempt";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
+import { sealPoyoHandoff } from "../../db/poyo-handoff";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import type { Submission } from "../../providers/image-job";
 import { createPoyoImage } from "../../providers/poyo/image";
@@ -303,7 +304,7 @@ export function fileDispatcher(
 					if (uploaded.throttledUntil !== undefined)
 						return await halt({ stop: "cooldown", slot: position, until: uploaded.throttledUntil });
 				}
-				return true;
+				return job;
 			} finally {
 				progress.clear(id);
 				// A failed settlement still frees the buffer for the other provider.
@@ -323,6 +324,7 @@ export function fileDispatcher(
 		const read = await pin(submission.request.url, 30_000).catch(() => null);
 		if (!read) return stop({ stop: "destination" });
 		const guard = guardFilePost(read, () => interrupted() ?? expired());
+		let restoreBinding: Awaited<ReturnType<typeof sealPoyoHandoff>>;
 		const handoff = await fileSendBoundary<Submission, SendStop>(
 			db,
 			provider,
@@ -331,11 +333,15 @@ export function fileDispatcher(
 			async (tx, time) => {
 				if (closing() || !(await startFileEdit(tx, id, owner, time)))
 					return { reason: "interrupted" } as const;
+				restoreBinding = await sealPoyoHandoff(tx, id, ready, submission.request.body.model, urls);
 			},
 			() => submission.send(key, guard.read, senders),
 			{
 				check: guard.check,
-				undo: (tx, time) => undoFileEdit(tx, id, owner, time),
+				undo: async (tx, time) => {
+					await restoreBinding?.(tx);
+					await undoFileEdit(tx, id, owner, time);
+				},
 			},
 		);
 		if (handoff.stop) {

@@ -11,9 +11,13 @@ import { openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { pinFilePost } from "../../providers/file-post";
 import type { ReviewedImageRequest } from "../../providers/image-job";
+import { sendFileVideo } from "../../providers/poyo/file-edit";
 import type { RecordInput } from "../diagnostics/redaction";
 import { summarizeJob } from "../jobs/summary";
+import { poyoBinding } from "../queue/contracts/poyo-input";
+import { reviewSigner } from "../queue/review-signature";
 import { fileDispatcher } from "./dispatch";
+import { accepted, frameDispatch, openingFrame, receipt } from "./poyo-handoff.fixture";
 import type { FileRequest } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
 import { heldBytes } from "./stages.fixture";
@@ -1103,3 +1107,68 @@ test("an image job cannot send an MP4 stage to the video endpoint", async () => 
 		await rm(db.directory, { recursive: true, force: true });
 	}
 });
+
+test.each(["unknown", "expire", "no signer", "failed write"] as const)(
+	"Poyo standalone video handoff with %s",
+	async (outcome) => {
+		const db = await openInstallation(await createOwnerDirectory());
+		try {
+			const { files } = await claimedFile(db, "poyo");
+			const { model, operation, contract } = openingFrame;
+			const live = frameDispatch(files[0].stage, "garden");
+			await db.use(async (tx) => {
+				await tx.run(
+					sql`UPDATE image_job SET model=${model},operation=${operation},contract=${contract},binding=${accepted} WHERE id='file'`,
+				);
+				if (outcome === "no signer") await tx.run(sql`DELETE FROM image_review_key`);
+				if (outcome === "failed write")
+					await tx.run(
+						sql`CREATE TRIGGER refused BEFORE UPDATE OF binding ON image_job BEGIN SELECT RAISE(IGNORE); END`,
+					);
+			});
+			let time = 10;
+			let posts = 0;
+			const dispatch = fileDispatcher(db, "runtime", () => {}, {
+				now: () => time,
+				balance: async () => null,
+				pin: async () => async () => {
+					posts++;
+					throw new Error("Lost response");
+				},
+				upload: async () => receipt,
+				video: (...args) => {
+					if (outcome === "expire") time = receipt.expiresAt;
+					return sendFileVideo(...args);
+				},
+			});
+			const run = () => dispatch("file", "fixture", live, heldBytes(new Uint8Array(1)));
+			if (outcome === "no signer" || outcome === "failed write")
+				await expect(run()).rejects.toThrow();
+			else await run();
+			const row = await imageJobStore(db).get("file");
+			expect(row?.contract).toBe(contract);
+			if (outcome === "unknown") {
+				await run();
+				expect(row).toMatchObject({ state: "unknown", file_phase: "edit-unknown" });
+				expect(row?.binding).toBe(
+					poyoBinding(await reviewSigner(db), "file", openingFrame.contract, accepted, [
+						receipt.url,
+					]),
+				);
+				expect(posts).toBe(1);
+			} else {
+				expect(row).toMatchObject({
+					binding: accepted,
+					file_phase: outcome === "expire" ? "stored" : "uploaded",
+				});
+				expect(posts).toBe(0);
+				expect(
+					await db.use((tx) => tx.all(sql`SELECT * FROM provider_start WHERE kind='submit'`)),
+				).toEqual([]);
+			}
+		} finally {
+			await db.close();
+			await rm(db.directory, { recursive: true, force: true });
+		}
+	},
+);

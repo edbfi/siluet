@@ -12,7 +12,7 @@ import { toapisJobs } from "./toapis";
 /** Bind each provider's image and video transports to the same runtime fetch. */
 export function jobAdapters(installation: Installation, read?: CheckFetch) {
 	return {
-		poyo: poyoJobs(read),
+		poyo: poyoJobs(installation, read),
 		toapis: toapisJobs(installation, read),
 	} satisfies Record<ProviderId, { statusReader: StatusReader }>;
 }

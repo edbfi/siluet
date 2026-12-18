@@ -11,9 +11,9 @@ import {
 import { originalLinkLifetimeMs } from "../services/jobs/result-window";
 import { contractRecovery } from "../services/queue/contract";
 import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
+import { protectsPoyoInput, videoInputGuard } from "../services/queue/contracts/poyo-input";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { sharedDistinctOutput } from "../services/queue/contracts/shared-video-claim";
-import { wanDelivery } from "../services/queue/contracts/wan-input";
 import { isSharedOriginal } from "../services/queue/review-signature";
 import { authorizedExtensionOutput } from "./extension-read";
 import type { ImageJob } from "./image-job-store";
@@ -90,13 +90,16 @@ const videoKey = ({ provider, model, operation }: ImageJob) => ({
 	route: "POST /v1/videos/generations",
 });
 const tracksRedirects = (job: ImageJob) =>
-	isExtensionClaim(job) || isSharedOriginal(job.id) || isWan26Generation(videoKey(job));
+	isExtensionClaim(job) ||
+	isSharedOriginal(job.id) ||
+	protectsPoyoInput(job) ||
+	isWan26Generation(videoKey(job));
 
 async function redirectGuard(db: Reader, job: ImageJob) {
 	if (isSharedOriginal(job.id))
 		return { distinctOutput: sharedDistinctOutput(job, await availableReviewSignerIn(db)) };
-	// Even a mismatched model or operation can carry a Wan ID or binding.
-	return wanDelivery(job, tracksRedirects(job) ? await availableReviewSignerIn(db) : undefined);
+	// Even a mismatched model or operation can carry a protected ID or binding.
+	return videoInputGuard(job, tracksRedirects(job) ? await availableReviewSignerIn(db) : undefined);
 }
 
 function distinctLinks(
@@ -553,7 +556,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		// A damaged redirect history might have contained an exclusion. Only exact
 		// legacy text claims had no media and keep the ordinary submission bound.
 		const fallback =
-			extension || isSharedOriginal(job.id) || wanDelivery(job, undefined)
+			extension || isSharedOriginal(job.id) || videoInputGuard(job, undefined)
 				? 0
 				: lifetime(job, job.submission_recorded_at ?? job.created_at, end).deadline;
 		const window: Window = {
