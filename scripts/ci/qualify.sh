@@ -67,6 +67,9 @@ bash scripts/ci/qualify-text-frames.sh "${runner%/*}" "${runner#*/}" "${browsers
 bash scripts/ci/qualify-c2.sh "${browsers[0]}" "$runner"
 bash scripts/ci/qualify-toapis-video.sh "$runner"
 bash scripts/ci/qualify-gallery-capture.sh "$commit" "${browsers[@]}"
+if [[ "$runner" == linux/* ]]; then
+  bun scripts/ci/qualify-wide.ts "$commit" "${browsers[@]}"
+fi
 # Linux x64 runs the full Gallery suite below.
 if [[ "$runner" != linux/x64 ]]; then
   gallery_cases="ten simultaneous 8K results"

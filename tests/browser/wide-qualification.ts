@@ -5,6 +5,7 @@ import sharp from "sharp";
 import manifest from "../../package.json";
 import { wideSource } from "../../scripts/ci/wide-source";
 import { report } from "../../scripts/gallery/measure-video-save";
+import { runner } from "../../scripts/gallery/text-frame-measurement";
 import { children, isolatedBrowser } from "./browser-memory";
 import { startStudio } from "./built-studio";
 import { test } from "./studio-test";
@@ -31,12 +32,21 @@ export function decoderSupport(page: Page) {
 }
 
 export async function wideRun(browser: Browser) {
-	const { browserPid, sample } = await isolatedBrowser();
+	const invocation = process.env.SILUET_WIDE_INVOCATION;
+	// Standalone playback and delivery also run on macOS, where /proc is unavailable.
+	const standaloneMac = process.platform === "darwin" && invocation === undefined;
+	const { browserPid, sample } = standaloneMac
+		? {
+				browserPid: null,
+				sample: async <T>(work: () => Promise<T>) => ({ result: await work(), browserRSS: null }),
+			}
+		: await isolatedBrowser();
 	const serverPids: number[] = [];
 	return {
 		sample,
 		async startStudio(...args: Parameters<typeof startStudio>) {
 			const studio = await startStudio(...args);
+			if (standaloneMac) return studio;
 			try {
 				const pids = studio.launcherPid ? await children(studio.launcherPid) : [];
 				if (
@@ -55,7 +65,9 @@ export async function wideRun(browser: Browser) {
 			const { title, workerIndex } = test.info();
 			const record = {
 				...values,
-				...wideSource(),
+				...(invocation === undefined
+					? { runner: runner(), commit: process.env.GITHUB_SHA ?? null }
+					: wideSource()),
 				platform: process.platform,
 				arch: process.arch,
 				bun: process.versions.bun,
@@ -70,7 +82,7 @@ export async function wideRun(browser: Browser) {
 				serverPids,
 				worker: process.pid,
 				workerIndex,
-				invocation: process.env.SILUET_WIDE_INVOCATION,
+				invocation,
 			};
 			await report(`${prefix} ${JSON.stringify(record)}`);
 		},

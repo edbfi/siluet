@@ -499,6 +499,14 @@ A damaged image can have valid dimensions and headers. Gallery needs a complete 
 
 On 2026-11-26 the owner asked Gallery to support every output size the providers offer. The catalog engine raises the image dimension limits here, the 32 MiB encoded-image limit, the transfer deadline and the browser's private-media read limits ([browser key](SPEC-browser-key.md)) to fit the documented maximums, with budgets measured across provider transfer, verification and authenticated Gallery reads. D6's video limits rise the same way. An undocumented maximum stays unknown and keeps the current cap. Maximum-size fixtures must save, reopen and download in Gallery.
 
+### Wide video measurements
+
+**Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
+
+Measure automatic Save on Chromium in each orientation against the same run’s ordinary Poyo.ai HappyWan control. Measure the server separately under four simultaneous authenticated range streams during export. Mixed delivery also runs image transfers, so it needs its own server, offline server and browser readings.
+
+Require a presented frame after seeking in the standalone player. Only Firefox without H.264 support may instead show the refusal and download the exact bytes. Give each measured 46-second refusal its own browser ceiling by orientation. Keep it separate from playback because it never exercises the decoder. Include all engines in the mixed peaks, even on refusal. Calibration alone opens no new requests.
+
 ### Poyo.ai Image Translator and Gallery limits
 
 Approved for implementation after council review on 2026-12-13 under owner delegation. Apply D5's unknown-maximum rule to [Poyo.ai Image Translator](SPEC-catalog-engine.md#g5-image-translation) alone. It returns one image and offers no size or format control. Keep the standard G13 limits and sign the warning that a charged result may exceed them. Poyo.ai's documented language examples support a fixed subset. A paid example would establish neither an exhaustive list nor an output bound.

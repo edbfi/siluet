@@ -1,12 +1,9 @@
 import { rm } from "node:fs/promises";
 import { expect } from "@playwright/test";
-import { report } from "../../scripts/gallery/measure-video-save";
-import { runner } from "../../scripts/gallery/text-frame-measurement";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { startProviderFixtures } from "../fixtures/provider-connections";
 import { fileIdentity } from "../fixtures/video/text-frame-mp4";
 import { wideClips } from "../fixtures/video/wide-preview";
-import { browserSampler } from "./browser-memory";
-import { startStudio } from "./built-studio";
 import { restrictToStudio } from "./gallery-capture-session";
 import { claimOwner, signInOwner } from "./owner-session";
 import { savedMedia } from "./saved-clip";
@@ -14,10 +11,10 @@ import {
 	checkViewerFit,
 	loadSavedVideo,
 	playAfterSeek,
-	playsH264,
 	seekThenPlay,
 } from "./saved-video-playback";
 import { test } from "./studio-test";
+import { decoderSupport, wideRun } from "./wide-qualification";
 
 // Use 1 for playback only. Run each padded orientation separately for peak RSS.
 // SILUET_WIDE_PREVIEW=landscape bun run --bun test:browser tests/browser/wide-gallery.spec.ts --workers=1
@@ -35,12 +32,13 @@ for (const clip of wideClips) {
 		page,
 	}) => {
 		test.setTimeout(90000);
-		const sample = isolated ? await browserSampler() : null;
+		const { startStudio, reportWide, sample } = await wideRun(browser);
 		const directory = await createOwnerDirectory();
+		const provider = startProviderFixtures();
 		let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 		try {
 			const saved = await savedMedia(directory, undefined, clip);
-			studio = await startStudio(directory);
+			studio = await startStudio(directory, "0", false, provider.env);
 			let { origin } = studio.origin;
 			const external = await restrictToStudio(page, () => origin);
 			const password = crypto.randomUUID();
@@ -52,17 +50,29 @@ for (const clip of wideClips) {
 			await page.goto("about:blank");
 			await studio.stop();
 			studio = undefined;
-			studio = await startStudio(directory);
+			studio = await startStudio(directory, "0", false, provider.env);
 			origin = studio.origin.origin;
 			await signInOwner(page, origin, password);
 			await page.goto(origin + settings);
 			await expect(page.getByText("No key is saved.", { exact: true })).toBeVisible();
+			const decoder = await decoderSupport(page);
+			const downloadClip = async () => {
+				const [download] = await Promise.all([
+					page.waitForEvent("download"),
+					page.getByRole("link", { name: "Download video", exact: true }).press("Enter"),
+				]);
+				expect(await fileIdentity(await download.path())).toEqual({
+					sha256,
+					bytes: 64 * 1024 * 1024,
+				});
+			};
 			const workload = async () => {
 				const started = performance.now();
 				await page.goto(origin + saved.clip);
 				const player = await loadSavedVideo(page);
-				if (browserName === "firefox" && !(await playsH264(player))) {
+				if (browserName === "firefox" && !decoder.baseline && !decoder.wide) {
 					expect(await seekThenPlay(page, player)).toBe(false);
+					await downloadClip();
 					return null;
 				}
 				await expect
@@ -79,23 +89,25 @@ for (const clip of wideClips) {
 				const played = performance.now();
 				return { loadMs: loaded - started, resizeMs: seek - loaded, seekAndPlayMs: played - seek };
 			};
-			const { result, browserRSS } = sample
+			const { result, browserRSS } = isolated
 				? await sample(workload)
 				: { result: await workload(), browserRSS: null };
-			const [download] = await Promise.all([
-				page.waitForEvent("download"),
-				page.getByRole("link", { name: "Download video", exact: true }).press("Enter"),
-			]);
-			expect(await fileIdentity(await download.path())).toEqual({
-				sha256,
-				bytes: 64 * 1024 * 1024,
-			});
+			if (result) await downloadClip();
+			await studio.stop();
+			studio = undefined;
+			expect(provider.requests).toEqual([]);
 			expect(external).toEqual([]);
-			await report(
-				`GALLERY-WIDE-PLAYBACK ${JSON.stringify({ runner: runner(), commit: process.env.GITHUB_SHA ?? null, browserName, browserVersion: browser.version(), clip, played: !!result, timings: result, browserRSS: result ? browserRSS : null })}`,
-			);
+			await reportWide("GALLERY-WIDE-PLAYBACK", {
+				build: "ordinary",
+				clip,
+				decoder,
+				played: !!result,
+				timings: result,
+				browserRSS,
+			});
 		} finally {
 			await studio?.stop();
+			await provider.stop();
 			await rm(directory, { force: true, recursive: true });
 		}
 	});
