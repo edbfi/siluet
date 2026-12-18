@@ -224,6 +224,15 @@ describe("reference notes bind their sources and quotes", () => {
 		}
 	});
 
+	function changedGuide(slug: string, section: string) {
+		const pages = structuredClone(pageReviews.pages);
+		const guide = pages.find(({ url }) => url === `https://poyo.ai/models/${slug}`);
+		const input = guide?.sections?.find(({ from }) => from.startsWith(section));
+		if (!input) throw new Error(section);
+		input.sha256 = "0".repeat(64);
+		return { pages };
+	}
+
 	test("a revised input limit or tag guide holds only the affected edits", () => {
 		for (const [model, section] of [
 			["flux-3.1-image", "03 How do text"],
@@ -231,16 +240,28 @@ describe("reference notes bind their sources and quotes", () => {
 			["muse-image-2", "Image Urls Added"],
 			["muse-image-2", "05 How do @Image1"],
 		]) {
-			const pages = structuredClone(pageReviews.pages);
 			const slug = model.startsWith("flux") ? "flux-3-1-image" : model;
-			const guide = pages.find(({ url }) => url === `https://poyo.ai/models/${slug}`);
-			const input = guide?.sections?.find(({ from }) => from.startsWith(section));
-			if (!input) throw new Error(section);
-			input.sha256 = "0".repeat(64);
-			expect(queueRow(row(model), "reference-image-edit", { pages })).toBe(
+			const options = changedGuide(slug, section);
+			expect(queueRow(row(model), "reference-image-edit", options)).toBe(
 				"reference guide needs review",
 			);
-			expect(queueRow(row(model), "text-to-image", { pages })).toBeObject();
+			expect(queueRow(row(model), "text-to-image", options)).toBeObject();
+		}
+	});
+
+	test("Muse Video 2 checks sizes for both modes and input guidance only for references", () => {
+		const model = "muse-video-2";
+		const muse = row(model);
+		for (const section of ["Image Urls Added", "05 How do @Image1"]) {
+			const inputs = changedGuide(model, section);
+			expect(queueRow(muse, r2v, inputs)).toBe("reference guide needs review");
+			expect(queueRow(muse, "text-to-video", inputs)).toBeObject();
+		}
+		const sizes = changedGuide(model, "04 What duration");
+		const prices = changedGuide(model, "03 How much");
+		for (const operation of [r2v, "text-to-video"] as const) {
+			expect(queueRow(muse, operation, sizes)).toBe("video sizes need review");
+			expect(queueRow(muse, operation, prices)).toBeObject();
 		}
 	});
 
@@ -287,6 +308,7 @@ describe("reference notes bind their sources and quotes", () => {
 			"happywan-prime",
 			"kling-4.0",
 			"magi-2",
+			"muse-video-2",
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]);

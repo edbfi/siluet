@@ -737,6 +737,7 @@ for (const ratio of seedanceQualificationRatios) {
 
 for (const [model, estimate] of [
 	["magi-2", "70"],
+	["muse-video-2", "72"],
 	["kling-3.0-turbo/standard", "85"],
 	["kling-3.0-turbo/pro", "110"],
 ] as const) {
@@ -769,7 +770,8 @@ for (const [model, estimate] of [
 				name: "I accept the estimate and Gallery Save limitations.",
 			});
 			await expect(save).not.toBeChecked();
-			if (model === "magi-2") {
+			const closed = model === "magi-2" || model === "muse-video-2";
+			if (closed) {
 				expect(terms.preview.input).not.toHaveProperty("enable_safety_checker");
 				await save.check();
 				await expect(submit).toBeDisabled();
@@ -795,9 +797,21 @@ for (const [model, estimate] of [
 			expect(queued.request().postDataJSON()).toMatchObject({
 				acceptTerms: true,
 				acceptUnknown: false,
-				...(model === "magi-2" && { acknowledgeD4: true }),
+				...(closed && { acknowledgeD4: true }),
 			});
 			await expect.poll(() => sent).toMatchObject([{ model, input: { duration: 5 } }]);
+			if (model === "muse-video-2")
+				expect(sent).toEqual([
+					{
+						model,
+						input: {
+							prompt: "Sunrise over a lake",
+							duration: 5,
+							resolution: "720p",
+							aspect_ratio: "16:9",
+						},
+					},
+				]);
 		} finally {
 			await server?.stop();
 			await fixture.stop();

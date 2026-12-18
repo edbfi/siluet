@@ -19,6 +19,10 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../../shared/video-studio/derived-video";
+import {
+	isMuseVideoGeneration,
+	validMuseVideoMode,
+} from "../../../../shared/video-studio/muse-video";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import {
 	type C2Qualification,
@@ -96,6 +100,15 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
+	if (
+		isMuseVideoGeneration(live.key) &&
+		(!schemas.rest ||
+			// A fixed wire must never replace a reviewed prompt, setting or list of references.
+			Object.keys(row.fixed ?? {}).some((wire) => wire !== "resolution") ||
+			body.input.resolution !== "720p" ||
+			!validMuseVideoMode(live.key, body.input))
+	)
+		return null;
 	if (
 		isPoyoKling4(live.key) &&
 		(row.contract !== videoQueueRowFor(live.key)?.contract || !klingGenerationMatches(row, schemas))

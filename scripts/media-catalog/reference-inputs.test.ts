@@ -94,7 +94,10 @@ describe("G8b reference input items", () => {
 				!item.slice.includes("frames with image references"),
 		);
 		expect(count).toHaveLength(12);
-		expect(count.find((item) => item.model === "muse-video-2")?.values).toBe("1–20");
+		expect(count.find((item) => item.model === "muse-video-2")).toMatchObject({
+			values: "11–20",
+			state: "pending",
+		});
 		expect(count.find((item) => item.model === "pixverse-v7")?.values).toBe("1–30");
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
@@ -148,6 +151,10 @@ describe("G8b reference input items", () => {
 		const media = items.filter((item) => item.slice === "P3 · video or audio references");
 		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(19);
 		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(16);
+		expect(media.find((item) => item.model === "muse-video-2")).toMatchObject({
+			option: "reference_audio_urls",
+			values: "1–5 audio clips alone or with 1–20 images",
+		});
 		for (const item of media)
 			expect(item).toMatchObject({ state: "pending", reason: "P3 · video or audio references" });
 	});

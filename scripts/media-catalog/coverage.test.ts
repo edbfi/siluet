@@ -208,7 +208,6 @@ const g8bHeldKeys = [
 	"hailuo-03",
 	"kling-o3/pro",
 	"kling-o3/standard",
-	"muse-video-2",
 	"omni-flash",
 	"pixverse-v7",
 	"vidu-q4",
@@ -301,6 +300,7 @@ test("the tag-blocking count matches the ledger", () => {
 			["happywan-prime", "contract-covered"],
 			["happywan-prime", "contract-covered"],
 			["kling-4.0-flash", "contract-covered"],
+			["muse-video-2", "pending"],
 			["pixverse-v6-max", "contract-covered"],
 			// Retired at 31c3c39.
 			["seedance-1.5-pro", "unsupported"],
@@ -1033,9 +1033,9 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(518);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(520);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(223);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(65);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(63);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1603,7 +1603,7 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// Standard and Pro and Hailuo 02. Wan 2.2 Fast and Flux 3.1 add three text keys.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
 	// Hailuo 2.3 follows verified 02. HappyWan Prime follows verified Standard on Poyo.ai.
-	expect(contractText).toHaveLength(58);
+	expect(contractText).toHaveLength(59);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -2468,13 +2468,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1471,
+		pending: 1468,
 		envelope: 254,
-		withoutPath: 764,
-		total: 2489,
+		withoutPath: 760,
+		total: 2482,
 	});
-	expect(result.tagBlocking).toBe(666);
-	expect(result.blocking).toEqual({ A: 387, B: 0, "B-local": 0, C: 135, D: 144, E: 0 });
+	expect(result.tagBlocking).toBe(665);
+	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 136, D: 144, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2515,9 +2515,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 254,
-		pending: 1476,
-		withoutPath: 764,
-		total: 2494,
+		pending: 1473,
+		withoutPath: 760,
+		total: 2487,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4170,7 +4170,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 73, contract-covered 282, pending 350, unsupported 20, unknown 81.",
+		"Keys: verified 73, contract-covered 284, pending 350, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4234,7 +4234,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3752 (Poyo.ai 2295, ToAPIs 1457); verified 358, contract-covered 1336, pending 1375, unsupported 0, unknown 683.",
+		"3752 (Poyo.ai 2295, ToAPIs 1457); verified 358, contract-covered 1341, pending 1372, unsupported 0, unknown 681.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

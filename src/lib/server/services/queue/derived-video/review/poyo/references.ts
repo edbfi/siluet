@@ -5,6 +5,7 @@ import {
 } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { hintSentence } from "../../../../../../shared/video-studio/poyo-references";
+import { referenceHints } from "../../../../../../shared/video-studio/reference-hints";
 import {
 	wanClipLimits,
 	wanGuidance,
@@ -19,6 +20,7 @@ import { ceiling, galleryLimits, inputVerdict, staysWithPoyo } from "./frames";
 const referenceNotes: Readonly<Record<string, string>> = {
 	"flux-3.1/reference-to-video":
 		"Poyo.ai accepts PNG, JPEG or WebP up to 20 MB each. Siluet cannot check these links. Black Forest Labs sets a shared limit on duration and references. Poyo.ai does not publish that limit and may refuse the combination.",
+	"muse-video-2": referenceHints.muse,
 	"magi-2":
 		"Poyo.ai requires directly downloadable public image links. Siluet does not open them. Describe how to use each image in the prompt.",
 	"h3-max":

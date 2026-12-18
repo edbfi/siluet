@@ -75,9 +75,7 @@ test("the built Video Studio shows all M8 holds and refuses direct extension cla
 			await picker.selectOption(value);
 			await expect(extend, `${value} Extend video radio`).toHaveCount(extendCount);
 			if (value === "muse-video-2")
-				await expect(
-					page.getByRole("radio", { name: "Model overview", exact: true }),
-				).toBeChecked();
+				await expect(page.getByRole("radio", { name: "Text to video", exact: true })).toBeChecked();
 			if (extendCount === 1) await extend.press("Space");
 			await expect(review.getByRole("status")).toContainText(blocker);
 			await expect(review.getByRole("definition")).toHaveText([

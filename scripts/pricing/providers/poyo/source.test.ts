@@ -30,6 +30,10 @@ const secondRates: Readonly<Record<string, unknown>> = {
 	"kling-3.0-turbo/standard": { kind: "per-second", credits: "17" },
 	"kling-3.0-turbo/pro": { kind: "per-second", credits: "22" },
 };
+const museVideoRates = {
+	"muse-video-2": { kind: "per-second-table", table: { "720p": "14.4" } },
+	"muse-video-2:reference-to-video": { kind: "per-second-table", table: { "720p": "14.4" } },
+};
 const layerRate = {
 	"seedream-5.5-layerize:image-layer-decomposition": {
 		kind: "per-request-reference-table",
@@ -876,6 +880,7 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		...klingTextRates,
 		...kling4Rates,
 		...secondRates,
+		...museVideoRates,
 		...flux31TextRates,
 		...singleImageRates,
 		...singleImageEditRates,
@@ -1320,7 +1325,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(140);
+		expect(formOperations).toHaveLength(142);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1334,6 +1339,7 @@ describe("reviewed price forms", () => {
 			...klingTextRates,
 			...kling4Rates,
 			...secondRates,
+			...museVideoRates,
 			...flux31TextRates,
 			...singleImageRates,
 			...singleImageEditRates,
@@ -1386,8 +1392,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(174);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(171);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(176);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(173);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1555,6 +1561,37 @@ describe("reviewed price forms", () => {
 			}
 		}
 	});
+	test("Muse Video rates bind both 720p prices, the source rule and both pricing pages", async () => {
+		const model = "muse-video-2";
+		const forms = priceForms.filter((form) => form.model === model);
+		expect(forms.map(({ operation }) => operation)).toEqual([
+			"text-to-video",
+			"reference-to-video",
+		]);
+		const entry = pinnedEntry(model);
+		const url = "https://poyo.ai/models/muse-video-2";
+		const faq = pageReviews.pages
+			.find((page) => page.url === url)
+			?.sections?.find(({ from }) => from.startsWith("03 How much"));
+		if (!faq) throw new Error("Missing Muse Video 2 pricing FAQ");
+		for (const form of forms) {
+			expect(form.pricingFaq).toEqual({ url, sha256: faq.sha256 });
+			expect(form.page?.url).toBe(`${url}/llms.txt`);
+		}
+		for (const change of [
+			{ credits_per_second: 15 },
+			{ resolution_credits_per_second: { "720p": 15 } },
+			{ parameters: { ...entry.billing.parameters, input_video_seconds: "always zero" } },
+			{ unit: "request" },
+			{ formula: "14.4 * duration" },
+		]) {
+			const changed = { ...entry, billing: { ...entry.billing, ...change } };
+			const { feed, basis } = await collect([changed], forms.map(formOperation));
+			expect(derivedRates(feed.rates)).toEqual({});
+			expect(basis.digests).toEqual({});
+		}
+	});
+
 	test("HappyWan Prime rejects swapped tables or missing tiers for every generation operation", async () => {
 		const model = "happywan-prime";
 		const keys = derivedOperations.filter((k) => k.model === model);
@@ -1810,6 +1847,8 @@ describe("reviewed price forms", () => {
 			// Its reference and first-frame forms keep the same page.
 			"happy-horse",
 			"happy-horse",
+			"muse-video-2",
+			"muse-video-2",
 			"veo3.1-fast-official",
 			"veo3.1-fast-official",
 			"veo3.1-fast-official",

@@ -45,7 +45,50 @@ const happyPage: FormPage = {
 	],
 };
 
+// FAQ 03 confirms zero input seconds on these two modes. Editing and continuation
+// charge for the source video and cannot use a duration-only estimate.
+const museOperations = ["text-to-video", "reference-to-video"] as const;
+
 export const resolutionForms: readonly PriceForm[] = [
+	...museOperations.map(
+		(operation): PriceForm => ({
+			model: "muse-video-2",
+			operation,
+			kind: "per-second-table",
+			rule: {
+				type: "tiered",
+				unit: "second",
+				credits: null,
+				formula: "14.4 * (input_video_seconds + duration)",
+				parameters: {
+					duration: "Output video duration in whole seconds, 4 to 30; defaults to 5.",
+					resolution: "720p output resolution with native synchronized audio included.",
+					input_video_seconds:
+						"0 for text, single-frame image, and image/audio reference generation; sum of ceiling whole seconds across reference_video_urls (each clip at least 4 seconds, total up to 30 seconds) for video-to-video editing; min(ceil(video_url_seconds), 30) for video continuation (clip at least 4 seconds).",
+				},
+				input_credits: null,
+				output_credits: null,
+				credits_per_second: 14.4,
+			},
+			prices: {
+				field: "resolution_credits_per_second",
+				steps: [{ wire: "resolution", keys: ["720p"] }],
+				expected: { "720p": 14.4 },
+			},
+			quote: "input_video_seconds",
+			seconds: "duration",
+			page: {
+				url: "https://poyo.ai/models/muse-video-2/llms.txt",
+				sha256: "3dfc9c2e7f5f08e12e8915686158c11a47cd3087957bdaf4ab41fdcd35074fc0",
+				accessed: "2026-12-18",
+				lines: ["- 720p: 14.4 credits ($0.072) per second"],
+			},
+			pricingFaq: {
+				url: "https://poyo.ai/models/muse-video-2",
+				sha256: "4b30955779bb3ecb609568644123a764c467000cd4e9155e94d2918fec62f44a",
+			},
+		}),
+	),
 	{
 		model: "h3-max-turbo",
 		kind: "per-second-table",

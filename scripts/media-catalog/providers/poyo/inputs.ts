@@ -120,6 +120,11 @@ export function referenceObligations(
 	const input = (option: string, at: string, state: "pending" | "unknown") =>
 		items.push({
 			...key,
+			...(option === "reference_audio_urls" &&
+				key.model === "muse-video-2" &&
+				key.operation === "reference-to-video" && {
+					values: "1–5 audio clips alone or with 1–20 images",
+				}),
 			...(option === "reference_video_urls" && covered && wanGuidance(key) && { values: "2–5" }),
 			...(option === "reference_audio_urls" &&
 				covered &&

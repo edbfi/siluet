@@ -36,6 +36,7 @@ import {
 	klingImages,
 	klingReferences,
 } from "../../../../shared/video-studio/kling-references";
+import { isMuseVideoGeneration } from "../../../../shared/video-studio/muse-video";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
@@ -43,7 +44,12 @@ import { parseAcknowledgement } from "../acknowledgement";
 
 /** Operations whose known estimate and Gallery Save limitations share a signed acceptance. */
 export function usesEstimateTerms(key: QueueKey) {
-	return isPoyoKling4(key) || isRequestedSecondKey(key) || sameQueueKey(grokStartKey, key);
+	return (
+		isMuseVideoGeneration(key) ||
+		isPoyoKling4(key) ||
+		isRequestedSecondKey(key) ||
+		sameQueueKey(grokStartKey, key)
+	);
 }
 
 /** A derived video Queue request: the draft exactly as submitted, at one request and no retry. */

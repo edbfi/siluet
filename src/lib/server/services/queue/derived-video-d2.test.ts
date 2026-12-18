@@ -44,12 +44,14 @@ import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
 import { happyWanManual } from "../../providers/poyo/catalog/video/happywan";
 import { poyoLayerEvidence } from "../../providers/poyo/layer-evidence";
+import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
@@ -65,6 +67,7 @@ import {
 	createDerivedVideoQueue,
 	derivedVideoRows,
 	parseDerivedVideoRequest,
+	statements,
 } from "./derived-video";
 import { derivedVideoWording } from "./derived-video/review";
 
@@ -84,6 +87,10 @@ const keyOf = (
 		operation,
 	}) as const;
 const mixedOptions = { aspect_ratio: "9:16", resolution: "1080p", duration: 5 } as const;
+const museOptions = { aspect_ratio: "21:9", duration: 4 } as const;
+const firstMuseLink = "https://scene.example.org/first?s=private-first%2B1";
+const secondMuseLink = "http://scene.example.org/second?s=private-second";
+const museLinks = [secondMuseLink, ` ${firstMuseLink} `, secondMuseLink];
 const startImage = "https://scene.example.org/start";
 const references = ["https://scene.example.org/street"];
 const subjects = [["https://cast.example.org/front", "https://cast.example.org/side"]];
@@ -174,6 +181,7 @@ async function open({
 	issueSharedOriginals = true,
 	projectedSeedance = seedanceQualified,
 	seedanceDigests = [seedanceQualified.contract],
+	rows,
 	active,
 	manualPins,
 	prompts,
@@ -182,6 +190,7 @@ async function open({
 	issueSharedOriginals?: boolean;
 	projectedSeedance?: VideoQueueRow | null;
 	seedanceDigests?: readonly string[];
+	rows?: typeof derivedVideoRows;
 	active?: () => boolean;
 	manualPins?: Record<string, string>;
 	prompts?: PromptClaims;
@@ -213,6 +222,7 @@ async function open({
 		{
 			now: () => now,
 			issueSharedOriginals,
+			rows,
 			feeds,
 			manualPins,
 			prompts,
@@ -254,6 +264,11 @@ const request = (options: Record<string, string | number | boolean>, token?: str
 	draft: {
 		...createDerivedVideoDraft(row(), prompt),
 		options,
+		...(key.model === "muse-video-2" &&
+			key.operation === "reference-to-video" && {
+				prompt: '  @Image2 sees @Image1 and @Image3. "Hello!"  ',
+				references: museLinks,
+			}),
 		...(key.model === "happywan" &&
 			key.operation === "reference-to-video" && {
 				references: happyImages,
@@ -288,6 +303,12 @@ const body = (options: Record<string, unknown>) => ({
 	input: {
 		prompt,
 		...options,
+		...(key.model === "muse-video-2" &&
+			key.operation === "reference-to-video" && {
+				prompt: '@Image2 sees @Image1 and @Image3. "Hello!"',
+				resolution: "720p",
+				reference_image_urls: [secondMuseLink, firstMuseLink, secondMuseLink],
+			}),
 		...(key.model === "kling-4.0" && { dynamic_range: "sdr" }),
 		...(key.model === "kling-4.0" &&
 			key.operation === "reference-to-video" && {
@@ -384,6 +405,8 @@ test("Wan 2.2 Fast binds its measured Save limit through replay and saves at the
 });
 
 describe.each([
+	["Muse Video 2, ordered public images", "muse-video-2", museOptions, "reference-to-video"],
+	["Muse Video 2, text", "muse-video-2", { ...museOptions, resolution: "720p" }],
 	[
 		"HappyWan, 11 images and one WAV",
 		"happywan",
@@ -650,11 +673,13 @@ describe("ltx-2.5-fast failure fixtures", () => {
 });
 
 // Even a short request uses the model's Save ceiling plus one second of rounding.
-for (const [model, limit, operation] of [
-	["happywan", 45, "reference-to-video"],
-	["kling-4.0", 30, "reference-to-video"],
-	["happywan", 45],
-	["kling-4.0", 30],
+for (const [model, limit, duration, operation] of [
+	["happywan", 45, 2, "reference-to-video"],
+	["kling-4.0", 30, 3, "reference-to-video"],
+	["muse-video-2", 30, 4, "reference-to-video"],
+	["happywan", 45, 45],
+	["kling-4.0", 30, 3],
+	["muse-video-2", 30, 4],
 ] as const)
 	for (const audio of [true, false])
 		for (const over of [true, false])
@@ -663,11 +688,10 @@ for (const [model, limit, operation] of [
 				runtime = await open();
 				const { id } = await queueOnce({
 					...createDerivedVideoDraft(row(), prompt).options,
-					...(model === "kling-4.0"
-						? { duration: 3 }
-						: { duration: operation ? 2 : limit, generate_audio: audio }),
+					duration,
+					...(model === "happywan" && { generate_audio: audio }),
 				});
-				if (model === "kling-4.0") expect(posts[0]).toMatchObject({ input: { duration: 3 } });
+				expect(posts[0]).toMatchObject({ input: { duration } });
 				const clip = retimeClip(h264Aac(), limit + 1, 2);
 				const edge = audio ? clip : replaceBox(clip, "moov/trak#1", null);
 				const edit = "moov/trak#0/edts/elst";
@@ -767,6 +791,223 @@ test.each([
 		expect(await queue.submit("owner", withoutTerms)).toEqual({ error: "invalid" });
 		expect(posts).toEqual([body(options)]);
 		expect(options.duration).toBe(5);
+	},
+);
+
+describe.each(["text-to-video", "reference-to-video"] as const)(
+	"Poyo.ai Muse Video 2 %s",
+	(operation) => {
+		const guided = operation === "reference-to-video";
+		const options = guided ? museOptions : { ...museOptions, resolution: "720p" };
+		beforeEach(() => {
+			key = keyOf("muse-video-2", operation);
+			now = Date.parse(bundledFeed.confirmedAt);
+		});
+
+		async function reviewed() {
+			if (!runtime) throw new Error("Missing runtime");
+			const live = parseDerivedVideoRequest(request(options));
+			if (!live) throw new Error("Missing Muse Video 2 request");
+			const review = await runtime.queue.review("owner", live);
+			if (!("token" in review)) throw new Error("Missing Muse Video 2 Review");
+
+			const click = parseDerivedVideoRequest(
+				{ ...request(options, review.token), acceptUnknown: false, acceptTerms: true },
+				"submit",
+			);
+			if (!click) throw new Error("Missing Muse Video 2 submit");
+
+			return { review, click };
+		}
+
+		if (guided)
+			test("an echoed input after restart keeps the charge without a result link or transfer", async () => {
+				runtime = await open();
+				const { id } = await queueOnce(options);
+				await runtime.close();
+				await installation.close();
+				installation = await openRuntimeInstallation(directory);
+				runtime = await open();
+
+				status = () =>
+					Response.json({
+						code: 200,
+						data: {
+							task_id: taskId,
+							status: "finished",
+							credits_amount: 19,
+							files: [{ file_type: "video", file_url: firstMuseLink }],
+						},
+					});
+				now += 10_000;
+				await runtime.jobs.refresh(id);
+				await settle();
+				expect(await summary(id)).toMatchObject({
+					state: "completed",
+					library: "unsupported",
+					billing: { status: "reported", credits: "19" },
+				});
+				const links = resultLinkStore(installation, () => now);
+				const link = await installation.use((db) =>
+					db.transaction((tx) => links.disclose(tx, id, { position: 1, role: "primary" })),
+				);
+				expect(link?.url).toBeUndefined();
+				expect([posts.length, reads, transfers]).toEqual([1, 1, 0]);
+			});
+
+		test("signs the reviewed inputs and requires price and Save acceptance separately from D4", async () => {
+			runtime = await open({ feeds: async () => bundledPair });
+			const { queue } = runtime;
+			const { review, click } = await reviewed();
+			expect(review).toMatchObject({
+				blockers: [],
+				requiresAcknowledgement: true,
+				requiresTerms: true,
+				acceptTerms: false,
+				requiresConsent: false,
+				quote: { status: "known", perRequest: "57.6" },
+				wording: { d4: [d4Acknowledgement("both")], save: expect.stringContaining("30 seconds") },
+			});
+			if (guided) {
+				expect(review.preview).toMatchObject({
+					input: {
+						reference_image_urls: [
+							"[Reference image 1 URL hidden]",
+							"[Reference image 2 URL hidden]",
+							"[Reference image 3 URL hidden]",
+						],
+					},
+				});
+				expect(review.wording.references?.join(" ")).toContain("@Image1 to @Image3");
+				expect(JSON.stringify(review)).not.toMatch(/private-first|private-second/);
+			}
+			const { acceptTerms: _unchecked, ...withoutTerms } = click;
+			const { draft } = click;
+			const invalid: (typeof click)[] = [
+				withoutTerms,
+				{ ...click, acceptTerms: false },
+				{ ...withoutTerms, acceptUnknown: true },
+				{ ...click, acknowledgeD4: false },
+				{ ...click, draft: { ...draft, options: { ...options, duration: 5 } } },
+			];
+			if (guided)
+				for (const references of [
+					[museLinks[1], museLinks[0], museLinks[2]],
+					[secondMuseLink, ` ${firstMuseLink}x `, secondMuseLink],
+				])
+					invalid.push({ ...click, draft: { ...draft, references } });
+			for (const changed of invalid)
+				expect(await queue.submit("owner", changed)).toEqual({ error: "invalid" });
+			expect(await runtime.jobs.list()).toEqual([]);
+			expect([posts.length, reads, transfers]).toEqual([0, 0, 0]);
+
+			const claim = await queue.submit("owner", click);
+			if (!("jobId" in claim)) throw new Error("Missing Muse Video 2 claim");
+			expect(posts).toEqual([body(options)]);
+			const stored = await installation.use((db) =>
+				db.get<{ video_terms: string; save_seconds: number; contract: string }>(
+					sql`SELECT video_terms,save_seconds,contract FROM image_job WHERE id=${claim.jobId}`,
+				),
+			);
+			expect(stored?.save_seconds).toBe(30);
+			expect(JSON.parse(stored?.video_terms ?? "null")).toEqual(statements(review.wording));
+			expect(JSON.stringify({ stored, job: await summary(claim.jobId) })).not.toMatch(
+				/private-first|private-second|scene\.example\.org/,
+			);
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open({ active: () => false });
+			for (const changed of invalid)
+				expect(await runtime.queue.submit("owner", changed)).toEqual({ error: "invalid" });
+			expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+			expect(posts).toHaveLength(1);
+		});
+
+		test("a changed manual blocks a new claim and a missing price needs fresh consent", async () => {
+			let feeds: PricingFeeds = bundledPair;
+			const pins = { ...currentManualPins };
+			runtime = await open({ feeds: async () => feeds, manualPins: pins });
+
+			const { queue } = runtime;
+			const { click } = await reviewed();
+			pins["muse-video-2"] = "0".repeat(64);
+			expect(await queue.submit("owner", click)).toMatchObject({
+				error: "stale",
+				review: { blockers: [expect.any(String)] },
+			});
+			pins["muse-video-2"] = currentManualPins["muse-video-2"];
+			feeds = {};
+			const stale = await queue.submit("owner", click);
+			expect(stale).toMatchObject({
+				error: "stale",
+				review: { requiresAcknowledgement: true, requiresConsent: true, acceptUnknown: false },
+			});
+			if (!("review" in stale) || !stale.review || !("token" in stale.review))
+				throw new Error("Missing unknown price Review");
+			const unknown = parseDerivedVideoRequest(request(options, stale.review.token), "submit");
+			if (!unknown) throw new Error("Missing unknown price submit");
+			for (const changed of [
+				{ ...unknown, acceptUnknown: false },
+				{ ...unknown, acknowledgeD4: false },
+			])
+				expect(await queue.submit("owner", changed)).toEqual({ error: "invalid" });
+
+			expect(await runtime.jobs.list()).toEqual([]);
+			expect(posts).toEqual([]);
+		});
+
+		test("a change or withdrawal during the claim's price read prevents dispatch", async () => {
+			const original = row();
+			let current: VideoQueueRow | undefined = original;
+			let next: VideoQueueRow | undefined = original;
+			runtime = await open({
+				rows: { ...derivedVideoRows, row: () => current },
+				feeds: async () => {
+					current = next;
+					return bundledPair;
+				},
+			});
+			const { click } = await reviewed();
+			for (const change of [{ ...original, contract: "0".repeat(64) }, undefined]) {
+				current = original;
+				next = change;
+				expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			}
+			expect(await runtime.jobs.list()).toEqual([]);
+			expect(posts).toEqual([]);
+		});
+
+		test("only one video on the acknowledged task can reach Save", async () => {
+			runtime = await open();
+			const { id } = await queueOnce(options);
+			const file = { file_type: "video", file_url: resultUrl };
+			for (const [task_id, files] of [
+				["different-task", [file]],
+				[taskId, [file, file]],
+			] as const) {
+				status = () =>
+					Response.json({
+						code: 200,
+						data: { task_id, status: "finished", files, credits_amount: 19 },
+					});
+				now += 10_000;
+				await runtime.jobs.refresh(id);
+				await settle();
+				expect(await summary(id)).toMatchObject(
+					task_id === taskId
+						? {
+								state: "completed",
+								library: "unsupported",
+								retryable: false,
+								billing: { status: "reported", credits: "19" },
+							}
+						: { state: "waiting", taskId, tracking: "paused", billing: null },
+				);
+				expect(await runtime.gallery.get(id)).toBeNull();
+				expect([posts.length, transfers]).toEqual([1, 0]);
+			}
+		});
 	},
 );
 

@@ -58,6 +58,18 @@ const geminiRatio =
  * OpenAPI input's field description, recorded in page-reviews.json under `ratios`.
  */
 export const explicitRatios: readonly ExplicitRatio[] = [
+	{
+		model: "muse-video-2",
+		operations: reference,
+		rule: "prose",
+		source: {
+			kind: "schema",
+			source: "rest",
+			field: "aspect_ratio",
+			sha256: "9d9e52c0357b22d6c588dc16c2757f2532fa5b64162cd69c02c0fbbf51e0d1a4",
+			quote: "Defaults to `16:9` for text-to-video and reference-to-video.",
+		},
+	},
 	// Alibaba's task rule explicitly covers reference mode, independently of Poyo.ai's examples.
 	...poyoHappyWanModels.map(
 		(model): ExplicitRatio => ({

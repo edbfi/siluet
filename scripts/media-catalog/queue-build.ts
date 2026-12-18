@@ -616,6 +616,21 @@ export function frameRefusal(
 	return null;
 }
 
+const museGuide = "https://poyo.ai/models/muse-video-2";
+const museSizes = {
+	url: museGuide,
+	sha256: "cb73b2bcc577beb6b77b00970e7e062c36be2f960495c8a1ecac076c8358f095",
+};
+const museReferences = [
+	{ url: museGuide, sha256: "d63a349c560f1902a88d4e271cca48aa035e880a6d2acd312bcea7b72c52d31a" },
+	{ url: museGuide, sha256: "269cf3d3a6ce9080cbf2ce5118581be1a084d6b78194b7a390c7d16e08076f1c" },
+];
+function museVideoEvidence(model: string, operation: string) {
+	if (model !== "muse-video-2") return;
+	if (operation === "text-to-video") return [museSizes];
+	if (operation === "reference-to-video") return [museSizes, ...museReferences];
+}
+
 const c2 = c2Evidence(
 	pageReviews.pages.find(
 		(page) => page.url === "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
@@ -652,6 +667,10 @@ export function queueRow(
 		qualification = c2,
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
+	for (const pin of museVideoEvidence(row.model, operation) ?? []) {
+		if (!guideBinds(pages, pin))
+			return pin === museSizes ? "video sizes need review" : "reference guide needs review";
+	}
 	const edit = operation === "reference-image-edit" && fluxOrMuseImage(row.model);
 	if (edit && !referenceGuides[edit].every((pin) => guideBinds(pages, pin)))
 		return "reference guide needs review";
@@ -798,11 +817,12 @@ function buildQueueRow(
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
 	const kling = isPoyoKling4(key);
 	if (kling && !kling4RowReady(row, operation)) return "Kling 4.0 generation evidence changed";
-	const evidence =
+	const veo =
 		(operation === flf || operation === r2v) && veoImageModels.includes(row.model)
 			? veoEvidence(row.model, operation)
 			: undefined;
-	if (evidence && !veoImageReady(row, evidence)) return "Veo image evidence changed";
+	if (veo && !veoImageReady(row, veo)) return "Veo image evidence changed";
+	const evidence = veo ?? museVideoEvidence(row.model, operation);
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (

@@ -368,12 +368,101 @@ describe("an unknown quote, with its reason", () => {
 	});
 });
 
+const bundled = {
+	poyo: decodePoyoPricingFeed(bundledFeed) as PoyoPricingFeed,
+	poyoBasis: decodePoyoBasis(bundledBasis),
+};
+const atBundle = Date.parse(bundled.poyo.confirmedAt) + 1000;
+
+test.each(["text-to-video", "reference-to-video"])(
+	"Muse Video 2 prices only its own 720p %s requests",
+	(operation) => {
+		const model = "muse-video-2";
+		const row = videoQueueRows.find(
+			({ key }) => key.model === model && key.operation === operation,
+		);
+		if (!row) throw new Error(operation);
+		const text = operation === "text-to-video";
+		const rateKey = text ? model : "muse-video-2:reference-to-video";
+		expect(row.rateKey).toBe(rateKey);
+		const image = "https://media.example.com/image.png";
+		const input = {
+			prompt: "A lighthouse",
+			aspect_ratio: "16:9",
+			resolution: "720p",
+			duration: 5,
+			...(!text && { reference_image_urls: [image, image] }),
+		};
+		const quote = (overrides: Input) =>
+			estimateDerivedPrice(bundled, row, { ...input, ...overrides }, atBundle);
+		for (let duration = 4; duration <= 30; duration++) {
+			const perRequest = times(14.4, duration);
+			expect(quote({ duration })).toMatchObject({
+				status: "known",
+				unit: "poyo_credit",
+				perRequest,
+				batch: perRequest,
+			});
+		}
+		for (const bad of [
+			...[undefined, 3, 31, 5.5, "5", Number.NaN, 2 ** 60].map((duration) => ({ duration })),
+			{ resolution: "1080p" },
+			{ resolution: undefined },
+			{ video_url: "" },
+			{ reference_video_urls: [] },
+			{ reference_audio_urls: [] },
+			{ image_urls: [image] },
+			{ reference_image_urls: text ? [image] : undefined },
+			{ reference_image_urls: [] },
+			{ reference_image_urls: [null] },
+			{ reference_image_urls: Array(11).fill(image) },
+		])
+			expect(quote(bad).status).toBe("unknown");
+		for (const target of [
+			{ ...row, rateKey: text ? "muse-video-2:reference-to-video" : model },
+			{ ...row, key: { ...row.key, model: "another-model" } },
+			{ ...row, key: { ...row.key, route: undefined } },
+			{ ...row, key: { ...row.key, provider: "toapis" as const } },
+			{ ...row, key: { ...row.key, operation: "first-frame-to-video" as const } },
+			{ ...row, price: { dims: ["resolution"], seconds: "other" } },
+			{ ...row, price: { dims: ["prompt"], seconds: "duration" } },
+			{ ...row, price: { dims: ["resolution"], seconds: "duration", count: {} } },
+			{ ...row, basis: "0".repeat(64) },
+		])
+			expect(
+				estimateDerivedPrice(bundled, target, { ...input, prompt: "720p" }, atBundle).status,
+			).toBe("unknown");
+		for (const rate of [
+			{ kind: "per-request-table", table: { "720p": "14.4" } },
+			{ kind: "per-second-table", table: { "720p": "14.5" } },
+			{ kind: "per-second-table", table: { "720p": "14.4", "480p": "10" } },
+		]) {
+			const poyo = decodePoyoPricingFeed({
+				...bundledFeed,
+				rates: { ...bundledFeed.rates, [rateKey]: rate },
+			});
+			expect(poyo).toBeDefined();
+			expect(estimateDerivedPrice({ ...bundled, poyo }, row, input, atBundle).status).toBe(
+				"unknown",
+			);
+		}
+		expect(quoteOf(row, input)).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
+		expect(estimateDerivedPrice({ poyo: bundled.poyo }, row, input, atBundle)).toMatchObject({
+			status: "unknown",
+			reason: "rate-unavailable",
+		});
+		expect(
+			estimateDerivedPrice(
+				bundled,
+				row,
+				input,
+				Date.parse(bundled.poyo.confirmedAt) + pricingMaxAgeMs,
+			),
+		).toMatchObject({ status: "unknown", reason: "expired-feed" });
+	},
+);
+
 test("G16's video and frame defaults quote from the bundled feed", () => {
-	const bundled: PricingFeeds = {
-		poyo: decodePoyoPricingFeed(bundledFeed) as PoyoPricingFeed,
-		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
-	};
-	const at = Date.parse((bundled.poyo as PoyoPricingFeed).confirmedAt) + 1000;
 	const credits = (model: string, operation = "text-to-video") => {
 		const row = videoQueueRows.find(
 			({ key }) => key.model === model && key.operation === operation,
@@ -381,7 +470,12 @@ test("G16's video and frame defaults quote from the bundled feed", () => {
 		if (!row) throw new Error(`${model} ${operation} is not queued.`);
 		const frames = row.frames?.map((_, index) => `https://media.example.com/${index}.png`);
 		const draft = createDerivedVideoDraft(row, "A lighthouse at dusk", frames);
-		const quote = estimateDerivedPrice(bundled, row, buildDerivedVideoBody(row, draft).input, at);
+		const quote = estimateDerivedPrice(
+			bundled,
+			row,
+			buildDerivedVideoBody(row, draft).input,
+			atBundle,
+		);
 		return quote.status === "unknown" ? quote.status : quote.perRequest;
 	};
 	expect(credits("seedance-2")).toBe("360");

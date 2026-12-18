@@ -47,6 +47,11 @@ import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapi
 import { isWan26Generation } from "../media-catalog/toapis-wan26";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
+import {
+	isMuseVideoGeneration,
+	museVideoModel,
+	validMuseVideoMode,
+} from "../video-studio/muse-video";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
@@ -407,6 +412,28 @@ export function estimateDerivedPrice(
 	input: Readonly<Record<string, unknown>>,
 	nowMs: number,
 ): PriceEstimate {
+	// Muse shares a billing block across modes. Only the reviewed modes can use the output-only price.
+	const referenceRate = `${museVideoModel}:reference-to-video`;
+	if (
+		row.key.model === museVideoModel ||
+		row.rateKey === museVideoModel ||
+		row.rateKey === referenceRate
+	) {
+		const expected = row.key.operation === "text-to-video" ? museVideoModel : referenceRate;
+		if (!isMuseVideoGeneration(row.key) || row.rateKey !== expected)
+			return unknown("rate-unavailable");
+		if (!isPricingRecord(input) || !validMuseVideoMode(row.key, input))
+			return unknown("unsupported-input");
+		const { duration, resolution } = input;
+		if (
+			resolution !== "720p" ||
+			typeof duration !== "number" ||
+			!Number.isInteger(duration) ||
+			duration < 4 ||
+			duration > 30
+		)
+			return unknown("unsupported-input");
+	}
 	if (row.key.provider !== "toapis" || row.key.route !== "POST /v1/videos/generations") {
 		return catalogPrice(feeds, row, input, nowMs, imageCountFor(row.key), videoPricing);
 	}
@@ -694,6 +721,22 @@ const advertisedRate = (
 
 const videoPricing = {
 	credits(rate: PoyoRate, row: PricedRow, input: Readonly<Record<string, unknown>>) {
+		if (row.key.model === museVideoModel) {
+			const { price } = row;
+			if (
+				!hasKeys(price, ["dims", "seconds"]) ||
+				price.seconds !== "duration" ||
+				!Array.isArray(price.dims) ||
+				price.dims.length !== 1 ||
+				price.dims[0] !== "resolution" ||
+				!isPriceTableRate(rate) ||
+				rate.kind !== "per-second-table" ||
+				!hasKeys(rate.table, ["720p"]) ||
+				rate.table["720p"] !== "14.4"
+			)
+				return "rate-unavailable";
+			return requestCredits(rate, row, input, 1);
+		}
 		// Never fall back to a seconds-only estimate on the Grok start, even with a wrong key.
 		const grok =
 			row.rateKey === grokStartRateKey ||

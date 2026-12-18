@@ -137,6 +137,7 @@ const projected = [
 	"ltx-2.5-fast",
 	"ltx-2.5-pro",
 	"magi-2",
+	"muse-video-2",
 	// Their WebM example holds lifted on documentation (2026-12-10).
 	"omni-flash",
 	"pixverse-v6-max",
