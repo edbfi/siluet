@@ -37,7 +37,7 @@ const calibrationDigest = "4c103db123e7b8eacb3930b1979c4cb2d9850d7c26a9fb4a2d354
 const digest = "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06";
 // Bind the separate Poyo.ai run to its exact Standard text contract under the same ceilings.
 export const poyoHappyWanDigest =
-	"dc498def3b3dcaf0c8e58d74bc74d673c6b01cf4791fae0c044d2580f2a81afa";
+	"dd61231d970352f8294af83fa59d036f6810112e91ae63e3159aa4c0190de292";
 export function happyWanControl() {
 	if (happyWanControlKey.provider === "poyo") {
 		const row = videoQueueRowFor(happyWanControlKey);

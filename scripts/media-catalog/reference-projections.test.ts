@@ -77,7 +77,7 @@ const queued = [
 	"seedance-2.5",
 ];
 
-test("the image projection and its contract digests are byte-identical", () => {
+test("the image projection keeps the reviewed contracts under the current catalog", () => {
 	// The client trim wrote the file in the compact format, so its bytes changed on purpose; its
 	// rows with the Kling series hash to `d02ebc16…` (projection-snapshot.test.ts). Ideogram 4.6's
 	// Images field and count bindings then changed both on purpose: `564ee45b…`. S2's six Images
@@ -102,10 +102,10 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
 	// Kling Image 4.0 binds 31 positions on the edit and, by inference, the ordered series.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"87baee4ada80ae9df5b9a3c80c96a7b2c9075ce7664165c46079b3514beb2b09",
+		"e94fbbf3d23d318de97e8a3df555a3d058c3cc3579faa704d113944c8197b7d9",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"802cd8762012d1c2311d8f04ea6aefb96093d1325888fb64f66b32ecc3054940",
+		"d25a9d4556caea4d2c5654be53837616bdb7f1ca5e9a3447f29cb4024d88c979",
 	);
 });
 

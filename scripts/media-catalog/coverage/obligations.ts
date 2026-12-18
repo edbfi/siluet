@@ -6,7 +6,6 @@ import { optionClass } from "../../../src/lib/shared/media-catalog/eligibility";
 import { q, sameKey } from "../assignment";
 import { type DerivedRow, excludedOn } from "../derive";
 import { operationOptions } from "../domains";
-import { holdSentences } from "../holds";
 import { poyoActionFields } from "../providers/poyo/inputs";
 import { queueProjection } from "../queue";
 import { toapisQueueRows } from "../toapis-derive";
@@ -48,7 +47,7 @@ export function operationObligations(
 	offered: readonly VerifiedOptions[],
 	imageClasses: readonly string[],
 ) {
-	const { key, row, slice, eligible, verdict, frameHeld } = operation;
+	const { key, row, slice, eligible, verdict, frameHold } = operation;
 	const items = [operation.item];
 	// Each held cell's kind (C or D), by its item.
 	const cellKinds = new Map<CoverageItem, "C" | "D">();
@@ -94,7 +93,7 @@ export function operationObligations(
 			// A frame-held key's frame-bearing items have no path either (question 11), under the frame
 			// slice and sentence even where an output hold is read first (G8b).
 			items.push(
-				...(frameHeld && frameBearing.has(option.field)
+				...(frameHold && frameBearing.has(option.field)
 					? made.map(
 							(item): CoverageItem =>
 								item.state === "unknown"
@@ -103,7 +102,7 @@ export function operationObligations(
 											...item,
 											slice: q("documented frame size"),
 											state: "unknown",
-											reason: holdSentences.frame,
+											reason: frameHold,
 											question: 11,
 										},
 						)

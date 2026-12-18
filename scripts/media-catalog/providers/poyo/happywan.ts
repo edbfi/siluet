@@ -41,8 +41,9 @@ export function happyWanSchemaProblem({ model, api, apiSchema, evidence, sources
 	);
 }
 
-// A source refresh may update the watched sections. Only requalification moves this digest.
-const qualifiedEvidence = "f089a9a861b52ba138ab568c6cf639c33603ebe3efa6237beeb4dfcd119af534";
+// A catalog-only re-pin must reproduce the prior digest with the old catalog hash.
+// Changes to the reviewed evidence require requalification.
+const qualifiedEvidence = "1a0256fa8f2ae7fa5a4a71e6b7676b7f63a54908aaccaa1289e67eb17548d64f";
 
 export function happyWanRowReady(row: DerivedRow, operation: string) {
 	const standard = isHappyWanReference({

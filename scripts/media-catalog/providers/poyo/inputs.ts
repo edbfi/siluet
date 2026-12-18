@@ -9,7 +9,7 @@ import { wanGuidance } from "../../../../src/lib/shared/video-studio/wan-guidanc
 import { type Key, p3, q } from "../../assignment";
 import { type CoverageItem, manyVideoReferences, mediaReferences } from "../../coverage/items";
 import { byCodeUnit, keyReasons } from "../../coverage/keys";
-import type { DerivedRow } from "../../derive";
+import { type DerivedRow, excludedOn } from "../../derive";
 
 const fileReferences = q("file and webpage references (accepted types, who fetches)");
 
@@ -62,7 +62,18 @@ export function referenceObligations(
 				reason: "reference-driven series await qualification",
 			},
 		];
-	if (row.media !== "video" || !referenceOperations.includes(key.operation)) return [];
+	if (row.media !== "video") return [];
+	const excluded = excludedOn(row, key.operation);
+	// Each Muse source mode also allows supplementary images and audio. Only the edit
+	// takes reference_video_urls, and only extension takes video_url.
+	if (
+		key.model === "muse-video-2" &&
+		(key.operation === "video-to-video" || key.operation === "video-extension")
+	)
+		return row.inputs
+			.filter((field) => !excluded.has(field))
+			.map((option) => ({ ...key, slice, option, state: "pending", reason: slice }));
+	if (!referenceOperations.includes(key.operation)) return [];
 	const items: CoverageItem[] = [];
 	const wire =
 		references?.wire ??
@@ -122,7 +133,8 @@ export function referenceObligations(
 			...(state === "unknown" && { question: at.slice(4) }),
 		});
 	for (const option of ["reference_video_urls", "reference_audio_urls"])
-		if (row.inputs.includes(option)) input(option, mediaReferences, "pending");
+		if (row.inputs.includes(option) && !excluded.has(option))
+			input(option, mediaReferences, "pending");
 	if (row.inputs.includes("video_urls"))
 		input("video_urls", p3("source-video operations on Poyo.ai"), "pending");
 	for (const option of ["reference_file_urls", "reference_link_urls"])

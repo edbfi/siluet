@@ -117,26 +117,46 @@ test("ToAPIs Review preserves count and consent for fixed and Smart durations", 
 	expect(f.calls).toBeEmpty();
 });
 
-// Reconstruct the two text claims from the offline builds, including the
-// earlier one that predates input tags. Both seals cover the old agreement.
+// Seal the historical text profiles independently of the reader's pins.
+// Allow crossed markers and missing input tags to test even a valid seal.
 function reseal(
 	issued: ImageJob,
 	sign: Awaited<ReturnType<typeof reviewSignerIn>>,
-	version: 1 | 2,
+	version: 1 | 2 | 3,
 	tags: boolean,
+	{
+		marker = version,
+		pins = version,
+		crossRevision = false,
+	}: {
+		marker?: 1 | 2 | 3;
+		pins?: 1 | 2 | 3;
+		crossRevision?: boolean;
+	} = {},
 ) {
 	if (!issued.contract || !issued.binding) throw Error("Missing shared contract");
 	const { id, provider } = issued;
 	const { seal: _, taskSeal: _task, ...stored } = JSON.parse(issued.contract);
-	const binding = issued.binding.replace("single-v2:", `single-v${version}:`);
-	if (version === 1) {
-		stored.delivery.version = 1;
+	const binding = issued.binding.replace("single-v3:", `single-v${marker}:`);
+	stored.delivery.version = version;
+	if (provider === "poyo") {
+		stored.revision =
+			(version === 3) !== crossRevision
+				? "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e"
+				: "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
+	} else if (crossRevision) stored.revision = "0".repeat(64);
+	if (pins === 1) {
 		stored.rowDigest =
 			provider === "poyo"
 				? "971dd5620502610c3b8da99844e2d1ceefb8cdd7f82728eb29269287e47d0eab"
 				: "5f2ef5992a6acc146a0e4a9c83d5454587c258910021b6c3424b5e99a06a915b";
-		stored.delivery.rowDigest = stored.rowDigest;
+	} else if (pins === 2) {
+		stored.rowDigest =
+			provider === "poyo"
+				? "dc498def3b3dcaf0c8e58d74bc74d673c6b01cf4791fae0c044d2580f2a81afa"
+				: "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06";
 	}
+	stored.delivery.rowDigest = stored.rowDigest;
 	if (!tags) delete stored.inputTags;
 	const seal = sign(
 		"shared-single-video-claim-v1",
@@ -229,9 +249,24 @@ test.each(["poyo", "toapis"] as const)(
 		});
 		expect(issued?.contract).not.toContain(provider === "poyo" ? "🌅" : "Moonlight");
 		if (!issued?.contract) throw Error("Missing shared contract");
-		expect(issued.binding).toStartWith("original-shared-single-v2:");
+		expect(issued.binding).toStartWith("original-shared-single-v3:");
 		const sign = await f.db.use(reviewSignerIn);
-		expect(validSharedClaim(reseal(issued, sign, 2, false), sign, "replay")).toBe(false);
+		const previous = reseal(issued, sign, 2, true);
+		expect(validSharedClaim(previous, sign)).toBe(true);
+		expect(sharedDistinctOutput(previous, sign)?.("https://example.org/output.mp4")).toBe(true);
+		for (const version of [2, 3] as const) {
+			const other = version === 2 ? 3 : 2;
+			const crossed = reseal(issued, sign, version, true, { crossRevision: true });
+			expect(validSharedClaim(crossed, sign, "replay")).toBe(false);
+			expect(validSharedClaim(reseal(issued, sign, version, false), sign, "replay")).toBe(false);
+			expect(
+				validSharedClaim(reseal(issued, sign, version, true, { marker: other }), sign, "replay"),
+			).toBe(false);
+			if (provider === "poyo") {
+				const mixed = reseal(issued, sign, version, true, { pins: other });
+				expect(validSharedClaim(mixed, sign, "replay")).toBe(false);
+			}
+		}
 		const trial = reseal(issued, sign, 1, true);
 		await f.db.use((db) =>
 			db.run(
@@ -305,15 +340,15 @@ test.each(["poyo", "toapis"] as const)(
 				),
 			);
 		}
-		for (const job of [trial, reseal(issued, sign, 1, false)]) {
+		for (const job of [previous, trial, reseal(issued, sign, 1, false)]) {
 			await f.db.use((db) =>
 				db.run(
 					sql`UPDATE image_job SET binding=${job.binding},contract=${job.contract} WHERE id=${id}`,
 				),
 			);
 			expect(await replay.submit("owner", click)).toEqual({ jobId: id });
-			expect(validSharedClaim(job, sign)).toBe(false);
-			expect(sharedDistinctOutput(job, sign)).toBeUndefined();
+			expect(validSharedClaim(job, sign)).toBe(job === previous);
+			if (job !== previous) expect(sharedDistinctOutput(job, sign)).toBeUndefined();
 		}
 		expect(f.calls).toEqual(["dispatch"]);
 	},

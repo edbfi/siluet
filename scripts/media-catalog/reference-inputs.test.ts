@@ -11,7 +11,7 @@ import {
 } from "./coverage";
 import { deriveRows, pinned } from "./derive";
 import { checkWanGuidance } from "./providers/poyo/verification";
-import catalogSource from "./sources/poyo-ecfa180.json";
+import catalogSource from "./sources/poyo-0460d4a.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -34,25 +34,68 @@ const counted = (item: CoverageItem) =>
 	[...inputs, "video_urls", "reference_file_urls", "reference_link_urls"].includes(item.option);
 const items = result.items.filter(counted);
 
+describe("Poyo inputs on held operations", () => {
+	const options = (model: string, operation: string) =>
+		result.items.filter(
+			(item) =>
+				item.provider === "poyo" &&
+				item.model === model &&
+				item.operation === operation &&
+				item.option,
+		);
+	test("Muse sources stay with their own operation, and PixVerse keeps video references", () => {
+		const mediaOf = (model: string, operation: string) =>
+			options(model, operation)
+				.flatMap(({ option }) => (option?.includes("url") ? [option] : []))
+				.sort();
+		const references = ["reference_audio_urls", "reference_image_urls"];
+		expect(mediaOf("muse-video-2", "reference-to-video")).toEqual(references);
+		expect(mediaOf("muse-video-2", "video-to-video")).toEqual([
+			...references,
+			"reference_video_urls",
+		]);
+		expect(mediaOf("muse-video-2", "video-extension")).toEqual([...references, "video_url"]);
+		expect(mediaOf("pixverse-v7", "reference-to-video")).toEqual([
+			...references,
+			"reference_video_urls",
+		]);
+		for (const model of ["muse-video-2", "pixverse-v7"]) {
+			expect(mediaOf(model, "text-to-video")).toEqual([]);
+			expect(mediaOf(model, "first-frame-to-video")).toEqual([]);
+		}
+	});
+
+	test("Kling 4.5 upgrades take only the draft task ID", () => {
+		const fields = (operation: string) =>
+			options("kling-4.5-preview", operation)
+				.map(({ option }) => option)
+				.sort();
+		expect(fields("draft-to-final-video")).toEqual(["draft_task_id"]);
+		expect(fields("text-to-video")).toEqual(["aspect_ratio", "duration", "prompt", "resolution"]);
+		for (const operation of ["first-frame-to-video", "first-and-last-frame-to-video"])
+			expect(fields(operation)).toEqual(["duration", "prompt", "resolution"]);
+	});
+
+	test("PixVerse V7 accepts auto only in reference mode", () => {
+		const ratios = (operation: string) =>
+			options("pixverse-v7", operation).find(({ option }) => option === "aspect_ratio")?.values;
+		expect(ratios("text-to-video")).toBe(
+			'"16:9", "9:16", "4:3", "3:4", "1:1", "3:2", "2:3", "21:9"',
+		);
+		expect(ratios("reference-to-video")).toContain('"auto"');
+		expect(ratios("first-frame-to-video")).toBeUndefined();
+	});
+});
 describe("G8b reference input items", () => {
-	test("10 reference count items remain, including image_urls on Omni Flash", () => {
+	test("12 reference count items remain, including image_urls on Omni Flash", () => {
 		const count = items.filter(
 			(item) =>
 				(item.option === "reference_image_urls" || item.option === "image_urls") &&
 				!item.slice.includes("frames with image references"),
 		);
-		// From T5 H3 Max's reference mode is verified and offers its documented 9 whole: its count
-		// item leaves.
-		// T6's five keys leave too, but Wan 2.7, whose maximum no source states, keeps its tail.
-		// T7's four keys offer their documented maximum whole, so theirs leave as well, and so do
-		// Wan 3.0's two, which offer their documented 1–10 whole. The re-pin to 31c3c39 adds
-		// HappyWan, HappyWan Prime and MAGI-2, each pending its whole range. Veo 3.1 Fast's left with
-		// its key at its retirement (2026-12-10). Flux 3.1's reference key, placed that day, rides its
-		// references in image_urls. Seedance 2.0's and 2.0 Mini's queue on Runway's and BytePlus' pages
-		// (2026-12-10) and offer their documented 9 whole, so theirs leave.
-		// Flux 3.1 offers all eight images and MAGI-2 all ten.
-		// Standard qualifies 1–50 while Prime retains its tail.
-		expect(count).toHaveLength(10);
+		expect(count).toHaveLength(12);
+		expect(count.find((item) => item.model === "muse-video-2")?.values).toBe("1–20");
+		expect(count.find((item) => item.model === "pixverse-v7")?.values).toBe("1–30");
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
@@ -103,10 +146,8 @@ describe("G8b reference input items", () => {
 	});
 	test("the remaining public video and audio reference obligations", () => {
 		const media = items.filter((item) => item.slice === "P3 · video or audio references");
-		// 31c3c39 adds both on HappyWan, HappyWan Prime and MAGI-2: 17 and 13. Flux 3.1's reference
-		// key (2026-12-10) adds both: 18 and 14.
-		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(18);
-		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(14);
+		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(19);
+		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(16);
 		for (const item of media)
 			expect(item).toMatchObject({ state: "pending", reason: "P3 · video or audio references" });
 	});
@@ -151,15 +192,8 @@ describe("G8b reference input items", () => {
 		]);
 	});
 
-	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5), 54 after T6, 50 after T7, 48 once Wan 3.0's queue", () => {
-		// 57 once 31c3c39 adds HappyWan, HappyWan Prime and MAGI-2's three items each, 56 once Veo 3.1
-		// Fast's count item leaves with its retired key (2026-12-10), and 59 once Flux 3.1's reference
-		// key adds its three that day, then 57 once Seedance 2.0's and 2.0 Mini's count items leave as
-		// their keys queue. Omni 1.1’s seventh reference now adds one disputed item.
-		// Flux 3.1’s, MAGI-2’s and both Veo Official image counts leave. Audio and video remain pending.
-		// HappyWan Standard clears the 11–50 image tail.
-		expect(items.filter((item) => item.state !== "verified")).toHaveLength(52);
-		// The running total lives in the reconciliation tests (1,880 at T4).
+	test("counts all outstanding reference inputs once", () => {
+		expect(items.filter((item) => item.state !== "verified")).toHaveLength(57);
 	});
 });
 

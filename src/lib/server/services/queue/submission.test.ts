@@ -146,7 +146,7 @@ test("a claimed Poyo.ai image job stores its recoverable contract; a ToAPIs job 
 			route: "POST /api/generate/submit",
 			operation: "text-to-image",
 		},
-		revision: "ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
+		revision: "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
 		rowDigest: null,
 		adapter: "poyo-image-v1",
 		statusRoute: "GET /api/generate/status/{task_id}",
@@ -202,6 +202,7 @@ test("the guarded Seedream Review binds its delivery limits to one nonsecret cla
 	expect(job.contract).not.toContain(prompt);
 	expect(job.contract).not.toContain("fixture-poyo");
 	const { seal, ...contract } = JSON.parse(job.contract);
+	expect(contract.revision).toBe("0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e");
 	expect(contract.delivery).toMatchObject({
 		revision: "seedream-original-v1",
 		settings: {

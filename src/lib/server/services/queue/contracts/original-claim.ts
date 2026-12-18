@@ -18,9 +18,9 @@ import {
 	authenticProductionClaim,
 	authenticSeedreamClaim,
 	type Claim,
+	matchesIssuedOriginal,
 	originalClaim,
 	type Signer,
-	sameContract,
 } from "./single-claim";
 
 // A missing or stripped contract must not look like a legacy measurement job.
@@ -107,7 +107,7 @@ async function authenticTrial(job: Claim, limits: CaptureBudget | undefined, sig
 		job.file_phase !== null
 	)
 		return false;
-	// Reconstruct from the qualified pin, even after a later catalog refresh.
+	// Rebuild the approved settings before checking the issued catalog pins and seals.
 	const video = isVideoJob(job);
 	const profile = layer
 		? qualifiedBudget(limits) && qualifiedLayers()
@@ -126,10 +126,7 @@ async function authenticTrial(job: Claim, limits: CaptureBudget | undefined, sig
 		(video && !matchesH3Review(job.save_seconds, job.video_terms, profile.delivery.notice))
 	)
 		return false;
-	return sameContract(
-		contract,
-		originalClaim(await signer(), job.id, job.revision, binding, profile, job.task_id ?? undefined),
-	);
+	return matchesIssuedOriginal(job, await signer(), profile);
 }
 
 // Reading a versioned legacy profile is separate from authorizing a sealed one.

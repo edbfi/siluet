@@ -278,7 +278,11 @@ export function holds(row: DerivedRow, operation: string, records?: FrameRecords
 	const container = row.examples?.[operation];
 	return {
 		...(undocumented && {
-			frame: firstFrameFramingFor(row.model, operation)?.hold ?? holdSentences.frame,
+			frame:
+				firstFrameFramingFor(row.model, operation)?.hold ??
+				(["muse-video-2", "pixverse-v7", "kling-4.5-preview"].includes(row.model)
+					? "Siluet has not verified the video sizes for this model yet"
+					: holdSentences.frame),
 		}),
 		...(saveSeconds(row, operation) === null &&
 			measuredSave(row, operation) === null && {

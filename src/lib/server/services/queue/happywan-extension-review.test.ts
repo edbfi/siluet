@@ -88,8 +88,10 @@ for (const model of ["happywan", "happywan-prime"] as const) {
 			expect(text).toContain("Audio on");
 			if (model === "happywan-prime") {
 				expect(text).toContain("Standard");
-				expect(text).toContain(api ? "2026-12-13" : "2026-12-11");
-				if (!api) expect(text).toContain("2026-12-14");
+				expect(text).toContain(
+					api ? "2026-12-13" : "Catalog schema published 2026-12-18 (0460d4a)",
+				);
+				if (!api) expect(text).toContain("OpenAPI read 2026-12-18");
 				expect(text).toContain("not been individually qualified or tested");
 			}
 			if (api) {

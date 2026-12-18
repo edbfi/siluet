@@ -51,6 +51,7 @@ const assignments: Record<Provider, Record<string, string>> = {
 		"video-to-video": p3("source-video operations on Poyo.ai"),
 		"video-background-removal": p3("source-video operations on Poyo.ai"),
 		"video-dubbing-and-subtitle-translation": p3("source-video operations on Poyo.ai"),
+		"draft-to-final-video": p3("draft and draft-to-final chain"),
 		"video-upscaling": p3("source-video operations on Poyo.ai"),
 		"video-character-replacement": p3("source-video operations on Poyo.ai"),
 		"video-extension": p3("video extension"),

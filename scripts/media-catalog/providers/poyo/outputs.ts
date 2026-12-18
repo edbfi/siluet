@@ -178,6 +178,17 @@ export function deriveOutputs(
 			if (held && !container) examples[operation] = held;
 			if (accepts) counts[operation] = 1;
 			else if (note) counts[operation] = null;
+			else if (
+				[
+					"flux-3.1-image",
+					"flux-3.1-image-fast",
+					"muse-image-2",
+					"muse-video-2",
+					"pixverse-v7",
+					"kling-4.5-preview",
+				].includes(model)
+			)
+				outputPending[operation] = "output evidence awaits qualification";
 			else
 				outputPending[operation] = Object.hasOwn(outputQuestions, key)
 					? `no evidence of one output: question ${outputQuestions[key]}`

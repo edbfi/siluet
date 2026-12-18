@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import catalog from "../../../../../scripts/media-catalog/sources/poyo-ecfa180.json";
-import openapi from "../../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-14.json";
+import catalog from "../../../../../scripts/media-catalog/sources/poyo-0460d4a.json";
+import openapi from "../../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-18.json";
 import sourcePins from "../../../../../scripts/media-catalog/sources/sources.json";
 import {
 	chunkedLayerStatus,

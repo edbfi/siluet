@@ -33,11 +33,12 @@ const referenceQuotes = {
 		'"https://example.com/character-side.png"',
 	],
 };
-// Refreshing a watched page cannot qualify a new reading of these rules.
+// A catalog-only re-pin must reproduce the prior digest with the old catalog hash.
+// Changes to the reviewed evidence require requalification.
 const qualifiedEvidence = {
-	text: "3c28ef10a95bfb5056ec4ef44b9d02209559c59ebe3434f512164420a0422d5a",
-	frames: "4084f77c5ed414e1472617d386b00612531b7e916a4eac91fd378b1a12572be6",
-	references: "930567ba92418d981288edaf3a85fbfe72c42ae1efeb2a75e0db905773bd0060",
+	text: "0f67d7e86f2e4310c19f99109f579a8dc3f0d028d683a0a6c6f34f31159c5026",
+	frames: "16b61aae4a4e7f488f7a6b302d9605242c5dea1edacbb69e2a7b0128382bd0b5",
+	references: "193882acbfe92480091ccf0973268d66b07bb6a9aeed8b2e1610b62b768d85c4",
 };
 export function klingEvidenceFor(operation: string) {
 	const { model, manual, api, status, guide, frames, references, prompt } = kling4Evidence;

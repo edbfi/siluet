@@ -4,8 +4,9 @@ import type { ImageJob } from "../../../db/image-job-store";
 import { isTaskId } from "../../../providers/image-job";
 import { isSharedOriginal, sameContract } from "../review-signature";
 import type { VideoTarget } from "../video";
-import { matchesTrialGeneration } from "./happywan-generation-v1";
-import { issuedHappyWanGeneration } from "./happywan-generation-v2";
+import { generationV1, matchesGeneration } from "./happywan-generation-v1";
+import { generationV2 } from "./happywan-generation-v2";
+import { generationV3 } from "./happywan-generation-v3";
 import { sharedVersion } from "./shared-video-binding";
 import type { sharedVideoReview } from "./shared-video-review";
 import type { Signer } from "./single-claim";
@@ -109,8 +110,9 @@ export function issueSharedClaim(
 
 const readers = {
 	"shared-original": {
-		1: { "single-video": matchesTrialGeneration, set: null, layer: null },
-		2: { "single-video": issuedHappyWanGeneration, set: null, layer: null },
+		1: { "single-video": generationV1, set: null, layer: null },
+		2: { "single-video": generationV2, set: null, layer: null },
+		3: { "single-video": generationV3, set: null, layer: null },
 	},
 } as const;
 
@@ -157,9 +159,12 @@ export function validSharedClaim(
 			profile.kind !== "single-video"
 		)
 			return false;
-		const read = readers["shared-original"][version]["single-video"];
+		const pins = readers["shared-original"][version]["single-video"];
+		const revision =
+			job.provider === "poyo" ? pins.poyoRevision : pins.providerEvidence.toapis.guide;
 		if (
-			!read(profile, job) ||
+			stored.revision !== revision ||
+			!matchesGeneration(profile, job, pins) ||
 			!isDeepStrictEqual(profile.operationKey, stored.operationKey) ||
 			stored.rowDigest !== profile.rowDigest ||
 			stored.v !== 1 ||

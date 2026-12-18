@@ -418,7 +418,14 @@
 		{
 			"id": "z-image",
 			"label": "Alibaba / Z-Image",
-			"models": [{ "id": "z-image", "label": "Z-Image", "poyo": ["z-image"], "toapis": [] }]
+			"models": [
+				{
+					"id": "z-image",
+					"label": "Z-Image",
+					"poyo": ["z-image"],
+					"toapis": []
+				}
+			]
 		},
 		{
 			"id": "seedream",
@@ -480,20 +487,20 @@
 			"discovery": {
 				"snapshot": {
 					"source": "catalog",
-					"revision": "ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
-					"publishedAt": "2026-12-11T05:10:36Z",
-					"schemaVersion": "v1-c483eae075dd",
-					"sha256": "75893a2f0d1a356978ce024d7b9cc82c84c49d344b7f5812a57767c761d0ce5d",
-					"rows": 289
+					"revision": "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
+					"publishedAt": "2026-12-18T08:59:40Z",
+					"schemaVersion": "v1-179c74d7d407",
+					"sha256": "c7802b7344fb80d3abf1051a8ed880d0ac4dbc25667fa559991e53f367005d80",
+					"rows": 298
 				},
 				"index": "index",
 				"keyContract": null,
 				"license": "../pricing/v1/LICENSE.poyo",
 				"excludedCatalogRowsByCategory": {
-					"3d": 17,
+					"3d": 19,
 					"audio": 16,
 					"audio2audio": 11,
-					"chat": 43,
+					"chat": 44,
 					"image": 1,
 					"moderation": 1,
 					"text2audio": 11
@@ -539,10 +546,13 @@
 			"sources": {
 				"bria-rmbg-3-0": "https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md",
 				"capability": "https://docs.poyo.ai/integrations/catalog",
-				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/ecfa1803c30eb12678cc86fac18a51e5ce5fd697/artifacts/capability-catalog.json",
+				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e/artifacts/capability-catalog.json",
 				"flux-2": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 				"flux-3": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
 				"flux-3-1": "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
+				"flux-3-1-image": "https://docs.poyo.ai/api-manual/image-series/flux-3-1-image.md",
+				"flux-3-1-image-guide": "https://poyo.ai/models/flux-3-1-image",
+				"flux-3-1-image-model": "https://poyo.ai/models/flux-3-1-image/llms.txt",
 				"flux-3-klein": "https://docs.poyo.ai/api-manual/image-series/flux-3-klein.md",
 				"flux-3-max": "https://docs.poyo.ai/api-manual/video-series/flux-3-max.md",
 				"flux-dev": "https://docs.poyo.ai/api-manual/image-series/flux-dev.md",
@@ -596,6 +606,9 @@
 				"kling-4-0-flash": "https://docs.poyo.ai/api-manual/video-series/kling-4-0-flash.md",
 				"kling-4-0-image": "https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md",
 				"kling-4-0-long-image": "https://docs.poyo.ai/api-manual/image-series/kling-4-0-long-image.md",
+				"kling-4-5-preview": "https://docs.poyo.ai/api-manual/video-series/kling-4-5-preview.md",
+				"kling-4-5-preview-guide": "https://poyo.ai/models/kling-4-5-preview",
+				"kling-4-5-preview-model": "https://poyo.ai/models/kling-4-5-preview/llms.txt",
 				"kling-avatar-2-0": "https://docs.poyo.ai/api-manual/video-series/kling-avatar-2-0.md",
 				"kling-o1": "https://docs.poyo.ai/api-manual/image-series/kling-o1.md",
 				"kling-o3": "https://docs.poyo.ai/api-manual/image-series/kling-o3.md",
@@ -618,6 +631,12 @@
 				"midjourney-video": "https://docs.poyo.ai/api-manual/video-series/midjourney-video.md",
 				"midjourney-zoom": "https://docs.poyo.ai/api-manual/image-series/midjourney-zoom.md",
 				"minimax-h3-image": "https://docs.poyo.ai/api-manual/image-series/minimax-h3-image.md",
+				"muse-image-2": "https://docs.poyo.ai/api-manual/image-series/muse-image-2.md",
+				"muse-image-2-guide": "https://poyo.ai/models/muse-image-2",
+				"muse-image-2-model": "https://poyo.ai/models/muse-image-2/llms.txt",
+				"muse-video-2": "https://docs.poyo.ai/api-manual/video-series/muse-video-2.md",
+				"muse-video-2-guide": "https://poyo.ai/models/muse-video-2",
+				"muse-video-2-model": "https://poyo.ai/models/muse-video-2/llms.txt",
 				"musicCover": "https://docs.poyo.ai/api-manual/music-series/generate-music-cover",
 				"musicResult": "https://docs.poyo.ai/api-manual/music-series/query-music-detail",
 				"musicVideo": "https://docs.poyo.ai/api-manual/music-series/create-music-video",
@@ -630,6 +649,9 @@
 				"omni-flash": "https://docs.poyo.ai/api-manual/video-series/omni-flash.md",
 				"omnihuman-2-0": "https://docs.poyo.ai/api-manual/video-series/omnihuman-2-0.md",
 				"pixverse-v6-max": "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
+				"pixverse-v7": "https://docs.poyo.ai/api-manual/video-series/pixverse-v7.md",
+				"pixverse-v7-guide": "https://poyo.ai/models/pixverse-v7",
+				"pixverse-v7-model": "https://poyo.ai/models/pixverse-v7/llms.txt",
 				"qwen-image-2-1": "https://docs.poyo.ai/api-manual/image-series/qwen-image-2-1.md",
 				"qwen-image-3": "https://docs.poyo.ai/api-manual/image-series/qwen-image-3.md",
 				"runway-gen-4-5": "https://docs.poyo.ai/api-manual/video-series/runway-gen-4-5.md",
@@ -652,8 +674,8 @@
 				"soraProSchema": "https://docs.poyo.ai/api-manual/video-series/sora-2-pro.json",
 				"soraSchema": "https://docs.poyo.ai/api-manual/video-series/sora-2.json",
 				"status": "https://docs.poyo.ai/api-manual/task-management/status.md",
-				"uploads": "https://docs.poyo.ai/api-manual/file-series/upload-url.md",
 				"uploadStream": "https://docs.poyo.ai/api-manual/file-series/upload-stream",
+				"uploads": "https://docs.poyo.ai/api-manual/file-series/upload-url.md",
 				"veo-3-1": "https://docs.poyo.ai/api-manual/video-series/veo-3-1.md",
 				"veo-3-1-official": "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
 				"veo-market": "https://poyo.ai/models/veo-3-1-official",
@@ -661,6 +683,8 @@
 				"video-series-kling-o3": "https://docs.poyo.ai/api-manual/video-series/kling-o3.md",
 				"video-translator": "https://docs.poyo.ai/api-manual/tools-series/video-translator.md",
 				"video-upscaler": "https://docs.poyo.ai/api-manual/tools-series/video-upscaler.md",
+				"video-upscaler-guide": "https://poyo.ai/models/video-upscaler",
+				"video-upscaler-model": "https://poyo.ai/models/video-upscaler/llms.txt",
 				"videoStatus": "https://docs.poyo.ai/api-manual/task-management/video-status",
 				"vidu-q4": "https://docs.poyo.ai/api-manual/video-series/vidu-q4.md",
 				"wan-2-6": "https://docs.poyo.ai/api-manual/video-series/wan-2-6.md",
@@ -684,7 +708,9 @@
 					"operations": ["image-background-removal"],
 					"contract": "documented",
 					"sources": ["bria-rmbg-3-0"],
-					"support": { "image-background-removal": "bria-local-webp" },
+					"support": {
+						"image-background-removal": "bria-local-webp"
+					},
 					"catalogCategory": "image",
 					"d4": "closed-absent"
 				},
@@ -725,6 +751,16 @@
 					"operations": ["reference-image-edit"],
 					"contract": "documented",
 					"sources": ["flux-3-klein"],
+					"catalogCategory": "image",
+					"d4": "declared"
+				},
+				{
+					"ids": ["flux-3.1-image", "flux-3.1-image-fast"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["text-to-image", "reference-image-edit"],
+					"contract": "documented",
+					"sources": ["flux-3-1-image", "flux-3-1-image-model", "flux-3-1-image-guide"],
 					"catalogCategory": "image",
 					"d4": "declared"
 				},
@@ -1025,7 +1061,9 @@
 					"operations": ["reference-image-edit", "mask-image-edit", "localized-mask-image-edit"],
 					"contract": "documented",
 					"sources": ["ideogram-v4-6-edit"],
-					"support": { "reference-image-edit": "ideogram-v4.6-edit-references" },
+					"support": {
+						"reference-image-edit": "ideogram-v4.6-edit-references"
+					},
 					"catalogCategory": "image",
 					"d4": "closed-absent",
 					"variant": "Localized mode requires edit_precision: high, context_window: auto and mask_url."
@@ -1132,7 +1170,9 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["mai-image-2-7"],
-					"support": { "text-to-image": "mai-image-2.7-generate" },
+					"support": {
+						"text-to-image": "mai-image-2.7-generate"
+					},
 					"catalogCategory": "image",
 					"d4": "closed-absent"
 				},
@@ -1305,7 +1345,19 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["minimax-h3-image"],
-					"support": { "reference-image-edit": "minimax-h3-image-edit" },
+					"support": {
+						"reference-image-edit": "minimax-h3-image-edit"
+					},
+					"catalogCategory": "image",
+					"d4": "closed-absent"
+				},
+				{
+					"ids": ["muse-image-2"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["text-to-image", "reference-image-edit"],
+					"contract": "documented",
+					"sources": ["muse-image-2", "muse-image-2-model", "muse-image-2-guide"],
 					"catalogCategory": "image",
 					"d4": "closed-absent"
 				},
@@ -1467,7 +1519,9 @@
 					"operations": ["text-to-image", "reference-image-edit", "mask-image-edit"],
 					"contract": "documented",
 					"sources": ["qwen-image-2-1"],
-					"support": { "text-to-image": "qwen-image-2.1-generate" },
+					"support": {
+						"text-to-image": "qwen-image-2.1-generate"
+					},
 					"catalogCategory": "image",
 					"d4": "declared"
 				},
@@ -1490,7 +1544,9 @@
 					"sources": ["catalog"],
 					"catalogCategory": "image",
 					"d4": "closed-absent",
-					"support": { "text-to-image": "poyo-recraft-colors" },
+					"support": {
+						"text-to-image": "poyo-recraft-colors"
+					},
 					"variant": "G6 binds the preferred palette and background to the raster model’s catalog and OpenAPI inputs. Each request returns one WebP."
 				},
 				{
@@ -1636,7 +1692,9 @@
 					"operations": ["image-layer-decomposition"],
 					"contract": "documented",
 					"sources": ["seedream-5-5-layerize"],
-					"support": { "image-layer-decomposition": "poyo-seedream-positioned-layers" },
+					"support": {
+						"image-layer-decomposition": "poyo-seedream-positioned-layers"
+					},
 					"catalogCategory": "image",
 					"d4": "declared"
 				},
@@ -2155,7 +2213,9 @@
 						"multi-shot-video-generation"
 					],
 					"contract": "documented",
-					"support": { "reference-to-video": "kling-4.0-reference-images" },
+					"support": {
+						"reference-to-video": "kling-4.0-reference-images"
+					},
 					"sources": ["kling-4-0"],
 					"catalogCategory": "video",
 					"d4": "closed-absent"
@@ -2174,6 +2234,28 @@
 					"sources": ["kling-4-0-flash"],
 					"catalogCategory": "video",
 					"d4": "closed-absent"
+				},
+				{
+					"ids": ["kling-4.5-preview"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"draft-to-final-video"
+					],
+					"contract": "documented",
+					"sources": ["kling-4-5-preview", "kling-4-5-preview-model", "kling-4-5-preview-guide"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "Draft uses 480p on each generation mode. Upgrade sends only draft_task_id for a completed draft on this account. The catalog counts seven days from creation and the manual from completion.",
+					"requires": {
+						"draft-to-final-video": {
+							"kind": "draft-video-task",
+							"upstreamOperationInScope": true
+						}
+					}
 				},
 				{
 					"ids": ["kling-avatar-2.0/pro", "kling-avatar-2.0/standard"],
@@ -2276,6 +2358,23 @@
 					}
 				},
 				{
+					"ids": ["muse-video-2"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"reference-to-video",
+						"video-to-video",
+						"video-extension"
+					],
+					"contract": "documented",
+					"sources": ["muse-video-2", "muse-video-2-model", "muse-video-2-guide"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "image_urls selects a starting frame. Image or audio references can guide generation, editing or extension. reference_video_urls supplies one to five source clips for editing. video_url extends one clip forward and returns only the new segment."
+				},
+				{
 					"ids": ["omni-flash"],
 					"media": "video",
 					"route": "POST /api/generate/submit",
@@ -2311,6 +2410,17 @@
 					"d4": "closed-absent"
 				},
 				{
+					"ids": ["pixverse-v7"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": ["text-to-video", "first-frame-to-video", "reference-to-video"],
+					"contract": "documented",
+					"sources": ["pixverse-v7", "pixverse-v7-model", "pixverse-v7-guide"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "Reference mode accepts images or videos, with optional audio. A single opening frame uses image_urls."
+				},
+				{
 					"ids": ["poyo-ai/video-background-removal"],
 					"media": "video",
 					"route": "POST /api/generate/submit",
@@ -2336,9 +2446,10 @@
 					"route": "POST /api/generate/submit",
 					"operations": ["video-upscaling"],
 					"contract": "documented",
-					"sources": ["video-upscaler"],
+					"sources": ["video-upscaler", "video-upscaler-model", "video-upscaler-guide"],
 					"catalogCategory": "video",
-					"d4": "closed-absent"
+					"d4": "closed-absent",
+					"variant": "Scale ranges from 1 to 4. The catalog charges per request and the model page charges per output megapixel."
 				},
 				{
 					"ids": ["runway-gen-4.5"],
@@ -2590,7 +2701,9 @@
 					"operations": ["text-to-video"],
 					"contract": "documented",
 					"sources": ["wan2.5-text-to-video"],
-					"support": { "text-to-video": "wan2.5-text-to-video-generate" },
+					"support": {
+						"text-to-video": "wan2.5-text-to-video-generate"
+					},
 					"catalogCategory": "video",
 					"d4": "open-absent"
 				},
@@ -2716,7 +2829,9 @@
 					"route": "POST /api/generate/submit",
 					"operations": ["reference-to-video"],
 					"contract": "documented",
-					"support": { "reference-to-video": "wan3.0-video-guidance" },
+					"support": {
+						"reference-to-video": "wan3.0-video-guidance"
+					},
 					"sources": ["wan-3-0-video"],
 					"catalogCategory": "video",
 					"d4": "declared"
@@ -2728,7 +2843,9 @@
 					"operations": ["text-to-video"],
 					"contract": "documented",
 					"sources": ["wan-3-0-video"],
-					"support": { "text-to-video": "wan3.0-text-to-video-generate" },
+					"support": {
+						"text-to-video": "wan3.0-text-to-video-generate"
+					},
 					"catalogCategory": "video",
 					"d4": "declared"
 				}
@@ -3203,7 +3320,9 @@
 					"operations": ["text-to-image", "reference-image-edit", "sequential-image-set"],
 					"contract": "documented",
 					"sources": ["seed45", "imageStatus"],
-					"support": { "text-to-image": "toapis-seedream-prompt-optimization" },
+					"support": {
+						"text-to-image": "toapis-seedream-prompt-optimization"
+					},
 					"d4": "declared",
 					"gaps": [
 						"Image output via the advertised openai-video compatibility family is unverified."
@@ -3354,7 +3473,9 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["gem31o", "imageStatus"],
-					"support": { "text-to-image": "toapis-gemini-image-sampling" },
+					"support": {
+						"text-to-image": "toapis-gemini-image-sampling"
+					},
 					"d4": "open-absent"
 				},
 				{
@@ -4002,7 +4123,9 @@
 					],
 					"contract": "documented",
 					"sources": ["gemini-omni-1.1-flash-preview-official"],
-					"support": { "first-frame-to-video": "toapis-gemini-omni-frame" },
+					"support": {
+						"first-frame-to-video": "toapis-gemini-omni-frame"
+					},
 					"d4": "open-absent",
 					"variant": "Official 1.1 Interactions channel. metadata.task selects five operations; 3–10s, 360p/720p/1080p/4K, max 10 images/3 videos. Edit and extend need video_list and omit ratio; extend disallows previous_interaction_id and duration means continuation length."
 				},
@@ -4050,7 +4173,9 @@
 					],
 					"contract": "documented",
 					"sources": ["gemini-omni-flash-preview-official"],
-					"support": { "text-to-video": "toapis-gemini-video-sampling" },
+					"support": {
+						"text-to-video": "toapis-gemini-video-sampling"
+					},
 					"d4": "open-absent",
 					"variant": "Official Interactions channel. metadata.task can select five operations; up to 10 images/3 videos, 720p only, maximum 10s. Extend requires source video with no previous_interaction_id, and ratio is omitted for edit/extend."
 				},
@@ -4280,7 +4405,9 @@
 						"video-reference-to-video",
 						"image-and-video-reference-to-video"
 					],
-					"support": { "first-frame-to-video": "toapis-kling-flash-frame" },
+					"support": {
+						"first-frame-to-video": "toapis-kling-flash-frame"
+					},
 					"contract": "documented",
 					"sources": ["kling-4.0-flash"],
 					"d4": "open-absent",
@@ -4336,7 +4463,9 @@
 						"video-edit",
 						"subject-and-motion-reference-to-video"
 					],
-					"support": { "first-and-last-frame-to-video": "toapis-kling-omni-frames" },
+					"support": {
+						"first-and-last-frame-to-video": "toapis-kling-omni-frames"
+					},
 					"contract": "documented",
 					"sources": ["kling-v3-omni"],
 					"d4": "open-absent",
@@ -4486,7 +4615,9 @@
 				},
 				{
 					"ids": ["seedance-2"],
-					"support": { "first-and-last-frame-to-video": "toapis-seedance-2-frames" },
+					"support": {
+						"first-and-last-frame-to-video": "toapis-seedance-2-frames"
+					},
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [
@@ -4589,7 +4720,9 @@
 				},
 				{
 					"ids": ["seedance-2-5-flash"],
-					"support": { "first-and-last-frame-to-video": "toapis-flash-frames" },
+					"support": {
+						"first-and-last-frame-to-video": "toapis-flash-frames"
+					},
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [
@@ -4639,7 +4772,9 @@
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "image-reference-to-video"],
-					"support": { "text-to-video": "toapis-ext-text" },
+					"support": {
+						"text-to-video": "toapis-ext-text"
+					},
 					"contract": "documented",
 					"sources": ["seedance-2-ext"],
 					"d4": "open-absent",

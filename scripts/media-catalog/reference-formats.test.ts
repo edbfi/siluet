@@ -30,6 +30,16 @@ test("the format inventory separates local and public references with exact oper
 			(line) => line.includes("`mai-image-2.7`") && line.includes("WebP | Local file | Held"),
 		),
 	).toBe(true);
+	// The extension takes supplementary images, distinct from its source clip.
+	const muse = lines.filter(
+		(line) => line.includes("`muse-video-2`") && line.includes("`video-extension`"),
+	);
+	expect(muse).toHaveLength(2);
+	for (const transport of ["Local file", "Public URL"]) {
+		expect(
+			muse.find((line) => line.includes(`\`reference_image_urls\` | WebP | ${transport} | Held`)),
+		).toContain("d63a349c");
+	}
 	const qwen = lines.filter((line) => line.includes("`qwen-image-3.0`"));
 	expect(qwen).toHaveLength(4);
 	expect(qwen).toContainEqual(expect.stringMatching(/WebP \| Public URL \| Offered unchecked/));

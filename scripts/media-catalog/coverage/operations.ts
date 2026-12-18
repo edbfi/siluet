@@ -162,7 +162,7 @@ export function operationCoverage(
 		verdict,
 		eligible,
 		hold,
-		frameHeld: !!(withoutPath && held.frame),
+		frameHold: withoutPath ? held.frame : undefined,
 		item,
 	};
 }

@@ -167,7 +167,8 @@ test("every expanded key and option has exactly one state", () => {
 	// the Official page added layered SVG generation, its fifth key, and the docs index listed Flux
 	// 3.1's four IDs, one key each. The 2026-12-12 Standard re-pin adds five Phase 3 keys.
 	// Poyo.ai’s ecfa180 adds 15 Midjourney actions. Five ToAPIs IDs add 14 more keys.
-	expect(keys).toHaveLength(750);
+	// 0460d4a adds 18 Poyo.ai operations.
+	expect(keys).toHaveLength(768);
 });
 
 test("a route alias adds no key", () => {
@@ -202,7 +203,15 @@ const g7HeldKeys = ["grok-imagine", "hailuo-02-pro", "hailuo-03", "hailuo-2.3"];
  * frame hold, leaving it pending on its queue row's reason. No source sizes Kling O3 Pro's or
  * Standard's reference-only request, so theirs stay.
  */
-const g8bHeldKeys = ["hailuo-03", "kling-o3/pro", "kling-o3/standard", "omni-flash", "vidu-q4"];
+const g8bHeldKeys = [
+	"hailuo-03",
+	"kling-o3/pro",
+	"kling-o3/standard",
+	"muse-video-2",
+	"omni-flash",
+	"pixverse-v7",
+	"vidu-q4",
+];
 
 const frameOperations = ["first-frame-to-video", "first-and-last-frame-to-video"];
 
@@ -265,7 +274,7 @@ test("the tag-blocking count matches the ledger", () => {
 	);
 	// 96 from 31c3c39: HappyWan, HappyWan Prime and MAGI-2 add two each, all held. Flux 3.1's
 	// first-frame key (2026-12-10) makes 97: pending while no catalog listed it, now covered on explicit ratios.
-	expect(heldFrames).toHaveLength(97);
+	expect(heldFrames).toHaveLength(101);
 	expect(
 		heldFrames
 			.filter((item) => item.state !== "unknown")
@@ -991,9 +1000,9 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(500);
-	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(191);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(59);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(509);
+	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(194);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(65);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1281,7 +1290,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(302);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(314);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2434,13 +2443,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1385,
+		pending: 1466,
 		envelope: 218,
-		withoutPath: 747,
-		total: 2350,
+		withoutPath: 765,
+		total: 2449,
 	});
-	expect(result.tagBlocking).toBe(614);
-	expect(result.blocking).toEqual({ A: 333, B: 0, "B-local": 0, C: 137, D: 144, E: 0 });
+	expect(result.tagBlocking).toBe(632);
+	expect(result.blocking).toEqual({ A: 351, B: 0, "B-local": 0, C: 137, D: 144, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2481,9 +2490,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 218,
-		pending: 1390,
-		withoutPath: 747,
-		total: 2355,
+		pending: 1471,
+		withoutPath: 765,
+		total: 2454,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4133,7 +4142,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 73, contract-covered 280, pending 302, unsupported 20, unknown 75.",
+		"Keys: verified 73, contract-covered 280, pending 314, unsupported 20, unknown 81.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4197,7 +4206,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3652 (Poyo.ai 2213, ToAPIs 1439); verified 358, contract-covered 1321, pending 1301, unsupported 0, unknown 672.",
+		"3733 (Poyo.ai 2294, ToAPIs 1439); verified 358, contract-covered 1321, pending 1370, unsupported 0, unknown 684.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

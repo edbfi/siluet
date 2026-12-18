@@ -126,8 +126,8 @@ import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
-import catalog from "./sources/poyo-ecfa180.json";
-import openapi from "./sources/poyo-openapi-2026-12-14.json";
+import catalog from "./sources/poyo-0460d4a.json";
+import openapi from "./sources/poyo-openapi-2026-12-18.json";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 

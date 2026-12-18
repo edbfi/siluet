@@ -5,12 +5,23 @@ import { queueRevision } from "../../../../shared/media-catalog/image-queue";
 import type { CaptureBudget } from "../../gallery/capture";
 import type { DerivedLiveRequest } from "../derived";
 import { positionedContract } from "../positioned-contract";
-import { MiB, originalDelivery, qualifiedBudget, qualifiedRevision } from "./original-delivery";
+import {
+	earlierRevision,
+	MiB,
+	originalDelivery,
+	qualifiedBudget,
+	qualifiedRevision,
+} from "./original-delivery";
 
 // The row binds the schemas, price basis and provider guide, upload and status evidence.
 // Keep this reading independent of future catalog pins for jobs already issued.
-const rowDigest = "745fc8d520a9aaede0b9a700e1e42a9073a0ea4e0c1ab0a956a9269ceae3c601";
-const evidence = "50803a86cbcabf206583cae0027f5385d617351971cfbbcc0ba4364de5a12a6c";
+const rowDigest = "501d8b827df3a811478bee2eefe546caa6d2f4beabb054cb1815dc3a1ac72ab3";
+const evidence = "6d6b3d3653cb6999d86cba47bbf51b2a2cb3e001871958ee41b4b1afc3bbddae";
+export const earlierLayerPins = Object.freeze({
+	revision: earlierRevision,
+	rowDigest: "745fc8d520a9aaede0b9a700e1e42a9073a0ea4e0c1ab0a956a9269ceae3c601",
+	evidence: "50803a86cbcabf206583cae0027f5385d617351971cfbbcc0ba4364de5a12a6c",
+});
 const settings = {
 	resolution: "2K",
 	max_images: 3,

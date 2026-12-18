@@ -53,8 +53,8 @@ import { retiredReason } from "./providers/poyo/requests";
 import { crossCheck } from "./providers/poyo/verification";
 import { queueProjection, queueRow } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-ecfa180.json";
-import openapiSource from "./sources/poyo-openapi-2026-12-14.json";
+import catalogSource from "./sources/poyo-0460d4a.json";
+import openapiSource from "./sources/poyo-openapi-2026-12-18.json";
 import { derivedOffered, verifiedOptions as optionsOf } from "./verified";
 
 const committed = readFileSync(rowsPath, "utf8");
@@ -595,7 +595,7 @@ test("each documented Poyo.ai ID has one row whose D4 state is the ledger's", ()
 			);
 });
 
-test("the migrated ledger matches the inventory query: 56 closed-absent, 42 declared, 86 open-absent, 3 unknown", () => {
+test("the migrated ledger matches the inventory query: 60 closed-absent, 44 declared, 86 open-absent, 3 unknown", () => {
 	// jq '[.providers.poyo.rows[] | select(.contract == "documented") | . as $r | .ids[]
 	//   | "\($r.d4 // "-")/\($r.catalogD4 // "-")"] | group_by(.) | map({(.[0]): length}) | add'
 	const groups: Record<string, number> = {};
@@ -607,10 +607,10 @@ test("the migrated ledger matches the inventory query: 56 closed-absent, 42 decl
 	// 31c3c39 adds four closed-absent IDs, and retired Seedance 1.5 Pro has no schema to read. The
 	// four Flux 3.1 IDs (2026-12-10) are closed-absent. At c7d4ccd retired Veo 3.1 Fast and Quality
 	// leave the catalog, their last schema, so they are unknown too.
-	// Midjourney adds eleven declared IDs at ecfa180.
+	// 0460d4a adds two declared FLUX IDs and four closed-absent IDs.
 	expect(groups).toEqual({
-		"closed-absent/-": 56,
-		"declared/-": 42,
+		"closed-absent/-": 60,
+		"declared/-": 44,
 		"open-absent/-": 86,
 		"unknown/-": 3,
 	});
@@ -2205,7 +2205,7 @@ describe("Ideogram's second-role references (G6b)", () => {
 
 const catalogSchemaOf = (model: string) =>
 	(
-		JSON.parse(readFileSync(new URL("./sources/poyo-ecfa180.json", import.meta.url), "utf8")) as {
+		JSON.parse(readFileSync(new URL("./sources/poyo-0460d4a.json", import.meta.url), "utf8")) as {
 			entries: { model_id: string; input_schema: Schema }[];
 		}
 	).entries.find((entry) => entry.model_id === model)?.input_schema as Schema;

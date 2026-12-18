@@ -1,5 +1,4 @@
-import { delivery, matchesGeneration, providerEvidence } from "./happywan-generation-v1";
-import type { sharedVideoReview } from "./shared-video-review";
+import { delivery, generationV1, providerEvidence } from "./happywan-generation-v1";
 
 // Frozen first production reader. A re-pin adds a version and switches
 // issuance to it. Never update the pins for an already issued contract.
@@ -43,11 +42,10 @@ const rows: Record<
 	},
 };
 
-export const generationV2 = { rows, delivery, providerEvidence, primeReferences: 10 };
-
-export function issuedHappyWanGeneration(
-	profile: NonNullable<ReturnType<typeof sharedVideoReview>>,
-	job: { provider: string; model: string; operation: string | null },
-) {
-	return matchesGeneration(profile, job, generationV2);
-}
+export const generationV2 = {
+	poyoRevision: generationV1.poyoRevision,
+	rows,
+	delivery,
+	providerEvidence,
+	primeReferences: 10,
+};

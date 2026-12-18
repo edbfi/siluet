@@ -45,7 +45,7 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(queued).toContain("poyo-ai/image-translator");
 	// Counted per provider: ToAPIs H3 queues on its own contract.
 	// 30 with Nano Banana 3 (31c3c39), and 29 once its docs page's one image queues it (2026-12-10).
-	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(37);
+	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(40);
 	expect(queued).toContain("nano-banana-3");
 	const held = ofProvider(reviewOnlyImageRows, "toapis");
 	expect(held).toHaveLength(7);

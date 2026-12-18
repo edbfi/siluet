@@ -1,19 +1,24 @@
 import { isSharedOriginal } from "../review-signature";
 
-export const sharedSinglePrefix = "original-shared-single-v2:";
-export const trialPrefix = "original-shared-single-v1:";
+export const currentSharedVersion = 3;
+const versions = [currentSharedVersion, 2, 1] as const;
+export type SharedVersion = (typeof versions)[number];
 
-export const sharedSingleBinding = (digest: string) => sharedSinglePrefix + digest;
+export const sharedSinglePrefix = (version: SharedVersion) => `original-shared-single-v${version}:`;
+export const sharedSingleBinding = (digest: string) =>
+	sharedSinglePrefix(currentSharedVersion) + digest;
 
 export function matchesSharedBinding(binding: string, digest: string) {
-	return binding === sharedSingleBinding(digest) || binding === trialPrefix + digest;
+	return versions.some((version) => binding === sharedSinglePrefix(version) + digest);
 }
 
 export function sharedVersion(binding: string | null | undefined) {
 	if (typeof binding !== "string") return;
-	const prefix = binding.startsWith(sharedSinglePrefix) ? sharedSinglePrefix : trialPrefix;
-	if (!binding.startsWith(prefix) || !/^[0-9a-f]{64}$/.test(binding.slice(prefix.length))) return;
-	return prefix === sharedSinglePrefix ? 2 : 1;
+	for (const version of versions) {
+		const prefix = sharedSinglePrefix(version);
+		if (binding.startsWith(prefix) && /^[0-9a-f]{64}$/.test(binding.slice(prefix.length)))
+			return version;
+	}
 }
 
 // Routing only. Match originalWorkEnabled in db/set-retry. Every privileged
@@ -24,12 +29,13 @@ export function sharedClosed(job: {
 	contract: string | null;
 }) {
 	if (!isSharedOriginal(job.id)) return false;
-	if (sharedVersion(job.binding) !== 2 || !job.contract) return true;
+	const version = sharedVersion(job.binding);
+	if (!version || version === 1 || !job.contract) return true;
 	try {
 		const { delivery } = JSON.parse(job.contract);
 		return (
 			delivery?.issuer !== "shared-original" ||
-			delivery.version !== 2 ||
+			delivery.version !== version ||
 			delivery.kind !== "single-video"
 		);
 	} catch {

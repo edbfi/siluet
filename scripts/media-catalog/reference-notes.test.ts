@@ -32,7 +32,7 @@ import { cellVerdicts, holdSentences } from "./holds";
 import { minimalAttempts } from "./providers/poyo/requests";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-ecfa180.json";
+import catalogSource from "./sources/poyo-0460d4a.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -71,6 +71,8 @@ const expected: Record<string, Expected> = {
 	"kling-o3/pro": [ir2v, [1, 4], 4, "caveat", null],
 	"kling-o3/standard": [ir2v, [1, 4], 4, "caveat", null],
 	"magi-2": [r2v, [1, 10], 10, "caveat", null],
+	"muse-video-2": [r2v, [1, 10], 20, "promised", ["@Image{n}", 1]],
+	"pixverse-v7": [r2v, [1, 10], 30, "promised", ["@image{n}", 1]],
 	"seedance-2": [r2v, [1, 9], 9, "promised", ["@Image{n}", 1]],
 	"seedance-2-fast": [r2v, [1, 9], 9, "promised", ["@Image{n}", 1]],
 	"seedance-2-mini": [r2v, [1, 9], 9, "caveat", null],
@@ -98,8 +100,8 @@ const videoNotes = reviewedReferenceNotes.filter((note) =>
 );
 
 describe("reference rows are typed from reviewed reference notes", () => {
-	test("the 29 reference keys: 27 typed, 2 without a quoted role", () => {
-		expect(referenceRows).toHaveLength(29);
+	test("the 31 reference keys: 29 typed, 2 without a quoted role", () => {
+		expect(referenceRows).toHaveLength(31);
 		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
 			[...Object.keys(expected), ...unquoted].sort(),
 		);
@@ -132,6 +134,12 @@ describe("reference rows are typed from reviewed reference notes", () => {
 		}
 		for (const model of unquoted)
 			expect([model, row(model).references]).toEqual([model, undefined]);
+	});
+
+	test("Muse Image maps references sequentially while FLUX 3.1 identifies only the primary image", () => {
+		expect(row("muse-image-2").references?.order).toMatchObject({ promised: true });
+		for (const model of ["flux-3.1-image", "flux-3.1-image-fast"])
+			expect(row(model).references?.order).toEqual({ caveat: true });
 	});
 
 	test("a promised order carries the quote that promises it", () => {

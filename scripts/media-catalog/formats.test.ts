@@ -71,9 +71,10 @@ test("every derived row with the option offers its formats from its own row", ()
 			"values",
 		]);
 	expect(formatsOf("seedream-5.0-flash")).toMatchObject({ preselected: "jpeg" });
-	// The spec's recount found sixteen rows offering WebP. Nano Banana 2 New and its edit no
-	// longer offer formats: their schema says "Nano Banana 2 Official only" (G4 exclusions).
-	expect(projected.filter((row) => values(row.model).includes("webp"))).toHaveLength(14);
+	expect(formatsOf("muse-image-2")).toEqual(offered(["png", "jpeg", "webp"], "png"));
+	for (const model of ["flux-3.1-image", "flux-3.1-image-fast"])
+		expect(formatsOf(model)).toEqual(offered(["jpeg", "png"], "jpeg"));
+	expect(projected.filter((row) => values(row.model).includes("webp"))).toHaveLength(15);
 	expect(values("nano-banana-2-official")).toEqual(["png", "jpg", "jpeg", "webp"]);
 	expect(formatsOf("nano-banana-2-new")).toEqual({ state: "none" });
 	// The catalog lists gif here and the API schema does not: the shared domain never has it.
@@ -105,9 +106,9 @@ test("every derived image row is listed once with its schema's output formats an
 			...(option.default.state === "resolved" && { default: option.default.value as string }),
 		});
 	}
-	// 36 rows document the option; Nano Banana 2, 2 New and their edits drop it under the
+	// 39 rows document the option; Nano Banana 2, 2 New and their edits drop it under the
 	// reviewed "Pro only" and "Official only" exclusions.
-	expect(projected.filter((entry) => entry.output_format)).toHaveLength(32);
+	expect(projected.filter((entry) => entry.output_format)).toHaveLength(35);
 	for (const model of [
 		"nano-banana-2",
 		"nano-banana-2-edit",

@@ -40,6 +40,10 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 	[/^D4 unknown$/, "the filtering field is not derived yet"],
 	[/^D4 refused$/, "Poyo.ai refuses the filtering field"],
 	[/^no valid minimal request\b/, "Siluet cannot build a valid request from Poyo.ai's schemas yet"],
+	[
+		/^output evidence awaits qualification$/,
+		"Siluet has not verified how to save this model's result yet",
+	],
 	[/^no evidence of one output\b/, "Poyo.ai does not document that it returns one image"],
 	[
 		/^no documented limit: read the model page$/,

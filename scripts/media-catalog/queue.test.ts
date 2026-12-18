@@ -39,8 +39,8 @@ import {
 } from "./queue";
 import { priceBinding, rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
-import catalog from "./sources/poyo-ecfa180.json";
-import openapi from "./sources/poyo-openapi-2026-12-14.json";
+import catalog from "./sources/poyo-0460d4a.json";
+import openapi from "./sources/poyo-openapi-2026-12-18.json";
 import record from "./sources/sources.json";
 
 const rows = deriveRows();

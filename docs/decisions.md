@@ -658,6 +658,8 @@ As each path qualifies, this supersedes D5 and D6 refusal solely for preview lim
 
 The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot distinguish them. Bind new claims to [shared-original version 2](SPEC-gallery-sizes.md#one-delivery-contract) and the operation’s full 21-choice contract. Preserve authenticated local Queue replay of v1 and access to existing verified files. No build may grant v1 provider access or resume its work. Ordinary jobs retain their issued terms.
 
+**Catalog changes, 2026-12-18 (council).** The [Poyo.ai re-pin](catalog-engine-inventory.md#re-pin-to-0460d4a) changes the catalog hash signed into eight HappyWan operation digests. Editing the existing reader would strand jobs after payment. Issue [version 3](SPEC-gallery-sizes.md#one-delivery-contract) on both providers so each version names one complete set of generation terms. Keep version 2 live for issued jobs and version 1 local only. Apply this rule to future changes to signed evidence on either provider. For earlier original formats with a signed catalog revision, accept only complete historical profiles and issue only the current revision.
+
 ### Provider results in Jobs
 
 **Owner direction, 2026-12-15. Council approved offline implementation.** Fix Gallery when it fails and keep the provider’s link on every completed job. A creator may have paid for a file that Siluet cannot preview or save. Restarting should not cost them the chance to retrieve it.

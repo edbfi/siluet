@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { sharedVideoReview } from "./shared-video-review";
 
-// Frozen HappyWan generation profile. Both claim versions use the same
+// Frozen HappyWan generation profile. All three claim versions use the same
 // settings, provider evidence and delivery terms. Their row pins differ.
 // Keep this reader independent of the current catalog and runtime limits.
 const MiB = 1024 * 1024;
@@ -90,7 +90,13 @@ export const delivery = {
 
 // Preserve the original trial reader. The catalog already limited Poyo
 // Prime requests to ten images before reaching this broader check.
-export const generationV1 = { rows: trialRows, delivery, providerEvidence, primeReferences: 50 };
+export const generationV1 = {
+	poyoRevision: "ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
+	rows: trialRows,
+	delivery,
+	providerEvidence,
+	primeReferences: 50,
+};
 
 // Store only fixed wire options. Prompts never enter the delivery contract.
 export function inputCounts(
@@ -192,11 +198,4 @@ export function matchesGeneration(
 		isDeepStrictEqual(profile.result.roles, ["video"]) &&
 		profile.correlation === null
 	);
-}
-
-export function matchesTrialGeneration(
-	profile: NonNullable<ReturnType<typeof sharedVideoReview>>,
-	job: { provider: string; model: string; operation: string | null },
-) {
-	return matchesGeneration(profile, job, generationV1);
 }
