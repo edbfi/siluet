@@ -11,7 +11,7 @@ import {
 	phaseLabel,
 } from "#lib/shared/activity/presentation.ts";
 import { queueIntent } from "#lib/shared/activity/queue-intent.ts";
-import { jobSuffix } from "#lib/shared/jobs/short-id.ts";
+import { jobSuffix, shortJobId } from "#lib/shared/jobs/short-id.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { cx } from "#styled-system/css";
 import ActivityProgress from "./ActivityProgress.svelte";
@@ -54,12 +54,13 @@ const identity = (item: ActivityItem) =>
 const title = (item: ActivityItem) =>
 	"dispatch" in item ? `${item.name} dispatch` : "batch" in item ? `${item.name} batch` : item.name;
 
-const standaloneSuffix = (item: ActivityItem | RecentActivity) =>
-	"dispatch" in item || "batch" in item ? undefined : jobSuffix(item.job);
+// Without a composer, the single-job batch uses its time-ordered job ID.
+const activitySuffix = (item: ActivityItem | RecentActivity) =>
+	"dispatch" in item ? undefined : jobSuffix("batch" in item && item.batch ? item.batch : item.job);
 
 // Keep the short ID visible when the collapsed line clips a long name or status.
 function lead(item: ActivityItem | RecentActivity, text: string) {
-	const suffix = standaloneSuffix(item);
+	const suffix = activitySuffix(item);
 	return suffix ? `${suffix} · ${text}` : text;
 }
 
@@ -145,7 +146,7 @@ onMount(() => {
 							<span class={strip.name}>{ending.name}</span>
 							{#if ending.phase !== "stopped" && ending.batch}
 								<span class={strip.muted}
-									>Batch {ending.batch.slice(0, 8)} · Job {ending.member}</span
+									>Batch {shortJobId(ending.batch)} · Job {ending.member}</span
 								>
 							{:else if ending.phase !== "stopped" && ending.dispatch !== undefined}
 								<span class={strip.muted}>{attemptLabel(ending.position, ending.attempt)}</span>
@@ -158,7 +159,7 @@ onMount(() => {
 				{#each activity?.items as item (identity(item))}
 					{@const link = jobLink(identity(item), "batch" in item ? item.href : undefined)}
 					{@const figure = activityFigure(item)}
-					{@const suffix = standaloneSuffix(item)}
+					{@const suffix = activitySuffix(item)}
 					<li>
 						<a
 							class={strip.item}
