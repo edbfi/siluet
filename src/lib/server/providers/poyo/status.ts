@@ -145,8 +145,13 @@ export const clearOfErrors = (value: Record<string, unknown>, extension: boolean
 export type PoyoMp4 =
 	| string
 	| {
-			kind: "happywan-extension" | "happywan-original";
+			kind: "happywan-extension";
 			model: (typeof poyoHappyWanModels)[number];
+	  }
+	| {
+			kind: "happywan-original";
+			model: (typeof poyoHappyWanModels)[number];
+			distinctOutput: (url: unknown) => boolean;
 	  };
 
 export function consistentPoyoTask(body: Record<string, unknown>, taskId: string, model: string) {
@@ -233,7 +238,17 @@ export async function readPoyoStatus(
 	const credits = poyoAmount(data.credits_amount);
 	const completed = state === "completed";
 	const outputs = completed && !ambiguous ? poyoResultFiles(data.files, media) : [];
-	const rejectedOutput = strictHappyWan && outputs.length === 1 && conflictingOutput(outputs[0]);
+	const [output] = outputs;
+	const echoed =
+		strictHappyWan &&
+		mp4.kind === "happywan-original" &&
+		output &&
+		"entry" in output &&
+		typeof output.url === "string" &&
+		URL.canParse(output.url) &&
+		!mp4.distinctOutput(output.url);
+	const rejectedOutput =
+		strictHappyWan && outputs.length === 1 && (echoed || conflictingOutput(output));
 	const heldVideo =
 		(media === "video" || h3) &&
 		completed &&
@@ -266,7 +281,7 @@ export async function readPoyoStatus(
 			observation,
 			{ provider: "poyo", taskId, model: expectedModel },
 			[body, data],
-			outputs,
+			echoed ? [] : outputs,
 			rejectedOutput && mp4.kind === "happywan-original" ? "rejected" : undefined,
 		);
 	return observation;

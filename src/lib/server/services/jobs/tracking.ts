@@ -22,6 +22,7 @@ import type { Installation } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
+import { availableReviewSignerIn } from "../../db/review-signature";
 import { cycleAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
 import {
@@ -39,6 +40,7 @@ import {
 	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
+import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { wanDelivery, wanStatusProfile } from "../queue/contracts/wan-input";
 import { isOriginalVideoId, isSharedOriginal, reviewSigner } from "../queue/review-signature";
@@ -287,6 +289,10 @@ export function createJobTracking(
 			// The Wan adapter validates the read contract independently of delivery markers.
 			wanStatusProfile(reserved) !== undefined ||
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
+		const distinctOutput =
+			isSharedOriginal(id) && testOnlySharedOriginals
+				? sharedDistinctOutput(reserved, await installation.use(availableReviewSignerIn))
+				: undefined;
 		// A lost credential, replaced task or cancelled Save invalidates this reservation.
 		// It says nothing about whether the original contract is supported.
 		const current =
@@ -314,7 +320,9 @@ export function createJobTracking(
 		}
 		let observation: Awaited<ReturnType<typeof observeTask>> = held;
 		if (trialAllowed && current.authorized) {
-			if (!extension) observation = await observeTask(reserved);
+			if (isSharedOriginal(id)) {
+				if (distinctOutput) observation = await observeTask(reserved, { distinctOutput });
+			} else if (!extension) observation = await observeTask(reserved);
 			// A measured extension has no generic reader. Only the authenticated
 			// claim, task and reservation can select this status contract.
 			else if (

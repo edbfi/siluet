@@ -8,6 +8,7 @@ import {
 } from "../../../../../tests/fixtures/video/text-frame-mp4";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { imageJobStore } from "../../db/image-job-store";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { createAutoSave } from "../gallery/auto-save";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
@@ -27,15 +28,15 @@ const task = queued.id;
 const url = "https://93.184.216.34/clip.mp4?sig=private";
 const balance = "https://api.poyo.ai/api/user/balance";
 
-function textRequest(provider: "poyo" | "toapis", ratio = "16:9") {
+function videoRequest(provider: "poyo" | "toapis", ratio = "16:9", frame?: string) {
 	const poyo = provider === "poyo";
-	const key = { model, operation: "text-to-video" } as const;
+	const key = { model, operation: frame ? "first-frame-to-video" : "text-to-video" } as const;
 	const operationKey = poyo
 		? ({ ...key, provider, route: "POST /api/generate/submit" } as const)
 		: ({ ...key, provider, route: "POST /v1/videos/generations" } as const);
 	const row = derivedVideoRows.row(operationKey);
 	if (!row) throw Error("Missing HappyWan row");
-	const draft = createDerivedVideoDraft(row, "Moonlit lake");
+	const draft = createDerivedVideoDraft(row, "Moonlit lake", frame ? [frame] : undefined);
 	const options = {
 		...draft.options,
 		resolution: "1080p",
@@ -77,8 +78,8 @@ function completion(poyo: boolean, fileTask: string | null, expiry?: number) {
 }
 
 for (const provider of ["poyo", "toapis"] as const)
-	test.each(["directly", "after a conflicting file"] as const)(
-		`${provider} guarded HappyWan tracks its acknowledged task and saves the original %s`,
+	test.each(["directly", "after a conflicting file", "with a redirect to the input"] as const)(
+		`${provider} guarded HappyWan tracks its acknowledged task %s`,
 		async (scenario) => {
 			await using f = await openDelivery();
 			const { db, calls } = f;
@@ -91,13 +92,15 @@ for (const provider of ["poyo", "toapis"] as const)
 				('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`),
 				);
 			}
+			const frame =
+				scenario === "with a redirect to the input" ? "https://93.184.216.34/frame.png" : undefined;
 			const source = join(db.directory, "fixture.mp4");
 			const clip = await writeTextFrameClip(
 				source,
 				{
 					...happyWanClips["16:9"],
 					seconds: 5,
-					...(scenario === "directly"
+					...(scenario !== "after a conflicting file"
 						? { width: 2206, height: 946 }
 						: { width: 2048, height: 1000 }),
 				},
@@ -105,7 +108,7 @@ for (const provider of ["poyo", "toapis"] as const)
 			);
 			let time = now;
 			let expiry: number | undefined;
-			let fileTask: string | null = scenario === "directly" ? task : "tsk_other";
+			let fileTask: string | null = scenario !== "after a conflicting file" ? task : "tsk_other";
 			const clock = () => time;
 
 			const dispatch = poyo
@@ -139,6 +142,7 @@ for (const provider of ["poyo", "toapis"] as const)
 					resolve: async () => "93.184.216.34",
 					request: async (address) => {
 						calls.push(`download ${address.href}`);
+						if (frame) return new Response(null, { status: 302, headers: { Location: frame } });
 						return new Response(Bun.file(source));
 					},
 				},
@@ -153,16 +157,21 @@ for (const provider of ["poyo", "toapis"] as const)
 					tracking.dispatchVideo,
 					{ now: clock, feeds: async () => ({}), testOnlySharedOriginals: true },
 				);
-				const request = textRequest(provider, scenario === "directly" ? "21:9" : "adaptive");
+				const request = videoRequest(
+					provider,
+					scenario === "after a conflicting file" ? "adaptive" : "21:9",
+					frame,
+				);
 				const review = await queue.review("owner", request);
 				if (!("token" in review)) throw Error("Missing Review");
 				expect(review.blockers).toEqual([]);
 				expect(review.wording.framing).toContain(
-					scenario === "directly"
+					scenario !== "after a conflicting file"
 						? "2,206 × 946"
 						: "The provider chooses the frame based on your inputs and prompt.",
 				);
-				if (scenario !== "directly") expect(review.wording.framing).not.toContain("×");
+				if (scenario === "after a conflicting file")
+					expect(review.wording.framing).not.toContain("×");
 				const id = review.token.split(".")[0];
 				expect(isSharedOriginal(id)).toBe(true);
 				expect(
@@ -211,11 +220,21 @@ for (const provider of ["poyo", "toapis"] as const)
 				expect(calls.filter((call) => call === `GET ${balance}`)).toHaveLength(poyo ? 2 : 0);
 				expect(calls.filter((call) => call !== `GET ${balance}`)).toEqual([
 					`POST ${dispatch}`,
-					...(scenario !== "directly" ? [`GET ${status}`] : []),
+					...(scenario === "after a conflicting file" ? [`GET ${status}`] : []),
 					`GET ${status}`,
 					...(refreshBeforeSave ? Array(3).fill(`GET ${status}`) : []),
 					`download ${url}`,
 				]);
+				if (frame) {
+					await tracking.close();
+					await f.restart();
+					const links = resultLinkStore(f.db, clock);
+					const disclosed = await f.db.use((tx) =>
+						tx.transaction((t) => links.disclose(t, id, { position: 1, role: "primary" })),
+					);
+					expect(disclosed).toBeNull();
+					return;
+				}
 				expect((await tracking.list())[0]).toMatchObject({ state: "completed", library: "saved" });
 				const original = await originalStorage(db).get(id, 1);
 				if (!original) throw Error("Missing captured original");
@@ -253,7 +272,7 @@ test("a credential change between shared claim and dispatch blocks the Poyo.ai b
 			},
 			{ now: () => now, feeds: async () => ({}), testOnlySharedOriginals: true },
 		);
-		const request = textRequest("poyo");
+		const request = videoRequest("poyo");
 		const review = await queue.review("owner", request);
 		if (!("token" in review)) throw Error("Missing Review");
 		const id = review.token.split(".")[0];

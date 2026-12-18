@@ -11,7 +11,9 @@ import {
 import { originalLinkLifetimeMs } from "../services/jobs/result-window";
 import { contractRecovery } from "../services/queue/contract";
 import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
+import { sharedDistinctOutput } from "../services/queue/contracts/shared-video-claim";
 import { wanDelivery } from "../services/queue/contracts/wan-input";
+import { isSharedOriginal } from "../services/queue/review-signature";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
@@ -84,9 +86,11 @@ const videoKey = ({ provider, model, operation }: ImageJob) => ({
 	operation,
 	route: "POST /v1/videos/generations",
 });
-const isWan = (job: ImageJob) => isWan26Generation(videoKey(job));
+const isWan = (job: ImageJob) => isSharedOriginal(job.id) || isWan26Generation(videoKey(job));
 
 async function wanGuard(db: Reader, job: ImageJob) {
+	if (isSharedOriginal(job.id))
+		return { distinctOutput: sharedDistinctOutput(job, await availableReviewSignerIn(db)) };
 	// Even a mismatched model or operation can carry a Wan ID or binding.
 	return wanDelivery(job, isWan(job) ? await availableReviewSignerIn(db) : undefined);
 }
@@ -513,9 +517,10 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		const signed = keys && prior && prior.seal === keys.sealHistory(historyData(prior));
 		// A damaged Wan history might have contained an exclusion. Only exact
 		// legacy text claims had no media and keep the ordinary submission bound.
-		const fallback = wanDelivery(job, undefined)
-			? 0
-			: lifetime(job, job.submission_recorded_at ?? job.created_at, end).deadline;
+		const fallback =
+			isSharedOriginal(job.id) || wanDelivery(job, undefined)
+				? 0
+				: lifetime(job, job.submission_recorded_at ?? job.created_at, end).deadline;
 		const window: Window = {
 			origin,
 			end_at: end.deadline,

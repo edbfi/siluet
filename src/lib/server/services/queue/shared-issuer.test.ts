@@ -1,13 +1,20 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import { happyWanRequest } from "../../../../../tests/fixtures/video/poyo-happywan";
+import {
+	happyAudio,
+	happyLinks,
+	happyWanRequest,
+} from "../../../../../tests/fixtures/video/poyo-happywan";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { claimDraftMember, DraftContractChanged } from "../../db/draft-batch";
-import { imageJobStore } from "../../db/image-job-store";
+import { type ImageJob, imageJobStore } from "../../db/image-job-store";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
+import { reviewSignerIn } from "../../db/review-signature";
 import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
+import { sharedDistinctOutput, validSharedClaim } from "./contracts/shared-video-claim";
 import { videoDispatchCheck } from "./contracts/video-dispatch";
 import {
 	createDerivedVideoQueue,
@@ -222,6 +229,7 @@ test.each(["poyo", "toapis"] as const)(
 			sql`task_id='other'`,
 			sql`submission_recorded_at=submission_recorded_at+1,poll_deadline=poll_deadline+1`,
 			sql`contract=NULL`,
+			sql`contract=json_remove(contract,'$.inputTags')`,
 			sql`quote='{}'`,
 			sql`save_seconds=5`,
 			sql`contract=json_set(contract,'$.delivery.kind','layer')`,
@@ -235,6 +243,37 @@ test.each(["poyo", "toapis"] as const)(
 				),
 			);
 		}
+		// Recreate the sealed trial issued before comparison tags were added.
+		if (!issued?.contract) throw Error("Missing shared contract");
+		const sign = await f.db.use(reviewSignerIn);
+		const { seal: _, taskSeal: _task, inputTags: _tags, ...old } = JSON.parse(issued.contract);
+		const seal = sign(
+			"shared-single-video-claim-v1",
+			id,
+			issued.revision,
+			issued.binding,
+			provider,
+			issued.model,
+			issued.operation,
+			issued.business_id,
+			issued.quote,
+			issued.accepted_unknown,
+			issued.video_terms,
+			issued.save_seconds,
+			issued.created_at,
+			old,
+		);
+		const taskSeal = sign(
+			"shared-single-video-task-v1",
+			seal,
+			issued.task_id,
+			issued.submission_recorded_at,
+		);
+		const contract = JSON.stringify({ ...old, seal, taskSeal });
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET contract=${contract} WHERE id=${id}`));
+		expect(await replay.submit("owner", click)).toEqual({ jobId: id });
+		expect(validSharedClaim({ ...issued, contract }, sign)).toBe(false);
+		expect(sharedDistinctOutput({ ...issued, contract }, sign)).toBeUndefined();
 		expect(f.calls).toEqual(["dispatch"]);
 	},
 );
@@ -286,3 +325,109 @@ test("shared draft members can have independent seals but must agree on delivery
 	expect(await add(5)).toBe(2);
 	await expect(add(6)).rejects.toBeInstanceOf(DraftContractChanged);
 });
+
+test.each(["poyo", "toapis"] as const)(
+	"%s checks every shared reference at Jobs commit and again on disclosure",
+	async (provider) => {
+		await using f = await openDelivery();
+		const poyo = provider === "poyo";
+		if (!poyo) await listHappyWan(f);
+		const operationKey = poyo
+			? ({
+					provider,
+					model: "happywan",
+					route: "POST /api/generate/submit",
+					operation: "reference-to-video",
+				} as const)
+			: ({
+					provider,
+					model: "happywan",
+					route: "POST /v1/videos/generations",
+					operation: "multimodal-reference-to-video",
+				} as const);
+		const row = derivedVideoRows.row(operationKey);
+		if (!row) throw Error("Missing shared row");
+		const [first, second] = happyLinks.map((link) => link.replace("http:", "https:"));
+		const references = [first, first, second];
+		const draft = createDerivedVideoDraft(row, "Moonlight", undefined, references);
+		const request = parseDerivedVideoRequest({
+			operationKey,
+			draft: { ...draft, referenceAudio: happyAudio.replace("https:", "http:") },
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: false,
+		});
+		if (!request) throw Error("Missing shared request");
+		const jobs = imageJobStore(f.db);
+		const queue = await createDerivedVideoQueue(
+			f.db,
+			createVideoAccess(f.db, providerStore(f.db)),
+			async (id, key, target, proof) => {
+				const check = videoDispatchCheck(id, key, target, now, undefined, proof);
+				await jobs.beginDispatch(id, provider, now, check);
+				await jobs.recordSubmission(
+					id,
+					{ kind: "accepted", taskId: "shared-task" },
+					now + 500,
+					0,
+					undefined,
+					undefined,
+					check,
+				);
+			},
+			{ now: () => now, feeds: async () => ({}), testOnlySharedOriginals: true },
+		);
+		const review = await queue.review("owner", request);
+		if (!("token" in review)) throw Error("Missing shared Review");
+		const id = review.token.split(".")[0];
+		expect(
+			await queue.submit("owner", {
+				...request,
+				token: review.token,
+				acceptUnknown: true,
+				...(poyo ? { acknowledgeD4: true } : { acceptTerms: true }),
+			}),
+		).toEqual({ jobId: id });
+		const clock = () => now + 1000;
+		const links = resultLinkStore(f.db, clock);
+		const result = first.replace("secret-link", "different");
+		const slot = { position: 1, role: "primary" } as const;
+		await f.db.use((db) =>
+			db.transaction(
+				async (tx) => {
+					const job = await tx.get<ImageJob>(
+						sql`UPDATE image_job SET state='completed', completion_seen=1, save_due=${clock()}, billing='{}' WHERE id=${id} RETURNING *`,
+					);
+					if (!job?.contract) throw Error("Missing shared job");
+					expect(job.contract).not.toMatch(/secret-link|example\.org|example\.com/);
+					expect(JSON.parse(job.contract).inputTags).toHaveLength(4);
+					const record = (primary: string, alternate: string, firstCompletion = false) =>
+						links.record(tx, {
+							job,
+							origin: poyo ? "https://api.poyo.ai" : "https://api.toapis.com",
+							firstCompletion,
+							observedAt: clock(),
+							links: [
+								{ ...slot, url: primary },
+								{ position: 1, role: "alternate", url: alternate },
+							],
+						});
+					await record(first.split("#")[0], result, true);
+					await record(second.replace("#two", "#changed"), result);
+					expect(await tx.all(sql`SELECT * FROM job_result_link WHERE job_id=${id}`)).toBeEmpty();
+					await record(result, happyAudio.replace("#track", "#new"));
+					expect(await tx.all(sql`SELECT role FROM job_result_link WHERE job_id=${id}`)).toEqual([
+						{ role: "primary" },
+					]);
+				},
+				{ behavior: "immediate" },
+			),
+		);
+		await f.restart();
+		const disclose = () =>
+			f.db.use((db) => db.transaction((tx) => resultLinkStore(f.db, clock).disclose(tx, id, slot)));
+		expect(await disclose()).toMatchObject({ url: result, watch: true });
+		await f.db.use((db) => db.run(sql`UPDATE image_review_key SET secret=${"c".repeat(64)}`));
+		expect(await disclose()).toBeNull();
+	},
+);

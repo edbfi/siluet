@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { wanMediaAddress } from "../../../../shared/media-catalog/toapis-wan26";
 import type { ImageJob } from "../../../db/image-job-store";
 import { isTaskId } from "../../../providers/image-job";
 import { isSharedOriginal, sameContract } from "../review-signature";
@@ -55,6 +56,35 @@ export function sharedDispatchProof(
 	return sign("shared-single-video-dispatch-v1", id, seal, key, target);
 }
 
+function inputTag(sign: Sign, id: string, url: URL) {
+	return sign("shared-single-video-input-v1", id, wanMediaAddress(url));
+}
+
+// Review has verified the exact wire fields. Keep repeated positions, with
+// reference audio last. The job seal authenticates the order and role counts.
+function inputTags(sign: Sign, id: string, target: VideoTarget) {
+	const fields =
+		target.provider === "poyo"
+			? [
+					target.body.input.image_urls,
+					target.body.input.reference_image_urls,
+					target.body.input.reference_audio_urls,
+				]
+			: [target.body.image_with_roles, target.body.reference_images, target.body.audio_with_roles];
+	const tags: string[] = [];
+	for (const values of fields) {
+		if (values === undefined) continue;
+		if (!Array.isArray(values)) throw Error("Invalid shared video inputs.");
+		for (const value of values) {
+			const link = typeof value === "string" ? value : value?.url;
+			const url = typeof link === "string" && URL.parse(link);
+			if (!url) throw Error("Invalid shared video input.");
+			tags.push(inputTag(sign, id, url));
+		}
+	}
+	return tags;
+}
+
 export function issueSharedClaim(
 	sign: Sign,
 	job: Agreement,
@@ -66,6 +96,7 @@ export function issueSharedClaim(
 	const contract = {
 		...JSON.parse(envelope),
 		delivery: profile,
+		inputTags: inputTags(sign, job.id, target),
 		targetDigest: sign("shared-single-video-target-v1", job.id, target),
 	};
 	const seal = sealJob(sign, job, contract);
@@ -85,7 +116,7 @@ const readers = {
 export function validSharedClaim(
 	job: ImageJob,
 	sign: Sign,
-	dispatch?: { key: string; target: VideoTarget; proof?: string },
+	dispatch?: "replay" | { key: string; target: VideoTarget; proof?: string },
 ) {
 	const { id, binding, contract, task_id: task, submission_recorded_at: recorded } = job;
 	if (
@@ -152,13 +183,26 @@ export function validSharedClaim(
 			)
 		)
 			return false;
-		if (!dispatch) return true;
+		// An intact earlier trial can return its job ID locally. Missing input
+		// tags never authorize a provider request, link or transfer.
+		if (dispatch === "replay" && !Object.hasOwn(stored, "inputTags")) return true;
+		if (
+			!Array.isArray(stored.inputTags) ||
+			stored.inputTags.length !==
+				profile.frames + profile.references + Number(profile.referenceAudio) ||
+			!stored.inputTags.every(
+				(tag: unknown) => typeof tag === "string" && /^[0-9a-f]{64}$/.test(tag),
+			)
+		)
+			return false;
+		if (!dispatch || dispatch === "replay") return true;
 		return (
 			task === null &&
 			recorded === null &&
 			job.state === "submitting" &&
 			!!dispatch.proof &&
 			dispatch.target.provider === job.provider &&
+			isDeepStrictEqual(stored.inputTags, inputTags(sign, id, dispatch.target)) &&
 			sameContract(
 				stored.targetDigest,
 				sign("shared-single-video-target-v1", id, dispatch.target),
@@ -171,4 +215,15 @@ export function validSharedClaim(
 	} catch {
 		return false;
 	}
+}
+
+// Recheck the sealed claim and acknowledged task even when the Jobs link's own
+// encryption key is intact. Never treat missing proof as a text-only request.
+export function sharedDistinctOutput(job: ImageJob, sign: Sign | undefined) {
+	if (!sign || !job.task_id || !job.contract || !validSharedClaim(job, sign)) return;
+	const tags = new Set<string>(JSON.parse(job.contract).inputTags);
+	return (value: unknown) => {
+		const url = typeof value === "string" && URL.parse(value);
+		return !!url && !tags.has(inputTag(sign, job.id, url));
+	};
 }

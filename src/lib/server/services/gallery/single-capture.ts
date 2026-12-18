@@ -1,6 +1,8 @@
 import { type GalleryProfile, galleryProfile, largeProfile } from "../../../shared/gallery/limits";
 import { type Classification, currentDelivery, currentOriginal } from "../../db/gallery-original";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
+import { blockWanRedirects } from "../../db/job-result-links";
+import { availableReviewSignerIn } from "../../db/review-signature";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { finishSingleCapture, holdSinglePreview } from "../../db/save-intent";
 import { originalLinkExpiresAt, saveExpired } from "../jobs/result-window";
@@ -11,7 +13,8 @@ import {
 	permitsCapture,
 } from "../queue/contracts/original-claim";
 import { seedreamPreview } from "../queue/contracts/seedream-delivery";
-import { reviewSigner } from "../queue/review-signature";
+import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
+import { isSharedOriginal, reviewSigner } from "../queue/review-signature";
 import type { VideoDelivery } from "../video-media/download";
 import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
 import { type VideoProfile, videoByteLimit } from "../video-media/limits";
@@ -70,6 +73,19 @@ export function singleCaptures(
 		isProductionOriginal(job.id)
 			? installation.use(async (db) => !!(await currentOriginal(db, job)))
 			: permitsCapture(job, limits, signer);
+	// Rebuild the comparison from the sealed job for each attempt. A transient
+	// handoff cannot grant access to any input or redirect back to one.
+	async function sharedOutput(job: ImageJob) {
+		const distinctOutput = sharedDistinctOutput(
+			job,
+			await installation.use(availableReviewSignerIn),
+		);
+		if (!distinctOutput) throw new UnsupportedGalleryImage();
+		return {
+			distinctOutput,
+			onInputRedirect: (chain: readonly string[]) => blockWanRedirects(installation, job, chain),
+		};
+	}
 	// A missing read is conclusive only if the file is still absent at settlement.
 	function assertRead(result: { signature?: string | null }, signature: string) {
 		signal.throwIfAborted();
@@ -173,7 +189,11 @@ export function singleCaptures(
 				? member.previousRevision
 				: (await originals.get(job.id, 1))?.revision;
 			const source = video
-				? { kind: "video" as const, ...delivery }
+				? {
+						kind: "video" as const,
+						...delivery,
+						...(isSharedOriginal(job.id) && (await sharedOutput(job))),
+					}
 				: { kind: "image" as const, url: delivery.url };
 			const reviewed = hasOriginalClaim(job) ? job : undefined;
 			const production = isProductionOriginal(job.id);

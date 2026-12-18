@@ -127,6 +127,15 @@ function frameOutput(
 	return { ...item, fallback_url: undefined };
 }
 
+// A returned input cannot identify a clip or authorize its alternate.
+// A missing primary can still leave a distinct alternate for Jobs.
+function sharedOutput(item: Record<string, unknown>, distinct?: (url: unknown) => boolean) {
+	if (!distinct) return null;
+	const echoed = (url: unknown) => typeof url === "string" && URL.canParse(url) && !distinct(url);
+	if (echoed(item.url)) return null;
+	return echoed(item.fallback_url) ? { ...item, fallback_url: undefined } : item;
+}
+
 const happyWan = (model: string) => model === "happywan" || model === "happywan-prime";
 
 // tasks/video-status.md 451–452. Omitted usage is not evidence of settlement.
@@ -550,7 +559,12 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			const candidate =
 				!withholdOutput && completed && isRecord(media) && media.type === "video" ? soleItem : null;
 			// Exclude echoes before either Jobs link extraction or Gallery delivery.
-			const item = guarded && candidate ? frameOutput(candidate, distinctOutput) : candidate;
+			const item =
+				sharedOriginal && candidate
+					? sharedOutput(candidate, distinctOutput)
+					: guarded && candidate
+						? frameOutput(candidate, distinctOutput)
+						: candidate;
 			const output = item ? toapisOutput(item, "video") : undefined;
 			const checkFrameOutput = seedanceFrame || singleClipFrame;
 			const readUrl = strictHappyWan || checkFrameOutput ? resultLinkUrl : imageResultUrl;
@@ -580,7 +594,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						(isRecord(media) && conflictingResult(media))
 					: invalidExpiry ||
 						(media != null && conflictingOutput(toapisOutput(media, "video"))) ||
-						(data != null && (!Array.isArray(data) || (data.length > 0 && !candidate))) ||
+						(data != null && (!Array.isArray(data) || (data.length > 0 && !item))) ||
 						(soleItem !== null && conflictingOutput(toapisOutput(soleItem, "video"))));
 			const unsupportedVideoResult = unsupportedShape || rejectedOutput;
 			const billing = videoBilling(result.billing);

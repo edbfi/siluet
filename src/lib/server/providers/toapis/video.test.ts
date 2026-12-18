@@ -75,6 +75,8 @@ describe("shared HappyWan originals", () => {
 	const identity = { provider: "toapis", taskId: envelope.id, model: "happywan" } as const;
 	const clip = { url: "https://cdn.example.net/clip.mp4" };
 	const video = { type: "video", data: [clip] };
+	const source = "https://cdn.example.net/source.mp4";
+	const alternate = "https://cdn.example.net/alternate.mp4";
 	function read(result: unknown, expires_at?: unknown, generation?: unknown) {
 		const adapter = createToapisVideo(async () =>
 			Response.json({
@@ -88,11 +90,13 @@ describe("shared HappyWan originals", () => {
 		);
 		return adapter.status(jobCredential, null, envelope.id, identity.model, {
 			strictMp4: "happywan-original",
+			distinctOutput: (url) => url !== source,
 		});
 	}
 
 	test.each([
 		["input role", { ...video, role: "input" }, undefined],
+		["echoed primary", { ...video, data: [{ url: source, fallback_url: alternate }] }, undefined],
 		["failed item", { ...video, data: [{ ...clip, status: "failed" }] }, undefined],
 		["multiple clips", { ...video, data: [clip, clip] }, 1_800_000_000],
 		["string expiry", video, "1800000000"],
@@ -112,6 +116,17 @@ describe("shared HappyWan originals", () => {
 			expect(observedResultLinks(observation, identity) ?? []).toBeEmpty();
 		},
 	);
+
+	test("an alternate stays in Jobs only when distinct and never supplies a shared Save", async () => {
+		for (const fallback_url of [source, alternate]) {
+			const observation = await read({ ...video, data: [{ ...clip, fallback_url }] });
+			expect(observation).toMatchObject({ resultUrl: clip.url, fallback: null });
+			const links = observedResultLinks(observation, identity);
+			expect(links?.[0]).toMatchObject({ role: "primary", url: clip.url });
+			if (fallback_url === source) expect(links).toHaveLength(1);
+			else expect(links?.[1]).toMatchObject({ role: "alternate", url: alternate });
+		}
+	});
 
 	test("a non-MP4 generation holds Save but keeps the identified Jobs link", async () => {
 		const observation = await read(video, undefined, { output_format: "mov" });

@@ -24,14 +24,23 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 	const statusReader: StatusReader = ({ key, origin, revision }) => {
 		if (!origin) return null;
 		const auth = { key, origin };
-		return async (job) => {
+		return async (job, shared) => {
 			if (job.provider !== "toapis" || job.operation === layerOperation) return held;
 			const { contract, model, task_id, business_id: business } = job;
 			// Tracking authenticated the issued envelope, job and acknowledged task.
 			if (isSharedOriginal(job.id)) {
-				if (origin !== toapisOrigin || revision !== job.revision || business !== null || !task_id)
+				if (
+					!shared ||
+					origin !== toapisOrigin ||
+					revision !== job.revision ||
+					business !== null ||
+					!task_id
+				)
 					return held;
-				return video.status(auth, null, task_id, model, { strictMp4: "happywan-original" });
+				return video.status(auth, null, task_id, model, {
+					strictMp4: "happywan-original",
+					distinctOutput: shared.distinctOutput,
+				});
 			}
 			const media = isVideoJob(job) ? "video" : "image";
 			const reader = contractReader(contract, media, job.provider, job);
