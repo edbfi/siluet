@@ -38,6 +38,15 @@ export type InventoryOptions = {
 	elapsed?: () => number;
 };
 
+/** An unreachable automatic check only explains the stale snapshot it tried to refresh. */
+export function sameStaleListing(previous: ModelAccess, current: ModelAccess | null) {
+	return (
+		current?.state === "stale" &&
+		current.revision === previous.revision &&
+		current.checkedAt === previous.checkedAt
+	);
+}
+
 export function createInventory(
 	installation: Installation,
 	store: Pick<ReturnType<typeof providerStore>, "credential">,
@@ -140,11 +149,10 @@ export function createInventory(
 			// A newer check or a key change may have answered first, so read what is saved now, and
 			// report an unreachable check only while the same stale snapshot is still the answer.
 			const after = await access(key, scope);
-			const unchanged =
-				after.state === "stale" &&
-				after.revision === current.revision &&
-				after.checkedAt === current.checkedAt;
-			return { access: after, skipped: checked.outcome === "skipped" && unchanged };
+			return {
+				access: after,
+				skipped: checked.outcome === "skipped" && sameStaleListing(current, after),
+			};
 		},
 	};
 }
