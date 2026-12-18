@@ -81,8 +81,8 @@ const oversizedBody = Symbol("oversized response");
 type TopLevelCheck = { names: readonly string[]; numberTokens: string[] };
 type MemberCheck = boolean | TopLevelCheck;
 
-// JSON.parse keeps the last value of a repeated member. Keep that behavior for
-// tracking and Save, but never retain a link from an ambiguous status document.
+// JSON.parse keeps the last value of a repeated member. Check operations that reject
+// duplicates before tracking or Save. Never retain links from ambiguous fields.
 // Scan only valid, byte-bounded JSON. Decode escaped names in their own object scope.
 // When every duplicate is inside one array, report its path as well. A caller
 // discarding that entire array can still use the unambiguous envelope.

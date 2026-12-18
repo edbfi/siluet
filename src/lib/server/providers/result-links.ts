@@ -21,7 +21,10 @@ type Candidate = { model?: string; link: ResultLink };
 // Some legacy status calls know only the task ID. Check reported models against the
 // reserved job when consuming the original observation. Neither JSON, object spreads
 // nor formatters inspecting a Save result get the private candidates or the raw reply.
-const observations = new WeakMap<TaskObservation, ReportedIdentity & { candidates: Candidate[] }>();
+const observations = new WeakMap<
+	TaskObservation,
+	ReportedIdentity & { candidates: Candidate[] | null; billingOnly: boolean }
+>();
 
 function matchingTask(observation: TaskObservation, expected: Identity) {
 	const source = observations.get(observation);
@@ -33,13 +36,9 @@ function matchingTask(observation: TaskObservation, expected: Identity) {
 		return source;
 }
 
-// A failed status can contradict an earlier settlement. It never supplies a link.
-export function matchesFailedTask(observation: TaskObservation, expected: Identity) {
-	return (
-		observation.kind === "observed" &&
-		observation.state === "failed" &&
-		!!matchingTask(observation, expected)
-	);
+// On Refresh, a failed task or a rejected video output can settle billing only.
+export function matchesBillingOnly(observation: TaskObservation, expected: Identity) {
+	return matchingTask(observation, expected)?.billingOnly === true;
 }
 
 /** A matching empty completion can shorten retention. Rejected evidence cannot. */
@@ -48,7 +47,8 @@ export function observedResultLinks(
 	expected: Identity,
 ): readonly ResultLink[] | null {
 	const source = matchingTask(observation, expected);
-	if (!source || observation.kind !== "observed" || observation.state !== "completed") return null;
+	if (!source?.candidates || observation.kind !== "observed" || observation.state !== "completed")
+		return null;
 	return source.candidates.map(({ model, link }) =>
 		model === undefined || model === expected.model
 			? link
@@ -104,21 +104,24 @@ export function recordResultLinks(
 	identity: ReportedIdentity,
 	envelopes: readonly Fields[],
 	files: readonly (ResultFile | undefined)[],
+	video?: "ordinary" | "rejected",
 ) {
 	if (observation.kind !== "observed") return;
 	const { provider, taskId } = identity;
 	const failed = provider === "toapis" && observation.state === "failed";
 	if (!failed && observation.state !== "completed") return;
+	const billingOnly = failed || video === "rejected";
 	let model = identity.model;
 	for (const envelope of envelopes) {
-		const reported = failed
+		const reported = billingOnly
 			? identityModel(taskId, model, envelope)
 			: resultModel(taskId, model, envelope);
 		if (reported === false) return;
 		model = reported;
 	}
-	if (failed) {
-		observations.set(observation, { provider, taskId, model, candidates: [] });
+	// Preserve gaps on first completion, never a rejected URL.
+	if (billingOnly && files.some((file) => file && "entry" in file)) {
+		observations.set(observation, { provider, taskId, model, candidates: null, billingOnly });
 		return;
 	}
 	const candidates: Candidate[] = [];
@@ -144,7 +147,19 @@ export function recordResultLinks(
 		if (file.alternate != null)
 			candidates.push({ model: reported, link: linkAt(position, "alternate", file.alternate) });
 	}
-	observations.set(observation, { provider, taskId, model, candidates });
+	// Keep the initial gaps, but don't shorten a prior link's lifetime when
+	// a reported clip has no usable primary or alternate URL.
+	const unusableClip =
+		video === "ordinary" &&
+		files.length > 0 &&
+		!candidates.some(({ link }) => link.state === "available");
+	observations.set(observation, {
+		provider,
+		taskId,
+		model,
+		candidates,
+		billingOnly: billingOnly || unusableClip,
+	});
 }
 
 export function validResultCount(count: number) {

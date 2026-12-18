@@ -284,7 +284,7 @@ async function authenticStatus(
 type StatusUpdate = {
 	linksOnly?: boolean;
 	retryDownload?: boolean;
-	matchingFailure?: boolean;
+	billingOnly?: boolean;
 	result?: Pick<ResultObservation, "origin" | "links" | "gaps">;
 	/** Refresh can still settle an expired production task without arming retrieval. */
 	statusOnly?: boolean;
@@ -817,11 +817,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					}
 					// A signed extension completion can settle even when the file failed
 					// validation. A matching task failure can still dispute a charge.
-					if (
-						update.result ||
-						update.matchingFailure ||
-						(extension && update.completedObservation)
-					) {
+					if (update.result || update.billingOnly || (extension && update.completedObservation)) {
 						const billing = update.billing && JSON.stringify(update.billing);
 						if (billing && billing !== current.billing) {
 							await tx.run(sql`UPDATE image_job SET billing=${billing} WHERE id=${id}`);
