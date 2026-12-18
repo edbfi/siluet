@@ -405,7 +405,7 @@ export async function createDerivedVideoQueue(
 			}
 			if (row.binding !== sharedSingleBinding(binding)) return invalid;
 			const signer = await availableReviewSignerIn(db);
-			return signer && validSharedClaim(row, signer) ? { jobId: id } : invalid;
+			return signer && validSharedClaim(row, signer, "replay") ? { jobId: id } : invalid;
 		};
 		const prior = await installation.use(async (db) => {
 			const row = await db.get<ImageJob>(existing);

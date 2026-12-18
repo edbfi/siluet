@@ -18,7 +18,7 @@ export function poyoJobs(read: CheckFetch = fetch) {
 	const video = createPoyoVideo(read);
 	const statusReader: StatusReader =
 		({ key, revision }) =>
-		async (job) => {
+		async (job, shared) => {
 			if (job.provider !== "poyo") return held;
 			const { contract, model, task_id } = job;
 			const task = task_id ?? "";
@@ -26,14 +26,18 @@ export function poyoJobs(read: CheckFetch = fetch) {
 			if (isProductionH3(job.id))
 				return readPoyoStatus(read, key, task, { kind: "h3-original", model });
 			if (isSharedOriginal(job.id)) {
-				if (job.revision !== revision || (model !== "happywan" && model !== "happywan-prime"))
+				if (
+					!shared ||
+					job.revision !== revision ||
+					(model !== "happywan" && model !== "happywan-prime")
+				)
 					return held;
 				return readPoyoStatus(
 					read,
 					key,
 					task,
 					"video",
-					{ kind: "happywan-original", model },
+					{ kind: "happywan-original", model, distinctOutput: shared.distinctOutput },
 					model,
 				);
 			}

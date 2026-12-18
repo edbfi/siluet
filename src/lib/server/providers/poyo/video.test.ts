@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { matchesBillingOnly, observedResultLinks } from "../result-links";
 import { readPoyoStatus } from "./status";
 import { createPoyoVideo } from "./video";
 
@@ -125,6 +126,30 @@ describe("submit outcomes", () => {
 });
 
 describe("status", () => {
+	test.each(["mp4", "mov"])(
+		"shared HappyWan settles an echoed %s without Save or Jobs links",
+		async (format) => {
+			const identity = { provider: "poyo", taskId: task, model: "happywan" } as const;
+			const files = [{ file_type: "video", file_url: url, format }];
+			const response = reply({
+				code: 200,
+				data: { task_id: task, status: "finished", credits_amount: 19, files },
+			});
+			const observation = await readPoyoStatus(response, "fixture", task, "video", {
+				kind: "happywan-original",
+				model: identity.model,
+				distinctOutput: (candidate) => candidate !== url,
+			});
+			expect(observation).toMatchObject({
+				billing: { status: "reported", credits: "19" },
+				resultUrl: null,
+				unsupportedVideoResult: true,
+			});
+			expect(matchesBillingOnly(observation, identity)).toBe(true);
+			expect(observedResultLinks(observation, identity) ?? []).toBeEmpty();
+		},
+	);
+
 	test.each(["happywan", "happywan-prime"])(
 		"%s verifies every raw MP4 declaration before download",
 		async (model) => {

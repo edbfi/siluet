@@ -10,9 +10,11 @@ type Observation = TaskObservation & {
 	distinctOutput?: (url: string) => boolean;
 };
 
+type SharedVideo = { distinctOutput: (url: unknown) => boolean };
+
 /** Bind the original credential before reserving a read. Only the reserved job can be sent. */
 export type StatusReader = (
 	credential: Credential,
-) => ((job: ImageJob) => Promise<Observation>) | null;
+) => ((job: ImageJob, shared?: SharedVideo) => Promise<Observation>) | null;
 
 export const held = { kind: "paused", reason: "held-contract", retryAfter: null } as const;
