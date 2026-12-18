@@ -3,6 +3,7 @@ import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-fl
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
+import { matchesSharedBinding, sharedSingleBinding } from "./contracts/shared-video-binding";
 import { originalWording, sharedVideoReview } from "./contracts/shared-video-review";
 import { wanAccepted, wanBinding, wanDelivery, wanTerms } from "./contracts/wan-input";
 // Queue requests for derived video rows (catalog engine spec, "Claims and
@@ -85,11 +86,7 @@ import {
 import { c2Contract } from "./c2-contract";
 import { toapisVideoJobContract, videoJobContract } from "./contract";
 import { hasOriginalClaim } from "./contracts/original-claim";
-import {
-	issueSharedClaim,
-	sharedSingleBinding,
-	validSharedClaim,
-} from "./contracts/shared-video-claim";
+import { issueSharedClaim, validSharedClaim } from "./contracts/shared-video-claim";
 import { videoPreview } from "./derived-video/preview";
 import { type DerivedVideoRequest, usesEstimateTerms } from "./derived-video/request";
 import { derivedVideoWording } from "./derived-video/review";
@@ -125,8 +122,8 @@ export {
 export { statements } from "./derived-video/wording";
 
 export type DerivedVideoOptions = {
-	/** Test installations only. No runtime path enables shared issuance. */
-	readonly testOnlySharedOriginals?: boolean;
+	/** Only the offline comparison archive disables new claims. */
+	readonly issueSharedOriginals?: boolean;
 	readonly rows?: DerivedVideoRows;
 	readonly manualPins?: ReviewManualPins;
 	readonly frameIssuers?: readonly TextFrameIssuer[];
@@ -149,7 +146,7 @@ export async function createDerivedVideoQueue(
 	dispatch: (id: string, key: string, target: VideoTarget, proof?: string) => Promise<void>,
 	{
 		rows = derivedVideoRows,
-		testOnlySharedOriginals = false,
+		issueSharedOriginals = true,
 		manualPins,
 		frameIssuers = textFrameIssuers,
 		wording = derivedVideoWording,
@@ -207,7 +204,10 @@ export async function createDerivedVideoQueue(
 			evidence.provider === "toapis"
 				? accessLine(evidence.access, row.key.model, evidence.skipped)
 				: null;
-		const shared = testOnlySharedOriginals ? sharedVideoReview(resolved) : undefined;
+		const shared =
+			isHappyWanKey(row.key) || isPoyoHappyWan(row.key)
+				? sharedVideoReview(resolved, issueSharedOriginals)
+				: undefined;
 		const written = wording(row, input);
 		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
 			resolved,
@@ -229,7 +229,9 @@ export async function createDerivedVideoQueue(
 				: containerNoteProblem(row);
 		const countProblem = evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem;
 		const blockers = [
-			shared === null ? "The offline original delivery profile changed." : null,
+			shared === null && !countProblem
+				? "The original delivery profile changed. Review again."
+				: null,
 			reviewManualProblem(row.key, manualPins),
 			frameProblem,
 			saveLimitProblem({ save: row.save ?? null }),
@@ -317,7 +319,7 @@ export async function createDerivedVideoQueue(
 		editor?: Editor,
 		automatic = true,
 	) {
-		const resolved = resolveQueueVideo(live, rows, "review", testOnlySharedOriginals);
+		const resolved = resolveQueueVideo(live, rows, "review");
 		if (!resolved) return invalid;
 		const { row, provider } = resolved;
 		const { record, saved } = await access.current(provider);
@@ -338,8 +340,7 @@ export async function createDerivedVideoQueue(
 			);
 			if (
 				isKlingNegativePrompt(row.key) &&
-				resolveQueueVideo(live, rows, "review", testOnlySharedOriginals)?.row.contract !==
-					row.contract
+				resolveQueueVideo(live, rows, "review")?.row.contract !== row.contract
 			)
 				return invalid;
 			const { shared, line, blockers, bound, digest, quote, requiresConsent, estimateTerms } =
@@ -403,7 +404,7 @@ export async function createDerivedVideoQueue(
 				}
 				return { jobId: id };
 			}
-			if (row.binding !== sharedSingleBinding(binding)) return invalid;
+			if (!matchesSharedBinding(row.binding, binding)) return invalid;
 			const signer = await availableReviewSignerIn(db);
 			return signer && validSharedClaim(row, signer, "replay") ? { jobId: id } : invalid;
 		};
@@ -412,7 +413,7 @@ export async function createDerivedVideoQueue(
 			return row && replay(row, db);
 		});
 		if (prior) return prior;
-		const resolved = resolveQueueVideo(live, rows, "submit", testOnlySharedOriginals);
+		const resolved = resolveQueueVideo(live, rows, "submit");
 		if (!resolved) return stale;
 		const { row, body, references, provider, options } = resolved;
 		const written = wording(row, resolved.input);
@@ -485,8 +486,7 @@ export async function createDerivedVideoQueue(
 						(live.key.provider === "toapis" && isViduModel(live.key.model)) ||
 						isHappyHorseFrame(live.key) ||
 						isHappyHorseReference(live.key)) &&
-					resolveQueueVideo(live, rows, "submit", testOnlySharedOriginals)?.row.contract !==
-						row.contract
+					resolveQueueVideo(live, rows, "submit")?.row.contract !== row.contract
 				)
 					return stale;
 				const current = terms(resolved, evidence, pricing);

@@ -17,6 +17,9 @@ test("HappyWan requires all four verifier fixtures and three separate control me
 		const rest = complete.filter((entry) => entry !== missing);
 		expect(() => checkHappyWanMeasurements([...rest, rest[0]])).toThrow(missing);
 	}
+	for (const extra of [complete[0], "unexpected/control", ""]) {
+		expect(() => checkHappyWanMeasurements([...complete, extra])).toThrow(/exactly 7/);
+	}
 });
 
 test("HappyWan binds each ceiling to the measured clip and enforces the raw byte boundary", async () => {
@@ -52,8 +55,8 @@ test("HappyWan binds each ceiling to the measured clip and enforces the raw byte
 				provider: process.env.SILUET_HAPPYWAN_PROVIDER ?? "toapis",
 				digest:
 					process.env.SILUET_HAPPYWAN_PROVIDER === "poyo"
-						? "971dd5620502610c3b8da99844e2d1ceefb8cdd7f82728eb29269287e47d0eab"
-						: "5f2ef5992a6acc146a0e4a9c83d5454587c258910021b6c3424b5e99a06a915b",
+						? "dc498def3b3dcaf0c8e58d74bc74d673c6b01cf4791fae0c044d2580f2a81afa"
+						: "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06",
 				budgetBytes: bytes,
 				peakBytes: bytes,
 			});

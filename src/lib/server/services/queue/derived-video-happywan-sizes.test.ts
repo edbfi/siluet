@@ -3,10 +3,7 @@ import { happyAudio, happyImages } from "../../../../../tests/fixtures/video/poy
 import { happyWanFrame } from "../../../shared/media-catalog/happywan";
 import { validateBody } from "../../../shared/media-catalog/schema";
 import { type VideoComposerRow, videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
-import { rectangular } from "../../../shared/video-studio/cells";
 import {
-	buildDerivedVideoBody,
-	buildToapisDerivedVideoBody,
 	createDerivedVideoDraft,
 	selectableValue,
 	validateDerivedVideoDraft,
@@ -22,7 +19,7 @@ import { derivedVideoRows, resolveQueueVideo } from "./derived-video/rows";
 // SPEC-gallery-sizes.md. Keep the expected keys and choices independent of both projections.
 const tiers = ["480p", "720p", "1080p"];
 const ratios = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"];
-const omitted1080: Partial<Record<string, { width: number; height: number }>> = {
+const wide1080: Partial<Record<string, { width: number; height: number }>> = {
 	"21:9": { width: 2206, height: 946 },
 	"4:3": { width: 1664, height: 1248 },
 	"3:4": { width: 1248, height: 1664 },
@@ -41,23 +38,12 @@ function checkSizes(key: VideoComposerRow["key"]) {
 	const ratioWire = poyo ? "aspect_ratio" : "ratio";
 	const values = ui.fields.find((field) => field.wire === ratioWire)?.values ?? [];
 
-	// Only draft validation sees the extra choices. Keep Queue and the wire builders on live rows.
-	const view: VideoComposerRow = {
-		...ui,
-		cells: rectangular({ resolution: tiers, [ratioWire]: ratios }),
-		fields: ui.fields.map((field) =>
-			!poyo && field.wire === "ratio"
-				? { ...field, values: [...(field.values ?? []), "adaptive"] }
-				: field,
-		),
-	};
 	const text = operation === "text-to-video";
 	const refs = operation === "reference-to-video" || operation === "multimodal-reference-to-video";
 	const audio = refs && (!poyo || model === "happywan");
 	const frames = text || refs ? [] : images.slice(0, operation === "first-frame-to-video" ? 1 : 2);
 	const base = createDerivedVideoDraft(ui, text ? " Sunrise " : "  ", padded, padded);
 	expect(base.options).toMatchObject({ resolution: "1080p", [ratioWire]: "16:9" });
-	const counts = { offered: 0, fixed: 0, adaptive: 0 };
 	for (const resolution of tiers) {
 		expect(selectableValue(ui, base.options, "resolution", resolution)).toBe(true);
 		for (const ratio of ratios) {
@@ -76,19 +62,12 @@ function checkSizes(key: VideoComposerRow["key"]) {
 				acceptUnknown: false,
 			});
 			if (!request) throw Error("Invalid HappyWan request");
-			const fixed = resolution === "1080p" ? omitted1080[ratio] : undefined;
-			const offered = ratio !== "adaptive" && !fixed;
-			const enabled =
-				values.includes(ratio) &&
-				selectableValue(ui, { ...base.options, resolution }, ratioWire, ratio);
-			expect(enabled).toBe(offered);
-			expect(validateDerivedVideoDraft(ui, draft).ok).toBe(offered);
-			expect(validateDerivedVideoDraft(row, request.draft).ok).toBe(offered);
+			const fixed = resolution === "1080p" ? wide1080[ratio] : undefined;
+			expect(values).toContain(ratio);
+			expect(selectableValue(ui, { ...base.options, resolution }, ratioWire, ratio)).toBe(true);
 			const live = resolveQueueVideo(request, derivedVideoRows);
-			expect(live !== null).toBe(offered);
-			counts[live ? "offered" : ratio === "adaptive" ? "adaptive" : "fixed"]++;
-
-			const valid = validateDerivedVideoDraft(view, request.draft);
+			if (!live) throw Error(`Missing ${resolution} ${ratio} delivery`);
+			const valid = validateDerivedVideoDraft(ui, request.draft);
 			if (!valid.ok) throw Error(`${resolution} ${ratio} ${JSON.stringify(valid.errors)}`);
 			const expected = {
 				duration: 45,
@@ -98,9 +77,9 @@ function checkSizes(key: VideoComposerRow["key"]) {
 				return_last_frame: false,
 				...(text && { prompt: "Sunrise" }),
 			};
-			if (poyo) {
-				const body = buildDerivedVideoBody(row, valid.draft);
-				if (live) expect(live.body).toEqual(body);
+			expect(live.provider).toBe(provider);
+			if (live.provider === "poyo") {
+				const { body } = live;
 				expect(JSON.parse(JSON.stringify(body))).toStrictEqual({
 					model,
 					input: {
@@ -126,8 +105,7 @@ function checkSizes(key: VideoComposerRow["key"]) {
 				if (fixed) expect(verdict).toMatchObject({ frame: fixed, basis: { kind: "stated" } });
 				if (ratio === "adaptive") expect(verdict).not.toHaveProperty("frame");
 			} else {
-				const body = buildToapisDerivedVideoBody(row, valid.draft);
-				if (live) expect(live.body).toEqual(body);
+				const { body } = live;
 				expect(JSON.parse(JSON.stringify(body))).toStrictEqual({
 					...expected,
 					model,
@@ -152,7 +130,6 @@ function checkSizes(key: VideoComposerRow["key"]) {
 			}
 		}
 	}
-	expect(counts).toEqual({ offered: 15, fixed: 3, adaptive: 3 });
 }
 
 for (const provider of ["poyo", "toapis"] as const) {
@@ -168,6 +145,6 @@ for (const provider of ["poyo", "toapis"] as const) {
 			"first-and-last-frame-to-video",
 			reference,
 		] as const)
-			test(`${provider} ${model} ${operation} offers 15 sizes and serializes all 21 offline`, () =>
+			test(`${provider} ${model} ${operation} offers and serializes all 21 sizes`, () =>
 				checkSizes({ ...route, model, operation }));
 }

@@ -6,6 +6,7 @@ import { inputFollowing } from "../../src/lib/server/providers/poyo/catalog/fram
 import { followNotes } from "../../src/lib/shared/media-catalog/follow-notes";
 import { poyoQueueRows as queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
+import { followsVideoInput } from "../../src/lib/shared/video-studio/derived-video";
 import { deriveRows } from "./derive";
 import { imageContractsPath, queueProjection } from "./queue";
 import { type BuiltQueueRow, shippedRow } from "./queue-build";
@@ -86,12 +87,14 @@ test("follows sits outside the contract digest, so every image digest is unchang
 	}
 });
 
-test("a frame row offers auto or adaptive only where its source quotes that it follows the input", () => {
+test("a frame row follows the input only where its source documents that behavior", () => {
 	let offering = 0;
-	for (const { key, cells } of frames) {
+	for (const row of videoQueueRows) {
+		const { key, cells } = row;
+		if (key.operation === "text-to-video") continue;
 		// A held cell is never offered: seedance-2's `auto` stays listed but unselectable.
-		const offered = (cells?.offered ?? []).some(
-			(cell) => cell.aspect_ratio === "auto" || cell.aspect_ratio === "adaptive",
+		const offered = (cells?.offered ?? []).some((cell) =>
+			followsVideoInput(row, cell.aspect_ratio),
 		);
 		if (!offered) continue;
 		offering++;

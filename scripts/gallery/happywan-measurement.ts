@@ -5,6 +5,7 @@ import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queu
 import { happyWanCandidateFor } from "../../src/lib/server/providers/toapis/video/happywan";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { happyWanDimensions } from "../../src/lib/shared/media-catalog/happywan";
 import type { writeTextFrameClip } from "../../tests/fixtures/video/text-frame-mp4";
 import { report } from "./measure-video-save";
 import { runner, type Scenario } from "./text-frame-measurement";
@@ -33,14 +34,15 @@ export const happyWanControlKey =
 // Save and both delivery workloads use the same 46 s AVC control.
 // The measured descriptor predates rule 2 and Smart duration. Pin the current row separately.
 const calibrationDigest = "4c103db123e7b8eacb3930b1979c4cb2d9850d7c26a9fb4a2d354c339e2b93fe";
-const digest = "5f2ef5992a6acc146a0e4a9c83d5454587c258910021b6c3424b5e99a06a915b";
+const digest = "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06";
 // Bind the separate Poyo.ai run to its exact Standard text contract under the same ceilings.
-const poyoDigest = "971dd5620502610c3b8da99844e2d1ceefb8cdd7f82728eb29269287e47d0eab";
+export const poyoHappyWanDigest =
+	"dc498def3b3dcaf0c8e58d74bc74d673c6b01cf4791fae0c044d2580f2a81afa";
 export function happyWanControl() {
 	if (happyWanControlKey.provider === "poyo") {
 		const row = videoQueueRowFor(happyWanControlKey);
 		if (
-			row?.contract !== poyoDigest ||
+			row?.contract !== poyoHappyWanDigest ||
 			row.save?.seconds !== 45 ||
 			row.fixed?.output_format !== "mp4"
 		)
@@ -56,13 +58,28 @@ export function happyWanControl() {
 		submitObjects: _objects,
 		...measured
 	} = candidate;
-	// Restore only the explicit duration field and its source wording for the calibration hash.
+	// The original control exposed 15 fixed cells and no Adaptive.
+	const oldWide = ({ cell: { resolution, ratio } }: (typeof happyWanDimensions)[number]) =>
+		resolution === "1080p" && ["4:3", "3:4", "21:9"].includes(ratio);
+	const cells = {
+		fields: ["resolution", "ratio"],
+		offered: happyWanDimensions.filter((f) => !oldWide(f)).map((f) => f.cell),
+		held: happyWanDimensions.filter(oldWide).map(({ cell, width, height }) => ({
+			cell,
+			state: "pending",
+			envelope: true,
+			reason: `${cell.resolution} × ${cell.ratio} exceeds Gallery's limits at ${width} × ${height} px.`,
+		})),
+	};
 	const historical = {
 		...measured,
+		cells,
 		fields: measured.fields.map((field) =>
 			field.wire === "duration"
 				? { wire: "duration", kind: "integer", min: 2, max: 45, preselect: 5 }
-				: field,
+				: field.wire === "ratio"
+					? { ...field, values: field.values?.filter((value) => value !== "adaptive") }
+					: field,
 		),
 		save: { ...measured.save, quote: "Output video duration in seconds: integer in `[2, 45]`" },
 	};
@@ -98,16 +115,19 @@ const workloads: Record<Scenario, readonly string[]> = {
 // A skipped Playwright test or missing verifier clip must fail qualification.
 const passed = process.env.SILUET_HAPPYWAN_PASSED;
 export function checkHappyWanMeasurements(entries: readonly string[]) {
-	for (const [scenario, kinds] of Object.entries(workloads))
-		for (const kind of kinds)
-			if (!entries.includes(`${scenario}/${kind}`))
-				throw new Error(`Missing HappyWan measurement for ${scenario}/${kind}.`);
+	const expected = Object.entries(workloads).flatMap(([scenario, kinds]) =>
+		kinds.map((kind) => `${scenario}/${kind}`),
+	);
+	for (const name of expected)
+		if (!entries.includes(name)) throw new Error(`Missing HappyWan measurement for ${name}.`);
+	if (entries.length !== expected.length)
+		throw new Error(`Expected exactly ${expected.length} HappyWan measurements.`);
 }
 
 if (import.meta.main) {
 	happyWanControl();
 	if (!passed) throw new Error("Missing HappyWan qualification results.");
-	checkHappyWanMeasurements((await readFile(passed, "utf8")).split("\n"));
+	checkHappyWanMeasurements((await readFile(passed, "utf8")).replace(/\n$/, "").split("\n"));
 }
 
 export async function reportHappyWan(

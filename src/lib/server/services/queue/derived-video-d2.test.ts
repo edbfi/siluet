@@ -171,6 +171,7 @@ afterEach(async () => {
 });
 
 async function open({
+	issueSharedOriginals = true,
 	projectedSeedance = seedanceQualified,
 	seedanceDigests = [seedanceQualified.contract],
 	active,
@@ -178,6 +179,7 @@ async function open({
 	prompts,
 	feeds = async () => ({}),
 }: {
+	issueSharedOriginals?: boolean;
 	projectedSeedance?: VideoQueueRow | null;
 	seedanceDigests?: readonly string[];
 	active?: () => boolean;
@@ -210,6 +212,7 @@ async function open({
 		jobs.dispatchVideo,
 		{
 			now: () => now,
+			issueSharedOriginals,
 			feeds,
 			manualPins,
 			prompts,
@@ -679,9 +682,13 @@ for (const [model, limit, operation] of [
 				await settle();
 				expect(await summary(id)).toMatchObject({
 					state: "completed",
-					library: over ? "unsupported" : "saved",
+					library: !over ? "saved" : model === "happywan" ? "none" : "unsupported",
 					billing: { status: "reported", credits: "19" },
 				});
+				if (model === "happywan" && over)
+					expect(await runtime.gallery.originals([id])).toMatchObject([
+						{ kind: "video", classification: "unsupported", reason: "duration", available: true },
+					]);
 				expect([posts.length, transfers]).toEqual([1, 1]);
 			});
 
@@ -859,9 +866,9 @@ for (const model of poyoHappyWanModels)
 			});
 			expect(review.wording.price).toContain("rounding");
 			expect(review.wording.acceptance).toContain("unknown price and Gallery Save limitations");
-			const details = references ? review.wording.references?.join(" ") : review.wording.framing;
-			for (const words of ["Alibaba Cloud", "1920 × 1080", "still charged"])
-				expect(details).toContain(words);
+			const details = [review.wording.framing, ...(review.wording.references ?? [])].join(" ");
+			expect(details).toContain("Alibaba Cloud lists 1,920 × 1,080");
+			expect(review.wording.save).toContain("The provider may charge even if Save fails.");
 			expect(details).not.toMatch(/crop|pad|expects a clip/);
 			if (references) {
 				expect(details).toContain("1080p · 16:9 · 10 reference images");
@@ -925,25 +932,6 @@ for (const model of poyoHappyWanModels)
 			const claimed = await runtime.queue.submit("owner", click);
 			if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
 			expect(posts).toEqual([expected]);
-			if (model === "happywan" && references) {
-				// Simulate a pre-audio image-only job. Replay is independent of the current row.
-				const stored = await installation.use((db) =>
-					db.get<{ contract: string }>(
-						sql`SELECT contract FROM image_job WHERE id=${claimed.jobId}`,
-					),
-				);
-				if (!stored) throw new Error("Missing Standard claim");
-				const legacy = JSON.parse(stored.contract);
-				expect(legacy).toMatchObject({ referenceAudio: false, references: 10 });
-				delete legacy.referenceAudio;
-				legacy.rowDigest = "c602b4cf8aa58ab1257b406736c6687ebcd609edf3e7f9b9c992593b7b6abc31";
-				await installation.use((db) =>
-					db.run(
-						sql`UPDATE image_job SET contract=${JSON.stringify(legacy)} WHERE id=${claimed.jobId}`,
-					),
-				);
-				expect((await summary(claimed.jobId))?.references).toHaveLength(10);
-			}
 			expect(JSON.stringify(await runtime.jobs.list())).not.toMatch(
 				/secret-link|images\.example\.com/,
 			);
@@ -958,6 +946,33 @@ for (const model of poyoHappyWanModels)
 			expect(await runtime.queue.submit("owner", click)).toMatchObject({ jobId: claimed.jobId });
 			expect([posts.length, transfers]).toEqual([1, 0]);
 		});
+
+test("A pre-audio HappyWan image-only claim replays without the current row", async () => {
+	const { request } = happyWanRequest("happywan", "reference-to-video");
+	let active = true;
+	runtime = await open({ active: () => active, issueSharedOriginals: false });
+	const review = await runtime.queue.review("owner", request);
+	if (!("token" in review)) throw new Error(JSON.stringify(review));
+	const click = { ...request, token: review.token, acceptUnknown: true, acknowledgeD4: true };
+	const claimed = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+	const stored = await installation.use((db) =>
+		db.get<{ contract: string }>(sql`SELECT contract FROM image_job WHERE id=${claimed.jobId}`),
+	);
+	if (!stored) throw new Error("Missing Standard claim");
+	const legacy = JSON.parse(stored.contract);
+	expect(legacy).toMatchObject({ referenceAudio: false, references: 10 });
+	delete legacy.referenceAudio;
+	legacy.rowDigest = "c602b4cf8aa58ab1257b406736c6687ebcd609edf3e7f9b9c992593b7b6abc31";
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET contract=${JSON.stringify(legacy)} WHERE id=${claimed.jobId}`),
+	);
+	expect((await summary(claimed.jobId))?.references).toHaveLength(10);
+
+	active = false;
+	expect(await runtime.queue.submit("owner", click)).toEqual(claimed);
+	expect(posts).toHaveLength(1);
+});
 
 test("HappyWan status drift blocks an unused Review, preserves replay and never retries a last frame", async () => {
 	key = keyOf("happywan");
@@ -1028,7 +1043,7 @@ test("HappyWan Jobs holds a mixed claim missing its audio flag without resubmitt
 	now += 10000;
 	await runtime.jobs.refresh(jobId);
 	expect(await summary(jobId)).toMatchObject({ state: "waiting", tracking: "paused" });
-	expect(await runtime.queue.submit("owner", click)).toEqual(claimed);
+	expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
 	expect([posts.length, reads, transfers]).toEqual([1, 0, 0]);
 });
 

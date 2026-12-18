@@ -37,12 +37,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// C2 admits one Seedance 2.5 text setting and starts there (f8552d35…, order 8c0709ba… before).
 	// The tier decision opens fixed ratios on MAGI-2 text and on H3 Max and Wan 3.0 references.
 	// Only Standard now offers up to 50 public reference images (6c54fab3…, order 1f0acaec… before).
+	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"0d2066675a238600117d424c7f207b4f99c309890353ad1c49898a43748dcdff",
+		"0ef1c167ccbc02d4a2f8a7dc641b1c0913961580588ab6bff4a5f92293e7d36d",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"f65c5cf9e2b1c4a338e1fb6b60729cbedb15396797e4db17d4a2508e0fc822df",
+		"34211b273a38701a01f9f1e896ca43136817b5e08a4b87764be5a6cc4472980a",
 	);
 	const added = [
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>

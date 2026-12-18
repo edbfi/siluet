@@ -14,7 +14,6 @@ import { estimateDerivedPrice } from "../../src/lib/shared/pricing/derived-estim
 import { pricingMaxAgeMs } from "../../src/lib/shared/pricing/feed";
 import { decodePoyoBasis } from "../../src/lib/shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed } from "../../src/lib/shared/pricing/poyo-feed";
-import { cellKind } from "./coverage/cells";
 import { deriveRows } from "./derive";
 import { happyWanEvidence } from "./providers/poyo/happywan";
 import { queueRow } from "./queue-build";
@@ -22,7 +21,7 @@ import { queueRow } from "./queue-build";
 const rows = deriveRows().filter((row) => ["happywan", "happywan-prime"].includes(row.model));
 for (const row of rows)
 	for (const operation of happyWanOperations)
-		test(`${row.model} ${operation} has 15 fixed cells and a single MP4 contract`, () => {
+		test(`${row.model} ${operation} offers 18 fixed and three adaptive sizes for one MP4`, () => {
 			const built = queueRow(row, operation);
 			if (typeof built === "string") throw new Error(built);
 			expect(built.price).toEqual({ dims: ["resolution"] });
@@ -50,8 +49,13 @@ for (const row of rows)
 			});
 			expect(built.fields.find((f) => f.wire === "aspect_ratio")?.preselect).toBe("16:9");
 			expect(built.fields.find((f) => f.wire === "resolution")?.preselect).toBe("1080p");
-			expect(built.cells?.offered).toHaveLength(15);
-			// Alibaba API, lines 622–641. Check the actual dimensions before Gallery filtering.
+			expect(built.cells?.offered).toEqual(
+				["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"].flatMap((aspect_ratio) =>
+					["480p", "720p", "1080p"].map((resolution) => ({ aspect_ratio, resolution })),
+				),
+			);
+			expect(built.cells?.held).toEqual([]);
+			// Alibaba API, lines 622–641. Only fixed ratios have published dimensions.
 			const quoted = statedFrames
 				.filter(
 					(frame) => frame.models.includes(row.model) && frame.operations?.includes(operation),
@@ -77,10 +81,6 @@ for (const row of rows)
 				"1080p 9:16 1080 1920",
 				"1080p 21:9 2206 946",
 			]);
-			expect(built.cells?.held).toHaveLength(6);
-			for (const held of built.cells?.held ?? []) {
-				expect(cellKind(built.key, held)).toBe(held.cell.resolution === "1080p" ? "D" : "C");
-			}
 			if (operation === "reference-to-video")
 				expect(built.references).toMatchObject({
 					wire: "reference_image_urls",

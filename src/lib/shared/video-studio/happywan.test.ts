@@ -65,15 +65,14 @@ function check(row: VideoComposerRow) {
 			false,
 		);
 	}
-	expect(accepts({ ratio: "adaptive" })).toBe(false);
+	expect(accepts({ ratio: "auto" })).toBe(false);
+	expect(accepts({ ratio: "adaptive", resolution: "4K" })).toBe(false);
 	expect(accepts({ audio: false, watermark: true })).toBe(true);
 	for (const resolution of ["480p", "720p", "1080p"])
-		for (const ratio of ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"])
-			expect(accepts({ resolution, ratio })).toBe(
-				resolution !== "1080p" || !["4:3", "3:4", "21:9"].includes(ratio),
-			);
-	expect(row.cells?.offered).toHaveLength(15);
-	expect(row.cells?.held).toHaveLength(3);
+		for (const ratio of ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"])
+			expect(accepts({ resolution, ratio })).toBe(true);
+	expect(row.cells?.offered).toHaveLength(21);
+	expect(row.cells?.held).toEqual([]);
 	for (const wire of [
 		"client_business_id",
 		"callback_url",
@@ -158,7 +157,14 @@ const ratios = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"];
 const expectedPixels = {
 	"480p": ["854 × 480", "752 × 560", "640 × 640", "560 × 752", "480 × 854", "992 × 432"],
 	"720p": ["1,280 × 720", "1,112 × 834", "960 × 960", "834 × 1,112", "720 × 1,280", "1,470 × 630"],
-	"1080p": ["1,920 × 1,080", null, "1,440 × 1,440", null, "1,080 × 1,920", null],
+	"1080p": [
+		"1,920 × 1,080",
+		"1,664 × 1,248",
+		"1,440 × 1,440",
+		"1,248 × 1,664",
+		"1,080 × 1,920",
+		"2,206 × 946",
+	],
 };
 
 for (const row of happyWanCandidates) {
@@ -166,7 +172,6 @@ for (const row of happyWanCandidates) {
 	test(`${model} ${operation} Review binds the selected frame, charge risks and provider limits`, () => {
 		for (const [resolution, sizes] of Object.entries(expectedPixels))
 			for (const [index, size] of sizes.entries()) {
-				if (!size) continue;
 				const wording = derivedVideoWording(row, { resolution, ratio: ratios[index] });
 				expect(wording.framing).toContain(size);
 			}

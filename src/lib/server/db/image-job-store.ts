@@ -39,7 +39,13 @@ import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
 import { availableReviewSignerIn, bindOriginalTask, reviewSignerIn } from "./review-signature";
-import { expiredSave, liveLinks, missingPositions, originalSet } from "./set-retry";
+import {
+	expiredSave,
+	liveLinks,
+	missingPositions,
+	originalSet,
+	originalWorkEnabled,
+} from "./set-retry";
 import { type CycleSpan, cycleOpenSql } from "./status-cycle";
 import { legacyToapisSlot } from "./toapis-credential";
 
@@ -383,7 +389,7 @@ const unresolvedBilling = sql`image_job.task_id IS NOT NULL AND image_job.state 
 const jobsUsingCredential = (
 	provider: ProviderId,
 	now: number,
-) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential}
+) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential} AND ${originalWorkEnabled}
 	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql} AND ${noPrivacyHold}) OR (
 		state='completed' AND NOT ${expiredSave(now)} AND ${noGalleryItemSql}
 		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}
@@ -478,7 +484,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const job = await tx.get<{ id: string }>(sql`UPDATE image_job
 						SET dispatch_started_at=${now}, updated_at=${now}, wallet_open=${Number(provider === "poyo")}
 						WHERE id=${id} AND provider=${provider} AND state='submitting' AND dispatch_started_at IS NULL
-						AND file_phase IS NULL
+						AND file_phase IS NULL AND ${originalWorkEnabled}
 						RETURNING id`);
 						if (!job) return;
 						if (check && !(await check(tx))) {

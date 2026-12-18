@@ -216,7 +216,7 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 			await expect(panel).toContainText(
 				`HappyWan Standard is the ToAPIs representative for ${operation}`,
 			);
-			await expect(panel).toContainText("45 seconds plus 1 second for rounding");
+			await expect(panel).toContainText("45-second limit allows one extra second for rounding");
 			await expect(smart).toBeVisible();
 			await expect(panel).toContainText("lost or unexpected reply");
 			await expect(panel).toContainText("no documented lookup");
@@ -230,9 +230,9 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 			}
 			if (imageCount) {
 				await expect(panel.getByText(new RegExp(`${imageCount} reference images`))).toBeVisible();
-				await expect(panel).toContainText(`At 1080p and ${ratio}`);
+				await expect(panel).toContainText("ToAPIs lists");
 				await expect(panel).toContainText(
-					ratio === "1:1" ? "1,440 × 1,440 px" : "1,920 × 1,080 px",
+					ratio === "1:1" ? "1,440 × 1,440 pixels" : "1,920 × 1,080 pixels",
 				);
 				await expect(panel).not.toContainText("starting frame");
 				await expect(
@@ -298,6 +298,7 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 			expect(queued.ok()).toBe(true);
 			expect(queued.request().postDataJSON()).toEqual(accepted);
 			const { jobId } = await queued.json();
+			expect(jobId[14]).toBe("7");
 			await viewQueuedJob(page, jobId);
 			const job = page.locator(`#job-${jobId}`);
 			await expect(job.getByRole("link", { name: "Open saved video" })).toHaveAttribute(

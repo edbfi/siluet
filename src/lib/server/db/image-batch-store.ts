@@ -7,6 +7,7 @@ import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { imagePollWindowMs } from "./poll-windows";
 import { nextProviderStart } from "./provider-gate";
+import { offlineTrial } from "./set-retry";
 
 function retryContradicted(previous: ImageJob) {
 	return (
@@ -79,10 +80,10 @@ export async function readJobHistory(
 // to 10 minutes after the last (SPEC-upload-activity §5, "Wallet"). A claim interrupted before
 // dispatch sent nothing and withholds nothing.
 export async function markWalletOverlap(tx: InstallationTransaction, now: number) {
-	const open = sql`wallet_open=1 AND (wallet_finish_by IS NULL OR wallet_finish_by>${now})`;
+	const open = sql`wallet_open=1 AND (wallet_finish_by IS NULL OR wallet_finish_by>${now}) AND NOT ${offlineTrial}`;
 	await tx.run(sql`UPDATE image_job SET wallet_overlap=1 WHERE ${open}
 		AND ((SELECT count(*) FROM image_job WHERE ${open})>1
-			OR EXISTS(SELECT 1 FROM image_job WHERE provider='poyo' AND state='unknown'
+			OR EXISTS(SELECT 1 FROM image_job WHERE provider='poyo' AND state='unknown' AND NOT ${offlineTrial}
 				AND dispatch_started_at IS NOT NULL AND COALESCE(file_phase,'')<>'upload-unknown')
 			OR EXISTS(SELECT 1 FROM image_job WHERE provider='poyo' AND uncertain_until>${now})
 			OR EXISTS(SELECT 1 FROM draft_copy c CROSS JOIN image_job j
@@ -103,7 +104,7 @@ export async function markUncertainOverlap(
 	now: number,
 ) {
 	await tx.run(sql`UPDATE image_job SET wallet_overlap=1 WHERE id<>${id}
-		AND wallet_open=1 AND (wallet_finish_by IS NULL OR wallet_finish_by>${now})
+		AND wallet_open=1 AND (wallet_finish_by IS NULL OR wallet_finish_by>${now}) AND NOT ${offlineTrial}
 		AND EXISTS(SELECT 1 FROM image_job WHERE id=${id} AND provider='poyo')`);
 }
 

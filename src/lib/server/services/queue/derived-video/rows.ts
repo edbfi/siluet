@@ -2,7 +2,6 @@ import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
 import { isHappyHorseFrame } from "../../../../shared/media-catalog/happyhorse";
-import { isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isMuseKey } from "../../../../shared/media-catalog/muse";
@@ -14,9 +13,8 @@ import { isGrokFrame, isGrokReference } from "../../../../shared/media-catalog/t
 import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
-import type { VideoComposerRow, VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
+import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../../shared/media-catalog/vidu-frames";
-import { rectangular } from "../../../../shared/video-studio/cells";
 import {
 	buildDerivedVideoBody,
 	buildToapisDerivedVideoBody,
@@ -82,37 +80,12 @@ export const derivedVideoRows: DerivedVideoRows = {
 	schemas: (key) => (key.provider === "poyo" ? queueSchemas(key) : undefined),
 };
 
-// Keep the signed evidence row intact. Only isolated trials can validate these extra cells.
-function qualificationView(
-	row: VideoQueueRow,
-	live: DerivedVideoRequest,
-	trial: boolean,
-): VideoComposerRow {
-	if (
-		!trial ||
-		(live.draft.options.duration === -1 && row.key.provider !== "toapis") ||
-		(!isPoyoHappyWan(row.key) && !isHappyWanKey(row.key))
-	)
-		return row;
-	const wire = row.key.provider === "poyo" ? "aspect_ratio" : "ratio";
-	const ratios = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"];
-	return {
-		...row,
-		fields: row.fields.map((field) => (field.wire === wire ? { ...field, values: ratios } : field)),
-		cells: rectangular({ resolution: ["480p", "720p", "1080p"], [wire]: ratios }),
-	};
-}
-
 /**
  * The current row and exact body for a derived video draft, or null when the row is gone or no
  * longer accepts the draft: the browser's validation, then both pinned schemas with the reviewed
  * rules, no defaults.
  */
-export function resolveDerivedVideo(
-	live: DerivedVideoRequest,
-	rows = derivedVideoRows,
-	trial = false,
-) {
+export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVideoRows) {
 	if (live.key.provider !== "poyo") return null;
 	const base = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
@@ -122,7 +95,7 @@ export function resolveDerivedVideo(
 		: { row: base };
 	if (!selection) return null;
 	const { row, scope } = selection;
-	const validated = validateDerivedVideoDraft(qualificationView(row, live, trial), live.draft);
+	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
 	if (
@@ -164,10 +137,9 @@ export function resolveQueueVideo(
 	live: DerivedVideoRequest,
 	rows: DerivedVideoRows,
 	purpose: "review" | "submit" = "submit",
-	trial = false,
 ) {
 	if (live.key.provider === "poyo") {
-		const resolved = resolveDerivedVideo(live, rows, trial);
+		const resolved = resolveDerivedVideo(live, rows);
 		return resolved && { ...resolved, provider: "poyo" as const, input: resolved.body.input };
 	}
 	if (live.key.provider !== "toapis" || live.key.route !== "POST /v1/videos/generations")
@@ -197,7 +169,7 @@ export function resolveQueueVideo(
 			draft = { ...rest, references: [...references, referenceAudio] };
 		}
 	}
-	const validated = validateDerivedVideoDraft(qualificationView(row, live, trial), draft);
+	const validated = validateDerivedVideoDraft(row, draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
 	if (isKlingOmniFrame(row.key) && klingOmniFrameBodyProblem(body, validated.draft)) return null;
