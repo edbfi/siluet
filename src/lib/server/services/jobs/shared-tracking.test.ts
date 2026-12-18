@@ -11,6 +11,7 @@ import { imageJobStore } from "../../db/image-job-store";
 import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { createAutoSave } from "../gallery/auto-save";
+import { createGallery } from "../gallery/gallery";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
 import { originalStorage } from "../gallery/original-storage";
 import { createVideoAccess } from "../providers/video-access";
@@ -54,7 +55,7 @@ function videoRequest(provider: "poyo" | "toapis", ratio = "16:9", frame?: strin
 	return request;
 }
 
-function completion(poyo: boolean, fileTask: string | null, expiry?: number) {
+function completion(poyo: boolean, fileTask: string | null, link: string, expiry?: number) {
 	return Response.json(
 		poyo
 			? {
@@ -64,21 +65,27 @@ function completion(poyo: boolean, fileTask: string | null, expiry?: number) {
 						task_id: task,
 						status: "finished",
 						credits_amount: 5,
-						files: [{ file_type: "video", file_url: url, task_id: fileTask }],
+						files: [{ file_type: "video", file_url: link, task_id: fileTask }],
 					},
 				}
 			: {
 					...queued,
 					status: "completed",
 					expires_at: expiry === undefined ? undefined : expiry / 1000,
-					result: { type: "video", data: fileTask ? [{ url, task_id: fileTask }] : [] },
+					result: { type: "video", data: fileTask ? [{ url: link, task_id: fileTask }] : [] },
 					billing: { status: "settled", credits: "5", cost_usd: "0.025" },
 				},
 	);
 }
 
+const scenarios = [
+	"directly",
+	"after removal and explicit Download again",
+	"after a conflicting file",
+	"with a redirect to the input",
+] as const;
 for (const provider of ["poyo", "toapis"] as const)
-	test.each(["directly", "after a conflicting file", "with a redirect to the input"] as const)(
+	test.each(scenarios)(
 		`${provider} guarded HappyWan tracks its acknowledged task %s`,
 		async (scenario) => {
 			await using f = await openDelivery();
@@ -117,37 +124,47 @@ for (const provider of ["poyo", "toapis"] as const)
 			const status = poyo
 				? `https://api.poyo.ai/api/generate/status/${task}`
 				: `${dispatch}/${task}`;
-			const tracking = createJobTracking(db, store, {
-				testOnlySharedOriginals: true,
-				now: clock,
-				random: () => 0,
-				scheduleRead: () => () => {},
-				onDelivery: (id, link) => f.worker?.deliver(id, link),
-				fetch: async (target, init) => {
-					calls.push(`${init.method} ${target}`);
-					if (target === balance)
-						return Response.json({ code: 200, data: { credits_amount: time === now ? 100 : 95 } });
-					if (target === dispatch)
-						return Response.json(poyo ? { code: 200, data: { task_id: task, model } } : queued);
-					if (target !== status) throw Error("Unexpected provider request");
-					return completion(poyo, fileTask, expiry);
-				},
-			});
-			const saves = createAutoSave(db, {
-				testOnlySharedOriginals: true,
-				now: clock,
-				readability: store.jobReadability,
-				readForSave: tracking.readForSave,
-				transport: {
-					resolve: async () => "93.184.216.34",
-					request: async (address) => {
-						calls.push(`download ${address.href}`);
-						if (frame) return new Response(null, { status: 302, headers: { Location: frame } });
-						return new Response(Bun.file(source));
+			let resultUrl = url;
+			function services() {
+				const db = f.db;
+				const store = providerStore(db);
+				const tracking = createJobTracking(db, store, {
+					testOnlySharedOriginals: true,
+					now: clock,
+					random: () => 0,
+					scheduleRead: () => () => {},
+					onDelivery: (id, link) => f.worker?.deliver(id, link),
+					fetch: async (target, init) => {
+						calls.push(`${init.method} ${target}`);
+						if (target === balance)
+							return Response.json({
+								code: 200,
+								data: { credits_amount: time === now ? 100 : 95 },
+							});
+						if (target === dispatch)
+							return Response.json(poyo ? { code: 200, data: { task_id: task, model } } : queued);
+						if (target !== status) throw Error("Unexpected provider request");
+						return completion(poyo, fileTask, resultUrl, expiry);
 					},
-				},
-			});
-			f.worker = saves;
+				});
+				const saves = createAutoSave(db, {
+					testOnlySharedOriginals: true,
+					now: clock,
+					readability: store.jobReadability,
+					readForSave: tracking.readForSave,
+					transport: {
+						resolve: async () => "93.184.216.34",
+						request: async (address) => {
+							calls.push(`download ${address.href}`);
+							if (frame) return new Response(null, { status: 302, headers: { Location: frame } });
+							return new Response(Bun.file(source));
+						},
+					},
+				});
+				f.worker = saves;
+				return { tracking, saves };
+			}
+			let { tracking, saves } = services();
 			try {
 				const refreshBeforeSave = !poyo && scenario === "directly";
 				if (!refreshBeforeSave) saves.start();
@@ -236,7 +253,26 @@ for (const provider of ["poyo", "toapis"] as const)
 					return;
 				}
 				expect((await tracking.list())[0]).toMatchObject({ state: "completed", library: "saved" });
-				const original = await originalStorage(db).get(id, 1);
+				if (scenario === "after removal and explicit Download again") {
+					const before = calls.length;
+					const gallery = createGallery(db, { onRemovalCommitted: saves.discard });
+					await gallery.remove(id);
+					await tracking.close();
+					await f.restart();
+					time += 40_000;
+					resultUrl = "https://93.184.216.34/renewed.mp4";
+					({ tracking, saves } = services());
+					saves.start();
+					await saves.idle();
+					expect((await tracking.list())[0]).toMatchObject({ library: "removed", retryable: true });
+					expect(await originalStorage(f.db).get(id, 1)).toBeNull();
+					expect(calls).toHaveLength(before);
+					expect(await saves.retry(id)).toBe(true);
+					await saves.idle();
+					expect(calls.slice(before)).toEqual([`GET ${status}`, `download ${resultUrl}`]);
+					expect((await tracking.list())[0].library).toBe("saved");
+				}
+				const original = await originalStorage(f.db).get(id, 1);
 				if (!original) throw Error("Missing captured original");
 				expect(original).toMatchObject({ kind: "video", classification: "verified", available: 1 });
 				expect(await fileIdentity(original.path)).toEqual({
