@@ -12,7 +12,7 @@ import {
 	videoJobSql,
 } from "./image-job-store";
 import type { Installation } from "./installation";
-import { expiredSave } from "./set-retry";
+import { expiredSave, originalWorkEnabled } from "./set-retry";
 import { readsInSpanSql, statusCycle } from "./status-cycle";
 
 /** An unclaimed Save whose links have not expired: AutoSave runs it only if it can read the key. */
@@ -34,30 +34,34 @@ const readableSql = (unreadable: readonly Scope[]) =>
  * finished history. Of these, a waiting Save that AutoSave skips is not active: its reads are
  * paused, its key is no longer current, or its scope is among the `unreadable` ones.
  */
-const untracked = (now: number, unreadable: readonly Scope[]) => sql`(image_job.state='submitting'
+const untracked = (
+	now: number,
+	enabled: SQL,
+	unreadable: readonly Scope[],
+) => sql`(image_job.state='submitting'
 	OR (image_job.state='completed' AND image_job.save_hold IS NULL
 		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))
-	AND (image_job.state<>'completed' OR image_job.save_attempt IS NOT NULL
-		OR ${expiredSave(now)}
-		OR (${unpausedSql} AND ${currentCredential}${readableSql(unreadable)}))`;
+	AND (image_job.state<>'completed' OR (${enabled} AND (
+		image_job.save_attempt IS NOT NULL OR ${expiredSave(now)}
+		OR (${unpausedSql} AND ${currentCredential}${readableSql(unreadable)}))))`;
 /**
  * Tracked jobs, one provider at a time from the `image_job_tracking` index: only those
  * acknowledged within the provider's retention are read, so jobs past it cost the poll nothing.
  * Of these, a paused, resting or manual job is not active. As on Jobs, a job whose next read
  * falls past its open span rests, and one in an `unreadable` scope is paused.
  */
-const tracked = (now: number, unreadable: readonly Scope[]) =>
+const tracked = (now: number, enabled: SQL, unreadable: readonly Scope[]) =>
 	(Object.keys(statusCycle.endMs) as ProviderId[]).map(
 		(provider) => sql`image_job.state IN ('waiting','running') AND image_job.provider=${provider}
 			AND image_job.submission_recorded_at>${now - statusCycle.endMs[provider]}
-			AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}${readableSql(unreadable)}`,
+			AND ${enabled} AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}${readableSql(unreadable)}`,
 	);
 /** The active jobs' `columns`, by index: the planner keeps a partial index only when told to. */
-const active = (now: number, unreadable: readonly Scope[], columns: SQL) =>
+const active = (now: number, enabled: SQL, unreadable: readonly Scope[], columns: SQL) =>
 	sql.join(
 		[
-			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now, unreadable)}`,
-			...tracked(now, unreadable).map(
+			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now, enabled, unreadable)}`,
+			...tracked(now, enabled, unreadable).map(
 				(where) =>
 					sql`SELECT ${columns} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
 			),
@@ -162,15 +166,17 @@ export async function activityRows(
 	windowMs: number,
 	limit: number,
 	readability: () => Promise<(job: JobCredentialScope) => boolean>,
+	testOnlySharedOriginals: boolean,
 ) {
+	const enabled = originalWorkEnabled(testOnlySharedOriginals);
 	const scope = sql`image_job.provider, image_job.revision, image_job.model, ${videoJobSql} AS video`;
 	const scopes = await use((db) =>
 		db.all<Scope>(
 			sql.join(
 				[
 					sql`SELECT ${scope} FROM image_job INDEXED BY image_job_activity
-						WHERE ${untracked(now, [])} AND ${waitingSave(now)}`,
-					...tracked(now, []).map(
+						WHERE ${untracked(now, enabled, [])} AND ${waitingSave(now)}`,
+					...tracked(now, enabled, []).map(
 						(where) =>
 							sql`SELECT ${scope} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
 					),
@@ -190,6 +196,7 @@ export async function activityRows(
 			await db.all<ActiveRow>(sql`WITH request_positions(slot) AS (VALUES (1),(2),(3),(4),(5)),
   work AS MATERIALIZED (${active(
 		now,
+		enabled,
 		unreadable,
 		sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
     image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,

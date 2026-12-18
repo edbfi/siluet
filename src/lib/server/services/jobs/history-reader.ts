@@ -26,6 +26,7 @@ export function createHistoryReader(
 	db: Installation,
 	readability: () => Promise<Readable>,
 	now: () => number,
+	testOnlySharedOriginals = false,
 ) {
 	async function read<T>(work: (tx: StudioDatabase, readable: Readable, at: number) => Promise<T>) {
 		const readable = await readability();
@@ -40,13 +41,14 @@ export function createHistoryReader(
 		},
 		overview(query: OverviewQuery = {}) {
 			return read(async (tx, readable, at) => {
-				const state = await historyState(tx, readable, at);
+				const state = await historyState(tx, readable, at, testOnlySharedOriginals);
 				const page = await overviewPage(tx, query, state);
 				const jobs = await selectedJobs(
 					tx,
 					page.items.filter((g) => g.type !== "dispatch").map((g) => g.first),
 					readable,
 					at,
+					testOnlySharedOriginals,
 				);
 				const anchors = new Map(jobs.map((job) => [job.id, job]));
 				const items = [];
@@ -56,7 +58,7 @@ export function createHistoryReader(
 					const base = { id, started, ...totals, thumbnails: await thumbnails(tx, group) };
 					if (type === "dispatch") {
 						const { batch, ids } = await dispatchRows(tx, id);
-						const attempts = await selectedJobs(tx, ids, readable, at);
+						const attempts = await selectedJobs(tx, ids, readable, at, testOnlySharedOriginals);
 						items.push({
 							...base,
 							type,
@@ -86,7 +88,7 @@ export function createHistoryReader(
 		},
 		detail(id: string) {
 			return read(async (tx, readable, at) => {
-				const [job] = await selectedJobs(tx, [id], readable, at);
+				const [job] = await selectedJobs(tx, [id], readable, at, testOnlySharedOriginals);
 				if (!job || job.batchId) return null;
 				return { job, draft: await memberNavigation(tx, id) };
 			});
@@ -97,7 +99,7 @@ export function createHistoryReader(
 				const totals = await groupTotals(
 					tx,
 					{ type: "draft", id: batch },
-					await historyState(tx, readable, at),
+					await historyState(tx, readable, at, testOnlySharedOriginals),
 				);
 				const { total } = totals;
 				const page = await draftMembers(tx, batch, membersAfter);
@@ -106,6 +108,7 @@ export function createHistoryReader(
 					page.map((m) => m.job_id),
 					readable,
 					at,
+					testOnlySharedOriginals,
 				);
 				const byId = new Map(jobs.map((job) => [job.id, job]));
 				const members = page.map(({ job_id, position }) => {

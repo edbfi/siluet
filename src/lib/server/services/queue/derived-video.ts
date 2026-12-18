@@ -3,6 +3,7 @@ import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-fl
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
+import { originalWording, sharedVideoReview } from "./contracts/shared-video-review";
 import { wanAccepted, wanBinding, wanDelivery, wanTerms } from "./contracts/wan-input";
 // Queue requests for derived video rows (catalog engine spec, "Claims and
 // replay"). Review resolves the row in the current video projection. A submit is parsed
@@ -39,10 +40,12 @@ import {
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../shared/video-studio/wan-guidance";
+import type { ImageJob } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
+import { availableReviewSignerIn } from "../../db/review-signature";
 import { c2Key, c2Profile } from "../../providers/poyo/c2-qualification";
 import { isVeoImage } from "../../providers/poyo/catalog/video/schemas";
 import {
@@ -81,6 +84,12 @@ import {
 } from "./acknowledgement";
 import { c2Contract } from "./c2-contract";
 import { toapisVideoJobContract, videoJobContract } from "./contract";
+import { hasOriginalClaim } from "./contracts/original-claim";
+import {
+	issueSharedClaim,
+	sharedSingleBinding,
+	validSharedClaim,
+} from "./contracts/shared-video-claim";
 import { videoPreview } from "./derived-video/preview";
 import { type DerivedVideoRequest, usesEstimateTerms } from "./derived-video/request";
 import { derivedVideoWording } from "./derived-video/review";
@@ -93,7 +102,16 @@ import {
 } from "./derived-video/rows";
 import { reviewWording, statements } from "./derived-video/wording";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
-import { reviewSigner, tokenFormat, wanId, wanReviewId, wanToken } from "./review-signature";
+import {
+	isSharedOriginal,
+	reviewSigner,
+	sharedReviewId,
+	sharedToken,
+	tokenFormat,
+	wanId,
+	wanReviewId,
+	wanToken,
+} from "./review-signature";
 import { closedAbsentProblem, type VideoTarget } from "./video";
 
 export { redacted } from "./derived-video/preview";
@@ -107,6 +125,8 @@ export {
 export { statements } from "./derived-video/wording";
 
 export type DerivedVideoOptions = {
+	/** Test installations only. No runtime path enables shared issuance. */
+	readonly testOnlySharedOriginals?: boolean;
 	readonly rows?: DerivedVideoRows;
 	readonly manualPins?: ReviewManualPins;
 	readonly frameIssuers?: readonly TextFrameIssuer[];
@@ -126,9 +146,10 @@ export type DerivedVideoOptions = {
 export async function createDerivedVideoQueue(
 	installation: Installation,
 	access: ReturnType<typeof createVideoAccess>,
-	dispatch: (id: string, key: string, target: VideoTarget) => Promise<void>,
+	dispatch: (id: string, key: string, target: VideoTarget, proof?: string) => Promise<void>,
 	{
 		rows = derivedVideoRows,
+		testOnlySharedOriginals = false,
 		manualPins,
 		frameIssuers = textFrameIssuers,
 		wording = derivedVideoWording,
@@ -152,8 +173,23 @@ export async function createDerivedVideoQueue(
 	const closing = { error: "closing" } as const;
 	const stale = { error: "stale" } as const;
 	/** derived-video-review-v1 signs what a submit carries, so a claimed Review replays without its row. */
-	const signature = (id: string, terms: string, owner: string, live: DerivedVideoRequest) =>
-		sign("derived-video-review-v1", id, terms, owner, live.key, live.draft, 1, 0);
+	const signature = (
+		id: string,
+		terms: string,
+		owner: string,
+		live: DerivedVideoRequest,
+		signer = sign,
+	) =>
+		signer(
+			isSharedOriginal(id) ? "shared-single-video-review-v1" : "derived-video-review-v1",
+			id,
+			terms,
+			owner,
+			live.key,
+			live.draft,
+			1,
+			0,
+		);
 	/**
 	 * derived-video-terms-v1 binds the exact body, the row's contract digest, its Save limit, every
 	 * bound statement, the key's balance-verified record, and the quote of the built body with the
@@ -171,9 +207,11 @@ export async function createDerivedVideoQueue(
 			evidence.provider === "toapis"
 				? accessLine(evidence.access, row.key.model, evidence.skipped)
 				: null;
+		const shared = testOnlySharedOriginals ? sharedVideoReview(resolved) : undefined;
+		const written = wording(row, input);
 		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
 			resolved,
-			wording(row, input),
+			shared ? originalWording(written, shared, resolved) : written,
 			line?.text,
 			frameIssuers,
 		);
@@ -191,6 +229,7 @@ export async function createDerivedVideoQueue(
 				: containerNoteProblem(row);
 		const countProblem = evidenceProblem === undefined ? countNoteProblem(row) : evidenceProblem;
 		const blockers = [
+			shared === null ? "The offline original delivery profile changed." : null,
 			reviewManualProblem(row.key, manualPins),
 			frameProblem,
 			saveLimitProblem({ save: row.save ?? null }),
@@ -206,7 +245,7 @@ export async function createDerivedVideoQueue(
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
 		].filter((s): s is string => !!s);
-		const digest =
+		const ordinaryDigest =
 			evidence.provider === "poyo"
 				? sign(
 						"derived-video-terms-v1",
@@ -253,7 +292,12 @@ export async function createDerivedVideoQueue(
 							bound,
 							blockers,
 						);
+		const digest =
+			shared && ordinaryDigest
+				? sign("shared-single-video-terms-v1", ordinaryDigest, shared)
+				: ordinaryDigest;
 		return {
+			shared,
 			line,
 			blockers,
 			bound,
@@ -273,7 +317,7 @@ export async function createDerivedVideoQueue(
 		editor?: Editor,
 		automatic = true,
 	) {
-		const resolved = resolveQueueVideo(live, rows, "review");
+		const resolved = resolveQueueVideo(live, rows, "review", testOnlySharedOriginals);
 		if (!resolved) return invalid;
 		const { row, provider } = resolved;
 		const { record, saved } = await access.current(provider);
@@ -294,14 +338,12 @@ export async function createDerivedVideoQueue(
 			);
 			if (
 				isKlingNegativePrompt(row.key) &&
-				resolveQueueVideo(live, rows, "review")?.row.contract !== row.contract
+				resolveQueueVideo(live, rows, "review", testOnlySharedOriginals)?.row.contract !==
+					row.contract
 			)
 				return invalid;
-			const { line, blockers, bound, digest, quote, requiresConsent, estimateTerms } = terms(
-				resolved,
-				accessAt(snapshot, now()),
-				pricing,
-			);
+			const { shared, line, blockers, bound, digest, quote, requiresConsent, estimateTerms } =
+				terms(resolved, accessAt(snapshot, now()), pricing);
 			if (d4Blocked(row.d4, bound.d4, provider, row.key)) return invalid;
 			const details = {
 				quote,
@@ -316,7 +358,11 @@ export async function createDerivedVideoQueue(
 				...videoPreview(resolved, live.draft.referenceVideo !== undefined),
 			};
 			if (digest === null) return { ...details, inspection: true as const };
-			const id = isWan26Generation(row.key) ? wanReviewId(now()) : crypto.randomUUID();
+			const id = shared
+				? sharedReviewId(now())
+				: isWan26Generation(row.key)
+					? wanReviewId(now())
+					: crypto.randomUUID();
 			return { ...details, token: [id, digest, signature(id, digest, owner, live)].join(".") };
 		});
 	}
@@ -326,7 +372,11 @@ export async function createDerivedVideoQueue(
 		const wan = isWan26Generation(live.key);
 		const match =
 			typeof live.token === "string" &&
-			(tokenFormat.exec(live.token) ?? (wan && wanToken.exec(live.token)));
+			(tokenFormat.exec(live.token) ??
+				(isHappyWanKey(live.key) || isPoyoHappyWan(live.key)
+					? sharedToken.exec(live.token)
+					: null) ??
+				(wan && wanToken.exec(live.token)));
 		if (!match) return invalid;
 		const [, id, reviewed, signed] = match;
 		const accepted = acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4);
@@ -337,22 +387,32 @@ export async function createDerivedVideoQueue(
 				: sign("accepted-terms-v1", accepted, live.acceptTerms);
 		const binding = members.verify(editor, signed, signature(id, reviewed, owner, live), consent);
 		if (!binding) return invalid;
-		type Claim = { binding: string; contract: string | null };
-		const existing = sql`SELECT binding, contract FROM image_job WHERE id=${id}`;
-		const replay = (row: Claim) => {
-			const currentWan = wanId.test(id);
-			if ((currentWan ? wanAccepted(row.binding) : row.binding) !== binding) return invalid;
-			if (wan && !currentWan) {
-				// Earlier text has no guard. The original frame must match its signed input tag.
-				const guard = wanDelivery({ ...row, ...live.key, id }, sign);
-				const frame = live.draft.frames?.[0].trim();
-				if (frame ? guard?.distinctOutput?.(frame) !== false : guard !== undefined) return invalid;
+		const shared = isSharedOriginal(id);
+		const existing = sql`SELECT * FROM image_job WHERE id=${id}`;
+		const replay = async (row: ImageJob, db: Parameters<typeof availableReviewSignerIn>[0]) => {
+			if (!row.binding || (!shared && hasOriginalClaim(row))) return invalid;
+			if (!shared) {
+				const currentWan = wanId.test(id);
+				if ((currentWan ? wanAccepted(row.binding) : row.binding) !== binding) return invalid;
+				if (wan && !currentWan) {
+					// Earlier text has no guard. The original frame must match its signed input tag.
+					const guard = wanDelivery({ ...row, ...live.key, id }, sign);
+					const frame = live.draft.frames?.[0].trim();
+					if (frame ? guard?.distinctOutput?.(frame) !== false : guard !== undefined)
+						return invalid;
+				}
+				return { jobId: id };
 			}
-			return { jobId: id };
+			if (row.binding !== sharedSingleBinding(binding)) return invalid;
+			const signer = await availableReviewSignerIn(db);
+			return signer && validSharedClaim(row, signer) ? { jobId: id } : invalid;
 		};
-		const prior = await installation.use((db) => db.get<Claim>(existing));
-		if (prior) return replay(prior);
-		const resolved = resolveQueueVideo(live, rows);
+		const prior = await installation.use(async (db) => {
+			const row = await db.get<ImageJob>(existing);
+			return row && replay(row, db);
+		});
+		if (prior) return prior;
+		const resolved = resolveQueueVideo(live, rows, "submit", testOnlySharedOriginals);
 		if (!resolved) return stale;
 		const { row, body, references, provider, options } = resolved;
 		const written = wording(row, resolved.input);
@@ -371,12 +431,23 @@ export async function createDerivedVideoQueue(
 		// acknowledged task ID, and a lost acknowledgement stays uncertain.
 		const uncorrelated = provider === "toapis" && row.recovery === "uncorrelated";
 		const business = provider === "toapis" && !uncorrelated ? `siluet-${id}` : null;
+		const target: VideoTarget =
+			provider === "poyo"
+				? { provider, body, ...(klingReferences(row.key) && { referenceKey: row.key }) }
+				: {
+						provider,
+						body,
+						business,
+						objects: row.submitObjects,
+						...(isKlingNegativePrompt(row.key) && { checkTaskPrivacy: true }),
+						statuses: row.submitStatuses,
+					};
 		const ticket = prompts?.enter();
 		if (ticket === null) return closing;
 		const claim = await members
 			.claim(owner, editor, id, draft(resolved, context.saved?.revision ?? 0), async (tx) => {
-				const competing = await tx.get<Claim>(existing);
-				if (competing) return replay(competing);
+				const competing = await tx.get<ImageJob>(existing);
+				if (competing) return replay(competing, tx);
 				const snapshot = await readVideoAccess(
 					tx,
 					live.key,
@@ -385,6 +456,7 @@ export async function createDerivedVideoQueue(
 				);
 				const pricing = await feeds(now());
 				const until = await nextProviderStart(tx, provider, "submit", now());
+				const liveSigner = shared ? await availableReviewSignerIn(tx) : undefined;
 				const time = now();
 				const evidence = accessAt(snapshot, time);
 				const revision = videoAccessRevision(evidence);
@@ -413,7 +485,8 @@ export async function createDerivedVideoQueue(
 						(live.key.provider === "toapis" && isViduModel(live.key.model)) ||
 						isHappyHorseFrame(live.key) ||
 						isHappyHorseReference(live.key)) &&
-					resolveQueueVideo(live, rows)?.row.contract !== row.contract
+					resolveQueueVideo(live, rows, "submit", testOnlySharedOriginals)?.row.contract !==
+						row.contract
 				)
 					return stale;
 				const current = terms(resolved, evidence, pricing);
@@ -421,6 +494,7 @@ export async function createDerivedVideoQueue(
 					!context.saved ||
 					revision !== context.saved.revision ||
 					(wan && !wanId.test(id)) ||
+					shared !== !!current.shared ||
 					current.digest !== reviewed ||
 					current.blockers.length
 				)
@@ -498,16 +572,18 @@ export async function createDerivedVideoQueue(
 									frameAllowance: current.allowance,
 									frameCell: current.frameCell,
 								});
-				const claimBinding = wan
-					? wanBinding(
-							sign,
-							id,
-							contract,
-							binding,
-							resolved.frames[0],
-							live.draft.referenceAudio?.trim(),
-						)
-					: binding;
+				const claimBinding = shared
+					? sharedSingleBinding(binding)
+					: wan
+						? wanBinding(
+								sign,
+								id,
+								contract,
+								binding,
+								resolved.frames[0],
+								live.draft.referenceAudio?.trim(),
+							)
+						: binding;
 				const disclosures = statements(current.jobWording);
 				const storedTerms = wan
 					? wanTerms(
@@ -517,10 +593,44 @@ export async function createDerivedVideoQueue(
 							live.draft.referenceAudio !== undefined,
 						)
 					: disclosures;
+				const quote = JSON.stringify(current.quote);
+				const accepted_unknown = Number(live.acceptUnknown);
+				const video_terms = JSON.stringify(storedTerms);
+				let issued: ReturnType<typeof issueSharedClaim> | undefined;
+				if (current.shared) {
+					if (
+						!liveSigner ||
+						signature(id, reviewed, owner, live, liveSigner) !==
+							signature(id, reviewed, owner, live)
+					)
+						return invalid;
+					issued = issueSharedClaim(
+						liveSigner,
+						{
+							id,
+							provider,
+							model: row.key.model,
+							operation: row.key.operation,
+							revision: context.saved.revision,
+							binding: claimBinding,
+							quote,
+							accepted_unknown,
+							video_terms,
+							save_seconds: save,
+							business_id: business,
+							created_at: time,
+						},
+						contract,
+						current.shared,
+						target,
+						context.saved.key,
+					);
+				}
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
-						VALUES(${id},${claimBinding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(storedTerms)},${business},${save},${contract})`);
+						VALUES(${id},${claimBinding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${quote},${accepted_unknown},'submitting',${time},${time + videoClaimWindowMs},${video_terms},${business},${save},${issued?.contract ?? contract})`);
 				return {
 					key: context.saved.key,
+					proof: issued?.proof,
 					storage: prompts && (await readPromptStorageIn(tx)),
 					quoteExpiry: reviewPriceExpiry(current.quote),
 					listedAt:
@@ -544,21 +654,8 @@ export async function createDerivedVideoQueue(
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.
 		await members.dispatch(id, async () => {
-			if (provider === "poyo")
-				await dispatch(id, claim.key, {
-					provider,
-					body,
-					...(klingReferences(row.key) && { referenceKey: row.key }),
-				});
-			else if (business !== null || uncorrelated)
-				await dispatch(id, claim.key, {
-					provider,
-					body,
-					business,
-					objects: row.submitObjects,
-					...(isKlingNegativePrompt(row.key) && { checkTaskPrivacy: true }),
-					statuses: row.submitStatuses,
-				});
+			if (provider === "poyo" || business !== null || uncorrelated)
+				await dispatch(id, claim.key, target, claim.proof);
 		});
 		return { jobId: id };
 	}

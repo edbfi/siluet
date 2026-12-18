@@ -1,9 +1,13 @@
-import { timingSafeEqual } from "node:crypto";
+import { sameContract } from "../review-signature";
+
+export { sameContract } from "../review-signature";
+
 import type { ImageJob } from "../../../db/image-job-store";
 import { isTaskId } from "../../../providers/image-job";
 import {
 	isProductionH3,
 	isProductionSeedream,
+	isSharedOriginal,
 	reviewIdV4,
 	type reviewSigner,
 } from "../review-signature";
@@ -11,6 +15,7 @@ import { matchesH3Review, productionH3, qualifiedH3 } from "./h3-delivery";
 import type { qualifiedKlingImages } from "./kling-images-delivery";
 import type { qualifiedLayers } from "./layer-delivery";
 import { productionSeedream, qualifiedSeedream } from "./seedream-delivery";
+import { validSharedClaim } from "./shared-video-claim";
 
 export type Claim = ImageJob & { binding?: string };
 export type Signer = () => ReturnType<typeof reviewSigner>;
@@ -40,12 +45,6 @@ export function originalClaim(
 	});
 }
 
-export function sameContract(stored: string, expected: string) {
-	const bytes = Buffer.from(stored);
-	const signed = Buffer.from(expected);
-	return bytes.length === signed.length && timingSafeEqual(bytes, signed);
-}
-
 /** Authenticate an issued job without consulting today's catalog, key or trial limits.
  * Dispatch, draft membership and replay can also check an unacknowledged claim. */
 export async function authenticSeedreamClaim(job: Claim, signer: Signer) {
@@ -61,10 +60,10 @@ export function authenticH3Claim(job: Claim, signer: Signer) {
 	return isProductionH3(job.id) && matchesSingle(job, signer, productionH3());
 }
 
-export function authenticProductionClaim(job: Claim, signer: Signer) {
-	return isProductionH3(job.id)
-		? authenticH3Claim(job, signer)
-		: authenticSeedreamClaim(job, signer);
+export async function authenticProductionClaim(job: Claim, signer: Signer) {
+	if (isSharedOriginal(job.id)) return validSharedClaim(job, await signer());
+	if (isProductionH3(job.id)) return authenticH3Claim(job, signer);
+	return isProductionSeedream(job.id) && authenticSeedreamClaim(job, signer);
 }
 
 export function authenticH3TrialReplay(job: Claim, signer: Signer) {

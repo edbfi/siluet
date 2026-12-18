@@ -11,6 +11,7 @@ import {
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { verifyingJob } from "../../db/job-overview";
 import { previewRevisionSql } from "../../db/save-intent";
+import { isSharedOriginal } from "../queue/review-signature";
 import { savedSets } from "./set-summary";
 import { type GalleryState, summarizeJob } from "./summary";
 
@@ -25,6 +26,7 @@ export async function selectedJobs(
 	ids: string[],
 	readable: Readable,
 	now: number,
+	testOnlySharedOriginals = false,
 ) {
 	if (!ids.length) return [];
 	const jobs = await readJobHistory(tx, ids);
@@ -39,6 +41,7 @@ export async function selectedJobs(
 		},
 		readable,
 		now,
+		testOnlySharedOriginals,
 	);
 }
 
@@ -49,6 +52,7 @@ export async function summarizeSnapshot(
 	{ jobs: rows, slots: slotRows, ahead }: Snapshot,
 	readable: Readable,
 	now: number,
+	testOnlySharedOriginals = false,
 ) {
 	if (!rows.length) return [];
 	const ids = rows.map((job) => job.id);
@@ -76,17 +80,20 @@ export async function summarizeSnapshot(
 	return rows.map((job) => {
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
+		const closed = !testOnlySharedOriginals && isSharedOriginal(job.id);
+		const state = entry?.state ?? null;
 		const summary = summarizeJob(
 			job,
 			readable(job),
 			now,
-			entry?.state ?? null,
+			closed && state === "verifying" ? "unavailable" : state,
 			slots.get(job.id)?.map(({ job_id: _, ...slot }) => slot),
 			set?.summary,
 			set?.revision,
 			entry?.delivered == null ? undefined : entry.delivered - 1,
+			closed,
 		);
-		if (entry?.preview) {
+		if (!closed && entry?.preview) {
 			summary.retryPreview = true;
 			summary.previewRevision = entry.preview;
 		}

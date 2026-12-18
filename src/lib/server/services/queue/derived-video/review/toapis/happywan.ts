@@ -17,21 +17,28 @@ import {
 
 // HappyWan generation 52, 84–95, 113, 121–132, 188–199 and 251–265. The pixel
 // table applies to the selected ratio. Frame links carry separate advice.
-export function happyWanWording(
+export function happyWanFraming(
 	row: VideoQueueRow,
 	input?: Readonly<Record<string, unknown>>,
-): DerivedVideoWording {
+	originalFrame?: string,
+) {
 	const pixels = happyWanFrame(input);
-	const framing = [
+	return [
 		row.references &&
 			`${referenceSummary(undefined, { images: input?.reference_images, audio: input?.audio_with_roles })}${input?.audio_with_roles ? "" : " · 0 audio references"}.`,
 		row.references &&
 			"Images guide the content. Use Image 1, Image 2 and so on, and Audio 1 independently. Whether ToAPIs accepts repeated images is unknown. It lists JPEG/JPG, PNG (opaque recommended), BMP, WebP, HEIC, HEIF, TIFF and GIF up to 30 MB each, 240–8,000 px per side and at most 8:1. GIF handling is unspecified.",
 		row.references &&
 			"Use WAV or MP3 up to 15 MB, 2–45 seconds. Siluet offers one audio link because it cannot check the 45-second total across up to ten clips. If you add audio guidance, Siluet sends it even for silent output. Its effect then is unknown.",
-		pixels &&
-			`At ${pixels.cell.resolution} and ${pixels.cell.ratio}, ToAPIs lists ${count(pixels.width)} × ${count(pixels.height)} px.`,
+		originalFrame ??
+			(pixels &&
+				`At ${pixels.cell.resolution} and ${pixels.cell.ratio}, ToAPIs lists ${count(pixels.width)} × ${count(pixels.height)} px.`),
 		row.frames &&
+			originalFrame &&
+			pixels &&
+			"ToAPIs recommends adaptive framing. A fixed ratio may crop or pad the input or produce a different frame.",
+		row.frames &&
+			!originalFrame &&
 			"ToAPIs recommends adaptive framing and shows no fixed-ratio frame example. A fixed ratio may crop or pad the input or produce a different frame that Gallery cannot save.",
 		(row.frames || row.references) &&
 			"ToAPIs receives the full links, including signed queries and fragments. Siluet never opens them and cannot check their contents.",
@@ -40,6 +47,13 @@ export function happyWanWording(
 	]
 		.filter(Boolean)
 		.join(" ");
+}
+
+export function happyWanWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+): DerivedVideoWording {
+	const framing = happyWanFraming(row, input);
 	const scalarOptions = scalarWording(row, input);
 	if (input?.duration === -1)
 		scalarOptions.push(

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { matchesBillingOnly, observedResultLinks } from "../result-links";
 import { createToapisVideo } from "./video";
 import wanCheck from "./wan3.0-video.check.json";
 
@@ -68,6 +69,76 @@ test("ambiguous billing and expiry pause lookup and status before attachment or 
 				reason: "unknown-status",
 			});
 	}
+});
+
+describe("shared HappyWan originals", () => {
+	const identity = { provider: "toapis", taskId: envelope.id, model: "happywan" } as const;
+	const clip = { url: "https://cdn.example.net/clip.mp4" };
+	const video = { type: "video", data: [clip] };
+	function read(result: unknown, expires_at?: unknown, generation?: unknown) {
+		const adapter = createToapisVideo(async () =>
+			Response.json({
+				...envelope,
+				model: identity.model,
+				billing: { status: "settled", credits: "5" },
+				result,
+				generation,
+				expires_at,
+			}),
+		);
+		return adapter.status(jobCredential, null, envelope.id, identity.model, {
+			strictMp4: "happywan-original",
+		});
+	}
+
+	test.each([
+		["input role", { ...video, role: "input" }, undefined],
+		["failed item", { ...video, data: [{ ...clip, status: "failed" }] }, undefined],
+		["multiple clips", { ...video, data: [clip, clip] }, 1_800_000_000],
+		["string expiry", video, "1800000000"],
+		["null expiry", video, null],
+		["fractional expiry", video, 1.5],
+	] as const)(
+		"a matching charge survives %s without replacing a link",
+		async (_, result, expiry) => {
+			const observation = await read(result, expiry);
+			expect(observation).toMatchObject({
+				billing: { status: "settled", credits: "5" },
+				unsupportedVideoResult: true,
+				resultUrl: null,
+				fallback: null,
+			});
+			expect(matchesBillingOnly(observation, identity)).toBe(true);
+			expect(observedResultLinks(observation, identity) ?? []).toBeEmpty();
+		},
+	);
+
+	test("a non-MP4 generation holds Save but keeps the identified Jobs link", async () => {
+		const observation = await read(video, undefined, { output_format: "mov" });
+		expect(observation).toMatchObject({ unsupportedVideoResult: true, resultUrl: null });
+		expect(observedResultLinks(observation, identity)?.[0]).toMatchObject({ url: clip.url });
+	});
+
+	test("a conflicting task among multiple clips still pauses settlement", async () => {
+		expect(await read({ ...video, data: [clip, { ...clip, task_id: "other" }] })).toMatchObject({
+			kind: "paused",
+			reason: "unknown-status",
+		});
+	});
+
+	test("an omitted expiry allows retention and reported Unix seconds bound it", async () => {
+		for (const seconds of [undefined, 1_800_000_000]) {
+			const observation = await read(video, seconds);
+			expect(observation).toMatchObject({
+				resultUrl: clip.url,
+				expiresAt: seconds === undefined ? null : 1_800_000_000_000,
+			});
+			expect(matchesBillingOnly(observation, identity)).toBe(false);
+			expect(observedResultLinks(observation, identity)).toEqual([
+				{ position: 1, role: "primary", state: "available", url: clip.url },
+			]);
+		}
+	});
 });
 
 test("a provider-assigned business ID does not replace the acknowledged task on an uncorrelated read", async () => {

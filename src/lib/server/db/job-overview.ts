@@ -20,7 +20,16 @@ import {
 } from "./image-job-store";
 import type { StudioDatabase as Tx } from "./installation";
 import { localSetWork } from "./set-capture";
-import { expiredSave, liveLinks, originalSet, productionId, resultEnd, saveEnd } from "./set-retry";
+import {
+	expiredSave,
+	liveLinks,
+	originalSet,
+	originalWorkEnabled,
+	productionId,
+	resultEnd,
+	saveEnd,
+	sharedOriginal,
+} from "./set-retry";
 import { cycleBoundarySql, readsInSpanSql } from "./status-cycle";
 
 export type HistoryGroup = { id: string; type: "dispatch" | "draft" | "job" };
@@ -43,9 +52,11 @@ export async function historyState(
 	tx: Tx,
 	readable: (scope: JobCredentialScope) => boolean,
 	now: number,
+	testOnlySharedOriginals = false,
 ) {
 	const { credential, access } = await jobCredentialState(tx, readable);
-	const paused = sql`(NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
+	const enabled = originalWorkEnabled(testOnlySharedOriginals);
+	const paused = sql`(NOT (${enabled}) OR NOT ${unpausedSql} OR (image_job.task_id IS NOT NULL AND NOT ${credential}))`;
 	const unheld = sql`(image_job.state='completed' AND image_job.save_hold IS NULL)`;
 	const saving = sql`(${unheld} AND (image_job.save_due IS NOT NULL
  AND ${unpausedSql} AND ${credential} AND NOT ${expiredSave(now)})
@@ -55,9 +66,9 @@ export async function historyState(
 	return {
 		now,
 		paused,
-		saving,
-		verifying: verifyingJob(now, credential),
-		access,
+		saving: sql`(${enabled} AND ${saving})`,
+		verifying: sql`(${enabled} AND ${verifyingJob(now, credential)})`,
+		access: testOnlySharedOriginals ? `shared:${access}` : access,
 	};
 }
 export type HistoryState = Awaited<ReturnType<typeof historyState>>;
@@ -134,7 +145,8 @@ function nextRefresh(type: HistoryGroup["type"], now: number) {
 		WHEN image_job.state='completed' AND image_job.save_hold IS NULL AND
 			(image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL
 			OR (${saveEnd} IS NOT NULL AND (NOT ${saved} OR (${originalSet} AND ${retry}))))
-			THEN CASE WHEN ${saveEnd}>${now} THEN ${saveEnd} ELSE ${manual} END END`;
+			THEN CASE WHEN ${saveEnd}>${now} THEN ${saveEnd} ELSE ${manual} END
+		WHEN ${sharedOriginal} AND ${verifyingOriginal(sql`image_job.id`)} THEN ${manual} END`;
 	const from = sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
 	if (type === "draft")
 		return sql`(SELECT MIN(${next}) FROM draft_member m CROSS JOIN ${from}
@@ -148,6 +160,11 @@ function nextRefresh(type: HistoryGroup["type"], now: number) {
 const previous = new WeakMap<Tx, Pick<HistoryState, "now" | "access">>();
 async function refreshFilters(tx: Tx, state: HistoryState) {
 	const last = previous.get(tx);
+	// An earlier fixture build could cache a locally verifying group as
+	// permanently active. Recheck only undated active entries on first use.
+	if (!last)
+		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_active
+			SET refresh=0 WHERE active=1 AND refresh IS NULL`);
 	const { now, access } = state;
 	const due =
 		last?.access === access && last.now <= now

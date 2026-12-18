@@ -39,7 +39,7 @@ export async function submitVideo(
 	adapters: JobAdapters,
 	key: string,
 	target: VideoTarget,
-	issuer?: "h3-max-production-v1",
+	issuer?: "h3-max-production-v1" | "shared-single-video-v1",
 ): Promise<Submission> {
 	switch (target.provider) {
 		case "poyo":
@@ -52,6 +52,7 @@ export async function submitVideo(
 				target.objects,
 				target.statuses,
 				target.checkTaskPrivacy ? privateTaskId(target.body, key) : undefined,
+				issuer === "shared-single-video-v1" ? issuer : undefined,
 			);
 			// Accepted IDs enter durable job storage and polling URLs even with prompt storage off.
 			const { body } = target;
