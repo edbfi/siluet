@@ -75,6 +75,21 @@ export function happyWanControl() {
 	// dynamic_range option was absent when the SDR control was measured.
 	const basis = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
 	const accessed = "2026-12-13";
+	const measuredLines: Readonly<Record<string, number>> = {
+		video_operation: 67,
+		aspect_ratio: 84,
+		generate_audio: 101,
+		image_with_roles: 128,
+		reference_images: 132,
+		video_with_roles: 136,
+		video_list: 136,
+		audio_with_roles: 145,
+		metadata: 154,
+		"metadata.media": 154,
+		client_business_id: 158,
+		callback_url: 162,
+		trace_id: 166,
+	};
 	const historical = {
 		...measured,
 		basis,
@@ -85,7 +100,7 @@ export function happyWanControl() {
 			.filter((field) => field.wire !== "dynamic_range")
 			.map((field) => ({
 				...field,
-				line: field.line - (field.line < 92 ? 4 : 19),
+				line: measuredLines[field.wire],
 			})),
 		cells,
 		fields: measured.fields.map((field) =>

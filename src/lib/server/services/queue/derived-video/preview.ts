@@ -156,6 +156,8 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.reference_images && {
 							reference_images: body.reference_images.map((_, i) => hiddenReference(i + 1)),
 						}),
+						// Current ToAPIs image_urls carry frames. A reference mode using this
+						// wire must mask its entries with hiddenReference instead.
 						...("image_urls" in body && {
 							image_urls: body.image_urls.map((_, i) =>
 								isMagiKey(row.key) ? "[Starting frame URL hidden]" : frameLabels[i],

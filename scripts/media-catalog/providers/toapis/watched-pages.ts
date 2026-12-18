@@ -23,11 +23,8 @@ export function toapisWatchedPages() {
 	assertKlingInventoryPins();
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at their
 	// recorded digests, then each descriptor's page at the digest it binds.
-	const {
-		sources: { keyList, snapshot, upload, imageStatus },
-		lifecycleMarkdownPins,
-	} = ledger.providers.toapis;
-	const { sources } = ledger.providers.toapis;
+	const { sources, lifecycleMarkdownPins } = ledger.providers.toapis;
+	const { keyList, snapshot, upload, imageStatus } = sources;
 	const museRedirect = {
 		status: 308,
 		location: "/docs/en/api-reference/images/muse-image-2/generation.md",
