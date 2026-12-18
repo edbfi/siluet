@@ -7,7 +7,8 @@ import {
 	c2Profile,
 	c2Projection,
 } from "../../src/lib/server/providers/poyo/c2-qualification";
-import reissue from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-14.json";
+import previous from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-14.json";
+import reissue from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-18.json";
 import check from "../../src/lib/server/providers/poyo/seedance-2.5-c2.check.json";
 import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queue";
 import {
@@ -28,21 +29,26 @@ const refreshedPins = {
 	host: reissue.host.sha256,
 };
 
-test("the Runware refresh changes only the issued digest and retires the original for fresh claims", () => {
+test("the Runware refresh preserves prior rows for Save and issues new claims on the latest digest", () => {
 	const { held, qualified } = c2ProductionRows();
 	const current = derivedVideoRows.c2;
 	if (!current) throw Error("Missing live C2 evidence");
-	expect(sha256(canonicalJson(check))).toBe(reissue.canonicalCheckSha256);
-	const original = { digest: check.admissionRowSha256, profile: c2Profile } as const;
-	const refreshed = {
-		digest: reissue.admissionRowSha256,
-		profile: c2Profile,
-	} as const;
-	expect(c2Candidate(held, check.c2.pins)).toEqual({ ...qualified, contract: original.digest });
+	for (const issuance of [previous, reissue])
+		expect(sha256(canonicalJson(check))).toBe(issuance.canonicalCheckSha256);
+	const retired = [
+		{ host: check.c2.pins.host, digest: check.admissionRowSha256 },
+		{ host: previous.host.sha256, digest: previous.admissionRowSha256 },
+	];
+	for (const { host, digest } of retired) {
+		const pins = { ...check.c2.pins, host };
+		expect(c2Candidate(held, pins)).toEqual({ ...qualified, contract: digest });
+		expect(c2Projection(held, { ...current, pins })).toBe(held);
+	}
+	const issuer = (digest: string) => ({ digest, profile: c2Profile }) as const;
+	const refreshed = issuer(reissue.admissionRowSha256);
 	expect(qualified.contract).toBe(refreshed.digest);
-	expect(c2Issuers).toEqual([original, refreshed]);
+	expect(c2Issuers).toEqual([...retired.map(({ digest }) => issuer(digest)), refreshed]);
 	expect(current.issuers).toEqual([refreshed]);
-	expect(c2Projection(held, { ...current, pins: check.c2.pins })).toBe(held);
 });
 
 test("the shipped C2 default and Queue use the exact sampled body and regenerated admission digest", () => {
