@@ -114,6 +114,38 @@ The required checks are `ci-ok` and `pr-policy`. On PRs and manual **CI** runs, 
 
 Use `bun run --bun test:browser tests/browser/studio.spec.ts --project=chromium` for a specific journey. Run deferred Bun tests with `bun test --timeout 60000 .qualification.test.ts`. Use the `.qualification.test.ts` suffix for expensive fixtures and resource measurements.
 
+<details>
+<summary>Run the offline wide HappyWan Save and mixed export journeys on Linux</summary>
+
+Start in a clean checkout with dependencies and Chromium installed. Both fixture builds need the full commit and tree IDs, even locally. Run each title in a fresh process with a new invocation ID.
+
+```sh
+(
+  set -eu
+  root=$(mktemp -d /var/tmp/agent.XXXXXXXX)
+  trap 'rm -rf -- "$root"' EXIT
+  export GITHUB_SHA=$(git rev-parse HEAD) SILUET_WIDE_TREE=$(git rev-parse 'HEAD^{tree}')
+  export SILUET_WIDE_CONTROL="$root/shared-control" SILUET_WIDE_CANDIDATE="$root/shared-video"
+  for mode in shared-control shared-video; do
+    mkdir "$root/$mode"
+    bun tests/browser/prepare-capture-fixture-build.ts "$root/$mode" "$GITHUB_SHA" "$mode"
+  done
+  export SILUET_WIDE_SAVE=1 SILUET_WIDE_MIXED_TEST=1
+  for spec in wide-save gallery-wide-mixed; do
+    for title in ordinary landscape portrait; do
+      if [ "$spec" = wide-save ] && [ "$title" = ordinary ]; then continue; fi
+      SILUET_WIDE_INVOCATION=$(bun -p 'crypto.randomUUID()') \
+        bun run --bun test:browser "tests/browser/$spec.spec.ts" --project=chromium \
+        --grep " $title$" --workers=1 --retries=0 --forbid-only
+    done
+  done
+)
+```
+
+Save uses Chromium. To repeat mixed export in Firefox or WebKit, run only the `gallery-wide-mixed` loop with `--project=firefox` or `--project=webkit`. Set `SILUET_WEBKIT=1` for WebKit. Only hosted measurements can set budgets.
+
+</details>
+
 **Qualification** runs weekly and on demand in Actions. Linux x64 runs extended Bun tests, selected Chromium and Firefox journeys, focused WebKit tests and a frozen install of the Apple Silicon packages without running their code. Both Linux architectures exercise media budgets, native code and recovery. The workflow also audits dependencies and checks published pricing.
 
 Before admitting a new or wider media profile, run **Qualification** on the candidate and record both Linux results under [D8](docs/decisions.md#d8--linux-and-macos-only). Development and dependency updates need no Mac.

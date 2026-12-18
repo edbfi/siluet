@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 
 const proc = (path: string) => readFile(`/proc/${path}`, "utf8").catch(() => "");
 // Each thread lists the children it started, so read every thread's list.
-async function children(parent: number) {
+export async function children(parent: number) {
 	const threads = await readdir(`/proc/${parent}/task`).catch(() => []);
 	const lists = await Promise.all(threads.map((task) => proc(`${parent}/task/${task}/children`)));
 	return lists.join(" ").split(/\s+/).filter(Boolean).map(Number);
@@ -40,8 +40,7 @@ export async function recordBrowserMemory() {
 }
 
 /** Identify the one browser before launching the server. Shared pages count once per process. */
-export async function browserSampler() {
-	if (process.platform === "darwin") return null;
+export async function isolatedBrowser() {
 	const roots = await browserRoots(process.pid);
 	if (roots.length !== 1) throw new Error(`Expected one isolated browser, found ${roots.length}.`);
 	const intervalMs = 100;
@@ -59,7 +58,7 @@ export async function browserSampler() {
 			await Bun.sleep(Math.max(0, intervalMs - (performance.now() - start)));
 		}
 	}
-	return async <T>(work: () => Promise<T>) => {
+	async function measure<T>(work: () => Promise<T>) {
 		const running = sample().catch((error: unknown) => error);
 		try {
 			const result = await work();
@@ -75,5 +74,11 @@ export async function browserSampler() {
 			stopped = true;
 			await running;
 		}
-	};
+	}
+	return { browserPid: roots[0], sample: measure };
+}
+
+export async function browserSampler() {
+	if (process.platform === "darwin") return null;
+	return (await isolatedBrowser()).sample;
 }

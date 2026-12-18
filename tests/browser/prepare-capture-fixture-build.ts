@@ -3,6 +3,15 @@ import { join } from "node:path";
 import { captureTrial } from "./gallery-capture-fixture";
 import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture";
 
+const [commit, requestedMode] = Bun.argv.slice(3);
+let wideSource: string | undefined;
+if (requestedMode === "shared-control" || requestedMode === "shared-video") {
+	if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Pass the full wide source commit.");
+	const object = process.env.GITHUB_ACTIONS === "true" ? `${commit}^{commit}` : commit;
+	const tree = (await Bun.$`git rev-parse --verify ${`${object}^{tree}`}`.text()).trim();
+	wideSource = `${commit} ${tree} ${requestedMode}`;
+}
+
 // Only the global trial opts into capture for every profile.
 const { root, mode, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
 if (mode === "h3-ordinary") {
@@ -13,6 +22,8 @@ if (mode === "h3-ordinary") {
 		"const issueH3Originals = true;",
 		"const issueH3Originals = false;",
 	);
+} else if (mode === "shared-control") {
+	// Run the same guarded source with the default issuance policy.
 } else if (mode === "shared-video") {
 	// The guarded archive opts in only the reviewed HappyWan rows. Keep global capture off.
 	await replaceOnce(
@@ -61,3 +72,4 @@ if (code === 0 || !error.includes(offlineRefusal) || (await readdir(root)).inclu
 	);
 
 if (mode === "h3-ordinary") await writeFile(join(root, "h3-source"), Bun.argv[3]);
+if (wideSource) await writeFile(join(root, "wide-source"), wideSource);

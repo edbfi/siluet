@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { shortJobId } from "../../src/lib/shared/jobs/short-id";
 import { exportImage, fileIdentity } from "./mixed-gallery";
 
 export const oversized = "Original saved · Preview unavailable · File too large for preview";
@@ -63,7 +64,7 @@ export async function verifiedImage(
 	const read = page.waitForResponse((response) => response.url() === `${url}/media`);
 	await page.goto(url);
 	expect((await read).headers()["x-siluet-length"]).toBe(String(source.size));
-	const image = page.getByRole("img", { name: `Saved image from job ${id.slice(0, 8)}` });
+	const image = page.getByRole("img", { name: `Saved image from job ${shortJobId(id)}` });
 	await expect
 		.poll(() => image.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]), {
 			timeout: 30_000,
@@ -96,7 +97,7 @@ export async function exportUnchecked(
 	await expect(files).toContainText("Exported to", { timeout: 30_000 });
 	const folder = join(directory, "exports");
 	const names = (await readdir(folder)).filter((name) =>
-		name.startsWith(`siluet-original-${id.slice(0, 8)}-1-`),
+		name.startsWith(`siluet-original-${shortJobId(id)}-1-`),
 	);
 	expect(names).toHaveLength(1);
 	expect(names[0]).toMatch(/\.bin$/);
