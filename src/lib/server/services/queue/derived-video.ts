@@ -69,6 +69,7 @@ import {
 	type createVideoAccess,
 	poyoAccessMessage,
 	readVideoAccess,
+	reviewVideoAccess,
 	type VideoAccessEvidence,
 	videoAccessRevision,
 } from "../providers/video-access";
@@ -283,29 +284,22 @@ export async function createDerivedVideoQueue(
 		const pricing = await feeds(now());
 		// Sign only after the composer has also finished reading the cleaning settings.
 		return members.issue(owner, editor, draft(resolved, saved?.revision ?? 0), async (tx) => {
-			// A manual check or key change can supersede a fresh listing during pricing.
-			// Read it under the same installation lock as the editor grant.
-			const current: VideoAccessEvidence =
-				provider === "poyo"
-					? { provider, record }
-					: await readVideoAccess(tx, row.key, saved?.revision ?? null, now());
-			if (
-				current.provider === "toapis" &&
-				checked?.skipped &&
-				current.access.state === "stale" &&
-				current.access.revision === checked.access.revision &&
-				current.access.checkedAt === checked.access.checkedAt
-			)
-				current.skipped = true;
+			const snapshot = await reviewVideoAccess(
+				tx,
+				row.key,
+				saved?.revision ?? null,
+				record,
+				checked,
+				now(),
+			);
 			if (
 				isKlingNegativePrompt(row.key) &&
 				resolveQueueVideo(live, rows, "review")?.row.contract !== row.contract
 			)
 				return invalid;
-			const evidence = accessAt(current, now());
 			const { line, blockers, bound, digest, quote, requiresConsent, estimateTerms } = terms(
 				resolved,
-				evidence,
+				accessAt(snapshot, now()),
 				pricing,
 			);
 			if (d4Blocked(row.d4, bound.d4, provider, row.key)) return invalid;

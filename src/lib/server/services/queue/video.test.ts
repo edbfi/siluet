@@ -187,6 +187,20 @@ describe("ToAPIs inventory access", () => {
 		expect(posts).toHaveLength(0);
 	});
 
+	test("Review blocks a model removed while prices load without another GET", async () => {
+		const { check, queueReview, reads } = await inventoryQueue(true, async () => {
+			await db.use((tx) =>
+				tx.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`),
+			);
+			return {};
+		});
+		await check();
+		const { review } = await queueReview();
+		expect(review.access?.state).toBe("absent");
+		expect(review.blockers).toHaveLength(1);
+		expect(reads).toHaveLength(1);
+	});
+
 	test("Review blocks a listing that expires while prices load without another GET", async () => {
 		const { check, queueReview, reads } = await inventoryQueue(true, async () => {
 			now += inventoryFreshMs;

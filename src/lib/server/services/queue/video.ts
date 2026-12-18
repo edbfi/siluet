@@ -19,7 +19,7 @@ import {
 	flashTotalAcceptance,
 } from "../../../shared/video-studio/source-edit";
 import type { ImageJob } from "../../db/image-job-store";
-import type { Installation } from "../../db/installation";
+import type { Installation, InstallationTransaction } from "../../db/installation";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
@@ -43,6 +43,7 @@ import {
 	type createVideoAccess,
 	poyoAccessMessage,
 	readVideoAccess,
+	reviewVideoAccess,
 	type VideoAccessEvidence,
 	videoAccessRevision,
 } from "../providers/video-access";
@@ -267,16 +268,20 @@ export async function createVideoQueue(
 	async function review(owner: string, input: VideoRequest, editor?: Editor, automatic = true) {
 		const { provider } = input.operation.key;
 		const { record, saved } = await access.current(provider);
-		const snapshot: VideoAccessEvidence =
-			provider === "poyo"
-				? { provider, record }
-				: inventory && automatic && saved
-					? { provider, ...(await inventory.review(input.operation.key, "video")) }
-					: await installation.use((db) =>
-							readVideoAccess(db, input.operation.key, saved?.revision ?? null, now()),
-						);
+		const checked =
+			provider === "toapis" && inventory && automatic && saved
+				? await inventory.review(input.operation.key, "video")
+				: null;
 		const pricing = await feeds(now());
-		const render = () => {
+		const render = async (tx: Pick<InstallationTransaction, "get">) => {
+			const snapshot = await reviewVideoAccess(
+				tx,
+				input.operation.key,
+				saved?.revision ?? null,
+				record,
+				checked,
+				now(),
+			);
 			const time = now();
 			const { quote, blockers, digest, line, disclosures, flashProvenance, original } = terms(
 				input,

@@ -54,6 +54,30 @@ export async function readVideoAccess(
 	}
 }
 
+/** A manual check or key change can supersede a listing while pricing and editor reads run.
+ * Read under the same installation lock as the Review grant. Keep a skipped check only
+ * while it still describes the same stale snapshot. */
+export async function reviewVideoAccess(
+	tx: Pick<InstallationTransaction, "get">,
+	key: InventoryKey & { provider: ProviderId },
+	readable: number | null,
+	record: PoyoVideoAccess | null | undefined,
+	checked: { access: ModelAccess; skipped: boolean } | null,
+	time: number,
+): Promise<VideoAccessEvidence> {
+	if (key.provider === "poyo") return { provider: "poyo", record };
+	const current = await readVideoAccess(tx, key, readable, time);
+	if (
+		current.provider === "toapis" &&
+		checked?.skipped &&
+		current.access.state === "stale" &&
+		current.access.revision === checked.access.revision &&
+		current.access.checkedAt === checked.access.checkedAt
+	)
+		current.skipped = true;
+	return current;
+}
+
 /** The saved key a video Review or claim reads, and Poyo.ai's balance-verified record. */
 export function createVideoAccess({ use }: Installation, store: ReturnType<typeof providerStore>) {
 	return {
