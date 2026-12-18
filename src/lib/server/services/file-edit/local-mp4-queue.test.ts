@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import toapisBundle from "../../../../../pricing/v1/toapis.json";
@@ -40,6 +40,7 @@ import { localEditProfile, parseLocalMp4 } from "./local-mp4";
 import { projectPending } from "./pending";
 import { createFileQueue, type FileQueue, type FileQueueOptions } from "./queue";
 import type { PinPost } from "./upload-attempts";
+import * as previews from "./video/toapis/preview";
 import { expectVideoRecovery } from "./video-recovery.fixture";
 
 const key = seedanceEditOperation.key;
@@ -287,6 +288,23 @@ test("MP4 Review reports a listing that expired during stage validation", async 
 	const { review } = await reviewed(await queue(), file);
 	expect(review.access.state).toBe("stale");
 	expect(review.blockers).toContain(review.access.text);
+});
+
+test("MP4 Review refuses a batch when the model disappears after pricing and file checks", async () => {
+	const api = await queue();
+	const value = body({ kind: "file", stage: await stage() });
+	const preview = previews.mp4Preview;
+	let change: Promise<void> | undefined;
+	using _preview = spyOn(previews, "mp4Preview").mockImplementationOnce((live) => {
+		// Queue a manual check ahead of the grant, after the listing was used for terms.
+		change = listModels(2, []);
+		return preview(live);
+	});
+	using grant = spyOn(batches, "review");
+	const answer = await api.review(scope, request(value, "review"));
+	await change;
+	expect(answer).toEqual({ error: "stale" });
+	expect(grant).not.toHaveBeenCalled();
 });
 
 test.each([{ error: "stale" }, { error: "busy" }] as const)(
