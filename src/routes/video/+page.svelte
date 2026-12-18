@@ -520,6 +520,7 @@ function extensionControls(model: ExtensionModel) {
 // An interrupted Queue survives edits, but its body must never follow Run again.
 let prefillGeneration = 0;
 let prefillNotice = $state("");
+const checkEarlierJob = "Check Jobs for the earlier request.";
 let earlierQueue = $state("");
 let disconnected = $state<QueueKey["provider"] | null>(null);
 const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
@@ -556,6 +557,7 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 			saved?.extension ?? (saved && "generation" in saved ? saved.generation : undefined);
 		seedText = controls?.seed?.toString() ?? "";
 		watermark = controls?.watermark ?? false;
+		if (attempt) earlierQueue = checkEarlierJob;
 		attempt = null;
 		clearReview();
 		prefillNotice = message;
@@ -970,8 +972,14 @@ async function act(
 			!response.ok &&
 			(files || (queue && response.status === 503)) &&
 			frameHold(response.status, answer, queue, body === attempt?.body);
+		const limited = queue && response.status === 429;
+		const cooldown = limited && answer?.error === "cooldown" && Number.isFinite(answer.until);
 		if (queue && response.status >= 500 && !hold) throw new Error("Queue interrupted.");
-		if (!mounted || generation !== prefillGeneration) return;
+		if (!mounted || generation !== prefillGeneration) {
+			if (queue && (response.status === 408 || (limited && !cooldown)))
+				earlierQueue = checkEarlierJob;
+			return;
+		}
 		if (!queue && revision !== composer.revision) {
 			// A renewed copy invalidates the response, even if the attachment stayed in place.
 			const replaced = slots.flatMap(({ position, handle }, i) => {
@@ -1014,15 +1022,13 @@ async function act(
 			}
 		}
 		if (!response.ok) {
-			if (queue && response.status === 429) {
-				if (answer?.error === "cooldown" && Number.isFinite(answer.until)) {
-					notice = `Nothing sent. Provider cooldown until ${new Date(answer.until).toISOString()}. Retry this reviewed request after that time.`;
-					return;
-				}
+			if (cooldown) {
+				notice = `Nothing sent. Provider cooldown until ${new Date(answer.until).toISOString()}. Retry this reviewed request after that time.`;
+				return;
 			}
 			// Only the Queue service's own refusal proves that a token was never claimed.
 			// A session, origin or size refusal comes before the token is looked up.
-			const refusal = response.status === 429 && queue ? null : answer;
+			const refusal = limited ? null : answer;
 			const unclaimed =
 				refusal?.error === "stale" || refusal?.error === "invalid" || refusal?.error === "changed";
 			if (replay !== undefined) {
@@ -1089,7 +1095,7 @@ async function act(
 		}
 	} catch {
 		if (generation !== prefillGeneration) {
-			if (queue) earlierQueue = "Check Jobs for the earlier request.";
+			if (queue) earlierQueue = checkEarlierJob;
 			return;
 		}
 		if (queue) {
