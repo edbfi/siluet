@@ -172,17 +172,18 @@
 		]
 	},
 	"viduFraming": {
+		"visibleHtml": true,
 		"url": "https://poyo.ai/models/vidu-q4",
 		"sections": [
 			{
-				"from": "Vidu Q4 Image to Video",
-				"to": "Vidu Q4 Reference to Video",
+				"from": "Vidu Q4 API Generation Modes on PoYo 01 Image to Video",
+				"to": "02 Reference to Video",
 				"quotes": [
+					"Send one image",
 					"animates it as the first frame",
-					"follows the image's aspect ratio",
-					"generate_audio are not accepted"
+					"the video keeps the image's aspect ratio"
 				],
-				"sha256": "483fb1460b89652ed152cf66b5848a7bdde949ad21f0810071fee6a9d6681d11"
+				"sha256": "6bf41d174f8609edc549590c7eda708a8822dd0d49f56a06b8271d510d8a229f"
 			}
 		]
 	},

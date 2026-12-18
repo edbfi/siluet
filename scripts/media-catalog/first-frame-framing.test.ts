@@ -318,6 +318,25 @@ test("Kling 4.0 requalification is scoped to the operations using each source", 
 	}
 });
 
+test("Vidu follows the starting frame in the visible image mode alone", () => {
+	const page = committedBaseline().pages.find(
+		({ url }) => url === firstFramePages.viduFraming.url,
+	)?.quoted;
+	const section = page?.sections?.[0];
+	if (!section) throw new Error("Missing Vidu framing evidence.");
+	const frame =
+		"Vidu Q4 API Generation Modes on PoYo 01 Image to Video Send one image. It animates it as the first frame and the video keeps the image's aspect ratio.";
+	const reference = "02 Reference to Video";
+	const check = (html: string) =>
+		quoteProblems(html, { ...page, quotes: [], sections: [{ ...section, sha256: sha256(frame) }] });
+	const visible = `${frame} ${reference}`;
+	expect(check(visible)).toEqual([]);
+	expect(check(`<div hidden>${visible}</div>${visible.replace("keeps", "changes")}`)).toEqual([
+		`section changed: ${section.from}`,
+		`quote not found in ${section.from}: the video keeps the image's aspect ratio`,
+	]);
+});
+
 test("Grok watches the visible pricing and policy sections even with a duplicate in a script", () => {
 	const pages = committedBaseline().pages;
 	const url = "https://poyo.ai/models/grok-imagine-video-1-5";
