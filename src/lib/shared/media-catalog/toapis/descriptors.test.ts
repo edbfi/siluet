@@ -188,7 +188,7 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 	]);
 });
 
-test("the 25 admitted pages type 37 IDs, each naming or linking the route and stating one output", () => {
+test("the 25 admitted pages type 37 IDs, each citing the status route and a single-image request", () => {
 	expect(toapisAdmittedPages).toHaveLength(25);
 	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(37);
 	for (const page of toapisAdmittedPages) {
@@ -201,9 +201,11 @@ test("the 25 admitted pages type 37 IDs, each naming or linking the route and st
 		expect(page.accessed).toBe(
 			model === "muse-image"
 				? "2026-12-13"
-				: model === "gemini-nano-banana-3" || model === "gemini-nano-banana-3-official"
-					? "2026-12-12"
-					: "2026-12-09",
+				: model === "gemini-nano-banana-3"
+					? "2026-12-17"
+					: model === "gemini-nano-banana-3-official"
+						? "2026-12-12"
+						: "2026-12-09",
 		);
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
 		const host = model === "gemini-nano-banana-3-official" ? "toapis.com" : "api.toapis.com";
@@ -238,7 +240,7 @@ test("Nano Banana 3 pages retain their pinned status route evidence after admiss
 	for (const [model, hash, names, linkLine] of [
 		[
 			"gemini-nano-banana-3",
-			"d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f",
+			"0b6c3deb2a9a181877f560635fd75ee5f9592a3bad9c0158a1051ebbd5dbbec4",
 			[],
 			785,
 		],

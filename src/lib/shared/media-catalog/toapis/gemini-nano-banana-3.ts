@@ -2,15 +2,17 @@ import { nanoThinkingLevels, nanoThinkingWire } from "../toapis-nano";
 import type { AdmittedPage } from "./descriptor";
 
 /**
- * G10a/G10b use the one-image JSON route (acknowledgement lines 482–498,
- * completed results via the linked image status guide). Both ordinary operations omit task (line 61)
- * and bill actual deliveries with no reference surcharge (lines 795–797). Background applies to both
- * operations. 8K needs a larger Gallery profile. JPEG and PNG are the qualified local formats.
+ * G10a/G10b omit task (line 61) and send n = 1 (line 90). ToAPIs reserves one image’s price
+ * and bills up to 30 delivered images with no reference surcharge (lines 221, 795–797).
+ * Poll by acknowledged ID (lines 482–498, 785). If result.data contains multiple images
+ * (line 787), Gallery saves none.
+ * Both operations support background. 8K needs a larger Gallery profile. Local edits
+ * accept JPEG and PNG.
  */
 export const geminiNanoBanana3Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation",
-	accessed: "2026-12-12",
-	markdownSha256: "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f",
+	accessed: "2026-12-17",
+	markdownSha256: "0b6c3deb2a9a181877f560635fd75ee5f9592a3bad9c0158a1051ebbd5dbbec4",
 	models: ["gemini-nano-banana-3"],
 	status: {
 		names: [],

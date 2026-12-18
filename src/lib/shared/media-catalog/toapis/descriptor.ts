@@ -92,9 +92,9 @@ export type PageCombination = {
 };
 
 /**
- * An admitted ToAPIs image page (G10a): it names or links the status route and states one output,
- * so its text-to-image keys are typed in full. Every quote stays server-side; the browser reads
- * only the projection `catalog:derive` writes from it.
+ * An admitted ToAPIs image page (G10a) names or links the status route and supports a
+ * single-image request. Quotes stay server-side. The browser reads only the projection
+ * written by `catalog:derive`.
  */
 export type AdmittedPage = ToapisPage & {
 	/** Additional reviewed pages that must be re-bound together with this descriptor. */
@@ -102,7 +102,7 @@ export type AdmittedPage = ToapisPage & {
 	/** The page's `POST https://api.toapis.com/v1/images/generations` line (`toapis.com` until
 	 * 2026-12-09). */
 	readonly origin: PageQuote;
-	/** The line that states one output per request. */
+	/** Evidence for requesting one image. Some models can deliver several. */
 	readonly oneOutput: PageQuote;
 	/** D4: declared with the page's `disable_nsfw`, or open-absent. */
 	readonly d4:

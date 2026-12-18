@@ -31,8 +31,8 @@ export type GuideSpec = Readonly<{
 	}>;
 }>;
 
-const standardBillingSha256 = "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f";
-// Generation Markdown lines 61, 90, 121 and 791–797 distinguish requested n from billed
+const standardBillingSha256 = "0b6c3deb2a9a181877f560635fd75ee5f9592a3bad9c0158a1051ebbd5dbbec4";
+// Generation Markdown lines 61, 90, 121, 221, 787 and 791–797 distinguish requested n from billed
 // deliveries. The ordinary rate includes up to fourteen references. Recheck on every re-pin.
 const nanoBanana3Guide: GuideSpec = {
 	...guide("gemini-nano-banana-3", "gemini-nano-banana-3", "Gemini Nano Banana 3"),
