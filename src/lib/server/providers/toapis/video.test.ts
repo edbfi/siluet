@@ -55,6 +55,37 @@ test("lookup requires matching business ID and model, task reads require origina
 	});
 });
 
+test("ambiguous billing and expiry pause lookup and status before attachment or delivery", async () => {
+	for (const fields of [
+		'"billing":{"status":"pending","status":"settled","credits":"5"}',
+		'"expires_at":1,"expires_at":1800000000',
+	]) {
+		const raw = JSON.stringify(envelope).replace('"billing":{"status":"pending"}', fields);
+		const video = createToapisVideo(async () => new Response(raw));
+		for (const id of [null, envelope.id])
+			expect(await video.status(jobCredential, envelope.client_business_id, id)).toMatchObject({
+				kind: "paused",
+				reason: "unknown-status",
+			});
+	}
+});
+
+test("a provider-assigned business ID does not replace the acknowledged task on an uncorrelated read", async () => {
+	const url = "https://cdn.example.net/wan.mp4";
+	const video = createToapisVideo(async () =>
+		Response.json({
+			...envelope,
+			model: "wan2.6",
+			result: { type: "video", data: [{ url, client_business_id: "assigned" }] },
+		}),
+	);
+	expect(await video.status(jobCredential, null, envelope.id, "wan2.6")).toMatchObject({
+		kind: "observed",
+		taskId: envelope.id,
+		resultUrl: url,
+	});
+});
+
 test("uncertain acknowledgements remain distinct from documented policy and access refusals", async () => {
 	const draft = {
 		model: "seedance-2-5",

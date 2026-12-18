@@ -62,8 +62,8 @@ const acknowledgementFields = [
 	"status",
 	"error",
 ];
-// On lookup also reject duplicates inside fields used for tracking and delivery.
-const lookupFields = [...acknowledgementFields, "billing", "result", "expires_at", "progress"];
+const statusFields = [...acknowledgementFields, "billing", "result", "expires_at"];
+const lookupFields = [...statusFields, "progress"];
 const withheldTask = { kind: "unknown", reason: "private-task-id" } as const;
 
 // JSON.parse already validated the token. Move the point on the original digits:
@@ -155,10 +155,12 @@ function consistentTaskIdentity(
 	{
 		wanMedia,
 		acknowledgement = false,
+		ignoreBusiness = false,
 		singleClipEnvelopes,
 	}: {
 		wanMedia: boolean;
 		acknowledgement?: boolean;
+		ignoreBusiness?: boolean;
 		singleClipEnvelopes?: readonly Record<string, unknown>[];
 	},
 ) {
@@ -177,7 +179,8 @@ function consistentTaskIdentity(
 			(!("task_id" in entry) || entry.task_id === task.id) &&
 			(!("model" in entry) || entry.model === model) &&
 			(!("model_id" in entry) || entry.model_id === model) &&
-			(happyWan(model) ||
+			(ignoreBusiness ||
+				happyWan(model) ||
 				!("client_business_id" in entry) ||
 				entry.client_business_id === business));
 	const result = task.result;
@@ -500,69 +503,78 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			// Wan 2.6 with an image or reference audio discards non-video items before checking identity.
 			// The task and result envelopes can still establish the charge.
 			const discardNonVideo = wanMedia && (!isRecord(media) || media.type !== "video");
+			const strictIdentity = singleClipFrame || seedanceFrame || extension || happyExtension;
 			const singleClipEnvelopes =
-				singleClipFrame && completed ? linkEnvelopes(result, media, !discardNonVideo) : undefined;
-			const checkIdentity = singleClipFrame || seedanceFrame || extension || happyExtension;
-			// Trust billing only when all duplicate fields are inside the discarded array.
-			const pathOfDuplicates = response.ambiguousArray;
+				!strictIdentity || (singleClipFrame && completed)
+					? linkEnvelopes(result, media, !discardNonVideo)
+					: undefined;
+
 			const discardedItems =
-				singleClipFrame &&
+				(singleClipFrame || !strictIdentity) &&
 				completed &&
 				isRecord(media) &&
 				Array.isArray(media.data) &&
-				(discardNonVideo || media.data.length > 1) &&
+				(discardNonVideo || media.data.length > 1);
+			// Ignore duplicate result fields only if all are inside the discarded array.
+			const pathOfDuplicates = response.ambiguousArray;
+			const discardedDuplicates =
+				discardedItems &&
 				pathOfDuplicates?.length === 2 &&
 				pathOfDuplicates[0] === "result" &&
 				pathOfDuplicates[1] === "data";
+			const ambiguousStatus = strictIdentity
+				? response.ambiguous
+				: statusFields.some((field) => response.ambiguousFields?.has(field));
 			if (
-				checkIdentity &&
-				((response.ambiguous && !discardedItems) ||
-					!consistentTaskIdentity(result, expectedModel, business, {
-						wanMedia,
-						singleClipEnvelopes,
-					}))
+				(ambiguousStatus && !discardedDuplicates) ||
+				!consistentTaskIdentity(result, expectedModel, business, {
+					wanMedia,
+					ignoreBusiness: !strictIdentity && business === null,
+					singleClipEnvelopes,
+				})
 			)
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			// Check the raw count before inspecting even the first item.
-			const candidate =
-				!withholdOutput &&
-				completed &&
-				isRecord(media) &&
-				media.type === "video" &&
-				Array.isArray(media.data) &&
-				media.data.length === 1 &&
-				isRecord(media.data[0])
-					? media.data[0]
+			const data = isRecord(media) ? media.data : undefined;
+			const soleItem =
+				!discardNonVideo && Array.isArray(data) && data.length === 1 && isRecord(data[0])
+					? data[0]
 					: null;
+			const candidate =
+				!withholdOutput && completed && isRecord(media) && media.type === "video" ? soleItem : null;
 			// Exclude echoes before either Jobs link extraction or Gallery delivery.
 			const item = guarded && candidate ? frameOutput(candidate, distinctOutput) : candidate;
 			const output = item ? toapisOutput(item, "video") : undefined;
 			const checkFrameOutput = seedanceFrame || singleClipFrame;
 			const readUrl = happyExtension || checkFrameOutput ? resultLinkUrl : imageResultUrl;
 			const resultUrl = item && readUrl(item.url);
-			const unsupportedVideoResult =
+			const unsupportedShape =
 				completed &&
 				(withholdOutput || strictEdit || strictMp4
 					? !item ||
 						heldFormat(item) ||
 						// tasks/video-status.md:438 also reports the generated container.
 						(checkFrameOutput && heldFormat(result.generation, "output_format")) ||
-						(checkIdentity &&
-							(conflictingOutput(output) || (isRecord(media) && conflictingResult(media)))) ||
 						(strictMp4 === "strict-frame"
 							? malformedFrameItem(item, resultUrl)
 							: !resultUrl && strictMp4 !== "retry-missing-primary")
-					: media != null &&
-						(!isRecord(media) ||
-							(media.type != null && media.type !== "video") ||
-							(media.data != null &&
-								(!Array.isArray(media.data) ||
-									media.data.length > 1 ||
-									(media.data.length === 1 &&
-										(!isRecord(media.data[0]) || (container && heldFormat(media.data[0]))))))));
+					: container && heldFormat(soleItem));
+			// Only a typed video can supply a clip. Check its role and outcome before Save.
+			// A malformed result cannot establish an empty delivery or a new link deadline.
+			const rejectedOutput =
+				completed &&
+				(strictIdentity
+					? (output !== undefined && conflictingOutput(output)) ||
+						(isRecord(media) && conflictingResult(media))
+					: (media != null && conflictingOutput(toapisOutput(media, "video"))) ||
+						(data != null && (!Array.isArray(data) || (data.length > 0 && !candidate))) ||
+						(soleItem !== null && conflictingOutput(toapisOutput(soleItem, "video"))));
+			const unsupportedVideoResult = unsupportedShape || rejectedOutput;
 			const billing = videoBilling(result.billing);
 			const tokens =
-				(strictEdit || extension || seedanceFrame) && isRecord(result.usage)
+				(strictEdit || extension || seedanceFrame) &&
+				!response.ambiguousFields?.has("usage") &&
+				isRecord(result.usage)
 					? result.usage.total_tokens
 					: null;
 			const observation: Observation = {
@@ -603,10 +615,10 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						: null,
 				...limits,
 			};
-			// A matching Wan completion with discarded items still settles on Refresh.
-			// Only the task and result envelopes remain, with no candidate files.
+			// Ordinary reads already checked all fields used to settle the charge.
+			// A repeated progress field still prevents retaining links from that reply.
 			const envelopes =
-				(!response.ambiguous || (wanMedia && discardedItems)) &&
+				(!strictIdentity || !response.ambiguous || (wanMedia && discardedDuplicates)) &&
 				(completed || state === "failed") &&
 				(singleClipEnvelopes ?? linkEnvelopes(result, media, true));
 			if (
@@ -621,6 +633,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					{ provider: "toapis", taskId: result.id, model: expectedModel },
 					envelopes,
 					output ? [output] : [],
+					strictIdentity
+						? undefined
+						: response.ambiguous || rejectedOutput
+							? "rejected"
+							: "ordinary",
 				);
 			return observation;
 		},

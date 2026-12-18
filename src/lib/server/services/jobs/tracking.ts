@@ -30,7 +30,7 @@ import {
 	type SetEntry,
 	statusTimeoutMs,
 } from "../../providers/image-job";
-import { matchesFailedTask, observedResultLinks } from "../../providers/result-links";
+import { matchesBillingOnly, observedResultLinks } from "../../providers/result-links";
 import type { CaptureBudget } from "../gallery/capture";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
 import { imageDispatchCheck } from "../queue/contracts/image-dispatch";
@@ -324,13 +324,19 @@ export function createJobTracking(
 		const limitedUntil = limited
 			? finished + Math.min(limitedBackoffMs, interval * 2 ** limitedCount[reserved.provider])
 			: 0;
+		const taskId = reserved.task_id ?? (lookup ? observation.taskId : null);
+		const expected = taskId && { provider: reserved.provider, model: reserved.model, taskId };
+		const billingOnly = !!expected && matchesBillingOnly(observation, expected);
+		// A billing-only reply cannot extend the prior link. Classify Retry
+		// against that deadline even if it passed while the read was in flight.
+		const deadline = purpose === "retry" && billingOnly ? reserved.expires_at : saveDeadline;
 		const { update, resultUrl, resultSet, positionedLayers } = statusUpdate(
 			reserved,
-			saveDeadline !== null &&
+			deadline !== null &&
 				observation.kind === "observed" &&
 				observation.expiresAt !== null &&
-				observation.expiresAt > saveDeadline
-				? { ...observation, expiresAt: saveDeadline }
+				observation.expiresAt > deadline
+				? { ...observation, expiresAt: deadline }
 				: observation,
 			finished,
 			interval,
@@ -341,22 +347,32 @@ export function createJobTracking(
 				? retryEvidence(reserved, observation, update.billing, finished, random)
 				: null;
 		const origin = reserved.provider === "poyo" ? "https://api.poyo.ai" : credential?.origin;
-		const taskId = reserved.task_id ?? (lookup ? observation.taskId : null);
-		const expected = taskId && { provider: reserved.provider, model: reserved.model, taskId };
-		const resultLinks =
+		// Seal an empty first completion so a later valid link has authenticated
+		// history. A rejected Refresh must leave existing links and deadlines alone.
+		let resultLinks =
 			origin && expected && update.completedObservation && update.state === "completed"
 				? observedResultLinks(observation, expected)
 				: null;
+		if (billingOnly && update.completedObservation && update.state === "completed")
+			resultLinks = reserved.completion_seen ? null : (resultLinks ?? []);
 		// Save can accept a video that Jobs declines to retain. The URL still
 		// carries the expiry from this read, even if the stored clock stays put.
 		const deliveryExpiry = update.expiresAt;
-		// Ordinary Refresh also writes expires_at, which bounds retained links at
-		// disclosure. A rejected completion cannot replace a prior task's deadline.
+		// An unsupported result already stops Save. Recovery and Retry download
+		// must honor an expiry even before a new transfer has an attempt ID.
+		const shortensTransfer =
+			billingOnly &&
+			!linksOnly &&
+			update.saveHold !== "unsupported" &&
+			deliveryExpiry !== null &&
+			(save || purpose === "retry" ? deliveryExpiry <= finished : reserved.save_attempt !== null) &&
+			(reserved.expires_at === null || deliveryExpiry < reserved.expires_at);
 		if (
 			reserved.provider === "toapis" &&
 			reserved.state === "completed" &&
 			update.completedObservation &&
-			resultLinks === null
+			resultLinks === null &&
+			!shortensTransfer
 		)
 			update.expiresAt = reserved.expires_at;
 		const recorded = await store.recordStatus(
@@ -367,7 +383,7 @@ export function createJobTracking(
 				...update,
 				linksOnly,
 				retryDownload: purpose === "retry",
-				matchingFailure: !!expected && matchesFailedTask(observation, expected),
+				billingOnly,
 				result:
 					origin && resultLinks
 						? {

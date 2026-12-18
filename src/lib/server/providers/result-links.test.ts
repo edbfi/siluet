@@ -179,7 +179,9 @@ test("an empty completion still identifies the task for expiry, a conflicting en
 		{ task_id: "other", file_type: "image" },
 		{ client_business_id: "other" },
 	]) {
-		expect(observedResultLinks(await toapisVideo([{ ...item, ...conflict }]), video)).toBeNull();
+		const observation = await toapisVideo([{ ...item, ...conflict }]);
+		expect(observation).toMatchObject({ kind: "paused", reason: "unknown-status" });
+		expect(observedResultLinks(observation, video)).toBeNull();
 	}
 	const unsupported = await toapisImage([{ ...item, model: "wrong" }], undefined, {
 		type: "video",
@@ -411,6 +413,45 @@ test("a conflicting or incomplete task cannot supply video links", async () => {
 		expect(links(await poyo("video", [clip], undefined, { status }), "poyo", "h3-max")).toEqual([]);
 });
 
+test("ToAPIs cannot attach a conflicting task or charge on lookup", async () => {
+	for (const body of [
+		{ status: "queued", model_id: "other" },
+		{ status: "in_progress", result: { task_id: "other" } },
+		{ status: "failed", result: { data: [{ client_business_id: "other" }] } },
+	]) {
+		expect(await toapisVideo([], body, undefined, true)).toMatchObject({
+			kind: "paused",
+			reason: "unknown-status",
+		});
+	}
+});
+
+test("ToAPIs keeps the charge but withholds both downloads for unusable video results", async () => {
+	const billing = { status: "settled", credits: "5" };
+	for (const result of [
+		{ data: [item], role: "reference" },
+		{ data: [item], file_type: "image" },
+		{ data: [{ ...item, role: "reference" }] },
+		{ data: [{ ...item, file_type: "image" }] },
+		{ data: [{ ...item, success: false }] },
+		{ data: [item], error: "failed" },
+		{ data: [], status: "failed" },
+		{ data: [{ ...item, task_id: "other" }, item] },
+	]) {
+		const observation = await toapisVideo([], { billing, result: { type: "video", ...result } });
+		expect(observation).toMatchObject({
+			state: "completed",
+			billing,
+			unsupportedVideoResult: true,
+			resultUrl: null,
+			fallback: null,
+		});
+		expect(
+			links(observation, "toapis", "seedance-2-5").some((link) => link.state === "available"),
+		).toBe(false);
+	}
+});
+
 test("mixed model evidence marks only the conflicting position invalid", async () => {
 	const result = await poyo(set, [
 		still,
@@ -517,7 +558,7 @@ test("contradictory status and per-item failures do not identify usable output U
 	]);
 });
 
-test("repeated status fields cannot select a private link even when Save accepts the last value", async () => {
+test("repeated result fields block private links and pause ToAPIs video tracking", async () => {
 	const h3 = { kind: "h3-original", model: "h3-max" } as const;
 	const task = JSON.stringify({
 		code: 200,
@@ -545,7 +586,9 @@ test("repeated status fields cannot select a private link even when Save accepts
 			type === "image"
 				? await createToapisImage(read).status(auth, taskId)
 				: await createToapisVideo(read).status(auth, null, taskId, model);
-		expect(actual).toMatchObject({ state: "completed", resultUrl: signed });
+		if (type === "video")
+			expect(actual).toMatchObject({ kind: "paused", reason: "unknown-status" });
+		else expect(actual).toMatchObject({ state: "completed", resultUrl: signed });
 		expect(links(actual, "toapis", model)).toEqual([]);
 	}
 });

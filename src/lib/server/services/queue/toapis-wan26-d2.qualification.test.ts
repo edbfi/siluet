@@ -1433,32 +1433,69 @@ test.each([
 	},
 );
 
-test("Refresh with duplicate fields in discarded items keeps a prior MOV link", async () => {
-	const api = await claim(imageAudio);
-	const { jobId } = api;
-	status = () =>
-		finish({
-			billing: { status: "pending" },
-			result: { type: "video", data: [{ url: backup, format: "mov" }] },
-		});
-	await refresh(api, jobId);
-	const links = await linksFor(jobId);
-	expect(links).toHaveLength(1);
-	const discarded = { type: "image", data: [item] };
-	status = () => duplicateFormat(discarded, { id: "tsk_vid_other" });
+const failedClip = { type: "video", data: [{ ...item, status: "failed" }] };
+test("an initially failed Wan text clip leaves room for a valid link after restart", async () => {
+	const { jobId } = await claim();
+	await expectHeld(jobId, failedClip);
+	const next = await restart();
+	status = finish;
 	now += 10_000;
-	await api.jobs.refresh(jobId, "status");
-	expect(await api.jobs.list()).toMatchObject([{ billing: { status: "pending" } }]);
-	status = () => duplicateFormat(discarded);
-	now += 10_000;
-	await api.jobs.refresh(jobId, "status");
-	expect(reads).toEqual(Array(3).fill(`${endpoint}/${taskId}`));
-	expect(await api.jobs.list()).toMatchObject([{ state: "completed", billing }]);
-	expect(await linksFor(jobId)).toEqual(links);
-	expect((await disclose(jobId))?.url).toBe(backup);
-	expect(resolvedHosts).toEqual([]);
+	await next.jobs.refresh(jobId, "status");
+	expect((await disclose(jobId))?.url).toBe(resultUrl);
 	expect(transfers).toEqual([]);
 });
+
+const multiple = { type: "video", data: [item, item] };
+const reference = { type: "video", data: [{ ...item, role: "reference" }] };
+test.each([
+	["image with discarded items", imageAudio, { type: "image", data: [item] }, "format"],
+	["text with a reference", textRequest, reference, null],
+	["text with an untyped clip", textRequest, { data: [item] }, null],
+	["text with a malformed clip", textRequest, { type: "video", data: [null] }, null],
+	["text with a malformed URL", textRequest, { type: "video", data: [{ url: 42 }] }, null],
+	["text with multiple clips", textRequest, multiple, null],
+	["text with duplicate clip fields", textRequest, multiple, "format"],
+	["text with a failed clip", textRequest, failedClip, null],
+	["text with repeated progress", textRequest, videoResult, "progress"],
+] as const)(
+	"Refresh settles billing and keeps the prior MOV link for %s",
+	async (_, request, result, duplicate) => {
+		const api = await claim(request);
+		const { jobId } = api;
+		status = () =>
+			finish({
+				billing: { status: "pending" },
+				result: { type: "video", data: [{ url: backup, format: "mov" }] },
+			});
+		await refresh(api, jobId);
+		const links = await linksFor(jobId);
+		expect(links).toHaveLength(1);
+		const next = await restart();
+		const reply = (edit: object) => {
+			if (duplicate === "format") return duplicateFormat(result, edit);
+			if (!duplicate) return finish({ result, ...edit });
+			const body = JSON.stringify(completion({ result, ...edit, progress: 100 }));
+			return new Response(body.replace('"progress":100', '"progress":50,"progress":100'));
+		};
+		const checkMismatch = request === imageAudio || duplicate === "progress";
+		if (checkMismatch) {
+			status = () => reply({ id: "tsk_vid_other" });
+			now += 10_000;
+			await next.jobs.refresh(jobId, "status");
+			expect(await next.jobs.list()).toMatchObject([{ billing: { status: "pending" } }]);
+		}
+		// A refused output cannot shorten the existing link's lifetime.
+		status = () => reply(request === textRequest ? { expires_at: Math.floor(now / 1000) - 1 } : {});
+		now += 10_000;
+		await next.jobs.refresh(jobId, "status");
+		expect(reads).toEqual(Array(checkMismatch ? 3 : 2).fill(`${endpoint}/${taskId}`));
+		expect(await next.jobs.list()).toMatchObject([{ state: "completed", billing }]);
+		expect(await linksFor(jobId)).toEqual(links);
+		expect((await disclose(jobId))?.url).toBe(backup);
+		expect(resolvedHosts).toEqual([]);
+		expect(transfers).toEqual([]);
+	},
+);
 
 test.each([
 	["image", "missing", imageRequest],
