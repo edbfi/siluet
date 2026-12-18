@@ -14,7 +14,6 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import {
 	accessLine,
 	accessQueues,
-	type InventoryKey,
 	type ModelAccess,
 	modelAccessAt,
 } from "../../../shared/providers/inventory";
@@ -33,7 +32,7 @@ import type { CaptureBudget } from "../gallery/capture";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
 import { bodySnapshot, fieldSnapshot } from "../prompts/snapshot";
-import type { Inventory } from "../providers/inventory";
+import { type Inventory, sameStaleListing } from "../providers/inventory";
 import {
 	acceptedBinding,
 	acknowledgementMatches,
@@ -159,21 +158,43 @@ export async function createSubmissionQueue(
 	// Image Reviews bind no D4 wording yet, so only a declared row can queue here.
 	const blocked = (live: LiveRequest) =>
 		live.replayOnly || queueEvidenceProblem(live.entry.evidence, live.entry.key.provider) !== null;
-	/**
-	 * A ToAPIs Review's access evidence. Only an opened Review runs the automatic check on a stale
-	 * snapshot; the fresh Review a stale claim answers with only reads.
-	 */
-	async function toapisAccess(key: InventoryKey, revision: number, automatic: boolean) {
-		if (inventory && automatic) return inventory.review(key, "image");
-		const access = await installation.use((db) =>
-			inventoryAccess(
-				db,
-				{ origin: inventoryOrigin, scope: "image", key, readable: revision },
-				now(),
-			),
-		);
-		return { access, skipped: false };
+	/** Refresh before locking. Sign with the saved key's current listing after editor reads. */
+	async function issueImage<T extends { token: string }>(
+		owner: string,
+		editor: Editor | undefined,
+		draft: ReturnType<typeof shippedDraft | typeof catalogDraft>,
+		automatic: boolean,
+		render: (access: ModelAccess | null, skipped: boolean, pricedAt: number) => T,
+	) {
+		const { provider, model, route, operation } = draft;
+		const key = { provider, model, route, operation };
+		const checked =
+			provider === "toapis" && inventory && automatic ? await inventory.review(key, "image") : null;
+		let access: ModelAccess | null = null;
+		const expired = () => access && modelAccessAt(access, now()).state !== access.state;
+		const answer = await members.issue(owner, editor, draft, async (tx) => {
+			const snapshot =
+				provider === "toapis"
+					? await inventoryAccess(
+							tx,
+							{
+								origin: inventoryOrigin,
+								scope: "image",
+								key,
+								readable: draft.credentialRevision,
+							},
+							now(),
+						)
+					: null;
+			const time = now();
+			access = snapshot && modelAccessAt(snapshot, time);
+			const skipped = !!checked?.skipped && sameStaleListing(checked.access, access);
+			return render(access, skipped, time);
+		});
+		if ("error" in answer) return answer;
+		return expired() ? stale : answer;
 	}
+
 	async function reviewShipped(
 		owner: string,
 		live: LiveRequest,
@@ -187,11 +208,8 @@ export async function createSubmissionQueue(
 			loadFeeds(now()),
 		]);
 		if (!saved) return stale;
-		const evidence =
-			provider === "toapis" ? await toapisAccess(live.entry.key, saved.revision, automatic) : null;
-		const pricedAt = now();
-		const answer = await members.issue(owner, editor, shippedDraft(live, saved.revision), () => {
-			const access = evidence && modelAccessAt(evidence.access, now());
+		const draft = shippedDraft(live, saved.revision);
+		return issueImage(owner, editor, draft, automatic, (access, skipped, pricedAt) => {
 			const { terms, original, ...display } = reviewTerms(
 				live,
 				feeds,
@@ -199,7 +217,7 @@ export async function createSubmissionQueue(
 				pricedAt,
 				access,
 			);
-			const line = access && accessLine(access, live.input.model, evidence?.skipped);
+			const line = access && accessLine(access, live.input.model, skipped);
 			const id = original && "issuer" in original ? productionReviewId() : crypto.randomUUID();
 			return {
 				token: [id, terms, signature(id, terms, owner, live)].join("."),
@@ -209,10 +227,6 @@ export async function createSubmissionQueue(
 				blockers: line && !line.queues ? [line.text] : [],
 			};
 		});
-		if ("error" in answer) return answer;
-		return evidence && modelAccessAt(evidence.access, now()).state !== answer.access?.state
-			? stale
-			: answer;
 	}
 
 	const reviewWording = (row: ImageQueueRow, live: DerivedLiveRequest) =>
@@ -244,15 +258,9 @@ export async function createSubmissionQueue(
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		const [saved, feeds] = await Promise.all([derivedCredential(live), loadFeeds(now())]);
 		if (!saved) return stale;
-		const evidence =
-			live.key.provider === "toapis"
-				? await toapisAccess(live.key, saved.revision, automatic)
-				: null;
-		const pricedAt = now();
 		const draft = catalogDraft(resolved, saved.revision);
-		const answer = await members.issue(owner, editor, draft, () => {
-			const access = evidence && modelAccessAt(evidence.access, now());
-			const line = access && accessLine(access, live.key.model, evidence?.skipped);
+		return issueImage(owner, editor, draft, automatic, (access, skipped, pricedAt) => {
+			const line = access && accessLine(access, live.key.model, skipped);
 			const {
 				terms,
 				original: _original,
@@ -279,10 +287,6 @@ export async function createSubmissionQueue(
 				requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
 			};
 		});
-		if ("error" in answer) return answer;
-		return evidence && modelAccessAt(evidence.access, now()).state !== answer.access?.state
-			? stale
-			: answer;
 	}
 
 	/**

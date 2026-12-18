@@ -9,6 +9,7 @@ import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import type { providerStore } from "../../db/provider-store";
+import { sameStaleListing } from "./inventory";
 
 // Poyo has no per-model entitlement probe. Settings accepted the key through its balance read.
 export const poyoAccessQuery = sql`SELECT revision,verified_at AS checked_at,'eligible' AS state
@@ -70,9 +71,7 @@ export async function reviewVideoAccess(
 	if (
 		current.provider === "toapis" &&
 		checked?.skipped &&
-		current.access.state === "stale" &&
-		current.access.revision === checked.access.revision &&
-		current.access.checkedAt === checked.access.checkedAt
+		sameStaleListing(checked.access, current.access)
 	)
 		current.skipped = true;
 	return current;

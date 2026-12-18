@@ -145,6 +145,20 @@ test("a stale snapshot is unknown; an unreachable automatic check is skipped and
 	expect(posted).toEqual([]);
 });
 
+test("Review cannot borrow the listing of a key saved after the credential read", async () => {
+	const { store, inventory, reviewed } = await setup();
+	const check = inventory.review;
+	using _review = spyOn(inventory, "review").mockImplementationOnce(async (...args) => {
+		await store.save("toapis", "fixture-replaced", now, false, 1, false, ["doubao-seedream-5-5"]);
+		return check(...args);
+	});
+	const { review } = await reviewed();
+	expect(review.access?.state).toBe("disconnected");
+	expect(review.blockers).toEqual([String(review.access?.text)]);
+	expect((await reviewed()).review.access?.state).toBe("listed");
+	expect(reads).toEqual([]);
+});
+
 test("another revision's snapshot leaves the model unknown", async () => {
 	const { store, inventory, reviewed } = await setup();
 	await inventory.check("image");
