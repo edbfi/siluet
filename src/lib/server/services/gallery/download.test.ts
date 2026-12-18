@@ -423,3 +423,34 @@ test("an HTTP input at the redirect limit suppresses the entire alternate chain 
 	expect(blocked).toEqual([chain]);
 	expect(resolved).toEqual(["images.example.org", ...chain.map(() => "files.example.org")]);
 });
+
+test("the header deadline cannot authorize fallback while an input refusal is being saved", async () => {
+	const requests: string[] = [];
+	const refused = Promise.withResolvers<void>();
+	try {
+		await expect(
+			deliveryResponse(
+				{
+					url: source,
+					fallback: "https://images.example.org/alternate",
+					distinctOutput: (url) => !url.includes("uploads.example.org"),
+					onInputRedirect: () => refused.promise,
+				},
+				{
+					resolve,
+					request: async (url) => {
+						requests.push(url.pathname);
+						return url.pathname === "/image"
+							? Response.redirect("https://uploads.example.org/receipt")
+							: new Response("fallback");
+					},
+				},
+				new AbortController().signal,
+				20,
+			),
+		).rejects.toThrow();
+		expect(requests).toEqual(["/image"]);
+	} finally {
+		refused.resolve();
+	}
+});

@@ -15,6 +15,7 @@ import { isExtensionClaim } from "../services/queue/contracts/seedance-extension
 import { sharedDistinctOutput } from "../services/queue/contracts/shared-video-claim";
 import { wanDelivery } from "../services/queue/contracts/wan-input";
 import { isSharedOriginal } from "../services/queue/review-signature";
+import { authorizedExtensionOutput } from "./extension-read";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
@@ -88,13 +89,27 @@ const videoKey = ({ provider, model, operation }: ImageJob) => ({
 	operation,
 	route: "POST /v1/videos/generations",
 });
-const isWan = (job: ImageJob) => isSharedOriginal(job.id) || isWan26Generation(videoKey(job));
+const tracksRedirects = (job: ImageJob) =>
+	isExtensionClaim(job) || isSharedOriginal(job.id) || isWan26Generation(videoKey(job));
 
-async function wanGuard(db: Reader, job: ImageJob) {
+async function redirectGuard(db: Reader, job: ImageJob) {
 	if (isSharedOriginal(job.id))
 		return { distinctOutput: sharedDistinctOutput(job, await availableReviewSignerIn(db)) };
 	// Even a mismatched model or operation can carry a Wan ID or binding.
-	return wanDelivery(job, isWan(job) ? await availableReviewSignerIn(db) : undefined);
+	return wanDelivery(job, tracksRedirects(job) ? await availableReviewSignerIn(db) : undefined);
+}
+
+function distinctLinks(
+	links: readonly ResultLink[],
+	distinct: ((value: unknown) => boolean) | undefined,
+) {
+	if (!distinct) return [];
+	const accepted: ResultLink[] = [];
+	for (const link of links) {
+		if (distinct(link.url)) accepted.push(link);
+		else if (link.role === "primary") return [];
+	}
+	return accepted;
 }
 
 const redirectDigest = (keys: Keys, url: string) => keys.digest(wanMediaAddress(new URL(url)));
@@ -118,7 +133,7 @@ function limit(
 	observedExpiry?: number | null,
 ): Limit {
 	// closeWanLinks uses zero for a local cutoff. ToAPIs expiry timestamps are positive.
-	if (job.link_expires_at === 0 && isWan(job)) return { deadline: 0, kind: "retention" };
+	if (job.link_expires_at === 0 && tracksRedirects(job)) return { deadline: 0, kind: "retention" };
 	const start = job.submission_recorded_at ?? job.created_at;
 	const cap = start + statusCycle.endMs[job.provider];
 	// Layer status synthesizes expires_at for Save from the first delivery.
@@ -394,6 +409,7 @@ async function excludeRedirects(
 	installation: Installation,
 	job: ImageJob,
 	urls: readonly string[],
+	closeItem: boolean,
 ) {
 	// Save can learn of a redirect after the job row changed. The window
 	// authenticates the original task and binding for this denial-only write.
@@ -411,7 +427,9 @@ async function excludeRedirects(
 	}
 	// A failed report may concern a different URL whose address is no longer
 	// available. Persist the whole-job cutoff before sealing this next report.
-	if (wanExclusionFailed(installation, job.id)) window.cutoff = 0;
+	// An extension has exactly one item. A primary input redirect disqualifies
+	// every alternate for it, including replacements returned on later Refreshes.
+	if (closeItem || wanExclusionFailed(installation, job.id)) window.cutoff = 0;
 	const history = historyFields(JSON.parse(window.history));
 	const redirects = new Set(history.redirects);
 	for (const url of urls) redirects.add(redirectDigest(keys, url));
@@ -443,12 +461,13 @@ export async function blockWanRedirects(
 	installation: Installation,
 	job: ImageJob,
 	urls: readonly string[],
+	role: Slot["role"] = "primary",
 ): Promise<void> {
-	if (!urls.length || !isWan(job)) return;
+	if (!urls.length || !tracksRedirects(job)) return;
 	// A disclosure may already be queued on the installation connection.
 	const finish = holdWanRedirects(installation, job.id);
 	try {
-		await persistWanRedirects(installation, job, urls);
+		await persistWanRedirects(installation, job, urls, role === "primary" && isExtensionClaim(job));
 	} catch {
 		finish(limit(job).deadline);
 		throw Error("Could not save result link exclusions.");
@@ -460,10 +479,11 @@ async function persistWanRedirects(
 	installation: Installation,
 	job: ImageJob,
 	urls: readonly string[],
+	closeItem: boolean,
 ) {
 	await installation.use(async (db) => {
 		try {
-			await db.transaction((tx) => excludeRedirects(tx, installation, job, urls), {
+			await db.transaction((tx) => excludeRedirects(tx, installation, job, urls, closeItem), {
 				behavior: "immediate",
 			});
 		} catch {
@@ -501,10 +521,22 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 	/** Call only for an authorized completed observation inside recordStatus's immediate transaction. */
 	async function record(tx: InstallationTransaction, observation: ResultObservation) {
 		const { job, observedAt, firstCompletion, origin } = observation;
-		if (isExtensionClaim(job) && !extensionEnabled(installation)) return;
+		const extension = isExtensionClaim(job);
+		const distinct = extension
+			? await authorizedExtensionOutput(tx, job, "links", extensionEnabled(installation))
+			: undefined;
+		if (extension && !distinct) return;
 		if (!(await authorized(tx, job, origin))) return;
 		const prior = await readWindow(tx, job.id);
 		if (prior && prior.origin !== origin) return;
+		let delivery = observation;
+		if (distinct && observation.links.length) {
+			const links = distinctLinks(observation.links, distinct);
+			// Never shorten the existing window for a rejected result. An initial
+			// rejection still establishes a signed, empty history.
+			if (!links.length && !firstCompletion) return;
+			delivery = { ...observation, links };
+		}
 		const failed = await readCutoff(tx, job.id);
 		const end = limit(job, prior, failed, observation.expiresAt);
 		// Retain only the earliest provider expiry in ordinary job history. Once
@@ -518,10 +550,10 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		using crypto = resultCrypto(installation);
 		const keys = await crypto.forJob(job, origin).catch(() => null);
 		const signed = keys && prior && prior.seal === keys.sealHistory(historyData(prior));
-		// A damaged Wan history might have contained an exclusion. Only exact
+		// A damaged redirect history might have contained an exclusion. Only exact
 		// legacy text claims had no media and keep the ordinary submission bound.
 		const fallback =
-			isSharedOriginal(job.id) || wanDelivery(job, undefined)
+			extension || isSharedOriginal(job.id) || wanDelivery(job, undefined)
 				? 0
 				: lifetime(job, job.submission_recorded_at ?? job.created_at, end).deadline;
 		const window: Window = {
@@ -558,19 +590,16 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				for (const { position, role, state } of observation.gaps ?? []) {
 					gaps.set(slotKey({ position, role }), { position, role, state });
 				}
-				let delivery = observation;
-				const guard = observation.links.length && (await wanGuard(tx, job));
-				if (guard) {
-					const links = observation.links.filter(({ url }) => guard.distinctOutput?.(url));
-					const held = observation.links.some(
-						(link) => link.role === "primary" && !links.includes(link),
-					);
-					delivery = { ...observation, links: held ? [] : links };
-				}
+				const guard = !extension && observation.links.length && (await redirectGuard(tx, job));
+				if (guard)
+					delivery = {
+						...observation,
+						links: distinctLinks(observation.links, guard.distinctOutput),
+					};
 				const rows = prepare(delivery, window, history, keep, keys, now);
 				for (const row of rows) {
 					gaps.delete(slotKey(row));
-					if (!guard || !row.ciphertext) continue;
+					if ((!extension && !guard) || !row.ciphertext) continue;
 					// Refresh still advances the observation clock and uses a fresh nonce.
 					// Keep the signed disclosure revision only for an identical live link.
 					row.revision = revisionOf(row.ciphertext);
@@ -645,7 +674,12 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		const job = await db.get<ResultJob>(
 			sql`SELECT * FROM image_job WHERE id=${id} AND state='completed'`,
 		);
-		if (!job?.task_id || (isExtensionClaim(job) && !extensionEnabled(installation))) return [];
+		if (!job?.task_id) return [];
+		const extension = isExtensionClaim(job);
+		const extensionOutput = extension
+			? await authorizedExtensionOutput(db, job, "disclose", extensionEnabled(installation))
+			: undefined;
+		if (extension && !extensionOutput) return [];
 		const window = await readWindow(db, id);
 		const failed = window ? await readCutoff(db, id) : undefined;
 		const end = limit(job, window, failed);
@@ -663,9 +697,11 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		// The link store has its own encryption key. Recheck the input binding even
 		// when a link was admitted before a change to the Review signer.
 		const key = videoKey(job);
-		const wan = await wanGuard(db, job);
-		const guarded = !!wan || requiresInputProof(key);
-		const input = guarded && !wan ? contractRecovery(job.contract)?.frameInput : undefined;
+		const redirects = extensionOutput
+			? { distinctOutput: extensionOutput }
+			: await redirectGuard(db, job);
+		const guarded = !!redirects || requiresInputProof(key);
+		const input = guarded && !redirects ? contractRecovery(job.contract)?.frameInput : undefined;
 		const distinct =
 			input && input.key.model === job.model && input.key.operation === job.operation
 				? distinctFrameOutput(
@@ -675,10 +711,10 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 						input.proof,
 						input.references,
 					)
-				: wan?.distinctOutput;
+				: redirects?.distinctOutput;
 		const intact = keys && window.seal === keys.sealHistory(historyData(window));
 		const heads: Heads = intact ? JSON.parse(window.heads) : {};
-		const history: History = intact && wan ? JSON.parse(window.history) : [];
+		const history: History = intact && redirects ? JSON.parse(window.history) : [];
 		const cutoff = Math.min(window.cutoff ?? Infinity, failed?.deadline ?? Infinity);
 		if (gaps && intact) {
 			const present = new Set(rows.map(slotKey));
@@ -701,9 +737,9 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				heads[slotKey(row)]?.seal === row.seal &&
 				keys.sealLink(linkData(row), ciphertext) === row.seal
 			) {
-				// Only explicit disclosure and Wan input checks need the plaintext.
+				// Only explicit disclosure and redirect checks need the plaintext.
 				let url: string | undefined;
-				if (slot || wan) {
+				if (slot || redirects) {
 					try {
 						url = keys.decrypt(linkData(row), ciphertext);
 						if (!safeUrl(url) || (distinct && !distinct(url)) || blocked(history, keys, url))
@@ -715,7 +751,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				metadata.state = "available";
 				// Expose neither the seal nor a stable URL digest.
 				metadata.revision = heads[slotKey(row)].revision ?? revisionOf(ciphertext);
-				return { metadata, url: slot ? url : undefined, wan: !!wan };
+				return { metadata, url: slot ? url : undefined, redirects: !!redirects };
 			}
 			return { metadata };
 		});
@@ -744,7 +780,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				item.metadata.state === "available" &&
 				now() < item.metadata.deadline &&
 				!wanDisclosureHeld(installation, id)
-				? { ...item.metadata, url: item.url, ...(item.wan && { watch: true as const }) }
+				? { ...item.metadata, url: item.url, ...(item.redirects && { watch: true as const }) }
 				: null;
 		},
 		async drainWanExclusions() {

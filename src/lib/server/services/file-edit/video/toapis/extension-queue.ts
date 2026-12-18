@@ -184,7 +184,7 @@ export function createExtensionQueue(
 				if (!row) return;
 				return {
 					binding: row.binding,
-					active: Number(row.active && authenticExtensionMember(mac, row)),
+					active: Number(row.active && authenticExtensionMember(mac, row, "replay")),
 				};
 			});
 		const replay = (row: { binding: string; active: number }): Answer =>

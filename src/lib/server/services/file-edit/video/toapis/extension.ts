@@ -203,6 +203,7 @@ const statements = [
 	"Siluet sends disable_nsfw: false. Filtering stays enabled for restricted accounts and regions. Fallback availability and price are unknown.",
 	assetReviewDisclosure,
 	"ToAPIs estimates a token deposit including applicable input and a 10% buffer. It settles on usage.total_tokens. Provider measurements, retained-footage charges and rounding are unknown. The 45-second media budget allows 15 seconds of source and 30 seconds of output. The maximum price is unknown.",
+	"Siluet blocks results on the upload host to avoid returning your source clip. If ToAPIs uses that host for the extension too, you could be charged without getting a saved video or a link.",
 	"The result count is unstated. Multiple clips can incur a charge and Gallery saves none. Gallery checks a single MP4 against 30 seconds plus one second of output rounding, 64 MiB per file, 4 MiB per movie box, 1,920 px per edge and 2,073,600 pixels.",
 ];
 

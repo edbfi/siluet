@@ -71,6 +71,88 @@ test("ambiguous billing and expiry pause lookup and status before attachment or 
 	}
 });
 
+describe("measured Seedance extension", () => {
+	const upload = "https://uploads.example.net/source.mp4";
+	const primary = "https://cdn.example.net/extension.mp4";
+	const alternate = "https://cdn.example.net/alternate.mp4";
+	const distinctOutput = (value: unknown) => value !== upload;
+	const profile = { strictMp4: "seedance-extension" } as const;
+	test("no extension status transport without the receipt check", async () => {
+		let reads = 0;
+		const adapter = createToapisVideo(async () => {
+			reads++;
+			return Response.json(envelope);
+		});
+		for (const id of [null, envelope.id])
+			expect(
+				await adapter.status(
+					jobCredential,
+					envelope.client_business_id,
+					id,
+					envelope.model,
+					profile,
+				),
+			).toMatchObject({ kind: "paused" });
+		expect(reads).toBe(0);
+	});
+
+	for (const model of ["seedance-2-5", "seedance-2-5-flash"]) {
+		const identity = { provider: "toapis", taskId: envelope.id, model } as const;
+		function read(item: unknown, taskId: string | null = envelope.id) {
+			const adapter = createToapisVideo(async () =>
+				Response.json({
+					...envelope,
+					model,
+					billing: { status: "settled", credits: "5" },
+					usage: { total_tokens: 341 },
+					result: { type: "video", data: [item] },
+				}),
+			);
+			return adapter.status(jobCredential, envelope.client_business_id, taskId, model, {
+				...profile,
+				distinctOutput,
+			});
+		}
+
+		test(`${model} settles an echo without supplying links`, async () => {
+			for (const id of [null, envelope.id])
+				for (const item of [
+					{ url: upload, fallback_url: alternate },
+					{ fallback_url: upload },
+					{ url: "invalid", fallback_url: upload },
+					{ url: "https://127.0.0.1/clip.mp4", fallback_url: upload },
+				]) {
+					const observation = await read(item, id);
+					expect(observation).toMatchObject({
+						state: "completed",
+						taskId: envelope.id,
+						billing: { status: "settled", credits: "5", totalTokens: 341 },
+						unsupportedVideoResult: true,
+						resultUrl: null,
+						fallback: null,
+					});
+					expect(matchesBillingOnly(observation, identity)).toBeTrue();
+					expect(observedResultLinks(observation, identity) ?? []).toBeEmpty();
+				}
+		});
+
+		test(`${model} drops only an echoed alternate beside a valid primary`, async () => {
+			for (const fallback_url of [upload, alternate]) {
+				const observation = await read({ url: primary, fallback_url });
+				expect(observation).toMatchObject({
+					resultUrl: primary,
+					fallback: fallback_url === upload ? null : alternate,
+				});
+				expect(matchesBillingOnly(observation, identity)).toBeFalse();
+				const links = observedResultLinks(observation, identity);
+				expect(links?.[0]).toMatchObject({ role: "primary", url: primary });
+				if (fallback_url === upload) expect(links).toHaveLength(1);
+				else expect(links?.[1]).toMatchObject({ role: "alternate", url: alternate });
+			}
+		});
+	}
+});
+
 describe("shared HappyWan originals", () => {
 	const identity = { provider: "toapis", taskId: envelope.id, model: "happywan" } as const;
 	const clip = { url: "https://cdn.example.net/clip.mp4" };

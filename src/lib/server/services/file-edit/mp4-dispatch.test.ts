@@ -17,6 +17,7 @@ import { fileAttemptStore } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import { sendToapisFileVideo } from "../../providers/toapis/file-edit";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 import { extensionBody } from "../../providers/toapis/video/extension";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
@@ -26,6 +27,8 @@ import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { bodySnapshot } from "../prompts/snapshot";
 import { flashEditRevision, toapisVideoJobContract } from "../queue/contract";
+import { extensionDistinctOutput } from "../queue/contracts/seedance-extension";
+import { reviewSigner } from "../queue/review-signature";
 import { createDraftBatches, type DraftScope } from "./draft-batches";
 import { createDraftClaims } from "./draft-claim";
 import { matchesDraft } from "./draft-handoff";
@@ -349,6 +352,34 @@ test.each(["seedance-2-5", "seedance-2-5-flash"] as const)(
 		expect(streamedValues).toEqual([7, 7, 7]);
 	},
 );
+
+test("a proven unsent extension restores its claim before a sibling replaces the upload", async () => {
+	const deadline = Date.now() + 60_000;
+	let initial: string | null = null;
+	await extend("seedance-2-5", {
+		async onPin(endpoint) {
+			if (endpoint === toapisVideoSubmitUrl && !initial)
+				initial = (await imageJobStore(db).list())[0].contract;
+		},
+		toapisVideo(...args) {
+			time = deadline;
+			return sendToapisFileVideo(...args);
+		},
+	});
+	const replacement = "https://replacement.example.org/second.mp4";
+	receipts.push({ expires_at: new Date(deadline).toISOString() }, { url: replacement });
+	const stopped = await run("interrupted");
+	if (!initial || !stopped) throw Error("Missing claim");
+	expect(stopped).toMatchObject({ file_stop: "expired-link", contract: initial, task_id: null });
+	expect(await db.use((tx) => draftAssignments(tx, stopped.id))).toMatchObject([{ used: 0 }]);
+	const fresh = await run("fresh");
+	if (!fresh) throw Error("Missing replacement");
+	expect(fresh.state).toBe("waiting");
+	const distinct = extensionDistinctOutput(fresh, await reviewSigner(db));
+	expect(distinct?.(replacement)).toBeFalse();
+	expect(distinct?.(url)).toBeTrue();
+	expect(calls).toEqual([upload, upload, toapisVideoSubmitUrl]);
+});
 
 test("only the measured extension stage and closed options can authorize a transfer", async () => {
 	await extend("seedance-2-5");

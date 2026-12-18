@@ -408,7 +408,17 @@ export function createDraftHandoff(
 				const checked = validate(current, time);
 				if ("reason" in checked) return checked;
 				if (canonicalJson(request) !== canonicalJson(checked.request)) return unusable;
-				if (!(await startDraftHandoff(tx, owner, job, time, before, extensionEnabled(db))))
+				if (
+					!(await startDraftHandoff(
+						tx,
+						owner,
+						job,
+						time,
+						before,
+						extensionEnabled(db),
+						current.operation === "video-extension" ? checked.urls[0] : undefined,
+					))
+				)
 					return { reason: "interrupted" };
 			},
 			// Enter the adapter synchronously under the fence. Even a synchronous
@@ -423,7 +433,10 @@ export function createDraftHandoff(
 						job,
 						now(),
 						guard.check() ?? { reason: "interrupted" },
-						time,
+						{
+							at: time,
+							extensionContract: state.operation === "video-extension" ? state.contract : null,
+						},
 					);
 				},
 			},
