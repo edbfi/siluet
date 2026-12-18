@@ -39,7 +39,6 @@ import { checkThinkingFields } from "../../src/lib/shared/media-catalog/toapis/g
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { nanoThinkingWire } from "../../src/lib/shared/media-catalog/toapis-nano";
 import type { DerivedOption, DerivedRow } from "./derive";
-import sources from "./sources/toapis-pages.json";
 
 // A typed page remains evidence for prior jobs even while its global POST is unavailable.
 const { origin, path } = seedreamRoutes.toapis;
@@ -54,6 +53,8 @@ function verdictReason(model: string, verdict: KeyVerdict) {
 		return "ToAPIs does not say where to check this image's status";
 	if (verdict.state === "unknown" && verdict.question === "documented one output")
 		return "ToAPIs does not document that it returns one image";
+	if (verdict.state === "pending" && verdict.reason.startsWith("availability: "))
+		return "ToAPIs no longer lists this model. Its availability is unconfirmed";
 	// A pending verdict's reason opens with its first missing fact.
 	if (verdict.state === "pending" && verdict.reason.startsWith("request: "))
 		return "ToAPIs' request contract for this model is not typed yet";
@@ -567,15 +568,8 @@ export function renderToapisContracts() {
 		rows: Object.fromEntries(
 			rows.map((row) => {
 				const page = pageOf(row.key.model);
-				const { evidence } = page;
-				if (
-					evidence &&
-					(sources.pages.catalog.sha256 !== evidence.catalog ||
-						ledger.providers.toapis.lifecycleMarkdownPins.imageStatus !== evidence.imageStatus)
-				)
-					throw new Error(`Revalidate the catalog and image status guide for ${row.key.model}.`);
 				const schemas = toapisSchemas(row, page);
-				return [keyOf(row), sha256(canonicalJson({ row, schemas, ...(evidence && { evidence }) }))];
+				return [keyOf(row), sha256(canonicalJson({ row, schemas }))];
 			}),
 		),
 	})}\n`;

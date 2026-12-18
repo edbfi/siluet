@@ -3065,7 +3065,13 @@
 				"wan2.6": "https://docs.toapis.com/docs/en/api-reference/videos/wan2.6/generation",
 				"wan2.6-flash": "https://docs.toapis.com/docs/en/api-reference/videos/wan2.6-flash/generation",
 				"wan3.0": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-				"soraRemix": "https://docs.toapis.com/docs/en/api-reference/videos/sora2/remix"
+				"soraRemix": "https://docs.toapis.com/docs/en/api-reference/videos/sora2/remix",
+				"muse-image-2": "https://docs.toapis.com/docs/en/api-reference/images/muse-image-2/generation",
+				"muse-video-2": "https://docs.toapis.com/docs/en/api-reference/videos/muse-video-2/generation",
+				"pixverse-v7": "https://docs.toapis.com/docs/en/api-reference/videos/pixverse-v7/generation",
+				"kling-4.5-preview": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.5-preview/generation",
+				"dashscope-synthesis": "https://docs.toapis.com/docs/en/api-reference/videos/dashscope/video-synthesis",
+				"dashscope-task": "https://docs.toapis.com/docs/en/api-reference/videos/dashscope/get-task"
 			},
 			"listings": [
 				{
@@ -3252,7 +3258,8 @@
 						"grok-imagine-1.0-video",
 						"sora-2",
 						"sora-2-pro",
-						"sora-2-vvip"
+						"sora-2-vvip",
+						"kling-4.5-preview"
 					],
 					"docsOnly": true
 				},
@@ -3299,6 +3306,10 @@
 					"snapshotEndpoints": ["openai", "openai-video"],
 					"guideMedia": "video",
 					"regions": ["cn", "global"]
+				},
+				{
+					"ids": ["muse-image-2", "muse-video-2", "pixverse-v7"],
+					"catalogListedOn": "2026-12-18"
 				}
 			],
 			"rows": [
@@ -3851,12 +3862,16 @@
 					"ids": ["midjourney"],
 					"media": "image",
 					"route": "POST /v1/midjourney/generations/upscale",
-					"operations": ["upscale"],
+					"operations": ["select-tile", "upscale"],
 					"contract": "documented",
 					"sources": ["mj:upscale"],
-					"variant": "Parent task; index 1–4 or returned custom_id.",
+					"variant": "Require model midjourney and a completed parent. Select a tile by index or custom_id without upscale_type. HD enlargement requires index and excludes custom_id. Use subtle or creative for 2× on v6, v6.1, v7, v8.1, v8.2 or Niji 8. Only v5 accepts 2x and 4x. Supply version only when missing from the parent.",
 					"requires": {
 						"upscale": {
+							"kind": "parent-media-task",
+							"upstreamOperationInScope": true
+						},
+						"select-tile": {
 							"kind": "parent-media-task",
 							"upstreamOperationInScope": true
 						}
@@ -3974,7 +3989,7 @@
 					"operations": ["remix-strong"],
 					"contract": "documented",
 					"sources": ["mj:remix-strong"],
-					"variant": "Successful v8.1/v8.2 parent and index; optional changed prompt.",
+					"variant": "Require model midjourney and a completed Imagine v8.1, v8.2 or Niji 8 grid. Specify index or custom_id. A nonempty prompt is rejected.",
 					"requires": {
 						"remix-strong": {
 							"kind": "parent-media-task",
@@ -3989,7 +4004,7 @@
 					"operations": ["remix-subtle"],
 					"contract": "documented",
 					"sources": ["mj:remix-subtle"],
-					"variant": "Same prerequisites as strong remix, subtle strength.",
+					"variant": "Require model midjourney and a completed Imagine v8.1, v8.2 or Niji 8 grid. Specify index or custom_id. A nonempty prompt is rejected.",
 					"requires": {
 						"remix-subtle": {
 							"kind": "parent-media-task",
@@ -4032,7 +4047,21 @@
 					"sources": ["muse-image"],
 					"d4": "open-absent",
 					"variant": "One image. Omit image_urls for generation or supply 1–10 public URLs for editing (11–14, 62–69).",
-					"gaps": ["The page lists aspect ratios but no pixel bound for Save (45–56)."]
+					"gaps": [
+						"The page lists aspect ratios but no pixel bound for Save (45–56).",
+						"On 2026-12-18 the guide redirected (308) to muse-image-2 and the old ID was absent from the catalog and page list. Availability is pending. No alias is documented."
+					]
+				},
+				{
+					"ids": ["muse-image-2"],
+					"media": "image",
+					"route": "POST /v1/images/generations",
+					"operations": ["text-to-image", "reference-image-edit"],
+					"contract": "documented",
+					"sources": ["muse-image-2"],
+					"d4": "open-absent",
+					"variant": "One image at 1K or 2K. Editing takes 1–10 public image_urls with case-sensitive @Image1 indexing. Billed per generated image.",
+					"gaps": ["Pixel bounds and unit rates are unconfirmed."]
 				},
 				{
 					"ids": ["qwen-image-3.0"],
@@ -4345,7 +4374,7 @@
 					"d4": "declared",
 					"variant": "Standard and Prime share the All-in-One interface on the ratio wire. reference_task_type auto, reference, edit or extend; frame roles and reference media are mutually exclusive; up to 50 images, 10 videos and 10 audios. Edit needs ratio adaptive and duration -1; extend takes reference_video only and ratio adaptive. No prompt_extend, seed, negative_prompt or file/link media.",
 					"gaps": [
-						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 168–177 at 7b67eb4, read 2026-12-09). This is an eligibility condition, not field rejection."
+						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 187–196 at ba08391f, read 2026-12-18). This is an eligibility condition, not field rejection."
 					]
 				},
 				{
@@ -4364,9 +4393,9 @@
 					"contract": "documented",
 					"sources": ["happywan"],
 					"d4": "declared",
-					"variant": "Standard and Prime share the All-in-One interface on the ratio wire. reference_task_type auto, reference, edit or extend; frame roles and reference media are mutually exclusive; up to 50 images, 10 videos and 10 audios. Edit needs ratio adaptive and duration -1; extend takes reference_video only and ratio adaptive. No prompt_extend, seed, negative_prompt or file/link media.",
+					"variant": "Standard and Prime share the All-in-One interface on the ratio wire. reference_task_type auto, reference, edit or extend; frame roles and reference media are mutually exclusive; up to 50 images, 10 videos and 10 audios. Edit needs ratio adaptive and duration -1; extend takes reference_video only and ratio adaptive. No prompt_extend, seed, negative_prompt or file/link media. Prime supports 4K MP4 with optional HDR. UHD and DCI apply only to 4K text and multimodal reference generation.",
 					"gaps": [
-						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 168–177 at 7b67eb4, read 2026-12-09). This is an eligibility condition, not field rejection."
+						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 187–196 at ba08391f, read 2026-12-18). This is an eligibility condition, not field rejection."
 					]
 				},
 				{
@@ -4492,16 +4521,21 @@
 					"ids": ["midjourney"],
 					"media": "video",
 					"route": "POST /v1/midjourney/generations/video",
-					"operations": ["image-to-video", "parent-task-image-to-video"],
+					"operations": [
+						"image-to-video",
+						"first-and-last-frame-to-video",
+						"parent-task-image-to-video"
+					],
 					"contract": "documented",
 					"sources": ["mj:video", "mj:query", "mj:imagine"],
-					"variant": "One image_urls item or successful parent task_id plus index. batch_size 1/2/4. Video docs show route-specific request without a model field. Query video_urls; image workflow separately emits images.",
+					"variant": "Require model midjourney. Use a prompt and a standalone start image in image_urls. An optional second image or end_url supplies the final frame. Alternatively use a completed parent task_id with index or custom_id. batch_size 1, 2 or 4 scales charges. Read video_urls or result.data[].url.",
 					"requires": {
 						"parent-task-image-to-video": {
 							"kind": "parent-media-task",
 							"upstreamOperationInScope": true
 						}
-					}
+					},
+					"gaps": ["Parent with end_url and handling of multiple outputs remain unresolved."]
 				},
 				{
 					"ids": ["magi-2"],
@@ -4611,7 +4645,56 @@
 					"contract": "documented",
 					"sources": ["muse-video"],
 					"d4": "open-absent",
-					"variant": "One 720p MP4 with sound. Omit image_urls for text or supply 1–9 reference images up to 11 MiB combined, not frames (11–18, 67–76). metadata.nsfw_check is separate from disable_nsfw (86–96)."
+					"variant": "One 720p MP4 with sound. Omit image_urls for text or supply 1–9 reference images up to 11 MiB combined, not frames (11–18, 67–76). metadata.nsfw_check is separate from disable_nsfw (86–96).",
+					"gaps": [
+						"On 2026-12-18 the guide redirected (308) to muse-video-2 and the old ID was absent from the catalog and page list. Availability is pending. No alias is documented."
+					]
+				},
+				{
+					"ids": ["muse-video-2"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": ["text-to-video", "video-edit", "multimodal-reference-to-video"],
+					"contract": "documented",
+					"sources": ["muse-video-2"],
+					"d4": "open-absent",
+					"variant": "One 720p MP4 with sound, 4–30 seconds. Use text, edit a source or supply image, video or audio references alone or together. Allow up to 20 JPEG, PNG or WebP images, five MP4 or MOV videos totalling at most 30 seconds and five MP3 or WAV clips. Only the first 30 seconds of each audio clip are used. Billing adds input video seconds to output duration.",
+					"gaps": ["Input duration rounding and unit rates are unconfirmed."]
+				},
+				{
+					"ids": ["pixverse-v7"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": ["text-to-video", "first-frame-to-video", "multimodal-reference-to-video"],
+					"contract": "documented",
+					"sources": ["pixverse-v7"],
+					"d4": "unknown",
+					"variant": "Text uses a fixed ratio. A first image supplies the ratio. Fusion accepts up to 30 images and five videos with up to five audio references. At least one image or video is required. MP4, 3–60 seconds at 480p to 2k, billed per output second.",
+					"gaps": ["Output count, reference validation and Save bounds await qualification."]
+				},
+				{
+					"ids": ["kling-4.5-preview"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"draft-to-final-video"
+					],
+					"contract": "documented",
+					"sources": ["kling-4.5-preview"],
+					"d4": "unknown",
+					"variant": "Text and frames support 480p draft or 1080p final, 3–45 seconds. Only text sets the ratio. Finalization takes a completed same-model 480p draft_task_id within 14 days of completion, inherits duration and is billed separately.",
+					"gaps": [
+						"The guide names this model but the public catalog does not list it. Output container and count are unconfirmed."
+					],
+					"requires": {
+						"draft-to-final-video": {
+							"kind": "draft-video-task",
+							"upstreamOperationInScope": true
+						}
+					}
 				},
 				{
 					"ids": ["seedance-2"],
@@ -5072,6 +5155,86 @@
 					"variant": "Standard and Prime share the All-in-One interface. File vs webpage exclusive and neither can combine with frames. Frame and reference media mutually exclusive. Source-video edit uses intent and adaptive ratio/duration=-1; extension uses intent and total duration <=30 or -1.",
 					"gaps": [
 						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 167–176 at 98ab2eea, read 2026-12-18). The page documents no fallback. This is an eligibility condition, not field rejection."
+					]
+				},
+				{
+					"ids": ["happywan"],
+					"media": "video",
+					"route": "POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multimodal-reference-to-video",
+						"video-edit",
+						"video-extension"
+					],
+					"contract": "documented",
+					"sources": ["dashscope-synthesis", "dashscope-task"],
+					"d4": "unknown",
+					"variant": "DashScope async synthesis uses input.media and output.task_id. Poll GET /v1/dashscope/api/v1/tasks/{task_id} for output.video_url. Smart (-1) by default or 2–45 seconds. Frame inputs exclude references. With reference video, both input and output seconds are billed. Use reference_task_type auto for text and frames. Both edit and extend require Adaptive. Edit requires a reference video and Smart. Extend accepts only reference video. return_last_frame adds an image, with only a .jpg example for its format.",
+					"gaps": [
+						"Unknown fields return 400. D4, allowed reference combinations, correlation, lost replies, output count and Save bounds are unresolved. No standalone last-frame input is established."
+					]
+				},
+				{
+					"ids": ["happywan-prime"],
+					"media": "video",
+					"route": "POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multimodal-reference-to-video",
+						"video-edit",
+						"video-extension"
+					],
+					"contract": "documented",
+					"sources": ["dashscope-synthesis", "dashscope-task"],
+					"d4": "unknown",
+					"variant": "DashScope async synthesis uses input.media and output.task_id. Poll GET /v1/dashscope/api/v1/tasks/{task_id} for output.video_url. Smart (-1) by default or 2–45 seconds. Frame inputs exclude references. With reference video, both input and output seconds are billed. Use reference_task_type auto for text and frames. Both edit and extend require Adaptive. Edit requires a reference video and Smart. Extend accepts only reference video. return_last_frame adds an image, with only a .jpg example for its format. Prime supports 4K MP4 with optional HDR. UHD and DCI apply only to 4K text and multimodal reference generation.",
+					"gaps": [
+						"Unknown fields return 400. D4, allowed reference combinations, correlation, lost replies, output count and Save bounds are unresolved. No standalone last-frame input is established."
+					]
+				},
+				{
+					"ids": ["wan3.0-video"],
+					"media": "video",
+					"route": "POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multimodal-reference-to-video",
+						"file-reference-to-video",
+						"webpage-reference-to-video"
+					],
+					"contract": "documented",
+					"sources": ["dashscope-synthesis", "dashscope-task"],
+					"d4": "unknown",
+					"variant": "DashScope async synthesis uses input.media and output.task_id. Poll GET /v1/dashscope/api/v1/tasks/{task_id} for output.video_url. Smart (-1) or 2–30 seconds, default 5. Frame inputs exclude all references, including files and webpages. With reference video, both input and output seconds are billed.",
+					"gaps": [
+						"Unknown fields return 400. D4, allowed reference combinations, correlation, lost replies, output count and Save bounds are unresolved. No standalone last-frame input is established."
+					]
+				},
+				{
+					"ids": ["wan3.0-video-prime"],
+					"media": "video",
+					"route": "POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multimodal-reference-to-video",
+						"file-reference-to-video",
+						"webpage-reference-to-video"
+					],
+					"contract": "documented",
+					"sources": ["dashscope-synthesis", "dashscope-task"],
+					"d4": "unknown",
+					"variant": "DashScope async synthesis uses input.media and output.task_id. Poll GET /v1/dashscope/api/v1/tasks/{task_id} for output.video_url. Smart (-1) or 2–30 seconds, default 5. Frame inputs exclude all references, including files and webpages. With reference video, both input and output seconds are billed.",
+					"gaps": [
+						"Unknown fields return 400. D4, allowed reference combinations, correlation, lost replies, output count and Save bounds are unresolved. No standalone last-frame input is established."
 					]
 				}
 			]

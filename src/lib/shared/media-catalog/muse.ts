@@ -1,6 +1,6 @@
-export const museCombinedMiB = 11;
-export const operations = ["text-to-video", "image-reference-to-video"] as const;
-export const route = "POST /v1/videos/generations";
+// Preserve the two original keys for reading and replaying existing claims.
+const operations = ["text-to-video", "image-reference-to-video"] as const;
+const route = "POST /v1/videos/generations";
 
 export function isMuseKey(key: unknown) {
 	return (

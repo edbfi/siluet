@@ -23,6 +23,14 @@ Family and model labels group choices for browsing. Preserve the provider, route
 
 For a released operation, the composer and server share the same operation key and validated values. The server resolves the key through the registry and revalidates the accepted Review before any upload or provider call. The existing Review, disclosure, retry, credential, job and Gallery guarantees apply. Treat public source content as evidence for a reviewed adapter change. The composer, Review and Queue consume the repository’s reviewed registry locally. Preserve request and result contract versions where a changed adapter would otherwise alter an existing job or an accepted Review.
 
+### ToAPIs documentation on 18 December 2026
+
+Keep the original discovery snapshots. The [public catalog](https://docs.toapis.com/docs/en/api-reference/models.md) and [docs index](https://docs.toapis.com/llms.txt) now name Muse Image 2, Muse Video 2 and PixVerse V7. The Kling 4.5 Preview guide establishes a request ID but the catalog does not list it. Keep these twelve operations pending. The [ledger](media-catalog.v1.json) records the inputs, prices still unknown and the 14-day draft prerequisite.
+
+Treat [DashScope synthesis](https://docs.toapis.com/docs/en/api-reference/videos/dashscope/video-synthesis.md) and [task retrieval](https://docs.toapis.com/docs/en/api-reference/videos/dashscope/get-task.md) as a distinct protocol. Hold six operations on each edition of HappyWan and Wan 3.0. Unknown fields return 400 and D4 is unresolved. A shared ID gives no authority to reuse a unified request, paid observation, claim or result. No standalone last-frame input is established.
+
+For Midjourney, distinguish tile selection from HD enlargement and standalone paired frames from a single input. Retain the parent prerequisites and require the model on the reviewed routes. Both remix actions reject a nonempty prompt. Video charges scale with batch size. The parent-plus-end-image combination remains unconfirmed.
+
 ### ToAPIs origin transition
 
 [Owner decision, 2026-12-13](decisions.md#toapis-api-origin). Use one fixed origin for each ToAPIs credential revision. Bind it to the encrypted credential’s authenticated data. Existing credentials without that binding belong only to `https://toapis.com`. Reject unknown or damaged bindings. Never redirect, try another host, or retry a submission.

@@ -24,7 +24,7 @@ type Claim = Pick<ImageJob, "id" | "revision" | "quote"> & {
 	video_terms: string;
 	file_owner: string;
 };
-type Issued = ImageJob & Claim & { model: ExtensionModel };
+type Issued = ImageJob & Claim & { model: ExtensionModel; contract: string };
 export const extensionBindingPrefix = "extension-mp4-v1:";
 export const extensionRevision = "m8a-v1";
 // A surviving marker only denies authority. Match the same key and value in
@@ -43,9 +43,13 @@ export const extensionRevisionMarker = new RegExp(
 	`(?:^|[^\\\\])${quotedAscii("revision")}[ \\t\\n\\r]*:[ \\t\\n\\r]*${quotedAscii(extensionRevision)}`,
 );
 
-// Append-only issuance evidence. Hash canonical {evidence,note} for each
-// approved 2026-12-15 measured extension, independently of live page pins.
+// SHA-256 of canonical {evidence,note} for each measured extension.
+// Only the 2026-12-18 catalog and framing pair can issue a new claim.
 const issuance = {
+	"seedance-2-5": "c2e7056b654c3897b42a64fae5863b3e664b0836d940ba8431858b21565e1de2",
+	"seedance-2-5-flash": "30d32cd3eeaf95389e48128d9d77ae823205c4525dc02e7ed0f3c548acd0cd16",
+} as const;
+const december15 = {
 	"seedance-2-5": "728497a34f14b60a3773960611b59636eb2ea6559525d65bb7c1e690985b5f4d",
 	"seedance-2-5-flash": "78157980a15f6b7af43516a66fcb9e9c3da5637b685db33ff99da9c50b86e26e",
 } as const;
@@ -55,6 +59,10 @@ const modelId = (model: string): model is ExtensionModel =>
 
 /** A batch shares the issued terms. Only a durable job carries the individual seals. */
 export function extensionContract(model: ExtensionModel) {
+	return profileFor(model, issuance[model]);
+}
+
+function profileFor(model: ExtensionModel, rowDigest: string) {
 	const { adapter, statusRoute } = contracts.toapis.video;
 	return {
 		v: 1,
@@ -66,7 +74,7 @@ export function extensionContract(model: ExtensionModel) {
 			operation: "video-extension",
 		},
 		origin: toapisOrigin,
-		rowDigest: issuance[model],
+		rowDigest,
 		adapter,
 		statusRoute,
 		recovery: "business-id",
@@ -87,11 +95,11 @@ export function extensionContract(model: ExtensionModel) {
 function sealed(
 	sign: Sign,
 	claim: Claim,
-	model: ExtensionModel,
+	profile: ReturnType<typeof extensionContract>,
 	task?: string,
 	receiptHostTag?: string,
 ) {
-	const payload = { ...extensionContract(model), ...(receiptHostTag && { receiptHostTag }) };
+	const payload = { ...profile, ...(receiptHostTag && { receiptHostTag }) };
 	const { id, binding, revision: credential, file_owner, video_terms, quote } = claim;
 	const seal = sign(
 		"extension-claim-v1",
@@ -144,7 +152,7 @@ export function extensionClaim(
 	const binding = extensionBindingPrefix + claim.binding;
 	return {
 		binding,
-		contract: sealed(sign, { ...claim, binding }, key.model),
+		contract: sealed(sign, { ...claim, binding }, extensionContract(key.model)),
 		business_id: `siluet-${claim.id}`,
 		save_seconds: 30,
 	} as const;
@@ -157,8 +165,8 @@ export function isExtensionClaim(job: Pick<ImageJob, "operation" | "binding" | "
 	return !!job.contract && extensionRevisionMarker.test(job.contract);
 }
 
-function matchesSeal(sign: Sign, job: ImageJob, tag?: string): job is Issued {
-	const { id, binding, revision, quote, file_owner, video_terms, model, task_id, contract } = job;
+function hasClaimFields(job: ImageJob): job is Issued {
+	const { id, binding, file_owner, video_terms, model, task_id, contract } = job;
 	return (
 		!!contract &&
 		!!binding &&
@@ -175,18 +183,20 @@ function matchesSeal(sign: Sign, job: ImageJob, tag?: string): job is Issued {
 		job.batch_id === null &&
 		job.slot === null &&
 		job.attempt === null &&
-		(task_id === null || isTaskId(task_id)) &&
-		sameContract(
-			contract,
-			sealed(
-				sign,
-				{ id, binding, revision, quote, file_owner, video_terms },
-				model,
-				task_id ?? undefined,
-				tag,
-			),
-		)
+		(task_id === null || isTaskId(task_id))
 	);
+}
+
+// Only the evidence digest changed. Rebuild and compare the entire signed
+// contract, including any receipt and task seals, before using that profile.
+function issuedProfile(sign: Sign, job: ImageJob, tag?: string) {
+	if (!hasClaimFields(job)) return;
+	const { model, contract, task_id } = job;
+	for (const rows of [issuance, december15]) {
+		const profile = profileFor(model, rows[model]);
+		if (sameContract(contract, sealed(sign, job, profile, task_id ?? undefined, tag)))
+			return { job, profile };
+	}
 }
 
 // URL canonicalizes case, IDNA and IP literals. Reparse after removing root
@@ -207,21 +217,26 @@ function hostTag(sign: Sign, id: string, value: unknown) {
 	return sign("extension-receipt-host-v1", id, canonical);
 }
 
-export function pendingExtension(sign: Sign, job: ImageJob): job is Issued {
+function pendingProfile(sign: Sign, job: ImageJob) {
 	return (
 		job.state === "submitting" &&
 		job.file_stop === null &&
 		job.submission_recorded_at === null &&
 		job.task_id === null &&
 		["waiting", "claimed", "uploading", "uploaded"].includes(job.file_phase ?? "") &&
-		matchesSeal(sign, job)
+		issuedProfile(sign, job)
 	);
 }
 
+export function pendingExtension(sign: Sign, job: ImageJob): job is Issued {
+	return !!pendingProfile(sign, job);
+}
+
 export function sealExtensionReceipt(sign: Sign, job: ImageJob, receiptURL: string) {
-	if (!pendingExtension(sign, job)) return;
+	const issued = pendingProfile(sign, job);
+	if (!issued) return;
 	const tag = hostTag(sign, job.id, receiptURL);
-	if (tag) return sealed(sign, job, job.model, undefined, tag);
+	if (tag) return sealed(sign, issued.job, issued.profile, undefined, tag);
 }
 
 function authenticatedReceipt(sign: Sign, job: ImageJob): string | undefined {
@@ -252,7 +267,7 @@ function authenticatedReceipt(sign: Sign, job: ImageJob): string | undefined {
 	} catch {
 		return;
 	}
-	if (typeof tag === "string" && /^[a-f0-9]{64}$/.test(tag) && matchesSeal(sign, job, tag))
+	if (typeof tag === "string" && /^[a-f0-9]{64}$/.test(tag) && issuedProfile(sign, job, tag))
 		return tag;
 }
 
@@ -263,7 +278,8 @@ export function authenticExtensionClaim(sign: Sign, job: ImageJob) {
 // Exact replay may return a historical job ID even if the original handoff
 // predated receipt tags. New batch members require proof of every prior send.
 export function authenticExtensionMember(sign: Sign, job: ImageJob, handedOff: boolean | "replay") {
-	if (handedOff === "replay") return matchesSeal(sign, job) || authenticExtensionClaim(sign, job);
+	if (handedOff === "replay")
+		return !!issuedProfile(sign, job) || authenticExtensionClaim(sign, job);
 	if (handedOff) return authenticExtensionClaim(sign, job);
 	if (job.state === "submitting") return pendingExtension(sign, job);
 	return (
@@ -272,7 +288,7 @@ export function authenticExtensionMember(sign: Sign, job: ImageJob, handedOff: b
 			? job.file_phase === "upload-unknown"
 			: job.state === "rejected" &&
 				["unsent", "stored", "upload-rejected"].includes(job.file_phase ?? "")) &&
-		matchesSeal(sign, job)
+		!!issuedProfile(sign, job)
 	);
 }
 

@@ -175,7 +175,7 @@ for (const row of happyWanCandidates) {
 			const { click, reviewed, body } = await review(row);
 			const { draft } = click;
 			expect(reviewed.wording.price).toMatch(/0 seconds.*same.*unknown/);
-			expect(reviewed.wording.samePath).toContain("2026-12-15");
+			expect(reviewed.wording.samePath).toContain("2026-12-18");
 			expect(reviewed.references?.at(-1)).toBe("Reference audio 1 · audio.example.com");
 			expect(reviewed.quote.status).toBe("unknown");
 			expect(JSON.stringify(reviewed)).not.toMatch(/sig=|take.wav|#cue|#crop/);

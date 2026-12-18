@@ -12,6 +12,7 @@ import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { happyWanGenerationMatches } from "../../providers/poyo/catalog/video/happywan";
 import { happyWanReferenceBodyProblem } from "../../providers/toapis/video/happywan";
+import { generationV3 } from "./contracts/happywan-generation-v3";
 import { sharedVideoReview } from "./contracts/shared-video-review";
 import { parseDerivedVideoRequest } from "./derived-video/request";
 import { inputVerdict } from "./derived-video/review/poyo/frames";
@@ -30,6 +31,7 @@ const padded = images.map((url) => ` ${url} `);
 
 function checkSizes(key: VideoComposerRow["key"]) {
 	const { provider, model, operation } = key;
+	if (model !== "happywan" && model !== "happywan-prime") throw Error("Unknown HappyWan edition");
 	const poyo = provider === "poyo";
 	const ui = videoQueueRowFor(key);
 	const row = derivedVideoRows.row(key);
@@ -70,11 +72,13 @@ function checkSizes(key: VideoComposerRow["key"]) {
 			if (!live) throw Error(`Missing ${resolution} ${ratio} delivery`);
 			expect(sharedVideoReview(live)).toMatchObject({
 				issuer: "shared-original",
-				version: 3,
+				version: 4,
 				kind: "single-video",
 				operationKey: key,
 				rowDigest: row.contract,
 			});
+			const previous = generationV3.rows[provider][model][operation];
+			expect(sharedVideoReview({ ...live, row: { ...row, contract: previous } })).toBeNull();
 			const valid = validateDerivedVideoDraft(ui, request.draft);
 			if (!valid.ok) throw Error(`${resolution} ${ratio} ${JSON.stringify(valid.errors)}`);
 			const expected = {

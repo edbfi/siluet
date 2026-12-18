@@ -10,6 +10,7 @@ import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-vi
 import { imageJobStore } from "../../db/image-job-store";
 import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
+import { reviewSignerIn } from "../../db/review-signature";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
@@ -21,6 +22,7 @@ import {
 	parseDerivedVideoRequest,
 } from "../queue/derived-video";
 import { isSharedOriginal } from "../queue/review-signature";
+import { reseal } from "../queue/shared-issuer.fixture";
 import { createJobTracking } from "./tracking";
 
 const model = "happywan";
@@ -80,6 +82,8 @@ function completion(poyo: boolean, fileTask: string | null, link: string, expiry
 
 const scenarios = [
 	"directly",
+	"with v2 terms",
+	"with v3 terms",
 	"after removal and explicit Download again",
 	"after a conflicting file",
 	"with a redirect to the input",
@@ -197,7 +201,26 @@ for (const provider of ["poyo", "toapis"] as const)
 						...(poyo ? { acknowledgeD4: true } : { acceptTerms: true }),
 					}),
 				).toEqual({ jobId: id });
-				expect(await imageJobStore(db).get(id)).toMatchObject({ state: "waiting", task_id: task });
+				const issued = await imageJobStore(db).get(id);
+				expect(issued).toMatchObject({ state: "waiting", task_id: task });
+				if (scenario === "with v2 terms" || scenario === "with v3 terms") {
+					if (!issued) throw Error("Missing shared job");
+					const historical = reseal(
+						issued,
+						await db.use(reviewSignerIn),
+						scenario === "with v2 terms" ? 2 : 3,
+						true,
+					);
+					await db.use((tx) =>
+						tx.run(
+							sql`UPDATE image_job SET binding=${historical.binding}, contract=${historical.contract} WHERE id=${id}`,
+						),
+					);
+					await tracking.close();
+					await f.restart();
+					({ tracking, saves } = services());
+					saves.start();
+				}
 				if (fileTask !== task) {
 					time += 5000;
 					await tracking.refresh(id);
@@ -251,6 +274,13 @@ for (const provider of ["poyo", "toapis"] as const)
 					return;
 				}
 				expect((await tracking.list())[0]).toMatchObject({ state: "completed", library: "saved" });
+				if (scenario === "with v2 terms" || scenario === "with v3 terms") {
+					const links = resultLinkStore(f.db, clock);
+					const disclosed = await f.db.use((tx) =>
+						tx.transaction((t) => links.disclose(t, id, { position: 1, role: "primary" })),
+					);
+					expect(disclosed).toMatchObject({ url });
+				}
 				if (scenario === "after removal and explicit Download again") {
 					const before = calls.length;
 					const gallery = createGallery(db, { onRemovalCommitted: saves.discard });

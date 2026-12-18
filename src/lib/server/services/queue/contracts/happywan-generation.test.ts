@@ -4,6 +4,7 @@ import { canonicalJson } from "../../../../shared/media-catalog/canonical";
 import { generationV1 } from "./happywan-generation-v1";
 import { generationV2 } from "./happywan-generation-v2";
 import { generationV3 } from "./happywan-generation-v3";
+import { generationV4 } from "./happywan-generation-v4";
 
 test("HappyWan reader pins stay fixed when the issuing catalog changes", () => {
 	const digest = (pins: typeof generationV1) =>
@@ -16,5 +17,8 @@ test("HappyWan reader pins stay fixed when the issuing catalog changes", () => {
 	);
 	expect(digest(generationV3)).toBe(
 		"52549128687f456327c2b146296a26c9631b8d758bd6ca61d6eeb5e69b421806",
+	);
+	expect(digest(generationV4)).toBe(
+		"b924b019644a4c7c604b2b1c7353d102dd0ca30a2178a81dc1abdf0d121fb37b",
 	);
 });

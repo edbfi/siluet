@@ -95,7 +95,7 @@ test.each(providers)(
 		expect(createHash("sha256").update(JSON.stringify(ids)).digest("hex")).toBe(
 			provider === "poyo"
 				? "b7cd356a3db30f1a48e4459baa11e39fbc492937dd973cfa559c4eb4c19b6e8f"
-				: "31d2147bd015b1f197e42d8de6e0fd74478a9c9fd35a7209edfe083253f2420a",
+				: "2d6014e31a113be74b7ddfa800e40b4cb4fd234e41b5e6b455d066df7dbda3d2",
 		);
 		const sources = [
 			...catalog.lifecycleSources,
@@ -219,7 +219,7 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	// edition's layered SVG generation since 2026-12-10. Poyo.ai's Flux 3.1 IDs add one key each
 	// that day (350 before). The Standard re-pin adds five ToAPIs operations on 2026-12-12.
 	// Seedream Lite and Pro Global add three each, both Muse IDs two each and MAGI-2 four.
-	expect(keys.size).toBe(provider === "poyo" ? 391 : 377);
+	expect(keys.size).toBe(provider === "poyo" ? 391 : 415);
 });
 
 test("ToAPIs lists Flash Global without inheriting Flash and closes MAGI-2's request fields", () => {
@@ -240,7 +240,9 @@ test("G11c assigns and promotes only the three reviewed multimodal keys", () => 
 		route: "POST /v1/videos/generations",
 		operation: "multimodal-reference-to-video",
 	} as const;
-	const multimodal = expandKeys().filter((entry) => entry.operation === key.operation);
+	const multimodal = expandKeys().filter(
+		(entry) => entry.operation === key.operation && !entry.route.startsWith("POST /v1/dashscope/"),
+	);
 	const verified = [
 		{ ...key, verified: true },
 		{ ...key, model: "happywan", verified: true },
@@ -336,11 +338,11 @@ test.each(providers)(
 		expect(catalogCoverage(provider)).toEqual({
 			// Poyo.ai's four Flux 3.1 IDs and their four keys joined on 2026-12-10.
 			// 0460d4a adds six IDs and 18 keys, including one draft upgrade.
-			// ToAPIs adds four IDs, one unresolved, and documents both Seedream variants.
-			discoveredIds: provider === "poyo" ? 198 : 127,
+			// ToAPIs adds four IDs, two task prerequisites and 38 keys on December 18.
+			discoveredIds: provider === "poyo" ? 198 : 131,
 			unresolvedIds: provider === "poyo" ? 5 : 20,
-			documentedOperations: provider === "poyo" ? 391 : 377,
-			prerequisiteBound: provider === "poyo" ? 12 : 17,
+			documentedOperations: provider === "poyo" ? 391 : 415,
+			prerequisiteBound: provider === "poyo" ? 12 : 19,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and
 			// wan2.5-text-to-video's, for free text, and G6b minimax-h3-image's edit, for more than

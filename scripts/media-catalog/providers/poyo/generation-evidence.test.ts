@@ -4,11 +4,43 @@ import { sha256 } from "../../project";
 import { happyWanEvidence } from "./happywan";
 import { klingEvidenceFor } from "./kling4";
 
+// Restore only the eight changed Alibaba sections. Every other component,
+// including the schema and manual pins, must retain its prior evidence.
+function previousMakerEvidence() {
+	const evidence = structuredClone(happyWanEvidence);
+	const api = {
+		"0": "17a9080e11fb0527b70e81bf4d8966ca4b82e2c02861b4324063239b2d7d0416",
+		"2": "29f133791997d0a7a0c6b3aa41fd9574faddb95430d9ea8164ea049f8418b840",
+		"3": "96bc9fe8d2b8a69a1e2dcb52aaf4cd92af5dfa7273532ba4b54bee968cac4ea8",
+		"5": "fcb622d36a575a8d59ae2405374fc3cd6dc823c49dcc26ea2c61337304666c5b",
+		"6": "1b8b13622cb52bb22dde32a3ef9fb0c185102ca8b0e7f252f88ddab7e4dae439",
+	};
+	const guide = {
+		"1": "2edb5975c089890c930e01a2877d23ebd48f671ad7b1b81ab50ab91edef58c67",
+		"2": "a4e9a96ea69ee767318cf2ee9ac36782bedb4e529569c82d4f4a521726efe2ac",
+		"3": "76188cf65f1918f1cb9669d385246263562f30b154038db34595dd8308f6601c",
+	};
+	for (const [index, sha256] of Object.entries(api))
+		evidence.api.sections[Number(index)].sha256 = sha256;
+	for (const [index, sha256] of Object.entries(guide))
+		evidence.guide.sections[Number(index)].sha256 = sha256;
+	return evidence;
+}
+
+test("the HappyWan maker re-pin preserves the rest of the v3 evidence", () => {
+	expect(sha256(canonicalJson(previousMakerEvidence()))).toBe(
+		"1a0256fa8f2ae7fa5a4a71e6b7676b7f63a54908aaccaa1289e67eb17548d64f",
+	);
+	expect(sha256(canonicalJson(happyWanEvidence))).toBe(
+		"0221e256978949349df79e5dc3cf72406091ad274229ff45f3eb2068f97162a8",
+	);
+});
+
 test("the 0460d4a re-pin changes only the catalog hash in the qualified generation evidence", () => {
 	const catalog = "75893a2f0d1a356978ce024d7b9cc82c84c49d344b7f5812a57767c761d0ce5d";
 	const prior = (evidence: typeof happyWanEvidence | ReturnType<typeof klingEvidenceFor>) =>
 		sha256(canonicalJson({ ...evidence, catalog }));
-	expect(prior(happyWanEvidence)).toBe(
+	expect(prior(previousMakerEvidence())).toBe(
 		"f089a9a861b52ba138ab568c6cf639c33603ebe3efa6237beeb4dfcd119af534",
 	);
 	expect(prior(klingEvidenceFor("text-to-video"))).toBe(

@@ -25,7 +25,12 @@ import { queueRows } from "../../../shared/media-catalog/image-queue";
 import { releasedImageOperations, zImageModel } from "../../../shared/media-catalog/registry";
 import { standardPromptSupported } from "../../../shared/media-catalog/toapis/seedream-5.5";
 import type { ProviderId } from "../../../shared/providers/connections";
-import { modelRetired, prefillMessage, restoreOptions, sameModel } from "./restore-options";
+import {
+	prefillMessage,
+	restoreOptions,
+	sameModel,
+	unavailableModelMessage,
+} from "./restore-options";
 import type { PromptDraft } from "./snapshot";
 
 export function imagePrefill(
@@ -83,7 +88,7 @@ export function imagePrefill(
 			request: { ...createSeedreamDraft(defaultProvider), prompt },
 			references: createReferenceDraft(),
 		},
-		message: modelRetired,
+		message: unavailableModelMessage(saved),
 	};
 }
 

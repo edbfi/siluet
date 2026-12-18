@@ -25,7 +25,6 @@ import { isToapisHappyWanReference } from "../media-catalog/happywan-reference";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { isKlingNegativePrompt, isLegacyKlingFrame } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
-import { isMuseKey } from "../media-catalog/muse";
 import { isPoyoHappyWan } from "../media-catalog/poyo-happywan";
 import {
 	type ImageQueueRow,
@@ -304,8 +303,6 @@ function toapisQuote(
 		);
 	}
 	if (!feed) return unknown("missing-feed");
-	// Muse's reviewed guide gives no rate. A cached price cannot waive consent (G10a and G10b).
-	if (model === "muse-image") return unknown("rate-unavailable");
 	const rates = toapisModelRates(feed, model);
 	if (!rates.length) return unknown("rate-unavailable");
 	if (references !== undefined && !Array.isArray(references)) return unknown("unsupported-input");
@@ -609,22 +606,15 @@ export function estimateDerivedPrice(
 			return unknown("unsupported-input");
 		priceMode = operation === "first-frame-to-video" ? "animate" : "interpolate";
 		sourceKinds = parsed.frames.map(() => "image");
-	} else if (
-		operation === "image-reference-to-video" &&
-		(isMuseKey(row.key) || isHappyHorseReference(row.key))
-	) {
-		// Both models send plain links, on different wires. A valid input still lacks a rate.
-		const horse = isHappyHorseReference(row.key);
-		const urls = horse ? options.reference_images : options.image_urls;
+	} else if (operation === "image-reference-to-video" && isHappyHorseReference(row.key)) {
+		const urls = options.reference_images;
 		if (
-			(horse
-				? options.action !== "reference-to-video" ||
-					Object.keys(options).some(
-						(wire) =>
-							!["action", "disable_nsfw", "reference_images", "metadata"].includes(wire) &&
-							!row.fields.some((field) => field.wire === wire),
-					)
-				: options.reference_images !== undefined) ||
+			options.action !== "reference-to-video" ||
+			Object.keys(options).some(
+				(wire) =>
+					!["action", "disable_nsfw", "reference_images", "metadata"].includes(wire) &&
+					!row.fields.some((field) => field.wire === wire),
+			) ||
 			image_with_roles !== undefined ||
 			video_with_roles !== undefined ||
 			!Array.isArray(urls) ||
@@ -659,7 +649,6 @@ export function estimateDerivedPrice(
 		sourceKinds = slots.map(() => (video ? "video" : "image"));
 	} else if (
 		operation !== "text-to-video" ||
-		(isMuseKey(row.key) && options.image_urls !== undefined) ||
 		(row.key.model === "happyhorse-1.1" && options.reference_images !== undefined) ||
 		image_with_roles !== undefined ||
 		video_with_roles !== undefined

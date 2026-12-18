@@ -262,14 +262,14 @@ export async function checkWideClaims(
 				expect(originals).toEqual([]);
 				continue;
 			}
-			expect(job.binding).toMatch(/^original-shared-single-v3:[0-9a-f]{64}$/);
+			expect(job.binding).toMatch(/^original-shared-single-v4:[0-9a-f]{64}$/);
 			expect(contract).toMatchObject({
 				inputTags: [],
 				seal: expect.stringMatching(/^[0-9a-f]{64}$/),
 				taskSeal: expect.stringMatching(/^[0-9a-f]{64}$/),
 				delivery: {
 					issuer: "shared-original",
-					version: 3,
+					version: 4,
 					kind: "single-video",
 					operationKey,
 					rowDigest: poyoHappyWanDigest,

@@ -12,8 +12,8 @@ import { videoStatusGuide } from "../video-status-guide";
 // watched sources. The text inventory supplies only the model's page identity.
 const reference = "https://docs.toapis.com/docs/en/api-reference";
 const generation = `${reference}/videos/happywan/generation`;
-const page = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
-const catalog = "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486";
+const page = "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56";
+const catalog = "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9";
 const statusGuide = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
 const errors = "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a";
 
@@ -30,10 +30,10 @@ export function toapisExtensionEvidence(model: string) {
 		guide.source !== generation ||
 		guide.redirect !== undefined ||
 		guide.sha256 !== page ||
-		guide.accessed !== "2026-12-13" ||
+		guide.accessed !== "2026-12-18" ||
 		snapshot !== `${reference}/models` ||
 		models?.sha256 !== catalog ||
-		models.accessed !== "2026-12-09" ||
+		models.accessed !== "2026-12-18" ||
 		videoStatusGuide?.url !== `${reference}/tasks/video-status.md` ||
 		videoStatusGuide.sha256 !== statusGuide ||
 		videoStatusGuide.accessed !== "2026-12-09" ||
@@ -49,7 +49,7 @@ export function toapisExtensionEvidence(model: string) {
 		route: "POST /v1/videos/generations",
 		operation: "video-extension",
 	} as const;
-	const note = { key, reviewed: "2026-12-15", page, statusGuide } as const;
+	const note = { key, reviewed: "2026-12-18", page, statusGuide } as const;
 	return {
 		key,
 		sources: {
@@ -57,15 +57,15 @@ export function toapisExtensionEvidence(model: string) {
 				url: `${snapshot}.md`,
 				sha256: catalog,
 				accessed: models.accessed,
-				line: model === "happywan" ? 195 : 196,
+				line: model === "happywan" ? 197 : 198,
 			},
 			generation: {
 				url: `${generation}.md`,
 				sha256: page,
 				accessed: guide.accessed,
-				lines: "5, 11–119, 134–229, 312–341",
+				lines: "5, 15–138, 153–252, 347–376",
 				// Only the omitted image fields below use the intervening sections.
-				omittedImageLines: [128, 132],
+				omittedImageLines: [147, 151],
 			},
 			status: {
 				url: videoStatusGuide.url,
@@ -95,7 +95,11 @@ export function toapisExtensionEvidence(model: string) {
 			return_last_frame: false,
 			disable_nsfw: false,
 		},
-		container: { line: 113, quote: "Output video container format: `mp4` (default) or `mov`." },
+		container: {
+			line: 132,
+			quote:
+				'Output video container format: `mp4` (default) or `mov` (`resolution="4K"` supports `mp4` only).',
+		},
 		prompt: {
 			type: "string",
 			required: true,
@@ -111,7 +115,7 @@ export function toapisExtensionEvidence(model: string) {
 			meaning: "returned clip",
 			held: [-1],
 			smart: {
-				lines: [13, 26, [73, 78], [312, 327]],
+				lines: [17, 30, [77, 82], [347, 362]],
 				example: { model: "happywan", direction: "after", output_format: "mov" },
 				preauthorizationSeconds: 45,
 				settlement: "actual input and output seconds",
@@ -124,7 +128,7 @@ export function toapisExtensionEvidence(model: string) {
 			type: "string",
 			values: ["480p", "720p", "1080p"],
 			initial: "1080p",
-			quote: "Output resolution tier: `480p`, `720p`, or `1080p`",
+			quote: "Output resolution tier (case-insensitive, default 24 fps)",
 		},
 		audio: {
 			type: "boolean",
@@ -140,14 +144,14 @@ export function toapisExtensionEvidence(model: string) {
 		},
 		ratioNote: {
 			...note,
-			lines: [65, 86, 89, 191],
+			lines: [69, 90, 94, 210],
 			required: "adaptive",
 			pixels: null,
 			quote: 'requires `ratio="adaptive"`',
 		},
 		mediaNote: {
 			...note,
-			lines: [65, 136, 138, 139, 141, 191],
+			lines: [69, 155, 157, 158, 160, 210],
 			wire: "video_with_roles",
 			type: "object[]",
 			role: "reference_video",
@@ -159,74 +163,81 @@ export function toapisExtensionEvidence(model: string) {
 				type: "string",
 				reason: "alias",
 				values: ["generate", "edit", "extend"],
-				line: 67,
+				line: 71,
 				quote: "Also accepts the unified platform field `video_operation`",
 			},
 			aspect_ratio: {
 				type: "string",
 				reason: "alias",
-				line: 84,
+				line: 88,
 				default: "adaptive",
 				quote: "alias `aspect_ratio` is also accepted",
+			},
+			dynamic_range: {
+				type: "string",
+				reason: "held",
+				default: "sdr",
+				line: 113,
+				quote: "`sdr` (default): Standard dynamic range",
 			},
 			generate_audio: {
 				type: "boolean",
 				reason: "alias",
-				line: 101,
+				line: 120,
 				default: true,
 				quote: "alias `generate_audio` accepted",
 			},
 			video_list: {
 				type: "object[]",
 				reason: "alias",
-				line: 136,
+				line: 155,
 				maxItems: 10,
 				quote: "also compatible with `video_list`",
 			},
 			image_with_roles: {
 				type: "object[]",
 				reason: "other media",
-				line: 128,
+				line: 147,
 				maxItems: 50,
 				quote: "Up to 50 `reference_image` items",
 			},
 			reference_images: {
 				type: "string[]",
 				reason: "other media",
-				line: 132,
+				line: 151,
 				maxItems: 50,
 				quote: "Up to `50` images",
 			},
 			audio_with_roles: {
 				type: "object[]",
 				reason: "other media",
-				line: 145,
+				line: 164,
 				maxItems: 10,
 				quote: "Up to `10` clips",
 			},
-			metadata: { type: "object", reason: "held", line: 154, quote: "Optional extension object." },
+			metadata: { type: "object", reason: "held", line: 173, quote: "Optional extension object." },
 			"metadata.media": {
 				type: "object[]",
 				reason: "held",
-				line: 154,
+				line: 173,
 				quote: "pass `metadata.media` as an ordered array",
 			},
 			client_business_id: {
 				type: "string",
 				reason: "no documented lookup route",
-				line: 158,
+				line: 177,
 				quote: "Caller-supplied business ID",
 			},
 			callback_url: {
 				type: "string",
 				reason: "callback",
-				line: 162,
+				line: 181,
 				quote: "ToAPIs task completion webhook URL.",
 			},
 			trace_id: {
 				type: "string",
 				reason: "trace",
-				line: 166,
+				line: 185,
 				quote: "Optional caller-defined trace ID for reconciliation.",
 			},
 		},
@@ -235,6 +246,8 @@ export function toapisExtensionEvidence(model: string) {
 			output_format: "mov",
 			return_last_frame: true,
 			direction: "both",
+			// Lines 92–114. Extension always requires Adaptive, excluding UHD and DCI.
+			...(model === "happywan-prime" && { resolution: "4K", dynamic_range: "hdr" }),
 		},
 		// No count field or multi-clip promise. JPEG export is off. Status 397
 		// describes an array and 501 reads item zero without stating a maximum.
@@ -246,12 +259,12 @@ export function toapisExtensionEvidence(model: string) {
 			requiredRawItems: 1,
 			warning: "Multiple clips may be charged with none saved.",
 		},
-		// Generation 158 suggests business-ID lookup. Status 5, 22, 51–53
+		// Generation 177 suggests business-ID lookup. Status 5, 22, 51–53
 		// document only task IDs. Errors 124 concerns a different identifier.
 		recoveryNote: {
 			...note,
 			rule: 2,
-			generationLines: [20, 158, 205, 213, 217],
+			generationLines: [24, 177, 228, 236, 240],
 			statusLines: [5, 22, 51, 53],
 			object: "generation.task",
 			exactModel: true,

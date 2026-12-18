@@ -24,7 +24,6 @@ import type { ToapisImageRow } from "../../src/lib/shared/media-catalog/queue-ro
 import { validateBody } from "../../src/lib/shared/media-catalog/schema";
 import type { AdmittedPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import { museImagePage } from "../../src/lib/shared/media-catalog/toapis/muse-image";
 import { toapisRules } from "../../src/lib/shared/media-catalog/toapis/rules";
 import {
 	renderToapisContracts,
@@ -40,25 +39,9 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 76 ToAPIs page rows between the 68 generated Poyo rows and Layerize", () => {
+test("the composer reads the 74 ToAPIs page rows between the 68 generated Poyo rows and Layerize", () => {
 	expect(poyoQueueRows).toHaveLength(68);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows()), poyoLayerRow]);
-});
-
-test("the Muse Image contract requires both reviewed lifecycle and catalog sources", () => {
-	const evidence = museImagePage.evidence;
-	if (!evidence) throw new Error("Missing Muse Image evidence.");
-	for (const field of ["catalog", "imageStatus"] as const) {
-		const original = evidence[field];
-		try {
-			Object.assign(evidence, { [field]: "0".repeat(64) });
-			expect(renderToapisContracts).toThrow(
-				"Revalidate the catalog and image status guide for muse-image",
-			);
-		} finally {
-			Object.assign(evidence, { [field]: original });
-		}
-	}
 });
 
 test("only the exact documented global POST admits new text, edit and sequential rows", () => {
@@ -263,7 +246,7 @@ test("the ToAPIs picker projection reproduces byte for byte and round-trips", ()
 	);
 });
 
-test("the picker lists the 46 text-to-image IDs less released Seedream 5.5 and the two retired VIP IDs", () => {
+test("the picker lists the 47 text-to-image IDs less released Seedream 5.5 and the two retired VIP IDs", () => {
 	const textToImage = ledger.providers.toapis.rows
 		.filter(
 			(row) =>
@@ -271,15 +254,14 @@ test("the picker lists the 46 text-to-image IDs less released Seedream 5.5 and t
 				(row.operations as readonly string[]).includes("text-to-image"),
 		)
 		.flatMap((row) => row.ids);
-	// The December 12 ledger places Seedream Lite, Pro Global and Muse Image.
-	expect(textToImage).toHaveLength(46);
+	expect(textToImage).toHaveLength(47);
 	const left = [
 		"doubao-seedream-5-5",
 		"gemini-3-pro-image-preview-vip",
 		"gemini-3.1-flash-image-preview-vip",
 	];
 	expect(picker.map((row) => row.model)).toEqual(textToImage.filter((id) => !left.includes(id)));
-	expect(picker).toHaveLength(43);
+	expect(picker).toHaveLength(44);
 	for (const row of picker) {
 		const ledgerRow = ledger.providers.toapis.rows.find((entry) => entry.ids.includes(row.model));
 		const queue = toapisQueueRows()
@@ -306,6 +288,8 @@ test("each ToAPIs row's reason comes from its page's verdict, else its slice", (
 		expect(reason(model)).toBe("ToAPIs does not say where to check this image's status");
 	for (const model of ["flux-kontext-max", "flux-kontext-pro"])
 		expect(reason(model)).toBe("ToAPIs does not document that it returns one image");
+	expect(reason("muse-image")).toContain("availability is unconfirmed");
+	expect(reason("muse-image-2")).toContain("request contract");
 	expect(reason("minimax-h3-image")).toBe("This operation is available only in Review");
 	for (const model of ["gemini-nano-banana-3", "flux-2-pro", "gpt-image-2.5-flare"])
 		expect(reason(model)).toBe("This operation is available only in Review");
@@ -368,7 +352,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(displayRows(rows)));
-		expect(rows).toHaveLength(76);
+		expect(rows).toHaveLength(74);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(contracts.revision).toMatch(/^[0-9a-f]{64}$/);

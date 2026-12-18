@@ -11,17 +11,17 @@ import happyWan from "../../sources/poyo-happywan.json";
 import { veoParameters } from "./veo";
 
 /**
- * How to read a frame source whose body does not reproduce. BytePlus' pricing page repeats the
+ * Watch the sections used as frame evidence. BytePlus' pricing page repeats the
  * Seedance 1.0 Pro rows under Seedance 1.0 Pro Fast, so they are read only under the 1.0 Pro
- * heading of its embedded Markdown. On both pages each tier's frames must be exactly those quoted,
+ * heading of the Markdown page. Each tier's frames must be exactly those quoted,
  * so a frame appended to a list is drift as much as one removed or changed.
  */
 const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "sections">>> = {
 	[happyWanMaker.api]: { sections: happyWan.api.sections },
 	[happyWanMaker.guide]: { sections: happyWan.guide.sections },
 	[veoPairPage]: veoParameters,
-	"https://docs.byteplus.com/en/docs/modelark/model-pricing": {
-		section: { from: "#### Seedance\\\\-1.0\\\\-pro\\n", to: "####" },
+	"https://docs.byteplus.com/docs/en/modelark/model-pricing.md": {
+		section: { from: "#### Seedance\\-1.0\\-pro ", to: "####" },
 		lists: [
 			{ from: "|720p |", to: "|1080p |", separator: "×" },
 			{ from: "|1080p |", to: "####", separator: "×" },
@@ -77,7 +77,7 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			},
 		],
 	},
-	// BytePlus' Seedance guide and API reference, read 2026-12-10 in their embedded Markdown, which no
+	// BytePlus' Seedance guide and API reference, read 2026-12-18 in their embedded Markdown, which no
 	// per-request log ID enters: the capability table, the resolution and ratio section and the
 	// reference-input limits on the guide, and the task-type, resolution and ratio parameters and the
 	// image roles on the API reference. A restriction beside a quote, such as reference mode limited
@@ -85,20 +85,20 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 	"https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial": {
 		sections: [
 			{
-				from: "# Model capabilities",
-				to: "# Basic usage",
-				// 2026-12-11 replaced ⬤ / ◯ / — with ◉ / ◐ / ◯. The table otherwise matches.
-				sha256: "7af77a087e07d16d6154166bea18d5f213e1275caad7756c3247ad73bcec0c15",
+				from: "## Model capabilities",
+				to: "## Basic usage",
+				// Only the new 2.6 column excludes 480p. The reviewed 2.x tiers are unchanged.
+				sha256: "03aaf5e0b0370584e14feffabfc1565c0a3d3f914f81ab1cca402545c36ea11f",
 			},
 			{
-				from: "### Resolution and aspect ratio",
-				to: "### Video duration",
-				sha256: "04cdd6528db43ef33b9d8dc599d90156c1986a33c026cb89ab17575350c1f8ae",
+				from: "#### Resolution and aspect ratio",
+				to: "#### Video duration",
+				sha256: "1dd1ed9f599ce55aa99785f7c834aaa47f9182c74196358ae187d822d7e87886",
 			},
 			{
-				from: "## Omni reference input",
-				to: "## Retention period",
-				sha256: "c0dd2ee971069168a40bb8589ec579b76c551d51442bce35b6f24edb140e09aa",
+				from: "### Omni reference input",
+				to: "### Retention period",
+				sha256: "b9014f7419d9a985870d4378b39f52b36f1e5d5d7caa20d4f3ba8f09ea5b7a06",
 			},
 		],
 	},
@@ -107,12 +107,12 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "**omni_reference_task_type",
 				to: "**duration** `integer`",
-				sha256: "bd159082fa52894f4e3aab8bcd9c9876fd54ffc28c2aa543337563aecc2acf84",
+				sha256: "94ba2b1d7a9e5a3f5160d871a416e705cd94d997759dcc506dcbf83e79c5bf0f",
 			},
 			{
 				from: "**role** `string` | Role",
 				to: "Video `object`",
-				sha256: "b90bb414342c5aed175b22508d0e5f784fa8c36e5fa4bd09d5ae65dae7ce6ac5",
+				sha256: "369dbdf67c175c954ebd7aaa31e461e4024a3283a71770421cb86e0c7633d2d8",
 			},
 		],
 	},

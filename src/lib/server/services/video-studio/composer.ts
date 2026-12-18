@@ -27,7 +27,6 @@ import {
 	h3FrameCandidates,
 	h3FrameEvidenceProblem,
 } from "#lib/server/providers/toapis/video/minimax-h3.ts";
-import { museCandidates, museEvidenceProblem } from "#lib/server/providers/toapis/video/muse.ts";
 import {
 	seedance2FrameCandidates,
 	seedance2FrameEvidenceProblem,
@@ -374,7 +373,6 @@ export function prepareVideoComposer(
 				? null
 				: "Wan 2.6 requests for this operation require current evidence",
 	);
-	checkModel(museCandidates, museEvidenceProblem);
 	checkModel(magiCandidates, magiEvidenceProblem);
 	for (const key of [geminiOmniTextKey, geminiOmni11TextKey])
 		checkModel(

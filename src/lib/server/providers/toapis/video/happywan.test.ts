@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import sources from "../../../../../../scripts/media-catalog/sources/toapis-pages.json";
 import { canonicalJson } from "../../../../shared/media-catalog/canonical";
 import { videoVerifiedOperations } from "../../../../shared/media-catalog/derived-verified";
-import { happyWanComposers } from "../../../../shared/media-catalog/happywan";
+import { happyWanComposers, isHappyWanKey } from "../../../../shared/media-catalog/happywan";
 import { manyReferencesClass } from "../../../../shared/media-catalog/review-evidence";
 import { miniImageAudioKey } from "../../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRowFor } from "../../../../shared/media-catalog/video-queue";
@@ -25,7 +25,7 @@ import {
 
 const first = "https://first.example.com/a?Sig=z%2f+1#keep";
 const last = "https://last.example.com/b?Sig=z%2F#crop";
-const page = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
+const page = "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56";
 const digest = (descriptor: unknown) =>
 	createHash("sha256").update(canonicalJson(descriptor)).digest("hex");
 
@@ -96,6 +96,32 @@ test("HappyWan refuses unchanged descriptors when a source is re-pinned", () => 
 	}
 });
 
+test("the reviewed generation page must be unique and remain on the unified route", () => {
+	const original = inventory.text;
+	const entry = original.find(({ model }) => model === "happywan");
+	if (!entry) throw Error("Missing generation page");
+	const other = original.filter((row) => row !== entry);
+	try {
+		for (const changes of [
+			[entry, entry],
+			[
+				{
+					...entry,
+					source: "https://docs.toapis.com/docs/en/api-reference/videos/dashscope/video-synthesis",
+				},
+			],
+			[{ ...entry, redirect: entry.source }],
+			[{ ...entry, accessed: "2026-12-13" }],
+		]) {
+			Object.assign(inventory, { text: [...other, ...changes] });
+			for (const { key } of happyWanCandidates)
+				expect(!!happyWanCandidateFor(key)).toBe(key.model === "happywan-prime");
+		}
+	} finally {
+		inventory.text = original;
+	}
+});
+
 test("a stale page or status pin invalidates the signed HappyWan notes", () => {
 	const row = happyWanCandidates.find(
 		({ key }) => key.operation === "first-and-last-frame-to-video",
@@ -127,14 +153,25 @@ for (const row of happyWanCandidates) {
 		expect(contract).toBe(digest({ key, ...rest }));
 		expect(row.page).toEqual({
 			sha256: page,
-			accessed: row.references ? "2026-12-15" : "2026-12-13",
+			accessed: "2026-12-18",
 		});
-		expect(row.catalog).toBe("f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486");
+		expect(row.catalog).toBe("4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9");
 		expect(row.countNote).toMatchObject({ key, page, statusGuide: videoStatusGuide.sha256 });
 		expect(row.recoveryNote).toMatchObject({ key, page, statusGuide: videoStatusGuide.sha256 });
 		expect(happyWanEvidenceProblem(row)).toBeNull();
+		expect(row.recorded.find(({ wire }) => wire === "dynamic_range")).toMatchObject({
+			default: "sdr",
+			values: key.model === "happywan-prime" ? ["sdr", "hdr"] : ["sdr"],
+			reason: "held",
+		});
+		expect(
+			isHappyWanKey({
+				...key,
+				route: "POST /v1/dashscope/api/v1/services/aigc/video-generation/video-synthesis",
+			}),
+		).toBe(false);
 		if (row.frames) {
-			expect(row.ratioNote).toMatchObject({ key, page, lines: [84, 89, 188, 199] });
+			expect(row.ratioNote).toMatchObject({ key, page, lines: [88, 94, 207, 218] });
 		} else if (row.references) {
 			for (const field of ["countNote", "recoveryNote", "ratioNote", "mediaNote"] as const) {
 				const note = row[field];
@@ -142,7 +179,7 @@ for (const row of happyWanCandidates) {
 					key,
 					page,
 					statusGuide: videoStatusGuide.sha256,
-					reviewed: "2026-12-15",
+					reviewed: "2026-12-18",
 				});
 				for (const replacement of [
 					undefined,
@@ -231,6 +268,7 @@ for (const row of happyWanCandidates) {
 		expect(row.recorded.map(({ wire }) => wire)).toEqual([
 			"video_operation",
 			"aspect_ratio",
+			"dynamic_range",
 			"generate_audio",
 			...(framed ? [] : ["image_with_roles"]),
 			...(row.references ? [] : ["reference_images"]),

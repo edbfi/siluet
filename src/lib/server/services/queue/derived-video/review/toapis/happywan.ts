@@ -15,7 +15,7 @@ import {
 	unstatedCountDisclosure,
 } from "./disclosures";
 
-// HappyWan generation 52, 84–95, 113, 121–132, 188–199 and 251–265. The pixel
+// HappyWan generation 56, 88–114, 132, 140–151, 207–222 and 286–300. The pixel
 // table applies to the selected ratio. Frame links carry separate advice.
 export function happyWanFraming(
 	row: VideoQueueRow,

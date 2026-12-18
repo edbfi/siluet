@@ -39,13 +39,13 @@ test("SQL and Jobs enable only matching production shared versions", async () =>
 	const id = sharedReviewId(now);
 	const digest = "a".repeat(64);
 	await f.db.use(async (tx) => {
-		for (const marker of [1, 2, 3, 4, null]) {
+		for (const marker of [1, 2, 3, 4, 5, null]) {
 			const binding = marker ? `original-shared-single-v${marker}:${digest}` : digest;
-			for (const version of [1, 2, 3, 4, null]) {
+			for (const version of [1, 2, 3, 4, 5, null]) {
 				const contract = JSON.stringify({
 					delivery: { version, issuer: "shared-original", kind: "single-video" },
 				});
-				const live = marker === version && (version === 2 || version === 3);
+				const live = marker === version && (version === 2 || version === 3 || version === 4);
 				const result = await tx.get(sql`WITH image_job(id,binding,contract) AS
 					(VALUES (${id},${binding},${contract}))
 					SELECT ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial FROM image_job`);

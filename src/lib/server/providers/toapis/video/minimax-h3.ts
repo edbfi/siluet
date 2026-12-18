@@ -121,7 +121,7 @@ export const h3Contracts = {
 	"MiniMax-H3-Max": h3Contract("MiniMax-H3-Max", 5),
 };
 
-// G11b, reviewed independently from the H3 text keys. Catalog 205–208, errors 59.
+// G11b, reviewed independently from the H3 text keys. Catalog 207–210, errors 59.
 // https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation.md
 // Generation 74, 101 and 204–205 bind both frame modes to the input shape. The shared response reads
 // the first item (328, status 395–411 and 501) without promising a count.
@@ -137,24 +137,24 @@ const frameRecords = {
 // Independent pins for the reviewed descriptors. Never renew these as part of projection generation.
 const frameContracts = {
 	"MiniMax-H3": {
-		"first-frame-to-video": "63ccdafa1d0dbbee6a3ea3d6f887ac26869d5f8acf99e2febc709bae4617c6d5",
+		"first-frame-to-video": "c595694ce6ada37a974a99b6725f665be841b14c7be87bf6d2245e5269592bb3",
 		"first-and-last-frame-to-video":
-			"cf0019e0a3d04e4480643e885552f82ce884ed63512dda176092d07b705e7604",
+			"b71098ee421968ae17fe9b17a5f47fb74879fce17105d37eb1e4ff4791ee8e32",
 	},
 	"MiniMax-H3-Highspeed": {
-		"first-frame-to-video": "58290fe30e556b7147d29cd1d6fe5afae95fa8bf88b0260da22e6f4eea7be119",
+		"first-frame-to-video": "c7c28e51e28ba13c38ef7eadf38eb1a27439f39cd48b798607f6815990b58dd4",
 		"first-and-last-frame-to-video":
-			"b42b87e3cbd22a152221beceb4116007a20bfadc633163e7015aa1d403d6f149",
+			"b11a056fab9c23473ff58646af257f6dc5ddca95fa096240ecfef5d1e1b30d28",
 	},
 	"MiniMax-H3-Lite": {
-		"first-frame-to-video": "bc9f51e4a6e3091e9eeda748a04a59a14b6bf93d1975e0547c0b1f2cf77aea3e",
+		"first-frame-to-video": "24253ea2f608953b2a1445ab9ecd00552c1fc720aad2d689d9422c26ee0b78bd",
 		"first-and-last-frame-to-video":
-			"1eb2e0b67e85868f68d35351df3bf2985150160d59791d5483adef883c086b08",
+			"926ee9023dea8a43b54367fbf431e3081aaf4d2eaf6d4e8915048022c886d93c",
 	},
 	"MiniMax-H3-Max": {
-		"first-frame-to-video": "16d349f86a837894361773774429f3cdfdc3615db393db511efbff3060d960f4",
+		"first-frame-to-video": "a1358c16a7dba42d3b1daf19640bb2197ad3d119b22ce98b362e283e5c527851",
 		"first-and-last-frame-to-video":
-			"ae00922e03a2094bf5514fdebea2826f2638bd8ed7d94ec05caabdb5d93aa467",
+			"651d8077430271d051d596c3c6e13dddb516c7d6fe063cd9494a75edb4045582",
 	},
 } as const;
 

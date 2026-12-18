@@ -100,9 +100,6 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 	expect(
 		rows.filter(({ key }) => key.model === "happyhorse-1.1").map(({ key }) => key.operation),
 	).toEqual(["text-to-video", "image-reference-to-video", "first-frame-to-video"]);
-	expect(
-		rows.filter(({ key }) => key.model === "muse-video").map(({ key }) => key.operation),
-	).toEqual(["text-to-video", "image-reference-to-video"]);
 	expect(JSON.stringify(rows)).toBe(JSON.stringify(videoComposerRows));
 	expect(data.sourceEditCopy).toEqual({
 		extension: "ToAPIs chooses the framing. Describe how to extend the source clip in your prompt.",
@@ -136,8 +133,28 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 	);
 });
 
+test.each(["muse-video", "muse-video-2"])(
+	"ToAPIs %s cannot be restored by direct selection or prefill",
+	async (model) => {
+		const locals = { studio: { cleaning: { read: async () => null } } };
+		const url = new URL(`http://localhost/video?model=toapis:${model}`);
+		const data = (await load({ locals, url } as never)) as Record<string, unknown>;
+		expect(data.queueVideoModels).not.toContainEqual(
+			expect.objectContaining({ provider: "toapis", model }),
+		);
+		expect(data.initialDerived).toBeUndefined();
+		for (const operation of [
+			"text-to-video",
+			"image-reference-to-video",
+			"video-edit",
+			"multimodal-reference-to-video",
+		]) {
+			const saved = { v: 1, provider: "toapis", model, operation, options: {}, text: {} } as const;
+			expect(videoPrefill(saved, "Pier")).not.toHaveProperty("derived");
+		}
+	},
+);
 for (const [id, operations] of [
-	["muse-video", ["text-to-video", "image-reference-to-video"]],
 	["magi-2", ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"]],
 	["MiniMax-Hailuo-02", ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"]],
 	["MiniMax-Hailuo-2.3", ["text-to-video", "first-frame-to-video"]],

@@ -469,14 +469,14 @@ describe("text rows without a ratio or tier field take their vendor's documented
 		expect(source?.quote).toContain('"enum":["minimax/hailuo-02"]');
 		expect(source?.quote).toContain("1080p corresponds to 1920 x 1080 pixels");
 	});
-	test("each bound names its page, date and words, and a digest wherever the page reproduces", () => {
+	test("each bound names its page, date and words, with full digests outside the section watches", () => {
 		for (const source of frameBounds.flatMap((bound) => bound.sources)) {
 			expect(source.url).toMatch(/^https:\/\//);
 			expect(source.accessedAt).toMatch(/^\d{4}-\d\d-\d\d$/);
 			expect(source.quote.length).toBeGreaterThan(0);
 			if (source.sha256 !== undefined) expect(source.sha256).toMatch(/^[0-9a-f]{64}$/);
 		}
-		// BytePlus and Alibaba Cloud render a per-request trace ID into each page.
+		// BytePlus pricing repeats the Pro examples under Pro Fast. Alibaba embeds trace IDs.
 		expect(
 			frameBounds
 				.filter((bound) => bound.sources.some((source) => !source.sha256))

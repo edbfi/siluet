@@ -9,7 +9,6 @@ import { isHappyHorseFrame, isHappyHorseReference } from "../../../shared/media-
 import { isHappyWanKey } from "../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
-import { isMuseKey } from "../../../shared/media-catalog/muse";
 import {
 	type QueueKey,
 	sameQueueKey,
@@ -61,7 +60,6 @@ import {
 	h3FrameDescriptorFor,
 	usesH3Evidence,
 } from "./video/minimax-h3";
-import { museDescriptorFor, museEvidenceProblem } from "./video/muse";
 import { videoNumberProblem } from "./video/numbers";
 import { seedanceContracts } from "./video/seedance";
 import {
@@ -151,10 +149,10 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 	if (isViduFrame(key)) return viduFrameDescriptorFor(key);
 	if (isHappyHorseFrame(key)) return happyHorseFrameCandidate;
 	if (isHappyHorseReference(key)) return happyHorseCandidate;
-	if (isHappyWanKey(key) || isMagiKey(key) || isMuseKey(key)) {
+	if (isHappyWanKey(key) || isMagiKey(key)) {
 		if (key.operation === "text-to-video" && textContracts.has(key.model)) return;
 		if (isMagiKey(key)) return magiDescriptorFor(key);
-		return isMuseKey(key) ? museDescriptorFor(key) : happyWanDescriptorFor(key);
+		return happyWanDescriptorFor(key);
 	}
 	const row = rows.find((row) => sameQueueKey(key, row.key));
 	if (!row) return;
@@ -195,6 +193,5 @@ export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined
 	const row = toapisVideoDescriptorFor(key);
 	if (!row || !sameQueueKey(row.key, key)) return;
 	if (videoNumberProblem(row) || hailuoEvidenceProblem(row) || videoEvidenceProblem(row)) return;
-	if (isMuseKey(key) && museEvidenceProblem(row)) return;
 	return row;
 }

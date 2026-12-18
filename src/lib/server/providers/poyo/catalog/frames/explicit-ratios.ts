@@ -15,25 +15,26 @@ const seedanceRatios = byteplusPage(
 	"video-generation-tutorial",
 	[
 		"Specifies the output video aspect ratio. Supported values: 16:9, 4:3, 1:1, 3:4, 9:16, 21:9, and adaptive.",
-		"Specifies the output video resolution. Supported values: 480p, 720p, 1080p, and 4k.",
+		"Specifies the output video resolution. Supported values vary by model.",
 	].join("\n"),
 );
 /**
- * BytePlus' API reference: under omni reference-to-video, reference-to-video takes a specified ratio
- * in both the Seedance 2.5 and 2.0 series, quoted as its embedded Markdown table writes the rows.
+ * The tutorial now defers tier support to each edition. Quote the matching API row
+ * alongside the table permitting a specified ratio for omni reference-to-video.
  */
-const seedanceReferenceRatio = (() => {
+function seedanceReferenceRatio(tiers: string) {
 	const cell =
 		"Supports specifying an available aspect ratio or allowing the model to select one based on the prompt\\u003Cbr\\u003E\\u003Cbr\\u003E\\u003E Supports `adaptive` or a specified aspect ratio |";
 	return byteplusPage(
 		"create-video-generation-task-api",
 		[
-			"|Task type | |Dreamina\\\\-Seedance\\\\-2.5 series |Dreamina\\\\-Seedance\\\\-2.0 series |",
+			tiers,
+			"|Task type | |Dreamina\\\\-Seedance\\\\-2.6 and Dreamina\\\\-Seedance\\\\-2.5 series |Dreamina\\\\-Seedance\\\\-2.0 series |",
 			"|Omni reference\\\\-to\\\\-video |Video editing \\u002F video extension |",
 			`||Reference\\\\-to\\\\-video |${cell}${cell}`,
 		].join("\n"),
 	);
-})();
+}
 /** Runway's image-to-video entries take Seedance's references with the same `ratio` as its keyframes. */
 const runwaySeedanceReference =
 	"- `promptImage` (string or array of object, required) - An image or array of images. Use position `first`/`last` for keyframe mode, or omit position for reference images. The two modes cannot be mixed.";
@@ -72,15 +73,15 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 				sources: [
 					{
 						url: happyWanMaker.api,
-						accessedAt: "2026-12-14",
+						accessedAt: "2026-12-18",
 						quote:
 							"A reference-to-video task. No special restrictions apply to ratio or duration .\n21:9 16:9 4:3 1:1 3:4 9:16",
 					},
 					{
 						url: happyWanMaker.guide,
-						accessedAt: "2026-12-14",
+						accessedAt: "2026-12-18",
 						quote:
-							"reference_task_type=reference ; resolution is 480P / 720P / 1080P (default); ratio is adaptive (default) or a specified aspect ratio",
+							"reference_task_type=reference ; resolution is 480P / 720P / 1080P (default) or 4K ( happywan-prime only); ratio is adaptive (default) or a specified aspect ratio",
 					},
 				],
 			},
@@ -405,22 +406,25 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 				["480p", "720p", "1080p"],
 				"#### POST /v1/image_to_video - model `seedance2`",
 				"- `ratio` (string) - one of `992:432`, `864:496`, `752:560`, `640:640`, `560:752`, `496:864`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`, `2206:946`, `1920:1080`, `1664:1248`, `1440:1440`, `1248:1664`, `1080:1920`, `3840:1646`, `3840:2160`, `3840:2880`, `3840:3840`, `2880:3840`, `2160:3840`. The resolution of the output video.",
+				"* **Seedance\\\\-2.0**: Default `720p`; Options `480p`, `720p`, `1080p`, `4k`",
 			],
 			[
 				"seedance-2-mini",
 				["480p", "720p"],
 				"#### POST /v1/image_to_video - model `seedance2_mini`",
 				"- `ratio` (string) - one of `992:432`, `864:496`, `752:560`, `640:640`, `560:752`, `496:864`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`. The resolution of the output video. Seedance 2.0 Mini supports 480p and 720p only.",
+				"* **Seedance\\\\-2.0\\\\-mini**: Default `720p`; Options `480p`, `720p`",
 			],
 			[
 				"seedance-2.5",
 				["480p", "720p"],
 				"#### POST /v1/image_to_video - model `seedance2_5`",
 				"- `ratio` (string) - one of `992:432`, `854:480`, `752:560`, `640:640`, `560:752`, `480:854`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`, `2206:946`, `1920:1080`, `1664:1248`, `1440:1440`, `1248:1664`, `1080:1920`, `3840:1646`, `3840:2160`, `3840:2880`, `3840:3840`, `2880:3840`, `2160:3840`. The resolution of the output video. Seedance 2.5 supports 480p, 720p, 1080p, and 4K.",
+				"* **Seedance\\\\-2.5**: Default `720p`; Options `480p`, `720p`, `1080p`, `4k`",
 			],
 		] as const
 	).map(
-		([model, tiers, heading, ratio]): ExplicitRatio => ({
+		([model, tiers, heading, ratio, resolution]): ExplicitRatio => ({
 			model,
 			operations: reference,
 			rule: "prose",
@@ -434,7 +438,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 				sources: [
 					runway([heading, runwaySeedanceReference, ratio].join("\n")),
 					seedanceRatios,
-					seedanceReferenceRatio,
+					seedanceReferenceRatio(resolution),
 				],
 			},
 		}),

@@ -9,11 +9,14 @@ import { videoStatusGuide } from "../video-status-guide";
 
 // The upload and status guides do not establish that receipts and results
 // use separate hosts. M8a withholds even a new path on the upload host.
-// M8a, read offline 2026-12-15. BytePlus 309–315, 522–529 and 563–568.
+// M8a, read offline 2026-12-18. models.md 217–218 still lists both editions.
+// BytePlus 7, 29–35, 313–319, 331–339, 488–496, 514–516, 524–537 and 572–578.
+// Each input needs 2–30 s, at most 30 s in total. The 4 s minimum applies to
+// the selected edit target. Extension requires Adaptive and follows the selected clip’s ratio.
 // Applying the maker's omni-reference follow rule on these routes is an inference.
 export const extensionFramingGuide = {
 	url: "https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md",
-	sha256: "f454ba8ce0733aa5c953184c0086ad4614113f16c3935eec04d55601f0e15e17",
+	sha256: "10a859382c0955a56cec8b70f92857faf47249aebb06fc767cb35f53fac920fe",
 } as const;
 
 // D2 rule 1, measured extension only. Neither generation page (34–159) has
@@ -67,11 +70,11 @@ export function extensionCountNote(
 			`https://docs.toapis.com/docs/en/api-reference/videos/${model}/generation` ||
 		evidence.page !== note.page ||
 		evidence.statusGuide !== note.statusGuide ||
-		evidence.catalog !== "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486" ||
+		evidence.catalog !== "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9" ||
 		evidence.errors !== "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a" ||
 		evidence.pricing !== "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630" ||
 		evidence.upload !== "979b4fdb7814d6fa15be35f57ba7338aafd433b6b48994304e5f8dd5beb400ff" ||
-		evidence.framing !== "f454ba8ce0733aa5c953184c0086ad4614113f16c3935eec04d55601f0e15e17"
+		evidence.framing !== "10a859382c0955a56cec8b70f92857faf47249aebb06fc767cb35f53fac920fe"
 	)
 		return null;
 	return note;

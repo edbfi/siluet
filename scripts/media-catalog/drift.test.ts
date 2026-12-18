@@ -815,26 +815,23 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
-	expect(toapis.accessed).toBe("2026-12-09");
-	expect(toapis.pages.catalog.accessed).toBe("2026-12-09");
-	// G11a: each inventory page on the docs host not watched above, once, at its pinned digest. The
-	// 30 text-to-video pages and three Phase 3 Gemini pages, less Mini's and the two Kling guides,
-	// then HappyWan's, MAGI-2's and Muse Video's.
+	expect(toapis.accessed).toBe("2026-12-18");
+	expect(toapis.pages.catalog.accessed).toBe("2026-12-18");
 	// Model guides on toapis.com embed their fetch time and are not watched.
 	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
-	expect(inventoryWatched).toHaveLength(33);
+	expect(inventoryWatched).toHaveLength(36);
 	expect(inventoryWatched.every(({ kind }) => kind === "toapis-guide")).toBe(true);
-	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(33);
+	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(36);
 	for (const [model, sha256] of [
 		["magi-2", "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3"],
-		["muse-video", "bf1cf11749188eb566c02dfc4914a2d2c8cc23b2b5935abf0487c9975189201e"],
+		["muse-video-2", "fc7a85218b30e62a01a2665e1cf7f09719625a77ddccfa752b8a234dd67ee423"],
 	])
 		expect(inventoryWatched.find(({ url }) => url === `${ledger[model]}.md`)).toMatchObject({
 			sha256,
 			note: `G11a inventory: ${model}`,
 		});
 	expect(inventoryWatched.find(({ url }) => url.includes("/happywan/"))).toMatchObject({
-		sha256: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+		sha256: "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56",
 		note: "G11a inventory: happywan, happywan-prime",
 	});
 	expect(inventoryWatched.find(({ url }) => url.includes("/minimax-h3/"))).toMatchObject({
@@ -864,6 +861,10 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	])
 		expect(inventoryWatched.some((page) => page.url.endsWith(`/videos/${url}`))).toBe(true);
 	expect(inventoryWatched.some(({ url }) => new URL(url).host !== "docs.toapis.com")).toBe(false);
+	const museRedirect = {
+		status: 308,
+		location: "/docs/en/api-reference/images/muse-image-2/generation.md",
+	};
 	expect(
 		baseline.pages
 			.filter(
@@ -879,7 +880,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-catalog",
 			url: `${ledger.snapshot}.md`,
-			sha256: "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
+			sha256: "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9",
 		},
 		{
 			kind: "toapis-index",
@@ -891,7 +892,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "aa0a2ea61bd9e6801ab5dd364140c33a8b4817dc6ef0309c12e91cdca431e0fd",
+			sha256: "83ceb8e1a8183addbd5ccd2ed8c57028679d3cf3d90e9b859e2609e9138c0089",
 		},
 		{
 			kind: "toapis-guide",
@@ -931,7 +932,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-guide",
 			url: "https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md",
-			sha256: "f454ba8ce0733aa5c953184c0086ad4614113f16c3935eec04d55601f0e15e17",
+			sha256: "10a859382c0955a56cec8b70f92857faf47249aebb06fc767cb35f53fac920fe",
 		},
 		{
 			kind: "toapis-guide",
@@ -949,26 +950,73 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "93674d2be4334d7e899bb08970e8937b7ac562f9ab42bf4a1d39449fd2715a47",
 		},
 		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/videos/dashscope/video-synthesis.md",
+			sha256: "fa17432b1fa3ddd653fb0e15c12ddae2d81f2129f5d25337c5aa992b06f5a882",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/videos/dashscope/get-task.md",
+			sha256: "b95d1fa1cd589298bf190f6cd5f1684aa3c45911ee4c62f1e66fd39b396dde5e",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/images/midjourney/upscale.md",
+			sha256: "17e956e1af12057c68f5beb6047517d63f8dce06fef75baaad2d7c13017331f4",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/images/midjourney/video.md",
+			sha256: "de59803b7e3f6c75073fa564b0d6dd6aaa3f75d308cfbd14f8615593868617ba",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/images/midjourney/remix.md",
+			sha256: "07e130000a0680f896e336dc8b3f3e00b31e7c0cb4016c6afea6c58e70fa123c",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation.md",
+			sha256: sha256(redirectText(museRedirect)),
+		},
+		{
 			kind: "toapis-descriptor",
 			url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md",
 			sha256: "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
 		},
-		...toapisPages.map((page) => ({
-			kind: "toapis-descriptor" as const,
-			url: `${page.url}.md`,
-			sha256: page.markdownSha256,
-		})),
+		...toapisPages
+			.filter((page) => !page.models.includes("muse-image"))
+			.map((page) => ({
+				kind: "toapis-descriptor" as const,
+				url: `${page.url}.md`,
+				sha256: page.markdownSha256,
+			})),
 		...inventoryWatched.map(({ kind, url, sha256 }) => ({ kind, url, sha256 })),
 	]);
-	const muse = baseline.pages.filter(
-		(page) =>
-			page.url === "https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation.md",
-	);
-	expect(muse).toHaveLength(1);
-	expect(muse[0]).toMatchObject({
+	expect(
+		baseline.pages.find(
+			(page) =>
+				page.url ===
+				"https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation.md",
+		)?.redirect,
+	).toEqual(museRedirect);
+	expect(
+		baseline.pages.find(
+			(page) =>
+				page.url ===
+				"https://docs.toapis.com/docs/en/api-reference/videos/muse-video/generation.md",
+		)?.redirect,
+	).toEqual({ status: 308, location: "/docs/en/api-reference/videos/muse-video-2/generation.md" });
+	expect(
+		baseline.pages.find(
+			(page) =>
+				page.url ===
+				"https://docs.toapis.com/docs/en/api-reference/images/muse-image-2/generation.md",
+		),
+	).toMatchObject({
 		kind: "toapis-descriptor",
-		sha256: "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
-		status: { names: [], links: [206] },
+		sha256: "0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
+		status: { names: [], links: [129, 231] },
 	});
 	// A stub's recorded status-route lines travel with its watched page.
 	expect(baseline.pages.find((page) => page.url === `${toapisPages[0].url}.md`)?.status).toEqual({
@@ -1878,7 +1926,7 @@ describe("frame source pages", () => {
 		const quoted = pages.filter((page) => page.quoted).map(({ url }) => url);
 		// BytePlus and Alibaba Cloud render a per-request trace ID into each page.
 		expect(quoted).toEqual([
-			"https://docs.byteplus.com/en/docs/modelark/model-pricing",
+			"https://docs.byteplus.com/docs/en/modelark/model-pricing.md",
 			"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
 			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
 			"https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api",
@@ -2134,27 +2182,27 @@ describe("frame source pages", () => {
 			]);
 		});
 		test("BytePlus: every Seedance-1.0-pro 720p and 1080p row under its heading", () => {
-			const url = "https://docs.byteplus.com/en/docs/modelark/model-pricing";
+			const url = "https://docs.byteplus.com/docs/en/modelark/model-pricing.md";
 			const rows = (tier: string, frames: string[]) =>
 				frames.flatMap((frame, at) =>
 					[5, 10].map(
 						(seconds) =>
-							`|${at === 0 && seconds === 5 ? `${tier} ` : ""}|${["16:9", "4:3", "1:1", "21:9"][at]} |${frame} |\\u003Cbr\\u003E24 |${seconds} |`,
+							`|${at === 0 && seconds === 5 ? `${tier} ` : ""}|${["16:9", "4:3", "1:1", "21:9"][at]} |${frame} |<br>24<br> |${seconds} |`,
 					),
 				);
 			const table = [
 				...rows("480p", ["864×480", "736×544", "640×640", "960×416"]),
 				...rows("720p", ["1248×704", "1120×832", "960×960", "1504×640"]),
 				...rows("1080p", ["1920×1088", "1664×1248", "1440×1440", "2176×928"]),
-			].join(String.raw`\n`);
+			].join("\n");
 			// The fast model's rows repeat Seedance-1.0-pro's; only the heading's own section counts.
-			const page = String.raw`window._ROUTER_DATA = {"content":"#### Seedance\\-1.0\\-pro\n\n|Resolution |Ratio |Long side × short side (px) |\n${table}\n\n#### Seedance\\-1.0\\-pro\\-fast\n\n${table}\n"}`;
+			const page = `#### Seedance\\-1.0\\-pro\n\n|Resolution |Ratio |Long side × short side (px) |\n${table}\n\n#### Seedance\\-1.0\\-pro\\-fast\n\n${table}\n`;
 			expect(findings(url, page)).toEqual([]);
-			const appended = page.replace("|2176×928 |", "|2176×928 |\\n||21:9 |2560×1088 |");
+			const appended = page.replace("|2176×928 |", "|2176×928 |\n||21:9 |2560×1088 |");
 			expect(findings(url, appended)).toEqual(["|1080p | added 2560×1088"]);
-			const spaced = page.replace("|2176×928 |", "|2176×928 |\\n||21:9 |2560 × 1088 |");
+			const spaced = page.replace("|2176×928 |", "|2176×928 |\n||21:9 |2560 × 1088 |");
 			expect(findings(url, spaced)).toEqual(["|1080p | added 2560×1088"]);
-			const removed = page.replaceAll(/\|\|1:1 \|960×960 \|[^|]*\|[^|]*\|(\\n)?/g, "");
+			const removed = page.replaceAll(/\|\|1:1 \|960×960 \|[^|]*\|[^|]*\|(\n)?/g, "");
 			expect(findings(url, removed)).toContainEqual("|720p | removed 960×960");
 		});
 		const guide = "https://docs.byteplus.com/en/docs/modelark/video-generation-tutorial";
@@ -2163,9 +2211,9 @@ describe("frame source pages", () => {
 			// The guide's capability table, its resolution and ratio section and its reference-input
 			// limits; the API reference's task-type, resolution and ratio parameters and its image roles.
 			expect(sectionsOf(guide).map(({ from, to }) => [from, to])).toEqual([
-				["# Model capabilities", "# Basic usage"],
-				["### Resolution and aspect ratio", "### Video duration"],
-				["## Omni reference input", "## Retention period"],
+				["## Model capabilities", "## Basic usage"],
+				["#### Resolution and aspect ratio", "#### Video duration"],
+				["### Omni reference input", "### Retention period"],
 			]);
 			expect(sectionsOf(api).map(({ from, to }) => [from, to])).toEqual([
 				["**omni_reference_task_type", "**duration** `integer`"],
@@ -2174,17 +2222,17 @@ describe("frame source pages", () => {
 		});
 		test("an added restriction in a BytePlus ratio section is drift; a new log ID is not", () => {
 			const watched = sectionsOf(guide).find(
-				({ from }) => from === "### Resolution and aspect ratio",
+				({ from }) => from === "#### Resolution and aspect ratio",
 			);
 			if (!watched) throw new Error("the ratio section is not watched");
 			// BytePlus embeds its Markdown in a script payload beside a per-request log ID.
 			const markdown = [
-				"### Resolution and aspect ratio",
+				"#### Resolution and aspect ratio",
 				"* **resolution**: Specifies the output video resolution. Supported values: 480p, 720p, 1080p, and 4k.",
 				"* **ratio**: Specifies the output video aspect ratio. Supported values: 16:9, 4:3, 1:1, 3:4, 9:16, 21:9, and adaptive.",
 			];
 			const page = (log: string, lines = markdown) =>
-				`<script>window._ROUTER_DATA = {"logId":"${log}","content":"## Set video output specifications\\n\\n${lines.join("\\n\\n")}\\n\\n### Video duration\\n"}</script>`;
+				`<script>window._ROUTER_DATA = {"logId":"${log}","content":"## Set video output specifications\\n\\n${lines.join("\\n\\n")}\\n\\n#### Video duration\\n"}</script>`;
 			const text = plainSection(page("202612101701102CC96903A54E6DB7C368"), watched);
 			const quoted = {
 				quotes: [],
@@ -2198,11 +2246,11 @@ describe("frame source pages", () => {
 				"> Omni reference-to-video supports only 480p and `adaptive`.",
 			];
 			expect(quoteProblems(page("202612101701102CC96903A54E6DB7C368", restricted), quoted)).toEqual(
-				["section changed: ### Resolution and aspect ratio"],
+				["section changed: #### Resolution and aspect ratio"],
 			);
 			// Against the committed pages, the same restriction is a finding.
 			expect(findings(guide, page("202612101701102CC96903A54E6DB7C368", restricted))).toContain(
-				"section changed: ### Resolution and aspect ratio",
+				"section changed: #### Resolution and aspect ratio",
 			);
 			expect(findings(api, page("202612101701102CC96903A54E6DB7C368", restricted))).toContain(
 				"section not found: **omni_reference_task_type",
@@ -2214,7 +2262,7 @@ describe("frame source pages", () => {
 			"pages/kling.ai/document-api/api/video/2-6/text-to-video.md",
 		);
 		for (const url of [
-			"https://docs.byteplus.com/en/docs/modelark/model-pricing#seedance-1-0-pro-price-examples",
+			"https://docs.byteplus.com/docs/en/modelark/model-pricing.md#seedance-1-0-pro-price-examples",
 			"https://www.kling.ai/document-api/api/video/2-6/text-to-video.md",
 			"https://docs.dev.runwayml.com/api.md?x=1",
 			"https://docs.dev.runwayml.com/api.md?",

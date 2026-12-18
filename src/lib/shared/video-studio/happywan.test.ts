@@ -66,7 +66,10 @@ function check(row: VideoComposerRow) {
 		);
 	}
 	expect(accepts({ ratio: "auto" })).toBe(false);
-	expect(accepts({ ratio: "adaptive", resolution: "4K" })).toBe(false);
+	for (const resolution of ["4K", "4k", "2160p"])
+		for (const ratio of ["adaptive", "UHD", "DCI", "16:9"])
+			expect(accepts({ ratio, resolution })).toBe(false);
+	for (const dynamic_range of ["sdr", "hdr"]) expect(accepts({ dynamic_range })).toBe(false);
 	expect(accepts({ audio: false, watermark: true })).toBe(true);
 	for (const resolution of ["480p", "720p", "1080p"])
 		for (const ratio of ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"])
@@ -178,7 +181,7 @@ for (const row of happyWanCandidates) {
 		const wording = derivedVideoWording(row, { ...options, image_with_roles: links });
 		expect(wording.samePath).toContain("HappyWan Standard");
 		expect(wording.samePath).toContain(operation);
-		expect(wording.samePath).toContain(row.references ? "2026-12-15" : "2026-12-13");
+		expect(wording.samePath).toContain("2026-12-18");
 		if (model === "happywan-prime")
 			expect(wording.samePath).toMatch(/Prime was not tested individually/);
 		expect(wording.evidence?.url).toContain("/happywan/generation");

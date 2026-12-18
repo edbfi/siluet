@@ -1,7 +1,7 @@
 import { isSharedOriginal } from "../review-signature";
 
-export const currentSharedVersion = 3;
-const versions = [currentSharedVersion, 2, 1] as const;
+export const currentSharedVersion = 4;
+const versions = [currentSharedVersion, 3, 2, 1] as const;
 export type SharedVersion = (typeof versions)[number];
 
 export const sharedSinglePrefix = (version: SharedVersion) => `original-shared-single-v${version}:`;

@@ -23,6 +23,7 @@ import {
 } from "./derived-video";
 import { unstatedCountDisclosure } from "./derived-video/review/toapis/disclosures";
 import { isSharedOriginal } from "./review-signature";
+import { reseal } from "./shared-issuer.fixture";
 
 function queue(f: DeliveryFixture, issueSharedOriginals: boolean) {
 	return createDerivedVideoQueue(
@@ -117,73 +118,33 @@ test("ToAPIs Review preserves count and consent for fixed and Smart durations", 
 	expect(f.calls).toBeEmpty();
 });
 
-// Seal the historical text profiles independently of the reader's pins.
-// Allow crossed markers and missing input tags to test even a valid seal.
-function reseal(
-	issued: ImageJob,
-	sign: Awaited<ReturnType<typeof reviewSignerIn>>,
-	version: 1 | 2 | 3,
-	tags: boolean,
-	{
-		marker = version,
-		pins = version,
-		crossRevision = false,
-	}: {
-		marker?: 1 | 2 | 3;
-		pins?: 1 | 2 | 3;
-		crossRevision?: boolean;
-	} = {},
-) {
-	if (!issued.contract || !issued.binding) throw Error("Missing shared contract");
-	const { id, provider } = issued;
-	const { seal: _, taskSeal: _task, ...stored } = JSON.parse(issued.contract);
-	const binding = issued.binding.replace("single-v3:", `single-v${marker}:`);
-	stored.delivery.version = version;
-	if (provider === "poyo") {
-		stored.revision =
-			(version === 3) !== crossRevision
-				? "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e"
-				: "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
-	} else if (crossRevision) stored.revision = "0".repeat(64);
-	if (pins === 1) {
-		stored.rowDigest =
+// Issued by e6a902c2 with this fixture's key, clock, account and drafts.
+const unusedV3 = {
+	poyo: "01a3185c-5000-74c7-a1f7-8fee9368c79a.ea230ff41c6993d2016599868becf97de0f787ca640a762545a808c1cc73c6a9.25e5bee097c8bf762924fb1f0e4a85d358f18806bbcba5cc733f9f51945bd446",
+	toapis:
+		"01a3185c-5000-7389-b9ad-bdf568c5f35c.93acc0f39aed3af5c91b4d9dda933d5cf015c971aef7ddbeb73f0adaa8f6a65e.0b67436084edbfa4674e3a376db7ce1e036335739a63427dd0d05d033f354ac9",
+};
+test.each(["poyo", "toapis"] as const)(
+	"an unused %s v3 Review goes stale without dispatch",
+	async (provider) => {
+		await using f = await openDelivery();
+		if (provider === "toapis") await listHappyWan(f);
+		await f.db.use((tx) => tx.run(sql`UPDATE image_review_key SET secret=${"a".repeat(64)}`));
+		const request =
 			provider === "poyo"
-				? "971dd5620502610c3b8da99844e2d1ceefb8cdd7f82728eb29269287e47d0eab"
-				: "5f2ef5992a6acc146a0e4a9c83d5454587c258910021b6c3424b5e99a06a915b";
-	} else if (pins === 2) {
-		stored.rowDigest =
-			provider === "poyo"
-				? "dc498def3b3dcaf0c8e58d74bc74d673c6b01cf4791fae0c044d2580f2a81afa"
-				: "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06";
-	}
-	stored.delivery.rowDigest = stored.rowDigest;
-	if (!tags) delete stored.inputTags;
-	const seal = sign(
-		"shared-single-video-claim-v1",
-		id,
-		issued.revision,
-		binding,
-		provider,
-		issued.model,
-		issued.operation,
-		issued.business_id,
-		issued.quote,
-		issued.accepted_unknown,
-		issued.video_terms,
-		issued.save_seconds,
-		issued.created_at,
-		stored,
-	);
-	const taskSeal = sign(
-		"shared-single-video-task-v1",
-		seal,
-		issued.task_id,
-		issued.submission_recorded_at,
-	);
-	const contract = JSON.stringify({ ...stored, seal, taskSeal });
-
-	return { ...issued, binding, contract };
-}
+				? happyWanRequest("happywan", "text-to-video").request
+				: toapisHappyWan("happywan", 5);
+		const production = await queue(f, true);
+		const response = await production.submit("owner", {
+			...request,
+			token: unusedV3[provider],
+			acceptUnknown: true,
+			...(provider === "poyo" ? { acknowledgeD4: true } : { acceptTerms: true }),
+		});
+		expect(response).toMatchObject({ error: "stale" });
+		expect(f.calls).toBeEmpty();
+	},
+);
 
 test.each(["poyo", "toapis"] as const)(
 	"the %s HappyWan dispatch and acknowledged task stay bound through replay",
@@ -202,6 +163,18 @@ test.each(["poyo", "toapis"] as const)(
 			async (id, key, target, proof) => {
 				expect(proof).toBeString();
 				const check = videoDispatchCheck(id, key, target, now, undefined, proof);
+				const submitting = await jobs.get(id);
+				if (!submitting) throw Error("Missing shared job");
+				const sign = await f.db.use(reviewSignerIn);
+				for (const version of [1, 2, 3] as const) {
+					const historical = reseal(submitting, sign, version, true);
+					const { seal } = JSON.parse(historical.contract);
+					const oldProof = sign("shared-single-video-dispatch-v1", id, seal, key, target);
+					expect(validSharedClaim(historical, sign, { key, target, proof: oldProof })).toBe(
+						version !== 1,
+					);
+					expect(validSharedClaim(historical, sign, { key, target, proof })).toBe(false);
+				}
 				expect(await jobs.beginDispatch(id, target.provider, now, check)).toEqual({ id });
 				f.calls.push("dispatch");
 				for (const invalid of [
@@ -249,20 +222,28 @@ test.each(["poyo", "toapis"] as const)(
 		});
 		expect(issued?.contract).not.toContain(provider === "poyo" ? "🌅" : "Moonlight");
 		if (!issued?.contract) throw Error("Missing shared contract");
-		expect(issued.binding).toStartWith("original-shared-single-v3:");
+		expect(issued.binding).toStartWith("original-shared-single-v4:");
 		const sign = await f.db.use(reviewSignerIn);
-		const previous = reseal(issued, sign, 2, true);
-		expect(validSharedClaim(previous, sign)).toBe(true);
-		expect(sharedDistinctOutput(previous, sign)?.("https://example.org/output.mp4")).toBe(true);
-		for (const version of [2, 3] as const) {
-			const other = version === 2 ? 3 : 2;
+		const previous = [reseal(issued, sign, 2, true), reseal(issued, sign, 3, true)];
+		for (const job of previous) {
+			expect(validSharedClaim(job, sign)).toBe(true);
+			expect(sharedDistinctOutput(job, sign)?.("https://example.org/output.mp4")).toBe(true);
+		}
+		for (const version of [2, 3, 4] as const) {
 			const crossed = reseal(issued, sign, version, true, { crossRevision: true });
 			expect(validSharedClaim(crossed, sign, "replay")).toBe(false);
 			expect(validSharedClaim(reseal(issued, sign, version, false), sign, "replay")).toBe(false);
-			expect(
-				validSharedClaim(reseal(issued, sign, version, true, { marker: other }), sign, "replay"),
-			).toBe(false);
-			if (provider === "poyo") {
+
+			if (provider === "toapis") {
+				const wrongGuide = reseal(issued, sign, version, true, { crossGuide: true });
+				expect(validSharedClaim(wrongGuide, sign, "replay")).toBe(false);
+			}
+			for (const other of [2, 3, 4] as const) {
+				if (other === version) continue;
+				const wrongMarker = reseal(issued, sign, version, true, { marker: other });
+				expect(validSharedClaim(wrongMarker, sign, "replay")).toBe(false);
+				// ToAPIs v2 and v3 have identical generation evidence.
+				if (provider === "toapis" && version !== 4 && other !== 4) continue;
 				const mixed = reseal(issued, sign, version, true, { pins: other });
 				expect(validSharedClaim(mixed, sign, "replay")).toBe(false);
 			}
@@ -340,15 +321,15 @@ test.each(["poyo", "toapis"] as const)(
 				),
 			);
 		}
-		for (const job of [previous, trial, reseal(issued, sign, 1, false)]) {
+		for (const job of [...previous, trial, reseal(issued, sign, 1, false)]) {
 			await f.db.use((db) =>
 				db.run(
 					sql`UPDATE image_job SET binding=${job.binding},contract=${job.contract} WHERE id=${id}`,
 				),
 			);
 			expect(await replay.submit("owner", click)).toEqual({ jobId: id });
-			expect(validSharedClaim(job, sign)).toBe(job === previous);
-			if (job !== previous) expect(sharedDistinctOutput(job, sign)).toBeUndefined();
+			expect(validSharedClaim(job, sign)).toBe(previous.includes(job));
+			if (!previous.includes(job)) expect(sharedDistinctOutput(job, sign)).toBeUndefined();
 		}
 		expect(f.calls).toEqual(["dispatch"]);
 	},

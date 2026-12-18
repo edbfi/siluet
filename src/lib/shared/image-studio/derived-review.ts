@@ -274,11 +274,6 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			"Poyo.ai expects PNG output. Each ordinary image and each element adds one credit per request, regardless of the number of views.",
 		);
 	const translation = row.key.operation === "image-translation";
-	const muse = toapis && row.key.model === "muse-image";
-	if (muse)
-		priceNotes.push(
-			"ToAPIs bills per image. The Muse guide gives no rate. A lost reply can leave a charge Siluet cannot trace. Siluet never resubmits the request.",
-		);
 	const series = isKlingSet(row.key);
 	// The series rate is published for 2K without references only (S9).
 	if (series)
@@ -349,14 +344,10 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 					(row.references.elements
 						? " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Use up to 10 images and elements combined. Use up to 7 elements with 2–4 views each, frontal view first. Each ordinary image and each view uses one of 31 positions. Attach at most 10 local files in total. Poyo.ai uploads are publicly accessible and deleted after 72 hours."
 						: "") +
-					(muse ? " ToAPIs lists no file limits specific to Muse." : "") +
 					(translation ? ` ${translationInput}` : ""),
 			},
 		}),
-		gallery:
-			gallerySentence(row) +
-			delivery +
-			(muse ? " ToAPIs chooses the pixel dimensions automatically." : ""),
+		gallery: gallerySentence(row) + delivery,
 		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		priceNotes,

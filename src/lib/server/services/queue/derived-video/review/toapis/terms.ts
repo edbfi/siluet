@@ -9,7 +9,6 @@ import {
 import { isHappyWanKey } from "../../../../../../shared/media-catalog/happywan";
 import { isLegacyKlingFrame } from "../../../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
-import { isMuseKey } from "../../../../../../shared/media-catalog/muse";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
 import { isSeedance2Frame } from "../../../../../../shared/media-catalog/seedance-2-frames";
@@ -33,7 +32,6 @@ import { klingFrameWording } from "./kling";
 import { magiWording } from "./magi";
 import { h3FrameWording } from "./minimax-h3";
 import { admittedText } from "./model-pages";
-import { museWording } from "./muse";
 import {
 	miniFrameStatement,
 	miniReferenceWording,
@@ -117,7 +115,6 @@ export function toapisWording(
 		return happyHorseWording(row, input);
 	if (isHappyWanKey(row.key)) return happyWanWording(row, input);
 	if (isMagiKey(row.key)) return magiWording(row, input);
-	if (isMuseKey(row.key)) return museWording(row, input);
 	const referenceKind = seedanceReferenceKind(row.key);
 	return {
 		samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from ToAPIs' API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}). This model was not tested individually.`,

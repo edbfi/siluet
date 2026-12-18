@@ -664,6 +664,12 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Catalog changes, 2026-12-18 (council).** The [Poyo.ai re-pin](catalog-engine-inventory.md#re-pin-to-0460d4a) changes the catalog hash signed into eight HappyWan operation digests. Editing the existing reader would strand jobs after payment. Issue [version 3](SPEC-gallery-sizes.md#one-delivery-contract) on both providers so each version names one complete set of generation terms. Keep version 2 live for issued jobs and version 1 local only. Apply this rule to future changes to signed evidence on either provider. For earlier original formats with a signed catalog revision, accept only complete historical profiles and issue only the current revision.
 
+**ToAPIs and maker evidence, 2026-12-18 (council).** Both providers’ signed HappyWan inputs change with the new generation guide and maker evidence. Issue version 4 and retain version 3 alongside the earlier readers. Preserve existing Seedance trial seals against their exact prior evidence through handoff and undo. Neither trial evidence nor unified-route qualification applies to DashScope, which has distinct task and field rules.
+
+### ToAPIs Muse availability
+
+**2026-12-18 (council).** Both Muse guides redirect with 308 to new IDs and the public catalog no longer lists the old ones. A redirect establishes neither an alias nor retirement. Hold new requests for both original Muse IDs. The replacements need their own qualification. Preserve accepted jobs under their exact model, including local replay, permitted status reads, billing, links and Save. Reject replacement-model replies. Never transfer consent or receipts to the new IDs.
+
 ### Provider results in Jobs
 
 **Owner direction, 2026-12-15. Council approved offline implementation.** Fix Gallery when it fails and keep the provider’s link on every completed job. A creator may have paid for a file that Siluet cannot preview or save. Restarting should not cost them the chance to retrieve it.

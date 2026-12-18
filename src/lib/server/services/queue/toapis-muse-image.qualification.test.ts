@@ -1,28 +1,21 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
-import { galleryProfile } from "../../../shared/gallery/limits";
-import {
-	createDerivedDraft,
-	type DerivedDraft,
-	referenceFileByteLimit,
-	validateDerivedDraft,
-} from "../../../shared/image-studio/derived";
-import { buildDerivedFor, fillTemplate } from "../../../shared/image-studio/derived-request";
-import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
-import { d4Disclosure } from "../../../shared/media-catalog/filtering";
+import { priorMuseReview } from "../../../../../tests/fixtures/toapis-muse";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
+import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
 import {
 	decodeToapisPricingFeed,
 	type ToapisPricingFeed,
 } from "../../../shared/pricing/toapis-feed";
-import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { imageJobStore } from "../../db/image-job-store";
 import { recordSnapshot } from "../../db/inventory-store";
-import { submitCooldown } from "../../db/provider-gate";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff } from "../../db/save-intent";
@@ -31,31 +24,13 @@ import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { loadBundledPricing } from "../pricing/studio-feeds";
-import { contractReader, imageJobContract } from "./contract";
-import {
-	parseDerivedRequest,
-	resolveDerived,
-	derivedRows as rows,
-	validDerivedBody,
-} from "./derived";
-import { parseQueueRequest } from "./request";
-import { createSubmissionQueue, type DerivedQueueOptions } from "./submission";
-
-function resolve(value: unknown) {
-	const live = parseDerivedRequest(value, "submit");
-	return live && resolveDerived(live);
-}
+import { imagePrefill } from "../prompts/image-prefill";
+import { contractReader } from "./contract";
+import { parseDerivedRequest } from "./derived";
+import { createSubmissionQueue } from "./submission";
+import { checkHeldFileEdit } from "./toapis-held-edit.fixture";
 
 const model = "muse-image";
-const prompt = "Fold a map into a paper crane from https://example.org/private-map?sig=prompt";
-const sizes = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"];
-const links = Array.from(
-	{ length: 10 },
-	(_, i) => `https://images.example.org/${i}.png?sig=map-${i}%2B#crop`,
-);
-const extra = "https://images.example.org/extra.png";
-const references = links.map((url) => ({ kind: "url" as const, url }));
-
 const credential = "offline-muse-image";
 const endpoint = "https://api.toapis.com/v1/images/generations";
 const task = { id: "tsk_img_map", object: "generation.task", model, status: "queued" };
@@ -66,11 +41,10 @@ const complete = {
 	result: { type: "image", data: [result] },
 	billing: { status: "settled", credits: "5", cost_usd: "0.025" },
 };
-const post = `POST ${endpoint}`;
 const poll = `GET ${endpoint}/${task.id}`;
 const download = `download ${result.url}`;
 const sensitive =
-	/offline-muse-image|private-map|Fold a map|images\.example|sig=|#crop|private-echo|crane\.png/i;
+	/offline-muse-image|private-map|Glacier in sunlight|images\.example|sig=|#crop|private-echo|crane\.png/i;
 const png = () => new Response(referencePng, { headers: { "content-type": "image/png" } });
 
 describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s", (operation) => {
@@ -81,122 +55,6 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		model,
 		operation,
 	} as const;
-	const body = {
-		model,
-		prompt,
-		size: "1:1",
-		n: 1,
-		disable_nsfw: false,
-		...(edit && { image_urls: links }),
-	};
-	function input() {
-		const row = rows.row(key);
-		if (!row) throw new Error(`Missing Muse Image ${operation}`);
-		const draft = createDerivedDraft(row, prompt);
-		if (edit) draft.references = references;
-		return { operationKey: key, draft, count: 1, retryLimit: 0, acceptUnknown: false };
-	}
-
-	test("requests one image at each documented size and refuses other wire fields", () => {
-		const request = input();
-		const { draft } = request;
-		const schemas = rows.schemas(key);
-		if (!schemas) throw new Error("Missing Muse schemas");
-		expect(draft.options).toEqual({ size: "1:1" });
-		expect(rows.row(key)?.fields).toEqual([
-			{ wire: "size", kind: "enum", values: sizes, preselect: "1:1" },
-		]);
-		for (const size of sizes) {
-			const outgoing = resolve({
-				...request,
-				draft: { ...draft, options: { size } },
-			})?.request;
-			expect(outgoing).toEqual({
-				method: "POST",
-				url: endpoint,
-				body: { ...body, size },
-			});
-		}
-		const outgoing = resolve(request)?.request;
-		if (outgoing?.url !== endpoint) throw new Error("No Muse request");
-		const changes: DerivedDraft["options"][] = [
-			{ n: 2 },
-			{ disable_nsfw: true },
-			{ size: "auto" },
-			{ size: "9:21" },
-			{ resolution: "2K" },
-			{ quality: "high" },
-			{ image_size: "1K" },
-			{ aspect_ratio: "1:1" },
-			{ reference_images: links },
-			{ client_business_id: "order" },
-			{ callback_url: links[0] },
-			{ image_urls: [] },
-			{ image_urls: edit ? [...links, extra] : links },
-		];
-		for (const change of changes)
-			expect(
-				validDerivedBody(key, schemas, { ...outgoing, body: { ...outgoing.body, ...change } }),
-			).toBe(false);
-	});
-
-	test("enforces the prompt envelope and reference boundaries before Queue", () => {
-		const request = input();
-		const parse = (changes: Record<string, unknown>) =>
-			resolve({ ...request, draft: { ...request.draft, ...changes } });
-		const limit = "🗺".repeat(5000);
-		expect(parse({ prompt: limit })?.request?.body).toHaveProperty("prompt", limit);
-		for (const prompt of ["  ", `${limit}a`]) expect(parse({ prompt })).toBeNull();
-		for (const options of [
-			{ size: "1:1", n: 2 },
-			{ size: "1024x1024" },
-			{ size: "auto" },
-			{ size: "1:1", resolution: "4K" },
-		])
-			expect(parse({ options })).toBeNull();
-		expect(parse({ references: [] })).toBeNull();
-		expect(parse({ references: [...references, { kind: "url", url: extra }] })).toBeNull();
-		if (edit) {
-			expect(parse({ references: references.slice(0, 1) })?.request?.body).toHaveProperty(
-				"image_urls",
-				[links[0]],
-			);
-			for (const url of ["data:image/png;base64,AAAA", "http://127.0.0.1/a.png"])
-				expect(parse({ references: [{ kind: "url", url }] })).toBeNull();
-			const limits = rows.row(key)?.references;
-			expect(limits).toMatchObject({ min: 1, max: 10, localMax: 10, order: { caveat: true } });
-			expect(referenceFileByteLimit("toapis", limits)).toBe(30_000_000);
-		}
-	});
-
-	if (edit)
-		test("keeps local file slots in order and validates the filled request", () => {
-			const row = rows.row(key);
-			const schemas = rows.schemas(key);
-			if (!row || !schemas) throw new Error("Missing Muse edit");
-			const draft = {
-				...input().draft,
-				references: [references[0], { kind: "file" }, ...references.slice(2)],
-			};
-			const checked = validateDerivedDraft(row, draft);
-			if (!checked.ok) throw new Error("Invalid mixed edit");
-			const template = buildDerivedFor(row, checked.draft);
-			expect(validDerivedBody(key, schemas, template)).toBe(true);
-			expect(template.body).toHaveProperty("image_urls", [
-				links[0],
-				slotPlaceholder(2),
-				...links.slice(2),
-			]);
-			expect(fillTemplate(template, {})).toBeNull();
-			const invalid = fillTemplate(template, { 2: "not a URL" });
-			if (!invalid) throw new Error("Missing invalid receipt fixture");
-			expect(validDerivedBody(key, schemas, invalid)).toBe(false);
-			const filled = fillTemplate(template, { 2: links[1] });
-			if (!filled) throw new Error("Missing filled request");
-			expect(validDerivedBody(key, schemas, filled)).toBe(true);
-			expect(filled.body).toEqual(body);
-		});
-
 	let directory: string | undefined;
 	let close: (() => Promise<void>) | undefined;
 	afterEach(async () => {
@@ -206,11 +64,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		directory = undefined;
 	});
 
-	async function setup(
-		submit = () => Response.json(task),
-		media = png,
-		cached?: ToapisPricingFeed,
-	) {
+	async function setup(media = png, cached?: ToapisPricingFeed) {
 		const toapis = cached ?? (await loadBundledPricing("toapis"));
 		if (toapis?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
 		const feeds = { toapis };
@@ -219,7 +73,6 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		directory = root;
 
 		const calls: string[] = [];
-		const posts: unknown[] = [];
 		let status: unknown = task;
 		async function open() {
 			const db = await openRuntimeInstallation(root);
@@ -234,11 +87,9 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 					const headers = new Headers(init.headers);
 					if (headers.get("authorization") !== `Bearer ${credential}`)
 						return new Response(null, { status: 401 });
-					if (init.method !== "POST") return Response.json(status);
-					if (headers.get("content-type") !== "application/json")
-						return new Response(null, { status: 415 });
-					posts.push(JSON.parse(String(init.body)));
-					return submit();
+
+					if (init.method !== "GET") throw Error("Unexpected submission");
+					return Response.json(status);
 				},
 				onDelivery: (id, delivery) => saves.deliver(id, delivery),
 			});
@@ -266,22 +117,17 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			saves.start();
 
 			const summary = async () => (await jobs.list())[0];
-			const queueFor = (options?: DerivedQueueOptions) =>
-				createSubmissionQueue(
-					db,
-					store.credential,
-					jobs,
-					async () => feeds,
-					() => now,
-					undefined,
-					undefined,
-					options,
-				);
-
+			const service = await createSubmissionQueue(
+				db,
+				store.credential,
+				jobs,
+				async () => feeds,
+				() => now,
+			);
 			return {
 				db,
 				store,
-				queueFor,
+				service,
 				jobs,
 				saves,
 				summary,
@@ -294,8 +140,9 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				},
 			};
 		}
+
 		const runtime = await open();
-		const { db, store, queueFor, summary } = runtime;
+		const { db, store, service } = runtime;
 		await store.save("toapis", credential, now, true, 0);
 		const snapshot = (generation: number, models: string[]) =>
 			db.use((conn) =>
@@ -308,62 +155,46 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 					result: { outcome: "succeeded", models },
 				}),
 			);
-		await snapshot(1, [model]);
 
-		const service = await queueFor();
-		const request = input();
-		const live = parseDerivedRequest(request);
-		if (!live) throw new Error("Missing Muse request");
-		const review = await service.review("owner", live);
-		if (!("token" in review)) throw new Error("Missing Muse Review");
-		const click = parseDerivedRequest(
-			{ ...request, token: review.token, acceptUnknown: true },
-			"submit",
-		);
-		if (!click) throw new Error("Invalid Muse submit");
-
+		await snapshot(1, [model, "muse-image-2"]);
+		const prior = await priorMuseReview(db, operation);
+		const click = parseDerivedRequest(prior.click, "submit");
+		if (!click) throw Error("Missing prior Muse submit");
 		return {
 			...runtime,
-			started: now,
-			review,
+			prior,
 			click,
-			service,
 			calls,
 			snapshot,
-			advance: (ms: number) => {
+			started: now,
+			advance(ms: number) {
 				now += ms;
 			},
-			async claim() {
-				const claim = await service.submit("owner", click);
-				if (!("jobId" in claim)) throw new Error("Missing Muse claim");
-				expect(posts).toEqual([body]);
-				const stored = await imageJobStore(db).get(claim.jobId);
-				expect(stored).toMatchObject({ model, operation, business_id: null, accepted_unknown: 1 });
-				expect(JSON.parse(stored?.contract ?? "null")).toMatchObject({
-					operationKey: key,
-					rowDigest: edit
-						? "024aab84b2e682dd033a502ce6d46f4f057bd27e0faa5ec40041b09ba556cd2b"
-						: "cf88d2bf367075eb20328b4767dc02c336e61332f30a5cacd34312dc3f7a9162",
-					adapter: "toapis-image-v1",
-					result: { envelope: "toapis-image-v1", responseModel: model },
-					statusRoute: "GET /v1/images/generations/{task_id}",
+			async claim(lost = false) {
+				await prior.record(now, lost ? null : task.id);
+				expect(await service.submit("owner", click)).toEqual({ jobId: prior.id });
+				const stored = await imageJobStore(db).get(prior.id);
+				expect(stored).toMatchObject({
+					model,
+					operation,
+					business_id: null,
+					accepted_unknown: 1,
+					contract: JSON.stringify(prior.contract),
 				});
-				expect(JSON.stringify([review, stored, await summary()])).not.toMatch(sensitive);
-				return claim.jobId;
+				return prior.id;
 			},
 			async restart(jobId: string) {
 				await close?.();
 				const next = await open();
-				const reopened = await next.queueFor({ contracts: () => "0".repeat(64) });
-				expect(await reopened.submit("owner", click)).toEqual({ jobId });
+				expect(await next.service.submit("owner", click)).toEqual({ jobId });
 				return next;
 			},
 		};
 	}
-
-	test("only the original operation and exact response identity can read a Muse claim", () => {
+	test("only the original operation and exact response identity can read a Muse claim", async () => {
+		const { prior } = await setup();
+		const contract = JSON.stringify(prior.contract);
 		const job = { model, operation };
-		const contract = imageJobContract(key, "a".repeat(64), undefined);
 		const stored = JSON.parse(contract);
 		expect(contractReader(contract, "image", "toapis", job)).toBe("current");
 		expect(contractReader(contract, "image", "toapis", { ...job, model: "minimax-h3-image" })).toBe(
@@ -381,16 +212,99 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			);
 	});
 
-	test("only the derived production path accepts this exact key", () => {
-		expect(queueRowFor(key)?.key).toEqual(key);
-		expect(toapisSchemas(key)).toBeDefined();
-		expect(toapisImageContract(key)).toBeDefined();
-		expect(parseQueueRequest(input())).toBeNull();
-		expect(parseDerivedRequest(input())).not.toBeNull();
-	});
+	test("Neither Muse ID allows fresh Review, prefill or a prior unused approval, even with listings and cached rates", async () => {
+		const cached = decodeToapisPricingFeed(
+			toapisFeed({
+				...toapisSnapshot,
+				models: {
+					...toapisSnapshot.models,
+					[model]: {
+						...toapisSnapshot.models["doubao-seedream-5-5"],
+						source: model,
+						references: { covered: 10 },
+					},
+				},
+				rates: [...toapisSnapshot.rates, { model, tier: {}, usd: "0.025" }],
+			}),
+		);
+		if (!cached) throw new Error("Invalid Muse feed fixture");
 
+		const { prior, click, service, calls, db } = await setup(undefined, cached);
+		for (const id of [model, "muse-image-2"]) {
+			const operationKey = { ...key, model: id };
+			const draft = { ...prior.request.draft, model: id };
+			expect(parseDerivedRequest({ ...prior.request, operationKey, draft })).toBeNull();
+			expect(queueRowFor(operationKey)).toBeUndefined();
+			expect(toapisSchemas(operationKey)).toBeUndefined();
+			expect(toapisImageContract(operationKey)).toBeUndefined();
+			const saved = {
+				v: 1,
+				provider: "toapis",
+				model: id,
+				operation,
+				options: {},
+				text: {},
+			} as const;
+			expect(imagePrefill(saved, "Pier", "toapis").composer.model).not.toBe("derived");
+		}
+		expect(await service.submit("owner", click)).toEqual({ error: "stale" });
+		expect(
+			await service.submit("owner", { ...click, key: { ...click.key, model: "muse-image-2" } }),
+		).toEqual({ error: "invalid" });
+		expect(await imageJobStore(db).list()).toHaveLength(0);
+		expect(calls).toEqual([]);
+	});
+	test("A prior claim binds the draft and consent after the ID is removed. Only the original task can settle.", async () => {
+		const app = await setup();
+		const { click, prior } = app;
+		const id = await app.claim();
+		await app.snapshot(2, ["muse-image-2"]);
+		const next = await app.restart(id);
+		expect(await next.service.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+			error: "invalid",
+		});
+		const change = edit
+			? { references: [...(click.draft.references ?? [])].reverse() }
+			: { prompt: "other" };
+		expect(
+			await next.service.submit("owner", { ...click, draft: { ...click.draft, ...change } }),
+		).toEqual({ error: "invalid" });
+		const link = () =>
+			next.db.use((conn) =>
+				conn.transaction((tx) =>
+					resultLinkStore(next.db, () => app.started).disclose(tx, id, {
+						position: 1,
+						role: "primary",
+					}),
+				),
+			);
+		expect(await next.refresh(id, { ...complete, model: "muse-image-2" })).toMatchObject({
+			state: "waiting",
+			tracking: "paused",
+			billing: { status: "unknown" },
+		});
+		expect(await link()).toBeNull();
+		expect(await next.refresh(id, { ...complete, billing: { status: "pending" } })).toMatchObject({
+			library: "saved",
+			quote: prior.quote,
+			billing: { status: "unknown" },
+		});
+		expect((await link())?.url).toBe(result.url);
+		const final = await app.restart(id);
+		expect(await final.refresh(id, complete)).toMatchObject({
+			library: "saved",
+			quote: prior.quote,
+			billing: { status: "settled", credits: "5", usd: "0.025" },
+		});
+		expect(
+			await final.store.save("toapis", "rotated-offline-key", app.started, false, 1),
+		).toBeTrue();
+		expect(await final.service.submit("owner", click)).toEqual({ jobId: id });
+		await final.refresh(id, complete);
+		expect(app.calls).toEqual([poll, poll, download, poll]);
+	});
 	test("saves one result and reopens its bytes after restart and re-pin", async () => {
-		const app = await setup(() => Response.json({ ...task, task_id: task.id, success: true }));
+		const app = await setup();
 		const id = await app.claim();
 		expect(await app.summary()).toMatchObject({ state: "waiting", taskId: task.id });
 		for (const status of ["queued", "pending"])
@@ -418,97 +332,10 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		} finally {
 			image?.release();
 		}
-		expect(app.calls).toEqual([post, poll, poll, poll, poll, download, poll]);
+		expect(app.calls).toEqual([poll, poll, poll, poll, download, poll]);
 	});
 
-	test("Review discloses the unpriced request, unconfirmed filtering and Gallery limits", async () => {
-		const { review } = await setup();
-		expect(review).toMatchObject({
-			access: { state: "listed" },
-			blockers: [],
-			quote: { status: "unknown", reason: "rate-unavailable", maxAttempts: 1 },
-			requiresConsent: true,
-			acceptUnknown: false,
-			requiresAcknowledgement: false,
-			wording: {
-				d4: [d4Disclosure("toapis")],
-				gallery: expect.stringContaining("Gallery saves images up to 20 megapixels."),
-				priceNotes: expect.arrayContaining([expect.stringContaining("lost reply")]),
-				samePath: expect.stringContaining(
-					"2026-12-13 (4c4c8fd). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
-				),
-			},
-		});
-		expect(galleryProfile("toapis", model, operation)).toMatchObject({
-			pixels: 20_000_000,
-			pngPixels: 20_000_000,
-			edge: 16_384,
-			bytes: 80 * 1024 * 1024,
-		});
-		if (edit) {
-			expect(review.wording.edit?.order).toContain("ToAPIs does not say whether order matters");
-			expect(review.wording.edit?.limit).toContain("no file limits specific to Muse");
-		}
-	});
-
-	test("a cached flat rate still requires consent and a matching draft before dispatch", async () => {
-		const cached = decodeToapisPricingFeed(
-			toapisFeed({
-				...toapisSnapshot,
-				models: {
-					...toapisSnapshot.models,
-					[model]: {
-						...toapisSnapshot.models["doubao-seedream-5-5"],
-						source: model,
-						references: { covered: 10 },
-					},
-				},
-				rates: [...toapisSnapshot.rates, { model, tier: {}, usd: "0.025" }],
-			}),
-		);
-		if (!cached) throw new Error("Invalid Muse feed fixture");
-		const { review, service, click, calls, db, queueFor } = await setup(
-			undefined,
-			undefined,
-			cached,
-		);
-		expect(review).toMatchObject({
-			quote: { status: "unknown", reason: "rate-unavailable" },
-			requiresConsent: true,
-			acceptUnknown: false,
-		});
-		expect(await service.submit("owner", { ...click, acceptUnknown: false })).toEqual({
-			error: "invalid",
-		});
-		const repinned = await queueFor({ rows, contracts: () => "0".repeat(64) });
-		expect(await repinned.submit("owner", click)).toMatchObject({ error: "stale" });
-		const changed = edit ? { references: [...references].reverse() } : { options: { size: "4:5" } };
-		expect(
-			await service.submit("owner", { ...click, draft: { ...click.draft, ...changed } }),
-		).toEqual({ error: "invalid" });
-
-		expect(calls).toEqual([]);
-		expect(await imageJobStore(db).list()).toHaveLength(0);
-	});
-
-	// The provider checks identity and result shape before either operation reaches Save.
 	if (!edit) {
-		test("an incomplete acknowledgement with an error stays uncertain across restart with zero reads", async () => {
-			const app = await setup(() =>
-				Response.json({ model, object: "image", error: { code: "invalid_params" } }),
-			);
-			const id = await app.claim();
-			const next = await app.restart(id);
-			await next.jobs.refresh(id);
-			expect(await next.summary()).toMatchObject({
-				state: "unknown",
-				taskId: null,
-				canLookup: false,
-				canRefresh: false,
-			});
-			expect(app.calls).toEqual([post]);
-		});
-
 		test("a conflicting status identity pauses after restart and re-pin", async () => {
 			const app = await setup();
 			const id = await app.claim();
@@ -518,7 +345,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				tracking: "paused",
 			});
 			expect((await imageJobStore(next.db).get(id))?.pause_reason).toBe("unknown-status");
-			expect(app.calls).toEqual([post, poll]);
+			expect(app.calls).toEqual([poll]);
 		});
 
 		test("a completion with success false pauses without downloading the result", async () => {
@@ -529,7 +356,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				tracking: "paused",
 			});
 			expect((await imageJobStore(app.db).get(id))?.pause_reason).toBe("unknown-status");
-			expect(app.calls).toEqual([post, poll]);
+			expect(app.calls).toEqual([poll]);
 		});
 
 		test("an expired result with the wrong type retains its hold across restart", async () => {
@@ -550,7 +377,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			const next = await app.restart(id);
 			expect(await next.summary()).toMatchObject(held);
 			expect(await next.saves.retry(id)).toBe(false);
-			expect(app.calls).toEqual([post, poll]);
+			expect(app.calls).toEqual([poll]);
 		});
 
 		test("the original malformed result explains the hold after refresh and key removal", async () => {
@@ -567,7 +394,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				message: held?.message,
 				canRefresh: false,
 			});
-			expect(app.calls).toEqual([post, poll, poll]);
+			expect(app.calls).toEqual([poll, poll]);
 		});
 
 		test("a billed image outside the standard Gallery profile is held", async () => {
@@ -577,7 +404,6 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				.png()
 				.toBuffer();
 			const app = await setup(
-				undefined,
 				() => new Response(bytes, { headers: { "content-type": "image/png" } }),
 			);
 			const id = await app.claim();
@@ -590,68 +416,12 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			const later = await app.refresh(id, { ...complete, result: null });
 			expect(later).not.toHaveProperty("unsupportedImageResult");
 			expect(later?.message).toBeNull();
-			expect(app.calls).toEqual([post, poll, download, poll]);
+			expect(app.calls).toEqual([poll, download, poll]);
 		});
 	}
-
-	test("claim rechecks freshness and the exact image ID even with the Seedream flag", async () => {
-		const { service, click, calls, db, snapshot, advance } = await setup();
-		advance(inventoryFreshMs);
-		expect(await service.submit("owner", click)).toMatchObject({
-			error: "stale",
-			review: { access: { state: "stale" }, acceptUnknown: false },
-		});
-		expect(calls).toEqual([]);
-		expect(await imageJobStore(db).list()).toHaveLength(0);
-
-		await snapshot(2, ["muse-video", "muse-image-preview"]);
-		expect(await service.submit("owner", click)).toMatchObject({
-			error: "stale",
-			review: { access: { state: "absent" } },
-		});
-		expect(calls).toEqual([]);
-		expect(await imageJobStore(db).list()).toHaveLength(0);
-	});
-
-	test("a confirmed refusal cannot leak provider echoes or replay the POST", async () => {
-		using logs = spyOn(console, "log");
-		using warnings = spyOn(console, "warn");
-		using errors = spyOn(console, "error");
-		const error = {
-			code: "invalid_params",
-			message: `private-echo ${credential} ${prompt} ${links[0]}`,
-		};
-		const app = await setup(() => Response.json({ error }, { status: 400 }));
-		const jobId = await app.claim();
-		expect(await app.summary()).toMatchObject({
-			state: "rejected",
-			canLookup: false,
-			retryable: false,
-		});
-		expect(await app.service.submit("owner", app.click)).toEqual({ jobId });
-		expect(JSON.stringify([logs, warnings, errors].flatMap((log) => log.mock.calls))).not.toMatch(
-			sensitive,
-		);
-		expect(app.calls).toEqual([post]);
-	});
-
-	test("an acknowledged task can finish and save after the descriptor is re-pinned", async () => {
-		const app = await setup();
-		const id = await app.claim();
-		const next = await app.restart(id);
-		expect(await next.refresh(id, complete)).toMatchObject({
-			state: "completed",
-			taskId: task.id,
-			library: "saved",
-		});
-		expect(app.calls).toEqual([post, poll, download]);
-	});
-
 	test("a lost reply stays unknown across restart without lookup or another POST", async () => {
-		const app = await setup(() => {
-			throw new Error(`lost reply ${links[0]}`);
-		});
-		const jobId = await app.claim();
+		const app = await setup();
+		const jobId = await app.claim(true);
 		const unknown = { state: "unknown", taskId: null, canLookup: false, canRefresh: false };
 		expect(await app.summary()).toMatchObject(unknown);
 		const { db, jobs, summary } = await app.restart(jobId);
@@ -663,20 +433,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			task_id: null,
 			business_id: null,
 		});
-		expect(app.calls).toEqual([post]);
-	});
-
-	test("honors submit throttling without retrying", async () => {
-		const app = await setup(() =>
-			Response.json(
-				{ error: { code: "rate_limit_exceeded" } },
-				{ status: 429, headers: { "Retry-After": "30", "X-RateLimit-Category": "async_submit" } },
-			),
-		);
-		await app.claim();
-		expect(await app.summary()).toMatchObject({ state: "unknown", throttled: true });
-		expect(await app.db.use((tx) => submitCooldown(tx, "toapis"))).toBe(app.started + 30_000);
-		expect(app.calls).toEqual([post]);
+		expect(app.calls).toEqual([]);
 	});
 
 	test("a failed task keeps provider text out of Jobs and never downloads", async () => {
@@ -685,11 +442,11 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		const failed = await app.refresh(id, {
 			...task,
 			status: "failed",
-			error: { message: `private-echo ${prompt} ${links[0]}` },
+			error: { message: "private-echo https://images.example.org" },
 		});
 		expect(failed).toMatchObject({ state: "failed", taskId: task.id });
 		expect(JSON.stringify([failed, await imageJobStore(app.db).get(id)])).not.toMatch(sensitive);
-		expect(app.calls).toEqual([post, poll]);
+		expect(app.calls).toEqual([poll]);
 	});
 
 	test("expires a billed delivery without requesting bytes", async () => {
@@ -701,14 +458,12 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			retryable: false,
 			billing: { status: "settled" },
 		});
-		expect(app.calls).toEqual([post, poll]);
+		expect(app.calls).toEqual([poll]);
 	});
 
 	test("retries failed downloads without resubmitting the request", async () => {
 		let available = false;
-		const app = await setup(undefined, () =>
-			available ? png() : new Response(null, { status: 404 }),
-		);
+		const app = await setup(() => (available ? png() : new Response(null, { status: 404 })));
 		const id = await app.claim();
 		const expires_at = Math.ceil(app.started / 1000) + 300;
 		await app.refresh(id, { ...complete, expires_at });
@@ -743,16 +498,97 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		expect(await app.saves.retry(id)).toBe(true);
 		await app.saves.idle();
 		expect(await app.summary()).toMatchObject({ library: "saved" });
-		expect(app.calls).toEqual([
-			post,
-			poll,
-			download,
-			download,
-			download,
-			poll,
-			poll,
-			poll,
-			download,
-		]);
+		expect(app.calls).toEqual([poll, download, download, download, poll, poll, poll, download]);
 	});
+});
+
+// The former, test-only image composer projection and its server schemas.
+// Neither resolver is registered with a production Queue.
+test("Muse Image mixed edits replay after restart and never claim an unused upload", async () => {
+	const sizes = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
+	const sha256 = "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab";
+	const row = {
+		combinations: [],
+		count: 1,
+		d4: { d4: "open-absent" },
+		fields: [
+			{
+				kind: "enum",
+				preselect: "1:1",
+				values: sizes,
+				wire: "size",
+			},
+		],
+		key: {
+			model: "muse-image",
+			operation: "reference-image-edit",
+			provider: "toapis",
+			route: "POST /v1/images/generations",
+		},
+		page: { accessed: "2026-12-13", sha256 },
+		prompt: { documented: false, max: 5000, min: 1 },
+		references: {
+			documentedMax: 10,
+			file: {},
+			localMax: 10,
+			max: 10,
+			min: 1,
+			order: { caveat: true },
+			wire: "image_urls",
+		},
+		saveBound: { mode: "tier", statement: "gallery" },
+	} as const;
+	const schemas = {
+		metadata: {
+			catalog: {
+				schema: { additionalProperties: false, properties: {}, required: [], type: "object" },
+				sha256,
+			},
+			rest: null,
+		},
+		top: {
+			catalog: {
+				schema: {
+					additionalProperties: false,
+					properties: {
+						disable_nsfw: { enum: [false], type: "boolean" },
+						image_urls: {
+							items: { format: "uri", type: "string" },
+							maxItems: 10,
+							minItems: 1,
+							type: "array",
+						},
+						model: { enum: ["muse-image"], type: "string" },
+						n: { enum: [1], type: "integer" },
+						prompt: { maxLength: 5000, minLength: 1, type: "string" },
+						size: {
+							enum: sizes,
+							type: "string",
+						},
+					},
+					required: ["model", "prompt", "n", "disable_nsfw", "image_urls"],
+					type: "object",
+				},
+				sha256,
+			},
+			rest: null,
+		},
+	} as const;
+	const evidence = {
+		catalog: "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
+		imageStatus: "6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f",
+	};
+	const contract = createHash("sha256")
+		.update(canonicalJson({ row, schemas, evidence }))
+		.digest("hex");
+	expect(contract).toBe("024aab84b2e682dd033a502ce6d46f4f057bd27e0faa5ec40041b09ba556cd2b");
+	const options = {
+		rows: { row: () => imageQueueRowFor([row], row.key), schemas: () => schemas },
+		contracts: () => contract,
+	};
+	await checkHeldFileEdit(
+		{ row, options },
+		"A paper crane",
+		"https://images.example.org/crane.png",
+	);
 });

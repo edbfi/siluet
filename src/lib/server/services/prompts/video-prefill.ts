@@ -8,7 +8,6 @@ import {
 	isLegacyKlingFrame,
 } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
-import { isMuseKey } from "../../../shared/media-catalog/muse";
 import { type QueueKey, sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import {
 	flashEditOperation,
@@ -47,7 +46,13 @@ import {
 import { usesH3Evidence } from "../../providers/toapis/video/minimax-h3";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { localExtensionQualified } from "../file-edit/mp4-qualification";
-import { modelRetired, prefillMessage, restoreOptions, sameModel } from "./restore-options";
+import {
+	modelRetired,
+	prefillMessage,
+	restoreOptions,
+	sameModel,
+	unavailableModelMessage,
+} from "./restore-options";
 import type { PromptDraft } from "./snapshot";
 
 // Only these operations require a fresh Queue row before restoring saved options.
@@ -81,7 +86,7 @@ function videoHoldMessage(key: QueueKey) {
 		return "HappyWan references are on hold. Your prompt is filled in.";
 	if (sameQueueKey(key, geminiOmniTextKey) || sameQueueKey(key, geminiOmni11TextKey))
 		return "Gemini Omni text requests for this model are on hold. Your prompt is filled in.";
-	if (isMuseKey(key) || isMagiKey(key)) return modelRetired;
+	if (isMagiKey(key)) return modelRetired;
 }
 
 export function videoPrefill(
@@ -212,6 +217,6 @@ export function videoPrefill(
 	}
 	return {
 		draft: { ...videoDefaults, prompt },
-		message: hold ?? modelRetired,
+		message: hold ?? unavailableModelMessage(saved),
 	};
 }

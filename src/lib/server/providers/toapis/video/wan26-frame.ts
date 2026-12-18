@@ -71,7 +71,7 @@ export function wan26EvidenceProblem(row: VideoQueueRow, statusGuide?: string) {
 			{ source, page: note.page, record: acknowledgementNote.record },
 			row.key.operation === "text-to-video"
 				? "98305b6a0b9e2253ca5027d2ed0666332b83ccfddc7a0edbd8460e0deaf11a0e"
-				: "a5f42af8c93fe8be72df4766ffdcdcab7dc8c1463cafb75f1cedcbbba0fa42bd",
+				: "c7af50d4b7acdd2963e969df15a1414bd711e8008c07eb613d033794cb5c91e3",
 			statusGuide,
 		)
 	)

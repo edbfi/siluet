@@ -9,7 +9,6 @@ import { h3FrameComposers, promptExpansion } from "./toapis/video/h3-frames";
 import { hailuoFrameRows, hailuoTextRows } from "./toapis/video/hailuo";
 import { adherence, klingFrameComposers, klingNegative } from "./toapis/video/legacy-kling-frames";
 import { magiComposers } from "./toapis/video/magi";
-import { museComposers } from "./toapis/video/muse";
 import { grokReferenceLimit } from "./toapis-grok-frames";
 import { toapisImageLinks } from "./toapis-image-links";
 import {
@@ -842,7 +841,6 @@ export const toapisVideoRows = [
 	...hailuoFrameRows,
 	...h3FrameComposers,
 	...happyWanComposers,
-	...museComposers,
 	...magiComposers,
 	happyHorseReferences,
 	happyHorseFrame,
