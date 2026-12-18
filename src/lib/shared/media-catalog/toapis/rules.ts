@@ -125,7 +125,7 @@ const fieldRules = toapisAdmittedPages.flatMap((page) =>
 			field.wire === nanoThinkingWire &&
 			field.kind === "enum" &&
 			page.models[0] === nanoStandardModel &&
-			page.markdownSha256 === "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f"
+			page.markdownSha256 === "0b6c3deb2a9a181877f560635fd75ee5f9592a3bad9c0158a1051ebbd5dbbec4"
 		) {
 			return [
 				{

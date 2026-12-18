@@ -4,9 +4,9 @@
 
 ## Settlement by delivered count
 
-Land the reader and consent checks first. The current bundle can still supply an old one-image estimate while the published feed omits Standard. Update the collector next, verify the published rates and then refresh the bundle.
+**Evidence rechecked on 2026-12-17 (council).** The [generation reference](https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation.md) moved from `d63bcd62…` to `0b6c3deb2a9a181877f560635fd75ee5f9592a3bad9c0158a1051ebbd5dbbec4`. For text generation and ordinary edits, omit `task` and send integer `n: 1` (61, 88–90). The single image at line 238 is an example. Lines 90, 221 and 787 clarify that a prompt can produce up to 30 images in `result.data` even with that request count.
 
-The [generation reference](https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation.md) still matches `d63bcd62…`. It fixes the requested `n` at 1 (88–90), describes a single text result (238), separates input count from output count (121) and bills actual deliveries (791, 795–801). Only the layer rule there names a cap of 30. The [global guide](https://toapis.com/model-guide/gemini-nano-banana-3) now warns of multiple deliveries even on **Generate / Edit**. The sources agree on the per-image basis. Neither the requested count nor the reservation establishes the final charge.
+ToAPIs reserves one image’s price on submission and charges for every image delivered (791, 795–797). The same tier rate applies with 0–14 input references at no extra charge (121, 224, 797). The [global guide](https://toapis.com/model-guide/gemini-nano-banana-3) (`737a6f1a…`) confirms the reservation and delivery cap for **Generate / Edit**. The [image status guide](https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md) remains at `6dca954b…`. Upscaling, layered SVG and bitmap layers have separate settlement rules (798–800).
 
 ## Acceptance
 

@@ -56,7 +56,7 @@ export const toapisStubPages: readonly ToapisPage[] = [
 ];
 
 /**
- * Each fully typed G10a page names or links the status route and states that it returns one output.
+ * Each fully typed G10a page names or links the status route and supports a single-image request.
  */
 export const toapisAdmittedPages: readonly AdmittedPage[] = [
 	minimaxH3ImagePage,

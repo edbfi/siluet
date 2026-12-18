@@ -17,8 +17,8 @@ const observedAt = "2026-12-09";
 export const nanoStandardGroundingEvidence = {
 	model: "gemini-nano-banana-3",
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation",
-	markdownSha256: "d63bcd6200269a7cd2e43aba6601deea9c440ed09f41190bcf501bb7365ee74f",
-	observedAt: "2026-12-12",
+	markdownSha256: "0b6c3deb2a9a181877f560635fd75ee5f9592a3bad9c0158a1051ebbd5dbbec4",
+	observedAt: "2026-12-17",
 	line: 454,
 	quote:
 		"In standard generation and reference editing, you can enable web and image search grounding (`metadata.grounding`), tune reasoning depth (`metadata.thinkingConfig.thinkingLevel`), set reference image fidelity (`metadata.media_resolution`), and choose top-level `output_format` at no extra surcharge. Note that Standard edition responses do not return `grounding_metadata` citation links",
