@@ -5,8 +5,10 @@ import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/d
 import { seedream50Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
 import type { CoverageItem } from "./coverage/items";
 import { pinned } from "./derive";
+import type { QuotedSection } from "./drift/sources";
 import { toapisQuoteLinks } from "./providers/toapis/page-paths";
-import catalog from "./sources/poyo-ecfa180.json";
+import pageReviews from "./sources/page-reviews.json";
+import catalog from "./sources/poyo-0460d4a.json";
 
 type Format = "WebP" | "GIF";
 type InputQuote = {
@@ -56,6 +58,34 @@ function quotedFormats(
 	});
 }
 
+// These input formats appear in model guides only. Match the watched section and
+// quote for the specific operation and wire, including optional Muse source references.
+function poyoGuideFormats({ model, operation }: CoverageItem): InputQuote[] {
+	const guide = (slug: string, slot: string, quote: string) => {
+		const page = pageReviews.pages.find((page) => page.url === `https://poyo.ai/models/${slug}`);
+		const section = page?.sections?.find((section: QuotedSection) =>
+			section.quotes?.includes(quote),
+		);
+		if (!section) throw new Error(`Missing ${model} ${slot} input format evidence.`);
+		return quotedFormats(slot, [quote], section.sha256);
+	};
+	if (model === "muse-image-2" && operation === "reference-image-edit")
+		return guide(model, "image_urls", "JPEG, PNG or WebP · up to 20 MB each");
+	if (model === "muse-video-2") {
+		if (operation === "first-frame-to-video")
+			return guide(model, "image_urls", "1 image: JPEG, PNG, or WebP");
+		if (["reference-to-video", "video-to-video", "video-extension"].includes(operation))
+			return guide(
+				model,
+				"reference_image_urls",
+				"Up to 20 reference images (JPEG, PNG, or WebP, up to 20 MB each)",
+			);
+	}
+	if (model === "kling-4.5-preview" && frames.has(operation))
+		return guide("kling-4-5-preview", "image_urls", "1 or 2 public image URLs (JPG, PNG or WEBP)");
+	return [];
+}
+
 function poyoQuotes(item: CoverageItem) {
 	const { model, operation } = item;
 	const api = pinned.models[model];
@@ -69,6 +99,7 @@ function poyoQuotes(item: CoverageItem) {
 		...(api ? [{ schema: pinned.schemas[api.input], digest: api.input }] : []),
 	];
 	const result = new Map<string, InputQuote>();
+	for (const quote of poyoGuideFormats(item)) result.set(`${quote.slot} ${quote.format}`, quote);
 	const referenceMode = ["reference-to-video", "image-reference-to-video"].includes(operation);
 	const referenceWire = schemas.some(({ schema }) =>
 		Object.hasOwn(schema?.properties ?? {}, "reference_image_urls"),

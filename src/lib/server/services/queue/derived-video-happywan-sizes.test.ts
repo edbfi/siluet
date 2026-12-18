@@ -12,6 +12,7 @@ import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { videoDispositions } from "../../providers/poyo/catalog/video/dispositions";
 import { happyWanGenerationMatches } from "../../providers/poyo/catalog/video/happywan";
 import { happyWanReferenceBodyProblem } from "../../providers/toapis/video/happywan";
+import { sharedVideoReview } from "./contracts/shared-video-review";
 import { parseDerivedVideoRequest } from "./derived-video/request";
 import { inputVerdict } from "./derived-video/review/poyo/frames";
 import { derivedVideoRows, resolveQueueVideo } from "./derived-video/rows";
@@ -67,6 +68,13 @@ function checkSizes(key: VideoComposerRow["key"]) {
 			expect(selectableValue(ui, { ...base.options, resolution }, ratioWire, ratio)).toBe(true);
 			const live = resolveQueueVideo(request, derivedVideoRows);
 			if (!live) throw Error(`Missing ${resolution} ${ratio} delivery`);
+			expect(sharedVideoReview(live)).toMatchObject({
+				issuer: "shared-original",
+				version: 3,
+				kind: "single-video",
+				operationKey: key,
+				rowDigest: row.contract,
+			});
 			const valid = validateDerivedVideoDraft(ui, request.draft);
 			if (!valid.ok) throw Error(`${resolution} ${ratio} ${JSON.stringify(valid.errors)}`);
 			const expected = {

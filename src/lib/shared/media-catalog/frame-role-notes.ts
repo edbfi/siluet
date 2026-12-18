@@ -74,6 +74,26 @@ export const pixversePage = {
  * `image_urls` reads as references, so their start slot is unquoted.
  */
 export const frameRoleNotes: readonly FrameRoleNote[] = [
+	...ordered(
+		"kling-4.5-preview",
+		"2228781197a184f657c64a0a5b79eb519df4de38a96f7bb601bb7bd4720b8cc7",
+		"[start_frame] or [start_frame, end_frame]",
+		"[start_frame, end_frame]",
+	),
+	...ordered(
+		"muse-video-2",
+		"f0cb1b6c5b9e5dd4f105070ee0c0d428f4180c89c59845fa8e8f0d8deefe9a76",
+		"exactly 1 publicly accessible HTTP or HTTPS starting frame image URL",
+		"",
+		[ff],
+	),
+	...ordered(
+		"pixverse-v7",
+		"c941754e96372b4907694e4a06960a372617fce91fc0ec87e825696648307a10",
+		"Opening-frame image-to-video mode. Exactly 1",
+		"",
+		[ff],
+	),
 	...poyoHappyWanModels.flatMap((model) =>
 		ordered(
 			model,

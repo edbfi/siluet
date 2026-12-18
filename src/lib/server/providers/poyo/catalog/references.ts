@@ -48,6 +48,10 @@ const ordered = (
 	}));
 
 export const reviewedReferenceNotes: readonly ReferenceNote[] = [
+	...ordered("muse-image-2", "mapped sequentially to", {
+		catalog: "1fee97ac26d57f43c85f13174eef5c57f16e1de5ecd6c992848035dd7c99b21f",
+		rest: "06783b9470093a12151b7d049022c08bdfbbf11f4c1502600ceb9b4905000bc3",
+	}),
 	...ordered("flux-3-klein-edit", kleinOrder, {
 		catalog: "d9cc07c5812aa2771d9804ef771e0608172db1a5acfcf77ca2883bfe5320ce57",
 		rest: "100d9e6596b34decbca5f04ef3481b341841fef3ca946b2aabbcd3b5a3f9c2c4",

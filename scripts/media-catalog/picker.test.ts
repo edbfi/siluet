@@ -36,7 +36,7 @@ test("the picker projection states each repeated reason and operation list once"
 	// cover their text alone. Seedance 2.5's role notes remove the last unquoted-role reason.
 	// All eleven Midjourney IDs share one new Phase 3 reason.
 	// Both HappyWan editions leave the shared duration hold.
-	expect(file.tables?.reason).toHaveLength(28);
+	expect(file.tables?.reason).toHaveLength(29);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -343,7 +343,7 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	// 29 once Seedream 5.0 Pro's text and edit queue on their model page; 30 with Nano Banana 3
 	// (31c3c39), and 29 again once Nano Banana 3's docs page binds its one image (2026-12-10).
 	// ecfa180 adds ten Midjourney image rows. Layerize and Image Translator join Queue.
-	expect(reviewOnly).toHaveLength(37);
+	expect(reviewOnly).toHaveLength(40);
 });
 
 test("a reference operation's refusals read plainly (G8b)", () => {

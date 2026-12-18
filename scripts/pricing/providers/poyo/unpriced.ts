@@ -1,7 +1,7 @@
 // The queued Poyo.ai operations that carry no collected rate, each with why its price stays
 // unknown (catalog engine spec, "Pricing"). Each quotes an unknown price with consent.
-// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/ecfa1803c30eb12678cc86fac18a51e5ce5fd697/artifacts/capability-catalog.json
-// (ecfa180 adds Midjourney and changes none of the 277 entries at c7d4ccd)
+// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e/artifacts/capability-catalog.json
+// The 18 December re-pin leaves all collected rates and their basis digests unchanged.
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 
 export type Disposition = {

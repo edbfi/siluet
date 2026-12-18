@@ -4,7 +4,10 @@ import {
 	originalLayerPrefix,
 	originalSetPrefix,
 } from "../services/queue/contracts/original-set-binding";
-import { sharedSinglePrefix, trialPrefix } from "../services/queue/contracts/shared-video-binding";
+import {
+	type SharedVersion,
+	sharedSinglePrefix,
+} from "../services/queue/contracts/shared-video-binding";
 
 // Keep in step with linksExpireAt (covered by Retry missing positions tests).
 export const linksEnd = sql`COALESCE(image_job.expires_at, CASE WHEN image_job.provider='poyo'
@@ -20,8 +23,8 @@ export const productionId = sql`(image_job.id GLOB ${reservedId} AND instr(image
 export const sharedOriginal = sql`(${productionId} AND substr(image_job.id,15,1)='7')`;
 
 const sharedProfile = (
-	version: 1 | 2,
-) => sql`(CASE WHEN image_job.binding GLOB ${(version === 1 ? trialPrefix : sharedSinglePrefix) + hex.repeat(64)}
+	version: SharedVersion,
+) => sql`(CASE WHEN image_job.binding GLOB ${sharedSinglePrefix(version) + hex.repeat(64)}
 	AND instr(image_job.binding,char(0))=0 AND instr(image_job.contract,char(0))=0
 	AND json_valid(image_job.contract) THEN
 		json_extract(image_job.contract,'$.delivery.version') IS ${version}
@@ -31,7 +34,7 @@ const sharedProfile = (
 
 /** Match sharedClosed for Jobs and Activity. Provider and preview operations
  * authenticate the complete claim independently. */
-export const originalWorkEnabled = sql`(NOT ${sharedOriginal} OR ${sharedProfile(2)})`;
+export const originalWorkEnabled = sql`(NOT ${sharedOriginal} OR ${sharedProfile(2)} OR ${sharedProfile(3)})`;
 
 // Only known offline trials can be excluded from possible wallet activity.
 // A damaged production marker must not silently clear an uncertain charge.

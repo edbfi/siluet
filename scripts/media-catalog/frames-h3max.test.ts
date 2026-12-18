@@ -60,7 +60,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 		// 96 at 31c3c39: HappyWan, HappyWan Prime and MAGI-2 add two each. 97 with Flux 3.1's
 		// (2026-12-10).
-		expect(frameKeys).toHaveLength(97);
+		expect(frameKeys).toHaveLength(101);
 		for (const [candidate, operation] of frameKeys)
 			expect(
 				typeof queueRow(candidate, operation, { classes: videoQualifiedClasses(without) }),
@@ -130,7 +130,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("869729954242166197dc253390836ada7a29c9463998054d24d1cff7e1278612");
+		).toBe("65481a5b08581a0ed9882041ad4ab90865e1e3d2706989e3f6c3685626bb783a");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

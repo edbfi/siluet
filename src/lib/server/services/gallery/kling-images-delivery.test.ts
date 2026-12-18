@@ -100,7 +100,7 @@ test.each([2, 3])(
 		const { seal, taskSeal, ...terms } = JSON.parse(contract);
 		expect(terms).toMatchObject({
 			operationKey: klingKey,
-			revision: "ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
+			revision: "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
 			rowDigest: "94c9c011fc2498606ee37df16259fbd5f012df528b377d4ee1e9169fee95c613",
 			manual: "7231163a89a4e449de52dcb3230b5d4de7b9f205d901d58a25ce7d5a8c87fbe7",
 			save: orderedSetSave(n, ["image/png", "image/jpeg", "image/webp"], "8k"),

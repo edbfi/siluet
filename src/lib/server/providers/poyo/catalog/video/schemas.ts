@@ -34,6 +34,8 @@ export function isVeoImage({ model, operation, provider, route }: QueueKey) {
 }
 
 export const sources = ["catalog", "rest"] as const;
+export const museVideo2 = "f0cb1b6c5b9e5dd4f105070ee0c0d428f4180c89c59845fa8e8f0d8deefe9a76";
+export const pixverseV7 = "c941754e96372b4907694e4a06960a372617fce91fc0ec87e825696648307a10";
 export const pixverse = {
 	catalog: "ac75d2b2e83d8ed99ec594cbbbb349d91bd4f19bfb0a5978c5ed0a1b10b577e1",
 	rest: "93a175be59c6fd96db1725d7fe354beb394fe7e46423aef2c9396ba8c66496d1",

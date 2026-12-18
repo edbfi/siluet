@@ -21,7 +21,7 @@ import {
 import { cellVerdicts, frameCells, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { frameRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-ecfa180.json";
+import catalogSource from "./sources/poyo-0460d4a.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -70,6 +70,7 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"kling-3.0/pro": pair,
 	"kling-3.0/standard": pair,
 	"kling-4.0": pair,
+	"kling-4.5-preview": pair,
 	"kling-4.0-flash": { [ff]: urls("s") },
 	"kling-o3/4K": pair,
 	"kling-o3/pro": pair,
@@ -78,7 +79,9 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"ltx-2.5-pro": pair,
 	"magi-2": { [ff]: null, [flf]: null },
 	"omni-flash": { [ff]: null },
+	"muse-video-2": { [ff]: urls("s") },
 	"pixverse-v6-max": { [ff]: urls("s") },
+	"pixverse-v7": { [ff]: urls("s") },
 	"runway-gen-4.5": { [ff]: null },
 	"seedance-1.0-pro": { [ff]: null },
 	// Retired at 31c3c39: its role notes went with its catalog entry.
@@ -106,8 +109,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 const frameRows = rows.filter((candidate) => candidate.operations.some(isFrameOperation));
 
 describe("frame slots come from reviewed role notes", () => {
-	test("each of the 59 frame rows' slots, in role order", () => {
-		expect(frameRows).toHaveLength(59);
+	test("each of the 62 frame rows' slots, in role order", () => {
+		expect(frameRows).toHaveLength(62);
 		expect(frameRows.map(({ model }) => model)).toEqual(Object.keys(expected).sort());
 		for (const candidate of frameRows) {
 			const operations: string[] = candidate.operations.filter(isFrameOperation);
@@ -138,7 +141,7 @@ describe("frame slots come from reviewed role notes", () => {
 		deriveRow(ledgerRow(model), model, entryOf(model), { ...pinned, frameRoleNotes: notes });
 
 	test("each role note passes, fails on a changed quote and is stale on a changed hash", () => {
-		expect(frameRoleNotes).toHaveLength(76);
+		expect(frameRoleNotes).toHaveLength(80);
 		for (const note of frameRoleNotes) {
 			const swap = (next: FrameRoleNote) =>
 				derive(

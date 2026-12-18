@@ -5,7 +5,15 @@ import {
 import type { ReferenceNote } from "../references";
 import { happyWanManual } from "./happywan";
 import { kling4Manual } from "./kling4";
-import { kling4Schemas, magi2, seedance2, veoImageModels, veoOfficial } from "./schemas";
+import {
+	kling4Schemas,
+	magi2,
+	museVideo2,
+	pixverseV7,
+	seedance2,
+	veoImageModels,
+	veoOfficial,
+} from "./schemas";
 
 // Reviewed reference notes for the Poyo.ai video reference modes (G8b; catalog engine spec,
 // "References"). The engine reads no wire name as a role: each row's reference input is
@@ -48,6 +56,18 @@ export const veoReferenceQuote = "`reference`: requires exactly 3 `image_urls`";
 
 /** One note per reviewed reference mode. */
 export const videoReferenceNotes: readonly ReferenceNote[] = [
+	note(
+		"muse-video-2",
+		museVideo2,
+		"reference image URLs referenced in order as @Image1, @Image2, and so on.",
+		{ order: true, hint: atImage },
+	),
+	note(
+		"pixverse-v7",
+		pixverseV7,
+		"Reference-to-video mode. From 1 to 30 publicly accessible HTTP or HTTPS image URLs (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side), referenced in order as @image1, @image2, and so on in prompt.",
+		{ order: true, hint: { template: "@image{n}", first: 1 } },
+	),
 	// Manual 44 permits images alone. Both pinned schemas cap this array at 50.
 	...poyoHappyWanModels.map((model) =>
 		note(model, happyWanInputs.catalog, "Up to 50 reference images.", {

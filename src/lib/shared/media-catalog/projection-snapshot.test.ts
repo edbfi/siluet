@@ -40,7 +40,7 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"0ef1c167ccbc02d4a2f8a7dc641b1c0913961580588ab6bff4a5f92293e7d36d",
+		"d421addfea700eca7efd0dd337aa7d4b8e777d2ac8b5b8670217b18b9437dcc9",
 	);
 	expect(order(videoQueueRows)).toBe(
 		"34211b273a38701a01f9f1e896ca43136817b5e08a4b87764be5a6cc4472980a",
@@ -78,7 +78,7 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"299c375d42e15b9f5b261860dbd303c8157c4f04f72a485ed89468d4f56a8887",
+		"e07f40894704826b550a4aaee0eeb9f5bc7395b7a9d31139b5336b9094f74651",
 	);
 	expect(order(kept)).toBe("261bb3703b3527ff0272cbbf0dd373014a6d1ebcd9d43bed2f3fc98c8db115cd");
 });
@@ -104,7 +104,7 @@ test("the image queue rows keep today's values and property order", () => {
 	// Kling Image 4.0 records element availability on edit and ordered series inputs.
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"19a527c56fe4762d420e0092e17941b6bcfebaa28275b8c917f88b6096a8f568",
+		"f809c6cfbe8b921afcafd7b06cf39346eec809f439258bd4ca7aba0587f14ae6",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -152,17 +152,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	// M7 adds Layerize to Queue, followed by G5 image translation, eight HappyWan operations and four Kling 4.0 modes.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"5e411d004816cb4d6e695308262ee8ab6c49ad4c477db9e0e85cda59762d1c9b",
+		"ad3244840e0f3f1ae6ae1d4ac356e6d4c47776cdbe58b426717e9aaf0d5dd179",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"8948ced22c8797618c62f6eeec8f14be5ac89a0926913f11f94e316f6b64ffd1",
+		"18df11eee52b275039e386aff3ed46c3a865bb59eb35e6f3e4d40f3788ced284",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"7b6cab05a9755a7f8fe0824d5024ef89065e399198d859e8c0cb06b4a7e2d2a2",
+		"17453e19edf1f394d9b7d20d6f3d2b43189a91f450e5b574231757c7c9039fb6",
 	);
-	expect(order(rows)).toBe("7f4715bb1f315bad0a6935b5c627887746f8fe9ed11b293186d0f046a1bab735");
+	expect(order(rows)).toBe("ac040b387f58ca747ea1fe474ccae306df4423db3f0304f1d7ab232acdb6e534");
 });

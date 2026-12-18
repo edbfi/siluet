@@ -618,13 +618,24 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(changed.findings.find((finding) => finding.subject === pro?.url)?.detail).toContain(
 		"one output: seedream-5.0-pro text-to-image silent",
 	);
+	// Six manuals, model pages and rendered guides remain inventory evidence until qualification.
+	const inventory = new Set(
+		reviews.pages
+			.filter((page: { inventoryOnly?: boolean }) => page.inventoryOnly)
+			.map((page: WatchedPage) => page.url),
+	);
+	const added = rest.filter((page) => inventory.has(page.url));
+	expect(added).toHaveLength(18);
+	expect(
+		added.filter((page) => page.quoted?.visibleHtml && page.quoted.sections?.length),
+	).toHaveLength(6);
 	// The conditional one-output pages, each at the digest read anonymously on 2026-11-27 and
 	// re-read for the edit IDs on 2026-11-28, per operation. A page with no prompt question names
 	// only its output review.
 	const image = "https://docs.poyo.ai/api-manual/image-series";
 	expect(
 		rest
-			.filter((page) => !page.note.startsWith("question 10"))
+			.filter((page) => !inventory.has(page.url) && !page.note.startsWith("question 10"))
 			.map(({ url, sha256, note }) => ({ url, sha256, note })),
 	).toEqual([
 		{

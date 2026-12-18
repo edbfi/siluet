@@ -17,7 +17,7 @@ import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.j
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys.ts";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
-import pinned from "../../../media-catalog/sources/poyo-ecfa180.json";
+import pinned from "../../../media-catalog/sources/poyo-0460d4a.json";
 import { canonicalJson } from "../../local-feed.ts";
 import { type DerivedOperation, derivedOperations, formRate } from "./catalog.ts";
 import { type PriceForm, priceFormFor, priceForms, rateKeyFor } from "./forms.ts";
@@ -1273,8 +1273,7 @@ describe("reviewed price forms", () => {
 	test("M7 quotes the layer cap with one input charge while the settlement rule matches", async () => {
 		const { key, rateKey } = poyoLayerRow;
 		const { feed, basis } = await collect([pinnedEntry(key.model)], [key]);
-		// pricing-data b7e8ffc collected acf5d25. Its Layerize billing and input schema
-		// match the media pin ecfa180 even though the catalog revisions differ.
+		// Layerize retains the reviewed billing and input schema at 0460d4a.
 		expect(bundledFeed.rates).toMatchObject(layerRate);
 		expect(bundledBasis.digests).toMatchObject({ [rateKey]: entryDigest(key.model) });
 		const input = {

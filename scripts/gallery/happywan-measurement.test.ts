@@ -55,7 +55,7 @@ test("HappyWan binds each ceiling to the measured clip and enforces the raw byte
 				provider: process.env.SILUET_HAPPYWAN_PROVIDER ?? "toapis",
 				digest:
 					process.env.SILUET_HAPPYWAN_PROVIDER === "poyo"
-						? "dc498def3b3dcaf0c8e58d74bc74d673c6b01cf4791fae0c044d2580f2a81afa"
+						? "dd61231d970352f8294af83fa59d036f6810112e91ae63e3159aa4c0190de292"
 						: "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06",
 				budgetBytes: bytes,
 				peakBytes: bytes,

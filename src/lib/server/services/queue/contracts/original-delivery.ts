@@ -2,8 +2,11 @@ import { isDeepStrictEqual } from "node:util";
 import type { CaptureBudget } from "../../gallery/capture";
 import { freeSpaceFloor } from "../../media-staging/disk-space";
 
+// Only the qualified revision can issue new claims. The earlier revision is for reads.
+export const qualifiedRevision = "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e";
+export const earlierRevision = "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
+
 // Match the offline Gallery trial exactly. Changing a measurement budget does not qualify it.
-export const qualifiedRevision = "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
 export const MiB = 1024 * 1024;
 export const capture = Object.freeze({
 	bytes: 512 * MiB,

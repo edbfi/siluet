@@ -11,7 +11,9 @@ import {
 	klingFlash,
 	klingGeneration,
 	magi2,
+	museVideo2,
 	pixverse,
+	pixverseV7,
 	r2v,
 	seedance2,
 	veo,
@@ -39,8 +41,61 @@ const exclusion = (
 const klingO3 = "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225";
 const kling304k = "a50b59b2c7d464410d00be018c298ba92633582664c23e524d0e4a1b2e209d17";
 
-/** Fields text-to-video does not take, each with the words that limit it to other modes. */
+const kling45 = "2228781197a184f657c64a0a5b79eb519df4de38a96f7bb601bb7bd4720b8cc7";
+const upgrade = "Pass draft_task_id by itself to upgrade that exact draft directly to 1080p";
+
+/** Fields excluded by operation, with the words that limit them to other modes. */
 export const videoExclusions: readonly ReviewedFieldExclusion[] = [
+	...["text-to-video", ...frames].map((operation) =>
+		exclusion("kling-4.5-preview", "draft_task_id", kling45, upgrade, undefined, operation),
+	),
+	...["prompt", "image_urls", "aspect_ratio", "duration", "resolution"].map((field) =>
+		exclusion(
+			"kling-4.5-preview",
+			field,
+			kling45,
+			upgrade,
+			"draft_task_id",
+			"draft-to-final-video",
+		),
+	),
+	exclusion(
+		"kling-4.5-preview",
+		"image_urls",
+		kling45,
+		"Optional keyframe images for image-to-video",
+	),
+	// Muse uses separate source inputs for editing and continuation.
+	...[r2v, "video-extension"].map((operation) =>
+		exclusion(
+			"muse-video-2",
+			"reference_video_urls",
+			museVideo2,
+			"Video-to-video editing input",
+			undefined,
+			operation,
+		),
+	),
+	...[r2v, "video-to-video"].map((operation) =>
+		exclusion(
+			"muse-video-2",
+			"video_url",
+			museVideo2,
+			"Video continuation input",
+			undefined,
+			operation,
+		),
+	),
+	...[r2v, "video-extension", "video-to-video"].map((operation) =>
+		exclusion(
+			"muse-video-2",
+			"image_urls",
+			museVideo2,
+			"Use exclusively for single-frame image-to-video mode.",
+			undefined,
+			operation,
+		),
+	),
 	exclusion("veo3.1-lite", "generation_type", veo, "Frame-to-video (two images)"),
 	...veoOfficialModels.map((model) =>
 		exclusion(model, "generation_type", veoOfficial, "for image-guided generation"),
@@ -109,6 +164,19 @@ function frameExclusions(): ReviewedFieldExclusion[] {
 			exclusion(model, field, schemaSha256, quote, undefined, operation),
 		);
 	return [
+		...on(
+			"kling-4.5-preview",
+			"aspect_ratio",
+			kling45,
+			"Output aspect ratio for text-to-video mode only.",
+		),
+		...on(
+			"pixverse-v7",
+			"aspect_ratio",
+			pixverseV7,
+			"Image-to-video derives output proportions from the starting frame in image_urls.",
+			[ff],
+		),
 		...on(
 			"kling-4.0",
 			"aspect_ratio",
@@ -249,6 +317,14 @@ export type OverridePage = { readonly url: string; readonly sha256: string };
 
 /** Values text-to-video does not take, each with the provider's words. */
 export const videoOverrides: readonly ReviewedOverride[] = [
+	{
+		model: "pixverse-v7",
+		operation: "text-to-video",
+		field: "aspect_ratio",
+		schemaSha256: pixverseV7,
+		excludes: ["auto"],
+		quote: "Text-to-video accepts the eight fixed ratios",
+	},
 	// The page's 8 seconds binds every mode a model offers; veo3.1-lite offers text-to-video alone.
 	{
 		model: "veo3.1-lite",

@@ -22,7 +22,7 @@ export const poyoLayerEvidence = {
 		bodySha256: "a451ed0045ffc5ab3ebedb8a17bdfdab7498a9484cfc54a0bd0ca36d9da52363",
 	},
 	catalog: {
-		revision: "ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
-		sha256: "75893a2f0d1a356978ce024d7b9cc82c84c49d344b7f5812a57767c761d0ce5d",
+		revision: "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
+		sha256: "c7802b7344fb80d3abf1051a8ed880d0ac4dbc25667fa559991e53f367005d80",
 	},
 } as const;

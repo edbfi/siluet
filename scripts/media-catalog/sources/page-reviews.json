@@ -3,6 +3,227 @@
 	"note": "Model pages read before assigning question 10, each silent on the listed fields' limits, and the conditional image pages read for one-output evidence. `outputs` records, per ID and operation, the page's one-output quote or that it is silent on the output count. A page without its own `accessed` date was read on the top-level date; the eight output pages were re-read anonymously on 2026-11-28 at their pinned SHA-256 for the edit IDs, `disputed` records a docs page's side of a combination Poyo.ai's sources dispute (the four gpt-image-2.5/2.6 Flare and Sunburst pages, read 2026-11-28 and re-read at the same SHA-256 on 2026-11-29), and Nano Banana 2.1's page (\"generates an image from a prompt\", no count for either mode) on 2026-11-29, and Ideogram 4.6 Edit's page, whose `roles` records its sentence on what `reference_image_urls` does (read 2026-11-29 and re-read anonymously at the same SHA-256 on 2026-11-30), and Kling Image 4.0's page, whose `constraints` record its 8K size, PNG output and timing for G13b's 8K profile (read anonymously on 2026-11-30 at the SHA-256 the plan recorded). MAGI-2's and Nano Banana 3's docs pages were read anonymously on 2026-12-09 at the `31c3c39` re-pin, and their `outputs` record each page's one-output sentence. On 2026-12-10 Nano Banana 3's text and edit notes bind its docs page, and MAGI-2's notes bind its model page, which its docs page agrees with. Flux 3.1's docs page was read anonymously on 2026-12-10, when the docs index first listed its spec, for question 10 on its four IDs.",
 	"pages": [
 		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/flux-3-1-image.md",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "0080c27e7b9edcae177ea339c9850982a11a4a560897db03eb2c1e768334ab39",
+			"watched": "flux-3.1-image, flux-3.1-image-fast — Each request generates one image and returns `files` containing `{ file_url, file_type: \"image\" }` once the task status reaches `finished`.",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/flux-3-1-image/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "5c98e0ea825167ddec9a70f072702e98fc3e89a33d91ba9e63dc6f20f2fac302",
+			"watched": "flux-3.1-image, flux-3.1-image-fast — operation examples and pricing",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/flux-3-1-image",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sections": [
+				{
+					"from": "1 to 10 reference images via image_urls",
+					"to": "03 Crisp Typography",
+					"sha256": "8177edf8be3515ba6e71a368946bee989eb94cc571d69ba835064ac9c43b3dd3",
+					"quotes": ["Automatic aspect matching with size set to auto"]
+				}
+			],
+			"visibleHtml": true,
+			"watched": "flux-3.1-image, flux-3.1-image-fast — published input and delivery limits",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/muse-image-2.md",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "ce3c8d90c1fbcc006870ad7dfa6ecc8b90c42ed66b186c60fecab93cd561d141",
+			"watched": "muse-image-2 — Each request generates one image and returns `{ file_url, file_type: \"image\" }` in `files` once the task status reaches `finished`.",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/muse-image-2/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "e2f1620cb24e278370fbd6f215388f62f7412d1f860ee5a7c1c91f37f8900a08",
+			"watched": "muse-image-2 — operation examples and pricing",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/muse-image-2",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sections": [
+				{
+					"from": "Image Urls Added",
+					"to": "Resolution Size",
+					"sha256": "8a445fcfc61d4d1902391459e99a96d9c887aa2c298aba6befc185288191d953",
+					"quotes": ["JPEG, PNG or WebP · up to 20 MB each"]
+				}
+			],
+			"visibleHtml": true,
+			"watched": "muse-image-2 — published input and delivery limits",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/muse-video-2.md",
+			"accessed": "2026-12-18",
+			"silent": {
+				"muse-video-2": ["prompt"]
+			},
+			"sha256": "d7b3ef80c77cd53c26e4063c134aea4a137d6adeb985af68957fcda2be1f3b24",
+			"watched": "muse-video-2 — A finished task returns one `720p` 24 fps H.264 MP4 video file (`file_type: \"video\"`) with a synchronized native AAC audio track.",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/muse-video-2/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "3dfc9c2e7f5f08e12e8915686158c11a47cd3087957bdaf4ab41fdcd35074fc0",
+			"watched": "muse-video-2 — operation examples and pricing",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/muse-video-2",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sections": [
+				{
+					"from": "Image Urls Added",
+					"to": "Duration Resolution",
+					"sha256": "d63a349c560f1902a88d4e271cca48aa035e880a6d2acd312bcea7b72c52d31a",
+					"quotes": [
+						"1 image: JPEG, PNG, or WebP",
+						"Up to 20 reference images (JPEG, PNG, or WebP, up to 20 MB each)"
+					]
+				},
+				{
+					"from": "05 Continue Video",
+					"to": "Key Features of Meta",
+					"sha256": "1efc9d3ed7f3149dbbdaa61bfa4233c2e03334d48e37b98b1929369146e3b455",
+					"quotes": ["Returns the new segment for stitching"]
+				},
+				{
+					"from": "04 What duration",
+					"to": "05 How do",
+					"sha256": "cb73b2bcc577beb6b77b00970e7e062c36be2f960495c8a1ecac076c8358f095",
+					"quotes": ["All five workflows", "21:9 (1680×720)"]
+				},
+				{
+					"from": "06 How do video-to-video",
+					"to": "07 How does",
+					"sha256": "0bc1a05851378e999e4c1ba57560e68ae37eb9b9b22eba409e2bed7010fbfbba",
+					"quotes": ["returns the newly generated segment"]
+				}
+			],
+			"visibleHtml": true,
+			"watched": "muse-video-2 — published input and delivery limits",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/pixverse-v7.md",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "2bc2a5b2f940d09e31acb16a54c7635b8e4ed4127d0df12af4a0f097ed2f0418",
+			"watched": "pixverse-v7 — A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true`, the MP4 includes a synchronized native audio track.",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/pixverse-v7/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "3fd1bcdd155d67706b394070943d1256a7f7a6f4ed05f59dd3a77c24720920e7",
+			"watched": "pixverse-v7 — operation examples and pricing",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/pixverse-v7",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sections": [
+				{
+					"from": "03 How does the PixVerse",
+					"to": "04 How long",
+					"sha256": "902174a072dfed5470d817182a3935f36ea7842e54f9439c860a06c86aa6d6a0",
+					"quotes": ["total reference seconds, rounded up"]
+				}
+			],
+			"visibleHtml": true,
+			"watched": "pixverse-v7 — published input and delivery limits",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/kling-4-5-preview.md",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "17a42801d44acb584526605b52dd48cbce9850cab07628479c34647e3a9acab2",
+			"watched": "kling-4.5-preview — draft upgrade and generation modes",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/kling-4-5-preview/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "ecbbf2f5589be8237b9d0b43fc307eab5d9032f47b3802f84e51eadc4e3bb5d6",
+			"watched": "kling-4.5-preview — operation examples and pricing",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/kling-4-5-preview",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sections": [
+				{
+					"from": "03 What durations",
+					"to": "04 How do",
+					"sha256": "36be42596fdb5cd0cd6ecb36077b145f0c5e52d72b36eb8729567abc6f6f81e6",
+					"quotes": ["24 fps H.264 MP4 files with 44.1 kHz AAC stereo audio"]
+				},
+				{
+					"from": "04 How do start",
+					"to": "05 Which aspect",
+					"sha256": "e7df2985dac702ce91cec72c62e3aff15d8c7c1480b3eccf2a8ba9f44746be5b",
+					"quotes": ["1 or 2 public image URLs (JPG, PNG or WEBP)"]
+				}
+			],
+			"visibleHtml": true,
+			"watched": "kling-4.5-preview — published input and delivery limits",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/tools-series/video-upscaler.md",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "955e2bc3ebf358b297ca196f0eb821b697f80ab6e1ddd1d519a386372d5515cf",
+			"watched": "poyo-ai/video-upscaler — A finished task returns one upscaled video in `files` with `file_type: video`.",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/video-upscaler/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "dbfb3fc891fc1d567945d6ccf756dbbad8a82428a0a653d05568218dfd5542db",
+			"watched": "poyo-ai/video-upscaler — operation examples and pricing",
+			"inventoryOnly": true
+		},
+		{
+			"url": "https://poyo.ai/models/video-upscaler",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sections": [
+				{
+					"from": "03 How is billing",
+					"to": "04 How does",
+					"sha256": "1c74472022e2e4475e5abda389da954ade7b82893009670d82fb9081df25db5d",
+					"quotes": ["0.1 credits per output megapixel", "frame count, and scale squared"]
+				}
+			],
+			"visibleHtml": true,
+			"watched": "video-upscaler billing by output megapixels",
+			"inventoryOnly": true
+		},
+		{
 			"url": "https://docs.poyo.ai/api-manual/tools-series/image-translator.md",
 			"sha256": "89ca297a7d604f9e5804e1a523415e811720d7aa5fe74d67eef53c12acce5327",
 			"accessed": "2026-12-13",
@@ -677,7 +898,10 @@
 			"watched": "nano-banana-3 8K sizes and 4K and 8K rates",
 			"sections": [
 				{
-					"within": { "from": "Four resolution tiers:", "to": "JPEG for 8K" },
+					"within": {
+						"from": "Four resolution tiers:",
+						"to": "JPEG for 8K"
+					},
 					"from": "Up to ",
 					"to": " PNG or JPEG",
 					"sha256": "2ef8492aa62fcd5d6340ef22cb869989e861b28b2a28abf041d269cfb5c5f731"

@@ -13,28 +13,31 @@ import {
 } from "../review-signature";
 import { matchesH3Review, productionH3, qualifiedH3 } from "./h3-delivery";
 import type { qualifiedKlingImages } from "./kling-images-delivery";
-import type { qualifiedLayers } from "./layer-delivery";
+import { earlierLayerPins, type qualifiedLayers } from "./layer-delivery";
+import { earlierRevision } from "./original-delivery";
 import { productionSeedream, qualifiedSeedream } from "./seedream-delivery";
 import { validSharedClaim } from "./shared-video-claim";
 
 export type Claim = ImageJob & { binding?: string };
 export type Signer = () => ReturnType<typeof reviewSigner>;
 
+type OriginalProfile = NonNullable<
+	ReturnType<
+		| typeof qualifiedSeedream
+		| typeof productionSeedream
+		| typeof productionH3
+		| typeof qualifiedH3
+		| typeof qualifiedKlingImages
+		| typeof qualifiedLayers
+	>
+>;
+
 export function originalClaim(
 	sign: Awaited<ReturnType<typeof reviewSigner>>,
 	id: string,
 	revision: number,
 	binding: string,
-	contract: NonNullable<
-		ReturnType<
-			| typeof qualifiedSeedream
-			| typeof productionSeedream
-			| typeof productionH3
-			| typeof qualifiedH3
-			| typeof qualifiedKlingImages
-			| typeof qualifiedLayers
-		>
-	>,
+	contract: OriginalProfile,
 	taskId?: string,
 ) {
 	const seal = sign("original-claim-v1", id, revision, binding, contract);
@@ -43,6 +46,29 @@ export function originalClaim(
 		seal,
 		...(taskId && { taskSeal: sign("original-task-v1", seal, taskId) }),
 	});
+}
+
+// Compare complete signed bytes. Only Layerize changed more than the catalog revision.
+export function matchesIssuedOriginal(
+	job: Claim,
+	sign: Awaited<ReturnType<Signer>>,
+	profile: OriginalProfile,
+) {
+	const { id, revision, binding, contract, task_id } = job;
+	if (!binding || !contract) return false;
+	const matches = (issued: OriginalProfile) =>
+		sameContract(
+			contract,
+			originalClaim(sign, id, revision, binding, issued, task_id ?? undefined),
+		);
+	return (
+		matches(profile) ||
+		matches(
+			"evidence" in profile
+				? { ...profile, ...earlierLayerPins }
+				: { ...profile, revision: earlierRevision },
+		)
+	);
 }
 
 /** Authenticate an issued job without consulting today's catalog, key or trial limits.
@@ -75,7 +101,7 @@ async function matchesSingle(
 	signer: Signer,
 	profile: ReturnType<typeof qualifiedSeedream | typeof qualifiedH3>,
 ) {
-	const { id, binding, contract, task_id: task } = job;
+	const { binding, contract, task_id: task } = job;
 	if (!binding || !/^original-v1:[0-9a-f]{64}$/.test(binding) || !contract) return false;
 	const key = profile.operationKey;
 	if (
@@ -104,8 +130,5 @@ async function matchesSingle(
 			: !isTaskId(task) || !["waiting", "running", "completed", "failed"].includes(job.state))
 	)
 		return false;
-	return sameContract(
-		contract,
-		originalClaim(await signer(), id, job.revision, binding, profile, task ?? undefined),
-	);
+	return matchesIssuedOriginal(job, await signer(), profile);
 }

@@ -65,6 +65,7 @@ test("the built Video Studio shows all M8 holds and refuses direct extension cla
 			["toapis:happywan", "ToAPIs", "both directions", 1],
 			["toapis:happywan-prime", "ToAPIs", "both directions", 1],
 			["flux-3/extend-video", "Poyo.ai", "returned file", 0],
+			["muse-video-2", "Poyo.ai", "source video, price and Save", 1],
 			["toapis:wan3.0-video", "ToAPIs", "duration limits", 1],
 			["toapis:wan3.0-video-prime", "ToAPIs", "duration limits", 1],
 			["toapis:gemini-omni-1.1-flash-preview-official", "ToAPIs", "maximum length", 1],
@@ -73,6 +74,10 @@ test("the built Video Studio shows all M8 holds and refuses direct extension cla
 			await expect(picker.locator(`option[value="${value}"]`)).toHaveCount(1);
 			await picker.selectOption(value);
 			await expect(extend, `${value} Extend video radio`).toHaveCount(extendCount);
+			if (value === "muse-video-2")
+				await expect(
+					page.getByRole("radio", { name: "Model overview", exact: true }),
+				).toBeChecked();
 			if (extendCount === 1) await extend.press("Space");
 			await expect(review.getByRole("status")).toContainText(blocker);
 			await expect(review.getByRole("definition")).toHaveText([
@@ -89,6 +94,7 @@ test("the built Video Studio shows all M8 holds and refuses direct extension cla
 		for (const [provider, model, route] of [
 			["toapis", "seedance-2-5", "POST /v1/videos/generations"],
 			["poyo", "flux-3/extend-video", "POST /api/generate/submit"],
+			["poyo", "muse-video-2", "POST /api/generate/submit"],
 		]) {
 			const operation = "video-extension";
 			const prompt = "Extend the clip";

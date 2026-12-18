@@ -29,7 +29,7 @@ import {
 } from "./derive";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-ecfa180.json";
+import catalogSource from "./sources/poyo-0460d4a.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -57,6 +57,9 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 /** The G8 frame exclusions, by model, field and operation (decision 7, T3). */
 const exclusions = [
 	["vidu-q4", "generate_audio", ff],
+	...[ff, flf].map((operation) => ["kling-4.5-preview", "draft_task_id", operation]),
+	...[ff, flf].map((operation) => ["kling-4.5-preview", "aspect_ratio", operation]),
+	["pixverse-v7", "aspect_ratio", ff],
 	...["kling-4.0", "hailuo-03", "kling-o3/4K", "kling-o3/pro", "kling-o3/standard", "kling-2.6"]
 		.concat(["kling-3.0/pro", "kling-3.0/standard", "h3-max", "h3-max-turbo"])
 		.flatMap((model) => [ff, flf].map((operation) => [model, "aspect_ratio", operation])),
@@ -91,14 +94,14 @@ const frameOverrides = reviewedOverrides.filter(
 );
 
 describe("frame narrowings", () => {
-	test("the 45 frame exclusions, each bound to its row", () => {
+	test("the 50 frame exclusions, each bound to its row", () => {
 		const g8 = frameExclusions.filter(
 			(entry) => !(entry.model === "hailuo-02-pro" && entry.field === "duration"),
 		);
 		expect(g8.map(({ model, field, operation }) => [model, field, operation]).sort()).toEqual(
 			exclusions,
 		);
-		expect(exclusions).toHaveLength(45);
+		expect(exclusions).toHaveLength(50);
 	});
 
 	test("each frame exclusion passes, fails on a changed quote and is stale on a changed hash", () => {

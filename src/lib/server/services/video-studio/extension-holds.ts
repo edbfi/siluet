@@ -23,6 +23,11 @@ export const extensionHolds: readonly (ReviewOnlyRow & { route: string })[] = (
 			"flux-3/extend-video",
 			"Poyo.ai has not confirmed the container and contents of the returned file for extension",
 		],
+		[
+			"poyo",
+			"muse-video-2",
+			"Siluet must verify the source video, price and Save support for the new segment",
+		],
 		["toapis", "wan3.0-video", wan],
 		["toapis", "wan3.0-video-prime", wan],
 		["toapis", "gemini-omni-1.1-flash-preview-official", omni],

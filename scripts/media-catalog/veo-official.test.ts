@@ -19,7 +19,7 @@ import { evidenceSourcePages, frameSourcePages } from "./drift";
 import { frameRecordBinds } from "./providers/poyo/frames";
 import { veoEvidence } from "./providers/poyo/veo";
 import { queueRow } from "./queue";
-import catalog from "./sources/poyo-ecfa180.json";
+import catalog from "./sources/poyo-0460d4a.json";
 
 const rows = deriveRows();
 const pair = "first-and-last-frame-to-video";
