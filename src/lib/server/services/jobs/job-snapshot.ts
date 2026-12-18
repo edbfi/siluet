@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { extensionClosed } from "../../db/extension-trial";
 import { type FileSlotRow, readFileSlots } from "../../db/file-attempt";
 import { waitingUploadCounts } from "../../db/file-line-position";
 import { readJobHistory } from "../../db/image-batch-store";
@@ -11,6 +12,7 @@ import {
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { verifyingJob } from "../../db/job-overview";
 import { previewRevisionSql } from "../../db/save-intent";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { savedSets } from "./set-summary";
 import { type GalleryState, summarizeJob } from "./summary";
@@ -26,6 +28,7 @@ export async function selectedJobs(
 	ids: string[],
 	readable: Readable,
 	now: number,
+	extensionTrial = false,
 ) {
 	if (!ids.length) return [];
 	const jobs = await readJobHistory(tx, ids);
@@ -40,6 +43,7 @@ export async function selectedJobs(
 		},
 		readable,
 		now,
+		extensionTrial,
 	);
 }
 
@@ -50,6 +54,7 @@ export async function summarizeSnapshot(
 	{ jobs: rows, slots: slotRows, ahead }: Snapshot,
 	readable: Readable,
 	now: number,
+	extensionTrial: boolean,
 ) {
 	if (!rows.length) return [];
 	const ids = rows.map((job) => job.id);
@@ -77,7 +82,9 @@ export async function summarizeSnapshot(
 	return rows.map((job) => {
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
-		const closed = sharedClosed(job);
+		const trialClosed = !extensionTrial && isExtensionClaim(job);
+		const statusClosed = extensionClosed(job, extensionTrial) || sharedClosed(job);
+		const closed = trialClosed || statusClosed;
 		const state = entry?.state ?? null;
 		const summary = summarizeJob(
 			job,
@@ -88,14 +95,14 @@ export async function summarizeSnapshot(
 			set?.summary,
 			set?.revision,
 			entry?.delivered == null ? undefined : entry.delivered - 1,
-			closed,
+			{ statusClosed, extensionClosed: trialClosed },
 		);
 		if (!closed && entry?.preview) {
 			summary.retryPreview = true;
 			summary.previewRevision = entry.preview;
 		}
 		const position = ahead?.get(job.id);
-		if (position !== undefined) summary.ahead = position;
+		if (!trialClosed && position !== undefined) summary.ahead = position;
 		return summary;
 	});
 }

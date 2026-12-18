@@ -1129,6 +1129,20 @@ test("Jobs projects each attempt once and schedules the earliest local history r
 		},
 	});
 	expect((await open({ detail }, { jobId: "a" })).historyDelay).toBe(4550);
+	for (const [expiresAt, delay] of [
+		[now + 6000, 6050],
+		[now - 1, 50],
+	]) {
+		const trial = () => ({
+			job: { ...job("a"), extensionClosed: true, library: "paused", expiresAt },
+		});
+		expect((await open({ detail: trial }, { jobId: "a" })).historyDelay).toBe(delay);
+		const collapsed = () => ({
+			items: [{ ...group("a"), total: 2, counts: { paused: 2 }, pausedSaveExpiresAt: expiresAt }],
+			total: 1,
+		});
+		expect((await open({ overview: collapsed }, {})).historyDelay).toBe(delay);
+	}
 });
 
 test("Jobs omits the prompt disclosure for image translation", async () => {

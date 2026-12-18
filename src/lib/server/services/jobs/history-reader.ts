@@ -18,6 +18,7 @@ import {
 	thumbnails,
 } from "../../db/job-overview";
 import { resultLinkStore } from "../../db/job-result-links";
+import { extensionEnabled } from "../../db/runtime-installation";
 import { batchHistory } from "./batch-history";
 import { groupTotals } from "./group-totals";
 import { type Readable, selectedJobs } from "./job-snapshot";
@@ -27,11 +28,18 @@ export function createHistoryReader(
 	readability: () => Promise<Readable>,
 	now: () => number,
 ) {
-	async function read<T>(work: (tx: StudioDatabase, readable: Readable, at: number) => Promise<T>) {
+	async function read<T>(
+		work: (
+			tx: StudioDatabase,
+			readable: Readable,
+			at: number,
+			extensionTrial: boolean,
+		) => Promise<T>,
+	) {
 		const readable = await readability();
 		// Installation.use serializes the installation's only connection for the
 		// full read, including the streaming decimal aggregate.
-		return db.use((c) => work(c, readable, now()));
+		return db.use((c) => work(c, readable, now(), extensionEnabled(db)));
 	}
 	const results = resultLinkStore(db, now);
 	return {
@@ -39,14 +47,15 @@ export function createHistoryReader(
 			return db.use((tx) => results.metadata(tx, ids));
 		},
 		overview(query: OverviewQuery = {}) {
-			return read(async (tx, readable, at) => {
-				const state = await historyState(tx, readable, at);
+			return read(async (tx, readable, at, extensionTrial) => {
+				const state = await historyState(tx, readable, at, extensionTrial);
 				const page = await overviewPage(tx, query, state);
 				const jobs = await selectedJobs(
 					tx,
 					page.items.filter((g) => g.type !== "dispatch").map((g) => g.first),
 					readable,
 					at,
+					extensionTrial,
 				);
 				const anchors = new Map(jobs.map((job) => [job.id, job]));
 				const items = [];
@@ -56,7 +65,7 @@ export function createHistoryReader(
 					const base = { id, started, ...totals, thumbnails: await thumbnails(tx, group) };
 					if (type === "dispatch") {
 						const { batch, ids } = await dispatchRows(tx, id);
-						const attempts = await selectedJobs(tx, ids, readable, at);
+						const attempts = await selectedJobs(tx, ids, readable, at, extensionTrial);
 						items.push({
 							...base,
 							type,
@@ -85,19 +94,19 @@ export function createHistoryReader(
 			return db.use((tx) => dispatchAnchor(tx, id));
 		},
 		detail(id: string) {
-			return read(async (tx, readable, at) => {
-				const [job] = await selectedJobs(tx, [id], readable, at);
+			return read(async (tx, readable, at, extensionTrial) => {
+				const [job] = await selectedJobs(tx, [id], readable, at, extensionTrial);
 				if (!job || job.batchId) return null;
 				return { job, draft: await memberNavigation(tx, id) };
 			});
 		},
 		batch(batch: string, { membersAfter = 0, copiesAfter }: BatchCursor = {}) {
-			return read(async (tx, readable, at) => {
+			return read(async (tx, readable, at, extensionTrial) => {
 				if (!(await draftSize(tx, batch))) return null;
 				const totals = await groupTotals(
 					tx,
 					{ type: "draft", id: batch },
-					await historyState(tx, readable, at),
+					await historyState(tx, readable, at, extensionTrial),
 				);
 				const { total } = totals;
 				const page = await draftMembers(tx, batch, membersAfter);
@@ -106,6 +115,7 @@ export function createHistoryReader(
 					page.map((m) => m.job_id),
 					readable,
 					at,
+					extensionTrial,
 				);
 				const byId = new Map(jobs.map((job) => [job.id, job]));
 				const members = page.map(({ job_id, position }) => {

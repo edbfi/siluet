@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { RecentPhase, RecentUpload, SaveFailure } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
+import { extensionWorkEnabled, jobWorkEnabled } from "./extension-trial";
 import type { FilePhase } from "./file-attempt";
 import { uploadLine } from "./file-line-position";
 import {
@@ -12,6 +13,7 @@ import {
 	videoJobSql,
 } from "./image-job-store";
 import type { Installation } from "./installation";
+import { extensionEnabled } from "./runtime-installation";
 import { expiredSave, originalWorkEnabled } from "./set-retry";
 import { readsInSpanSql, statusCycle } from "./status-cycle";
 
@@ -34,10 +36,14 @@ const readableSql = (unreadable: readonly Scope[]) =>
  * finished history. Of these, a waiting Save that AutoSave skips is not active: its reads are
  * paused, its key is no longer current, or its scope is among the `unreadable` ones.
  */
-const untracked = (now: number, unreadable: readonly Scope[]) => sql`(image_job.state='submitting'
+const untracked = (
+	workEnabled: SQL,
+	now: number,
+	unreadable: readonly Scope[],
+) => sql`(image_job.state='submitting'
 	OR (image_job.state='completed' AND image_job.save_hold IS NULL
 		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))
-	AND ${originalWorkEnabled} AND (image_job.state<>'completed' OR
+	AND ${workEnabled} AND (image_job.state<>'completed' OR
 		image_job.save_attempt IS NOT NULL OR ${expiredSave(now)}
 		OR (${unpausedSql} AND ${currentCredential}${readableSql(unreadable)}))`;
 /**
@@ -46,18 +52,24 @@ const untracked = (now: number, unreadable: readonly Scope[]) => sql`(image_job.
  * Of these, a paused, resting or manual job is not active. As on Jobs, a job whose next read
  * falls past its open span rests, and one in an `unreadable` scope is paused.
  */
-const tracked = (now: number, unreadable: readonly Scope[]) =>
+const tracked = (statusEnabled: SQL, now: number, unreadable: readonly Scope[]) =>
 	(Object.keys(statusCycle.endMs) as ProviderId[]).map(
 		(provider) => sql`image_job.state IN ('waiting','running') AND image_job.provider=${provider}
 			AND image_job.submission_recorded_at>${now - statusCycle.endMs[provider]}
-			AND ${originalWorkEnabled} AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}${readableSql(unreadable)}`,
+			AND ${statusEnabled} AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}${readableSql(unreadable)}`,
 	);
 /** The active jobs' `columns`, by index: the planner keeps a partial index only when told to. */
-const active = (now: number, unreadable: readonly Scope[], columns: SQL) =>
+const active = (
+	workEnabled: SQL,
+	statusEnabled: SQL,
+	now: number,
+	unreadable: readonly Scope[],
+	columns: SQL,
+) =>
 	sql.join(
 		[
-			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now, unreadable)}`,
-			...tracked(now, unreadable).map(
+			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(workEnabled, now, unreadable)}`,
+			...tracked(statusEnabled, now, unreadable).map(
 				(where) =>
 					sql`SELECT ${columns} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
 			),
@@ -157,20 +169,24 @@ type RecentRow = Omit<Job, "state" | "video"> &
  * credential scopes. It selects no prompt, link, key or provider text, and writes nothing.
  */
 export async function activityRows(
-	{ use }: Installation,
+	installation: Installation,
 	now: number,
 	windowMs: number,
 	limit: number,
 	readability: () => Promise<(job: JobCredentialScope) => boolean>,
 ) {
+	const { use } = installation;
+	const extensionTrial = extensionEnabled(installation);
+	const workEnabled = sql`(${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
+	const statusEnabled = jobWorkEnabled(extensionTrial);
 	const scope = sql`image_job.provider, image_job.revision, image_job.model, ${videoJobSql} AS video`;
 	const scopes = await use((db) =>
 		db.all<Scope>(
 			sql.join(
 				[
 					sql`SELECT ${scope} FROM image_job INDEXED BY image_job_activity
-						WHERE ${untracked(now, [])} AND ${waitingSave(now)}`,
-					...tracked(now, []).map(
+						WHERE ${untracked(workEnabled, now, [])} AND ${waitingSave(now)}`,
+					...tracked(statusEnabled, now, []).map(
 						(where) =>
 							sql`SELECT ${scope} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
 					),
@@ -189,6 +205,8 @@ export async function activityRows(
 		const items =
 			await db.all<ActiveRow>(sql`WITH request_positions(slot) AS (VALUES (1),(2),(3),(4),(5)),
   work AS MATERIALIZED (${active(
+		workEnabled,
+		statusEnabled,
 		now,
 		unreadable,
 		sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
@@ -199,7 +217,7 @@ export async function activityRows(
    UNION ALL SELECT image_job.id,image_job.provider,image_job.model,image_job.operation,image_job.state,image_job.file_phase,
    ${videoJobSql},c.granted_at,image_job.created_at,NULL,NULL,NULL,NULL
    FROM draft_copy c INDEXED BY draft_grants CROSS JOIN image_job
-   WHERE c.outcome IN ('granted','uploading','retrying') AND image_job.id=c.granted_to AND image_job.state<>'submitting' AND ${originalWorkEnabled}
+   WHERE c.outcome IN ('granted','uploading','retrying') AND image_job.id=c.granted_to AND image_job.state<>'submitting' AND ${workEnabled}
   ), grouped AS MATERIALIZED (
    SELECT work.*, COALESCE(m.batch_id,work.batch_id,work.id) AS group_id,
    m.batch_id AS draft,m.position AS member,

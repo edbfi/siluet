@@ -22,7 +22,11 @@ import {
 import { deliveryIdentity } from "../../db/job-delivery";
 import { blockWanRedirects } from "../../db/job-result-links";
 import { availableReviewSignerIn } from "../../db/review-signature";
-import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
+import {
+	extensionEnabled,
+	type RuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import {
@@ -156,6 +160,8 @@ export function createAutoSave(
 ) {
 	const captureLimits = requestedLimits && Object.freeze({ ...requestedLimits });
 	const saves = saveIntentStore(installation);
+	const extensionDisabled = (job: ImageJob) =>
+		!extensionEnabled(installation) && isExtensionClaim(job);
 	const readC2 =
 		c2ColourFor ??
 		(async (job: ImageJob) => contractC2Colour(await reviewSigner(installation), job));
@@ -236,6 +242,7 @@ export function createAutoSave(
 		const at = now();
 		return (
 			!latest ||
+			extensionDisabled(latest) ||
 			latest.save_attempt !== token ||
 			latest.save_hold !== null ||
 			expired(latest, at) ||
@@ -308,7 +315,9 @@ export function createAutoSave(
 	}
 
 	const extensionAllowed = (job: ImageJob) =>
-		installation.use((db) => db.transaction((tx) => permitsExtension(tx, job, "save")));
+		installation.use((db) =>
+			db.transaction((tx) => permitsExtension(tx, job, "save", extensionEnabled(installation))),
+		);
 
 	async function requireWanOutput(job: ImageJob) {
 		const output = await storage.wanOutput(job);
@@ -384,6 +393,10 @@ export function createAutoSave(
 				? await saves.claimExpired(id, token, now())
 				: await saves.claim(scanned, token, now()));
 		if (!job) return false;
+		if (extensionDisabled(job)) {
+			await saves.release(id, token);
+			return false;
+		}
 		const marked = hasOriginalClaim(job);
 		const extension = isExtensionClaim(job);
 		const captures = extension ? undefined : capturesFor(id);
@@ -692,7 +705,10 @@ export function createAutoSave(
 	}
 
 	async function permitsSet(job: ImageJob) {
-		return !hasOriginalClaim(job) || (hasSetBinding(job) && (await trial?.permits(job)));
+		return (
+			!extensionDisabled(job) &&
+			(!hasOriginalClaim(job) || (hasSetBinding(job) && (await trial?.permits(job))))
+		);
 	}
 	/** Retry missing positions: one status read, then only the unavailable positions. */
 	async function attemptMissing(job: ImageJob, token: string, asked: string) {
@@ -854,7 +870,7 @@ export function createAutoSave(
 		}
 		if (capturedSets)
 			for (const job of pendingSets) {
-				if (!ready(job.id)) continue;
+				if (extensionDisabled(job) || !ready(job.id)) continue;
 				const permitted = await permitsSet(job);
 				const contract = permitted ? setContract(job) : null;
 				if (permitted && !contract) continue;
@@ -867,6 +883,7 @@ export function createAutoSave(
 			const job = await jobs.get(row.job_id);
 			if (
 				job?.state !== "completed" ||
+				extensionDisabled(job) ||
 				sharedClosed(job) ||
 				job.save_attempt ||
 				job.save_hold === "removed" ||
@@ -1004,7 +1021,7 @@ export function createAutoSave(
 			}
 		}
 		for (const job of due) {
-			if (active.has(job.id) || recovery.has(job.id)) continue;
+			if (extensionDisabled(job) || active.has(job.id) || recovery.has(job.id)) continue;
 			// Leave authentic fixture work paused. A stripped claim must still
 			// reach the staging check that refuses it before reserving space.
 			if (isSharedOriginal(job.id) && sharedVersion(job.binding) === 1) {
@@ -1029,7 +1046,7 @@ export function createAutoSave(
 			}
 		}
 		for (const job of manual) {
-			if (sharedClosed(job)) continue;
+			if (extensionDisabled(job) || sharedClosed(job)) continue;
 			if (job.retry_expires !== null)
 				nextEligibility = Math.min(nextEligibility, job.retry_expires);
 			if (job.retry_due > time) {
@@ -1043,7 +1060,7 @@ export function createAutoSave(
 
 		const canSchedule = (job: ImageJob) => {
 			// Paused rows in staging must not block the next eligible writer.
-			if (sharedClosed(job) && !staged.has(job.id)) return false;
+			if (extensionDisabled(job) || (sharedClosed(job) && !staged.has(job.id))) return false;
 			if (active.has(job.id) || cleaning.has(job.id) || !canRead(job)) return false;
 			const video = isVideoJob(job);
 			if (video && !capturesFor(job.id)) return false;
@@ -1189,7 +1206,11 @@ export function createAutoSave(
 		},
 		/** The tracking handoff after a status read committed (never awaited by it). */
 		deliver(id: string, delivery: ResultDelivery | null) {
-			if (shutdown.signal.aborted) return;
+			if (
+				shutdown.signal.aborted ||
+				(delivery && "extension" in delivery && !extensionEnabled(installation))
+			)
+				return;
 			// Each set handoff merges into the pending one, keeping the newest usable link per position.
 			const pending = deliveries.get(id);
 			// A later Refresh cannot renew the completion URL during a deferred Save.
@@ -1224,7 +1245,8 @@ export function createAutoSave(
 			if (shutdown.signal.aborted) return false;
 			// The original key must still decrypt, as the Jobs retry flag requires.
 			const job = await jobs.get(id);
-			if (!job || sharedClosed(job) || !(await readability())(job)) return false;
+			if (!job || extensionDisabled(job) || sharedClosed(job) || !(await readability())(job))
+				return false;
 			const reviewed = hasOriginalClaim(job);
 			const captures = capturesFor(id);
 			if (reviewed && !(await captures?.permits(job))) return false;

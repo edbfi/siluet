@@ -1,6 +1,7 @@
 import { isFlashEditKey } from "../../../shared/media-catalog/registry";
 import { type CopyKey, claimDraftMember } from "../../db/draft-batch";
 import type { Installation, InstallationTransaction } from "../../db/installation";
+import { extensionEnabled } from "../../db/runtime-installation";
 import { extensionUploadModel } from "../../providers/toapis/file-edit";
 import {
 	type FileStages,
@@ -8,6 +9,7 @@ import {
 	StageError,
 	type StageMode,
 } from "../media-staging/stages";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import type { createDraftBatches, DraftScope } from "./draft-batches";
 import { checkedDraft, type DraftInput, draftFiles, type ResolvedDraft } from "./draft-identity";
 import type { DraftTerms } from "./numbered-copies";
@@ -74,6 +76,7 @@ export function createDraftClaims(
 			) => Promise<boolean>,
 			joined?: (keys: readonly CopyKey[], draft: ResolvedDraft, distinctFiles: number) => void,
 		) {
+			if (isExtensionClaim(draft) && !extensionEnabled(db)) return "refused" as const;
 			const files = draftFiles(draft);
 
 			if (files.length !== terms.slots.length) return "changed" as const;
@@ -118,6 +121,7 @@ export function createDraftClaims(
 											terms.batch,
 											plan.assignments,
 											now,
+											extensionEnabled(db),
 										);
 										checkAdmission?.();
 										if (!valid()) throw new StageError("Review expired.");

@@ -77,6 +77,7 @@ export async function reconcileDraftDispatch(
 	owner: string,
 	now: number,
 	action?: DraftDispatchAction,
+	extensionTrial = false,
 ) {
 	const retired: (CopyKey & { reason: "expired" | "unreadable" })[] = [];
 	async function retire({ batch, file, copy }: CopyKey, reason: "expired" | "unreadable") {
@@ -172,7 +173,7 @@ export async function reconcileDraftDispatch(
 	} while (stopped.size > prior);
 	const grantedTo =
 		action?.kind === "grant"
-			? await grantDraftCopy(tx, owner, action.key, now, action.registered)
+			? await grantDraftCopy(tx, owner, action.key, now, action.registered, extensionTrial)
 			: undefined;
 	let nextDeadline: number | null = null;
 	for (const { job, expires_at } of slots)

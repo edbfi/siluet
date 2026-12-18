@@ -7,6 +7,7 @@ import { toapisOrigin } from "../../../../../shared/providers/toapis-origin";
 import type { ImageJob } from "../../../../db/image-job-store";
 import { currentSnapshot } from "../../../../db/inventory-store";
 import { readCleaningIn } from "../../../../db/media-cleaning";
+import { extensionEnabled } from "../../../../db/runtime-installation";
 import { toapisVideoUploadUrl } from "../../../../providers/toapis/upload";
 import type { extensionEvidence } from "../../../../providers/toapis/video/extension-evidence";
 import { measuredExtension, reviewExtensionSource } from "../../../media-staging/extension-stage";
@@ -60,7 +61,7 @@ export function createExtensionQueue(
 ) {
 	const { videoSignature, videoToken } = videoReviewTokens(mac);
 	function ready(scope: FileScope) {
-		return batches && scope.whenReady === undefined;
+		return extensionEnabled(db) && batches && scope.whenReady === undefined;
 	}
 	async function review(scope: FileScope, value: unknown) {
 		if (!evidenceFor || !ready(scope)) return invalid;
@@ -233,7 +234,8 @@ export function createExtensionQueue(
 				if (!send) return null;
 				const current = extensionReviewTerms(mac, live, source, context);
 				const approved = canonicalJson(evidence);
-				const valid = () => canonicalJson(evidenceFor(live.key.model)) === approved;
+				const valid = () =>
+					extensionEnabled(db) && canonicalJson(evidenceFor(live.key.model)) === approved;
 				return current && { ...current, extension: { send, key: live.key, evidence, valid } };
 			},
 		});

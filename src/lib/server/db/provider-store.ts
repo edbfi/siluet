@@ -21,6 +21,7 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { issueGeneration, recordSnapshot } from "./inventory-store";
 import { clearRefusals } from "./model-refusal";
 import { ProviderKeyPolicyError, prepareProviderKey, readProviderKey } from "./provider-key";
+import { extensionEnabled } from "./runtime-installation";
 import { legacyToapisSlot, toapisCredentialPrefix } from "./toapis-credential";
 
 const algorithm = "aes-256-gcm";
@@ -91,11 +92,12 @@ function allowsCredential(access: CredentialAccess, provider: ProviderId, seedre
 // Read the warning and revision together. Only the original unprefixed slot
 // requires confirmation, even when none of its jobs still needs the key.
 async function toapisConnection(
+	extensionTrial: boolean,
 	db: Pick<InstallationTransaction, "get">,
 ): Promise<{ revision: number; legacyJobs?: number }> {
 	const row = await db.get<{ revision: number; legacyJobs: number | null }>(sql`SELECT revision,
 		CASE WHEN ${legacyToapisSlot}
-			THEN ${legacyToapisJobCount(Date.now())} END AS legacyJobs
+			THEN ${legacyToapisJobCount(Date.now(), extensionTrial)} END AS legacyJobs
 		FROM provider_credential WHERE provider='toapis'`);
 	if (!row) throw new Error("Missing provider credential slot.");
 	return row.legacyJobs === null
@@ -176,7 +178,7 @@ export function providerStore(installation: Installation) {
 	}
 
 	return {
-		toapisConnection: () => use(toapisConnection),
+		toapisConnection: () => use((db) => toapisConnection(extensionEnabled(installation), db)),
 		revision(id: ProviderId) {
 			return use(async (db) => {
 				const row = await db.get<{ revision: number }>(revisionQuery(id));
@@ -258,14 +260,16 @@ export function providerStore(installation: Installation) {
 								// Removal and replacement advance the revision, including across handles.
 								const row =
 									id === "toapis"
-										? await toapisConnection(tx)
+										? await toapisConnection(extensionEnabled(installation), tx)
 										: await tx.get<{ revision: number; legacyJobs?: undefined }>(revisionQuery(id));
 								if (row?.revision !== expectedRevision) return false;
 								if (row.legacyJobs !== confirmedLegacyJobs) return "job-warning" as const;
 								if (row.legacyJobs !== undefined && !models) return false;
 								if (
 									guardActiveJobs &&
-									(await tx.get(sql`SELECT 1 WHERE ${jobsNeedCredential(id, verifiedAt)}`))
+									(await tx.get(
+										sql`SELECT 1 WHERE ${jobsNeedCredential(id, verifiedAt, extensionEnabled(installation))}`,
+									))
 								)
 									return "job-warning" as const;
 								if (!(await prepared.publishIfCurrent())) return null;
@@ -306,7 +310,9 @@ export function providerStore(installation: Installation) {
 			throw new Error("The provider key changed during both save attempts.");
 		},
 		remove(id: ProviderId, guardActiveJobs = false, now = Date.now()) {
-			const guard = guardActiveJobs ? sql`AND NOT ${jobsNeedCredential(id, now)}` : sql``;
+			const guard = guardActiveJobs
+				? sql`AND NOT ${jobsNeedCredential(id, now, extensionEnabled(installation))}`
+				: sql``;
 			return use((db) =>
 				db.transaction(
 					async (tx) => {

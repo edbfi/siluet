@@ -34,6 +34,7 @@ import { currentCredential, type ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction as Write } from "../../db/installation";
 import { sameDelivery } from "../../db/job-delivery";
 import { availableReviewSignerIn } from "../../db/review-signature";
+import { extensionEnabled } from "../../db/runtime-installation";
 import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { closeAfterFailure } from "../media-staging/disk-space";
@@ -493,15 +494,17 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		) {
 			const id = typeof target === "string" ? target : target.id;
 			return locked(async (tx): Promise<Publication> => {
+				const extension = typeof target !== "string" && isExtensionClaim(target);
 				if (
 					typeof target !== "string" &&
 					(target.save_attempt !== token ||
-						!(isExtensionClaim(target)
-							? await permitsExtension(tx, target, "save")
+						!(extension
+							? await permitsExtension(tx, target, "save", extensionEnabled(installation))
 							: await wanOutput(tx, target)))
 				)
 					return "fenced";
-				if (!(await items.fence(tx, id, token))) return "fenced";
+				if (!(await items.fence(tx, id, token, extension && extensionEnabled(installation))))
+					return "fenced";
 				const existing = await existingPublication(tx, await items.galleryRow(tx, id));
 				if (existing !== undefined) return existing ? "saved" : "fenced";
 				const path = pathFor(id);

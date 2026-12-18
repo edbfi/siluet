@@ -36,6 +36,7 @@ export async function groupTotals(
 	let total = 0;
 	let verifying = false;
 	let checksResumeAt: number | null = null;
+	let pausedSaveExpiresAt: number | undefined;
 	let reported: string | null = null;
 	let estimate: string | null = null;
 	let unknown = 0;
@@ -78,6 +79,13 @@ export async function groupTotals(
 				if (next !== null) checksResumeAt = Math.min(checksResumeAt ?? next, next);
 			}
 		}
+		if (
+			phase === "paused" &&
+			row.state === "completed" &&
+			row.expires_at !== null &&
+			row.expires_at > state.now
+		)
+			pausedSaveExpiresAt = Math.min(pausedSaveExpiresAt ?? row.expires_at, row.expires_at);
 		counts[phase]++;
 		toapis = row.provider === "toapis";
 		if (row.phase === "unsent" || row.skipped) continue;
@@ -116,6 +124,7 @@ export async function groupTotals(
 		counts,
 		...(verifying && { verifying }),
 		checksResumeAt,
+		...(pausedSaveExpiresAt !== undefined && { pausedSaveExpiresAt }),
 		cost: {
 			credits,
 			reported,

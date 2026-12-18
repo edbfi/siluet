@@ -12,7 +12,9 @@ export async function permitsExtension(
 	tx: Pick<InstallationTransaction, "get">,
 	job: ImageJob,
 	purpose: "ack" | "read" | "save" | "retry",
+	extensionTrial: boolean,
 ) {
+	if (!extensionTrial) return false;
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign || !authenticExtensionClaim(sign, job)) return false;
 	const lookup = job.task_id === null && purpose === "read";

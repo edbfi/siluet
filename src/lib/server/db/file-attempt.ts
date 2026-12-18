@@ -9,6 +9,7 @@ import { permitsFileHandoff, uncertainSpanMs } from "./draft-copy";
 import { assignedFiles } from "./draft-history";
 import { type DraftCancellation, recoverDraftDispatches } from "./draft-recovery";
 import { retryTaskHolds } from "./draft-send";
+import { extensionMarker } from "./extension-trial";
 import { type FileOperation, validFilePositions } from "./file-positions";
 import { markUncertainOverlap } from "./image-batch-store";
 import type { ImageJob } from "./image-job-store";
@@ -85,7 +86,7 @@ export async function claimFileSlots(
 	localLimit = localReferenceCap,
 ) {
 	const job = await tx.get<FileOperation>(
-		sql`SELECT provider,model,operation,contract FROM image_job WHERE id=${id}`,
+		sql`SELECT provider,model,operation,contract FROM image_job WHERE id=${id} AND NOT ${extensionMarker}`,
 	);
 	if (
 		!positions.length ||
@@ -159,7 +160,7 @@ async function moveUpload(
 	// continues its own.
 	const started = await tx.get(sql`UPDATE image_job SET file_phase='uploading',updated_at=${time},
 		phase_changed_at=CASE WHEN file_phase='claimed' THEN ${time} ELSE phase_changed_at END
-		WHERE ${live(id, owner)} AND (
+		WHERE ${live(id, owner)} AND NOT ${extensionMarker} AND (
 			(file_phase IN ('claimed','uploaded') AND EXISTS(SELECT 1 FROM file_slot
 				WHERE job_id=${id} AND position=${position} AND outcome='unsent'))
 			OR (file_phase='uploading' AND EXISTS(SELECT 1 FROM file_slot

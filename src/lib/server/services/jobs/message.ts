@@ -209,7 +209,7 @@ export function jobMessage(
 	lookupPending: boolean,
 	expired: boolean,
 	savedLayers: number | undefined,
-	sharedClosed: boolean,
+	workClosed: boolean,
 ) {
 	const { video, kind, local, stoppedBeforeGeneration } = media;
 	let message =
@@ -219,7 +219,7 @@ export function jobMessage(
 				? statusNotes[note]
 				: null;
 	if (
-		!sharedClosed &&
+		!workClosed &&
 		(note === "unknown-status" || note === "status-size") &&
 		job.state !== "completed"
 	)
@@ -244,7 +244,7 @@ export function jobMessage(
 		message =
 			job.save_hold === "unsupported" || job.save_hold === "webm"
 				? statusNotes["unsupported-video-result"]
-				: sharedClosed
+				: workClosed
 					? "No usable video result was available. Check provider history."
 					: "No usable video result was available. Check provider history or Retry download.";
 	// Upload-only attempts have no model charge to check.

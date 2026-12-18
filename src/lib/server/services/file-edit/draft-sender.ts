@@ -1,6 +1,8 @@
 import { type CopyKey, draftAssignments } from "../../db/draft-batch";
 import type { Installation } from "../../db/installation";
+import { extensionEnabled } from "../../db/runtime-installation";
 import type { PinnedClaim } from "../media-staging/stages";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { pinPost } from "./dispatch";
 import { draftAttempts } from "./draft-attempts";
 import type { createDraftBatches } from "./draft-batches";
@@ -48,6 +50,7 @@ export function createDraftSender(
 	) => {
 		const { job: id, draft, live } = member;
 		const { provider, model, operation } = draft;
+		const closing = () => !!signal?.aborted || (isExtensionClaim(draft) && !extensionEnabled(db));
 		const copy = draftAttempts(db, owner, key, id, dispatch);
 		const { files, fingerprint } = draftIdentity(draft);
 		const position = key.file;
@@ -138,7 +141,7 @@ export function createDraftSender(
 					random,
 					sleep,
 					signal,
-					closing: () => !!signal?.aborted,
+					closing,
 					copy,
 					expired: () => undefined,
 					expiredLink: () => {},

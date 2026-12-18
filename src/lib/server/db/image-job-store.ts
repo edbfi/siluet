@@ -16,7 +16,6 @@ import { resultExpiresAt } from "../services/jobs/result-window";
 import { recoverableSavePause } from "../services/jobs/state";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
-import { wanStatusProfile } from "../services/queue/contracts/wan-input";
 import {
 	isOriginalVideoId,
 	isProductionOriginal,
@@ -24,6 +23,13 @@ import {
 } from "../services/queue/review-signature";
 import { retryTaskHolds } from "./draft-send";
 import { permitsExtension } from "./extension-read";
+import {
+	extensionClosed,
+	extensionMarker,
+	extensionWorkEnabled,
+	isExtensionRead,
+	jobWorkEnabled,
+} from "./extension-trial";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
 import { enqueueImageSave } from "./gallery-staging";
 import { markWalletOverlap, readJobHistory, uncertainUpload } from "./image-batch-store";
@@ -39,6 +45,7 @@ import { recordRefusal } from "./model-refusal";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
 import { availableReviewSignerIn, bindOriginalTask, reviewSignerIn } from "./review-signature";
+import { extensionEnabled } from "./runtime-installation";
 import {
 	expiredSave,
 	liveLinks,
@@ -79,7 +86,7 @@ const revokeSave = (
 	when: SQL | number,
 ) => sql`save_attempt=CASE WHEN ${when} THEN NULL ELSE save_attempt END,
 	save_claimed_at=CASE WHEN ${when} THEN NULL ELSE save_claimed_at END`;
-const revokeExtensionSave = revokeSave(sql`operation='video-extension'`);
+const revokeExtensionSave = revokeSave(extensionMarker);
 
 export type ImageJob = {
 	binding?: string;
@@ -164,12 +171,6 @@ export function isVideoJob(job: JobKind | undefined) {
 /** A ToAPIs correlation ID: lookup without a task ID, identity checks and settled billing. */
 export function hasCorrelation(job: JobKind) {
 	return job.business_id != null;
-}
-
-// A damaged delivery binding can resemble an extension. An acknowledged Wan
-// job has an independent status profile, and never needs an upload handoff.
-export function isExtensionRead(job: ImageJob) {
-	return isExtensionClaim(job) && !wanStatusProfile(job);
 }
 
 const modelHandoffPhases: readonly FilePhase[] = ["edit-unknown", "edit-recorded"];
@@ -389,25 +390,30 @@ const unresolvedBilling = sql`image_job.task_id IS NOT NULL AND image_job.state 
 const jobsUsingCredential = (
 	provider: ProviderId,
 	now: number,
-) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential} AND ${originalWorkEnabled}
+	extensionTrial: boolean,
+) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential} AND ${jobWorkEnabled(extensionTrial)}
 	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql} AND ${noPrivacyHold}) OR (
-		state='completed' AND NOT ${expiredSave(now)} AND ${noGalleryItemSql}
+		state='completed' AND ${extensionWorkEnabled(extensionTrial)} AND NOT ${expiredSave(now)} AND ${noGalleryItemSql}
 		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}
 			AND json_type(save_outcome,'$.preview') IS NULL))
 	) OR (
-		${missingPositions()} AND ${liveLinks(now)} AND image_job.task_id IS NOT NULL
+		${extensionWorkEnabled(extensionTrial)} AND ${missingPositions()} AND ${liveLinks(now)} AND image_job.task_id IS NOT NULL
 	)
 	OR (image_job.provider='toapis' AND EXISTS (SELECT 1 FROM provider_credential WHERE ${legacyToapisSlot})
-		AND ((${legacyDownload} AND ${liveLinks(now)}) OR (${unresolvedBilling}))))`;
+		AND ((${extensionWorkEnabled(extensionTrial)} AND ${legacyDownload} AND ${liveLinks(now)}) OR (${unresolvedBilling}))))`;
 
-export const legacyToapisJobCount = (now: number) =>
-	sql`(SELECT count(*) ${jobsUsingCredential("toapis", now)})`;
+export const legacyToapisJobCount = (now: number, extensionTrial: boolean) =>
+	sql`(SELECT count(*) ${jobsUsingCredential("toapis", now, extensionTrial)})`;
 
-export const jobsNeedCredential = (provider: ProviderId, now: number) => sql`(EXISTS (
+export const jobsNeedCredential = (
+	provider: ProviderId,
+	now: number,
+	extensionTrial: boolean,
+) => sql`(EXISTS (
 	SELECT 1 FROM image_batch b JOIN provider_credential c ON c.provider=b.provider AND c.revision=b.revision
 	WHERE b.provider=${provider} AND b.closed_reason IS NULL AND c.ciphertext IS NOT NULL
 ) OR EXISTS (
-	SELECT 1 ${jobsUsingCredential(provider, now)}
+	SELECT 1 ${jobsUsingCredential(provider, now, extensionTrial)}
 ))`;
 
 export async function skipImageSend(
@@ -484,7 +490,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const job = await tx.get<{ id: string }>(sql`UPDATE image_job
 						SET dispatch_started_at=${now}, updated_at=${now}, wallet_open=${Number(provider === "poyo")}
 						WHERE id=${id} AND provider=${provider} AND state='submitting' AND dispatch_started_at IS NULL
-						AND file_phase IS NULL AND ${originalWorkEnabled}
+						AND file_phase IS NULL AND ${originalWorkEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))}
 						RETURNING id`);
 						if (!job) return;
 						if (check && !(await check(tx))) {
@@ -540,13 +546,14 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const job = await tx.get<ImageJob & { binding: string }>(
 							sql`SELECT * FROM image_job WHERE id=${id}`,
 						);
-						if (!job) return;
+						if (!job || (isExtensionClaim(job) && !extensionEnabled(installation))) return;
 						// A refused extension acknowledgement follows the same fenced write as
 						// a lost reply. Only an authenticated claim can later recover the task.
 						const result: Submission =
 							isExtensionClaim(job) &&
 							submission.kind === "accepted" &&
-							(!isTaskId(submission.taskId) || !(await permitsExtension(tx, job, "ack")))
+							(!isTaskId(submission.taskId) ||
+								!(await permitsExtension(tx, job, "ack", extensionEnabled(installation))))
 								? { kind: "unknown" }
 								: submission;
 						if (
@@ -670,7 +677,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 		recordMissingCredential(id: string) {
 			return use((db) =>
 				db.run(sql`UPDATE image_job SET pause_reason='credential-changed',${revokeExtensionSave}
-				WHERE id=${id} AND ${noPrivacyHold} AND (task_id IS NOT NULL OR business_id IS NOT NULL)`),
+				WHERE id=${id} AND ${jobWorkEnabled(extensionEnabled(installation))} AND ${noPrivacyHold} AND (task_id IS NOT NULL OR business_id IS NOT NULL)`),
 			);
 		},
 
@@ -696,6 +703,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const job = await tx.get<ImageJob>(byId(id));
 						if (lookup && awaitingPrivacyHold(installation.id, id)) return;
 						if (!job || (lookup ? !canLookupSubmission(job) : !hasModelHandoff(job))) return;
+						if (extensionClosed(job, extensionEnabled(installation))) return;
 						if (saveAttempt !== undefined && job.save_attempt !== saveAttempt) return;
 						const until = await nextProviderStart(tx, job.provider, "query", now);
 						if (until > now) {
@@ -722,7 +730,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 		async identityConflict(id: string, taskId: string) {
 			await use((db) =>
 				db.run(
-					sql`UPDATE image_job SET pause_reason='unknown-status',${revokeExtensionSave} WHERE id=${id} AND business_id IS NOT NULL AND task_id IS NOT NULL AND task_id<>${taskId}`,
+					sql`UPDATE image_job SET pause_reason='unknown-status',${revokeExtensionSave} WHERE id=${id} AND ${extensionWorkEnabled(extensionEnabled(installation))} AND business_id IS NOT NULL AND task_id IS NOT NULL AND task_id<>${taskId}`,
 				),
 			);
 		},
@@ -736,7 +744,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						row && {
 							...row,
 							authorized: isExtensionRead(job)
-								? await permitsExtension(tx, job, "read")
+								? await permitsExtension(tx, job, "read", extensionEnabled(installation))
 								: !isProductionOriginal(job.id) || (await authenticStatus(tx, job)),
 						}
 					);
@@ -786,6 +794,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					THEN ${update.retry.state} END, retry_at=${update.retry.at},`
 				: sql``;
 			return commit(async (tx) => {
+				if (extension && !extensionEnabled(installation)) return;
 				// A provider hold applies even if this job lost its authority during the GET.
 				if (update.queryAfter > now)
 					await tx.run(
@@ -793,7 +802,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					);
 				if (
 					(production && !(await authenticStatus(tx, job))) ||
-					(extension && !(await permitsExtension(tx, job, "read")))
+					(extension && !(await permitsExtension(tx, job, "read", extensionEnabled(installation))))
 				) {
 					// Only pause the same reservation. Discard all provider evidence.
 					const pause = sql`${identity} AND ${authority}`;
@@ -983,7 +992,9 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 
 		async needsCredential(provider: ProviderId, now: number) {
 			const row = await use((db) =>
-				db.get<{ needed: number }>(sql`SELECT ${jobsNeedCredential(provider, now)} AS needed`),
+				db.get<{ needed: number }>(
+					sql`SELECT ${jobsNeedCredential(provider, now, extensionEnabled(installation))} AS needed`,
+				),
 			);
 			return row?.needed === 1;
 		},

@@ -46,6 +46,7 @@ export const filters = [
 	["saved", "Saved"],
 ] as const;
 export function active(job: Job, retrying: boolean) {
+	if (job.extensionClosed) return job.tracking === "automatic";
 	return (
 		job.tracking === "automatic" ||
 		job.state === "submitting" ||
@@ -58,7 +59,17 @@ export function active(job: Job, retrying: boolean) {
 // What automatic Save has done with a completed result (D9).
 type LibraryJob = Pick<Job, "video" | "library" | "operation" | "set" | "unsupportedImageResult">;
 type OutcomeJob = LibraryJob &
-	Pick<Job, "state" | "filePhase" | "ahead" | "file" | "throttled" | "batchId" | "tracking">;
+	Pick<
+		Job,
+		| "state"
+		| "extensionClosed"
+		| "filePhase"
+		| "ahead"
+		| "file"
+		| "throttled"
+		| "batchId"
+		| "tracking"
+	>;
 
 export function libraryText(job: LibraryJob, progress?: { saved: number; requested: number }) {
 	const kind = job.video ? "video" : "image";
@@ -98,6 +109,13 @@ export function libraryText(job: LibraryJob, progress?: { saved: number; request
 }
 
 export function stateText(job: OutcomeJob) {
+	if (job.extensionClosed && job.state === "submitting") return "Submission paused";
+	if (
+		job.extensionClosed &&
+		job.tracking === "paused" &&
+		(job.state === "waiting" || job.state === "running")
+	)
+		return "Tracking paused";
 	if (job.throttled && job.batchId) return "Not admitted · throttled";
 	if (job.filePhase === "waiting") {
 		if (job.file?.slots.some(({ assignment: c }) => c?.grantedTo && c.settledAt === null))

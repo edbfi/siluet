@@ -11,6 +11,7 @@ import {
 	settleStoppedWallet,
 	stopDraftMember,
 } from "./draft-batch";
+import { extensionWorkEnabled } from "./extension-trial";
 import type { FileStop } from "./file-attempt";
 import { markUncertainOverlap, markWalletOverlap } from "./image-batch-store";
 import type { ImageJob } from "./image-job-store";
@@ -30,7 +31,9 @@ const held = (owner: string, key: CopyKey) => sql`${identity(key)} AND EXISTS(
 // Start with the at-most-20 live claims, never the copy's full history.
 // The caller stops ineligible members in this transaction before selection.
 function authorizer(tx: Tx, owner: string, key: CopyKey) {
-	return tx.get<{ job_id: string }>(sql`SELECT m.job_id FROM draft_member m INDEXED BY draft_live
+	return tx.get<
+		Pick<ImageJob, "operation" | "binding" | "contract"> & { job_id: string }
+	>(sql`SELECT m.job_id,j.operation,j.binding,j.contract FROM draft_member m INDEXED BY draft_live
 		CROSS JOIN draft_slot s CROSS JOIN image_job j
 		WHERE m.live=1 AND m.owner=${owner} AND m.batch_id=${key.batch} AND m.handoff_at IS NULL
 		AND s.batch_id=m.batch_id AND s.member=m.position AND s.position=${key.file}
@@ -54,10 +57,15 @@ export async function grantDraftCopy(
 	key: CopyKey,
 	now: number,
 	registered?: (job: string) => boolean,
+	extensionTrial = false,
 ) {
 	const eligible = await authorizer(tx, owner, key);
 	if (!eligible || (registered && !registered(eligible.job_id))) return;
 	const job = eligible.job_id;
+	if (isExtensionClaim(eligible)) {
+		const slots = await draftAssignments(tx, job);
+		if (!(await permitsFileHandoff(tx, job, slots.length, extensionTrial))) return;
+	}
 	const won =
 		await tx.get(sql`UPDATE draft_copy SET granted_to=${job},granted_at=${now},outcome='granted'
 		WHERE ${identity(key)} AND outcome='reserved' RETURNING file`);
@@ -96,11 +104,12 @@ export async function draftHandoffState(tx: Pick<Tx, "get" | "all">, owner: stri
 		revision: number;
 		model: string;
 		operation: string | null;
+		binding: string;
 		contract: string | null;
 		business_id: string | null;
 		file_references: number;
 		key_changed: number;
-	}>(sql`SELECT j.provider,j.revision,j.model,j.operation,j.contract,j.business_id,j.file_references,
+	}>(sql`SELECT j.provider,j.revision,j.model,j.operation,j.binding,j.contract,j.business_id,j.file_references,
 		(j.file_phase='waiting' AND NOT EXISTS(SELECT 1 FROM provider_credential p
 			WHERE p.provider=j.provider AND p.revision=j.revision AND p.ciphertext IS NOT NULL)) AS key_changed
 		FROM draft_member m JOIN image_job j ON j.id=m.job_id
@@ -138,11 +147,16 @@ export async function stopDraftHandoff(
 
 /** Only a draft with one assigned copy can send an extension. Verify the sealed
  * claim in the marking transaction. The uploader keeps its captured model key. */
-export async function permitsFileHandoff(tx: Pick<Tx, "get">, id: string, draftSlots: number) {
+export async function permitsFileHandoff(
+	tx: Pick<Tx, "get">,
+	id: string,
+	draftSlots: number,
+	extensionTrial = false,
+) {
 	const row = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
 	if (!row) return false;
 	if (!isExtensionClaim(row)) return true;
-	if (draftSlots !== 1 || row.submission_recorded_at !== null) return false;
+	if (!extensionTrial || draftSlots !== 1 || row.submission_recorded_at !== null) return false;
 	const sign = await availableReviewSignerIn(tx);
 	return !!sign && authenticExtensionClaim(sign, row);
 }
@@ -154,9 +168,10 @@ export async function startDraftHandoff(
 	job: string,
 	now: number,
 	before?: { balance: string; at: number },
+	extensionTrial = false,
 ) {
 	const slots = await draftAssignments(tx, job);
-	if (!(await permitsFileHandoff(tx, job, slots.length))) return false;
+	if (!(await permitsFileHandoff(tx, job, slots.length, extensionTrial))) return false;
 	if (
 		slots.some(
 			(s) =>
@@ -181,6 +196,12 @@ export async function startDraftHandoff(
 	return true;
 }
 
+// Only starting or retrying needs permission. An interrupted attempt can always settle.
+function canAttempt(owner: string, key: CopyKey, extensionTrial: boolean) {
+	return sql`${held(owner, key)} AND outcome IN ('granted','retrying')
+		AND EXISTS(SELECT 1 FROM image_job WHERE id=draft_copy.granted_to AND ${extensionWorkEnabled(extensionTrial)})`;
+}
+
 // The attempt sequence never rolls back on a proven-unsent correction. A late
 // outcome cannot settle a new attempt, even under a frozen or stepped clock.
 export type Attempt = CopyKey & { sequence: number; start: number };
@@ -191,11 +212,13 @@ export async function startDraftUpload(
 	now: number,
 	firstTryAt = now,
 	retry?: boolean,
+	extensionTrial = false,
 ): Promise<Attempt | undefined> {
 	const started = await tx.get<{ sequence: number }>(sql`UPDATE draft_copy SET outcome='uploading',
 		first_try_at=COALESCE(first_try_at,${firstTryAt}),retries_used=retries_used+${retry === undefined ? sql`(sequence>0)` : Number(retry)},
 		attempts=attempts+1,sequence=sequence+1,attempt_start=${now}
-		WHERE ${held(owner, key)} AND outcome IN ('granted','retrying') AND retries_used<${sentAttemptLimit - 1} AND attempts<${sentAttemptLimit}
+		WHERE ${canAttempt(owner, key, extensionTrial)}
+		AND retries_used<${sentAttemptLimit - 1} AND attempts<${sentAttemptLimit}
 		RETURNING sequence`);
 	if (started) return { ...key, sequence: started.sequence, start: now };
 }
@@ -207,10 +230,12 @@ export async function draftBackoff(
 	key: CopyKey,
 	firstTryAt: number,
 	chargeUnsent = false,
+	extensionTrial = false,
 ) {
 	return !!(await tx.get(sql`UPDATE draft_copy SET outcome='retrying',first_try_at=COALESCE(first_try_at,${firstTryAt}),
 		retries_used=retries_used+${Number(chargeUnsent)}*(sequence>0),sequence=sequence+1
-		WHERE ${held(owner, key)} AND outcome IN ('granted','retrying') AND retries_used<${sentAttemptLimit - 1} RETURNING file`));
+		WHERE ${canAttempt(owner, key, extensionTrial)}
+		AND retries_used<${sentAttemptLimit - 1} RETURNING file`));
 }
 
 /** A terminal stop between attempts, including interruption during backoff. */

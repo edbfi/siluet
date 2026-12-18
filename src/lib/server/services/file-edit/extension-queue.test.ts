@@ -18,13 +18,26 @@ import {
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import type { ExtensionModel } from "../../../shared/video-studio/seedance-extension";
-import { draftAssignments } from "../../db/draft-batch";
+import { claimDraftMember, draftAssignments } from "../../db/draft-batch";
+import {
+	endDraftUpload,
+	grantDraftCopy,
+	startDraftHandoff,
+	startDraftUpload,
+} from "../../db/draft-copy";
+import { openExtensionFixture } from "../../db/extension-trial.fixture";
+import { fileAttemptStore } from "../../db/file-attempt";
 import { type ImageJob, imageJobStore } from "../../db/image-job-store";
 import { recordSnapshot } from "../../db/inventory-store";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
-import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import {
+	extensionEnabled,
+	openRuntimeInstallation,
+	type RuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
 import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
 import { createJobTracking } from "../jobs/tracking";
@@ -36,6 +49,7 @@ import { createInventory } from "../providers/inventory";
 import { authenticExtensionClaim } from "../queue/contracts/seedance-extension";
 import { reviewSigner } from "../queue/review-signature";
 import { createDraftBatches } from "./draft-batches";
+import { insertExtension } from "./extension-claim.fixture";
 import { fileAction } from "./http";
 import { inClaim } from "./in-claim.fixture";
 import { parseLocalMp4 } from "./local-mp4";
@@ -121,8 +135,8 @@ const transport: CheckFetch = async (url, init) => {
 		status: "queued",
 	});
 };
-async function open(directory: string) {
-	db = await openRuntimeInstallation(directory);
+async function open(directory: string, start = openRuntimeInstallation) {
+	db = await start(directory);
 	scratch = createScratchPool(db);
 	await scratch.reclaim();
 	stages = createStages(await scratch.scope("image"), { now, streamed: await scratch.streamed() });
@@ -158,7 +172,7 @@ beforeEach(async () => {
 	withdrawn = loseAck = false;
 	calls.length = posts.length = uploads.length = 0;
 	scheduled = Promise.withResolvers<ImageJob>();
-	await open(await createOwnerDirectory());
+	await open(await createOwnerDirectory(), openExtensionFixture);
 	await claimOwner(db, scope.owner, scope.session, time);
 	await providerStore(db).save("toapis", "fixture", time, false, 0);
 	await list(models, 1);
@@ -309,7 +323,7 @@ for (const model of models) {
 		expect(calls).toEqual([upload, submit, submit]);
 		const directory = db.directory;
 		await stop();
-		await open(directory);
+		await open(directory, openExtensionFixture);
 		time += inventoryFreshMs;
 		withdrawn = true;
 		const restarted = await queue();
@@ -923,3 +937,147 @@ test("a refused acknowledgement allows business lookup only after restoring the 
 		await tracking.close();
 	}
 });
+
+test.each([upload, submit])(
+	"closing the installation while pinning %s prevents that POST",
+	async (endpoint) => {
+		const api = await queue(true, undefined, async (url) => {
+			if (url === endpoint) runtimeEntry(db).closing.abort();
+			return transport;
+		});
+		const first = await review(api, await stage(models[0]), models[0]);
+		const id = await released(first.send);
+		expect(await imageJobStore(db).get(id)).toMatchObject({ state: "rejected", task_id: null });
+		expect(await first.send()).toEqual({ error: "invalid" });
+		expect(calls).toEqual(endpoint === upload ? [] : [upload]);
+	},
+);
+
+test.each(models)(
+	"%s refuses replay, Review and receipt reuse after reopening outside the trial",
+	async (model) => {
+		const api = await queue();
+		const file = await stage(model);
+		const first = await review(api, file, model);
+		await claimed(first.send);
+		const next = await review(api, file, model);
+		expect(next.accepted.batch.terms.requiresUploadConsent).toBeFalse();
+		runtimeEntry(db).closing.abort();
+		expect(await next.send()).toEqual({ error: "invalid" });
+		await stop();
+		await open(db.directory);
+		const disabled = await queue();
+		expect(await disabled.submit(first.accepted, first.click)).toEqual({ error: "invalid" });
+		expect(await disabled.submit(next.accepted, next.click)).toEqual({ error: "invalid" });
+		expect(await disabled.review(scope, request(await stage(model), model))).toEqual({
+			error: "invalid",
+		});
+		expect(await imageJobStore(db).list()).toHaveLength(1);
+		expect(calls).toEqual([upload, submit]);
+	},
+);
+
+test.each(models)(
+	"%s recovers each interrupted draft phase locally after the trial closes",
+	async (model) => {
+		const owner = "fixture-runtime";
+		const pending = [
+			["reserved", "unsent", "cancelled"],
+			["granted", "unsent", "unsent"],
+			["uploading", "upload-unknown", "unknown"],
+			["retrying", "upload-unknown", "unknown"],
+			["stored", "stored", "stored"],
+			["editing", "edit-unknown", "stored"],
+		] as const;
+		const trial = extensionEnabled(db);
+		const jobs = pending.map(([phase, expected, outcome]) => ({
+			phase,
+			expected,
+			outcome,
+			id: crypto.randomUUID(),
+			key: { batch: phase, file: 1, copy: 1 },
+		}));
+		for (const { phase, id, key } of jobs) {
+			await db.use((c) =>
+				c.transaction(
+					async (tx) => {
+						await insertExtension(tx, id, owner, model, time);
+						await claimDraftMember(
+							tx,
+							owner,
+							id,
+							key.batch,
+							[{ position: 1, file: 1, copy: 1, transfer: "first" }],
+							now,
+							trial,
+						);
+						if (phase === "reserved") return;
+						expect(await grantDraftCopy(tx, owner, key, time, undefined, trial)).toBe(id);
+						if (phase === "granted") return;
+						const marker = await startDraftUpload(tx, owner, key, time, time, undefined, trial);
+						if (!marker) throw Error("Missing upload marker");
+						if (phase === "uploading") return;
+						expect(
+							await endDraftUpload(
+								tx,
+								owner,
+								marker,
+								phase === "retrying" ? "retry" : "stored",
+								time,
+							),
+						).toBeTrue();
+						if (phase === "editing")
+							expect(await startDraftHandoff(tx, owner, id, time, undefined, trial)).toBeTrue();
+					},
+					{ behavior: "immediate" },
+				),
+			);
+		}
+		await stop();
+		await open(db.directory);
+		time += 15_000;
+		await db.use((c) =>
+			c.transaction(
+				async (tx) => {
+					for (const { phase, id, key } of jobs) {
+						if (phase === "reserved")
+							expect(await grantDraftCopy(tx, owner, key, time)).toBeUndefined();
+						if (phase === "granted" || phase === "retrying")
+							expect(await startDraftUpload(tx, owner, key, time)).toBeUndefined();
+						if (phase === "stored")
+							expect(await startDraftHandoff(tx, owner, id, time)).toBeFalse();
+					}
+				},
+				{ behavior: "immediate" },
+			),
+		);
+		await fileAttemptStore(db, "restarted").recover(time);
+		const tracking = createJobTracking(db, providerStore(db), {
+			now,
+			scheduleRead: () => {
+				calls.push("poll");
+				return () => {};
+			},
+			fetch: transport,
+		});
+		try {
+			await tracking.resume();
+			for (const { expected, id, outcome } of jobs) {
+				await tracking.lookup(id);
+				expect(await imageJobStore(db).get(id)).toMatchObject({
+					state: expected.endsWith("unknown") ? "unknown" : "rejected",
+					file_phase: expected,
+					file_stop: expected === "edit-unknown" ? null : "interrupted",
+					task_id: null,
+				});
+				expect(await db.use((tx) => draftAssignments(tx, id))).toMatchObject([
+					{ outcome, used: Number(expected === "edit-unknown") },
+				]);
+				expect(await tracking.runAgainTarget("video", id)).toBeFalse();
+			}
+			expect(calls).toEqual([]);
+		} finally {
+			await tracking.close();
+		}
+	},
+);

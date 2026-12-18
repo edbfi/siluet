@@ -3,6 +3,7 @@ import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { retryTaskHolds } from "../../db/draft-send";
+import { extensionClosed, isExtensionRead } from "../../db/extension-trial";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
 	canLookupSubmission,
@@ -10,7 +11,6 @@ import {
 	hasModelHandoff,
 	type ImageJob,
 	imageJobStore,
-	isExtensionRead,
 	isReadPaused,
 	isVideoJob,
 	jobCredentialAccess,
@@ -23,6 +23,7 @@ import { deliveryIdentity } from "../../db/job-delivery";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
+import { extensionEnabled } from "../../db/runtime-installation";
 import { cycleAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
 import {
@@ -40,6 +41,7 @@ import {
 	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
@@ -172,8 +174,11 @@ export function createJobTracking(
 	const gatedSend = createSubmitGate(installation, now, random);
 	const adapters = jobAdapters(installation, read);
 	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false));
+	function statusClosed(job: ImageJob) {
+		return sharedClosed(job) || extensionClosed(job, extensionEnabled(installation));
+	}
 	function schedule(job: ImageJob) {
-		if (!sharedClosed(job)) polling.schedule(job);
+		if (!statusClosed(job)) polling.schedule(job);
 	}
 	const inFlight = new Map<string, Promise<Observed | "save-cancelled">>();
 	// Consecutive rate-limited reads per provider; the gate time itself is durable.
@@ -228,7 +233,7 @@ export function createJobTracking(
 		if (
 			closed ||
 			!job ||
-			sharedClosed(job) ||
+			statusClosed(job) ||
 			(lookup ? !canLookupSubmission(job) : !hasModelHandoff(job) || !job.task_id) ||
 			(job.next_read_at ?? job.created_at + 5000) > now()
 		)
@@ -634,7 +639,9 @@ export function createJobTracking(
 		)
 			? await credentials.jobReadability()
 			: () => false;
-		return installation.use((tx) => summarizeSnapshot(tx, snapshot, readable, now()));
+		return installation.use((tx) =>
+			summarizeSnapshot(tx, snapshot, readable, now(), extensionEnabled(installation)),
+		);
 	}
 
 	const runners = {
@@ -756,6 +763,8 @@ export function createJobTracking(
 			const blocker = async (): Promise<SaveRead | null> => {
 				const job = await store.get(id);
 				if (job?.state !== "completed") return { kind: "failed" };
+				if (isExtensionClaim(job) && !extensionEnabled(installation))
+					return { kind: "paused", note: "held-contract" };
 				if (saveExpired(job, now())) return { kind: "expired" };
 				// A paused original video read already released this attempt in recordStatus.
 				const released =
@@ -862,6 +871,7 @@ export function createJobTracking(
 			const job = await store.get(id);
 			return (
 				!!job &&
+				(!isExtensionClaim(job) || extensionEnabled(installation)) &&
 				job.batch_id === null &&
 				isVideoJob(job) === (studio === "video") &&
 				canRunAgain(jobSummaryState(job))
@@ -885,6 +895,7 @@ export function createJobTracking(
 			const job = await store.get(id);
 			if (
 				job?.state !== "completed" ||
+				(isExtensionClaim(job) && !extensionEnabled(installation)) ||
 				!recoverableSavePause(job.pause_reason) ||
 				job.save_attempt !== null ||
 				job.save_hold !== null ||

@@ -21,6 +21,7 @@ import { contractSources } from "../../db/file-positions";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { submitCooldown } from "../../db/provider-gate";
+import { extensionEnabled } from "../../db/runtime-installation";
 import { isRecord } from "../../providers/connection-check";
 import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { usableUploadUrl } from "../../providers/file-upload";
@@ -32,6 +33,7 @@ import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { pollCadence } from "../jobs/providers/cadence";
 import { measuredExtension } from "../media-staging/extension-stage";
 import { bodySnapshot } from "../prompts/snapshot";
+import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
@@ -333,6 +335,8 @@ export function createDraftHandoff(
 		} = member;
 		const state = await db.use((tx) => draftHandoffState(tx, owner, job));
 		if (!state) return;
+		const interrupted = () =>
+			shutdown?.aborted || (isExtensionClaim(state) && !extensionEnabled(db));
 		const stop = async (reason: Stop) => {
 			const stopped = await db.use((c) =>
 				c.transaction((tx) => stopDraftHandoff(tx, owner, job, now(), reason), {
@@ -350,7 +354,7 @@ export function createDraftHandoff(
 				return unusable;
 			}
 		};
-		if (shutdown?.aborted) return stop({ reason: "interrupted" });
+		if (interrupted()) return stop({ reason: "interrupted" });
 		const initial = validate(state, now());
 		if ("reason" in initial) return stop(initial);
 		const { request, urls } = initial;
@@ -360,10 +364,10 @@ export function createDraftHandoff(
 		if (provider === "poyo" && balance && state.slots.every((s) => s.granted_to !== job)) {
 			const until = await db.use((tx) => submitCooldown(tx, provider));
 			if (until > now()) return stop({ reason: "cooldown", until });
-			if (shutdown?.aborted) return stop({ reason: "interrupted" });
+			if (interrupted()) return stop({ reason: "interrupted" });
 			const starting = await balance(key).catch(() => null);
 			if (starting !== null) before = { balance: starting, at: now() };
-			if (shutdown?.aborted) return stop({ reason: "interrupted" });
+			if (interrupted()) return stop({ reason: "interrupted" });
 		}
 		let read: Awaited<ReturnType<typeof pin>>;
 		try {
@@ -374,7 +378,7 @@ export function createDraftHandoff(
 		// The database lease serializes retirement through transport handoff.
 		// Expiry, shutdown and memory eviction can still win after the durable marker.
 		const guard = guardFilePost<Stop>(read, () => {
-			if (shutdown?.aborted) return { reason: "interrupted" };
+			if (interrupted()) return { reason: "interrupted" };
 			const time = now();
 			for (const slot of state.slots) {
 				if (slot.expires_at !== null && time >= slot.expires_at)
@@ -404,7 +408,7 @@ export function createDraftHandoff(
 				const checked = validate(current, time);
 				if ("reason" in checked) return checked;
 				if (canonicalJson(request) !== canonicalJson(checked.request)) return unusable;
-				if (!(await startDraftHandoff(tx, owner, job, time, before)))
+				if (!(await startDraftHandoff(tx, owner, job, time, before, extensionEnabled(db))))
 					return { reason: "interrupted" };
 			},
 			// Enter the adapter synchronously under the fence. Even a synchronous

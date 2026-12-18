@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { localExtensionQualified } from "../services/file-edit/mp4-qualification";
 import { type Installation, openInstallation } from "./installation";
 import { preparePrivateDirectory } from "./private-directory";
 
@@ -6,6 +7,7 @@ import { preparePrivateDirectory } from "./private-directory";
 export type RuntimeSlot = { readonly settled: Promise<void> };
 type Entry = {
 	readonly identity: string;
+	extensionTrial: boolean;
 	readonly closing: AbortController;
 	readonly sourceReceives: Set<Promise<void>>;
 	readonly sourceSweeps: (() => Promise<void>)[];
@@ -63,6 +65,13 @@ export function runtimeEntry(installation: RuntimeInstallation) {
 	return entry;
 }
 
+/** The offline trial belongs to this open handle, including its runtime wrappers. */
+export function extensionEnabled(installation: Installation) {
+	if (!isRuntimeInstallation(installation)) return false;
+	const entry = runtimeEntry(installation);
+	return entry.extensionTrial && !entry.closing.signal.aborted;
+}
+
 export async function openRuntimeInstallation(
 	directory: string,
 	env: NodeJS.ProcessEnv = process.env,
@@ -76,6 +85,7 @@ export async function openRuntimeInstallation(
 	if (active.has(identity)) throw new Error("Studio installation is in use.");
 	const entry: Entry = {
 		identity,
+		extensionTrial: localExtensionQualified,
 		closing: new AbortController(),
 		sourceReceives: new Set(),
 		sourceSweeps: [],

@@ -11,6 +11,7 @@ import {
 import { originalLinkLifetimeMs } from "../services/jobs/result-window";
 import { contractRecovery } from "../services/queue/contract";
 import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
+import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { sharedDistinctOutput } from "../services/queue/contracts/shared-video-claim";
 import { wanDelivery } from "../services/queue/contracts/wan-input";
 import { isSharedOriginal } from "../services/queue/review-signature";
@@ -19,6 +20,7 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { type ResultKeys as Keys, resultCrypto } from "./job-result-crypto";
 import { availableReviewSignerIn } from "./review-signature";
+import { extensionEnabled } from "./runtime-installation";
 import { statusCycle } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
 import {
@@ -499,6 +501,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 	/** Call only for an authorized completed observation inside recordStatus's immediate transaction. */
 	async function record(tx: InstallationTransaction, observation: ResultObservation) {
 		const { job, observedAt, firstCompletion, origin } = observation;
+		if (isExtensionClaim(job) && !extensionEnabled(installation)) return;
 		if (!(await authorized(tx, job, origin))) return;
 		const prior = await readWindow(tx, job.id);
 		if (prior && prior.origin !== origin) return;
@@ -642,7 +645,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		const job = await db.get<ResultJob>(
 			sql`SELECT * FROM image_job WHERE id=${id} AND state='completed'`,
 		);
-		if (!job?.task_id) return [];
+		if (!job?.task_id || (isExtensionClaim(job) && !extensionEnabled(installation))) return [];
 		const window = await readWindow(db, id);
 		const failed = window ? await readCutoff(db, id) : undefined;
 		const end = limit(job, window, failed);

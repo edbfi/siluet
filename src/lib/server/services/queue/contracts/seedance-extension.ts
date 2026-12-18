@@ -26,7 +26,23 @@ type Claim = Pick<ImageJob, "id" | "revision" | "quote"> & {
 };
 type Stored = ImageJob & { binding?: string; accepted_unknown?: number };
 export const extensionBindingPrefix = "extension-mp4-v1:";
-const revision = "m8a-v1";
+export const extensionRevision = "m8a-v1";
+// A surviving marker only denies authority. Match the same key and value in
+// Bun and Turso even in a damaged, deeply nested or duplicate-key contract.
+function quotedAscii(text: string) {
+	const pattern = [...text].map((char) => {
+		const hex = char
+			.charCodeAt(0)
+			.toString(16)
+			.replace(/[a-f]/g, (c) => `[${c}${c.toUpperCase()}]`);
+		return `(?:${char}|\\\\u00${hex})`;
+	});
+	return `"${pattern.join("")}"`;
+}
+export const extensionRevisionMarker = new RegExp(
+	`(?:^|[^\\\\])${quotedAscii("revision")}[ \\t\\n\\r]*:[ \\t\\n\\r]*${quotedAscii(extensionRevision)}`,
+);
+
 // Append-only issuance evidence. Hash canonical {evidence,note} for each
 // approved 2026-12-15 measured extension, independently of live page pins.
 const issuance = {
@@ -42,7 +58,7 @@ export function extensionContract(model: ExtensionModel) {
 	const { adapter, statusRoute } = contracts.toapis.video;
 	return {
 		v: 1,
-		revision,
+		revision: extensionRevision,
 		operationKey: {
 			provider: "toapis",
 			model,
@@ -130,11 +146,9 @@ export function extensionClaim(
 
 // A stripped contract or changed operation cannot select a legacy reader.
 export function isExtensionClaim(job: Pick<Stored, "operation" | "binding" | "contract">) {
-	return (
-		job.operation === "video-extension" ||
-		!!job.binding?.startsWith(extensionBindingPrefix) ||
-		!!job.contract?.includes(`"revision":"${revision}"`)
-	);
+	if (job.operation === "video-extension" || job.binding?.startsWith(extensionBindingPrefix))
+		return true;
+	return !!job.contract && extensionRevisionMarker.test(job.contract);
 }
 
 export function authenticExtensionClaim(sign: Sign, job: Stored) {
