@@ -1,5 +1,5 @@
 // G11a Wan 3.0 amendment: seven D2 fixtures with metadata.negative_prompt on the ratio wire
-// (generation.md lines 143–151, SHA-256 below) and decision 2's uncorrelated
+// (generation.md lines 147–155, SHA-256 below) and decision 2's uncorrelated
 // recovery on the representative `wan3.0-video`, then Prime's descriptor fixtures. The
 // acknowledgement and status reads are wan3.0-video's redacted paid-check responses; only the
 // result link is replaced by a fixture CDN link. Offline fixtures only.
