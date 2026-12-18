@@ -22,7 +22,7 @@ if (dir && process.argv[2] === "--serve") {
 		const h3 = process.env.SILUET_H3_OVERLAP;
 		const videoProbe = `${dir}/copy-at-d6`;
 		const offset = Number(process.env.SILUET_H3_PADDING_OFFSET);
-		// D6 reads a 32-byte header at the exact end of h3MaxShape. Whole-file
+		// D6 reads a 32-byte header at the fixture’s exact free-box offset. Whole-file
 		// hashing, browser ranges and the second clip cannot satisfy this probe.
 		const header = h3 && Buffer.from(h3, "hex");
 		mock.module("node:fs/promises", () => ({
@@ -30,6 +30,20 @@ if (dir && process.argv[2] === "--serve") {
 			async open(...args: Parameters<typeof fs.open>) {
 				const file = await real.open(...args);
 				const path = String(args[0]);
+				if (
+					process.env.SILUET_WIDE_MIXED &&
+					path.startsWith(`${dir}/capture-`) &&
+					path.endsWith(".part") &&
+					args[1] === "wx"
+				) {
+					// The 512 MiB image remains one chunk short through this probe.
+					const sync = file.sync.bind(file);
+					file.sync = async () => {
+						await sync();
+						if ((await file.stat()).size === 512 * 1024 * 1024)
+							observe(`${dir}/copy-at-capture-sync`);
+					};
+				}
 				if (header && path.startsWith(`${dir}/`) && !existsSync(videoProbe)) {
 					file.read = new Proxy(file.read, {
 						async apply(target, handle, args) {

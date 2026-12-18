@@ -71,6 +71,7 @@ export async function startStudio(
 			}),
 		]);
 		return {
+			launcherPid: processHandle.pid,
 			origin,
 			diagnostics: () => diagnostics,
 			announcements: () => announcements,

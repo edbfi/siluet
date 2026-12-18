@@ -1,5 +1,6 @@
 import { basename, dirname, join } from "node:path";
 import { expect, type Page, type Response } from "@playwright/test";
+import { shortJobId } from "../../src/lib/shared/jobs/short-id";
 import type { h3Transfer } from "./h3-transfers";
 import { fileIdentity } from "./mixed-gallery";
 import { ownerRequest } from "./owner-session";
@@ -33,7 +34,7 @@ export async function verifiedH3(
 	origin: string,
 	directory: string,
 	id: string,
-	item: ReturnType<typeof h3Transfer>,
+	item: Pick<ReturnType<typeof h3Transfer>, "identity" | "first" | "last">,
 ) {
 	const path = `/gallery/${id}`;
 	const url = origin + path;
@@ -60,7 +61,7 @@ export async function verifiedH3(
 	const { path: output } = await copy.json();
 	expect(dirname(output)).toBe(join(directory, "exports"));
 	expect(basename(output)).toMatch(
-		new RegExp(`^siluet-video-${id.slice(0, 8)}-[a-f0-9-]{36}\\.mp4$`),
+		new RegExp(`^siluet-video-${shortJobId(id)}-[a-f0-9-]{36}\\.mp4$`),
 	);
 	await expect(page.getByText(`Exported to ${output}`, { exact: true })).toBeVisible();
 	expect(await fileIdentity(output)).toEqual(source);

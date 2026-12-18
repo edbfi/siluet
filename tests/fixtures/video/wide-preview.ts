@@ -2,6 +2,21 @@ import { writeTextFrameClip } from "./text-frame-mp4";
 
 // Each digest pins the interleaved file used for both verification and playback.
 // The 46 s pair exercises the presentation allowance and coded padding at 60 fps.
+const landscape = {
+	width: 2206,
+	height: 946,
+	seconds: 46,
+	fps: 60,
+	sha256: "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+} as const;
+const portrait = {
+	width: 946,
+	height: 2206,
+	seconds: 46,
+	fps: 60,
+	sha256: "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+} as const;
+
 export const wideClips = [
 	{
 		width: 2206,
@@ -10,20 +25,8 @@ export const wideClips = [
 		fps: 24,
 		sha256: "51255d1d5cdc6e58c0f7ba228dcc6f6b313974a8d48a0e9cdf28bb4a8b025788",
 	},
-	{
-		width: 2206,
-		height: 946,
-		seconds: 46,
-		fps: 60,
-		sha256: "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
-	},
-	{
-		width: 946,
-		height: 2206,
-		seconds: 46,
-		fps: 60,
-		sha256: "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
-	},
+	landscape,
+	portrait,
 	{
 		width: 2048,
 		height: 1000,
@@ -71,3 +74,12 @@ export async function writeWideClip(path: string, clip: (typeof wideClips)[numbe
 	if (fixture.sha256 !== sha256) throw new Error("Unexpected wide preview fixture digest.");
 	return fixture;
 }
+
+export const wideMixedPins = {
+	ordinary: [
+		"9da6e02b50848082001297a891c1b40cde9b89005589e7ad5406381719d83274",
+		"c9e49718cfb6e54f9f16ae82e3dd2e085b59b798ac0da799e94261f4e2033f9e",
+	],
+	landscape: [landscape.sha256, "1c52a80375ee262a73b8f3cfe61d518c6919e94bff28f4fd040d684ee2e2d8bc"],
+	portrait: [portrait.sha256, "34686ceadf0a3b0438dae6f237daaca36d894d92144b4ec2348ee722685369a0"],
+} as const;
