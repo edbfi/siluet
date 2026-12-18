@@ -6,6 +6,7 @@ import type { StatedType } from "../../../../shared/media-catalog/queue-row";
 import { translator } from "./image/translator";
 import imageNotes from "./image-output-notes.json";
 import { happyWanManual } from "./video/happywan";
+import { museVideoManual } from "./video/muse";
 import videoNotes from "./video-output-notes.json";
 
 /** Where a one-output quote stands, bound to the digest of the source it was read from. */
@@ -148,6 +149,15 @@ export const outputNotes: readonly OutputNote[] = [
 		),
 	),
 
+	...["text-to-video", "reference-to-video"].map(
+		(operation): OutputNote => ({
+			model: "muse-video-2",
+			operation,
+			source: { kind: "page", ...museVideoManual },
+			quote:
+				'A finished task returns one `720p` 24 fps H.264 MP4 video file (`file_type: "video"`) with a synchronized native AAC audio track.',
+		}),
+	),
 	...videoOutputNotes,
 	...imageOutputNotes,
 	{

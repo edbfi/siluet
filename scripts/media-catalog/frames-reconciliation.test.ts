@@ -73,7 +73,8 @@ const reviewOnly = {
 		...both("kling-3.0/pro"),
 		...both("kling-3.0/standard"),
 	],
-	unverified: [...both("kling-4.5-preview"), `muse-video-2 ${ff}`, `pixverse-v7 ${ff}`],
+	unverified: [...both("kling-4.5-preview"), `pixverse-v7 ${ff}`],
+	framing: [`muse-video-2 ${ff}`],
 	// No source documents a frame for its image mode (question 11).
 	noFrame: [
 		`grok-imagine ${ff}`,
@@ -129,7 +130,8 @@ describe("every Poyo.ai frame key by name", () => {
 		).toEqual({
 			webm: 5,
 			noTier: 8,
-			unverified: 4,
+			unverified: 3,
+			framing: 1,
 			noFrame: 22,
 			c1: 4,
 			noSave: 3,
@@ -191,6 +193,12 @@ describe("every Poyo.ai frame key by name", () => {
 			const [model, operation] = split(key);
 			expect(frame(key).frame).toBe(holdSentences.frame);
 			expect(videoCells(row(model), operation).offered).toEqual([]);
+		}
+		for (const key of reviewOnly.framing) {
+			expect(keyItem(...split(key))).toMatchObject({
+				state: "pending",
+				reason: "G8; starting frame needs nearest-ratio and override support",
+			});
 		}
 		for (const key of reviewOnly.unverified) {
 			const reason = "Siluet has not verified the video sizes for this model yet";

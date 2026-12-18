@@ -672,6 +672,10 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **2026-12-18 (council).** Apply [G4–G6](SPEC-catalog-engine.md#poyoai-flux-31-and-muse-image-2) to text and edit on all three IDs. Both manuals guarantee one image. FLUX identifies the base but does not say that `auto` follows it. Muse numbers references without assigning a base. Use the closest offered ratio from local slot one on all three edits. The approximate 4K area justifies neither exact dimensions nor a wider Gallery limit.
 
+### Poyo.ai Muse Video 2 generation
+
+**2026-12-18 (council).** Apply [G7 and G8b](SPEC-catalog-engine.md#poyoai-muse-video-2) to text and ordered public images. These modes have zero billable source-video seconds and one documented MP4 within D6. Keep edits and continuation separate because their prices also depend on the source. The starting frame has its own framing rules.
+
 ### ToAPIs Muse availability
 
 **2026-12-18 (council).** Both Muse guides redirect with 308 to new IDs and the public catalog no longer lists the old ones. A redirect establishes neither an alias nor retirement. Hold new requests for both original Muse IDs. The replacements need their own qualification. Preserve accepted jobs under their exact model, including local replay, permitted status reads, billing, links and Save. Reject replacement-model replies. Never transfer consent or receipts to the new IDs.

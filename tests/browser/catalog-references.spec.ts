@@ -4,13 +4,14 @@
 // offline after a restart.
 import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
+import { loadSavedVideo, playAfterSeek, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
@@ -223,17 +224,31 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 test("MAGI-2 sends three public references in order once and reopens its saved clip offline", async ({
 	page,
 }) => {
+	await checkRepeatedReferences(page, "magi-2");
+});
+
+test("Muse Video 2 quotes ordered public images, sends repeats once and reopens offline", async ({
+	page,
+}) => {
+	await checkRepeatedReferences(page, "muse-video-2");
+});
+
+async function checkRepeatedReferences(page: Page, model: "magi-2" | "muse-video-2") {
 	test.setTimeout(150_000);
 	const directory = await createOwnerDirectory();
 	const bytes = h3MaxShape();
 	const sent: unknown[] = [];
 	const fixture = poyoFixtures(bytes, sent);
 	const browserReads: string[] = [];
+	const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+	const muse = model === "muse-video-2";
 	const links = [subject, style, subject];
-	const prompt = "Move the subject through the garden in the second image.";
+	const prompt = muse
+		? "Move @Image2 through @Image1, then cut back to @Image3."
+		: "Move the subject through the garden in the second image.";
 	let server: Studio | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, env);
 		const { origin, port } = server.origin;
 		await page.route("**/*", (route) => {
 			const url = route.request().url();
@@ -242,9 +257,10 @@ test("MAGI-2 sends three public references in order once and reopens its saved c
 			return route.abort();
 		});
 		await signInWithPoyo(page, server);
+		if (muse) await page.setViewportSize({ width: 320, height: 720 });
 		await page.goto(`${origin}/video`);
-		await page.getByLabel("Video model and provider").selectOption("magi-2");
-		await page.getByRole("radio", { name: "Guide with reference images" }).check();
+		await page.getByLabel("Video model and provider").selectOption(model);
+		await page.getByRole("radio", { name: "Guide with reference images" }).press("Space");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
 		await page.getByRole("radio", { name: "3:4" }).check();
@@ -253,40 +269,74 @@ test("MAGI-2 sends three public references in order once and reopens its saved c
 		for (const [i, link] of links.entries()) {
 			if (i > 0)
 				await references.getByRole("button", { name: "Add a reference image" }).press("Enter");
-			await references
-				.getByRole("textbox", { name: `Reference image ${i + 1}`, exact: true })
-				.fill(link);
+			const label = `Reference image ${i + 1}`;
+			const name = muse ? `${label} · prompt name @Image${i + 1}` : label;
+			await references.getByRole("textbox", { name, exact: true }).fill(link);
+		}
+		if (muse) {
+			await expect(references).toContainText("Add 1 to 10 public image links");
+			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveCount(0);
+			const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
+			await expect(duration).toHaveValue("5");
+			await duration.selectOption("30");
+			await references.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
+			await expect(
+				references.getByRole("button", { name: "Move down reference image 1" }),
+			).toBeFocused();
+			await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(prompt);
 		}
 		const reviewing = page.waitForResponse(`${origin}/video/review`);
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const text = await (await reviewing).text();
 		for (const secret of secrets) expect(text).not.toContain(secret);
 		const review = page.getByRole("region", { name: "Review", exact: true });
-		await expect(review).toContainText(
-			"Siluet hasn’t verified the price estimate for MAGI-2 videos made with reference images yet.",
-		);
-		await expect(review.getByText("1080p · 3:4 · 3 reference images")).toBeVisible();
-		await expect(review.getByText("does not say whether order matters")).toBeVisible();
+		if (muse) {
+			await expect(review.getByText("720p · 3:4 · 3 reference images")).toBeVisible();
+			await expect(review).toContainText("Estimated 432 Poyo.ai credits");
+			await expect(review.getByRole("checkbox", { name: /unknown price/ })).toHaveCount(0);
+			await expect(review).toContainText("MP4 files up to 30 seconds");
+			await expect(review).toContainText("@Image1 to @Image3, in this order.");
+			for (const panel of [references, review]) {
+				await expect(panel).toContainText("Tags are case-sensitive.");
+				await expect(panel).toContainText("Check the tags after moving or removing images.");
+				await expect(panel).toContainText("JPEG, PNG or WebP up to 20 MB each.");
+			}
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+				320,
+			);
+		} else {
+			await expect(review).toContainText(
+				"Siluet hasn’t verified the price estimate for MAGI-2 videos made with reference images yet.",
+			);
+			await expect(review.getByText("1080p · 3:4 · 3 reference images")).toBeVisible();
+			await expect(review.getByText("does not say whether order matters")).toBeVisible();
+		}
 		await expect(
 			review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
 		).toHaveText(links.map((_, i) => `Reference image ${i + 1} · ${referenceHost}`));
 		const d4 = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
-		const unknown = review.getByRole("checkbox", {
-			name: "I accept the unknown price and Gallery Save limitations.",
+		const terms = review.getByRole("checkbox", {
+			name: muse
+				? "I accept the estimate and Gallery Save limitations."
+				: "I accept the unknown price and Gallery Save limitations.",
 		});
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
-		await expect(unknown).not.toBeChecked();
+		await expect(terms).not.toBeChecked();
 		await expect(d4).not.toBeChecked();
+		await terms.check();
+		await expect(queue).toBeDisabled();
+		await terms.uncheck();
 		await d4.check();
 		await expect(queue).toBeDisabled();
-		await unknown.check();
+		await terms.check();
+		await expect(queue).toBeEnabled();
 		const queueUrl = `${origin}/video/queue`;
 		const queuing = page.waitForResponse(queueUrl);
 		await queue.press("Enter");
 		const queued = await queuing;
 		expect(queued.ok()).toBe(true);
 		const receipt = queued.request().postDataBuffer();
-		if (!receipt) throw new Error("Missing MAGI-2 Queue request.");
+		if (!receipt) throw new Error("Missing reference Queue request.");
 		const { jobId } = await queued.json();
 		await viewQueuedJob(page, jobId);
 		const open = page.getByRole("link", { name: "Open saved video" });
@@ -301,14 +351,18 @@ test("MAGI-2 sends three public references in order once and reopens its saved c
 		await expect(page).toHaveURL(gallery);
 		expect(sent).toEqual([
 			{
-				model: "magi-2",
+				model,
 				input: {
 					prompt,
-					duration: 5,
-					generate_audio: true,
 					aspect_ratio: "3:4",
-					resolution: "1080p",
-					reference_image_urls: links,
+					...(muse
+						? { duration: 30, resolution: "720p", reference_image_urls: [style, subject, subject] }
+						: {
+								duration: 5,
+								resolution: "1080p",
+								generate_audio: true,
+								reference_image_urls: links,
+							}),
 				},
 			},
 		]);
@@ -321,7 +375,7 @@ test("MAGI-2 sends three public references in order once and reopens its saved c
 		fixture.goOffline();
 		const count = fixture.requests.length;
 		await server.stop();
-		server = await startStudio(directory, port, false, fixture.env);
+		server = await startStudio(directory, port, false, env);
 		const removed = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
@@ -335,7 +389,10 @@ test("MAGI-2 sends three public references in order once and reopens its saved c
 		expect(await replay.json()).toEqual({ jobId });
 		await page.goto(gallery);
 		const video = await loadSavedVideo(page);
-		await seekThenPlay(page, video);
+		// Linux WebKit's native player ignores ArrowRight. Require a decoded frame after seeking.
+		if (process.platform === "linux" && page.context().browser()?.browserType().name() === "webkit")
+			await playAfterSeek(video, 1);
+		else await seekThenPlay(page, video);
 		expect(await (await ownerRequest(page).get(`${gallery}/media?download=1`)).body()).toEqual(
 			Buffer.from(bytes),
 		);
@@ -345,8 +402,9 @@ test("MAGI-2 sends three public references in order once and reopens its saved c
 		await server?.stop();
 		fixture.stop();
 		await rm(directory, { recursive: true, force: true });
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
 	}
-});
+}
 
 test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", async ({ page }) => {
 	test.setTimeout(150_000);

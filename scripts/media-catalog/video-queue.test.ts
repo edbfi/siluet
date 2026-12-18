@@ -105,7 +105,7 @@ test("HappyWan cannot fall back to Adaptive when the fixed frame evidence change
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("61 model-page entries on 38 pages, plus two text notes from the HappyWan manual", () => {
+	test("61 model-page entries on 38 pages, plus three text notes from the HappyWan and Muse manuals", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
@@ -118,7 +118,7 @@ describe("one output per request: per-row model-page evidence", () => {
 		// Turbo, O3 and 4.0 pages add ten. Veo 3.1 Fast's and Quality's entries and notes left at their
 		// retirement (2026-12-10); the Veo 3.1 page binds Lite alone.
 		expect(entries).toHaveLength(61);
-		expect(notes).toHaveLength(49);
+		expect(notes).toHaveLength(50);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -253,6 +253,7 @@ describe("the video queue projection", () => {
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"magi-2",
+			"muse-video-2",
 			// Their WebM example holds lifted on documentation (2026-12-10).
 			"omni-flash",
 			"pixverse-v6-max",
@@ -338,6 +339,7 @@ describe("the video queue projection", () => {
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"magi-2",
+			"muse-video-2",
 			"pixverse-v6-max",
 			"seedance-2.5",
 			"seedance-2.5-flash",
@@ -619,8 +621,16 @@ describe("an example output Gallery cannot save holds the row", () => {
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
 		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
 		// documentation's frame sizes the same day.
-		expect(queued).toHaveLength(45);
+		expect(queued).toHaveLength(46);
 		for (const entry of queued) {
+			if (entry.key.model === "muse-video-2") {
+				expect(
+					pinned.pages?.["https://docs.poyo.ai/api-manual/video-series/muse-video-2.md"]?.outputs[
+						entry.key.model
+					]["text-to-video"],
+				).toContain("H.264 MP4 video file");
+				continue;
+			}
 			if (["happywan", "happywan-prime"].includes(entry.key.model)) {
 				expect(entry.fixed?.output_format).toBe("mp4");
 				expect(row(entry.key.model).counts?.["text-to-video"]).toBeNull();

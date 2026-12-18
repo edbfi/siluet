@@ -280,7 +280,7 @@ export function holds(row: DerivedRow, operation: string, records?: FrameRecords
 		...(undocumented && {
 			frame:
 				firstFrameFramingFor(row.model, operation)?.hold ??
-				(["muse-video-2", "pixverse-v7", "kling-4.5-preview"].includes(row.model)
+				(["pixverse-v7", "kling-4.5-preview"].includes(row.model)
 					? "Siluet has not verified the video sizes for this model yet"
 					: holdSentences.frame),
 		}),

@@ -100,6 +100,7 @@ import {
 import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references.ts";
 import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
 import { klingLink, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
+import { isMuseVideoGeneration } from "#lib/shared/video-studio/muse-video.ts";
 import { poyoFrameLabels } from "#lib/shared/video-studio/poyo-frames.ts";
 import { referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
 import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
@@ -1329,6 +1330,7 @@ const frame = css({
 							{#key localVideo}
 								<VideoReferenceFields
 									hints={data.referenceHints}
+									muse={isMuseVideoGeneration(derivedRow.key)}
 									imageLinkHint={isGrokReference(derivedRow.key)
 										? data.frameHints.grokLink
 										: undefined}

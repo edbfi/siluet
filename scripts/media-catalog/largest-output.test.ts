@@ -188,7 +188,7 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 };
 
-/** The 65 video rows G16 leaves, with the reason (plan §1). */
+/** The 67 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
 	"kling-4.0 reference-to-video": "explicitly starts at 1080p 16:9",
 	"kling-4.0 first-frame-to-video": "720p is the only qualified tier",
@@ -242,6 +242,8 @@ const unchangedVideo: Record<string, string> = {
 	"kling-3.0-turbo/standard text-to-video": "no tier",
 	"kling-3.0/pro text-to-video": "no tier",
 	"kling-3.0/standard text-to-video": "no tier",
+	"muse-video-2 reference-to-video": "its only tier is fixed at 720p",
+	"muse-video-2 text-to-video": "720p is the only tier",
 	"magi-2 reference-to-video": "its one tier is sent fixed",
 	"magi-2 text-to-video": "already on its largest offered tier",
 	// Host documentation's frame sizes queue these text rows (2026-12-10) with no tier field, and
@@ -421,10 +423,10 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 48 listed video rows change, each as listed; the 65 others keep their start", () => {
-		expect(video).toHaveLength(113);
+	test("exactly the 48 listed video rows change, each as listed; the 67 others keep their start", () => {
+		expect(video).toHaveLength(115);
 		expect(Object.keys(changedVideo)).toHaveLength(48);
-		expect(Object.keys(unchangedVideo)).toHaveLength(65);
+		expect(Object.keys(unchangedVideo)).toHaveLength(67);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

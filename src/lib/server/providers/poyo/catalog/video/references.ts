@@ -5,6 +5,7 @@ import {
 import type { ReferenceNote } from "../references";
 import { happyWanManual } from "./happywan";
 import { kling4Manual } from "./kling4";
+import { museVideoManual } from "./muse";
 import {
 	kling4Schemas,
 	magi2,
@@ -60,7 +61,14 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 		"muse-video-2",
 		museVideo2,
 		"reference image URLs referenced in order as @Image1, @Image2, and so on.",
-		{ order: true, hint: atImage },
+		{
+			order: true,
+			hint: atImage,
+			page: {
+				...museVideoManual,
+				quote: "mapped sequentially to `@Image1`, `@Image2`, and so on.",
+			},
+		},
 	),
 	note(
 		"pixverse-v7",

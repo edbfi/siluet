@@ -18,7 +18,7 @@ const covered = ["contract-covered", "Queue-eligible through the family's verifi
 const unverified = ["unknown", "Siluet has not verified the video sizes for this model yet", 11];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
-test("the 22 queueing reference keys: H3 Max, HappyWan, Kling 4.0 and Wan 3.0 verified and 18 contract-covered", () => {
+test("the queueing reference keys are verified or contract-covered", () => {
 	expect(keys.happywan).toEqual(["verified", "shipped operation", null]);
 	expect(keys["kling-4.0"]).toEqual(["verified", "shipped operation", null]);
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
@@ -35,6 +35,7 @@ test("the 22 queueing reference keys: H3 Max, HappyWan, Kling 4.0 and Wan 3.0 ve
 		"gemini-omni-1.2-flash",
 		"kling-4.0-flash",
 		"magi-2",
+		"muse-video-2",
 		"seedance-2.5-flash",
 		"veo3.1-fast-official",
 		"veo3.1-quality-official",
@@ -48,12 +49,11 @@ test("the 22 queueing reference keys: H3 Max, HappyWan, Kling 4.0 and Wan 3.0 ve
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 8 Review-only reference keys, each with its reason, and one retired", () => {
+test("each Review-only reference key keeps its reason and the retired key stays unsupported", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
-		// Their published sizes still need a reviewed reference-mode rule.
-		"muse-video-2": keys["muse-video-2"],
+		// PixVerse’s published sizes still need a reviewed reference-mode rule.
 		"pixverse-v7": keys["pixverse-v7"],
 		// Poyo.ai's own field ties 4K's ratio to reference mode (2026-12-10), and its stated frames are
 		// all over the caps. Pro's and standard's stay frame-held: no source sizes a reference-only
@@ -67,7 +67,6 @@ test("the 8 Review-only reference keys, each with its reason, and one retired", 
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
 		"hailuo-03": frame,
-		"muse-video-2": unverified,
 		"pixverse-v7": unverified,
 		"kling-o3/4K": ["pending", "G8b", null],
 		"kling-o3/pro": frame,
@@ -96,7 +95,7 @@ test("the spec marks G8b delivered and records G8d after it", () => {
 	);
 });
 
-test("G8d leaves twenty-one URL-only admissions and closes one family-level local item", () => {
+test("G8d tracks URL-only admissions and closes one family-level local item", () => {
 	expect(poyoLinkOnlyVideoReferences(result.items)).toEqual([
 		"flux-3.1/reference-to-video",
 		"gemini-omni-1.1-flash",
@@ -109,6 +108,7 @@ test("G8d leaves twenty-one URL-only admissions and closes one family-level loca
 		"kling-4.0",
 		"kling-4.0-flash",
 		"magi-2",
+		"muse-video-2",
 		"seedance-2",
 		"seedance-2-fast",
 		"seedance-2-mini",

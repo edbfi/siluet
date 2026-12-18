@@ -29,6 +29,10 @@ const slices: Record<string, string> = {
 // poyo-rows.json keeps the technical detail.
 const pendingReasons: [kind: RegExp, reason: string][] = [
 	[
+		/^starting frame needs nearest-ratio and override support$/,
+		"Siluet does not yet support automatic or manual framing for a starting image",
+	],
+	[
 		/^Kling image edit evidence changed$/,
 		"Siluet needs to review the changed Kling Image 4.0 edit requirements",
 	],

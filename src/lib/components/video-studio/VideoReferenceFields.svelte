@@ -49,6 +49,7 @@ import { mp4FileProblem, mp4Summary } from "./mp4.ts";
 let {
 	hints,
 	imageLinkHint,
+	muse,
 	references,
 	kind,
 	values = $bindable(),
@@ -63,6 +64,7 @@ let {
 }: {
 	hints: typeof referenceHints;
 	imageLinkHint?: string;
+	muse: boolean;
 	references: NonNullable<VideoComposerRow["references"]>;
 	kind: SeedanceReferenceKind | null;
 	values: string[];
@@ -242,6 +244,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					: references.min === references.max
 						? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
 						: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
+		{muse ? `Use @Image1 to @Image10 in slot order. ${hints.muse}` : ""}
 		{errors.references ?? ""}
 	</p>
 	{#each values as _, index (index)}

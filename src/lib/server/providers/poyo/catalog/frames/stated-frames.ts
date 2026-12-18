@@ -30,6 +30,34 @@ const seedance2 = ["seedance-2"];
 
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
+	// FAQ 04 names these sizes for all workflows. Only the two generation modes
+	// below have qualified aspect controls. Queue checks the visible section pin.
+	...(
+		[
+			["16:9", 1280, 720],
+			["9:16", 720, 1280],
+			["1:1", 720, 720],
+			["4:3", 960, 720],
+			["3:4", 720, 960],
+			["21:9", 1680, 720],
+		] as const
+	).map(
+		([ratio, width, height]): StatedFrame => ({
+			models: ["muse-video-2"],
+			operations: ["text-to-video", "reference-to-video"],
+			tier: "720p",
+			ratio,
+			width,
+			height,
+			sources: [
+				{
+					url: "https://poyo.ai/models/muse-video-2",
+					accessedAt: "2026-12-18",
+					quote: `${ratio} (${width}×${height})`,
+				},
+			],
+		}),
+	),
 	// Alibaba API, Video aspect ratios and pixel dimensions. The guide confirms Adaptive.
 	...happyWanDimensions.map(
 		({ cell, width, height }): StatedFrame => ({

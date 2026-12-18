@@ -1,7 +1,9 @@
 import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import { isMuseVideoGeneration } from "../../../shared/video-studio/muse-video";
 import { happyWanManual } from "./catalog/video/happywan";
 import { isPoyoKling4, kling4Manual } from "./catalog/video/kling4";
+import { museVideoManual } from "./catalog/video/muse";
 import { isVeoImage } from "./catalog/video/schemas";
 import projection from "./review-manuals.json";
 
@@ -16,6 +18,8 @@ export function reviewManualTerms(
 }
 
 export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
+	if (isMuseVideoGeneration(key) && reviewManualTerms(key, pins)[0] !== museVideoManual.sha256)
+		return "Muse Video 2 documentation changed. Review is required.";
 	if (isPoyoHappyWan(key) && reviewManualTerms(key, pins)[0] !== happyWanManual.sha256)
 		return "HappyWan documentation changed. Review is required.";
 	if (isPoyoKling4(key) && reviewManualTerms(key, pins)[0] !== kling4Manual.sha256)
