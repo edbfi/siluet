@@ -1,6 +1,7 @@
 import { deepStrictEqual, ok, partialDeepStrictEqual, strictEqual } from "node:assert";
 import { wideClips } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
+import { checkWidePeak } from "./wide-memory";
 import { checkWideMixed } from "./wide-mixed";
 import { positiveDuration, positiveInteger } from "./wide-numbers";
 import type { wideSource } from "./wide-source";
@@ -97,13 +98,11 @@ export function wideRecord(report: Row, journey: Journey, engine: string): Row {
 	return JSON.parse(lines[0].slice(prefix.length));
 }
 
-function checkRSS(reading: unknown) {
+function browserPeak(reading: unknown) {
 	partialDeepStrictEqual(reading, { intervalMs: 100, sharedPagesCountedPerProcess: true });
 	const { peakBytes, samples } = reading as Row;
-	ok(
-		positiveInteger(peakBytes) && positiveInteger(samples) && samples >= 2,
-		"Invalid wide browser samples.",
-	);
+	ok(positiveInteger(samples) && samples >= 2, "Invalid wide browser samples.");
+	return peakBytes;
 }
 
 function playback(data: Row, engine: string) {
@@ -115,9 +114,13 @@ function playback(data: Row, engine: string) {
 
 function checkPlayback(data: Row, clip: Clip, engine: string) {
 	deepStrictEqual(data.clip, clip);
-	if (clip.seconds === 46) checkRSS(data.browserRSS);
-	else strictEqual(data.browserRSS, null);
 	const played = playback(data, engine) === "frame presented";
+	if (clip.seconds === 46)
+		checkWidePeak(
+			`${played ? "playback" : "refusal"}.${orientation(clip)}.browser`,
+			browserPeak(data.browserRSS),
+		);
+	else strictEqual(data.browserRSS, null);
 	strictEqual(data.played, played);
 	if (!played) return strictEqual(data.timings, null);
 	const { loadMs, resizeMs, seekAndPlayMs } = data.timings as Row;
@@ -182,11 +185,11 @@ export function checkWideJourney(
 		strictEqual(data.build, "ordinary");
 	if (journey.prefix === "GALLERY-WIDE-PLAYBACK")
 		return checkPlayback(data, journey.clip, browserName);
-	if (journey.prefix !== "wide-mixed") {
-		ok(data.unit === 1 || data.unit === 1024);
-		ok(positiveInteger(data.serverPeakBytes));
+	ok(data.unit === 1 || data.unit === 1024);
+	if (journey.prefix === "GALLERY-WIDE-DELIVERY") {
+		checkWidePeak(`streams.${orientation(journey.clip)}.server`, data.serverPeakBytes);
+		return checkStreams(data, journey.clip);
 	}
-	if (journey.prefix === "GALLERY-WIDE-DELIVERY") return checkStreams(data, journey.clip);
 	strictEqual(data.mode, journey.mode);
 	strictEqual(data.build, journey.mode === "ordinary" ? "shared-control" : "shared-video");
 	if (journey.clip)
@@ -198,9 +201,12 @@ export function checkWideJourney(
 			audioSamples: 2317,
 		});
 	if (journey.prefix === "wide-mixed") {
-		checkRSS(data.browserRSS);
+		checkWidePeak(`mixed.${journey.mode}.server`, data.serverPeakBytes);
+		checkWidePeak(`mixed.${journey.mode}.offline`, data.offlinePeakBytes);
+		checkWidePeak(`mixed.${journey.mode}.browser`, browserPeak(data.browserRSS));
 		return checkWideMixed(data, journey.mode, playback(data, browserName));
 	}
+	checkWidePeak(`save.${journey.mode}.server`, data.serverPeakBytes);
 	strictEqual(browserName, "chromium");
 	strictEqual(data.viewing, "frame presented");
 	deepStrictEqual(data.calls, { submits: 1, status: 1, downloads: 1, balance: 3 });

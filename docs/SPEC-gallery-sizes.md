@@ -36,3 +36,22 @@ Follow the [wide video measurement rules](decisions.md#wide-video-measurements) 
 - Reproduce the three fixed and three adaptive omissions per key. Test all 16 × 21 selections, exact requests, changed pins, replay and legacy twins. Test crossed claims, missing markers, key rotation and extra raw results. Exercise [D2](decisions.md#verification-by-contract-family) per provider family. Regenerate picker and [coverage](SPEC-catalog-engine.md#the-tag-blocking-count). Reconcile all 96 restored choices. Recount each key with any remaining composer (C) or delivery (D) reason. All 16 still have MOV and JPEG delivery work. Count remaining holds per operation, including MOV and the additional JPEG. Count [ToAPIs Smart duration](SPEC-catalog-engine.md#smart-duration-on-toapis-happywan) until independently qualified. Test adjacent jobs with identical timestamp prefixes through selection, download, export and removal.
 - Run playable 45 s fixtures at the three new fixed shapes, a synthetic 2,048 × 1,000 adaptive result and both orientations at the resource extremes. Test padded coded frames, SPS mismatch, exact and over every [HappyWan bound](SPEC-catalog-engine.md#g11a-and-g11b--toapis-happywan), unknown length, interruption, disk pressure and removal. At 46 s exercise 2,760 video and 2,317 AAC samples (960 at 48 kHz), then one over each limit. Prove offline byte identity after key removal and restart, playback and decoder refusal, poster failure, ranges, sign-out and cross-origin denial.
 - With offline providers, repeat isolated verification, automatic Save, four streams and [H3 mixed qualification](SPEC-gallery-originals.md#h3-max-qualification) with wide clips and an export in progress. Keep the 128 MiB isolated verifier cap. For each padded wide orientation measure standalone browser playback and seeking. Record the browser peak separately from the mixed run and calibrate it as its own workload. At each wide extreme test the 46 s, 64 MiB all-maxima fixture with a 4 MiB `moov` and both sample maxima. Include a separate unknown-length 512 MiB capture during the mixed export. On one commit compare ordinary 1,920 × 1,080 delivery with captured wide delivery. Record the workload difference. Pin fixture digests, waits, timings and separate mixed server, offline server and browser peaks under [the calibration rule](SPEC-gallery-originals.md#seedream-memory-budgets). Leave the earlier workloads and ceilings intact. In a guarded calibration PR derive fresh ceilings per workload and column at 1.5 times the higher Linux peak across required browsers, rounded up to 32 MiB. Require council confirmation before a separate production PR and both [D8](decisions.md#d8--linux-and-macos-only) Linux jobs on the admission SHA. Apple Silicon stays release-only.
+
+## Wide video memory budgets
+
+Use [Linux Qualification 50283621711](https://github.com/edbfi/siluet/actions/runs/50283621711) on `6cd00baacfdb69c4ca981a8015a8a2dc7af4da1f`. The [first-attempt readings](../scripts/gallery/wide-figures.json) cover Chromium on both architectures and Firefox and WebKit on x64. Only Chromium measures automatic Save. Apply the [ceilings](../scripts/ci/wide-memory.ts) in MiB to each measured workload separately.
+
+| 46 s frame | Playback browser | Four streams server | Save server |
+| --- | ---: | ---: | ---: |
+| 2,206 × 946 | 2304 | 320 | 320 |
+| 946 × 2,206 | 2208 | 320 | 320 |
+
+All three engines played the clips. A future 46 s decoder refusal needs a separate Linux measurement before qualification can pass. The 45 s cases still check playback or eligible refusal without a memory reading.
+
+Mixed runs overlap two image transfers and a 257 MiB export. The ordinary control uses two 64 MiB videos at 1,920 × 1,080. The wide runs capture a second video of 512 MiB after the first 64 MiB video.
+
+| Mixed delivery | Server | Offline server | Browser |
+| --- | ---: | ---: | ---: |
+| Ordinary | 1472 | 1024 | 4032 |
+| Wide landscape | 1504 | 864 | 4064 |
+| Wide portrait | 1440 | 960 | 3616 |

@@ -507,6 +507,8 @@ Measure automatic Save on Chromium in each orientation against the same run’s 
 
 Require a presented frame after seeking in the standalone player. Only Firefox without H.264 support may instead show the refusal and download the exact bytes. Give each measured 46-second refusal its own browser ceiling by orientation. Keep it separate from playback because it never exercises the decoder. Include all engines in the mixed peaks, even on refusal. Calibration alone opens no new requests.
 
+**2026-12-18.** Pin the [wide video budgets](SPEC-gallery-sizes.md#wide-video-memory-budgets) from attempt 1 on both Linux architectures. The ordinary mixed run has its own limits because its second video and capture work differ from wide delivery. Both orientations played on every engine. A future 46 s decoder refusal must stop qualification until it has its own calibration.
+
 ### Poyo.ai Image Translator and Gallery limits
 
 Approved for implementation after council review on 2026-12-13 under owner delegation. Apply D5's unknown-maximum rule to [Poyo.ai Image Translator](SPEC-catalog-engine.md#g5-image-translation) alone. It returns one image and offers no size or format control. Keep the standard G13 limits and sign the warning that a charged result may exceed them. Poyo.ai's documented language examples support a fixed subset. A paid example would establish neither an exhaustive list nor an output bound.

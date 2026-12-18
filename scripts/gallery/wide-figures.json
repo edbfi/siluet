@@ -1,0 +1,1738 @@
+{
+	"run": "https://github.com/edbfi/siluet/actions/runs/50283621711",
+	"attempt": 1,
+	"commit": "6cd00baacfdb69c4ca981a8015a8a2dc7af4da1f",
+	"tree": "e93e142c64dcb42f33add0ee70d4df0b670f0f08",
+	"logSha256": {
+		"x64": "5ca83df65d985fb4f67ce98776b84e723b171d37471f1135db76c00a7ab71d9a",
+		"arm64": "3e07d8f49d01f8f6b5e2f231814f7dad123fca9eca8dce66ee55a090020fb0ac"
+	},
+	"platform": "linux",
+	"bun": "1.4.5",
+	"playwright": "1.66.0",
+	"turso": "0.8.4",
+	"sharp": "0.35.6",
+	"vips": "8.18.8",
+	"sample": {
+		"intervalMs": 100,
+		"sharedPagesCountedPerProcess": true
+	},
+	"ordinarySave": {
+		"width": 1920,
+		"height": 1080,
+		"bytes": 67108864,
+		"sha256": "a7dbfea71d66ad08f73a0211cdd34287bf940f0a6e291eb07b4e9cfeeadcb00a",
+		"seconds": 46,
+		"fps": 60
+	},
+	"clips": [
+		{
+			"width": 2206,
+			"height": 946,
+			"seconds": 45,
+			"fps": 24,
+			"bytes": 67108864,
+			"moovBytes": 6653,
+			"videoSamples": 1080,
+			"audioSamples": 2111,
+			"sha256": "51255d1d5cdc6e58c0f7ba228dcc6f6b313974a8d48a0e9cdf28bb4a8b025788"
+		},
+		{
+			"width": 2206,
+			"height": 946,
+			"seconds": 46,
+			"fps": 60,
+			"bytes": 67108864,
+			"moovBytes": 4194304,
+			"videoSamples": 2760,
+			"audioSamples": 2317,
+			"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491"
+		},
+		{
+			"width": 946,
+			"height": 2206,
+			"seconds": 46,
+			"fps": 60,
+			"bytes": 67108864,
+			"moovBytes": 4194304,
+			"videoSamples": 2760,
+			"audioSamples": 2317,
+			"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc"
+		},
+		{
+			"width": 2048,
+			"height": 1000,
+			"seconds": 45,
+			"fps": 24,
+			"bytes": 67108864,
+			"moovBytes": 6652,
+			"videoSamples": 1080,
+			"audioSamples": 2111,
+			"sha256": "d9203a98fc35c20e108f2474d5947d9c12142ad2e1d263766b677e0b1163545f"
+		},
+		{
+			"width": 1664,
+			"height": 1248,
+			"seconds": 45,
+			"fps": 24,
+			"bytes": 67108864,
+			"moovBytes": 6651,
+			"videoSamples": 1080,
+			"audioSamples": 2111,
+			"sha256": "2895c8515baeff027e4f84dba5832ba061fe6ba3f31dd3c67c0cc59b538ce47e"
+		},
+		{
+			"width": 1248,
+			"height": 1664,
+			"seconds": 45,
+			"fps": 24,
+			"bytes": 67108864,
+			"moovBytes": 6651,
+			"videoSamples": 1080,
+			"audioSamples": 2111,
+			"sha256": "c91f6df0fa1ae48d32af687464d616c383689c089a68e85024f22eb5ade12bde"
+		},
+		{
+			"width": 1920,
+			"height": 1088,
+			"seconds": 45,
+			"fps": 24,
+			"bytes": 67108864,
+			"moovBytes": 6651,
+			"videoSamples": 1080,
+			"audioSamples": 2111,
+			"sha256": "12f398e62dfd98dc11b6aa9617b40eb956c901073ead82a26a6c22aa4985b42f"
+		},
+		{
+			"width": 1088,
+			"height": 1920,
+			"seconds": 45,
+			"fps": 24,
+			"bytes": 67108864,
+			"moovBytes": 6651,
+			"videoSamples": 1080,
+			"audioSamples": 2111,
+			"sha256": "e589b0f59f706d04d60d62f1abc69be85f122a15a25e1627c10382c85ffd209a"
+		}
+	],
+	"clipBytes": 31452,
+	"clipSha256": "b2fa5755a2dbcd3f357c313d0f01c4f952096f04607290041323620f49e97ca7",
+	"exportBytes": 269484032,
+	"exportSha256": "34e81d9124e1acf2ac9c7393c2addfeb6fea10df4e6e7e671696ff5ec60c1041",
+	"images": [
+		{
+			"size": 83886080,
+			"sha256": "875e9bbc6a3d27d669f0e2d6447916408ed67124141aa378c35ea5a96da33486",
+			"verified": true,
+			"unknownLength": true
+		},
+		{
+			"size": 536870912,
+			"sha256": "1c7d64d3e357cd5dba7a9e2e9877ce13aff6da99caaee97a88fe88ee25159905",
+			"verified": false,
+			"unknownLength": true
+		}
+	],
+	"videos": {
+		"ordinary": [
+			{
+				"size": 67108864,
+				"sha256": "9da6e02b50848082001297a891c1b40cde9b89005589e7ad5406381719d83274",
+				"verified": true,
+				"unknownLength": true
+			},
+			{
+				"size": 67108864,
+				"sha256": "c9e49718cfb6e54f9f16ae82e3dd2e085b59b798ac0da799e94261f4e2033f9e",
+				"verified": true,
+				"unknownLength": true
+			}
+		],
+		"landscape": [
+			{
+				"size": 67108864,
+				"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+				"verified": true,
+				"unknownLength": true
+			},
+			{
+				"size": 536870912,
+				"sha256": "1c52a80375ee262a73b8f3cfe61d518c6919e94bff28f4fd040d684ee2e2d8bc",
+				"verified": false,
+				"unknownLength": true
+			}
+		],
+		"portrait": [
+			{
+				"size": 67108864,
+				"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+				"verified": true,
+				"unknownLength": true
+			},
+			{
+				"size": 536870912,
+				"sha256": "34686ceadf0a3b0438dae6f237daaca36d894d92144b4ec2348ee722685369a0",
+				"verified": false,
+				"unknownLength": true
+			}
+		]
+	},
+	"runners": {
+		"x64": {
+			"id": 155095882510,
+			"image": "ubuntu24",
+			"imageVersion": "20261129.29.1",
+			"elapsedSeconds": 5301,
+			"unit": 1024,
+			"ordinarySave": {
+				"peakBytes": 215007232,
+				"saveElapsedMs": 4441.7053209999995
+			},
+			"wideSeconds": 560,
+			"verifiers": [
+				{
+					"sha256": "51255d1d5cdc6e58c0f7ba228dcc6f6b313974a8d48a0e9cdf28bb4a8b025788",
+					"invocation": "53cc300a-5a7b-46bf-b032-f96730e79ff7/0",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41566208,
+						"downloadPeak": 69771264,
+						"after": 69906432
+					},
+					"stagesMs": {
+						"download": 106.136494,
+						"verify": 5.2243330000000014,
+						"total": 111.360827
+					}
+				},
+				{
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"invocation": "53cc300a-5a7b-46bf-b032-f96730e79ff7/1",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41181184,
+						"downloadPeak": 69869568,
+						"after": 77320192
+					},
+					"stagesMs": {
+						"download": 105.07764,
+						"verify": 7.787362000000002,
+						"total": 112.865002
+					}
+				},
+				{
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"invocation": "53cc300a-5a7b-46bf-b032-f96730e79ff7/2",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41517056,
+						"downloadPeak": 69681152,
+						"after": 77148160
+					},
+					"stagesMs": {
+						"download": 101.843549,
+						"verify": 7.646861000000001,
+						"total": 109.49041
+					}
+				},
+				{
+					"sha256": "d9203a98fc35c20e108f2474d5947d9c12142ad2e1d263766b677e0b1163545f",
+					"invocation": "53cc300a-5a7b-46bf-b032-f96730e79ff7/3",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41545728,
+						"downloadPeak": 69361664,
+						"after": 70402048
+					},
+					"stagesMs": {
+						"download": 105.680056,
+						"verify": 5.3858390000000185,
+						"total": 111.06589500000001
+					}
+				},
+				{
+					"sha256": "2895c8515baeff027e4f84dba5832ba061fe6ba3f31dd3c67c0cc59b538ce47e",
+					"invocation": "53cc300a-5a7b-46bf-b032-f96730e79ff7/4",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41177088,
+						"downloadPeak": 69382144,
+						"after": 70639616
+					},
+					"stagesMs": {
+						"download": 109.480083,
+						"verify": 5.782065000000017,
+						"total": 115.26214800000001
+					}
+				},
+				{
+					"sha256": "c91f6df0fa1ae48d32af687464d616c383689c089a68e85024f22eb5ade12bde",
+					"invocation": "53cc300a-5a7b-46bf-b032-f96730e79ff7/5",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41107456,
+						"downloadPeak": 69132288,
+						"after": 71512064
+					},
+					"stagesMs": {
+						"download": 105.38586,
+						"verify": 5.301978000000005,
+						"total": 110.687838
+					}
+				},
+				{
+					"sha256": "12f398e62dfd98dc11b6aa9617b40eb956c901073ead82a26a6c22aa4985b42f",
+					"invocation": "53cc300a-5a7b-46bf-b032-f96730e79ff7/6",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41369600,
+						"downloadPeak": 69464064,
+						"after": 69632000
+					},
+					"stagesMs": {
+						"download": 104.565633,
+						"verify": 5.215615999999997,
+						"total": 109.781249
+					}
+				},
+				{
+					"sha256": "e589b0f59f706d04d60d62f1abc69be85f122a15a25e1627c10382c85ffd209a",
+					"invocation": "53cc300a-5a7b-46bf-b032-f96730e79ff7/7",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41631744,
+						"downloadPeak": 69578752,
+						"after": 71610368
+					},
+					"stagesMs": {
+						"download": 103.58691099999999,
+						"verify": 5.532572000000016,
+						"total": 109.119483
+					}
+				}
+			],
+			"measurements": [
+				{
+					"invocation": "21a14041-6c70-4c11-9b47-159a9e3a5a21",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "51255d1d5cdc6e58c0f7ba228dcc6f6b313974a8d48a0e9cdf28bb4a8b025788",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 326.49636299999975,
+						"resizeMs": 128.32987900000035,
+						"seekAndPlayMs": 218.03019399999994
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "179587ca-b2e6-4721-a9b3-d8f80a260e9c",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 307.023909,
+						"resizeMs": 213.231178,
+						"seekAndPlayMs": 369.32200299999977
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					},
+					"browser": {
+						"samples": 9,
+						"peakBytes": 955949056
+					}
+				},
+				{
+					"invocation": "9c615e6c-e3f3-46aa-b5f9-4be2379e14de",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 303.7411539999998,
+						"resizeMs": 166.74947100000009,
+						"seekAndPlayMs": 301.4562169999999
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					},
+					"browser": {
+						"samples": 8,
+						"peakBytes": 889667584
+					}
+				},
+				{
+					"invocation": "c1e93348-7973-4884-b3f5-9ddbcf7945cd",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "d9203a98fc35c20e108f2474d5947d9c12142ad2e1d263766b677e0b1163545f",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 317.881629,
+						"resizeMs": 162.17276900000024,
+						"seekAndPlayMs": 269.69165299999986
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "6f1456e8-2f84-403d-9993-35c6ab2255cf",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "2895c8515baeff027e4f84dba5832ba061fe6ba3f31dd3c67c0cc59b538ce47e",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 305.4141990000003,
+						"resizeMs": 146.06247399999984,
+						"seekAndPlayMs": 275.882693
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "ab1fe141-cdf6-4c35-9be0-7109177f7a2f",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "c91f6df0fa1ae48d32af687464d616c383689c089a68e85024f22eb5ade12bde",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 302.05463599999985,
+						"resizeMs": 145.79625000000033,
+						"seekAndPlayMs": 269.58918700000004
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "ea810d40-385c-43a1-8085-eef44a735df0",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "12f398e62dfd98dc11b6aa9617b40eb956c901073ead82a26a6c22aa4985b42f",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 312.3480990000003,
+						"resizeMs": 166.41581899999983,
+						"seekAndPlayMs": 208.4030929999999
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "d4ee6886-4cde-44f6-b934-100f20155c60",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "e589b0f59f706d04d60d62f1abc69be85f122a15a25e1627c10382c85ffd209a",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 332.6662369999999,
+						"resizeMs": 126.14432399999987,
+						"seekAndPlayMs": 270.87853399999995
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "46fd8d3f-398d-4c9c-9902-b6ea0cbc289e",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "streams",
+					"serverPeakBytes": 208412672,
+					"elapsedMs": 1674.0478029999995,
+					"exportMs": 922.7688940000007,
+					"overlapBytes": 65536,
+					"cancelledAtBytes": 3014656,
+					"offsets": [2818048, 3276800, 3014656, 3276800]
+				},
+				{
+					"invocation": "efe2faef-d37c-475a-8b78-367d80a77c00",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "streams",
+					"serverPeakBytes": 207872000,
+					"elapsedMs": 1691.5479149999996,
+					"exportMs": 925.179099,
+					"overlapBytes": 65536,
+					"cancelledAtBytes": 3276800,
+					"offsets": [3014656, 3276800, 3276800, 3276800]
+				},
+				{
+					"invocation": "a5656a5e-014f-49af-bfa9-b19d23e06d9b",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-video",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "save",
+					"serverPeakBytes": 213295104,
+					"saveElapsedMs": 4431.2360739999995
+				},
+				{
+					"invocation": "351660e7-af4c-4e1c-a947-b1c5a79e4a43",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-video",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "save",
+					"serverPeakBytes": 211595264,
+					"saveElapsedMs": 4454.989421
+				},
+				{
+					"invocation": "1f77db91-7490-475a-8562-fc60bc782f7a",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-control",
+					"mode": "ordinary",
+					"sha256": "9da6e02b50848082001297a891c1b40cde9b89005589e7ad5406381719d83274",
+					"workload": "mixed",
+					"serverPeakBytes": 1009831936,
+					"offlinePeakBytes": 680587264,
+					"mixedMs": 16258,
+					"offlineMs": 10171,
+					"exportMs": 1840,
+					"exportAtD6": 65536,
+					"exportAtCapture": null,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 120,
+						"peakBytes": 1239965696
+					},
+					"transfers": [
+						{
+							"waitMs": 32.566,
+							"transferMs": 7128.737
+						},
+						{
+							"waitMs": 23.896,
+							"transferMs": 8965.883
+						},
+						{
+							"waitMs": 16.434,
+							"transferMs": 5792.186
+						},
+						{
+							"waitMs": 2871.067,
+							"transferMs": 298.321
+						}
+					]
+				},
+				{
+					"invocation": "3c9de00e-59d7-47f9-992f-a43bd1a9a878",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-video",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "mixed",
+					"serverPeakBytes": 1036890112,
+					"offlinePeakBytes": 436621312,
+					"mixedMs": 18772,
+					"offlineMs": 11091,
+					"exportMs": 4234,
+					"exportAtD6": 65536,
+					"exportAtCapture": 65536,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 145,
+						"peakBytes": 1299582976
+					},
+					"transfers": [
+						{
+							"waitMs": 32.146,
+							"transferMs": 9254.247
+						},
+						{
+							"waitMs": 23.145,
+							"transferMs": 11375.139
+						},
+						{
+							"waitMs": 25.986,
+							"transferMs": 5770.347
+						},
+						{
+							"waitMs": 2967.165,
+							"transferMs": 1103.489
+						}
+					]
+				},
+				{
+					"invocation": "300e79a1-5d5a-433c-8786-5c5ccf59a4a7",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-video",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "mixed",
+					"serverPeakBytes": 1004752896,
+					"offlinePeakBytes": 433250304,
+					"mixedMs": 18773,
+					"offlineMs": 11145,
+					"exportMs": 4222,
+					"exportAtD6": 65536,
+					"exportAtCapture": 65536,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 145,
+						"peakBytes": 1405693952
+					},
+					"transfers": [
+						{
+							"waitMs": 31.62,
+							"transferMs": 9251.832
+						},
+						{
+							"waitMs": 24.442,
+							"transferMs": 11378.087
+						},
+						{
+							"waitMs": 25.798,
+							"transferMs": 5783.269
+						},
+						{
+							"waitMs": 3000.677,
+							"transferMs": 1061.672
+						}
+					]
+				},
+				{
+					"invocation": "ba2ea65d-3292-41bc-8e23-1db9f93013c3",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "51255d1d5cdc6e58c0f7ba228dcc6f6b313974a8d48a0e9cdf28bb4a8b025788",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 375.78279599999996,
+						"resizeMs": 133.599514,
+						"seekAndPlayMs": 369.56426299999976
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "5c09a899-3ad6-4121-9b5b-6d18683af62f",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 374.35480499999994,
+						"resizeMs": 200.5204960000001,
+						"seekAndPlayMs": 353.4289569999996
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					},
+					"browser": {
+						"samples": 10,
+						"peakBytes": 1245732864
+					}
+				},
+				{
+					"invocation": "b22d446d-a2e9-4e71-8598-9e769b475daa",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 368.8976950000001,
+						"resizeMs": 220.53201499999977,
+						"seekAndPlayMs": 407.6031360000002
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					},
+					"browser": {
+						"samples": 11,
+						"peakBytes": 1254809600
+					}
+				},
+				{
+					"invocation": "148588fd-ba00-41f1-9539-e70632dd4d25",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "d9203a98fc35c20e108f2474d5947d9c12142ad2e1d263766b677e0b1163545f",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 351.9369649999999,
+						"resizeMs": 170.46481900000026,
+						"seekAndPlayMs": 334.00781300000017
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "d3d7c739-ed73-445d-b8f8-b25d85c12e23",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "2895c8515baeff027e4f84dba5832ba061fe6ba3f31dd3c67c0cc59b538ce47e",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 347.9185470000002,
+						"resizeMs": 144.02221800000007,
+						"seekAndPlayMs": 347.84608100000014
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "42d34310-e5aa-4f02-b30a-aa4dee67d6e0",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "c91f6df0fa1ae48d32af687464d616c383689c089a68e85024f22eb5ade12bde",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 382.659439,
+						"resizeMs": 135.0479089999999,
+						"seekAndPlayMs": 373.56665100000055
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "2d8326f8-792f-449d-b24d-a44a8f9fe1a8",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "12f398e62dfd98dc11b6aa9617b40eb956c901073ead82a26a6c22aa4985b42f",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 381.8494929999997,
+						"resizeMs": 142.79018300000007,
+						"seekAndPlayMs": 380.0594879999999
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "cbe98c04-a0f3-4412-bdec-793b1a92c1d7",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "e589b0f59f706d04d60d62f1abc69be85f122a15a25e1627c10382c85ffd209a",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 373.0139039999999,
+						"resizeMs": 136.5342300000002,
+						"seekAndPlayMs": 372.27263700000003
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "0130ceda-9eba-4bc3-bfe9-0c00349bf449",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "streams",
+					"serverPeakBytes": 204591104,
+					"elapsedMs": 1523.6340689999997,
+					"exportMs": 736.79558,
+					"overlapBytes": 65536,
+					"cancelledAtBytes": 2883584,
+					"offsets": [3211264, 2818048, 2883584, 2818048]
+				},
+				{
+					"invocation": "dee7501a-2ca7-416f-97d3-19235f256a2d",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "streams",
+					"serverPeakBytes": 209309696,
+					"elapsedMs": 1580.5948870000002,
+					"exportMs": 785.3775880000003,
+					"overlapBytes": 65536,
+					"cancelledAtBytes": 5177344,
+					"offsets": [3080192, 3080192, 3276800, 3014656]
+				},
+				{
+					"invocation": "b02eb0b0-68c7-4df1-9304-ef88be93715c",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "shared-control",
+					"mode": "ordinary",
+					"sha256": "9da6e02b50848082001297a891c1b40cde9b89005589e7ad5406381719d83274",
+					"workload": "mixed",
+					"serverPeakBytes": 889536512,
+					"offlinePeakBytes": 705081344,
+					"mixedMs": 14735,
+					"offlineMs": 11357,
+					"exportMs": 1527,
+					"exportAtD6": 65536,
+					"exportAtCapture": null,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 105,
+						"peakBytes": 2361577472
+					},
+					"transfers": [
+						{
+							"waitMs": 31.792,
+							"transferMs": 7544.973
+						},
+						{
+							"waitMs": 24.148,
+							"transferMs": 9137.415
+						},
+						{
+							"waitMs": 17.102,
+							"transferMs": 6235.34
+						},
+						{
+							"waitMs": 3300.174,
+							"transferMs": 279.366
+						}
+					]
+				},
+				{
+					"invocation": "8d0a6910-d561-4319-8a91-9a9f5253085e",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "shared-video",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "mixed",
+					"serverPeakBytes": 1026748416,
+					"offlinePeakBytes": 435802112,
+					"mixedMs": 18347,
+					"offlineMs": 11701,
+					"exportMs": 4584,
+					"exportAtD6": 65536,
+					"exportAtCapture": 65536,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 141,
+						"peakBytes": 2308730880
+					},
+					"transfers": [
+						{
+							"waitMs": 31.139,
+							"transferMs": 10120.072
+						},
+						{
+							"waitMs": 26.983,
+							"transferMs": 12143.93
+						},
+						{
+							"waitMs": 26.848,
+							"transferMs": 6188.084
+						},
+						{
+							"waitMs": 3331.507,
+							"transferMs": 1058.279
+						}
+					]
+				},
+				{
+					"invocation": "4cf0da04-b840-46e8-b4c2-1ebade1155e7",
+					"browserName": "firefox",
+					"browserVersion": "162.0",
+					"build": "shared-video",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "mixed",
+					"serverPeakBytes": 855433216,
+					"offlinePeakBytes": 606482432,
+					"mixedMs": 17596,
+					"offlineMs": 12326,
+					"exportMs": 4252,
+					"exportAtD6": 65536,
+					"exportAtCapture": 65536,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 133,
+						"peakBytes": 2335744000
+					},
+					"transfers": [
+						{
+							"waitMs": 32.018,
+							"transferMs": 9878.766
+						},
+						{
+							"waitMs": 22.389,
+							"transferMs": 11900.175
+						},
+						{
+							"waitMs": 26.618,
+							"transferMs": 6278.039
+						},
+						{
+							"waitMs": 3441.342,
+							"transferMs": 993.279
+						}
+					]
+				},
+				{
+					"invocation": "16773aee-893c-491d-bf06-afb6cd03d3f8",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "51255d1d5cdc6e58c0f7ba228dcc6f6b313974a8d48a0e9cdf28bb4a8b025788",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 451.60153599999967,
+						"resizeMs": 394.205778,
+						"seekAndPlayMs": 429.2633560000004
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "00bcfe49-d7c6-4c16-a75a-5ca03f8ab681",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 725.07998,
+						"resizeMs": 352.416248,
+						"seekAndPlayMs": 402.0055989999996
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					},
+					"browser": {
+						"samples": 15,
+						"peakBytes": 1589739520
+					}
+				},
+				{
+					"invocation": "be1f3fe6-7a89-4c38-9953-570141651304",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 682.5720310000002,
+						"resizeMs": 290.7267099999999,
+						"seekAndPlayMs": 496.19560200000024
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					},
+					"browser": {
+						"samples": 15,
+						"peakBytes": 1529012224
+					}
+				},
+				{
+					"invocation": "50b5f30a-2c00-40b5-95db-bad65f1c8ed4",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "d9203a98fc35c20e108f2474d5947d9c12142ad2e1d263766b677e0b1163545f",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 415.2696119999996,
+						"resizeMs": 451.0847060000001,
+						"seekAndPlayMs": 483.4879500000002
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "dd720cc3-457f-461b-8997-b3bf2a7e19a2",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "2895c8515baeff027e4f84dba5832ba061fe6ba3f31dd3c67c0cc59b538ce47e",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 416.3972240000003,
+						"resizeMs": 390.4805779999997,
+						"seekAndPlayMs": 439.72206600000027
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "46d17efb-6e90-45c1-8683-8560e47a4698",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "c91f6df0fa1ae48d32af687464d616c383689c089a68e85024f22eb5ade12bde",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 398.58691799999997,
+						"resizeMs": 342.11872399999993,
+						"seekAndPlayMs": 382.7836259999999
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "dd2f9ec3-24c4-4689-b7d9-87a87821b4af",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "12f398e62dfd98dc11b6aa9617b40eb956c901073ead82a26a6c22aa4985b42f",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 416.3986030000001,
+						"resizeMs": 365.29213200000004,
+						"seekAndPlayMs": 444.1118099999999
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "1a9af782-b8a2-4b46-8bed-418fccfd4fe3",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "e589b0f59f706d04d60d62f1abc69be85f122a15a25e1627c10382c85ffd209a",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 403.74232500000016,
+						"resizeMs": 391.78743099999974,
+						"seekAndPlayMs": 448.3882349999999
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "a5a9d008-1103-48d3-adbe-d317f480141d",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "streams",
+					"serverPeakBytes": 201330688,
+					"elapsedMs": 1533.7526440000001,
+					"exportMs": 757.0341060000001,
+					"overlapBytes": 65536,
+					"cancelledAtBytes": 3276800,
+					"offsets": [3014656, 3080192, 3276800, 3276800]
+				},
+				{
+					"invocation": "a001e303-2c20-40af-84e1-80a56152606f",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "streams",
+					"serverPeakBytes": 203816960,
+					"elapsedMs": 1646.7142549999999,
+					"exportMs": 910.2913470000003,
+					"overlapBytes": 65536,
+					"cancelledAtBytes": 2883584,
+					"offsets": [2949120, 2883584, 2883584, 3145728]
+				},
+				{
+					"invocation": "b320e72b-7899-4432-815d-874dee4b61d1",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "shared-control",
+					"mode": "ordinary",
+					"sha256": "9da6e02b50848082001297a891c1b40cde9b89005589e7ad5406381719d83274",
+					"workload": "mixed",
+					"serverPeakBytes": 752971776,
+					"offlinePeakBytes": 434524160,
+					"mixedMs": 25950,
+					"offlineMs": 14932,
+					"exportMs": 1618,
+					"exportAtD6": 65536,
+					"exportAtCapture": null,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 217,
+						"peakBytes": 2807115776
+					},
+					"transfers": [
+						{
+							"waitMs": 32.152,
+							"transferMs": 18173.114
+						},
+						{
+							"waitMs": 24.253,
+							"transferMs": 20444.858
+						},
+						{
+							"waitMs": 16.226,
+							"transferMs": 16870.459
+						},
+						{
+							"waitMs": 13929.525,
+							"transferMs": 281.592
+						}
+					]
+				},
+				{
+					"invocation": "cbcb72db-4f43-4769-b475-87999036644e",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "shared-video",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "mixed",
+					"serverPeakBytes": 589115392,
+					"offlinePeakBytes": 431988736,
+					"mixedMs": 27427,
+					"offlineMs": 16008,
+					"exportMs": 4187,
+					"exportAtD6": 65536,
+					"exportAtCapture": 65536,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 232,
+						"peakBytes": 2829094912
+					},
+					"transfers": [
+						{
+							"waitMs": 31.507,
+							"transferMs": 19501.615
+						},
+						{
+							"waitMs": 24.069,
+							"transferMs": 22124.493
+						},
+						{
+							"waitMs": 25.415,
+							"transferMs": 15967.593
+						},
+						{
+							"waitMs": 13101.402,
+							"transferMs": 997.333
+						}
+					]
+				},
+				{
+					"invocation": "2b5b8f4c-d407-4f27-a7f3-0b6fb9b2eb72",
+					"browserName": "webkit",
+					"browserVersion": "27.2",
+					"build": "shared-video",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "mixed",
+					"serverPeakBytes": 819716096,
+					"offlinePeakBytes": 435585024,
+					"mixedMs": 29461,
+					"offlineMs": 15515,
+					"exportMs": 5451,
+					"exportAtD6": 65536,
+					"exportAtCapture": 65536,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 252,
+						"peakBytes": 2505900032
+					},
+					"transfers": [
+						{
+							"waitMs": 31.91,
+							"transferMs": 21125.966
+						},
+						{
+							"waitMs": 23.18,
+							"transferMs": 24051.449
+						},
+						{
+							"waitMs": 27.235,
+							"transferMs": 16596.969
+						},
+						{
+							"waitMs": 13778.842,
+							"transferMs": 987.217
+						}
+					]
+				}
+			]
+		},
+		"arm64": {
+			"id": 155095882038,
+			"image": "ubuntu24-arm64",
+			"imageVersion": "20261213.212.1",
+			"elapsedSeconds": 2418,
+			"unit": 1024,
+			"ordinarySave": {
+				"peakBytes": 205836288,
+				"saveElapsedMs": 4531.604717
+			},
+			"wideSeconds": 224,
+			"verifiers": [
+				{
+					"sha256": "51255d1d5cdc6e58c0f7ba228dcc6f6b313974a8d48a0e9cdf28bb4a8b025788",
+					"invocation": "c5093a30-284b-49b7-a744-5c9f9581f87c/0",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41504768,
+						"downloadPeak": 70721536,
+						"after": 70721536
+					},
+					"stagesMs": {
+						"download": 277.340321,
+						"verify": 11.25229399999995,
+						"total": 288.59261499999997
+					}
+				},
+				{
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"invocation": "c5093a30-284b-49b7-a744-5c9f9581f87c/1",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41381888,
+						"downloadPeak": 70205440,
+						"after": 75726848
+					},
+					"stagesMs": {
+						"download": 264.781008,
+						"verify": 11.329950999999994,
+						"total": 276.110959
+					}
+				},
+				{
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"invocation": "c5093a30-284b-49b7-a744-5c9f9581f87c/2",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41877504,
+						"downloadPeak": 72732672,
+						"after": 75935744
+					},
+					"stagesMs": {
+						"download": 259.634142,
+						"verify": 11.199410999999998,
+						"total": 270.833553
+					}
+				},
+				{
+					"sha256": "d9203a98fc35c20e108f2474d5947d9c12142ad2e1d263766b677e0b1163545f",
+					"invocation": "c5093a30-284b-49b7-a744-5c9f9581f87c/3",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41590784,
+						"downloadPeak": 71335936,
+						"after": 71335936
+					},
+					"stagesMs": {
+						"download": 263.13323099999997,
+						"verify": 7.282251000000031,
+						"total": 270.415482
+					}
+				},
+				{
+					"sha256": "2895c8515baeff027e4f84dba5832ba061fe6ba3f31dd3c67c0cc59b538ce47e",
+					"invocation": "c5093a30-284b-49b7-a744-5c9f9581f87c/4",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41504768,
+						"downloadPeak": 70328320,
+						"after": 70328320
+					},
+					"stagesMs": {
+						"download": 259.180863,
+						"verify": 7.187927000000002,
+						"total": 266.36879
+					}
+				},
+				{
+					"sha256": "c91f6df0fa1ae48d32af687464d616c383689c089a68e85024f22eb5ade12bde",
+					"invocation": "c5093a30-284b-49b7-a744-5c9f9581f87c/5",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 42004480,
+						"downloadPeak": 70082560,
+						"after": 70082560
+					},
+					"stagesMs": {
+						"download": 257.831281,
+						"verify": 7.587635999999975,
+						"total": 265.41891699999996
+					}
+				},
+				{
+					"sha256": "12f398e62dfd98dc11b6aa9617b40eb956c901073ead82a26a6c22aa4985b42f",
+					"invocation": "c5093a30-284b-49b7-a744-5c9f9581f87c/6",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41574400,
+						"downloadPeak": 72892416,
+						"after": 72892416
+					},
+					"stagesMs": {
+						"download": 271.84788199999997,
+						"verify": 7.319604000000027,
+						"total": 279.167486
+					}
+				},
+				{
+					"sha256": "e589b0f59f706d04d60d62f1abc69be85f122a15a25e1627c10382c85ffd209a",
+					"invocation": "c5093a30-284b-49b7-a744-5c9f9581f87c/7",
+					"build": "source",
+					"profile": "wide-avc-trial",
+					"maxRSS": {
+						"unit": 1024,
+						"before": 41762816,
+						"downloadPeak": 70983680,
+						"after": 70983680
+					},
+					"stagesMs": {
+						"download": 263.133031,
+						"verify": 7.575203999999985,
+						"total": 270.708235
+					}
+				}
+			],
+			"measurements": [
+				{
+					"invocation": "c05a3ff3-9b17-4c1c-b3c1-2145999f5e0f",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "51255d1d5cdc6e58c0f7ba228dcc6f6b313974a8d48a0e9cdf28bb4a8b025788",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 434.123016,
+						"resizeMs": 236.74844200000007,
+						"seekAndPlayMs": 249.89953500000001
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "c49a8309-f5fd-46d7-a33f-7fc1f367ab79",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 467.63735700000007,
+						"resizeMs": 270.35849099999996,
+						"seekAndPlayMs": 468.5173560000003
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					},
+					"browser": {
+						"samples": 13,
+						"peakBytes": 887508992
+					}
+				},
+				{
+					"invocation": "2d7991b3-75b2-46b4-889b-5268186c3527",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 439.09306000000015,
+						"resizeMs": 249.74939300000005,
+						"seekAndPlayMs": 509.1742949999998
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					},
+					"browser": {
+						"samples": 12,
+						"peakBytes": 866852864
+					}
+				},
+				{
+					"invocation": "b07fe213-89f7-43e8-a172-014afb8fed16",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "d9203a98fc35c20e108f2474d5947d9c12142ad2e1d263766b677e0b1163545f",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 436.4089359999998,
+						"resizeMs": 253.244009,
+						"seekAndPlayMs": 375.66578900000013
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "9c0c3b78-5f7c-4e6d-8ba1-ef3e14a7d431",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "2895c8515baeff027e4f84dba5832ba061fe6ba3f31dd3c67c0cc59b538ce47e",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 437.95147499999985,
+						"resizeMs": 151.47493600000007,
+						"seekAndPlayMs": 364.35652100000016
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "aa64cca3-1a5b-4c6d-93de-552813d76e1d",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "c91f6df0fa1ae48d32af687464d616c383689c089a68e85024f22eb5ade12bde",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 407.3880130000002,
+						"resizeMs": 236.75544999999966,
+						"seekAndPlayMs": 362.0026230000003
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "19b025a0-4cce-4579-96bc-1a03152cb7b8",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "12f398e62dfd98dc11b6aa9617b40eb956c901073ead82a26a6c22aa4985b42f",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 401.86645599999974,
+						"resizeMs": 287.757337,
+						"seekAndPlayMs": 248.08416699999998
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "ca15b655-92f5-4d44-bb66-e038d474559f",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "e589b0f59f706d04d60d62f1abc69be85f122a15a25e1627c10382c85ffd209a",
+					"workload": "playback",
+					"timings": {
+						"loadMs": 426.1044649999999,
+						"resizeMs": 231.08473600000025,
+						"seekAndPlayMs": 387.5537650000001
+					},
+					"decoder": {
+						"baseline": "probably",
+						"wide": "probably"
+					}
+				},
+				{
+					"invocation": "3431c419-3957-43dd-bb69-b17007f6a048",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "streams",
+					"serverPeakBytes": 202194944,
+					"elapsedMs": 2253.9493169999996,
+					"exportMs": 1583.0184870000003,
+					"overlapBytes": 65536,
+					"cancelledAtBytes": 3145728,
+					"offsets": [2752512, 3145728, 3145728, 3080192]
+				},
+				{
+					"invocation": "d1509599-4fae-4d39-8d67-4e8ac6b10843",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "ordinary",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "streams",
+					"serverPeakBytes": 207261696,
+					"elapsedMs": 2190.870141,
+					"exportMs": 1503.1582940000003,
+					"overlapBytes": 65536,
+					"cancelledAtBytes": 3145728,
+					"offsets": [3014656, 3080192, 3145728, 3145728]
+				},
+				{
+					"invocation": "6891d91d-144c-42ee-9391-9442180eb1d8",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-video",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "save",
+					"serverPeakBytes": 202715136,
+					"saveElapsedMs": 4530.162566
+				},
+				{
+					"invocation": "3e1d9443-15c4-436a-893e-895a7dccd8ae",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-video",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "save",
+					"serverPeakBytes": 204226560,
+					"saveElapsedMs": 4531.018242
+				},
+				{
+					"invocation": "1082e1ca-6277-4b10-b0dc-65d253e842be",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-control",
+					"mode": "ordinary",
+					"sha256": "9da6e02b50848082001297a891c1b40cde9b89005589e7ad5406381719d83274",
+					"workload": "mixed",
+					"serverPeakBytes": 865427456,
+					"offlinePeakBytes": 700506112,
+					"mixedMs": 17995,
+					"offlineMs": 13359,
+					"exportMs": 2998,
+					"exportAtD6": 65536,
+					"exportAtCapture": null,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 147,
+						"peakBytes": 1354690560
+					},
+					"transfers": [
+						{
+							"waitMs": 40.198,
+							"transferMs": 8518.814
+						},
+						{
+							"waitMs": 30.912,
+							"transferMs": 11243.093
+						},
+						{
+							"waitMs": 22.012,
+							"transferMs": 6996.969
+						},
+						{
+							"waitMs": 5114.561,
+							"transferMs": 299.091
+						}
+					]
+				},
+				{
+					"invocation": "220880de-73f3-4b96-b6db-7cb215183af0",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-video",
+					"mode": "landscape",
+					"sha256": "23b31004c77e51c732978cbae07ec52d000e02353be78c2851d06d8d7d7a4491",
+					"workload": "mixed",
+					"serverPeakBytes": 932892672,
+					"offlinePeakBytes": 588136448,
+					"mixedMs": 21753,
+					"offlineMs": 15542,
+					"exportMs": 5686,
+					"exportAtD6": 65536,
+					"exportAtCapture": 65536,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 174,
+						"peakBytes": 1355300864
+					},
+					"transfers": [
+						{
+							"waitMs": 41.478,
+							"transferMs": 10968.828
+						},
+						{
+							"waitMs": 29.096,
+							"transferMs": 13603.712
+						},
+						{
+							"waitMs": 32.339,
+							"transferMs": 6657.243
+						},
+						{
+							"waitMs": 3995.66,
+							"transferMs": 1282.438
+						}
+					]
+				},
+				{
+					"invocation": "fd5ab87e-603f-4c10-b92a-b03a0d592f4a",
+					"browserName": "chromium",
+					"browserVersion": "160.0.8195.19",
+					"build": "shared-video",
+					"mode": "portrait",
+					"sha256": "5188fd45c6616d33d7e080ae07a272317fa699e7c8ceb420671887970b2a0bdc",
+					"workload": "mixed",
+					"serverPeakBytes": 974917632,
+					"offlinePeakBytes": 668565504,
+					"mixedMs": 20584,
+					"offlineMs": 15187,
+					"exportMs": 5674,
+					"exportAtD6": 65536,
+					"exportAtCapture": 65536,
+					"heldBytes": [82837537, 535822369, 66060288],
+					"playback": "frame presented",
+					"browser": {
+						"samples": 163,
+						"peakBytes": 1353113600
+					},
+					"transfers": [
+						{
+							"waitMs": 42.179,
+							"transferMs": 10796.3
+						},
+						{
+							"waitMs": 29.417,
+							"transferMs": 13446.24
+						},
+						{
+							"waitMs": 31.026,
+							"transferMs": 6507.921
+						},
+						{
+							"waitMs": 3836.77,
+							"transferMs": 1275.588
+						}
+					]
+				}
+			]
+		}
+	}
+}

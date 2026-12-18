@@ -3,6 +3,7 @@ import { browserRSS, common, invocation, metadata } from "../../tests/fixtures/v
 import { wideClips } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
 import { checkWideJourney, wideCases, wideRecord } from "./wide-measurement";
+import { wideCeilingsMiB } from "./wide-memory";
 
 const engine = "chromium";
 const journey = wideCases(engine)[0];
@@ -61,12 +62,13 @@ test("only Chromium repeats the two isolated automatic Saves", () => {
 });
 
 const clip = wideClips[1];
+const browserLimit = wideCeilingsMiB["playback.landscape.browser"] * 2 ** 20;
 const play = {
 	clip,
 	decoder: { baseline: "probably", wide: "probably" },
 	played: true,
 	timings: { loadMs: 1, resizeMs: 2, seekAndPlayMs: 3 },
-	browserRSS,
+	browserRSS: { ...browserRSS, peakBytes: browserLimit },
 };
 const refusal = { ...play, decoder: { baseline: "", wide: "" }, played: false, timings: null };
 
@@ -83,19 +85,28 @@ function checkPlayback(data: object, expected: (typeof wideClips)[number], brows
 	);
 }
 
-test("a measured refusal needs Firefox without either decoder and its own samples", () => {
+test("playback enforces its browser limit and a refusal needs its own calibration", () => {
 	checkPlayback(play, clip, engine);
-	checkPlayback(refusal, clip, "firefox");
+	expect(() =>
+		checkPlayback(
+			{ ...play, browserRSS: { ...browserRSS, peakBytes: browserLimit + 1 } },
+			clip,
+			engine,
+		),
+	).toThrow(/exceeded/);
+	expect(() => checkPlayback(refusal, clip, "firefox")).toThrow(/No Linux calibration/);
+	const shortRefusal = { ...refusal, clip: wideClips[0], browserRSS: null };
+	checkPlayback(shortRefusal, wideClips[0], "firefox");
 	checkPlayback({ ...play, clip: wideClips[0], browserRSS: null }, wideClips[0], "webkit");
 	for (const name of ["chromium", "webkit"])
-		expect(() => checkPlayback(refusal, clip, name)).toThrow();
+		expect(() => checkPlayback(shortRefusal, wideClips[0], name)).toThrow();
 	for (const decoder of [
 		{ baseline: "maybe", wide: "" },
 		{ baseline: "", wide: "probably" },
 	])
-		expect(() => checkPlayback({ ...refusal, decoder }, clip, "firefox")).toThrow();
+		expect(() => checkPlayback({ ...shortRefusal, decoder }, wideClips[0], "firefox")).toThrow();
 	for (const rss of [null, { ...browserRSS, samples: 1 }, { ...browserRSS, peakBytes: 0 }])
-		expect(() => checkPlayback({ ...refusal, browserRSS: rss }, clip, "firefox")).toThrow();
+		expect(() => checkPlayback({ ...play, browserRSS: rss }, clip, engine)).toThrow();
 	for (const patch of [
 		{ build: "shared-video" },
 		{ clip: wideClips[2] },
@@ -115,7 +126,7 @@ test("four complete range streams must overlap export and release the cancelled 
 		clip,
 		serverPids: [125],
 		unit: 1024,
-		serverPeakBytes: 3 * bytes,
+		serverPeakBytes: wideCeilingsMiB["streams.landscape.server"] * 2 ** 20,
 		reserved: [bytes, bytes, bytes, bytes],
 		reservedBytes: 4 * bytes,
 		admitted: [bytes],
@@ -133,6 +144,7 @@ test("four complete range streams must overlap export and release the cancelled 
 	const check = (patch: object) =>
 		checkWideJourney({ ...sample, ...patch }, delivery, metadata, invocation, new Set());
 	check({});
+	expect(() => check({ serverPeakBytes: sample.serverPeakBytes + 1 })).toThrow(/exceeded/);
 	for (const patch of [
 		{ reserved: [bytes, bytes, bytes] },
 		{ reservedBytes: 3 * bytes },
@@ -158,7 +170,7 @@ const saveRecord = {
 	...common,
 	journey: save.title,
 	unit: 1024,
-	serverPeakBytes: 512 * 1024 * 1024,
+	serverPeakBytes: wideCeilingsMiB["save.landscape.server"] * 2 ** 20,
 	mode: "landscape",
 	build: "shared-video",
 	fixture: {
@@ -177,6 +189,7 @@ test("isolated Save binds its guarded build, invocation, fixture and fresh proce
 		checkWideJourney({ ...saveRecord, ...patch }, save, metadata, invocation, pids);
 	const pids = new Set<number>();
 	check({}, pids);
+	expect(() => check({ serverPeakBytes: saveRecord.serverPeakBytes + 1 })).toThrow(/exceeded/);
 	expect(() => check({}, pids)).toThrow();
 	for (const patch of [
 		{ commit: metadata.tree },

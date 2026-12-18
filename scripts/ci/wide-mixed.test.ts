@@ -3,6 +3,7 @@ import { browserRSS, common, invocation, metadata } from "../../tests/fixtures/v
 import { wideClips, wideMixedPins } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
 import { checkWideJourney, wideCases } from "./wide-measurement";
+import { wideCeilingsMiB } from "./wide-memory";
 
 const mib = 2 ** 20;
 const presented = "frame presented";
@@ -36,10 +37,13 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 	const [journey] = wideCases("firefox").filter(
 		(j) => j.prefix === "wide-mixed" && j.mode === mode,
 	);
+	const serverPeakBytes = wideCeilingsMiB[`mixed.${mode}.server`] * mib;
+	const offlinePeakBytes = wideCeilingsMiB[`mixed.${mode}.offline`] * mib;
+	const peakBytes = wideCeilingsMiB[`mixed.${mode}.browser`] * mib;
 	const sample = {
 		...common,
 		browserName: "firefox",
-		browserRSS,
+		browserRSS: { ...browserRSS, peakBytes },
 		decoder: { baseline: "probably", wide: "probably" },
 		journey: journey.title,
 		build: ordinary ? "shared-control" : "shared-video",
@@ -68,8 +72,8 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 		mixedMs: 10,
 		offlineMs: 20,
 		unit: 1024,
-		serverPeakBytes: 2000 * mib,
-		offlinePeakBytes: 1500 * mib,
+		serverPeakBytes,
+		offlinePeakBytes,
 	};
 	const check = (change: Record<string, unknown> = {}) =>
 		checkWideJourney(
@@ -146,8 +150,13 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 			expect(() => check(change)).toThrow();
 	});
 
-	test(`wide mixed ${mode} records positive timings and both server peaks without H3 ceilings`, () => {
+	test(`wide mixed ${mode} checks timing and three independent memory limits`, () => {
 		check({ unit: 1 });
+		expect(() => check({ serverPeakBytes: serverPeakBytes + 1 })).toThrow(/exceeded/);
+		expect(() => check({ offlinePeakBytes: offlinePeakBytes + 1 })).toThrow(/exceeded/);
+		expect(() => check({ browserRSS: { ...browserRSS, peakBytes: peakBytes + 1 } })).toThrow(
+			/exceeded/,
+		);
 		expect(() => check({ unit: 1000 })).toThrow();
 		expect(() => check({ exportMs: sample.mixedMs + 1 })).toThrow();
 		for (const field of ["mixedMs", "offlineMs", "exportMs", "serverPeakBytes", "offlinePeakBytes"])
