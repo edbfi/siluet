@@ -257,14 +257,14 @@ async function restart() {
 const wording = (model: string) => ({
 	samePath:
 		model === wan
-			? "wan3.0-video is the verified ToAPIs representative for text-to-video with a ratio, prompt rewriting, an optional negative prompt and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-09 (1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89). Siluet ran its check on toapis.com. New requests go to api.toapis.com."
-			: "Same request path as verified wan3.0-video on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet checked Prime’s file format in one paid request. The negative prompt was not individually tested on Prime.",
+			? "wan3.0-video is the verified ToAPIs representative for text-to-video with a ratio, prompt rewriting, an optional negative prompt and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-18 (98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70). Siluet ran its check on toapis.com. New requests go to api.toapis.com."
+			: "Same request path as verified wan3.0-video on ToAPIs. Options from ToAPIs’ API reference read 2026-12-18 (98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70). Siluet ran its check on toapis.com. New requests go to api.toapis.com. Siluet checked Prime’s file format in one paid request. The negative prompt was not individually tested on Prime.",
 	routing: uncorrelatedDisclosure,
 	d4: [seedreamEligibilityNote],
 	output: `${unstatedCountDisclosure} ${checkedContainerDisclosure}`,
 	evidence: {
 		url: "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-		date: "2026-12-09",
+		date: "2026-12-18",
 		title: "Wan 3.0 API reference",
 	},
 });
@@ -960,7 +960,7 @@ for (const operation of frameOperations) {
 				framing: expect.stringContaining("reference assets"),
 			});
 			expect(reviewed.wording.samePath).toContain(operation);
-			expect(reviewed.wording.samePath).toContain("2026-12-09");
+			expect(reviewed.wording.samePath).toContain("2026-12-18");
 			if (target === prime) expect(reviewed.wording.samePath).toContain("not individually");
 			expect(reviewed.wording.framing).toMatch(/adaptive.*3:8.*8:3/);
 			expect(reviewed.wording.framing).not.toContain("30 MB");

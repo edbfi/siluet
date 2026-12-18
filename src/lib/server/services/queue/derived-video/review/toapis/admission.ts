@@ -18,7 +18,7 @@ import {
 } from "./disclosures";
 import { admittedText } from "./model-pages";
 
-// Wan 3.0 generation lines 65–69 and 219–243. The only frame example uses adaptive.
+// Wan 3.0 generation lines 69–73 and 223–247. The only frame example uses adaptive.
 // The ranges are Siluet's own shape bounds, independent of Seedance Mini's media terms.
 function wanFrameStatement(input?: Readonly<Record<string, unknown>>) {
 	const tier = String(input?.resolution);

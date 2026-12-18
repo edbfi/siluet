@@ -388,7 +388,7 @@ describe("the container note (decision rule 3)", () => {
 				statusGuide: videoStatusGuide.sha256,
 				recordRanUnder: ranUnder,
 			});
-			expect(note.reviewed).toBe("2026-12-09");
+			expect(note.reviewed).toBe("2026-12-18");
 			expect(containerNoteProblem(row(key))).toBeNull();
 		}
 	});

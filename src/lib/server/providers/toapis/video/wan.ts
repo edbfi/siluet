@@ -4,18 +4,19 @@ import inventory from "../video-rows-inventory.json";
 import { admitted, media } from "./contract";
 
 /**
- * Wan 3.0 (G11a Wan 3.0 amendment): one page, schema and descriptor shape for both IDs (11, 49).
+ * Wan 3.0 (G11a Wan 3.0 amendment): one page, schema and descriptor shape for both IDs (15, 53).
  * The page names no `client_business_id`, so recovery is uncorrelated (decision 2). Its
- * acknowledgement `object` is "usually" `generation.task` (359), and each paid check was
+ * acknowledgement `object` is "usually" `generation.task` (363), and each paid check was
  * acknowledged with `video`, so both are accepted. No page line states the container: each ID's
- * own check settled MP4. `disable_nsfw` is declared with eligibility wording (163–172).
+ * own check settled MP4. `disable_nsfw` is declared with eligibility wording (167–176).
  */
 const wanContract = (model: string) =>
 	admitted(
 		model,
-		"1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
+		"98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70",
 		{ seconds: 30, quote: "Output duration, supports `2` to `30` seconds." },
 		{
+			accessed: "2026-12-18",
 			fixed: { disable_nsfw: false },
 			d4: { d4: "declared" },
 			accountRegion: true,
@@ -29,7 +30,7 @@ const wanContract = (model: string) =>
 					default: 5,
 					range: { min: 2, max: 30 },
 					reason: "alias",
-					line: 61,
+					line: 65,
 					quote:
 						"Output duration, supports `2` to `30` seconds. Pass `-1` for smart duration to let the model decide the output length automatically (when reference videos are used, output duration plus total reference video duration cannot exceed 30 seconds). Compatible alias: `seconds` (conflicting values return `400`).",
 				},
@@ -39,7 +40,7 @@ const wanContract = (model: string) =>
 					default: "adaptive",
 					values: ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
 					reason: "alias",
-					line: 77,
+					line: 81,
 					quote: "The compatible field `aspect_ratio` can also be used (`ratio` takes precedence).",
 				},
 				{
@@ -47,21 +48,21 @@ const wanContract = (model: string) =>
 					type: "boolean",
 					default: true,
 					reason: "alias",
-					line: 89,
+					line: 93,
 					quote:
 						"Whether to generate audio. Enabled by default. Compatible alias: `generate_audio` (conflicting values return `400`).",
 				},
-				media("image_with_roles", "object[]", 111, "Role-annotated image/video input array."),
+				media("image_with_roles", "object[]", 115, "Role-annotated image/video input array."),
 				media(
 					"reference_images",
 					"string[]",
-					120,
+					124,
 					"Array of reference image URLs, up to `10` images.",
 					10,
 				),
-				media("video_list", "object[]", 126, "Array of reference videos, up to `5` clips", 5),
-				media("audio_with_roles", "object[]", 138, "Array of reference audio, up to `5` clips", 5),
-				media("metadata.media", "object[]", 145, "the native `metadata.media` multimodal array"),
+				media("video_list", "object[]", 130, "Array of reference videos, up to `5` clips", 5),
+				media("audio_with_roles", "object[]", 142, "Array of reference audio, up to `5` clips", 5),
+				media("metadata.media", "object[]", 149, "the native `metadata.media` multimodal array"),
 			],
 		},
 	);
@@ -152,14 +153,14 @@ export const wanContracts = {
 	"wan3.0-video-prime": wanContract("wan3.0-video-prime"),
 };
 
-// Wan generation, lines 113–116. The order and role count come from the operation.
+// Wan generation, lines 117–120. The order and role count come from the operation.
 // Pin the frame review independently of future renewals of the text evidence.
 export function wanFrameContract(row: (typeof wanFrameComposers)[number]) {
 	const { model, operation } = row.key;
 	if (model !== "wan3.0-video" && model !== "wan3.0-video-prime") return;
 	const base = wanContract(model);
 	const note = {
-		page: "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
+		page: "98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	};
 	const record =

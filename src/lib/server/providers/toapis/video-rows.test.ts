@@ -495,7 +495,7 @@ describe("Wan 3.0's two text rows", () => {
 			if (!row) throw new Error(`Missing ${model}.`);
 			const { contract, ...descriptor } = row;
 			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
-			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: wanPage.sha256 });
+			expect(row.page).toEqual({ accessed: "2026-12-18", sha256: wanPage.sha256 });
 			expect(row.save).toMatchObject({ seconds: 30, basis: "provider" });
 			expect(row.fixed).toEqual({ disable_nsfw: false });
 			expect(row.d4).toEqual({ d4: "declared" });
@@ -522,14 +522,14 @@ describe("Wan 3.0's two text rows", () => {
 			// page documents no callback, trace or business ID, so none is recorded or sent.
 			const recorded = row.recorded ?? [];
 			expect(recorded.map(({ wire, line, reason }) => [wire, line, reason] as const)).toEqual([
-				["seconds", 61, "alias"],
-				["aspect_ratio", 77, "alias"],
-				["generate_audio", 89, "alias"],
-				["image_with_roles", 111, "another operation's media"],
-				["reference_images", 120, "another operation's media"],
-				["video_list", 126, "another operation's media"],
-				["audio_with_roles", 138, "another operation's media"],
-				["metadata.media", 145, "another operation's media"],
+				["seconds", 65, "alias"],
+				["aspect_ratio", 81, "alias"],
+				["generate_audio", 93, "alias"],
+				["image_with_roles", 115, "another operation's media"],
+				["reference_images", 124, "another operation's media"],
+				["video_list", 130, "another operation's media"],
+				["audio_with_roles", 142, "another operation's media"],
+				["metadata.media", 149, "another operation's media"],
 			]);
 			for (const field of recorded) {
 				// An alias's quote names it beside the canonical field it stands for.

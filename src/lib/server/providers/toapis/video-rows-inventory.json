@@ -378,15 +378,15 @@
 		{
 			"model": "wan3.0-video",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-			"accessed": "2026-12-09",
-			"sha256": "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
+			"accessed": "2026-12-18",
+			"sha256": "98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70",
 			"disposition": "covered"
 		},
 		{
 			"model": "wan3.0-video-prime",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-			"accessed": "2026-12-09",
-			"sha256": "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
+			"accessed": "2026-12-18",
+			"sha256": "98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70",
 			"disposition": "covered"
 		}
 	]

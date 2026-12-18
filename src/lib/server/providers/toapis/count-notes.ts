@@ -55,13 +55,12 @@ export const countNotes: readonly CountNote[] = [
 		page: "a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	},
-	// One page for both Wan 3.0 IDs (11, 49), read again for the Wan 3.0 amendment. Every note was
-	// rebound on 2026-12-09, after a review proved that its page and the status guide changed only
-	// ToAPIs' API host.
+	// Both Wan 3.0 IDs still share the unified schema (15, 53). The new DashScope link
+	// changes neither its output count evidence nor its status guide.
 	...["wan3.0-video", "wan3.0-video-prime"].map((model) => ({
 		model,
-		reviewed: "2026-12-09",
-		page: "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
+		reviewed: "2026-12-18",
+		page: "98ab2eeaa29b75026411d646bf25ac8f4b3c8f082ff189fa2cd179bba541ea70",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	})),
 	// Read on 2026-12-10 for the rule 3 admissions: none documents a count field or states a count.
