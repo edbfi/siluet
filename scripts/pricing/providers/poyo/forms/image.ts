@@ -1,3 +1,4 @@
+import { pricingFaq } from "../../../../media-catalog/providers/poyo/image-guides.ts";
 import { type PriceForm, price } from "./billing.ts";
 import { gptImageForms } from "./gpt-image.ts";
 import { tieredImageForms } from "./image-tiers.ts";
@@ -42,7 +43,62 @@ const klingImagePrices = {
 	steps: [{ wire: "resolution", keys: ["2K", "4K", "8K"] }],
 } as const;
 
+// One image per request. Both pages confirm the same price with 1–10 references (2026-12-18).
+// https://poyo.ai/models/flux-3-1-image FAQ 05 and https://poyo.ai/models/muse-image-2 FAQ 03.
+const fluxImageRule = {
+	credits: null,
+	input_credits: null,
+	output_credits: null,
+	type: "tiered",
+	unit: "image",
+} as const;
+const fluxImagePrices = {
+	field: "resolution_credits",
+	steps: [{ wire: "resolution", keys: ["1K", "2K", "4K"] }],
+} as const;
+const singleImageForms: readonly PriceForm[] = [
+	{
+		model: "flux-3.1-image",
+		pricingFaq: pricingFaq.flux,
+		kind: "per-image-by-resolution",
+		rule: {
+			...fluxImageRule,
+			formula:
+				"resolution_credits[resolution]; defaults to 1K (4.8 credits); text-to-image and image editing share the same price",
+		},
+		prices: { ...fluxImagePrices, expected: { "1K": 4.8, "2K": 9.6, "4K": 44.8 } },
+	},
+	{
+		model: "flux-3.1-image-fast",
+		pricingFaq: pricingFaq.flux,
+		kind: "per-image-by-resolution",
+		rule: {
+			...fluxImageRule,
+			formula:
+				"resolution_credits[resolution]; defaults to 1K (2.4 credits); text-to-image and image editing share the same price",
+		},
+		prices: { ...fluxImagePrices, expected: { "1K": 2.4, "2K": 6.4, "4K": 17.6 } },
+	},
+	{
+		model: "muse-image-2",
+		pricingFaq: pricingFaq.muse,
+		kind: "per-request",
+		rule: {
+			formula: "1.8 credits per image",
+			input_credits: null,
+			output_credits: null,
+			type: "fixed",
+			unit: "image",
+		},
+		prices: { field: "credits", steps: [], expected: 1.8 },
+	},
+];
+
 export const imageForms: readonly PriceForm[] = [
+	...singleImageForms.flatMap((form): PriceForm[] => [
+		{ ...form, operation: "text-to-image" },
+		{ ...form, operation: "reference-image-edit" },
+	]),
 	{
 		model: "recraft-v4.1",
 		kind: "per-request",

@@ -28,6 +28,8 @@ export type ReferenceNote = {
 	readonly quote: string;
 	readonly documentedMax?: number;
 	readonly order?: true;
+	/** Only the first reference has a documented base role. */
+	readonly base?: true;
 	readonly hint?: ReferenceHint;
 	readonly page?: { readonly url: string; readonly sha256: string; readonly quote: string };
 };
@@ -48,6 +50,24 @@ const ordered = (
 	}));
 
 export const reviewedReferenceNotes: readonly ReferenceNote[] = [
+	...["flux-3.1-image", "flux-3.1-image-fast"].flatMap((model): ReferenceNote[] => [
+		{
+			model,
+			operation: "reference-image-edit",
+			source: "catalog",
+			schemaSha256: "4f2c93518f8c1de4eb6190887c2cc5efcd3123ac422980ccc45a3f71da4c9492",
+			quote: "The first image serves as the primary base image.",
+			base: true,
+		},
+		{
+			model,
+			operation: "reference-image-edit",
+			source: "rest",
+			schemaSha256: "a133e166ca639ff5981aa22103995f14de60f4e898c217fb40a8dd6794ba02ca",
+			quote: "`image_urls[0]` serves as the primary base image.",
+			base: true,
+		},
+	]),
 	...ordered("muse-image-2", "mapped sequentially to", {
 		catalog: "1fee97ac26d57f43c85f13174eef5c57f16e1de5ecd6c992848035dd7c99b21f",
 		rest: "06783b9470093a12151b7d049022c08bdfbbf11f4c1502600ceb9b4905000bc3",

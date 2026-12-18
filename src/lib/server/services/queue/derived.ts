@@ -47,6 +47,7 @@ import { thinkingPage } from "../../../shared/media-catalog/toapis/gemini-thinki
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
+import { fluxOrMuseImage } from "../../providers/poyo/catalog/image/flux-muse";
 import { klingElementEvidence, klingSchema } from "../../providers/poyo/catalog/image/kling";
 import { translator } from "../../providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
@@ -351,6 +352,27 @@ export function validDerivedBody(
 		const { input } = request.body;
 		if (!plain(input)) return false;
 		// The shared input schema alone cannot determine the operation selected by image_urls.
+		const family = fluxOrMuseImage(key.model);
+		if (family) {
+			const edit = key.operation === "reference-image-edit";
+			if (
+				key.route !== "POST /api/generate/submit" ||
+				(!edit && key.operation !== "text-to-image") ||
+				request.method !== "POST" ||
+				!exactly(request.body, ["model", "input"]) ||
+				!schemas.rest ||
+				!exactly(input, [
+					"prompt",
+					"size",
+					"resolution",
+					"output_format",
+					...(edit ? ["image_urls"] : []),
+					...(family === "flux" ? ["enable_safety_checker"] : []),
+				]) ||
+				(family === "flux" && input.enable_safety_checker !== false)
+			)
+				return false;
+		}
 		if (key.model === klingSetKey.model) {
 			if (key.route !== klingSetKey.route || input.enable_sequential !== isKlingSet(key))
 				return false;

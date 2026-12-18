@@ -46,6 +46,21 @@ const flux31TextRates = {
 	},
 };
 
+const singleImageRates = {
+	"flux-3.1-image": {
+		kind: "per-image-by-resolution",
+		resolutions: { "1K": "4.8", "2K": "9.6", "4K": "44.8" },
+	},
+	"flux-3.1-image-fast": {
+		kind: "per-image-by-resolution",
+		resolutions: { "1K": "2.4", "2K": "6.4", "4K": "17.6" },
+	},
+	"muse-image-2": { kind: "per-request", credits: "1.8" },
+};
+const singleImageEditRates = Object.fromEntries(
+	Object.entries(singleImageRates).map(([model, rate]) => [`${model}:reference-image-edit`, rate]),
+);
+
 // Kling's pricing page lists 13 credits per 2K panel, including sequential delivery.
 // https://poyo.ai/hub/kling-4-0-image-api-pricing
 const klingSetRate = {
@@ -862,6 +877,8 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		...kling4Rates,
 		...secondRates,
 		...flux31TextRates,
+		...singleImageRates,
+		...singleImageEditRates,
 		"flux-3-klein": {
 			kind: "per-image-by-resolution",
 			resolutions: { "1K": "1.8", "2K": "2.8", "4K": "7.2" },
@@ -1296,15 +1313,15 @@ describe("reviewed price forms", () => {
 		expect(drift.basis.digests[rateKey]).toBeUndefined();
 	});
 
-	test("each of the 134 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each reviewed form emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(134);
-		expect(new Set(formKeys).size).toBe(134);
+		expect(formOperations).toHaveLength(140);
+		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1318,6 +1335,8 @@ describe("reviewed price forms", () => {
 			...kling4Rates,
 			...secondRates,
 			...flux31TextRates,
+			...singleImageRates,
+			...singleImageEditRates,
 			...g7cForms,
 			...g8Rates,
 			...c1Rates,
@@ -1367,8 +1386,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(168);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(165);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(174);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(171);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1424,6 +1443,96 @@ describe("reviewed price forms", () => {
 		change(entry.billing);
 		return entry;
 	};
+	test.each(Object.entries(singleImageRates))(
+		"%s prices only text and edits, and rejects billing drift on both",
+		async (model, expected) => {
+			const pairs: DerivedOperation[] = [
+				{ model, operation: "text-to-image" },
+				{ model, operation: "reference-image-edit" },
+			];
+			expect(priceFormFor(model, "text-to-video")).toBeUndefined();
+			expect(priceFormFor(model, "sequential-image-set")).toBeUndefined();
+			const entry = pinnedEntry(model);
+			const { feed, basis } = await collect([entry], pairs);
+			const pages = structuredClone(pageReviews.pages);
+			const slug = model.startsWith("flux") ? "flux-3-1-image" : model;
+			const faq = pages
+				.find(({ url }) => url === `https://poyo.ai/models/${slug}`)
+				?.sections?.find(({ from }) => from.includes("How much"));
+			if (!faq) throw new Error(model);
+			faq.sha256 = "0".repeat(64);
+			for (const { operation } of pairs) {
+				const key = rateKeyFor(model, operation);
+				expect(feed.rates[key]).toEqual(expected);
+				expect(basis.digests[key]).toBe(entryDigest(model));
+				const form = priceFormFor(model, operation);
+				if (!form) throw new Error(key);
+				expect(() => formRate(entry, form, pages)).toThrow("pricing FAQ");
+			}
+
+			const amounts =
+				"resolutions" in expected
+					? Object.keys(expected.resolutions).map((tier) => ({
+							resolution_credits: { ...entry.billing.resolution_credits, [tier]: 3 },
+						}))
+					: [{ credits: 2 }];
+			for (const change of [
+				{ formula: `${entry.billing.formula} + reference_image_count` },
+				{ unit: "request" },
+				{ input_image_credits: 1 },
+				...amounts,
+			]) {
+				const changed = { ...entry, billing: { ...entry.billing, ...change } };
+				const drift = await collect([changed], pairs);
+				expect(derivedRates(drift.feed.rates)).toEqual({});
+				expect(drift.basis.digests).toEqual({});
+			}
+		},
+	);
+
+	test.each(Object.entries(singleImageRates))(
+		"%s quotes every tier regardless of references and needs its own operation in the feed",
+		async (model, expected) => {
+			const rows = queueRows.filter((row) => row.key.model === model);
+			expect(rows.map(({ key }) => key.operation).sort()).toEqual([
+				"reference-image-edit",
+				"text-to-image",
+			]);
+			const pairs = rows.map(({ key }) => key);
+			const entries = [pinnedEntry(model)];
+			const { feed, basis } = await collect(entries, pairs);
+			const tiers =
+				"resolutions" in expected
+					? expected.resolutions
+					: { "1K": expected.credits, "2K": expected.credits };
+			for (const row of rows) {
+				const old = await collect(
+					entries,
+					pairs.filter(({ operation }) => operation !== row.key.operation),
+				);
+				const currentFeeds = { poyo: feed, poyoBasis: basis };
+				const oldFeeds = { poyo: old.feed, poyoBasis: old.basis };
+				const counts = row.key.operation === "text-to-image" ? [0] : [1, 10];
+				for (const [resolution, perRequest] of Object.entries(tiers)) {
+					for (const count of counts) {
+						const input = {
+							resolution,
+							...(count > 0 && { image_urls: Array(count).fill("https://example.com/image.jpg") }),
+						};
+						expect(estimateDerivedPrice(currentFeeds, row, input, clock())).toMatchObject({
+							status: "known",
+							perRequest,
+						});
+						expect(estimateDerivedPrice(oldFeeds, row, input, clock())).toMatchObject({
+							status: "unknown",
+							reason: "rate-unavailable",
+						});
+					}
+				}
+			}
+		},
+	);
+
 	test("Kling 4.0 pricing binds the held HDR and video rules on all four operations", async () => {
 		const model = "kling-4.0";
 		const keys = derivedOperations.filter((k) => k.model === model);

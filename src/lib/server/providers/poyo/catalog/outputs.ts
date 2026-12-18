@@ -202,6 +202,29 @@ export const outputNotes: readonly OutputNote[] = [
 		quote: "Each request returns a single image.",
 		source: gptImage2Page,
 	})),
+	// FLUX 3.1 (both editions, line 78) and Muse Image 2 (line 144) state the count
+	// independently of the model pages' example responses.
+	...[
+		{
+			models: ["flux-3.1-image", "flux-3.1-image-fast"],
+			url: "https://docs.poyo.ai/api-manual/image-series/flux-3-1-image.md",
+			sha256: "0080c27e7b9edcae177ea339c9850982a11a4a560897db03eb2c1e768334ab39",
+		},
+		{
+			models: ["muse-image-2"],
+			url: "https://docs.poyo.ai/api-manual/image-series/muse-image-2.md",
+			sha256: "ce3c8d90c1fbcc006870ad7dfa6ecc8b90c42ed66b186c60fecab93cd561d141",
+		},
+	].flatMap(({ models, url, sha256 }) =>
+		models.flatMap((model) =>
+			(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
+				model,
+				operation,
+				quote: "Each request generates one image",
+				source: { kind: "page", url, sha256 } as const,
+			})),
+		),
+	),
 	// Nano Banana 3, closed-absent and added at 31c3c39: its docs page's Output section (line 66)
 	// states one image per request, and its Notes repeat it (line 163). MAGI-2's one MP4 binds
 	// through its model page (G7), whose example also names the container.

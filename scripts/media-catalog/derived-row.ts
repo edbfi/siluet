@@ -86,6 +86,7 @@ export type References = {
 	max: number;
 	/** The documented maximum: a `maxItems` or a bound reference note, or null when undocumented. */
 	documentedMax: number | null;
+	base?: true;
 	order: { promised: true; quote: string } | { caveat: true };
 	/** How the prompt names the references, as a bound quote gives it (G8b). */
 	hint?: ReferenceHint;

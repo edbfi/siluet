@@ -132,7 +132,8 @@ test("Nano Banana 3 records one image from its docs page, MAGI-2 one MP4 from it
 
 test("each row lists exactly its Queue-eligible operations", () => {
 	const queue = (model: string) => picker.find((row) => row.model === model)?.queue;
-	expect(queue("flux-dev")).toEqual(["text-to-image", "reference-image-edit"]);
+	for (const model of ["flux-dev", "flux-3.1-image", "flux-3.1-image-fast", "muse-image-2"])
+		expect(queue(model)).toEqual(["text-to-image", "reference-image-edit"]);
 	expect(queue("nano-banana-2-edit")).toEqual(["reference-image-edit"]);
 	expect(queue("qwen-image-2.1")).toEqual(["text-to-image"]);
 	expect(queue("flux-2-pro-edit")).toBeUndefined();
@@ -339,11 +340,7 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	const queueGroup = listed.filter((row) => row.queue?.length);
 	const reviewOnly = listed.filter((row) => !row.queue?.length);
 	expect(queueGroup.length + reviewOnly.length).toBe(listed.length);
-	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1), and
-	// 29 once Seedream 5.0 Pro's text and edit queue on their model page; 30 with Nano Banana 3
-	// (31c3c39), and 29 again once Nano Banana 3's docs page binds its one image (2026-12-10).
-	// ecfa180 adds ten Midjourney image rows. Layerize and Image Translator join Queue.
-	expect(reviewOnly).toHaveLength(40);
+	expect(reviewOnly).toHaveLength(37);
 });
 
 test("a reference operation's refusals read plainly (G8b)", () => {

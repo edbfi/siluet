@@ -597,7 +597,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// watched for its disputed rates (its rendered page is watched as a REST page, by quoted sections).
 	// Image Translator adds the public source limits.
 	// HappyWan Standard and Prime share one model page.
-	expect(models).toHaveLength(43);
+	expect(models).toHaveLength(45);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -618,17 +618,17 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(changed.findings.find((finding) => finding.subject === pro?.url)?.detail).toContain(
 		"one output: seedream-5.0-pro text-to-image silent",
 	);
-	// Six manuals, model pages and rendered guides remain inventory evidence until qualification.
+	// Unqualified manuals, model pages and rendered guides remain inventory evidence.
 	const inventory = new Set(
 		reviews.pages
 			.filter((page: { inventoryOnly?: boolean }) => page.inventoryOnly)
 			.map((page: WatchedPage) => page.url),
 	);
 	const added = rest.filter((page) => inventory.has(page.url));
-	expect(added).toHaveLength(18);
+	expect(added).toHaveLength(12);
 	expect(
 		added.filter((page) => page.quoted?.visibleHtml && page.quoted.sections?.length),
-	).toHaveLength(6);
+	).toHaveLength(4);
 	// The conditional one-output pages, each at the digest read anonymously on 2026-11-27 and
 	// re-read for the edit IDs on 2026-11-28, per operation. A page with no prompt question names
 	// only its output review.
@@ -638,6 +638,26 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			.filter((page) => !inventory.has(page.url) && !page.note.startsWith("question 10"))
 			.map(({ url, sha256, note }) => ({ url, sha256, note })),
 	).toEqual([
+		{
+			url: `${image}/flux-3-1-image.md`,
+			sha256: "0080c27e7b9edcae177ea339c9850982a11a4a560897db03eb2c1e768334ab39",
+			note: 'one output: flux-3.1-image text-to-image "Each request generates one image", flux-3.1-image reference-image-edit "Each request generates one image", flux-3.1-image-fast text-to-image "Each request generates one image", flux-3.1-image-fast reference-image-edit "Each request generates one image"',
+		},
+		{
+			url: "https://poyo.ai/models/flux-3-1-image",
+			sha256: undefined,
+			note: "watched: flux-3.1-image, flux-3.1-image-fast — published input and delivery limits",
+		},
+		{
+			url: `${image}/muse-image-2.md`,
+			sha256: "ce3c8d90c1fbcc006870ad7dfa6ecc8b90c42ed66b186c60fecab93cd561d141",
+			note: 'one output: muse-image-2 text-to-image "Each request generates one image", muse-image-2 reference-image-edit "Each request generates one image"',
+		},
+		{
+			url: "https://poyo.ai/models/muse-image-2",
+			sha256: undefined,
+			note: "watched: muse-image-2 — published input and delivery limits",
+		},
 		{
 			url: translator.guide.url,
 			sha256: translator.guide.sha256,

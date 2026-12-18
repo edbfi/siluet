@@ -123,6 +123,8 @@ export type QueueReferences = {
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */
 	readonly documentedMax: number | null;
+	/** Slot one is the base, without a promise about the order of the rest. */
+	readonly base?: true;
 	/** Kling edits and series may also send ordered groups of views in kling_elements. */
 	readonly elements?: true;
 	/** Public image links subject to G11c's HTTPS and byte limits. */

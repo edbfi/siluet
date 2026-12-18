@@ -35,10 +35,14 @@ const videoOperations = [
 const isImage = (row: { key: { operation: string } }) =>
 	!videoOperations.includes(row.key.operation);
 
-/** The 47 image rows (44, the Kling series from S9 and Nano Banana 3's two) whose start G16 moves: each moved field, from and to (plan §1). */
+/** Each image field whose default G16 changes, with the provider and composer values. */
 const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"flux-3-klein text-to-image": { resolution: ["1K", "4K"] },
 	"flux-3-klein-edit reference-image-edit": { resolution: ["1K", "4K"] },
+	"flux-3.1-image text-to-image": { resolution: ["1K", "4K"] },
+	"flux-3.1-image reference-image-edit": { resolution: ["1K", "4K"] },
+	"flux-3.1-image-fast text-to-image": { resolution: ["1K", "4K"] },
+	"flux-3.1-image-fast reference-image-edit": { resolution: ["1K", "4K"] },
 	"gpt-image-1.5 text-to-image": { size: ["1024x1024", "1024x1536"] },
 	"gpt-image-1.5 reference-image-edit": { size: ["1024x1024", "1024x1536"] },
 	"gpt-image-1.5-edit reference-image-edit": { size: ["1024x1024", "1024x1536"] },
@@ -89,13 +93,15 @@ const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"seedream-5.0-pro-edit reference-image-edit": { resolution: ["1K", "2K"] },
 };
 
-/** The 21 image rows G16 leaves, with the reason (plan §1). */
+/** Image operations that keep the provider default under G16. */
 const unchangedImage: Record<string, string> = {
 	"bria-rmbg-3.0 image-background-removal": "no tier",
 	"poyo-ai/image-translator image-translation": "no tier",
 	"flux-dev text-to-image": "no tier",
 	"flux-dev reference-image-edit": "no tier",
 	"flux-schnell text-to-image": "no tier",
+	"muse-image-2 text-to-image": "already at the largest tier (2K)",
+	"muse-image-2 reference-image-edit": "already at the largest tier (2K)",
 	"wan-2.7-image text-to-image": "already at the largest preset (1024x1024)",
 	"wan-2.7-image reference-image-edit": "already at the largest preset (1024x1024)",
 	"wan-2.7-image-pro text-to-image": "already at the largest preset (1024x1024)",
@@ -268,10 +274,10 @@ const image = built.rows.filter(isImage);
 const imageBefore = before.rows.filter(isImage);
 
 describe("G16 T3: image rows start on their largest verifiable tier", () => {
-	test("exactly the 47 listed image rows change, each as listed; the 21 others keep their start", () => {
-		expect(image).toHaveLength(68);
-		expect(Object.keys(changedImage)).toHaveLength(47);
-		expect(Object.keys(unchangedImage)).toHaveLength(21);
+	test("only the listed image defaults change and each moves to the expected value", () => {
+		expect(image).toHaveLength(74);
+		expect(Object.keys(changedImage)).toHaveLength(51);
+		expect(Object.keys(unchangedImage)).toHaveLength(23);
 		for (const row of image) {
 			const was = imageBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

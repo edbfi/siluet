@@ -1,24 +1,8 @@
 // The output ratio follows the input image (G15), end to end in the built app on offline fixtures:
 // the matched ratio is what Review shows and sends, and ToAPIs Seedream 5.5 keeps its priced tier.
 import { expect, type Page } from "@playwright/test";
-import sharp from "sharp";
-import { exifOrientation } from "../fixtures/local-image";
-import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { jpeg, prompt, withEditStudio } from "./edit-studio-fixture";
 import { test } from "./studio-test";
-
-/** A JPEG of `width × height`, optionally stored sideways (EXIF orientation 6) as a phone does. */
-async function jpeg(width: number, height: number, sideways = false) {
-	const [w, h] = sideways ? [height, width] : [width, height];
-	const bytes = await sharp({
-		create: { width: w, height: h, channels: 3, background: { r: 90, g: 120, b: 150 } },
-	})
-		.jpeg({ quality: 85 })
-		.toBuffer();
-	const buffer = sideways
-		? Buffer.concat([bytes.subarray(0, 2), exifOrientation(6), bytes.subarray(2)])
-		: bytes;
-	return { name: `photo-${width}x${height}.jpg`, mimeType: "image/jpeg", buffer };
-}
 
 async function outgoing(page: Page) {
 	const review = page.getByRole("region", { name: "Review request", exact: true });

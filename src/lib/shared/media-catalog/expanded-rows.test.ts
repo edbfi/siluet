@@ -103,8 +103,7 @@ test("the image composer's and Review's helpers never write to a row", () => {
 		),
 	);
 	expect(rows).toStrictEqual([...queueRows]);
-	// 68 with G5 translation.
-	expect(rows).toHaveLength(68);
+	expect(rows).toHaveLength(74);
 	const links = (count = 0) =>
 		Array.from({ length: count }, (_, index) => ({
 			kind: "url" as const,

@@ -59,6 +59,7 @@ export type PriceForm = {
 	readonly seconds?: "duration";
 	/** The reviewed page a fixed selection or a value map rests on. */
 	readonly page?: FormPage;
+	readonly pricingFaq?: { readonly url: string; readonly sha256: string };
 	/** The billing parameter whose text a value map rests on. */
 	readonly quote?: string;
 	/** A reference table's per-reference charge: its billing field and the arrays it counts. */

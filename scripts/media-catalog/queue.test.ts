@@ -202,6 +202,7 @@ const closedAbsentText = [
 	"mai-image-2.7",
 	"mai-image-2.7-flash",
 	"minimax-h3-image",
+	"muse-image-2",
 	"nano-banana-3",
 	"recraft-v4.1",
 	"recraft-v4.1-flash",
@@ -216,13 +217,16 @@ const closedAbsentEdits = [
 	"mai-image-2.7",
 	"mai-image-2.7-flash",
 	"minimax-h3-image",
+	"muse-image-2",
 	"nano-banana-3",
 ];
 
-test("thirty-seven text-to-image rows queue: G4's firm set, gpt-image-2, G6's eighteen and Seedream 5.0 Pro", () => {
+test("the text-to-image queue matches the reviewed models and filtering states", () => {
 	expect(text.map(({ key }) => key.model)).toEqual(
 		[
 			"flux-3-klein",
+			"flux-3.1-image",
+			"flux-3.1-image-fast",
 			"flux-dev",
 			"flux-schnell",
 			"gpt-4o-image",
@@ -244,9 +248,8 @@ test("thirty-seven text-to-image rows queue: G4's firm set, gpt-image-2, G6's ei
 			...closedAbsentText,
 		].sort(),
 	);
-	// Six declared, thirteen open-absent and eighteen closed-absent, with Nano Banana 3 (2026-12-10).
 	const states = text.map(({ d4 }) => d4.d4);
-	expect(states.filter((state) => state === "declared")).toHaveLength(6);
+	expect(states.filter((state) => state === "declared")).toHaveLength(8);
 	expect(states.filter((state) => state === "open-absent")).toHaveLength(13);
 	expect(text.filter(({ d4 }) => d4.d4 === "closed-absent").map(({ key }) => key.model)).toEqual(
 		closedAbsentText,
@@ -267,10 +270,12 @@ test("thirty-seven text-to-image rows queue: G4's firm set, gpt-image-2, G6's ei
 	]);
 });
 
-test("twenty-eight edit keys queue: the firm count-field set, gpt-image-2-edit, G6's nine and Seedream 5.0 Pro", () => {
+test("the edit queue matches the reviewed models, filtering states and reference limits", () => {
 	expect(edits.map(({ key }) => key.model)).toEqual(
 		[
 			"flux-3-klein-edit",
+			"flux-3.1-image",
+			"flux-3.1-image-fast",
 			"flux-dev",
 			"gpt-4o-image",
 			"gpt-4o-image-edit",
@@ -292,9 +297,8 @@ test("twenty-eight edit keys queue: the firm count-field set, gpt-image-2-edit, 
 			...closedAbsentEdits,
 		].sort(),
 	);
-	// Four declared, fifteen open-absent and nine closed-absent, with Nano Banana 3 (2026-12-10).
 	const states = edits.map(({ d4 }) => d4.d4);
-	expect(states.filter((state) => state === "declared")).toHaveLength(4);
+	expect(states.filter((state) => state === "declared")).toHaveLength(6);
 	expect(states.filter((state) => state === "open-absent")).toHaveLength(15);
 	expect(edits.filter(({ d4 }) => d4.d4 === "closed-absent").map(({ key }) => key.model)).toEqual(
 		closedAbsentEdits,
@@ -353,8 +357,7 @@ test("each image row's contract digest stays on the server, in image-contracts.j
 	);
 	for (const built of projection.rows)
 		expect(digests[`${built.key.model} ${built.key.operation}`]).toBe(built.contract);
-	// Nano Banana 3's text and edit joined on 2026-12-10.
-	expect(projection.rows).toHaveLength(68);
+	expect(projection.rows).toHaveLength(74);
 });
 
 test("flux-dev projects both keys with their own contract digests", () => {

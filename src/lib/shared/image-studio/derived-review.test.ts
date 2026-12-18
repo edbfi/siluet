@@ -876,3 +876,20 @@ test("Review with Images left out states the two-image set the request sends, as
 		expect(derivedWording(row, omitted).images?.[0]).toStartWith("A series of 2 images");
 	}
 });
+
+test("Poyo.ai names the FLUX base and Muse tags without extending either role to the other", () => {
+	for (const model of ["flux-3.1-image", "flux-3.1-image-fast", "muse-image-2"]) {
+		const row = queueRows.find(
+			({ key }) => key.model === model && key.operation === "reference-image-edit",
+		);
+		if (!row) throw new Error(model);
+		const edit = derivedWording(row).edit;
+		expect(edit).toBeDefined();
+		if (model === "muse-image-2") {
+			expect(edit?.order).not.toContain("base");
+			expect(edit?.limit).not.toContain("256");
+		} else {
+			expect(edit?.order).not.toContain("@Image");
+		}
+	}
+});

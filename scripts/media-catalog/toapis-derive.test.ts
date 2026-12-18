@@ -39,9 +39,17 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 74 ToAPIs page rows between the 68 generated Poyo rows and Layerize", () => {
-	expect(poyoQueueRows).toHaveLength(68);
+test("the composer reads ToAPIs page rows between generated Poyo rows and Layerize", () => {
+	expect(poyoQueueRows).toHaveLength(74);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows()), poyoLayerRow]);
+});
+
+test("the composer offers both Muse Image 2 operations only through Poyo.ai", () => {
+	const muse = composerRows.filter(({ key }) => ["muse-image", "muse-image-2"].includes(key.model));
+	expect(muse.map(({ key }) => [key.provider, key.model, key.operation])).toEqual([
+		["poyo", "muse-image-2", "text-to-image"],
+		["poyo", "muse-image-2", "reference-image-edit"],
+	]);
 });
 
 test("only the exact documented global POST admits new text, edit and sequential rows", () => {
