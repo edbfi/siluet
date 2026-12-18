@@ -13,20 +13,14 @@ export const alibabaWan3 = (page: "guide" | "api-reference", quote: string): Sta
 export const wan3Models =
 	"wan3.0-video / wan3.0-video-prime are All-in-One models that cover all of the following task types without switching model names.";
 
-// Runway's API reference, a host serving each model it names under that model's name. Re-read
-// 2026-12-09 (`07778eb` to `6f4bb67`): the page now prints descriptions it had cut short and changed
-// other models' fields; every quoted ratio line is unchanged. Re-read 2026-12-10 (`6f4bb67` to
-// `6f437cf`): it changes other models' fields again, such as HappyWan's edit mode and music, while
-// the Gen-4.5, Kling 3.0 and Kling O3 4K text sections only print descriptions in full; every quoted
-// ratio line still stands under its own model. Its Seedance 2.0, 2.0 Mini, 2.5 and Kling O3 entries,
-// read the same day at `6f437cf`, carry the lines quoted below. Re-read later that day (`6f437cf` to
-// `73f0a2c`): it adds a Nano Banana 3 image entry and usage-pricing fields, and extends Seedance
-// drafts from 7 to 14 days; every quoted line stands unchanged under its own model.
+// Runway serves these models under their own names. On 2026-12-18 all
+// 11 framing records still matched their nine model sections. Changes to
+// Seedance duration, draft and container prose do not supply Poyo.ai terms.
 export const runway = (quote: string): StatedSource => ({
 	url: "https://docs.dev.runwayml.com/api.md",
-	accessedAt: "2026-12-10",
+	accessedAt: "2026-12-18",
 	quote,
-	sha256: "73f0a2c583245fa55376109426b6a05fd8ebd1fd9b481081423fa8055865e259",
+	sha256: "ee8ac115f6efddd07af35093c741e752faaa6aa2e892806de465b53f353a0a3a",
 });
 
 /** A Poyo.ai docs page re-read 2026-12-11 at its digest. */

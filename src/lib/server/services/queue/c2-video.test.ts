@@ -23,6 +23,7 @@ import {
 	c2Profile,
 	c2Projection,
 } from "../../providers/poyo/c2-qualification";
+import previous from "../../providers/poyo/seedance-2.5-c2.2026-12-14.json";
 import check from "../../providers/poyo/seedance-2.5-c2.check.json";
 import { currentC2 as qualification } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
@@ -302,25 +303,34 @@ test.each([
 	expect(downloads).toBe(0);
 });
 
-test("the Runware refresh stales unused Reviews but replays and saves the original claim after restart", async () => {
-	current = {
-		pins: check.c2.pins,
-		issuers: [{ digest: check.admissionRowSha256, profile: c2Profile }],
-	};
-	const unused = await review();
-	const { click, id } = await claim();
-	const [job] = await imageJobStore(db).list();
-	expect(JSON.parse(job.contract ?? "{}").rowDigest).toBe(check.admissionRowSha256);
-	expect(posts).toHaveLength(1);
-	await runtime.close();
-	db = await openRuntimeInstallation(directory);
-	runtime = await open(true);
-	expect(await runtime.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
-	expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(await finish(id)).toMatchObject({ library: "saved" });
-	expect(await createGallery(db).get(id)).toMatchObject({ codec: "hevc-main10", colour: "bt709" });
-	expect(posts).toHaveLength(1);
-});
+test.each([
+	{ date: check.date, host: check.c2.pins.host, digest: check.admissionRowSha256 },
+	{ date: previous.date, host: previous.host.sha256, digest: previous.admissionRowSha256 },
+])(
+	"the Runware refresh stales unused $date Reviews but replays and saves claimed jobs after restart",
+	async ({ host, digest }) => {
+		current = {
+			pins: { ...check.c2.pins, host },
+			issuers: [{ digest, profile: c2Profile }],
+		};
+		const unused = await review();
+		const { click, id } = await claim();
+		const [job] = await imageJobStore(db).list();
+		expect(JSON.parse(job.contract ?? "{}").rowDigest).toBe(digest);
+		expect(posts).toHaveLength(1);
+		await runtime.close();
+		db = await openRuntimeInstallation(directory);
+		runtime = await open(true);
+		expect(await runtime.queue.submit("owner", unused.click)).toMatchObject({ error: "stale" });
+		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(await finish(id)).toMatchObject({ library: "saved" });
+		expect(await createGallery(db).get(id)).toMatchObject({
+			codec: "hevc-main10",
+			colour: "bt709",
+		});
+		expect(posts).toHaveLength(1);
+	},
+);
 
 for (const change of ["re-pin", "contradiction", "row removal"])
 	test(`a ${change} stales new claims while a prior job replays and saves after restart`, async () => {
