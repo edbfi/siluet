@@ -869,3 +869,47 @@ test("conflicting extension replies leave the submission uncertain", async () =>
 		).toEqual({ kind: "unknown" });
 	}
 });
+
+test("ordinary HappyWan dispatch cannot request a last frame, even with a single-video issuer", async () => {
+	let calls = 0;
+	const adapter = createToapisVideo(async () => {
+		calls++;
+		return Response.json({
+			object: "generation.task",
+			model: "happywan",
+			id: "task_one",
+			status: "queued",
+		});
+	});
+	for (const issuer of [undefined, "shared-single-video-v1"] as const) {
+		for (const return_last_frame of [true, 1, "false", null]) {
+			const reply = await adapter.submit(
+				"fixture",
+				{ model: "happywan", return_last_frame },
+				null,
+				undefined,
+				undefined,
+				undefined,
+				issuer,
+			);
+			expect(reply).toEqual({ kind: "rejected", reason: "validation" });
+		}
+	}
+	expect(calls).toBe(0);
+});
+
+test("a HappyWan issuer cannot narrow duplicate detection to top-level task IDs", async () => {
+	let calls = 0;
+	const adapter = createToapisVideo(async () => {
+		calls++;
+		return new Response(
+			'{"object":"generation.task","model":"happywan","id":"task_one","result":{"data":[{},{"model":"other","model":"happywan"}]}}',
+		);
+	});
+	const body = { model: "happywan", return_last_frame: false };
+	const submit = (privacy?: () => boolean) =>
+		adapter.submit("fixture", body, null, undefined, undefined, privacy, "shared-single-video-v1");
+	expect(await submit()).toEqual({ kind: "unknown" });
+	expect(await submit(() => false)).toEqual({ kind: "rejected", reason: "validation" });
+	expect(calls).toBe(1);
+});
