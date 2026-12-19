@@ -41,6 +41,7 @@ import {
 	productionId,
 	saveEnd,
 	sharedOriginal,
+	singleSaveEnabled,
 } from "./set-retry";
 
 // A committed offline replacement stays private until Remove. Its writer
@@ -138,7 +139,7 @@ export async function finishSingleCapture(
 		save_due=CASE WHEN ${currentCredential} AND ${retryableSql(now)} THEN ${later} END,
 		save_hold=CASE WHEN ${damaged} AND (${later} IS NULL OR NOT ${currentCredential} OR NOT (${retryableSql(now)})) THEN 'failed' END
 		WHERE id=${job.id} AND state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND save_due IS NULL
-		RETURNING save_due`);
+		AND ${singleSaveEnabled} RETURNING save_due`);
 	if (!row) throw new Error("The capture is no longer current.");
 	return row.save_due !== null;
 }
@@ -160,7 +161,8 @@ async function unverifiedPoyoInput(tx: Pick<InstallationTransaction, "get">, job
 /** The durable intent, hold and attempt fence behind automatic Save (D9). */
 export function saveIntentStore(installation: Installation) {
 	const { use } = installation;
-	const enabled = () => extensionWorkEnabled(extensionEnabled(installation));
+	const enabled = () =>
+		sql`(${singleSaveEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))})`;
 	// A layer can commit after the classifier's scan. Check again in the claim
 	// transaction, including its FIFO check, before admitting any replacement.
 	const waiting = () => sql`image_job.state='completed' AND image_job.save_due IS NOT NULL

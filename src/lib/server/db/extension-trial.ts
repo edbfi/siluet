@@ -5,6 +5,7 @@ import {
 	extensionRevisionMarker,
 	isExtensionClaim,
 } from "../services/queue/contracts/seedance-extension";
+import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { wanStatusProfile } from "../services/queue/contracts/wan-input";
 import type { ImageJob } from "./image-job-store";
 import { originalWorkEnabled } from "./set-retry";
@@ -15,8 +16,18 @@ export function isExtensionRead(job: ImageJob) {
 	return isExtensionClaim(job) && !wanStatusProfile(job);
 }
 
-export function extensionClosed(job: ImageJob, enabled: boolean) {
-	return !enabled && isExtensionRead(job);
+export function jobStatusClosed(job: ImageJob, extensionTrial: boolean) {
+	return (
+		(sharedClosed(job) || (!extensionTrial && isExtensionClaim(job))) && !wanStatusProfile(job)
+	);
+}
+
+// A Wan status exception cannot reopen other actions. Earlier shared
+// video jobs still allow local prompt recovery.
+export function jobActionsClosed(job: ImageJob, extensionTrial: boolean) {
+	return (
+		(!extensionTrial && isExtensionClaim(job)) || (sharedClosed(job) && !!wanStatusProfile(job))
+	);
 }
 
 export const extensionMarker = sql`(image_job.operation IS 'video-extension'
@@ -46,6 +57,4 @@ const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND image_j
 	ELSE 0 END,0)`;
 
 export const jobWorkEnabled = (enabled: boolean) =>
-	enabled
-		? originalWorkEnabled
-		: sql`(${originalWorkEnabled} AND (NOT ${extensionMarker} OR ${wanStatus}))`;
+	sql`((${originalWorkEnabled} AND ${extensionWorkEnabled(enabled)}) OR ${wanStatus})`;

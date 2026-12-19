@@ -214,6 +214,7 @@ export async function downloadImage(
 	signal?: AbortSignal,
 	profile: Pick<GalleryProfile, "bytes" | "headersMs" | "totalMs"> = standardProfile,
 	mime?: string,
+	stopped?: () => Promise<boolean>,
 ) {
 	const controller = new AbortController();
 	const deadline = Promise.withResolvers<never>();
@@ -228,7 +229,7 @@ export async function downloadImage(
 	try {
 		signal?.throwIfAborted();
 		return await Promise.race([
-			mediaResponse(source, transport, controller.signal).then((response) => {
+			mediaResponse(source, transport, controller.signal, stopped).then((response) => {
 				clearTimeout(headers);
 				return readImage(response, profile.bytes, mime);
 			}),

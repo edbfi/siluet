@@ -6,6 +6,7 @@ import {
 	pendingExtension,
 	sealExtensionReceipt,
 } from "../services/queue/contracts/seedance-extension";
+import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import {
 	type CopyKey,
 	draftAssignments,
@@ -20,6 +21,7 @@ import type { InstallationTransaction as Tx } from "./installation";
 import { undoPoyoUploadStart } from "./poyo-upload-window";
 import { recordUploadHold } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
+import { originalWorkEnabled } from "./set-retry";
 
 /** The bounded uncertainty window shared with standalone uploads. */
 export const uncertainSpanMs = 10 * 60_000;
@@ -33,13 +35,14 @@ const held = (owner: string, key: CopyKey) => sql`${identity(key)} AND EXISTS(
 // The caller stops ineligible members in this transaction before selection.
 function authorizer(tx: Tx, owner: string, key: CopyKey) {
 	return tx.get<
-		Pick<ImageJob, "operation" | "binding" | "contract"> & { job_id: string }
-	>(sql`SELECT m.job_id,j.operation,j.binding,j.contract FROM draft_member m INDEXED BY draft_live
-		CROSS JOIN draft_slot s CROSS JOIN image_job j
+		Pick<ImageJob, "id" | "operation" | "binding" | "contract">
+	>(sql`SELECT image_job.id,image_job.operation,image_job.binding,image_job.contract FROM draft_member m INDEXED BY draft_live
+		CROSS JOIN draft_slot s CROSS JOIN image_job
 		WHERE m.live=1 AND m.owner=${owner} AND m.batch_id=${key.batch} AND m.handoff_at IS NULL
 		AND s.batch_id=m.batch_id AND s.member=m.position AND s.position=${key.file}
 		AND s.file=s.position AND s.copy=${key.copy} AND s.authorized=1
-		AND j.id=m.job_id AND j.state='submitting' AND j.task_id IS NULL AND j.file_owner=${owner}
+		AND image_job.id=m.job_id AND image_job.state='submitting' AND image_job.task_id IS NULL AND image_job.file_owner=${owner}
+		AND ${originalWorkEnabled}
 		ORDER BY m.position LIMIT 1`);
 }
 
@@ -61,8 +64,8 @@ export async function grantDraftCopy(
 	extensionTrial = false,
 ) {
 	const eligible = await authorizer(tx, owner, key);
-	if (!eligible || (registered && !registered(eligible.job_id))) return;
-	const job = eligible.job_id;
+	if (!eligible || (registered && !registered(eligible.id))) return;
+	const job = eligible.id;
 	if (isExtensionClaim(eligible)) {
 		const slots = await draftAssignments(tx, job);
 		if (!(await permitsFileHandoff(tx, job, slots.length, extensionTrial))) return;
@@ -169,7 +172,7 @@ async function fileHandoff(
 	step: "grant" | { receiptURL?: string },
 ) {
 	const row = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
-	if (!row) return;
+	if (!row || sharedClosed(row)) return;
 	if (!isExtensionClaim(row)) return sql.empty();
 	if (!extensionTrial || draftSlots !== 1) return;
 	const sign = await availableReviewSignerIn(tx);
@@ -220,7 +223,7 @@ export async function startDraftHandoff(
 // Only starting or retrying needs permission. An interrupted attempt can always settle.
 function canAttempt(owner: string, key: CopyKey, extensionTrial: boolean) {
 	return sql`${held(owner, key)} AND outcome IN ('granted','retrying')
-		AND EXISTS(SELECT 1 FROM image_job WHERE id=draft_copy.granted_to AND ${extensionWorkEnabled(extensionTrial)})`;
+		AND EXISTS(SELECT 1 FROM image_job WHERE id=draft_copy.granted_to AND ${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
 }
 
 // The attempt sequence never rolls back on a proven-unsent correction. A late

@@ -125,6 +125,7 @@ export function observed(earlier: SetDelivery, later: SetDelivery): SetDelivery 
 }
 
 export function createSetSave({
+	stopped,
 	storage,
 	verification,
 	transport,
@@ -137,10 +138,25 @@ export function createSetSave({
 	verification: ReturnType<typeof createSlots>;
 	transport: Transport;
 	transferImage: typeof downloadImage;
+	stopped?: (id: string, token: string) => Promise<boolean>;
 	verify: typeof verifyImage;
 	signal: AbortSignal;
 	limit?: number;
 }) {
+	const fetchMember = (
+		id: string,
+		token: string,
+		url: string,
+		profile: ReturnType<typeof namedProfile>,
+	) =>
+		transferImage(
+			url,
+			transport,
+			signal,
+			profile,
+			undefined,
+			stopped && (() => stopped(id, token)),
+		);
 	const retention = new Map<string, Retained>();
 	/** Saved members so far of each set whose try is running. */
 	const running = new Map<string, { saved: number; requested: number }>();
@@ -291,7 +307,7 @@ export function createSetSave({
 						collectBeforeFetch();
 						fetched = true;
 						try {
-							const bytes = await transferImage(item.url, transport, signal, profile);
+							const bytes = await fetchMember(id, token, item.url, profile);
 							const info = await verifyMember(bytes, profile);
 							signal.throwIfAborted();
 							await save.stage(position, bytes, info);
@@ -414,7 +430,7 @@ export function createSetSave({
 						if (linkExpired()) return null;
 						collectBeforeFetch();
 						try {
-							const bytes = await transferImage(url, transport, signal, profile);
+							const bytes = await fetchMember(id, token, url, profile);
 							const info = await verifyMember(bytes, profile);
 							signal.throwIfAborted();
 							await save.stage(member.position, bytes, info);

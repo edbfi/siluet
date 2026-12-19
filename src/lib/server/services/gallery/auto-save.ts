@@ -206,7 +206,13 @@ export function createAutoSave(
 	const verifyAfter = new Map<string, number>();
 	const captureStops = new Map<string, AbortController>();
 
+	async function imageStopped(id: string, token: string) {
+		const latest = await jobs.get(id);
+		return !latest || latest.save_attempt !== token || sharedClosed(latest);
+	}
+
 	const sets = createSetSave({
+		stopped: imageStopped,
 		storage,
 		verification,
 		transport,
@@ -243,6 +249,7 @@ export function createAutoSave(
 		return (
 			!latest ||
 			extensionDisabled(latest) ||
+			sharedClosed(latest) ||
 			latest.save_attempt !== token ||
 			latest.save_hold !== null ||
 			expired(latest, at) ||
@@ -332,7 +339,9 @@ export function createAutoSave(
 		if (!isVideoJob(job)) {
 			// Poyo.ai kling-4.0-image's 8K profile, or the standard one (G13b).
 			const profile = galleryProfile(job.provider, job.model, job.operation);
-			const bytes = await transferImage(delivery.url, transport, signal, profile);
+			const bytes = await transferImage(delivery.url, transport, signal, profile, undefined, () =>
+				imageStopped(job.id, token),
+			);
 			const info = await verification.run(signal, () => {
 				// Reclaim finished reads and transfer chunks before the 8K decode allocates
 				// its raster, including buffers released while waiting for this slot.
@@ -548,6 +557,7 @@ export function createAutoSave(
 					id,
 					token,
 					await savePositioned(positionedSave, positioned, layers, {
+						stopped: () => imageStopped(id, token),
 						capture: captureLimits && {
 							reviewed: marked ? job : undefined,
 							installation,
@@ -710,6 +720,7 @@ export function createAutoSave(
 	async function permitsSet(job: ImageJob) {
 		return (
 			!extensionDisabled(job) &&
+			!sharedClosed(job) &&
 			(!hasOriginalClaim(job) || (hasSetBinding(job) && (await trial?.permits(job))))
 		);
 	}

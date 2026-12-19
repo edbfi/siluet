@@ -83,7 +83,7 @@ export async function captureLayers(
 				const current = await installation.use((db) => currentDelivery(db, reviewed, token));
 				return !current || expired(current.deadline);
 			}
-		: undefined;
+		: async () => !(await queue.authorized(id, token, limits.bytes));
 	for (const entry of entries) {
 		const { index, url } = entry;
 		if (!(await queue.authorized(id, token, limits.bytes))) return null;

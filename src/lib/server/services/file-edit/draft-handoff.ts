@@ -17,6 +17,7 @@ import { isH3LocalReference } from "../../../shared/video-studio/h3-local-refere
 import { seedanceRequest } from "../../../shared/video-studio/seedance";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 import { draftHandoffState, startDraftHandoff, stopDraftHandoff } from "../../db/draft-copy";
+import { fileAttemptStore } from "../../db/file-attempt";
 import { contractSources } from "../../db/file-positions";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
@@ -35,6 +36,7 @@ import { pollCadence } from "../jobs/providers/cadence";
 import { measuredExtension } from "../media-staging/extension-stage";
 import { bodySnapshot } from "../prompts/snapshot";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
+import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { createDraftBatches } from "./draft-batches";
 import { draftIdentity, type ResolvedDraft } from "./draft-identity";
@@ -327,6 +329,7 @@ export function createDraftHandoff(
 	} = {},
 ) {
 	const jobs = imageJobStore(db);
+	const attempts = fileAttemptStore(db, owner);
 	return async (input: DraftHandoff) => {
 		const member = { ...input };
 		const {
@@ -337,7 +340,9 @@ export function createDraftHandoff(
 		const state = await db.use((tx) => draftHandoffState(tx, owner, job));
 		if (!state) return;
 		const interrupted = () =>
-			shutdown?.aborted || (isExtensionClaim(state) && !extensionEnabled(db));
+			shutdown?.aborted ||
+			sharedClosed({ id: job, binding: state.binding, contract: state.contract }) ||
+			(isExtensionClaim(state) && !extensionEnabled(db));
 		const stop = async (reason: Stop) => {
 			const stopped = await db.use((c) =>
 				c.transaction((tx) => stopDraftHandoff(tx, owner, job, now(), reason), {
@@ -365,11 +370,12 @@ export function createDraftHandoff(
 		if (provider === "poyo" && balance && state.slots.every((s) => s.granted_to !== job)) {
 			const until = await db.use((tx) => submitCooldown(tx, provider));
 			if (until > now()) return stop({ reason: "cooldown", until });
-			if (interrupted()) return stop({ reason: "interrupted" });
+			if (!(await attempts.canPrepare(job)) || interrupted())
+				return stop({ reason: "interrupted" });
 			const starting = await balance(key).catch(() => null);
 			if (starting !== null) before = { balance: starting, at: now() };
-			if (interrupted()) return stop({ reason: "interrupted" });
 		}
+		if (!(await attempts.canPrepare(job)) || interrupted()) return stop({ reason: "interrupted" });
 		let read: Awaited<ReturnType<typeof pin>>;
 		try {
 			read = await pin(request.url, 30_000);

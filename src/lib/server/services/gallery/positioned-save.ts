@@ -30,6 +30,7 @@ type Attempt = ReturnType<ReturnType<typeof galleryStorage>["positionedAttempt"]
 type Options = {
 	signal: AbortSignal;
 	transferImage: typeof downloadImage;
+	stopped: () => Promise<boolean>;
 	transport: Transport;
 	verification: ReturnType<typeof createSlots>;
 	expired: (deadline?: number | null) => boolean;
@@ -39,17 +40,22 @@ type Options = {
 async function download(
 	entry: PositionedEntry,
 	contract: PositionedSave,
-	{ signal, transport, transferImage, verification, expired }: Options,
+	{ signal, transport, transferImage, verification, expired, stopped }: Options,
 ) {
 	Bun.gc(true);
 	if (expired()) throw new PositionedLinksExpired();
-	const image = await transferImage(entry.url, transport, signal, standardProfile).catch(
-		(error: unknown) => {
-			if (error instanceof DeliveryPolicyError || error instanceof EncodedImageTooLarge)
-				throw new UnsupportedGalleryImage();
-			throw error;
-		},
-	);
+	const image = await transferImage(
+		entry.url,
+		transport,
+		signal,
+		standardProfile,
+		undefined,
+		stopped,
+	).catch((error: unknown) => {
+		if (error instanceof DeliveryPolicyError || error instanceof EncodedImageTooLarge)
+			throw new UnsupportedGalleryImage();
+		throw error;
+	});
 	signal.throwIfAborted();
 	const verified = await verification
 		.run(signal, () =>

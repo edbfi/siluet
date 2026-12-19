@@ -1694,6 +1694,42 @@ test("restart during a C2 transfer removes scratch and publishes the original ex
 const captureLimits = { bytes: 1024 * 1024, headersMs: 5000, stallMs: 5000, totalMs: 10000 };
 const retained = (id: string) => originalStorage(installation).get(id, 1);
 
+test.each(["ordinary DNS", "staged DNS", "transfer", "verification"])(
+	"a shared marker added during %s fences ordinary publication",
+	async (phase) => {
+		const mark = () =>
+			installation.use((db) =>
+				db.run(sql`UPDATE image_job SET binding='original-shared-pair-v1:late' WHERE id='image'`),
+			);
+		media = async () => {
+			if (phase === "transfer") await mark();
+			return new Response(referencePng);
+		};
+		runtime = open({
+			captureLimits: phase === "ordinary DNS" ? undefined : captureLimits,
+			transport: {
+				...transport,
+				async resolve(host) {
+					if (phase.endsWith("DNS")) await mark();
+					return transport.resolve(host);
+				},
+			},
+			verify: async (...args) => {
+				if (phase === "verification") await mark();
+				return verifyImage(...args);
+			},
+		});
+		await runtime.start();
+		await complete("image");
+		expect(transfers).toEqual(phase.endsWith("DNS") ? [] : ["image"]);
+		const result = await installation.use((db) =>
+			db.get(sql`SELECT (SELECT classification FROM gallery_original) AS original,
+				EXISTS(SELECT 1 FROM gallery_image) AS published`),
+		);
+		expect(result).toEqual({ original: phase === "verification" ? "pending" : null, published: 0 });
+	},
+);
+
 test("single capture keeps both original revisions and verified Gallery delivery offline", async () => {
 	runtime = open({ captureLimits });
 	await runtime.start();

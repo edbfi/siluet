@@ -142,8 +142,8 @@ export function fileWaitingLine(
 		for (const id of registered) if (!ids.has(id)) await discard(id);
 		const heads = new Set<ProviderId>();
 		let next = Infinity;
-		for (const { id, current } of waiting) {
-			const stop = closing() ? "interrupted" : !current ? "key-changed" : undefined;
+		for (const { id, current, closed } of waiting) {
+			const stop = closing() || closed ? "interrupted" : !current ? "key-changed" : undefined;
 			if (!stop) continue;
 			// A committed claim is visible before stage custody reaches add(). Settle the
 			// row now and let add() release its place once it can drop that custody.
@@ -155,8 +155,8 @@ export function fileWaitingLine(
 		if (closing() || !waiting.length) return;
 		const blocked = await attempts.restoreHolds(now());
 		let bufferWaiting = false;
-		for (const { id, provider, current, until } of waiting) {
-			if (!current) continue;
+		for (const { id, provider, current, closed, until } of waiting) {
+			if (closed || !current) continue;
 			if (slots.has(provider) || heads.has(provider)) continue;
 			heads.add(provider);
 			if (blocked.has(provider)) {

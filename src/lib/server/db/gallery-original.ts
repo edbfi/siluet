@@ -10,7 +10,7 @@ import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { availableReviewSignerIn } from "./review-signature";
-import { saveEnd } from "./set-retry";
+import { saveEnd, singleSaveEnabled } from "./set-retry";
 
 /** Only facts needed to check an interrupted layer after a restart. */
 export type LayerReport = {
@@ -241,7 +241,7 @@ export function originalRecords({ use }: Installation) {
 			const { jobId, position, attempt, kind, previousRevision, report, retryUntil } = claim;
 			return write(async (tx) => {
 				const authority =
-					await tx.get(sql`SELECT 1 FROM image_job WHERE id=${jobId} AND state='completed'
+					await tx.get(sql`SELECT 1 FROM image_job WHERE id=${jobId} AND state='completed' AND ${singleSaveEnabled}
 					AND save_attempt=${attempt} AND save_hold IS NULL AND ${currentCredential}
 					AND (CASE WHEN ${videoJobSql} THEN 'video' ELSE 'image' END)=${kind}`);
 				if (!authority || (claim.reviewed && !(await currentDelivery(tx, claim.reviewed, attempt))))

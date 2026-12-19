@@ -224,10 +224,11 @@ export function singleCaptures(
 					throw new UnsupportedGalleryImage();
 			}
 			await authorize();
-			// Check production before each lookup and again after DNS. The downloader
+			// Recheck before each lookup and again after DNS. The downloader
 			// masks transport errors, so retain the reason for a local refusal.
 			let refused: unknown;
 			async function stopped() {
+				if (!reviewed) return !(await installation.use((db) => currentDelivery(db, job, attempt)));
 				try {
 					await authorize();
 					return false;
@@ -253,7 +254,7 @@ export function singleCaptures(
 				transport,
 				transferSignal,
 				limits,
-				production
+				production || (!reviewed && !video)
 					? stopped
 					: video && !("jobId" in delivery)
 						? () => options.videoStopped(job.id, attempt, delivery.expiresAt)

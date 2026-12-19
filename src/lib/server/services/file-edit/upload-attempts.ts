@@ -266,6 +266,10 @@ export async function uploadWithRetries(
 			);
 			continue;
 		}
+		const authorized = await phases.canPrepare(id, !!copy);
+		const beforePin = between();
+		if (beforePin) return beforePin;
+		if (!authorized) return stop(interrupted(), null, null, "cancelled");
 		// 2. Resolve and pin: the 30-second connect bound starts here.
 		if (firstTry === undefined) {
 			firstTry = now();

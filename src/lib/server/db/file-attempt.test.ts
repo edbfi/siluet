@@ -317,3 +317,32 @@ test("standalone file handoff refuses an extension without a draft", async () =>
 		expect(await inTx(db, (tx) => startFileEdit(tx, "job", "first", 3))).toBeFalse();
 	});
 });
+
+test("a shared pair marker added after a file claim prevents the first upload", async () => {
+	await withJobs({ job: [1] }, async (db) => {
+		await inTx(db, async (tx) => {
+			await tx.run(sql`UPDATE image_job SET contract='{"kind":"video-and-last-frame"}'`);
+			expect(await startFileUpload(tx, "job", "first", 1, 1)).toBeFalse();
+		});
+		expect(await slots(db, "job")).toEqual([{ position: 1, outcome: "unsent" }]);
+	});
+});
+
+test("a pair marker during the model request preserves receipts and an uncertain edit", async () => {
+	await withJobs({ job: [1] }, async (db) => {
+		await inTx(db, (tx) => startFileUpload(tx, "job", "first", 1, 1));
+		expect(await fileAttemptStore(db, "first").stored("job", 1, 2)).toBeTrue();
+		expect(await inTx(db, (tx) => startFileEdit(tx, "job", "first", 3))).toBeTrue();
+		await db.use((tx) =>
+			tx.run(sql`UPDATE image_job SET contract='{"kind":"video-and-last-frame"}'`),
+		);
+		const jobs = imageJobStore(db);
+		await jobs.recordSubmission("job", { kind: "accepted", taskId: "late" }, 4, 1, 0, "first");
+		expect(await jobs.get("job")).toMatchObject({
+			state: "unknown",
+			file_phase: "edit-unknown",
+			task_id: null,
+		});
+		expect(await slots(db, "job")).toEqual([{ position: 1, outcome: "stored" }]);
+	});
+});
