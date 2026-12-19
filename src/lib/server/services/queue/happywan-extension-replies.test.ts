@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createPoyoVideo } from "../../providers/poyo/video";
+import { matchesBillingOnly, observedResultLinks } from "../../providers/result-links";
 import { createToapisVideo } from "../../providers/toapis/video";
 import { happyWanExtension } from "./happywan-extension";
 
@@ -17,6 +18,9 @@ const draft = {
 	resolution: "1080p",
 	audio: false,
 };
+const source = draft.frames[0].url.split("#")[0];
+const distinctOutput = (value: unknown) =>
+	typeof value === "string" && value.split("#")[0] !== source;
 const operation = "video-extension";
 const accepted = { kind: "accepted", taskId: id } as const;
 const rejected = { kind: "rejected", reason: "media-input" } as const;
@@ -66,7 +70,7 @@ for (const model of ["happywan", "happywan-prime"] as const) {
 	};
 	const readPoyo = (reply: unknown) =>
 		once(`GET ${poyo}/status/${id}`, reply, (read) =>
-			createPoyoVideo(read).status(key, id, { kind: "happywan-extension", model }),
+			createPoyoVideo(read).status(key, id, { kind: "happywan-extension", model, distinctOutput }),
 		);
 
 	test(`Poyo ${model} extension accepts both acknowledgements and reads by ID`, async () => {
@@ -141,8 +145,37 @@ for (const model of ["happywan", "happywan-prime"] as const) {
 		once(`GET ${toapis}/${id}`, reply, (read) =>
 			createToapisVideo(read).status({ key, origin }, null, id, model, {
 				strictMp4: "happywan-extension",
+				distinctOutput,
 			}),
 		);
+
+	test(`${model} extension keeps the charge without returning the source clip`, async () => {
+		const poyoRead = await readPoyo({
+			code: 200,
+			data: { ...finished, files: [{ ...file, file_url: source }] },
+		});
+		const toapisRead = await readToapis({
+			...complete,
+			result: { ...result, data: [{ ...item, url: source }] },
+		});
+		for (const [provider, read, credits] of [
+			["poyo", poyoRead, "17"],
+			["toapis", toapisRead, "21"],
+		] as const) {
+			const identity = { provider, taskId: id, model };
+			expect(read).toMatchObject({ ...held, billing: { credits } });
+			expect(matchesBillingOnly(read, identity)).toBe(true);
+			expect(observedResultLinks(read, identity) ?? []).toBeEmpty();
+		}
+		const clean = await readToapis({
+			...complete,
+			result: { ...result, data: [{ url, fallback_url: source }] },
+		});
+		expect(clean).toMatchObject({ resultUrl: url, fallback: null });
+		expect(observedResultLinks(clean, { provider: "toapis", taskId: id, model })).toEqual([
+			{ position: 1, role: "primary", state: "available", url },
+		]);
+	});
 
 	test(`ToAPIs ${model} extension accepts the exact task or reports an invalid source`, async () => {
 		for (const reply of [ack, { ...ack, ...task }])

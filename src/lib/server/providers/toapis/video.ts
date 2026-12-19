@@ -472,7 +472,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				!withholdOutput && completed && isRecord(media) && media.type === "video" ? soleItem : null;
 			// Exclude echoes before either Jobs link extraction or Gallery delivery.
 			const item =
-				(sharedOriginal || extension) && candidate
+				(strictHappyWan || extension) && candidate
 					? sharedOutput(candidate, distinctOutput)
 					: guarded && candidate
 						? frameOutput(candidate, distinctOutput)
@@ -511,7 +511,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			// A filtered extension can still supply an independent primary. Otherwise
 			// the receipt echo settles billing only, preserving earlier Jobs links.
 			const rejectedEcho =
-				extension && candidate !== item && (rejectedOutput || !resultLinkUrl(resultUrl));
+				(extension || happyExtension) &&
+				candidate !== item &&
+				(rejectedOutput || !resultLinkUrl(resultUrl));
 			const unsupportedVideoResult = unsupportedShape || rejectedOutput || rejectedEcho;
 			const billing = videoBilling(result.billing);
 			const tokens =
