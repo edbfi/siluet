@@ -37,10 +37,14 @@ const sharedProfile = (
 		AND json_extract(image_job.contract,'$.delivery.kind') IS 'single-video'
 	ELSE 0 END)`;
 
+export const pairMemberPresent = sql`EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=image_job.id)`;
+
 // Check raw fields before parsing. Duplicate JSON keys can otherwise hide a
-// pair marker from one of the two readers.
+// pair marker from one of the two readers. Even one surviving member
+// rules out ordinary work if the binding and contract were both lost.
 export const pairMarkerPresent = sql`(coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1 OR CASE WHEN instr(image_job.contract,'video-and-last-frame') OR instr(image_job.contract,'\\u')
-	THEN regexp(${pairMarker.source},image_job.contract) ELSE 0 END)`;
+	THEN regexp(${pairMarker.source},image_job.contract) ELSE 0 END
+	OR ${pairMemberPresent})`;
 const misplaced = sql`(coalesce(instr(image_job.binding,${sharedBindingPrefix}),0)=1
 	OR CASE WHEN instr(image_job.contract,'shared-original') OR instr(image_job.contract,'single-video') OR instr(image_job.contract,'\\u')
 	THEN regexp(${sharedIssuerMarker.source},image_job.contract) OR regexp(${sharedSingleMarker.source},image_job.contract) ELSE 0 END)`;

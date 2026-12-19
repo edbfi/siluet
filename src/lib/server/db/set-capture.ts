@@ -18,8 +18,9 @@ export type SetWork = {
 	attempted?: number[];
 };
 const diskOutcome = JSON.stringify({ reason: "disk" });
+const ordinaryDelivery = (job: ImageJob) => sql`${sameDelivery(job)} AND ${originalWorkEnabled}`;
 const current = (job: ImageJob) =>
-	sql`${sameDelivery(job)} AND state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND save_outcome=${job.save_outcome}`;
+	sql`${ordinaryDelivery(job)} AND state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND save_outcome=${job.save_outcome}`;
 
 /** Publication and retirement of the exact work marker share a transaction. An
  * existing manifest may only be changed under the current credential. */
@@ -55,22 +56,23 @@ export function setCaptureStore({ use }: Installation) {
 		begin: (job: ImageJob, work: SetWork, clock: () => number) =>
 			use((db) =>
 				db.get(sql`UPDATE image_job SET save_outcome=${JSON.stringify(work)}, save_due=NULL
-					WHERE ${sameDelivery(job)} AND save_attempt=${work.captureSet} AND save_hold IS NULL
+					WHERE ${ordinaryDelivery(job)} AND save_attempt=${work.captureSet} AND save_hold IS NULL
 					AND ${currentCredential} AND (NOT ${originalSet} OR ${liveLinks(clock())}) RETURNING id`),
 			),
 		// A previously intact file can disappear after admission. Never begin a
 		// body unless the current charge also covers every pending replacement.
 		authorized: (id: string, token: string, transferBytes: number) =>
 			use((db) =>
-				db.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND state='completed'
-					AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential} AND ${originalWorkEnabled}
-					AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${id} AND attempt=${token}
+				db.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND state='completed' AND ${originalWorkEnabled}
+					AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential}
+					AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${id} AND media_position=0 AND attempt=${token}
 						AND bytes >= ${transferBytes} + (SELECT COALESCE(SUM(size),0) FROM gallery_original
 							WHERE job_id=${id} AND candidate=1))`),
 			),
 		release: (job: ImageJob, work: SetWork) =>
 			use((db) =>
-				db.run(sql`UPDATE image_job SET save_attempt=NULL,save_claimed_at=NULL,save_outcome=CASE WHEN ${sameDelivery(job)} THEN ${JSON.stringify(work)} ELSE save_outcome END
+				db.run(sql`UPDATE image_job SET save_attempt=NULL,save_claimed_at=NULL,
+					save_outcome=CASE WHEN ${ordinaryDelivery(job)} THEN ${JSON.stringify(work)} ELSE save_outcome END
 					WHERE id=${job.id} AND save_attempt=${work.captureSet} AND save_hold IS NULL`),
 			),
 		// If a retry cannot begin, hand the prior positions back to local verification.
@@ -78,7 +80,7 @@ export function setCaptureStore({ use }: Installation) {
 			use((db) =>
 				db.get(sql`UPDATE image_job SET save_due=NULL, save_attempt=NULL,save_claimed_at=NULL,
 					save_outcome=json_set(save_outcome,${`$.${reason}`},json('true'))
-					WHERE ${sameDelivery(job)} AND save_attempt=${token} AND save_hold IS NULL AND json_type(save_outcome,'$.captureSet')='text' RETURNING id`),
+					WHERE ${ordinaryDelivery(job)} AND save_attempt=${token} AND save_hold IS NULL AND json_type(save_outcome,'$.captureSet')='text' RETURNING id`),
 			),
 		// An unsupported claim keeps committed originals and any previous saved manifest.
 		refuse: (job: ImageJob, now: number) =>
@@ -91,7 +93,7 @@ export function setCaptureStore({ use }: Installation) {
 		async pending(now: number, canRead: (job: ImageJob) => boolean | Promise<boolean>) {
 			const jobs = await use((db) =>
 				db.all<ImageJob & { local: number }>(sql`SELECT image_job.*, ${localSetWork(now)} AS local
-					FROM image_job WHERE state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND ${originalWorkEnabled}
+					FROM image_job WHERE state='completed' AND ${originalWorkEnabled} AND save_attempt IS NULL AND save_hold IS NULL
 					AND json_type(save_outcome,'$.captureSet') IS 'text' ORDER BY created_at,id`),
 			);
 			const ready: ImageJob[] = [];

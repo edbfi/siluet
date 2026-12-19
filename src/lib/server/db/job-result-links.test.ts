@@ -1494,3 +1494,26 @@ test("a shared contract on a plain ID blocks new links and hides an earlier link
 	).toEqual({ live: 0 });
 	expect(await f.disclose(1, "primary", "b")).toBeNull();
 });
+
+test("a surviving pair member blocks ordinary result links even after the binding is restored", async () => {
+	await using f = await fixture("toapis");
+	await f.record();
+	expect((await f.disclose())?.url).toBe(url);
+	await f.installation.use(async (db) => {
+		await db.run(
+			sql`UPDATE image_job SET binding=${`original-shared-pair-v1:${"a".repeat(64)}`} WHERE id='a'`,
+		);
+		await db.run(
+			sql`INSERT INTO gallery_pair_member(job_id,position,generation,due) VALUES('a',1,1,1)`,
+		);
+		await db.run(sql`UPDATE image_job SET binding='binding' WHERE id='a'`);
+	});
+	expect(await f.metadata()).toEqual([]);
+	expect(await f.disclose()).toBeNull();
+	await f.record([alternate]);
+	expect(
+		await f.installation.use((db) =>
+			db.get(sql`SELECT 1 FROM job_result_link WHERE job_id='a' AND role='alternate'`),
+		),
+	).toBeUndefined();
+});

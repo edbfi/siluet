@@ -1,13 +1,21 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import { now, openDelivery } from "../services/gallery/original-delivery.fixture";
+import {
+	type DeliveryFixture,
+	now,
+	openDelivery,
+} from "../services/gallery/original-delivery.fixture";
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { videoDispatchCheck } from "../services/queue/contracts/video-dispatch";
-import { sharedReviewId } from "../services/queue/review-signature";
+import { wanTerms } from "../services/queue/contracts/wan-input";
+import { sharedReviewId, wanReviewId } from "../services/queue/review-signature";
+import { activityRows } from "./activity-store";
 import { permitsFileHandoff } from "./draft-copy";
 import { fence } from "./gallery-items";
+import { originalRecords, queueSinglePreview } from "./gallery-original";
 import { type ImageJob, imageJobStore } from "./image-job-store";
 import { sameDelivery } from "./job-delivery";
+import { providerStore } from "./provider-store";
 import { saveIntentStore } from "./save-intent";
 import { offlineTrial, originalWorkEnabled } from "./set-retry";
 
@@ -194,4 +202,153 @@ test("disabled pairs stay out of automatic and expired Save claims", async () =>
 		expect(await store.claim(id, "save", now)).toBeUndefined();
 		expect(await store.claimExpired(id, "save", now + 6000)).toBeUndefined();
 	}
+});
+
+// Default to a non-reserved ID so failure cannot depend on the UUID namespace.
+async function completedPair(
+	db: DeliveryFixture["db"],
+	evidence: "binding" | "member" | "contract",
+	id: string = crypto.randomUUID(),
+) {
+	await providerStore(db).save("toapis", "fixture-key", now, false, 0);
+	const binding = `original-shared-pair-v1:${"a".repeat(64)}`;
+	await db.use(async (tx) => {
+		await tx.run(sql`INSERT INTO image_job
+			(id,binding,provider,model,operation,revision,quote,state,created_at,
+			submission_recorded_at,task_id,video_terms,save_seconds,phase_changed_at)
+			VALUES (${id},${binding},'toapis','happywan','text-to-video',1,'{}','completed',
+			${now - 10000},${now - 9000},${id},'[]',45,${now})`);
+		if (evidence === "contract") {
+			await tx.run(
+				sql`UPDATE image_job SET binding='stripped', contract='{"delivery":{"kind":"video-and-last-frame"}}' WHERE id=${id}`,
+			);
+		}
+		if (evidence === "member") {
+			await tx.run(sql`INSERT INTO gallery_pair_member(job_id,position,generation,due)
+				VALUES (${id},2,1,0)`);
+			await tx.run(sql`UPDATE image_job SET binding='stripped' WHERE id=${id}`);
+		}
+	});
+	return id;
+}
+
+test.each(["binding", "member", "contract"] as const)(
+	"a pair %s alone blocks single preview recovery and verification",
+	async (evidence) => {
+		await using f = await openDelivery();
+		const id = await completedPair(f.db, evidence);
+		const revision = "a".repeat(32);
+		const records = originalRecords(f.db);
+		await f.db.use((db) =>
+			db.run(sql`INSERT INTO gallery_original
+				(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+				VALUES (${id},1,${revision},${crypto.randomUUID()},'video',1,'1/2/3',${"b".repeat(64)},'verified',1,0)`),
+		);
+		expect(
+			await f.db.use((db) => db.transaction((tx) => queueSinglePreview(tx, id, now, { revision }))),
+		).toBeFalse();
+		await f.db.use((db) =>
+			db.run(sql`UPDATE gallery_original SET classification='pending' WHERE job_id=${id}`),
+		);
+		expect(await records.pending()).toBeEmpty();
+		const row = await records.find(revision);
+		if (!row) throw Error("Missing video");
+		expect(await records.written(id, row.writing_attempt)).toBeEmpty();
+		expect(
+			await records.classify(revision, { classification: "verified" }, async () => true),
+		).toEqual({ updated: false });
+		await records.reidentify(row, "4/5/6");
+		await records.missing(row);
+		expect(await records.find(revision)).toMatchObject({ available: 1, file_identity: "1/2/3" });
+		expect(await imageJobStore(f.db).get(id)).toMatchObject({ save_hold: null, save_due: null });
+	},
+);
+
+test("ordinary Retry and Download again cannot clear a pair hold after both markers are lost", async () => {
+	await using f = await openDelivery();
+	const id = await completedPair(f.db, "member");
+	const saves = saveIntentStore(f.db);
+	for (const hold of ["removed", "failed"]) {
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET save_hold=${hold} WHERE id=${id}`));
+		expect(await saves.retry(id, now, async () => true)).toBeFalse();
+		expect(await imageJobStore(f.db).get(id)).toMatchObject({ save_hold: hold, save_due: null });
+	}
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET save_hold=NULL,save_due=${now} WHERE id=${id}`),
+	);
+	expect(await saves.pendingSaves(now)).toBeEmpty();
+	expect(await saves.claim(id, "save", now)).toBeUndefined();
+});
+
+test("a surviving member blocks Activity endings, ordinary status reads and completion writes", async () => {
+	await using f = await openDelivery();
+	const id = await completedPair(f.db, "member");
+	const store = imageJobStore(f.db);
+	const activity = await activityRows(f.db, now, 60000, 1, async () => () => true);
+	expect(activity.recent).toBeEmpty();
+	expect(await store.reserveRead(id, "read", () => now, 5000, false)).toBeUndefined();
+
+	// A stale read may predate the change. Exercise both status commit paths.
+	for (const state of ["completed", "waiting"]) {
+		const job = await f.db.use((db) =>
+			db.get<ImageJob>(sql`UPDATE image_job SET state=${state},
+				read_token='stale' WHERE id=${id} RETURNING *`),
+		);
+		if (!job) throw Error("Missing pair");
+		expect(
+			await store.recordStatus(job, "stale", now, {
+				linksOnly: state === "completed",
+				completedObservation: true,
+				state: "completed",
+				transientFailure: null,
+				retry: null,
+				queryAfter: 0,
+				nextReadAt: now + 5000,
+				failures: 0,
+				note: null,
+				failureReason: null,
+				billing: null,
+				expiresAt: null,
+				saveHold: null,
+			}),
+		).toBeUndefined();
+		expect(await store.get(id)).toMatchObject({ state, save_due: null, next_read_at: null });
+	}
+});
+
+test("Wan status can survive a foreign binding, but cannot override membership", async () => {
+	await using f = await openDelivery();
+	const id = await completedPair(f.db, "member", wanReviewId(now));
+	const terms = JSON.stringify(wanTerms([], "text-to-video", 1, false));
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET model='wan2.6',video_terms=${terms} WHERE id=${id}`),
+	);
+	const store = imageJobStore(f.db);
+	expect(await store.reserveRead(id, "read", () => now, 5000, false)).toBeUndefined();
+	await f.db.use(async (db) => {
+		await db.run(sql`DELETE FROM gallery_pair_member WHERE job_id=${id}`);
+		await db.run(
+			sql`UPDATE image_job SET binding='original-shared-pair-v1:damaged' WHERE id=${id}`,
+		);
+	});
+	expect(await store.reserveRead(id, "read", () => now, 5000, false)).toMatchObject({ id });
+});
+
+test("a surviving member overrides both active and offline single-video profiles", async () => {
+	await using f = await openDelivery();
+	const id = await completedPair(f.db, "member", sharedReviewId(now));
+	await f.db.use(async (db) => {
+		const read = sql`SELECT ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial
+			FROM image_job WHERE id=${id}`;
+		for (const version of [1, 4]) {
+			const binding = `original-shared-single-v${version}:${"a".repeat(64)}`;
+			const contract = JSON.stringify({
+				delivery: { version, issuer: "shared-original", kind: "single-video" },
+			});
+			await db.run(
+				sql`UPDATE image_job SET binding=${binding},contract=${contract} WHERE id=${id}`,
+			);
+			expect(await db.get(read)).toEqual({ enabled: 0, trial: 0 });
+		}
+	});
 });

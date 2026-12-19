@@ -26,6 +26,7 @@ import {
 	liveLinks,
 	originalSet,
 	originalWorkEnabled,
+	pairMarkerPresent,
 	productionId,
 	resultEnd,
 	saveEnd,
@@ -42,8 +43,8 @@ export const verifyingJob = (
 ) => sql`(image_job.state='completed' AND image_job.save_hold IS NULL
  AND ((image_job.save_due IS NULL AND ${verifyingOriginal(sql`image_job.id`)})
  OR (${localSetWork(now, credential)})))`;
-const saved = sql`(g.state IS 'saved' OR EXISTS(SELECT 1 FROM gallery_original o
-  WHERE o.job_id=image_job.id AND o.candidate=0 AND o.available=1))`;
+const saved = sql`(g.state IS 'saved' OR (EXISTS(SELECT 1 FROM gallery_original o
+  WHERE o.job_id=image_job.id AND o.candidate=0 AND o.available=1) AND NOT ${pairMarkerPresent}))`;
 const missing = sql`(g.state='saved' AND g.set_attempt IS NOT NULL AND EXISTS(
  SELECT 1 FROM gallery_member p WHERE p.job_id=g.job_id AND p.set_attempt=g.set_attempt AND p.state<>'saved'))`;
 const retry = sql`EXISTS(SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id)`;

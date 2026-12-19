@@ -7,7 +7,7 @@ import type { PositionedHeader } from "./gallery-positioned";
 import { cancelMissingRetry } from "./gallery-staging";
 import { currentCredential } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
-import { singleSaveEnabled } from "./set-retry";
+import { pairMarkerPresent, singleSaveEnabled } from "./set-retry";
 
 type Reader = Pick<InstallationTransaction, "get">;
 
@@ -143,6 +143,9 @@ export function saveVideo(
 }
 
 export async function beginRemoval(tx: InstallationTransaction, id: string) {
+	// Ordinary removal cannot fence member attempts or retire pair publications.
+	if (await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND ${pairMarkerPresent}`))
+		return false;
 	await tx.run(sql`UPDATE image_job SET save_hold='removed', save_due=NULL, save_attempt=NULL,
 		save_outcome=CASE WHEN json_type(save_outcome,'$.captureSet') IS NULL
 			AND json_type(save_outcome,'$.preview') IS NULL THEN save_outcome END,
@@ -150,7 +153,8 @@ export async function beginRemoval(tx: InstallationTransaction, id: string) {
 		WHERE id=${id}`);
 	await cancelMissingRetry(tx, id);
 	await tx.run(sql`UPDATE gallery_image SET state='deleting' WHERE job_id=${id}`);
-	return removeOriginals(tx, id);
+	await removeOriginals(tx, id);
+	return true;
 }
 
 export function finishRemoval(tx: InstallationTransaction, id: string) {

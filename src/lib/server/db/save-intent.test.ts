@@ -7,11 +7,24 @@ import { poyoLayerKey } from "../../shared/gallery/positioned-layers";
 import { linksExpireAt } from "../services/jobs/result-window";
 import { fence } from "./gallery-items";
 import { originalRecords } from "./gallery-original";
-import { galleryStagingStore, imageStagingLimit } from "./gallery-staging";
+import {
+	canReconcileStaging,
+	galleryStagingStore,
+	imageStagingLimit,
+	reconcileStagingCharge,
+	stagingWriters,
+} from "./gallery-staging";
 import { type ImageJob, imageJobStore } from "./image-job-store";
 import { type Installation, openInstallation } from "./installation";
 import { providerStore } from "./provider-store";
-import { saveBackoff, saveIntentStore, saveTryLimit } from "./save-intent";
+import {
+	finishSingleCapture,
+	holdSinglePreview,
+	previewRevisionSql,
+	saveBackoff,
+	saveIntentStore,
+	saveTryLimit,
+} from "./save-intent";
 import { type SetWork, setCaptureStore } from "./set-capture";
 
 let directory: string;
@@ -188,6 +201,107 @@ for (const [marker, field] of [
 		expect(await row("trial")).toEqual(pending);
 	});
 }
+
+test("ordinary staging uses its own FIFO rank even with earlier media positions", async () => {
+	const staging = galleryStagingStore(installation);
+	for (const id of ["older", "later"])
+		await insert(id, "completed", sql`UPDATE image_job SET save_due=${now} WHERE id=${id}`);
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('later',2)`);
+	await staging.enqueue("older");
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('later',1)`);
+	expect(await staging.queued(["later"])).toEqual([
+		{ job_id: "older", position: 2, bytes: 0, attempt: null },
+		{ job_id: "later", position: 4, bytes: 0, attempt: null },
+	]);
+	await staging.enqueue("later");
+	expect(await admit("later")).toBe("refresh");
+	expect(await admit("older")).toMatchObject({ id: "older" });
+	expect(await admit("later")).toMatchObject({ id: "later" });
+	await run(sql`UPDATE image_job SET save_due=NULL`);
+	await staging.prune();
+	expect(
+		await installation.use((db) =>
+			db.all(sql`SELECT position,media_position,bytes FROM gallery_staging ORDER BY position`),
+		),
+	).toEqual([
+		{ position: 1, media_position: 2, bytes: 0 },
+		{ position: 2, media_position: 0, bytes: 10 },
+		{ position: 3, media_position: 1, bytes: 0 },
+		{ position: 4, media_position: 0, bytes: 10 },
+	]);
+});
+
+test("pair writers count against ordinary capacity and survive ordinary reconciliation", async () => {
+	const staging = galleryStagingStore(installation);
+	await insert("job", "completed", sql`UPDATE image_job SET save_due=${now}`);
+	const frame = crypto.randomUUID();
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position,bytes,attempt)
+		VALUES ('job',2,5,${frame}),('job',1,6,'clip')`);
+	await staging.enqueue("job");
+	const claim = (limit: number) =>
+		saveIntentStore(installation).claimStaged("job", "single", {
+			bytes: 10,
+			limit,
+			clock: () => now,
+			canSchedule: () => true,
+		});
+	expect(await claim(20)).toBe("capacity");
+	expect(await claim(21)).toMatchObject({ save_attempt: "single" });
+	const pair = [
+		{ attempt: frame, bytes: 5 },
+		{ attempt: "clip", bytes: 6 },
+	];
+	const writers = async () =>
+		(await installation.use(stagingWriters)).sort((a, b) => a.bytes - b.bytes);
+	expect(await writers()).toEqual([...pair, { attempt: "single", bytes: 10 }]);
+	await saveIntentStore(installation).recoverCrashed(now);
+	const ordinary = { job_id: "job", position: 3, bytes: 10, attempt: "single" };
+	expect(await staging.charges()).toEqual([ordinary]);
+	expect(await staging.charged()).toEqual([ordinary]);
+	await run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,
+		file_identity,digest,classification,available,candidate)
+		VALUES ('job',2,${"a".repeat(32)},${frame},'image',5,'1/2/3',${"b".repeat(64)},'pending',1,1)`);
+	expect(await staging.reconcilable()).toEqual([ordinary]);
+	await installation.use((db) =>
+		db.transaction(async (tx) => {
+			expect(
+				await canReconcileStaging(tx, { job_id: "job", position: 1, ...pair[0] }),
+			).toBeUndefined();
+			expect(await canReconcileStaging(tx, ordinary)).toBeTruthy();
+			await reconcileStagingCharge(tx, "job", 0);
+		}),
+	);
+	expect(await staging.charged()).toEqual([]);
+	expect(await writers()).toEqual([pair[1]]);
+	await run(sql`UPDATE gallery_original SET position=1 WHERE writing_attempt=${frame}`);
+	expect(await writers()).toEqual(pair);
+	await run(sql`DELETE FROM gallery_original WHERE writing_attempt=${frame}`);
+	expect(await writers()).toEqual(pair);
+});
+
+test("a missing retry can reference only ordinary staging", async () => {
+	await run(sql`PRAGMA foreign_keys=ON`);
+	await insert("set", "completed");
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('set',1)`);
+	const retry = sql`INSERT INTO gallery_missing_retry(job_id,revision,due) VALUES ('set','revision',0)`;
+	const foreignKey = { cause: { message: expect.stringContaining("FOREIGN KEY") } };
+	await expect(run(retry)).rejects.toMatchObject(foreignKey);
+	await expect(
+		run(sql`INSERT INTO gallery_missing_retry(job_id,media_position,revision,due)
+		VALUES ('set',1,'revision',0)`),
+	).rejects.toMatchObject({ cause: { message: expect.stringContaining("CHECK") } });
+	for (const position of [-1, 0.5, 3])
+		await expect(
+			run(sql`INSERT INTO gallery_staging(job_id,media_position)
+			VALUES ('set',${position})`),
+		).rejects.toMatchObject({ cause: { message: expect.stringContaining("CHECK") } });
+	await galleryStagingStore(installation).enqueue("set");
+	await run(retry);
+	await expect(run(sql`DELETE FROM gallery_staging WHERE media_position=0`)).rejects.toMatchObject(
+		foreignKey,
+	);
+	await run(sql`DELETE FROM gallery_staging WHERE media_position=1`);
+});
 
 test("a retained charge counts towards its retry and one extra byte blocks admission", async () => {
 	const saves = saveIntentStore(installation);
@@ -575,6 +689,89 @@ async function savedSetWithGap(id: string) {
 			(${id},${set},NULL,2,'unavailable','transfer',NULL,NULL,NULL,NULL,NULL)`);
 	return set;
 }
+
+const pairBinding = `original-shared-pair-v1:${"a".repeat(64)}`;
+
+test("a pair marker fences single capture completion, preview holds and lost preview recovery", async () => {
+	await insert("job", "completed");
+	const job = await imageJobStore(installation).get("job");
+	if (!job) throw new Error("Missing fixture job.");
+	const revision = "a".repeat(32);
+	const digest = "b".repeat(64);
+	await run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,
+		file_identity,digest,classification,available,candidate)
+		VALUES ('job',1,${revision},${crypto.randomUUID()},'image',1,'1/2/3',${digest},'verified',1,0)`);
+	await run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
+		VALUES ('job','unavailable','image/jpeg',1,1,1,${digest},0)`);
+	const preview = () =>
+		installation.use((db) =>
+			db.get(sql`SELECT (${previewRevisionSql}) AS revision FROM gallery_image`),
+		);
+	expect(await preview()).toEqual({ revision });
+	await run(sql`UPDATE image_job SET binding=${pairBinding}`);
+	expect(await preview()).toEqual({ revision: null });
+	await run(sql`DELETE FROM gallery_image`);
+	await expect(
+		installation.use((db) =>
+			db.transaction((tx) => finishSingleCapture(tx, job, true, now, saveBackoff)),
+		),
+	).rejects.toThrow("no longer current");
+	await expect(
+		installation.use((db) => db.transaction((tx) => holdSinglePreview(tx, job.id))),
+	).rejects.toThrow("Cannot hold this preview");
+	expect(await row("job")).toMatchObject({ save_due: null, save_hold: null, save_tries: 0 });
+});
+
+test("a pair charge alone cannot authorize an ordinary set transfer", async () => {
+	await insert("job", "completed", sql`UPDATE image_job SET save_attempt='token'`);
+	await run(
+		sql`INSERT INTO gallery_staging(job_id,media_position,attempt,bytes) VALUES ('job',1,'token',10)`,
+	);
+	const sets = setCaptureStore(installation);
+	expect(await sets.authorized("job", "token", 10)).toBeUndefined();
+	await run(sql`UPDATE gallery_staging SET media_position=0`);
+	expect(await sets.authorized("job", "token", 10)).toBeTruthy();
+	await run(
+		sql`UPDATE image_job SET binding=${pairBinding},save_attempt=NULL,save_outcome='{"captureSet":"token","reasons":[]}'`,
+	);
+	expect(await sets.pending(now, () => false)).toEqual([]);
+});
+
+test("a missing retry in cooldown cannot borrow a pair charge", async () => {
+	const revision = await savedSetWithGap("job");
+	await run(
+		sql`INSERT INTO gallery_staging(job_id,media_position,attempt,bytes) VALUES ('job',1,'manual',10)`,
+	);
+	await run(sql`UPDATE image_job SET save_attempt='manual'`);
+	await saveIntentStore(installation).deferMissing("job", "manual", revision, now + 60_000, now);
+	expect(await installation.use((db) => db.all(sql`SELECT * FROM gallery_missing_retry`))).toEqual(
+		[],
+	);
+});
+
+test("a surviving pair member blocks missing retries and publication after both markers are lost", async () => {
+	const saves = saveIntentStore(installation);
+	const revision = await savedSetWithGap("job");
+	const job = await imageJobStore(installation).get("job");
+	if (!job) throw new Error("Missing fixture job.");
+	await run(sql`UPDATE image_job SET binding=${pairBinding}`);
+	await run(
+		sql`INSERT INTO gallery_pair_member(job_id,position,generation,due) VALUES ('job',2,1,0)`,
+	);
+	await run(sql`UPDATE image_job SET binding='job'`);
+	expect(await saves.queueMissing(job, revision, () => now)).toBe(false);
+	expect(await saves.claimMissing("job", "manual", now)).toBeUndefined();
+	await run(sql`INSERT INTO gallery_staging(job_id,attempt,bytes) VALUES ('job','manual',10)`);
+	await run(sql`UPDATE image_job SET save_attempt='manual'`);
+	expect(await installation.use((db) => db.transaction((tx) => fence(tx, "job", "manual")))).toBe(
+		false,
+	);
+	expect((await row("job"))?.save_attempt).toBe("manual");
+	await saves.deferMissing("job", "manual", revision, now + 60_000, now);
+	expect(await installation.use((db) => db.all(sql`SELECT * FROM gallery_missing_retry`))).toEqual(
+		[],
+	);
+});
 
 test.each([
 	["Poyo.ai explicit expiry", "poyo", now + 60_000, now, now + 60_000],
