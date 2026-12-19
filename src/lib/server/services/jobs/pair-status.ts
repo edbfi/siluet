@@ -11,6 +11,7 @@ import {
 import { statusTimeoutMs } from "../../providers/image-job";
 import { readOfflineHappyWanPair } from "../../providers/toapis/video";
 import { statusUpdate } from "./observation";
+import type { pairHandoffs } from "./pair-handoff";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
 
@@ -24,6 +25,7 @@ export async function refreshOfflinePair(
 	now: () => number,
 	random: () => number,
 	access: { since: number; readable: (db: Pick<StudioDatabase, "get">) => Promise<boolean> },
+	committed?: ReturnType<typeof pairHandoffs>["committed"],
 ) {
 	const id = job.task_id;
 	if (!id || !enabled()) return;
@@ -87,8 +89,8 @@ export async function refreshOfflinePair(
 	};
 	const links = resultLinkStore(installation, current, () => current() !== Infinity);
 	try {
-		return await installation.use((db) =>
-			db.transaction(
+		return await installation.use(async (db) => {
+			const result = await db.transaction(
 				async (tx) => {
 					const time = current();
 					if (time === Infinity) return;
@@ -106,11 +108,15 @@ export async function refreshOfflinePair(
 					if (recorded && !(await access.readable(tx))) throw withdrawn;
 					const end = current();
 					if (end === Infinity || (recorded && !isFresh(recorded.checkedAt, end))) throw withdrawn;
-					return recorded?.expiryChanged;
+					return recorded;
 				},
 				{ behavior: "immediate" },
-			),
-		);
+			);
+			// Publish after commit and before a queued worker can inspect either rank.
+			if (result && committed && enabled())
+				committed({ ...result, previous: job, observedAt: finished, reply: observation, latest });
+			return result?.completion?.expiryChanged;
+		});
 	} catch (error) {
 		if (error !== withdrawn) throw error;
 	}

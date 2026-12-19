@@ -64,6 +64,7 @@ import { createHistoryReader } from "./history-reader";
 import { type Snapshot, summarizeSnapshot } from "./job-snapshot";
 import { awaitingPrivacyHold, pendingTaskChecks, protectSubmission } from "./live-submissions";
 import { retryEvidence, statusUpdate } from "./observation";
+import { pairHandoffs } from "./pair-handoff";
 import { refreshOfflinePair } from "./pair-status";
 import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./polling";
 import { jobAdapters, submitVideo } from "./providers/adapters";
@@ -117,9 +118,11 @@ export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => u
 type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "jobReadability">;
 type TrackingDependencies = {
 	offlinePair?: {
+		scheduleExpiry?: typeof scheduleReadTimer;
 		enabled: () => boolean;
 		respond: (body: unknown) => Response | Promise<Response>;
 		status?: (taskId: string) => Response | Promise<Response>;
+		wake?: (id: string) => void;
 	};
 	captureLimits?: CaptureBudget;
 	fetch?: CheckFetch;
@@ -231,6 +234,16 @@ export function createJobTracking(
 			credential.revision === job.revision
 		);
 	}
+	const handoffs = offlinePair?.status
+		? pairHandoffs(
+				installation,
+				() => !closed && offlinePair.enabled(),
+				now,
+				readablePair,
+				offlinePair.scheduleExpiry ?? scheduleReadTimer,
+				offlinePair.wake,
+			)
+		: undefined;
 
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
@@ -291,6 +304,7 @@ export function createJobTracking(
 					now,
 					random,
 					{ since: time, readable: (db) => readablePair(job, db) },
+					handoffs?.committed,
 				);
 				if (expiryChanged) onResultLinksChanged?.();
 			}
@@ -879,6 +893,7 @@ export function createJobTracking(
 	}
 
 	return {
+		startPair: handoffs?.start,
 		dispatchVideo: (...args: Parameters<typeof runners.dispatchVideo>) =>
 			supervise(runners.dispatchVideo(...args)),
 		/** Track a job a file dispatcher recorded, as Queue does for its own submissions. */
@@ -977,6 +992,7 @@ export function createJobTracking(
 		/** Stop new work, then settle every dispatch and status read before storage closes. */
 		async close() {
 			closed = true;
+			handoffs?.clear();
 			shutdown.resolve();
 			polling.close();
 			cancelHoldRetry?.();

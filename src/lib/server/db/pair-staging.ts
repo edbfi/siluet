@@ -98,6 +98,27 @@ function onlyWriterChanged(
 	);
 }
 
+// A cached primary belongs to the exact first-completion intent and its
+// currently charged writer. Recheck both ranks even after admission.
+export async function claimedPairWork(
+	tx: InstallationTransaction,
+	claim: PairWriter,
+	time: number,
+) {
+	const { position, token, generation, claimedAt, due, rank } = claim;
+	const job = { ...claim.job };
+	if (generation !== 1 || !token) return;
+	const work = await candidate(tx, job.id, position, time, job, token);
+	if (
+		!work?.members.some(
+			(m) =>
+				m.position === position && m.claimed_at === claimedAt && m.due === due && m.rank === rank,
+		)
+	)
+		return;
+	return work;
+}
+
 export async function earlierPair(
 	tx: InstallationTransaction,
 	id: string,

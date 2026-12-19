@@ -9,6 +9,7 @@ import { capture } from "../services/queue/contracts/original-delivery";
 import { completedPair, pairObservation } from "../services/queue/happywan-pair.fixture";
 import { imageStagingLimit, stagingWriters } from "./gallery-staging";
 import { recordPairIntents } from "./pair-completion";
+import { claimedPairWork } from "./pair-staging";
 import { saveIntentStore } from "./save-intent";
 
 async function queue(f: DeliveryFixture) {
@@ -112,13 +113,16 @@ async function ordinary(f: DeliveryFixture, bytes = 0, id = "ordinary", due = no
 
 test("an ordinary Save cannot share a live writer token with the pair", async () => {
 	await using f = await openDelivery();
-	const { claim, saves } = await queue(f);
+	const { claim, controls, saves } = await queue(f);
 	await ordinary(f);
 	const assign = (attempt: string | null) =>
 		f.db.use((db) => db.run(sql`UPDATE image_job SET save_attempt=${attempt} WHERE id='ordinary'`));
 	const frame = await claim(2);
 	if (!frame || typeof frame === "string") throw Error("missing frame claim");
 	await assign(frame.token);
+	expect(
+		await f.db.use((db) => db.transaction((tx) => claimedPairWork(tx, frame, controls.time))),
+	).toBeUndefined();
 	expect(await saves.releasePairStaged(frame)).toBe(false);
 	await assign(null);
 	expect(await saves.releasePairStaged(frame)).toBe(true);
@@ -319,6 +323,9 @@ test("a new writer in the same tick cannot be released by the former writer", as
 	const next = await claim(2);
 	if (!next || typeof next === "string") throw Error("missing second writer");
 	expect(next.token).not.toBe(old.token);
+	expect(
+		await f.db.use((db) => db.transaction((tx) => claimedPairWork(tx, old, controls.time))),
+	).toBeUndefined();
 	expect(await saves.releasePairStaged(old)).toBe(false);
 	next.releaseWriter();
 	expect(await saves.releasePairStaged(next)).toBe(true);
