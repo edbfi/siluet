@@ -1,7 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { RecentPhase, RecentUpload, SaveFailure } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
-import { extensionWorkEnabled, jobWorkEnabled } from "./extension-trial";
+import { extensionWorkEnabled, jobWorkEnabled, wanStatus } from "./extension-trial";
 import type { FilePhase } from "./file-attempt";
 import { uploadLine } from "./file-line-position";
 import {
@@ -14,7 +14,7 @@ import {
 } from "./image-job-store";
 import type { Installation } from "./installation";
 import { extensionEnabled } from "./runtime-installation";
-import { expiredSave, originalWorkEnabled } from "./set-retry";
+import { expiredSave, originalWorkEnabled, pairMarkerPresent } from "./set-retry";
 import { readsInSpanSql, statusCycle } from "./status-cycle";
 
 /** An unclaimed Save whose links have not expired: AutoSave runs it only if it can read the key. */
@@ -279,7 +279,7 @@ export async function activityRows(
 				END AS save_failure,
 				image_job.phase_changed_at AS time
 			FROM image_job INDEXED BY image_job_phase_changed
-			WHERE image_job.phase_changed_at>${cutoff} AND ${ended}
+			WHERE image_job.phase_changed_at>${cutoff} AND ${ended} AND (NOT ${pairMarkerPresent} OR ${wanStatus})
 			UNION ALL
 			SELECT batch.id, batch.provider, batch.model, NULL, batch.id, NULL, NULL, 'stopped', NULL, batch.closed_at
 			FROM image_batch AS batch INDEXED BY image_batch_recent

@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import { activityRows } from "../../db/activity-store";
 import type { ImageJob } from "../../db/image-job-store";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
@@ -529,6 +530,8 @@ test.each([
 		expect(sent).toEqual(stopped ? [] : [target.body]);
 		const after = await imageJobStore(f.db).get(job.id);
 		if (!after) throw Error("No acknowledgement");
+		if (mode === "lost" || mode === "refused")
+			expect((await activityRows(f.db, time, 60000, 1, async () => () => true)).recent).toBeEmpty();
 		expect(after).toMatchObject({
 			state:
 				mode === "accepted" ? "waiting" : stopped || mode === "refused" ? "rejected" : "unknown",
@@ -564,6 +567,176 @@ test.each([
 		expect(f.calls).toBeEmpty();
 	} finally {
 		clock?.mockRestore();
+		await jobs.close();
+	}
+});
+
+test.each([
+	"completed",
+	"empty result",
+	"withdrawn at reservation",
+	"withdrawn at read handoff",
+	"fractional read",
+	"reply rollback",
+	"conflict",
+	"running",
+	"disabled",
+	"bad receipt",
+	"unlisted",
+	"replaced key",
+	"new reservation",
+	"disabled during read",
+	"expired listing",
+	"throttle",
+] as const)("offline pair status after restart: %s", async (mode) => {
+	await using f = await openDelivery();
+	await providerStore(f.db).save("toapis", "offline-credential", now, false, 0);
+	await f.db.use((tx) =>
+		tx.run(
+			sql`INSERT INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
+		),
+	);
+	const { job, sign } = await fixture(f.db);
+	const contract = acknowledgePair(job, sign, receipt.id, now);
+	if (!contract) throw Error("No signed receipt");
+	await f.db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET state='waiting',contract=${contract},task_id=${receipt.id},
+			dispatch_started_at=${now},submission_recorded_at=${now},next_read_at=${now + 5000} WHERE id=${job.id}`),
+	);
+	await f.restart();
+	let time = now + 6000 + (mode === "fractional read" ? 0.5 : 0);
+	let enabled = mode !== "disabled";
+	if (mode === "bad receipt")
+		await f.db.use((tx) => tx.run(sql`UPDATE image_job SET task_id='swapped' WHERE id=${job.id}`));
+	if (mode === "unlisted") await f.db.use((tx) => tx.run(sql`DELETE FROM provider_inventory`));
+	const reads: string[] = [];
+	const installation = inClaim("get", (value) => {
+		if (!value || typeof value !== "object") return;
+		if (mode === "withdrawn at reservation" && "until" in value) enabled = false;
+		if (mode === "withdrawn at read handoff" && "id" in value && Object.keys(value).length === 1)
+			enabled = false;
+	})(f.db);
+	const jobs = createJobTracking(installation, providerStore(f.db), {
+		now: () => time,
+		random: () => 0,
+		onDelivery: () => f.calls.push("delivery"),
+		fetch: async () => {
+			f.calls.push("ordinary");
+			throw Error("Unexpected ordinary transport");
+		},
+		scheduleRead: () => {
+			f.calls.push("poll");
+			throw Error("Unexpected poll");
+		},
+		offlinePair: {
+			enabled: () => enabled,
+			respond: () => {
+				throw Error("Unexpected submission");
+			},
+			status: async (id: string) => {
+				reads.push(id);
+				if (mode === "replaced key")
+					await providerStore(f.db).save("toapis", "new-key", time, false, 1);
+				if (mode === "new reservation")
+					await f.db.use((tx) =>
+						tx.run(sql`UPDATE image_job SET read_token='later' WHERE id=${job.id}`),
+					);
+				if (mode === "disabled during read") enabled = false;
+				if (mode === "reply rollback") time--;
+				if (mode === "expired listing") time += 86_400_000;
+				if (mode === "throttle")
+					return new Response(null, { status: 429, headers: { "Retry-After": "45" } });
+				if (mode === "running" && reads.length === 1)
+					return Response.json({ ...receipt, status: "in_progress" });
+				if (mode === "empty result")
+					return Response.json({
+						...receipt,
+						status: "completed",
+						billing: { status: "settled", credits: "5" },
+						result: { type: "video", data: [] },
+					});
+				if (mode === "conflict")
+					return Response.json({
+						...receipt,
+						status: "completed",
+						billing: { task_id: "crossed", status: "settled", credits: "5" },
+					});
+
+				return Response.json({
+					...receipt,
+					status: "completed",
+					billing: { status: "settled", credits: "5" },
+					result: {
+						type: "video",
+						data: [
+							{
+								url: "https://cdn.example.net/clip",
+								last_frame_url: "https://cdn.example.net/frame",
+							},
+						],
+					},
+				});
+			},
+		},
+	});
+	try {
+		await jobs.refresh(job.id);
+		expect(reads).toBeEmpty();
+		await Promise.all([
+			mode === "running" && jobs.lookup(job.id),
+			jobs.refresh(job.id, "status"),
+			jobs.refresh(job.id, "status"),
+		]);
+		const store = imageJobStore(f.db);
+		if (mode === "running") {
+			expect((await store.get(job.id))?.state).toBe("running");
+			await jobs.refresh(job.id, "status");
+			expect(reads).toEqual([receipt.id]);
+			time += 15000;
+			await jobs.refresh(job.id, "status");
+		}
+		const skipped =
+			mode === "withdrawn at reservation" ||
+			mode === "withdrawn at read handoff" ||
+			mode === "fractional read" ||
+			mode === "disabled" ||
+			mode === "bad receipt" ||
+			mode === "unlisted";
+		expect(reads).toEqual(
+			skipped ? [] : mode === "running" ? [receipt.id, receipt.id] : [receipt.id],
+		);
+		const after = await store.get(job.id);
+		if (!after) throw Error("Lost pair");
+		if (skipped) expect(after).toMatchObject({ read_token: null, next_read_at: now + 5000 });
+		expect(f.calls).toBeEmpty();
+		expect(await f.db.use((tx) => tx.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
+		expect(await f.db.use((tx) => tx.all(sql`SELECT * FROM job_result_link`))).toBeEmpty();
+		if (mode !== "completed" && mode !== "running" && mode !== "empty result") {
+			expect(after).toMatchObject({
+				state: "waiting",
+				billing: null,
+				save_hold: null,
+				save_due: null,
+			});
+			if (mode === "conflict") expect(after.pause_reason).toBe("unknown-status");
+			if (mode === "throttle") expect(after.next_read_at).toBe(time + 45000);
+			if (mode === "new reservation") expect(after.read_token).toBe("later");
+			return;
+		}
+		expect(after).toMatchObject({
+			state: "completed",
+			completion_seen: 1,
+			contract,
+			save_due: null,
+			save_hold: null,
+			pause_reason: null,
+			read_token: null,
+		});
+		expect(JSON.parse(after.billing ?? "null")).toMatchObject({ status: "settled", credits: "5" });
+		expect((await activityRows(f.db, time, 60000, 1, async () => () => true)).recent).toBeEmpty();
+		expect(JSON.stringify(after)).not.toContain("cdn.example.net");
+		expect(f.calls).toBeEmpty();
+	} finally {
 		await jobs.close();
 	}
 });

@@ -13,6 +13,7 @@ import {
 import { wan26TextKey } from "../../../shared/media-catalog/toapis-video-rows";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
+import { activityRows } from "../../db/activity-store";
 import { imageJobStore, jobsNeedCredential } from "../../db/image-job-store";
 import { resultLinkStore } from "../../db/job-result-links";
 import { writePromptStorageIn } from "../../db/prompt-storage";
@@ -1667,6 +1668,8 @@ test.each([
 	const { jobId } = await claim(textAudio);
 	await db.use((tx) => tx.run(sql`UPDATE image_job SET binding=${binding} WHERE id=${jobId}`));
 	await expectHeld(jobId, videoResult);
+	const activity = await activityRows(db, now, 60000, 1, async () => () => true);
+	expect(activity.recent.map((row) => row.id)).toEqual([jobId]);
 });
 
 test.each([
