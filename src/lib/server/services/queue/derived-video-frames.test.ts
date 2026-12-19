@@ -744,6 +744,22 @@ describe("T7: the explicit-ratio rows", () => {
 		expect(JSON.parse(job.contract ?? "{}")).not.toHaveProperty("frameAllowance");
 	});
 
+	test("Seedance 2 paired frames disclose uncertain framing and charge risk at 1080p", async () => {
+		model = "seedance-2";
+		operation = "first-and-last-frame-to-video";
+		runtime = await open();
+		const reviewed = await review({
+			options: { resolution: "1080p", aspect_ratio: "16:9", duration: 4, generate_audio: false },
+		});
+		if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
+		const { framing } = reviewed.wording;
+		expect(framing).toContain("whether the ratio or the starting frame sets the clip’s shape");
+		expect(framing).not.toContain("uses the selected ratio");
+		expect(framing).not.toContain("pixels for this setting");
+		expect(framing).toContain("Siluet sends linked frames without opening them.");
+		expect(framing).toContain("A clip outside Gallery's limits is still charged");
+	});
+
 	test("both Gemini rows bind the selected ratio and unchecked links alongside D4", async () => {
 		runtime = await open();
 		for (const model of ["gemini-omni-1.1-flash", "gemini-omni-1.2-flash"]) {

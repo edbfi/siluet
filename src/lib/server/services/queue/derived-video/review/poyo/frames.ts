@@ -4,7 +4,7 @@ import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happ
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
 import { isMuseVideoStart } from "../../../../../../shared/video-studio/muse-video";
-import { museFrameLink } from "../../../../../../shared/video-studio/poyo-frames";
+import { museFrameLink, seedancePairNote } from "../../../../../../shared/video-studio/poyo-frames";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
 import {
 	firstFrameBasis,
@@ -145,6 +145,8 @@ export function documentedFrame(
 		details.push("Poyo.ai treats auto as 16:9 for text generation.");
 	if (frames) {
 		const veo = isVeoImage(row.key);
+		const pair = seedancePairNote(row.key);
+		if (pair) return [pair, startingFrame(frame), galleryLimits, staysWithPoyo].join(" ");
 		if (isMuseVideoStart(row.key)) {
 			details.push(
 				input?.aspect_ratio === undefined
