@@ -140,7 +140,10 @@ test("Kling O3 Image Images: one image quotes 7 credits at 4K, four need unknown
 			expect(response.headers()["cache-control"]).toBe("private, no-store");
 			expect(response.headers()["content-type"]).toBe(image.mime);
 			expect(await response.body()).toEqual(image.bytes);
-			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			const selection = positions.getByRole("link", { name: `Image ${position}` });
+			// Reselecting the open image can reset focus during the download keypress.
+			if (position > 1) await selection.click();
+			await expect(selection).toHaveAttribute("aria-current", "page");
 			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
 				"naturalWidth",
 				96,
