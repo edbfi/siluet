@@ -3,7 +3,6 @@ import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { activityRows } from "../../db/activity-store";
-import type { ImageJob } from "../../db/image-job-store";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
@@ -15,66 +14,18 @@ import { createJobTracking } from "../jobs/tracking";
 import type { PromptSnapshot } from "../prompts/snapshot";
 import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
-import {
-	acknowledgePair,
-	issuePairClaim,
-	pairBinding,
-	validPairClaim,
-} from "./contracts/happywan-pair-claim";
-import { happyWanPairProfile } from "./contracts/happywan-pair-v1";
+import { acknowledgePair, issuePairClaim, validPairClaim } from "./contracts/happywan-pair-claim";
 import { sharedClosed, sharedVersion } from "./contracts/shared-video-binding";
 import { sharedDistinctOutput, validSharedClaim } from "./contracts/shared-video-claim";
 import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
 import { derivedVideoWording } from "./derived-video/review";
+import { pairFixture, settings, target } from "./happywan-pair.fixture";
 import { sharedReviewId } from "./review-signature";
 import { withProviderSendLock } from "./submit-gate";
-import type { VideoTarget } from "./video";
-
-const settings = {
-	model: "happywan",
-	duration: 5,
-	resolution: "1080p",
-	ratio: "16:9",
-	audio: true,
-	watermark: false,
-	reference_task_type: "auto",
-	disable_nsfw: false,
-	output_format: "mp4",
-	return_last_frame: true,
-};
-const target = {
-	provider: "toapis",
-	body: { ...settings, prompt: "Wind in the grass" },
-	business: null,
-	objects: ["generation.task"],
-} as const satisfies VideoTarget;
-
-async function fixture(db: Awaited<ReturnType<typeof openDelivery>>["db"]) {
-	const profile = happyWanPairProfile(settings);
-	if (!profile) throw Error("Invalid profile");
-	const id = sharedReviewId(now);
-	const sign = await db.use(reviewSignerIn);
-	const binding = pairBinding(sign("accepted-pair", id));
-	const row = await db.use((tx) =>
-		tx.get<ImageJob>(sql`INSERT INTO image_job
-			(id,binding,provider,model,operation,revision,quote,accepted_unknown,state,created_at,video_terms,save_seconds)
-			VALUES (${id},${binding},'toapis','happywan','text-to-video',1,'{"status":"unknown"}',1,'submitting',${now},'["fixture"]',45) RETURNING *`),
-	);
-	if (!row) throw Error("Missing row");
-	const key = "offline-credential";
-	const issued = issuePairClaim(sign, row, profile, target, key);
-	if (!issued) throw Error("Missing pair");
-	return {
-		job: { ...row, contract: issued.contract },
-		profile,
-		sign,
-		dispatch: { target, key, proof: issued.proof },
-	};
-}
 
 test("a pair binds the accepted job, precise target and acknowledgement in independent domains", async () => {
 	await using f = await openDelivery();
-	const { job, sign, dispatch } = await fixture(f.db);
+	const { job, sign, dispatch } = await pairFixture(f.db);
 	expect(job.binding).toStartWith("original-shared-pair-v1:");
 	expect(sharedVersion(job.binding)).toBeUndefined();
 	expect(sharedClosed(job)).toBeTrue();
@@ -138,7 +89,7 @@ test("pair issuance never signs a modified target, a correlated request or a dif
 		sign,
 		profile,
 		dispatch: { key },
-	} = await fixture(f.db);
+	} = await pairFixture(f.db);
 	for (const changed of [
 		{ body: { ...target.body, return_last_frame: false } },
 		{ body: { ...target.body, reference_images: [] } },
@@ -156,7 +107,7 @@ test("pair issuance never signs a modified target, a correlated request or a dif
 
 test("the text pair always requires empty input tags and the exact recovery agreement, even on replay", async () => {
 	await using f = await openDelivery();
-	const { job, sign } = await fixture(f.db);
+	const { job, sign } = await pairFixture(f.db);
 	const { seal: original, ...agreement } = JSON.parse(job.contract);
 	for (const edit of [
 		{ inputTags: undefined },
@@ -400,7 +351,7 @@ test.each([
 				sql`INSERT INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now - 1000},'succeeded','["happywan"]')`,
 			),
 		);
-	const { job, sign, dispatch } = await fixture(f.db);
+	const { job, sign, dispatch } = await pairFixture(f.db);
 	await f.db.use((tx) =>
 		tx.run(sql`UPDATE image_job SET contract=${job.contract} WHERE id=${job.id}`),
 	);
@@ -601,7 +552,7 @@ test.each([
 			sql`INSERT INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
 		),
 	);
-	const { job, sign } = await fixture(f.db);
+	const { job, sign } = await pairFixture(f.db);
 	const contract = acknowledgePair(job, sign, receipt.id, now);
 	if (!contract) throw Error("No signed receipt");
 	await f.db.use((tx) =>
