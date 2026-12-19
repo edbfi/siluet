@@ -47,6 +47,7 @@ import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapi
 import { isWan26Generation } from "../media-catalog/toapis-wan26";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
+import { isKling45, kling45Model, validKling45Mode } from "../video-studio/kling45";
 import {
 	isMuseVideoGeneration,
 	museVideoModel,
@@ -402,6 +403,19 @@ function miniAudioSources(images: unknown, audio: unknown) {
 	return kinds;
 }
 
+// The same model IDs can bill source video or an inherited draft duration in
+// other modes. Direct generation uses only the requested seconds at these rates.
+function directGenerationRates(model: string | undefined) {
+	switch (model) {
+		case kling45Model:
+			return { "480p": "8.8", "1080p": "35.4" };
+		case pixverseModel:
+			return { "480p": "5.76", "720p": "11.36", "1080p": "22.72", "2k": "42.72" };
+		case museVideoModel:
+			return { "720p": "14.4" };
+	}
+}
+
 /**
  * The estimate for a derived row's built request body (`body.input`, with the row's fixed values
  * and `n: 1`), so the quote prices what is sent. The server pairs the basis with the feed's body
@@ -413,21 +427,20 @@ export function estimateDerivedPrice(
 	input: Readonly<Record<string, unknown>>,
 	nowMs: number,
 ): PriceEstimate {
-	// Muse and PixVerse add source seconds in other modes. Check the operation and
-	// media before applying the output-only price, even outside draft validation.
+	// Validate the built input even when pricing runs independently of Queue.
 	const rateModel = row.rateKey?.split(":", 1)[0];
 	const { model: rowModel, operation: mode } = row.key;
-	if (
-		rowModel === pixverseModel ||
-		rateModel === pixverseModel ||
-		rowModel === museVideoModel ||
-		rateModel === museVideoModel
-	) {
+	if (directGenerationRates(rowModel) || directGenerationRates(rateModel)) {
 		const expected = mode === "text-to-video" ? rowModel : `${rowModel}:${mode}`;
-		if (row.rateKey !== expected || !(isPixverseV7(row.key) || isMuseVideoGeneration(row.key)))
+		if (
+			row.rateKey !== expected ||
+			!(isKling45(row.key) || isPixverseV7(row.key) || isMuseVideoGeneration(row.key))
+		)
 			return unknown("rate-unavailable");
 		if (!isPricingRecord(input)) return unknown("unsupported-input");
-		if (rowModel === pixverseModel) {
+		if (rowModel === kling45Model) {
+			if (!validKling45Mode(row.key, input)) return unknown("unsupported-input");
+		} else if (rowModel === pixverseModel) {
 			if (!validPixverseMode(row.key, input)) return unknown("unsupported-input");
 		} else {
 			const { duration, resolution } = input;
@@ -729,11 +742,8 @@ const advertisedRate = (
 
 const videoPricing = {
 	credits(rate: PoyoRate, row: PricedRow, input: Readonly<Record<string, unknown>>) {
-		if (row.key.model === museVideoModel || row.key.model === pixverseModel) {
-			const expected =
-				row.key.model === pixverseModel
-					? { "480p": "5.76", "720p": "11.36", "1080p": "22.72", "2k": "42.72" }
-					: { "720p": "14.4" };
+		const expected = directGenerationRates(row.key.model);
+		if (expected) {
 			const { price } = row;
 			if (
 				!hasKeys(price, ["dims", "seconds"]) ||

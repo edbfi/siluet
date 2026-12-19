@@ -78,6 +78,15 @@ export function framingStatement(
 	const c1 = firstFrameFramingFor(model, operation);
 	const shape = tier ? firstFrameShape(c1, tier) : null;
 	if (!tier || !shape) return null;
+	if (c1?.kling45)
+		return [
+			"Poyo.ai uses the starting frame’s shape, even with an ending frame.",
+			"Each frame must be at least 300 px per side, between 2:5 and 5:2, and at most 30 MB.",
+			"Siluet checks the dimensions of each prepared local frame.",
+			"Public links can point to JPEG, PNG or WebP images. Siluet does not open them to check.",
+			galleryLimits,
+			staysWithPoyo,
+		].join(" ");
 	if (c1?.kling4)
 		return [
 			firstFrameBasis(c1),

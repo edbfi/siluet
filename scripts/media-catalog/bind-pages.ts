@@ -148,6 +148,10 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		models: ["kling-4.0-flash"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `kling-4-0-flash-default-output-1-39171475c864e959.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
 	},
+	"kling-4-5-preview": {
+		models: ["kling-4.5-preview"],
+		note: "Output Schema read by hand: one model-level example shows one MP4 in `files` (kling-4-5-lantern-1080p-5cfb03ab04b7.mp4). No generation mode promises multiple files. Use the manual’s separate text and frame examples. The mixed Full Example also sends a draft ID, which the API requires alone.",
+	},
 	"runway-gen-4-5": {
 		models: ["runway-gen-4.5"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `paper-boat-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",

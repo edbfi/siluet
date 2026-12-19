@@ -54,7 +54,62 @@ const museOperations = ["text-to-video", "reference-to-video"] as const;
 const pixverseGuide = "https://poyo.ai/models/pixverse-v7";
 const pixverseOperations = ["text-to-video", "first-frame-to-video", "reference-to-video"] as const;
 
+// Only direct generation supplies duration. An upgrade would inherit its parent’s
+// duration and incur a separate charge at 1080p.
+const kling45Guide = "https://poyo.ai/models/kling-4-5-preview";
+const kling45Operations = [
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+] as const;
+
 export const resolutionForms: readonly PriceForm[] = [
+	...kling45Operations.map(
+		(operation): PriceForm => ({
+			model: "kling-4.5-preview",
+			operation,
+			kind: "per-second-table",
+			rule: {
+				type: "parameterized",
+				unit: "second",
+				credits: null,
+				formula: "duration * resolution_credits[resolution]",
+				parameters: {
+					duration:
+						"Output video duration in seconds (3 to 45, default 10; inherited from the parent 480p task when using draft_task_id).",
+					resolution:
+						"480p (Draft Mode) or 1080p (default 1080p; draft_task_id upgrades are billed at 1080p).",
+				},
+				input_credits: null,
+				output_credits: null,
+			},
+			prices: {
+				field: "resolution_credits",
+				steps: [{ wire: "resolution", keys: ["480p", "1080p"] }],
+				expected: { "480p": 8.8, "1080p": 35.4 },
+			},
+			seconds: "duration",
+			page: {
+				url: `${kling45Guide}/llms.txt`,
+				sha256: "ecbbf2f5589be8237b9d0b43fc307eab5d9032f47b3802f84e51eadc4e3bb5d6",
+				accessed: "2026-12-18",
+				lines: [
+					"- 480p / Draft Mode: 8.8 credits ($0.044) per second",
+					"- 1080p / Full HD: 35.4 credits ($0.177) per second",
+				],
+			},
+			pricingFaqs: [
+				{
+					url: kling45Guide,
+					sha256: "1582863145ea1fb38237aa6851863b5108cccc39fb83a4797683c88d772354df",
+				},
+				{
+					url: kling45Guide,
+					sha256: "83f968cbd96c86f5411b8aff50314fdacfaa79e99a3a2e500339a1ee2e020808",
+				},
+			],
+		}),
+	),
 	...pixverseOperations.map(
 		(operation): PriceForm => ({
 			model: "pixverse-v7",

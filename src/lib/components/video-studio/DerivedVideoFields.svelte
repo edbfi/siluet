@@ -32,9 +32,15 @@ import {
 	videoChangeAnnouncement,
 	videoRatioFor,
 } from "#lib/shared/video-studio/derived-video.ts";
+import { isKling45 } from "#lib/shared/video-studio/kling45.ts";
 import { css } from "#styled-system/css";
 
 type Value = string | number | boolean;
+function optionLabel(wire: string, value: Value) {
+	return wire === "resolution" && value === "480p" && isKling45(row.key)
+		? "480p Draft"
+		: frameValueLabel(wire, value);
+}
 let {
 	row,
 	guidance = false,
@@ -193,7 +199,7 @@ const choice = css({
 							disabled={!selectableValue(row, options, field.wire, value as Value)}
 							onchange={() => choose(field, value as Value)}
 						>
-						{frameValueLabel(field.wire, value as Value)}</label
+						{optionLabel(field.wire, value as Value)}</label
 					>
 				{/each}
 			</div>
@@ -245,7 +251,7 @@ const choice = css({
 								disabled={(guidance && field.wire === "duration" && Number(value) > 15) ||
 									!selectableValue(row, options, field.wire, value as Value)}
 							>
-								{frameValueLabel(field.wire, value as Value)}
+								{optionLabel(field.wire, value as Value)}
 							</option>
 						{/each}
 					</select>

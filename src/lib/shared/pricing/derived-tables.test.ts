@@ -381,14 +381,13 @@ function checkVideoRateBinding(
 	table: Readonly<Record<string, string>>,
 ) {
 	for (const target of [
-		{
-			...row,
-			rateKey: rateKey === row.key.model ? `${rateKey}:reference-to-video` : row.key.model,
-		},
+		...Object.keys(bundled.poyo.rates)
+			.filter((key) => key !== rateKey && key.split(":")[0] === row.key.model)
+			.map((rateKey) => ({ ...row, rateKey })),
 		{ ...row, key: { ...row.key, model: "another-model" } },
 		{ ...row, key: { ...row.key, route: undefined } },
 		{ ...row, key: { ...row.key, provider: "toapis" as const } },
-		{ ...row, key: { ...row.key, operation: "first-and-last-frame-to-video" as const } },
+		{ ...row, key: { ...row.key, operation: "video-reference-to-video" as const } },
 		{ ...row, price: { dims: ["resolution"], seconds: "other" } },
 		{ ...row, price: { dims: ["prompt"], seconds: "duration" } },
 		{ ...row, price: { dims: ["resolution"], seconds: "duration", count: {} } },
@@ -397,7 +396,10 @@ function checkVideoRateBinding(
 		expect(estimateDerivedPrice(bundled, target, input, atBundle).status).toBe("unknown");
 	for (const rate of [
 		{ kind: "per-request-table", table },
-		{ kind: "per-second-table", table: { ...table, "720p": "14.5" } },
+		...Object.keys(table).map((tier) => ({
+			kind: "per-second-table",
+			table: { ...table, [tier]: "14.5" },
+		})),
 		{ kind: "per-second-table", table: { ...table, "4k": "10" } },
 	]) {
 		const poyo = decodePoyoPricingFeed({
@@ -421,6 +423,78 @@ function checkVideoRateBinding(
 		),
 	).toMatchObject({ status: "unknown", reason: "expired-feed" });
 }
+
+test.each(["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"])(
+	"Kling 4.5 Preview prices only direct %s requests at eligible tiers",
+	(operation) => {
+		const model = "kling-4.5-preview";
+		const row = videoQueueRows.find(
+			({ key }) => key.model === model && key.operation === operation,
+		);
+		if (!row) throw new Error(operation);
+		const text = operation === "text-to-video";
+		const pair = operation === "first-and-last-frame-to-video";
+		const rateKey = text ? model : `${model}:${operation}`;
+		expect(row.rateKey).toBe(rateKey);
+		const start = "https://media.example.com/start.png";
+		const end = "https://media.example.com/end.jpg";
+		const input = {
+			duration: 10,
+			resolution: "480p",
+			...(text
+				? { aspect_ratio: "16:9", prompt: "A lighthouse" }
+				: { image_urls: pair ? [start, end] : [start] }),
+		};
+		const quote = (overrides: Input) =>
+			estimateDerivedPrice(bundled, row, { ...input, ...overrides }, atBundle);
+		for (let duration = 3; duration <= 45; duration++) {
+			expect(quote({ duration })).toMatchObject({
+				status: "known",
+				unit: "poyo_credit",
+				perRequest: times(8.8, duration),
+			});
+			if (text)
+				expect(quote({ duration, resolution: "1080p" })).toMatchObject({
+					status: "known",
+					unit: "poyo_credit",
+					perRequest: times(35.4, duration),
+				});
+		}
+		expect(quote({ prompt: "🌊".repeat(52_000) })).toMatchObject({
+			status: "known",
+			perRequest: "88",
+		});
+		if (text) {
+			expect(quote({ aspect_ratio: "21:9" }).status).toBe("known");
+			expect(quote({ prompt: "" }).status).toBe("unknown");
+		} else {
+			expect(quote({ image_urls: [] }).status).toBe("unknown");
+		}
+		expect(estimateDerivedPrice(bundled, row, { draft_task_id: "parent" }, atBundle).status).toBe(
+			"unknown",
+		);
+		for (const bad of [
+			{ draft_task_id: "parent" },
+			{ draft_task_id: undefined },
+			{ image_urls: pair ? [start] : [start, end] },
+			{ image_urls: pair ? [start, ""] : [""] },
+			{ image_urls: pair ? [start, `${end}?s=\udc00`] : [`${start}?s=\ud800`] },
+			{ reference_video_urls: [] },
+			{ reference_image_urls: [start] },
+			{ generate_audio: true },
+			{ disable_nsfw: false },
+			{ mode: "draft" },
+			{ n: 1 },
+			{ aspect_ratio: text ? "auto" : "16:9" },
+			text ? { resolution: "1080p", aspect_ratio: "21:9" } : { resolution: "1080p" },
+			{ resolution: "720p" },
+			...[undefined, 2, 46, 3.5, "10", Number.NaN, 2 ** 60].map((duration) => ({ duration })),
+			...["🌊".repeat(52_001), "a\ud800", "\udc00a"].map((prompt) => ({ prompt })),
+		])
+			expect(quote(bad).status).toBe("unknown");
+		checkVideoRateBinding(row, input, rateKey, { "480p": "8.8", "1080p": "35.4" });
+	},
+);
 
 test.each(["text-to-video", "first-frame-to-video", "reference-to-video"])(
 	"PixVerse V7 prices only eligible %s inputs, with or without sound",

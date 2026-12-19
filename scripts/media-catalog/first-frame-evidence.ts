@@ -7,7 +7,11 @@ import {
 	firstFrameOperation,
 	firstFrameShape,
 } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
-import { kling4Schemas } from "../../src/lib/server/providers/poyo/catalog/video/schemas";
+import { kling45Manual } from "../../src/lib/server/providers/poyo/catalog/video/kling45";
+import {
+	kling4Schemas,
+	kling45Schemas,
+} from "../../src/lib/server/providers/poyo/catalog/video/schemas";
 import type { DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
 import type { QuotedSection, WatchedPage } from "./drift/sources";
@@ -28,8 +32,19 @@ type EvidencePage = {
 	readonly quotes?: readonly string[];
 };
 
+const kling45FrameQuotes = [
+	"In **image-to-video** mode",
+	"the output follows the starting frame's aspect ratio.",
+	"`[start_frame]` or `[start_frame, end_frame]`",
+];
+
+export function kling45FrameProblem(url: string, text: string) {
+	return url === kling45Manual.url && kling45FrameQuotes.some((quote) => !text.includes(quote));
+}
+
 const reviewedPages: Readonly<Record<string, EvidencePage>> = {
 	...pages,
+	kling45Manual: { ...kling45Manual, quotes: kling45FrameQuotes },
 	klingFrames,
 	klingModel,
 	klingManual,
@@ -40,6 +55,7 @@ const reviewedPages: Readonly<Record<string, EvidencePage>> = {
 type FrameEvidence = {
 	readonly model: string;
 	readonly operation?: "first-and-last-frame-to-video";
+	readonly pairQuote?: string;
 	readonly catalog: string;
 	readonly rest?: string;
 	readonly tiers: readonly string[];
@@ -61,9 +77,32 @@ const kling4Frame = {
 		"The output video uses the same aspect ratio as the first input image.",
 	],
 } as const;
+// Poyo.ai's manual defines both frame modes. The rendered FAQ binds separately at Queue.
+const kling45Frame = {
+	model: "kling-4.5-preview",
+	...kling45Schemas,
+	tiers: ["480p", "1080p"],
+	support: ["480p"],
+	pages: ["kling45Manual"],
+	framing: [
+		"kling45Manual",
+		"In **image-to-video** mode",
+		"the output follows the starting frame's aspect ratio.",
+	],
+} as const;
 export const firstFrameEvidence: readonly FrameEvidence[] = [
+	kling45Frame,
+	{
+		...kling45Frame,
+		operation: "first-and-last-frame-to-video",
+		pairQuote: "`[start_frame]` or `[start_frame, end_frame]`",
+	},
 	kling4Frame,
-	{ ...kling4Frame, operation: "first-and-last-frame-to-video" },
+	{
+		...kling4Frame,
+		operation: "first-and-last-frame-to-video",
+		pairQuote: "**Last frame**: last_frame",
+	},
 	{
 		model: "grok-imagine-video-1.5",
 		catalog: "2ce8f7e1cae03236586697aab234a4bf2a7d3af28a71afe4d07a9f4a8a1b0748",
@@ -171,7 +210,8 @@ export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) 
 		((reviewedPages[page]?.sha256 &&
 			reviewedPages[page]?.quotes?.includes(name) &&
 			reviewedPages[page]?.quotes?.includes(rule) &&
-			(!record.operation || reviewedPages[page]?.quotes?.includes("**Last frame**: last_frame"))) ||
+			(!record.operation ||
+				(record.pairQuote && reviewedPages[page]?.quotes?.includes(record.pairQuote)))) ||
 			reviewedPages[page]?.sections?.some(
 				({ from, quotes = [] }) =>
 					[from, ...quotes].some((quote) => name && quote.includes(name)) &&

@@ -8,6 +8,7 @@ import {
 	happyHorse11,
 	kling4Schemas,
 	kling30,
+	kling45Schemas,
 	klingFlash,
 	klingGeneration,
 	magi2,
@@ -41,7 +42,7 @@ const exclusion = (
 const klingO3 = "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225";
 const kling304k = "a50b59b2c7d464410d00be018c298ba92633582664c23e524d0e4a1b2e209d17";
 
-const kling45 = "2228781197a184f657c64a0a5b79eb519df4de38a96f7bb601bb7bd4720b8cc7";
+const kling45 = kling45Schemas.catalog;
 const upgrade = "Pass draft_task_id by itself to upgrade that exact draft directly to 1080p";
 
 /** Fields excluded by operation, with the words that limit them to other modes. */

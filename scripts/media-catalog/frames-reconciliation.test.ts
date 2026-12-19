@@ -39,6 +39,7 @@ const queueing = [
 	`happy-horse ${ff}`,
 	`happy-horse-1.1 ${ff}`,
 	...both("kling-4.0"),
+	...both("kling-4.5-preview"),
 	`kling-4.0-flash ${ff}`,
 	...both("ltx-2.5-fast"),
 	...both("ltx-2.5-pro"),
@@ -74,7 +75,6 @@ const reviewOnly = {
 		...both("kling-3.0/pro"),
 		...both("kling-3.0/standard"),
 	],
-	unverified: both("kling-4.5-preview"),
 	framing: [`muse-video-2 ${ff}`],
 	// No source documents a frame for its image mode (question 11).
 	noFrame: [
@@ -121,8 +121,8 @@ describe("every Poyo.ai frame key by name", () => {
 		);
 		expect(frameKeys).toHaveLength(101);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(45);
-		expect(held).toHaveLength(48);
+		expect(queueing).toHaveLength(47);
+		expect(held).toHaveLength(46);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -131,7 +131,6 @@ describe("every Poyo.ai frame key by name", () => {
 		).toEqual({
 			webm: 5,
 			noTier: 8,
-			unverified: 2,
 			framing: 1,
 			noFrame: 22,
 			c1: 4,
@@ -200,11 +199,6 @@ describe("every Poyo.ai frame key by name", () => {
 				state: "pending",
 				reason: "G8; starting frame needs nearest-ratio and override support",
 			});
-		}
-		for (const key of reviewOnly.unverified) {
-			const reason = "Siluet has not verified the video sizes for this model yet";
-			expect(frame(key).frame).toBe(reason);
-			expect(keyItem(...split(key))).toMatchObject({ state: "unknown", reason, question: 11 });
 		}
 		for (const key of reviewOnly.noFrame) {
 			expect(frame(key).frame).toBe(holdSentences.frame);

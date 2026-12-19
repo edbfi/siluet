@@ -102,7 +102,7 @@ export function createQueueDrafts(
 		 * plan must be visible to the next db.use caller. */
 		claim<
 			T extends
-				| { key: string; quoteExpiry?: number; listedAt?: number }
+				| { key: string; quoteExpiry?: number; listedAt?: number; currentEvidence?: () => boolean }
 				| { error: string }
 				| { jobId: string },
 		>(
@@ -123,6 +123,7 @@ export function createQueueDrafts(
 							const checked = () => {
 								const at = now();
 								if (
+									(value.currentEvidence && !value.currentEvidence()) ||
 									(value.quoteExpiry !== undefined && at >= value.quoteExpiry) ||
 									(value.listedAt !== undefined && !isFresh(value.listedAt, at))
 								)

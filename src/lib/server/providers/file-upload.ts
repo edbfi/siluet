@@ -110,6 +110,7 @@ export function usableUploadUrl(url: unknown, mime: UploadFile["mime"]): url is 
 	if (
 		typeof url !== "string" ||
 		url.length > 8192 ||
+		!url.isWellFormed() ||
 		url !== url.trim() ||
 		!/^https:\/\//i.test(url) ||
 		!parseReferenceUrl(url) ||

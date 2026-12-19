@@ -90,6 +90,78 @@ test("HappyWan requires both branches of the reviewed duration and the exact ope
 	}
 });
 
+test("Kling 4.5 Preview binds both schemas, the exact manual and one output per generation mode", () => {
+	const model = "kling-4.5-preview";
+	const modes = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"] as const;
+	const { input, spec } = pinned.models[model];
+	const manual = "https://docs.poyo.ai/api-manual/video-series/kling-4-5-preview.md";
+	const url = modelPageUrl("kling-4-5-preview");
+	const page = pinned.pages?.[url];
+	if (!page) throw new Error(url);
+	const missing = (url: string) => {
+		const pages = { ...pinned.pages };
+		delete pages[url];
+		return derive(model, { pages });
+	};
+	const badFrames = derive(model, {
+		pages: {
+			...pinned.pages,
+			[url]: {
+				...page,
+				outputSchema: { sha256: page.sha256, problems: [], frames: ["more than one output"] },
+			},
+		},
+	});
+	const original = row(model);
+	expect(Object.keys(original.counts ?? {}).sort()).toEqual([...modes].sort());
+	const changes = [
+		{ ...original, catalog: "stale" },
+		{ ...original, rest: "stale" },
+		{ ...original, route: "POST /another" },
+		missing(url),
+		missing(manual),
+		derive(model, { manifest: { ...pinned.manifest, [spec]: "stale" } }),
+		derive(model, {
+			schemas: { ...pinned.schemas, [input]: { ...pinned.schemas[input], title: "stale" } },
+		}),
+	];
+	for (const mode of modes) {
+		expect(original.examples?.[mode]).toBe("mp4");
+		expect(original.counts?.[mode]).toBeNull();
+		const item = queueRow(original, mode);
+		if (typeof item === "string") throw new Error(item);
+		const frames = mode !== "text-to-video";
+		expect(item).toMatchObject({
+			d4: { d4: "closed-absent", closedBy: "both" },
+			prompt: { min: 1, max: 52000, maxBytes: 208000 },
+			save: { seconds: 45, basis: "provider" },
+		});
+		expect(!!item.prompt.optional).toBe(frames);
+		expect(Object.fromEntries(item.fields.map(({ wire, preselect }) => [wire, preselect]))).toEqual(
+			frames
+				? { duration: 10, resolution: "480p" }
+				: { aspect_ratio: "16:9", duration: 10, resolution: "1080p" },
+		);
+		if (frames) {
+			expect(item).toMatchObject({ following: true, localFrames: true });
+			expect(item.cells?.offered).toEqual([{ resolution: "480p" }]);
+			expect(item.frames?.map(({ role }) => role)).toEqual(
+				mode === "first-frame-to-video" ? ["start"] : ["start", "end"],
+			);
+		} else {
+			const both = ["16:9", "9:16", "1:1", "4:3", "3:4"];
+			expect(item.cells?.offered).toEqual([
+				...both.flatMap((aspect_ratio) =>
+					["480p", "1080p"].map((resolution) => ({ aspect_ratio, resolution })),
+				),
+				{ aspect_ratio: "21:9", resolution: "480p" },
+			]);
+		}
+		for (const altered of changes) expect(typeof queueRow(altered, mode)).toBe("string");
+		expect(typeof queueRow(badFrames, mode)).toBe(mode === "text-to-video" ? "object" : "string");
+	}
+});
+
 test("HappyWan cannot fall back to Adaptive when the fixed frame evidence changes", () => {
 	const happy = row("happywan");
 	const operation = "first-frame-to-video";
@@ -105,20 +177,20 @@ test("HappyWan cannot fall back to Adaptive when the fixed frame evidence change
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("61 model-page entries on 38 pages, plus four text notes from the HappyWan, Muse and PixVerse manuals", () => {
+	test("62 model-page entries on 39 pages, plus four text notes from the HappyWan, Muse and PixVerse manuals", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
 		// Seedance 1.5 Pro's page and note left at its retirement (31c3c39). MAGI-2's, Kling 3.0's,
 		// 3.0 Turbo's, O3's and 4.0's pages bind their ten IDs (2026-12-10).
-		expect(Object.keys(modelPages)).toHaveLength(38);
+		expect(Object.keys(modelPages)).toHaveLength(39);
 		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
 		// and G8b the three Wan reference IDs. The Kling 2.1, 2.5 Turbo Pro, 2.6, Hailuo 02 and
 		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only. The MAGI-2, Kling 3.0, 3.0
 		// Turbo, O3 and 4.0 pages add ten. Veo 3.1 Fast's and Quality's entries and notes left at their
 		// retirement (2026-12-10); the Veo 3.1 page binds Lite alone.
-		expect(entries).toHaveLength(61);
-		expect(notes).toHaveLength(51);
+		expect(entries).toHaveLength(62);
+		expect(notes).toHaveLength(52);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -211,6 +283,7 @@ describe("one output per request: per-row model-page evidence", () => {
 			"gemini-omni-1.2-flash",
 			"kling-4.0",
 			"kling-4.0-flash",
+			"kling-4.5-preview",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"pixverse-v6-max",
@@ -249,6 +322,7 @@ describe("the video queue projection", () => {
 			"kling-3.0/standard",
 			"kling-4.0",
 			"kling-4.0-flash",
+			"kling-4.5-preview",
 			"kling-o3/pro",
 			"kling-o3/standard",
 			"ltx-2.5-fast",
@@ -318,6 +392,7 @@ describe("the video queue projection", () => {
 			["wan3.0-text-to-video", "adaptive"],
 			["wan3.0-prime-text-to-video", "adaptive"],
 			["flux-3/text-to-video", "auto"],
+			["kling-4.5-preview", "auto"],
 			["seedance-2.5-flash", "auto"],
 		]) {
 			const entry = queued.find((candidate) => candidate.key.model === model);
@@ -339,6 +414,7 @@ describe("the video queue projection", () => {
 			"happywan-prime",
 			"kling-4.0",
 			"kling-4.0-flash",
+			"kling-4.5-preview",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"magi-2",
@@ -625,7 +701,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
 		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
 		// documentation's frame sizes the same day.
-		expect(queued).toHaveLength(47);
+		expect(queued).toHaveLength(48);
 		const manualEvidence = new Map([
 			["muse-video-2", "H.264 MP4 video file"],
 			["pixverse-v7", "A completed task returns one MP4 video file"],

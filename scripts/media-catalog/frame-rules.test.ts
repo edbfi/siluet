@@ -276,16 +276,16 @@ describe("frame rules", () => {
 		expect(rule.check("A".repeat(2049), {})).not.toBeNull();
 	});
 
-	test("seven frame keys take an optional prompt; LTX keeps its prompt required", () => {
+	test("frame prompts are optional on the named models and required for LTX", () => {
 		const optional = [
 			["kling-4.0-flash", [ff]],
+			["kling-4.5-preview", [ff, flf]],
 			["wan2.7-image-to-video", [ff, flf]],
 			["wan3.0-image-to-video", [ff, flf]],
 			["wan3.0-prime-image-to-video", [ff, flf]],
 		] as const;
 		for (const [model, operations] of optional)
 			expect(option(model, "prompt").optional).toEqual([...operations].sort());
-		expect(optional.flatMap(([, operations]) => operations)).toHaveLength(7);
 		for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"])
 			expect(option(model, "prompt").optional).toBeUndefined();
 	});

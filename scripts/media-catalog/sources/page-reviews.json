@@ -256,16 +256,7 @@
 			"accessed": "2026-12-18",
 			"silent": {},
 			"sha256": "17a42801d44acb584526605b52dd48cbce9850cab07628479c34647e3a9acab2",
-			"watched": "kling-4.5-preview — draft upgrade and generation modes",
-			"inventoryOnly": true
-		},
-		{
-			"url": "https://poyo.ai/models/kling-4-5-preview/llms.txt",
-			"accessed": "2026-12-18",
-			"silent": {},
-			"sha256": "ecbbf2f5589be8237b9d0b43fc307eab5d9032f47b3802f84e51eadc4e3bb5d6",
-			"watched": "kling-4.5-preview — operation examples and pricing",
-			"inventoryOnly": true
+			"watched": "kling-4.5-preview — draft upgrade and generation modes"
 		},
 		{
 			"url": "https://poyo.ai/models/kling-4-5-preview",
@@ -273,21 +264,51 @@
 			"silent": {},
 			"sections": [
 				{
+					"from": "Kling · Billed per second of output video.",
+					"to": "Recommended models Similar models",
+					"sha256": "83f968cbd96c86f5411b8aff50314fdacfaa79e99a3a2e500339a1ee2e020808",
+					"quotes": [
+						"Failed tasks are refunded automatically.",
+						"Charges are based on the final output."
+					]
+				},
+				{
+					"from": "API Input Form Prompt",
+					"to": "Image Urls Added",
+					"sha256": "23ab97d8ae22a59677cd077e56c70c023934a9440b4ad39cbadce9fc28362375",
+					"quotes": ["60/16000"]
+				},
+				{
+					"from": "02 How much does the Kuaishou Kling 4.5 Preview API cost",
+					"to": "03 What durations",
+					"sha256": "1582863145ea1fb38237aa6851863b5108cccc39fb83a4797683c88d772354df",
+					"quotes": ["480p Draft Mode costs 8.8 credits", "1080p Full HD costs 35.4 credits"]
+				},
+				{
 					"from": "03 What durations",
 					"to": "04 How do",
 					"sha256": "36be42596fdb5cd0cd6ecb36077b145f0c5e52d72b36eb8729567abc6f6f81e6",
-					"quotes": ["24 fps H.264 MP4 files with 44.1 kHz AAC stereo audio"]
+					"quotes": ["24 fps H.264 MP4 files with 44.1 kHz AAC stereo audio", "3 to 45 seconds"]
 				},
 				{
 					"from": "04 How do start",
 					"to": "05 Which aspect",
 					"sha256": "e7df2985dac702ce91cec72c62e3aff15d8c7c1480b3eccf2a8ba9f44746be5b",
-					"quotes": ["1 or 2 public image URLs (JPG, PNG or WEBP)"]
+					"quotes": [
+						"1 or 2 public image URLs (JPG, PNG or WEBP)",
+						"The first URL sets the start frame and an optional second URL sets the end frame.",
+						"the output aspect ratio matches the start frame automatically"
+					]
+				},
+				{
+					"from": "05 Which aspect",
+					"to": "06 Does Kling 4.5",
+					"sha256": "50f07ec832edb0efbc98a1e1b57b292477d81a739347cbad5591b6fe39153b23",
+					"quotes": ["auto (default), 16:9, 9:16, 1:1, 4:3, 3:4 and 21:9"]
 				}
 			],
 			"visibleHtml": true,
-			"watched": "kling-4.5-preview — published input and delivery limits",
-			"inventoryOnly": true
+			"watched": "kling-4.5-preview — published input and delivery limits"
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/tools-series/video-upscaler.md",
@@ -1068,6 +1089,26 @@
 					"> PixVerse V7 API on PoYo: unified single-model API (pixverse-v7) for 3–60s video up to 2K across text-to-video, image-to-video, and multimodal reference-to-video (up to 30 images, 5 videos, and 5 audio clips) with 0.1s timing cues and optional native audio at the same rate.": "The three counts describe optional reference inputs. The API manual states one completed MP4."
 				}
 			}
+		},
+		{
+			"url": "https://poyo.ai/models/kling-4-5-preview/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "ecbbf2f5589be8237b9d0b43fc307eab5d9032f47b3802f84e51eadc4e3bb5d6",
+			"watched": "kling-4.5-preview — operation examples and pricing",
+			"outputs": {
+				"kling-4.5-preview": {
+					"text-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-5-preview/examples/kling-4-5-lantern-1080p-5cfb03ab04b7.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n",
+					"first-frame-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-5-preview/examples/kling-4-5-lantern-1080p-5cfb03ab04b7.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n",
+					"first-and-last-frame-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-5-preview/examples/kling-4-5-lantern-1080p-5cfb03ab04b7.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n"
+				}
+			},
+			"outputSchema": {
+				"sha256": "ecbbf2f5589be8237b9d0b43fc307eab5d9032f47b3802f84e51eadc4e3bb5d6",
+				"problems": [],
+				"frames": []
+			},
+			"note": "Output Schema read by hand: one model-level example shows one MP4 in `files` (kling-4-5-lantern-1080p-5cfb03ab04b7.mp4). No generation mode promises multiple files. Use the manual’s separate text and frame examples. The mixed Full Example also sends a draft ID, which the API requires alone."
 		},
 		{
 			"url": "https://poyo.ai/models/happywan/llms.txt",

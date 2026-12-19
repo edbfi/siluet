@@ -33,6 +33,7 @@ import {
 	frameShapeRefusal,
 	frameTier,
 } from "../../../shared/video-studio/frame-shape";
+import { isKling45 } from "../../../shared/video-studio/kling45";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
@@ -314,16 +315,13 @@ export function frameTypedSlots(live: DerivedVideoFileRequest, row: Pick<VideoQu
 	});
 }
 
-/**
- * The tier a local starting frame is checked at (G8c): null when no check applies (the row
- * does not follow its starting frame, or slot 1 is a link), `invalid` when none parses.
- */
+/** G8c checks a local start. Kling 4.5 also requires a check for a local end beside a link. */
 export function shapeTier(
-	row: Pick<VideoQueueRow, "following" | "fixed">,
+	row: Pick<VideoQueueRow, "key" | "following" | "fixed">,
 	input: Readonly<Record<string, unknown>>,
 	live: Pick<StagedVideoRequest, "slots">,
 ) {
-	if (!row.following || live.slots[0]?.kind !== "file") return null;
+	if (!isKling45(row.key) && (!row.following || live.slots[0]?.kind !== "file")) return null;
 	return frameTier(input, row.fixed) ?? ("invalid" as const);
 }
 
@@ -348,14 +346,40 @@ const offeredTiers = (row: VideoQueueRow) => [
 	),
 ];
 
+/** Modes follow distinct handles, including a second copy with the same digest. */
+export function stagedFrameRefusal(
+	row: VideoQueueRow,
+	tier: string,
+	live: Pick<StagedVideoRequest, "handles">,
+	modes: readonly Pick<StageMode, "width" | "height">[],
+	pending?: ReadonlySet<string>,
+) {
+	for (const [index, { stage, positions }] of live.handles.entries()) {
+		if (pending?.has(stage.handle)) continue;
+		const position = positions[0];
+		if (position !== 1 && !isKling45(row.key)) continue;
+		const refusal = frameShapeAnswer(row, tier, modes[index], position);
+		if (refusal) return refusal;
+	}
+	return null;
+}
+
 /** Explain the refusal using the same row and staged size that stopped this upload. */
 export function frameShapeAnswer(
 	row: VideoQueueRow,
 	tier: string,
 	{ width, height }: { width: number; height: number },
+	position = 1,
 ) {
 	const { model, operation } = row.key;
 	const shape = firstFrameShapeLimit(model, operation, tier);
+	if (isKling45(row.key)) {
+		if (shape && Math.min(width, height) >= 300 && frameShapeFits(tier, width, height, shape))
+			return null;
+		const role = poyoFrameLabels[position === 1 ? "start" : "end"];
+		const message = `${role} is ${width} × ${height} px. Choose a frame with at least 300 px per side and an aspect ratio between 2:5 and 5:2.`;
+		return { error: "frame-shape", position, width, height, tier, message } as const;
+	}
 	if (frameShapeFits(tier, width, height, shape)) return null;
 	const message =
 		shape && firstFrameFramingFor(model, operation)?.kling4

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import catalog from "../../../../scripts/media-catalog/sources/poyo-0460d4a.json";
+import manuals from "../../server/providers/poyo/review-manuals.json";
 import { fileByteLimit } from "../image-studio/file-edit";
 import { canonicalJson } from "../media-catalog/canonical";
 import { videoQueueRows } from "../media-catalog/video-queue";
@@ -80,7 +81,7 @@ function capProblem(model: string, sha256: string, quote: string) {
 describe("local frame limits (G8c)", () => {
 	test("each catalog-quoted cap matches the pinned catalog, and is stale on another digest", () => {
 		expect(Object.keys(frameCaps).sort()).toEqual(
-			[...capQuotes.map(([model]) => model), "h3-max"].sort(),
+			[...capQuotes.map(([model]) => model), "h3-max", "kling-4.5-preview"].sort(),
 		);
 		for (const [model, cap, sha256, quote] of capQuotes) {
 			expect(frameCaps[model]).toBe(cap);
@@ -89,6 +90,28 @@ describe("local frame limits (G8c)", () => {
 			expect(capProblem(model, sha256, `${quote} (changed)`)).toBe(`${model}: quote`);
 		}
 		expect(frameCaps["h3-max"]).toBe(30);
+	});
+
+	// Poyo.ai manual, image_urls (line 58). The catalog describes order only.
+	test("Kling 4.5 distinguishes its 30 MB frame cap from both local limits", () => {
+		const model = "kling-4.5-preview";
+		expect(manuals[model]).toBe("17a42801d44acb584526605b52dd48cbce9850cab07628479c34647e3a9acab2");
+		expect(frameCaps[model]).toBe(30);
+		const { note } = frameUploadGuidance(model);
+		for (const text of ["16 MiB", "10 MB", "30 MB"]) expect(note).toContain(text);
+		const response = frameLimitMessage({ position: 2, size: 10_000_001 }, model);
+		for (const text of [
+			"ending frame",
+			"10,000,001 bytes",
+			"16 MiB",
+			"10 MB",
+			"30 MB",
+			"public link",
+		])
+			expect(response).toContain(text);
+		expect(frameLimitMessage({ position: 1 }, model, { links: false })).not.toContain(
+			"public link",
+		);
 	});
 
 	test("PixVerse quotes the API's binary cap and pixel limit while keeping the local upload limit", () => {

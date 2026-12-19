@@ -2,6 +2,7 @@ import { isGrokMedia, isGrokReference } from "../../../shared/media-catalog/toap
 import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
+import { isKling45 } from "../../../shared/video-studio/kling45";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
 import { matchesSharedBinding, sharedSingleBinding } from "./contracts/shared-video-binding";
@@ -333,7 +334,7 @@ export async function createDerivedVideoQueue(
 				now(),
 			);
 			if (
-				isKlingNegativePrompt(row.key) &&
+				(isKlingNegativePrompt(row.key) || isKling45(row.key)) &&
 				resolveQueueVideo(live, rows, "review")?.row.contract !== row.contract
 			)
 				return invalid;
@@ -635,6 +636,11 @@ export async function createDerivedVideoQueue(
 				return {
 					key: context.saved.key,
 					proof: issued?.proof,
+					...(isKling45(row.key) && {
+						currentEvidence: () =>
+							!reviewManualProblem(row.key, manualPins) &&
+							resolveQueueVideo(live, rows, "submit")?.row.contract === row.contract,
+					}),
 					storage: prompts && (await readPromptStorageIn(tx)),
 					quoteExpiry: reviewPriceExpiry(current.quote),
 					listedAt:

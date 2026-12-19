@@ -11,6 +11,7 @@ export type FirstFrameFraming = {
 	readonly provider?: true;
 	readonly happyHorse?: true;
 	readonly kling4?: true;
+	readonly kling45?: true;
 	readonly hold?: string;
 };
 
@@ -25,6 +26,7 @@ export type FirstFrameRecords = Readonly<Record<string, FirstFrameFraming>>;
 
 export const firstFrameFraming: FirstFrameRecords = {
 	"grok-imagine-video-1.5": { tiers: ["480p", "720p"], source: "xAI" },
+	"kling-4.5-preview": { tiers: ["480p"], source: "Poyo.ai", provider: true, kling45: true },
 	"kling-4.0": { tiers: ["720p"], source: "Kling", kling4: true },
 	"happy-horse": happyHorse,
 	"happy-horse-1.1": happyHorse,
@@ -55,7 +57,7 @@ export function firstFrameFramingFor(
 ) {
 	const framing = Object.hasOwn(records, model) ? records[model] : undefined;
 	return operation === firstFrameOperation ||
-		(framing?.kling4 && operation === "first-and-last-frame-to-video")
+		((framing?.kling4 || framing?.kling45) && operation === "first-and-last-frame-to-video")
 		? framing
 		: undefined;
 }
@@ -66,7 +68,7 @@ export function firstFrameShape(
 ): ShapeTier | null {
 	if (!framing) return statedShape(tier);
 	if (!framing.tiers.includes(tier.toLowerCase())) return null;
-	return framing.happyHorse || framing.kling4
+	return framing.happyHorse || framing.kling4 || framing.kling45
 		? { ratio: 5 / 2, label: "2:5 and 5:2" }
 		: statedShape(tier);
 }
@@ -81,7 +83,8 @@ export function firstFrameBasis(framing: FirstFrameFraming) {
 /** Exact long:short terms for the Happy Horse and Kling frame constraints. */
 export function firstFrameShapeLimit(model: string, operation: string, tier: string) {
 	const framing = firstFrameFramingFor(model, operation);
-	return (framing?.happyHorse || framing?.kling4) && framing.tiers.includes(tier.toLowerCase())
+	return (framing?.happyHorse || framing?.kling4 || framing?.kling45) &&
+		framing.tiers.includes(tier.toLowerCase())
 		? ([5, 2] as const)
 		: undefined;
 }

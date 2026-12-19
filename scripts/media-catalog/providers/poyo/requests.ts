@@ -15,6 +15,7 @@ import { referenceOperations } from "../../../../src/lib/shared/video-studio/poy
 import type { Json } from "../../derived-row";
 import { happyWanSchemaProblem } from "./happywan";
 import { kling4SchemaProblem } from "./kling4";
+import { kling45SchemaProblem } from "./kling45";
 import type { BoundSchemas } from "./row-schema";
 import { constructNames, isSchema } from "./schema-fields";
 import { veoReferenceProblem, veoSchemaProblem } from "./veo";
@@ -104,6 +105,7 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 	] as string[];
 	const pending: string[] = [];
 	if (kling4SchemaProblem(bound)) pending.push("Kling 4.0 generation evidence changed");
+	if (kling45SchemaProblem(bound)) pending.push("Kling 4.5 Preview generation evidence changed");
 	if (happyWanSchemaProblem(bound))
 		pending.push("HappyWan requires its two reviewed generation schemas");
 	// A docs page's retirement notice outranks a pinned catalog that still lists the ID.

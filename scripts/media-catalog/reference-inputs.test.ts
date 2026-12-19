@@ -67,8 +67,8 @@ describe("Poyo inputs on held operations", () => {
 
 	test("Kling 4.5 upgrades take only the draft task ID", () => {
 		const fields = (operation: string) =>
-			options("kling-4.5-preview", operation)
-				.map(({ option }) => option)
+			[...new Set(options("kling-4.5-preview", operation).map(({ option }) => option))]
+				.filter((option) => option !== "aspect_ratio × resolution")
 				.sort();
 		expect(fields("draft-to-final-video")).toEqual(["draft_task_id"]);
 		expect(fields("text-to-video")).toEqual(["aspect_ratio", "duration", "prompt", "resolution"]);

@@ -192,6 +192,9 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 
 /** The 67 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
+	"kling-4.5-preview text-to-video": "already on 1080p at 16:9",
+	"kling-4.5-preview first-frame-to-video": "only 480p covers the whole input range",
+	"kling-4.5-preview first-and-last-frame-to-video": "only 480p covers the whole input range",
 	"kling-4.0 reference-to-video": "explicitly starts at 1080p 16:9",
 	"kling-4.0 first-frame-to-video": "720p is the only qualified tier",
 	"kling-4.0 first-and-last-frame-to-video": "720p is the only qualified tier",
@@ -427,9 +430,9 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
 	test("only the listed video rows move to their new defaults", () => {
-		expect(video).toHaveLength(118);
+		expect(video).toHaveLength(121);
 		expect(Object.keys(changedVideo)).toHaveLength(50);
-		expect(Object.keys(unchangedVideo)).toHaveLength(68);
+		expect(Object.keys(unchangedVideo)).toHaveLength(71);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

@@ -1001,6 +1001,39 @@
 		}
 	},
 	{
+		"model": "kling-4.5-preview",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-5-preview/examples/kling-4-5-lantern-1080p-5cfb03ab04b7.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-4-5-preview/llms.txt",
+			"sha256": "ecbbf2f5589be8237b9d0b43fc307eab5d9032f47b3802f84e51eadc4e3bb5d6"
+		}
+	},
+	{
+		"model": "kling-4.5-preview",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-5-preview/examples/kling-4-5-lantern-1080p-5cfb03ab04b7.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-4-5-preview/llms.txt",
+			"sha256": "ecbbf2f5589be8237b9d0b43fc307eab5d9032f47b3802f84e51eadc4e3bb5d6"
+		}
+	},
+	{
+		"model": "kling-4.5-preview",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-5-preview/examples/kling-4-5-lantern-1080p-5cfb03ab04b7.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-4-5-preview/llms.txt",
+			"sha256": "ecbbf2f5589be8237b9d0b43fc307eab5d9032f47b3802f84e51eadc4e3bb5d6"
+		}
+	},
+	{
 		"model": "runway-gen-4.5",
 		"operation": "text-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/runway-gen-4-5/examples/paper-boat-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",

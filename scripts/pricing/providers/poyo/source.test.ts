@@ -30,6 +30,12 @@ const secondRates: Readonly<Record<string, unknown>> = {
 	"kling-3.0-turbo/standard": { kind: "per-second", credits: "17" },
 	"kling-3.0-turbo/pro": { kind: "per-second", credits: "22" },
 };
+const kling45Rate = { kind: "per-second-table", table: { "480p": "8.8", "1080p": "35.4" } };
+const kling45Rates = {
+	"kling-4.5-preview": kling45Rate,
+	"kling-4.5-preview:first-frame-to-video": kling45Rate,
+	"kling-4.5-preview:first-and-last-frame-to-video": kling45Rate,
+};
 const pixverseRate = {
 	kind: "per-second-table",
 	table: { "480p": "5.76", "720p": "11.36", "1080p": "22.72", "2k": "42.72" },
@@ -890,6 +896,7 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		...kling4Rates,
 		...secondRates,
 		...museVideoRates,
+		...kling45Rates,
 		...pixverseRates,
 		...flux31TextRates,
 		...singleImageRates,
@@ -1335,7 +1342,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(145);
+		expect(formOperations).toHaveLength(148);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1350,6 +1357,7 @@ describe("reviewed price forms", () => {
 			...kling4Rates,
 			...secondRates,
 			...museVideoRates,
+			...kling45Rates,
 			...pixverseRates,
 			...flux31TextRates,
 			...singleImageRates,
@@ -1403,8 +1411,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(179);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(176);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(182);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(179);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1572,17 +1580,14 @@ describe("reviewed price forms", () => {
 			}
 		}
 	});
-	test("PixVerse V7 requires both pricing FAQs, llms.txt and the exact billing block", async () => {
-		const model = "pixverse-v7";
-		const forms = priceForms.filter((form) => form.model === model);
-		expect(forms.map(({ operation }) => operation)).toEqual([
-			"text-to-video",
-			"first-frame-to-video",
-			"reference-to-video",
-		]);
-		const entry = pinnedEntry(model);
-		const url = "https://poyo.ai/models/pixverse-v7";
-		for (const section of ["02 How much", "03 How does", "llms.txt"]) {
+
+	function checkPricingPages(
+		entry: ReturnType<typeof pinnedEntry>,
+		forms: readonly PriceForm[],
+		url: string,
+		sections: readonly string[],
+	) {
+		for (const section of [...sections, "llms.txt"]) {
 			const pages = structuredClone(pageReviews.pages);
 			const pin =
 				section === "llms.txt"
@@ -1594,8 +1599,60 @@ describe("reviewed price forms", () => {
 			pin.sha256 = "0".repeat(64);
 			for (const form of forms) expect(() => formRate(entry, form, pages)).toThrow("The reviewed");
 		}
+	}
+
+	async function checkBillingDrift(
+		entry: ReturnType<typeof pinnedEntry>,
+		forms: readonly PriceForm[],
+		changes: readonly object[],
+	) {
+		for (const change of changes) {
+			const changed = { ...entry, billing: { ...entry.billing, ...change } };
+			const { feed, basis } = await collect([changed], forms.map(formOperation));
+			expect(derivedRates(feed.rates)).toEqual({});
+			expect(basis.digests).toEqual({});
+		}
+	}
+
+	test("Kling 4.5 Preview binds the pricing FAQ, final-output billing, llms.txt and both direct rates", async () => {
+		const model = "kling-4.5-preview";
+		const forms = priceForms.filter((form) => form.model === model);
+		expect(forms.map(({ operation }) => operation)).toEqual([
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+		]);
+		const entry = pinnedEntry(model);
+		checkPricingPages(entry, forms, "https://poyo.ai/models/kling-4-5-preview", [
+			"02 How much",
+			"Kling · Billed per second",
+		]);
+		const { parameters, resolution_credits: rates } = entry.billing;
+		await checkBillingDrift(entry, forms, [
+			{ parameters: { ...parameters, duration: "billed in blocks of five seconds" } },
+			{ parameters: { ...parameters, resolution: "draft upgrades are free" } },
+			{ unit: "request" },
+			{ formula: "resolution_credits[resolution]" },
+			{ resolution_credits: { ...rates, "480p": 9 } },
+			{ resolution_credits: { ...rates, "1080p": 35 } },
+		]);
+	});
+
+	test("PixVerse V7 requires both pricing FAQs, llms.txt and the exact billing block", async () => {
+		const model = "pixverse-v7";
+		const forms = priceForms.filter((form) => form.model === model);
+		expect(forms.map(({ operation }) => operation)).toEqual([
+			"text-to-video",
+			"first-frame-to-video",
+			"reference-to-video",
+		]);
+		const entry = pinnedEntry(model);
+		checkPricingPages(entry, forms, "https://poyo.ai/models/pixverse-v7", [
+			"02 How much",
+			"03 How does",
+		]);
 		const { parameters, resolution_credits_per_second: rates } = entry.billing;
-		for (const change of [
+		await checkBillingDrift(entry, forms, [
 			{ parameters: { ...parameters, input_video_seconds: "always zero" } },
 			{ parameters: { ...parameters, resolution: "audio costs more" } },
 			{ unit: "request" },
@@ -1603,12 +1660,7 @@ describe("reviewed price forms", () => {
 			...Object.keys(rates ?? {}).map((key) => ({
 				resolution_credits_per_second: { ...rates, [key]: 1 },
 			})),
-		]) {
-			const changed = { ...entry, billing: { ...entry.billing, ...change } };
-			const { feed, basis } = await collect([changed], forms.map(formOperation));
-			expect(derivedRates(feed.rates)).toEqual({});
-			expect(basis.digests).toEqual({});
-		}
+		]);
 	});
 
 	test("Muse Video rates bind both 720p prices, the source rule and both pricing pages", async () => {
@@ -1628,18 +1680,13 @@ describe("reviewed price forms", () => {
 			expect(form.pricingFaqs).toEqual([{ url, sha256: faq.sha256 }]);
 			expect(form.page?.url).toBe(`${url}/llms.txt`);
 		}
-		for (const change of [
+		await checkBillingDrift(entry, forms, [
 			{ credits_per_second: 15 },
 			{ resolution_credits_per_second: { "720p": 15 } },
 			{ parameters: { ...entry.billing.parameters, input_video_seconds: "always zero" } },
 			{ unit: "request" },
 			{ formula: "14.4 * duration" },
-		]) {
-			const changed = { ...entry, billing: { ...entry.billing, ...change } };
-			const { feed, basis } = await collect([changed], forms.map(formOperation));
-			expect(derivedRates(feed.rates)).toEqual({});
-			expect(basis.digests).toEqual({});
-		}
+		]);
 	});
 
 	test("HappyWan Prime rejects swapped tables or missing tiers for every generation operation", async () => {
@@ -1897,6 +1944,9 @@ describe("reviewed price forms", () => {
 			// Its reference and first-frame forms keep the same page.
 			"happy-horse",
 			"happy-horse",
+			"kling-4.5-preview",
+			"kling-4.5-preview",
+			"kling-4.5-preview",
 			"muse-video-2",
 			"muse-video-2",
 			"pixverse-v7",

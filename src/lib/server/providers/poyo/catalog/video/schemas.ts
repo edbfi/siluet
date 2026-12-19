@@ -54,6 +54,10 @@ export const gemini12 = {
 };
 export const kling30 = "f852ca467199b1b66f484e41a65210bbddae2722ccbe1db856fae81557652a0f";
 
+export const kling45Schemas = {
+	catalog: "2228781197a184f657c64a0a5b79eb519df4de38a96f7bb601bb7bd4720b8cc7",
+	rest: "11c1bc576aabd6611137a3c4016c4bd8c0b2a94455c5a014a60e308f5afc4328",
+};
 export const kling4Schemas = {
 	catalog: "cc88ed1db96333ec4fe3061f3a4298184dd67bc6c6dc5f4866f23e8d78bbc276",
 	rest: "39ca5c0be13ead8075ad2239feae328beabbe66a1157f7acbc8b6acdfa3195d4",
