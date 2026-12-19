@@ -1,4 +1,5 @@
 import type { SetPosition } from "../../../shared/gallery/image-set";
+import { galleryImageLimits } from "../../../shared/gallery/limits";
 import { originalSummaries } from "../../db/gallery-delivery";
 import { pendingOriginalRemovals } from "../../db/gallery-original";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
@@ -34,6 +35,22 @@ export function createGallery(
 	const exports = originalExports(installation, storage);
 	const reads = createSlots(imageReads);
 	const thumbnails = createSlots(1);
+
+	async function thumbnailBytes(id: string, signal: AbortSignal) {
+		let large = false;
+		try {
+			return await reads.run(signal, async () => {
+				const image = await storage.read(id, signal);
+				if (!image) return null;
+				large = image.bytes.length > galleryImageLimits.bytes;
+				return verification.run(signal, () => encodeThumbnail(image.bytes));
+			});
+		} finally {
+			// A finished 8K cover can otherwise stay resident through the next Gallery read.
+			if (large) Bun.gc(true);
+		}
+	}
+
 	return {
 		/** Startup: finish interrupted removal, drop unindexed files and leftover video scratch. */
 		async recover() {
@@ -82,11 +99,7 @@ export function createGallery(
 					if (reuse && !multiple) return { revision, bytes: null };
 					const result = reuse
 						? await storage.headImage(id, (work) => reads.run(signal, work), signal)
-						: await reads.run(signal, async () => {
-								const image = await storage.read(id, signal);
-								if (!image) return null;
-								return verification.run(signal, () => encodeThumbnail(image.bytes));
-							});
+						: await thumbnailBytes(id, signal);
 					current = await storage.imageRevision(id);
 					if (current?.revision !== revision) continue;
 					if (!result) throw new Error("Cannot read the saved cover.");

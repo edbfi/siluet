@@ -292,6 +292,9 @@ test("a late member refusal leaves the next set open and downloadable", async ({
 			},
 		);
 		const panel = page.getByRole("link", { name: "Download image 1" });
+		// The preview can move the link between pointer down and pointer up.
+		const preview = page.getByRole("img", { name: "Saved image 1" });
+		await expect(preview).toHaveJSProperty("naturalWidth", 2048);
 		await panel.click();
 		await received.promise;
 		// Follow a same-route link so SvelteKit keeps the detail page mounted.
@@ -308,6 +311,7 @@ test("a late member refusal leaves the next set open and downloadable", async ({
 		const reply = page.waitForResponse((response) => response.url().endsWith(path));
 		release.resolve();
 		await reply;
+		await expect(preview).toHaveJSProperty("naturalWidth", 2048);
 		const [downloaded] = await Promise.all([page.waitForEvent("download"), panel.click()]);
 		expect(downloaded.suggestedFilename()).toContain(next.slice(0, 8));
 	} finally {
