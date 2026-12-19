@@ -9,6 +9,7 @@ import { sameDelivery } from "./job-delivery";
 import type { resultLinkStore } from "./job-result-links";
 import { freshPairCompletion, pairExpiry, recordPairIntents } from "./pair-completion";
 import { pairListing } from "./pair-dispatch";
+import { type RecoverySnapshot, recoverPending, recoverySnapshot } from "./pair-recovery";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
 
@@ -32,6 +33,7 @@ export async function reservePairRead(
 	now: number,
 	hold: number,
 	enabled: () => boolean,
+	recovery = false,
 ) {
 	const checkedAt = await listed(tx, job, now);
 	if (
@@ -40,11 +42,13 @@ export async function reservePairRead(
 		!enabled()
 	)
 		return null;
+	const snapshot = recovery ? await recoverySnapshot(tx, job.id, now) : undefined;
+	if (recovery && !snapshot) return null;
 	// Cancellation may restore only the deadline this reservation replaced.
 	const row = await tx.get(sql`UPDATE image_job SET read_token=${token}, next_read_at=${now + hold}
 		WHERE ${unchanged(job)} AND next_read_at IS ${job.next_read_at} AND read_token IS ${job.read_token}
 		AND COALESCE(next_read_at, created_at + 5000)<=${now} RETURNING id`);
-	return row ? checkedAt : null;
+	return row ? { snapshot } : null;
 }
 
 // A second connection can change the task, key or gate after the reservation commits.
@@ -53,12 +57,14 @@ export async function currentPairRead(
 	job: ImageJob,
 	token: string,
 	started: number,
+	recovery?: RecoverySnapshot,
 ) {
 	if (
 		(await nextProviderStart(tx, "toapis", "query", started)) > started ||
 		!(await tx.get(sql`SELECT 1 FROM image_job WHERE read_token=${token} AND ${unchanged(job)}`))
 	)
 		return null;
+	if (recovery && !(await recoverySnapshot(tx, job.id, started, recovery))) return null;
 	return listed(tx, job, started);
 }
 
@@ -82,11 +88,15 @@ export async function recordPairStatus(
 	reply: TaskObservation,
 	observedAt: number,
 	recordLinks: ReturnType<typeof resultLinkStore>["recordPair"],
+	recovery?: { snapshot: RecoverySnapshot; sent: number },
 ) {
 	const checkedAt = await listed(tx, job, now);
 	if (checkedAt === null || !enabled()) return;
 	const completed = update.completedObservation && update.state === "completed";
 	if (completed && (!job.task_id || !pairCompletion(reply, job.task_id))) return;
+	// Recheck the same members at the dispatch cutoff. Expiry in flight
+	// stops recovery below but must not discard the authenticated status.
+	if (recovery && !(await recoverySnapshot(tx, job.id, recovery.sent, recovery.snapshot))) return;
 	const first = completed && (await freshPairCompletion(tx, job));
 	// A pair deliberately carries no single result URL.
 	let note: ImageJob["pause_reason"] =
@@ -104,8 +114,12 @@ export async function recordPairStatus(
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)} RETURNING *`);
 	if (!row) return;
+	const recovered =
+		recovery && (completed || reply.kind === "temporary")
+			? await recoverPending(tx, row, recovery.snapshot, reply, now)
+			: undefined;
 	if (!completed) return { checkedAt, row };
-	const armed = first ? await recordPairIntents(tx, row, reply, now) : undefined;
+	const armed = first ? await recordPairIntents(tx, row, reply, now) : recovered;
 	const expiryChanged = await recordLinks(tx, row, reply, observedAt, first);
-	return { checkedAt, row, completion: { armed, due: now, expiryChanged } };
+	return { checkedAt, row, completion: { armed, expiryChanged } };
 }

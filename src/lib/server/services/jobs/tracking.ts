@@ -22,6 +22,7 @@ import {
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
+import { reopenedPairs } from "../../db/pair-recovery";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
@@ -134,7 +135,7 @@ type TrackingDependencies = {
 	onResultLinksChanged?: () => void;
 	commitUnreadable?: StatusCommit;
 };
-type ReadPurpose = "status" | "retry" | { attempt?: string };
+type ReadPurpose = "status" | "retry" | "pair-recovery" | { attempt?: string };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
 type Observed = { delivery: ResultDelivery | null; job: ImageJob; statusOnly: boolean } | null;
 
@@ -245,6 +246,10 @@ export function createJobTracking(
 			)
 		: undefined;
 
+	const reopened = handoffs
+		? reopenedPairs(installation).catch(() => new Map<string, number>())
+		: undefined;
+
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
 		const key = (await originalCredential(job))?.key;
@@ -286,13 +291,24 @@ export function createJobTracking(
 				closed ||
 				automatic ||
 				lookup ||
-				purpose !== "status" ||
+				(purpose !== "status" && purpose !== "pair-recovery") ||
 				!job.task_id ||
 				job.provider !== "toapis" ||
 				!offlinePair.enabled()
 			)
 				return null;
-			const time = now();
+			const eligible = purpose === "pair-recovery" ? await reopened : undefined;
+			if (purpose === "pair-recovery" && !eligible?.has(id)) return null;
+			// A refused or unsent recovery keeps its clock floor until dispatch.
+			const pairTime = () => {
+				const time = now();
+				const floor = eligible?.get(id);
+				if (!eligible || floor === undefined) return time;
+				if (!Number.isSafeInteger(time) || time < floor) return NaN;
+				eligible.set(id, time);
+				return time;
+			};
+			const time = pairTime();
 			if (!Number.isSafeInteger(time) || (job.next_read_at ?? job.created_at + 5000) > time)
 				return null;
 			if (await readablePair(job)) {
@@ -301,10 +317,11 @@ export function createJobTracking(
 					job,
 					offlinePair.status,
 					() => !closed && offlinePair.enabled(),
-					now,
+					pairTime,
 					random,
 					{ since: time, readable: (db) => readablePair(job, db) },
 					handoffs?.committed,
+					eligible ? { take: () => eligible.delete(id) } : undefined,
 				);
 				if (expiryChanged) onResultLinksChanged?.();
 			}
@@ -313,6 +330,7 @@ export function createJobTracking(
 		if (
 			closed ||
 			!job ||
+			purpose === "pair-recovery" ||
 			statusClosed(job) ||
 			(lookup ? !canLookupSubmission(job) : !hasModelHandoff(job) || !job.task_id) ||
 			(job.next_read_at ?? job.created_at + 5000) > now()
@@ -614,6 +632,8 @@ export function createJobTracking(
 				const save = typeof purpose === "object" ? purpose : undefined;
 				const job = await store.get(id);
 				if (job) schedule(job);
+				if (purpose === "pair-recovery" && (await reopened)?.has(id))
+					return "save-cancelled" as const;
 				if (!observed && save?.attempt !== undefined && job?.save_attempt !== save.attempt)
 					return "save-cancelled" as const;
 				return observed;
@@ -626,22 +646,21 @@ export function createJobTracking(
 	async function refreshStatus(id: string, purpose?: "status" | "retry") {
 		// Pair status has a fixture-only reader. An ordinary lookup or a
 		// disabled Save cannot satisfy that explicit Refresh.
-		if (
+		const key =
 			purpose === "status" &&
 			offlinePair?.status &&
 			isSharedOriginal(id) &&
 			(await store.get(id))?.binding?.startsWith(pairBindingPrefix)
-		) {
-			const result = await readStatus(id, false, false, purpose, `pair:${id}`);
-			return result === "save-cancelled" ? null : result;
-		}
-		// A Refresh sharing a cancelled Save still needs its own read under the usual gate.
-		const shared = inFlight.get(id);
+				? `pair:${id}`
+				: id;
+		// A cancelled Save or an unsent recovery cannot satisfy a manual Refresh.
+		const shared = inFlight.get(key);
 		if (shared) {
 			const result = await shared;
 			if (result !== "save-cancelled") return result;
 		}
-		const result = await readStatus(id, false, false, purpose);
+		if (closed) return null;
+		const result = await readStatus(id, false, false, purpose, key);
 		return result === "save-cancelled" ? null : result;
 	}
 
@@ -894,6 +913,12 @@ export function createJobTracking(
 
 	return {
 		startPair: handoffs?.start,
+		recoverPair: reopened
+			? async (id: string) => {
+					if ((await reopened).has(id) && !closed)
+						await readStatus(id, false, false, "pair-recovery", `pair:${id}`);
+				}
+			: undefined,
 		dispatchVideo: (...args: Parameters<typeof runners.dispatchVideo>) =>
 			supervise(runners.dispatchVideo(...args)),
 		/** Track a job a file dispatcher recorded, as Queue does for its own submissions. */
@@ -996,7 +1021,7 @@ export function createJobTracking(
 			shutdown.resolve();
 			polling.close();
 			cancelHoldRetry?.();
-			await Promise.allSettled([...dispatches, ...inFlight.values()]);
+			await Promise.allSettled([...dispatches, ...inFlight.values(), reopened]);
 			return retryTaskHolds(installation, now());
 		},
 

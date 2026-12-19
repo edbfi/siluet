@@ -2,94 +2,12 @@ import { expect, test } from "bun:test";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import { imageStagingLimit } from "../../db/gallery-staging";
-import { imageJobStore } from "../../db/image-job-store";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
-import { saveIntentStore } from "../../db/save-intent";
-import { inClaim } from "../file-edit/in-claim.fixture";
-import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
-import { completedPair, pairFiles } from "../queue/happywan-pair.fixture";
+import { now, openDelivery } from "../gallery/original-delivery.fixture";
+import { pairFiles } from "../queue/happywan-pair.fixture";
+import { setup } from "./pair-handoff.fixture";
 import { createResultExpiry } from "./result-expiry";
-import { createJobTracking } from "./tracking";
-
-async function setup(f: DeliveryFixture) {
-	const { id } = await completedPair(f.db);
-	await f.db.use(async (db) => {
-		await db.run(
-			sql`INSERT INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
-		);
-		await db.run(sql`UPDATE image_job SET state='waiting', completion_seen=0 WHERE id=${id}`);
-	});
-	const controls = {
-		time: now,
-		timers: new Map<() => Promise<void>, number>(),
-		afterRead: (_row: unknown) => {},
-		enabled: true,
-		reads: 0,
-		wakes: [] as string[],
-		linksChanged: () => {},
-		item: { ...pairFiles } as Record<string, unknown>,
-		expiry: now + 300000,
-	};
-	const enabled = () => controls.enabled;
-	const clock = () => controls.time;
-	const tracking = () =>
-		createJobTracking(
-			inClaim("get", (value) => controls.afterRead(value))(f.db),
-			providerStore(f.db),
-			{
-				now: clock,
-				random: () => 0,
-				onResultLinksChanged: () => controls.linksChanged(),
-				offlinePair: {
-					scheduleExpiry: (run, delay) => {
-						controls.timers.set(run, controls.time + delay);
-						return () => controls.timers.delete(run);
-					},
-					enabled,
-					respond: () => {
-						throw Error("unexpected send");
-					},
-					wake: (id: string) => controls.wakes.push(id),
-					status: (task) => {
-						controls.reads++;
-						return Response.json({
-							id: task,
-							object: "generation.task",
-							model: "happywan",
-							status: "completed",
-							expires_at: controls.expiry / 1000,
-							result: { type: "video", data: [controls.item] },
-						});
-					},
-				},
-			},
-		);
-	const jobs = tracking();
-	const saves = saveIntentStore(f.db, enabled);
-	return {
-		controls,
-		id,
-		jobs,
-		tracking,
-		saves,
-		async refresh() {
-			controls.time += 15000;
-			await jobs.refresh(id, "status");
-		},
-		async claim(position: 1 | 2) {
-			const job = await imageJobStore(f.db).get(id);
-			if (!job) throw Error("missing job");
-			const claim = await saves.claimPairStaged(
-				{ job, position, generation: 1 },
-				{ clock, limit: imageStagingLimit, canSchedule: () => true, reserveWriter: () => () => {} },
-			);
-			if (!claim || typeof claim === "string") throw Error("missing claim");
-			return claim;
-		},
-	};
-}
 
 test("first pair handoff survives replacement and shares the shorter Save deadline", async () => {
 	await using f = await openDelivery();

@@ -14,8 +14,9 @@ import { statusUpdate } from "./observation";
 import type { pairHandoffs } from "./pair-handoff";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
+import { resultExpiresAt } from "./result-window";
 
-// Manual fixture reads only. Keep the reservation through handoff, but
+// Fixture Refresh and explicit restart recovery only. Keep the reservation through handoff, but
 // release the database before waiting for a simulated response.
 export async function refreshOfflinePair(
 	installation: Installation,
@@ -26,6 +27,9 @@ export async function refreshOfflinePair(
 	random: () => number,
 	access: { since: number; readable: (db: Pick<StudioDatabase, "get">) => Promise<boolean> },
 	committed?: ReturnType<typeof pairHandoffs>["committed"],
+	recovery?: {
+		take: () => boolean;
+	},
 ) {
 	const id = job.task_id;
 	if (!id || !enabled()) return;
@@ -41,16 +45,17 @@ export async function refreshOfflinePair(
 			started < job.submission_recorded_at
 		)
 			return;
-		const checkedAt = await db.transaction(
-			(tx) => reservePairRead(tx, job, token, started, hold, enabled),
+		const reserved = await db.transaction(
+			(tx) => reservePairRead(tx, job, token, started, hold, enabled, !!recovery),
 			{
 				behavior: "immediate",
 			},
 		);
-		if (checkedAt === null) return;
+		if (!reserved) return;
+		const { snapshot } = reserved;
 		return db.transaction(
 			async (tx) => {
-				const current = await currentPairRead(tx, job, token, started);
+				const current = await currentPairRead(tx, job, token, started, snapshot);
 				const readable = await access.readable(tx);
 				const sent = now();
 				if (
@@ -60,12 +65,13 @@ export async function refreshOfflinePair(
 					!Number.isSafeInteger(sent) ||
 					sent < started ||
 					sent >= started + hold ||
-					!isFresh(current, sent)
+					!isFresh(current, sent) ||
+					(recovery && (sent >= (resultExpiresAt(job) ?? 0) || !recovery.take()))
 				) {
 					await cancelPairRead(tx, job, token);
 					return;
 				}
-				return { sent, reply: readOfflineHappyWanPair(id, respond) };
+				return { sent, snapshot, reply: readOfflineHappyWanPair(id, respond) };
 			},
 			{ behavior: "immediate" },
 		);
@@ -104,6 +110,7 @@ export async function refreshOfflinePair(
 						observation,
 						finished,
 						links.recordPair,
+						request.snapshot && { snapshot: request.snapshot, sent: request.sent },
 					);
 					if (recorded && !(await access.readable(tx))) throw withdrawn;
 					const end = current();

@@ -1,0 +1,77 @@
+import { isDeepStrictEqual } from "node:util";
+import { sql } from "drizzle-orm";
+import type { TaskObservation } from "../providers/image-job";
+import { observedHappyWanPair } from "../providers/toapis/video/happywan-pair";
+import { resultExpiresAt } from "../services/jobs/result-window";
+import type { ImageJob } from "./image-job-store";
+import type { Installation, InstallationTransaction } from "./installation";
+import { firstPairWork, pairOutcome } from "./pair-completion";
+
+// Take the list before this tracker can make any new completion visible.
+// This is only a shortlist. Reauthenticate both members at each write.
+export function reopenedPairs(installation: Installation) {
+	return installation.use(
+		async (db) =>
+			new Map<string, number>(
+				(
+					await db.all<{ job_id: string }>(sql`SELECT DISTINCT job_id FROM gallery_pair_member
+ WHERE due IS NOT NULL AND hold IS NULL AND attempt IS NULL AND cause='completion' AND generation=1`)
+				).map((row) => [row.job_id, 0] as const),
+			),
+	);
+}
+export type RecoverySnapshot = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>["members"];
+export async function recoverySnapshot(
+	tx: InstallationTransaction,
+	id: string,
+	now: number,
+	expected?: RecoverySnapshot,
+) {
+	const work = await firstPairWork(tx, id, now);
+	if (
+		!work ||
+		work.members.some((m) => m.attempt !== null) ||
+		!work.members.some((m) => m.due !== null)
+	)
+		return;
+	if (expected && !isDeepStrictEqual(work.members, expected)) return;
+	return work.members;
+}
+
+// Consume one read for all still-pending positions, regardless of slot
+// availability. Neither a missing sibling nor a Jobs alternate can join it.
+export async function recoverPending(
+	tx: InstallationTransaction,
+	job: ImageJob,
+	members: RecoverySnapshot,
+	reply: TaskObservation,
+	now: number,
+) {
+	const candidates = job.task_id ? observedHappyWanPair(reply, job.task_id) : null;
+	const end = Math.min(
+		resultExpiresAt(job) ?? 0,
+		reply.kind === "observed" ? (reply.expiresAt ?? Infinity) : Infinity,
+	);
+	const armed: { position: 1 | 2; due: number }[] = [];
+	for (const { position, due, rank } of members) {
+		if (due === null) continue;
+		const { outcome, hold, reason } =
+			reply.kind === "temporary"
+				? { outcome: "failed", hold: "failed", reason: "read" }
+				: pairOutcome(candidates?.[position - 1], end <= now);
+		if (!hold) {
+			armed.push({ position, due });
+			continue;
+		}
+		const stopped =
+			await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${outcome},hold=${hold},details=${JSON.stringify({ reason })}
+ WHERE job_id=${job.id} AND position=${position} AND generation=1 AND due=${due} AND attempt IS NULL RETURNING position`);
+		if (
+			!stopped ||
+			!(await tx.get(sql`DELETE FROM gallery_staging WHERE position=${rank} AND job_id=${job.id}
+ AND media_position=${position} AND attempt IS NULL AND bytes=0 RETURNING position`))
+		)
+			throw Error("Pair recovery could not stop the missing position");
+	}
+	return armed;
+}
