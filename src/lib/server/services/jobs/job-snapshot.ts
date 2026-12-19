@@ -5,13 +5,16 @@ import { waitingUploadCounts } from "../../db/file-line-position";
 import { readJobHistory } from "../../db/image-batch-store";
 import {
 	currentCredential,
+	hasModelHandoff,
 	type ImageJob,
 	type JobCredentialScope,
 	jobCredentialState,
 } from "../../db/image-job-store";
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { verifyingJob } from "../../db/job-overview";
+import { availableReviewSignerIn } from "../../db/review-signature";
 import { previewRevisionSql } from "../../db/save-intent";
+import { protectsPoyoInput, videoInputGuard } from "../queue/contracts/poyo-input";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { savedSets } from "./set-summary";
@@ -50,7 +53,7 @@ export async function selectedJobs(
 /** Limit Gallery lookup to this page, with the same set revision and layer
  * counts as single-job history. A publication cannot change between reads. */
 export async function summarizeSnapshot(
-	db: Pick<StudioDatabase, "all">,
+	db: Pick<StudioDatabase, "all" | "get">,
 	{ jobs: rows, slots: slotRows, ahead }: Snapshot,
 	readable: Readable,
 	now: number,
@@ -59,6 +62,9 @@ export async function summarizeSnapshot(
 	if (!rows.length) return [];
 	const ids = rows.map((job) => job.id);
 
+	const needsProof = (job: ImageJob) =>
+		job.task_id !== null && hasModelHandoff(job) && protectsPoyoInput(job);
+	const sign = rows.some(needsProof) ? await availableReviewSignerIn(db) : undefined;
 	const credential = rows.some((job) => job.save_due !== null && job.save_outcome)
 		? (await jobCredentialState(db, readable)).credential
 		: currentCredential;
@@ -95,7 +101,11 @@ export async function summarizeSnapshot(
 			set?.summary,
 			set?.revision,
 			entry?.delivered == null ? undefined : entry.delivered - 1,
-			{ statusClosed, extensionClosed: trialClosed },
+			{
+				statusClosed,
+				extensionClosed: trialClosed,
+				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
+			},
 		);
 		if (!closed && entry?.preview) {
 			summary.retryPreview = true;

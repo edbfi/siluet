@@ -144,7 +144,7 @@ export function createVideoFileQueue(
 			scope,
 			live.acceptTerms ? mac("derived-video-file-accepted-v1", baseBinding) : baseBinding,
 		);
-		const { lookup, replay } = replayer(scope, id, binding);
+		const { lookup, replay } = replayer(scope, id, binding, undefined, live.key);
 		const prior = await lookup();
 		if (prior) return replay(prior);
 		const expected = videoSignature(id, terms, scope, live);

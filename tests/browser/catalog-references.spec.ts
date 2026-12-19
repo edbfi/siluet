@@ -11,7 +11,7 @@ import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { checkOfflinePlayback, loadSavedVideo, seekThenPlay } from "./saved-video-playback";
+import { checkOfflinePlayback, loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
@@ -192,7 +192,7 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 		await page.goto(origin + path);
 		const video = await loadSavedVideo(page);
 		await expect(video).toBeVisible();
-		await seekThenPlay(page, video);
+		await checkOfflinePlayback(page, video);
 		expect(
 			await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body(),
 		).toEqual(Buffer.from(bytes));
@@ -704,7 +704,7 @@ for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-vid
 			});
 			await page.goto(origin + path);
 			const video = await loadSavedVideo(page);
-			await seekThenPlay(page, video);
+			await checkOfflinePlayback(page, video);
 			expect(
 				await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body(),
 			).toEqual(Buffer.from(bytes));

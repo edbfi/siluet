@@ -3,7 +3,7 @@ import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-fl
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
-import { isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
+import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
 import { matchesSharedBinding, sharedSingleBinding } from "./contracts/shared-video-binding";
 import { originalWording, sharedVideoReview } from "./contracts/shared-video-review";
 import { wanAccepted, wanBinding, wanDelivery, wanTerms } from "./contracts/wan-input";
@@ -260,11 +260,7 @@ export async function createDerivedVideoQueue(
 						...(resolved.provider === "poyo" && klingReferences(row.key)
 							? [
 									videoPreview(resolved, false),
-									[
-										...resolved.frames,
-										...resolved.references,
-										...(resolved.subjects?.flat() ?? []),
-									].map((url) => sign("kling-link-v1", url)),
+									resolved.inputUrls.map((url) => sign("kling-link-v1", url)),
 								]
 							: []),
 						...(Object.hasOwn(input, "reference_video_urls") && wanGuidance(row.key)
@@ -389,13 +385,14 @@ export async function createDerivedVideoQueue(
 		const shared = isSharedOriginal(id);
 		const existing = sql`SELECT * FROM image_job WHERE id=${id}`;
 		const replay = async (row: ImageJob, db: Parameters<typeof availableReviewSignerIn>[0]) => {
-			if (!row.binding || (!shared && hasOriginalClaim(row))) return invalid;
+			if (!row.binding || (!shared && hasOriginalClaim(row) && !hasPoyoVideoClick(row)))
+				return invalid;
 			if (!shared) {
 				const currentWan = wanId.test(id);
 				const priorBinding = currentWan
 					? wanAccepted(row.binding)
 					: isPoyoInput(live.key)
-						? poyoAccepted(row.binding)
+						? poyoAccepted(row.binding, row, live.key)
 						: row.binding;
 				if (priorBinding !== binding) return invalid;
 				if (wan && !currentWan) {
@@ -468,7 +465,8 @@ export async function createDerivedVideoQueue(
 				// A re-pin, withdrawal or removal during the asynchronous checks also stales
 				// all settings on these keys. Claimed replay has already returned.
 				if (
-					(sameQueueKey(live.key, c2Key) ||
+					(protectedInput ||
+						sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isFlashFrame(live.key) ||
 						isSeedance2Frame(live.key) ||
@@ -593,14 +591,8 @@ export async function createDerivedVideoQueue(
 								resolved.frames[0],
 								live.draft.referenceAudio?.trim(),
 							)
-						: protectedInput
-							? poyoBinding(
-									liveSigner,
-									id,
-									contract,
-									binding,
-									row.references ? references : resolved.frames,
-								)
+						: protectedInput && resolved.provider === "poyo"
+							? poyoBinding(liveSigner, id, contract, binding, resolved.inputUrls)
 							: binding;
 				const disclosures = statements(current.jobWording);
 				const storedTerms = wan

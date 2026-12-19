@@ -75,11 +75,18 @@ export const developmentLayouts = [
 		omitted: [],
 		fingerprint: "275b71980b47cc3819e797fb57f9e26a6eac5ad2f2816458c84e610fdf4c6364",
 	},
+	{
+		name: "private result links",
+		version: 13,
+		omitted: [],
+		fingerprint: "34db039a9149ebf3d0093d5008ad3763add518618656ea433128326e7c83e7a4",
+	},
 ];
 
 /** Restore the original position checks before reconstructing any earlier layout. */
 export function developmentDdl(name: string, ddl: string, version: number) {
-	let statement = ddl.replace("version=13", `version=${version}`);
+	let statement = ddl.replace("version=14", `version=${version}`);
+	if (version === 13) return statement;
 	if (name === "image_job") statement = statement.replace(" link_expires_at INTEGER,", "");
 	if (version === 12) return statement;
 	if (name === "file_slot") statement = statement.replace("typeof(position)='integer' AND ", "");
@@ -113,7 +120,7 @@ export async function createDevelopmentLayout(
 		const db = drizzle({ client });
 		for (const entry of ddl) {
 			if (
-				entry.name.startsWith("job_result_") ||
+				(layout.version < 13 && entry.name.startsWith("job_result_")) ||
 				(layout.version < 11 &&
 					(entry.name.startsWith("gallery_original") ||
 						entry.name.startsWith("draft_overview_gallery_original_"))) ||

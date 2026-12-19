@@ -422,7 +422,13 @@ export function createDraftHandoff(
 					))
 				)
 					return { reason: "interrupted" };
-				restoreBinding = await sealPoyoHandoff(tx, job, current, request.body.model, checked.urls);
+				restoreBinding = await sealPoyoHandoff(
+					tx,
+					job,
+					current,
+					checked.request.body,
+					checked.urls,
+				);
 			},
 			// Enter the adapter synchronously under the fence. Even a synchronous
 			// throw can lose an acknowledgement and must never reopen the claim.

@@ -458,9 +458,15 @@ If combined with [Seedream delivery by job](SPEC-gallery-originals.md#seedream-d
 
 ### Private result links
 
-[Provider results in Jobs](SPEC-job-result-links.md) use fresh layout v13. The fingerprint includes the link, window and cutoff tables and the job’s separate link deadline. Startup and recovery refuse v12 before locking or opening it. Keep the old directory and choose a new one.
+[Provider results in Jobs](SPEC-job-result-links.md) introduced fresh layout v13. The fingerprint includes the link, window and cutoff tables and the job’s separate link deadline. Startup and recovery refuse v12 before locking or opening it. Keep the old directory and choose a new one.
 
 **Poyo.ai video inputs, 2026-12-18 (council).** For Muse Video 2 and PixVerse V7, [exclude the submitted addresses](SPEC-job-result-links.md#which-files-count) from Jobs and Save. A status response can repeat an input as an output. Seal the ordered input tags in each job’s binding so that repeated batch members keep the same contract. This comparison cannot identify a copy at a different address.
+
+### Stored prompt capacity
+
+**2026-12-18 (council).** Kling 4.5 Preview allows 52,000 code points. A valid prompt can exceed the old 200,000-byte limit and leave Run again without the text. [Prompt schema v2](SPEC-stored-prompts.md) allows 208,000 UTF-8 bytes in the separate prompt store. Fresh layout v14 marks the change so an earlier store cannot be mistaken for a damaged one. Apply [D3 delivery](#delivery-and-migrations) to the entire installation. The new directory has no access to earlier jobs, credentials or Gallery items.
+
+**Poyo.ai input proofs, 2026-12-18 (council).** Introduce [proofs for the other ordinary video inputs](SPEC-catalog-engine.md#claims-and-replay) with v14. Earlier jobs lack the ordered addresses needed to exclude an input. Starting both changes together means every dispatched v14 job on these operations has proof. Siluet never migrates or relabels a directory. Before switching, use the original build and v13 directory to finish paid work, reconcile charges and retrieve wanted results before [link expiry](SPEC-job-result-links.md#retention-and-recovery). A backup cannot extend a provider deadline.
 
 ### Image polling window (G13c)
 

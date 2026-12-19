@@ -1,0 +1,170 @@
+import { canonicalJson } from "../../../../shared/media-catalog/canonical";
+import {
+	klingReferences,
+	withinKlingLimits,
+} from "../../../../shared/video-studio/kling-references";
+import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
+import type { ImageJob } from "../../../db/image-job-store";
+
+type Key = Pick<ImageJob, "provider" | "model" | "operation"> & { route: string };
+type Limits = { start?: number; pair?: number; references?: number };
+
+// Frozen at the v14 boundary. Never derive an earlier job's coverage or limits from the live picker.
+// Gemini Omni 1.2's duration rule caps the pair alone at 10 seconds.
+const profiles: Readonly<Record<string, Limits>> = {
+	"flux-3-max/image-to-video": { start: 20, pair: 20 },
+	"flux-3.1/image-to-video": { start: 20 },
+	"flux-3.1/reference-to-video": { references: 20 },
+	"flux-3/first-last-frame-to-video": { pair: 20 },
+	"flux-3/image-to-video": { start: 20 },
+	"gemini-omni-1.1-flash": { start: 10, pair: 10, references: 10 },
+	"gemini-omni-1.2-flash": { start: 15, pair: 10, references: 15 },
+	"grok-imagine-video-1.5": { start: 15, references: 15 },
+	"h3-max": { start: 15, pair: 15, references: 15 },
+	"h3-max-turbo": { start: 15, pair: 15 },
+	"happy-horse": { start: 15, references: 15 },
+	"happy-horse-1.1": { start: 15, references: 15 },
+	"kling-4.0": { start: 30, pair: 30, references: 30 },
+	"kling-4.0-flash": { start: 20, references: 20 },
+	"ltx-2.5-fast": { start: 20, pair: 20 },
+	"ltx-2.5-pro": { start: 10, pair: 10 },
+	"magi-2": { references: 30 },
+	"pixverse-v6-max": { start: 15 },
+	"seedance-2": { start: 15, pair: 15, references: 15 },
+	"seedance-2-fast": { start: 15, pair: 15, references: 15 },
+	"seedance-2-mini": { start: 15, pair: 15, references: 15 },
+	"seedance-2.5": { start: 30, pair: 30, references: 30 },
+	"seedance-2.5-flash": { start: 30, pair: 30, references: 30 },
+	"veo3.1-fast-official": { pair: 8, references: 8 },
+	"veo3.1-quality-official": { pair: 8, references: 8 },
+	"wan2.7-image-to-video": { start: 15, pair: 15 },
+	"wan2.7-reference-to-video": { references: 10 },
+	"wan3.0-image-to-video": { start: 30, pair: 30 },
+	"wan3.0-prime-image-to-video": { start: 30, pair: 30 },
+	"wan3.0-prime-reference-to-video": { references: 30 },
+	"wan3.0-reference-to-video": { references: 30 },
+};
+
+export function poyoInputSeconds(key: Key) {
+	if (
+		key?.provider !== "poyo" ||
+		key.route !== "POST /api/generate/submit" ||
+		!Object.hasOwn(profiles, key.model)
+	)
+		return;
+	const limits = profiles[key.model];
+	switch (key.operation) {
+		case "first-frame-to-video":
+			return limits.start;
+		case "first-and-last-frame-to-video":
+			return limits.pair;
+		case "reference-to-video":
+			return limits.references;
+	}
+}
+
+export const isPoyoInputV2 = (key: Key) => poyoInputSeconds(key) !== undefined;
+
+export function matchesInputCount(key: Key, stored: Record<string, unknown>, count: number) {
+	if (
+		!count ||
+		count > 10 ||
+		stored.referenceAudio !== undefined ||
+		stored.mediaCounts !== undefined
+	)
+		return false;
+	const { frames, references, referenceVideo, subjectViews } = stored;
+	if (key.operation !== "reference-to-video") {
+		const expected = key.operation === "first-frame-to-video" ? ["start"] : ["start", "end"];
+		return (
+			count === expected.length &&
+			references === undefined &&
+			referenceVideo === undefined &&
+			subjectViews === undefined &&
+			JSON.stringify(frames) === JSON.stringify(expected)
+		);
+	}
+	// The issuing row and schemas enforce their own maximum. A later reduction
+	// (Omni 1.1 went from seven to six) must not invalidate an authenticated count.
+	if (typeof references !== "number" || references < 1 || references > count) return false;
+	if (klingReferences(key)) {
+		const start = frames === undefined ? 0 : 1;
+		const views = subjectViews === undefined ? [] : subjectViews;
+		return (
+			referenceVideo === undefined &&
+			(!start || JSON.stringify(frames) === '["start"]') &&
+			Array.isArray(views) &&
+			(subjectViews === undefined || views.length > 0) &&
+			withinKlingLimits(references, start, views) &&
+			count === references + start + views.reduce((sum, n) => sum + n, 0)
+		);
+	}
+	return (
+		frames === undefined &&
+		subjectViews === undefined &&
+		count === references &&
+		(referenceVideo === undefined || (wanGuidance(key) && referenceVideo === true && count === 1))
+	);
+}
+
+type ExtraRoles = {
+	startImage?: string;
+	subjects?: readonly (readonly string[])[];
+	referenceVideo?: string;
+};
+
+// Compare the media on the actual wire with the reviewed slots, including the final receipt
+// substitutions. Video settings are scalar. An unexpected collection could carry an untagged URL.
+export function poyoWireMatches(
+	key: Key,
+	input: unknown,
+	urls: readonly string[],
+	extra: ExtraRoles = {},
+) {
+	if (
+		!isPoyoInputV2(key) ||
+		!input ||
+		typeof input !== "object" ||
+		!urls.length ||
+		urls.length > 10
+	)
+		return false;
+	const media = Object.fromEntries(
+		Object.entries(input).filter(
+			([field, value]) =>
+				typeof value === "object" ||
+				field.endsWith("_urls") ||
+				field.endsWith("_url") ||
+				field === "kling_elements",
+		),
+	);
+	const expected: Record<string, unknown> = {};
+	if (extra.referenceVideo !== undefined) {
+		if (!wanGuidance(key) || urls.length !== 1 || urls[0] !== extra.referenceVideo) return false;
+		expected.reference_video_urls = urls;
+	} else if (
+		key.operation !== "reference-to-video" ||
+		key.model === "flux-3.1/reference-to-video" ||
+		key.model === "veo3.1-fast-official" ||
+		key.model === "veo3.1-quality-official"
+	) {
+		expected.image_urls = urls;
+	} else {
+		const start = extra.startImage ? 1 : 0;
+		const views = extra.subjects?.flat() ?? [];
+		if ((start || views.length) && !klingReferences(key)) return false;
+		if (
+			(start && urls[0] !== extra.startImage) ||
+			views.some((url, i) => urls[urls.length - views.length + i] !== url) ||
+			start + views.length >= urls.length
+		)
+			return false;
+		if (start) expected.image_urls = [extra.startImage];
+		if (views.length)
+			expected.kling_elements = extra.subjects?.map((element_input_urls) => ({
+				element_input_urls,
+			}));
+		expected.reference_image_urls = urls.slice(start, urls.length - views.length);
+	}
+	return canonicalJson(media) === canonicalJson(expected);
+}

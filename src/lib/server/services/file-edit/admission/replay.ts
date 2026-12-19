@@ -16,21 +16,31 @@ export const authenticated = (
 
 export function createFileReplayer(db: Installation, now: () => number) {
 	/** An identical replay of a claimed Review needs a live session and the exact binding. */
-	return (scope: FileScope, id: string, binding: string, legacy?: () => string) => ({
+	return (
+		scope: FileScope,
+		id: string,
+		binding: string,
+		legacy?: () => string,
+		videoKey?: Parameters<typeof poyoAccepted>[2],
+	) => ({
 		lookup: () =>
 			db.use(async (tx) => {
 				const row = await tx.get<
-					Pick<ImageJob, "provider" | "model" | "operation"> & { binding: string; active: number }
+					Pick<ImageJob, "provider" | "model" | "operation"> & {
+						binding: string;
+						active: number;
+					}
 				>(
 					sql`SELECT provider,model,operation,binding,${authenticated(scope, now())} AS active
 						FROM image_job WHERE id=${id} AND file_phase IS NOT NULL`,
 				);
 				if (!row) return;
 				// A staged Poyo click gains its delivery proof only at the model handoff.
-				const accepted = isPoyoInput({ ...row, route: "POST /api/generate/submit" })
-					? poyoAccepted(row.binding)
-					: undefined;
-				return { binding: accepted ?? row.binding, active: row.active };
+				const accepted =
+					videoKey && isPoyoInput(videoKey)
+						? poyoAccepted(row.binding, row, videoKey)
+						: row.binding;
+				return { binding: accepted ?? "", active: row.active };
 			}),
 		replay: (previous: { binding: string; active: number }): Answer =>
 			previous.active && (previous.binding === binding || previous.binding === legacy?.())

@@ -82,6 +82,27 @@ describe("saving", () => {
 		expect(studio.includes("marker-on")).toBe(false);
 	});
 
+	test("the store reopens a 52,000-code-point prompt at the byte limit and rejects one byte more", async () => {
+		const prompt = "🌊".repeat(52_000);
+		const claimed = await setting();
+		const prompts = store();
+		const base = snapshot("");
+		await prompts.save("exact", claimed, { ...base, prompt });
+		await prompts.save("over", claimed, { ...base, prompt: `${prompt}a` });
+		await prompts.close();
+		expect(lines).toEqual([promptLines.notSaved]);
+
+		const reopened = store();
+		expect(await reopened.previews(["exact", "over"])).toMatchObject({
+			previews: { exact: `${"🌊".repeat(160)}…` },
+		});
+		expect((await reopened.fullPrompt("exact")).prompt).toBe(prompt);
+		expect((await reopened.fullPrompt("over")).prompt).toBeNull();
+		const privacy = promptPrivacy(installation, reopened);
+		await privacy.set({ enabled: false, expectedRevision: 0, confirm: true });
+		expect(await listing()).toEqual([]);
+	});
+
 	test("a claim made while storing is off queues nothing and creates no file", async () => {
 		const prompts = store();
 		const privacy = promptPrivacy(installation, prompts);

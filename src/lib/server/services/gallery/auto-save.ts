@@ -48,7 +48,7 @@ import {
 } from "../queue/contracts/original-claim";
 import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
-import { videoInputGuard } from "../queue/contracts/poyo-input";
+import { protectsPoyoInput, videoInputGuard } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed, sharedVersion } from "../queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../queue/contracts/shared-video-claim";
@@ -1039,7 +1039,11 @@ export function createAutoSave(
 				deliveries.delete(job.id);
 			} else {
 				// Paused and key-less jobs wait for Refresh or stay as they are; nothing polls.
-				if (isReadPaused(job.pause_reason) || !canRead(job)) continue;
+				if (isReadPaused(job.pause_reason) || !canRead(job)) {
+					if (protectsPoyoInput(job) && (await saves.stopUnverifiedPoyoSave(job, time)))
+						deliveries.delete(job.id);
+					continue;
+				}
 				if (capturesFor(job.id) || !isVideoJob(job)) staged.set(job.id, { job });
 				else {
 					if (videoTaken || ordinary) capped = true;

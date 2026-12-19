@@ -1108,17 +1108,26 @@ test("an image job cannot send an MP4 stage to the video endpoint", async () => 
 	}
 });
 
-test.each(["unknown", "expire", "no signer", "failed write"] as const)(
-	"Poyo standalone video handoff with %s",
-	async (outcome) => {
+test.each([
+	["pixverse-v7", "unknown"],
+	["pixverse-v7", "expire"],
+	["pixverse-v7", "no signer"],
+	["pixverse-v7", "failed write"],
+	["h3-max", "unknown"],
+	["h3-max", "expire"],
+	["h3-max", "changed limit"],
+] as const)(
+	"Poyo standalone video handoff for %s with submission outcome %s",
+	async (model, outcome) => {
 		const db = await openInstallation(await createOwnerDirectory());
 		try {
 			const { files } = await claimedFile(db, "poyo");
-			const { model, operation, contract } = openingFrame;
-			const live = frameDispatch(files[0].stage, "garden");
+			const { operation, contract } = openingFrame(model);
+			const live = frameDispatch(files[0].stage, "garden", model);
+			const limit = model === "h3-max" ? 15 : 60;
 			await db.use(async (tx) => {
 				await tx.run(
-					sql`UPDATE image_job SET model=${model},operation=${operation},contract=${contract},binding=${accepted} WHERE id='file'`,
+					sql`UPDATE image_job SET model=${model},operation=${operation},contract=${contract},binding=${accepted},video_terms='[]',save_seconds=${limit} WHERE id='file'`,
 				);
 				if (outcome === "no signer") await tx.run(sql`DELETE FROM image_review_key`);
 				if (outcome === "failed write")
@@ -1135,15 +1144,18 @@ test.each(["unknown", "expire", "no signer", "failed write"] as const)(
 					posts++;
 					throw new Error("Lost response");
 				},
-				upload: async () => receipt,
+				upload: async () => {
+					if (outcome === "changed limit")
+						await db.use((tx) => tx.run(sql`UPDATE image_job SET save_seconds=30 WHERE id='file'`));
+					return receipt;
+				},
 				video: (...args) => {
 					if (outcome === "expire") time = receipt.expiresAt;
 					return sendFileVideo(...args);
 				},
 			});
 			const run = () => dispatch("file", "fixture", live, heldBytes(new Uint8Array(1)));
-			if (outcome === "no signer" || outcome === "failed write")
-				await expect(run()).rejects.toThrow();
+			if (outcome !== "unknown" && outcome !== "expire") await expect(run()).rejects.toThrow();
 			else await run();
 			const row = await imageJobStore(db).get("file");
 			expect(row?.contract).toBe(contract);
@@ -1151,9 +1163,7 @@ test.each(["unknown", "expire", "no signer", "failed write"] as const)(
 				await run();
 				expect(row).toMatchObject({ state: "unknown", file_phase: "edit-unknown" });
 				expect(row?.binding).toBe(
-					poyoBinding(await reviewSigner(db), "file", openingFrame.contract, accepted, [
-						receipt.url,
-					]),
+					poyoBinding(await reviewSigner(db), "file", contract, accepted, [receipt.url]),
 				);
 				expect(posts).toBe(1);
 			} else {

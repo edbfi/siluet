@@ -317,7 +317,7 @@ export function fileDispatcher(
 		const urls = live.slots.map((slot, index) =>
 			slot.kind === "url" ? slot.url : (hosted.get(index + 1)?.url ?? ""),
 		);
-		const submission = buildFileSubmission(provider, live, urls);
+		const submission = buildFileSubmission(provider, live, [...urls]);
 		if (!submission) return stop({ stop: "unusable" });
 		// A shutdown during the last upload stops before the edit's destination is resolved.
 		if (closing()) return stop({ stop: "interrupted" });
@@ -333,7 +333,7 @@ export function fileDispatcher(
 			async (tx, time) => {
 				if (closing() || !(await startFileEdit(tx, id, owner, time)))
 					return { reason: "interrupted" } as const;
-				restoreBinding = await sealPoyoHandoff(tx, id, ready, submission.request.body.model, urls);
+				restoreBinding = await sealPoyoHandoff(tx, id, ready, submission.request.body, urls);
 			},
 			() => submission.send(key, guard.read, senders),
 			{

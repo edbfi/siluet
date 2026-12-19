@@ -17,12 +17,12 @@ export const revisionFiles = (revision: number) =>
 
 const ddl = {
 	prompt_schema:
-		"CREATE TABLE prompt_schema (singleton INTEGER PRIMARY KEY CHECK (singleton=1), version INTEGER NOT NULL CHECK (version=1))",
+		"CREATE TABLE prompt_schema (singleton INTEGER PRIMARY KEY CHECK (singleton=1), version INTEGER NOT NULL CHECK (version=2))",
 	job_prompt: `CREATE TABLE job_prompt (
 	claim_id TEXT PRIMARY KEY NOT NULL,
 	saved_at INTEGER NOT NULL,
 	studio TEXT NOT NULL CHECK (studio IN ('image','video')),
-	prompt TEXT CHECK (prompt IS NULL OR length(CAST(prompt AS BLOB)) BETWEEN 1 AND 200000),
+	prompt TEXT CHECK (prompt IS NULL OR length(CAST(prompt AS BLOB)) BETWEEN 1 AND 208000),
 	draft TEXT NOT NULL CHECK (json_valid(draft) AND json_type(draft)='object')
 )`,
 };
@@ -206,7 +206,7 @@ async function createSchema(db: Drizzle) {
 	await db.transaction(async (tx) => {
 		await tx.run(sql.raw(ddl.prompt_schema));
 		await tx.run(sql.raw(ddl.job_prompt));
-		await tx.run(sql`INSERT INTO prompt_schema VALUES (1,1)`);
+		await tx.run(sql`INSERT INTO prompt_schema VALUES (1,2)`);
 	});
 }
 
@@ -237,7 +237,7 @@ async function verify(db: Drizzle) {
 	const rows = await db.all<{ singleton: number; version: number }>(
 		sql`SELECT singleton, version FROM prompt_schema`,
 	);
-	if (rows.length !== 1 || rows[0].singleton !== 1 || rows[0].version !== 1)
+	if (rows.length !== 1 || rows[0].singleton !== 1 || rows[0].version !== 2)
 		throw new PromptDamage("version");
 	const checks = await db.all<{ quick_check: string }>(sql`PRAGMA quick_check`);
 	if (checks.length !== 1 || checks[0].quick_check !== "ok") throw new PromptDamage("quick-check");

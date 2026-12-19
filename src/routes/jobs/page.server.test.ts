@@ -13,6 +13,7 @@ import {
 	openDelivery,
 	now as start,
 } from "#lib/server/services/gallery/original-delivery.fixture.ts";
+import { createHistoryReader } from "#lib/server/services/jobs/history-reader.ts";
 import { createJobTracking } from "#lib/server/services/jobs/tracking.ts";
 import { positionedContract } from "#lib/server/services/queue/positioned-contract.ts";
 import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
@@ -808,6 +809,27 @@ test("Jobs sends the dispatch lines instead of the raw price and balance reading
 		"Total unknown · known subtotal · 7 credits · $0.07 USD",
 	]);
 	expect(active?.requests[0].usage).toBe("1 of 3 attempts used");
+});
+
+test("Jobs explains unverified Poyo video inputs once and keeps status and local preview repair", async () => {
+	await using f = await openDelivery();
+	await f.db.use((db) =>
+		db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,operation,
+			task_id,video_terms,save_hold,pause_reason,save_outcome) VALUES
+			('frames','damaged','poyo',1,'{}','completed',${start},'h3-max','first-frame-to-video',
+			'task-1','[]','failed','result-unavailable',NULL),
+			('references','damaged','poyo',1,'{}','completed',${start},'muse-video-2','reference-to-video',
+			'task-2','[]','failed','unsupported-video-result','{"reason":"disk","preview":true}')`),
+	);
+	const jobs = createHistoryReader(f.db, providerStore(f.db).jobReadability, () => start);
+	const views = (await open(jobs, {})).views;
+	expect(views.frames.actions.map(({ action }) => action)).toEqual(["refresh"]);
+	expect(views.references.actions.map(({ action }) => action)).toEqual(["preview", "refresh"]);
+	expect(views.references.notes.join(" ")).toContain("Poyo.ai history with task ID task-2");
+	const detail = (await open(jobs, { jobId: "frames" })).views.frames;
+	expect(detail.notes).toEqual([
+		"Siluet cannot verify the submitted addresses, so provider links and downloads are unavailable. Check Poyo.ai history with task ID task-1.",
+	]);
 });
 
 test("a missing provider link offers a read without restarting Save and points to provider history", async () => {

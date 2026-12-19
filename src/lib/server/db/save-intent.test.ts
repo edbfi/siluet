@@ -763,6 +763,28 @@ test("retry arms each eligible case and refuses the rest", async () => {
 	expect(await saves.retry("missing", now, async () => false)).toBe(false);
 });
 
+test.each(["failed", "removed", "unavailable"])(
+	"Retry without Poyo input proof preserves the %s result",
+	async (state) => {
+		const hold = state === "unavailable" ? null : state;
+		await insert(
+			"video",
+			"completed",
+			sql`UPDATE image_job SET save_hold=${hold},video_terms='[]',
+			model='pixverse-v7',operation='first-frame-to-video',save_seconds=60 WHERE id='video'`,
+		);
+		if (!hold)
+			await run(sql`INSERT INTO gallery_image (job_id,state,mime,width,height,size,digest,saved_at,duration,file_identity)
+				VALUES ('video','unavailable','video/mp4',1,1,1,'d',1,1,'1/2/3')`);
+		const before = await row("video");
+		const retried = await saveIntentStore(installation).retry("video", now, async () => {
+			throw new Error("Retiring a file requires input proof.");
+		});
+		expect(retried).toBeFalse();
+		expect(await row("video")).toEqual(before);
+	},
+);
+
 test("jobs need the credential while an unexpired completed result is pending or failed", async () => {
 	const store = imageJobStore(installation);
 	const holds = ["removed", "unsupported", "webm"] as const;
