@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
+import { isFresh } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { retryTaskHolds } from "../../db/draft-send";
 import { isExtensionRead, jobActionsClosed, jobStatusClosed } from "../../db/extension-trial";
@@ -20,6 +21,7 @@ import {
 } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
+import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
@@ -34,6 +36,7 @@ import {
 	statusTimeoutMs,
 } from "../../providers/image-job";
 import { matchesBillingOnly, observedResultLinks } from "../../providers/result-links";
+import { submitOfflineHappyWanPair } from "../../providers/toapis/video";
 import type { CaptureBudget } from "../gallery/capture";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
 import { imageDispatchCheck } from "../queue/contracts/image-dispatch";
@@ -112,6 +115,10 @@ export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => u
 
 type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "jobReadability">;
 type TrackingDependencies = {
+	offlinePair?: {
+		enabled: () => boolean;
+		respond: (body: unknown) => Response | Promise<Response>;
+	};
 	captureLimits?: CaptureBudget;
 	fetch?: CheckFetch;
 	now?: () => number;
@@ -166,6 +173,7 @@ export function createJobTracking(
 	{
 		captureLimits,
 		fetch: read,
+		offlinePair,
 		now = Date.now,
 		random = Math.random,
 		sleep = (delay) => new Promise((resolve) => setTimeout(resolve, delay).unref()),
@@ -669,17 +677,30 @@ export function createJobTracking(
 			const target = structuredClone(request);
 			const { provider } = target;
 			const started = now();
+			const pair: PairDispatch | undefined =
+				offlinePair && target.provider === "toapis" && target.body.return_last_frame === true
+					? {
+							key,
+							target,
+							proof,
+							started,
+							latest: started,
+							enabled: () => !closed && offlinePair.enabled(),
+						}
+					: undefined;
 			const check = videoDispatchCheck(id, key, target, started, captureLimits, proof);
-			const current = async (tx: Parameters<typeof check>[0]) =>
-				!closed &&
-				(await check(tx)) &&
-				!!(await tx.get(
-					sql`SELECT 1 FROM image_job j JOIN provider_credential c ON c.provider=j.provider AND c.revision=j.revision WHERE j.id=${id} AND j.state='submitting' AND c.ciphertext IS NOT NULL AND j.submission_recorded_at IS NULL`,
-				));
+			const current = async (tx: Parameters<typeof check>[0], time?: number) =>
+				pair
+					? pairAllowed(tx, id, pair, started, time ?? now())
+					: !closed &&
+						(await check(tx)) &&
+						!!(await tx.get(
+							sql`SELECT 1 FROM image_job j JOIN provider_credential c ON c.provider=j.provider AND c.revision=j.revision WHERE j.id=${id} AND j.state='submitting' AND c.ciphertext IS NOT NULL AND j.submission_recorded_at IS NULL`,
+						));
 			const production = isOriginalVideoId(id);
 			if (
 				closed ||
-				!(await store.beginDispatch(id, provider, started, production ? current : check))
+				!(await store.beginDispatch(id, provider, started, production ? current : check, pair))
 			)
 				return;
 			using _privacy =
@@ -698,21 +719,43 @@ export function createJobTracking(
 				Infinity,
 				1,
 				() =>
-					submitVideo(
-						adapters,
-						key,
-						target,
-						isSharedOriginal(id)
-							? "shared-single-video-v1"
-							: production
-								? "h3-max-production-v1"
-								: undefined,
-					),
+					pair && offlinePair
+						? submitOfflineHappyWanPair(pair.target.body, offlinePair.respond)
+						: submitVideo(
+								adapters,
+								key,
+								target,
+								isSharedOriginal(id)
+									? "shared-single-video-v1"
+									: production
+										? "h3-max-production-v1"
+										: undefined,
+							),
 				{
 					job: id,
+					offlineHandoff: pair
+						? {
+								pair,
+								ready: (time) => {
+									if (!pair.enabled() || pair.checkedAt === undefined) return false;
+									if (!validPairTime(pair, time) || !isFresh(pair.checkedAt, time)) return false;
+									pair.latest = time;
+									return true;
+								},
+							}
+						: undefined,
 					allowed: current,
 					// An unsent job closes its wallet interval without an after-read.
-					blocked: (tx, reason, until) => skipImageSend(tx, id, reason, now(), until),
+					blocked: (tx, reason, until) => {
+						const time = now();
+						return skipImageSend(
+							tx,
+							id,
+							reason,
+							pair && !validPairTime(pair, time) ? pair.latest : time,
+							until,
+						);
+					},
 				},
 			);
 			if ("blocked" in response) return;
@@ -728,6 +771,7 @@ export function createJobTracking(
 					response.retryAt,
 					undefined,
 					check,
+					pair,
 				);
 			} finally {
 				// Keep the fence through draft release, even if the hold itself was saved.
@@ -736,6 +780,7 @@ export function createJobTracking(
 					scheduleHoldRetry();
 				}
 			}
+			if (pair) return;
 			if (job) {
 				if (job.state === "rejected") await finishBalance(job);
 				schedule(job);

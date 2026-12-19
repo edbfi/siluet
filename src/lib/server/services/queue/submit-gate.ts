@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { reserveDraftSend } from "../../db/draft-send";
 import type { Installation, InstallationTransaction } from "../../db/installation";
+import type { PairDispatch } from "../../db/pair-dispatch";
 import { nextProviderStart, recordProviderStart, retryTime } from "../../db/provider-gate";
 import type { Submission } from "../../providers/image-job";
 
@@ -42,7 +43,8 @@ export function createSubmitGate(
 		post: () => Promise<Submission>,
 		reservation: {
 			job?: string;
-			allowed: (tx: InstallationTransaction) => Promise<boolean>;
+			offlineHandoff?: { pair: PairDispatch; ready: (time: number) => boolean };
+			allowed: (tx: InstallationTransaction, time: number) => Promise<boolean>;
 			blocked: (
 				tx: InstallationTransaction,
 				reason: "interrupted" | "expired" | "cooldown",
@@ -50,12 +52,12 @@ export function createSubmitGate(
 			) => Promise<void>;
 		},
 	) {
-		return withProviderSendLock(installation, provider, async () => {
-			const decision = await installation.use((db) =>
-				db.transaction(
+		const outcome = await withProviderSendLock(installation, provider, async () => {
+			const decision = await installation.use(async (db) => {
+				const reserved = await db.transaction(
 					async (tx) => {
 						const time = now();
-						if (!(await reservation.allowed(tx))) {
+						if (!(await reservation.allowed(tx, time))) {
 							await reservation.blocked(tx, "interrupted", null);
 							return { blocked: "interrupted" } as const;
 						}
@@ -68,17 +70,36 @@ export function createSubmitGate(
 							await reservation.blocked(tx, "cooldown", until);
 							return { blocked: "cooldown", until } as const;
 						}
-						if (reservation.job && !(await reserveDraftSend(tx, reservation.job, time))) {
+						const draft = reservation.job
+							? await reserveDraftSend(tx, reservation.job, time, reservation.offlineHandoff?.pair)
+							: true;
+						if (!draft) {
 							await reservation.blocked(tx, "interrupted", null);
 							return { blocked: "interrupted" } as const;
 						}
-						await recordProviderStart(tx, provider, "submit", time);
-						return { send: true } as const;
+						// A fixture observes the gate but never consumes a real start or cooldown.
+						if (!reservation.offlineHandoff)
+							await recordProviderStart(tx, provider, "submit", time);
+						return { send: true, draft } as const;
 					},
 					{ behavior: "immediate" },
-				),
-			);
+				);
+				// Keep the connection through synchronous handoff, never through the reply.
+				if (reserved.blocked || !reservation.offlineHandoff) return reserved;
+				const time = now();
+				if (reservation.offlineHandoff.ready(time) && time < deadline)
+					return { ...reserved, receipt: post() };
+				await db.transaction(
+					async (tx) => {
+						if (typeof reserved.draft === "function") await reserved.draft(tx);
+						await reservation.blocked(tx, "interrupted", null);
+					},
+					{ behavior: "immediate" },
+				);
+				return { blocked: "interrupted" } as const;
+			});
 			if (decision.blocked) return decision;
+			if ("receipt" in decision) return { result: decision.receipt, retryAt: 0 } as const;
 			if (now() >= deadline) {
 				await installation.use((db) =>
 					db.transaction((tx) => reservation.blocked(tx, "expired", null), {
@@ -100,6 +121,9 @@ export function createSubmitGate(
 			}
 			return { result, retryAt } as const;
 		});
+		// The mock cannot change the real limiter. Release its lock before waiting.
+		if ("blocked" in outcome) return outcome;
+		return { result: await outcome.result, retryAt: outcome.retryAt } as const;
 	};
 }
 

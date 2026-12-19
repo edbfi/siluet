@@ -195,6 +195,47 @@ function refusal(status: number, value: unknown, media: boolean): Submission {
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation
 // https://docs.toapis.com/docs/en/api-reference/tasks/video-status
 export function createToapisVideo(read: CheckFetch = fetch) {
+	return videoTransport(read, false);
+}
+
+// The offline fixture receives the serialized request body only. It cannot
+// select the studio transport or receive the credential in a request header.
+export function submitOfflineHappyWanPair(
+	body: ToapisVideoBody,
+	respond: (body: unknown) => Response | Promise<Response>,
+) {
+	if (
+		body.model !== "happywan" ||
+		body.return_last_frame !== true ||
+		body.reference_task_type !== "auto" ||
+		body.output_format !== "mp4" ||
+		body.disable_nsfw !== false ||
+		"client_business_id" in body
+	)
+		return Promise.resolve({ kind: "rejected", reason: "validation" } as const);
+	const reply: CheckFetch = async (_url, init) => {
+		const { signal } = init;
+		if (!signal) throw Error("Missing request timeout");
+		signal.throwIfAborted();
+		const aborted = Promise.withResolvers<never>();
+		const stop = () => aborted.reject(signal.reason);
+		signal.addEventListener("abort", stop, { once: true });
+		try {
+			const result = await Promise.race([
+				aborted.promise,
+				(async () => respond(JSON.parse(String(init.body))))(),
+			]);
+			if (!result.body) return result;
+			// A mock response stream does not inherit fetch's request timeout.
+			return new Response(result.body.pipeThrough(new TransformStream(), { signal }), result);
+		} finally {
+			signal.removeEventListener("abort", stop);
+		}
+	};
+	return videoTransport(reply, true).submit("fixture", body, null);
+}
+
+function videoTransport(read: CheckFetch, pair: boolean) {
 	return {
 		/**
 		 * One POST. A row with business-ID recovery sends Siluet's ID; an uncorrelated row (decision
@@ -211,7 +252,12 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 		): Promise<Submission> {
 			const payload = business === null ? body : { ...body, client_business_id: business };
 			// Single-video issuance never authorizes a second file.
-			if (happyWan(body.model) && "return_last_frame" in body && body.return_last_frame !== false)
+			if (
+				!pair &&
+				happyWan(body.model) &&
+				"return_last_frame" in body &&
+				body.return_last_frame !== false
+			)
 				return { kind: "rejected", reason: "validation" };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
 			if (issuer && (!happyWan(body.model) || business !== null || privateTaskId))
@@ -235,6 +281,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				Array.isArray(body.metadata.image_list);
 			const hailuoFrame = isHailuoModel(body.model) && "image_urls" in body;
 			const checkIdentity =
+				pair ||
 				!!issuer ||
 				wanMedia ||
 				omniFrame ||
@@ -294,6 +341,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						consistentTaskIdentity(result, body.model, business, {
 							wanMedia,
 							acknowledgement: true,
+							checkMetadata: pair,
 						})) &&
 					(!("task_id" in result) || result.task_id === result.id) &&
 					(!statuses ||
