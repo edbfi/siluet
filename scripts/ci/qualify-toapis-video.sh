@@ -47,7 +47,41 @@ journeys() {
     tests/browser/toapis-frame-modes.spec.ts tests/browser/toapis-happyhorse.spec.ts \
     --project="$1" --workers=1 --reporter=list --output="test-results/toapis-video-$1"
 }
-journeys "$browser"
-if [[ "$runner" == linux/x64 ]]; then
-  journeys firefox
+if [[ "$runner" != linux/x64 ]]; then
+  journeys "$browser"
+  exit 0
 fi
+
+# Only ordinary journeys overlap. Use separate process groups so interruption
+# stops both browser launches before the EXIT trap removes their directories.
+# Playwright handles INT by closing its browsers before returning.
+stop() {
+  trap '' INT TERM
+  local pid
+  for pid in $(jobs -p); do kill -INT -- "-$pid" 2>/dev/null || true; done
+  wait
+  cat "$scratch/firefox.log" 2>/dev/null || true
+  exit "$1"
+}
+set -m
+trap 'stop 130' INT
+trap 'stop 143' TERM
+mkdir "$scratch/chromium" "$scratch/firefox"
+run_engine() {
+  trap "exit 143" INT TERM
+  export TMPDIR="$scratch/$1"
+  local result=0
+  journeys "$1" || result=$?
+  echo "ToAPIs $1 finished in ${SECONDS}s with status $result"
+  return "$result"
+}
+SECONDS=0
+run_engine chromium &
+chromium=$!
+run_engine firefox > "$scratch/firefox.log" 2>&1 &
+firefox=$!
+status=0
+wait "$chromium" || status=1
+wait "$firefox" || status=1
+cat "$scratch/firefox.log"
+exit "$status"
