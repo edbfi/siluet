@@ -2,10 +2,10 @@
 // The server also checks the untrusted envelope, roles and keys against the full row before
 // validating the materialized Poyo.ai request against both pinned schemas.
 
-import { decimalError } from "../image-studio/decimal";
 import { fieldLabel } from "../image-studio/derived";
 import { parseReferenceUrl } from "../image-studio/references";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
+import { scalarError } from "../media-catalog/field-error";
 import { isFlashFrame } from "../media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../media-catalog/gemini-omni";
 import { isHailuoFrame } from "../media-catalog/hailuo";
@@ -146,12 +146,6 @@ export function boundedSeedHint(field: QueueField): string | undefined {
 /** Why one field's value is refused, or null. */
 function fieldError(field: QueueField, value: unknown) {
 	const label = fieldLabel(field.wire);
-	if (field.kind === "enum")
-		return field.values?.some((offered) => offered === value)
-			? null
-			: `Choose a ${label} this model offers.`;
-	if (field.kind === "boolean")
-		return typeof value === "boolean" ? null : `Choose on or off for ${label}.`;
 	if (field.kind === "free-text") {
 		if (typeof value === "string" && field.maxLength && [...value].length > field.maxLength)
 			return `Use at most ${field.maxLength.toLocaleString("en-US")} characters for ${label}.`;
@@ -160,16 +154,7 @@ function fieldError(field: QueueField, value: unknown) {
 			? null
 			: `Shorten ${label} to ${(field.maxBytes ?? 0).toLocaleString("en-US")} UTF-8 bytes.`;
 	}
-	if (field.kind === "number") return decimalError(field, value, label);
-	const whole =
-		typeof value === "number" &&
-		Number.isSafeInteger(value) &&
-		(field.min === undefined || value >= field.min) &&
-		(field.max === undefined || value <= field.max);
-	if (whole) return null;
-	return field.wire === "seed"
-		? (boundedSeedHint(field) ?? "Use a whole number seed, or leave it empty.")
-		: `Use a whole number from ${field.min ?? "any"} to ${field.max ?? "any"} for ${label}.`;
+	return scalarError(field, value, label, boundedSeedHint);
 }
 
 /** Validate the untrusted envelope before checking the same values the composer shows. */
@@ -638,23 +623,18 @@ export function refusalReason(
 	wire: string,
 	value: Value,
 ) {
-	const combination = row.combinations.find(
-		(candidate) =>
-			!Object.hasOwn(candidate.when, wire) &&
-			combinationApplies(candidate, options) &&
-			refusedBy(candidate.refuses[wire], value),
-	);
+	const combination = refusedBeside(row, options, wire, value);
 	return combination ? refusedMessage(combination, options, wire, value) : null;
 }
 
-/** Whether a value is among those the row's applying combinations refuse beside the others. */
+/** The first combination that refuses this value beside the other choices. */
 const refusedBeside = (
 	row: VideoComposerRow,
 	options: Readonly<Record<string, unknown>>,
 	wire: string,
 	value: Value,
 ) =>
-	row.combinations.some(
+	row.combinations.find(
 		(combination) =>
 			!Object.hasOwn(combination.when, wire) &&
 			combinationApplies(combination, options) &&

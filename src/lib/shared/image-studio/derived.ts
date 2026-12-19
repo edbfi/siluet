@@ -14,6 +14,7 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "../media-catalog/custom-size";
+import { scalarError } from "../media-catalog/field-error";
 import { geminiOutput } from "../media-catalog/gemini-output";
 import { geminiThinking } from "../media-catalog/gemini-thinking";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
@@ -35,7 +36,6 @@ import {
 } from "../media-catalog/ratio-match";
 import { nanoThinkingWire } from "../media-catalog/toapis-nano";
 import type { StageShape } from "../media-staging/descriptor";
-import { decimalError } from "./decimal";
 import { fileByteLimit, isFilePlaceholderHost } from "./file-edit";
 import { colorPreference, parseColor } from "./recraft-colors";
 import {
@@ -284,7 +284,7 @@ function referencesOf(
 /** Why one field's value is refused, or null. */
 function fieldError(field: QueueField, value: unknown) {
 	const label = fieldLabel(field.wire);
-	if (field.kind === "enum") {
+	if (field.kind === "enum" && (field.custom || field.ratio)) {
 		if (field.values?.some((offered) => offered === value)) return null;
 		// A typed W:H ratio is offered only on a field whose page types one (ToAPIs H3).
 		if (field.ratio)
@@ -296,26 +296,14 @@ function fieldError(field: QueueField, value: unknown) {
 			return customSizeError(field.custom, value)
 				? `Use a listed ${label} or a WIDTHxHEIGHT within this model's documented range.`
 				: null;
-		return field.custom
-			? `Choose a listed ${label}, or type WIDTHxHEIGHT as two whole numbers.`
-			: `Choose a ${label} this model offers.`;
+		return `Choose a listed ${label}, or type WIDTHxHEIGHT as two whole numbers.`;
 	}
-	if (field.kind === "boolean")
-		return typeof value === "boolean" ? null : `Choose on or off for ${label}.`;
+
 	if (field.kind === "free-text" && field.maxLength !== undefined)
 		return typeof value === "string" && [...value].length <= field.maxLength
 			? null
 			: `Use up to ${field.maxLength} characters for ${label}.`;
-	if (field.kind === "number") return decimalError(field, value, label);
-	const numeric =
-		typeof value === "number" &&
-		Number.isSafeInteger(value) &&
-		(field.min === undefined || value >= field.min) &&
-		(field.max === undefined || value <= field.max);
-	if (numeric) return null;
-	return field.wire === "seed"
-		? "Use a whole number seed, or leave it empty."
-		: `Use a whole number from ${field.min ?? "any"} to ${field.max ?? "any"} for ${label}.`;
+	return scalarError(field, value, label);
 }
 
 /** Server checks always use the current registry for this exact operation. */
