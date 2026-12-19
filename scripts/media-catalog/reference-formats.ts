@@ -165,7 +165,7 @@ function additionalWebp({ model, operation, route }: CoverageItem): InputQuote[]
 				[
 					"Public HTTP(S) reference image URLs (JPG, PNG, or WEBP), up to `20` images. Upload local images first via the [Upload Image API](/docs/en/api-reference/uploads/images).",
 				],
-				"fc7a85218b30e62a01a2665e1cf7f09719625a77ddccfa752b8a234dd67ee423",
+				"2954706baad2bfad0ccc1bfead90aaadfb4b28b9603062777ed1079649324930",
 			);
 		if (
 			model === "pixverse-v7" &&

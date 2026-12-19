@@ -1,7 +1,7 @@
 import type { ReviewOnlyRow } from "../../../shared/media-catalog/picker-row";
 
-// Keep these first blockers aligned with the exact IDs in docs/SPEC-video-extension.md.
-// The provider documentation and all additional admission gates are recorded there.
+// See docs/SPEC-video-extension.md for the full admission rules. ToAPIs Muse Video 2
+// stays in scripts/media-catalog/coverage/operations.ts until it qualifies for the picker.
 const seedance =
 	"The total output must exceed the source, which can already reach ToAPIs’ 30-second limit";
 const happywan =

@@ -25,11 +25,17 @@ For a released operation, the composer and server share the same operation key a
 
 ### ToAPIs documentation on 18 December 2026
 
-Keep the original discovery snapshots. The [public catalog](https://docs.toapis.com/docs/en/api-reference/models.md) and [docs index](https://docs.toapis.com/llms.txt) now name Muse Image 2, Muse Video 2 and PixVerse V7. The Kling 4.5 Preview guide establishes a request ID but the catalog does not list it. Keep these twelve operations pending. The [ledger](media-catalog.v1.json) records the inputs, prices still unknown and the 14-day draft prerequisite.
+Keep the original discovery snapshots. The [public catalog](https://docs.toapis.com/docs/en/api-reference/models.md) and [docs index](https://docs.toapis.com/llms.txt) now name Muse Image 2, Muse Video 2 and PixVerse V7. The Kling 4.5 Preview guide establishes a request ID but the catalog does not list it. Keep the twelve operations documented that day pending. The [ledger](media-catalog.v1.json) records the inputs, prices still unknown and the 14-day draft prerequisite.
 
 Treat [DashScope synthesis](https://docs.toapis.com/docs/en/api-reference/videos/dashscope/video-synthesis.md) and [task retrieval](https://docs.toapis.com/docs/en/api-reference/videos/dashscope/get-task.md) as a distinct protocol. Hold six operations on each edition of HappyWan and Wan 3.0. Unknown fields return 400 and D4 is unresolved. A shared ID gives no authority to reuse a unified request, paid observation, claim or result. No standalone last-frame input is established.
 
 For Midjourney, distinguish tile selection from HD enlargement and standalone paired frames from a single input. Retain the parent prerequisites and require the model on the reviewed routes. Both remix actions reject a nonempty prompt. Video charges scale with batch size. The parent-plus-end-image combination remains unconfirmed.
+
+### ToAPIs Muse Video 2 on 19 December 2026
+
+The [revised guide](https://docs.toapis.com/docs/en/api-reference/videos/muse-video-2/generation.md) adds [extension](SPEC-video-extension.md#request-and-output-contracts). Use `video_mode: "edit"` or `video_mode: "extend"` with at least one source in `video_urls`. Omit the mode for text or multimodal references. The guide accepts `video_operation` for either mode or `"generate"` for the default. It also accepts `reference_videos` in place of `video_urls`. The guide forbids conflicting modes and two nonempty video arrays. Image and audio combinations with edit or extension remain unconfirmed.
+
+Unlike the [earlier Muse IDs](decisions.md#toapis-muse-availability), ToAPIs lists `muse-video-2`. All four operations still need qualification. Record the extension hold in coverage only. Keep the model out of the picker and reject new requests.
 
 ### ToAPIs origin transition
 
