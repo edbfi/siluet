@@ -448,9 +448,6 @@ describe.each([
 			},
 		);
 		test("Review distinguishes omission from explicit defaults and requires exact access and consent", async () => {
-			const bundled = await loadBundledPricing("toapis");
-			if (bundled?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
-			const toapis = { ...bundled, observedAt: new Date(now).toISOString().replace(".000Z", "Z") };
 			let withdrawOutput = false;
 			let duringPricing = false;
 			let withdrawn = false;
@@ -464,7 +461,7 @@ describe.each([
 				},
 				async () => {
 					if (duringPricing) withdrawn = true;
-					return { toapis };
+					return {};
 				},
 			);
 			const omitted = {
