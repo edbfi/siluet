@@ -51,6 +51,8 @@ If a stopped writer cannot finish cleanup, settle just its member and keep its e
 
 On reopen check every available original, including saved files. A rehashed identical replacement can update file identity. Confirmed loss or changed bytes clear the publication and hold and leave that position unavailable. Never revive it from a later file at the same path. Retry a transient inspection locally without spending a download try.
 
+A pair removal record keeps its private filename reserved through generic Gallery startup, even when the offline fixture is disabled. Only authenticated pair cleanup may retire that filename and release its charge.
+
 Publish each verified file independently as soon as ready in one Gallery detail view. Authenticate by full job ID, position and revision. Bind [wide AVC SDR](SPEC-gallery-sizes.md) to the pair. Keep D6 at 64 MiB with a 4 MiB moov and at most 45 seconds plus one second of tolerance. Allow up to 2,206 pixels per edge and 2,088,960 total for display, 2,208 per edge and 2,119,680 total coded. Require D5 full JPEG decode, JPEG MIME and upright or absent orientation for the image. Keep D5 standard bounds of 80 MiB, 20 million pixels and 16,384 px per edge. Derive a comparison from current verified revisions only. If the cropped video size differs from the JPEG, show both sizes and warn. Keep both verified previews. Otherwise when video dimensions are unavailable say they could not be compared. Keep unchecked complete originals in Jobs for warned .bin export. Distinguish damage and never publish partial bytes. Remove from either member confirms both are removed, fences pending work and retires both positions and derivatives while retaining eligible Jobs links.
 
 ## Proof
