@@ -150,11 +150,7 @@ export type PoyoMp4 =
 			distinctOutput: ((url: unknown) => boolean) | undefined;
 	  }
 	| {
-			kind: "happywan-extension";
-			model: (typeof poyoHappyWanModels)[number];
-	  }
-	| {
-			kind: "happywan-original";
+			kind: "happywan-extension" | "happywan-original";
 			model: (typeof poyoHappyWanModels)[number];
 			distinctOutput: (url: unknown) => boolean;
 	  };
@@ -264,7 +260,6 @@ export async function readPoyoStatus(
 	const [output] = outputs;
 	const echoed =
 		strictVideo &&
-		mp4.kind !== "happywan-extension" &&
 		output &&
 		"entry" in output &&
 		typeof output.url === "string" &&
@@ -281,9 +276,7 @@ export async function readPoyoStatus(
 		(media === "video" || h3) &&
 		completed &&
 		(unsupportedVideo(data.files, guarded ? undefined : mp4Model) || rejectedOutput || withhold);
-	const rejected = guarded
-		? heldVideo
-		: strictHappyWan && mp4.kind === "happywan-original" && rejectedOutput;
+	const rejected = guarded ? heldVideo : strictHappyWan && rejectedOutput;
 	const observation: TaskObservation = {
 		kind: "observed",
 		state,
