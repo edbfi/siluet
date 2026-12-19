@@ -9,6 +9,7 @@ import {
 } from "../../db/gallery-original";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { commitPairCapture, type PairCapture } from "../../db/pair-capture";
+import { pairRetirements } from "../../db/pair-retirement";
 import { pairSettlement } from "../../db/pair-settlement";
 import { captureDiskFull, type captureOriginal, cleanupCapture } from "./capture";
 import { checkMember, fileIdentity, memberStat } from "./file-integrity";
@@ -181,6 +182,19 @@ export function originalStorage(installation: Installation) {
 		async recover(offlinePair?: () => boolean) {
 			const settlement = offlinePair && pairSettlement(installation, offlinePair);
 			const charges = (await settlement?.pairCleanupCharges()) ?? [];
+			if (offlinePair) {
+				const retirements = pairRetirements(installation, offlinePair);
+				for (const row of await retirements.pending()) {
+					await retirements
+						.finish(row, async (revision) => {
+							await rm(pathOf(revision), { force: true });
+							await syncDirectory(directory);
+						})
+						.catch(() => {
+							/* The durable charge remains for a later pass. */
+						});
+				}
+			}
 			const keep = new Set<string>();
 			for (const { revision } of await records.pairRemovals()) keep.add(originalName(revision));
 			for (const row of await records.recover()) {

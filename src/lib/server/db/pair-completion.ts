@@ -8,6 +8,7 @@ import { capture } from "../services/queue/contracts/original-delivery";
 import { deliveryRevision } from "./delivery-revision";
 import { type ImageJob, unpausedSql } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
+import { authenticRetirement, type Retirement } from "./pair-retirement";
 import { availableReviewSignerIn } from "./review-signature";
 import { saveBackoff } from "./save-retry";
 
@@ -101,7 +102,7 @@ export function uncommittedPairToken(token: string | SQL) {
 // writer, but its rank and charge must agree with the member's attempt.
 // Settlement can inspect paused work. A started transfer can finish after expiry.
 export async function firstPairWork(
-	tx: InstallationTransaction,
+	tx: Pick<InstallationTransaction, "get" | "all">,
 	id: string,
 	now: number,
 	purpose: "retrieve" | "settle" | "commit" = "retrieve",
@@ -110,7 +111,6 @@ export async function firstPairWork(
 	const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}
 		AND state='completed' AND completion_seen=1 AND ${purpose === "settle" ? sql`1` : unpausedSql} AND save_hold IS NULL
 		AND save_due IS NULL AND save_attempt IS NULL AND save_outcome IS NULL
-		AND NOT EXISTS (SELECT 1 FROM gallery_original_removal WHERE job_id=image_job.id)
 		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND (position>2 OR candidate<>0))
 		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position=0)`);
 	if (
@@ -135,9 +135,10 @@ export async function firstPairWork(
 		attempt: string | null;
 		claimed_at: number | null;
 		rank: number | null;
+		cleanup: string | null;
 		staging_token: string | null;
 		bytes: number | null;
-		cleanup: string | null;
+		retirement?: Retirement;
 		tries: number;
 		original: string | null;
 		available: number | null;
@@ -155,7 +156,7 @@ export async function firstPairWork(
 		height: number | null;
 		saved_at: number | null;
 		duration_ms: number | null;
-	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes, CASE WHEN m.attempt IS NULL THEN s.attempt END AS cleanup,m.hold,m.outcome,m.details,
+	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes, CASE WHEN m.attempt IS NULL AND o.revision IS NULL THEN s.attempt END AS cleanup,m.hold,m.outcome,m.details,
 		m.revision,m.width,m.height,m.saved_at,m.duration_ms,o.revision AS original,o.available,o.writing_attempt,o.digest,o.file_identity,o.classification,o.size,o.reason
 		FROM gallery_pair_member m LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
 		LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0
@@ -164,13 +165,13 @@ export async function firstPairWork(
 			BETWEEN ${job.submission_recorded_at} AND ${now} AND m.outcome='pending' AND
 			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR ${cleanup} OR
 			(m.claimed_at BETWEEN m.due AND ${now} AND m.attempt=s.attempt AND s.bytes=${capture.bytes} AND ${uncommittedPairToken(sql`s.attempt`)})))
-		OR (m.due IS NULL AND (s.position IS NULL OR (o.revision IS NULL AND m.outcome='failed' AND ${cleanup})) AND (
+		OR (m.due IS NULL AND (s.position IS NULL OR o.revision IS NOT NULL OR (o.revision IS NULL AND m.outcome='failed' AND ${cleanup})) AND (
 			(o.revision IS NULL AND ((m.outcome IN ('failed','missing') AND m.hold='failed')
 				OR (m.outcome='unsupported' AND m.hold='unsupported')))
 			OR (o.size<=${capture.bytes} AND o.kind=CASE m.position WHEN 1 THEN 'video' ELSE 'image' END
 				AND o.reported_width IS NULL AND o.reported_height IS NULL AND o.report_mismatch=0
 				AND json_type(m.details,'$.retryUntil')='integer'
-				AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE attempt=o.writing_attempt)
+				AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE attempt=o.writing_attempt AND position IS NOT s.position)
 				AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=o.writing_attempt)
 				AND NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=o.writing_attempt)
 				AND NOT EXISTS (SELECT 1 FROM gallery_original x WHERE x.writing_attempt=o.writing_attempt AND x.revision<>o.revision)
@@ -183,9 +184,35 @@ export async function firstPairWork(
 		ORDER BY m.position DESC`);
 	if (members.length !== 2) return;
 	const [frame, video] = members;
-	if (frame.rank !== null && video.rank !== null && frame.rank >= video.rank) return;
+	if (
+		frame.original === null &&
+		video.original === null &&
+		frame.rank !== null &&
+		video.rank !== null &&
+		frame.rank >= video.rank
+	)
+		return;
+	const removed = await tx.all<{ revision: string }>(
+		sql`SELECT revision FROM gallery_original_removal WHERE job_id=${id}`,
+	);
+	const tombstones = new Set(removed.map((r) => r.revision));
+	const attempts = new Set<string>();
 
 	for (const m of members) {
+		const details = m.details && JSON.parse(m.details);
+		const retiring = details?.retirement as Retirement | undefined;
+		if (retiring !== undefined || (m.original && m.rank !== null)) {
+			if (
+				!retiring ||
+				!m.original ||
+				!tombstones.delete(retiring.revision) ||
+				attempts.has(retiring.attempt) ||
+				!(await authenticRetirement(tx, job, m, retiring))
+			)
+				return;
+			attempts.add(retiring.attempt);
+			m.retirement = retiring;
+		}
 		if (m.rank !== null && (!Number.isSafeInteger(m.rank) || m.rank < 1)) return;
 		if (
 			(m.cleanup !== null && !pairAttempt.test(m.cleanup)) ||
@@ -203,5 +230,6 @@ export async function firstPairWork(
 		)
 			return;
 	}
+	if (tombstones.size) return;
 	return { job, members };
 }
