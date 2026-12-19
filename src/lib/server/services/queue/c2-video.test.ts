@@ -23,7 +23,8 @@ import {
 	c2Profile,
 	c2Projection,
 } from "../../providers/poyo/c2-qualification";
-import previous from "../../providers/poyo/seedance-2.5-c2.2026-12-14.json";
+import december14 from "../../providers/poyo/seedance-2.5-c2.2026-12-14.json";
+import december18 from "../../providers/poyo/seedance-2.5-c2.2026-12-18.json";
 import check from "../../providers/poyo/seedance-2.5-c2.check.json";
 import { currentC2 as qualification } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
@@ -305,7 +306,8 @@ test.each([
 
 test.each([
 	{ date: check.date, host: check.c2.pins.host, digest: check.admissionRowSha256 },
-	{ date: previous.date, host: previous.host.sha256, digest: previous.admissionRowSha256 },
+	{ date: december14.date, host: december14.host.sha256, digest: december14.admissionRowSha256 },
+	{ date: december18.date, host: december18.host.sha256, digest: december18.admissionRowSha256 },
 ])(
 	"the Runware refresh stales unused $date Reviews but replays and saves claimed jobs after restart",
 	async ({ host, digest }) => {

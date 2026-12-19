@@ -1,0 +1,12 @@
+{
+	"date": "2026-12-19",
+	"check": "seedance-2.5-c2.check.json",
+	"canonicalCheckSha256": "c3ad54de6e70b9125ea5d26732011df84a0ce96d19ca2614bc4459903d0097fa",
+	"drift": "Since December 18, Runware added a Seedance 2.6 link, content marking rules and a frame rate range for source video. The dimensions table is unchanged.",
+	"host": {
+		"url": "https://runware.ai/docs/models/bytedance-seedance-2-5.md",
+		"sha256": "c2cf76e2474f2af9bde1e1500895cc8d97e35bfb1584c22288eb04914342287b"
+	},
+	"reason": "The reviewed dimensions table for bytedance:seedance@2.5 still lists 1920x1080 at 1080p (16:9). Replace only the host pin. The original Poyo.ai sample establishes the codec and colour.",
+	"admissionRowSha256": "f83a9bd0558c021dde4b91a72abc3b2369df220346738bc2706162d80294b4c6"
+}
