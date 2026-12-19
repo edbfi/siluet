@@ -19,7 +19,7 @@ import {
 	type StatusNote,
 	skipImageSend,
 } from "../../db/image-job-store";
-import type { Installation } from "../../db/installation";
+import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import { retryTime } from "../../db/provider-gate";
@@ -213,8 +213,23 @@ export function createJobTracking(
 		return cycleAt(cycleSpan(job), now())?.open !== true;
 	}
 
-	function originalCredential(job: ImageJob) {
-		return credentials.credential(job.provider, job.revision, jobCredentialAccess(job), "job");
+	function originalCredential(job: ImageJob, connection?: Pick<StudioDatabase, "get">) {
+		return credentials.credential(
+			job.provider,
+			job.revision,
+			jobCredentialAccess(job),
+			"job",
+			connection,
+		);
+	}
+
+	async function readablePair(job: ImageJob, connection?: Pick<StudioDatabase, "get">) {
+		const credential = await originalCredential(job, connection);
+		return (
+			!!credential?.key &&
+			credential.origin === toapisOrigin &&
+			credential.revision === job.revision
+		);
 	}
 
 	async function afterBalance(job: ImageJob) {
@@ -261,16 +276,13 @@ export function createJobTracking(
 				purpose !== "status" ||
 				!job.task_id ||
 				job.provider !== "toapis" ||
-				!offlinePair.enabled() ||
-				(job.next_read_at ?? job.created_at + 5000) > now()
+				!offlinePair.enabled()
 			)
 				return null;
-			const credential = await originalCredential(job);
-			if (
-				credential?.key &&
-				credential.origin === toapisOrigin &&
-				credential.revision === job.revision
-			)
+			const time = now();
+			if (!Number.isSafeInteger(time) || (job.next_read_at ?? job.created_at + 5000) > time)
+				return null;
+			if (await readablePair(job)) {
 				await refreshOfflinePair(
 					installation,
 					job,
@@ -278,7 +290,9 @@ export function createJobTracking(
 					() => !closed && offlinePair.enabled(),
 					now,
 					random,
+					{ since: time, readable: (db) => readablePair(job, db) },
 				);
+			}
 			return null;
 		}
 		if (

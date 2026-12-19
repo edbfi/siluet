@@ -1,8 +1,11 @@
 import { expect, spyOn, test } from "bun:test";
+import { chmodSync } from "node:fs";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { activityRows } from "../../db/activity-store";
 import type { ImageJob } from "../../db/image-job-store";
 import { imageJobStore } from "../../db/image-job-store";
+import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
 import { createDraftBatches } from "../file-edit/draft-batches";
@@ -576,6 +579,8 @@ test.each([
 	"empty result",
 	"withdrawn at reservation",
 	"withdrawn at read handoff",
+	"unreadable at dispatch",
+	"unreadable at settlement",
 	"fractional read",
 	"reply rollback",
 	"conflict",
@@ -610,11 +615,19 @@ test.each([
 		await f.db.use((tx) => tx.run(sql`UPDATE image_job SET task_id='swapped' WHERE id=${job.id}`));
 	if (mode === "unlisted") await f.db.use((tx) => tx.run(sql`DELETE FROM provider_inventory`));
 	const reads: string[] = [];
+	const keyPath = join(f.db.directory, providerKeyFilename);
+	let reserved = false;
 	const installation = inClaim("get", (value) => {
 		if (!value || typeof value !== "object") return;
+		if ("id" in value && Object.keys(value).length === 1) reserved = true;
+		if (
+			reserved &&
+			"checkedAt" in value &&
+			mode === (reads.length ? "unreadable at settlement" : "unreadable at dispatch")
+		)
+			chmodSync(keyPath, 0o640);
 		if (mode === "withdrawn at reservation" && "until" in value) enabled = false;
-		if (mode === "withdrawn at read handoff" && "id" in value && Object.keys(value).length === 1)
-			enabled = false;
+		if (mode === "withdrawn at read handoff" && reserved) enabled = false;
 	})(f.db);
 	const jobs = createJobTracking(installation, providerStore(f.db), {
 		now: () => time,
@@ -698,6 +711,7 @@ test.each([
 		const skipped =
 			mode === "withdrawn at reservation" ||
 			mode === "withdrawn at read handoff" ||
+			mode === "unreadable at dispatch" ||
 			mode === "fractional read" ||
 			mode === "disabled" ||
 			mode === "bad receipt" ||
@@ -737,6 +751,7 @@ test.each([
 		expect(JSON.stringify(after)).not.toContain("cdn.example.net");
 		expect(f.calls).toBeEmpty();
 	} finally {
+		chmodSync(keyPath, 0o600);
 		await jobs.close();
 	}
 });

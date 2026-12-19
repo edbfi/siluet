@@ -191,14 +191,16 @@ export function providerStore(installation: Installation) {
 			expectedRevision?: number,
 			access: CredentialAccess = "seedream",
 			purpose?: "job",
+			// A caller already holding the installation connection must not wait on itself.
+			connection?: Pick<InstallationTransaction, "get">,
 		): Promise<{ revision: number; key: string; origin?: ToapisOrigin } | null> {
 			if (purpose === "job" && expectedRevision === undefined) return null;
-			const row = await use((db) =>
+			const load = (db: Pick<InstallationTransaction, "get">) =>
 				db.get<{ revision: number; verified_at: number; ciphertext: string; seedream: number }>(
 					sql`SELECT revision, verified_at, ciphertext, seedream FROM provider_credential
 				    WHERE provider=${id} AND ciphertext IS NOT NULL`,
-				),
-			);
+				);
+			const row = await (connection ? load(connection) : use(load));
 			if (
 				!row ||
 				!allowsCredential(access, id, row.seedream === 1) ||

@@ -1,6 +1,6 @@
 import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
-import type { Installation } from "../../db/installation";
+import type { Installation, StudioDatabase } from "../../db/installation";
 import {
 	cancelPairRead,
 	currentPairRead,
@@ -22,6 +22,7 @@ export async function refreshOfflinePair(
 	enabled: () => boolean,
 	now: () => number,
 	random: () => number,
+	access: { since: number; readable: (db: Pick<StudioDatabase, "get">) => Promise<boolean> },
 ) {
 	const id = job.task_id;
 	if (!id || !enabled()) return;
@@ -32,6 +33,7 @@ export async function refreshOfflinePair(
 		const started = now();
 		if (
 			!Number.isSafeInteger(started) ||
+			started < access.since ||
 			job.submission_recorded_at === null ||
 			started < job.submission_recorded_at
 		)
@@ -46,9 +48,11 @@ export async function refreshOfflinePair(
 		return db.transaction(
 			async (tx) => {
 				const current = await currentPairRead(tx, job, token, started);
+				const readable = await access.readable(tx);
 				const sent = now();
 				if (
 					current === null ||
+					!readable ||
 					!enabled() ||
 					!Number.isSafeInteger(sent) ||
 					sent < started ||
@@ -70,16 +74,30 @@ export async function refreshOfflinePair(
 	const interval = readInterval(job, random);
 	const { update } = statusUpdate(job, observation, finished, interval);
 	update.nextReadAt = Math.max(update.nextReadAt, observation.queryAfter ?? 0);
-	await installation.use((db) =>
-		db.transaction(
-			async (tx) => {
-				const time = now();
-				if (Number.isSafeInteger(time) && time >= finished)
-					await recordPairStatus(tx, job, token, time, update, enabled);
-			},
-			{
-				behavior: "immediate",
-			},
-		),
-	);
+	const withdrawn = new Error("Pair status withdrawn");
+	try {
+		await installation.use((db) =>
+			db.transaction(
+				async (tx) => {
+					const time = now();
+					if (!Number.isSafeInteger(time) || time < finished) return;
+					const checkedAt = await recordPairStatus(tx, job, token, time, update, enabled);
+					if (checkedAt === undefined) return;
+					const readable = await access.readable(tx);
+					const end = now();
+					if (
+						!readable ||
+						!enabled() ||
+						!Number.isSafeInteger(end) ||
+						end < time ||
+						!isFresh(checkedAt, end)
+					)
+						throw withdrawn;
+				},
+				{ behavior: "immediate" },
+			),
+		);
+	} catch (error) {
+		if (error !== withdrawn) throw error;
+	}
 }

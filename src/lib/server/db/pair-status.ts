@@ -90,4 +90,5 @@ export async function recordPairStatus(
 		completion_seen=MAX(completion_seen,${Number(update.completedObservation && update.state === "completed")}),
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)}`);
+	return checkedAt;
 }
