@@ -1,13 +1,18 @@
 import { expect, test } from "bun:test";
 import { coverage } from "./coverage";
 
-test("all twelve M8 keys name an evidence hold and still block D11(A)", () => {
+test("all thirteen M8 keys name an evidence hold and still block D11(A)", () => {
 	const result = coverage();
 	const slice = "P3 · video extension";
 	const keys = result.items.filter((item) => item.slice === slice && !item.option);
-	expect(keys).toHaveLength(12);
-	expect(keys.find(({ model }) => model === "muse-video-2")?.reason).toContain(
+	expect(keys).toHaveLength(13);
+	expect(keys.filter(({ provider }) => provider === "toapis")).toHaveLength(9);
+	const muse = keys.filter(({ model }) => model === "muse-video-2");
+	expect(muse.find(({ provider }) => provider === "poyo")?.reason).toContain(
 		"source video, price and Save",
+	);
+	expect(muse.find(({ provider }) => provider === "toapis")?.reason).toContain(
+		"whether the returned clip includes the source",
 	);
 	for (const { provider, model, state, reason, route, operation } of keys) {
 		expect(state).toBe("pending");

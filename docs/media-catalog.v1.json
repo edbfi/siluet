@@ -4654,12 +4654,20 @@
 					"ids": ["muse-video-2"],
 					"media": "video",
 					"route": "POST /v1/videos/generations",
-					"operations": ["text-to-video", "video-edit", "multimodal-reference-to-video"],
+					"operations": [
+						"text-to-video",
+						"video-edit",
+						"multimodal-reference-to-video",
+						"video-extension"
+					],
 					"contract": "documented",
 					"sources": ["muse-video-2"],
 					"d4": "open-absent",
-					"variant": "One 720p MP4 with sound, 4–30 seconds. Use text, edit a source or supply image, video or audio references alone or together. Allow up to 20 JPEG, PNG or WebP images, five MP4 or MOV videos totalling at most 30 seconds and five MP3 or WAV clips. Only the first 30 seconds of each audio clip are used. Billing adds input video seconds to output duration.",
-					"gaps": ["Input duration rounding and unit rates are unconfirmed."]
+					"variant": "Guide checked 2026-12-19. One 720p MP4 with sound at 24 fps, 4–30 seconds. Omit video_mode for text or mixed references. Allow up to 20 JPEG, PNG or WebP images, five MP4 or MOV videos totalling at most 30 seconds and five MP3 or WAV clips. Only the first 30 seconds of each audio clip are used. For editing and extension, use video_mode edit or extend with at least one source in video_urls under the same video limits. The guide accepts video_operation and reference_videos as aliases. Billing adds all measured input video seconds to output duration.",
+					"gaps": [
+						"Input duration rounding and unit rates are unconfirmed.",
+						"Image and audio combinations with edit or extension and inclusion of the source in an extended clip remain unconfirmed."
+					]
 				},
 				{
 					"ids": ["pixverse-v7"],

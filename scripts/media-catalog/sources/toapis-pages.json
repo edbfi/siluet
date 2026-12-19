@@ -1,5 +1,5 @@
 {
-	"accessed": "2026-12-18",
+	"accessed": "2026-12-19",
 	"note": "Anonymous reads of the model list, public catalog, docs index and page list. Each pin retains its own access date. The December 18 catalog lists Muse 2 and PixVerse V7. The earlier Muse IDs disappeared from the listing and their guides redirect. Neither change establishes an alias.",
 	"pages": {
 		"modelList": {
@@ -20,9 +20,9 @@
 		},
 		"llms": {
 			"url": "https://docs.toapis.com/llms.txt",
-			"accessed": "2026-12-18",
-			"sha256": "83ceb8e1a8183addbd5ccd2ed8c57028679d3cf3d90e9b859e2609e9138c0089",
-			"note": "the docs page list: no seedance-2-fast-ext page"
+			"accessed": "2026-12-19",
+			"sha256": "4cbf03505d77c549a92a10ac298190747c9549a247435f129129425b797d3cd2",
+			"note": "the docs page list adds Muse Video 2 extension to the guide summary and still has no seedance-2-fast-ext page"
 		}
 	}
 }

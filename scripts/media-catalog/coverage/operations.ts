@@ -139,6 +139,12 @@ export function operationCoverage(
 				: undefined;
 		const reasons = [
 			...(extension ? [extension.reason] : []),
+			// The whole ToAPIs model awaits qualification, so keep its hold out of the picker.
+			...(slice === "P3 · video extension" &&
+			key.provider === "toapis" &&
+			key.model === "muse-video-2"
+				? ["ToAPIs does not say whether the returned clip includes the source"]
+				: []),
 			...(missing
 				? ["no unique Queue registration"]
 				: row

@@ -241,8 +241,8 @@
 		{
 			"model": "muse-video-2",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/muse-video-2/generation",
-			"accessed": "2026-12-18",
-			"sha256": "fc7a85218b30e62a01a2665e1cf7f09719625a77ddccfa752b8a234dd67ee423",
+			"accessed": "2026-12-19",
+			"sha256": "2954706baad2bfad0ccc1bfead90aaadfb4b28b9603062777ed1079649324930",
 			"disposition": "request",
 			"firstMissing": "request: settings and output limits await qualification"
 		},

@@ -862,7 +862,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
-	expect(toapis.accessed).toBe("2026-12-18");
+	expect(toapis.accessed).toBe("2026-12-19");
 	expect(toapis.pages.catalog.accessed).toBe("2026-12-18");
 	// Model guides on toapis.com embed their fetch time and are not watched.
 	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
@@ -871,7 +871,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(36);
 	for (const [model, sha256] of [
 		["magi-2", "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3"],
-		["muse-video-2", "fc7a85218b30e62a01a2665e1cf7f09719625a77ddccfa752b8a234dd67ee423"],
+		["muse-video-2", "2954706baad2bfad0ccc1bfead90aaadfb4b28b9603062777ed1079649324930"],
 	])
 		expect(inventoryWatched.find(({ url }) => url === `${ledger[model]}.md`)).toMatchObject({
 			sha256,
@@ -939,7 +939,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "83ceb8e1a8183addbd5ccd2ed8c57028679d3cf3d90e9b859e2609e9138c0089",
+			sha256: "4cbf03505d77c549a92a10ac298190747c9549a247435f129129425b797d3cd2",
 		},
 		{
 			kind: "toapis-guide",
