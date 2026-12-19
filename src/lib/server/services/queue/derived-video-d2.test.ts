@@ -91,6 +91,7 @@ const keyOf = (model: string, operation: VideoQueueRow["key"]["operation"] = "te
 const mixedOptions = { aspect_ratio: "9:16", resolution: "1080p", duration: 5 } as const;
 const museOptions = { aspect_ratio: "21:9", duration: 4 } as const;
 const firstScene = "https://scene.example.org/first?s=private-first%2B1";
+const museStart = `${firstScene}#private-fragment`;
 const secondScene = "http://street.example.org/second?s=private-second";
 const sceneLinks = [secondScene, ` ${firstScene} `, secondScene];
 const pixversePrompt = "[0.1s] @image2 follows @image1 past @image3 in the rain.";
@@ -274,6 +275,8 @@ const request = (options: Record<string, string | number | boolean>, token?: str
 	draft: {
 		...createDerivedVideoDraft(row(), prompt),
 		options,
+		...(key.model === "muse-video-2" &&
+			key.operation === "first-frame-to-video" && { frames: [` ${museStart} `] }),
 		...(key.model === "muse-video-2" &&
 			key.operation === "reference-to-video" && {
 				prompt: '  @Image2 sees @Image1 and @Image3. "Hello!"  ',
@@ -758,6 +761,7 @@ for (const [model, limit, duration, operation] of [
 	["happywan", 45, 2, "reference-to-video"],
 	["kling-4.0", 30, 3, "reference-to-video"],
 	["muse-video-2", 30, 4, "reference-to-video"],
+	["muse-video-2", 30, 4, "first-frame-to-video"],
 	["happywan", 45, 45],
 	["kling-4.0", 30, 3],
 	["muse-video-2", 30, 4],
@@ -913,6 +917,7 @@ const pixverseInputs = {
 };
 describe.each([
 	["muse-video-2", "text-to-video", museText, "57.6", 30],
+	["muse-video-2", "first-frame-to-video", { duration: 4 }, "57.6", 30],
 	["muse-video-2", "reference-to-video", museOptions, "57.6", 30],
 	["pixverse-v7", "text-to-video", pixverseText, "1363.2", 60],
 	["pixverse-v7", "first-frame-to-video", pixverseFrame, "34.08", 60],
@@ -925,6 +930,7 @@ describe.each([
 	(...[model, operation, options, price, limit]) => {
 		const guided = operation === "reference-to-video";
 		const opening = operation === "first-frame-to-video";
+		const museFrame = opening && model === "muse-video-2";
 		const pair = operation === "first-and-last-frame-to-video";
 		beforeEach(() => {
 			key = keyOf(model, operation);
@@ -944,7 +950,7 @@ describe.each([
 			);
 			if (!click) throw new Error("Missing video submit");
 
-			return { review, click };
+			return { review, click, live };
 		}
 
 		if (operation !== "text-to-video")
@@ -1031,7 +1037,7 @@ describe.each([
 					model === "muse-video-2" ? "@Image1 to @Image3" : "@image1 to @image3",
 				);
 			}
-			expect(JSON.stringify(review)).not.toMatch(/private-first|private-second/);
+			expect(JSON.stringify(review)).not.toMatch(/private-first|private-second|private-fragment/);
 			const { acceptTerms: _unchecked, ...withoutTerms } = click;
 			const { draft } = click;
 			const invalid: (typeof click)[] = [
@@ -1043,6 +1049,18 @@ describe.each([
 				{ ...click, draft: { ...draft, options: { ...options, duration: 5 } } },
 			];
 			if (opening) invalid.push({ ...click, draft: { ...draft, frames: [secondScene] } });
+			if (museFrame) {
+				expect(review.wording.framing).toMatch(/JPEG.*PNG.*WebP.*20 MB/);
+				expect(review.wording.output).toContain(
+					"full URL to Poyo.ai, including its query and fragment",
+				);
+				expect(review.preview).not.toHaveProperty("input.aspect_ratio");
+				invalid.push(
+					{ ...click, draft: { ...draft, frames: [firstScene] } },
+					{ ...click, draft: { ...draft, frames: [museStart.replace("%2B1", "%2B2")] } },
+					{ ...click, draft: { ...draft, options: { ...options, aspect_ratio: "21:9" } } },
+				);
+			}
 			if (pair)
 				for (const frames of [
 					[secondScene, firstScene],
@@ -1073,18 +1091,24 @@ describe.each([
 			} else if (model === "kling-4.5-preview") {
 				expect(review.wording.routing).toContain("64 MiB");
 				expect(posts).toEqual([{ model, input: kling45Inputs[operation] }]);
-			} else expect(posts).toEqual([body(options)]);
+			} else if (museFrame)
+				expect(posts).toEqual([
+					{ model, input: { prompt, resolution: "720p", duration: 4, image_urls: [museStart] } },
+				]);
+			else expect(posts).toEqual([body(options)]);
 			const stored = await installation.use((db) =>
-				db.get<{ video_terms: string; save_seconds: number; contract: string }>(
-					sql`SELECT video_terms,save_seconds,contract FROM image_job WHERE id=${claim.jobId}`,
+				db.get<Pick<ImageJob, "video_terms" | "save_seconds" | "contract" | "binding">>(
+					sql`SELECT video_terms,save_seconds,contract,binding FROM image_job WHERE id=${claim.jobId}`,
 				),
 			);
 			expect(stored?.save_seconds).toBe(limit);
+			if (model === "muse-video-2" && (opening || guided))
+				expect(stored?.binding).toMatch(opening ? /^poyo2\./ : /^poyo1\./);
 			expect(JSON.parse(stored?.contract ?? "{}")).not.toHaveProperty("frameAllowance");
 			expect(JSON.parse(stored?.video_terms ?? "null")).toEqual(statements(review.wording));
 			const job = await summary(claim.jobId);
 			expect(JSON.stringify({ stored, job })).not.toMatch(
-				/private-first|private-second|(?:scene|street)\.example\.org/,
+				/private-first|private-second|private-fragment|(?:scene|street)\.example\.org/,
 			);
 			expect(job).toMatchObject({ state: "waiting", taskId });
 			if (guided)
@@ -1120,6 +1144,7 @@ describe.each([
 			expect(await runtime.queue.submit("owner", click)).toEqual(claim);
 			expect([posts.length, reads, transfers]).toEqual([1, 1, 1]);
 			expect(mediaHosts).toEqual(["cdn.example.net"]);
+			if (museFrame) expect(stored?.video_terms).toMatch(/closest|nearest/i);
 		});
 
 		test("a changed manual blocks a new claim and a missing price needs fresh consent", async () => {
@@ -1167,17 +1192,27 @@ describe.each([
 					return bundledPair;
 				},
 			});
-			const { click } = await reviewed();
+			const { click, live } = await reviewed();
 			for (const change of [{ ...original, contract: "0".repeat(64) }, undefined]) {
 				current = original;
 				next = change;
 				expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+				if (model === "kling-4.5-preview" || museFrame) {
+					current = original;
+					expect(
+						await runtime.queue.submit("owner", { ...click, acceptTerms: false }),
+					).toMatchObject({
+						error: "stale",
+					});
+					current = original;
+					expect(await runtime.queue.review("owner", live)).toEqual({ error: "invalid" });
+				}
 			}
 			expect(await runtime.jobs.list()).toEqual([]);
 			expect(posts).toEqual([]);
 		});
 
-		if (model === "kling-4.5-preview")
+		if (model === "kling-4.5-preview" || museFrame)
 			test("withdrawn manual or contract after the job insert rolls back the claim", async () => {
 				const pins = { ...currentManualPins };
 				let active = true;
@@ -1232,6 +1267,41 @@ describe.each([
 		});
 	},
 );
+
+test("Muse Video 2 keeps the chosen ratio and stops an input redirect before DNS after restart", async () => {
+	key = keyOf("muse-video-2", "first-frame-to-video");
+	runtime = await open();
+	const { id, review } = await queueOnce(museOptions);
+	expect(review.wording.selection).toContain("21:9");
+	expect(posts).toEqual([
+		{
+			model: "muse-video-2",
+			input: {
+				prompt,
+				resolution: "720p",
+				duration: 4,
+				aspect_ratio: "21:9",
+				image_urls: [museStart],
+			},
+		},
+	]);
+	await runtime.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = await open({ active: () => false });
+	status = () => finished(19);
+	media = () => Response.redirect(firstScene, 302);
+	now += 10_000;
+	await runtime.jobs.refresh(id);
+	await settle();
+	expect(await summary(id)).toMatchObject({
+		state: "completed",
+		billing: { status: "reported", credits: "19" },
+	});
+	expect(await runtime.gallery.get(id)).toBeNull();
+	expect(mediaHosts).toEqual(["cdn.example.net"]);
+	expect([posts.length, reads, transfers]).toEqual([1, 1, 1]);
+});
 
 async function lostSubmission(click: DerivedVideoRequest) {
 	if (!runtime) throw new Error("Missing runtime");

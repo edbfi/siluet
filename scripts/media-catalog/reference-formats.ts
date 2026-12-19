@@ -73,7 +73,7 @@ function poyoGuideFormats({ model, operation }: CoverageItem): InputQuote[] {
 		return guide(model, "image_urls", "JPEG, PNG or WebP · up to 20 MB each");
 	if (model === "muse-video-2") {
 		if (operation === "first-frame-to-video")
-			return guide(model, "image_urls", "1 image: JPEG, PNG, or WebP");
+			return guide(model, "image_urls", "1 image: JPEG, PNG, or WebP, up to 20 MB");
 		if (["reference-to-video", "video-to-video", "video-extension"].includes(operation))
 			return guide(
 				model,

@@ -623,8 +623,16 @@ const museSizes = {
 	url: museGuide,
 	sha256: "cb73b2bcc577beb6b77b00970e7e062c36be2f960495c8a1ecac076c8358f095",
 };
+const museForm = {
+	url: museGuide,
+	sha256: "d63a349c560f1902a88d4e271cca48aa035e880a6d2acd312bcea7b72c52d31a",
+};
+const museOpening = {
+	url: museGuide,
+	sha256: "1504797ee89a0f21453916f5b07d55fdfe327ba6bc5bce661499351a12d0052f",
+};
 const museReferences = [
-	{ url: museGuide, sha256: "d63a349c560f1902a88d4e271cca48aa035e880a6d2acd312bcea7b72c52d31a" },
+	museForm,
 	{ url: museGuide, sha256: "269cf3d3a6ce9080cbf2ce5118581be1a084d6b78194b7a390c7d16e08076f1c" },
 ];
 const pixverseGuide = "https://poyo.ai/models/pixverse-v7";
@@ -654,6 +662,7 @@ function videoGuideEvidence(model: string, operation: string) {
 	}
 	if (model !== "muse-video-2") return;
 	if (operation === "text-to-video") return [museSizes];
+	if (operation === "first-frame-to-video") return [museSizes, museForm, museOpening];
 	if (operation === "reference-to-video") return [museSizes, ...museReferences];
 }
 
@@ -699,8 +708,10 @@ export function queueRow(
 	}
 	for (const pin of videoGuideEvidence(row.model, operation) ?? []) {
 		if (guideBinds(pages, pin)) continue;
-		if (row.model === "pixverse-v7") return "video guide needs review";
-		return pin === museSizes ? "video sizes need review" : "reference guide needs review";
+		if (pin === museSizes) return "video sizes need review";
+		if (row.model === "pixverse-v7" || operation === "first-frame-to-video")
+			return "video guide needs review";
+		return "reference guide needs review";
 	}
 	const edit = operation === "reference-image-edit" && fluxOrMuseImage(row.model);
 	if (edit && !referenceGuides[edit].every((pin) => guideBinds(pages, pin)))
@@ -1055,7 +1066,7 @@ function buildQueueRow(
 				? { resolution: "1080p", aspect_ratio: "16:9" }
 				: startingCell(cells, fields);
 		for (const item of fields)
-			if (cells.fields.includes(item.wire))
+			if (!item.optional && cells.fields.includes(item.wire))
 				Object.assign(item, { preselect: start[item.wire] as Json });
 	}
 	const save = video ? saveLimit(row, key) : undefined;

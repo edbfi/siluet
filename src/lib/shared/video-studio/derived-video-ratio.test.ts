@@ -3,7 +3,14 @@
 import { expect, test } from "bun:test";
 import type { VideoQueueOperation } from "../media-catalog/queue-row";
 import { videoQueueRowFor } from "../media-catalog/video-queue";
-import { chooseVideoOption, createDerivedVideoDraft, videoRatioFor } from "./derived-video";
+import {
+	chooseVideoOption,
+	createDerivedVideoDraft,
+	followsVideoInput,
+	selectableValue,
+	validateDerivedVideoDraft,
+	videoRatioFor,
+} from "./derived-video";
 
 const ff = "first-frame-to-video";
 const flf = "first-and-last-frame-to-video";
@@ -21,6 +28,46 @@ const match = (model: string, operation: VideoQueueOperation, width: number, hei
 	const row = frameRow(model, operation);
 	return videoRatioFor(row, createDerivedVideoDraft(row).options, { width, height });
 };
+
+test("Muse lets Poyo.ai match the starting frame without filling in a ratio on duration changes", () => {
+	const row = frameRow("muse-video-2");
+	const { options } = createDerivedVideoDraft(row);
+	expect(options).toStrictEqual({ duration: 5 });
+	expect(followsVideoInput(row, undefined)).toBe(true);
+	expect(followsVideoInput(row, "auto")).toBe(false);
+	const shape = { width: 6000, height: 900 };
+	expect(videoRatioFor(row, options, shape)).toBeNull();
+	for (const match of [undefined, { wire: "aspect_ratio", shape }]) {
+		expect(chooseVideoOption(row, options, "duration", 30, match)).toStrictEqual({
+			options: { duration: 30 },
+			changes: [],
+		});
+	}
+	for (const value of ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]) {
+		expect(selectableValue(row, options, "aspect_ratio", value)).toBe(true);
+		const lock = chooseVideoOption(row, options, "aspect_ratio", value);
+		expect(chooseVideoOption(row, lock.options, "duration", 4).options).toStrictEqual({
+			duration: 4,
+			aspect_ratio: value,
+		});
+	}
+});
+
+test("Muse omission requires every preset and a genuinely absent ratio", () => {
+	const row = frameRow("muse-video-2");
+	const draft = createDerivedVideoDraft(row, "Drift", ["https://frames.example.com/start.png"]);
+	expect(validateDerivedVideoDraft(row, draft)).toStrictEqual({ ok: true, draft });
+	for (const aspect_ratio of [undefined, "", "auto", "adaptive"]) {
+		const options = { ...draft.options, aspect_ratio };
+		expect(validateDerivedVideoDraft(row, { ...draft, options })).toMatchObject({
+			ok: false,
+			errors: { aspect_ratio: expect.any(String) },
+		});
+	}
+	if (!row.cells) throw new Error("Missing Muse preset cells");
+	const cells = { ...row.cells, offered: row.cells.offered.slice(1) };
+	expect(validateDerivedVideoDraft({ ...row, cells }, draft).ok).toBe(false);
+});
 
 test("the closest offered ratio at the row's resolution", () => {
 	const cases: [string, VideoQueueOperation, number, number, string][] = [
@@ -63,6 +110,7 @@ test("an offered follow value keeps its value; an unknown shape matches nothing"
 	expect(match("flux-3-max/image-to-video", ff, 3000, 2000)).toBe("auto");
 	expect(match("ltx-2.5-pro", flf, 2000, 3000)).toBe("auto");
 	const row = frameRow("wan2.7-image-to-video");
+	expect(followsVideoInput(row, undefined)).toBe(false);
 	expect(videoRatioFor(row, createDerivedVideoDraft(row).options, null)).toBeNull();
 });
 

@@ -565,7 +565,7 @@ test.each(["text-to-video", "first-frame-to-video", "reference-to-video"])(
 	},
 );
 
-test.each(["text-to-video", "reference-to-video"])(
+test.each(["text-to-video", "first-frame-to-video", "reference-to-video"])(
 	"Muse Video 2 prices only its own 720p %s requests",
 	(operation) => {
 		const model = "muse-video-2";
@@ -573,16 +573,17 @@ test.each(["text-to-video", "reference-to-video"])(
 			({ key }) => key.model === model && key.operation === operation,
 		);
 		if (!row) throw new Error(operation);
-		const text = operation === "text-to-video";
-		const rateKey = text ? model : "muse-video-2:reference-to-video";
+		const start = operation === "first-frame-to-video";
+		const references = operation === "reference-to-video";
+		const rateKey = operation === "text-to-video" ? model : `${model}:${operation}`;
 		expect(row.rateKey).toBe(rateKey);
 		const image = "https://media.example.com/image.png";
-		const input = {
+		const input: Input = {
 			prompt: "A lighthouse",
-			aspect_ratio: "16:9",
 			resolution: "720p",
 			duration: 5,
-			...(!text && { reference_image_urls: [image, image] }),
+			...(start ? { image_urls: [image] } : { aspect_ratio: "16:9" }),
+			...(references && { reference_image_urls: [image, image] }),
 		};
 		const quote = (overrides: Input) =>
 			estimateDerivedPrice(bundled, row, { ...input, ...overrides }, atBundle);
@@ -595,15 +596,33 @@ test.each(["text-to-video", "reference-to-video"])(
 				batch: perRequest,
 			});
 		}
+		if (start) {
+			for (const aspect_ratio of ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"])
+				expect(quote({ aspect_ratio })).toMatchObject({ status: "known", perRequest: "72" });
+			expect(
+				quote({ image_urls: ["https://upload-placeholder.example.org/reference#1"] }),
+			).toMatchObject({ status: "known", perRequest: "72" });
+			expect(quote({ image_urls: ["https://media.example.com/\ud800"] }).status).toBe("unknown");
+		} else {
+			const { aspect_ratio: _ratio, ...withoutRatio } = input;
+			expect(estimateDerivedPrice(bundled, row, withoutRatio, atBundle).status).toBe("unknown");
+		}
 		for (const bad of [
+			...[undefined, null, "auto", "adaptive", "3:2"].map((aspect_ratio) => ({ aspect_ratio })),
 			...[undefined, 3, 31, 5.5, "5", Number.NaN, 2 ** 60].map((duration) => ({ duration })),
 			{ resolution: "1080p" },
 			{ resolution: undefined },
 			{ video_url: "" },
 			{ reference_video_urls: [] },
 			{ reference_audio_urls: [] },
-			{ image_urls: [image] },
-			{ reference_image_urls: text ? [image] : undefined },
+			{ enable_safety_checker: true },
+			{ image_urls: start ? undefined : [image] },
+			{ image_urls: [] },
+			{ image_urls: [null] },
+			{ image_urls: ["file:///image.png"] },
+			{ image_urls: [` ${image}`] },
+			{ image_urls: [image, image] },
+			{ reference_image_urls: references ? undefined : [image] },
 			{ reference_image_urls: [] },
 			{ reference_image_urls: [null] },
 			{ reference_image_urls: Array(11).fill(image) },
@@ -638,4 +657,5 @@ test("G16's video and frame defaults quote from the bundled feed", () => {
 	expect(credits("seedance-2", "first-and-last-frame-to-video")).toBe("360");
 	expect(credits("gemini-omni-1.2-flash", "first-frame-to-video")).toBe("196.64");
 	expect(credits("pixverse-v6-max", "first-frame-to-video")).toBe("44");
+	expect(credits("muse-video-2", "first-frame-to-video")).toBe("72");
 });

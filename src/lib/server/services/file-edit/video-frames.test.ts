@@ -240,6 +240,7 @@ const tokenTerms = (answer: Record<string, unknown>) => String(answer.token).spl
 
 const kling45 = "kling-4.5-preview";
 const draft45 = { resolution: "480p", duration: 10 };
+const muse = "muse-video-2";
 
 describe("Review", () => {
 	test("H3 Max FLF binds typed frame slots and returns the files, a redacted preview, the upload disclosure and blockers", async () => {
@@ -608,39 +609,62 @@ describe("claim and dispatch", () => {
 		},
 	);
 
-	test.each(["ready", "pending"])(
-		"Kling 4.5 signs a %s frame Review only while its approval is current",
-		async (state) => {
-			let change: typeof override = (row) => row;
-			runtime = await open({
-				afterPricing: () => {
-					override = change;
-				},
+	test.each([
+		[kling45, "ready"],
+		[kling45, "pending"],
+		[muse, "ready"],
+		[muse, "pending"],
+	])("%s signs a %s frame Review only while its approval is current", async (model, state) => {
+		let change: typeof override = (row) => row;
+		runtime = await open({
+			afterPricing: () => {
+				override = change;
+			},
+		});
+		const frame = await staged(300, 750);
+		const request =
+			model === kling45
+				? body(model, [link, frame], draft45)
+				: body(model, [frame], { duration: 5 });
+		const ask = () =>
+			runtime?.files.frames.review(
+				state === "pending"
+					? {
+							...scope,
+							pending: { handles: new Set([frame.handle]), unresolved: [], ratioChosen: false },
+						}
+					: scope,
+				parsed(request),
+			);
+		const reviewed = await ask();
+		expect(reviewed).toHaveProperty("token");
+		expect(reviewed).not.toHaveProperty("preview.input.aspect_ratio");
+		if (model === muse)
+			expect(reviewed).toMatchObject({
+				wording: { framing: expect.stringMatching(/closest.*16 MiB.*10 MB/i) },
 			});
-			const end = await staged(300, 750);
-			const ask = () =>
-				runtime?.files.frames.review(
-					state === "pending"
-						? {
-								...scope,
-								pending: { handles: new Set([end.handle]), unresolved: [], ratioChosen: false },
-							}
-						: scope,
-					parsed(body(kling45, [link, end], draft45)),
-				);
-			expect(await ask()).toHaveProperty("token");
-			for (const withdrawal of [
-				() => undefined,
-				(row: VideoQueueRow) => ({ ...row, contract: "a".repeat(64) }),
-				({ localFrames: _approved, ...row }: VideoQueueRow) => row,
-			]) {
-				override = withClass;
-				change = withdrawal;
-				expect(await ask()).toMatchObject({ error: "stale" });
-			}
-			expect([uploads, posts]).toEqual([0, 0]);
-		},
-	);
+		for (const withdrawal of [
+			() => undefined,
+			(row: VideoQueueRow) => ({ ...row, contract: "a".repeat(64) }),
+			({ localFrames: _approved, ...row }: VideoQueueRow) => row,
+		]) {
+			override = withClass;
+			change = withdrawal;
+			expect(await ask()).toMatchObject({ error: "stale" });
+		}
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("Kling and Muse refuse local WebP frames before Review", async () => {
+		runtime = await open();
+		const frame = await staged(750, 300);
+		const webp = { ...frame, mime: "image/webp", transform: "none" } as const;
+		for (const [model, options] of [
+			[kling45, draft45],
+			[muse, { duration: 5 }],
+		] as const)
+			expect(parseFileRequest(body(model, [webp], options), "review")).toBeNull();
+	});
 
 	test("Kling 4.5 checks each oriented size at Review and again under the claim", async () => {
 		override = (row) => row;
@@ -657,12 +681,6 @@ describe("claim and dispatch", () => {
 			"30 MB",
 		])
 			expect(JSON.stringify(answer)).toContain(text);
-		expect(
-			parseFileRequest(
-				body(kling45, [{ ...start, mime: "image/webp", transform: "none" }], draft45),
-				"review",
-			),
-		).toBeNull();
 
 		const { stages, files } = runtime;
 		const inspect = stages.reviewAll;
@@ -763,9 +781,10 @@ describe("claim and dispatch", () => {
 		]);
 	});
 
-	for (const [model, options] of [
-		[pixverse, pixverseOptions],
-		[kling45, draft45],
+	for (const [model, options, estimate, saveSeconds, binding] of [
+		[pixverse, pixverseOptions, "56.8", 60, /^poyo1\./],
+		[kling45, draft45, "88", 45, /^poyo2\./],
+		[muse, { duration: 5, aspect_ratio: "3:4" }, "72", 30, /^poyo2\./],
 	] as const) {
 		test.each(["known", "unknown"] as const)(
 			`${model} checks D4 and price consent before uploading (%s price)`,
@@ -776,15 +795,13 @@ describe("claim and dispatch", () => {
 				const reviewedFeeds = { ...fresh, poyoBasis: unknown ? undefined : fresh.poyoBasis };
 				const feeds: PricingFeeds = { ...reviewedFeeds };
 				runtime = await open({ feeds });
-				const start = await staged(300, 750);
+				const start = await staged(300, 750, 1, { mime: unknown ? "image/jpeg" : "image/png" });
 				const pair = model === kling45;
 				const slots = pair ? [unknown ? link : start, start] : [start];
 				const answer = await review(body(model, slots, options));
 				expect(JSON.stringify(answer)).not.toContain("frame-sentinel");
 				expect(answer).toMatchObject({
-					quote: unknown
-						? { status: "unknown" }
-						: { status: "known", perRequest: pair ? "88" : "56.8" },
+					quote: unknown ? { status: "unknown" } : { status: "known", perRequest: estimate },
 					requiresConsent: unknown,
 					requiresAcknowledgement: true,
 					uploads: 1,
@@ -814,8 +831,8 @@ describe("claim and dispatch", () => {
 				await dispatched(result.jobId);
 				expect(await job(result.jobId)).toMatchObject({
 					accepted_unknown: Number(unknown),
-					save_seconds: pair ? 45 : 60,
-					binding: expect.stringMatching(pair ? /^poyo2\./ : /^poyo1\./),
+					save_seconds: saveSeconds,
+					binding: expect.stringMatching(binding),
 					file_phase: unknown ? "edit-unknown" : "edit-recorded",
 				});
 				await runtime.close();
@@ -840,7 +857,7 @@ describe("claim and dispatch", () => {
 									prompt,
 									duration: 5,
 									resolution: "720p",
-									generate_audio: false,
+									...(model === muse ? { aspect_ratio: "3:4" } : { generate_audio: false }),
 									image_urls: [hosted],
 								},
 					},
@@ -881,13 +898,14 @@ describe("claim and dispatch", () => {
 		test(`${model} rechecks the contract after writing a batch member that reuses a stored frame`, async () => {
 			override = (row) => row;
 			const manualPins: Record<string, string> = { [model]: currentManualPins[model] };
-			let withdraw: "row" | "manual" | undefined;
+			let withdraw: "row" | "manual" | "frames" | undefined;
 			runtime = await open({
 				drafts: true,
 				manualPins,
 				afterWrite: () => {
 					if (withdraw === "row") override = () => undefined;
 					if (withdraw === "manual") delete manualPins[model];
+					if (withdraw === "frames") override = ({ localFrames: _approved, ...row }) => row;
 				},
 			});
 			const batch = {
@@ -929,7 +947,7 @@ describe("claim and dispatch", () => {
 				status: ["stored"],
 				terms: { slots: [{ transfer: "share" }] },
 			});
-			for (const source of ["row", "manual"] as const) {
+			for (const source of ["row", "manual", "frames"] as const) {
 				withdraw = source;
 				expect(await reuse.submit()).toEqual({ error: "stale" });
 				expect(await installation.use((db) => db.all(sql`SELECT id FROM image_job`))).toEqual([

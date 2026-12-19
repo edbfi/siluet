@@ -45,9 +45,18 @@ const happyPage: FormPage = {
 	],
 };
 
-// FAQ 03 confirms zero input seconds on these two modes. Editing and continuation
+// FAQ 03 confirms zero input seconds on these three modes. Editing and continuation
 // charge for the source video and cannot use a duration-only estimate.
-const museOperations = ["text-to-video", "reference-to-video"] as const;
+const museGuide = "https://poyo.ai/models/muse-video-2";
+const musePricing = {
+	url: museGuide,
+	sha256: "4b30955779bb3ecb609568644123a764c467000cd4e9155e94d2918fec62f44a",
+};
+const museStartPricing = {
+	url: museGuide,
+	sha256: "1504797ee89a0f21453916f5b07d55fdfe327ba6bc5bce661499351a12d0052f",
+};
+const museOperations = ["text-to-video", "first-frame-to-video", "reference-to-video"] as const;
 
 // FAQ 02 prices every tier with or without audio. FAQ 03 adds source seconds only
 // for reference videos, which the estimator refuses even on the reference key.
@@ -187,17 +196,13 @@ export const resolutionForms: readonly PriceForm[] = [
 			quote: "input_video_seconds",
 			seconds: "duration",
 			page: {
-				url: "https://poyo.ai/models/muse-video-2/llms.txt",
+				url: `${museGuide}/llms.txt`,
 				sha256: "3dfc9c2e7f5f08e12e8915686158c11a47cd3087957bdaf4ab41fdcd35074fc0",
 				accessed: "2026-12-18",
 				lines: ["- 720p: 14.4 credits ($0.072) per second"],
 			},
-			pricingFaqs: [
-				{
-					url: "https://poyo.ai/models/muse-video-2",
-					sha256: "4b30955779bb3ecb609568644123a764c467000cd4e9155e94d2918fec62f44a",
-				},
-			],
+			pricingFaqs:
+				operation === "first-frame-to-video" ? [musePricing, museStartPricing] : [musePricing],
 		}),
 	),
 	{

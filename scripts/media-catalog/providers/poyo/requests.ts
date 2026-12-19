@@ -130,10 +130,6 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 	);
 	if (model === "kling-4.0" && uncoveredOn(r2v).some(({ field }) => field === "kling_elements"))
 		perOperation.get(r2v)?.push("Missing Kling image-subject rules");
-	if (model === "muse-video-2")
-		perOperation
-			.get("first-frame-to-video")
-			?.push("starting frame needs nearest-ratio and override support");
 	if (veoReferenceProblem(bound)) perOperation.get(r2v)?.push("Veo reference evidence changed");
 	if (veoSchemaProblem(bound))
 		for (const op of [flf, r2v]) perOperation.get(op)?.push("Veo image evidence changed");

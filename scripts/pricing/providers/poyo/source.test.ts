@@ -19,7 +19,7 @@ import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys.ts";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
 import pinned from "../../../media-catalog/sources/poyo-0460d4a.json";
 import { canonicalJson } from "../../local-feed.ts";
-import { type DerivedOperation, derivedOperations, formRate } from "./catalog.ts";
+import { catalogRows, type DerivedOperation, derivedOperations, formRate } from "./catalog.ts";
 import { type PriceForm, priceFormFor, priceForms, rateKeyFor } from "./forms.ts";
 import h3Contract from "./h3-max-contract.json";
 import { collectPoyoPricing } from "./source.ts";
@@ -45,9 +45,11 @@ const pixverseRates = {
 	"pixverse-v7:first-frame-to-video": pixverseRate,
 	"pixverse-v7:reference-to-video": pixverseRate,
 };
+const museVideoRate = { kind: "per-second-table", table: { "720p": "14.4" } };
 const museVideoRates = {
-	"muse-video-2": { kind: "per-second-table", table: { "720p": "14.4" } },
-	"muse-video-2:reference-to-video": { kind: "per-second-table", table: { "720p": "14.4" } },
+	"muse-video-2": museVideoRate,
+	"muse-video-2:first-frame-to-video": museVideoRate,
+	"muse-video-2:reference-to-video": museVideoRate,
 };
 const layerRate = {
 	"seedream-5.5-layerize:image-layer-decomposition": {
@@ -1342,7 +1344,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(148);
+		expect(formOperations).toHaveLength(149);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1411,8 +1413,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(182);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(179);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(183);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(180);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1587,6 +1589,10 @@ describe("reviewed price forms", () => {
 		url: string,
 		sections: readonly string[],
 	) {
+		// formRate checks exact number tokens before it checks the guide.
+		const row = catalogRows(withEntries([entry])).get(entry.model_id);
+		if (!row) throw new Error(entry.model_id);
+		for (const form of forms) expect(formRate(row, form)).toBeDefined();
 		for (const section of [...sections, "llms.txt"]) {
 			const pages = structuredClone(pageReviews.pages);
 			const pin =
@@ -1597,7 +1603,7 @@ describe("reviewed price forms", () => {
 							?.sections?.find(({ from }) => from.startsWith(section));
 			if (!pin) throw new Error(section);
 			pin.sha256 = "0".repeat(64);
-			for (const form of forms) expect(() => formRate(entry, form, pages)).toThrow("The reviewed");
+			for (const form of forms) expect(() => formRate(row, form, pages)).toThrow("The reviewed");
 		}
 	}
 
@@ -1663,22 +1669,21 @@ describe("reviewed price forms", () => {
 		]);
 	});
 
-	test("Muse Video rates bind both 720p prices, the source rule and both pricing pages", async () => {
+	test("Muse Video rates bind all three modes to the source rule and their pricing pages", async () => {
 		const model = "muse-video-2";
 		const forms = priceForms.filter((form) => form.model === model);
 		expect(forms.map(({ operation }) => operation)).toEqual([
 			"text-to-video",
+			"first-frame-to-video",
 			"reference-to-video",
 		]);
 		const entry = pinnedEntry(model);
 		const url = "https://poyo.ai/models/muse-video-2";
-		const faq = pageReviews.pages
-			.find((page) => page.url === url)
-			?.sections?.find(({ from }) => from.startsWith("03 How much"));
-		if (!faq) throw new Error("Missing Muse Video 2 pricing FAQ");
 		for (const form of forms) {
-			expect(form.pricingFaqs).toEqual([{ url, sha256: faq.sha256 }]);
-			expect(form.page?.url).toBe(`${url}/llms.txt`);
+			const sections = ["03 How much"];
+			if (form.operation === "first-frame-to-video") sections.push("02 Image to Video");
+			expect(form.pricingFaqs).toHaveLength(sections.length);
+			checkPricingPages(entry, [form], url, sections);
 		}
 		await checkBillingDrift(entry, forms, [
 			{ credits_per_second: 15 },
@@ -1947,6 +1952,7 @@ describe("reviewed price forms", () => {
 			"kling-4.5-preview",
 			"kling-4.5-preview",
 			"kling-4.5-preview",
+			"muse-video-2",
 			"muse-video-2",
 			"muse-video-2",
 			"pixverse-v7",

@@ -1089,6 +1089,127 @@ test("PixVerse V7 waits for the starting frame dimensions and a fresh Queue clic
 	}
 });
 
+test("Muse Video 2 keeps a locked ratio on frame replacement and Match leaves framing to Poyo.ai", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const uploads: File[] = [];
+	const fixture = poyoFixtures(bytes, sent, uploads);
+	const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, env);
+		const { origin, port } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.setViewportSize({ width: 320, height: 720 });
+		await page.goto(`${origin}/video`);
+		const model = "muse-video-2";
+		const prompt = "Follow the gull across the harbor";
+		const reads: string[] = [];
+		await page.route(`https://${frameHost}/**`, (route) => {
+			reads.push(route.request().url());
+			return route.abort();
+		});
+		await page.getByLabel("Video model and provider").selectOption(model);
+		await page.getByRole("radio", { name: "Animate a still" }).press("Space");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await page.getByRole("textbox", { name: "Starting frame" }).fill(`${start}#frame-secret`);
+		const ratios = page.getByRole("group", { name: "Aspect ratio" });
+		const follow = ratios.getByRole("radio", { name: "Model default" });
+		const portrait = ratios.getByRole("radio", { name: "3:4", exact: true });
+		const nearest = /closest|nearest/i;
+		await expect(ratios.getByRole("radio")).toHaveCount(7);
+		await expect(follow).toBeChecked();
+		await expect(page.getByText(nearest)).toBeVisible();
+		await expect(page.getByText(/Choose the aspect ratio yourself/)).toHaveCount(0);
+
+		const inspect = page.getByRole("button", { name: "Review request" });
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		const linked = page.waitForResponse(`${origin}/video/review`);
+		await inspect.press("Enter");
+		const answer = await (await linked).json();
+		expect(answer.preview.input).not.toHaveProperty("aspect_ratio");
+		for (const secret of [...secrets, "frame-secret"])
+			expect(JSON.stringify(answer)).not.toContain(secret);
+		await expect(review).toContainText(`Starting frame · ${frameHost}`);
+		await expect(review).toContainText("query and fragment");
+		await expect(review).toContainText(/JPEG.*PNG.*WebP.*20 MB/);
+		await expect(review).toContainText(nearest);
+		await expect(review).toContainText("Estimated 72 Poyo.ai credits");
+
+		await portrait.press("Space");
+		await inspect.press("Enter");
+		await expectVideoOutput(review, "720p · 3:4");
+		await expect(review).toContainText("720 × 960");
+		const terms = review.getByRole("checkbox", { name: videoEstimateConsent });
+		const filtering = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await filtering.press("Space");
+		await expect(queue).toBeDisabled();
+		await terms.press("Space");
+		await expect(queue).toBeEnabled();
+
+		await chooseFrame(page, "Starting frame", await frameJpeg("panorama.jpg", 240, 2400, true));
+		await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+		await expect(portrait).toBeChecked();
+		await page
+			.getByRole("button", { name: "Use Model default, which follows the starting frame" })
+			.press("Enter");
+		await expect(follow).toBeFocused();
+		await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("30");
+		await expect(follow).toBeChecked();
+		const staged = page.waitForResponse(`${origin}/video/file-review`);
+		await inspect.press("Enter");
+		const reviewed = await (await staged).json();
+		expect(reviewed.preview.input).not.toHaveProperty("aspect_ratio");
+		await expect(review).toContainText("2400 × 240");
+		await expect(review).toContainText(nearest);
+		await expect(review).not.toContainText("query and fragment");
+		await expect(review).toContainText("Estimated 432 Poyo.ai credits");
+		await expect(review).toContainText("MP4 files up to 30 seconds");
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			320,
+		);
+
+		await expect(terms).not.toBeChecked();
+		await expect(filtering).not.toBeChecked();
+		await terms.press("Space");
+		await expect(queue).toBeDisabled();
+		await filtering.press("Space");
+		await expect(queue).toBeEnabled();
+		expect([uploads.length, sent.length]).toEqual([0, 0]);
+		await queue.press("Enter");
+		await viewQueuedJob(page);
+		const saved = page.getByRole("link", { name: "Open saved video" });
+		await expect(saved).toBeVisible({ timeout: 25_000 });
+		expect(uploads).toHaveLength(1);
+		expect(
+			createHash("sha256")
+				.update(Buffer.from(await uploads[0].arrayBuffer()))
+				.digest("hex"),
+		).toBe(reviewed.files[0].stage.digest);
+		expect(sent).toEqual([
+			{ model, input: { prompt, duration: 30, resolution: "720p", image_urls: [hostedFrame(1)] } },
+		]);
+		expect(reads).toEqual([]);
+		await saved.press("Enter");
+		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+		const gallery = page.url();
+		fixture.goOffline();
+		await server.stop();
+		server = await startStudio(directory, port, false, env);
+		await expectOfflineGallery(page, gallery, bytes);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("C1 keeps five first-frame keys in Review with their own reasons", async ({ page }) => {
 	const directory = await createOwnerDirectory();
 	const sent: unknown[] = [];
@@ -1223,71 +1344,92 @@ test("Kling 4.5 Preview checks a local end beside a public start and reopens the
 	}
 });
 
-test("Kling 4.5 Preview Run again restores a failed frame pair without media or consent", async ({
-	page,
-}) => {
-	test.setTimeout(90_000);
-	const directory = await createOwnerDirectory();
-	const sent: unknown[] = [];
-	const fixture = poyoFixtures("failed", sent);
-	const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
-	let server: Studio | undefined;
-	try {
-		server = await startStudio(directory, "0", false, env);
-		await signInWithPoyo(page, server);
-		await page.goto(`${server.origin.origin}/video`);
-		const model = "kling-4.5-preview";
-		const prompt = "Follow the boat from dawn to dusk";
-		const picker = page.getByLabel("Video model and provider");
-		const pair = page.getByRole("radio", { name: "First and last frame" });
-		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
-		const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
-		const opening = page.getByRole("textbox", { name: "Starting frame" });
-		const ending = page.getByRole("textbox", { name: "Ending frame" });
-		const inspect = page.getByRole("button", { name: "Review request" });
-		const review = page.getByRole("region", { name: "Review", exact: true });
-		const terms = review.getByRole("checkbox", { name: videoEstimateConsent });
-		const filtering = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
-		const queue = review.getByRole("button", { name: "Queue 1 request" });
-		const reviewPair = async () => {
-			await opening.fill(start);
-			await ending.fill(end);
-			await inspect.press("Enter");
-		};
-		await picker.selectOption(model);
-		await pair.press("Space");
-		await editor.fill(prompt);
-		await duration.selectOption("17");
-		await reviewPair();
-		await terms.check();
-		await filtering.check();
-		await queue.press("Enter");
-		await viewQueuedJob(page);
-		await expect(page.getByRole("article")).toContainText("Job failed", { timeout: 25_000 });
-		await page.getByRole("link", { name: "Run again", exact: true }).press("Enter");
-		await expect(picker).toHaveValue(model);
-		await expect(pair).toBeChecked();
-		await expect(editor).toHaveValue(prompt);
-		await expect(duration).toHaveValue("17");
-		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("480p");
-		await expect(opening).toHaveValue("");
-		await expect(ending).toHaveValue("");
-		await expect(inspect).toBeDisabled();
-		await expect(queue).toHaveCount(0);
-		await reviewPair();
-		await expect(terms).not.toBeChecked();
-		await expect(filtering).not.toBeChecked();
-		await expect(queue).toBeDisabled();
-		expect(sent).toEqual([
-			{ model, input: { prompt, duration: 17, resolution: "480p", image_urls: [start, end] } },
-		]);
-	} finally {
-		await server?.stop();
-		await fixture.stop();
-		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
-		await rm(directory, { recursive: true, force: true });
-	}
-});
+for (const [model, title, ratio] of [
+	["kling-4.5-preview", "Kling 4.5 Preview", null],
+	["muse-video-2", "Muse Video 2", "Model default"],
+	["muse-video-2", "Muse Video 2", "21:9"],
+] as const) {
+	test(`${title} Run again restores a failed ${ratio ? `start at ${ratio}` : "frame pair"} without media or consent`, async ({
+		page,
+	}) => {
+		test.setTimeout(90_000);
+		const directory = await createOwnerDirectory();
+		const sent: unknown[] = [];
+		const fixture = poyoFixtures("failed", sent);
+		const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+		let server: Studio | undefined;
+		try {
+			server = await startStudio(directory, "0", false, env);
+			await signInWithPoyo(page, server);
+			await page.goto(`${server.origin.origin}/video`);
+			const paired = ratio === null;
+			const prompt = "Follow the boat from dawn to dusk";
+			const picker = page.getByLabel("Video model and provider");
+			const mode = page.getByRole("radio", {
+				name: paired ? "First and last frame" : "Animate a still",
+			});
+			const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
+			const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
+			const opening = page.getByRole("textbox", { name: "Starting frame" });
+			const ending = page.getByRole("textbox", { name: "Ending frame" });
+			const inspect = page.getByRole("button", { name: "Review request" });
+			const review = page.getByRole("region", { name: "Review", exact: true });
+			const terms = review.getByRole("checkbox", { name: videoEstimateConsent });
+			const filtering = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			const reviewFrames = async () => {
+				await opening.fill(start);
+				if (paired) await ending.fill(end);
+				await inspect.press("Enter");
+			};
+			await picker.selectOption(model);
+			await mode.press("Space");
+			if (ratio === "21:9")
+				await page.getByRole("radio", { name: ratio, exact: true }).press("Space");
+			await editor.fill(prompt);
+			await duration.selectOption("17");
+			await reviewFrames();
+			await terms.check();
+			await filtering.check();
+			await queue.press("Enter");
+			await viewQueuedJob(page);
+			await expect(page.getByRole("article")).toContainText("Job failed", { timeout: 25_000 });
+			await page.getByRole("link", { name: "Run again", exact: true }).press("Enter");
+			await expect(picker).toHaveValue(model);
+			await expect(mode).toBeChecked();
+			await expect(editor).toHaveValue(prompt);
+			await expect(duration).toHaveValue("17");
+			if (paired)
+				await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("480p");
+			else await expect(page.getByRole("radio", { name: ratio, exact: true })).toBeChecked();
+			await expect(opening).toHaveValue("");
+			if (paired) await expect(ending).toHaveValue("");
+			await expect(inspect).toBeDisabled();
+			await expect(queue).toHaveCount(0);
+			await reviewFrames();
+			await expect(terms).not.toBeChecked();
+			await expect(filtering).not.toBeChecked();
+			await expect(queue).toBeDisabled();
+			expect(sent).toEqual([
+				{
+					model,
+					input: {
+						prompt,
+						duration: 17,
+						resolution: paired ? "480p" : "720p",
+						image_urls: paired ? [start, end] : [start],
+						...(ratio === "21:9" && { aspect_ratio: ratio }),
+					},
+				},
+			]);
+		} finally {
+			await server?.stop();
+			await fixture.stop();
+			await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
 
 test("Kling 4.0 reviews text, checks a local end beside a public start and saves one clip", async ({
 	page,

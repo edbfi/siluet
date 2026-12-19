@@ -688,7 +688,7 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 ### Poyo.ai Muse Video 2 generation
 
-**2026-12-18 (council).** Apply [G7 and G8b](SPEC-catalog-engine.md#poyoai-muse-video-2) to text and ordered public images. These modes have zero billable source-video seconds and one documented MP4 within D6. Keep edits and continuation separate because their prices also depend on the source. The starting frame has its own framing rules.
+**2026-12-18 (council).** Apply [G7, G8, G8b and G8c](SPEC-catalog-engine.md#poyoai-muse-video-2) to text, a starting frame and ordered public images. These modes have zero billable source-video seconds and one documented MP4 within D6. Keep edits and continuation separate because their prices also depend on the source. Only the starting frame defaults to omitting the ratio. Poyo.ai documents nearest-preset matching and all six possible output sizes fit Gallery.
 
 ### ToAPIs Muse availability
 

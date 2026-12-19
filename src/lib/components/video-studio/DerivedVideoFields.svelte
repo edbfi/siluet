@@ -104,10 +104,12 @@ const ratio = new RatioFollower({
 	},
 	value: () => options[ratioWire],
 	set: (value) => {
-		options = { ...options, [ratioWire]: value as Value };
+		if (value === undefined) {
+			if (ratioField) enter(ratioField, "");
+		} else options = { ...options, [ratioWire]: value as Value };
 	},
 	target: (shape) => {
-		const value = videoRatioFor(row, options, shape);
+		const value = follows(undefined) ? undefined : videoRatioFor(row, options, shape);
 		return value === null ? null : { value, matched: true };
 	},
 	follows,
@@ -124,6 +126,7 @@ const ratio = new RatioFollower({
 // The status line on a closest-ratio row whose starting frame is a link.
 const linkLine = $derived(
 	ratioField &&
+		!follows(undefined) &&
 		input?.kind === "link" &&
 		!ratioField.values?.some(
 			(value) => follows(value) && selectableValue(row, options, ratioWire, value as Value),
@@ -147,6 +150,10 @@ function choose(field: QueueField, value: Value) {
 const decimalText = $state<Record<string, string>>({});
 /** An optional field left empty is left out of the request. */
 function enter(field: QueueField, text: string) {
+	if (field.follows === "omit") {
+		ratioSource = "default";
+		status = "";
+	}
 	const { [field.wire]: _previous, ...rest } = options;
 	if (field.kind === "number") {
 		decimalText[field.wire] = text;

@@ -1,7 +1,10 @@
+import { slotPlaceholder } from "../../../../../../shared/image-studio/file-edit";
 import { isFrameOperation } from "../../../../../../shared/media-catalog/frame-roles";
 import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
+import { isMuseVideoStart } from "../../../../../../shared/video-studio/muse-video";
+import { museFrameLink } from "../../../../../../shared/video-studio/poyo-frames";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
 import {
 	firstFrameBasis,
@@ -142,7 +145,15 @@ export function documentedFrame(
 		details.push("Poyo.ai treats auto as 16:9 for text generation.");
 	if (frames) {
 		const veo = isVeoImage(row.key);
-		if (veo)
+		if (isMuseVideoStart(row.key)) {
+			details.push(
+				input?.aspect_ratio === undefined
+					? "Poyo.ai chooses the closest supported ratio to the starting frame."
+					: "Poyo.ai uses the selected ratio for this clip.",
+			);
+			if (Array.isArray(input?.image_urls) && input.image_urls[0] !== slotPlaceholder(1))
+				details.push(museFrameLink, startingFrame());
+		} else if (veo)
 			details.push(
 				"Google documents the selected output ratio for paired frames. Google lists JPEG or PNG at 720p or 1080p and a 20 MB image-to-video limit. Poyo.ai does not confirm these input limits. Siluet uploads up to 10 MB per frame.",
 			);
@@ -152,7 +163,7 @@ export function documentedFrame(
 					? "Siluet infers that Alibaba’s fixed ratios apply to this Poyo.ai frame request. The frame examples use adaptive."
 					: "Poyo.ai uses the selected ratio for this clip.",
 			);
-		details.push(startingFrame(frame, veo));
+		if (!isMuseVideoStart(row.key)) details.push(startingFrame(frame, veo));
 	}
 	const verdict = inputVerdict(row, input);
 	if (verdict.state === "offered") {

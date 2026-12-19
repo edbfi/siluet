@@ -10,7 +10,8 @@ import { estimateDerivedPrice } from "../../../../../shared/pricing/derived-esti
 import type { PricingFeeds } from "../../../../../shared/pricing/feeds";
 import { h3LocalReferenceRisk } from "../../../../../shared/video-studio/h3-local-references";
 import { isKling45 } from "../../../../../shared/video-studio/kling45";
-import { kling45LocalLimits } from "../../../../../shared/video-studio/poyo-frames";
+import { isMuseVideoStart } from "../../../../../shared/video-studio/muse-video";
+import { localFrameLimits } from "../../../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../../../shared/video-studio/save-profile";
 import { isPoyoKling4 } from "../../../../providers/poyo/catalog/video/kling4";
@@ -68,7 +69,7 @@ export function poyoReviewTerms(
 		pending?: ReadonlySet<string>,
 	): DerivedVideoWording {
 		const wording = videoWording(row, body.input, frame);
-		if (isPoyoKling4(row.key) || isKling45(row.key)) {
+		if (isPoyoKling4(row.key) || isKling45(row.key) || isMuseVideoStart(row.key)) {
 			const sizes = live.handles.flatMap(({ positions, stage }, index) =>
 				positions.map((position) => {
 					const role = position === 1 ? "Starting" : "Ending";
@@ -78,7 +79,7 @@ export function poyoReviewTerms(
 						: `${role} frame ${width} × ${height} px.`;
 				}),
 			);
-			if (isKling45(row.key)) sizes.push(kling45LocalLimits);
+			if (isKling45(row.key) || isMuseVideoStart(row.key)) sizes.push(localFrameLimits);
 			return { ...wording, framing: [wording.framing, ...sizes].join(" ") };
 		}
 		return pendingFrame

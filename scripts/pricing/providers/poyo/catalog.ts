@@ -286,7 +286,7 @@ function h3MaxRate(row: Record<string, unknown>): ModelRate<"h3-max"> {
 	return { kind: "per-second-by-resolution", resolutions };
 }
 
-function catalogRows(text: string): Map<string, Record<string, unknown>> {
+export function catalogRows(text: string): Map<string, Record<string, unknown>> {
 	let catalog: unknown;
 	try {
 		// Preserve the source token so JSON.parse cannot silently round a rate.

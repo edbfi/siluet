@@ -72,6 +72,19 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	},
 	{
 		model: "muse-video-2",
+		operations: first,
+		rule: "prose",
+		source: {
+			kind: "schema",
+			source: "rest",
+			field: "aspect_ratio",
+			sha256: "9d9e52c0357b22d6c588dc16c2757f2532fa5b64162cd69c02c0fbbf51e0d1a4",
+			quote:
+				"With `image_urls`, `reference_video_urls`, or `video_url`, leave unset to follow the closest supported ratio of the input media, or specify one of the six ratios explicitly.",
+		},
+	},
+	{
+		model: "muse-video-2",
 		operations: reference,
 		rule: "prose",
 		source: {

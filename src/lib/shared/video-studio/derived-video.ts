@@ -40,6 +40,7 @@ import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
 import { isKling45 } from "./kling45";
+import { isMuseVideoStart } from "./muse-video";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
@@ -106,9 +107,8 @@ export function rowPromptLimit(row: VideoComposerRow, prompt: string): PromptLim
 }
 
 /**
- * A new draft on the row's preselected values, with an empty prompt. Every frame field is sent
- * explicitly, so a held provider default never applies (G8b). A reference row starts with
- * its minimum number of empty slots (G8b).
+ * A new draft on the row's preselected values. Optional fields start omitted and a reference
+ * row starts with its minimum number of empty slots (G8b).
  */
 export function createDerivedVideoDraft(
 	row: VideoComposerRow,
@@ -278,7 +278,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	} else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const wan = isWan26Generation(row.key);
-	const checkUnicode = wan || isKling45(row.key);
+	const checkUnicode = wan || isKling45(row.key) || isMuseVideoStart(row.key);
 	if (checkUnicode && !prompt.isWellFormed()) errors.prompt = "Enter valid Unicode text.";
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
@@ -292,6 +292,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 		if (
 			!Object.hasOwn(options, field.wire) ||
 			(field.optional &&
+				field.follows !== "omit" &&
 				given === "" &&
 				(row.key.provider !== "toapis" || field.kind === "free-text"))
 		) {
@@ -660,8 +661,19 @@ const refusedBeside = (
 			refusedBy(combination.refuses[wire], value),
 	);
 
+const omittedRatio = (row: VideoComposerRow) =>
+	row.fields.find((field) => field.follows === "omit");
+
 function offeredSetting(row: VideoComposerRow, options: Readonly<Record<string, unknown>>) {
-	return verifiedCell(row, options) && offersCell(row.cells, options);
+	if (!verifiedCell(row, options)) return false;
+	// With the ratio omitted, Poyo.ai may choose any of the documented presets.
+	const field = omittedRatio(row);
+	if (field && !Object.hasOwn(options, field.wire))
+		return (
+			!!field.values?.length &&
+			field.values.every((value) => offersCell(row.cells, { ...options, [field.wire]: value }))
+		);
+	return offersCell(row.cells, options);
 }
 
 /**
@@ -747,7 +759,8 @@ export function chooseVideoOption(
 		rematch
 			? { options: next, changes: oneVideoChange(changes, options, next, match.wire) }
 			: { options: next, changes };
-	if (tier?.verified && !offeredSetting(row, next)) {
+	if (offeredSetting(row, next)) return done();
+	if (tier?.verified) {
 		if (wire !== tier.wire) {
 			const to = nearestTier(tier, next[tier.wire], (candidate) =>
 				offeredSetting(row, { ...next, [tier.wire]: candidate }),
@@ -759,7 +772,6 @@ export function chooseVideoOption(
 		}
 		return { options: { ...options }, changes: [] };
 	}
-	if (offersCell(row.cells, next)) return done();
 	for (const field of row.fields.filter(
 		(candidate) => candidate.wire !== wire && frameFields(row).includes(candidate.wire),
 	)) {
@@ -789,6 +801,7 @@ function oneVideoChange(
 
 // HappyWan Adaptive considers the prompt too, so it only applies by explicit choice.
 export function followsVideoInput(row: VideoComposerRow, value: unknown) {
+	if (omittedRatio(row)) return value === undefined;
 	return (
 		value === "auto" ||
 		(value === "adaptive" &&
@@ -809,7 +822,7 @@ export function videoRatioFor(
 	shape: Shape | null | undefined,
 ): Value | null {
 	const field = row.fields.find((item) => item.wire === "aspect_ratio" && item.kind === "enum");
-	if (!field || knownRatio(shape) === null) return null;
+	if (!field || field.follows === "omit" || knownRatio(shape) === null) return null;
 	if (verifiedRatio(row.fields, options, field.wire)) return null;
 	const passes = (candidate: unknown) =>
 		selectableValue(row, options, field.wire, candidate as Value) &&
