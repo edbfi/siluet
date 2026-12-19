@@ -1,10 +1,13 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { TaskObservation } from "../providers/image-job";
 import { observedHappyWanPair } from "../providers/toapis/video/happywan-pair";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { isActive } from "../services/jobs/state";
-import type { ImageJob } from "./image-job-store";
+import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
+import { capture } from "../services/queue/contracts/original-delivery";
+import { type ImageJob, unpausedSql } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
+import { availableReviewSignerIn } from "./review-signature";
 
 type Candidate = NonNullable<ReturnType<typeof observedHappyWanPair>>[number];
 
@@ -78,4 +81,66 @@ export async function recordPairIntents(
 		)
 			throw Error("Pair staging position was not recorded");
 	}
+}
+
+export const pairAttempt = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
+// Pair and staging attempts are unique within each table. Ordinary Save
+// and committed originals can still claim the same token across tables.
+export function uncommittedPairToken(token: string | SQL) {
+	return sql`NOT EXISTS (SELECT 1 FROM gallery_original WHERE writing_attempt=${token})
+		AND NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=${token})`;
+}
+
+// Inspect the whole first completion. A pending sibling may have its own
+// writer, but its rank and charge must agree with the member's attempt.
+export async function firstPairWork(
+	tx: InstallationTransaction,
+	id: string,
+	now: number,
+	purpose: "retrieve" | "settle" = "retrieve",
+) {
+	if (!Number.isSafeInteger(now)) return;
+	const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}
+		AND state='completed' AND completion_seen=1 AND ${purpose === "settle" ? sql`1` : unpausedSql} AND save_hold IS NULL
+		AND save_due IS NULL AND save_attempt IS NULL AND save_outcome IS NULL
+		AND NOT EXISTS (SELECT 1 FROM gallery_original_removal WHERE job_id=image_job.id)
+		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=image_job.id)
+		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position=0)`);
+	if (
+		!job?.task_id ||
+		job.submission_recorded_at === null ||
+		now < job.submission_recorded_at ||
+		(purpose === "retrieve" && now >= (resultExpiresAt(job) ?? 0))
+	)
+		return;
+	const sign = await availableReviewSignerIn(tx);
+	if (!sign || !validPairClaim(job, sign)) return;
+	const members = await tx.all<{
+		position: 1 | 2;
+		due: number | null;
+		attempt: string | null;
+		claimed_at: number | null;
+		rank: number | null;
+		staging_token: string | null;
+		bytes: number | null;
+		outcome: string;
+		details: string | null;
+	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,s.position AS rank,s.attempt AS staging_token,s.bytes,m.outcome,m.details
+		FROM gallery_pair_member m LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
+		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND m.tries=0 AND m.revision IS NULL
+		AND ((m.due BETWEEN ${job.submission_recorded_at} AND ${now} AND m.outcome='pending' AND
+			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR
+			(m.claimed_at BETWEEN m.due AND ${now} AND m.attempt=s.attempt AND s.bytes=${capture.bytes}
+				AND ${uncommittedPairToken(sql`s.attempt`)})))
+		OR (m.due IS NULL AND s.position IS NULL AND ((m.outcome IN ('failed','missing') AND m.hold='failed')
+			OR (m.outcome='unsupported' AND m.hold='unsupported')))) ORDER BY m.position DESC`);
+	if (members.length !== 2) return;
+	const [frame, video] = members;
+	if (frame.rank !== null && video.rank !== null && frame.rank >= video.rank) return;
+	for (const member of members) {
+		if (member.rank !== null && (!Number.isSafeInteger(member.rank) || member.rank < 1)) return;
+		if (member.attempt !== null && !pairAttempt.test(member.attempt)) return;
+	}
+	return { job, members };
 }

@@ -10,6 +10,7 @@ import { completedPair, pairFiles } from "../services/queue/happywan-pair.fixtur
 import { imageJobStore } from "./image-job-store";
 import { blockWanRedirects, resultLinkStore } from "./job-result-links";
 import { blockExclusionWrites } from "./job-result-links.fixture";
+import { firstPairWork } from "./pair-completion";
 import { sweepWanDisclosures, wanDisclosureHeld } from "./wan-disclosures";
 
 async function completion(f: DeliveryFixture) {
@@ -51,6 +52,10 @@ async function completion(f: DeliveryFixture) {
 				() => 0,
 				{ since: time, readable: async () => true },
 			);
+		},
+		pending: async (at: number) => {
+			const work = await f.db.use((db) => db.transaction((tx) => firstPairWork(tx, id, at)));
+			return work?.members.filter((m) => m.due !== null).map((m) => m.position);
 		},
 		members: () =>
 			f.db.use((db) =>
@@ -142,11 +147,17 @@ test.each([
 			credits: "5",
 		});
 		await f.restart();
+		const recover = () => h.pending(now + 30000);
+		expect(await recover()).toEqual(mode === "expired" ? undefined : [...pending]);
 		await h.refresh({ url, last_frame_url });
 		expect(await h.members()).toEqual(members);
 		expect(await h.ranks()).toEqual(pending.map((media_position) => ({ media_position })));
 		if (mode === "absent frame") {
 			expect((await h.links()).filter((link) => link.state === "available")).toHaveLength(2);
+			await f.db.use((db) =>
+				db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${h.id},2)`),
+			);
+			expect(await recover()).toBeUndefined();
 		}
 	},
 );
@@ -202,6 +213,20 @@ test("clearing the completion flag cannot rearm a completed pair or lose billing
 	expect(await h.members()).toMatchObject([{ outcome: "pending" }, { outcome: "missing" }]);
 });
 
+test("Refresh cannot repair a malformed shared Save clock and reopen recovery", async () => {
+	await using f = await openDelivery();
+	const h = await completion(f);
+	await h.refresh({ url, last_frame_url }, now + 300000);
+	const recover = () => h.pending(now + 45000);
+	expect(await recover()).toEqual([2, 1]);
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET expires_at=${now + 300000.5}`));
+	expect(await recover()).toBeUndefined();
+	expect((await h.links()).some((link) => link.state === "available")).toBe(false);
+	await h.refresh({ url }, now + 200000);
+	expect(await recover()).toBeUndefined();
+	expect((await h.links()).some((link) => link.state === "available")).toBe(false);
+});
+
 test("a failed redirect exclusion stays in force beyond the shorter pair Save deadline", async () => {
 	await using f = await openDelivery();
 	const h = await completion(f);
@@ -217,7 +242,7 @@ test("a failed redirect exclusion stays in force beyond the shorter pair Save de
 });
 
 test.each(["discarded", "crossed"])(
-	"a %s Refresh preserves intents but only an identity conflict pauses reads",
+	"a %s Refresh preserves intents but only an identity conflict pauses recovery",
 	async (mode) => {
 		await using f = await openDelivery();
 		const h = await completion(f);
@@ -225,6 +250,8 @@ test.each(["discarded", "crossed"])(
 		await h.refresh(mode === "crossed" ? { url, task_id: "other" } : null);
 		await f.restart();
 		expect((await h.job()).pause_reason).toBe(mode === "crossed" ? "unknown-status" : null);
+		const pending = () => h.pending(now + 45000);
+		expect(await pending()).toEqual(mode === "crossed" ? undefined : [2, 1]);
 		if (mode === "discarded")
 			await f.db.use((db) =>
 				db.run(sql`UPDATE image_job SET pause_reason='temporary' WHERE id=${h.id}`),
@@ -234,6 +261,7 @@ test.each(["discarded", "crossed"])(
 			expires_at: now + 120000,
 			pause_reason: mode === "crossed" ? "unknown-status" : null,
 		});
+		expect(await pending()).toEqual(mode === "crossed" ? undefined : [2, 1]);
 		expect(await h.ranks()).toHaveLength(2);
 	},
 );

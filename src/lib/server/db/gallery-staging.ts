@@ -49,10 +49,11 @@ export async function roomForStagedSave(
 	id: string,
 	bytes: number,
 	limit: number,
+	position: 0 | 1 | 2 = 0,
 ) {
 	return Boolean(
 		await tx.get(sql`SELECT 1 FROM gallery_staging
-			WHERE job_id=${id} AND media_position=0 AND attempt IS NULL AND bytes<=${bytes}
+			WHERE job_id=${id} AND media_position=${position} AND attempt IS NULL AND bytes<=${bytes}
 			AND (SELECT SUM(bytes) FROM gallery_staging)+(${bytes}-gallery_staging.bytes)<=${limit}`),
 	);
 }
@@ -62,9 +63,10 @@ export function chargeStagedSave(
 	id: string,
 	attempt: string,
 	bytes: number,
+	position: 0 | 1 | 2 = 0,
 ) {
-	return tx.run(
-		sql`UPDATE gallery_staging SET attempt=${attempt}, bytes=${bytes} WHERE job_id=${id} AND media_position=0`,
+	return tx.get(
+		sql`UPDATE gallery_staging SET attempt=${attempt}, bytes=${bytes} WHERE job_id=${id} AND media_position=${position} AND attempt IS NULL RETURNING position`,
 	);
 }
 
