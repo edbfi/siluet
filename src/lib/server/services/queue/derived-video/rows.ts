@@ -1,3 +1,4 @@
+import { isPublicReferenceUrl } from "../../../../shared/image-studio/file-edit";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame } from "../../../../shared/media-catalog/hailuo";
@@ -62,6 +63,7 @@ import {
 	toapisVideoDescriptorFor,
 	videoEvidenceProblem,
 } from "../../../providers/toapis/video-rows";
+import { isPoyoInput, poyoInputSeconds, poyoWireMatches } from "../contracts/poyo-input";
 import type { DerivedVideoRequest } from "./request";
 
 /** Where a derived video row and its pinned schemas come from: the current projection by default. */
@@ -101,6 +103,23 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
+	const { frames, startImage, references, referenceVideo, subjects } = validated.draft;
+	const inputUrls = [
+		...(frames ?? []),
+		...(startImage ? [startImage] : []),
+		...(references ?? []),
+		...(referenceVideo ? [referenceVideo] : []),
+		...(subjects?.flat() ?? []),
+	];
+	if (inputUrls.length && !isPoyoInput(row.key) && !isPoyoHappyWan(row.key)) return null;
+	const seconds = poyoInputSeconds(row.key);
+	// A missing limit is a Review blocker. A different limit cannot use this delivery profile.
+	if (
+		seconds !== undefined &&
+		((row.save && row.save.seconds !== seconds) ||
+			!poyoWireMatches(row.key, body.input, inputUrls, validated.draft))
+	)
+		return null;
 	if (
 		isPixverseV7(live.key) &&
 		(!schemas.rest ||
@@ -140,6 +159,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		row,
 		body,
 		scope,
+		inputUrls,
 		// The reviewed values, an optional field left empty dropped, for the saved draft.
 		options: validated.draft.options,
 		frames: validated.draft.startImage
@@ -159,6 +179,8 @@ export function resolveQueueVideo(
 ) {
 	if (live.key.provider === "poyo") {
 		const resolved = resolveDerivedVideo(live, rows);
+		if (resolved && isPoyoInput(live.key) && !resolved.inputUrls.every(isPublicReferenceUrl))
+			return null;
 		return resolved && { ...resolved, provider: "poyo" as const, input: resolved.body.input };
 	}
 	if (live.key.provider !== "toapis" || live.key.route !== "POST /v1/videos/generations")

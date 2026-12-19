@@ -395,7 +395,11 @@ export function jobDetails(
 						Number(a.role === "alternate") - Number(b.role === "alternate"),
 				)
 		: undefined;
-	if (resultLinks?.some((file) => file.state !== "available"))
+	if (job.inputUnverified)
+		notes.push(
+			`Siluet cannot verify the submitted addresses, so provider links and downloads are unavailable. Check ${provider} history with task ID ${taskId}.`,
+		);
+	else if (resultLinks?.some((file) => file.state !== "available"))
 		notes.push(
 			`${job.canRefresh && !job.extensionClosed && !closed ? "Refresh status checks for a new link without downloading the file. " : ""}If a link is unavailable, check ${provider} history with task ID ${taskId}.`,
 		);
@@ -426,7 +430,9 @@ export function jobDetails(
 		? "File removal incomplete"
 		: originals.length && job.library !== "saved"
 			? summary
-			: libraryText(job, saving);
+			: job.inputUnverified && job.library === "unsupported"
+				? "Not saved"
+				: libraryText(job, saving);
 	if (job.previewRevision)
 		notes.push("Retry the preview from the saved original. No download is needed.");
 	else if (job.retryPreview)
@@ -539,7 +545,7 @@ export function jobDetails(
 		meta: join([
 			job.operation && (modelDisplay.operation ?? operationLabel),
 			`Created ${date(createdAt)}`,
-			taskId && (batchId || file) && `Task ${taskId}`,
+			taskId && !job.inputUnverified && (batchId || file) && `Task ${taskId}`,
 		]),
 		inputs: inputSummary(job) ?? "",
 		review:

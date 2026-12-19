@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { slotPlaceholder } from "../../../../shared/image-studio/file-edit";
 import { videoQueueRowFor as poyoVideoQueueRowFor } from "../../../providers/poyo/video-queue";
 import { toapisVideoQueueRowFor } from "../../../providers/toapis/video-rows";
 import { derivedVideoWording } from "./review";
@@ -161,6 +162,36 @@ test("Mini text scalar Review binds exact representative evidence and conditiona
 	expect(chosen.scalarOptions?.join(" ")).toContain("no special meaning");
 	expect(chosen.scalarOptions?.join(" ")).not.toContain("watermark style");
 });
+
+test.each([
+	["h3-max", "first-and-last-frame-to-video", "image_urls"],
+	["h3-max", "reference-to-video", "reference_image_urls"],
+	["wan3.0-reference-to-video", "reference-to-video", "reference_video_urls"],
+] as const)(
+	"Poyo Review covers %s %s and discloses full URLs only for public links",
+	(model, operation, wire) => {
+		const row = poyoVideoQueueRowFor({
+			provider: "poyo",
+			route: "POST /api/generate/submit",
+			model,
+			operation,
+		});
+		assert.ok(row);
+		const link = "https://cdn.example.org/source?private#marker";
+		const staged = [slotPlaceholder(1), slotPlaceholder(2)];
+		const guidance = wire === "reference_video_urls";
+		const sent = guidance ? [link] : [staged[0], link];
+		const output = derivedVideoWording(row, { [wire]: sent }).output;
+		expect(output).toContain("submitted media or upload address");
+		expect(output).toContain("full URL to Poyo.ai, including its query and fragment");
+		expect(output).not.toContain(link);
+		if (!guidance) {
+			const uploaded = derivedVideoWording(row, { [wire]: staged }).output;
+			expect(uploaded).toContain("submitted media or upload address");
+			expect(uploaded).not.toContain("query and fragment");
+		}
+	},
+);
 
 test("Wan 3.0's adaptive framing is the model maker's claim; a Poyo.ai-quoted auto stays plain", () => {
 	const row = (model: string) => ({

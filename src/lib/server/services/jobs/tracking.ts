@@ -41,7 +41,11 @@ import {
 	isProductionOriginal,
 	permitsCapture,
 } from "../queue/contracts/original-claim";
-import { videoInputGuard } from "../queue/contracts/poyo-input";
+import {
+	hasPoyoVideoClick,
+	protectsPoyoInput,
+	videoInputGuard,
+} from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
@@ -290,6 +294,7 @@ export function createJobTracking(
 		const trialAllowed =
 			!reviewed ||
 			production ||
+			(isVideoJob(reserved) && hasPoyoVideoClick(reserved)) ||
 			// The Wan adapter validates the read contract independently of delivery markers.
 			wanStatusProfile(reserved) !== undefined ||
 			(await permitsCapture(reserved, captureLimits, () => reviewSigner(installation)));
@@ -909,7 +914,9 @@ export function createJobTracking(
 				job.save_attempt !== null ||
 				job.save_hold !== null ||
 				job.save_due === null ||
-				saveExpired(job, now())
+				saveExpired(job, now()) ||
+				(protectsPoyoInput(job) &&
+					!videoInputGuard(job, await installation.use(availableReviewSignerIn))?.distinctOutput)
 			)
 				return false;
 			// Retry supplies the worker’s one gated recovery read if the original

@@ -19,6 +19,7 @@ import { webpFixtures } from "../../../../../tests/fixtures/webp";
 import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
+import { reviewSignerIn } from "../../db/review-signature";
 import {
 	openRuntimeInstallation,
 	type RuntimeInstallation,
@@ -30,6 +31,7 @@ import { createJobTracking } from "../jobs/tracking";
 import { freeSpaceFloor, reserveDisk } from "../media-staging/disk-space";
 import { createScratchPool, ScratchFull } from "../media-staging/scratch";
 import { videoJobContract } from "../queue/contract";
+import { poyoBinding } from "../queue/contracts/poyo-input";
 import { downloadVideo } from "../video-media/download";
 import { videoByteLimit } from "../video-media/limits";
 import { createAutoSave } from "./auto-save";
@@ -1302,6 +1304,101 @@ test("a missing file stays unavailable until Download again", async () => {
 	expect(transfers).toEqual(["image", "image"]);
 });
 
+async function pendingPoyoReference(
+	model: "muse-video-2" | "wan3.0-reference-to-video",
+	paused: boolean,
+) {
+	const id = "video";
+	const key = {
+		provider: "poyo",
+		model,
+		operation: "reference-to-video",
+		route: "POST /api/generate/submit",
+	} as const;
+	const contract = videoJobContract(key, "a".repeat(64), { references: 1 });
+	const binding = poyoBinding(
+		await installation.use(reviewSignerIn),
+		id,
+		contract,
+		"b".repeat(64),
+		["https://cdn.example.net/input"],
+	);
+	await insert(id, "completed");
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET model=${key.model},operation=${key.operation},
+			contract=${contract},binding=${binding},save_seconds=30,save_due=${now},
+			pause_reason=${paused ? "authorization" : null},completion_seen=1 WHERE id=${id}`),
+	);
+	return id;
+}
+
+test.each(["paused", "pending"])(
+	"lost Poyo input proof stops a %s Save but keeps Refresh billing",
+	async (state) => {
+		const id = await pendingPoyoReference("muse-video-2", state === "paused");
+		await installation.use((db) =>
+			db.run(sql`UPDATE image_review_key SET secret=${"c".repeat(64)}`),
+		);
+		runtime = open();
+		expect(await runtime.jobs.refreshPausedSave(id)).toBeFalse();
+		expect(reads).toBeEmpty();
+		const restarted = await reopen();
+		expect(await job(id)).toMatchObject({
+			save_hold: "unsupported",
+			save_due: null,
+			save_tries: 0,
+		});
+		expect(reads).toBeEmpty();
+		status = () =>
+			Response.json({
+				code: 200,
+				data: {
+					task_id: "video-task",
+					status: "finished",
+					credits_amount: 19,
+					files: [{ file_type: "video", file_url: signed(id) }],
+				},
+			});
+		await restarted.jobs.refresh(id, "status");
+		await settle();
+		const row = await installation.use((db) =>
+			db.get<{ billing: string }>(sql`SELECT billing FROM image_job WHERE id=${id}`),
+		);
+		expect(row?.billing).toContain('"credits":"19"');
+		expect(reads).toEqual([id]);
+		expect(transfers).toBeEmpty();
+		expect(posts).toBe(0);
+	},
+);
+
+test("valid Poyo input proof permits Retry and Download again, then damage preserves local playback", async () => {
+	const id = await pendingPoyoReference("wan3.0-reference-to-video", true);
+	runtime = open();
+	await runtime.start();
+	expect(await runtime.jobs.refreshPausedSave(id)).toBeTrue();
+	await settle();
+	expect(await runtime.gallery.get(id)).toMatchObject({ available: true });
+	await runtime.gallery.remove(id);
+	now += 10_000;
+	expect(await runtime.autoSave.retry(id)).toBeTrue();
+	await settle();
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET binding='damaged' WHERE id=${id}`),
+	);
+	const restarted = await reopen();
+	const saved = await restarted.gallery.openVideo(id);
+	try {
+		expect(await saved?.handle.readFile()).toEqual(video);
+	} finally {
+		await saved?.handle.close();
+	}
+	await restarted.gallery.remove(id);
+	expect(await restarted.autoSave.retry(id)).toBeFalse();
+	expect(await job(id)).toMatchObject({ save_hold: "removed", save_due: null });
+	expect(reads).toEqual([id, id]);
+	expect(transfers).toEqual([id, id]);
+});
+
 test("a paused job saves after Refresh with exactly one status read", async () => {
 	let paused = true;
 	status = (id) => (paused ? new Response(null, { status: 401 }) : finished(id));
@@ -1419,7 +1516,8 @@ test.each([
 			expect(await summary(id)).toMatchObject({ library: "unsupported", retryable: false });
 		}
 		expect(reads).toEqual([id]);
-		expect(transfers).toEqual([id]);
+		// The mismatched reference job has no proof for its inputs, so it stops before transfer.
+		expect(transfers).toEqual(variant === "mismatch" ? [] : [id]);
 		expect(posts).toBe(0);
 	},
 );

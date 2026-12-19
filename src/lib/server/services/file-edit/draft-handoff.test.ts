@@ -18,6 +18,7 @@ import { claimOwner } from "../../db/owner-session.fixture";
 import type { CheckFetch } from "../../providers/connection-check";
 import { sendFileVideo } from "../../providers/poyo/file-edit";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
+import { videoJobContract } from "../queue/contract";
 import { poyoBinding } from "../queue/contracts/poyo-input";
 import { derivedVideoRows } from "../queue/derived-video";
 import { reviewSigner } from "../queue/review-signature";
@@ -130,9 +131,10 @@ async function claim(
 	const plan = batches.prepare(scope, draft, terms, job, true);
 	if (typeof plan === "string") throw new Error(plan);
 	const batch = terms.batch;
+	const seconds = draft.model === "h3-max" ? 15 : draft.model === "pixverse-v7" ? 60 : null;
 	await write(async (tx) => {
-		await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract)
-			VALUES (${job},${binding},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},10,'waiting',${owner},${live.slots.length},${live.video === "toapis" ? "business" : null},${draft.contract})`);
+		await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,file_phase,file_owner,file_references,business_id,contract,video_terms,save_seconds)
+			VALUES (${job},${binding},${draft.provider},1,'{}','submitting',${draft.model},${draft.operation},10,'waiting',${owner},${live.slots.length},${live.video === "toapis" ? "business" : null},${draft.contract},${live.video === true ? "[]" : null},${seconds})`);
 		await claimDraftMember(tx, owner, job, batch, plan.assignments, () => time);
 	});
 	plan.commit();
@@ -429,7 +431,7 @@ test.each(["throw", "reject", "unknown", "throttled"] as const)(
 	},
 );
 
-function references() {
+function references(reorder = false) {
 	const { draft, live } = image("poyo");
 	const repeated: FileDispatch = {
 		input: { provider: "poyo" },
@@ -443,36 +445,63 @@ function references() {
 			url: poyoVideoSubmitUrl,
 			body: {
 				model: h3LocalReferenceKey.model,
-				input: { prompt: draft.prompt, reference_image_urls: urls },
+				input: { prompt: draft.prompt, reference_image_urls: reorder ? urls.toReversed() : urls },
 			},
 		}),
 	};
 	return {
 		live: repeated,
-		draft: { ...draft, ...h3LocalReferenceKey, slots: [...draft.slots, draft.slots[1]] },
+		draft: {
+			...draft,
+			...h3LocalReferenceKey,
+			contract: videoJobContract(h3LocalReferenceKey, "a".repeat(64), {
+				references: 3,
+				shared: { 3: 2 },
+			}),
+			slots: [...draft.slots, draft.slots[1]],
+		},
 	};
 }
 
-test.each(["missing-expiry", "refused-slot", "valid"] as const)(
+test.each(["missing-expiry", "refused-slot", "reordered", "valid"] as const)(
 	"H3 references validate the deadline and every repeated position (%s)",
 	async (condition) => {
-		const fixture = references();
-		const member = await claim("h3", {
-			...fixture,
-			live: {
-				...fixture.live,
-				accepts: (position) => condition !== "refused-slot" || position !== 3,
+		const fixture = references(condition === "reordered");
+		const member = await claim(
+			"h3",
+			{
+				...fixture,
+				live: {
+					...fixture.live,
+					accepts: (position) => condition !== "refused-slot" || position !== 3,
+				},
 			},
-		});
+			accepted,
+		);
 		await store(
 			member,
 			condition === "missing-expiry"
 				? { ...ready, invalidExpiry: true }
 				: { ...ready, expiresAt: 100 },
 		);
+		if (condition === "reordered") {
+			await expect(send()(member)).rejects.toThrow("Poyo video inputs changed.");
+			expect(posts).toEqual([]);
+			expect(await jobs().get("h3")).toMatchObject({ binding: accepted, file_phase: "claimed" });
+			expect(await assigned("h3")).toMatchObject([{ used: 0 }, { used: 0 }]);
+			return;
+		}
 		await send()(member);
 		if (condition === "valid") {
-			expect(await jobs().get("h3")).toMatchObject({ state: "waiting", task_id: "task" });
+			expect(await jobs().get("h3")).toMatchObject({
+				state: "waiting",
+				task_id: "task",
+				binding: poyoBinding(await reviewSigner(db), "h3", fixture.draft.contract, accepted, [
+					link,
+					hosted,
+					hosted,
+				]),
+			});
 			expect(posts[0].body).toMatchObject({
 				input: { reference_image_urls: [link, hosted, hosted] },
 			});
@@ -670,19 +699,27 @@ test("a confirmed model rejection preserves a usable copy for the next fresh cla
 	expect(posts).toHaveLength(1);
 });
 
-test.each(["sent", "expire", "no signer", "failed write"] as const)(
-	"Poyo video handoff with a reused receipt and outcome %s",
-	async (outcome) => {
+test.each([
+	["pixverse-v7", "sent"],
+	["pixverse-v7", "expire"],
+	["pixverse-v7", "no signer"],
+	["pixverse-v7", "failed write"],
+	["h3-max", "sent"],
+	["h3-max", "expire"],
+] as const)(
+	"Poyo video handoff for %s with a reused receipt and outcome %s",
+	async (model, outcome) => {
 		const { draft } = image("poyo");
+		const opening = openingFrame(model);
 		const frame = {
-			draft: { ...draft, ...openingFrame, slots: [{ ...draft.slots[1], role: "start" }] },
-			live: frameDispatch(stage, draft.prompt),
+			draft: { ...draft, ...opening, slots: [{ ...draft.slots[1], role: "start" }] },
+			live: frameDispatch(stage, draft.prompt, model),
 		};
 		const grant = await claim("grant", frame, "a".repeat(64));
 		await store(grant, receipt, 1);
 		const share = await claim("share", frame, accepted);
 		await claimOwner(db, scope.owner, scope.session, now());
-		const replay = createFileReplayer(db, now)(scope, "share", accepted);
+		const replay = createFileReplayer(db, now)(scope, "share", accepted, undefined, opening);
 		const lookup = async () => {
 			const stored = await replay.lookup();
 			if (!stored) throw new Error("Missing file claim");
@@ -706,13 +743,11 @@ test.each(["sent", "expire", "no signer", "failed write"] as const)(
 			await expect(run(share)).rejects.toThrow();
 		else await run(share);
 		const row = await jobs().get("share");
-		expect(row?.contract).toBe(openingFrame.contract);
+		expect(row?.contract).toBe(opening.contract);
 		if (outcome === "sent") {
 			await run(share);
 			expect(row?.binding).toBe(
-				poyoBinding(await reviewSigner(db), "share", openingFrame.contract, accepted, [
-					receipt.url,
-				]),
+				poyoBinding(await reviewSigner(db), "share", opening.contract, accepted, [receipt.url]),
 			);
 			expect(posts).toHaveLength(1);
 			expect(posts[0].body).toMatchObject({ input: { image_urls: [receipt.url] } });
@@ -725,12 +760,15 @@ test.each(["sent", "expire", "no signer", "failed write"] as const)(
 			expect(await assigned("share")).toMatchObject([{ authorized: 0, used: 1 }]);
 			await run(grant);
 			expect((await jobs().get("grant"))?.binding).toBe(
-				poyoBinding(await reviewSigner(db), "grant", openingFrame.contract, "a".repeat(64), [
+				poyoBinding(await reviewSigner(db), "grant", opening.contract, "a".repeat(64), [
 					receipt.url,
 				]),
 			);
 			expect((await claim("later", frame, "c".repeat(64))).batch).toBe(share.batch);
-			await write((tx) => tx.run(sql`UPDATE image_job SET model='h3-max' WHERE id='share'`));
+			await write((tx) => tx.run(sql`UPDATE image_job SET contract=NULL WHERE id='share'`));
+			expect(replay.replay(await lookup())).toEqual({ jobId: "share" });
+			const swapped = model === "h3-max" ? "h3-max-turbo" : "h3-max";
+			await write((tx) => tx.run(sql`UPDATE image_job SET model=${swapped} WHERE id='share'`));
 			expect(replay.replay(await lookup())).toEqual({ error: "invalid" });
 		} else {
 			expect(row).toMatchObject({

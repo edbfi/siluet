@@ -44,8 +44,10 @@ import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import type { ImageJob } from "../../db/image-job-store";
 import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
+import { reviewSignerIn } from "../../db/review-signature";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
@@ -53,7 +55,7 @@ import { happyWanManual } from "../../providers/poyo/catalog/video/happywan";
 import { poyoLayerEvidence } from "../../providers/poyo/layer-evidence";
 import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
-import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { videoQueueRowFor, videoQueueRows } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
@@ -63,6 +65,7 @@ import { poyoFeedSha256 } from "../pricing/local-feed";
 import { createClaimAdmission, type PromptClaims } from "../prompts/claims";
 import { createVideoAccess } from "../providers/video-access";
 import { contractFrameAllowance } from "./contract";
+import { isPoyoInputV2, videoInputGuard } from "./contracts/poyo-input";
 import {
 	createDerivedVideoQueue,
 	derivedVideoRows,
@@ -345,6 +348,65 @@ const body = (options: Record<string, unknown>) => ({
 	},
 });
 const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
+
+// Exercise every ordinary wire layout through real claim issuance. Read the persisted proof
+// independently of the queue row, as Jobs and Save must do after a restart.
+for (const fixture of videoQueueRows.filter(({ key }) => isPoyoInputV2(key))) {
+	const { key: operationKey, references: refs } = fixture;
+	const base = createDerivedVideoDraft(
+		fixture,
+		prompt,
+		[firstScene, secondScene],
+		refs ? [firstScene, secondScene, startImage].slice(0, refs.min) : undefined,
+	);
+	const variants = [base];
+	if (refs && operationKey.model.startsWith("wan3.0-")) {
+		const { references: _images, ...rest } = base;
+		variants.push({ ...rest, referenceVideo: "https://motion.example.org/source.mov" });
+	}
+	if (refs && operationKey.model === "kling-4.0") variants.push({ ...base, startImage, subjects });
+	for (const draft of variants) {
+		const mode = draft.referenceVideo
+			? "guidance"
+			: draft.subjects
+				? "subjects"
+				: operationKey.operation;
+		test(`stored proof excludes submitted addresses for ${operationKey.model} ${mode}`, async () => {
+			runtime = await open();
+			const payload = { operationKey, draft, count: 1, retryLimit: 0, acceptUnknown: false };
+			const live = parseDerivedVideoRequest(payload, "review");
+			if (!live) throw new Error("Missing draft");
+			const review = await runtime.queue.review("owner", live);
+			if (!("token" in review)) throw new Error("Missing Review");
+			const click = parseDerivedVideoRequest(
+				{
+					...payload,
+					token: review.token,
+					acceptUnknown: true,
+					...(fixture.d4.d4 === "closed-absent" && { acknowledgeD4: true }),
+				},
+				"submit",
+			);
+			if (!click) throw new Error("Missing click");
+			const claim = await runtime.queue.submit("owner", click);
+			if (!("jobId" in claim)) throw new Error("Missing claim");
+			const distinct = await installation.use(async (db) => {
+				const job = await db.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${claim.jobId}`);
+				return job && videoInputGuard(job, await reviewSignerIn(db))?.distinctOutput;
+			});
+			const inputs = [
+				...(draft.frames ?? []),
+				...(draft.references ?? []),
+				...(draft.referenceVideo ? [draft.referenceVideo] : []),
+				...(draft.startImage ? [draft.startImage] : []),
+				...(draft.subjects?.flat() ?? []),
+			];
+			expect(inputs.length).toBeGreaterThan(0);
+			for (const address of inputs) expect(distinct?.(address)).toBe(false);
+			expect(distinct?.(resultUrl)).toBe(true);
+		});
+	}
+}
 
 test("wan3.0-text-to-video is verified for boolean and seed: the classes qualify and Review names them", () => {
 	expect(row().d4).toEqual({ d4: "declared" });

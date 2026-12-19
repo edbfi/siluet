@@ -603,6 +603,46 @@ async function queueVideo(model: string) {
 	return { id: claimed.jobId, click, review };
 }
 describe.each([standard, prime])("%s public video guidance", (model) => {
+	test.each(["input echo", "damaged contract", "truncated proof"])(
+		"after restart, %s allows replay and billing but no media",
+		async (problem) => {
+			runtime = await open();
+			const { id, click } = await queueVideo(model);
+			if (problem === "damaged contract")
+				await installation.use((db) =>
+					db.run(sql`UPDATE image_job SET contract='{' WHERE id=${id}`),
+				);
+			if (problem === "truncated proof")
+				await installation.use((db) =>
+					db.run(
+						sql`UPDATE image_job SET binding=substr(binding,1,length(binding)-1) WHERE id=${id}`,
+					),
+				);
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open(false, true);
+			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+			const output = problem === "input echo" ? url.split("#")[0] : resultUrl;
+			status = () =>
+				Response.json({
+					code: 200,
+					data: {
+						task_id: taskId,
+						status: "finished",
+						credits_amount: 19,
+						files: [{ file_type: "video", file_url: output }],
+					},
+				});
+			now += 10_000;
+			await runtime.jobs.refresh(id);
+			await settle();
+			const job = await summary(id);
+			expect(job?.billing).toMatchObject({ status: "reported", credits: "19" });
+			expect([posts.length, reads, transfers, job?.library]).toEqual([1, 1, 0, "unsupported"]);
+		},
+	);
+
 	test("a fresh rate is informational, consent covers the precise role and signed video URL", async () => {
 		now = Date.parse(poyo.confirmedAt);
 		runtime = await open(true);

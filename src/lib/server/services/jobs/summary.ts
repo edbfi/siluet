@@ -109,6 +109,8 @@ export type JobSummary = {
 	expiresAt: number | null;
 	/** Uploads, Save and Run again are unavailable. Wan may still allow status checks. */
 	extensionClosed?: true;
+	/** A dispatched video lacks verifiable input addresses. Only remote delivery is held. */
+	inputUnverified?: true;
 	canRefresh: boolean;
 	canLookup: boolean;
 	progress: number | null;
@@ -259,10 +261,11 @@ export function summarizeJob(
 	savedSet?: SetSummary,
 	setRevision?: string,
 	layerCount?: number,
-	{ statusClosed = false, extensionClosed = false } = {},
+	{ statusClosed = false, extensionClosed = false, inputUnverified = false } = {},
 ): JobSummary {
 	const workClosed = statusClosed || extensionClosed;
 	const canRefresh = job.task_id !== null && readable && !statusClosed;
+	const canDownload = canRefresh && !extensionClosed && !inputUnverified && !job.save_attempt;
 	const media = jobMedia(job, slots);
 	const { video, stoppedBeforeGeneration } = media;
 	const expired = saveExpired(job, now);
@@ -302,6 +305,8 @@ export function summarizeJob(
 		note === "unsupported-image-result" &&
 		(library === "saved" || library === "unsupported" || expired)
 	)
+		note = null;
+	if (inputUnverified && (note === "unsupported-video-result" || note === "result-unavailable"))
 		note = null;
 	const message = jobMessage(
 		job,
@@ -349,6 +354,7 @@ export function summarizeJob(
 					)
 				: null,
 		...(extensionClosed && { extensionClosed: true as const }),
+		...(inputUnverified && { inputUnverified: true as const }),
 		nextReadAt:
 			extensionClosed && statusClosed
 				? null
@@ -387,11 +393,9 @@ export function summarizeJob(
 		...(report?.disk && (library === "failed" || missing) && { diskFull: true as const }),
 		...(retryPreview && { retryPreview: true as const }),
 		retryable:
-			!extensionClosed &&
+			canDownload &&
 			!retryPreview &&
-			canRefresh &&
 			!expired &&
-			!job.save_attempt &&
 			((library === "paused" && recoverableSavePause(job.pause_reason)) ||
 				(!isReadPaused(job.pause_reason) &&
 					(library === "failed" || library === "removed" || library === "unavailable"))) &&
@@ -402,13 +406,11 @@ export function summarizeJob(
 			unsupportedImageResult: true as const,
 		}),
 		missingRetryable:
-			!extensionClosed &&
+			canDownload &&
 			missing &&
 			!report?.capturing &&
-			canRefresh &&
 			!linksExpired &&
 			!isReadPaused(job.pause_reason) &&
-			!job.save_attempt &&
 			job.save_due === null,
 		linksExpired,
 	};

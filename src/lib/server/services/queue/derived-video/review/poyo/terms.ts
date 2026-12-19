@@ -25,7 +25,7 @@ import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-stud
 import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
 import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";
-import { isPoyoInput } from "../../../contracts/poyo-input";
+import { isPoyoInput, isPoyoInputV2 } from "../../../contracts/poyo-input";
 import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { documentedFrame, framingStatement } from "./frames";
 import { referenceStatements } from "./references";
@@ -40,6 +40,15 @@ export const videoSamePathSentence = `${videoSamePathLead} This model was not te
 /** What one derived video request returns and how Gallery keeps it. */
 const videoOutputSentence =
 	"Poyo.ai returns one video for this request. Gallery saves it only as a complete MP4 file.";
+
+const publicLinkNote =
+	"For each public link you provide, Queue sends the full URL to Poyo.ai, including its query and fragment.";
+
+function hasPublicLink(input?: Readonly<Record<string, unknown>>) {
+	return [input?.image_urls, input?.reference_image_urls, input?.reference_video_urls].some(
+		(urls) => Array.isArray(urls) && urls.some((url, index) => url !== slotPlaceholder(index + 1)),
+	);
+}
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: VideoQueueRow) {
@@ -96,6 +105,7 @@ export function poyoWording(
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
 	const happy = isPoyoHappyWan(row.key);
+	const protectedMedia = isPoyoInputV2(row.key);
 	const linkedStart =
 		row.frames && Array.isArray(input?.image_urls) && input.image_urls[0] !== slotPlaceholder(1);
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
@@ -114,8 +124,9 @@ export function poyoWording(
 		output: [
 			videoOutputSentence,
 			row.outputNote,
+			isPoyoInput(row.key) && !isPixverseV7(row.key) && hasPublicLink(input) && publicLinkNote,
 			isPoyoInput(row.key) &&
-				"Siluet blocks result links that match a submitted image or upload address. It cannot identify copies at other addresses.",
+				`Siluet blocks result links that match a submitted ${protectedMedia ? "media" : "image"} or upload address. It cannot identify copies at other addresses.`,
 		]
 			.filter(Boolean)
 			.join(" "),
@@ -131,8 +142,7 @@ export function poyoWording(
 					`Poyo.ai defaults to auto. Siluet sends the selected ratio (${input.aspect_ratio}) because auto has no documented size bound.`,
 				linkedStart &&
 					"Use a JPEG, PNG or WebP up to 20 MiB and 10,000 px per side. The guide lists 20 MB. Siluet cannot check linked frames.",
-				(row.references || linkedStart) &&
-					"For each public link you provide, Queue sends the full URL to Poyo.ai, including its query and fragment.",
+				(row.references || linkedStart) && publicLinkNote,
 				"Long clips, especially at 1080p, may exceed Gallery’s 64 MiB limit. You can still be charged if Save fails.",
 			]
 				.filter(Boolean)

@@ -11,7 +11,7 @@ import { contractReader, contractSetSave } from "../../queue/contract";
 import { qualifiedLayers } from "../../queue/contracts/layer-delivery";
 import { hasOriginalClaim, isProductionSeedream } from "../../queue/contracts/original-claim";
 import { hasLayerBinding } from "../../queue/contracts/original-set-binding";
-import { protectsPoyoInput, videoInputGuard } from "../../queue/contracts/poyo-input";
+import { isPoyoInput, protectsPoyoInput, videoInputGuard } from "../../queue/contracts/poyo-input";
 import { contractPositionedSave } from "../../queue/positioned-contract";
 import { isProductionH3, isSharedOriginal } from "../../queue/review-signature";
 import { held, type StatusReader } from "./status";
@@ -56,16 +56,22 @@ export function poyoJobs(installation: Installation, read: CheckFetch = fetch) {
 			}
 			const media = isVideoJob(job) ? "video" : "image";
 			const reader = contractReader(contract, media, job.provider, job);
-			if (reader === "held") return held;
 			if (protectsPoyoInput(job)) {
 				if (media !== "video" || job.revision !== revision) return held;
-				const guard = videoInputGuard(job, await installation.use(availableReviewSignerIn));
+				// Recognized input jobs can still recover status and billing with
+				// the original credential even if their delivery contract is lost.
+				if (!isPoyoInput({ ...job, route: "POST /api/generate/submit" })) return held;
+				const guard =
+					reader === "held"
+						? undefined
+						: videoInputGuard(job, await installation.use(availableReviewSignerIn));
 				return video.status(key, task, {
 					kind: "guarded-video",
 					model,
 					distinctOutput: guard?.distinctOutput,
 				});
 			}
+			if (reader === "held") return held;
 			const set = media === "image" ? contractSetSave(contract) : null;
 			// Tracking verified the original claim against this job's model before the read.
 			if (hasOriginalClaim(job))
