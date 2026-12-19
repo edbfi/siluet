@@ -30,9 +30,11 @@ import {
 } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { pairSettlement } from "./pair-settlement";
 import { type CanSchedule, earlierPair, pairStaging } from "./pair-staging";
 import { availableReviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
+import { saveBackoff, saveTryLimit } from "./save-retry";
 import { localSetWork } from "./set-capture";
 import {
 	expiredSave as expired,
@@ -68,10 +70,7 @@ async function releaseTrialReplacements(tx: InstallationTransaction) {
 
 export type UnavailableFile = { job_id: string; mime: string; saved_at: number; digest: string };
 
-/** Failed downloads before a job shows Download failed. */
-export const saveTryLimit = 3;
-/** Delays before the second and third try of a failed download. */
-export const saveBackoff: readonly [number, number] = [30_000, 120_000];
+export { saveBackoff, saveTryLimit } from "./save-retry";
 
 /** An outcome the claimed attempt recorded, or `fenced` when Remove or restart took it back. */
 export type SaveOutcome = "done" | "fenced";
@@ -244,6 +243,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 	}
 	return {
 		...pairStaging(installation, offlinePair, earlierStaged),
+		...pairSettlement(installation, offlinePair),
 		/** A pause can release the claim before its writer stops. Keep the link
 		 * only for the same pending intent, even if Refresh already resumed it.
 		 * A recovery read can set the first cutoff after the claim. Retry

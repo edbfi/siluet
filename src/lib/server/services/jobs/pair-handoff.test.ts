@@ -179,6 +179,34 @@ test("the original key must remain readable through the handoff", async () => {
 	}
 });
 
+test("a shorter Refresh deadline expires a frame in backoff and the waiting video without another read", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls, id, saves } = h;
+	await h.refresh();
+	const frame = await h.claim(2);
+	frame.releaseWriter();
+	expect(await saves.failPairStaged(frame, controls.time)).toBe(true);
+	controls.expiry = controls.time + 15000;
+	await h.refresh();
+	expect(controls.wakes).toEqual([id, id]);
+	expect(await saves.expirePairStaged(id, controls.time)).toBe(2);
+	expect(
+		await f.db.use((db) =>
+			db.all(
+				sql`SELECT position,tries,hold,json_extract(details,'$.reason') AS reason FROM gallery_pair_member ORDER BY position`,
+			),
+		),
+	).toEqual([
+		{ position: 1, tries: 0, hold: "failed", reason: "expired" },
+		{ position: 2, tries: 1, hold: "failed", reason: "expired" },
+	]);
+	await h.reopen();
+	await h.jobs.recoverPair?.(id);
+	expect(controls.reads).toBe(2);
+	await h.jobs.close();
+});
+
 test("an idle expiry scheduler sweeps the pair at a shorter frame-only Refresh deadline", async () => {
 	await using f = await openDelivery();
 	const h = await setup(f);

@@ -58,7 +58,7 @@ export async function recoverPending(
 		const { outcome, hold, reason } =
 			reply.kind === "temporary"
 				? { outcome: "failed", hold: "failed", reason: "read" }
-				: pairOutcome(candidates?.[position - 1], end <= now);
+				: pairOutcome(candidates?.[position - 1], end <= Math.max(now, due));
 		if (!hold) {
 			armed.push({ position, due });
 			continue;

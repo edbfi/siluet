@@ -82,9 +82,11 @@ export async function setup(f: DeliveryFixture) {
 		async reopen() {
 			await jobs.close();
 			await f.restart();
-			jobs = tracking();
-			saves = saveIntentStore(f.db, enabled);
 			controls.time += 15000;
+			saves = saveIntentStore(f.db, enabled);
+			const interrupted = await saves.recoverCrashedPairs(controls.time);
+			jobs = tracking();
+			return interrupted;
 		},
 		async refresh() {
 			controls.time += 15000;

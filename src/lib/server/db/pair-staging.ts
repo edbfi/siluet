@@ -21,6 +21,7 @@ export type PairWriter = PairReservation & {
 	token: string;
 	claimedAt: number;
 	due: number;
+	tries: number;
 	rank: number;
 	releaseWriter: () => void;
 };
@@ -47,7 +48,9 @@ async function candidate(
 ) {
 	const work = await firstPairWork(tx, id, time);
 	if (
-		!work?.members.some((m) => m.position === position && m.attempt === attempt && m.due !== null)
+		!work?.members.some(
+			(m) => m.position === position && m.attempt === attempt && m.due !== null && m.due <= time,
+		)
 	)
 		return;
 	const { job } = work;
@@ -105,14 +108,18 @@ export async function claimedPairWork(
 	claim: PairWriter,
 	time: number,
 ) {
-	const { position, token, generation, claimedAt, due, rank } = claim;
+	const { position, token, generation, claimedAt, due, rank, tries } = claim;
 	const job = { ...claim.job };
 	if (generation !== 1 || !token) return;
 	const work = await candidate(tx, job.id, position, time, job, token);
 	if (
 		!work?.members.some(
 			(m) =>
-				m.position === position && m.claimed_at === claimedAt && m.due === due && m.rank === rank,
+				m.position === position &&
+				m.claimed_at === claimedAt &&
+				m.due === due &&
+				m.rank === rank &&
+				m.tries === tries,
 		)
 	)
 		return;
@@ -232,6 +239,7 @@ export function pairStaging(
 								generation,
 								token,
 								due: target.due,
+								tries: target.tries,
 								rank: target.rank,
 								releaseWriter: release,
 							};
@@ -256,6 +264,7 @@ export function pairStaging(
 			token,
 			rank,
 			due,
+			tries,
 		}: PairWriter) {
 			if (!enabled || generation !== 1 || !token || !Number.isSafeInteger(claimedAt)) return false;
 			const job = { ...issued };
@@ -265,7 +274,7 @@ export function pairStaging(
 						const before = await firstPairWork(tx, job.id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!before) return false;
 						const owned = sql`WHERE job_id=${job.id} AND position=${position} AND attempt=${token} AND claimed_at=${claimedAt}
-							AND generation=${generation} AND cause='completion' AND due=${due} AND tries=0
+							AND generation=${generation} AND cause='completion' AND due=${due} AND tries=${tries}
 							AND ${uncommittedPairToken(token)}
 							AND EXISTS (SELECT 1 FROM image_job WHERE ${sameDelivery(job)})
 							AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position=${position} AND position=${rank} AND bytes=${capture.bytes} AND attempt=${token})`;

@@ -124,6 +124,7 @@ test("an ordinary Save cannot share a live writer token with the pair", async ()
 		await f.db.use((db) => db.transaction((tx) => claimedPairWork(tx, frame, controls.time))),
 	).toBeUndefined();
 	expect(await saves.releasePairStaged(frame)).toBe(false);
+	expect(await saves.failPairStaged(frame, controls.time)).toBe(false);
 	await assign(null);
 	expect(await saves.releasePairStaged(frame)).toBe(true);
 	frame.releaseWriter();
@@ -326,6 +327,7 @@ test("a new writer in the same tick cannot be released by the former writer", as
 	expect(
 		await f.db.use((db) => db.transaction((tx) => claimedPairWork(tx, old, controls.time))),
 	).toBeUndefined();
+	expect(await saves.failPairStaged(old, controls.time)).toBe(false);
 	expect(await saves.releasePairStaged(old)).toBe(false);
 	next.releaseWriter();
 	expect(await saves.releasePairStaged(next)).toBe(true);
@@ -368,6 +370,8 @@ test("failed charge release rolls back the member change and a committed capture
 			(${job.id},2,${"a".repeat(32)},${frame.token},'image',5,'1/2/3',${"b".repeat(64)},'pending',1,0)`);
 	});
 	expect(await saves.releasePairStaged(frame)).toBe(false);
+	expect(await saves.failPairStaged(frame, now + 15000)).toBe(false);
+	expect(await saves.recoverCrashedPairs(now + 15000)).toBe(0);
 	expect(await f.db.use(stagingWriters)).toBeEmpty();
 	expect(
 		await f.db.use((db) => db.get(sql`SELECT bytes FROM gallery_staging WHERE media_position=2`)),
@@ -382,3 +386,109 @@ function members(f: DeliveryFixture) {
 		ORDER BY m.position`),
 	);
 }
+
+test("a frame in backoff leaves the clip eligible, then retries at its original rank", async () => {
+	await using f = await openDelivery();
+	const { claim, controls, saves } = await queue(f);
+	const initial = await members(f);
+	let frame = await claim(2);
+	for (const delay of [30_000, 120_000]) {
+		if (!frame || typeof frame === "string") throw Error("missing frame claim");
+		frame.releaseWriter();
+		expect(await saves.failPairStaged(frame, controls.time)).toBe(true);
+		expect(await saves.failPairStaged(frame, controls.time)).toBe(false);
+		expect((await members(f))[1]).toMatchObject({ due: controls.time + delay, rank: 1, bytes: 0 });
+		expect(await claim(2)).toBeUndefined();
+		const video = await claim(1);
+		if (!video || typeof video === "string") throw Error("missing clip claim");
+		video.releaseWriter();
+		expect(await saves.releasePairStaged(video)).toBe(true);
+		expect((await members(f))[0]).toEqual(initial[0]);
+		controls.time += delay - 1;
+		expect(await claim(2)).toBeUndefined();
+		controls.time++;
+		frame = await claim(2);
+	}
+	if (!frame || typeof frame === "string") throw Error("missing last frame claim");
+	frame.releaseWriter();
+	expect(await saves.failPairStaged(frame, controls.time)).toBe(true);
+	expect(await members(f)).toMatchObject([
+		initial[0],
+		{ tries: 3, due: null, hold: "failed", outcome: "failed", rank: null },
+	]);
+	expect(await claim(1)).toMatchObject({ position: 1 });
+});
+
+test("expiry retires a paused waiter without releasing a live writer or spending a try", async () => {
+	await using f = await openDelivery();
+	const { claim, controls, saves, job } = await queue(f);
+	const frame = await claim(2);
+	if (!frame || typeof frame === "string") throw Error("missing frame claim");
+	const end = controls.time + 1;
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET expires_at=${end - 0.5}`));
+	expect(await saves.expirePairStaged(job.id, end)).toBe(0);
+	expect(await saves.failPairStaged(frame, end)).toBe(false);
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET expires_at=${end},pause_reason='authorization'`),
+	);
+	expect(await saves.expirePairStaged(job.id, end - 1)).toBe(0);
+	expect(await saves.expirePairStaged(job.id, end)).toBe(1);
+	expect(await saves.expirePairStaged(job.id, end)).toBe(0);
+	expect(await members(f)).toMatchObject([
+		{ tries: 0, due: null, hold: "failed", reason: "expired", rank: null },
+		{ tries: 0, attempt: frame.token, bytes: capture.bytes },
+	]);
+	frame.releaseWriter();
+	expect(await saves.failPairStaged(frame, end)).toBe(true);
+	expect((await members(f))[1]).toMatchObject({
+		tries: 1,
+		reason: "expired",
+		rank: null,
+		attempt: null,
+	});
+});
+
+test("failed settlement is bound to the original writer even if the caller reuses the reservation", async () => {
+	await using f = await openDelivery();
+	const { claim, controls, saves } = await queue(f);
+	const frame = await claim(2);
+	const video = await claim(1);
+	if (!frame || typeof frame === "string" || !video || typeof video === "string")
+		throw Error("missing reservations");
+	const original = await members(f);
+	const crossed = { ...frame, token: video.token };
+	const result = saves.failPairStaged(crossed, controls.time);
+	crossed.token = frame.token;
+	expect(await result).toBe(false);
+	expect(
+		await saves.failPairStaged(
+			{ ...frame, job: { ...frame.job, task_id: "other" } },
+			controls.time,
+		),
+	).toBe(false);
+	expect(await saves.failPairStaged({ ...frame, generation: 2 }, controls.time)).toBe(false);
+	expect(await saves.failPairStaged(frame, controls.time - 1)).toBe(false);
+	expect(await members(f)).toEqual(original);
+});
+
+test("fixture withdrawal and an ignored staging write cannot partially settle interrupted writers", async () => {
+	await using f = await openDelivery();
+	const { claim, controls } = await queue(f);
+	await claim(2);
+	await claim(1);
+	const initial = await members(f);
+	let calls = 0;
+	for (const enabled of [undefined, () => ++calls === 1]) {
+		const saves = saveIntentStore(f.db, enabled);
+		expect(await saves.recoverCrashedPairs(controls.time)).toBe(0);
+		expect(await members(f)).toEqual(initial);
+	}
+	await f.db.use((db) =>
+		db.run(sql`CREATE TRIGGER ignore_clip BEFORE UPDATE ON gallery_staging
+		WHEN OLD.media_position=1 BEGIN SELECT RAISE(IGNORE); END`),
+	);
+	await expect(
+		saveIntentStore(f.db, () => true).recoverCrashedPairs(controls.time),
+	).rejects.toThrow("Pair attempt was not settled");
+	expect(await members(f)).toEqual(initial);
+});
