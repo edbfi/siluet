@@ -292,7 +292,6 @@ test("a late member refusal leaves the next set open and downloadable", async ({
 			},
 		);
 		const panel = page.getByRole("link", { name: "Download image 1" });
-		// The preview can move the link between pointer down and pointer up.
 		const preview = page.getByRole("img", { name: "Saved image 1" });
 		await expect(preview).toHaveJSProperty("naturalWidth", 2048);
 		await panel.click();
