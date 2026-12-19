@@ -15,6 +15,7 @@ import { awaitingPrivacyHold, pendingTaskChecks } from "../services/jobs/live-su
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { recoverableSavePause } from "../services/jobs/state";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
+import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import {
 	isOriginalVideoId,
@@ -24,10 +25,10 @@ import {
 import { retryTaskHolds } from "./draft-send";
 import { permitsExtension } from "./extension-read";
 import {
-	extensionClosed,
 	extensionMarker,
 	extensionWorkEnabled,
 	isExtensionRead,
+	jobStatusClosed,
 	jobWorkEnabled,
 } from "./extension-trial";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
@@ -387,20 +388,25 @@ const legacyDownload = sql`image_job.state='completed' AND image_job.task_id IS 
 const unresolvedBilling = sql`image_job.task_id IS NOT NULL AND image_job.state IN ('completed','failed')
 	AND json_extract(image_job.billing, '$.status') IN ('pending','unknown')`;
 
+const legacySlot = sql`(image_job.provider='toapis' AND EXISTS (SELECT 1 FROM provider_credential WHERE ${legacyToapisSlot}))`;
 const jobsUsingCredential = (
 	provider: ProviderId,
 	now: number,
 	extensionTrial: boolean,
-) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential} AND ${jobWorkEnabled(extensionTrial)}
-	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql} AND ${noPrivacyHold}) OR (
-		state='completed' AND ${extensionWorkEnabled(extensionTrial)} AND NOT ${expiredSave(now)} AND ${noGalleryItemSql}
-		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}
-			AND json_type(save_outcome,'$.preview') IS NULL))
-	) OR (
-		${extensionWorkEnabled(extensionTrial)} AND ${missingPositions()} AND ${liveLinks(now)} AND image_job.task_id IS NOT NULL
-	)
-	OR (image_job.provider='toapis' AND EXISTS (SELECT 1 FROM provider_credential WHERE ${legacyToapisSlot})
-		AND ((${extensionWorkEnabled(extensionTrial)} AND ${legacyDownload} AND ${liveLinks(now)}) OR (${unresolvedBilling}))))`;
+) => sql`FROM image_job WHERE provider=${provider} AND ${currentCredential} AND (
+	(${jobWorkEnabled(extensionTrial)} AND (
+		state IN ('submitting','waiting','running') OR
+		(state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql} AND ${noPrivacyHold}) OR
+		(${legacySlot} AND (${unresolvedBilling}))
+	)) OR
+	(${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)} AND (
+		(state='completed' AND NOT ${expiredSave(now)} AND ${noGalleryItemSql}
+			AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}
+				AND json_type(save_outcome,'$.preview') IS NULL))) OR
+		(${missingPositions()} AND ${liveLinks(now)} AND image_job.task_id IS NOT NULL) OR
+		(${legacySlot} AND ${legacyDownload} AND ${liveLinks(now)})
+	))
+)`;
 
 export const legacyToapisJobCount = (now: number, extensionTrial: boolean) =>
 	sql`(SELECT count(*) ${jobsUsingCredential("toapis", now, extensionTrial)})`;
@@ -546,17 +552,24 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const job = await tx.get<ImageJob & { binding: string }>(
 							sql`SELECT * FROM image_job WHERE id=${id}`,
 						);
-						if (!job || (isExtensionClaim(job) && !extensionEnabled(installation))) return;
+						if (!job) return;
+						const closed = sharedClosed(job);
+						if (!closed && isExtensionClaim(job) && !extensionEnabled(installation)) return;
 						// A refused extension acknowledgement follows the same fenced write as
 						// a lost reply. Only an authenticated claim can later recover the task.
 						const result: Submission =
+							!closed &&
 							isExtensionClaim(job) &&
 							submission.kind === "accepted" &&
 							(!isTaskId(submission.taskId) ||
 								!(await permitsExtension(tx, job, "ack", extensionEnabled(installation))))
 								? { kind: "unknown" }
 								: submission;
+						const handoff = fileOwner
+							? sql`file_owner=${fileOwner} AND file_phase='editing'`
+							: sql`file_phase IS NULL`;
 						if (
+							closed ||
 							(isOriginalVideoId(id) && !check) ||
 							(check && !(await check(tx))) ||
 							(isProductionOriginal(id) &&
@@ -564,8 +577,10 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 									!(await authenticProductionClaim(job, () => reviewSignerIn(tx)))))
 						) {
 							// The POST may have reached the provider. Never attach a task to a changed claim.
-							await tx.run(sql`UPDATE image_job SET state='unknown',updated_at=${now},phase_changed_at=${now}
-								WHERE id=${id} AND state='submitting' AND submission_recorded_at IS NULL AND task_id IS NULL`);
+							await tx.run(sql`UPDATE image_job SET state='unknown',
+								file_phase=${fileOwner ? "edit-unknown" : null},updated_at=${now},phase_changed_at=${now}
+								WHERE id=${id} AND ${handoff} AND state='submitting'
+								AND submission_recorded_at IS NULL AND task_id IS NULL`);
 							return;
 						}
 
@@ -606,7 +621,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND ${state}='rejected' THEN ${now + walletFinishWindowMs} END,
 					wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${state}='rejected' THEN 0 ELSE wallet_open END
 					WHERE id=${id} AND dispatch_started_at IS NOT NULL AND submission_recorded_at IS NULL
-						AND ${fileOwner ? sql`file_owner=${fileOwner} AND file_phase='editing'` : sql`file_phase IS NULL`}
+						AND ${handoff}
 						AND state IN ('submitting','unknown') AND task_id IS NULL RETURNING *`);
 						// A Poyo.ai image permission refusal is kept for the job's key revision.
 						if (
@@ -627,7 +642,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 		canReadFileWallet(id: string, owner: string, now: number) {
 			return use((db) =>
 				db.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND file_owner=${owner}
-				AND wallet_open=1 AND wallet_finish_by>${now} AND ${currentCredential}`),
+				AND wallet_open=1 AND wallet_finish_by>${now} AND ${currentCredential} AND ${originalWorkEnabled}`),
 			);
 		},
 
@@ -703,7 +718,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const job = await tx.get<ImageJob>(byId(id));
 						if (lookup && awaitingPrivacyHold(installation.id, id)) return;
 						if (!job || (lookup ? !canLookupSubmission(job) : !hasModelHandoff(job))) return;
-						if (extensionClosed(job, extensionEnabled(installation))) return;
+						if (jobStatusClosed(job, extensionEnabled(installation))) return;
 						if (saveAttempt !== undefined && job.save_attempt !== saveAttempt) return;
 						const until = await nextProviderStart(tx, job.provider, "query", now);
 						if (until > now) {
@@ -736,7 +751,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 		},
 		currentRead(job: ImageJob, token: string) {
 			const select = sql`SELECT * FROM image_job WHERE ${sameStatusRead(job)}
-				AND read_token=${token} AND ${currentCredential} AND ${noPrivacyHold}`;
+				AND read_token=${token} AND ${currentCredential} AND ${noPrivacyHold} AND ${jobWorkEnabled(extensionEnabled(installation))}`;
 			return use((db) =>
 				db.transaction(async (tx) => {
 					const row = await tx.get<ImageJob>(select);
@@ -801,6 +816,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
 					);
 				if (
+					jobStatusClosed(job, extensionEnabled(installation)) ||
 					(production && !(await authenticStatus(tx, job))) ||
 					(extension && !(await permitsExtension(tx, job, "read", extensionEnabled(installation))))
 				) {
@@ -948,7 +964,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND state IN ('waiting','running')
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
 				wallet_open=CASE WHEN wallet_open=1 AND ${uncertainUpload} AND ${update.state} IN ('completed','failed') THEN 0 ELSE wallet_open END
-				WHERE id=${id} AND read_token=${token} AND ${noPrivacyHold} AND ${authority} AND ${identity} RETURNING *`);
+				WHERE id=${id} AND read_token=${token} AND ${noPrivacyHold} AND ${authority} AND ${identity} AND ${jobWorkEnabled(extensionEnabled(installation))} RETURNING *`);
 				if (!saved && (production || extension || job.operation === layerOperation)) {
 					// Discard this observation without clearing any newer reservation.
 					await tx.run(

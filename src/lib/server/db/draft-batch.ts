@@ -304,7 +304,7 @@ export async function releaseDraftMember(tx: InstallationTransaction, owner: str
 export type DraftStop =
 	| FileStop
 	| {
-			file: number;
+			file: number | null;
 			reason: FileStop | null;
 			detail?: Pick<StopFileJob, "rejection" | "other" | "until" | "pendingHold">;
 			phase: "unsent" | "stored" | "upload-unknown" | "upload-rejected";

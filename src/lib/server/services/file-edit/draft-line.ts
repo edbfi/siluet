@@ -132,7 +132,7 @@ export function createDraftLine(
 					}
 				},
 				onFirstGrant: async () => {
-					if (provider === "poyo")
+					if (provider === "poyo" && (await attempts.canPrepare(job)) && !signal.aborted)
 						await jobs.recordBefore(job, await balance(member.key).catch(() => null), now());
 				},
 			});

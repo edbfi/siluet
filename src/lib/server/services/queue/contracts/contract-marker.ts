@@ -1,0 +1,17 @@
+// A surviving marker only denies authority. Match the same key and value in
+// Bun and Turso even in a damaged, deeply nested or duplicate-key contract.
+function quotedAscii(text: string) {
+	const pattern = [...text].map((char) => {
+		const hex = char
+			.charCodeAt(0)
+			.toString(16)
+			.replace(/[a-f]/g, (c) => `[${c}${c.toUpperCase()}]`);
+		return `(?:${char}|\\\\u00${hex})`;
+	});
+	return `"${pattern.join("")}"`;
+}
+export function contractMarker(field: string, value: string) {
+	return new RegExp(
+		`(?:^|[^\\\\])${quotedAscii(field)}[ \\t\\n\\r]*:[ \\t\\n\\r]*${quotedAscii(value)}`,
+	);
+}

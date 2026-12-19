@@ -1474,3 +1474,23 @@ test("Poyo Refresh retains a distinct result but cannot reopen a redirect to a s
 	);
 	expect(await f.disclose()).toBeNull();
 });
+
+test("a shared contract on a plain ID blocks new links and hides an earlier link", async () => {
+	await using f = await fixture("toapis");
+	await f.installation.use((db) =>
+		db.run(sql`UPDATE image_job SET model='happywan',operation='text-to-video'`),
+	);
+	await f.record([link], "b");
+	expect(await f.disclose(1, "primary", "b")).toMatchObject({ url });
+	const contract = JSON.stringify({
+		delivery: { issuer: "shared-original", kind: "video-and-last-frame", version: 1 },
+	});
+	await f.installation.use((db) => db.run(sql`UPDATE image_job SET contract=${contract}`));
+	await f.record();
+	expect(
+		await f.installation.use((db) =>
+			db.get(sql`SELECT count(ciphertext) AS live FROM job_result_link WHERE job_id='a'`),
+		),
+	).toEqual({ live: 0 });
+	expect(await f.disclose(1, "primary", "b")).toBeNull();
+});

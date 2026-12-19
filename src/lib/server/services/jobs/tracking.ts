@@ -3,7 +3,7 @@ import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { retryTaskHolds } from "../../db/draft-send";
-import { extensionClosed, isExtensionRead } from "../../db/extension-trial";
+import { isExtensionRead, jobActionsClosed, jobStatusClosed } from "../../db/extension-trial";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
 	canLookupSubmission,
@@ -24,6 +24,7 @@ import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { extensionEnabled } from "../../db/runtime-installation";
+import { originalWorkEnabled } from "../../db/set-retry";
 import { cycleAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
 import {
@@ -179,8 +180,11 @@ export function createJobTracking(
 	const gatedSend = createSubmitGate(installation, now, random);
 	const adapters = jobAdapters(installation, read);
 	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false));
+	function downloadClosed(job: ImageJob) {
+		return sharedClosed(job) || (isExtensionClaim(job) && !extensionEnabled(installation));
+	}
 	function statusClosed(job: ImageJob) {
-		return sharedClosed(job) || extensionClosed(job, extensionEnabled(installation));
+		return jobStatusClosed(job, extensionEnabled(installation));
 	}
 	function schedule(job: ImageJob) {
 		if (!statusClosed(job)) polling.schedule(job);
@@ -316,6 +320,7 @@ export function createJobTracking(
 		if (
 			!current ||
 			reserved.provider !== job.provider ||
+			((save || purpose === "retry") && downloadClosed(reserved)) ||
 			reserved.revision !== credential?.revision ||
 			reserved.task_id !== job.task_id ||
 			(linksOnly && closed) ||
@@ -587,7 +592,8 @@ export function createJobTracking(
 						if (!auth) return !!check && check(tx);
 						if (
 							!(await tx.get(
-								sql`SELECT 1 FROM image_batch WHERE id=${auth.id} AND closed_reason IS NULL`,
+								sql`SELECT 1 FROM image_batch WHERE id=${auth.id} AND closed_reason IS NULL
+									AND EXISTS(SELECT 1 FROM image_job WHERE id=${id} AND batch_id=${auth.id} AND ${originalWorkEnabled})`,
 							))
 						)
 							return false;
@@ -777,8 +783,7 @@ export function createJobTracking(
 			const blocker = async (): Promise<SaveRead | null> => {
 				const job = await store.get(id);
 				if (job?.state !== "completed") return { kind: "failed" };
-				if (isExtensionClaim(job) && !extensionEnabled(installation))
-					return { kind: "paused", note: "held-contract" };
+				if (downloadClosed(job)) return { kind: "paused", note: "held-contract" };
 				if (saveExpired(job, now())) return { kind: "expired" };
 				// A paused original video read already released this attempt in recordStatus.
 				const released =
@@ -885,7 +890,7 @@ export function createJobTracking(
 			const job = await store.get(id);
 			return (
 				!!job &&
-				(!isExtensionClaim(job) || extensionEnabled(installation)) &&
+				!jobActionsClosed(job, extensionEnabled(installation)) &&
 				job.batch_id === null &&
 				isVideoJob(job) === (studio === "video") &&
 				canRunAgain(jobSummaryState(job))
@@ -909,7 +914,7 @@ export function createJobTracking(
 			const job = await store.get(id);
 			if (
 				job?.state !== "completed" ||
-				(isExtensionClaim(job) && !extensionEnabled(installation)) ||
+				downloadClosed(job) ||
 				!recoverableSavePause(job.pause_reason) ||
 				job.save_attempt !== null ||
 				job.save_hold !== null ||

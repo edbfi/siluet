@@ -6,6 +6,7 @@ import type { FileLineJob, FileStop, StopFileJob } from "./file-attempt";
 import type { InstallationTransaction as Tx } from "./installation";
 
 import { pendingHold } from "./provider-gate";
+import { originalWorkEnabled } from "./set-retry";
 
 export type DraftDispatchAction =
 	| { kind: "grant"; key: CopyKey; registered?: (job: string) => boolean }
@@ -20,6 +21,7 @@ type Assignment = CopyKey &
 	Pick<DraftCopy, "outcome" | "retired" | "expires_at" | "granted_to"> & {
 		job: string;
 		key_changed: number;
+		closed: number;
 		authorized: number;
 		position: number;
 	};
@@ -33,12 +35,13 @@ function identity({ batch, file, copy }: CopyKey) {
 async function assignments(tx: Tx, owner: string) {
 	const rows = await tx.all<Assignment>(sql`SELECT m.job_id AS job,m.batch_id AS batch,
 		s.position,s.file,s.copy,s.authorized,c.outcome,c.retired,c.expires_at,c.granted_to,
-		(j.file_phase='waiting' AND NOT EXISTS(SELECT 1 FROM provider_credential p
-			WHERE p.provider=j.provider AND p.revision=j.revision AND p.ciphertext IS NOT NULL)) AS key_changed
-		FROM draft_member m INDEXED BY draft_live CROSS JOIN image_job j
+		NOT ${originalWorkEnabled} AS closed,
+		(image_job.file_phase='waiting' AND NOT EXISTS(SELECT 1 FROM provider_credential p
+			WHERE p.provider=image_job.provider AND p.revision=image_job.revision AND p.ciphertext IS NOT NULL)) AS key_changed
+		FROM draft_member m INDEXED BY draft_live CROSS JOIN image_job
 		CROSS JOIN draft_slot s CROSS JOIN draft_copy c
 		WHERE m.live=1 AND m.owner=${owner} AND m.handoff_at IS NULL
-		AND j.id=m.job_id AND j.state='submitting' AND j.task_id IS NULL AND j.file_owner=${owner}
+		AND image_job.id=m.job_id AND image_job.state='submitting' AND image_job.task_id IS NULL AND image_job.file_owner=${owner}
 		AND s.batch_id=m.batch_id AND s.member=m.position
 		AND c.batch_id=s.batch_id AND c.file=s.file AND c.copy=s.copy
 		ORDER BY m.batch_id,m.position,s.position`);
@@ -91,23 +94,32 @@ export async function reconcileDraftDispatch(
 	const dependents = new Set<string>();
 	for (const slot of retry ?? [])
 		if (slot.outcome === "retrying" || slot.outcome === "granted") dependents.add(slot.job);
+	// A withdrawn initiator cannot grant another file. Keep its active grant
+	// alive until settlement records what actually reached the provider.
+	const settling = new Set<string>();
+	for (const s of slots) {
+		if (!s.closed) continue;
+		dependents.delete(s.job);
+		if (s.granted_to === s.job && ["granted", "uploading", "retrying"].includes(s.outcome))
+			settling.add(s.job);
+	}
 	const stopped = new Set<string>();
 	const cancelled: CopyKey[] = [];
 	async function stop(job: string, reason: DraftStop) {
-		if (stopped.has(job) || !(await stopDraftMember(tx, owner, job, reason, now))) return;
+		if (
+			settling.has(job) ||
+			stopped.has(job) ||
+			!(await stopDraftMember(tx, owner, job, reason, now))
+		)
+			return;
 		stopped.add(job);
 		dependents.delete(job);
 	}
 	if (action?.kind === "stop") await stop(action.job, action.reason);
-	if (action?.kind === "shutdown") {
-		for (const [job, files] of Map.groupBy(slots, (s) => s.job)) {
-			const stored = files.find((s) => s.outcome === "stored");
-			await stop(
-				job,
-				stored ? { file: stored.file, reason: "interrupted", phase: "stored" } : "interrupted",
-			);
-		}
-	}
+	const interrupted = Map.groupBy(
+		slots.filter((s) => action?.kind === "shutdown" || s.closed),
+		(s) => s.job,
+	);
 	for (const slot of slots) {
 		const at =
 			action?.kind === "retry" && dependents.has(slot.job) ? Math.max(now, action.at) : now;
@@ -128,7 +140,8 @@ export async function reconcileDraftDispatch(
 			// stops this group before its model submissions.
 			const unsentReason = end.stop === "interrupted" || end.stop === "destination";
 			await stop(slot.job, {
-				file: end.slot ?? slot.file,
+				file:
+					slot.outcome === "stored" && end.stop === "interrupted" ? null : (end.slot ?? slot.file),
 				phase,
 				reason:
 					phase === "upload-unknown" && unsentReason
@@ -138,6 +151,11 @@ export async function reconcileDraftDispatch(
 			});
 			continue;
 		}
+		if (
+			action?.kind === "shutdown" ||
+			(slot.closed && !["unknown", "rejected", "unusable"].includes(slot.outcome))
+		)
+			continue;
 		if (reason) await stop(slot.job, reason);
 		else if (
 			action?.kind === "stage-changed" &&
@@ -145,6 +163,14 @@ export async function reconcileDraftDispatch(
 			identity(slot) === identity(action.key)
 		)
 			await stop(slot.job, { file: slot.file, reason: "stage-changed", phase: "unsent" });
+	}
+
+	for (const [job, files] of interrupted) {
+		const stored = files.some((s) => s.outcome === "stored");
+		await stop(
+			job,
+			stored ? { file: null, reason: "interrupted", phase: "stored" } : "interrupted",
+		);
 	}
 
 	const reservations = new Set<Assignment[]>();
@@ -160,7 +186,7 @@ export async function reconcileDraftDispatch(
 	do {
 		prior = stopped.size;
 		for (const group of reservations) {
-			if (group.some((s) => s.authorized && !stopped.has(s.job))) continue;
+			if (group.some((s) => s.authorized && !s.closed && !stopped.has(s.job))) continue;
 			const [{ batch, file, copy }] = group;
 			const key = { batch, file, copy };
 			reservations.delete(group);
@@ -179,6 +205,7 @@ export async function reconcileDraftDispatch(
 	for (const { job, expires_at } of slots)
 		if (
 			!stopped.has(job) &&
+			!settling.has(job) &&
 			expires_at !== null &&
 			(nextDeadline === null || expires_at < nextDeadline)
 		)
@@ -236,7 +263,7 @@ export async function draftAttemptDeadline(
 	for (const s of slots) {
 		const prior = members.get(s.job);
 		if (prior === undefined) continue;
-		if (s.key_changed || dependencyStop(s, now)) members.delete(s.job);
+		if (s.closed || s.key_changed || dependencyStop(s, now)) members.delete(s.job);
 		else if (s.expires_at !== null) members.set(s.job, Math.min(prior, s.expires_at));
 	}
 	return Math.max(...members.values());

@@ -5,7 +5,12 @@ import {
 	originalSetPrefix,
 } from "../services/queue/contracts/original-set-binding";
 import {
+	pairBindingPrefix,
+	pairMarker,
 	type SharedVersion,
+	sharedBindingPrefix,
+	sharedIssuerMarker,
+	sharedSingleMarker,
 	sharedSinglePrefix,
 } from "../services/queue/contracts/shared-video-binding";
 
@@ -32,13 +37,25 @@ const sharedProfile = (
 		AND json_extract(image_job.contract,'$.delivery.kind') IS 'single-video'
 	ELSE 0 END)`;
 
+// Check raw fields before parsing. Duplicate JSON keys can otherwise hide a
+// pair marker from one of the two readers.
+const pair = sql`(coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1 OR CASE WHEN instr(image_job.contract,'video-and-last-frame') OR instr(image_job.contract,'\\u')
+	THEN regexp(${pairMarker.source},image_job.contract) ELSE 0 END)`;
+const misplaced = sql`(coalesce(instr(image_job.binding,${sharedBindingPrefix}),0)=1
+	OR CASE WHEN instr(image_job.contract,'shared-original') OR instr(image_job.contract,'single-video') OR instr(image_job.contract,'\\u')
+	THEN regexp(${sharedIssuerMarker.source},image_job.contract) OR regexp(${sharedSingleMarker.source},image_job.contract) ELSE 0 END)`;
+
+// A stripped v7 job still goes through the staging refusal. Never process a
+// disabled pair or a shared delivery moved under a different ID as a single.
+export const singleSaveEnabled = sql`(NOT ${pair} AND (${sharedOriginal} OR NOT ${misplaced}))`;
+
 /** Match sharedClosed for Jobs and Activity. Provider and preview operations
  * authenticate the complete claim independently. */
-export const originalWorkEnabled = sql`(NOT ${sharedOriginal} OR ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)})`;
+export const originalWorkEnabled = sql`(CASE WHEN ${pair} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} ELSE NOT ${misplaced} END)`;
 
 // Only known offline trials can be excluded from possible wallet activity.
 // A damaged production marker must not silently clear an uncertain charge.
-export const offlineTrial = sql`(${sharedOriginal} AND ${sharedProfile(1)})`;
+export const offlineTrial = sql`(${sharedOriginal} AND ${sharedProfile(1)} AND NOT ${pair})`;
 
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.
  * GLOB and json_valid read only the prefix before an embedded NUL. */

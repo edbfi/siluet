@@ -10,6 +10,7 @@ import {
 } from "../../../providers/toapis/video/extension-evidence";
 import { reviewIdV4, type reviewSigner } from "../review-signature";
 import { contracts } from "./adapters";
+import { contractMarker } from "./contract-marker";
 import { sameContract } from "./single-claim";
 
 type Sign = Awaited<ReturnType<typeof reviewSigner>>;
@@ -27,21 +28,7 @@ type Claim = Pick<ImageJob, "id" | "revision" | "quote"> & {
 type Issued = ImageJob & Claim & { model: ExtensionModel; contract: string };
 export const extensionBindingPrefix = "extension-mp4-v1:";
 export const extensionRevision = "m8a-v1";
-// A surviving marker only denies authority. Match the same key and value in
-// Bun and Turso even in a damaged, deeply nested or duplicate-key contract.
-function quotedAscii(text: string) {
-	const pattern = [...text].map((char) => {
-		const hex = char
-			.charCodeAt(0)
-			.toString(16)
-			.replace(/[a-f]/g, (c) => `[${c}${c.toUpperCase()}]`);
-		return `(?:${char}|\\\\u00${hex})`;
-	});
-	return `"${pattern.join("")}"`;
-}
-export const extensionRevisionMarker = new RegExp(
-	`(?:^|[^\\\\])${quotedAscii("revision")}[ \\t\\n\\r]*:[ \\t\\n\\r]*${quotedAscii(extensionRevision)}`,
-);
+export const extensionRevisionMarker = contractMarker("revision", extensionRevision);
 
 // SHA-256 of canonical {evidence,note} for each measured extension.
 // Only the 2026-12-18 catalog and framing pair can issue a new claim.

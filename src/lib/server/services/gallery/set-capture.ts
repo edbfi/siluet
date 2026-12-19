@@ -57,8 +57,9 @@ export function setCaptures(
 	const progress = new Map<string, { saved: number; requested: number }>();
 	const intact = (id: string, contract: SetSave) =>
 		storage.intactMembers(id, contract, signal, (work) => work());
-	async function check(row: Original, contract: SetSave, reviewed?: ImageJob) {
-		const result = await captures.image(row, namedProfile(contract.profile), reviewed);
+	// Even a legacy set can acquire a conflicting marker while waiting for the decoder.
+	async function check(row: Original, contract: SetSave, job: ImageJob) {
+		const result = await captures.image(row, namedProfile(contract.profile), job);
 		signal.throwIfAborted();
 		if (result.classification === "verified" && !contract.mimes.includes(result.info.mime))
 			return { ...result, classification: "unsupported", reason: "format" } as const;
@@ -188,13 +189,13 @@ export function setCaptures(
 			const checked = new Map<string, Checked>();
 			for (const row of rows) {
 				const result: Checked = contract
-					? await check(row, contract, reviewed)
+					? await check(row, contract, job)
 					: { classification: "unsupported", reason: "profile" };
 				const updated = await originals.classify(
 					row.revision,
 					result,
 					async (tx, _retained, signature) => {
-						if (reviewed && !(await currentDelivery(tx, reviewed)))
+						if (!(await currentDelivery(tx, job)))
 							throw new Error("The set claim changed during verification.");
 						captures.assertRead(result, signature);
 					},
@@ -242,7 +243,7 @@ export function setCaptures(
 						changed = true;
 						let outcome: Pick<Original, "classification" | "reason"> = file;
 						if (file.classification === "verified") {
-							const result = checked.get(file.revision) ?? (await check(file, contract, reviewed));
+							const result = checked.get(file.revision) ?? (await check(file, contract, job));
 							captures.assertRead(result, file.file_identity);
 							if (result.classification === "verified") {
 								const { width, height, mime } = result.info;

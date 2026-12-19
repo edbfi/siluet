@@ -13,7 +13,7 @@ import {
 import { wan26TextKey } from "../../../shared/media-catalog/toapis-video-rows";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { inventoryFreshMs } from "../../../shared/providers/inventory";
-import { imageJobStore } from "../../db/image-job-store";
+import { imageJobStore, jobsNeedCredential } from "../../db/image-job-store";
 import { resultLinkStore } from "../../db/job-result-links";
 import { writePromptStorageIn } from "../../db/prompt-storage";
 import { providerStore } from "../../db/provider-store";
@@ -1658,14 +1658,16 @@ test.each([true, false])(
 	},
 );
 
-test.each(["original-damaged", "extension-mp4-v1:damaged"])(
-	"foreign binding %s cannot suppress Wan status or authorize delivery",
-	async (binding) => {
-		const { jobId } = await claim(textAudio);
-		await db.use((tx) => tx.run(sql`UPDATE image_job SET binding=${binding} WHERE id=${jobId}`));
-		await expectHeld(jobId, videoResult);
-	},
-);
+test.each([
+	"original-damaged",
+	"extension-mp4-v1:damaged",
+	"original-shared-pair-v1:damaged",
+	"original-shared-single-v4:damaged",
+])("foreign binding %s cannot suppress Wan status or authorize delivery", async (binding) => {
+	const { jobId } = await claim(textAudio);
+	await db.use((tx) => tx.run(sql`UPDATE image_job SET binding=${binding} WHERE id=${jobId}`));
+	await expectHeld(jobId, videoResult);
+});
 
 test.each([
 	["missing", textAudio, null],
@@ -1841,3 +1843,27 @@ test.each(historicalClaims)(
 		await expectHeld(jobId, videoResult);
 	},
 );
+
+test("a foreign shared binding stops both Retry and automatic Save reads on Wan", async () => {
+	const { jobId, jobs } = await claim(textAudio);
+	now += 60000;
+	const needed = () =>
+		db.use((tx) => tx.get(sql`SELECT ${jobsNeedCredential("toapis", now, false)} as needed`));
+	expect(await needed()).toEqual({ needed: 1 });
+	await db.use((tx) =>
+		tx.run(
+			sql`UPDATE image_job SET binding='original-shared-pair-v1:damaged', state='completed', pause_reason='unknown-status', save_due=${now} WHERE id=${jobId}`,
+		),
+	);
+	expect(await needed()).toEqual({ needed: 0 });
+	expect(await jobs.refreshPausedSave(jobId)).toBeFalse();
+	expect(reads).toEqual([]);
+	await db.use((tx) => tx.run(sql`UPDATE image_job SET pause_reason=NULL WHERE id=${jobId}`));
+	expect(await jobs.readForSave(jobId)).toEqual({ kind: "paused", note: "held-contract" });
+	expect(reads).toEqual([]);
+	expect(await imageJobStore(db).get(jobId)).toMatchObject({ save_due: now, save_hold: null });
+	await db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET state='failed',save_due=NULL WHERE id=${jobId}`),
+	);
+	expect(await jobs.runAgainTarget("video", jobId)).toBeFalse();
+});

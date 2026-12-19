@@ -4,7 +4,7 @@ import type { Classification } from "./gallery-original";
 import { currentCredential, type ImageJob, unpausedSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
-import { expiredSave, liveLinks, originalSet } from "./set-retry";
+import { expiredSave, liveLinks, originalSet, originalWorkEnabled } from "./set-retry";
 
 /** Link-free work left after transfer. A captured position supersedes its provisional gap. */
 export type SetWork = {
@@ -63,7 +63,7 @@ export function setCaptureStore({ use }: Installation) {
 		authorized: (id: string, token: string, transferBytes: number) =>
 			use((db) =>
 				db.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND state='completed'
-					AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential}
+					AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential} AND ${originalWorkEnabled}
 					AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${id} AND attempt=${token}
 						AND bytes >= ${transferBytes} + (SELECT COALESCE(SUM(size),0) FROM gallery_original
 							WHERE job_id=${id} AND candidate=1))`),
@@ -91,7 +91,7 @@ export function setCaptureStore({ use }: Installation) {
 		async pending(now: number, canRead: (job: ImageJob) => boolean | Promise<boolean>) {
 			const jobs = await use((db) =>
 				db.all<ImageJob & { local: number }>(sql`SELECT image_job.*, ${localSetWork(now)} AS local
-					FROM image_job WHERE state='completed' AND save_attempt IS NULL AND save_hold IS NULL
+					FROM image_job WHERE state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND ${originalWorkEnabled}
 					AND json_type(save_outcome,'$.captureSet') IS 'text' ORDER BY created_at,id`),
 			);
 			const ready: ImageJob[] = [];

@@ -11,6 +11,7 @@ import {
 	isProductionSeedream,
 	permitsTrialDispatch,
 } from "./original-claim";
+import { sharedClosed } from "./shared-video-binding";
 
 type Sign = Awaited<ReturnType<typeof reviewSignerIn>>;
 type DispatchJob = ImageJob & {
@@ -50,7 +51,7 @@ export function imageDispatchCheck(
 ) {
 	return async (tx: InstallationTransaction) => {
 		const job = await tx.get<DispatchJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
-		if (!job || job.provider !== provider) return false;
+		if (!job || job.provider !== provider || sharedClosed(job)) return false;
 		if (!hasOriginalClaim(job)) return !proof;
 		if (
 			job.dispatch_started_at !== started ||

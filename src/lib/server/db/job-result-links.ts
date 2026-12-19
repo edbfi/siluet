@@ -13,6 +13,7 @@ import { contractRecovery } from "../services/queue/contract";
 import { distinctFrameOutput, requiresInputProof } from "../services/queue/contracts/frame-input";
 import { protectsPoyoInput, videoInputGuard } from "../services/queue/contracts/poyo-input";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
+import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../services/queue/contracts/shared-video-claim";
 import { isSharedOriginal } from "../services/queue/review-signature";
 import { authorizedExtensionOutput } from "./extension-read";
@@ -524,6 +525,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 	/** Call only for an authorized completed observation inside recordStatus's immediate transaction. */
 	async function record(tx: InstallationTransaction, observation: ResultObservation) {
 		const { job, observedAt, firstCompletion, origin } = observation;
+		if (sharedClosed(job)) return;
 		const extension = isExtensionClaim(job);
 		const distinct = extension
 			? await authorizedExtensionOutput(tx, job, "links", extensionEnabled(installation))
@@ -677,7 +679,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		const job = await db.get<ResultJob>(
 			sql`SELECT * FROM image_job WHERE id=${id} AND state='completed'`,
 		);
-		if (!job?.task_id) return [];
+		if (!job?.task_id || sharedClosed(job)) return [];
 		const extension = isExtensionClaim(job);
 		const extensionOutput = extension
 			? await authorizedExtensionOutput(db, job, "disclose", extensionEnabled(installation))

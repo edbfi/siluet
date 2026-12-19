@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { extensionClosed } from "../../db/extension-trial";
+import { jobActionsClosed, jobStatusClosed } from "../../db/extension-trial";
 import { type FileSlotRow, readFileSlots } from "../../db/file-attempt";
 import { waitingUploadCounts } from "../../db/file-line-position";
 import { readJobHistory } from "../../db/image-batch-store";
@@ -89,8 +89,8 @@ export async function summarizeSnapshot(
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
 		const trialClosed = !extensionTrial && isExtensionClaim(job);
-		const statusClosed = extensionClosed(job, extensionTrial) || sharedClosed(job);
-		const closed = trialClosed || statusClosed;
+		const statusClosed = jobStatusClosed(job, extensionTrial);
+		const closed = trialClosed || sharedClosed(job);
 		const state = entry?.state ?? null;
 		const summary = summarizeJob(
 			job,
@@ -103,7 +103,7 @@ export async function summarizeSnapshot(
 			entry?.delivered == null ? undefined : entry.delivered - 1,
 			{
 				statusClosed,
-				extensionClosed: trialClosed,
+				extensionClosed: jobActionsClosed(job, extensionTrial),
 				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
 			},
 		);

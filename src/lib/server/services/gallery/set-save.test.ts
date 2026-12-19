@@ -2861,6 +2861,23 @@ test("set capture keeps final outcomes through a sparse recovery read", async ()
 	expect(transfers).toEqual([link("0"), link("1"), link("1")]);
 });
 
+test("a shared marker between set members stops transfer and local verification", async () => {
+	const originals = await capturing();
+	await series("marked", deliveredLinks("0", "1"));
+	await install.use((db) =>
+		db.run(sql`CREATE TRIGGER mark_pair AFTER INSERT ON gallery_original
+		WHEN NEW.position=1 BEGIN
+			UPDATE image_job SET contract=json_set(contract,'$.kind','video-and-last-frame') WHERE id=NEW.job_id;
+		END`),
+	);
+	await run();
+	expect(transfers).toEqual([link("0")]);
+	expect(await originals.list("marked")).toMatchObject([
+		{ position: 1, classification: "pending" },
+	]);
+	expect(await members("marked")).toBeUndefined();
+});
+
 test("set capture rechecks the key between member transfers", async () => {
 	const originals = await capturing();
 	await series("replaced", deliveredLinks("0", "1"));

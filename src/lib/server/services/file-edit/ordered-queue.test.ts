@@ -1087,12 +1087,13 @@ test("Jobs history gives waiting positions beyond the 20 active groups", async (
 
 test.each([
 	["Leave", "cancelled"],
+	["late pair marker", "interrupted"],
 	["key rotation", "key-changed"],
 	["shutdown", "interrupted"],
 ] as const)("%s records exact pre-grant facts without a provider report", verifyPreGrantStop);
 
 async function verifyPreGrantStop(
-	stop: "Leave" | "key rotation" | "shutdown",
+	stop: "Leave" | "late pair marker" | "key rotation" | "shutdown",
 	fileStop: PreGrantStop,
 ) {
 	const active = Promise.withResolvers<void>();
@@ -1163,6 +1164,13 @@ async function verifyPreGrantStop(
 				"unavailable",
 			]);
 			expect(await h.queue.leave(one.jobId)).toBe("started");
+		} else if (stop === "late pair marker") {
+			await h.db.use((tx) =>
+				tx.run(
+					sql`UPDATE image_job SET contract='{"kind":"video-and-last-frame"}' WHERE id=${two.id}`,
+				),
+			);
+			await h.queue.credentialsChanged();
 		} else if (stop === "key rotation") {
 			await providerStore(h.db).save("poyo", "replacement", h.now(), true, 1);
 			await h.queue.credentialsChanged();

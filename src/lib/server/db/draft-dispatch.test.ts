@@ -394,3 +394,37 @@ test("grant order follows the original reservation after Leave and ignores busy 
 	expect(await eligible(laterKey)).toBeTrue();
 	expect(await eligible(other)).toBeFalse();
 });
+
+test("a late shared pair marker releases the reservation blocking the next upload", async () => {
+	await claim("marked");
+	await claim("other", [first], "other");
+	await write((tx) =>
+		tx.run(sql`UPDATE image_job SET contract='{"kind":"video-and-last-frame"}' WHERE id='marked'`),
+	);
+	expect(await reconcile(grant)).toMatchObject({ stopped: ["marked"], cancelled: [key] });
+	const next = { ...key, batch: "other" };
+	expect(await write((tx) => eligibleDraftGrant(tx, owner, next, 20))).toBeTrue();
+	expect((await reconcile({ ...grant, key: next })).grantedTo).toBe("other");
+});
+
+test("a pair marker withdraws later grants without losing the in-flight receipt", async () => {
+	await claim("marked", [first, later]);
+	await reconcile(grant);
+	await write(async (tx) => {
+		const marker = await startDraftUpload(tx, owner, key, 30);
+		if (!marker) throw new Error("Missing grant");
+		await tx.run(sql`UPDATE image_job SET contract='{"kind":"video-and-last-frame"}'`);
+		expect(await reconcileDraftDispatch(tx, owner, 35)).toMatchObject({
+			cancelled: [laterKey],
+			stopped: [],
+		});
+		expect(await endDraftUpload(tx, owner, marker, "stored", 40)).toBeTrue();
+		expect((await reconcileDraftDispatch(tx, owner, 40)).stopped).toEqual(["marked"]);
+	});
+	expect(await imageJobStore(db).get("marked")).toMatchObject({
+		state: "rejected",
+		file_phase: "stored",
+		file_stop: "interrupted",
+		file_stop_slot: null,
+	});
+});

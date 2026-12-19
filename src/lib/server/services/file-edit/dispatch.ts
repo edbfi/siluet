@@ -17,6 +17,7 @@ import type { RecordInput } from "../diagnostics/redaction";
 import { pollCadence } from "../jobs/providers/cadence";
 import type { ClaimHandle } from "../media-staging/stages";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
+import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { submitRetryAt } from "../queue/submit-gate";
 import { receiptUse } from "./receipt";
 import type { FileDispatch } from "./request";
@@ -218,6 +219,7 @@ export function fileDispatcher(
 					job.state !== "submitting"
 				)
 					return false;
+				if (sharedClosed(job)) return await halt({ stop: "interrupted" });
 				model = job.model;
 				operation = job.operation;
 				if (isExtensionClaim(job) || !matchesSourceUpload(live, model, operation))
@@ -320,7 +322,7 @@ export function fileDispatcher(
 		const submission = buildFileSubmission(provider, live, [...urls]);
 		if (!submission) return stop({ stop: "unusable" });
 		// A shutdown during the last upload stops before the edit's destination is resolved.
-		if (closing()) return stop({ stop: "interrupted" });
+		if (!(await phases.canPrepare(id)) || closing()) return stop({ stop: "interrupted" });
 		const read = await pin(submission.request.url, 30_000).catch(() => null);
 		if (!read) return stop({ stop: "destination" });
 		const guard = guardFilePost(read, () => interrupted() ?? expired());

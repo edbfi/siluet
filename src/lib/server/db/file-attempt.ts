@@ -15,6 +15,7 @@ import { markUncertainOverlap } from "./image-batch-store";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { pendingHold, recordUploadHold } from "./provider-gate";
+import { originalWorkEnabled } from "./set-retry";
 
 export type FilePhase =
 	| "waiting"
@@ -160,7 +161,7 @@ async function moveUpload(
 	// continues its own.
 	const started = await tx.get(sql`UPDATE image_job SET file_phase='uploading',updated_at=${time},
 		phase_changed_at=CASE WHEN file_phase='claimed' THEN ${time} ELSE phase_changed_at END
-		WHERE ${live(id, owner)} AND NOT ${extensionMarker} AND (
+		WHERE ${live(id, owner)} AND ${originalWorkEnabled} AND NOT ${extensionMarker} AND (
 			(file_phase IN ('claimed','uploaded') AND EXISTS(SELECT 1 FROM file_slot
 				WHERE job_id=${id} AND position=${position} AND outcome='unsent'))
 			OR (file_phase='uploading' AND EXISTS(SELECT 1 FROM file_slot
@@ -365,6 +366,14 @@ export function fileAttemptStore(installation: Installation, owner: string) {
 
 	return {
 		restoreHolds,
+		/** Do not start a wallet or destination lookup on a withdrawn file claim. */
+		canPrepare(id: string, sharedCopy = false) {
+			// A stopped member can still own an upload needed by another member.
+			const claim = sharedCopy ? sql`id=${id} AND file_owner=${owner}` : live(id, owner);
+			return use((db) =>
+				db.get(sql`SELECT 1 FROM image_job WHERE ${claim} AND ${originalWorkEnabled}`),
+			);
+		},
 		/** A DNS failure scheduled a retry before any POST or upload-window reservation. */
 		dnsBackoff(id: string, position: number, time: number) {
 			return use((db) =>

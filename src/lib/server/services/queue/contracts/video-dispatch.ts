@@ -6,6 +6,7 @@ import type { CaptureBudget } from "../../gallery/capture";
 import { isProductionH3, isSharedOriginal } from "../review-signature";
 import type { VideoTarget } from "../video";
 import { hasOriginalClaim, permitsTrialDispatch } from "./original-claim";
+import { sharedClosed } from "./shared-video-binding";
 import { validSharedClaim } from "./shared-video-claim";
 import { authenticH3Claim, type Signer } from "./single-claim";
 
@@ -44,7 +45,7 @@ export function videoDispatchCheck(
 ) {
 	return async (tx: InstallationTransaction) => {
 		const job = await tx.get<DispatchJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
-		if (!job || job.provider !== target.provider) return false;
+		if (!job || job.provider !== target.provider || sharedClosed(job)) return false;
 		if (!hasOriginalClaim(job)) return !proof;
 		if (
 			(!isSharedOriginal(id) && target.provider !== "poyo") ||

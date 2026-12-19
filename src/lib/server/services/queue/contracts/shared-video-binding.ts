@@ -1,4 +1,5 @@
 import { isSharedOriginal } from "../review-signature";
+import { contractMarker } from "./contract-marker";
 
 export const currentSharedVersion = 4;
 const versions = [currentSharedVersion, 3, 2, 1] as const;
@@ -21,6 +22,12 @@ export function sharedVersion(binding: string | null | undefined) {
 	}
 }
 
+export const sharedBindingPrefix = "original-shared-";
+export const pairBindingPrefix = "original-shared-pair-";
+export const pairMarker = contractMarker("kind", "video-and-last-frame");
+export const sharedIssuerMarker = contractMarker("issuer", "shared-original");
+export const sharedSingleMarker = contractMarker("kind", "single-video");
+
 // Routing only. Match originalWorkEnabled in db/set-retry. Every privileged
 // use still requires validSharedClaim and the installation's signing key.
 export function sharedClosed(job: {
@@ -28,7 +35,13 @@ export function sharedClosed(job: {
 	binding?: string | null;
 	contract: string | null;
 }) {
-	if (!isSharedOriginal(job.id)) return false;
+	if (job.contract && pairMarker.test(job.contract)) return true;
+	if (!isSharedOriginal(job.id))
+		return (
+			!!job.binding?.startsWith(sharedBindingPrefix) ||
+			(!!job.contract &&
+				(sharedIssuerMarker.test(job.contract) || sharedSingleMarker.test(job.contract)))
+		);
 	const version = sharedVersion(job.binding);
 	if (!version || version === 1 || !job.contract) return true;
 	try {
