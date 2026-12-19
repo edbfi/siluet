@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { StagedMediaDescriptor } from "../../../../shared/media-staging/descriptor";
 import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
+import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { inventoryAccess } from "../../../db/inventory-store";
 import { availableReviewSignerIn } from "../../../db/review-signature";
@@ -37,16 +38,20 @@ import type { FileQueueContext } from "../queue";
 import { sizeRefusal } from "../staged-files";
 import {
 	type DerivedVideoFileRequest,
-	frameShapeAnswer,
 	handlePositions,
 	type StagedVideoRequest,
 	shapeTier,
-	startSize,
+	stagedFrameRefusal,
 	unqualifiedLocalFrames,
 	type VideoReferenceFileRequest,
 } from "../video-frames";
 import { referenceFileDisclosure } from "../video-references";
-import { frameIntent, frameSubmission, resolveVideoFile } from "./poyo/request";
+import {
+	frameIntent,
+	frameSubmission,
+	type ResolvedVideoFile,
+	resolveVideoFile,
+} from "./poyo/request";
 import { frameReviewPreview, renewFrames } from "./poyo/review";
 import { poyoReviewTerms } from "./poyo/terms";
 import { type VideoFileRequest, videoFilePrefix, videoReviewTokens } from "./review-token";
@@ -121,6 +126,18 @@ export function createVideoFileQueue(
 		batches,
 		manualPins,
 	);
+
+	// Snapshot both permissions before the asynchronous checks. A row can lose
+	// local-frame approval without changing its public request contract.
+	function currentRow(
+		live: StagedVideoRequest,
+		{ contract, localFrames }: ResolvedVideoFile["row"],
+	) {
+		return () => {
+			const latest = resolveVideoFile(live, videoRows)?.row;
+			return latest?.contract === contract && latest.localFrames === localFrames;
+		};
+	}
 
 	/** The key's balance-verified record, held only while its saved key still reads. */
 	async function poyoRecord() {
@@ -197,7 +214,8 @@ export function createVideoFileQueue(
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		if (shapeTier(row, body.input, live) === "invalid") return invalid;
-		const current = () => resolveVideoFile(live, videoRows)?.row.contract === row.contract;
+		const recheckEvidence = isPixverseV7(live.key) || isKling45(live.key);
+		const current = currentRow(live, row);
 		return admit(scope, {
 			...claim,
 			termsNow: () => null,
@@ -205,7 +223,7 @@ export function createVideoFileQueue(
 			video: {
 				acceptTerms: live.acceptTerms === true,
 				poyo: {
-					...(isPixverseV7(live.key) && {
+					...(recheckEvidence && {
 						currentEvidence: () => current() && !reviewManualProblem(live.key, manualPins),
 					}),
 					async check(trx, modes, revision) {
@@ -222,16 +240,12 @@ export function createVideoFileQueue(
 						}
 						const tier = shapeTier(row, body.input, live);
 						if (tier === "invalid") return { refused: invalid };
-						const frame = tier ? startSize(live, modes) : undefined;
-						const shape = tier && frame ? frameShapeAnswer(row, tier, frame) : null;
+						const shape = tier ? stagedFrameRefusal(row, tier, live, modes) : null;
 						return shape ? { refused: shape } : { record };
 					},
 					termsNow(revision, feeds, setting, modes, record) {
 						// The feed lookup can cross a catalog withdrawal or schema change.
-						if (
-							(isPixverseV7(live.key) || isPoyoKling4(live.key) || isVeoImage(live.key)) &&
-							!current()
-						)
+						if ((recheckEvidence || isPoyoKling4(live.key) || isVeoImage(live.key)) && !current())
 							return null;
 						return frameTermsNow(live, resolved, revision, feeds, setting, modes, record);
 					},
@@ -244,8 +258,7 @@ export function createVideoFileQueue(
 	/**
 	 * A Poyo.ai frame file Review (G8c) or H3 Max reference file Review (G8d): a frame row must have
 	 * qualified local frames; a file over the upload limit answers before anything is read; each
-	 * distinct stage is reviewed once; a local starting frame on a shape-checked row is checked
-	 * against its tier before any token is issued.
+	 * distinct stage is reviewed once. Check every applicable frame before issuing a token.
 	 */
 	async function reviewVideoFile(scope: FileScope, live: StagedVideoRequest) {
 		const resolved = resolveVideoFile(live, videoRows);
@@ -257,6 +270,7 @@ export function createVideoFileQueue(
 		const tier = shapeTier(row, body.input, live);
 		if (tier === "invalid") return invalid;
 		if (d4Blocked(row.d4, videoWording(row, body.input).d4, row.key.provider)) return invalid;
+		const current = currentRow(live, row);
 		const [{ record, saved }, feeds, setting] = await Promise.all([
 			poyoRecord(),
 			loadFeeds(now()),
@@ -316,6 +330,7 @@ export function createVideoFileQueue(
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(row.d4),
 			},
+			isKling45(live.key) ? async () => current() : undefined,
 		);
 	}
 

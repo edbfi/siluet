@@ -40,10 +40,10 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"6dd45a059fe9254b802d85678dafd397157fb7deff53a2bc3c25e4b1bffde605",
+		"47a04cb3a15ea93775f437fc3a35dd79714b592cc494a1fddb9e5054427ef226",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"45284a54f74bb29949fb45323d5ade6df40e3c2c7009659e686c3afec654e422",
+		"d8dc7740bb096c07fdabe0f19c19771cd6232a64b1cd3b9986ab2b601a7cc07f",
 	);
 	const added = [
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
@@ -63,6 +63,9 @@ test("the video composer rows keep today's values and property order", () => {
 		"pixverse-v7 text-to-video",
 		"pixverse-v7 first-frame-to-video",
 		"pixverse-v7 reference-to-video",
+		"kling-4.5-preview text-to-video",
+		"kling-4.5-preview first-frame-to-video",
+		"kling-4.5-preview first-and-last-frame-to-video",
 		"magi-2 reference-to-video",
 		"seedance-2.5 first-frame-to-video",
 		"seedance-2.5 first-and-last-frame-to-video",
@@ -157,17 +160,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	// M7 adds Layerize to Queue, followed by G5 image translation, eight HappyWan operations and four Kling 4.0 modes.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"b33a12c8d298596bac821620950d9ae014e61d3bfd0c71aad1a590959dca8c0a",
+		"b1e6338daf924aeb13600f33a796a7ca935d1c4d588433d89a6bd734a4c94c35",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"63a58c6bbfa6459d0db07420d007bef9ba7db51cc49c995f6ae4f960efe0f36e",
+		"d0c535dfa9b27cf17704924ad0cf2b3af69aa40948fdec9a3139144aeb656256",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"7086c7ff7bc26fa8637ef39924ae6b24203e69746a6a1282bc96eabbd8dc5283",
+		"d20dff32d1fef578cce04c8ecbe26f253f1ac5be94ca7194f98f11bb0eb80f15",
 	);
-	expect(order(rows)).toBe("f0897a9df3008a385ad6f34c75e8a42073ebae4090b8ef496f94057f5fb2ad0d");
+	expect(order(rows)).toBe("e7d90f1fd83d5cc904871b77c4cca8262e7a985c4773075d86f72a38457dd22f");
 });

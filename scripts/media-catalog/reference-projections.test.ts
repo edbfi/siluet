@@ -20,6 +20,7 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 		({ key }) =>
 			key.operation !== "reference-to-video" &&
 			key.model !== "kling-4.0" &&
+			key.model !== "kling-4.5-preview" &&
 			key.model !== "pixverse-v7" &&
 			!["happywan", "happywan-prime"].includes(key.model) &&
 			!(

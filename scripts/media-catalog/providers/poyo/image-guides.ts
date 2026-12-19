@@ -17,6 +17,7 @@ export const pricingFaq = {
 
 export type GuidePage = {
 	readonly url: string;
+	readonly sha256?: string;
 	readonly visibleHtml?: boolean;
 	readonly sections?: readonly { readonly sha256: string }[];
 };

@@ -424,6 +424,60 @@ test("H3 Max accepts a single pending reference and a signed Save acknowledgemen
 	);
 });
 
+test("Kling 4.5 defers each pending frame and still checks its prepared partner", async () => {
+	await using api = await open();
+	const operationKey = {
+		...h3LocalReferenceKey,
+		model: "kling-4.5-preview",
+		operation: "first-and-last-frame-to-video",
+	};
+	const review = (...frames: unknown[]) =>
+		api.post(
+			{
+				...body(),
+				operationKey,
+				draft: {
+					model: operationKey.model,
+					operation: operationKey.operation,
+					prompt: "",
+					frames,
+					options: { duration: 10, resolution: "480p" },
+				},
+			},
+			"review",
+			"video",
+		);
+	const link = "https://images.example.com/start.webp";
+	const slot = pending();
+	const projected = await review(link, slot);
+	expect(projected).toMatchObject({
+		status: 200,
+		provisional: true,
+		unresolved: ["ending frame dimensions"],
+		wording: { framing: expect.stringContaining("Ending frame dimensions pending") },
+	});
+	expect(JSON.stringify(projected)).not.toContain("0 × 0");
+	expect((await review(slot, slot)).unresolved).toEqual([
+		"starting frame dimensions",
+		"ending frame dimensions",
+	]);
+	const small = await api.stage(slot, 3, true);
+	for (const start of [link, pending()])
+		expect(await review(start, small)).toMatchObject({
+			status: 400,
+			error: "frame-shape",
+			position: 2,
+			width: 300,
+			height: 200,
+		});
+	expect(await review(small, pending())).toMatchObject({
+		status: 400,
+		error: "frame-shape",
+		position: 1,
+	});
+	expect(api.sent()).toBe(0);
+});
+
 test("pending starting frames defer dimensions and pending WAVs defer audio properties", async () => {
 	await using api = await open();
 	const options = { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: false };

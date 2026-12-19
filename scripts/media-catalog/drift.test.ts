@@ -591,13 +591,13 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			note: "retired: veo3.1-fast, veo3.1-quality",
 		},
 	]);
-	// G7: the 38 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
+	// G7: the 39 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
 	// Vidu Q4 page and Seedream 5.0 Pro's image page. Seedance 1.5 Pro's left at its retirement.
 	// MAGI-2's, Kling 3.0's, 3.0 Turbo's, O3's and 4.0's joined on 2026-12-10, and Nano Banana 3's,
 	// watched for its disputed rates (its rendered page is watched as a REST page, by quoted sections).
 	// Image Translator adds the public source limits.
 	// HappyWan Standard and Prime share one model page.
-	expect(models).toHaveLength(47);
+	expect(models).toHaveLength(48);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -625,10 +625,10 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			.map((page: WatchedPage) => page.url),
 	);
 	const added = rest.filter((page) => inventory.has(page.url));
-	expect(added).toHaveLength(6);
+	expect(added).toHaveLength(3);
 	expect(
 		added.filter((page) => page.quoted?.visibleHtml && page.quoted.sections?.length),
-	).toHaveLength(2);
+	).toHaveLength(1);
 	// The conditional one-output pages, each at the digest read anonymously on 2026-11-27 and
 	// re-read for the edit IDs on 2026-11-28, per operation. A page with no prompt question names
 	// only its output review.
@@ -674,6 +674,16 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			url: "https://poyo.ai/models/pixverse-v7",
 			sha256: undefined,
 			note: "watched: pixverse-v7 — published input and delivery limits",
+		},
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/kling-4-5-preview.md",
+			sha256: "17a42801d44acb584526605b52dd48cbce9850cab07628479c34647e3a9acab2",
+			note: "watched: kling-4.5-preview — draft upgrade and generation modes",
+		},
+		{
+			url: "https://poyo.ai/models/kling-4-5-preview",
+			sha256: undefined,
+			note: "watched: kling-4.5-preview — published input and delivery limits",
 		},
 		{
 			url: translator.guide.url,

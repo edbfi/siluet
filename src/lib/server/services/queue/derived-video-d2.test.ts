@@ -56,6 +56,7 @@ import { poyoLayerEvidence } from "../../providers/poyo/layer-evidence";
 import currentManualPins from "../../providers/poyo/review-manuals.json";
 import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import { videoQueueRowFor, videoQueueRows } from "../../providers/poyo/video-queue";
+import { inClaim } from "../file-edit/in-claim.fixture";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
@@ -68,6 +69,7 @@ import { contractFrameAllowance } from "./contract";
 import { isPoyoInputV2, videoInputGuard } from "./contracts/poyo-input";
 import {
 	createDerivedVideoQueue,
+	type DerivedVideoRequest,
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 	statements,
@@ -79,10 +81,7 @@ const credential = "fixture-wan-key";
 const taskId = "wan-task-1";
 const resultUrl = "https://cdn.example.net/wan-result.mp4?sig=signed-result-sentinel";
 const prompt = "A paper boat drifts along a rain-filled gutter";
-const keyOf = (
-	model: string,
-	operation: "text-to-video" | "first-frame-to-video" | "reference-to-video" = "text-to-video",
-) =>
+const keyOf = (model: string, operation: VideoQueueRow["key"]["operation"] = "text-to-video") =>
 	({
 		provider: "poyo",
 		model,
@@ -193,6 +192,7 @@ async function open({
 	rows,
 	active,
 	manualPins,
+	afterWrite,
 	prompts,
 	feeds = async () => ({}),
 }: {
@@ -202,6 +202,7 @@ async function open({
 	rows?: typeof derivedVideoRows;
 	active?: () => boolean;
 	manualPins?: Record<string, string>;
+	afterWrite?: () => void;
 	prompts?: PromptClaims;
 	feeds?: () => Promise<PricingFeeds>;
 } = {}) {
@@ -225,7 +226,7 @@ async function open({
 	});
 	const gallery = createGallery(installation);
 	const queue = await createDerivedVideoQueue(
-		installation,
+		afterWrite ? inClaim("run", afterWrite)(installation) : installation,
 		createVideoAccess(installation, store),
 		jobs.dispatchVideo,
 		{
@@ -283,7 +284,12 @@ const request = (options: Record<string, string | number | boolean>, token?: str
 				prompt: `  ${pixversePrompt}  `,
 				references: sceneLinks,
 			}),
-		...(key.model === "pixverse-v7" &&
+		...(key.model === "kling-4.5-preview" &&
+			key.operation === "first-and-last-frame-to-video" && {
+				prompt: "   ",
+				frames: [firstScene, ` ${secondScene} `],
+			}),
+		...((key.model === "pixverse-v7" || key.model === "kling-4.5-preview") &&
 			key.operation === "first-frame-to-video" && { prompt: "   ", frames: [` ${firstScene} `] }),
 		...(key.model === "happywan" &&
 			key.operation === "reference-to-video" && {
@@ -756,6 +762,7 @@ for (const [model, limit, duration, operation] of [
 	["kling-4.0", 30, 3],
 	["muse-video-2", 30, 4],
 	["pixverse-v7", 60, 3],
+	["kling-4.5-preview", 45, 3],
 ] as const)
 	for (const audio of [true, false])
 		for (const over of [true, false])
@@ -870,6 +877,15 @@ test.each([
 	},
 );
 
+// Kling 4.5 Preview (17a42801, lines 42–65) selects direct generation by frame count.
+const kling45Text = { aspect_ratio: "16:9", duration: 45, resolution: "1080p" };
+const kling45Frame = { duration: 3, resolution: "480p" };
+const kling45Inputs = {
+	"text-to-video": { ...kling45Text, prompt },
+	"first-frame-to-video": { ...kling45Frame, image_urls: [firstScene] },
+	"first-and-last-frame-to-video": { ...kling45Frame, image_urls: [firstScene, secondScene] },
+};
+
 // Both manuals select the mode by the media fields present. PixVerse V7 (2bc2a5b2,
 // "Input modes") uses image_urls for the opening frame, without a ratio or required prompt.
 const museText = { ...museOptions, resolution: "720p" };
@@ -901,11 +917,15 @@ describe.each([
 	["pixverse-v7", "text-to-video", pixverseText, "1363.2", 60],
 	["pixverse-v7", "first-frame-to-video", pixverseFrame, "34.08", 60],
 	["pixverse-v7", "reference-to-video", pixverseImages, "23.04", 60],
+	["kling-4.5-preview", "text-to-video", kling45Text, "1593", 45],
+	["kling-4.5-preview", "first-frame-to-video", kling45Frame, "26.4", 45],
+	["kling-4.5-preview", "first-and-last-frame-to-video", kling45Frame, "26.4", 45],
 ] as const)(
 	"Poyo.ai %s %s with separate spending and filtering consent",
-	(model, operation, options, price, limit) => {
+	(...[model, operation, options, price, limit]) => {
 		const guided = operation === "reference-to-video";
 		const opening = operation === "first-frame-to-video";
+		const pair = operation === "first-and-last-frame-to-video";
 		beforeEach(() => {
 			key = keyOf(model, operation);
 			now = Date.parse(bundledFeed.confirmedAt);
@@ -927,7 +947,7 @@ describe.each([
 			return { review, click };
 		}
 
-		if (guided || opening)
+		if (operation !== "text-to-video")
 			test("an echoed input after restart keeps the charge without a result link or transfer", async () => {
 				runtime = await open();
 				const { id } = await queueOnce(options);
@@ -943,7 +963,7 @@ describe.each([
 							task_id: taskId,
 							status: "finished",
 							credits_amount: 19,
-							files: [{ file_type: "video", file_url: firstScene }],
+							files: [{ file_type: "video", file_url: pair ? secondScene : firstScene }],
 						},
 					});
 				now += 10_000;
@@ -978,10 +998,18 @@ describe.each([
 					save: expect.stringContaining(`${limit} seconds`),
 				},
 			});
-			if (opening) {
-				expect(review.frames).toEqual(["Starting frame · scene.example.org"]);
+			if (opening || pair) {
+				expect(review.frames).toEqual([
+					"Starting frame · scene.example.org",
+					...(pair ? ["Ending frame · street.example.org"] : []),
+				]);
 				expect(review.preview).toMatchObject({
-					input: { image_urls: ["[Starting frame URL hidden]"] },
+					input: {
+						image_urls: [
+							"[Starting frame URL hidden]",
+							...(pair ? ["[Ending frame URL hidden]"] : []),
+						],
+					},
 				});
 			}
 			if (guided) {
@@ -1015,6 +1043,12 @@ describe.each([
 				{ ...click, draft: { ...draft, options: { ...options, duration: 5 } } },
 			];
 			if (opening) invalid.push({ ...click, draft: { ...draft, frames: [secondScene] } });
+			if (pair)
+				for (const frames of [
+					[secondScene, firstScene],
+					[firstScene, `${secondScene}x`],
+				])
+					invalid.push({ ...click, draft: { ...draft, frames } });
 			if (guided)
 				for (const references of [
 					[sceneLinks[1], sceneLinks[0], sceneLinks[2]],
@@ -1036,6 +1070,9 @@ describe.each([
 					);
 				if (guided) expect(review.wording.routing).toMatch(/auto.*21:9/);
 				expect(posts).toEqual([{ model, input: pixverseInputs[operation] }]);
+			} else if (model === "kling-4.5-preview") {
+				expect(review.wording.routing).toContain("64 MiB");
+				expect(posts).toEqual([{ model, input: kling45Inputs[operation] }]);
 			} else expect(posts).toEqual([body(options)]);
 			const stored = await installation.use((db) =>
 				db.get<{ video_terms: string; save_seconds: number; contract: string }>(
@@ -1056,7 +1093,8 @@ describe.each([
 					"Reference image 2",
 					"Reference image 3",
 				]);
-			if (opening) expect(job?.frames).toEqual(["Starting frame"]);
+			if (opening || pair)
+				expect(job?.frames).toEqual(pair ? ["Starting frame", "Ending frame"] : ["Starting frame"]);
 			status = () => finished(19);
 			now += 10_000;
 			await runtime.jobs.refresh(claim.jobId);
@@ -1139,6 +1177,29 @@ describe.each([
 			expect(posts).toEqual([]);
 		});
 
+		if (model === "kling-4.5-preview")
+			test("withdrawn manual or contract after the job insert rolls back the claim", async () => {
+				const pins = { ...currentManualPins };
+				let active = true;
+				let withdraw: "manual" | "contract" = "manual";
+				runtime = await open({
+					manualPins: pins,
+					active: () => active,
+					feeds: async () => bundledPair,
+					afterWrite: () => {
+						if (withdraw === "manual") pins[model] = "0".repeat(64);
+						else active = false;
+					},
+				});
+				const { click } = await reviewed();
+				for (withdraw of ["manual", "contract"] as const) {
+					pins[model] = currentManualPins[model];
+					expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+					expect(await runtime.jobs.list()).toEqual([]);
+				}
+				expect(posts).toEqual([]);
+			});
+
 		test("only one video on the acknowledged task can reach Save", async () => {
 			runtime = await open();
 			const { id } = await queueOnce(options);
@@ -1172,14 +1233,61 @@ describe.each([
 	},
 );
 
+async function lostSubmission(click: DerivedVideoRequest) {
+	if (!runtime) throw new Error("Missing runtime");
+	submit = () => {
+		throw new Error("Reply lost");
+	};
+	const claim = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw new Error("Missing claim");
+	expect(await summary(claim.jobId)).toMatchObject({ state: "unknown" });
+	await runtime.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = await open();
+	now += 60_000;
+	await runtime.jobs.refresh(claim.jobId);
+	expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+	expect([posts.length, reads, transfers]).toEqual([1, 0, 0]);
+}
+
+const fullPrompt = "🛶".repeat(52_000);
 test.each([
-	["text-to-video", pixverseText],
-	["first-frame-to-video", pixverseFrame],
-	["reference-to-video", pixverseImages],
+	["text-to-video", kling45Text],
+	["first-frame-to-video", kling45Frame],
+	["first-and-last-frame-to-video", kling45Frame],
 ] as const)(
-	"pixverse-v7 %s rejects mixed roles and extra controls before pricing",
+	"kling-4.5-preview %s sends 52,000 code points once despite a lost reply",
 	async (op, options) => {
-		key = keyOf("pixverse-v7", op);
+		key = keyOf("kling-4.5-preview", op);
+		runtime = await open();
+		const { queue } = runtime;
+		const raw = request(options);
+		const draft = { ...raw.draft, prompt: `  ${fullPrompt}  ` };
+		const live = parseDerivedVideoRequest({ ...raw, draft });
+		if (!live) throw new Error("Missing Kling draft");
+		const review = await queue.review("owner", live);
+		if (!("token" in review)) throw new Error("Missing Kling Review");
+		const click = parseDerivedVideoRequest({ ...request(options, review.token), draft }, "submit");
+		if (!click) throw new Error("Missing Kling submit");
+		await lostSubmission(click);
+		expect(posts).toEqual([
+			{ model: key.model, input: { ...kling45Inputs[op], prompt: fullPrompt } },
+		]);
+	},
+);
+
+test.each([
+	["pixverse-v7", "text-to-video", pixverseText],
+	["pixverse-v7", "first-frame-to-video", pixverseFrame],
+	["pixverse-v7", "reference-to-video", pixverseImages],
+	["kling-4.5-preview", "text-to-video", kling45Text],
+	["kling-4.5-preview", "first-frame-to-video", kling45Frame],
+	["kling-4.5-preview", "first-and-last-frame-to-video", kling45Frame],
+] as const)(
+	"%s %s rejects mixed roles and extra controls before pricing",
+	async (model, op, options) => {
+		key = keyOf(model, op);
 		let quotes = 0;
 		let current = row();
 		runtime = await open({
@@ -1192,7 +1300,7 @@ test.each([
 		const { queue } = runtime;
 		const raw = request(options);
 		const valid = parseDerivedVideoRequest(raw);
-		if (!valid) throw new Error("Missing PixVerse draft");
+		if (!valid) throw new Error("Missing video draft");
 		expect(await runtime.queue.review("owner", valid)).toHaveProperty("token");
 		expect(quotes).toBe(1);
 		const reject = async (change: Record<string, unknown>) => {
@@ -1201,7 +1309,7 @@ test.each([
 		};
 		for (const change of [
 			{ frames: [] },
-			{ frames: [firstScene, secondScene] },
+			{ frames: op === "first-and-last-frame-to-video" ? [firstScene] : [firstScene, secondScene] },
 			{ references: [] },
 			{ referenceAudio: "" },
 			{ referenceVideo: secondScene },
@@ -1211,6 +1319,31 @@ test.each([
 			...(op === "reference-to-video" ? [{ prompt: "@image1 moves" }] : []),
 		])
 			await reject(change);
+		if (model === "kling-4.5-preview") {
+			for (const prompt of [`${fullPrompt}x`, "x\ud800", "\udc00x"]) await reject({ prompt });
+			await reject({ draft_task_id: taskId });
+			await reject({ options: { ...options, draft_task_id: taskId } });
+			await reject({ options: { ...options, generate_audio: false } });
+			if (op === "text-to-video") {
+				await reject({ prompt: "   " });
+				const operation = "draft-to-final-video";
+				expect(
+					parseDerivedVideoRequest({
+						...raw,
+						operationKey: { ...key, operation },
+						draft: { ...raw.draft, operation, options: { draft_task_id: taskId } },
+					}),
+				).toBeNull();
+			} else {
+				await reject({ options: { ...options, aspect_ratio: "16:9" } });
+				await reject({
+					frames:
+						op === "first-frame-to-video"
+							? [`${firstScene}\ud800`]
+							: [firstScene, `${secondScene}\udc00`],
+				});
+			}
+		}
 		for (const wire of [
 			"image_urls",
 			"reference_image_urls",
@@ -1224,6 +1357,7 @@ test.each([
 		// Row defaults must not replace an already reviewed setting or inject another media role.
 		const overrides: VideoQueueRow["fixed"][] = [
 			{ duration: 7 },
+			{ draft_task_id: taskId },
 			{ reference_video_urls: [] },
 			{ reference_audio_urls: [firstScene] },
 		];
@@ -1261,20 +1395,7 @@ test("pixverse-v7 invalidates changed reference pricing and never repeats a lost
 	});
 	expect(posts).toEqual([]);
 	feeds = bundledPair;
-	submit = () => {
-		throw new Error("Reply lost");
-	};
-	const claim = await runtime.queue.submit("owner", click);
-	if (!("jobId" in claim)) throw new Error("Missing claim");
-	expect(await summary(claim.jobId)).toMatchObject({ state: "unknown" });
-	await runtime.close();
-	await installation.close();
-	installation = await openRuntimeInstallation(directory);
-	runtime = await open();
-	now += 60_000;
-	await runtime.jobs.refresh(claim.jobId);
-	expect(await runtime.queue.submit("owner", click)).toEqual(claim);
-	expect([posts.length, reads, transfers]).toEqual([1, 0, 0]);
+	await lostSubmission(click);
 });
 
 test("pixverse-v7 keeps billing and refuses Save above 64 MiB", async () => {

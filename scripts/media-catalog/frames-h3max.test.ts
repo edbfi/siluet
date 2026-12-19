@@ -87,7 +87,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// Quality's first and last frames left at theirs (2026-12-10).
 		const projected = queueProjection(rows).rows;
 		const framed = projected.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(47);
+		expect(framed).toHaveLength(49);
 		expect(projected.filter(({ localFrames }) => localFrames)).toEqual(
 			framed.filter((row) => !["happywan", "happywan-prime"].includes(row.key.model)),
 		);
@@ -101,7 +101,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(47);
+		expect(text).toHaveLength(48);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -130,7 +130,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("37f39e563a0ece29987da5e8ad0b8fac81121f18cb295ddd73256799c8a24d54");
+		).toBe("1e7686ef18221afcc4652e7bffc45afb1ec855310faa4b487f5588767e270d12");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

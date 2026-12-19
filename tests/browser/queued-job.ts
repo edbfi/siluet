@@ -9,6 +9,9 @@ export async function viewQueuedJob(page: Page, id?: string) {
 	);
 	const href = await receipt.getAttribute("href");
 	if (!href) throw new Error("Missing queued job link.");
-	await receipt.click();
+	// Activity can expand above the receipt during a WebKit pointer click.
+	if (process.platform === "linux" && page.context().browser()?.browserType().name() === "webkit")
+		await receipt.press("Enter");
+	else await receipt.click();
 	await expect(page).toHaveURL(new URL(href, page.url()).href);
 }

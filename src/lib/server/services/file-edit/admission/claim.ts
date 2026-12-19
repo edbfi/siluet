@@ -5,6 +5,7 @@ import { reviewPriceExpiry } from "../../../../shared/image-studio/review-price"
 import { seedreamRoutes } from "../../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../../shared/pricing/feeds";
 import { accessQueues, type InventoryScope, isFresh } from "../../../../shared/providers/inventory";
+import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { claimFileSlots } from "../../../db/file-attempt";
 import { fileDispatchFull } from "../../../db/file-dispatch";
@@ -204,7 +205,10 @@ export function createFileClaim(
 			if (
 				(plan.video && !plan.video.acceptTerms) ||
 				(termsNow.requiresConsent && !live.acceptUnknown) ||
-				(poyoVideo && isPixverseV7(plan.key) && !termsNow.requiresConsent && live.acceptUnknown)
+				(poyoVideo &&
+					(isPixverseV7(plan.key) || isKling45(plan.key)) &&
+					!termsNow.requiresConsent &&
+					live.acceptUnknown)
 			) {
 				refused = invalid;
 				return false;

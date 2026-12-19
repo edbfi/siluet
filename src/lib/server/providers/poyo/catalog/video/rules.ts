@@ -14,6 +14,7 @@ import {
 	gemini12,
 	happyHorse,
 	happyHorse11,
+	kling45Schemas,
 	klingFlash,
 	ltxFast,
 	pixverse,
@@ -237,6 +238,14 @@ export const videoRules: readonly ReviewedRule[] = [
 	// G8: prompts the frame modes may leave out. LTX keeps its prompt required ("Required for
 	// text-to-video and image-to-video").
 	...sources.flatMap((source) => [
+		optionalPrompt(
+			"kling-4.5-preview",
+			["kling-4.5-preview"],
+			frames,
+			source,
+			kling45Schemas[source],
+			"optional for image-to-video",
+		),
 		optionalPrompt(
 			"pixverse-v7",
 			["pixverse-v7"],

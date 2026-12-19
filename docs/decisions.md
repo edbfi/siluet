@@ -678,6 +678,10 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **2026-12-18 (council).** Apply [G4–G6](SPEC-catalog-engine.md#poyoai-flux-31-and-muse-image-2) to text and edit on all three IDs. Both manuals guarantee one image. FLUX identifies the base but does not say that `auto` follows it. Muse numbers references without assigning a base. Use the closest offered ratio from local slot one on all three edits. The approximate 4K area justifies neither exact dimensions nor a wider Gallery limit.
 
+### Poyo.ai Kling 4.5 Preview generation
+
+**2026-12-18 (council).** Apply [G7, G8 and G8c](SPEC-catalog-engine.md#poyoai-kling-45-preview) to direct generation. The manual and guide agree that the opening frame determines the output ratio. Only 480p Draft fits D6 across the documented range. Check the ending frame separately because both inputs must meet the same limits. Keep upgrades separate until the provider resolves when the seven-day window starts.
+
 ### Poyo.ai PixVerse V7 generation
 
 **2026-12-18 (council).** Apply [G7, G8, G8b and G8c](SPEC-catalog-engine.md#poyoai-pixverse-v7) to text, one opening frame or up to ten public still references. All three have zero billable source-video seconds. To keep prompt references tied to the intended slots, require one spaced tag per image. The manual asks for a space but its mixed-media examples also show punctuation, so allow additional punctuated mentions. Preserve D6 and warn about the file limit on long clips.

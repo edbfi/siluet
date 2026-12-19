@@ -175,12 +175,17 @@ async function open({
 	};
 }
 
-/** Stage one JPEG of `width × height` in its own draft, as preparation would. */
+/** Stage one image of `width × height` in its own draft, as preparation would. */
 async function staged(
 	width: number,
 	height: number,
 	fill = 1,
-	extra: Partial<{ revision: number; size: number; transform: "none" | "original" }> = {},
+	extra: Partial<{
+		revision: number;
+		size: number;
+		transform: "none" | "original";
+		mime: "image/png" | "image/jpeg";
+	}> = {},
 ) {
 	if (!runtime) throw new Error("No runtime.");
 	const bytes = new Uint8Array(extra.size ?? 64).fill(fill);
@@ -190,7 +195,7 @@ async function staged(
 			bytes,
 			digest: createHash("sha256").update(bytes).digest("hex"),
 			size: bytes.length,
-			mime: "image/jpeg",
+			mime: extra.mime ?? "image/jpeg",
 			transform: extra.transform ?? "none",
 			revision: extra.revision ?? 0,
 			rotated: false,
@@ -232,6 +237,9 @@ async function review(value: unknown) {
 }
 const scratchFiles = async () => (runtime ? readdir(runtime.stages.directory) : []);
 const tokenTerms = (answer: Record<string, unknown>) => String(answer.token).split(".")[2];
+
+const kling45 = "kling-4.5-preview";
+const draft45 = { resolution: "480p", duration: 10 };
 
 describe("Review", () => {
 	test("H3 Max FLF binds typed frame slots and returns the files, a redacted preview, the upload disclosure and blockers", async () => {
@@ -418,7 +426,7 @@ describe("Review", () => {
 		});
 	});
 
-	test.each(["h3-max", "veo3.1-fast-official", "veo3.1-quality-official"])(
+	test.each(["h3-max", "veo3.1-fast-official", "veo3.1-quality-official", kling45])(
 		"%s answers 413 with the oversized slot before anything is read",
 		async (model) => {
 			runtime = await open();
@@ -428,9 +436,11 @@ describe("Review", () => {
 					body(
 						model,
 						[link, big],
-						model === "h3-max"
-							? undefined
-							: { resolution: "1080p", aspect_ratio: "16:9", duration: 4, sound: true },
+						model === kling45
+							? draft45
+							: model === "h3-max"
+								? undefined
+								: { resolution: "1080p", aspect_ratio: "16:9", duration: 4, sound: true },
 					),
 				),
 			).toEqual({
@@ -598,172 +608,348 @@ describe("claim and dispatch", () => {
 		},
 	);
 
-	test.each(["known", "unknown"] as const)(
-		"PixVerse V7 checks D4 and price consent before uploading (%s price)",
-		async (price) => {
-			override = (row) => row;
-			const unknown = price === "unknown";
-			const fresh = pricedAt(now);
-			const reviewedFeeds = { ...fresh, poyoBasis: unknown ? undefined : fresh.poyoBasis };
-			const feeds: PricingFeeds = { ...reviewedFeeds };
-			runtime = await open({ feeds });
-			const start = await staged(800, 300);
-			expect(await review(body(pixverse, [start], pixverseOptions))).toMatchObject({
-				quote: unknown ? { status: "unknown" } : { status: "known", perRequest: "56.8" },
-				requiresConsent: unknown,
-				requiresAcknowledgement: true,
-				uploads: 1,
-			});
-			const reviewed = await reviewClick(pixverse, [start], pixverseOptions);
-			const click = { ...reviewed, acknowledgeD4: true, acceptTerms: true };
-			const { frames } = runtime.files;
-			const submit = (value: unknown) => frames.submit(scope, parsed(value, "submit"));
-			for (const refused of [
-				{ ...reviewed, acceptTerms: true },
-				{ ...reviewed, acknowledgeD4: true },
-				{ ...click, acceptUnknown: !unknown },
-			])
-				expect(await submit(refused)).toEqual({ error: "invalid" });
-			feeds.poyoBasis = unknown ? fresh.poyoBasis : undefined;
-			expect(await submit(click)).toEqual({ error: "stale" });
-			if (!unknown) {
-				Object.assign(feeds, pricedAt(now - pricingMaxAgeMs));
-				expect(await submit(click)).toEqual({ error: "stale" });
-			}
-			Object.assign(feeds, reviewedFeeds);
-			expect([uploads, posts]).toEqual([0, 0]);
-
-			if (unknown) submitVideo = async () => ({ kind: "unknown" });
-			const result = await submit(click);
-			if (!("jobId" in result)) throw new Error(JSON.stringify(result));
-			await dispatched(result.jobId);
-			expect(await job(result.jobId)).toMatchObject({
-				accepted_unknown: Number(unknown),
-				save_seconds: 60,
-				file_phase: unknown ? "edit-unknown" : "edit-recorded",
-			});
-			await runtime.close();
-			await installation.close();
-			installation = await openRuntimeInstallation(directory);
-			override = () => undefined;
-			runtime = await open();
-			expect(await runtime.files.frames.submit(scope, parsed(click, "submit"))).toEqual(result);
-			expect(sent.uploads).toEqual([start.digest]);
-			expect(sent.videos).toEqual([
-				{
-					model: pixverse,
-					input: {
-						prompt,
-						duration: 5,
-						resolution: "720p",
-						generate_audio: false,
-						image_urls: ["https://files.poyo.ai/frame-1.jpg"],
-					},
+	test.each(["ready", "pending"])(
+		"Kling 4.5 signs a %s frame Review only while its approval is current",
+		async (state) => {
+			let change: typeof override = (row) => row;
+			runtime = await open({
+				afterPricing: () => {
+					override = change;
 				},
-			]);
+			});
+			const end = await staged(300, 750);
+			const ask = () =>
+				runtime?.files.frames.review(
+					state === "pending"
+						? {
+								...scope,
+								pending: { handles: new Set([end.handle]), unresolved: [], ratioChosen: false },
+							}
+						: scope,
+					parsed(body(kling45, [link, end], draft45)),
+				);
+			expect(await ask()).toHaveProperty("token");
+			for (const withdrawal of [
+				() => undefined,
+				(row: VideoQueueRow) => ({ ...row, contract: "a".repeat(64) }),
+				({ localFrames: _approved, ...row }: VideoQueueRow) => row,
+			]) {
+				override = withClass;
+				change = withdrawal;
+				expect(await ask()).toMatchObject({ error: "stale" });
+			}
+			expect([uploads, posts]).toEqual([0, 0]);
 		},
 	);
 
-	test("PixVerse V7 refuses a replaced signing key before uploading the frame", async () => {
-		runtime = await open({ feeds: pricedAt(now) });
-		const reviewed = await reviewClick(pixverse, [await staged(800, 300)], pixverseOptions);
-		const click = parsed({ ...reviewed, acknowledgeD4: true, acceptTerms: true }, "submit");
-		await installation.use((db) =>
-			db.run(sql`UPDATE image_review_key SET secret=${"c".repeat(64)}`),
-		);
-		expect(await runtime.files.frames.submit(scope, click)).toEqual({ error: "invalid" });
-		expect([uploads, posts]).toEqual([0, 0]);
-	});
-
-	test("PixVerse V7 contract change during pricing takes precedence over missing consent", async () => {
+	test("Kling 4.5 checks each oriented size at Review and again under the claim", async () => {
 		override = (row) => row;
-		let changed = false;
-		runtime = await open({
-			afterPricing: () => {
-				if (changed) override = (row) => ({ ...row, contract: "0".repeat(64) });
-			},
-		});
-		const reviewed = await reviewClick(pixverse, [await staged(800, 300)], pixverseOptions);
-		changed = true;
+		runtime = await open();
+		const start = await staged(750, 300);
+		const end = await staged(300, 750, 2);
+		const answer = await review(body(kling45, [start, end], draft45));
+		expect(answer).toHaveProperty("token");
+		for (const text of [
+			"Starting frame 750 × 300 px",
+			"Ending frame 300 × 750 px",
+			"16 MiB",
+			"10 MB",
+			"30 MB",
+		])
+			expect(JSON.stringify(answer)).toContain(text);
 		expect(
-			await runtime.files.frames.submit(
-				scope,
-				parsed({ ...reviewed, acknowledgeD4: true }, "submit"),
+			parseFileRequest(
+				body(kling45, [{ ...start, mime: "image/webp", transform: "none" }], draft45),
+				"review",
 			),
-		).toEqual({ error: "stale" });
+		).toBeNull();
+
+		const { stages, files } = runtime;
+		const inspect = stages.reviewAll;
+		for (const [width, height] of [
+			[299, 300],
+			[300, 299],
+			[751, 300],
+			[300, 751],
+		]) {
+			// A second handle can share the first digest. It must still be checked.
+			const bad = await staged(width, height);
+			for (const slots of [[bad], [bad, link], [link, bad], [start, bad]]) {
+				const position = slots.indexOf(bad) + 1;
+				const role = position === 1 ? "Starting" : "Ending";
+				const refusal = {
+					error: "frame-shape",
+					position,
+					width,
+					height,
+					tier: "480p",
+					message: expect.stringContaining(`${role} frame`),
+				};
+				const result = await review(body(kling45, slots, draft45));
+				for (const text of [`${width} × ${height}`, "300 px", "2:5", "5:2"])
+					expect(result.message).toContain(text);
+				expect(result).toMatchObject(refusal);
+				// Simulate an earlier Review that reported a valid size. Claim reads the stage afresh.
+				stages.reviewAll = async (...args) => {
+					const result = await inspect(...args);
+					if ("reviewed" in result)
+						for (const mode of result.reviewed)
+							if (mode.descriptor.handle === bad.handle)
+								Object.assign(mode, { width: 300, height: 300 });
+					return result;
+				};
+				const reviewed = await reviewClick(kling45, slots, draft45);
+				stages.reviewAll = inspect;
+				const click = parsed({ ...reviewed, acknowledgeD4: true, acceptTerms: true }, "submit");
+				expect(await files.frames.submit(scope, click)).toMatchObject(refusal);
+			}
+		}
 		expect([uploads, posts]).toEqual([0, 0]);
 	});
 
-	test("PixVerse V7 rechecks the contract after writing a batch member that reuses a stored frame", async () => {
+	test("Kling 4.5 needs current frame approval through the final write and sends the pair in order", async () => {
 		override = (row) => row;
-		const manualPins: Record<string, string> = { [pixverse]: currentManualPins[pixverse] };
-		let withdraw: "row" | "manual" | undefined;
+		let withdraw: "frames" | "manual" | undefined;
+		const manualPins: Record<string, string> = { [kling45]: currentManualPins[kling45] };
 		runtime = await open({
-			drafts: true,
 			manualPins,
 			afterWrite: () => {
-				if (withdraw === "row") override = () => undefined;
-				if (withdraw === "manual") delete manualPins[pixverse];
+				if (withdraw === "frames") override = ({ localFrames: _qualified, ...row }) => row;
+				if (withdraw === "manual") manualPins[kling45] = "f".repeat(64);
 			},
 		});
-		const batch = {
-			composer: crypto.randomUUID(),
-			revision: 1,
-			attachments: [crypto.randomUUID()],
-		};
-		const start = await staged(800, 300);
+		const start = await staged(750, 300);
+		const end = await staged(300, 750, 2, { mime: "image/png" });
+		const request = body(kling45, [start, end], { resolution: "480p", duration: 45 });
+		request.draft.prompt = "  ";
+		const answer = await review(request);
+		expect(answer).toMatchObject({ uploads: 2, requiresConsent: true, blockers: [] });
+		request.draft.frames = (answer.files as { stage: StageDescriptor }[]).map(({ stage }) =>
+			frameOf(stage),
+		);
+		const click = parsed(
+			{
+				...request,
+				token: answer.token,
+				acceptUnknown: true,
+				acceptTerms: true,
+				acknowledgeD4: true,
+			},
+			"submit",
+		);
 		const { frames } = runtime.files;
-		const reviewBatch = async () => {
-			const request = body(pixverse, [start], pixverseOptions);
-			const result = await frames.review({ ...scope, batch }, parsed(request));
-			if (!("token" in result) || !result.batch) throw new Error(JSON.stringify(result));
-			const accepted = {
-				...scope,
-				batch: { ...batch, terms: result.batch.terms, acceptUploadCost: false },
-			};
-			const click = parsed(
-				{
-					...body(pixverse, [result.files[0].stage as StageDescriptor], pixverseOptions),
-					token: result.token,
-					acceptUnknown: true,
-					acceptTerms: true,
-					acknowledgeD4: true,
-				},
-				"submit",
-			);
-			return { batch: result.batch, submit: () => frames.submit(accepted, click) };
-		};
-		const first = await reviewBatch();
-		expect(first.batch.terms.requiresUploadConsent).toBeFalse();
-		const result = await first.submit();
-		if (!("jobId" in result)) throw new Error(JSON.stringify(result));
-		await dispatched(result.jobId);
-		const reuse = await reviewBatch();
-		expect(reuse.batch).toMatchObject({
-			status: ["stored"],
-			terms: { slots: [{ transfer: "share" }] },
-		});
-		for (const source of ["row", "manual"] as const) {
+		for (const source of ["frames", "manual"] as const) {
 			withdraw = source;
-			expect(await reuse.submit()).toEqual({ error: "stale" });
-			expect(await installation.use((db) => db.all(sql`SELECT id FROM image_job`))).toEqual([
-				{ id: result.jobId },
-			]);
-			expect([uploads, posts]).toEqual([1, 1]);
+			expect(await frames.submit(scope, click)).toEqual({ error: "stale" });
+			expect(await installation.use((db) => db.all(sql`SELECT id FROM image_job`))).toEqual([]);
+			expect([uploads, posts]).toEqual([0, 0]);
 			override = (row) => row;
-			manualPins[pixverse] = currentManualPins[pixverse];
+			manualPins[kling45] = currentManualPins[kling45];
 		}
 		withdraw = undefined;
-		const retried = await reuse.submit();
-		if (!("jobId" in retried)) throw new Error(JSON.stringify(retried));
-		expect(retried.jobId).not.toBe(result.jobId);
-		await dispatched(retried.jobId);
-		expect(sent.uploads).toEqual([start.digest]);
-		expect(sent.videos.map(({ input }) => input.image_urls)).toEqual([
-			["https://files.poyo.ai/frame-1.jpg"],
-			["https://files.poyo.ai/frame-1.jpg"],
+		const accepted = await frames.submit(scope, click);
+		if (!("jobId" in accepted)) throw new Error(JSON.stringify(accepted));
+		await dispatched(accepted.jobId);
+		expect(sent.uploads).toEqual([start.digest, end.digest]);
+		expect(sent.videos).toEqual([
+			{
+				model: kling45,
+				input: {
+					duration: 45,
+					resolution: "480p",
+					image_urls: ["https://files.poyo.ai/frame-1.jpg", "https://files.poyo.ai/frame-2.jpg"],
+				},
+			},
 		]);
 	});
+
+	for (const [model, options] of [
+		[pixverse, pixverseOptions],
+		[kling45, draft45],
+	] as const) {
+		test.each(["known", "unknown"] as const)(
+			`${model} checks D4 and price consent before uploading (%s price)`,
+			async (price) => {
+				override = (row) => row;
+				const unknown = price === "unknown";
+				const fresh = pricedAt(now);
+				const reviewedFeeds = { ...fresh, poyoBasis: unknown ? undefined : fresh.poyoBasis };
+				const feeds: PricingFeeds = { ...reviewedFeeds };
+				runtime = await open({ feeds });
+				const start = await staged(300, 750);
+				const pair = model === kling45;
+				const slots = pair ? [unknown ? link : start, start] : [start];
+				const answer = await review(body(model, slots, options));
+				expect(JSON.stringify(answer)).not.toContain("frame-sentinel");
+				expect(answer).toMatchObject({
+					quote: unknown
+						? { status: "unknown" }
+						: { status: "known", perRequest: pair ? "88" : "56.8" },
+					requiresConsent: unknown,
+					requiresAcknowledgement: true,
+					uploads: 1,
+				});
+				const reviewed = await reviewClick(model, slots, options);
+				const click = { ...reviewed, acknowledgeD4: true, acceptTerms: true };
+				const { frames } = runtime.files;
+				const submit = (value: unknown) => frames.submit(scope, parsed(value, "submit"));
+				for (const refused of [
+					{ ...reviewed, acceptTerms: true },
+					{ ...reviewed, acknowledgeD4: true },
+					{ ...click, acceptUnknown: !unknown },
+				])
+					expect(await submit(refused)).toEqual({ error: "invalid" });
+				feeds.poyoBasis = unknown ? fresh.poyoBasis : undefined;
+				expect(await submit(click)).toEqual({ error: "stale" });
+				if (!unknown) {
+					Object.assign(feeds, pricedAt(now - pricingMaxAgeMs));
+					expect(await submit(click)).toEqual({ error: "stale" });
+				}
+				Object.assign(feeds, reviewedFeeds);
+				expect([uploads, posts]).toEqual([0, 0]);
+
+				if (unknown) submitVideo = async () => ({ kind: "unknown" });
+				const result = await submit(click);
+				if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+				await dispatched(result.jobId);
+				expect(await job(result.jobId)).toMatchObject({
+					accepted_unknown: Number(unknown),
+					save_seconds: pair ? 45 : 60,
+					binding: expect.stringMatching(pair ? /^poyo2\./ : /^poyo1\./),
+					file_phase: unknown ? "edit-unknown" : "edit-recorded",
+				});
+				await runtime.close();
+				await installation.close();
+				installation = await openRuntimeInstallation(directory);
+				override = () => undefined;
+				runtime = await open();
+				expect(await runtime.files.frames.submit(scope, parsed(click, "submit"))).toEqual(result);
+				expect(sent.uploads).toEqual([start.digest]);
+				const hosted = "https://files.poyo.ai/frame-1.jpg";
+				expect(sent.videos).toEqual([
+					{
+						model,
+						input: pair
+							? {
+									prompt,
+									duration: 10,
+									resolution: "480p",
+									image_urls: [unknown ? link : hosted, hosted],
+								}
+							: {
+									prompt,
+									duration: 5,
+									resolution: "720p",
+									generate_audio: false,
+									image_urls: [hosted],
+								},
+					},
+				]);
+			},
+		);
+
+		test(`${model} refuses a replaced signing key before uploading the frame`, async () => {
+			runtime = await open({ feeds: pricedAt(now) });
+			const reviewed = await reviewClick(model, [await staged(750, 300)], options);
+			const click = parsed({ ...reviewed, acknowledgeD4: true, acceptTerms: true }, "submit");
+			await installation.use((db) =>
+				db.run(sql`UPDATE image_review_key SET secret=${"c".repeat(64)}`),
+			);
+			expect(await runtime.files.frames.submit(scope, click)).toEqual({ error: "invalid" });
+			expect([uploads, posts]).toEqual([0, 0]);
+		});
+
+		test(`${model} contract change during pricing takes precedence over missing consent`, async () => {
+			override = (row) => row;
+			let changed = false;
+			runtime = await open({
+				afterPricing: () => {
+					if (changed) override = (row) => ({ ...row, contract: "0".repeat(64) });
+				},
+			});
+			const reviewed = await reviewClick(model, [await staged(750, 300)], options);
+			changed = true;
+			expect(
+				await runtime.files.frames.submit(
+					scope,
+					parsed({ ...reviewed, acknowledgeD4: true }, "submit"),
+				),
+			).toEqual({ error: "stale" });
+			expect([uploads, posts]).toEqual([0, 0]);
+		});
+
+		test(`${model} rechecks the contract after writing a batch member that reuses a stored frame`, async () => {
+			override = (row) => row;
+			const manualPins: Record<string, string> = { [model]: currentManualPins[model] };
+			let withdraw: "row" | "manual" | undefined;
+			runtime = await open({
+				drafts: true,
+				manualPins,
+				afterWrite: () => {
+					if (withdraw === "row") override = () => undefined;
+					if (withdraw === "manual") delete manualPins[model];
+				},
+			});
+			const batch = {
+				composer: crypto.randomUUID(),
+				revision: 1,
+				attachments: [crypto.randomUUID()],
+			};
+			const start = await staged(750, 300);
+			const requestFor = (file: StageDescriptor) =>
+				body(model, model === kling45 ? [link, file] : [file], options);
+			const { frames } = runtime.files;
+			const reviewBatch = async () => {
+				const request = requestFor(start);
+				const result = await frames.review({ ...scope, batch }, parsed(request));
+				if (!("token" in result) || !result.batch) throw new Error(JSON.stringify(result));
+				const accepted = {
+					...scope,
+					batch: { ...batch, terms: result.batch.terms, acceptUploadCost: false },
+				};
+				const click = parsed(
+					{
+						...requestFor(result.files[0].stage as StageDescriptor),
+						token: result.token,
+						acceptUnknown: true,
+						acceptTerms: true,
+						acknowledgeD4: true,
+					},
+					"submit",
+				);
+				return { batch: result.batch, submit: () => frames.submit(accepted, click) };
+			};
+			const first = await reviewBatch();
+			expect(first.batch.terms.requiresUploadConsent).toBeFalse();
+			const result = await first.submit();
+			if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+			await dispatched(result.jobId);
+			const reuse = await reviewBatch();
+			expect(reuse.batch).toMatchObject({
+				status: ["stored"],
+				terms: { slots: [{ transfer: "share" }] },
+			});
+			for (const source of ["row", "manual"] as const) {
+				withdraw = source;
+				expect(await reuse.submit()).toEqual({ error: "stale" });
+				expect(await installation.use((db) => db.all(sql`SELECT id FROM image_job`))).toEqual([
+					{ id: result.jobId },
+				]);
+				expect([uploads, posts]).toEqual([1, 1]);
+				override = (row) => row;
+				manualPins[model] = currentManualPins[model];
+			}
+			withdraw = undefined;
+			const retried = await reuse.submit();
+			if (!("jobId" in retried)) throw new Error(JSON.stringify(retried));
+			expect(retried.jobId).not.toBe(result.jobId);
+			await dispatched(retried.jobId);
+			expect(sent.uploads).toEqual([start.digest]);
+			const hosted = "https://files.poyo.ai/frame-1.jpg";
+			const expected = model === kling45 ? [link, hosted] : [hosted];
+			expect(sent.videos.map(({ input }) => input.image_urls)).toEqual([expected, expected]);
+		});
+	}
 
 	const kling = "kling-4.0";
 	const klingOptions = { resolution: "720p", duration: 5 };

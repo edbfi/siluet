@@ -70,11 +70,12 @@ export function frameInput(
 
 /**
  * Documented frame limits above the local upload cap, in MB (G8c). H3 Max quotes its rendered
- * page. The other caps bind catalog quotes and schema digests in `poyo-frames.test.ts`.
+ * page and Kling 4.5 its manual. The other caps bind catalog quotes and schema digests in `poyo-frames.test.ts`.
  */
 export const frameCaps: Readonly<Record<string, 20 | 30>> = {
 	"flux-3.1/image-to-video": 20,
 	"h3-max": 30,
+	"kling-4.5-preview": 30,
 	"seedance-2": 30,
 	"seedance-2-fast": 30,
 	"seedance-2.5-flash": 30,
@@ -94,6 +95,9 @@ function largerCap(model: string) {
 		: `Poyo.ai documents frames up to ${cap} MB for this model.`;
 }
 
+export const kling45LocalLimits =
+	"Siluet prepares JPEG and PNG files up to 16 MiB and uploads up to 10,000,000 bytes (10 MB) per frame.";
+
 const standardGuidance = {
 	note: "Frames upload to Poyo.ai's file service, up to 10,000,000 bytes (10 MB) each. This is Siluet's upload limit; the service states none for images. Siluet first prepares files up to 16 MiB.",
 	advice: "Export a smaller image. Poyo.ai states no frame size for this model.",
@@ -103,6 +107,11 @@ const standardGuidance = {
 export function frameUploadGuidance(model: string, { links = true } = {}) {
 	const cap = largerCap(model);
 	if (!cap) return standardGuidance;
+	if (model === "kling-4.5-preview")
+		return {
+			note: `${kling45LocalLimits} ${cap}`,
+			advice: `Siluet prepares files up to 16 MiB. Export a smaller JPEG or PNG${links ? " or use a public link" : ""}. ${cap}`,
+		};
 	return {
 		note: `${standardGuidance.note} ${cap}`,
 		advice: `Export a smaller image${links ? " or use a public link" : ""}. ${cap}`,

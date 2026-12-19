@@ -323,10 +323,14 @@ test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgemen
 	}
 });
 
-/** A signed-in Video Studio with Poyo.ai connected and no provider fixture answering, for composer checks. */
-async function withVideoStudio(page: Page, journey: (origin: string) => Promise<void>) {
+/** A signed-in Video Studio with offline Poyo.ai responses and current bundled rates. */
+async function withVideoStudio(
+	page: Page,
+	journey: (origin: string) => Promise<void>,
+	provider = poyoVideoProvider(h3MaxShape(), []),
+) {
 	const directory = await createOwnerDirectory();
-	const fixture = poyoFixtures(h3MaxShape(), []);
+	const fixture = startProviderFixtures(provider);
 	const env = await pricedEnv(fixture.env);
 	let server: Studio | undefined;
 	try {
@@ -341,6 +345,77 @@ async function withVideoStudio(page: Page, journey: (origin: string) => Promise<
 		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
 	}
 }
+
+test("Kling 4.5 Preview Run again restores 52,000 characters and 45 seconds and clears consent", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	const sent: unknown[] = [];
+	const model = "kling-4.5-preview";
+	const prompt = "𠮷".repeat(52_000); // 208,000 UTF-8 bytes in the separate prompt store.
+	await withVideoStudio(
+		page,
+		async () => {
+			const picker = page.getByLabel("Video model and provider");
+			await picker.selectOption(model);
+			const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
+			const resolution = page.getByRole("combobox", { name: "Resolution" });
+			const wide = page.getByRole("radio", { name: "21:9" });
+			const portrait = page.getByRole("radio", { name: "3:4" });
+			await expect(duration).toHaveValue("10");
+			await expect(resolution).toHaveValue("1080p");
+			await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+			await expect(page.getByRole("checkbox", { name: /audio/i })).toHaveCount(0);
+			await resolution.selectOption({ label: "480p Draft" });
+			await wide.press("Space");
+			await expect(wide).toBeChecked();
+			await resolution.selectOption("1080p");
+			await expect(wide).not.toBeChecked();
+			await portrait.press("Space");
+			await duration.selectOption("45");
+
+			const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
+			const inspect = page.getByRole("button", { name: "Review request" });
+			await editor.fill(`${prompt}x`);
+			await expect(editor).toHaveAccessibleDescription(/Shorten the prompt to 52,000 characters/);
+			await expect(inspect).toBeDisabled();
+			await editor.fill(prompt);
+			await inspect.press("Enter");
+			const review = page.getByRole("region", { name: "Review", exact: true });
+			await expect(review).toContainText("Estimated 1593 Poyo.ai credits");
+			await expect(review).toContainText("16,000 tokens is unverified");
+			await expect(review).toContainText("charged if it exceeds 64 MiB or Save fails");
+			await expect(review).toContainText("upgrading a draft are separate charges");
+			const terms = review.getByRole("checkbox", { name: /I accept the estimate/ });
+			const filtering = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			await filtering.press("Space");
+			await expect(queue).toBeDisabled();
+			await terms.press("Space");
+			await queue.press("Enter");
+			await viewQueuedJob(page);
+			await page.getByRole("link", { name: "Run again", exact: true }).press("Enter");
+			await expect(picker).toHaveValue(model);
+			await expect(editor).toHaveValue(prompt);
+			await expect(duration).toHaveValue("45");
+			await expect(resolution).toHaveValue("1080p");
+			await expect(portrait).toBeChecked();
+			await expect(queue).toHaveCount(0);
+			await inspect.press("Enter");
+			await expect(terms).not.toBeChecked();
+			await expect(filtering).not.toBeChecked();
+			await expect(queue).toBeDisabled();
+			expect(sent).toEqual([
+				{ model, input: { prompt, resolution: "1080p", aspect_ratio: "3:4", duration: 45 } },
+			]);
+		},
+		async (request, path) => {
+			if (path !== "/poyo/submit") return null;
+			sent.push(await request.json());
+			return Response.json({ code: 400, error: { type: "validation_error" } }, { status: 400 });
+		},
+	);
+});
 
 test("happy-horse's prompt help shows 2,500 characters once the prompt has a Han character", async ({
 	page,

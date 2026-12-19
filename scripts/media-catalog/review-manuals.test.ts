@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { reviewManualProblem } from "../../src/lib/server/providers/poyo/review-manuals";
 import { committedBaseline } from "./drift";
 import { renderReviewManuals, reviewManuals, reviewManualsPath } from "./review-manuals";
 
@@ -27,6 +28,20 @@ test("the server Review pins derive from the exact OpenAPI model IDs and watched
 		"wan-2.7-image": "aa6e227dd3d2908ba12d5e546ab88d70c6c446ddaed77ef2576cf06d019a8b6f",
 		"wan-2.7-image-pro": "3b617373a06ad8859f87cb5952594323fa3bc16b4ada93bd7aac28affebd9a96",
 	});
+});
+
+test("Kling 4.5 Preview needs the exact manual on every generation key", () => {
+	const model = "kling-4.5-preview";
+	for (const operation of [
+		"text-to-video",
+		"first-frame-to-video",
+		"first-and-last-frame-to-video",
+	] as const) {
+		const key = { provider: "poyo", model, route: "POST /api/generate/submit", operation } as const;
+		expect(reviewManualProblem(key)).toBeNull();
+		expect(reviewManualProblem(key, {})).toContain("Kling 4.5 Preview");
+		expect(reviewManualProblem(key, { [model]: "stale" })).toContain("Kling 4.5 Preview");
+	}
 });
 
 test("re-pinning one manual changes only its own bindings and a retired-only manual changes none", () => {

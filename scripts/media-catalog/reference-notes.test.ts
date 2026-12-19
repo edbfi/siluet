@@ -284,6 +284,28 @@ describe("reference notes bind their sources and quotes", () => {
 		}
 	});
 
+	const kling45Modes = [
+		"text-to-video",
+		"first-frame-to-video",
+		"first-and-last-frame-to-video",
+	] as const;
+	test.each<[string, readonly string[]]>([
+		["API Input Form Prompt", kling45Modes],
+		["03 What durations", kling45Modes],
+		["04 How do start", kling45Modes.slice(1)],
+		["05 Which aspect", ["text-to-video"]],
+		["02 How much", []],
+		["Kling · Billed", []],
+	])("a revision to Kling 4.5 Preview’s “%s” holds only the affected modes", (section, held) => {
+		const kling = row("kling-4.5-preview");
+		const options = changedGuide("kling-4-5-preview", section);
+		for (const operation of kling45Modes) {
+			const result = queueRow(kling, operation, options);
+			if (held.includes(operation)) expect(result).toBe("video guide needs review");
+			else expect(result).toBeObject();
+		}
+	});
+
 	test("only Flux and the two Veo Official reference keys can bind image_urls as a video reference wire", () => {
 		const note = videoNotes.find((candidate) => candidate.model === flux) as ReferenceNote;
 		expect(swap(note, { ...note, wire: "reference_image_urls" }).references).toBeUndefined();

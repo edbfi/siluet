@@ -47,7 +47,13 @@ let {
 
 const id = $props.id();
 let refusal = $state<Record<string, string>>({});
-const fileRow = css({ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 0.75rem" });
+const fileRow = css({
+	minWidth: 0,
+	display: "flex",
+	flexWrap: "wrap",
+	alignItems: "center",
+	gap: "0 0.75rem",
+});
 const fileName = css({ minWidth: 0, overflowWrap: "anywhere" });
 
 async function choose(role: string, event: Event & { currentTarget: HTMLInputElement }) {
@@ -111,6 +117,7 @@ function remove(role: string) {
 						><span class={requestLabel}>{labels[role]} file</span>
 						<input
 							type="file"
+							class={css({ minWidth: 0, maxWidth: "100%" })}
 							accept={referenceFileAccept(null)}
 							aria-describedby={`${id}-${role}-limit`}
 							onchange={(event) => choose(role, event)}

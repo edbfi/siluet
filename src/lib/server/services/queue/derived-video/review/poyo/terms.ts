@@ -19,6 +19,7 @@ import {
 	klingCounts,
 	klingReferences,
 } from "../../../../../../shared/video-studio/kling-references";
+import { isKling45 } from "../../../../../../shared/video-studio/kling45";
 import { isPixverseV7 } from "../../../../../../shared/video-studio/pixverse";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
@@ -135,6 +136,18 @@ export function poyoWording(
 			: poyoAccessNote,
 		framing: framingStatement(row, input, frame) ?? documentedFrame(row, input, frame),
 		references: referenceStatements(row, input),
+		...(isKling45(row.key) && {
+			routing: [
+				input?.resolution === "480p" && "480p Draft.",
+				!row.frames &&
+					"Poyo.ai defaults to auto. Siluet sends the selected ratio because auto has no documented size limit.",
+				"Audio is built in. Generating a clip and upgrading a draft are separate charges. Siluet does not submit upgrades.",
+				"The API allows 52,000 Unicode code points. Poyo.ai’s playground shows a 16,000-character limit. Acceptance beyond about 16,000 tokens is unverified.",
+				"Estimates use requested seconds. Poyo.ai says it bills the final output and refunds failed tasks. A completed clip can still be charged if it exceeds 64 MiB or Save fails.",
+			]
+				.filter(Boolean)
+				.join(" "),
+		}),
 		...(isPixverseV7(row.key) && {
 			routing: [
 				row.references &&

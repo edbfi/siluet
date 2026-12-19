@@ -173,6 +173,11 @@ test("each C1 record binds both expanded schemas, tier domain, mode and absent r
 				evidence,
 			),
 		).toBe(false);
+		if (evidence.operation) {
+			expect(firstFrameEvidenceBinds(bound, { ...evidence, pairQuote: "another model" })).toBe(
+				false,
+			);
+		}
 		if (evidence.framing) {
 			const [source, , rule] = evidence.framing;
 			expect(
@@ -226,6 +231,22 @@ test("C1 watches the whole model and framing section through incidental HTML cha
 		html.replace("<h2>Other mode", "<p>Wide inputs are now cropped.</p><h2>Other mode"),
 	])
 		expect(quoteProblems(changed, evidence)).toContain("section changed: Example I2V");
+});
+
+test("Kling 4.5 Preview uses Poyo.ai’s paired frame instructions independently of Kling 4.0", () => {
+	const baseline = committedBaseline();
+	const manual = baseline.pages.find(({ url }) => url.endsWith("/kling-4-5-preview.md"));
+	if (!manual) throw new Error("Missing Kling 4.5 manual");
+	const text = "In **image-to-video** mode the output follows the starting frame's aspect ratio.";
+	const result = drift({ ...baseline, pages: [{ ...manual, sha256: sha256(text) }] }, (path) =>
+		path === mirrorPath(manual.url) ? text : undefined,
+	);
+	expect(result.findings).toContainEqual(
+		expect.objectContaining({
+			subject: manual.url,
+			detail: "Kling 4.5 Preview frame quote missing",
+		}),
+	);
 });
 
 test("Kling 4.0 watches its eight sources and binds the provider Save ceiling across modes", () => {

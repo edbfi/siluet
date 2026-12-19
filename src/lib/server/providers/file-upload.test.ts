@@ -26,6 +26,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 			["mime_type", "image/jpeg"],
 			[poyo ? "file_url" : "url", "http://host.net/a"],
 			[poyo ? "file_url" : "url", url + "x".repeat(8192)],
+			[poyo ? "file_url" : "url", url + "\ud800"],
 		]) {
 			expect(interpret(200, { ...good, data: { ...data, [String(field)]: value } }, file)).toEqual({
 				kind: "stored",

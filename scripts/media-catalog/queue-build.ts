@@ -96,6 +96,7 @@ import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/sc
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { klingReferences } from "../../src/lib/shared/video-studio/kling-references";
+import { kling45Model } from "../../src/lib/shared/video-studio/kling45";
 import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import {
@@ -126,6 +127,7 @@ import { sha256 } from "./project";
 import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import { type GuidePage, guideBinds, referenceGuides } from "./providers/poyo/image-guides";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
+import { kling45Evidence, kling45RowProblem } from "./providers/poyo/kling45";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-0460d4a.json";
@@ -691,6 +693,10 @@ export function queueRow(
 		qualification = c2,
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
+	if (row.model === kling45Model) {
+		const problem = kling45RowProblem(row, operation, pages);
+		if (problem) return problem;
+	}
 	for (const pin of videoGuideEvidence(row.model, operation) ?? []) {
 		if (guideBinds(pages, pin)) continue;
 		if (row.model === "pixverse-v7") return "video guide needs review";
@@ -847,7 +853,10 @@ function buildQueueRow(
 			? veoEvidence(row.model, operation)
 			: undefined;
 	if (veo && !veoImageReady(row, veo)) return "Veo image evidence changed";
-	const evidence = veo ?? videoGuideEvidence(row.model, operation);
+	const evidence =
+		row.model === kling45Model
+			? kling45Evidence(operation)
+			: (veo ?? videoGuideEvidence(row.model, operation));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (
