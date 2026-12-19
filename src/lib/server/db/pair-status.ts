@@ -1,9 +1,13 @@
 import { sql } from "drizzle-orm";
+import type { TaskObservation } from "../providers/image-job";
+import { pairCompletion } from "../providers/toapis/video/happywan-pair";
 import type { statusUpdate } from "../services/jobs/observation";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
-import type { ImageJob } from "./image-job-store";
+import { type ImageJob, isReadPaused } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import type { resultLinkStore } from "./job-result-links";
+import { freshPairCompletion, pairExpiry, recordPairIntents } from "./pair-completion";
 import { pairListing } from "./pair-dispatch";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
@@ -18,7 +22,7 @@ async function listed(tx: InstallationTransaction, job: ImageJob, now: number) {
 
 function unchanged(job: ImageJob) {
 	return sql`${sameDelivery(job)} AND state=${job.state} AND pause_reason IS NOT 'private-task-id'
-		AND billing IS ${job.billing} AND expires_at IS ${job.expires_at}`;
+		AND completion_seen=${job.completion_seen} AND billing IS ${job.billing} AND expires_at IS ${job.expires_at}`;
 }
 
 export async function reservePairRead(
@@ -75,20 +79,33 @@ export async function recordPairStatus(
 	now: number,
 	update: ReturnType<typeof statusUpdate>["update"],
 	enabled: () => boolean,
+	reply: TaskObservation,
+	observedAt: number,
+	recordLinks: ReturnType<typeof resultLinkStore>["recordPair"],
 ) {
 	const checkedAt = await listed(tx, job, now);
 	if (checkedAt === null || !enabled()) return;
-	// A pair deliberately carries no single result URL. This phase records
-	// only status and billing, without inferring an ordinary download failure.
-	const note =
+	const completed = update.completedObservation && update.state === "completed";
+	if (completed && (!job.task_id || !pairCompletion(reply, job.task_id))) return;
+	const first = completed && (await freshPairCompletion(tx, job));
+	// A pair deliberately carries no single result URL.
+	let note: ImageJob["pause_reason"] =
 		update.note === "result-unavailable" || update.note === "unsupported-video-result"
 			? null
 			: update.note;
-	await tx.run(sql`UPDATE image_job SET state=${update.state}, pause_reason=${note},
+	// Status Refresh can update the links and deadline but cannot resume Save.
+	if (completed && !first) note = isReadPaused(job.pause_reason) ? job.pause_reason : null;
+	const row =
+		await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state}, pause_reason=${note},
 		next_read_at=${update.nextReadAt}, read_token=NULL, read_failures=${update.failures},
 		billing=${update.billing && JSON.stringify(update.billing)},
-		completion_seen=MAX(completion_seen,${Number(update.completedObservation && update.state === "completed")}),
+		completion_seen=MAX(completion_seen,${Number(completed)}),
+		expires_at=${completed ? pairExpiry(job, reply, first) : job.expires_at},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
-		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)}`);
-	return checkedAt;
+		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)} RETURNING *`);
+	if (!row) return;
+	if (!completed) return { checkedAt };
+	if (first) await recordPairIntents(tx, row, reply, now);
+	const expiryChanged = await recordLinks(tx, row, reply, observedAt, first);
+	return { checkedAt, expiryChanged };
 }

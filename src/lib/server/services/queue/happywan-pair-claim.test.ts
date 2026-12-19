@@ -532,6 +532,8 @@ test.each([
 	"withdrawn at read handoff",
 	"unreadable at dispatch",
 	"unreadable at settlement",
+	"withdrawn at completion",
+	"expired after completion write",
 	"fractional read",
 	"reply rollback",
 	"conflict",
@@ -578,11 +580,23 @@ test.each([
 		)
 			chmodSync(keyPath, 0o640);
 		if (mode === "withdrawn at reservation" && "until" in value) enabled = false;
+		if (
+			mode === "expired after completion write" &&
+			"state" in value &&
+			value.state === "completed"
+		)
+			time += 86_400_000;
+		if (mode === "withdrawn at completion" && "state" in value && value.state === "completed")
+			enabled = false;
 		if (mode === "withdrawn at read handoff" && reserved) enabled = false;
 	})(f.db);
+	let wakes = 0;
 	const jobs = createJobTracking(installation, providerStore(f.db), {
 		now: () => time,
 		random: () => 0,
+		onResultLinksChanged: () => {
+			wakes++;
+		},
 		onDelivery: () => f.calls.push("delivery"),
 		fetch: async () => {
 			f.calls.push("ordinary");
@@ -593,7 +607,12 @@ test.each([
 			throw Error("Unexpected poll");
 		},
 		offlinePair: {
-			enabled: () => enabled,
+			enabled: () => {
+				const current = enabled;
+				// Even a single refusal while writing links must cancel the whole completion.
+				if (mode === "withdrawn at completion") enabled = true;
+				return current;
+			},
 			respond: () => {
 				throw Error("Unexpected submission");
 			},
@@ -675,8 +694,18 @@ test.each([
 		if (skipped) expect(after).toMatchObject({ read_token: null, next_read_at: now + 5000 });
 		expect(f.calls).toBeEmpty();
 		expect(await f.db.use((tx) => tx.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
-		expect(await f.db.use((tx) => tx.all(sql`SELECT * FROM job_result_link`))).toBeEmpty();
+		const links = await f.db.use((tx) =>
+			tx.all(sql`SELECT position,role FROM job_result_link ORDER BY position`),
+		);
+		const members = await f.db.use((tx) =>
+			tx.all(
+				sql`SELECT position,generation,due,outcome FROM gallery_pair_member ORDER BY position`,
+			),
+		);
 		if (mode !== "completed" && mode !== "running" && mode !== "empty result") {
+			expect(wakes).toBe(0);
+			expect(links).toBeEmpty();
+			expect(members).toBeEmpty();
 			expect(after).toMatchObject({
 				state: "waiting",
 				billing: null,
@@ -697,6 +726,23 @@ test.each([
 			pause_reason: null,
 			read_token: null,
 		});
+		expect(wakes).toBe(1);
+		if (mode === "empty result") {
+			expect(members).toEqual(
+				[1, 2].map((position) => ({ position, generation: 1, due: null, outcome: "unsupported" })),
+			);
+			expect(links).toBeEmpty();
+		} else {
+			expect(members).toEqual(
+				[1, 2].map((position) => ({ position, generation: 1, due: time, outcome: "pending" })),
+			);
+			expect(links).toEqual([1, 2].map((position) => ({ position, role: "primary" })));
+			expect(
+				await f.db.use((tx) =>
+					tx.all(sql`SELECT media_position FROM gallery_staging ORDER BY position`),
+				),
+			).toEqual([{ media_position: 2 }, { media_position: 1 }]);
+		}
 		expect(JSON.parse(after.billing ?? "null")).toMatchObject({ status: "settled", credits: "5" });
 		expect((await activityRows(f.db, time, 60000, 1, async () => () => true)).recent).toBeEmpty();
 		expect(JSON.stringify(after)).not.toContain("cdn.example.net");
