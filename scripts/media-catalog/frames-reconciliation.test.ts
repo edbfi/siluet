@@ -43,6 +43,7 @@ const queueing = [
 	`kling-4.0-flash ${ff}`,
 	...both("ltx-2.5-fast"),
 	...both("ltx-2.5-pro"),
+	`muse-video-2 ${ff}`,
 	`pixverse-v6-max ${ff}`,
 	`pixverse-v7 ${ff}`,
 	...both("seedance-2"),
@@ -75,7 +76,6 @@ const reviewOnly = {
 		...both("kling-3.0/pro"),
 		...both("kling-3.0/standard"),
 	],
-	framing: [`muse-video-2 ${ff}`],
 	// No source documents a frame for its image mode (question 11).
 	noFrame: [
 		`grok-imagine ${ff}`,
@@ -121,8 +121,8 @@ describe("every Poyo.ai frame key by name", () => {
 		);
 		expect(frameKeys).toHaveLength(101);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(47);
-		expect(held).toHaveLength(46);
+		expect(queueing).toHaveLength(48);
+		expect(held).toHaveLength(45);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -131,7 +131,6 @@ describe("every Poyo.ai frame key by name", () => {
 		).toEqual({
 			webm: 5,
 			noTier: 8,
-			framing: 1,
 			noFrame: 22,
 			c1: 4,
 			noSave: 3,
@@ -193,12 +192,6 @@ describe("every Poyo.ai frame key by name", () => {
 			const [model, operation] = split(key);
 			expect(frame(key).frame).toBe(holdSentences.frame);
 			expect(videoCells(row(model), operation).offered).toEqual([]);
-		}
-		for (const key of reviewOnly.framing) {
-			expect(keyItem(...split(key))).toMatchObject({
-				state: "pending",
-				reason: "G8; starting frame needs nearest-ratio and override support",
-			});
 		}
 		for (const key of reviewOnly.noFrame) {
 			expect(frame(key).frame).toBe(holdSentences.frame);

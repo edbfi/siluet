@@ -56,7 +56,7 @@ test("five edit size fields follow the input: auto on Ideogram and MiniMax, omit
 });
 
 test("each follow note quotes its field's description in the catalog schema it is bound to", () => {
-	expect(followNotes).toHaveLength(5);
+	expect(followNotes).toHaveLength(6);
 	const entries = (catalog as { entries: { model_id: string }[] }).entries;
 	for (const note of followNotes) {
 		const entry = JSON.stringify(entries.find((item) => item.model_id === note.model));

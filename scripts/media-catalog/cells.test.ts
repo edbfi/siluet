@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { statedFrames } from "../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { cellVerdict } from "../../src/lib/server/providers/poyo/catalog/frames/verdict";
 import { offersCell } from "../../src/lib/shared/video-studio/cells";
 import { contractOptions, coverage, keyReasons, tally } from "./coverage";
@@ -19,6 +20,16 @@ const covered = (model: string, offered: VerifiedOptions["offered"] = {}): Verif
 });
 
 describe("every documented frame cell has one state", () => {
+	test("Muse starting-frame matching needs every documented size even with a ratio selected", () => {
+		const muse = row("muse-video-2");
+		const operation = "first-frame-to-video";
+		expect(videoCells(muse, operation).offered).toHaveLength(6);
+		const stated = statedFrames.filter(
+			(item) => !item.models.includes(muse.model) || item.ratio !== "21:9",
+		);
+		expect(videoCells(muse, operation, { stated }).offered).toEqual([]);
+	});
+
 	test.each([
 		["flux-3.1/text-to-video", "text-to-video"],
 		["flux-3.1-fast/text-to-video", "text-to-video"],

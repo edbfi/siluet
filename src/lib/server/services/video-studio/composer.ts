@@ -87,6 +87,7 @@ import {
 	sourceClipHint,
 } from "#lib/shared/video-studio/source-edit.ts";
 import ledger from "../../../../../docs/media-catalog.v1.json";
+import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
 import {
 	grokFrameCandidates,
 	grokFrameEvidenceProblem,
@@ -227,6 +228,11 @@ const hints = {
 		"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
 };
 function frameGuidance(row: VideoComposerRow) {
+	if (isMuseVideoStart(row.key))
+		return {
+			link: poyoFrameHint,
+			note: "By default, Poyo.ai chooses the closest supported ratio to the starting frame. Choose a ratio to lock it.",
+		};
 	const firstFrame = firstFrameGuidance.get(row.key.model);
 	if (row.key.provider === "poyo")
 		return {

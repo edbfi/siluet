@@ -150,7 +150,7 @@ export const outputNotes: readonly OutputNote[] = [
 		),
 	),
 
-	...["text-to-video", "reference-to-video"].map(
+	...["text-to-video", "first-frame-to-video", "reference-to-video"].map(
 		(operation): OutputNote => ({
 			model: "muse-video-2",
 			operation,

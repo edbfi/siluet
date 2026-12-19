@@ -29,6 +29,15 @@ const ltx: StatedSource = {
 const flux3 = ["flux-3/text-to-video", "flux-3/image-to-video", "flux-3/first-last-frame-to-video"];
 const seedance2 = ["seedance-2"];
 
+export const museFrames = [
+	["16:9", 1280, 720],
+	["9:16", 720, 1280],
+	["1:1", 720, 720],
+	["4:3", 960, 720],
+	["3:4", 720, 960],
+	["21:9", 1680, 720],
+] as const;
+
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
 	// The manual gives a pixel size only for 2K widescreen.
@@ -41,21 +50,12 @@ export const statedFrames: readonly StatedFrame[] = [
 		height: 1440,
 		sources: [{ ...pixverseManual, accessedAt: "2026-12-18", quote: "2560×1440" }],
 	},
-	// FAQ 04 names these sizes for all workflows. Only the two generation modes
+	// FAQ 04 names these sizes for all workflows. Only the three generation modes
 	// below have qualified aspect controls. Queue checks the visible section pin.
-	...(
-		[
-			["16:9", 1280, 720],
-			["9:16", 720, 1280],
-			["1:1", 720, 720],
-			["4:3", 960, 720],
-			["3:4", 720, 960],
-			["21:9", 1680, 720],
-		] as const
-	).map(
+	...museFrames.map(
 		([ratio, width, height]): StatedFrame => ({
 			models: ["muse-video-2"],
-			operations: ["text-to-video", "reference-to-video"],
+			operations: ["text-to-video", "first-frame-to-video", "reference-to-video"],
 			tier: "720p",
 			ratio,
 			width,

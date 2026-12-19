@@ -17,6 +17,7 @@ import {
 	kling45Schemas,
 	klingFlash,
 	ltxFast,
+	museVideo2,
 	pixverse,
 	pixverseV7,
 	r2v,
@@ -75,6 +76,19 @@ const optionalPrompt = (
 
 export const videoRules: readonly ReviewedRule[] = [
 	...kling4Rules,
+	{
+		id: "muse-opening-ratio",
+		model: "muse-video-2",
+		operations: [ff],
+		source: "catalog",
+		schemaSha256: museVideo2,
+		field: "aspect_ratio",
+		constructs: [],
+		quote:
+			"omit when supplying image_urls, reference_video_urls, or video_url to follow the closest supported ratio of the input media.",
+		check: () => null,
+		optional: [ff],
+	},
 	...sources.flatMap((source): ReviewedRule[] => [
 		{
 			id: `happywan-generation-duration-${source}`,

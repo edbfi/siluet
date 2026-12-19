@@ -29,6 +29,7 @@ import {
 	staleBindings,
 } from "./derive";
 import { cellVerdicts, holdSentences } from "./holds";
+import { reviewOnlyReason } from "./picker";
 import { minimalAttempts } from "./providers/poyo/requests";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
@@ -249,19 +250,39 @@ describe("reference notes bind their sources and quotes", () => {
 		}
 	});
 
-	test("Muse Video 2 checks sizes for both modes and input guidance only for references", () => {
+	test("Muse Video 2 binds sizes and input guidance separately for each mode", () => {
 		const model = "muse-video-2";
 		const muse = row(model);
-		for (const section of ["Image Urls Added", "05 How do @Image1"]) {
-			const inputs = changedGuide(model, section);
-			expect(queueRow(muse, r2v, inputs)).toBe("reference guide needs review");
-			expect(queueRow(muse, "text-to-video", inputs)).toBeObject();
-		}
+		const start = "first-frame-to-video";
 		const sizes = changedGuide(model, "04 What duration");
 		const prices = changedGuide(model, "03 How much");
-		for (const operation of [r2v, "text-to-video"] as const) {
+		const form = changedGuide(model, "Image Urls Added");
+		const opening = changedGuide(model, "02 Image to Video");
+		const tags = changedGuide(model, "05 How do @Image1");
+		for (const [guide, operation, queued, wording] of [
+			[opening, start, ["text-to-video", r2v], "video guide"],
+			[sizes, "text-to-video", [], "video sizes"],
+			[tags, r2v, ["text-to-video", start], "reference guide"],
+		] as const) {
+			const reason = queueRow(muse, operation, guide);
+			if (typeof reason !== "string") throw new Error("Unreviewed operation");
+			expect(reviewOnlyReason(muse, [{ model, operation, reason }], queued)).toContain(wording);
+		}
+		for (const operation of [start, r2v, "text-to-video"] as const) {
 			expect(queueRow(muse, operation, sizes)).toBe("video sizes need review");
 			expect(queueRow(muse, operation, prices)).toBeObject();
+			for (const [guide, required] of [
+				[form, operation !== "text-to-video"],
+				[opening, operation === start],
+				[tags, operation === r2v],
+			] as const) {
+				const result = queueRow(muse, operation, guide);
+				if (required)
+					expect(result).toBe(
+						operation === start ? "video guide needs review" : "reference guide needs review",
+					);
+				else expect(result).toBeObject();
+			}
 		}
 	});
 

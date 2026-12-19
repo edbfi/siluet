@@ -6,6 +6,7 @@ import { seedreamRoutes } from "../../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../../shared/pricing/feeds";
 import { accessQueues, type InventoryScope, isFresh } from "../../../../shared/providers/inventory";
 import { isKling45 } from "../../../../shared/video-studio/kling45";
+import { isMuseVideoStart } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { claimFileSlots } from "../../../db/file-attempt";
 import { fileDispatchFull } from "../../../db/file-dispatch";
@@ -206,7 +207,7 @@ export function createFileClaim(
 				(plan.video && !plan.video.acceptTerms) ||
 				(termsNow.requiresConsent && !live.acceptUnknown) ||
 				(poyoVideo &&
-					(isPixverseV7(plan.key) || isKling45(plan.key)) &&
+					(isPixverseV7(plan.key) || isKling45(plan.key) || isMuseVideoStart(plan.key)) &&
 					!termsNow.requiresConsent &&
 					live.acceptUnknown)
 			) {

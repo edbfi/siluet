@@ -30,6 +30,7 @@ const profiles: Readonly<Record<string, Limits>> = {
 	"ltx-2.5-fast": { start: 20, pair: 20 },
 	"ltx-2.5-pro": { start: 10, pair: 10 },
 	"magi-2": { references: 30 },
+	"muse-video-2": { start: 30 },
 	"pixverse-v6-max": { start: 15 },
 	"seedance-2": { start: 15, pair: 15, references: 15 },
 	"seedance-2-fast": { start: 15, pair: 15, references: 15 },

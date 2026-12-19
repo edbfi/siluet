@@ -5,6 +5,7 @@
 
 import type { FrameRecords } from "../../src/lib/server/providers/poyo/catalog/frames/evidence";
 import { firstFrameFramingFor } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
+import { museFrames } from "../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { codecReason } from "../../src/lib/server/providers/poyo/catalog/frames/tiers";
 import {
 	type CellVerdict,
@@ -130,6 +131,33 @@ export function videoCells(
 	const { fields, cells } = cellVerdicts(row, operation, records);
 	const key = { provider: "poyo", model: row.model, route: row.route, operation };
 	const model = textFrameModel(key);
+	// When the ratio is omitted, Poyo.ai can choose any of the six presets.
+	if (row.model === "muse-video-2" && operation === "first-frame-to-video") {
+		const complete =
+			cells.length === museFrames.length &&
+			museFrames.every(([ratio, width, height]) =>
+				cells.some(
+					({ cell, verdict }) =>
+						cell.aspect_ratio === ratio &&
+						cell.resolution === "720p" &&
+						verdict.state === "offered" &&
+						verdict.basis.kind === "stated" &&
+						verdict.frame.width === width &&
+						verdict.frame.height === height,
+				),
+			);
+		if (!complete)
+			return {
+				fields,
+				offered: [],
+				held: cells.map(({ cell }) => ({
+					cell,
+					state: "unknown",
+					reason: "Muse Video 2 frame evidence changed",
+					question: 11,
+				})),
+			};
+	}
 	// One HappyWan contract covers the fixed frames and Adaptive together. A lost
 	// operation note or changed frame must not leave an Adaptive-only operation.
 	if (isPoyoHappyWan(key)) {

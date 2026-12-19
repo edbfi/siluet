@@ -110,6 +110,7 @@
 			"outputs": {
 				"muse-video-2": {
 					"text-to-video": "A finished task returns one `720p` 24 fps H.264 MP4 video file (`file_type: \"video\"`) with a synchronized native AAC audio track.",
+					"first-frame-to-video": "A finished task returns one `720p` 24 fps H.264 MP4 video file (`file_type: \"video\"`) with a synchronized native AAC audio track.",
 					"reference-to-video": "A finished task returns one `720p` 24 fps H.264 MP4 video file (`file_type: \"video\"`) with a synchronized native AAC audio track."
 				}
 			},
@@ -121,7 +122,7 @@
 		},
 		{
 			"url": "https://poyo.ai/models/muse-video-2",
-			"accessed": "2026-12-18",
+			"accessed": "2026-12-19",
 			"silent": {},
 			"sections": [
 				{
@@ -129,15 +130,25 @@
 					"to": "Duration Resolution",
 					"sha256": "d63a349c560f1902a88d4e271cca48aa035e880a6d2acd312bcea7b72c52d31a",
 					"quotes": [
-						"1 image: JPEG, PNG, or WebP",
+						"1 image: JPEG, PNG, or WebP, up to 20 MB",
 						"Up to 20 reference images (JPEG, PNG, or WebP, up to 20 MB each)"
+					]
+				},
+				{
+					"from": "02 Image to Video",
+					"to": "03 Reference to Video",
+					"sha256": "1504797ee89a0f21453916f5b07d55fdfe327ba6bc5bce661499351a12d0052f",
+					"quotes": [
+						"one image as the opening frame",
+						"pick one of six aspect ratios",
+						"14.4 credits ($0.072) per output second"
 					]
 				},
 				{
 					"from": "05 Continue Video",
 					"to": "Key Features of Meta",
-					"sha256": "1efc9d3ed7f3149dbbdaa61bfa4233c2e03334d48e37b98b1929369146e3b455",
-					"quotes": ["Returns the new segment for stitching"]
+					"sha256": "4599367ee716518cf8de33367dfe29f19ef9f83f7ced694f1db0a4ac33a12194",
+					"quotes": ["You get the new segment back"]
 				},
 				{
 					"from": "03 How much does Meta Muse Video 2 API cost",

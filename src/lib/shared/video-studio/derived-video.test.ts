@@ -40,7 +40,7 @@ function serverRowOf(model: string, key: QueueKey = keyOf(model)) {
 	return row;
 }
 
-test("every projected row starts on an offered cell and sends each frame field explicitly", () => {
+test("each row starts on an offered cell or a documented omission and sends its frame choices", () => {
 	for (const row of videoQueueRows) {
 		// A frame row's draft carries one public link per slot (G8), and a reference row its
 		// fewest references (G8b).
@@ -56,14 +56,20 @@ test("every projected row starts on an offered cell and sends each frame field e
 					(_, index) => `https://references.example.com/${index}.png`,
 				),
 		);
-		expect([row.key.model, offersCell(row.cells, draft.options)]).toEqual([row.key.model, true]);
+		const museStart =
+			row.key.model === "muse-video-2" && row.key.operation === "first-frame-to-video";
+		if (!museStart)
+			expect([row.key.model, offersCell(row.cells, draft.options)]).toEqual([row.key.model, true]);
 		const validated = validateDerivedVideoDraft(row, draft);
 		if (!validated.ok) throw new Error(`${row.key.model}: ${JSON.stringify(validated.errors)}`);
 		// The server's whole row accepts the composer's draft unchanged.
 		const server = serverRowOf(row.key.model, row.key);
 		expect(validateDerivedVideoDraft(server, draft)).toEqual(validated);
 		const body = buildDerivedVideoBody(server, validated.draft);
-		for (const wire of row.cells?.fields ?? []) expect(body.input).toHaveProperty(wire);
+		for (const wire of row.cells?.fields ?? []) {
+			if (museStart && wire === "aspect_ratio") expect(body.input).not.toHaveProperty(wire);
+			else expect(body.input).toHaveProperty(wire);
+		}
 	}
 });
 

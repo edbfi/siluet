@@ -84,8 +84,11 @@ export const frameCaps: Readonly<Record<string, 20 | 30>> = {
 /** Siluet's Poyo.ai upload limit for one local frame, in bytes (`fileByteLimit.poyo`). */
 const uploadLimit = 10_000_000;
 
-/** The sentence naming a row's quoted frame size above Siluet's limit, or null. */
+export const museFrameLink =
+	"Poyo.ai’s guide lists JPEG, PNG or WebP up to 20 MB for a linked starting frame.";
+
 function largerCap(model: string) {
+	if (model === "muse-video-2") return museFrameLink;
 	if (model === "pixverse-v7")
 		return "Poyo.ai documents frames up to 20 MiB and 10,000 px per side. Its guide lists 20 MB.";
 	const cap = frameCaps[model];
@@ -95,7 +98,7 @@ function largerCap(model: string) {
 		: `Poyo.ai documents frames up to ${cap} MB for this model.`;
 }
 
-export const kling45LocalLimits =
+export const localFrameLimits =
 	"Siluet prepares JPEG and PNG files up to 16 MiB and uploads up to 10,000,000 bytes (10 MB) per frame.";
 
 const standardGuidance = {
@@ -107,9 +110,9 @@ const standardGuidance = {
 export function frameUploadGuidance(model: string, { links = true } = {}) {
 	const cap = largerCap(model);
 	if (!cap) return standardGuidance;
-	if (model === "kling-4.5-preview")
+	if (model === "kling-4.5-preview" || model === "muse-video-2")
 		return {
-			note: `${kling45LocalLimits} ${cap}`,
+			note: `${localFrameLimits} ${cap}`,
 			advice: `Siluet prepares files up to 16 MiB. Export a smaller JPEG or PNG${links ? " or use a public link" : ""}. ${cap}`,
 		};
 	return {

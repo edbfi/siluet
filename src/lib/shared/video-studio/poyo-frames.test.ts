@@ -114,6 +114,20 @@ describe("local frame limits (G8c)", () => {
 		);
 	});
 
+	test("Muse distinguishes local files from the guide’s larger public link limit", () => {
+		const model = "muse-video-2";
+		const { note } = frameUploadGuidance(model);
+		for (const text of [
+			"16 MiB",
+			"10 MB",
+			"JPEG, PNG or WebP up to 20 MB for a linked starting frame",
+		])
+			expect(note).toContain(text);
+		const response = frameLimitMessage({ position: 1, size: 10_000_001 }, model);
+		expect(response).toContain("10,000,000 bytes (10 MB)");
+		expect(response).toContain("20 MB for a linked starting frame");
+	});
+
 	test("PixVerse quotes the API's binary cap and pixel limit while keeping the local upload limit", () => {
 		const model = "pixverse-v7";
 		expect(

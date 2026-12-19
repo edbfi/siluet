@@ -1,13 +1,8 @@
-// The reviewed notes on edit fields whose documented value follows the input image (G15,
-// decision 1). Only the deriver reads them: it marks each field's `follows` on the shipped row,
-// outside the contract digest, while the row's catalog schema keeps the digest the note is bound
-// to. The composer then keeps that value when reference 1's shape is known.
-
-/** One edit field whose value, or leaving it out, follows reference 1, quoted from its schema. */
+/** A catalog value or omission that follows the first input image (G15). */
 export type FollowNote = {
 	readonly model: string;
-	readonly operation: "reference-image-edit";
-	readonly field: "size";
+	readonly operation: "reference-image-edit" | "first-frame-to-video";
+	readonly field: "size" | "aspect_ratio";
 	/** The offered value that follows the input, or `omit` where leaving the field out does. */
 	readonly follows: "auto" | "omit";
 	/** The SHA-256 of the row's catalog schema, which quotes it. */
@@ -21,6 +16,15 @@ const maiQuote =
 	"With image_urls and no size, the output follows the aspect ratio of the first reference image at about 1 megapixel.";
 
 export const followNotes: readonly FollowNote[] = [
+	{
+		model: "muse-video-2",
+		operation: "first-frame-to-video",
+		field: "aspect_ratio",
+		follows: "omit",
+		schemaSha256: "f0cb1b6c5b9e5dd4f105070ee0c0d428f4180c89c59845fa8e8f0d8deefe9a76",
+		quote:
+			"omit when supplying image_urls, reference_video_urls, or video_url to follow the closest supported ratio of the input media.",
+	},
 	{
 		model: "ideogram-v4.5-edit",
 		operation: edit,

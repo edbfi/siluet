@@ -200,7 +200,7 @@ export type QueueField = {
 	 */
 	readonly verified?: VerifiedTiers;
 	/**
-	 * The value that follows reference 1 on an edit, as its schema quotes it (G15): `auto`, or
+	 * The value that follows reference 1 or a starting frame, as its schema quotes it (G15): `auto`, or
 	 * `omit` where leaving the field out does. Outside the contract digest.
 	 */
 	readonly follows?: "auto" | "omit";

@@ -3,6 +3,7 @@ import type { StagedMediaDescriptor } from "../../../../shared/media-staging/des
 import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
 import { isKling45 } from "../../../../shared/video-studio/kling45";
+import { isMuseVideoStart } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { inventoryAccess } from "../../../db/inventory-store";
 import { availableReviewSignerIn } from "../../../db/review-signature";
@@ -214,7 +215,8 @@ export function createVideoFileQueue(
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		if (shapeTier(row, body.input, live) === "invalid") return invalid;
-		const recheckEvidence = isPixverseV7(live.key) || isKling45(live.key);
+		const recheckEvidence =
+			isPixverseV7(live.key) || isKling45(live.key) || isMuseVideoStart(live.key);
 		const current = currentRow(live, row);
 		return admit(scope, {
 			...claim,
@@ -330,7 +332,7 @@ export function createVideoFileQueue(
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(row.d4),
 			},
-			isKling45(live.key) ? async () => current() : undefined,
+			isKling45(live.key) || isMuseVideoStart(live.key) ? async () => current() : undefined,
 		);
 	}
 
