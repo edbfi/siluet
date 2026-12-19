@@ -14,7 +14,7 @@ import type { Signer } from "./single-claim";
 
 type Sign = Awaited<ReturnType<Signer>>;
 type Profile = NonNullable<ReturnType<typeof sharedVideoReview>>;
-type Agreement = Pick<
+export type SharedAgreement = Pick<
 	ImageJob,
 	| "id"
 	| "revision"
@@ -30,9 +30,38 @@ type Agreement = Pick<
 	| "business_id"
 >;
 
-function sealJob(sign: Sign, job: Agreement, contract: object) {
+export function sharedJobShape(job: ImageJob) {
+	return !(
+		job.batch_id !== null ||
+		job.slot !== null ||
+		job.attempt !== null ||
+		job.business_id !== null ||
+		job.file_phase !== null ||
+		job.file_references !== null ||
+		job.file_owner !== null ||
+		job.file_stop !== null ||
+		job.file_stop_slot !== null ||
+		job.file_other_slot !== null ||
+		job.uncertain_from !== null ||
+		job.uncertain_until !== null ||
+		job.retry_state !== null ||
+		job.transient_failure !== null ||
+		job.save_seconds !== 45 ||
+		!job.video_terms ||
+		!Number.isSafeInteger(job.created_at) ||
+		job.created_at < 0 ||
+		(job.accepted_unknown !== 0 && job.accepted_unknown !== 1)
+	);
+}
+
+export function sealSharedJob(
+	sign: Sign,
+	job: SharedAgreement,
+	contract: object,
+	domain: "shared-single-video-claim-v1" | "shared-pair-claim-v1",
+) {
 	return sign(
-		"shared-single-video-claim-v1",
+		domain,
 		job.id,
 		job.revision,
 		job.binding,
@@ -90,7 +119,7 @@ function inputTags(sign: Sign, id: string, target: VideoTarget) {
 
 export function issueSharedClaim(
 	sign: Sign,
-	job: Agreement,
+	job: SharedAgreement,
 	envelope: string,
 	profile: Profile,
 	target: VideoTarget,
@@ -102,7 +131,7 @@ export function issueSharedClaim(
 		inputTags: inputTags(sign, job.id, target),
 		targetDigest: sign("shared-single-video-target-v1", job.id, target),
 	};
-	const seal = sealJob(sign, job, contract);
+	const seal = sealSharedJob(sign, job, contract, "shared-single-video-claim-v1");
 	return {
 		contract: JSON.stringify({ ...contract, seal }),
 		proof: sharedDispatchProof(sign, job.id, seal, key, target),
@@ -131,25 +160,7 @@ export function validSharedClaim(
 		!version ||
 		(version === 1 && dispatch !== "replay") ||
 		!contract ||
-		job.batch_id !== null ||
-		job.slot !== null ||
-		job.attempt !== null ||
-		job.business_id !== null ||
-		job.file_phase !== null ||
-		job.file_references !== null ||
-		job.file_owner !== null ||
-		job.file_stop !== null ||
-		job.file_stop_slot !== null ||
-		job.file_other_slot !== null ||
-		job.uncertain_from !== null ||
-		job.uncertain_until !== null ||
-		job.retry_state !== null ||
-		job.transient_failure !== null ||
-		job.save_seconds !== 45 ||
-		!job.video_terms ||
-		!Number.isSafeInteger(job.created_at) ||
-		job.created_at < 0 ||
-		(job.accepted_unknown !== 0 && job.accepted_unknown !== 1)
+		!sharedJobShape(job)
 	)
 		return false;
 	try {
@@ -171,7 +182,7 @@ export function validSharedClaim(
 			stored.rowDigest !== profile.rowDigest ||
 			stored.v !== 1 ||
 			typeof seal !== "string" ||
-			!sameContract(seal, sealJob(sign, job, stored))
+			!sameContract(seal, sealSharedJob(sign, job, stored, "shared-single-video-claim-v1"))
 		)
 			return false;
 		if (task === null) {

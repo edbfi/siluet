@@ -5,10 +5,12 @@ import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/t
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
+import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
 import { matchesSharedBinding, sharedSingleBinding } from "./contracts/shared-video-binding";
 import { originalWording, sharedVideoReview } from "./contracts/shared-video-review";
 import { wanAccepted, wanBinding, wanDelivery, wanTerms } from "./contracts/wan-input";
+import { pairWording, resolveHappyWanPair } from "./derived-video/happywan-pair";
 // Queue requests for derived video rows (catalog engine spec, "Claims and
 // replay"). Review resolves the row in the current video projection. A submit is parsed
 // structurally and never looks the row up: its signature is checked first, then a claimed Review
@@ -43,7 +45,7 @@ import {
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../shared/video-studio/wan-guidance";
-import type { ImageJob } from "../../db/image-job-store";
+import { type ImageJob, skipImageSend } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { readPromptStorageIn } from "../../db/prompt-storage";
@@ -125,6 +127,8 @@ export { statements } from "./derived-video/wording";
 export type DerivedVideoOptions = {
 	/** Only the offline comparison archive disables new claims. */
 	readonly issueSharedOriginals?: boolean;
+	/** Injected only by the offline pair fixture. Never inferred from a draft. */
+	readonly offlinePair?: () => boolean;
 	readonly rows?: DerivedVideoRows;
 	readonly manualPins?: ReviewManualPins;
 	readonly frameIssuers?: readonly TextFrameIssuer[];
@@ -148,6 +152,7 @@ export async function createDerivedVideoQueue(
 	{
 		rows = derivedVideoRows,
 		issueSharedOriginals = true,
+		offlinePair,
 		manualPins,
 		frameIssuers = textFrameIssuers,
 		wording = derivedVideoWording,
@@ -159,6 +164,14 @@ export async function createDerivedVideoQueue(
 	}: DerivedVideoOptions = {},
 ) {
 	const sign = await reviewSigner(installation);
+	const pairRequested = (live: DerivedVideoRequest) =>
+		isHappyWanKey(live.key) && Object.hasOwn(live.draft.options, "return_last_frame");
+	type Qualified = ResolvedVideo & { pair?: NonNullable<ReturnType<typeof resolveHappyWanPair>> };
+	function resolve(live: DerivedVideoRequest, phase: "review" | "submit"): Qualified | null {
+		if (!pairRequested(live)) return resolveQueueVideo(live, rows, phase);
+		const pair = issueSharedOriginals && offlinePair?.() && resolveHappyWanPair(live, rows);
+		return pair ? { ...pair.resolved, pair } : null;
+	}
 	const members = createQueueDrafts(installation, sign, drafts, now);
 	const draft = ({ row, body }: ResolvedVideo, credentialRevision: number) => ({
 		...row.key,
@@ -179,7 +192,11 @@ export async function createDerivedVideoQueue(
 		signer = sign,
 	) =>
 		signer(
-			isSharedOriginal(id) ? "shared-single-video-review-v1" : "derived-video-review-v1",
+			isSharedOriginal(id)
+				? pairRequested(live)
+					? "shared-pair-review-v1"
+					: "shared-single-video-review-v1"
+				: "derived-video-review-v1",
 			id,
 			terms,
 			owner,
@@ -194,25 +211,31 @@ export async function createDerivedVideoQueue(
 	 * feed and the price basis it came from: an unknown price asks for consent, and a quote that
 	 * changes or expires before the claim makes the Review stale.
 	 */
-	function terms(resolved: ResolvedVideo, evidence: VideoAccessEvidence, pricing: PricingFeeds) {
+	function terms(resolved: Qualified, evidence: VideoAccessEvidence, pricing: PricingFeeds) {
 		const { row, body, input } = resolved;
 		// The evidence and feed reads can cross the quote deadline.
 		const quote = estimateDerivedPrice(pricing, row, input, now());
-		const requiresConsent = isPoyoHappyWan(row.key) || quote.status === "unknown";
+		const requiresConsent =
+			!!resolved.pair || isPoyoHappyWan(row.key) || quote.status === "unknown";
 		const estimateTerms = usesEstimateTerms(row.key) && quote.status === "known";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
 		const line =
 			evidence.provider === "toapis"
 				? accessLine(evidence.access, row.key.model, evidence.skipped)
 				: null;
-		const shared =
-			isHappyWanKey(row.key) || isPoyoHappyWan(row.key)
+		const shared = resolved.pair
+			? resolved.pair.profile
+			: isHappyWanKey(row.key) || isPoyoHappyWan(row.key)
 				? sharedVideoReview(resolved, issueSharedOriginals)
 				: undefined;
 		const written = wording(row, input);
 		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
 			resolved,
-			shared ? originalWording(written, shared, resolved) : written,
+			resolved.pair
+				? pairWording(written, resolved.pair)
+				: shared?.kind === "single-video"
+					? originalWording(written, shared, resolved)
+					: written,
 			line?.text,
 			frameIssuers,
 		);
@@ -292,7 +315,11 @@ export async function createDerivedVideoQueue(
 						);
 		const digest =
 			shared && ordinaryDigest
-				? sign("shared-single-video-terms-v1", ordinaryDigest, shared)
+				? sign(
+						resolved.pair ? "shared-pair-terms-v1" : "shared-single-video-terms-v1",
+						ordinaryDigest,
+						shared,
+					)
 				: ordinaryDigest;
 		return {
 			shared,
@@ -315,7 +342,7 @@ export async function createDerivedVideoQueue(
 		editor?: Editor,
 		automatic = true,
 	) {
-		const resolved = resolveQueueVideo(live, rows, "review");
+		const resolved = resolve(live, "review");
 		if (!resolved) return invalid;
 		const { row, provider } = resolved;
 		const { record, saved } = await access.current(provider);
@@ -335,8 +362,11 @@ export async function createDerivedVideoQueue(
 				now(),
 			);
 			if (
-				(isKlingNegativePrompt(row.key) || isKling45(row.key) || isMuseVideoStart(row.key)) &&
-				resolveQueueVideo(live, rows, "review")?.row.contract !== row.contract
+				(resolved.pair ||
+					isKlingNegativePrompt(row.key) ||
+					isKling45(row.key) ||
+					isMuseVideoStart(row.key)) &&
+				resolve(live, "review")?.row.contract !== row.contract
 			)
 				return invalid;
 			const { shared, line, blockers, bound, digest, quote, requiresConsent, estimateTerms } =
@@ -406,6 +436,11 @@ export async function createDerivedVideoQueue(
 				}
 				return { jobId: id };
 			}
+			if (pairRequested(live)) {
+				if (row.binding !== pairBinding(binding)) return invalid;
+				const signer = await availableReviewSignerIn(db);
+				return signer && validPairClaim(row, signer, "replay") ? { jobId: id } : invalid;
+			}
 			if (!matchesSharedBinding(row.binding, binding)) return invalid;
 			const signer = await availableReviewSignerIn(db);
 			return signer && validSharedClaim(row, signer, "replay") ? { jobId: id } : invalid;
@@ -415,7 +450,7 @@ export async function createDerivedVideoQueue(
 			return row && replay(row, db);
 		});
 		if (prior) return prior;
-		const resolved = resolveQueueVideo(live, rows, "submit");
+		const resolved = resolve(live, "submit");
 		if (!resolved) return stale;
 		const { row, body, references, provider, options } = resolved;
 		const written = wording(row, resolved.input);
@@ -424,7 +459,7 @@ export async function createDerivedVideoQueue(
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		// Transfer terms need both acceptances. Estimate acceptance depends on the rechecked quote.
 		if (
-			written.terms
+			resolved.pair || written.terms
 				? live.acceptTerms !== true || !live.acceptUnknown
 				: live.acceptTerms !== undefined && (!usesEstimateTerms(row.key) || live.acceptUnknown)
 		)
@@ -489,7 +524,7 @@ export async function createDerivedVideoQueue(
 						(live.key.provider === "toapis" && isViduModel(live.key.model)) ||
 						isHappyHorseFrame(live.key) ||
 						isHappyHorseReference(live.key)) &&
-					resolveQueueVideo(live, rows, "submit")?.row.contract !== row.contract
+					resolve(live, "submit")?.row.contract !== row.contract
 				)
 					return stale;
 				const current = terms(resolved, evidence, pricing);
@@ -583,7 +618,9 @@ export async function createDerivedVideoQueue(
 									frameCell: current.frameCell,
 								});
 				const claimBinding = shared
-					? sharedSingleBinding(binding)
+					? resolved.pair
+						? pairBinding(binding)
+						: sharedSingleBinding(binding)
 					: wan
 						? wanBinding(
 								sign,
@@ -610,37 +647,49 @@ export async function createDerivedVideoQueue(
 				const video_terms = JSON.stringify(storedTerms);
 				let issued: ReturnType<typeof issueSharedClaim> | undefined;
 				if (current.shared) {
-					issued = issueSharedClaim(
-						liveSigner,
-						{
-							id,
-							provider,
-							model: row.key.model,
-							operation: row.key.operation,
-							revision: context.saved.revision,
-							binding: claimBinding,
-							quote,
-							accepted_unknown,
-							video_terms,
-							save_seconds: save,
-							business_id: business,
-							created_at: time,
-						},
-						contract,
-						current.shared,
-						target,
-						context.saved.key,
-					);
+					const agreement = {
+						id,
+						provider,
+						model: row.key.model,
+						operation: row.key.operation,
+						revision: context.saved.revision,
+						binding: claimBinding,
+						quote,
+						accepted_unknown,
+						video_terms,
+						save_seconds: save,
+						business_id: business,
+						created_at: time,
+					};
+					if (current.shared.kind === "video-and-last-frame") {
+						const pair = issuePairClaim(
+							liveSigner,
+							agreement,
+							current.shared,
+							target,
+							context.saved.key,
+						);
+						if (!pair) return invalid;
+						issued = pair;
+					} else
+						issued = issueSharedClaim(
+							liveSigner,
+							agreement,
+							contract,
+							current.shared,
+							target,
+							context.saved.key,
+						);
 				}
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${claimBinding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${quote},${accepted_unknown},'submitting',${time},${time + videoClaimWindowMs},${video_terms},${business},${save},${issued?.contract ?? contract})`);
 				return {
 					key: context.saved.key,
 					proof: issued?.proof,
-					...((isKling45(row.key) || isMuseVideoStart(row.key)) && {
+					...((resolved.pair || isKling45(row.key) || isMuseVideoStart(row.key)) && {
 						currentEvidence: () =>
 							!reviewManualProblem(row.key, manualPins) &&
-							resolveQueueVideo(live, rows, "submit")?.row.contract === row.contract,
+							resolve(live, "submit")?.row.contract === row.contract,
 					}),
 					storage: prompts && (await readPromptStorageIn(tx)),
 					quoteExpiry: reviewPriceExpiry(current.quote),
@@ -652,7 +701,15 @@ export async function createDerivedVideoQueue(
 			.then((result) => {
 				if ("storage" in result && result.storage)
 					prompts?.save(id, result.storage, () =>
-						fieldSnapshot("video", row.key, body, options, row.fields),
+						fieldSnapshot(
+							"video",
+							row.key,
+							body,
+							options,
+							resolved.pair
+								? [...row.fields, { wire: "return_last_frame", kind: "boolean" }]
+								: row.fields,
+						),
 					);
 				return result;
 			})
@@ -665,6 +722,14 @@ export async function createDerivedVideoQueue(
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.
 		await members.dispatch(id, async () => {
+			if (resolved.pair && !offlinePair?.()) {
+				await installation.use((db) =>
+					db.transaction((tx) => skipImageSend(tx, id, "interrupted", now(), null), {
+						behavior: "immediate",
+					}),
+				);
+				return;
+			}
 			if (provider === "poyo" || business !== null || uncorrelated)
 				await dispatch(id, claim.key, target, claim.proof);
 		});

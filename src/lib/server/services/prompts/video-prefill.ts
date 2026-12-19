@@ -136,6 +136,18 @@ export function videoPrefill(
 			message: prefillMessage(changed, true),
 		};
 	}
+	if (
+		saved.provider === "toapis" &&
+		saved.model === "happywan" &&
+		saved.operation === "text-to-video" &&
+		saved.options.return_last_frame === true
+	) {
+		return {
+			draft: { ...videoDefaults, prompt },
+			message:
+				"HappyWan requests that include a JPEG of the last frame are on hold. Your prompt is filled in.",
+		};
+	}
 	const matches = sameModel(saved);
 	const shipped =
 		flashEditAvailable && matches(flashEditOperation)

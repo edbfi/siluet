@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { standardProfile } from "../../../../shared/gallery/limits";
 import { happyWanPairProfile } from "../contracts/happywan-pair-v1";
-import { sharedVideoReview } from "../contracts/shared-video-review";
+import { originalWording, sharedVideoReview } from "../contracts/shared-video-review";
 import type { DerivedVideoRequest } from "./request";
+import type { DerivedVideoWording } from "./review/common";
 import { type DerivedVideoRows, resolveQueueVideo } from "./rows";
 
 const textKey = {
@@ -52,4 +53,24 @@ export function resolveHappyWanPair(live: DerivedVideoRequest, rows: DerivedVide
 	)
 		return null;
 	return { resolved, base, profile };
+}
+
+export function pairWording(
+	written: DerivedVideoWording,
+	projection: NonNullable<ReturnType<typeof resolveHappyWanPair>>,
+): DerivedVideoWording {
+	const { base, profile, resolved } = projection;
+	const original = originalWording(written, base, resolved);
+	return {
+		...original,
+		output:
+			"Request one MP4 video and its last frame as a JPEG. ToAPIs does not state a clip count. If it returns multiple clips, Siluet saves neither video nor JPEG. ToAPIs still charges for the request. MP4 and the default 24 fps give no guarantee of codec or file size. The guide describes a watermark-free frame the size of the video. The frame may be absent. Its lifetime and the effect of video watermarking are unknown.",
+		price: "The total charge and any surcharge for the JPEG are unknown.",
+		save: [
+			profile.delivery.notice,
+			"Video preview requires AVC SDR with optional AAC-LC audio, up to 64 MiB, 2,206 pixels per edge and 2,088,960 total pixels. Allow 45 seconds plus one second for rounding. JPEG preview requires an upright image up to 80 MiB, 20 million pixels and 16,384 pixels per edge.",
+		].join(" "),
+		terms:
+			"I accept Gallery’s Save limits and the risk of a charge even if either file is missing or cannot be saved. I authorize one submission with no uploads and no submission retries.",
+	};
 }
