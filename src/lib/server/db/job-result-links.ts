@@ -21,6 +21,7 @@ import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { type ResultKeys as Keys, resultCrypto } from "./job-result-crypto";
+import { type AddressHistory, type Entry, rememberAddress } from "./job-result-history";
 import { availableReviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
 import { statusCycle } from "./status-cycle";
@@ -76,12 +77,10 @@ export type ResultMetadata = Slot &
 		revision?: string;
 		state: "available" | "expired" | "unavailable" | Gap["state"];
 	};
-type Entry = [position: number, role: Slot["role"], digest: string, deadline: number];
 // An inconsistent but signed window limits later admissions even after an
 // upsert reconciles its heads. Existing authenticated deliveries keep their clocks.
-type WindowHistory = { entries: Entry[]; admitUntil?: number; redirects?: string[] };
-type History = Entry[] | WindowHistory;
-const historyFields = (history: History): WindowHistory =>
+type History = Entry[] | AddressHistory;
+const historyFields = (history: History): AddressHistory =>
 	Array.isArray(history) ? { entries: history } : history;
 
 const videoKey = ({ provider, model, operation }: ImageJob) => ({
@@ -374,7 +373,8 @@ function prepare(
 ) {
 	const { job, observedAt, links } = observation;
 	const end = lifetime(job, observedAt, { deadline: window.end_at, kind: window.kind });
-	const { entries: history, admitUntil = Infinity } = historyFields(stored);
+	const history = historyFields(stored);
+	const { admitUntil = Infinity } = history;
 	const rows: Stored[] = [];
 	for (const { position, role, url } of links) {
 		if (
@@ -386,16 +386,16 @@ function prepare(
 			blocked(stored, keys, url)
 		)
 			continue;
-		const digest = keys.digest(url);
-		const known = history.filter((entry) => entry[2] === digest);
-		// Track the link's own clock separately from a conservative local cutoff.
-		const deadline = Math.min(end.deadline, ...known.map((entry) => entry[3]));
-		for (const entry of known) entry[3] = deadline;
-		if (!known.some((entry) => entry[0] === position && entry[1] === role)) {
-			const count = history.filter((entry) => entry[0] === position && entry[1] === role).length;
-			if (count < 32) history.push([position, role, digest, deadline]);
-			else if (!known.length) window.cutoff = Math.min(window.cutoff ?? Infinity, deadline);
-		}
+		const address = rememberAddress(
+			history,
+			{ position, role, url },
+			end.deadline,
+			keys,
+			"ordinary",
+		);
+		if (!address) continue;
+		const { deadline } = address;
+		if (address.untracked) window.cutoff = Math.min(window.cutoff ?? Infinity, deadline);
 		if (keep.has(slotKey({ position, role }))) continue;
 		const kind = deadline < end.deadline ? "expiry" : end.kind;
 		const bound = retained({ deadline, kind }, Math.min(admitUntil, window.cutoff ?? Infinity));
