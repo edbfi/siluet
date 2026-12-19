@@ -5,6 +5,7 @@ import { providerStore } from "../../db/provider-store";
 import { saveIntentStore } from "../../db/save-intent";
 import { inClaim } from "../file-edit/in-claim.fixture";
 import { type DeliveryFixture, now } from "../gallery/original-delivery.fixture";
+import { originalStorage } from "../gallery/original-storage";
 import { completedPair, pairFiles } from "../queue/happywan-pair.fixture";
 import { createJobTracking } from "./tracking";
 
@@ -82,6 +83,7 @@ export async function setup(f: DeliveryFixture) {
 		async reopen() {
 			await jobs.close();
 			await f.restart();
+			await originalStorage(f.db).pendingPairs(enabled);
 			controls.time += 15000;
 			saves = saveIntentStore(f.db, enabled);
 			const interrupted = await saves.recoverCrashedPairs(controls.time);

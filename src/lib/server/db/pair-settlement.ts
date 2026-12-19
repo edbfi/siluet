@@ -18,6 +18,7 @@ type Settlement =
 			rank: number;
 			due: number;
 			tries: number;
+			terminal?: "destination" | "disk";
 	  };
 
 // A failed transfer and a crash consume the same D9 try. A deadline
@@ -45,13 +46,14 @@ async function settle(tx: InstallationTransaction, id: string, now: number, acti
 				action.due !== due)
 		)
 			continue;
-		const spent = tries + Number(attempt !== null);
-		const next = expired || spent >= saveTryLimit ? null : now + saveBackoff[tries];
+		const terminal = typeof action === "string" ? undefined : action.terminal;
+		const spent = tries + Number(attempt !== null && terminal !== "disk");
+		const next = terminal || expired || spent >= saveTryLimit ? null : now + saveBackoff[tries];
 		if (next !== null && !Number.isSafeInteger(next)) throw Error("Invalid pair retry time");
 		const held = next === null;
 		const updated =
 			await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL,tries=${spent},due=${next},
-			outcome=${held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${held ? JSON.stringify({ reason: expired ? "expired" : "download" }) : null}
+			outcome=${held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${held ? JSON.stringify({ reason: terminal ?? (expired ? "expired" : "download") }) : null}
 			WHERE job_id=${id} AND position=${position} AND generation=1 AND attempt IS ${attempt} AND due=${due}
 			RETURNING position`);
 		const charge = sql`WHERE job_id=${id} AND media_position=${position} AND position=${rank} AND attempt IS ${attempt} RETURNING position`;
@@ -97,12 +99,22 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 		async failPairStaged(
 			{ job, position, token, claimedAt, generation, rank, due, tries }: PairWriter,
 			now: number,
+			terminal?: "destination" | "disk",
 		) {
 			if (generation !== 1 || !token) return false;
 			const identity = deliveryIdentity(job);
 			return (
 				(await write((tx) =>
-					settle(tx, identity.id, now, { identity, position, token, claimedAt, rank, due, tries }),
+					settle(tx, identity.id, now, {
+						identity,
+						position,
+						token,
+						claimedAt,
+						rank,
+						due,
+						tries,
+						terminal,
+					}),
 				)) === 1
 			);
 		},

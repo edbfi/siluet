@@ -80,7 +80,9 @@ export type Classification =
 			reason: "format" | "codec" | "duration" | "dimensions" | "size" | "profile";
 	  }
 	| { classification: "damaged"; reason: "container" | "decode" };
-type Identity = { file_identity: string; size: number; digest: string; revision: string };
+export type Identity = { file_identity: string; size: number; digest: string; revision: string };
+export type { Row as OriginalRow };
+
 type Row = Identity &
 	LayerReport & {
 		job_id: string;

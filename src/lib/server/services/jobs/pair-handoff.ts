@@ -5,7 +5,8 @@ import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { claimedPairWork, type PairWriter } from "../../db/pair-staging";
 import type { TaskObservation } from "../../providers/image-job";
-import { observedHappyWanPair } from "../../providers/toapis/video/happywan-pair";
+import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
+import { pairCaptures } from "../gallery/pair-capture";
 import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
 
@@ -16,6 +17,7 @@ type Pending = {
 	latest: number;
 	observedAt: number;
 	expiresAt: number;
+	reserve: (position: 1 | 2, url: string) => boolean;
 	urls: Map<1 | 2, { url: string; due: number }>;
 };
 
@@ -25,7 +27,7 @@ export function pairHandoffs(
 	installation: Installation,
 	enabled: () => boolean,
 	now: () => number,
-	readable: (job: ImageJob, connection: StudioDatabase) => Promise<boolean>,
+	readable: (job: ImageJob, connection: Pick<StudioDatabase, "get">) => Promise<boolean>,
 	schedule: typeof scheduleReadTimer,
 	wake?: (id: string) => void,
 ) {
@@ -59,6 +61,50 @@ export function pairHandoffs(
 			void Promise.resolve()
 				.then(() => enabled() && wake(id))
 				.catch(() => {});
+	}
+	// Consume a primary once, immediately before starting its writer. Never
+	// await a transfer while the installation connection is reserved.
+	async function start(
+		claim: PairWriter,
+		begin: (source: Source, reserve: (url: string) => boolean, latest: number) => void,
+	) {
+		const { job, position } = claim;
+		const snapshot = { ...claim };
+		const id = job.id;
+		const entry = pending.get(id);
+		const cached = entry?.urls.get(position);
+		if (
+			!entry ||
+			!enabled() ||
+			!cached ||
+			cached.due !== claim.due ||
+			!isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
+		)
+			return;
+		const writer = await installation.use(async (db) => {
+			const time = now();
+			if (!current(entry, time)) return;
+			const work = await db.transaction((tx) =>
+				claimedPairWork(tx, { ...snapshot, job: entry.job }, time),
+			);
+			// A failed check can also outlast the cached address.
+			const allowed = work && (await readable(entry.job, db));
+			if (work) arm(entry, resultExpiresAt(work.job) ?? 0);
+			const url = entry.urls.get(position)?.url;
+			const end = now();
+			if (!current(entry, end) || !work || !allowed || !url || !isFresh(work.checkedAt, end))
+				return;
+			entry.urls.delete(position);
+			if (!entry.urls.size) discard(id);
+			return {
+				started: begin(
+					{ url, observedAt: entry.observedAt, expiresAt: entry.expiresAt },
+					(url) => entry.reserve(position, url),
+					end,
+				),
+			};
+		});
+		await writer?.started;
 	}
 	return {
 		clear,
@@ -94,7 +140,8 @@ export function pairHandoffs(
 			if (!armed.length) return;
 			notify(job.id);
 			const candidates = job.task_id && observedHappyWanPair(reply, job.task_id);
-			if (!candidates || prior || latest >= expiresAt) return;
+			const reserve = job.task_id && pairDestinations(reply, job.task_id);
+			if (!reserve || !candidates || prior || latest >= expiresAt) return;
 			const urls: Pending["urls"] = new Map();
 			for (const { position, due } of armed) {
 				const primary = candidates[position - 1];
@@ -102,6 +149,7 @@ export function pairHandoffs(
 			}
 			if (!urls.size) return;
 			const entry: Pending = {
+				reserve,
 				job,
 				observedAt,
 				expiresAt: Math.min(
@@ -114,42 +162,8 @@ export function pairHandoffs(
 			pending.set(job.id, entry);
 			arm(entry);
 		},
-		// Consume a primary once, immediately before starting its writer. Never
-		// await a transfer while the installation connection is reserved.
-		async start(claim: PairWriter, begin: (source: Source) => unknown) {
-			const { job, position } = claim;
-			const snapshot = { ...claim };
-			const id = job.id;
-			const entry = pending.get(id);
-			const cached = entry?.urls.get(position);
-			if (
-				!entry ||
-				!enabled() ||
-				!cached ||
-				cached.due !== snapshot.due ||
-				!isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
-			)
-				return;
-			const writer = await installation.use(async (db) => {
-				const time = now();
-				if (!current(entry, time)) return;
-				const work = await db.transaction((tx) =>
-					claimedPairWork(tx, { ...snapshot, job: entry.job }, time),
-				);
-				// A failed check can also outlast the cached address.
-				const allowed = work && (await readable(entry.job, db));
-				if (work) arm(entry, resultExpiresAt(work.job) ?? 0);
-				const url = entry.urls.get(position)?.url;
-				const end = now();
-				if (!current(entry, end) || !work || !allowed || !url || !isFresh(work.checkedAt, end))
-					return;
-				entry.urls.delete(position);
-				if (!entry.urls.size) discard(id);
-				return {
-					started: begin({ url, observedAt: entry.observedAt, expiresAt: entry.expiresAt }),
-				};
-			});
-			await writer?.started;
-		},
+		start: (claim: PairWriter, begin: (source: Source) => unknown) =>
+			start(claim, (source) => begin(source)),
+		capture: pairCaptures(installation, enabled, now, readable, start),
 	};
 }

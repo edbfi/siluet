@@ -738,7 +738,7 @@ export function createJobTracking(
 		}
 	}
 
-	// Dispatches still running, so close() can wait for them before storage closes.
+	// Dispatches and captures still running, so close() can wait for them before storage closes.
 	const dispatches = new Set<Promise<unknown>>();
 	function supervise<T>(work: Promise<T>) {
 		dispatches.add(work);
@@ -911,8 +911,19 @@ export function createJobTracking(
 		}
 	}
 
+	const capture = handoffs?.capture;
+	const stopCapture = new AbortController();
+	const capturePair: typeof capture =
+		capture &&
+		((claim, transport, signal, ...rest) => {
+			// Even after close, a claimed writer must release both reservations.
+			// The aborted signal prevents it from starting a transfer.
+			const stop = signal ? AbortSignal.any([signal, stopCapture.signal]) : stopCapture.signal;
+			return supervise(capture(claim, transport, stop, ...rest));
+		});
 	return {
 		startPair: handoffs?.start,
+		capturePair,
 		recoverPair: reopened
 			? async (id: string) => {
 					if ((await reopened).has(id) && !closed)
@@ -1014,14 +1025,16 @@ export function createJobTracking(
 			return start;
 		},
 
-		/** Stop new work, then settle every dispatch and status read before storage closes. */
+		/** Stop new work, then settle every capture, dispatch and status read before storage closes. */
 		async close() {
 			closed = true;
+			stopCapture.abort();
 			handoffs?.clear();
 			shutdown.resolve();
 			polling.close();
 			cancelHoldRetry?.();
 			await Promise.allSettled([...dispatches, ...inFlight.values(), reopened]);
+			while (dispatches.size) await Promise.allSettled(dispatches);
 			return retryTaskHolds(installation, now());
 		},
 

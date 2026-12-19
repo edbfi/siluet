@@ -5,6 +5,7 @@ import { resultExpiresAt } from "../services/jobs/result-window";
 import { isActive } from "../services/jobs/state";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
 import { capture } from "../services/queue/contracts/original-delivery";
+import { deliveryRevision } from "./delivery-revision";
 import { type ImageJob, unpausedSql } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { availableReviewSignerIn } from "./review-signature";
@@ -98,25 +99,26 @@ export function uncommittedPairToken(token: string | SQL) {
 
 // Inspect the whole first completion. A pending sibling may have its own
 // writer, but its rank and charge must agree with the member's attempt.
-// Only local settlement may inspect paused or expired work.
+// Settlement can inspect paused work. A started transfer can finish after expiry.
 export async function firstPairWork(
 	tx: InstallationTransaction,
 	id: string,
 	now: number,
-	purpose: "retrieve" | "settle" = "retrieve",
+	purpose: "retrieve" | "settle" | "commit" = "retrieve",
 ) {
 	if (!Number.isSafeInteger(now)) return;
 	const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}
 		AND state='completed' AND completion_seen=1 AND ${purpose === "settle" ? sql`1` : unpausedSql} AND save_hold IS NULL
 		AND save_due IS NULL AND save_attempt IS NULL AND save_outcome IS NULL
 		AND NOT EXISTS (SELECT 1 FROM gallery_original_removal WHERE job_id=image_job.id)
-		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=image_job.id)
+		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND (position>2 OR candidate<>0))
 		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position=0)`);
 	if (
 		!job?.task_id ||
 		job.submission_recorded_at === null ||
 		now < job.submission_recorded_at ||
-		(purpose === "retrieve" && now >= (resultExpiresAt(job) ?? 0))
+		(purpose === "retrieve" && now >= (resultExpiresAt(job) ?? 0)) ||
+		(purpose === "commit" && !resultExpiresAt(job) && job.expires_at !== 0)
 	)
 		return;
 	const sign = await availableReviewSignerIn(tx);
@@ -128,29 +130,46 @@ export async function firstPairWork(
 		due: number | null;
 		attempt: string | null;
 		claimed_at: number | null;
-		tries: number;
 		rank: number | null;
 		staging_token: string | null;
 		bytes: number | null;
 		hold: string | null;
 		outcome: string;
 		details: string | null;
-	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes,m.hold,m.outcome,m.details
+		tries: number;
+		original: string | null;
+		available: number | null;
+		writing_attempt: string | null;
+		digest: string | null;
+	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes,m.hold,m.outcome,m.details,
+		o.revision AS original,o.available,o.writing_attempt,o.digest
 		FROM gallery_pair_member m LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
+		LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position
 		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND m.revision IS NULL
-		AND ((m.due - CASE m.tries WHEN 0 THEN 0 WHEN 1 THEN ${saveBackoff[0]} WHEN 2 THEN ${saveBackoff[1]} END
+		AND ((o.revision IS NULL AND m.due - CASE m.tries WHEN 0 THEN 0 WHEN 1 THEN ${saveBackoff[0]} WHEN 2 THEN ${saveBackoff[1]} END
 			BETWEEN ${job.submission_recorded_at} AND ${now} AND m.outcome='pending' AND
 			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR
-			(m.claimed_at BETWEEN m.due AND ${now} AND m.attempt=s.attempt AND s.bytes=${capture.bytes}
-				AND ${uncommittedPairToken(sql`s.attempt`)})))
-		OR (m.due IS NULL AND s.position IS NULL AND ((m.outcome IN ('failed','missing') AND m.hold='failed')
-			OR (m.outcome='unsupported' AND m.hold='unsupported')))) ORDER BY m.position DESC`);
+			(m.claimed_at BETWEEN m.due AND ${now} AND m.attempt=s.attempt AND s.bytes=${capture.bytes} AND ${uncommittedPairToken(sql`s.attempt`)})))
+		OR (m.due IS NULL AND s.position IS NULL AND (
+			(o.revision IS NULL AND ((m.outcome IN ('failed','missing') AND m.hold='failed')
+				OR (m.outcome='unsupported' AND m.hold='unsupported')))
+			OR (m.hold IS NULL AND o.classification='pending' AND o.size<=${capture.bytes}
+				AND o.kind=CASE m.position WHEN 1 THEN 'video' ELSE 'image' END
+				AND m.outcome=CASE o.available WHEN 1 THEN 'captured' ELSE 'unavailable' END))))
+		ORDER BY m.position DESC`);
 	if (members.length !== 2) return;
 	const [frame, video] = members;
 	if (frame.rank !== null && video.rank !== null && frame.rank >= video.rank) return;
-	for (const member of members) {
-		if (member.rank !== null && (!Number.isSafeInteger(member.rank) || member.rank < 1)) return;
-		if (member.attempt !== null && !pairAttempt.test(member.attempt)) return;
+	for (const m of members) {
+		if (m.rank !== null && (!Number.isSafeInteger(m.rank) || m.rank < 1)) return;
+		if (m.attempt !== null && !pairAttempt.test(m.attempt)) return;
+		if (
+			m.original &&
+			(!m.writing_attempt ||
+				!m.digest ||
+				m.original !== deliveryRevision(job, m.writing_attempt, m.position, m.digest))
+		)
+			return;
 	}
 	return { job, members };
 }

@@ -108,7 +108,8 @@ export class DeliveryStopped extends Error {}
 
 /**
  * The provider's link failed the URL and address policy before any request: not HTTPS, or not a
- * public host or address. A later hop that fails it is an ordinary transfer failure.
+ * public host or address. A later hop crossing a reserved pair destination is also
+ * terminal. Other rejected redirects are ordinary transfer failures.
  */
 export class DeliveryPolicyError extends Error {
 	constructor() {
@@ -117,6 +118,7 @@ export class DeliveryPolicyError extends Error {
 }
 
 type OutputPolicy = {
+	reserveDestination?: (url: string) => boolean;
 	distinctOutput?: (url: string) => boolean;
 	onInputRedirect?: (chain: readonly string[], role: "primary" | "alternate") => Promise<void>;
 };
@@ -128,6 +130,7 @@ export async function mediaResponse(
 	stopped?: () => Promise<boolean>,
 	distinctOutput?: OutputPolicy["distinctOutput"],
 	onInputRedirect?: (chain: readonly string[]) => Promise<void>,
+	reserveDestination?: OutputPolicy["reserveDestination"],
 ) {
 	let url: URL;
 	try {
@@ -147,10 +150,14 @@ export async function mediaResponse(
 		if (redirects > 5 || url.protocol !== "https:" || !parseReferenceUrl(url.href)) throw refuse();
 		const hostname = url.hostname.replace(/^\[|\]$/g, "");
 		let address = hostname;
-		if (!isIP(hostname)) {
+		const lookup = !isIP(hostname);
+		if (lookup || reserveDestination) {
 			signal.throwIfAborted();
 			if (stopped && (await stopped())) throw new DeliveryStopped();
 			signal.throwIfAborted();
+			if (reserveDestination && !reserveDestination(url.href)) throw new DeliveryPolicyError();
+		}
+		if (lookup) {
 			address = await transport.resolve(hostname).catch(() => {
 				throw new DeliveryUnavailable();
 			});
@@ -247,7 +254,7 @@ async function headers(
 	transport: Transport,
 	signal: AbortSignal,
 	stopped?: () => Promise<boolean>,
-	{ distinctOutput, onInputRedirect }: OutputPolicy = {},
+	{ distinctOutput, onInputRedirect, reserveDestination }: OutputPolicy = {},
 	role: "primary" | "alternate" = "primary",
 ) {
 	const timeout = Promise.withResolvers<never>();
@@ -269,6 +276,7 @@ async function headers(
 					refused = true;
 					return onInputRedirect(chain, role);
 				}),
+			reserveDestination,
 		).then((response) => {
 			if (signal.aborted) void response.body?.cancel().catch(() => {});
 			signal.throwIfAborted();
