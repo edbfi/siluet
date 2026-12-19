@@ -137,20 +137,29 @@ export async function firstPairWork(
 		rank: number | null;
 		staging_token: string | null;
 		bytes: number | null;
-		hold: string | null;
-		outcome: string;
-		details: string | null;
 		cleanup: string | null;
 		tries: number;
 		original: string | null;
 		available: number | null;
 		writing_attempt: string | null;
 		digest: string | null;
+		details: string | null;
+		file_identity: string | null;
+		size: number | null;
+		reason: string | null;
+		outcome: string;
+		hold: string | null;
+		classification: string | null;
+		revision: string | null;
+		width: number | null;
+		height: number | null;
+		saved_at: number | null;
+		duration_ms: number | null;
 	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes, CASE WHEN m.attempt IS NULL THEN s.attempt END AS cleanup,m.hold,m.outcome,m.details,
-		o.revision AS original,o.available,o.writing_attempt,o.digest
+		m.revision,m.width,m.height,m.saved_at,m.duration_ms,o.revision AS original,o.available,o.writing_attempt,o.digest,o.file_identity,o.classification,o.size,o.reason
 		FROM gallery_pair_member m LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
-		LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position
-		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND m.revision IS NULL
+		LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0
+		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND (m.revision IS NULL OR (o.revision=m.revision AND o.available=1 AND o.classification='verified'))
 		AND ((o.revision IS NULL AND m.due - CASE m.tries WHEN 0 THEN 0 WHEN 1 THEN ${saveBackoff[0]} WHEN 2 THEN ${saveBackoff[1]} END
 			BETWEEN ${job.submission_recorded_at} AND ${now} AND m.outcome='pending' AND
 			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR ${cleanup} OR
@@ -158,20 +167,37 @@ export async function firstPairWork(
 		OR (m.due IS NULL AND (s.position IS NULL OR (o.revision IS NULL AND m.outcome='failed' AND ${cleanup})) AND (
 			(o.revision IS NULL AND ((m.outcome IN ('failed','missing') AND m.hold='failed')
 				OR (m.outcome='unsupported' AND m.hold='unsupported')))
-			OR (m.hold IS NULL AND o.classification='pending' AND o.size<=${capture.bytes}
-				AND o.kind=CASE m.position WHEN 1 THEN 'video' ELSE 'image' END
-				AND m.outcome=CASE o.available WHEN 1 THEN 'captured' ELSE 'unavailable' END))))
+			OR (o.size<=${capture.bytes} AND o.kind=CASE m.position WHEN 1 THEN 'video' ELSE 'image' END
+				AND o.reported_width IS NULL AND o.reported_height IS NULL AND o.report_mismatch=0
+				AND json_type(m.details,'$.retryUntil')='integer'
+				AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE attempt=o.writing_attempt)
+				AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=o.writing_attempt)
+				AND NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=o.writing_attempt)
+				AND NOT EXISTS (SELECT 1 FROM gallery_original x WHERE x.writing_attempt=o.writing_attempt AND x.revision<>o.revision)
+				AND ((o.available=0 AND m.hold IS NULL AND m.outcome='unavailable')
+					OR (o.available=1 AND (
+						(m.hold IS NULL AND ((o.classification='pending' AND m.outcome='captured')
+							OR (o.classification='verified' AND m.outcome='saved' AND m.revision=o.revision)
+							OR (o.classification='unsupported' AND m.outcome='unsupported')))
+						OR (m.hold='failed' AND o.classification='damaged' AND m.outcome='damaged' AND m.tries>0))))))))
 		ORDER BY m.position DESC`);
 	if (members.length !== 2) return;
 	const [frame, video] = members;
 	if (frame.rank !== null && video.rank !== null && frame.rank >= video.rank) return;
+
 	for (const m of members) {
 		if (m.rank !== null && (!Number.isSafeInteger(m.rank) || m.rank < 1)) return;
-		if (m.attempt !== null && !pairAttempt.test(m.attempt)) return;
-		if (m.cleanup !== null && !pairAttempt.test(m.cleanup)) return;
+		if (
+			(m.cleanup !== null && !pairAttempt.test(m.cleanup)) ||
+			(m.attempt !== null && !pairAttempt.test(m.attempt))
+		)
+			return;
 		if (
 			m.original &&
 			(!m.writing_attempt ||
+				!pairAttempt.test(m.writing_attempt) ||
+				!m.file_identity ||
+				!/^\d+\/\d+\/\d+$/.test(m.file_identity) ||
 				!m.digest ||
 				m.original !== deliveryRevision(job, m.writing_attempt, m.position, m.digest))
 		)

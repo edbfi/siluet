@@ -700,6 +700,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Pair cleanup, 2026-12-19 (council).** A failed unlink or directory sync can outlive a transfer. On v15 a held member cannot own an active claim. Settle the stopped member and leave its staging token alone until [cleanup](SPEC-happywan-last-frame.md#capture-and-recovery) finishes. This preserves the byte reservation and lets restart distinguish stopped writers from interruptions. A failed settlement leaves an interruption.
 
+**Pair verification, 2026-12-19 (council).** [Offline verification](SPEC-happywan-last-frame.md#capture-and-recovery) publishes metadata against the authenticated private revision. A second copy or ordinary Gallery row would create another owner of those bytes. Local loss clears publication independently of damage to a delivered file. Neither case grants retrieval authority.
+
 ### Poyo.ai FLUX 3.1 and Muse Image 2
 
 **2026-12-18 (council).** Apply [G4–G6](SPEC-catalog-engine.md#poyoai-flux-31-and-muse-image-2) to text and edit on all three IDs. Both manuals guarantee one image. FLUX identifies the base but does not say that `auto` follows it. Muse numbers references without assigning a base. Use the closest offered ratio from local slot one on all three edits. The approximate 4K area justifies neither exact dimensions nor a wider Gallery limit.
