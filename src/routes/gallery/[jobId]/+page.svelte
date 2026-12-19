@@ -107,6 +107,57 @@ function unavailable(permanent = true) {
 			>
 		{/if}
 	{/if}
+	<!-- Keep actions in place as private media loads or fails. -->
+	<div class={viewerActions}>
+		{#key data.image.jobId}
+			{@const available =
+				data.image.available && (!members || (!!selected && missing !== data.image.jobId))}
+			{@const name = layer
+				? layerFileName(data.image.jobId, layer.mime, layer.position)
+				: mediaFileName(data.image.jobId, details.mime, selected?.position, data.image.series)}
+			{@const media = {
+				src: source,
+				mime: details.mime,
+				name,
+				kind: video ? ("video" as const) : ("image" as const),
+				onunavailable: selected ? unavailable : undefined,
+			}}
+			<div class={download.group}>
+				{#if available}
+					{#key source}
+						<PrivateDownload
+							{...media}
+							size={video ? undefined : details.size}
+							label={layer
+								? layer.position === 1
+									? "Download base image"
+									: `Download layer ${layer.position - 1}`
+								: selected
+									? `Download ${selected.label.toLowerCase()}`
+									: data.image.codec === "hevc-main10"
+										? "Download original"
+										: `Download ${kind}`}
+							fresh={!!selected}
+						/>
+					{/key}
+				{/if}
+				<PrivateExport
+					{available}
+					{...media}
+					downloadUrl={`${source}?download=1`}
+					size={details.size}
+					{actions}
+					status={download.status}
+				/>
+				{#if available}
+					<p class={download.status}>
+						Exports go to the Siluet machine. Remove leaves exported copies alone.
+					</p>
+				{/if}
+			</div>
+		{/key}
+		<a class={link} href={`${href}/remove`}>Remove from Gallery</a>
+	</div>
 	{#if !data.image.available || (members && missing === data.image.jobId)}
 		<p role="status">The saved {kind} file is unavailable.</p>
 	{:else if missing === data.image.jobId || failed === source}
@@ -183,54 +234,4 @@ function unavailable(permanent = true) {
 		width={details.width}
 		height={details.height}
 	/>
-	<div class={viewerActions}>
-		{#key data.image.jobId}
-			{@const available =
-				data.image.available && (!members || (!!selected && missing !== data.image.jobId))}
-			{@const name = layer
-				? layerFileName(data.image.jobId, layer.mime, layer.position)
-				: mediaFileName(data.image.jobId, details.mime, selected?.position, data.image.series)}
-			{@const media = {
-				src: source,
-				mime: details.mime,
-				name,
-				kind: video ? ("video" as const) : ("image" as const),
-				onunavailable: selected ? unavailable : undefined,
-			}}
-			<div class={download.group}>
-				{#if available}
-					{#key source}
-						<PrivateDownload
-							{...media}
-							size={video ? undefined : details.size}
-							label={layer
-								? layer.position === 1
-									? "Download base image"
-									: `Download layer ${layer.position - 1}`
-								: selected
-									? `Download ${selected.label.toLowerCase()}`
-									: data.image.codec === "hevc-main10"
-										? "Download original"
-										: `Download ${kind}`}
-							fresh={!!selected}
-						/>
-					{/key}
-				{/if}
-				<PrivateExport
-					{available}
-					{...media}
-					downloadUrl={`${source}?download=1`}
-					size={details.size}
-					{actions}
-					status={download.status}
-				/>
-				{#if available}
-					<p class={download.status}>
-						Exports go to the Siluet machine. Remove leaves exported copies alone.
-					</p>
-				{/if}
-			</div>
-		{/key}
-		<a class={link} href={`${href}/remove`}>Remove from Gallery</a>
-	</div>
 </section>
