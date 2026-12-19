@@ -18,9 +18,9 @@ import {
 	restoredRatioSource,
 } from "#lib/shared/image-studio/composer-draft.ts";
 import {
+	checkImageFields,
 	createDerivedDraft,
 	type DerivedDraft,
-	validateImageDraft,
 } from "#lib/shared/image-studio/derived.ts";
 import { buildDerivedFor } from "#lib/shared/image-studio/derived-request.ts";
 import { statedOutput } from "#lib/shared/image-studio/derived-review.ts";
@@ -332,7 +332,7 @@ const derivedDraft = $derived.by((): DerivedDraft | null => {
 });
 const derivedCheck = $derived(
 	derivedDraft && derivedRow && catalog
-		? validateImageDraft(derivedRow, derivedDraft, catalog.guidanceFor(derivedRow.key).imageCount)
+		? checkImageFields(derivedRow, derivedDraft, catalog.guidanceFor(derivedRow.key).imageCount)
 		: null,
 );
 // The active model's exact Poyo.ai ID: a derived row's, Z-Image's, or Seedream 5.5's on Poyo.ai.

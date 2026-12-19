@@ -306,17 +306,15 @@ function fieldError(field: QueueField, value: unknown) {
 	return scalarError(field, value, label);
 }
 
-/** Server checks always use the current registry for this exact operation. */
-export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedValidation {
-	return validateImageDraft(row, value, imageCountFor(row.key));
-}
+type ImageDraftFields = {
+	prompt: string;
+	options: Record<string, unknown>;
+	references?: unknown;
+	guides?: unknown;
+	elementViews?: unknown;
+};
 
-/** The composer uses the same rules with its packed count limits. */
-export function validateImageDraft(
-	row: ComposerRow,
-	value: unknown,
-	admission: ImageCountRule | undefined,
-): DerivedValidation {
+function isImageEnvelope(row: ComposerRow, value: unknown): value is ImageDraftFields {
 	// A row whose references may be left out (the Kling series, S9) takes a draft without them.
 	const unreferenced = row.references?.min === 0;
 	const keys = row.references && !unreferenced ? [...draftKeys, "references"] : draftKeys;
@@ -327,16 +325,30 @@ export function validateImageDraft(
 		...(row.guides ? ["guides"] : []),
 		...(row.references?.elements && isKlingElementKey(row.key) ? ["elementViews"] : []),
 	];
-	if (
-		!plain(value) ||
-		keys.some((key) => !Object.hasOwn(value, key)) ||
-		Object.keys(value).some((key) => !allowed.includes(key)) ||
-		value.model !== row.key.model ||
-		value.operation !== row.key.operation ||
-		typeof value.prompt !== "string" ||
-		!plain(value.options)
-	)
+	return (
+		plain(value) &&
+		keys.every((key) => Object.hasOwn(value, key)) &&
+		Object.keys(value).every((key) => allowed.includes(key)) &&
+		value.model === row.key.model &&
+		value.operation === row.key.operation &&
+		typeof value.prompt === "string" &&
+		plain(value.options)
+	);
+}
+
+/** Check the submitted envelope and use the registry's limits for this exact operation. */
+export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedValidation {
+	if (!isImageEnvelope(row, value))
 		return { ok: false, errors: { draft: "Choose an image model and its options again." } };
+	return checkImageFields(row, value, imageCountFor(row.key));
+}
+
+/** The composer builds its own draft for the selected row and uses the packed count limits. */
+export function checkImageFields(
+	row: ComposerRow,
+	value: ImageDraftFields,
+	admission: ImageCountRule | undefined,
+): DerivedValidation {
 	const images = admission && imagesField(row);
 	const options = withImages(row, value.options, admission);
 	const wires = row.fields.map((field) => field.wire);
@@ -376,7 +388,7 @@ export function validateImageDraft(
 			},
 		};
 	}
-	if (row.references && (!unreferenced || Object.hasOwn(value, "references"))) {
+	if (row.references && (row.references.min !== 0 || Object.hasOwn(value, "references"))) {
 		const checked = referencesOf(row, value.references, value.guides, elements);
 		if (checked.ok) ({ references, guides } = checked);
 		else Object.assign(errors, checked.errors);
@@ -405,7 +417,7 @@ export function validateImageDraft(
 	// combination that applies refuses it outright. A custom size still being typed counts as
 	// custom here, so its own error is the draft's only one (G10a D15, final revision 1).
 	for (const field of missing)
-		if (!leftOut(row, options as Record<string, Json>, field.wire))
+		if (!leftOut(row, options, field.wire))
 			errors[field.wire] = fieldError(field, undefined) as string;
 	for (const combination of row.combinations) {
 		if (!combinationApplies(combination, chosen)) continue;
@@ -482,13 +494,13 @@ function candidates(field: QueueField): Json[] {
 }
 
 /** The values an applying combination refuses on `wire`, a custom size being typed included. */
-const refusalsOf = (row: ComposerRow, options: Readonly<Record<string, Json>>, wire: string) =>
+const refusalsOf = (row: ComposerRow, options: Readonly<Record<string, unknown>>, wire: string) =>
 	row.combinations
 		.filter((combination) => appliesWhileTyping(row, combination, options))
 		.flatMap((combination) => combination.refuses[wire] ?? []);
 
 /** Whether the options leave a field out by mode: an applying combination refuses it outright. */
-const leftOut = (row: ComposerRow, options: Readonly<Record<string, Json>>, wire: string) =>
+const leftOut = (row: ComposerRow, options: Readonly<Record<string, unknown>>, wire: string) =>
 	refusesAny(refusalsOf(row, options, wire));
 
 /**

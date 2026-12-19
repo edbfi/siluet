@@ -3,10 +3,10 @@ import { wanRows, wanSizes } from "#lib/server/providers/poyo/wan-image-sets.fix
 import { prepareImageComposer } from "#lib/server/services/image-studio/composer.ts";
 import { derivedWording, reviewGuidance } from "#lib/shared/image-studio/catalog-review.ts";
 import {
+	checkImageFields,
 	createDerivedDraft,
 	optionalHelp,
 	validateDerivedDraft,
-	validateImageDraft,
 } from "#lib/shared/image-studio/derived.ts";
 import { draftWording } from "#lib/shared/image-studio/derived-review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
@@ -135,32 +135,35 @@ test("packed Wan Review shows only the selected dimensions for singles and sets"
 	}
 });
 
-test("the packed composer carries the count rules for each exact operation", async () => {
+test("the packed composer checks the same draft fields and count limits as Queue", async () => {
 	const { imageComposer } = prepareImageComposer(imageQueue);
 	const { rows, guidanceFor } = expandImageComposer(await decodeProjection(imageComposer));
 	for (const row of rows) {
 		const admission = imageCountFor(row.key);
 		const { imageCount } = guidanceFor(row.key);
-		if (!admission) {
-			expect(imageCount).toBeUndefined();
-			continue;
-		}
-		const { key: _key, order: _order, ...rule } = admission;
-		expect(imageCount).toStrictEqual(rule);
 		const current = imageQueueRowFor(rows, row.key);
-		if (!current) throw new Error("Missing Images row.");
+		if (!current) throw new Error("Missing composer row.");
 		const draft = createDerivedDraft(current, "A quiet harbor at dusk");
 		if (row.references)
 			draft.references = Array.from({ length: row.references.max }, (_, i) => ({
 				kind: "url",
 				url: `https://example.com/image-${i}.png`,
 			}));
+		expect(checkImageFields(current, draft, imageCount)).toStrictEqual(
+			validateDerivedDraft(current, draft),
+		);
+		if (!admission) {
+			expect(imageCount).toBeUndefined();
+			continue;
+		}
+		const { key: _key, order: _order, ...rule } = admission;
+		expect(imageCount).toStrictEqual(rule);
 		for (const n of [undefined, rule.max, rule.max + 1]) {
 			const options = { ...draft.options };
 			if (n === undefined) delete options.n;
 			else options.n = n;
 			const input = { ...draft, options };
-			expect(validateImageDraft(current, input, imageCount)).toStrictEqual(
+			expect(checkImageFields(current, input, imageCount)).toStrictEqual(
 				validateDerivedDraft(current, input),
 			);
 			expect(estimateCatalogPrice({}, current, options, 0, imageCount)).toStrictEqual(
