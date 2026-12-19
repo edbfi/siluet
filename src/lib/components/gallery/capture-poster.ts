@@ -109,7 +109,8 @@ export function capturePoster(player: HTMLVideoElement, src: string, revision: s
 	const session = sessionClient().bound()?.sessionId;
 	const capture = () => {
 		const source = player.currentSrc;
-		if (!source || !player.videoWidth || !session) return;
+		// A presented frame already proves video playback. Only the loadeddata fallback can be audio alone.
+		if (!source || !session || (id === undefined && !player.videoWidth)) return;
 		pending = pending
 			.then(async () => {
 				stop.signal.throwIfAborted();
