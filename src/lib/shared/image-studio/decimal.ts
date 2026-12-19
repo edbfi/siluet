@@ -1,15 +1,3 @@
-import type { QueueField } from "../media-catalog/queue-row";
-
-/** A submitted decimal must already be a JSON number in the native range. */
-export function decimalError(field: QueueField, value: unknown, label: string) {
-	return typeof value === "number" &&
-		Number.isFinite(value) &&
-		(field.min === undefined || value >= field.min) &&
-		(field.max === undefined || value <= field.max)
-		? null
-		: `Use a decimal from ${field.min} to ${field.max} for ${label} that can be sent without rounding, or leave it empty.`;
-}
-
 // Compare significant digits and their decimal position, including JSON's exponent notation.
 // Number(text) alone would silently round an over-precise choice or underflow to zero.
 function decimalParts(text: string) {
