@@ -9,6 +9,7 @@ import {
 } from "../../db/gallery-original";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { commitPairCapture, type PairCapture, pairOriginals } from "../../db/pair-capture";
+import { pairSettlement } from "../../db/pair-settlement";
 import { captureDiskFull, type captureOriginal, cleanupCapture } from "./capture";
 import { checkMember, fileIdentity, memberStat } from "./file-integrity";
 import { type Publication, syncDirectory } from "./storage";
@@ -183,7 +184,9 @@ export function originalStorage(installation: Installation) {
 			for (const { revision } of await records.retiredReplacements(jobId)) await retire(revision);
 		},
 		/** Startup only, before transfers start. Never submit or request a new delivery. */
-		async recover() {
+		async recover(offlinePair?: () => boolean) {
+			const settlement = offlinePair && pairSettlement(installation, offlinePair);
+			const charges = (await settlement?.pairCleanupCharges()) ?? [];
 			const keep = new Set<string>();
 			for (const row of await records.recover()) {
 				const checked = row.ordinary ? await inspect(row) : row;
@@ -198,7 +201,8 @@ export function originalStorage(installation: Installation) {
 					removed = true;
 				}
 			}
-			if (removed) await syncDirectory(directory);
+			if (removed || charges.length) await syncDirectory(directory);
+			for (const charge of charges) await settlement?.reconcilePairCleanup(charge);
 		},
 	};
 }

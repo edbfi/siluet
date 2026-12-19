@@ -50,7 +50,12 @@ async function candidate(
 	const work = await firstPairWork(tx, id, time, purpose);
 	if (
 		!work?.members.some(
-			(m) => m.position === position && m.attempt === attempt && m.due !== null && m.due <= time,
+			(m) =>
+				m.position === position &&
+				!m.cleanup &&
+				m.attempt === attempt &&
+				m.due !== null &&
+				m.due <= time,
 		)
 	)
 		return;

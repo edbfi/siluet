@@ -83,6 +83,7 @@ export async function setup(f: DeliveryFixture) {
 		async reopen() {
 			await jobs.close();
 			await f.restart();
+			await originalStorage(f.db).recover(enabled);
 			await originalStorage(f.db).pendingPairs(enabled);
 			controls.time += 15000;
 			saves = saveIntentStore(f.db, enabled);

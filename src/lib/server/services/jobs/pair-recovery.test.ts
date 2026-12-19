@@ -310,7 +310,9 @@ test("a deferred frame does not prevent recovering and starting a ready clip", a
 	const due = controls.time + 30000;
 	const attempt = await h.claim(2);
 	attempt.releaseWriter();
-	expect(await h.saves.failPairStaged(attempt, controls.time)).toBe(true);
+	expect(await h.saves.settlePairStaged(attempt, controls.time)).toMatchObject({
+		kind: "deferred",
+	});
 	await h.reopen();
 	await h.jobs.recoverPair?.(id);
 	expect(controls.reads).toBe(2);

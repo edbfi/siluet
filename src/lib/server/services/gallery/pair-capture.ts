@@ -78,7 +78,7 @@ export function pairCaptures(
 					transferring = true;
 					running = captureOriginal(
 						installation,
-						{ kind, url: source.url, fallback: null, reserveDestination },
+						{ kind, url: source.url, fallback: null, reserveDestination, syncDiscard: true },
 						transport,
 						signal,
 						capture,
@@ -95,7 +95,38 @@ export function pairCaptures(
 		} catch (error) {
 			if (error instanceof CaptureCleanupFailed) {
 				release = false;
-				throw error;
+				let disk = error.disk;
+				const reason = disk
+					? "disk"
+					: signal.aborted || !enabled() || !transferring
+						? "close"
+						: undefined;
+				const time = now();
+				let result = await saves.settlePairStaged(writer, time, reason, true);
+				// A backwards clock can prevent scheduling a retry. Retire only the writer.
+				if (!reason && result.kind === "fenced")
+					result = await saves.settlePairStaged(writer, time, "close", true);
+				let pending: Promise<void> | undefined;
+				const retry = (): Promise<void> => (pending ??= reconcile());
+				const reconcile = async () => {
+					try {
+						await error.retry();
+						// SQLite can run out of space too. Persist a late hold before sync releases the charge.
+						if (disk && !error.disk) await saves.reconcilePairCleanup(writer, "shortage");
+						if (result.kind === "fenced") await saves.releasePairStaged(writer);
+						else await saves.reconcilePairCleanup(writer);
+					} catch (failure) {
+						if (captureDiskFull(failure)) {
+							disk = true;
+							await saves.reconcilePairCleanup(writer, "shortage").catch(() => {
+								// Keep the retry handle and try the hold again after deletion.
+							});
+						}
+						pending = undefined;
+						throw new CaptureCleanupFailed(retry, disk);
+					}
+				};
+				throw new CaptureCleanupFailed(retry, disk);
 			}
 			if (!transferring && !captureDiskFull(error)) throw error;
 			if (!signal.aborted && enabled() && !(error instanceof DeliveryStopped)) {
@@ -106,7 +137,8 @@ export function pairCaptures(
 							? "disk"
 							: undefined;
 				release = false;
-				if (await saves.failPairStaged(writer, now(), reason)) return "failed" as const;
+				if ((await saves.settlePairStaged(writer, now(), reason)).kind !== "fenced")
+					return "failed" as const;
 				release = true;
 			}
 		} finally {

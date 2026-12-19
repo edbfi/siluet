@@ -7,6 +7,8 @@ import { firstPairWork } from "./pair-completion";
 import type { PairWriter } from "./pair-staging";
 import { saveBackoff, saveTryLimit } from "./save-retry";
 
+export type PairResult =
+	{ kind: "held" | "fenced" | "released" } | { kind: "deferred"; due: number; tries: number };
 type Settlement =
 	| "expired"
 	| "interrupted"
@@ -18,23 +20,32 @@ type Settlement =
 			rank: number;
 			due: number;
 			tries: number;
-			terminal?: "destination" | "disk";
+			reason?: "destination" | "disk" | "close";
+			cleanup: boolean;
 	  };
 
 // A failed transfer and a crash consume the same D9 try. A deadline
 // sweep only retires waiters. It never takes a live writer's charge.
-async function settle(tx: InstallationTransaction, id: string, now: number, action: Settlement) {
-	const work = await firstPairWork(tx, id, now, "settle");
-	if (!work) return 0;
+async function settle(
+	tx: InstallationTransaction,
+	id: string,
+	now: number,
+	action: Settlement,
+): Promise<PairResult[]> {
+	// Cancellation and disk holds need no new deadline. The clock can predate the claim.
+	const stop = typeof action !== "string" && action.reason === "close";
+	const disk = typeof action !== "string" && action.reason === "disk";
+	const work = await firstPairWork(tx, id, stop || disk ? Number.MAX_SAFE_INTEGER : now, "settle");
+	if (!work) return [];
 	const { job, members } = work;
 	const end = resultExpiresAt(job);
-	if (end === null || (end === 0 && job.expires_at !== 0)) return 0;
+	if (end === null || (end === 0 && job.expires_at !== 0)) return [];
 	const expired = now >= end;
-	if (action === "expired" && !expired) return 0;
+	if (action === "expired" && !expired) return [];
 	if (typeof action !== "string" && !isDeepStrictEqual(action.identity, deliveryIdentity(job)))
-		return 0;
-	let count = 0;
-	for (const { position, due, attempt, claimed_at, tries, rank } of members) {
+		return [];
+	const results: PairResult[] = [];
+	for (const { position, due, attempt, claimed_at, tries, rank, cleanup } of members) {
 		if (due === null || (action === "expired" ? attempt !== null : attempt === null)) continue;
 		if (
 			typeof action !== "string" &&
@@ -46,41 +57,65 @@ async function settle(tx: InstallationTransaction, id: string, now: number, acti
 				action.due !== due)
 		)
 			continue;
-		const terminal = typeof action === "string" ? undefined : action.terminal;
-		const spent = tries + Number(attempt !== null && terminal !== "disk");
-		const next = terminal || expired || spent >= saveTryLimit ? null : now + saveBackoff[tries];
+		const reason = typeof action === "string" ? undefined : action.reason;
+		const spent = tries + Number(attempt !== null && !stop && !disk);
+		const held = expired || spent >= saveTryLimit || disk || reason === "destination";
+		const next = held ? null : stop ? due : now + saveBackoff[tries];
 		if (next !== null && !Number.isSafeInteger(next)) throw Error("Invalid pair retry time");
-		const held = next === null;
+		const details = held
+			? JSON.stringify({
+					reason: disk ? "disk" : expired ? "expired" : (reason ?? "download"),
+				})
+			: null;
 		const updated =
 			await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL,tries=${spent},due=${next},
-			outcome=${held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${held ? JSON.stringify({ reason: terminal ?? (expired ? "expired" : "download") }) : null}
+			outcome=${held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${details}
 			WHERE job_id=${id} AND position=${position} AND generation=1 AND attempt IS ${attempt} AND due=${due}
 			RETURNING position`);
-		const charge = sql`WHERE job_id=${id} AND media_position=${position} AND position=${rank} AND attempt IS ${attempt} RETURNING position`;
-		if (
-			!updated ||
-			!(await tx.get(
-				held
-					? sql`DELETE FROM gallery_staging ${charge}`
-					: sql`UPDATE gallery_staging SET attempt=NULL,bytes=0 ${charge}`,
-			))
-		)
-			throw Error("Pair attempt was not settled");
-		count++;
+		if (!updated) throw Error("Pair attempt was not settled");
+		if (!cleanup && !(typeof action !== "string" && action.cleanup))
+			await release(tx, id, position, rank, attempt, held);
+		results.push(
+			next === null
+				? { kind: "held" }
+				: stop
+					? { kind: "released" }
+					: { kind: "deferred", due: next, tries: spent },
+		);
 	}
-	return count;
+	return results;
+}
+
+async function release(
+	tx: InstallationTransaction,
+	id: string,
+	position: number,
+	rank: number | null,
+	token: string | null,
+	held: boolean,
+) {
+	const charge = sql`WHERE job_id=${id} AND media_position=${position} AND position=${rank} AND attempt IS ${token} RETURNING position`;
+	if (
+		!(await tx.get(
+			held
+				? sql`DELETE FROM gallery_staging ${charge}`
+				: sql`UPDATE gallery_staging SET attempt=NULL,bytes=0 ${charge}`,
+		))
+	)
+		throw Error("Pair attempt was not settled");
 }
 
 export function pairSettlement(installation: Installation, enabled: (() => boolean) | undefined) {
-	async function write(change: (tx: InstallationTransaction) => Promise<number>) {
-		if (!enabled?.()) return 0;
+	// Withdrawal stops new work, but an issued writer still owns its exact cleanup charge.
+	async function write<T>(change: (tx: InstallationTransaction) => Promise<T>, cleanup = false) {
+		if (!enabled || (!cleanup && !enabled())) return;
 		const withdrawn = new Error("Pair settlement withdrawn");
 		try {
 			return await installation.use((db) =>
 				db.transaction(
 					async (tx) => {
 						const count = await change(tx);
-						if (!enabled()) throw withdrawn;
+						if (!cleanup && !enabled()) throw withdrawn;
 						return count;
 					},
 					{ behavior: "immediate" },
@@ -88,23 +123,23 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 			);
 		} catch (error) {
 			if (error !== withdrawn) throw error;
-			return 0;
 		}
 	}
 	return {
-		expirePairStaged(id: string, now: number) {
-			return write((tx) => settle(tx, id, now, "expired"));
+		async expirePairStaged(id: string, now: number) {
+			return (await write((tx) => settle(tx, id, now, "expired")))?.length ?? 0;
 		},
-		// Only after the writer and its partial-file cleanup have finished.
-		async failPairStaged(
+		// Commit the outcome even if file cleanup still owns the staging charge.
+		async settlePairStaged(
 			{ job, position, token, claimedAt, generation, rank, due, tries }: PairWriter,
 			now: number,
-			terminal?: "destination" | "disk",
-		) {
-			if (generation !== 1 || !token) return false;
+			reason?: "destination" | "disk" | "close",
+			cleanup = false,
+		): Promise<PairResult> {
+			if (generation !== 1 || !token) return { kind: "fenced" };
 			const identity = deliveryIdentity(job);
-			return (
-				(await write((tx) =>
+			const results = await write(
+				(tx) =>
 					settle(tx, identity.id, now, {
 						identity,
 						position,
@@ -113,21 +148,85 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 						rank,
 						due,
 						tries,
-						terminal,
+						reason,
+						cleanup,
 					}),
-				)) === 1
+				cleanup,
+			);
+			return results?.[0] ?? { kind: "fenced" };
+		},
+		async pairCleanupCharges() {
+			if (!enabled?.()) return [];
+			return installation.use((db) =>
+				db.transaction(async (tx) => {
+					const jobs = await tx.all<{
+						job_id: string;
+					}>(sql`SELECT DISTINCT m.job_id FROM gallery_pair_member m JOIN gallery_staging s
+					ON s.job_id=m.job_id AND s.media_position=m.position WHERE m.attempt IS NULL AND s.attempt IS NOT NULL`);
+					const charges = [];
+					for (const { job_id } of jobs) {
+						const work = await firstPairWork(tx, job_id, Number.MAX_SAFE_INTEGER, "settle");
+						if (!work) continue;
+						for (const { position, cleanup, rank } of work.members)
+							if (cleanup && rank !== null)
+								charges.push({ job: work.job, position, token: cleanup, rank, generation: 1 });
+					}
+					return enabled() ? charges : [];
+				}),
+			);
+		},
+		// A late shortage can hold the member while cleanup still owns the charge.
+		async reconcilePairCleanup(
+			{
+				job,
+				position,
+				token,
+				rank,
+				generation,
+			}: Pick<PairWriter, "job" | "position" | "token" | "rank" | "generation">,
+			state: "synced" | "shortage" = "synced",
+		) {
+			const identity = deliveryIdentity(job);
+			return (
+				(await write(async (tx) => {
+					const work = await firstPairWork(tx, identity.id, Number.MAX_SAFE_INTEGER, "settle");
+					if (
+						generation !== 1 ||
+						!token ||
+						!work ||
+						!isDeepStrictEqual(identity, deliveryIdentity(work.job))
+					)
+						return false;
+					const member = work.members.find(
+						(m) => m.position === position && m.cleanup === token && m.rank === rank,
+					);
+					if (!member) return false;
+					if (
+						state === "shortage" &&
+						member.due !== null &&
+						!(await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome='failed',hold='failed',details='{"reason":"disk"}'
+					WHERE job_id=${identity.id} AND position=${position} AND attempt IS NULL RETURNING position`))
+					)
+						throw Error("Pair shortage was not recorded");
+					if (state === "synced")
+						await release(tx, identity.id, position, rank, token, member.due === null);
+					return true;
+				}, true)) ?? false
 			);
 		},
 		// Startup only, after file reconciliation and before tracking or workers.
-		recoverCrashedPairs(now: number) {
-			return write(async (tx) => {
-				const jobs = await tx.all<{ job_id: string }>(
-					sql`SELECT DISTINCT job_id FROM gallery_pair_member WHERE attempt IS NOT NULL`,
-				);
-				let count = 0;
-				for (const { job_id } of jobs) count += await settle(tx, job_id, now, "interrupted");
-				return count;
-			});
+		async recoverCrashedPairs(now: number) {
+			return (
+				(await write(async (tx) => {
+					const jobs = await tx.all<{ job_id: string }>(
+						sql`SELECT DISTINCT job_id FROM gallery_pair_member WHERE attempt IS NOT NULL`,
+					);
+					let count = 0;
+					for (const { job_id } of jobs)
+						count += (await settle(tx, job_id, now, "interrupted")).length;
+					return count;
+				})) ?? 0
+			);
 		},
 	};
 }
