@@ -1,10 +1,13 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import type { ImageJob } from "../../db/image-job-store";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
+import { createDraftBatches } from "../file-edit/draft-batches";
+import { inClaim } from "../file-edit/in-claim.fixture";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
+import { createJobTracking } from "../jobs/tracking";
 import type { PromptSnapshot } from "../prompts/snapshot";
 import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
@@ -20,6 +23,7 @@ import { sharedDistinctOutput, validSharedClaim } from "./contracts/shared-video
 import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
 import { derivedVideoWording } from "./derived-video/review";
 import { sharedReviewId } from "./review-signature";
+import { withProviderSendLock } from "./submit-gate";
 import type { VideoTarget } from "./video";
 
 const settings = {
@@ -223,6 +227,21 @@ test("the fixture alone signs both pair consents and a disabled queue can only r
 	let enabled = true;
 	let withdraw = false;
 	const snapshots: PromptSnapshot[] = [];
+	const drafts = { batches: createDraftBatches(10, () => now), runtime: "runtime" };
+	const bodies: unknown[] = [];
+	const jobs = createJobTracking(f.db, store, {
+		now: () => now,
+		fetch: async () => {
+			throw Error("Unexpected ordinary transport");
+		},
+		offlinePair: {
+			enabled: () => enabled,
+			respond: (body) => {
+				bodies.push(body);
+				return Response.json(receipt);
+			},
+		},
+	});
 	const queue = (offline: boolean, withdrawAfterClaim = false, issueSharedOriginals = true) =>
 		createDerivedVideoQueue(
 			f.db,
@@ -236,9 +255,11 @@ test("the fixture alone signs both pair consents and a disabled queue can only r
 				expect(validPairClaim(row, sign, { key, target: sent, proof })).toBeTrue();
 				expect(validSharedClaim(row, sign, "replay")).toBeFalse();
 				expect(sharedClosed(row)).toBeTrue();
+				await jobs.dispatchVideo(id, key, sent, proof);
 			},
 			{
 				now: () => now,
+				drafts,
 				feeds: async () => {
 					if (withdraw) enabled = false;
 					return {};
@@ -293,8 +314,18 @@ test("the fixture alone signs both pair consents and a disabled queue can only r
 	expect(f.calls).toBeEmpty();
 	withdraw = false;
 	enabled = true;
-	const accepted = await guarded.submit("owner", click);
-	expect(accepted).toEqual({ jobId: review.token.split(".")[0] });
+	const accepted = await guarded.submit("owner", click).finally(() => jobs.close());
+	const acceptedId = review.token.split(".")[0];
+	expect(accepted).toEqual({ jobId: acceptedId });
+	expect(bodies).toEqual([{ ...target.body, duration: -1 }]);
+	const row = await imageJobStore(f.db).get(acceptedId);
+	expect(row).toMatchObject({ state: "waiting", task_id: receipt.id });
+	expect(row && validPairClaim(row, await f.db.use(reviewSignerIn))).toBeTrue();
+	expect(
+		await f.db.use((tx) =>
+			tx.get(sql`SELECT live,handoff_at FROM draft_member WHERE job_id=${acceptedId}`),
+		),
+	).toEqual({ live: 0, handoff_at: now });
 	enabled = false;
 	expect(await production.submit("owner", click)).toEqual(accepted);
 	expect(await guarded.submit("owner", { ...click, acceptUnknown: false })).toEqual({
@@ -326,4 +357,213 @@ test("the fixture alone signs both pair consents and a disabled queue can only r
 	});
 	expect(await production.submit("owner", another)).toEqual({ jobId });
 	expect(f.calls).toEqual(["dispatch"]);
+});
+
+const receipt = {
+	object: "generation.task",
+	model: "happywan",
+	id: "pair_ack",
+	status: "queued",
+	client_business_id: "assigned",
+};
+
+test.each([
+	"accepted",
+	"lost",
+	"conflict",
+	"duplicate",
+	"withdrawn",
+	"at handoff",
+	"expired listing",
+	"fractional clock",
+	"nested task",
+	"gate rollback",
+	"receipt rollback",
+	"timeout",
+	"body timeout",
+	"changed key",
+	"unlisted",
+	"tampered",
+	"refused",
+	"throttled",
+] as const)("offline HappyWan pair dispatch and acknowledgement: %s", async (mode) => {
+	await using f = await openDelivery();
+	const store = providerStore(f.db);
+	await store.save("toapis", "offline-credential", now, false, 0);
+	if (mode !== "unlisted")
+		await f.db.use((tx) =>
+			tx.run(
+				sql`INSERT INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now - 1000},'succeeded','["happywan"]')`,
+			),
+		);
+	const { job, sign, dispatch } = await fixture(f.db);
+	await f.db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET contract=${job.contract} WHERE id=${job.id}`),
+	);
+	let enabled = mode !== "withdrawn";
+	let time = now;
+	const timeout = new AbortController();
+	const tracked = mode === "expired listing" || mode === "lost";
+	if (tracked)
+		await f.db.use((tx) =>
+			tx.run(sql`INSERT INTO draft_member(job_id,batch_id,position,owner)
+				VALUES (${job.id},${job.id},1,'runtime')`),
+		);
+	const clock =
+		mode === "timeout" || mode === "body timeout"
+			? spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal)
+			: null;
+	const sent: unknown[] = [];
+	const marked = Promise.withResolvers<void>();
+	const installation = inClaim("get", (value) => {
+		if (typeof value !== "object" || !value) return;
+		if ("until" in value) {
+			if (mode === "receipt rollback") time += 100;
+			if (mode === "at handoff") enabled = false;
+			if (mode === "expired listing") time += 86_400_000;
+			if (mode === "fractional clock") time += 0.5;
+			if (mode === "gate rollback") time--;
+		}
+		if ("id" in value && value.id === job.id && Object.keys(value).length === 1) {
+			if (mode === "gate rollback") time += 100;
+			marked.resolve();
+		}
+	})(f.db);
+	const jobs = createJobTracking(installation, store, {
+		now: () => time,
+		fetch: async () => {
+			f.calls.push("ordinary");
+			throw Error("Unexpected ordinary transport");
+		},
+		scheduleRead: () => {
+			f.calls.push("poll");
+			throw Error("Unexpected poll");
+		},
+		offlinePair: {
+			enabled: () => enabled,
+			respond: async (body) => {
+				sent.push(body);
+				if (mode === "receipt rollback") time--;
+				enabled = false;
+				switch (mode) {
+					case "body timeout":
+						return new Response(
+							new ReadableStream({
+								async pull(controller) {
+									timeout.abort();
+									await Bun.sleep(20);
+									controller.enqueue(new TextEncoder().encode(JSON.stringify(receipt)));
+									controller.close();
+								},
+							}),
+						);
+					case "timeout":
+						timeout.abort();
+						await Bun.sleep(20);
+						break;
+					case "accepted":
+						// Another ordinary request can start before this mock replies.
+						if (
+							!(await Promise.race([
+								withProviderSendLock(f.db, "toapis", async () => true),
+								Bun.sleep(1000).then(() => false),
+							]))
+						)
+							throw Error("Provider lock still held");
+						break;
+					case "lost":
+						throw Error("offline");
+					case "conflict":
+						return Response.json({ ...receipt, billing: { task_id: "other" } });
+					case "nested task":
+						return Response.json({
+							...receipt,
+							result: { object: "generation.task", id: "other" },
+						});
+					case "duplicate":
+						return new Response(
+							JSON.stringify(receipt).replace(
+								'"queued"',
+								'"queued","result":{"data":[{"model":"other","model":"happywan"}]}',
+							),
+						);
+					case "refused":
+						return Response.json({ error: { code: "invalid_request" } }, { status: 400 });
+					case "throttled":
+						return Response.json(
+							{ error: { code: "rate_limit_exceeded" } },
+							{
+								status: 429,
+								headers: { "X-RateLimit-Category": "async_submit", "Retry-After": "30" },
+							},
+						);
+					case "tampered":
+						await f.db.use((tx) =>
+							tx.run(sql`UPDATE image_job SET contract=NULL WHERE id=${job.id}`),
+						);
+						break;
+				}
+				return Response.json(receipt);
+			},
+		},
+	});
+	try {
+		const send = () => jobs.dispatchVideo(job.id, dispatch.key, target, dispatch.proof);
+		if (mode === "changed key") {
+			const { pending } = await withProviderSendLock(f.db, "toapis", async () => {
+				const pending = send();
+				await Promise.race([pending, marked.promise]);
+				await store.save("toapis", "replacement", now, false, 1);
+				return { pending };
+			});
+			await pending;
+		} else await send();
+		const stopped =
+			mode === "changed key" ||
+			mode === "at handoff" ||
+			mode === "expired listing" ||
+			mode === "fractional clock" ||
+			mode === "gate rollback" ||
+			mode === "withdrawn" ||
+			mode === "unlisted";
+		expect(sent).toEqual(stopped ? [] : [target.body]);
+		const after = await imageJobStore(f.db).get(job.id);
+		if (!after) throw Error("No acknowledgement");
+		expect(after).toMatchObject({
+			state:
+				mode === "accepted" ? "waiting" : stopped || mode === "refused" ? "rejected" : "unknown",
+			task_id: mode === "accepted" ? "pair_ack" : null,
+			business_id: null,
+			throttle: Number(mode === "throttled"),
+			...(stopped && { skipped: "interrupted" }),
+		});
+		expect(
+			await f.db.use((tx) =>
+				tx.get(sql`SELECT submit_after FROM provider_gate WHERE provider='toapis'`),
+			),
+		).toEqual({ submit_after: 0 });
+		expect(
+			await f.db.use((tx) => tx.all(sql`SELECT * FROM provider_start WHERE kind='submit'`)),
+		).toBeEmpty();
+		if (tracked)
+			expect(
+				await f.db.use((tx) =>
+					tx.get(sql`SELECT handoff_at FROM draft_member WHERE job_id=${job.id}`),
+				),
+			).toEqual({ handoff_at: stopped ? null : now });
+		if (stopped) expect(after.submission_recorded_at).toBeGreaterThanOrEqual(now);
+		if (mode === "receipt rollback" || mode === "gate rollback")
+			expect(after.updated_at).toBe(now + 100);
+		if (stopped) expect(Number.isSafeInteger(after.submission_recorded_at)).toBeTrue();
+		expect(validPairClaim(after, sign, "replay")).toBe(mode !== "tampered");
+		expect(validSharedClaim(after, sign, "replay")).toBeFalse();
+		enabled = true;
+		await send();
+		await jobs.refresh(job.id);
+		expect(sent).toHaveLength(stopped ? 0 : 1);
+		expect(f.calls).toBeEmpty();
+	} finally {
+		clock?.mockRestore();
+		await jobs.close();
+	}
 });

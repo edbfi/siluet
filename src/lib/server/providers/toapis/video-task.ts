@@ -75,6 +75,10 @@ export function consistentTaskIdentity(
 				(entry === task ||
 					(!acknowledgement && task.status === "failed") ||
 					!conflictingResult(entry)))) &&
+			(!checkMetadata ||
+				entry.object !== "generation.task" ||
+				!("id" in entry) ||
+				entry.id === task.id) &&
 			(!("task_id" in entry) || entry.task_id === task.id) &&
 			(!("model" in entry) || entry.model === model) &&
 			(!("model_id" in entry) || entry.model_id === model) &&

@@ -43,6 +43,7 @@ import type { Installation, InstallationTransaction, StudioDatabase } from "./in
 import { sameDelivery } from "./job-delivery";
 import { type ResultObservation, resultLinkStore } from "./job-result-links";
 import { recordRefusal } from "./model-refusal";
+import { type PairDispatch, pairAllowed, pairReceipt, validPairTime } from "./pair-dispatch";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
 import { availableReviewSignerIn, bindOriginalTask, reviewSignerIn } from "./review-signature";
@@ -489,14 +490,23 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			provider: ProviderId,
 			now: number,
 			check?: (tx: InstallationTransaction) => Promise<boolean>,
+			pair?: PairDispatch,
 		) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
+						if (
+							pair &&
+							(!check ||
+								provider !== "toapis" ||
+								pair.started !== now ||
+								!(await pairAllowed(tx, id, pair, null, now)))
+						)
+							return;
 						const job = await tx.get<{ id: string }>(sql`UPDATE image_job
 						SET dispatch_started_at=${now}, updated_at=${now}, wallet_open=${Number(provider === "poyo")}
 						WHERE id=${id} AND provider=${provider} AND state='submitting' AND dispatch_started_at IS NULL
-						AND file_phase IS NULL AND ${originalWorkEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))}
+						AND file_phase IS NULL AND ${pair ? sql`1` : originalWorkEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))}
 						RETURNING id`);
 						if (!job) return;
 						if (check && !(await check(tx))) {
@@ -545,13 +555,14 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			throttleUntil = 0,
 			fileOwner?: string,
 			check?: (tx: InstallationTransaction) => Promise<boolean>,
+			pair?: PairDispatch,
 		) {
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						const job = await tx.get<ImageJob & { binding: string }>(
-							sql`SELECT * FROM image_job WHERE id=${id}`,
-						);
+						const job = await tx.get<
+							ImageJob & { binding: string; dispatch_started_at: number | null }
+						>(sql`SELECT * FROM image_job WHERE id=${id}`);
 						if (!job) return;
 						const closed = sharedClosed(job);
 						if (!closed && isExtensionClaim(job) && !extensionEnabled(installation)) return;
@@ -568,17 +579,21 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const handoff = fileOwner
 							? sql`file_owner=${fileOwner} AND file_phase='editing'`
 							: sql`file_phase IS NULL`;
+						const receipt = pair ? await pairReceipt(tx, job, pair, result, now) : null;
 						if (
-							closed ||
-							(isOriginalVideoId(id) && !check) ||
-							(check && !(await check(tx))) ||
-							(isProductionOriginal(id) &&
-								((result.kind === "accepted" && !isTaskId(result.taskId)) ||
-									!(await authenticProductionClaim(job, () => reviewSignerIn(tx)))))
+							pair
+								? !receipt
+								: closed ||
+									(isOriginalVideoId(id) && !check) ||
+									(check && !(await check(tx))) ||
+									(isProductionOriginal(id) &&
+										((result.kind === "accepted" && !isTaskId(result.taskId)) ||
+											!(await authenticProductionClaim(job, () => reviewSignerIn(tx)))))
 						) {
 							// The POST may have reached the provider. Never attach a task to a changed claim.
+							const time = pair && !validPairTime(pair, now) ? pair.latest : now;
 							await tx.run(sql`UPDATE image_job SET state='unknown',
-								file_phase=${fileOwner ? "edit-unknown" : null},updated_at=${now},phase_changed_at=${now}
+								file_phase=${fileOwner ? "edit-unknown" : null},updated_at=${time},phase_changed_at=${time}
 								WHERE id=${id} AND ${handoff} AND state='submitting'
 								AND submission_recorded_at IS NULL AND task_id IS NULL`);
 							return;
@@ -599,10 +614,11 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							result.kind === "unknown" && result.reason === "private-task-id"
 								? sql`pause_reason='private-task-id', read_token=NULL, next_read_at=NULL`
 								: sql`next_read_at=CASE WHEN business_id IS NOT NULL THEN MAX(COALESCE(next_read_at,0),${now + initialWait}) ELSE ${taskId ? now + initialWait : null} END`;
-						const contract =
-							taskId &&
-							(job.binding.startsWith("original-") || isExtensionClaim(job)) &&
-							job.contract
+						const contract = receipt?.contract
+							? sql`contract=${receipt.contract},`
+							: taskId &&
+									(job.binding.startsWith("original-") || isExtensionClaim(job)) &&
+									job.contract
 								? sql`contract=${await bindOriginalTask(tx, job.contract, taskId, isSharedOriginal(id) ? now : undefined)},`
 								: sql.empty();
 						const rejection = result.kind === "rejected" ? result.reason : null;

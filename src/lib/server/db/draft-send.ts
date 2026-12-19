@@ -10,16 +10,40 @@ import { releaseDraftMember } from "./draft-batch";
 import { startDraftHandoff } from "./draft-copy";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
+import { type PairDispatch, pairAllowed } from "./pair-dispatch";
 import { reviewSignerIn } from "./review-signature";
 
 /** Single jobs share the submit gate. Only a draft member needs a handoff marker.
  * A balance read may have opened its wallet earlier, before the final key and gate checks. */
-export async function reserveDraftSend(tx: InstallationTransaction, job: string, now: number) {
+export async function reserveDraftSend(
+	tx: InstallationTransaction,
+	job: string,
+	now: number,
+	pair?: PairDispatch,
+) {
 	const member = await tx.get<{ owner: string; current: number }>(sql`SELECT m.owner,
 		EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=j.provider AND c.revision=j.revision
 			AND c.ciphertext IS NOT NULL) AS current FROM draft_member m JOIN image_job j ON j.id=m.job_id
 		WHERE m.job_id=${job}`);
 	if (!member) return true;
+	// A signed text pair has no file slots. Record its mock handoff without
+	// granting the ordinary file dispatcher permission to send a pair.
+	if (pair) {
+		if (!member.current || !(await pairAllowed(tx, job, pair, pair.started, now))) return false;
+		const marked = await tx.get(sql`UPDATE draft_member SET handoff_at=${now}
+			WHERE job_id=${job} AND owner=${member.owner} AND live=1 AND handoff_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM draft_slot s WHERE s.batch_id=draft_member.batch_id
+				AND s.member=draft_member.position)
+			RETURNING job_id`);
+		if (!marked) return false;
+		// Only a refusal before transport may withdraw this exact reservation.
+		return async (undo: InstallationTransaction) => {
+			const cleared = await undo.get(sql`UPDATE draft_member SET handoff_at=NULL
+				WHERE job_id=${job} AND owner=${member.owner} AND live=1 AND handoff_at=${now}
+				RETURNING job_id`);
+			if (!cleared) throw new Error("Draft handoff changed.");
+		};
+	}
 	if (!member.current) {
 		// D9 authorizes a single send on the key accepted at claim. The submit
 		// gate also verifies that exact key and wire request in this transaction.
