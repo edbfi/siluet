@@ -1,3 +1,5 @@
+<svelte:options runes />
+
 <script lang="ts">
 import icon from "#lib/assets/siluet-icon.svg";
 import { css } from "#styled-system/css";
