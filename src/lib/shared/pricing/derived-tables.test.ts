@@ -374,6 +374,123 @@ const bundled = {
 };
 const atBundle = Date.parse(bundled.poyo.confirmedAt) + 1000;
 
+function checkVideoRateBinding(
+	row: QueueRow,
+	input: Input,
+	rateKey: string,
+	table: Readonly<Record<string, string>>,
+) {
+	for (const target of [
+		{
+			...row,
+			rateKey: rateKey === row.key.model ? `${rateKey}:reference-to-video` : row.key.model,
+		},
+		{ ...row, key: { ...row.key, model: "another-model" } },
+		{ ...row, key: { ...row.key, route: undefined } },
+		{ ...row, key: { ...row.key, provider: "toapis" as const } },
+		{ ...row, key: { ...row.key, operation: "first-and-last-frame-to-video" as const } },
+		{ ...row, price: { dims: ["resolution"], seconds: "other" } },
+		{ ...row, price: { dims: ["prompt"], seconds: "duration" } },
+		{ ...row, price: { dims: ["resolution"], seconds: "duration", count: {} } },
+		{ ...row, basis: "0".repeat(64) },
+	])
+		expect(estimateDerivedPrice(bundled, target, input, atBundle).status).toBe("unknown");
+	for (const rate of [
+		{ kind: "per-request-table", table },
+		{ kind: "per-second-table", table: { ...table, "720p": "14.5" } },
+		{ kind: "per-second-table", table: { ...table, "4k": "10" } },
+	]) {
+		const poyo = decodePoyoPricingFeed({
+			...bundledFeed,
+			rates: { ...bundledFeed.rates, [rateKey]: rate },
+		});
+		expect(poyo).toBeDefined();
+		expect(estimateDerivedPrice({ ...bundled, poyo }, row, input, atBundle).status).toBe("unknown");
+	}
+	expect(quoteOf(row, input)).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
+	expect(estimateDerivedPrice({ poyo: bundled.poyo }, row, input, atBundle)).toMatchObject({
+		status: "unknown",
+		reason: "rate-unavailable",
+	});
+	expect(
+		estimateDerivedPrice(
+			bundled,
+			row,
+			input,
+			Date.parse(bundled.poyo.confirmedAt) + pricingMaxAgeMs,
+		),
+	).toMatchObject({ status: "unknown", reason: "expired-feed" });
+}
+
+test.each(["text-to-video", "first-frame-to-video", "reference-to-video"])(
+	"PixVerse V7 prices only eligible %s inputs, with or without sound",
+	(operation) => {
+		const model = "pixverse-v7";
+		const row = videoQueueRows.find(
+			({ key }) => key.model === model && key.operation === operation,
+		);
+		if (!row) throw new Error(operation);
+		const start = operation === "first-frame-to-video";
+		const references = operation === "reference-to-video";
+		const rateKey = operation === "text-to-video" ? model : `${model}:${operation}`;
+		expect(row.rateKey).toBe(rateKey);
+		const image = "https://media.example.com/image.png";
+		const input = {
+			duration: 5,
+			resolution: "720p",
+			generate_audio: false,
+			...(start ? { image_urls: [image] } : { aspect_ratio: "16:9", prompt: "A lighthouse" }),
+			...(references && {
+				prompt: "@image2 and @image1 at dusk",
+				reference_image_urls: [image, image],
+			}),
+		};
+		const quote = (overrides: Input) =>
+			estimateDerivedPrice(bundled, row, { ...input, ...overrides }, atBundle);
+		for (const [resolution, rate] of Object.entries({
+			"480p": 5.76,
+			"720p": 11.36,
+			"1080p": 22.72,
+		})) {
+			if (start && resolution === "1080p") continue;
+			for (const generate_audio of [true, false]) {
+				for (let duration = 3; duration <= 60; duration++) {
+					const perRequest = times(rate, duration);
+					expect(quote({ resolution, duration, generate_audio })).toMatchObject({
+						status: "known",
+						unit: "poyo_credit",
+						perRequest,
+						batch: perRequest,
+					});
+				}
+			}
+		}
+		for (const bad of [
+			{ reference_video_urls: [image] },
+			{ reference_video_urls: [] },
+			{ video_url: "" },
+			{ reference_audio_urls: [] },
+			{ draft_task_id: "another" },
+			{ image_urls: start ? [image, image] : [] },
+			{ reference_image_urls: [] },
+			...(references ? [{ prompt: "@image1 only" }] : []),
+			{ generate_audio: "false" },
+			{ generate_audio: undefined },
+			{ aspect_ratio: start ? "16:9" : "auto" },
+			start ? { resolution: "1080p" } : { resolution: "1080p", aspect_ratio: "21:9" },
+			{ resolution: "2k" },
+			...[undefined, 2, 61, 5.5, "5", Number.NaN, 2 ** 60].map((duration) => ({ duration })),
+		])
+			expect(quote(bad).status).toBe("unknown");
+		checkVideoRateBinding(row, input, rateKey, {
+			"480p": "5.76",
+			"720p": "11.36",
+			"1080p": "22.72",
+			"2k": "42.72",
+		});
+	},
+);
+
 test.each(["text-to-video", "reference-to-video"])(
 	"Muse Video 2 prices only its own 720p %s requests",
 	(operation) => {
@@ -418,47 +535,7 @@ test.each(["text-to-video", "reference-to-video"])(
 			{ reference_image_urls: Array(11).fill(image) },
 		])
 			expect(quote(bad).status).toBe("unknown");
-		for (const target of [
-			{ ...row, rateKey: text ? "muse-video-2:reference-to-video" : model },
-			{ ...row, key: { ...row.key, model: "another-model" } },
-			{ ...row, key: { ...row.key, route: undefined } },
-			{ ...row, key: { ...row.key, provider: "toapis" as const } },
-			{ ...row, key: { ...row.key, operation: "first-frame-to-video" as const } },
-			{ ...row, price: { dims: ["resolution"], seconds: "other" } },
-			{ ...row, price: { dims: ["prompt"], seconds: "duration" } },
-			{ ...row, price: { dims: ["resolution"], seconds: "duration", count: {} } },
-			{ ...row, basis: "0".repeat(64) },
-		])
-			expect(
-				estimateDerivedPrice(bundled, target, { ...input, prompt: "720p" }, atBundle).status,
-			).toBe("unknown");
-		for (const rate of [
-			{ kind: "per-request-table", table: { "720p": "14.4" } },
-			{ kind: "per-second-table", table: { "720p": "14.5" } },
-			{ kind: "per-second-table", table: { "720p": "14.4", "480p": "10" } },
-		]) {
-			const poyo = decodePoyoPricingFeed({
-				...bundledFeed,
-				rates: { ...bundledFeed.rates, [rateKey]: rate },
-			});
-			expect(poyo).toBeDefined();
-			expect(estimateDerivedPrice({ ...bundled, poyo }, row, input, atBundle).status).toBe(
-				"unknown",
-			);
-		}
-		expect(quoteOf(row, input)).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
-		expect(estimateDerivedPrice({ poyo: bundled.poyo }, row, input, atBundle)).toMatchObject({
-			status: "unknown",
-			reason: "rate-unavailable",
-		});
-		expect(
-			estimateDerivedPrice(
-				bundled,
-				row,
-				input,
-				Date.parse(bundled.poyo.confirmedAt) + pricingMaxAgeMs,
-			),
-		).toMatchObject({ status: "unknown", reason: "expired-feed" });
+		checkVideoRateBinding(row, { ...input, prompt: "720p" }, rateKey, { "720p": "14.4" });
 	},
 );
 

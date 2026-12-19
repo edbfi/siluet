@@ -91,6 +91,22 @@ describe("local frame limits (G8c)", () => {
 		expect(frameCaps["h3-max"]).toBe(30);
 	});
 
+	test("PixVerse quotes the API's binary cap and pixel limit while keeping the local upload limit", () => {
+		const model = "pixverse-v7";
+		expect(
+			capProblem(
+				model,
+				"c941754e96372b4907694e4a06960a372617fce91fc0ec87e825696648307a10",
+				"up to 20 MiB, up to 10,000 px per side",
+			),
+		).toBeNull();
+		const advice = "20 MiB and 10,000 px per side. Its guide lists 20 MB.";
+		expect(frameUploadGuidance(model).note).toContain(advice);
+		const response = frameLimitMessage({ position: 1, size: 10_000_001 }, model);
+		expect(response).toContain("10,000,000 bytes (10 MB)");
+		expect(response).toContain(advice);
+	});
+
 	test("every frame slot states Siluet's upload limit, the preparation limit and a larger quoted cap", () => {
 		const base =
 			"Frames upload to Poyo.ai's file service, up to 10,000,000 bytes (10 MB) each. This is Siluet's upload limit; the service states none for images. Siluet first prepares files up to 16 MiB.";

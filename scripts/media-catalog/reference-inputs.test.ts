@@ -98,7 +98,10 @@ describe("G8b reference input items", () => {
 			values: "11–20",
 			state: "pending",
 		});
-		expect(count.find((item) => item.model === "pixverse-v7")?.values).toBe("1–30");
+		expect(count.find((item) => item.model === "pixverse-v7")).toMatchObject({
+			values: "11–30",
+			state: "pending",
+		});
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",

@@ -115,8 +115,17 @@ export const playerState = (video: Locator) =>
 export const playsH264 = (video: Locator) =>
 	video.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.42E01E"') !== "");
 
+/** Linux WebKit ignores ArrowRight on native controls. Verify decoded playback after a seek. */
+export async function checkOfflinePlayback(page: Page, video: Locator) {
+	if (process.platform === "linux" && page.context().browser()?.browserType().name() === "webkit")
+		await playAfterSeek(video, 1);
+	else await seekThenPlay(page, video);
+}
+
 /** Seek while paused, then require a presented frame beyond the seek point. */
 export async function playAfterSeek(video: Locator, target: number) {
+	// A seek before metadata loads can finish at zero in WebKit.
+	await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(0);
 	await watchNote(video);
 	await video.evaluate((v: HTMLVideoElement, at) => {
 		v.addEventListener(

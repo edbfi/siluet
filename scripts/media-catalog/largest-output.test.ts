@@ -158,6 +158,8 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"h3-max-turbo text-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
 	"pixverse-v6-max text-to-video": { resolution: ["540p", "1080p"] },
 	"pixverse-v6-max first-frame-to-video": { resolution: ["540p", "720p"] },
+	"pixverse-v7 text-to-video": { resolution: ["720p", "1080p"] },
+	"pixverse-v7 reference-to-video": { resolution: ["720p", "1080p"] },
 	"seedance-2 text-to-video": { resolution: ["480p", "1080p"] },
 	"seedance-2 first-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2 first-and-last-frame-to-video": { resolution: ["480p", "1080p"] },
@@ -244,6 +246,7 @@ const unchangedVideo: Record<string, string> = {
 	"kling-3.0/standard text-to-video": "no tier",
 	"muse-video-2 reference-to-video": "its only tier is fixed at 720p",
 	"muse-video-2 text-to-video": "720p is the only tier",
+	"pixverse-v7 first-frame-to-video": "720p is the largest tier with a starting-frame shape bound",
 	"magi-2 reference-to-video": "its one tier is sent fixed",
 	"magi-2 text-to-video": "already on its largest offered tier",
 	// Host documentation's frame sizes queue these text rows (2026-12-10) with no tier field, and
@@ -423,10 +426,10 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
-	test("exactly the 48 listed video rows change, each as listed; the 67 others keep their start", () => {
-		expect(video).toHaveLength(115);
-		expect(Object.keys(changedVideo)).toHaveLength(48);
-		expect(Object.keys(unchangedVideo)).toHaveLength(67);
+	test("only the listed video rows move to their new defaults", () => {
+		expect(video).toHaveLength(118);
+		expect(Object.keys(changedVideo)).toHaveLength(50);
+		expect(Object.keys(unchangedVideo)).toHaveLength(68);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

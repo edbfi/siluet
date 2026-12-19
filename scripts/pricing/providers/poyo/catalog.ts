@@ -474,7 +474,7 @@ export function formRate(
 		throw new ModelDrift("Its billing lacks a field the reviewed form names.");
 	if (!Object.entries(rule).every(([key, value]) => reviewed(rest[key], value)))
 		throw new ModelDrift("A reviewed billing value changed.");
-	if (form.pricingFaq && !guideBinds(reviews, form.pricingFaq))
+	if (form.pricingFaqs?.some((pin) => !guideBinds(reviews, pin)))
 		throw new ModelDrift("The reviewed pricing FAQ changed.");
 	if (form.page && !pageReviewed(form.page, reviews))
 		throw new ModelDrift("The reviewed page its mapping rests on changed.");

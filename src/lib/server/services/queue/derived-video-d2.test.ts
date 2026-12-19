@@ -78,7 +78,7 @@ const resultUrl = "https://cdn.example.net/wan-result.mp4?sig=signed-result-sent
 const prompt = "A paper boat drifts along a rain-filled gutter";
 const keyOf = (
 	model: string,
-	operation: "text-to-video" | "reference-to-video" = "text-to-video",
+	operation: "text-to-video" | "first-frame-to-video" | "reference-to-video" = "text-to-video",
 ) =>
 	({
 		provider: "poyo",
@@ -88,9 +88,10 @@ const keyOf = (
 	}) as const;
 const mixedOptions = { aspect_ratio: "9:16", resolution: "1080p", duration: 5 } as const;
 const museOptions = { aspect_ratio: "21:9", duration: 4 } as const;
-const firstMuseLink = "https://scene.example.org/first?s=private-first%2B1";
-const secondMuseLink = "http://scene.example.org/second?s=private-second";
-const museLinks = [secondMuseLink, ` ${firstMuseLink} `, secondMuseLink];
+const firstScene = "https://scene.example.org/first?s=private-first%2B1";
+const secondScene = "http://street.example.org/second?s=private-second";
+const sceneLinks = [secondScene, ` ${firstScene} `, secondScene];
+const pixversePrompt = "[0.1s] @image2 follows @image1 past @image3 in the rain.";
 const startImage = "https://scene.example.org/start";
 const references = ["https://scene.example.org/street"];
 const subjects = [["https://cast.example.org/front", "https://cast.example.org/side"]];
@@ -118,6 +119,7 @@ let runtime: Awaited<ReturnType<typeof open>> | undefined;
 let posts: unknown[];
 let reads: number;
 let transfers: number;
+let mediaHosts: string[];
 let submit: () => Response;
 let status: () => Response;
 let media: () => Response;
@@ -145,7 +147,10 @@ const fetch: CheckFetch = async (url, init) => {
 	return status();
 };
 const transport: Transport = {
-	resolve: async () => "93.184.216.34",
+	resolve: async (host) => {
+		mediaHosts.push(host);
+		return "93.184.216.34";
+	},
 	request: async () => {
 		transfers++;
 		return media();
@@ -163,6 +168,7 @@ beforeEach(async () => {
 	posts = [];
 	reads = 0;
 	transfers = 0;
+	mediaHosts = [];
 	submit = () => Response.json({ code: 200, data: { task_id: taskId } });
 	status = () => Response.json({ code: 200, data: { task_id: taskId, status: "running" } });
 	media = clip;
@@ -267,8 +273,15 @@ const request = (options: Record<string, string | number | boolean>, token?: str
 		...(key.model === "muse-video-2" &&
 			key.operation === "reference-to-video" && {
 				prompt: '  @Image2 sees @Image1 and @Image3. "Hello!"  ',
-				references: museLinks,
+				references: sceneLinks,
 			}),
+		...(key.model === "pixverse-v7" &&
+			key.operation === "reference-to-video" && {
+				prompt: `  ${pixversePrompt}  `,
+				references: sceneLinks,
+			}),
+		...(key.model === "pixverse-v7" &&
+			key.operation === "first-frame-to-video" && { prompt: "   ", frames: [` ${firstScene} `] }),
 		...(key.model === "happywan" &&
 			key.operation === "reference-to-video" && {
 				references: happyImages,
@@ -307,7 +320,7 @@ const body = (options: Record<string, unknown>) => ({
 			key.operation === "reference-to-video" && {
 				prompt: '@Image2 sees @Image1 and @Image3. "Hello!"',
 				resolution: "720p",
-				reference_image_urls: [secondMuseLink, firstMuseLink, secondMuseLink],
+				reference_image_urls: [secondScene, firstScene, secondScene],
 			}),
 		...(key.model === "kling-4.0" && { dynamic_range: "sdr" }),
 		...(key.model === "kling-4.0" &&
@@ -680,6 +693,7 @@ for (const [model, limit, duration, operation] of [
 	["happywan", 45, 45],
 	["kling-4.0", 30, 3],
 	["muse-video-2", 30, 4],
+	["pixverse-v7", 60, 3],
 ] as const)
 	for (const audio of [true, false])
 		for (const over of [true, false])
@@ -689,7 +703,7 @@ for (const [model, limit, duration, operation] of [
 				const { id } = await queueOnce({
 					...createDerivedVideoDraft(row(), prompt).options,
 					duration,
-					...(model === "happywan" && { generate_audio: audio }),
+					...((model === "happywan" || model === "pixverse-v7") && { generate_audio: audio }),
 				});
 				expect(posts[0]).toMatchObject({ input: { duration } });
 				const clip = retimeClip(h264Aac(), limit + 1, 2);
@@ -794,33 +808,64 @@ test.each([
 	},
 );
 
-describe.each(["text-to-video", "reference-to-video"] as const)(
-	"Poyo.ai Muse Video 2 %s",
-	(operation) => {
+// Both manuals select the mode by the media fields present. PixVerse V7 (2bc2a5b2,
+// "Input modes") uses image_urls for the opening frame, without a ratio or required prompt.
+const museText = { ...museOptions, resolution: "720p" };
+const pixverseText = {
+	aspect_ratio: "9:16",
+	duration: 60,
+	generate_audio: true,
+	resolution: "1080p",
+};
+const pixverseFrame = { duration: 3, generate_audio: false, resolution: "720p" };
+const pixverseImages = {
+	aspect_ratio: "21:9",
+	duration: 4,
+	generate_audio: true,
+	resolution: "480p",
+};
+const pixverseInputs = {
+	"text-to-video": { ...pixverseText, prompt },
+	"first-frame-to-video": { ...pixverseFrame, image_urls: [firstScene] },
+	"reference-to-video": {
+		...pixverseImages,
+		prompt: pixversePrompt,
+		reference_image_urls: [secondScene, firstScene, secondScene],
+	},
+};
+describe.each([
+	["muse-video-2", "text-to-video", museText, "57.6", 30],
+	["muse-video-2", "reference-to-video", museOptions, "57.6", 30],
+	["pixverse-v7", "text-to-video", pixverseText, "1363.2", 60],
+	["pixverse-v7", "first-frame-to-video", pixverseFrame, "34.08", 60],
+	["pixverse-v7", "reference-to-video", pixverseImages, "23.04", 60],
+] as const)(
+	"Poyo.ai %s %s with separate spending and filtering consent",
+	(model, operation, options, price, limit) => {
 		const guided = operation === "reference-to-video";
-		const options = guided ? museOptions : { ...museOptions, resolution: "720p" };
+		const opening = operation === "first-frame-to-video";
 		beforeEach(() => {
-			key = keyOf("muse-video-2", operation);
+			key = keyOf(model, operation);
 			now = Date.parse(bundledFeed.confirmedAt);
 		});
 
 		async function reviewed() {
 			if (!runtime) throw new Error("Missing runtime");
 			const live = parseDerivedVideoRequest(request(options));
-			if (!live) throw new Error("Missing Muse Video 2 request");
+			if (!live) throw new Error("Missing video request");
 			const review = await runtime.queue.review("owner", live);
-			if (!("token" in review)) throw new Error("Missing Muse Video 2 Review");
+			if (!("token" in review)) throw new Error("Missing video Review");
 
 			const click = parseDerivedVideoRequest(
 				{ ...request(options, review.token), acceptUnknown: false, acceptTerms: true },
 				"submit",
 			);
-			if (!click) throw new Error("Missing Muse Video 2 submit");
+			if (!click) throw new Error("Missing video submit");
 
 			return { review, click };
 		}
 
-		if (guided)
+		if (guided || opening)
 			test("an echoed input after restart keeps the charge without a result link or transfer", async () => {
 				runtime = await open();
 				const { id } = await queueOnce(options);
@@ -836,7 +881,7 @@ describe.each(["text-to-video", "reference-to-video"] as const)(
 							task_id: taskId,
 							status: "finished",
 							credits_amount: 19,
-							files: [{ file_type: "video", file_url: firstMuseLink }],
+							files: [{ file_type: "video", file_url: firstScene }],
 						},
 					});
 				now += 10_000;
@@ -865,10 +910,24 @@ describe.each(["text-to-video", "reference-to-video"] as const)(
 				requiresTerms: true,
 				acceptTerms: false,
 				requiresConsent: false,
-				quote: { status: "known", perRequest: "57.6" },
-				wording: { d4: [d4Acknowledgement("both")], save: expect.stringContaining("30 seconds") },
+				quote: { status: "known", perRequest: price },
+				wording: {
+					d4: [d4Acknowledgement("both")],
+					save: expect.stringContaining(`${limit} seconds`),
+				},
 			});
+			if (opening) {
+				expect(review.frames).toEqual(["Starting frame · scene.example.org"]);
+				expect(review.preview).toMatchObject({
+					input: { image_urls: ["[Starting frame URL hidden]"] },
+				});
+			}
 			if (guided) {
+				expect(review.references).toEqual([
+					"Reference image 1 · street.example.org",
+					"Reference image 2 · scene.example.org",
+					"Reference image 3 · street.example.org",
+				]);
 				expect(review.preview).toMatchObject({
 					input: {
 						reference_image_urls: [
@@ -878,22 +937,26 @@ describe.each(["text-to-video", "reference-to-video"] as const)(
 						],
 					},
 				});
-				expect(review.wording.references?.join(" ")).toContain("@Image1 to @Image3");
-				expect(JSON.stringify(review)).not.toMatch(/private-first|private-second/);
+				expect(review.wording.references?.join(" ")).toContain(
+					model === "muse-video-2" ? "@Image1 to @Image3" : "@image1 to @image3",
+				);
 			}
+			expect(JSON.stringify(review)).not.toMatch(/private-first|private-second/);
 			const { acceptTerms: _unchecked, ...withoutTerms } = click;
 			const { draft } = click;
 			const invalid: (typeof click)[] = [
 				withoutTerms,
 				{ ...click, acceptTerms: false },
+				{ ...click, acceptUnknown: true },
 				{ ...withoutTerms, acceptUnknown: true },
 				{ ...click, acknowledgeD4: false },
 				{ ...click, draft: { ...draft, options: { ...options, duration: 5 } } },
 			];
+			if (opening) invalid.push({ ...click, draft: { ...draft, frames: [secondScene] } });
 			if (guided)
 				for (const references of [
-					[museLinks[1], museLinks[0], museLinks[2]],
-					[secondMuseLink, ` ${firstMuseLink}x `, secondMuseLink],
+					[sceneLinks[1], sceneLinks[0], sceneLinks[2]],
+					[secondScene, ` ${firstScene}x `, secondScene],
 				])
 					invalid.push({ ...click, draft: { ...draft, references } });
 			for (const changed of invalid)
@@ -902,26 +965,61 @@ describe.each(["text-to-video", "reference-to-video"] as const)(
 			expect([posts.length, reads, transfers]).toEqual([0, 0, 0]);
 
 			const claim = await queue.submit("owner", click);
-			if (!("jobId" in claim)) throw new Error("Missing Muse Video 2 claim");
-			expect(posts).toEqual([body(options)]);
+			if (!("jobId" in claim)) throw new Error("Missing video claim");
+			if (model === "pixverse-v7") {
+				expect(review.wording.routing).toContain("64 MiB");
+				if (opening || guided)
+					expect(review.wording.routing).toContain(
+						"full URL to Poyo.ai, including its query and fragment",
+					);
+				if (guided) expect(review.wording.routing).toMatch(/auto.*21:9/);
+				expect(posts).toEqual([{ model, input: pixverseInputs[operation] }]);
+			} else expect(posts).toEqual([body(options)]);
 			const stored = await installation.use((db) =>
 				db.get<{ video_terms: string; save_seconds: number; contract: string }>(
 					sql`SELECT video_terms,save_seconds,contract FROM image_job WHERE id=${claim.jobId}`,
 				),
 			);
-			expect(stored?.save_seconds).toBe(30);
+			expect(stored?.save_seconds).toBe(limit);
+			expect(JSON.parse(stored?.contract ?? "{}")).not.toHaveProperty("frameAllowance");
 			expect(JSON.parse(stored?.video_terms ?? "null")).toEqual(statements(review.wording));
-			expect(JSON.stringify({ stored, job: await summary(claim.jobId) })).not.toMatch(
-				/private-first|private-second|scene\.example\.org/,
+			const job = await summary(claim.jobId);
+			expect(JSON.stringify({ stored, job })).not.toMatch(
+				/private-first|private-second|(?:scene|street)\.example\.org/,
 			);
+			expect(job).toMatchObject({ state: "waiting", taskId });
+			if (guided)
+				expect(job?.references).toEqual([
+					"Reference image 1",
+					"Reference image 2",
+					"Reference image 3",
+				]);
+			if (opening) expect(job?.frames).toEqual(["Starting frame"]);
+			status = () => finished(19);
+			now += 10_000;
+			await runtime.jobs.refresh(claim.jobId);
+			await settle();
+			expect(await summary(claim.jobId)).toMatchObject({
+				state: "completed",
+				library: "saved",
+				quote: { status: "known", perRequest: price },
+				billing: { status: "reported", credits: "19" },
+			});
 			await runtime.close();
 			await installation.close();
 			installation = await openRuntimeInstallation(directory);
 			runtime = await open({ active: () => false });
+			const video = await runtime.gallery.openVideo(claim.jobId);
+			try {
+				expect(await video?.handle.readFile()).toEqual(h264Aac());
+			} finally {
+				await video?.handle.close();
+			}
 			for (const changed of invalid)
 				expect(await runtime.queue.submit("owner", changed)).toEqual({ error: "invalid" });
 			expect(await runtime.queue.submit("owner", click)).toEqual(claim);
-			expect(posts).toHaveLength(1);
+			expect([posts.length, reads, transfers]).toEqual([1, 1, 1]);
+			expect(mediaHosts).toEqual(["cdn.example.net"]);
 		});
 
 		test("a changed manual blocks a new claim and a missing price needs fresh consent", async () => {
@@ -931,12 +1029,12 @@ describe.each(["text-to-video", "reference-to-video"] as const)(
 
 			const { queue } = runtime;
 			const { click } = await reviewed();
-			pins["muse-video-2"] = "0".repeat(64);
+			pins[model] = "0".repeat(64);
 			expect(await queue.submit("owner", click)).toMatchObject({
 				error: "stale",
 				review: { blockers: [expect.any(String)] },
 			});
-			pins["muse-video-2"] = currentManualPins["muse-video-2"];
+			pins[model] = currentManualPins[model];
 			feeds = {};
 			const stale = await queue.submit("owner", click);
 			expect(stale).toMatchObject({
@@ -949,6 +1047,7 @@ describe.each(["text-to-video", "reference-to-video"] as const)(
 			if (!unknown) throw new Error("Missing unknown price submit");
 			for (const changed of [
 				{ ...unknown, acceptUnknown: false },
+				{ ...unknown, acceptTerms: true },
 				{ ...unknown, acknowledgeD4: false },
 			])
 				expect(await queue.submit("owner", changed)).toEqual({ error: "invalid" });
@@ -1010,6 +1109,131 @@ describe.each(["text-to-video", "reference-to-video"] as const)(
 		});
 	},
 );
+
+test.each([
+	["text-to-video", pixverseText],
+	["first-frame-to-video", pixverseFrame],
+	["reference-to-video", pixverseImages],
+] as const)(
+	"pixverse-v7 %s rejects mixed roles and extra controls before pricing",
+	async (op, options) => {
+		key = keyOf("pixverse-v7", op);
+		let quotes = 0;
+		let current = row();
+		runtime = await open({
+			rows: { ...derivedVideoRows, row: () => current },
+			feeds: async () => {
+				quotes++;
+				return bundledPair;
+			},
+		});
+		const { queue } = runtime;
+		const raw = request(options);
+		const valid = parseDerivedVideoRequest(raw);
+		if (!valid) throw new Error("Missing PixVerse draft");
+		expect(await runtime.queue.review("owner", valid)).toHaveProperty("token");
+		expect(quotes).toBe(1);
+		const reject = async (change: Record<string, unknown>) => {
+			const live = parseDerivedVideoRequest({ ...raw, draft: { ...raw.draft, ...change } });
+			if (live) expect(await queue.review("owner", live)).toEqual({ error: "invalid" });
+		};
+		for (const change of [
+			{ frames: [] },
+			{ frames: [firstScene, secondScene] },
+			{ references: [] },
+			{ referenceAudio: "" },
+			{ referenceVideo: secondScene },
+			{ references: [{ kind: "file", stage: "local" }] },
+			{ options: { ...options, mode: "reference" } },
+			{ options: { ...options, n: 1 } },
+			...(op === "reference-to-video" ? [{ prompt: "@image1 moves" }] : []),
+		])
+			await reject(change);
+		for (const wire of [
+			"image_urls",
+			"reference_image_urls",
+			"reference_audio_urls",
+			"reference_video_urls",
+		])
+			for (const value of [[], [firstScene]]) {
+				await reject({ [wire]: value });
+				await reject({ options: { ...options, [wire]: value } });
+			}
+		// Row defaults must not replace an already reviewed setting or inject another media role.
+		const overrides: VideoQueueRow["fixed"][] = [
+			{ duration: 7 },
+			{ reference_video_urls: [] },
+			{ reference_audio_urls: [firstScene] },
+		];
+		for (const fixed of overrides) {
+			current = { ...row(), fixed };
+			expect(await queue.review("owner", valid)).toEqual({ error: "invalid" });
+		}
+		expect(quotes).toBe(1);
+		expect(posts).toEqual([]);
+	},
+);
+
+test("pixverse-v7 invalidates changed reference pricing and never repeats a lost submission", async () => {
+	key = keyOf("pixverse-v7", "reference-to-video");
+	now = Date.parse(bundledFeed.confirmedAt);
+	let feeds: PricingFeeds = bundledPair;
+	runtime = await open({ feeds: async () => feeds });
+	const live = parseDerivedVideoRequest(request(pixverseImages));
+	if (!live) throw new Error("Missing reference request");
+	const review = await runtime.queue.review("owner", live);
+	if (!("token" in review)) throw new Error("Missing Review");
+	const next = structuredClone(bundledFeed);
+	next.rates["pixverse-v7:reference-to-video"].table["480p"] = "6";
+	const poyo = decodePoyoPricingFeed(next);
+	if (!poyo) throw new Error("Invalid changed rate");
+	feeds = { poyo, poyoBasis: { ...poyoBasis, feedSha256: poyoFeedSha256(poyo) } };
+	const click = { ...live, token: review.token, acceptTerms: true, acknowledgeD4: true };
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({
+		error: "stale",
+		review: {
+			requiresConsent: true,
+			acceptUnknown: false,
+			quote: { status: "unknown", reason: "rate-unavailable" },
+		},
+	});
+	expect(posts).toEqual([]);
+	feeds = bundledPair;
+	submit = () => {
+		throw new Error("Reply lost");
+	};
+	const claim = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw new Error("Missing claim");
+	expect(await summary(claim.jobId)).toMatchObject({ state: "unknown" });
+	await runtime.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = await open();
+	now += 60_000;
+	await runtime.jobs.refresh(claim.jobId);
+	expect(await runtime.queue.submit("owner", click)).toEqual(claim);
+	expect([posts.length, reads, transfers]).toEqual([1, 0, 0]);
+});
+
+test("pixverse-v7 keeps billing and refuses Save above 64 MiB", async () => {
+	key = keyOf("pixverse-v7");
+	runtime = await open();
+	const { id } = await queueOnce(pixverseText);
+	media = () =>
+		new Response("large", { headers: { "content-length": String(64 * 1024 * 1024 + 1) } });
+	status = () => finished(19);
+	now += 10_000;
+	await runtime.jobs.refresh(id);
+	await settle();
+	expect(await summary(id)).toMatchObject({
+		state: "completed",
+		library: "unsupported",
+		retryable: false,
+		billing: { status: "reported", credits: "19" },
+	});
+	expect(await runtime.gallery.get(id)).toBeNull();
+	expect([posts.length, transfers]).toEqual([1, 1]);
+});
 
 test("an unknown MAGI-2 claim still replays when a requested-second rate appears", async () => {
 	key = keyOf("magi-2");

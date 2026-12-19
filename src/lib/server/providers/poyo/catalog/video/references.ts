@@ -6,6 +6,7 @@ import type { ReferenceNote } from "../references";
 import { happyWanManual } from "./happywan";
 import { kling4Manual } from "./kling4";
 import { museVideoManual } from "./muse";
+import { pixverseManual } from "./pixverse";
 import {
 	kling4Schemas,
 	magi2,
@@ -74,7 +75,11 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 		"pixverse-v7",
 		pixverseV7,
 		"Reference-to-video mode. From 1 to 30 publicly accessible HTTP or HTTPS image URLs (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side), referenced in order as @image1, @image2, and so on in prompt.",
-		{ order: true, hint: { template: "@image{n}", first: 1 } },
+		{
+			order: true,
+			hint: { template: "@image{n}", first: 1 },
+			page: { ...pixverseManual, quote: "mapped sequentially to `@image1`, `@image2`, and so on." },
+		},
 	),
 	// Manual 44 permits images alone. Both pinned schemas cap this array at 50.
 	...poyoHappyWanModels.map((model) =>

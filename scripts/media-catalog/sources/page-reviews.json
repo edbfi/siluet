@@ -184,22 +184,63 @@
 			"accessed": "2026-12-18",
 			"silent": {},
 			"sha256": "2bc2a5b2f940d09e31acb16a54c7635b8e4ed4127d0df12af4a0f097ed2f0418",
-			"watched": "pixverse-v7 — A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true`, the MP4 includes a synchronized native audio track.",
-			"inventoryOnly": true
-		},
-		{
-			"url": "https://poyo.ai/models/pixverse-v7/llms.txt",
-			"accessed": "2026-12-18",
-			"silent": {},
-			"sha256": "3fd1bcdd155d67706b394070943d1256a7f7a6f4ed05f59dd3a77c24720920e7",
-			"watched": "pixverse-v7 — operation examples and pricing",
-			"inventoryOnly": true
+			"outputs": {
+				"pixverse-v7": {
+					"text-to-video": "A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true`, the MP4 includes a synchronized native audio track.",
+					"first-frame-to-video": "A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true`, the MP4 includes a synchronized native audio track.",
+					"reference-to-video": "A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true`, the MP4 includes a synchronized native audio track."
+				}
+			},
+			"references": {
+				"pixverse-v7": {
+					"reference_image_urls": "* `reference_image_urls` (string\\[]): Reference-to-video mode. From `1` to `30` publicly accessible HTTP or HTTPS image URLs (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side), mapped sequentially to `@image1`, `@image2`, and so on."
+				}
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/pixverse-v7",
 			"accessed": "2026-12-18",
 			"silent": {},
 			"sections": [
+				{
+					"from": "Reference Image Urls Added",
+					"to": "Reference Video Urls",
+					"sha256": "256ead9190e14e0c0f93c7f7068a5fa1cbadfeef09d4ce8fc0e5564ede1d170d",
+					"quotes": ["1 to 30 reference images (JPEG, PNG, or WebP, up to 20 MB each)"]
+				},
+				{
+					"from": "02 Image to Video Start from one",
+					"to": "03 Reference to Video Mix up",
+					"sha256": "70f77c29bc7c21a72374a7055642e00863d342c9aef7214935135a7ca07a6413",
+					"quotes": ["one JPEG, PNG or WebP image up to 20 MB", "keeps the image"]
+				},
+				{
+					"from": "03 Reference to Video Mix up",
+					"to": "Key Features of PixVerse V7 API",
+					"sha256": "2215b92883214fd1f6076e9553d64e8834aa5d0e7e3d6fddca73eb3e064021bf",
+					"quotes": [
+						"Point to each asset in the prompt with a tag such as @image1",
+						"pick one of 8 aspect ratios"
+					]
+				},
+				{
+					"from": "01 3–60 Second Continuous Video",
+					"to": "02 0.1-Second Timeline",
+					"sha256": "f6caa7416742785a6b63bf268a2222d5150aa7b4c7f7bdabd99f29ae4ed999a8",
+					"quotes": ["Smooth 24 fps H.264 MP4 output up to 2K"]
+				},
+				{
+					"from": "02 How much does the PixVerse V7 API cost",
+					"to": "03 How does the PixVerse",
+					"sha256": "e033a13e5db86684f5f1e8d42323a441f6aef71c7d5e5e8f7fc849712aa7ffaf",
+					"quotes": [
+						"480p is 5.76 cr/s",
+						"720p is 11.36 cr/s",
+						"1080p is 22.72 cr/s",
+						"2K is 42.72 cr/s",
+						"audio uses the same rate"
+					]
+				},
 				{
 					"from": "03 How does the PixVerse",
 					"to": "04 How long",
@@ -208,8 +249,7 @@
 				}
 			],
 			"visibleHtml": true,
-			"watched": "pixverse-v7 — published input and delivery limits",
-			"inventoryOnly": true
+			"watched": "pixverse-v7 — published input and delivery limits"
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/kling-4-5-preview.md",
@@ -1011,6 +1051,22 @@
 				"problems": [],
 				"frames": [],
 				"references": []
+			}
+		},
+		{
+			"url": "https://poyo.ai/models/pixverse-v7/llms.txt",
+			"accessed": "2026-12-18",
+			"silent": {},
+			"sha256": "3fd1bcdd155d67706b394070943d1256a7f7a6f4ed05f59dd3a77c24720920e7",
+			"watched": "pixverse-v7 — operation examples and pricing",
+			"outputSchema": {
+				"sha256": "3fd1bcdd155d67706b394070943d1256a7f7a6f4ed05f59dd3a77c24720920e7",
+				"problems": [],
+				"frames": [],
+				"references": [],
+				"reviewed": {
+					"> PixVerse V7 API on PoYo: unified single-model API (pixverse-v7) for 3–60s video up to 2K across text-to-video, image-to-video, and multimodal reference-to-video (up to 30 images, 5 videos, and 5 audio clips) with 0.1s timing cues and optional native audio at the same rate.": "The three counts describe optional reference inputs. The API manual states one completed MP4."
+				}
 			}
 		},
 		{

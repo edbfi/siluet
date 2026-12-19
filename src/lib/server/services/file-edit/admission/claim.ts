@@ -5,6 +5,7 @@ import { reviewPriceExpiry } from "../../../../shared/image-studio/review-price"
 import { seedreamRoutes } from "../../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../../shared/pricing/feeds";
 import { accessQueues, type InventoryScope, isFresh } from "../../../../shared/providers/inventory";
+import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { claimFileSlots } from "../../../db/file-attempt";
 import { fileDispatchFull } from "../../../db/file-dispatch";
 import { contractSources } from "../../../db/file-positions";
@@ -81,7 +82,7 @@ export function createFileClaim(
 		const extension = "extension" in initial;
 		let send: FileDispatch | undefined = extension ? undefined : initial;
 		let contract = plan.contract;
-		let currentEvidence: (() => boolean) | undefined;
+		let currentEvidence = poyoVideo?.currentEvidence;
 		// Recheck after the last write, including the numbered slots for draft jobs.
 		// Shutdown wins because closing preserves Retry for a lost response.
 		let listedAt: number | null = null;
@@ -202,7 +203,8 @@ export function createFileClaim(
 			// Replay precedes admission. Check consent against the current signed terms.
 			if (
 				(plan.video && !plan.video.acceptTerms) ||
-				(termsNow.requiresConsent && !live.acceptUnknown)
+				(termsNow.requiresConsent && !live.acceptUnknown) ||
+				(poyoVideo && isPixverseV7(plan.key) && !termsNow.requiresConsent && live.acceptUnknown)
 			) {
 				refused = invalid;
 				return false;

@@ -204,14 +204,7 @@ const g7HeldKeys = ["grok-imagine", "hailuo-02-pro", "hailuo-03", "hailuo-2.3"];
  * frame hold, leaving it pending on its queue row's reason. No source sizes Kling O3 Pro's or
  * Standard's reference-only request, so theirs stay.
  */
-const g8bHeldKeys = [
-	"hailuo-03",
-	"kling-o3/pro",
-	"kling-o3/standard",
-	"omni-flash",
-	"pixverse-v7",
-	"vidu-q4",
-];
+const g8bHeldKeys = ["hailuo-03", "kling-o3/pro", "kling-o3/standard", "omni-flash", "vidu-q4"];
 
 const frameOperations = ["first-frame-to-video", "first-and-last-frame-to-video"];
 
@@ -302,6 +295,7 @@ test("the tag-blocking count matches the ledger", () => {
 			["kling-4.0-flash", "contract-covered"],
 			["muse-video-2", "pending"],
 			["pixverse-v6-max", "contract-covered"],
+			["pixverse-v7", "contract-covered"],
 			// Retired at 31c3c39.
 			["seedance-1.5-pro", "unsupported"],
 			["seedance-1.5-pro", "unsupported"],
@@ -385,7 +379,6 @@ test("the tag-blocking count matches the ledger", () => {
 				]),
 			),
 			// G8b: the reference keys held by their frame or output hold (question 11).
-			// H3 Max and the other 21 covered reference rows queue.
 			...g8bHeldKeys.map((model) => [
 				model,
 				model.startsWith("kling-o3/") ? "image-reference-to-video" : "reference-to-video",
@@ -405,6 +398,7 @@ test("the tag-blocking count matches the ledger", () => {
 			['"mov"', "true"].map((value) => [model, value]),
 		),
 		["magi-2", '"21:9" × "1080p"'],
+		["pixverse-v7", '"16:9" × "2k"'],
 		["seedance-2", '"21:9" × "1080p"'],
 		["seedance-2", '"4:3" × "1080p"'],
 		["seedance-2", '"3:4" × "1080p"'],
@@ -644,6 +638,7 @@ test("the tag-blocking count matches the ledger", () => {
 		],
 		// MAGI-2 states its 21:9 frame, 2182 × 950, over the caps (2026-12-10).
 		"magi-2": ['"21:9" × "1080p"'],
+		"pixverse-v7": ['"16:9" × "2k"'],
 		"seedance-1.0-pro": ['"1080p"'],
 		"veo3.1-lite": ['"16:9" × "4k"'],
 	});
@@ -1033,9 +1028,9 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(520);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(522);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(223);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(63);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(61);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1316,7 +1311,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(350);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(349);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1603,7 +1598,7 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// Standard and Pro and Hailuo 02. Wan 2.2 Fast and Flux 3.1 add three text keys.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
 	// Hailuo 2.3 follows verified 02. HappyWan Prime follows verified Standard on Poyo.ai.
-	expect(contractText).toHaveLength(59);
+	expect(contractText).toHaveLength(60);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -2468,13 +2463,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1468,
-		envelope: 254,
-		withoutPath: 760,
-		total: 2482,
+		pending: 1456,
+		envelope: 256,
+		withoutPath: 777,
+		total: 2489,
 	});
-	expect(result.tagBlocking).toBe(665);
-	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 136, D: 144, E: 0 });
+	expect(result.tagBlocking).toBe(667);
+	expect(result.blocking).toEqual({ A: 382, B: 0, "B-local": 0, C: 138, D: 147, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2514,10 +2509,10 @@ test("the release count increases when either G6b registration is removed", () =
 test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 254,
-		pending: 1473,
-		withoutPath: 760,
-		total: 2487,
+		envelope: 256,
+		pending: 1461,
+		withoutPath: 777,
+		total: 2494,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4170,7 +4165,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 73, contract-covered 284, pending 350, unsupported 20, unknown 79.",
+		"Keys: verified 73, contract-covered 287, pending 349, unsupported 20, unknown 77.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4234,7 +4229,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3752 (Poyo.ai 2295, ToAPIs 1457); verified 358, contract-covered 1341, pending 1372, unsupported 0, unknown 681.",
+		"3776 (Poyo.ai 2319, ToAPIs 1457); verified 358, contract-covered 1355, pending 1363, unsupported 0, unknown 700.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

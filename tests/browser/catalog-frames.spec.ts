@@ -16,7 +16,7 @@ import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
-import { loadSavedVideo, seekThenPlay } from "./saved-video-playback";
+import { checkOfflinePlayback, loadSavedVideo, seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { expectVideoOutput } from "./video-output";
 
@@ -101,7 +101,7 @@ async function expectOfflineGallery(page: Page, gallery: string, bytes: Uint8Arr
 	await page.goto(gallery);
 	const video = await loadSavedVideo(page);
 	await expect(video).toBeVisible();
-	await seekThenPlay(page, video);
+	await checkOfflinePlayback(page, video);
 	const downloading = page.waitForEvent("download");
 	await page.getByRole("link", { name: "Download video", exact: true }).press("Enter");
 	expect(await readFile(await (await downloading).path())).toEqual(Buffer.from(bytes));
@@ -1003,6 +1003,81 @@ test("Happy Horse checks cleaned starting frame bounds and replays its saved job
 	} finally {
 		await server?.stop();
 		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("PixVerse V7 waits for the starting frame dimensions and a fresh Queue click", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const directory = await createOwnerDirectory();
+	const sent: unknown[] = [];
+	const uploads: File[] = [];
+	const fixture = poyoFixtures(h3MaxShape(), sent, uploads);
+	const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+	const stage = Promise.withResolvers<void>();
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("pixverse-v7");
+		await page.getByRole("radio", { name: "Animate a still" }).press("Space");
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
+		await expect(page.getByRole("group", { name: "Aspect ratio" })).toHaveCount(0);
+		await expect(page.getByLabel("Starting frame file")).toHaveAccessibleDescription(
+			/10,000,000 bytes.*16 MiB.*20 MiB and 10,000 px per side/,
+		);
+		await page.route("**/image/files/*", async (route) => {
+			if (route.request().method() === "POST") await stage.promise;
+			await route.continue();
+		});
+		await chooseFrame(page, "Starting frame", await frameJpeg("edge.jpg", 300, 800, true));
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(review).toContainText("Waiting for starting frame dimensions");
+		await expect(review.getByRole("checkbox")).toHaveCount(0);
+		await review.getByRole("button", { name: "Review when ready" }).press("Enter");
+		await expect(review).toContainText("Preparing files · will open Review when ready");
+		stage.resolve();
+
+		await expect(review).toContainText("Siluet checked this starting frame: 800 × 300");
+		await expect(review).toContainText("Estimated 56.8 Poyo.ai credits");
+		await expect(review.getByRole("checkbox")).toHaveCount(2);
+		const terms = review.getByRole("checkbox", { name: videoEstimateConsent });
+		const d4 = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(terms).not.toBeChecked();
+		await expect(d4).not.toBeChecked();
+		await terms.press("Space");
+		await expect(queue).toBeDisabled();
+		await d4.press("Space");
+		await expect(queue).toBeEnabled();
+		expect(uploads).toEqual([]);
+		expect(sent).toEqual([]);
+		await queue.press("Enter");
+		await viewQueuedJob(page);
+		await expect(page.getByRole("link", { name: "Open saved video" })).toBeVisible({
+			timeout: 25_000,
+		});
+		expect(uploads).toHaveLength(1);
+		expect(sent).toEqual([
+			{
+				model: "pixverse-v7",
+				input: {
+					duration: 5,
+					resolution: "720p",
+					generate_audio: false,
+					image_urls: [hostedFrame(1)],
+				},
+			},
+		]);
+	} finally {
+		stage.resolve();
+		await server?.stop();
+		fixture.stop();
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
 		await rm(directory, { recursive: true, force: true });
 	}
 });

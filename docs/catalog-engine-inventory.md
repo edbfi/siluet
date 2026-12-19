@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10, to `ecfa180` on 2026-12-12 and to `0460d4a` on 2026-12-18) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 806, of which Poyo.ai 391 (23 verified) and ToAPIs 415 (50 verified). Engine slices hold 520, Phase 3 223 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 806, of which Poyo.ai 391 (23 verified) and ToAPIs 415 (50 verified). Engine slices hold 522, Phase 3 223 and evidence questions 61. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 73, contract-covered 284, pending 350, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3752 (Poyo.ai 2295, ToAPIs 1457); verified 358, contract-covered 1341, pending 1372, unsupported 0, unknown 681. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 73, contract-covered 287, pending 349, unsupported 20, unknown 77. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3776 (Poyo.ai 2319, ToAPIs 1457); verified 358, contract-covered 1355, pending 1363, unsupported 0, unknown 700. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 665.** A, C and D affect 600 distinct operations. A single operation can count under both C and D. Blocking operations (A) 385; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 136; operations that can queue with output Gallery cannot save yet (D) 144; items a guard catches (E) 0.
+**Tag-blocking count: 667.** A, C and D affect 600 distinct operations. A single operation can count under both C and D. Blocking operations (A) 382; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 138; operations that can queue with output Gallery cannot save yet (D) 147; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 
@@ -32,9 +32,9 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G6 | Poyo.ai | `reference-image-edit` | 17 | 3 |
 | G6 | Poyo.ai | `image-background-removal` | 1 | 1 |
 | G7 | Poyo.ai | `text-to-video` | 56 | 4 |
-| G8 | Poyo.ai | `first-frame-to-video` | 32 | 1 |
+| G8 | Poyo.ai | `first-frame-to-video` | 33 | 1 |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 25 | 1 |
-| G8b | Poyo.ai | `reference-to-video` | 25 | 4 |
+| G8b | Poyo.ai | `reference-to-video` | 26 | 4 |
 | G10a | ToAPIs | `text-to-image` | 45 | 5 |
 | G10b | ToAPIs | `reference-image-edit` | 45 | 3 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
@@ -51,11 +51,11 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | Q · documented MP4 output | Poyo.ai | `first-frame-to-video` | 3 |  |
 | Q · documented MP4 output | Poyo.ai | `reference-to-video` | 2 |  |
 | Q · documented MP4 output | Poyo.ai | `first-and-last-frame-to-video` | 1 |  |
-| Q · documented frame size | Poyo.ai | `first-frame-to-video` | 26 |  |
+| Q · documented frame size | Poyo.ai | `first-frame-to-video` | 25 |  |
 | Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 14 |  |
 | Q · documented frame size | Poyo.ai | `text-to-video` | 4 |  |
 | Q · documented frame size | Poyo.ai | `image-reference-to-video` | 2 |  |
-| Q · documented frame size | Poyo.ai | `reference-to-video` | 2 |  |
+| Q · documented frame size | Poyo.ai | `reference-to-video` | 1 |  |
 | Q · documented one output | ToAPIs | `reference-image-edit` | 2 |  |
 | Q · documented one output | ToAPIs | `text-to-image` | 2 |  |
 | Q · documented output bound | ToAPIs | `text-to-webpage-image` | 1 |  |
@@ -343,6 +343,7 @@ These Poyo.ai `reference-to-video` keys take public links. H3 Max is the local J
 - `kling-4.0-flash`
 - `magi-2`
 - `muse-video-2`
+- `pixverse-v7`
 - `seedance-2`
 - `seedance-2-fast`
 - `seedance-2-mini`
@@ -732,7 +733,7 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | Poyo.ai `omni-flash` | `aspect_ratio × resolution`: question 11: 4k × 16:9: no stated frame; `aspect_ratio × resolution`: question 11: 4k × 9:16: no stated frame; `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `image_urls`: reference role not quoted |
 | Poyo.ai `omnihuman-2.0` | `prompt`: question 10: prompt limit not documented |
 | Poyo.ai `pixverse-v6-max` | `aspect_ratio × resolution`: question 11: 1080p × 21:9: no stated frame; `resolution`: question 11: 1080p × no ratio: no starting-frame shape fits Gallery's limits at this tier |
-| Poyo.ai `pixverse-v7` | `aspect_ratio`, `duration`, `generate_audio`, `prompt`, `resolution`: output evidence awaits qualification; `resolution`, `aspect_ratio`: question 11: Siluet has not verified the video sizes for this model yet |
+| Poyo.ai `pixverse-v7` | `aspect_ratio × resolution`: 2k × 16:9: over Gallery's video frame limits; `aspect_ratio × resolution`: question 11: 2k × 9:16: no stated frame; `aspect_ratio × resolution`: question 11: 2k × 4:3: no stated frame; `aspect_ratio × resolution`: question 11: 2k × 3:4: no stated frame; `aspect_ratio × resolution`: question 11: 2k × 1:1: no stated frame; `aspect_ratio × resolution`: question 11: 2k × 3:2: no stated frame; `aspect_ratio × resolution`: question 11: 2k × 2:3: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × 21:9: no stated frame; `aspect_ratio × resolution`: question 11: 2k × 21:9: no stated frame; `resolution`: question 11: 1080p × no ratio: no starting-frame shape fits Gallery's limits at this tier; `resolution`: question 11: 2k × no ratio: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 480p × auto: no stated frame; `aspect_ratio × resolution`: question 11: 720p × auto: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × auto: no stated frame; `aspect_ratio × resolution`: question 11: 2k × auto: no stated frame |
 | Poyo.ai `poyo-ai/image-translator` | `protect_text`, `synthesis_on_image`, `translate_on_image`: question 7: only the catalog lists it, and the other is closed |
 | Poyo.ai `poyo-ai/video-translator` | `remove_bg_audio`, `voice_role_id`, `wy_need_text`: question 7: only the catalog lists it, and the other is closed; `source_language`, `target_language`: domain only in prose: Phase 3 source-video work |
 | Poyo.ai `qwen-image-2.1` | `seed`: question 11: no documented maximum; `background`, `output_format`, `prompt`, `prompt_extend`, `resolution`, `seed`, `size`, `image_urls`: no evidence of one output: question 9 |
@@ -1151,9 +1152,9 @@ Public links follow the existing wire contract and remain unchecked. Local files
 | poyo | `muse-video-2` | `POST /api/generate/submit` | `video-extension` | `reference_image_urls` | WebP | Local file | Held — local format unqualified for this key | Up to 20 reference images (JPEG, PNG, or WebP, up to 20 MB each) (`d63a349c560f1902a88d4e271cca48aa035e880a6d2acd312bcea7b72c52d31a`) |
 | poyo | `pixverse-v6-max` | `POST /api/generate/submit` | `first-frame-to-video` | `image_urls` | WebP | Public URL | Offered unchecked | Exactly one public HTTP or HTTPS image URL for image-to-video. JPEG, PNG, or WebP. Do not send this field for text-to-video. (`93a175be59c6fd96db1725d7fe354beb394fe7e46423aef2c9396ba8c66496d1`) |
 | poyo | `pixverse-v6-max` | `POST /api/generate/submit` | `first-frame-to-video` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | Exactly one public HTTP or HTTPS image URL for image-to-video. JPEG, PNG, or WebP. Do not send this field for text-to-video. (`93a175be59c6fd96db1725d7fe354beb394fe7e46423aef2c9396ba8c66496d1`) |
-| poyo | `pixverse-v7` | `POST /api/generate/submit` | `first-frame-to-video` | `image_urls` | WebP | Public URL | Held — Siluet has not verified the video sizes for this model yet | Opening-frame image-to-video mode. Exactly 1 publicly accessible HTTP or HTTPS image URL (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side). The output video follows the aspect ratio of this image. (`1803a9af9a85a9f8d8f645dc6f1a989601942263b70e652b7c2ff7243ff88a86`) |
+| poyo | `pixverse-v7` | `POST /api/generate/submit` | `first-frame-to-video` | `image_urls` | WebP | Public URL | Offered unchecked | Opening-frame image-to-video mode. Exactly 1 publicly accessible HTTP or HTTPS image URL (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side). The output video follows the aspect ratio of this image. (`1803a9af9a85a9f8d8f645dc6f1a989601942263b70e652b7c2ff7243ff88a86`) |
 | poyo | `pixverse-v7` | `POST /api/generate/submit` | `first-frame-to-video` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | Opening-frame image-to-video mode. Exactly 1 publicly accessible HTTP or HTTPS image URL (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side). The output video follows the aspect ratio of this image. (`1803a9af9a85a9f8d8f645dc6f1a989601942263b70e652b7c2ff7243ff88a86`) |
-| poyo | `pixverse-v7` | `POST /api/generate/submit` | `reference-to-video` | `reference_image_urls` | WebP | Public URL | Held — Siluet has not verified the video sizes for this model yet | Reference-to-video mode. From 1 to 30 publicly accessible HTTP or HTTPS image URLs (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side), referenced in order as `@image1`, `@image2`, and so on in `prompt`. (`1803a9af9a85a9f8d8f645dc6f1a989601942263b70e652b7c2ff7243ff88a86`) |
+| poyo | `pixverse-v7` | `POST /api/generate/submit` | `reference-to-video` | `reference_image_urls` | WebP | Public URL | Offered unchecked | Reference-to-video mode. From 1 to 30 publicly accessible HTTP or HTTPS image URLs (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side), referenced in order as `@image1`, `@image2`, and so on in `prompt`. (`1803a9af9a85a9f8d8f645dc6f1a989601942263b70e652b7c2ff7243ff88a86`) |
 | poyo | `pixverse-v7` | `POST /api/generate/submit` | `reference-to-video` | `reference_image_urls` | WebP | Local file | Held — local format unqualified for this key | Reference-to-video mode. From 1 to 30 publicly accessible HTTP or HTTPS image URLs (JPEG, PNG, or WebP, up to 20 MiB, up to 10,000 px per side), referenced in order as `@image1`, `@image2`, and so on in `prompt`. (`1803a9af9a85a9f8d8f645dc6f1a989601942263b70e652b7c2ff7243ff88a86`) |
 | poyo | `seedance-2` | `POST /api/generate/submit` | `first-frame-to-video` | `image_urls` | WebP | Public URL | Offered unchecked | Optional first and last frame images for image-to-video mode. Provide 1 or 2 publicly accessible image URLs. Index 0 is mapped to the starting frame and index 1 is mapped to the optional ending frame. Supported image formats are JPG, JPEG, PNG, WebP, GIF, and AVIF; each image should be up to 30 MB. Cannot be used together with any reference_*_urls fields. (`ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0`) |
 | poyo | `seedance-2` | `POST /api/generate/submit` | `first-frame-to-video` | `image_urls` | WebP | Local file | Held — local format unqualified for this key | Optional first and last frame images for image-to-video mode. Provide 1 or 2 publicly accessible image URLs. Index 0 is mapped to the starting frame and index 1 is mapped to the optional ending frame. Supported image formats are JPG, JPEG, PNG, WebP, GIF, and AVIF; each image should be up to 30 MB. Cannot be used together with any reference_*_urls fields. (`ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0`) |

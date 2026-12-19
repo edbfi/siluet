@@ -38,6 +38,7 @@ import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
+import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
@@ -266,7 +267,10 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	} else if (!prompt || [...prompt].length < row.prompt.min)
 		errors.prompt = `Use at least ${row.prompt.min.toLocaleString("en-US")} characters for this model.`;
 	else if (problem) errors.prompt = problem;
-	else if (isKlingOmniFrame(row.key)) {
+	else if (isPixverseV7(row.key) && row.key.operation === "reference-to-video") {
+		const marker = pixverseTagProblem(prompt, value.references?.length ?? 0);
+		if (marker) errors.prompt = marker;
+	} else if (isKlingOmniFrame(row.key)) {
 		const marker = omniMarkerProblem(prompt, row.key.operation === "first-and-last-frame-to-video");
 		if (marker) errors.prompt = marker;
 	} else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))

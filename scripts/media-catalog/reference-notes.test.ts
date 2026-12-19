@@ -265,6 +265,25 @@ describe("reference notes bind their sources and quotes", () => {
 		}
 	});
 
+	const pixverseModes = ["text-to-video", "first-frame-to-video", r2v] as const;
+	test.each<[string, readonly string[]]>([
+		["01 3–60 Second Continuous Video", pixverseModes],
+		["02 Image to Video", ["first-frame-to-video"]],
+		["03 Reference to Video", [r2v]],
+		["Reference Image Urls Added", [r2v]],
+		["02 How much", []],
+		["03 How does the PixVerse", []],
+	])("a revision to PixVerse V7’s “%s” holds only the modes that rely on it", (section, held) => {
+		const model = "pixverse-v7";
+		const pixverse = row(model);
+		const options = changedGuide(model, section);
+		for (const operation of pixverseModes) {
+			const result = queueRow(pixverse, operation, options);
+			if (held.includes(operation)) expect(result).toBe("video guide needs review");
+			else expect(result).toBeObject();
+		}
+	});
+
 	test("only Flux and the two Veo Official reference keys can bind image_urls as a video reference wire", () => {
 		const note = videoNotes.find((candidate) => candidate.model === flux) as ReferenceNote;
 		expect(swap(note, { ...note, wire: "reference_image_urls" }).references).toBeUndefined();
@@ -309,6 +328,7 @@ describe("reference notes bind their sources and quotes", () => {
 			"kling-4.0",
 			"magi-2",
 			"muse-video-2",
+			"pixverse-v7",
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]);

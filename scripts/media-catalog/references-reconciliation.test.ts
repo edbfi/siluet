@@ -15,7 +15,6 @@ const keys = Object.fromEntries(
 );
 
 const covered = ["contract-covered", "Queue-eligible through the family's verified adapter", null];
-const unverified = ["unknown", "Siluet has not verified the video sizes for this model yet", 11];
 const frame = ["unknown", "Poyo.ai does not document this model's video frame size", 11];
 
 test("the queueing reference keys are verified or contract-covered", () => {
@@ -36,6 +35,7 @@ test("the queueing reference keys are verified or contract-covered", () => {
 		"kling-4.0-flash",
 		"magi-2",
 		"muse-video-2",
+		"pixverse-v7",
 		"seedance-2.5-flash",
 		"veo3.1-fast-official",
 		"veo3.1-quality-official",
@@ -53,8 +53,6 @@ test("each Review-only reference key keeps its reason and the retired key stays 
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
-		// PixVerse’s published sizes still need a reviewed reference-mode rule.
-		"pixverse-v7": keys["pixverse-v7"],
 		// Poyo.ai's own field ties 4K's ratio to reference mode (2026-12-10), and its stated frames are
 		// all over the caps. Pro's and standard's stay frame-held: no source sizes a reference-only
 		// request (W, q11).
@@ -67,7 +65,6 @@ test("each Review-only reference key keeps its reason and the retired key stays 
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
 		"hailuo-03": frame,
-		"pixverse-v7": unverified,
 		"kling-o3/4K": ["pending", "G8b", null],
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
@@ -109,6 +106,7 @@ test("G8d tracks URL-only admissions and closes one family-level local item", ()
 		"kling-4.0-flash",
 		"magi-2",
 		"muse-video-2",
+		"pixverse-v7",
 		"seedance-2",
 		"seedance-2-fast",
 		"seedance-2-mini",

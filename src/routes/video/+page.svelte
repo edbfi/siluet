@@ -101,6 +101,7 @@ import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references
 import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
 import { klingLink, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
 import { isMuseVideoGeneration } from "#lib/shared/video-studio/muse-video.ts";
+import { isPixverseV7 } from "#lib/shared/video-studio/pixverse.ts";
 import { poyoFrameLabels } from "#lib/shared/video-studio/poyo-frames.ts";
 import { referenceErrorKey } from "#lib/shared/video-studio/poyo-references.ts";
 import { promptProblem, promptSize } from "#lib/shared/video-studio/prompt-limit.ts";
@@ -439,6 +440,7 @@ const derivedErrors = $derived.by(() => {
 	} else if (referenceAudio) template.referenceAudio = referenceAudio;
 	else if (localWav && audioCount > 1) template.audioCount = audioCount;
 	const { errors } = checkVideoFields(derivedRow, { ...template, options: derivedOptions });
+	if (!draft.prompt && isPixverseV7(derivedRow.key)) delete errors.prompt;
 	if (extra) {
 		const { klingError } = data.referenceHints;
 		for (const [index, url] of derivedReferences.entries())
@@ -1331,6 +1333,7 @@ const frame = css({
 								<VideoReferenceFields
 									hints={data.referenceHints}
 									muse={isMuseVideoGeneration(derivedRow.key)}
+									pixverse={isPixverseV7(derivedRow.key)}
 									imageLinkHint={isGrokReference(derivedRow.key)
 										? data.frameHints.grokLink
 										: undefined}

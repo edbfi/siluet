@@ -625,7 +625,31 @@ const museReferences = [
 	{ url: museGuide, sha256: "d63a349c560f1902a88d4e271cca48aa035e880a6d2acd312bcea7b72c52d31a" },
 	{ url: museGuide, sha256: "269cf3d3a6ce9080cbf2ce5118581be1a084d6b78194b7a390c7d16e08076f1c" },
 ];
-function museVideoEvidence(model: string, operation: string) {
+const pixverseGuide = "https://poyo.ai/models/pixverse-v7";
+const pixverseOutput = {
+	url: pixverseGuide,
+	sha256: "f6caa7416742785a6b63bf268a2222d5150aa7b4c7f7bdabd99f29ae4ed999a8",
+};
+const pixverseStart = {
+	url: pixverseGuide,
+	sha256: "70f77c29bc7c21a72374a7055642e00863d342c9aef7214935135a7ca07a6413",
+};
+const pixverseReferences = [
+	{
+		url: pixverseGuide,
+		sha256: "2215b92883214fd1f6076e9553d64e8834aa5d0e7e3d6fddca73eb3e064021bf",
+	},
+	{
+		url: pixverseGuide,
+		sha256: "256ead9190e14e0c0f93c7f7068a5fa1cbadfeef09d4ce8fc0e5564ede1d170d",
+	},
+];
+function videoGuideEvidence(model: string, operation: string) {
+	if (model === "pixverse-v7") {
+		if (operation === "text-to-video") return [pixverseOutput];
+		if (operation === "first-frame-to-video") return [pixverseOutput, pixverseStart];
+		if (operation === "reference-to-video") return [pixverseOutput, ...pixverseReferences];
+	}
 	if (model !== "muse-video-2") return;
 	if (operation === "text-to-video") return [museSizes];
 	if (operation === "reference-to-video") return [museSizes, ...museReferences];
@@ -667,9 +691,10 @@ export function queueRow(
 		qualification = c2,
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
-	for (const pin of museVideoEvidence(row.model, operation) ?? []) {
-		if (!guideBinds(pages, pin))
-			return pin === museSizes ? "video sizes need review" : "reference guide needs review";
+	for (const pin of videoGuideEvidence(row.model, operation) ?? []) {
+		if (guideBinds(pages, pin)) continue;
+		if (row.model === "pixverse-v7") return "video guide needs review";
+		return pin === museSizes ? "video sizes need review" : "reference guide needs review";
 	}
 	const edit = operation === "reference-image-edit" && fluxOrMuseImage(row.model);
 	if (edit && !referenceGuides[edit].every((pin) => guideBinds(pages, pin)))
@@ -822,7 +847,7 @@ function buildQueueRow(
 			? veoEvidence(row.model, operation)
 			: undefined;
 	if (veo && !veoImageReady(row, veo)) return "Veo image evidence changed";
-	const evidence = veo ?? museVideoEvidence(row.model, operation);
+	const evidence = veo ?? videoGuideEvidence(row.model, operation);
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (

@@ -505,6 +505,11 @@ describe("the Poyo.ai price basis", () => {
 					: {};
 			const input = {
 				...options,
+				// PixVerse checks the prompt and reference tags before quoting a mode.
+				...(row.key.model === "pixverse-v7" &&
+					row.key.operation !== "first-frame-to-video" && {
+						prompt: row.key.operation === "reference-to-video" ? "@image1 moves" : "A kite moves",
+					}),
 				...references,
 				...("frames" in row &&
 					row.frames?.[0]?.wire === "image_urls" && {

@@ -1,7 +1,6 @@
 import { cooldownMessage, fileUnavailableMessage } from "#lib/shared/image-studio/file-edit.ts";
 import { labelList } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
-import { frameRatio, frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
 import {
 	frameLimitMessage,
 	type frameUploadGuidance,
@@ -18,21 +17,8 @@ type VideoFiles = {
 
 type Guidance = {
 	frameHints: { poyoUploads: Record<string, ReturnType<typeof frameUploadGuidance>> };
-	firstFrameGuidance: ReadonlyMap<
-		string,
-		{ kling4?: true; shapeLimits: ReadonlyMap<string, readonly [number, number]> }
-	>;
 	referenceHints: { h3CombinedMediaMessage: string };
 };
-
-/** The tiers a row offers, in its order, as a refused frame names them. */
-const offeredTiers = (row: VideoComposerRow) => [
-	...new Set(
-		(row.cells?.offered ?? [])
-			.map((cell) => cell.resolution)
-			.filter((tier): tier is string => typeof tier === "string"),
-	),
-];
 
 /**
  * A file-route answer that sent nothing: the Review, its consent and any interrupted request's
@@ -117,18 +103,7 @@ function fileProblem(
 			return null;
 		if (derivedRow.key.provider === "toapis")
 			return `The Starting frame is ${width} × ${height} px. Choose a file with an aspect ratio between 2:5 and 5:2.`;
-		const { model, operation } = derivedRow.key;
-		const guidance = data.firstFrameGuidance.get(model);
-		const shape =
-			operation === "first-frame-to-video" ||
-			(guidance?.kling4 && operation === "first-and-last-frame-to-video")
-				? guidance?.shapeLimits.get(tier.toLowerCase())
-				: undefined;
-		if (guidance?.kling4 && shape) {
-			const [p, q] = shape;
-			return `At ${tier} Siluet accepts a starting frame between ${q}:${p} and ${p}:${q}. Kling recommends this range. Crop your ${width} × ${height} frame (${frameRatio(width, height)}) to fit.`;
-		}
-		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow), shape);
+		return typeof answer.message === "string" ? answer.message : null;
 	}
 	if (status === 400 && answer.error === "combined-media")
 		return data.referenceHints.h3CombinedMediaMessage;

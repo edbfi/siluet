@@ -597,7 +597,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// watched for its disputed rates (its rendered page is watched as a REST page, by quoted sections).
 	// Image Translator adds the public source limits.
 	// HappyWan Standard and Prime share one model page.
-	expect(models).toHaveLength(46);
+	expect(models).toHaveLength(47);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -625,10 +625,10 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			.map((page: WatchedPage) => page.url),
 	);
 	const added = rest.filter((page) => inventory.has(page.url));
-	expect(added).toHaveLength(9);
+	expect(added).toHaveLength(6);
 	expect(
 		added.filter((page) => page.quoted?.visibleHtml && page.quoted.sections?.length),
-	).toHaveLength(3);
+	).toHaveLength(2);
 	// The conditional one-output pages, each at the digest read anonymously on 2026-11-27 and
 	// re-read for the edit IDs on 2026-11-28, per operation. A page with no prompt question names
 	// only its output review.
@@ -662,6 +662,18 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			url: "https://poyo.ai/models/muse-video-2",
 			sha256: undefined,
 			note: "watched: muse-video-2 — published input and delivery limits",
+		},
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/pixverse-v7.md",
+			sha256: "2bc2a5b2f940d09e31acb16a54c7635b8e4ed4127d0df12af4a0f097ed2f0418",
+			note: expect.stringMatching(
+				/^one output: pixverse-v7 text-to-video .*pixverse-v7 first-frame-to-video .*pixverse-v7 reference-to-video .*; references: pixverse-v7 reference_image_urls$/,
+			),
+		},
+		{
+			url: "https://poyo.ai/models/pixverse-v7",
+			sha256: undefined,
+			note: "watched: pixverse-v7 — published input and delivery limits",
 		},
 		{
 			url: translator.guide.url,

@@ -7,6 +7,7 @@ import { translator } from "./image/translator";
 import imageNotes from "./image-output-notes.json";
 import { happyWanManual } from "./video/happywan";
 import { museVideoManual } from "./video/muse";
+import { pixverseManual } from "./video/pixverse";
 import videoNotes from "./video-output-notes.json";
 
 /** Where a one-output quote stands, bound to the digest of the source it was read from. */
@@ -156,6 +157,14 @@ export const outputNotes: readonly OutputNote[] = [
 			source: { kind: "page", ...museVideoManual },
 			quote:
 				'A finished task returns one `720p` 24 fps H.264 MP4 video file (`file_type: "video"`) with a synchronized native AAC audio track.',
+		}),
+	),
+	...["text-to-video", "first-frame-to-video", "reference-to-video"].map(
+		(operation): OutputNote => ({
+			model: "pixverse-v7",
+			operation,
+			source: { kind: "page", ...pixverseManual },
+			quote: "A completed task returns one MP4 video file",
 		}),
 	),
 	...videoOutputNotes,
