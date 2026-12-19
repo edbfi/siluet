@@ -7,14 +7,11 @@ import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
-	decimalText,
 	imageResultUrl,
 	isTaskId,
 	requestImageJson,
 	type Submission,
-	type TaskBilling,
 	type TaskObservation,
-	type TaskState,
 } from "../image-job";
 import {
 	conflictingOutput,
@@ -23,18 +20,26 @@ import {
 	resultLinkUrl,
 } from "../result-links";
 import { expiry, type ToapisJobCredential } from "./image";
-import { queryLimit, submitThrottled } from "./rate-limits";
+import { submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisOutput } from "./result-links";
 import { isViduFrameBody } from "./video/vidu-frames";
 
+import {
+	consistentTaskIdentity,
+	happyWan,
+	heldFormat,
+	type SubmitObject,
+	states,
+	task,
+	taskObject,
+	videoBilling,
+	videoQueryStatus,
+} from "./video-task";
+
+export type { SubmitObject } from "./video-task";
+
 const path = "/v1/videos/generations";
 export const toapisVideoSubmitUrl = `${toapisOrigin}${path}` as const;
-const states = new Map<unknown, TaskState>([
-	["queued", "waiting"],
-	["in_progress", "running"],
-	["completed", "completed"],
-	["failed", "failed"],
-]);
 /** Reviewed JSON fields for the unified video route. The adapter supplies the correlation ID. */
 export type ToapisVideoBody = Readonly<Record<string, unknown>> & {
 	readonly model: string;
@@ -48,9 +53,6 @@ type Observation = TaskObservation & {
 	distinctOutput?: (url: string) => boolean;
 	usage?: { inputSeconds?: number; outputSeconds?: number };
 };
-/** The `object` values a submit acknowledgement may carry; every status read is `generation.task`. */
-export type SubmitObject = "generation.task" | "video";
-const taskObject: readonly SubmitObject[] = ["generation.task"];
 const taskIdentifiers = ["id", "task_id"] as const;
 const acknowledgementFields = [
 	...taskIdentifiers,
@@ -96,26 +98,6 @@ function numericTaskEcho(token: string, privateTaskId: TaskEcho) {
 	);
 }
 
-/**
- * A task envelope for the exact model. Without a business ID (G11a decision 2) the task ID alone
- * correlates it, and any `client_business_id` it carries is not Siluet's.
- */
-function task(
-	value: unknown,
-	business: string | null,
-	expectedModel: string,
-	objects: readonly SubmitObject[] = taskObject,
-): (Record<string, unknown> & { id: string }) | null {
-	return isRecord(value) &&
-		(objects as readonly unknown[]).includes(value.object) &&
-		value.model === expectedModel &&
-		isTaskId(value.id) &&
-		(!("success" in value) || value.success === true) &&
-		(business === null || !("client_business_id" in value) || value.client_business_id === business)
-		? { ...value, id: value.id }
-		: null;
-}
-
 function frameOutput(
 	item: Record<string, unknown>,
 	distinct?: (url: unknown) => boolean,
@@ -136,8 +118,6 @@ function sharedOutput(item: Record<string, unknown>, distinct?: (url: unknown) =
 	return echoed(item.fallback_url) ? { ...item, fallback_url: undefined } : item;
 }
 
-const happyWan = (model: string) => model === "happywan" || model === "happywan-prime";
-
 // tasks/video-status.md 451–452. Omitted usage is not evidence of settlement.
 function happyWanUsage(value: unknown) {
 	if (!isRecord(value)) return {};
@@ -154,58 +134,6 @@ function happyWanUsage(value: unknown) {
 	};
 }
 
-// A conflicting identity stops tracking even on malformed files and failed tasks.
-// When a frame operation requires one clip, an invalid count holds every clip. Only the
-// task and result envelopes determine whether billing belongs to this job.
-function consistentTaskIdentity(
-	task: Record<string, unknown> & { id: string },
-	model: string,
-	business: string | null,
-	{
-		wanMedia,
-		acknowledgement = false,
-		ignoreBusiness = false,
-		singleClipEnvelopes,
-	}: {
-		wanMedia: boolean;
-		acknowledgement?: boolean;
-		ignoreBusiness?: boolean;
-		singleClipEnvelopes?: readonly Record<string, unknown>[];
-	},
-) {
-	// errors.md 12–13. A request error can arrive over HTTP 200 on submit or query.
-	// A failed task can carry its own error. A nested failure contradicts delivery.
-	const consistent = (entry: unknown) =>
-		!isRecord(entry) ||
-		((!wanMedia ||
-			((!acknowledgement || !("error" in entry)) &&
-				!("code" in entry) &&
-				!("client_request_id" in entry) &&
-				!("client_business_id" in entry) &&
-				(entry === task ||
-					(!acknowledgement && task.status === "failed") ||
-					!conflictingResult(entry)))) &&
-			(!("task_id" in entry) || entry.task_id === task.id) &&
-			(!("model" in entry) || entry.model === model) &&
-			(!("model_id" in entry) || entry.model_id === model) &&
-			(ignoreBusiness ||
-				happyWan(model) ||
-				!("client_business_id" in entry) ||
-				entry.client_business_id === business));
-	const result = task.result;
-	if (singleClipEnvelopes) return singleClipEnvelopes.every(consistent);
-	return (
-		consistent(task) &&
-		consistent(result) &&
-		(!isRecord(result) || !Array.isArray(result.data) || result.data.every(consistent))
-	);
-}
-
-// A conflicting container holds Save. An absent or null format leaves the file to D6.
-function heldFormat(item: unknown, key: "format" | "output_format" = "format") {
-	const format = isRecord(item) ? item[key] : null;
-	return format != null && (typeof format !== "string" || format.toLowerCase() !== "mp4");
-}
 // A recognizable video item can lack a usable primary. An empty object,
 // unrelated metadata or a malformed link field cannot establish that case.
 function malformedFrameItem(item: Record<string, unknown>, primary: string | null) {
@@ -217,23 +145,6 @@ function malformedFrameItem(item: Record<string, unknown>, primary: string | nul
 		(item.fallback_url != null &&
 			(typeof item.fallback_url !== "string" || (!primary && !imageResultUrl(item.fallback_url))))
 	);
-}
-function videoBilling(value: unknown): TaskBilling {
-	if (isRecord(value) && value.status === "pending") return { status: "pending" };
-	if (!isRecord(value) || (value.status !== "settled" && value.status !== "refunded"))
-		return { status: "unknown" };
-	const amount: TaskBilling = {
-		status: value.status,
-		credits: decimalText(value.credits),
-		usd: decimalText(value.cost_usd),
-	};
-	if (amount.credits === null && amount.usd === null) return { status: "unknown" };
-	if (
-		amount.status === "refunded" &&
-		![amount.credits, amount.usd].every((n) => n !== null && /^0(?:\.0+)?$/.test(n))
-	)
-		return { status: "unknown" };
-	return amount;
 }
 function refusal(status: number, value: unknown, media: boolean): Submission {
 	if (
@@ -299,8 +210,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			issuer?: "shared-single-video-v1",
 		): Promise<Submission> {
 			const payload = business === null ? body : { ...body, client_business_id: business };
+			// Single-video issuance never authorizes a second file.
+			if (happyWan(body.model) && "return_last_frame" in body && body.return_last_frame !== false)
+				return { kind: "rejected", reason: "validation" };
 			const happyExtension = happyWan(body.model) && body.reference_task_type === "extend";
-			if (issuer && (!happyWan(body.model) || business !== null))
+			if (issuer && (!happyWan(body.model) || business !== null || privateTaskId))
 				return { kind: "rejected", reason: "validation" };
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
 			const grokReference =
@@ -479,15 +393,8 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				`${origin}${path}/${encodeURIComponent(id)}`,
 				key,
 			);
-			const limits = {
-				retryAfter: response.retryAfter,
-				...queryLimit(response.category, response.remaining, response.reset),
-			};
-			if (response.status === 401 || response.status === 403)
-				return { kind: "paused", reason: "authorization", ...limits };
-			if (response.status === 404) return { kind: "paused", reason: "missing-task", ...limits };
-			if (response.status === 429) return { kind: "temporary", limited: true, ...limits };
-			if (!response.ok) return { kind: "temporary", ...limits };
+			const limits = videoQueryStatus(response);
+			if ("kind" in limits) return limits;
 			const result = task(response.body, business, expectedModel);
 			const state = result && states.get(result.status);
 			const wanMedia = strictMp4 === "single-clip-frame" && expectedModel === "wan2.6";

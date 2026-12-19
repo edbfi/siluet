@@ -674,6 +674,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **ToAPIs and maker evidence, 2026-12-18 (council).** Both providers’ signed HappyWan inputs change with the new generation guide and maker evidence. Issue version 4 and retain version 3 alongside the earlier readers. Preserve existing Seedance trial seals against their exact prior evidence through handoff and undo. Neither trial evidence nor unified-route qualification applies to DashScope, which has distinct task and field rules.
 
+**Last frame, 2026-12-18 (council).** [Qualify a video and its optional JPEG offline](SPEC-happywan-last-frame.md) on ToAPIs HappyWan Standard text to video. The task has one charge but each file can fail independently. Authenticate each position and keep its download and recovery separate. A single-video request cannot authorize a JPEG. Keep production on the existing single-video contract until separate admission and calibration.
+
 ### Poyo.ai FLUX 3.1 and Muse Image 2
 
 **2026-12-18 (council).** Apply [G4–G6](SPEC-catalog-engine.md#poyoai-flux-31-and-muse-image-2) to text and edit on all three IDs. Both manuals guarantee one image. FLUX identifies the base but does not say that `auto` follows it. Muse numbers references without assigning a base. Use the closest offered ratio from local slot one on all three edits. The approximate 4K area justifies neither exact dimensions nor a wider Gallery limit.
