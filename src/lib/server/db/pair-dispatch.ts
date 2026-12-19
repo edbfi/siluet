@@ -45,6 +45,14 @@ export async function pairAllowed(
 	// Before marking the job, check only the signed intent. The check after
 	// the write retires an intact, withdrawn request as proven unsent.
 	if (started === null) return true;
+	const checkedAt = await pairListing(tx, job, now);
+	if (checkedAt === null) return false;
+	pair.latest = now;
+	pair.checkedAt = checkedAt;
+	return pair.enabled();
+}
+
+export async function pairListing(tx: InstallationTransaction, job: ImageJob, now: number) {
 	const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
 	const listing = resolveAccess(
 		{
@@ -57,15 +65,9 @@ export async function pairAllowed(
 		{ revision: job.revision, snapshot },
 		now,
 	);
-	if (
-		listing.state !== "listed" ||
-		listing.checkedAt === null ||
-		!Number.isSafeInteger(listing.checkedAt)
-	)
-		return false;
-	pair.latest = now;
-	pair.checkedAt = listing.checkedAt;
-	return pair.enabled();
+	return listing.state === "listed" && Number.isSafeInteger(listing.checkedAt)
+		? listing.checkedAt
+		: null;
 }
 
 // An intact claim can still take its receipt if the key or fixture was

@@ -22,6 +22,7 @@ import {
 import { expiry, type ToapisJobCredential } from "./image";
 import { submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisOutput } from "./result-links";
+import { decodeHappyWanPair } from "./video/happywan-pair";
 import { isViduFrameBody } from "./video/vidu-frames";
 
 import {
@@ -213,7 +214,14 @@ export function submitOfflineHappyWanPair(
 		"client_business_id" in body
 	)
 		return Promise.resolve({ kind: "rejected", reason: "validation" } as const);
-	const reply: CheckFetch = async (_url, init) => {
+	const reply = offlineTransport((init) => respond(JSON.parse(String(init.body))));
+	return videoTransport(reply, true).submit("fixture", body, null);
+}
+
+function offlineTransport(
+	respond: (init: RequestInit) => Response | Promise<Response>,
+): CheckFetch {
+	return async (_url, init) => {
 		const { signal } = init;
 		if (!signal) throw Error("Missing request timeout");
 		signal.throwIfAborted();
@@ -221,10 +229,7 @@ export function submitOfflineHappyWanPair(
 		const stop = () => aborted.reject(signal.reason);
 		signal.addEventListener("abort", stop, { once: true });
 		try {
-			const result = await Promise.race([
-				aborted.promise,
-				(async () => respond(JSON.parse(String(init.body))))(),
-			]);
+			const result = await Promise.race([aborted.promise, (async () => respond(init))()]);
 			if (!result.body) return result;
 			// A mock response stream does not inherit fetch's request timeout.
 			return new Response(result.body.pipeThrough(new TransformStream(), { signal }), result);
@@ -232,7 +237,20 @@ export function submitOfflineHappyWanPair(
 			signal.removeEventListener("abort", stop);
 		}
 	};
-	return videoTransport(reply, true).submit("fixture", body, null);
+}
+
+// Only the acknowledged task ID reaches the injected responder. A fresh
+// observation deliberately carries neither private set of delivery links.
+export async function readOfflineHappyWanPair(
+	taskId: string,
+	respond: (taskId: string) => Response | Promise<Response>,
+): Promise<TaskObservation> {
+	const reply = await requestImageJson(
+		offlineTransport(() => respond(taskId)),
+		`${toapisVideoSubmitUrl}/${encodeURIComponent(taskId)}`,
+		"fixture",
+	);
+	return { ...decodeHappyWanPair(reply, taskId, () => true) };
 }
 
 function videoTransport(read: CheckFetch, pair: boolean) {

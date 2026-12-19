@@ -19,7 +19,7 @@ import {
 	type StatusNote,
 	skipImageSend,
 } from "../../db/image-job-store";
-import type { Installation } from "../../db/installation";
+import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import { retryTime } from "../../db/provider-gate";
@@ -51,7 +51,7 @@ import {
 	videoInputGuard,
 } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
-import { sharedClosed } from "../queue/contracts/shared-video-binding";
+import { pairBindingPrefix, sharedClosed } from "../queue/contracts/shared-video-binding";
 import { sharedDistinctOutput } from "../queue/contracts/shared-video-claim";
 import { videoDispatchCheck } from "../queue/contracts/video-dispatch";
 import { wanStatusProfile } from "../queue/contracts/wan-input";
@@ -64,6 +64,7 @@ import { createHistoryReader } from "./history-reader";
 import { type Snapshot, summarizeSnapshot } from "./job-snapshot";
 import { awaitingPrivacyHold, pendingTaskChecks, protectSubmission } from "./live-submissions";
 import { retryEvidence, statusUpdate } from "./observation";
+import { refreshOfflinePair } from "./pair-status";
 import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./polling";
 import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
@@ -118,6 +119,7 @@ type TrackingDependencies = {
 	offlinePair?: {
 		enabled: () => boolean;
 		respond: (body: unknown) => Response | Promise<Response>;
+		status?: (taskId: string) => Response | Promise<Response>;
 	};
 	captureLimits?: CaptureBudget;
 	fetch?: CheckFetch;
@@ -211,8 +213,23 @@ export function createJobTracking(
 		return cycleAt(cycleSpan(job), now())?.open !== true;
 	}
 
-	function originalCredential(job: ImageJob) {
-		return credentials.credential(job.provider, job.revision, jobCredentialAccess(job), "job");
+	function originalCredential(job: ImageJob, connection?: Pick<StudioDatabase, "get">) {
+		return credentials.credential(
+			job.provider,
+			job.revision,
+			jobCredentialAccess(job),
+			"job",
+			connection,
+		);
+	}
+
+	async function readablePair(job: ImageJob, connection?: Pick<StudioDatabase, "get">) {
+		const credential = await originalCredential(job, connection);
+		return (
+			!!credential?.key &&
+			credential.origin === toapisOrigin &&
+			credential.revision === job.revision
+		);
 	}
 
 	async function afterBalance(job: ImageJob) {
@@ -247,6 +264,37 @@ export function createJobTracking(
 	): Promise<Observed> {
 		const save = typeof purpose === "object" ? purpose : undefined;
 		const job = await store.get(id);
+		if (
+			job?.binding?.startsWith(pairBindingPrefix) &&
+			offlinePair?.status &&
+			isSharedOriginal(id)
+		) {
+			if (
+				closed ||
+				automatic ||
+				lookup ||
+				purpose !== "status" ||
+				!job.task_id ||
+				job.provider !== "toapis" ||
+				!offlinePair.enabled()
+			)
+				return null;
+			const time = now();
+			if (!Number.isSafeInteger(time) || (job.next_read_at ?? job.created_at + 5000) > time)
+				return null;
+			if (await readablePair(job)) {
+				await refreshOfflinePair(
+					installation,
+					job,
+					offlinePair.status,
+					() => !closed && offlinePair.enabled(),
+					now,
+					random,
+					{ since: time, readable: (db) => readablePair(job, db) },
+				);
+			}
+			return null;
+		}
 		if (
 			closed ||
 			!job ||
@@ -536,8 +584,14 @@ export function createJobTracking(
 		return { delivery, job: saved, statusOnly };
 	}
 
-	function readStatus(id: string, automatic: boolean, lookup: boolean, purpose?: ReadPurpose) {
-		const active = inFlight.get(id);
+	function readStatus(
+		id: string,
+		automatic: boolean,
+		lookup: boolean,
+		purpose?: ReadPurpose,
+		key = id,
+	) {
+		const active = inFlight.get(key);
 		if (active) return active;
 		const operation = observe(id, automatic, lookup, purpose)
 			.then(async (observed) => {
@@ -549,12 +603,23 @@ export function createJobTracking(
 					return "save-cancelled" as const;
 				return observed;
 			})
-			.finally(() => inFlight.delete(id));
-		inFlight.set(id, operation);
+			.finally(() => inFlight.delete(key));
+		inFlight.set(key, operation);
 		return operation;
 	}
 
 	async function refreshStatus(id: string, purpose?: "status" | "retry") {
+		// Pair status has a fixture-only reader. An ordinary lookup or a
+		// disabled Save cannot satisfy that explicit Refresh.
+		if (
+			purpose === "status" &&
+			offlinePair?.status &&
+			isSharedOriginal(id) &&
+			(await store.get(id))?.binding?.startsWith(pairBindingPrefix)
+		) {
+			const result = await readStatus(id, false, false, purpose, `pair:${id}`);
+			return result === "save-cancelled" ? null : result;
+		}
 		// A Refresh sharing a cancelled Save still needs its own read under the usual gate.
 		const shared = inFlight.get(id);
 		if (shared) {

@@ -42,7 +42,7 @@ export const extensionWorkEnabled = (enabled: boolean) =>
 // grants permission to transfer a file or to disclose an address.
 const hex = "[0-9a-f]";
 const wan = `${hex.repeat(8)}-${hex.repeat(4)}-6${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
-const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND image_job.model='wan2.6'
+export const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND image_job.model='wan2.6'
 	AND image_job.id GLOB ${wan} AND instr(image_job.id,char(0))=0
 	AND image_job.submission_recorded_at IS NOT NULL AND image_job.business_id IS NULL
 	AND length(image_job.task_id) BETWEEN 1 AND 256 AND instr(image_job.task_id,char(0))=0
