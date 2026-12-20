@@ -8,7 +8,7 @@ afterEach(() => {
 	for (const socket of sockets.splice(0)) socket.destroy();
 });
 
-/** A connection that has not sent a whole request; Bun 1.4.5's graceful stop waits for it. */
+/** A connection that has not sent a whole request; Bun 1.5.0's graceful stop waits for it. */
 async function idleConnection(port: number) {
 	const socket = connect(port, "127.0.0.1");
 	sockets.push(socket);

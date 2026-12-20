@@ -11,7 +11,7 @@ export function inflatePng(
 	},
 ) {
 	return new Promise<Buffer>((resolve, reject) => {
-		// Bun 1.4.5 implements Node's info result. Its types still describe only Buffer.
+		// Bun 1.5.0 implements Node's info result. Its types still describe only Buffer.
 		// https://nodejs.org/api/zlib.html#class-options
 		inflate(
 			input,

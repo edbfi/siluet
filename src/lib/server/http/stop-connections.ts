@@ -4,7 +4,7 @@ import type { Server } from "bun";
 const drainPollMs = 20;
 
 /**
- * Bun 1.4.5's graceful `stop()` also waits for a connection that has not sent a whole
+ * Bun 1.5.0's graceful `stop()` also waits for a connection that has not sent a whole
  * request, until the client closes it or Bun's idle timeout. Firefox keeps a spare
  * connection open for several seconds, so a stop with Firefox open waited that long.
  * Once a stop has no request in flight, close the connections that remain.

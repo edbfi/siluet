@@ -50,7 +50,7 @@ function declaredSize(headers: Headers, limit: number) {
 }
 
 const writeBytes = 1024 * 1024;
-// Bun 1.4.5 retains completed request chunks between collections. Bound the
+// Bun retains completed request chunks between collections (seen on 1.4.5 and 1.5.0). Bound the
 // interval by bytes received, independent of the number of network pulls.
 const collectAfterBytes = 8 * 1024 * 1024;
 

@@ -115,11 +115,13 @@ test("a paused client holds its permit while stalled, and the idle timeout relea
 		await Bun.sleep(8_000);
 		// Bun has written only what the socket takes before backpressure; the permit is held.
 		expect(released).toEqual([]);
-		for (let i = 0; i < 240 && !released.length; i++) await Bun.sleep(50);
+		for (let i = 0; i < 440 && !released.length; i++) await Bun.sleep(50);
 		expect(released).toHaveLength(1);
 		const held = released[0] - opened[0];
 		expect(held).toBeGreaterThan(8_000);
-		expect(held).toBeLessThan(20_000);
+		// Bun 1.5.0's default cuts a stalled response after about 24 s (1.4.5: 12 s). Under 30 s it
+		// is still Bun's idle timeout, not the route's 60 s no-pull timer, that frees the permit.
+		expect(held).toBeLessThan(30_000);
 	} finally {
 		socket.destroy();
 	}
