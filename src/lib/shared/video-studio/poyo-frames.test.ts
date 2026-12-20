@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import catalog from "../../../../scripts/media-catalog/sources/poyo-0460d4a.json";
+import catalog from "../../../../scripts/media-catalog/sources/poyo-695a325.json";
 import manuals from "../../server/providers/poyo/review-manuals.json";
 import { fileByteLimit } from "../image-studio/file-edit";
 import { canonicalJson } from "../media-catalog/canonical";
@@ -32,7 +32,7 @@ test("the composer's framing note reflects each operation's evidence", () => {
 });
 
 // Each catalog quote a frame cap rests on, with the digest of the input schema it was read from
-// (scripts/media-catalog/sources/poyo-0460d4a.json). H3 Max's 30 MB is its rendered docs page,
+// (scripts/media-catalog/sources/poyo-695a325.json). H3 Max's 30 MB is its rendered docs page,
 // read 2026-11-30 and not hash-bound. Veo 3.1 Fast's and Quality's 10 MB ("Maximum file size:
 // 10MB.", `e3883fad…`) left with their catalog entries at c7d4ccd, after their retirement.
 const capQuotes = [

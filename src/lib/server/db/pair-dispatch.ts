@@ -88,7 +88,7 @@ export async function pairReceipt(
 		!sign ||
 		!validPairTime(pair, now) ||
 		job.dispatch_started_at !== pair.started ||
-		!validPairClaim(job, sign, pair)
+		!validPairClaim(job, sign, pair, "receipt")
 	)
 		return null;
 	if (reply.kind !== "accepted") return {};

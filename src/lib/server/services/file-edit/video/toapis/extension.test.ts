@@ -548,12 +548,18 @@ test("missing listing, invalid signature and missing URL array fail closed", () 
 });
 
 test.each(editions)("the previous %s Review cannot authorize a new upload", (model) => {
-	// Signed terms of this fixture with the 2026-12-15 catalog and framing evidence.
-	const original = {
+	// Signed terms of this fixture with each previous set of evidence.
+	const december15 = {
 		"seedance-2-5": "2b9471e8090b508ffa8b1c145f155457ce15f2a4704e13f327c690c051e932ae",
 		"seedance-2-5-flash": "5bf06f08e0f153220cbc4bf3e8d441454d9ed8b7bc119b361cdacb808efe1097",
 	};
+	const december18 = {
+		"seedance-2-5": "dd5d2d16f47db89b4de36033582c98c5174cee7abd3b5fdb425b8dde92d5b307",
+		"seedance-2-5-flash": "efb570dfd0d0f4576c09be7f811535169892dc196a02138853bc6ba3d2e2cfc4",
+	};
 	const f = fixture(model);
-	const { submit } = build(f, f.draft, original[model]);
-	expect(extensionDispatch(mac, submit, f.source, f.context, signedFor)).toBeNull();
+	for (const terms of [december15[model], december18[model]]) {
+		const { submit } = build(f, f.draft, terms);
+		expect(extensionDispatch(mac, submit, f.source, f.context, signedFor)).toBeNull();
+	}
 });

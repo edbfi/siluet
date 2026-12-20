@@ -77,6 +77,7 @@ const reviewOnly = {
 		...both("kling-3.0/standard"),
 	],
 	// No source documents a frame for its image mode (question 11).
+	frameRange: [...both("seedance-2.6"), ...both("seedance-2.6-flash")],
 	noFrame: [
 		`grok-imagine ${ff}`,
 		`hailuo-2.3 ${ff}`,
@@ -119,10 +120,10 @@ describe("every Poyo.ai frame key by name", () => {
 				.filter(isFrameOperation)
 				.map((operation) => `${candidate.model} ${operation}`),
 		);
-		expect(frameKeys).toHaveLength(101);
+		expect(frameKeys).toHaveLength(105);
 		const held = Object.values(reviewOnly).flat();
 		expect(queueing).toHaveLength(48);
-		expect(held).toHaveLength(45);
+		expect(held).toHaveLength(49);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -131,6 +132,7 @@ describe("every Poyo.ai frame key by name", () => {
 		).toEqual({
 			webm: 5,
 			noTier: 8,
+			frameRange: 4,
 			noFrame: 22,
 			c1: 4,
 			noSave: 3,

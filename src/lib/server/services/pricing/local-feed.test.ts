@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import poyoBundle from "../../../../../pricing/v1/poyo.json";
 import poyoBasisBundle from "../../../../../pricing/v1/poyo-basis.json";
 import toapisFeed from "../../../../../pricing/v1/toapis.json";
-import pinned from "../../../../../scripts/media-catalog/sources/poyo-0460d4a.json";
+import pinned from "../../../../../scripts/media-catalog/sources/poyo-695a325.json";
 import { unpricedFor } from "../../../../../scripts/pricing/providers/poyo/unpriced";
 import h3Fixture from "../../../../../tests/fixtures/h3-rate.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";

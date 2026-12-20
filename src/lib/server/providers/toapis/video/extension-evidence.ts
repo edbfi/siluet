@@ -9,7 +9,7 @@ import { videoStatusGuide } from "../video-status-guide";
 
 // The upload and status guides do not establish that receipts and results
 // use separate hosts. M8a withholds even a new path on the upload host.
-// M8a, read offline 2026-12-18. models.md 217–218 still lists both editions.
+// M8a, read offline 2026-12-19. models.md 213–214 still lists both editions.
 // BytePlus 7, 29–35, 313–319, 331–339, 488–496, 514–516, 524–537 and 572–578.
 // Each input needs 2–30 s, at most 30 s in total. The 4 s minimum applies to
 // the selected edit target. Extension requires Adaptive and follows the selected clip’s ratio.
@@ -70,9 +70,9 @@ export function extensionCountNote(
 			`https://docs.toapis.com/docs/en/api-reference/videos/${model}/generation` ||
 		evidence.page !== note.page ||
 		evidence.statusGuide !== note.statusGuide ||
-		evidence.catalog !== "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9" ||
+		evidence.catalog !== "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318" ||
 		evidence.errors !== "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a" ||
-		evidence.pricing !== "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630" ||
+		evidence.pricing !== "cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf" ||
 		evidence.upload !== "979b4fdb7814d6fa15be35f57ba7338aafd433b6b48994304e5f8dd5beb400ff" ||
 		evidence.framing !== "10a859382c0955a56cec8b70f92857faf47249aebb06fc767cb35f53fac920fe"
 	)

@@ -10,6 +10,7 @@ import { type Key, p3, q } from "../../assignment";
 import { type CoverageItem, manyVideoReferences, mediaReferences } from "../../coverage/items";
 import { byCodeUnit, keyReasons } from "../../coverage/keys";
 import { type DerivedRow, excludedOn } from "../../derive";
+import { seedance26 } from "./seedance26";
 
 const fileReferences = q("file and webpage references (accepted types, who fetches)");
 
@@ -117,9 +118,17 @@ export function referenceObligations(
 			state: "pending",
 			reason: manyVideoReferences,
 		});
+	const clipLimit = seedance26(key.model)?.clips;
 	const input = (option: string, at: string, state: "pending" | "unknown") =>
 		items.push({
 			...key,
+			...(clipLimit &&
+				key.operation === "reference-to-video" && {
+					values:
+						option === "reference_video_urls"
+							? `1–${clipLimit} clips, up to 30 seconds combined`
+							: `1–${clipLimit} audio clips with visual references, up to 30 seconds combined`,
+				}),
 			...(option === "reference_audio_urls" &&
 				key.model === "muse-video-2" &&
 				key.operation === "reference-to-video" && {

@@ -1,7 +1,7 @@
 // The queued Poyo.ai operations that carry no collected rate, each with why its price stays
 // unknown (catalog engine spec, "Pricing"). Each quotes an unknown price with consent.
-// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e/artifacts/capability-catalog.json
-// The 18 December re-pin leaves all collected rates and their basis digests unchanged.
+// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/695a32515d1b52cfe63fbdee6c81f557e9e06205/artifacts/capability-catalog.json
+// The 19 December re-pin leaves all collected rates and their basis digests unchanged.
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 
 export type Disposition = {
@@ -83,7 +83,7 @@ export const unpriced: readonly Entry[] = [
 			"Siluet hasn’t verified the price estimate for MAGI-2 videos made with reference images yet.",
 	},
 	{
-		// `tiered` per image: the pinned catalog (0460d4a, sha256 c7802b73…) bills
+		// `tiered` per image: the pinned catalog (695a325, sha256 c85036a9…) bills
 		// `resolution_credits` {"1K": 4, "2K": 6, "4K": 10, "8K": 30}. Poyo.ai's model pricing, read
 		// anonymously on 2026-12-18, says "4K: 9 credits ($0.045) per image" and "8K: 18 credits
 		// ($0.090) per image" (https://poyo.ai/models/nano-banana-3/llms.txt lines 22–23, sha256

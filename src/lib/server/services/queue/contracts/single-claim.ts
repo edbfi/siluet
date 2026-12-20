@@ -14,7 +14,7 @@ import {
 import { matchesH3Review, productionH3, qualifiedH3 } from "./h3-delivery";
 import type { qualifiedKlingImages } from "./kling-images-delivery";
 import { earlierLayerPins, type qualifiedLayers } from "./layer-delivery";
-import { earlierRevision } from "./original-delivery";
+import { earlierRevisions } from "./original-delivery";
 import { productionSeedream, qualifiedSeedream } from "./seedream-delivery";
 import { validSharedClaim } from "./shared-video-claim";
 
@@ -61,14 +61,10 @@ export function matchesIssuedOriginal(
 			contract,
 			originalClaim(sign, id, revision, binding, issued, task_id ?? undefined),
 		);
-	return (
-		matches(profile) ||
-		matches(
-			"evidence" in profile
-				? { ...profile, ...earlierLayerPins }
-				: { ...profile, revision: earlierRevision },
-		)
-	);
+	if (matches(profile)) return true;
+	return "evidence" in profile
+		? earlierLayerPins.some((pins) => matches({ ...profile, ...pins }))
+		: earlierRevisions.some((revision) => matches({ ...profile, revision }));
 }
 
 /** Authenticate an issued job without consulting today's catalog, key or trial limits.

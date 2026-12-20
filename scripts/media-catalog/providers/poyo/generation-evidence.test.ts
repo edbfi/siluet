@@ -4,7 +4,9 @@ import { sha256 } from "../../project";
 import { happyWanEvidence } from "./happywan";
 import { klingEvidenceFor } from "./kling4";
 
-// Restore only the eight changed Alibaba sections. Every other component,
+const catalogV4 = "c7802b7344fb80d3abf1051a8ed880d0ac4dbc25667fa559991e53f367005d80";
+
+// Restore the v3 catalog and eight changed Alibaba sections. Every other component,
 // including the schema and manual pins, must retain its prior evidence.
 function previousMakerEvidence() {
 	const evidence = structuredClone(happyWanEvidence);
@@ -24,19 +26,22 @@ function previousMakerEvidence() {
 		evidence.api.sections[Number(index)].sha256 = sha256;
 	for (const [index, sha256] of Object.entries(guide))
 		evidence.guide.sections[Number(index)].sha256 = sha256;
-	return evidence;
+	return { ...evidence, catalog: catalogV4 };
 }
 
-test("the HappyWan maker re-pin preserves the rest of the v3 evidence", () => {
+test("HappyWan restores v4 with its catalog alone and v3 with the earlier maker sections", () => {
 	expect(sha256(canonicalJson(previousMakerEvidence()))).toBe(
 		"1a0256fa8f2ae7fa5a4a71e6b7676b7f63a54908aaccaa1289e67eb17548d64f",
 	);
-	expect(sha256(canonicalJson(happyWanEvidence))).toBe(
+	expect(sha256(canonicalJson({ ...happyWanEvidence, catalog: catalogV4 }))).toBe(
 		"0221e256978949349df79e5dc3cf72406091ad274229ff45f3eb2068f97162a8",
+	);
+	expect(sha256(canonicalJson(happyWanEvidence))).toBe(
+		"1ccf324a7b1f4ecc5cdcf26bc7a49ebaaaf83880d5debf545e5f8bf831e8a461",
 	);
 });
 
-test("the 0460d4a re-pin changes only the catalog hash in the qualified generation evidence", () => {
+test("restoring the earlier catalog hash reproduces the qualified generation evidence", () => {
 	const catalog = "75893a2f0d1a356978ce024d7b9cc82c84c49d344b7f5812a57767c761d0ce5d";
 	const prior = (evidence: typeof happyWanEvidence | ReturnType<typeof klingEvidenceFor>) =>
 		sha256(canonicalJson({ ...evidence, catalog }));

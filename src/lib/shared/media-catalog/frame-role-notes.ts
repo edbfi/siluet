@@ -287,6 +287,20 @@ export const frameRoleNotes: readonly FrameRoleNote[] = [
 		"d357039429b5bd9a6d57297e3a09d07d878300426ac0c9ae0fa19211d0723b86",
 		...both("First frame and optional last frame, in order."),
 	),
+	...ordered(
+		"seedance-2.6",
+		"22153b2be7371dda45b41262e422554d9c37698bd66122b6c40679713132e603",
+		...both(
+			"Supply 1 image for opening frame or 2 images in order for opening and closing frames.",
+		),
+	),
+	...ordered(
+		"seedance-2.6-flash",
+		"cbe2870c1b9d5d26a0d8af90ee66ff1db824754c6b27d10e2c8c3be0e6d7d15d",
+		...both(
+			"Supply 1 image for opening frame or 2 images in order for opening and closing frames.",
+		),
+	),
 	...["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"].flatMap((model) =>
 		ordered(model, veoOfficial, ...both("2 images: first/last-frame video."), [flf]),
 	),

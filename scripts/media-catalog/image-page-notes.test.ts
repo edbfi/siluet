@@ -14,7 +14,7 @@ import {
 	shapeQuote,
 } from "./bind-pages";
 import { deriveRow, type LedgerRow, pinned, type RowSources } from "./derive";
-import catalogSource from "./sources/poyo-0460d4a.json";
+import catalogSource from "./sources/poyo-695a325.json";
 
 const edit = "reference-image-edit";
 const derive = (model: string, changes: Partial<RowSources> = {}) =>

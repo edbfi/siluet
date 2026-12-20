@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { happyWanExtension } from "../../../../src/lib/server/services/queue/happywan-extension";
-import catalog from "../../sources/poyo-0460d4a.json";
+import catalog from "../../sources/poyo-695a325.json";
 import record from "../../sources/sources.json";
 import { poyoExtensionEvidence } from "./happywan-extension";
 import { pinned } from "./row-sources";

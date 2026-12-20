@@ -14,10 +14,10 @@ import { errorGuide } from "../error-guide";
 import inventory from "../video-rows-inventory.json";
 import { videoStatusGuide } from "../video-status-guide";
 
-// Independent of the current drift pins. Catalog 206, errors 55–59,70,
+// Independent of the current drift pins. Catalog 202, errors 55–59 and 70.
 // https://docs.toapis.com/docs/en/api-reference/videos/magi-2/generation.md
 const reviewed = "2026-12-14";
-const catalog = "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9";
+const catalog = "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318";
 const generation = "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3";
 const errors = "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a";
 const statusGuide = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";

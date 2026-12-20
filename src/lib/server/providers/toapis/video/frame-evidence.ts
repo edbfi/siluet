@@ -8,7 +8,7 @@ import { errorGuide } from "../error-guide";
 import inventory from "../video-rows-inventory.json";
 import { videoStatusGuide } from "../video-status-guide";
 
-export const frameCatalog = "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9";
+export const frameCatalog = "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318";
 export const frameStatus = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
 export const frameErrors = "73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a";
 export const reference = "https://docs.toapis.com/docs/en/api-reference";

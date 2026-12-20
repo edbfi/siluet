@@ -3,6 +3,7 @@ import {
 	klingSchema as klingImageSchema,
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
+import { seedance26 } from "./providers/poyo/seedance26";
 
 // One derived row's Queue row for one operation, or the first static Queue condition it fails.
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
@@ -130,8 +131,8 @@ import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/po
 import { kling45Evidence, kling45RowProblem } from "./providers/poyo/kling45";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
-import catalog from "./sources/poyo-0460d4a.json";
-import openapi from "./sources/poyo-openapi-2026-12-18.json";
+import catalog from "./sources/poyo-695a325.json";
+import openapi from "./sources/poyo-openapi-2026-12-19.json";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -942,6 +943,7 @@ function buildQueueRow(
 	if (row.pending.length) return row.pending[0];
 	const own = row.operationPending?.[operation];
 	if (own?.length) return own[0];
+	if (seedance26(row.model) && row.outputPending?.[operation]) return row.outputPending[operation];
 	// A frame or Save hold comes before the output reason and any class refusal.
 	const hold = firstHold(holds(row, operation, records));
 	if (hold) return hold;

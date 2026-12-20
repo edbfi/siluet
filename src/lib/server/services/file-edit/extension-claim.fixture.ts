@@ -6,7 +6,8 @@ import { reviewSignerIn } from "../../db/review-signature";
 import { extensionEvidence } from "../../providers/toapis/video/extension-evidence";
 import { extensionClaim } from "../queue/contracts/seedance-extension";
 
-export const previousEvidence = {
+export const december15 = {
+	pricing: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
 	catalog: "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
 	framing: "f454ba8ce0733aa5c953184c0086ad4614113f16c3935eec04d55601f0e15e17",
 };

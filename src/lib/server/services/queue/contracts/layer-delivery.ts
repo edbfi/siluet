@@ -6,7 +6,7 @@ import type { CaptureBudget } from "../../gallery/capture";
 import type { DerivedLiveRequest } from "../derived";
 import { positionedContract } from "../positioned-contract";
 import {
-	earlierRevision,
+	earlierRevisions,
 	MiB,
 	originalDelivery,
 	qualifiedBudget,
@@ -15,13 +15,20 @@ import {
 
 // The row binds the schemas, price basis and provider guide, upload and status evidence.
 // Keep this reading independent of future catalog pins for jobs already issued.
-const rowDigest = "501d8b827df3a811478bee2eefe546caa6d2f4beabb054cb1815dc3a1ac72ab3";
-const evidence = "6d6b3d3653cb6999d86cba47bbf51b2a2cb3e001871958ee41b4b1afc3bbddae";
-export const earlierLayerPins = Object.freeze({
-	revision: earlierRevision,
-	rowDigest: "745fc8d520a9aaede0b9a700e1e42a9073a0ea4e0c1ab0a956a9269ceae3c601",
-	evidence: "50803a86cbcabf206583cae0027f5385d617351971cfbbcc0ba4364de5a12a6c",
-});
+const rowDigest = "032604dacf06329b3b36008dd743246171d8561801841a3abdec943ec1eb00e5";
+const evidence = "7ee7dba69c52100ba98339d55b54286c64c52f17257b9b35fc402ff7e4eedfed";
+export const earlierLayerPins = Object.freeze([
+	Object.freeze({
+		revision: earlierRevisions[0],
+		rowDigest: "745fc8d520a9aaede0b9a700e1e42a9073a0ea4e0c1ab0a956a9269ceae3c601",
+		evidence: "50803a86cbcabf206583cae0027f5385d617351971cfbbcc0ba4364de5a12a6c",
+	}),
+	Object.freeze({
+		revision: earlierRevisions[1],
+		rowDigest: "501d8b827df3a811478bee2eefe546caa6d2f4beabb054cb1815dc3a1ac72ab3",
+		evidence: "6d6b3d3653cb6999d86cba47bbf51b2a2cb3e001871958ee41b4b1afc3bbddae",
+	}),
+]);
 const settings = {
 	resolution: "2K",
 	max_images: 3,

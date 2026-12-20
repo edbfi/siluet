@@ -22,19 +22,39 @@ import { productionSeedream, qualifiedSeedream } from "./seedream-delivery";
 import { authenticProductionClaim } from "./single-claim";
 import { videoDispatchCheck, videoDispatchProof } from "./video-dispatch";
 
-const earlier = "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
-const current = "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e";
+const current = "695a32515d1b52cfe63fbdee6c81f557e9e06205";
 
-// SHA-256 of the exact JSON signed by the ecfa180 build, including field order and notices.
-const fingerprints = {
-	seedream: "76b3d947f2ef354249924be6dfe4f9d7401e453ff2b0517cbd4f7d63642f6239",
-	seedreamTrial: "e7861f06bb762f3b9b48c9e6144bb2f9ecf2acdead3297e5742ed8c2c580992b",
-	h3: "fd83be798824e6b2681439df99bb5ef04e6675365dfbbe1bd1ba13510407282a",
-	h3Trial: "fdc6318d43e7e5ec5ba925e8e1f95ee8625ddbb8e09c2c91bcbeea1187aab1f0",
-	pair: "edfec003b39f9ce7b017f6cd5379f90399502456fd4f2ea6f8e2b3c008122e37",
-	triple: "9f866f0482130e3333570eed5f0927dd0909378ebd3346b300c1aa2f38b109c8",
-	layers: "fd62ad63fd14392513b51ee8851190e574c7882986a36314abd146369099d306",
-};
+// SHA-256 of exact signed JSON, including field order and notices.
+const history = [
+	{
+		earlier: "ecfa1803c30eb12678cc86fac18a51e5ce5fd697",
+		rowDigest: "745fc8d520a9aaede0b9a700e1e42a9073a0ea4e0c1ab0a956a9269ceae3c601",
+		evidence: "50803a86cbcabf206583cae0027f5385d617351971cfbbcc0ba4364de5a12a6c",
+		fingerprints: {
+			seedream: "76b3d947f2ef354249924be6dfe4f9d7401e453ff2b0517cbd4f7d63642f6239",
+			seedreamTrial: "e7861f06bb762f3b9b48c9e6144bb2f9ecf2acdead3297e5742ed8c2c580992b",
+			h3: "fd83be798824e6b2681439df99bb5ef04e6675365dfbbe1bd1ba13510407282a",
+			h3Trial: "fdc6318d43e7e5ec5ba925e8e1f95ee8625ddbb8e09c2c91bcbeea1187aab1f0",
+			pair: "edfec003b39f9ce7b017f6cd5379f90399502456fd4f2ea6f8e2b3c008122e37",
+			triple: "9f866f0482130e3333570eed5f0927dd0909378ebd3346b300c1aa2f38b109c8",
+			layers: "fd62ad63fd14392513b51ee8851190e574c7882986a36314abd146369099d306",
+		},
+	},
+	{
+		earlier: "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
+		rowDigest: "501d8b827df3a811478bee2eefe546caa6d2f4beabb054cb1815dc3a1ac72ab3",
+		evidence: "6d6b3d3653cb6999d86cba47bbf51b2a2cb3e001871958ee41b4b1afc3bbddae",
+		fingerprints: {
+			seedream: "43d69a5bffb1fe00a7206472c4162c4b1aed0b250a452612f7539843f9b63bce",
+			seedreamTrial: "304fa573917b75a33510cfb7d434391cac5186e323f9a2bb0c321ca868dc1348",
+			h3: "5d0cf0f5935f36675080e8c63e486319262a2b18c8c6718b876171670e7061fb",
+			h3Trial: "f5408b940b74a6bf692442701aa1d2a76b7ce67afb934978dd8a67d4d2836b38",
+			pair: "2a7ca8c92135b891e53aa23f9cc18636a7c9110ba0a20af3bc4c1af3c426d35c",
+			triple: "fa025bc146f52333f14b42eb25649b8da1c2690ecb14bf25b59c93d5a8ed9e00",
+			layers: "aba44bf28eadb547542544cbe496ecd9e0ad93e25d6c28456e40fb199be6d573",
+		},
+	},
+] as const;
 
 const singles = {
 	seedream: productionSeedream,
@@ -43,9 +63,15 @@ const singles = {
 	h3Trial: qualifiedH3,
 };
 
-test.each(["seedream", "seedreamTrial", "h3", "h3Trial"] as const)(
-	"an earlier %s Review can replay its signed job but cannot start new work",
-	async (kind) => {
+test.each(
+	history.flatMap((_, index) =>
+		(["seedream", "seedreamTrial", "h3", "h3Trial"] as const).map((kind) => [kind, index] as const),
+	),
+)(
+	"an earlier %s Review can replay its signed job but cannot start new work (issuer %d)",
+	async (kind, index) => {
+		const pin = history[index];
+		const { earlier, fingerprints } = pin;
 		await using f = await openDelivery();
 		const sign = await reviewSigner(f.db);
 		const profile = { ...singles[kind](), revision: earlier };
@@ -173,9 +199,15 @@ test.each(["seedream", "seedreamTrial", "h3", "h3Trial"] as const)(
 	},
 );
 
-test.each(["pair", "triple", "layers"] as const)(
-	"guarded %s accepts only complete issued catalog and evidence tuples",
-	async (kind) => {
+test.each(
+	history.flatMap((_, index) =>
+		(["pair", "triple", "layers"] as const).map((kind) => [kind, index] as const),
+	),
+)(
+	"guarded %s accepts only complete issued catalog and evidence tuples (issuer %d)",
+	async (kind, index) => {
+		const pin = history[index];
+		const { earlier, fingerprints } = pin;
 		await using f = await openDelivery();
 		const signer = () => reviewSigner(f.db);
 		const sign = await signer();
@@ -187,10 +219,7 @@ test.each(["pair", "triple", "layers"] as const)(
 		const profile = {
 			...fresh,
 			revision: earlier,
-			...(layer && {
-				rowDigest: "745fc8d520a9aaede0b9a700e1e42a9073a0ea4e0c1ab0a956a9269ceae3c601",
-				evidence: "50803a86cbcabf206583cae0027f5385d617351971cfbbcc0ba4364de5a12a6c",
-			}),
+			...(layer && { rowDigest: pin.rowDigest, evidence: pin.evidence }),
 		};
 		expect(createHash("sha256").update(JSON.stringify(profile)).digest("hex")).toBe(
 			fingerprints[kind],
@@ -211,6 +240,7 @@ test.each(["pair", "triple", "layers"] as const)(
 			...("evidence" in fresh
 				? [
 						{ ...profile, revision: current },
+						{ ...profile, revision: history.find((h) => h !== pin)?.earlier },
 						{ ...profile, rowDigest: fresh.rowDigest },
 						{ ...profile, evidence: fresh.evidence },
 						{ ...fresh, revision: earlier },

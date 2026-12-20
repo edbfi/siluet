@@ -4,7 +4,11 @@ import { isTaskId } from "../../../providers/image-job";
 import { toapisVideoJobContract } from "../contract";
 import { isSharedOriginal, sameContract } from "../review-signature";
 import type { VideoTarget } from "../video";
-import { type HappyWanPairProfile, matchesHappyWanPair } from "./happywan-pair-v1";
+import {
+	type CurrentPairProfile,
+	type HappyWanPairProfile,
+	matchesHappyWanPair,
+} from "./happywan-pair-v2";
 import { pairBindingPrefix } from "./shared-video-binding";
 import { type SharedAgreement, sealSharedJob, sharedJobShape } from "./shared-video-claim";
 import type { Signer } from "./single-claim";
@@ -64,11 +68,12 @@ function agreement(profile: HappyWanPairProfile, targetDigest: string) {
 export function issuePairClaim(
 	sign: Sign,
 	job: SharedAgreement,
-	profile: HappyWanPairProfile,
+	profile: CurrentPairProfile,
 	target: VideoTarget,
 	key: string,
 ) {
-	if (!agrees(job, profile) || !key || !exactTarget(target, profile)) return null;
+	if (profile.version !== 2 || !agrees(job, profile) || !key || !exactTarget(target, profile))
+		return null;
 	const stored = agreement(profile, sign("shared-pair-target-v1", job.id, target));
 	const seal = sealSharedJob(sign, job, stored, "shared-pair-claim-v1");
 	return {
@@ -79,7 +84,12 @@ export function issuePairClaim(
 
 // Rebuild the entire envelope, including the mandatory empty input tags.
 // Replay is independent of the current catalog and provider credentials.
-export function validPairClaim(job: ImageJob, sign: Sign, dispatch?: "replay" | Dispatch) {
+export function validPairClaim(
+	job: ImageJob,
+	sign: Sign,
+	dispatch?: "replay" | Dispatch,
+	purpose: "send" | "receipt" = "send",
+) {
 	const { id, contract, task_id: task, submission_recorded_at: recorded } = job;
 	if (!contract || !sharedJobShape(job)) return false;
 	try {
@@ -115,6 +125,8 @@ export function validPairClaim(job: ImageJob, sign: Sign, dispatch?: "replay" | 
 		if (job.state === "submitting" && recorded !== null) return false;
 		if (!dispatch || dispatch === "replay") return true;
 		return (
+			// A started handoff can finish under its original terms. Never start one on an old row.
+			(delivery.version === 2 || purpose === "receipt") &&
 			job.state === "submitting" &&
 			typeof dispatch.proof === "string" &&
 			exactTarget(dispatch.target, delivery) &&

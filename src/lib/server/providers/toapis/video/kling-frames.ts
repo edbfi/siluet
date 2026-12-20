@@ -86,15 +86,15 @@ export function klingFrameDescriptorFor(key: QueueKey) {
 // descriptor's digest cannot qualify a new combination of evidence or fields.
 const frameContracts: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	"kling-v2-6": {
-		"first-frame-to-video": "86eecde172384d5f1f993b5f20e6b458b8bf3dfca6342dede877b21d501adb13",
+		"first-frame-to-video": "c7632fc96d9850297c6b955e553b8deac74d0410bfb9eed0f75f4a9cf39d9808",
 	},
 	"kling-v3": {
-		"first-frame-to-video": "e56f5f82ccd7a496144029975158b7b03ed110e5b07e1ea241a8af347ba7f025",
+		"first-frame-to-video": "8ec469d79e34c37a3d1fa57455a58b15b2ad4d03525ba34c5885a70eb79da734",
 		"first-and-last-frame-to-video":
-			"2aafa1a7d8ccad8da55f0accfaddeb01b4678c59b648e7d2a9419923951eb5d6",
+			"95ee830f3e32cebed5688d981256917ae4fb06cd8a6d7b5d028053f84447b9dd",
 	},
 	"kling-3.0-turbo": {
-		"first-frame-to-video": "833d8768d596071be5462c8cad922ba2f076ba003c7cee1349d9ccd1d05b79bd",
+		"first-frame-to-video": "393936a86bd4476dfda0487ce4e395549e5908fd1183a50d90aadb70f25a1294",
 	},
 };
 

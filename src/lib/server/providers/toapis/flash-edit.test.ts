@@ -17,7 +17,7 @@ test("measured Flash edits bind all four sources without changing public URL adm
 	expect(evidence).toEqual({
 		page: "d75d19fe902677157f00e018592504a3b0842204d18e3d2473d900a09d534f09",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
-		pricingGuide: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
+		pricingGuide: "cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf",
 		uploadGuide: "979b4fdb7814d6fa15be35f57ba7338aafd433b6b48994304e5f8dd5beb400ff",
 	});
 	expect(measuredFlashEvidenceProblem(evidence)).toBeNull();

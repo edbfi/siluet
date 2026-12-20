@@ -13,11 +13,7 @@ import {
 	extensionCountNote,
 	extensionEvidence,
 } from "../../providers/toapis/video/extension-evidence";
-import {
-	previousEvidence,
-	previousExtension,
-	previousRows,
-} from "../file-edit/extension-claim.fixture";
+import { december15, previousExtension, previousRows } from "../file-edit/extension-claim.fixture";
 import { contractReader, toapisVideoJobContract } from "../queue/contract";
 import {
 	authenticExtensionMember,
@@ -734,27 +730,23 @@ test("extension retry with an intact handoff reads the same task and saves its c
 	expect(await f.bytes()).toEqual(h264Aac());
 });
 
-test.each(models)("%s issues only the new pair of catalog and framing pins", async (model) => {
+test.each(models)("%s issues only current pins and reads intact extensions", async (model) => {
 	await using f = await fixture(model);
 	const note = extensionCountNote(model, f.evidence);
 	const digest = (evidence: typeof f.evidence) =>
 		createHash("sha256").update(canonicalJson({ evidence, note })).digest("hex");
-	// Present untrusted historical evidence to the current issuer.
-	const [previous, oldCatalog, oldFraming] = [
-		{ ...f.evidence, ...previousEvidence },
-		{ ...f.evidence, catalog: previousEvidence.catalog },
-		{ ...f.evidence, framing: previousEvidence.framing },
-	] as (typeof f.evidence)[];
-	expect(digest(previous)).toBe(previousRows[model]);
-	expect(JSON.parse(f.issued.contract).rowDigest).toBe(digest(f.evidence));
-	expect(f.evidence).toMatchObject({
+	const december18 = {
 		catalog: "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9",
+		pricing: december15.pricing,
 		framing: "10a859382c0955a56cec8b70f92857faf47249aebb06fc767cb35f53fac920fe",
+	};
+	expect(f.evidence).toMatchObject({
+		catalog: "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
+		pricing: "cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf",
+		framing: december18.framing,
 	});
-	for (const stale of [previous, oldCatalog, oldFraming]) {
-		expect(extensionCountNote(model, stale)).toBeNull();
-		expect(extensionClaim(f.sign, f.key, stale, f.claim)).toBeNull();
-	}
+	const current = digest(f.evidence);
+	expect(JSON.parse(f.issued.contract).rowDigest).toBe(current);
 	const claim = { ...f.claim, binding: f.issued.binding };
 	const job = await f.job();
 	if (!job) throw Error("Missing extension");
@@ -765,21 +757,40 @@ test.each(models)("%s issues only the new pair of catalog and framing pins", asy
 		task_id: null,
 		submission_recorded_at: null,
 	} as const;
+	// Present untrusted historical combinations to the current issuer.
+	const withPins = (pins: typeof december15) => ({ ...f.evidence, ...pins }) as typeof f.evidence;
+	expect(digest(withPins(december15))).toBe(previousRows[model]);
+	const archived = [previousRows[model], digest(withPins(december18))];
+	for (const catalog of [december15.catalog, december18.catalog, f.evidence.catalog]) {
+		for (const pricing of [december15.pricing, f.evidence.pricing]) {
+			for (const framing of [december15.framing, f.evidence.framing]) {
+				const evidence = withPins({ catalog, pricing, framing });
+				const rowDigest = digest(evidence);
+				if (rowDigest === current) continue;
+				expect(extensionCountNote(model, evidence)).toBeNull();
+				expect(extensionClaim(f.sign, f.key, evidence, f.claim)).toBeNull();
+				const contract = previousExtension(f.sign, model, claim, { rowDigest });
+				const member = { ...pending, contract };
+				const known = archived.includes(rowDigest);
+				expect(authenticExtensionMember(f.sign, member, "replay")).toBe(known);
+				expect(sealExtensionReceipt(f.sign, member, receipt)).toBe(
+					known
+						? previousExtension(f.sign, model, claim, { rowDigest, host: "uploads.example.net" })
+						: undefined,
+				);
+			}
+		}
+	}
 	const old = previousExtension(f.sign, model, claim);
 	const other = model === models[0] ? models[1] : models[0];
 	for (const contract of [
 		previousExtension(f.sign, model, claim, { rowDigest: previousRows[other] }),
-		previousExtension(f.sign, model, claim, { rowDigest: digest(oldCatalog) }),
-		previousExtension(f.sign, model, claim, { rowDigest: digest(oldFraming) }),
 		previousExtension(f.sign, model, { ...claim, revision: 2 }),
-		old.replace(previousRows[model], digest(f.evidence)),
+		old.replace(previousRows[model], current),
 	]) {
 		expect(authenticExtensionMember(f.sign, { ...pending, contract }, "replay")).toBeFalse();
 		expect(sealExtensionReceipt(f.sign, { ...pending, contract }, receipt)).toBeUndefined();
 	}
-	expect(sealExtensionReceipt(f.sign, { ...pending, contract: old }, receipt)).toBe(
-		previousExtension(f.sign, model, claim, { host: "uploads.example.net" }),
-	);
 });
 
 test.each(models)(

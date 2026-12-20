@@ -5,12 +5,13 @@ import { videoStatusGuide } from "./video-status-guide";
 
 const generation = inventory.text.find(({ model }) => model === flashEditOperation.key.model);
 
+// The 2026-12-19 revision drops only the Seedance 1.0 Fast section.
 // Line 11 gives the source-duration and 10% buffer terms. The Flash generation page's
 // duration field (54–58) gives the 30-second auto maximum for this exact model.
 export const seedancePricingGuide = {
 	url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md",
-	accessed: "2026-12-11",
-	sha256: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
+	accessed: "2026-12-19",
+	sha256: "cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf",
 } as const;
 
 // Lines 33–77 document the multipart file, 50 MB limit and receipt fields.
@@ -26,7 +27,7 @@ export const videoUploadGuide = {
 export const flashEditReviewEvidence = {
 	page: "d75d19fe902677157f00e018592504a3b0842204d18e3d2473d900a09d534f09",
 	statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
-	pricingGuide: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
+	pricingGuide: "cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf",
 } as const;
 
 export const flashPricingReference = {

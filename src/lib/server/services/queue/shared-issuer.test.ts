@@ -118,14 +118,14 @@ test("ToAPIs Review preserves count and consent for fixed and Smart durations", 
 	expect(f.calls).toBeEmpty();
 });
 
-// Issued by e6a902c2 with this fixture's key, clock, account and drafts.
-const unusedV3 = {
-	poyo: "01a3185c-5000-74c7-a1f7-8fee9368c79a.ea230ff41c6993d2016599868becf97de0f787ca640a762545a808c1cc73c6a9.25e5bee097c8bf762924fb1f0e4a85d358f18806bbcba5cc733f9f51945bd446",
+// Issued under v4 with this fixture’s key, clock, account and drafts.
+const unusedV4 = {
+	poyo: "01a3185c-5000-7200-916b-e857b214525e.54c11cc261444602ff791c0848617d21aa2ad7581a34e374e50f0fc106759ee6.374af68807004e299d01d5801328ef7c68c858e14d8f76bdf6cfa400cdd2ba4e",
 	toapis:
-		"01a3185c-5000-7389-b9ad-bdf568c5f35c.93acc0f39aed3af5c91b4d9dda933d5cf015c971aef7ddbeb73f0adaa8f6a65e.0b67436084edbfa4674e3a376db7ce1e036335739a63427dd0d05d033f354ac9",
+		"01a3185c-5000-74c9-92f2-e00b4cbe8c4a.58f960d48a0e58a32802e355e63c512344ac3ac09a4142463533828e77e8c5e2.adb7be4fdc12171f8e003efacc856bd9e500d439fc1a318ecd220de63e8b36dc",
 };
 test.each(["poyo", "toapis"] as const)(
-	"an unused %s v3 Review goes stale without dispatch",
+	"an unused %s v4 Review goes stale without dispatch",
 	async (provider) => {
 		await using f = await openDelivery();
 		if (provider === "toapis") await listHappyWan(f);
@@ -137,7 +137,7 @@ test.each(["poyo", "toapis"] as const)(
 		const production = await queue(f, true);
 		const response = await production.submit("owner", {
 			...request,
-			token: unusedV3[provider],
+			token: unusedV4[provider],
 			acceptUnknown: true,
 			...(provider === "poyo" ? { acknowledgeD4: true } : { acceptTerms: true }),
 		});
@@ -166,7 +166,7 @@ test.each(["poyo", "toapis"] as const)(
 				const submitting = await jobs.get(id);
 				if (!submitting) throw Error("Missing shared job");
 				const sign = await f.db.use(reviewSignerIn);
-				for (const version of [1, 2, 3] as const) {
+				for (const version of [1, 2, 3, 4] as const) {
 					const historical = reseal(submitting, sign, version, true);
 					const { seal } = JSON.parse(historical.contract);
 					const oldProof = sign("shared-single-video-dispatch-v1", id, seal, key, target);
@@ -222,14 +222,14 @@ test.each(["poyo", "toapis"] as const)(
 		});
 		expect(issued?.contract).not.toContain(provider === "poyo" ? "🌅" : "Moonlight");
 		if (!issued?.contract) throw Error("Missing shared contract");
-		expect(issued.binding).toStartWith("original-shared-single-v4:");
+		expect(issued.binding).toStartWith("original-shared-single-v5:");
 		const sign = await f.db.use(reviewSignerIn);
-		const previous = [reseal(issued, sign, 2, true), reseal(issued, sign, 3, true)];
+		const previous = ([2, 3, 4] as const).map((v) => reseal(issued, sign, v, true));
 		for (const job of previous) {
 			expect(validSharedClaim(job, sign)).toBe(true);
 			expect(sharedDistinctOutput(job, sign)?.("https://example.org/output.mp4")).toBe(true);
 		}
-		for (const version of [2, 3, 4] as const) {
+		for (const version of [2, 3, 4, 5] as const) {
 			const crossed = reseal(issued, sign, version, true, { crossRevision: true });
 			expect(validSharedClaim(crossed, sign, "replay")).toBe(false);
 			expect(validSharedClaim(reseal(issued, sign, version, false), sign, "replay")).toBe(false);
@@ -238,12 +238,12 @@ test.each(["poyo", "toapis"] as const)(
 				const wrongGuide = reseal(issued, sign, version, true, { crossGuide: true });
 				expect(validSharedClaim(wrongGuide, sign, "replay")).toBe(false);
 			}
-			for (const other of [2, 3, 4] as const) {
+			for (const other of [2, 3, 4, 5] as const) {
 				if (other === version) continue;
 				const wrongMarker = reseal(issued, sign, version, true, { marker: other });
 				expect(validSharedClaim(wrongMarker, sign, "replay")).toBe(false);
-				// ToAPIs v2 and v3 have identical generation evidence.
-				if (provider === "toapis" && version !== 4 && other !== 4) continue;
+				// ToAPIs v2 and v3 share pins.
+				if (provider === "toapis" && version < 4 && other < 4) continue;
 				const mixed = reseal(issued, sign, version, true, { pins: other });
 				expect(validSharedClaim(mixed, sign, "replay")).toBe(false);
 			}

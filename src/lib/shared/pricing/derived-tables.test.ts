@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import bundledFeed from "../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
-import pinned from "../../../../scripts/media-catalog/sources/poyo-0460d4a.json";
+import pinned from "../../../../scripts/media-catalog/sources/poyo-695a325.json";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import { videoQueueRows } from "../../server/providers/poyo/video-queue";
 import { createDerivedDraft, validateDerivedDraft } from "../image-studio/derived";

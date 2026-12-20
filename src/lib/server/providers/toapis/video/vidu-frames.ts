@@ -84,15 +84,15 @@ export function viduFrameDescriptorFor(key: QueueKey) {
 const contracts = {
 	"viduq3-pro": {
 		"text-to-video": "8874788d0ebf0a75ba07f005c36bfe9ab0a4ec141d5beb0a7548cde7f00aa56f",
-		"first-frame-to-video": "b72c4d30d780e0f2e6a57625c54b0e815e98d66c1ad81811d56be18309318e22",
+		"first-frame-to-video": "98d20133ad169a14fd4f6ed58107bc69e76e37f439a5f437895585262914a7dc",
 		"first-and-last-frame-to-video":
-			"be90b715009e17f5ce3f396a950976fd6eb9963e6c1a5f4312f2c1aeabcdcb25",
+			"ced1a31e1f94c315e8fb9d1a686a32039e9ffcfc9eebd647c7919ce428d4d72b",
 	},
 	"viduq3-turbo": {
 		"text-to-video": "42090af2b2ec58b19c7d36534dd471800a9f6ab1a53232dbd39a3ad6ad7c37bb",
-		"first-frame-to-video": "3fbcade3c73d78215c522431b0a3febc887e759f659bfe327329f11c36379563",
+		"first-frame-to-video": "e4816aef4a604ec1793cb6c5d44cea18c9beffc712b9e7311ea1315548894dc8",
 		"first-and-last-frame-to-video":
-			"517495b4f5613e2bc63f7c7b103829fde2dddbe62b010cd77796b6f0fa3f9d4c",
+			"6a5cbb656ea6e348cc0ace55858aa5ade7dd5f69a904149d3b8a0206df2deb03",
 	},
 };
 

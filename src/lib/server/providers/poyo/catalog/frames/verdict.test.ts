@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import catalog from "../../../../../../../scripts/media-catalog/sources/poyo-0460d4a.json";
+import catalog from "../../../../../../../scripts/media-catalog/sources/poyo-695a325.json";
 import { explicitFrame, labelFrame } from "../../../../../shared/video-studio/frame-geometry";
 import { frameBounds } from "./bounds";
 import type { FrameBound } from "./evidence";

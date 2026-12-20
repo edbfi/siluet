@@ -675,6 +675,48 @@
 			}
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/seedance-2-6.md",
+			"sha256": "13bca728aa44f1c5dfb2ccc7e72d4aaad631d0efe2ef13d928fcee6aa4242c7b",
+			"accessed": "2026-12-19",
+			"silent": {
+				"seedance-2.6": ["prompt"]
+			},
+			"outputs": {
+				"seedance-2.6": {
+					"text-to-video": "A completed task returns one 24 fps MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true` (default), the MP4 includes a synchronized native audio track.",
+					"first-frame-to-video": "A completed task returns one 24 fps MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true` (default), the MP4 includes a synchronized native audio track.",
+					"first-and-last-frame-to-video": "A completed task returns one 24 fps MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true` (default), the MP4 includes a synchronized native audio track.",
+					"reference-to-video": "A completed task returns one 24 fps MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true` (default), the MP4 includes a synchronized native audio track."
+				}
+			},
+			"references": {
+				"seedance-2.6": {
+					"reference_image_urls": "* Reference tags count independently per media type in array order: `@Image1`–`@Image30` map to `reference_image_urls`, `@Video1`–`@Video10` map to `reference_video_urls`, and `@Audio1`–`@Audio10` map to `reference_audio_urls`. Place spoken lines in double quotes (`\"...\"`)."
+				}
+			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/seedance-2-6-flash.md",
+			"sha256": "1c59dbaf976f7a8913f33d9588fdadb36b7d50441c55462c05e7be1acce64d00",
+			"accessed": "2026-12-19",
+			"silent": {
+				"seedance-2.6-flash": ["prompt"]
+			},
+			"outputs": {
+				"seedance-2.6-flash": {
+					"text-to-video": "A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true` (default), the MP4 includes a synchronized native audio track.",
+					"first-frame-to-video": "A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true` (default), the MP4 includes a synchronized native audio track.",
+					"first-and-last-frame-to-video": "A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true` (default), the MP4 includes a synchronized native audio track.",
+					"reference-to-video": "A completed task returns one MP4 video file (`file_type: \"video\"`). When `generate_audio` is `true` (default), the MP4 includes a synchronized native audio track."
+				}
+			},
+			"references": {
+				"seedance-2.6-flash": {
+					"reference_image_urls": "* Reference tags count independently per media type in array order: `@Image1`–`@Image10` map to `reference_image_urls`, `@Video1`–`@Video5` map to `reference_video_urls`, and `@Audio1`–`@Audio5` map to `reference_audio_urls`. Place spoken lines in double quotes (`\"...\"`)."
+				}
+			}
+		},
+		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
 			"sha256": "58e89ce6154b85d7b7b161cc950ff0c5c4cbc08c75b46859f1499072686890f7",
 			"accessed": "2026-12-03",

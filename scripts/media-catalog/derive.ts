@@ -11,7 +11,7 @@ import { deriveRow } from "./providers/poyo/derive-row";
 import { qualifierProblems } from "./providers/poyo/qualifiers";
 import type { CatalogEntry } from "./providers/poyo/row-sources";
 import { checkWanGuidance, crossCheck, staleBindings } from "./providers/poyo/verification";
-import catalog from "./sources/poyo-0460d4a.json";
+import catalog from "./sources/poyo-695a325.json";
 import record from "./sources/sources.json";
 import { verifiedOptions } from "./verified";
 

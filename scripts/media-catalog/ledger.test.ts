@@ -52,7 +52,7 @@ test("the frozen discovery scope accounts for snapshot, regional and documentati
 	const discovery = poyo.discovery;
 	expect(poyo.sources.catalog).toContain(discovery.snapshot.revision);
 	expect(discovery.snapshot.sha256).toBe(
-		"c7802b7344fb80d3abf1051a8ed880d0ac4dbc25667fa559991e53f367005d80",
+		"c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f",
 	);
 	expect(
 		poyo.rows
@@ -94,7 +94,7 @@ test.each(providers)(
 		// Counts alone miss a case change or one ID silently replacing another.
 		expect(createHash("sha256").update(JSON.stringify(ids)).digest("hex")).toBe(
 			provider === "poyo"
-				? "b7cd356a3db30f1a48e4459baa11e39fbc492937dd973cfa559c4eb4c19b6e8f"
+				? "e2e42aefa4840de14ee67fee424c7a9c836818e4de87403b5ae3d9619e9dcc01"
 				: "b7fa076fb2787420d49eb6690306d4c830daee2b5f34734293316d6051ae91bf",
 		);
 		const sources = [
@@ -219,7 +219,7 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	// edition's layered SVG generation since 2026-12-10. Poyo.ai's Flux 3.1 IDs add one key each
 	// that day (350 before). The Standard re-pin adds five ToAPIs operations on 2026-12-12.
 	// Seedream Lite and Pro Global add three each, both Muse IDs two each and MAGI-2 four.
-	expect(keys.size).toBe(provider === "poyo" ? 391 : 420);
+	expect(keys.size).toBe(provider === "poyo" ? 399 : 420);
 });
 
 test("ToAPIs lists Flash Global without inheriting Flash and closes MAGI-2's request fields", () => {
@@ -339,9 +339,9 @@ test.each(providers)(
 			// Poyo.ai's four Flux 3.1 IDs and their four keys joined on 2026-12-10.
 			// 0460d4a adds six IDs and 18 keys, including one draft upgrade.
 			// ToAPIs adds four IDs, two task prerequisites and 38 keys on December 18.
-			discoveredIds: provider === "poyo" ? 198 : 132,
+			discoveredIds: provider === "poyo" ? 200 : 132,
 			unresolvedIds: provider === "poyo" ? 5 : 20,
-			documentedOperations: provider === "poyo" ? 391 : 420,
+			documentedOperations: provider === "poyo" ? 399 : 420,
 			prerequisiteBound: provider === "poyo" ? 12 : 19,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and

@@ -1,3 +1,4 @@
+import { seedance26 } from "./providers/poyo/seedance26";
 // The key-level holds of a G7 text-to-video key: no documented frame, no Save bound or one Siluet
 // cannot read, or an example output Gallery cannot save. Coverage, the queue rows and the picker
 // read this one resolver, so they cannot disagree on which reason a person reads first. A held
@@ -306,7 +307,10 @@ export function holds(row: DerivedRow, operation: string, records?: FrameRecords
 	const container = row.examples?.[operation];
 	return {
 		...(undocumented && {
-			frame: firstFrameFramingFor(row.model, operation)?.hold ?? holdSentences.frame,
+			frame:
+				seedance26(row.model)?.frameHold(operation) ??
+				firstFrameFramingFor(row.model, operation)?.hold ??
+				holdSentences.frame,
 		}),
 		...(saveSeconds(row, operation) === null &&
 			measuredSave(row, operation) === null && {
