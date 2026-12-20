@@ -24,6 +24,7 @@ import { type ResultKeys as Keys, resultCrypto } from "./job-result-crypto";
 import { type AddressHistory, type Entry, rememberAddress } from "./job-result-history";
 import { availableReviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
+import { pairMemberPresent } from "./set-retry";
 import { statusCycle } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
 import {
@@ -256,7 +257,7 @@ async function authorized(tx: InstallationTransaction, job: ImageJob, origin: Or
 				: sql`1`;
 	return Boolean(
 		await tx.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
-		AND state='completed' AND expires_at IS ${job.expires_at}
+		AND state='completed' AND NOT ${pairMemberPresent} AND expires_at IS ${job.expires_at}
 		AND created_at=${job.created_at} AND submission_recorded_at IS ${job.submission_recorded_at}
 		AND EXISTS (SELECT 1 FROM provider_credential WHERE provider=${job.provider}
 		AND revision=${job.revision} AND ciphertext IS NOT NULL AND ${credential})`),
@@ -677,7 +678,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		gaps?: ResultMetadata[],
 	) {
 		const job = await db.get<ResultJob>(
-			sql`SELECT * FROM image_job WHERE id=${id} AND state='completed'`,
+			sql`SELECT * FROM image_job WHERE id=${id} AND state='completed' AND NOT ${pairMemberPresent}`,
 		);
 		if (!job?.task_id || sharedClosed(job)) return [];
 		const extension = isExtensionClaim(job);

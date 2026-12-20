@@ -14,6 +14,7 @@ import {
 	cancelMissingRetry,
 	chargeStagedSave,
 	enqueueImageSave,
+	reconcileStagingCharge,
 	roomForStagedSave,
 } from "./gallery-staging";
 import {
@@ -38,6 +39,7 @@ import {
 	liveLinks,
 	missingPositions,
 	originalClaimSql,
+	pairMarkerPresent,
 	productionId,
 	saveEnd,
 	sharedOriginal,
@@ -51,7 +53,7 @@ async function releaseTrialReplacements(tx: InstallationTransaction) {
 	const pending = await tx.all<ImageJob>(sql`SELECT image_job.* FROM gallery_staging s
 		JOIN gallery_original o ON o.job_id=s.job_id AND o.writing_attempt=s.attempt
 		JOIN image_job ON image_job.id=s.job_id
-		WHERE o.candidate=1 AND o.kind='video' AND ${sharedOriginal}
+		WHERE s.media_position=0 AND o.candidate=1 AND o.kind='video' AND ${sharedOriginal}
 		AND image_job.state='completed' AND image_job.save_attempt IS NULL
 		AND NOT EXISTS (SELECT 1 FROM gallery_original_removal WHERE job_id=s.job_id)`);
 	if (!pending.length) return;
@@ -59,7 +61,7 @@ async function releaseTrialReplacements(tx: InstallationTransaction) {
 	if (!sign) return;
 	for (const job of pending) {
 		if (sharedVersion(job.binding) !== 1 || !validSharedClaim(job, sign, "replay")) continue;
-		await tx.run(sql`UPDATE gallery_staging SET attempt=NULL, bytes=0 WHERE job_id=${job.id}`);
+		await reconcileStagingCharge(tx, job.id, 0);
 	}
 }
 
@@ -72,6 +74,9 @@ export const saveBackoff: readonly [number, number] = [30_000, 120_000];
 
 /** An outcome the claimed attempt recorded, or `fenced` when Remove or restart took it back. */
 export type SaveOutcome = "done" | "fenced";
+
+const ordinaryCharge = (token: string) => sql`EXISTS (SELECT 1 FROM gallery_staging
+	WHERE job_id=image_job.id AND media_position=0 AND attempt=${token})`;
 
 const watchExpiry = sql`(NOT ${videoJobSql} OR ${originalClaimSql})`;
 
@@ -90,12 +95,14 @@ const previewDisk = JSON.stringify({ reason: "disk", preview: true });
 
 /** Shared by the Jobs snapshot and the write fence for a lost single Gallery link. */
 export const previewRevisionSql = sql`SELECT o.revision FROM gallery_original o
-	JOIN image_job j ON j.id=o.job_id WHERE o.job_id=gallery_image.job_id
+	JOIN image_job ON image_job.id=o.job_id WHERE o.job_id=gallery_image.job_id
 	AND gallery_image.state='unavailable' AND gallery_image.set_attempt IS NULL
 	AND NOT EXISTS (SELECT 1 FROM gallery_positioned p WHERE p.job_id=o.job_id)
-	AND j.state='completed' AND j.save_hold IS NULL AND j.save_due IS NULL AND j.save_attempt IS NULL
-	AND j.operation IS NOT ${layerOperation} AND j.operation IS NOT ${klingSetKey.operation}
-	AND CASE WHEN json_valid(j.contract) THEN json_type(j.contract,'$.save') IS NULL ELSE j.contract IS NULL END
+	AND NOT ${pairMarkerPresent} AND image_job.state='completed'
+	AND image_job.save_hold IS NULL AND image_job.save_due IS NULL AND image_job.save_attempt IS NULL
+	AND image_job.operation IS NOT ${layerOperation} AND image_job.operation IS NOT ${klingSetKey.operation}
+	AND CASE WHEN json_valid(image_job.contract)
+		THEN json_type(image_job.contract,'$.save') IS NULL ELSE image_job.contract IS NULL END
 	AND o.position=1 AND o.candidate=0 AND o.available=1 AND o.classification='verified'
 	AND o.digest=gallery_image.digest AND o.size=gallery_image.size
 	AND (o.kind='video')=(gallery_image.mime='video/mp4')
@@ -106,7 +113,7 @@ export const previewRevisionSql = sql`SELECT o.revision FROM gallery_original o
 export async function holdSinglePreview(tx: InstallationTransaction, id: string) {
 	const held = await tx.get(sql`UPDATE image_job SET save_hold='failed',save_outcome=${previewDisk}
 		WHERE id=${id} AND state='completed' AND save_attempt IS NULL AND save_hold IS NULL AND save_due IS NULL
-		AND NOT EXISTS (SELECT 1 FROM gallery_image WHERE job_id=image_job.id) RETURNING id`);
+		AND NOT ${pairMarkerPresent} AND NOT EXISTS (SELECT 1 FROM gallery_image WHERE job_id=image_job.id) RETURNING id`);
 	if (!held) throw new Error("Cannot hold this preview.");
 }
 
@@ -228,7 +235,7 @@ export function saveIntentStore(installation: Installation) {
 				db.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
 				AND ${waiting()} AND ${currentCredential} AND phase_changed_at IS ${job.phase_changed_at}
 				AND ${linkCutoff} IS NOT NULL
-				AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND attempt=${token})`),
+				AND ${ordinaryCharge(token)}`),
 			);
 		},
 		/** The same Save may still be in backoff or waiting for a slot. Losing
@@ -352,7 +359,8 @@ export function saveIntentStore(installation: Installation) {
 						// No other status write can intervene between this check and the reservation.
 						const earlier = await tx.all<ImageJob>(sql`SELECT image_job.* FROM gallery_staging s
 							JOIN image_job ON image_job.id=s.job_id
-							WHERE s.position<(SELECT position FROM gallery_staging WHERE job_id=${id})
+							WHERE s.media_position=0 AND s.position<(
+								SELECT position FROM gallery_staging WHERE job_id=${id} AND media_position=0)
 								AND s.attempt IS NULL AND (${automaticStaged(now)} OR ${queuedMissing(now)})`);
 						if (refresh?.(job) || earlier.some(canSchedule)) return "refresh" as const;
 						if (!room || (reserveWriter && !reserveWriter())) return "capacity" as const;
@@ -460,7 +468,8 @@ export function saveIntentStore(installation: Installation) {
 						)
 							return;
 						await tx.run(sql`INSERT INTO gallery_missing_retry(job_id,revision,due)
-							SELECT id,${revision},${due} FROM image_job WHERE id=${id} AND ${missingClaimable(now, revision)}`);
+							SELECT id,${revision},${due} FROM image_job WHERE id=${id}
+							AND ${ordinaryCharge(token)} AND ${missingClaimable(now, revision)}`);
 					},
 					{ behavior: "immediate" },
 				),

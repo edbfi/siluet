@@ -11,7 +11,10 @@ export const actions = {
 		if ((await request.formData()).get("confirm") !== "remove")
 			return fail(400, { message: "Confirm removal of this item." });
 		try {
-			await locals.studio.gallery.remove(params.jobId);
+			if (!(await locals.studio.gallery.remove(params.jobId)))
+				return fail(409, {
+					message: "This item can’t be removed here.",
+				});
 		} catch {
 			return fail(503, {
 				message: "Removal could not finish. Check the installation directory and restart Siluet.",

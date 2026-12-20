@@ -731,7 +731,11 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					AND EXISTS (SELECT 1 FROM image_batch WHERE id=image_job.batch_id AND closed_reason IS NULL AND deadline>${now})))
 					AND pause_reason IS NOT 'credential-changed'`
 							: sql``;
-						const job = await tx.get<ImageJob>(byId(id));
+						const enabled =
+							saveAttempt === undefined
+								? jobWorkEnabled(extensionEnabled(installation))
+								: originalWorkEnabled;
+						const job = await tx.get<ImageJob>(sql`${byId(id)} AND ${enabled}`);
 						if (lookup && awaitingPrivacyHold(installation.id, id)) return;
 						if (!job || (lookup ? !canLookupSubmission(job) : !hasModelHandoff(job))) return;
 						if (jobStatusClosed(job, extensionEnabled(installation))) return;
@@ -858,7 +862,8 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							: sql.empty();
 					const current = await tx.get<ImageJob>(sql`UPDATE image_job SET read_token=NULL,
 						${shorten}next_read_at=${update.nextReadAt}, read_failures=${update.failures} WHERE read_token=${token}
-						AND ${sameStatusJob(job)} AND state='completed' AND ${currentCredential} RETURNING *`);
+						AND ${sameStatusJob(job)} AND state='completed' AND ${currentCredential}
+						AND ${jobWorkEnabled(extensionEnabled(installation))} RETURNING *`);
 					if (!current) {
 						await tx.run(
 							sql`UPDATE image_job SET read_token=NULL WHERE id=${id} AND read_token=${token}`,

@@ -191,8 +191,8 @@ export function originalStorage(installation: Installation) {
 		async recover() {
 			const keep = new Set<string>();
 			for (const row of await records.recover()) {
-				const checked = await inspect(row);
-				if (!checked.available && checked.candidate) continue;
+				const checked = row.ordinary ? await inspect(row) : row;
+				if (row.ordinary && !checked.available && checked.candidate) continue;
 				keep.add(originalName(row.revision));
 			}
 			let removed = false;

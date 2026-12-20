@@ -320,7 +320,9 @@ test("an older image resumed by Refresh after the eligibility scan reserves firs
 								typeof query !== "string" &&
 								dialect
 									.sqlToQuery(query.getSQL())
-									.sql.includes("FROM gallery_staging ORDER BY position")
+									.sql.includes(
+										"FROM gallery_staging s WHERE s.media_position=0 ORDER BY s.position",
+									)
 							)
 								scanned = true;
 							return result;

@@ -84,14 +84,19 @@ export const draftSchema = [
 	`CREATE TRIGGER draft_overview_changed AFTER UPDATE ON image_job BEGIN
 		${invalidate("NEW.id")}
 	END`,
-	...["gallery_image", "gallery_member", "gallery_missing_retry", "gallery_original"].flatMap(
-		(table) =>
-			["INSERT", "UPDATE", "DELETE"].map((action) => {
-				const job = action === "DELETE" ? "OLD.job_id" : "NEW.job_id";
-				return `CREATE TRIGGER draft_overview_${table}_${action} AFTER ${action} ON ${table} BEGIN
+	...[
+		"gallery_image",
+		"gallery_member",
+		"gallery_missing_retry",
+		"gallery_original",
+		"gallery_pair_member",
+	].flatMap((table) =>
+		["INSERT", "UPDATE", "DELETE"].map((action) => {
+			const job = action === "DELETE" ? "OLD.job_id" : "NEW.job_id";
+			return `CREATE TRIGGER draft_overview_${table}_${action} AFTER ${action} ON ${table} BEGIN
 				${invalidate(job)}
 			END`;
-			}),
+		}),
 	),
 	`CREATE TABLE draft_copy (
 	batch_id TEXT NOT NULL,

@@ -121,6 +121,8 @@ test("a claimed save publishes one original image, then restart and removal stay
 	await offline.recover();
 	expect((await galleryStorage(installation).read(jobId))?.bytes).toEqual(referencePng);
 	expect(await offline.remove(jobId)).toBe(true);
+	// A second confirmation from a stale tab also returns to Gallery.
+	expect(await offline.remove(jobId)).toBe(true);
 	expect(await intent()).toMatchObject({ save_hold: "removed", save_due: null });
 	await offline.recover();
 	expect(await offline.list()).toEqual([]);

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { maxInputPositions } from "../../shared/image-studio/references";
 import { draftSchema } from "./draft-schema";
 import { galleryOriginalRemovalSchema, galleryOriginalSchema } from "./gallery-original-schema";
+import { galleryPairSchema } from "./gallery-pair-schema";
 import { galleryLayerMemberSchema, galleryPositionedSchema } from "./gallery-positioned";
 import { galleryMissingRetrySchema, galleryStagingSchema } from "./gallery-staging";
 import type { StudioDatabase } from "./installation";
@@ -11,7 +12,7 @@ import { jobResultSchema } from "./job-result-schema";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=14)
+	version INTEGER NOT NULL CHECK (version=15)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -186,6 +187,7 @@ const schema = [
 	galleryOriginalRemovalSchema,
 	galleryStagingSchema,
 	galleryMissingRetrySchema,
+	...galleryPairSchema,
 	`CREATE TABLE image_review_key (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
 	secret TEXT NOT NULL
@@ -318,7 +320,7 @@ const schema = [
 	`CREATE INDEX image_batch_recent ON image_batch (closed_at) WHERE closed_reason<>'finished'`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
 	`CREATE INDEX image_job_file_dispatch ON image_job (file_owner, provider, created_at) WHERE file_dispatch_place=1`,
-	`INSERT INTO installation_schema VALUES (1,14)`,
+	`INSERT INTO installation_schema VALUES (1,15)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

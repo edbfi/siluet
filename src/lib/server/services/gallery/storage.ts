@@ -529,8 +529,8 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			// The hold keeps automatic Save from restoring the item; it fences any active attempt.
 			const committed = await locked(async (tx) => {
 				if (confirmation && !(await canRemoveOriginals(tx, id, confirmation))) return false;
+				if (!(await items.beginRemoval(tx, id))) return false;
 				verified.discard(id);
-				await items.beginRemoval(tx, id);
 				return true;
 			});
 			if (!committed) return false;
@@ -539,7 +539,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			return locked(async (tx) => {
 				const removed = await finishOriginalRemoval(tx, id);
 				const row = await items.galleryRow(tx, id);
-				if (row?.state !== "deleting") return removed;
+				if (row?.state !== "deleting") return confirmation ? removed : true;
 				await finishRemoval(tx, row);
 				return true;
 			});

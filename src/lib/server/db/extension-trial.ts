@@ -8,7 +8,7 @@ import {
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { wanStatusProfile } from "../services/queue/contracts/wan-input";
 import type { ImageJob } from "./image-job-store";
-import { originalWorkEnabled } from "./set-retry";
+import { originalWorkEnabled, pairMemberPresent } from "./set-retry";
 
 // A damaged delivery binding can resemble an extension. An acknowledged Wan
 // job has an independent status profile, and never needs an upload handoff.
@@ -39,7 +39,8 @@ export const extensionWorkEnabled = (enabled: boolean) =>
 	enabled ? sql`1` : sql`(NOT ${extensionMarker})`;
 
 // Match wanStatusProfile for status projections only. A foreign marker never
-// grants permission to transfer a file or to disclose an address.
+// grants permission to transfer a file or to disclose an address. A Wan
+// job can have a damaged binding. A surviving member still blocks the read.
 const hex = "[0-9a-f]";
 const wan = `${hex.repeat(8)}-${hex.repeat(4)}-6${hex.repeat(3)}-[89ab]${hex.repeat(3)}-${hex.repeat(12)}`;
 export const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND image_job.model='wan2.6'
@@ -54,6 +55,7 @@ export const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND 
 		AND json_extract(image_job.video_terms,'$.wanStatus.revision') IS image_job.revision
 		AND json_extract(image_job.video_terms,'$.wanStatus.operation') IS image_job.operation
 		AND json_type(image_job.video_terms,'$.wanStatus.audio') IN ('true','false')
+		AND NOT ${pairMemberPresent}
 	ELSE 0 END,0)`;
 
 export const jobWorkEnabled = (enabled: boolean) =>

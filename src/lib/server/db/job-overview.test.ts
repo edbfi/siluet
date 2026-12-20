@@ -151,7 +151,11 @@ test.each(["saved", "attention"] as const)(
 			const all = ["dispatch", "draft", "job"];
 			if (filter === "saved") {
 				expect(await groups()).toEqual(all);
-				await db.run(sql`UPDATE image_job SET save_hold='unsupported' WHERE id='job'`);
+				await db.run(
+					sql`UPDATE image_job SET binding='original-shared-pair-v1:damaged' WHERE id='job'`,
+				);
+				expect(await groups()).toEqual(["dispatch", "draft"]);
+				await db.run(sql`UPDATE image_job SET binding='a',save_hold='unsupported' WHERE id='job'`);
 				await db.run(sql`UPDATE image_job SET expires_at=100 WHERE id='member'`);
 				const page = await overviewPage(db, { filter }, state);
 				for (const group of page.items) {

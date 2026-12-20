@@ -10,7 +10,7 @@ import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { availableReviewSignerIn } from "./review-signature";
-import { saveEnd, singleSaveEnabled } from "./set-retry";
+import { pairMarkerPresent, saveEnd, singleSaveEnabled } from "./set-retry";
 
 /** Only facts needed to check an interrupted layer after a restart. */
 export type LayerReport = {
@@ -34,10 +34,10 @@ export async function currentOriginal(
 			? sql.empty()
 			: sql`AND save_hold IS NULL AND save_due IS NOT NULL
 				AND save_attempt=${attempt} AND ${currentCredential}
-				AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND attempt=${attempt}
+				AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position=0 AND attempt=${attempt}
 					AND bytes=${capture.bytes})`;
 	const row = await db.get<ReviewedJob>(sql`SELECT * FROM image_job WHERE ${identity}
-		AND state='completed' ${transfer}`);
+		AND state='completed' AND NOT ${pairMarkerPresent} ${transfer}`);
 	if (!row) return;
 	const sign = await availableReviewSignerIn(db);
 	return sign && (await permitsProductionOriginal(row, async () => sign)) ? row : undefined;
@@ -56,7 +56,7 @@ export function currentDelivery(
 	return db.get<{
 		deadline: number | null;
 	}>(sql`SELECT ${saveEnd} AS deadline FROM image_job WHERE ${sameDelivery(job)}
-		AND state='completed' AND save_hold IS ${hold} AND save_attempt IS ${attempt ?? null}
+		AND state='completed' AND NOT ${pairMarkerPresent} AND save_hold IS ${hold} AND save_attempt IS ${attempt ?? null}
 		AND ${attempt ? currentCredential : sql`save_due IS ${job.save_due} AND save_outcome IS ${job.save_outcome}`}`);
 }
 
@@ -141,7 +141,8 @@ export function retiringOriginals(tx: InstallationTransaction, id?: string) {
 	);
 }
 
-const singleWithoutPreview = sql`operation IS NOT ${layerOperation} AND operation IS NOT ${klingSetKey.operation}
+const singleWithoutPreview = sql`NOT ${pairMarkerPresent}
+	AND operation IS NOT ${layerOperation} AND operation IS NOT ${klingSetKey.operation}
 	AND CASE WHEN json_valid(contract) THEN json_type(contract,'$.save') IS NULL ELSE contract IS NULL END
 	AND NOT EXISTS (SELECT 1 FROM gallery_image WHERE job_id=image_job.id)`;
 
@@ -192,19 +193,24 @@ export function identifyCapture(
 	signature: string,
 ) {
 	return db.run(
-		sql`UPDATE gallery_original SET file_identity=${signature} WHERE revision=${revision}`,
+		sql`UPDATE gallery_original SET file_identity=${signature} WHERE revision=${revision} AND ${ordinaryCapture}`,
 	);
 }
 
 async function missing(tx: InstallationTransaction, row: Row) {
 	const changed = await tx.get(
 		row.candidate
-			? sql`DELETE FROM gallery_original WHERE revision=${row.revision} AND candidate=1 RETURNING revision`
+			? sql`DELETE FROM gallery_original WHERE revision=${row.revision} AND candidate=1 AND ${ordinaryCapture} RETURNING revision`
 			: sql`UPDATE gallery_original SET available=0, ${clearReport}
-				WHERE revision=${row.revision} AND available=1 RETURNING revision`,
+				WHERE revision=${row.revision} AND available=1 AND ${ordinaryCapture} RETURNING revision`,
 	);
 	if (changed) await lostSingle(tx, row);
 }
+
+// Recheck the parent at classification and delivery. A reader may still
+// have a revision it read before the pair was marked.
+export const ordinaryCapture = sql`EXISTS (SELECT 1 FROM image_job
+	WHERE image_job.id=gallery_original.job_id AND NOT ${pairMarkerPresent})`;
 
 type OnClassification = (
 	tx: InstallationTransaction,
@@ -218,7 +224,8 @@ export function originalRecords({ use }: Installation) {
 	const primary = (id: string, position: number) =>
 		sql`SELECT * FROM gallery_original WHERE job_id=${id} AND position=${position} AND candidate=0`;
 	return {
-		get: (id: string, position: number) => use((db) => db.get<Row>(primary(id, position))),
+		get: (id: string, position: number) =>
+			use((db) => db.get<Row>(sql`${primary(id, position)} AND ${ordinaryCapture}`)),
 		find: (revision: string) => use((db) => db.get<Row>(byRevision(revision))),
 		list: (id: string) =>
 			use((db) =>
@@ -229,12 +236,13 @@ export function originalRecords({ use }: Installation) {
 		written: (id: string, attempt: string) =>
 			use((db) =>
 				db.all<Row>(sql`SELECT * FROM gallery_original WHERE job_id=${id}
-			AND writing_attempt=${attempt} AND classification='pending' AND available=1 ORDER BY position`),
+			AND writing_attempt=${attempt} AND classification='pending' AND available=1 AND ${ordinaryCapture} ORDER BY position`),
 			),
 		pending: () =>
 			use((db) =>
 				db.all<Row>(
-					sql`SELECT * FROM gallery_original WHERE classification='pending' AND available=1 ORDER BY job_id,position`,
+					sql`SELECT * FROM gallery_original WHERE classification='pending' AND available=1
+					AND ${ordinaryCapture} ORDER BY job_id,position`,
 				),
 			),
 		async publish(claim: OriginalClaim, file: Identity, unchanged: () => Promise<boolean>) {
@@ -290,7 +298,7 @@ export function originalRecords({ use }: Installation) {
 			inspectedPrior?: string,
 		) {
 			return write(async (tx) => {
-				const row = await tx.get<Row>(byRevision(revision));
+				const row = await tx.get<Row>(sql`${byRevision(revision)} AND ${ordinaryCapture}`);
 				if (row?.classification !== "pending" || !row.available) return { updated: false };
 				const valid = await unchanged();
 				let retired: string | undefined;
@@ -343,8 +351,10 @@ export function originalRecords({ use }: Installation) {
 		recover: () =>
 			write(async (tx) => {
 				await tx.run(sql`DELETE FROM gallery_original WHERE NOT EXISTS (
-					SELECT 1 FROM image_job WHERE id=gallery_original.job_id AND save_hold IS NOT 'removed')`);
-				return tx.all<Row>(sql`SELECT * FROM gallery_original`);
+					SELECT 1 FROM image_job WHERE id=gallery_original.job_id AND (save_hold IS NOT 'removed' OR ${pairMarkerPresent}))`);
+				return tx.all<Row & { ordinary: number }>(
+					sql`SELECT *,${ordinaryCapture} AS ordinary FROM gallery_original`,
+				);
 			}),
 		reidentify: (row: Row, identity: string) =>
 			use((db) => identifyCapture(db, row.revision, identity)),

@@ -4,18 +4,23 @@ import type { Installation, InstallationTransaction, StudioDatabase } from "./in
 /** Shared staging ceiling for images, sets and private captures, including video. */
 export const imageStagingLimit = 6_340 * 1024 * 1024;
 
+// position orders the whole queue. Ordinary singles and sets share media_position 0.
 export const galleryStagingSchema = `CREATE TABLE gallery_staging (
 	position INTEGER PRIMARY KEY,
-	job_id TEXT NOT NULL UNIQUE REFERENCES image_job(id),
+	job_id TEXT NOT NULL REFERENCES image_job(id),
+	media_position INTEGER NOT NULL DEFAULT 0 CHECK(typeof(media_position)='integer' AND media_position IN (0,1,2)),
 	attempt TEXT UNIQUE,
 	bytes INTEGER NOT NULL DEFAULT 0 CHECK(typeof(bytes)='integer' AND bytes BETWEEN 0 AND ${imageStagingLimit}),
-	CHECK (attempt IS NULL OR bytes>0)
+	CHECK (attempt IS NULL OR bytes>0),
+	UNIQUE (job_id,media_position)
 )`;
 
 export const galleryMissingRetrySchema = `CREATE TABLE gallery_missing_retry (
-	job_id TEXT PRIMARY KEY NOT NULL REFERENCES gallery_staging(job_id),
+	job_id TEXT PRIMARY KEY NOT NULL,
+	media_position INTEGER NOT NULL DEFAULT 0 CHECK(typeof(media_position)='integer' AND media_position=0),
 	revision TEXT NOT NULL,
-	due INTEGER NOT NULL CHECK(typeof(due)='integer')
+	due INTEGER NOT NULL CHECK(typeof(due)='integer'),
+	FOREIGN KEY (job_id,media_position) REFERENCES gallery_staging(job_id,media_position)
 )`;
 
 export function cancelMissingRetry(tx: InstallationTransaction, id: string) {
@@ -32,7 +37,7 @@ export type StagingCharge = {
 /** Assign the original queue position in the transaction that first arms Save. */
 export function enqueueImageSave(tx: Pick<InstallationTransaction, "run">, id: string) {
 	return tx.run(sql`INSERT INTO gallery_staging(job_id) VALUES (${id})
-		ON CONFLICT(job_id) DO NOTHING`);
+		ON CONFLICT(job_id,media_position) DO NOTHING`);
 }
 
 /**
@@ -47,7 +52,7 @@ export async function roomForStagedSave(
 ) {
 	return Boolean(
 		await tx.get(sql`SELECT 1 FROM gallery_staging
-			WHERE job_id=${id} AND attempt IS NULL AND bytes<=${bytes}
+			WHERE job_id=${id} AND media_position=0 AND attempt IS NULL AND bytes<=${bytes}
 			AND (SELECT SUM(bytes) FROM gallery_staging)+(${bytes}-gallery_staging.bytes)<=${limit}`),
 	);
 }
@@ -59,25 +64,33 @@ export function chargeStagedSave(
 	bytes: number,
 ) {
 	return tx.run(
-		sql`UPDATE gallery_staging SET attempt=${attempt}, bytes=${bytes} WHERE job_id=${id}`,
+		sql`UPDATE gallery_staging SET attempt=${attempt}, bytes=${bytes} WHERE job_id=${id} AND media_position=0`,
 	);
 }
 
 // Only a primary belongs to the owner. Its replacement still occupies staging
 // until promotion or rejection, including the unlink and directory sync.
-const noCandidate = sql`NOT EXISTS (SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.candidate=1)`;
+// A paired replacement has a separate charge. Require the exact writing
+// attempt and position before excluding it from ordinary reconciliation.
+const noCandidate = sql`NOT EXISTS (SELECT 1 FROM gallery_original o
+	WHERE o.job_id=s.job_id AND o.candidate=1 AND NOT EXISTS (
+		SELECT 1 FROM gallery_staging p WHERE p.job_id=o.job_id
+		AND p.media_position=o.position AND p.attempt=o.writing_attempt
+	))`;
 
 /** A reconciliation may only touch a charge that still belongs to the settled attempt. */
 export function canReconcileStaging(tx: InstallationTransaction, charge: StagingCharge) {
 	return tx.get(sql`SELECT 1 FROM gallery_staging s JOIN image_job j ON j.id=s.job_id
-		WHERE s.position=${charge.position} AND s.job_id=${charge.job_id}
+		WHERE s.media_position=0 AND s.position=${charge.position} AND s.job_id=${charge.job_id}
 		AND s.attempt IS ${charge.attempt} AND s.bytes=${charge.bytes} AND j.save_attempt IS NULL
 		AND ${noCandidate} AND NOT EXISTS (SELECT 1 FROM gallery_original_removal r WHERE r.job_id=s.job_id)`);
 }
 
 /** Lower the charge in the same transaction that reconciles the files. */
 export function reconcileStagingCharge(tx: InstallationTransaction, id: string, retained: number) {
-	return tx.run(sql`UPDATE gallery_staging SET attempt=NULL, bytes=${retained} WHERE job_id=${id}`);
+	return tx.run(
+		sql`UPDATE gallery_staging SET attempt=NULL, bytes=${retained} WHERE job_id=${id} AND media_position=0`,
+	);
 }
 
 /** Retained files and already captured originals, including candidates recovered
@@ -85,11 +98,14 @@ export function reconcileStagingCharge(tx: InstallationTransaction, id: string, 
 export function stagingWriters(db: StudioDatabase) {
 	return db.all<{ attempt: string; bytes: number }>(sql`SELECT s.attempt,s.bytes
 		FROM gallery_staging s WHERE s.attempt IS NOT NULL AND NOT EXISTS (
-			SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.writing_attempt=s.attempt)`);
+			SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.writing_attempt=s.attempt
+		AND (s.media_position=0 OR s.media_position=o.position))`);
 }
 
 export function galleryStagingStore({ use }: Installation) {
-	const byPosition = sql`SELECT * FROM gallery_staging ORDER BY position`;
+	const ordinary = sql`SELECT s.position,s.job_id,s.attempt,s.bytes
+		FROM gallery_staging s WHERE s.media_position=0`;
+	const byPosition = sql`${ordinary} ORDER BY s.position`;
 	return {
 		enqueue: (id: string) => use((db) => enqueueImageSave(db, id)),
 		async queued(ids: readonly string[]) {
@@ -109,18 +125,17 @@ export function galleryStagingStore({ use }: Installation) {
 		},
 		charges: () => use((db) => db.all<StagingCharge>(byPosition)),
 		charged: () =>
-			use((db) =>
-				db.all<StagingCharge>(sql`SELECT * FROM gallery_staging WHERE bytes>0 ORDER BY position`),
-			),
+			use((db) => db.all<StagingCharge>(sql`${ordinary} AND s.bytes>0 ORDER BY s.position`)),
 		// Classification wakes the worker. Waiting for it is not a cleanup failure.
 		reconcilable: () =>
 			use((db) =>
-				db.all<StagingCharge>(sql`SELECT s.* FROM gallery_staging s
-					WHERE s.bytes>0 AND ${noCandidate} ORDER BY s.position`),
+				db.all<StagingCharge>(
+					sql`${ordinary} AND s.bytes>0 AND ${noCandidate} ORDER BY s.position`,
+				),
 			),
 		prune() {
 			return use((db) =>
-				db.run(sql`DELETE FROM gallery_staging WHERE bytes=0
+				db.run(sql`DELETE FROM gallery_staging WHERE bytes=0 AND media_position=0
 					AND NOT EXISTS (SELECT 1 FROM gallery_missing_retry WHERE job_id=gallery_staging.job_id)
 					AND NOT EXISTS (
 						SELECT 1 FROM image_job WHERE id=gallery_staging.job_id

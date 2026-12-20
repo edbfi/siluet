@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import { markedFile } from "../../../../../tests/fixtures/local-image";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
@@ -238,6 +239,90 @@ test("a superseded revision stays recorded until its directory sync succeeds", a
 	expect(await createGallery(db).remove(id)).toBe(true);
 	expect(await removals()).toEqual([]);
 });
+
+// Seed the two private files before installing the pair metadata. The ordinary
+// writer cannot publish either position once any evidence of the pair exists.
+async function pairCaptures(evidence: "binding" | "contract" | "members") {
+	const current = await claim();
+	const video = h264Aac();
+	const frame = (await markedFile("jpeg")).buffer;
+	expect(await store.publish(current, await capture(video))).toBe("saved");
+	expect(await store.publish({ ...current, position: 2 }, await capture(frame))).toBe("saved");
+	const attempt = crypto.randomUUID();
+	const binding = `original-shared-pair-v1:${"a".repeat(64)}`;
+	await db.use(async (tx) => {
+		await tx.run(sql`UPDATE image_job SET provider='toapis',model='happywan',operation='text-to-video',
+			binding=${binding},task_id='task',submission_recorded_at=0,video_terms='[]',save_attempt=NULL,
+			save_claimed_at=NULL,save_due=NULL WHERE id=${id}`);
+		await tx.run(sql`UPDATE gallery_original SET kind='video',classification='verified'
+			WHERE job_id=${id} AND position=1`);
+		if (evidence === "members") {
+			await tx.run(sql`INSERT INTO gallery_pair_member
+				(job_id,position,generation,outcome,revision,width,height,duration_ms,saved_at)
+				SELECT job_id,position,1,'saved',revision,96,64,2000,1 FROM gallery_original
+				WHERE job_id=${id} AND position=1`);
+			await tx.run(sql`INSERT INTO gallery_pair_member(job_id,position,generation,due,attempt,claimed_at)
+				VALUES (${id},2,1,1,${attempt},1)`);
+		}
+		if (evidence !== "binding") {
+			const contract =
+				evidence === "contract" ? '{"delivery":{"kind":"video-and-last-frame"}}' : null;
+			await tx.run(
+				sql`UPDATE image_job SET binding='stripped',contract=${contract} WHERE id=${id}`,
+			);
+		}
+	});
+	const [clip, jpeg] = await store.list(id);
+	return { clip, jpeg, video, frame, attempt };
+}
+
+test.each(["binding", "contract", "members"] as const)(
+	"ordinary Remove preserves both originals with only pair %s as evidence",
+	async (evidence) => {
+		const { clip, jpeg, video, frame, attempt } = await pairCaptures(evidence);
+		const gallery = createGallery(db, {
+			onRemovalCommitted: async () => {
+				throw new Error("Ordinary Remove cancelled a pair.");
+			},
+		});
+		expect(await gallery.removeOriginals(id, "remove")).toBeFalse();
+		expect(await gallery.remove(id)).toBeFalse();
+		expect(await removals()).toBeEmpty();
+		expect(
+			await db.use((tx) => tx.get(sql`SELECT save_hold FROM image_job WHERE id=${id}`)),
+		).toEqual({ save_hold: null });
+		await gallery.recover();
+		expect(await store.list(id)).toEqual([clip, jpeg]);
+		expect(await fs.readFile(clip.path)).toEqual(video);
+		expect(await fs.readFile(jpeg.path)).toEqual(frame);
+		if (evidence === "members")
+			expect(
+				await db.use((tx) =>
+					tx.all(sql`SELECT revision,attempt FROM gallery_pair_member ORDER BY position`),
+				),
+			).toEqual([
+				{ revision: clip.revision, attempt: null },
+				{ revision: null, attempt },
+			]);
+	},
+);
+
+test.each(["missing", "removed"])(
+	"ordinary recovery leaves %s pair files to pair reconciliation",
+	async (condition) => {
+		const { clip, jpeg, frame } = await pairCaptures("members");
+		if (condition === "missing") await fs.unlink(clip.path);
+		else await db.use((tx) => tx.run(sql`UPDATE image_job SET save_hold='removed' WHERE id=${id}`));
+		await createGallery(db).recover();
+		expect(await store.list(id)).toEqual([clip, jpeg]);
+		expect(await fs.readFile(jpeg.path)).toEqual(frame);
+		expect(
+			await db.use((tx) =>
+				tx.get(sql`SELECT revision FROM gallery_pair_member WHERE job_id=${id} AND position=1`),
+			),
+		).toEqual({ revision: clip.revision });
+	},
+);
 
 test("retrying Remove finishes a failed unlink even without a preview", async () => {
 	const current = await claim();
@@ -597,6 +682,22 @@ test("unpreviewable captures export and download offline as exact, inert attachm
 		expect((await delivery(gallery, row.revision, method, "3")).status).toBe(404);
 });
 
+test.each(["binding", "contract", "members"] as const)(
+	"Jobs hides both captures and refuses delivery with only pair %s as evidence",
+	async (evidence) => {
+		const { clip, jpeg } = await pairCaptures(evidence);
+		if (evidence === "members")
+			await db.use((tx) =>
+				tx.run(sql`DELETE FROM gallery_pair_member WHERE job_id=${id} AND position=2`),
+			);
+		const gallery = createGallery(db);
+		expect(await gallery.originals([id])).toBeEmpty();
+		for (const { revision, position } of [clip, jpeg])
+			for (const method of ["GET", "POST"])
+				expect((await delivery(gallery, revision, method, String(position))).status).toBe(404);
+	},
+);
+
 test("Jobs refuses foreign, caller-named, missing, stale and changed captures", async () => {
 	await store.publish(await claim(), await capture());
 	const [row] = await store.list(id);
@@ -685,6 +786,7 @@ test("Jobs checks the whole digest before sending any attachment bytes", async (
 
 test.each([
 	["remove", 205000],
+	["pair marker", 205000],
 	["change", 205000],
 	["change", 131072],
 	["abort", 205000],
@@ -698,11 +800,17 @@ test.each([
 	if (!reader) throw new Error("Missing reader.");
 	expect((await reader.read()).value?.length).toBe(65536);
 	if (action === "remove") await gallery.remove(id);
+	else if (action === "pair marker")
+		await db.use((tx) =>
+			tx.run(sql`UPDATE image_job SET binding='original-shared-pair-v1:damaged' WHERE id=${id}`),
+		);
 	else if (action === "change") await fs.writeFile(row.path, Buffer.alloc(row.size));
 	else abort.abort();
 	await expect(reader.read().then((chunk) => chunk.value?.length)).rejects.toThrow();
 	expect(await gallery.originals([id])).toMatchObject(
-		action === "remove" ? [] : [{ revision: row.revision, available: action === "abort" }],
+		action === "remove" || action === "pair marker"
+			? []
+			: [{ revision: row.revision, available: action === "abort" }],
 	);
 });
 

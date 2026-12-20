@@ -470,6 +470,10 @@ If combined with [Seedream delivery by job](SPEC-gallery-originals.md#seedream-d
 
 **Poyo.ai input proofs, 2026-12-18 (council).** Introduce [proofs for the other ordinary video inputs](SPEC-catalog-engine.md#claims-and-replay) with v14. Earlier jobs lack the ordered addresses needed to exclude an input. Starting both changes together means every dispatched v14 job on these operations has proof. Siluet never migrates or relabels a directory. Before switching, use the original build and v13 directory to finish paid work, reconcile charges and retrieve wanted results before [link expiry](SPEC-job-result-links.md#retention-and-recovery). A backup cannot extend a provider deadline.
 
+### Pair storage on layout v15
+
+**2026-12-19 (council).** [Offline HappyWan qualification](SPEC-happywan-last-frame.md#capture-and-recovery) needs two independent Save attempts under one job. Layout v15 adds per-position members and staging while keeping prompt schema v2. Earlier layouts assume one staging row per job. Refuse v1–14 before opening any database or taking the recovery lock. Siluet never migrates or relabels a directory. The owner chooses when to start a fresh one. First retrieve needed results in the earlier build, record unfinished jobs and reconcile outstanding charges. Keep the earlier build and directory for access to their jobs. Backups cannot extend provider deadlines.
+
 ### Image polling window (G13c)
 
 Agreed with the council on 2026-12-01. The initial automatic tracking window was 300 s for ToAPIs and 120 s for Poyo.ai. 300 s is twice Kling Image 4.0's "one 8K image about 2.5 minutes", the same 2× the 600 s video window gives Poyo.ai's "Videos: 90-300 seconds". The decision relied on the ToAPIs guide then describing image queries across models and channels as free. Poyo.ai's documentation was silent, so its window stayed at 120 s pending the owner's decision.
@@ -679,6 +683,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 **ToAPIs and maker evidence, 2026-12-18 (council).** Both providers’ signed HappyWan inputs change with the new generation guide and maker evidence. Issue version 4 and retain version 3 alongside the earlier readers. Preserve existing Seedance trial seals against their exact prior evidence through handoff and undo. Neither trial evidence nor unified-route qualification applies to DashScope, which has distinct task and field rules.
 
 **Last frame, 2026-12-18 (council).** [Qualify a video and its optional JPEG offline](SPEC-happywan-last-frame.md) on ToAPIs HappyWan Standard text to video. The task has one charge but each file can fail independently. Authenticate each position and keep its download and recovery separate. A single-video request cannot authorize a JPEG. Keep production on the existing single-video contract until separate admission and calibration.
+
+**Pair Save, 2026-12-19 (council).** On [layout v15](#pair-storage-on-layout-v15), only the two members carry Save intents for a pair. The job owns the shared deadline and joint removal record. Keep member outcomes after removal so neither a missing file nor a damaged binding can restart an ordinary download. Both positions count against the same staging budget. This prepares offline storage only.
 
 ### Poyo.ai FLUX 3.1 and Muse Image 2
 
