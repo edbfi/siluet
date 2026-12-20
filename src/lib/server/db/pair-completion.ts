@@ -11,7 +11,7 @@ import { availableReviewSignerIn } from "./review-signature";
 
 type Candidate = NonNullable<ReturnType<typeof observedHappyWanPair>>[number];
 
-function intent(candidate: Candidate | undefined, expired: boolean) {
+export function pairOutcome(candidate: Candidate | undefined, expired: boolean) {
 	switch (candidate?.state) {
 		case "available":
 			return expired
@@ -66,10 +66,10 @@ export async function recordPairIntents(
 	if (!job.task_id || reply.kind !== "observed") return;
 	const candidates = observedHappyWanPair(reply, job.task_id);
 	const retryUntil = resultExpiresAt(job) ?? 0;
-	const armed: (1 | 2)[] = [];
+	const armed: { position: 1 | 2; due: number }[] = [];
 	// The global FIFO rank is assigned by insertion order.
 	for (const position of [2, 1] as const) {
-		const { outcome, hold, reason } = intent(candidates?.[position - 1], retryUntil <= now);
+		const { outcome, hold, reason } = pairOutcome(candidates?.[position - 1], retryUntil <= now);
 		const inserted =
 			await tx.get(sql`INSERT INTO gallery_pair_member(job_id,position,generation,due,outcome,hold,details)
 			VALUES (${job.id},${position},1,${hold ? null : now},${outcome},${hold},${reason ? JSON.stringify({ reason }) : null}) RETURNING position`);
@@ -81,7 +81,7 @@ export async function recordPairIntents(
 			))
 		)
 			throw Error("Pair staging position was not recorded");
-		if (!hold) armed.push(position);
+		if (!hold) armed.push({ position, due: now });
 	}
 	return armed;
 }
@@ -127,9 +127,10 @@ export async function firstPairWork(
 		rank: number | null;
 		staging_token: string | null;
 		bytes: number | null;
+		hold: string | null;
 		outcome: string;
 		details: string | null;
-	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,s.position AS rank,s.attempt AS staging_token,s.bytes,m.outcome,m.details
+	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,s.position AS rank,s.attempt AS staging_token,s.bytes,m.hold,m.outcome,m.details
 		FROM gallery_pair_member m LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
 		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND m.tries=0 AND m.revision IS NULL
 		AND ((m.due BETWEEN ${job.submission_recorded_at} AND ${now} AND m.outcome='pending' AND

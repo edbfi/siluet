@@ -13,11 +13,10 @@ type Source = { url: string; observedAt: number; expiresAt: number };
 type Pending = {
 	cancel?: () => void;
 	job: ImageJob;
-	due: number;
 	latest: number;
 	observedAt: number;
 	expiresAt: number;
-	urls: Map<1 | 2, string>;
+	urls: Map<1 | 2, { url: string; due: number }>;
 };
 
 // This cache lives only for the lifetime of one offline tracker. Never
@@ -73,7 +72,7 @@ export function pairHandoffs(
 		}: {
 			row: ImageJob;
 			previous: ImageJob;
-			completion?: { armed: (1 | 2)[] | undefined; due: number };
+			completion?: { armed: { position: 1 | 2; due: number }[] | undefined };
 			observedAt: number;
 			reply: TaskObservation;
 			latest: number;
@@ -85,7 +84,7 @@ export function pairHandoffs(
 				current(prior, latest);
 			}
 			if (!completion) return;
-			const { armed, due } = completion;
+			const { armed } = completion;
 			if (!armed) {
 				// Transfers still need to enforce a shorter deadline once both URLs
 				// have left the cache.
@@ -96,13 +95,22 @@ export function pairHandoffs(
 			notify(job.id);
 			const candidates = job.task_id && observedHappyWanPair(reply, job.task_id);
 			if (!candidates || prior || latest >= expiresAt) return;
-			const urls = new Map<1 | 2, string>();
-			for (const position of armed) {
+			const urls: Pending["urls"] = new Map();
+			for (const { position, due } of armed) {
 				const primary = candidates[position - 1];
-				if (primary.state === "available") urls.set(position, primary.url);
+				if (primary.state === "available") urls.set(position, { url: primary.url, due });
 			}
 			if (!urls.size) return;
-			const entry: Pending = { job, due, observedAt, expiresAt, latest, urls };
+			const entry: Pending = {
+				job,
+				observedAt,
+				expiresAt: Math.min(
+					expiresAt,
+					reply.kind === "observed" ? (reply.expiresAt ?? Infinity) : Infinity,
+				),
+				latest,
+				urls,
+			};
 			pending.set(job.id, entry);
 			arm(entry);
 		},
@@ -113,11 +121,12 @@ export function pairHandoffs(
 			const snapshot = { ...claim };
 			const id = job.id;
 			const entry = pending.get(id);
+			const cached = entry?.urls.get(position);
 			if (
 				!entry ||
 				!enabled() ||
-				!entry.urls.has(position) ||
-				entry.due !== snapshot.due ||
+				!cached ||
+				cached.due !== snapshot.due ||
 				!isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
 			)
 				return;
@@ -130,7 +139,7 @@ export function pairHandoffs(
 				// A failed check can also outlast the cached address.
 				const allowed = work && (await readable(entry.job, db));
 				if (work) arm(entry, resultExpiresAt(work.job) ?? 0);
-				const url = entry.urls.get(position);
+				const url = entry.urls.get(position)?.url;
 				const end = now();
 				if (!current(entry, end) || !work || !allowed || !url || !isFresh(work.checkedAt, end))
 					return;

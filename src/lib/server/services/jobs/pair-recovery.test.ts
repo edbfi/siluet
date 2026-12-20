@@ -1,0 +1,268 @@
+import { expect, test } from "bun:test";
+import { chmodSync } from "node:fs";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { providerKeyFilename } from "../../db/provider-key";
+import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
+import { pairFiles } from "../queue/happywan-pair.fixture";
+import { setup } from "./pair-handoff.fixture";
+
+const recovered = {
+	url: "https://cdn.example.net/reopened.mp4",
+	last_frame_url: "https://cdn.example.net/reopened.jpg",
+};
+function positions(f: DeliveryFixture) {
+	return f.db.use((db) =>
+		db.all(sql`SELECT m.position,m.due,m.outcome,m.tries,s.position AS rank,s.attempt,s.bytes
+ FROM gallery_pair_member m LEFT JOIN gallery_staging s ON m.job_id=s.job_id AND s.media_position=m.position ORDER BY m.position`),
+	);
+}
+
+test.each([1, 2] as const)(
+	"one recovery observation after restart with position %d ready first",
+	async (first) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { id, controls } = h;
+		await h.refresh();
+		const initial = await positions(f);
+		controls.time += 15000;
+		await h.jobs.recoverPair?.(id);
+		expect(controls.reads).toBe(1);
+		await h.reopen();
+		controls.item = recovered;
+		const observedAt = controls.time;
+		await Promise.all([h.jobs.recoverPair?.(id), h.jobs.recoverPair?.(id)]);
+		expect(controls.reads).toBe(2);
+		expect(await positions(f)).toEqual(initial);
+		const got: unknown[] = [];
+		for (const slot of [first, first === 1 ? 2 : 1] as const) {
+			const request = await h.claim(slot, (p) => p === slot);
+			await h.jobs.startPair?.(request, (value) => {
+				got.push(value);
+			});
+			expect(got.at(-1)).toEqual({
+				url: slot === 1 ? recovered.url : recovered.last_frame_url,
+				expiresAt: controls.expiry,
+				observedAt,
+			});
+			expect(await h.saves.releasePairStaged(request)).toBe(true);
+			controls.time += 15000;
+			await h.jobs.recoverPair?.(id);
+		}
+		expect(got).toHaveLength(2);
+		expect(controls.reads).toBe(2);
+		expect(await positions(f)).toEqual(initial);
+		expect(await f.db.use((db) => db.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
+		await h.jobs.close();
+	},
+);
+
+test.each(["originally missing", "newly missing", "invalid", "unusable", "temporary", "conflict"])(
+	"recovery keeps each position independent: %s",
+	async (mode) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls, id } = h;
+		if (mode === "originally missing") controls.item = { url: pairFiles.url };
+		await h.refresh();
+		await h.reopen();
+		controls.temporary = mode === "temporary";
+		controls.item =
+			mode === "originally missing"
+				? recovered
+				: mode === "unusable"
+					? {}
+					: mode === "conflict"
+						? { ...recovered, task_id: "crossed" }
+						: {
+								url: recovered.url,
+								fallback_last_frame_url: pairFiles.fallback_last_frame_url,
+								...(mode === "invalid" ? { last_frame_url: null } : {}),
+							};
+		await h.jobs.recoverPair?.(id);
+		expect(controls.reads).toBe(2);
+		const rows = await positions(f);
+		if (mode === "conflict") {
+			expect(await f.db.use((db) => db.get(sql`SELECT pause_reason FROM image_job`))).toMatchObject(
+				{ pause_reason: "unknown-status" },
+			);
+			expect(rows).toMatchObject([{ outcome: "pending" }, { outcome: "pending" }]);
+		} else if (mode === "temporary" || mode === "unusable") {
+			expect(rows).toMatchObject(
+				[1, 2].map((position) => ({ position, rank: null, due: null, tries: 0 })),
+			);
+		} else {
+			expect(rows[1]).toMatchObject({
+				outcome: mode === "invalid" ? "failed" : "missing",
+				due: null,
+				rank: null,
+				tries: 0,
+			});
+			const video = await h.claim(1);
+			const urls: string[] = [];
+			await h.jobs.startPair?.(video, (source) => {
+				urls.push(source.url);
+			});
+			expect(urls).toEqual([recovered.url]);
+		}
+		await h.jobs.close();
+	},
+);
+
+test.each(["status", "recovery", "expired recovery"])(
+	"concurrent %s owns only its own read permission",
+	async (first) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls, id } = h;
+		await h.refresh();
+		await h.reopen();
+		if (first === "expired recovery") {
+			controls.time = controls.expiry;
+			await Promise.all([h.jobs.recoverPair?.(id), h.jobs.refresh(id, "status")]);
+			expect(controls.reads).toBe(2);
+			await h.jobs.close();
+			return;
+		}
+		const entered = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		controls.beforeReply = async () => {
+			entered.resolve();
+			await resume.promise;
+		};
+		const status = () => h.jobs.refresh(id, "status");
+		const recovery = () => h.jobs.recoverPair?.(id);
+		const a = first === "status" ? status() : recovery();
+		await entered.promise;
+		const b = first === "status" ? recovery() : status();
+		resume.resolve();
+		await Promise.all([a, b]);
+		expect(controls.reads).toBe(2);
+		expect(controls.wakes).toHaveLength(first === "status" ? 1 : 2);
+		await recovery();
+		expect(controls.reads).toBe(2);
+		controls.time += 15000;
+		controls.item = recovered;
+		await recovery();
+		expect(controls.reads).toBe(first === "status" ? 3 : 2);
+		const frame = await h.claim(2);
+		const urls: string[] = [];
+		await h.jobs.startPair?.(frame, (source) => {
+			urls.push(source.url);
+		});
+		expect(urls).toEqual([
+			first === "status" ? recovered.last_frame_url : pairFiles.last_frame_url,
+		]);
+		await h.jobs.close();
+	},
+);
+
+test.each(["rank", "token", "generation", "key", "disabled", "expiry"])(
+	"recovery stops at the handoff guard (%s)",
+	async (mode) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls, id } = h;
+		await h.refresh();
+		await h.reopen();
+		controls.beforeReply = async () => {
+			if (mode === "disabled") controls.enabled = false;
+			if (mode === "expiry") {
+				controls.time = controls.expiry;
+				controls.settled = true;
+			}
+			const change =
+				mode === "rank"
+					? sql`UPDATE gallery_staging SET position=position+100 WHERE media_position=1`
+					: mode === "generation"
+						? sql`UPDATE gallery_pair_member SET generation=2 WHERE position=1`
+						: mode === "token"
+							? sql`UPDATE image_job SET read_token='later'`
+							: mode === "key"
+								? sql`DELETE FROM provider_credential WHERE provider='toapis'`
+								: null;
+			if (change) await f.db.use((db) => db.run(change));
+		};
+		await h.jobs.recoverPair?.(id);
+		if (mode === "expiry") {
+			expect(
+				await f.db.use((db) =>
+					db.get(sql`SELECT read_token,json_extract(billing,'$.status') AS status FROM image_job`),
+				),
+			).toEqual({ read_token: null, status: "settled" });
+			expect(await positions(f)).toMatchObject(
+				[1, 2].map((position) => ({ position, rank: null, due: null, tries: 0 })),
+			);
+		}
+		expect(controls.wakes).toEqual([id]);
+		expect(controls.reads).toBe(2);
+		await h.jobs.close();
+	},
+);
+
+test.each(["expired at entry", "expired at handoff", "disabled at handoff"])(
+	"an unsent recovery cannot use a rolled-back clock (%s)",
+	async (mode) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls, id } = h;
+		await h.refresh();
+		await h.reopen();
+		if (mode === "expired at entry") controls.time = controls.expiry;
+		else
+			controls.afterRead = (row) => {
+				if (row && typeof row === "object" && "id" in row && Object.keys(row).length === 1) {
+					if (mode === "disabled at handoff") controls.enabled = false;
+					else controls.time = controls.expiry;
+				}
+			};
+		await h.jobs.recoverPair?.(id);
+		expect(controls.wakes).toEqual([id]);
+		expect(controls.reads).toBe(1);
+		expect(await f.db.use((db) => db.get(sql`SELECT read_token FROM image_job`))).toEqual({
+			read_token: null,
+		});
+		controls.enabled = true;
+		controls.afterRead = () => {};
+		controls.time--;
+		await h.jobs.recoverPair?.(id);
+		expect(controls.reads).toBe(1);
+		if (mode === "disabled at handoff") {
+			controls.time++;
+			await h.jobs.recoverPair?.(id);
+			expect(controls.reads).toBe(2);
+		}
+		await h.jobs.close();
+	},
+);
+
+test("losing key access during recovery discards the reply without refunding the read", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls, id } = h;
+	await h.refresh();
+	await h.reopen();
+	const original = await positions(f);
+	const key = join(f.db.directory, providerKeyFilename);
+	controls.item = { url: recovered.url };
+	controls.beforeReply = async () => chmodSync(key, 0o640);
+	try {
+		await h.jobs.recoverPair?.(id);
+	} finally {
+		chmodSync(key, 0o600);
+	}
+	expect(await positions(f)).toEqual(original);
+	expect(controls.wakes).toEqual([id]);
+	const row = await f.db.use((db) =>
+		db.get<{ next_read_at: number }>(
+			sql`SELECT next_read_at FROM image_job WHERE read_token IS NOT NULL`,
+		),
+	);
+	expect(row?.next_read_at).toBeGreaterThan(controls.time);
+	controls.beforeReply = async () => {};
+	controls.time = (row?.next_read_at ?? 0) + 1;
+	await h.jobs.recoverPair?.(id);
+	expect(controls.reads).toBe(2);
+	await h.jobs.close();
+});
