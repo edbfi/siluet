@@ -1,25 +1,36 @@
-// Runs a heavy check once a machine-wide slot is free, so parallel worktrees queue instead of
+// Runs heavy checks once a machine-wide slot is free, so parallel worktrees queue instead of
 // exhausting memory. Each slot is a localhost port: the kernel refuses a second holder and frees
-// the port when its holder exits, even after SIGKILL, so no stale lock can remain.
+// the port when its holder exits, so no stale lock remains.
+//
+// Steps separated by a literal `&&` run one at a time as direct children, in the caller's
+// process group: Ctrl-C and a group kill reach them, and a signal sent to this process is
+// forwarded to the running step. A step killed with this process by SIGKILL alone keeps running.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { constants } from "node:os";
 
 const env = process.env;
-const [command, ...args] = Bun.argv.slice(2);
-if (!command) throw new Error("Usage: bun scripts/heavy.ts <command> [args...]");
+const argv = Bun.argv.slice(2);
+if (!argv.length)
+	throw new Error("Usage: bun scripts/heavy.ts <command> [args...] [&& <command> ...]");
+const steps: string[][] = [[]];
+for (const arg of argv) {
+	if (arg === "&&") steps.push([]);
+	else steps[steps.length - 1].push(arg);
+}
+if (steps.some((step) => !step.length)) throw new Error("Each step needs a command.");
 
-function count(name: string, fallback: number, max: number) {
-	const value = Number(env[name] ?? fallback);
-	if (!Number.isInteger(value) || value < 1 || value > max)
-		throw new Error(`${name} must be an integer from 1 to ${max}.`);
+function count(name: string, fallback: number, min: number, max: number) {
+	const value = Number(env[name] || fallback);
+	if (!Number.isInteger(value) || value < min || value > max)
+		throw new Error(`${name} must be an integer from ${min} to ${max}.`);
 	return value;
 }
 
-const bypass =
-	env.SILUET_HEAVY_HELD === "1" || env.SILUET_HEAVY === "off" || /^(1|true)$/i.test(env.CI ?? "");
-const slots = bypass ? 0 : count("SILUET_HEAVY_SLOTS", 1, 16);
-const base = count("SILUET_HEAVY_PORT", 47_310, 65_535 - 16);
+const gated = env.SILUET_HEAVY_HELD !== "1" && env.SILUET_HEAVY !== "off";
+// Below the Linux (32768–60999) and macOS (49152–65535) ranges for outgoing connections.
+const base = gated ? count("SILUET_HEAVY_PORT", 29_710, 1024, 32_767 - 16) : 0;
+const slots = gated ? count("SILUET_HEAVY_SLOTS", 1, 1, 16) : 0;
 
 function claim() {
 	for (let slot = 0; slot < slots; slot++) {
@@ -31,11 +42,12 @@ function claim() {
 	}
 }
 
-let held = slots ? claim() : undefined;
-if (slots && !held) {
+// Waiters poll without a queue order, which is fair enough for one or two slots.
+let held = gated ? claim() : undefined;
+if (gated && !held) {
 	const ports = slots === 1 ? `port ${base}` : `ports ${base}–${base + slots - 1}`;
 	console.error(
-		`Waiting for a heavy-check slot (${ports} in use). Set SILUET_HEAVY_SLOTS to allow more, or SILUET_HEAVY=off to skip the gate.`,
+		`Waiting for a heavy-check slot (${ports} in use; \`lsof -iTCP:${base} -sTCP:LISTEN\` shows the holder). Set SILUET_HEAVY_SLOTS to allow more, or SILUET_HEAVY=off to skip the gate.`,
 	);
 	while (!held) {
 		await Bun.sleep(1000);
@@ -43,18 +55,21 @@ if (slots && !held) {
 	}
 }
 
-// Its own process group, so a forwarded signal also reaches the commands a shell chain starts.
-const child = spawn(command, args, {
-	stdio: "inherit",
-	detached: true,
-	env: { ...env, SILUET_HEAVY_HELD: "1" },
-});
+let running: ReturnType<typeof spawn> | undefined;
+let stopped: NodeJS.Signals | undefined;
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
 	process.on(signal, () => {
-		try {
-			process.kill(-(child.pid as number), signal);
-		} catch {}
+		stopped = signal;
+		running?.kill(signal);
 	});
-const [code, signal] = await once(child, "exit");
+
+let status = 0;
+for (const [command, ...args] of steps) {
+	if (stopped) break;
+	running = spawn(command, args, { stdio: "inherit", env: { ...env, SILUET_HEAVY_HELD: "1" } });
+	const [code, signal] = (await once(running, "exit")) as [number | null, NodeJS.Signals | null];
+	status = signal ? 128 + (constants.signals[signal] ?? 0) : (code ?? 1);
+	if (status) break;
+}
 held?.stop(true);
-process.exit(signal ? 128 + constants.signals[signal as keyof typeof constants.signals] : code);
+process.exit(stopped && !status ? 128 + constants.signals[stopped] : status);
