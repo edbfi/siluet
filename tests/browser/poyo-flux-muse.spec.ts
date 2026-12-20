@@ -89,7 +89,7 @@ test("FLUX Quality and Fast keep their own 4K prices and match only the oriented
 	});
 });
 
-test("Muse Image 2 requires fresh consent after reordering, preserves tags and downloads the saved edit offline", async ({
+test("Poyo.ai Muse Image 2 requires fresh consent after switching providers and reordering references", async ({
 	page,
 }) => {
 	test.setTimeout(90_000);
@@ -122,6 +122,9 @@ test("Muse Image 2 requires fresh consent after reordering, preserves tags and d
 			await picker.selectOption("toapis:muse-image-2");
 			await expect(queue).toBeDisabled();
 			await expect(acknowledgement).toHaveCount(0);
+			const operation = page.getByLabel("Operation", { exact: true });
+			await operation.selectOption("reference-image-edit");
+			await chooseUrl(page, 1, signedReference);
 			await review.getByRole("button", { name: "Review request" }).click();
 			const unknown = review.getByLabel("I accept the unknown cost of this request.");
 			await expect(unknown).not.toBeChecked();
@@ -132,8 +135,8 @@ test("Muse Image 2 requires fresh consent after reordering, preserves tags and d
 			await picker.selectOption("poyo:muse-image-2");
 			await expect(queue).toBeDisabled();
 			await expect(unknown).toHaveCount(0);
-			await acknowledge();
-			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await expect(operation).toHaveValue("reference-image-edit");
+			await expect(page.getByLabel("Reference image 2", { exact: true })).toHaveCount(0);
 			await checkGuidance(page.getByRole("group", { name: "Reference images" }), museGuidance);
 			const text = 'Place @Image2  under @Image1.\nKeep the label "@image1".';
 			await prompt.fill(text);

@@ -32,10 +32,17 @@ test("only single-delivery edits expose their page's local and public limits", (
 	}
 	const h3 = edits.find(({ key }) => key.model === "minimax-h3-image");
 	expect(h3?.references).toMatchObject({ max: 16, localMax: 16, order: { caveat: true } });
+	const muse = edits.find(({ key }) => key.model === "muse-image-2");
+	expect(muse?.references).toMatchObject({
+		max: 10,
+		order: { promised: true },
+		hint: { template: "@Image{n}", first: 1 },
+	});
 	const kling = edits.find(({ key }) => key.model === "kling-image-4.0");
 	expect(kling?.references).toMatchObject({
 		max: 10,
 		order: { promised: true },
+		hint: { template: "@image_{n}", first: 1 },
 		file: { minSide: 300, maxAspect: 2.5 },
 		prompt: { from: 8, maxCodePoints: 4200 },
 	});

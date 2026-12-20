@@ -6,6 +6,7 @@ import {
 	createDerivedDraft,
 	validateDerivedDraft,
 } from "../../src/lib/shared/image-studio/derived";
+import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { createImageReview } from "../../src/lib/shared/image-studio/review";
 import { buildToapisDerivedTemplate } from "../../src/lib/shared/image-studio/toapis-derived";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
@@ -46,12 +47,13 @@ test("the composer reads ToAPIs page rows between generated Poyo rows and Layeri
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows()), poyoLayerRow]);
 });
 
-test("the composer offers Muse Image 2 text on both providers and edits only on Poyo.ai", () => {
+test("the composer offers Muse Image 2 text and edits separately on both providers", () => {
 	const muse = composerRows.filter(({ key }) => ["muse-image", "muse-image-2"].includes(key.model));
 	expect(muse.map(({ key }) => [key.provider, key.model, key.operation])).toEqual([
 		["poyo", "muse-image-2", "text-to-image"],
 		["poyo", "muse-image-2", "reference-image-edit"],
 		["toapis", "muse-image-2", "text-to-image"],
+		["toapis", "muse-image-2", "reference-image-edit"],
 	]);
 });
 
@@ -300,7 +302,6 @@ test("each ToAPIs row's reason comes from its page's verdict, else its slice", (
 	for (const model of ["flux-kontext-max", "flux-kontext-pro"])
 		expect(reason(model)).toBe("ToAPIs does not document that it returns one image");
 	expect(reason("muse-image")).toContain("availability is unconfirmed");
-	expect(reason("muse-image-2")).toContain("reference");
 	expect(reason("minimax-h3-image")).toBe("This operation is available only in Review");
 	for (const model of ["gemini-nano-banana-3", "flux-2-pro", "gpt-image-2.5-flare"])
 		expect(reason(model)).toBe("This operation is available only in Review");
@@ -424,6 +425,36 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			documentedMax: 10,
 			order: { promised: true, quote: expect.stringContaining("@Image1") },
 		});
+		const target = rows.find(
+			({ key }) => key.model === model && key.operation === "reference-image-edit",
+		);
+		if (!target) throw new Error("Missing Muse Image 2 edit row");
+		const schemas = toapisSchemas(target, page(model));
+		const accepts = (image_urls: string[]) =>
+			validDerivedBody(target.key, schemas, {
+				method: "POST",
+				url: "https://api.toapis.com/v1/images/generations",
+				body: {
+					model,
+					prompt,
+					resolution: "2K",
+					size: "1:1",
+					n: 1,
+					disable_nsfw: false,
+					image_urls,
+				},
+			});
+		const links = Array.from({ length: 11 }, (_, i) => `https://example.com/ref-${i}.png`);
+		expect(accepts([slotPlaceholder(1)])).toBeTrue();
+		expect(accepts(links.slice(0, 10))).toBeTrue();
+		for (const invalid of [
+			[],
+			links,
+			[links[0], links[0]],
+			[slotPlaceholder(2)],
+			["file:///local.png"],
+		])
+			expect(accepts(invalid)).toBeFalse();
 	});
 
 	test("catalog:derive reproduces the queue, schema and contract files byte for byte", () => {
@@ -457,7 +488,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(displayRows(rows)));
-		expect(rows).toHaveLength(66);
+		expect(rows).toHaveLength(67);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(contracts.revision).toMatch(/^[0-9a-f]{64}$/);

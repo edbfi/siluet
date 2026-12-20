@@ -18,6 +18,7 @@ import {
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
 import { buildDerivedFor, type ImageTemplate } from "../../../shared/image-studio/derived-request";
+import { isPublicReferenceUrl, slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { poyoImageUrl } from "../../../shared/image-studio/poyo-derived";
 import {
 	isRecraftRaster,
@@ -431,10 +432,20 @@ export function validDerivedBody(
 	// Muse Image 2 has no metadata envelope. Validate the selected operation before
 	// separating top-level fields from optional metadata for the shared schemas.
 	if (key.model === "muse-image-2") {
-		const { prompt } = request.body;
+		const { prompt, image_urls: urls } = request.body;
+		const edit = key.operation === "reference-image-edit";
 		if (
 			key.route !== "POST /v1/images/generations" ||
-			key.operation !== "text-to-image" ||
+			(!edit && key.operation !== "text-to-image") ||
+			edit !== Object.hasOwn(request.body, "image_urls") ||
+			(edit &&
+				(!Array.isArray(urls) ||
+					new Set(urls).size !== urls.length ||
+					urls.some(
+						(url, i) =>
+							typeof url !== "string" ||
+							(url !== slotPlaceholder(i + 1) && !isPublicReferenceUrl(url)),
+					))) ||
 			request.method !== "POST" ||
 			Object.hasOwn(request.body, "metadata") ||
 			typeof prompt !== "string" ||

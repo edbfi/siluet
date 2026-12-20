@@ -57,7 +57,7 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	]);
 	expect(offered.find((row) => row.model === "muse-image-2")).toMatchObject({
 		operations: ["text-to-image", "reference-image-edit"],
-		queue: ["text-to-image"],
+		queue: ["text-to-image", "reference-image-edit"],
 	});
 	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0-lite"]) {
 		expect(held.find((row) => row.model === model)?.reason).toContain(

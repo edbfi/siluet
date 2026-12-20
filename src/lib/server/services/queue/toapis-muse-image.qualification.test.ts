@@ -238,23 +238,12 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		if (!cached) throw new Error("Invalid Muse feed fixture");
 
 		const { prior, click, service, calls, db } = await setup(undefined, cached);
-		for (const id of edit ? [model, "muse-image-2"] : [model]) {
-			const operationKey = { ...key, model: id };
-			const draft = { ...prior.request.draft, model: id };
-			expect(parseDerivedRequest({ ...prior.request, operationKey, draft })).toBeNull();
-			expect(queueRowFor(operationKey)).toBeUndefined();
-			expect(toapisSchemas(operationKey)).toBeUndefined();
-			expect(toapisImageContract(operationKey)).toBeUndefined();
-			const saved = {
-				v: 1,
-				provider: "toapis",
-				model: id,
-				operation,
-				options: {},
-				text: {},
-			} as const;
-			expect(imagePrefill(saved, "Pier", "toapis").composer.model).not.toBe("derived");
-		}
+		expect(parseDerivedRequest(prior.request)).toBeNull();
+		expect(queueRowFor(key)).toBeUndefined();
+		expect(toapisSchemas(key)).toBeUndefined();
+		expect(toapisImageContract(key)).toBeUndefined();
+		const saved = { v: 1, provider: "toapis", model, operation, options: {}, text: {} } as const;
+		expect(imagePrefill(saved, "Pier", "toapis").composer.model).not.toBe("derived");
 		expect(await service.submit("owner", click)).toEqual({ error: "stale" });
 		expect(
 			await service.submit("owner", { ...click, key: { ...click.key, model: "muse-image-2" } }),
@@ -343,26 +332,32 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		expect(app.calls).toEqual([poll, poll, poll, poll, download, poll]);
 	});
 
-	if (!edit) {
+	describe("Muse Image 2", () => {
 		const operationKey = { ...key, model: "muse-image-2" };
+		const links = ["https://images.example.org/paper.png", "https://images.example.org/crane.png"];
+		const prompt = edit ? "Fold @Image1 into @Image2" : "A paper crane";
 		const body = {
 			model: "muse-image-2",
-			prompt: "A paper crane",
+			prompt,
 			size: "1:1",
 			resolution: "2K",
 			n: 1,
 			disable_nsfw: false,
+			...(edit && { image_urls: links }),
 		};
 
 		test.each(["listed", "absent", "stale"])(
-			"Muse Image 2 requires consent and checks its own listing at claim (%s)",
+			"requires consent and checks its own listing at claim (%s)",
 			async (access) => {
 				const { service, snapshot, advance, calls, posts, summary, jobs, prior } = await setup();
 				const row = queueRowFor(operationKey);
 				if (!row) throw Error("Missing Muse Image 2 row");
 				const request = {
 					operationKey,
-					draft: createDerivedDraft(row, " A paper crane "),
+					draft: {
+						...createDerivedDraft(row, ` ${prompt} `),
+						...(edit && { references: links.map((url) => ({ kind: "url", url })) }),
+					},
 					count: 1,
 					retryLimit: 0,
 					acceptUnknown: false,
@@ -391,6 +386,10 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				expect(await service.submit("owner", { ...click, token: prior.click.token })).toEqual({
 					error: "invalid",
 				});
+				if (edit) {
+					const draft = { ...click.draft, references: click.draft.references?.toReversed() };
+					expect(await service.submit("owner", { ...click, draft })).toEqual({ error: "invalid" });
+				}
 				expect(calls).toEqual([]);
 				if (access === "absent") await snapshot(2, [model]);
 				if (access === "stale") advance(inventoryFreshMs);
@@ -408,7 +407,9 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 				expect(posts).toEqual([body]);
 			},
 		);
+	});
 
+	if (!edit) {
 		test("a conflicting status identity pauses after restart and re-pin", async () => {
 			const app = await setup();
 			const id = await app.claim();
