@@ -202,7 +202,7 @@ Stop probing an operation once it has a recorded disposition.
 
 ### Checks
 
-Until 2026-12-20, each slice ran every check below. Since then, S1, T2 and T3 run every check. Later slices run the exact-body and price items, the Review check and whatever else their [test tier](decisions.md#testing-by-contract-family) names, including a built-page check for any new control.
+Until 2026-12-20, each slice ran every check below. Since then, S1, T2 and T3 run every check. Later slices run the exact-body and price items, the Review check, coverage and drift, and whatever else their [test tier](decisions.md#testing-by-contract-family) names, including a built-page check for any new control.
 
 - Check Review for a custom size, a published size or example, a fixed ratio and tier, and an automatic or omitted size. Verify any stated default belongs to that operation and that missing pixels add no warning or consent.
 - the focused adapter, queue, `gallery/image-set`, `auto-save`, `gallery`, `budget` and `budget.qualification` tests
@@ -212,7 +212,7 @@ Until 2026-12-20, each slice ran every check below. Since then, S1, T2 and T3 ru
 
 Then confirm the delta against the regenerated count.
 
-**Acceptance per slice:**
+**Acceptance for S1, T2 and T3 (later slices per their tier):**
 
 - exact bodies at the minimum and maximum of N, and N = 1 on the single-image contract
 - short delivery: 2 of 3 publishes with position 3 `undelivered` and distinct requested, delivered and saved counts
