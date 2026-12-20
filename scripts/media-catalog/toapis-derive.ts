@@ -37,15 +37,18 @@ import { checkOutputFields } from "../../src/lib/shared/media-catalog/toapis/gem
 import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
 import { checkThinkingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-thinking";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
+import { isHeldSeedream } from "../../src/lib/shared/media-catalog/toapis/seedream-holds";
 import { nanoThinkingWire } from "../../src/lib/shared/media-catalog/toapis-nano";
 import type { DerivedOption, DerivedRow } from "./derive";
 
 // A typed page remains evidence for prior jobs even while its global POST is unavailable.
 const { origin, path } = seedreamRoutes.toapis;
-const originHold = (page: AdmittedPage) =>
-	page.origin.quote === `**API:** POST ${origin}${path}`
-		? undefined
-		: `ToAPIs does not document this model at ${new URL(origin).hostname}`;
+const pageHold = (page: AdmittedPage) =>
+	page.models.some(isHeldSeedream)
+		? "ToAPIs no longer lists this model. Its availability is unconfirmed"
+		: page.origin.quote === `**API:** POST ${origin}${path}`
+			? undefined
+			: `ToAPIs does not document this model at ${new URL(origin).hostname}`;
 
 /** One plain sentence for a text-to-image verdict that keeps a row Review-only. */
 function verdictReason(model: string, verdict: KeyVerdict) {
@@ -101,7 +104,7 @@ export function toapisPickerRows(): ReviewOnlyRow[] {
 						...(queue.length && { queue }),
 						reason: held
 							? verdictReason(model, held)
-							: ((typed && originHold(typed)) ?? "This operation is available only in Review"),
+							: ((typed && pageHold(typed)) ?? "This operation is available only in Review"),
 					},
 				];
 			}),
@@ -195,7 +198,7 @@ export function descriptorOption(field: DescriptorField): DerivedOption {
 export function toapisRows(): DerivedRow[] {
 	const rows: DerivedRow[] = [];
 	for (const page of [...toapisAdmittedPages, seedream55Descriptor]) {
-		const hold = originHold(page);
+		const hold = pageHold(page);
 		const pending = hold ? [hold] : [];
 		for (const model of page.models) {
 			const root = {
@@ -428,7 +431,7 @@ function imagesOffer(
 
 /** Keep held operations in coverage, out of the composer, schemas and Queue contracts. */
 export function toapisQueueRows(typed = toapisAdmittedPages): ToapisImageRow[] {
-	const pages = typed.filter((page) => !originHold(page));
+	const pages = typed.filter((page) => !pageHold(page));
 	return [
 		...pages.flatMap((page) => page.models.map((model) => toapisContractRow(page, model))),
 		...pages.flatMap((page) =>

@@ -830,12 +830,9 @@ describe("derived file edits", () => {
 	});
 
 	const seedreamCases = [
-		["doubao-seedream-4-5", "reference-image-edit", "4K"],
-		["doubao-seedream-4-5", "sequential-image-set", "4K"],
 		["doubao-seedream-5-0", "reference-image-edit", "3K"],
 		["doubao-seedream-5-0", "sequential-image-set", "3K"],
-		["doubao-seedream-5-0-lite", "reference-image-edit", "3K"],
-		["doubao-seedream-5-0-lite", "sequential-image-set", "3K"],
+
 		["doubao-seedream-5-0-pro", "reference-image-edit", "2K"],
 		["doubao-seedream-5-0-pro-global", "reference-image-edit", "2K"],
 	] as const;
@@ -927,7 +924,7 @@ describe("derived file edits", () => {
 							metadata: {
 								resolution,
 								watermark: false,
-								...(model !== "doubao-seedream-4-5" && { output_format: "png" }),
+								output_format: "png",
 								...(standard && { optimize_prompt_options: { mode: "standard" } }),
 								...(set && {
 									sequential_image_generation: "auto",
@@ -942,10 +939,7 @@ describe("derived file edits", () => {
 							version: 2,
 							kind: "ordered-image-set",
 							count: 2,
-							mimes:
-								model === "doubao-seedream-4-5"
-									? ["image/png", "image/jpeg", "image/webp"]
-									: ["image/png"],
+							mimes: ["image/png"],
 							profile: "standard",
 						});
 				} finally {

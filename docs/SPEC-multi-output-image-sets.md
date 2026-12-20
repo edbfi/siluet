@@ -149,7 +149,9 @@ Hashing every member on every read does not scale, since 15 × 80 MiB is 1.2 GB.
 
 ## ToAPIs sequential sets
 
-Admitting `sequential-image-set` on Seedream 4.0, 4.5, 5.0 and 5.0 Lite needs these:
+**2026-12-19.** For new Seedream sets, offer only 5.0. Keep the 4.0, 4.5 and 5.0 Lite contracts below for existing jobs under the [availability hold](decisions.md#toapis-seedream-and-seedance-10-availability). Verify 5.0 at 3K with PNG, including restart, partial delivery and Retry missing positions. Keep H3 as the representative for ordinary sets.
+
+Each `sequential-image-set` requires all five checks.
 
 1. A typed page descriptor binding the Seedream wire mapping above, N 2–15.
 2. References 0–13, with references + N ≤ 15, through G10b exactly as the model's `reference-image-edit` admits them: public URLs and local JPEG or PNG.

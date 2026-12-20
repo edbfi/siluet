@@ -1026,13 +1026,31 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			url: "https://docs.toapis.com/docs/en/api-reference/images/muse-image/generation.md",
 			sha256: sha256(redirectText(museRedirect)),
 		},
+		...["4.0", "4.5"].map((version) => ({
+			kind: "toapis-guide" as const,
+			url: `https://docs.toapis.com/docs/en/api-reference/images/seedream-${version}/generation.md`,
+			sha256: sha256(
+				redirectText({
+					status: 308,
+					location: "/docs/en/api-reference/images/seedream-5.0/generation.md",
+				}),
+			),
+		})),
 		{
 			kind: "toapis-descriptor",
 			url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md",
 			sha256: "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
 		},
 		...toapisPages
-			.filter((page) => !page.models.includes("muse-image"))
+			.filter(
+				(page) =>
+					![
+						"muse-image",
+						"doubao-seedream-4-0",
+						"doubao-seedream-4-5",
+						"doubao-seedream-5-0-lite",
+					].includes(page.models[0]),
+			)
 			.map((page) => ({
 				kind: "toapis-descriptor" as const,
 				url: `${page.url}.md`,

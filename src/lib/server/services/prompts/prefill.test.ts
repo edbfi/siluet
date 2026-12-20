@@ -212,6 +212,16 @@ test("keeps a compatible JPEG and compression setting when the background is obs
 	expect(message).toBe("Some options changed back to their defaults.");
 });
 
+test.each(["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0-lite"])(
+	"Run again keeps %s in Review only",
+	(model) => {
+		const prefill = imagePrefill({ ...savedImage, model }, prompt, "poyo");
+		expect(prefill.held).toMatchObject({ provider: "toapis", model });
+		expect(prefill.composer.request.prompt).toBe(prompt);
+		expect(prefill.message).toContain(model);
+	},
+);
+
 test("keeps the prompt alone when its model retired", () => {
 	const { composer, message } = imagePrefill({ ...savedImage, model: "retired" }, prompt, "poyo");
 	expect(composer).toMatchObject({ model: "seedream-5.5", request: { prompt, provider: "poyo" } });

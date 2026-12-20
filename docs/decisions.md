@@ -706,6 +706,12 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **2026-12-18 (council).** Both Muse guides redirect with 308 to new IDs and the public catalog no longer lists the old ones. A redirect establishes neither an alias nor retirement. Hold new requests for both original Muse IDs. The replacements need their own qualification. Preserve accepted jobs under their exact model, including local replay, permitted status reads, billing, links and Save. Reject replacement-model replies. Never transfer consent or receipts to the new IDs.
 
+### ToAPIs Seedream and Seedance 1.0 availability
+
+**2026-12-19 (council).** The [public catalog](https://docs.toapis.com/docs/en/api-reference/models.md) (`943039cf…`) omits Seedream 4.0, 4.5, 5.0 Lite and Seedance 1.0 Pro Fast. Both 4.x guides redirect with 308 to [5.0](https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0/generation.md) (`b723fa09…`), which no longer names Lite. The [1.0 guide](https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance/generation.md) (`b10ed889…`) names only Quality and still lacks a task status route. Keep all four IDs on hold until their exact contracts and availability are confirmed. A listing on a single key cannot establish an alias or retirement.
+
+Qualify 5.0 independently for prompt optimization and [sequential sets](SPEC-multi-output-image-sets.md#toapis-sequential-sets). Preserve prior models, credentials, prices, count limits and Save contracts. A status that names a different model cannot establish a delivery or charge for the claimed job. Keep existing links and billing intact and let the owner refresh status.
+
 ### Provider results in Jobs
 
 **Owner direction, 2026-12-15. Council approved offline implementation.** Fix Gallery when it fails and keep the provider’s link on every completed job. A creator may have paid for a file that Siluet cannot preview or save. Restarting should not cost them the chance to retrieve it.

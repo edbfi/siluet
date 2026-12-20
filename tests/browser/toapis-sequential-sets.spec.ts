@@ -7,11 +7,11 @@ import {
 	toapisSetTask,
 } from "../../src/lib/server/providers/toapis/image-sets.fixture";
 import {
+	seedreamSet,
 	sequentialImages,
 	sequentialPaths,
 	sequentialPrompt,
 	sequentialResult,
-	sequentialSetRows,
 	sequentialSource,
 } from "../../src/lib/server/providers/toapis/sequential-sets.fixture";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -21,11 +21,10 @@ import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
-test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference need unknown-price consent, a short delivery saves in order, reopens offline and downloads each original", async ({
+test("ToAPIs Seedream 5.0 sequential set: starts on two, four with a reference need unknown-price consent, a short delivery saves in order, reopens offline and downloads each original", async ({
 	page,
 }) => {
 	test.setTimeout(75_000);
-	const row = sequentialSetRows[0];
 	const directory = await createOwnerDirectory();
 	const images = await sequentialImages();
 	const posts: unknown[] = [];
@@ -33,7 +32,11 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 	const provider = startProviderFixtures(async (request, path) => {
 		if (offline) return new Response(null, { status: 503 });
 		if (path === "/toapis/models")
-			return Response.json({ success: true, object: "list", data: [{ id: row.key.model }] });
+			return Response.json({
+				success: true,
+				object: "list",
+				data: [{ id: seedreamSet.key.model }],
+			});
 		if (path === "/toapis/submit" && request.method === "POST") {
 			posts.push(await request.json());
 			return toapisSetAck();
@@ -55,7 +58,7 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 		await connectProvider(page, origin, "toapis", providerFixtureKeys.toapis);
 		await page.goto(`${origin}/image`);
 		await page.setViewportSize({ width: 360, height: 760 });
-		await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${row.key.model}`);
+		await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${seedreamSet.key.model}`);
 		await page.getByLabel("Operation", { exact: true }).selectOption("sequential-image-set");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(sequentialPrompt);
 		// Images starts on its documented minimum, two (owner decision, 2026-12-09), within 2–15.
@@ -92,7 +95,7 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 		).toHaveText("Image series");
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"A series of 4 images, in delivery order. Gallery saves them as one set by position.",
-			"Listed reference size of each image: 4096 × 4096.",
+			"Listed reference size of each image: 3072 × 3072.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"ToAPIs may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);
@@ -114,7 +117,7 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");
 		if (!path) throw new Error("Missing Gallery link.");
-		expect(posts).toEqual([row.body(4, [sequentialSource])]);
+		expect(posts).toEqual([seedreamSet.body(4, [sequentialSource])]);
 		await page.goto(`${origin}/jobs`);
 		await expect(page.getByText("Requested 4 · delivered 3 · saved 3")).toBeVisible();
 		await expect(page.getByText("Saved 3 of 4")).toBeVisible();

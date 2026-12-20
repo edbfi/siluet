@@ -2,7 +2,10 @@ import { offersBriaGif } from "../../src/lib/shared/image-studio/bria-gif";
 import { isBriaWebpKey, isQwenWebpKey } from "../../src/lib/shared/image-studio/local-webp";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import { seedream50Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
+import {
+	seedream50LitePage,
+	seedream50Page,
+} from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
 import type { CoverageItem } from "./coverage/items";
 import { pinned } from "./derive";
 import type { QuotedSection } from "./drift/sources";
@@ -135,12 +138,17 @@ function poyoQuotes(item: CoverageItem) {
 function additionalWebp({ model, operation, route }: CoverageItem): InputQuote[] {
 	if (route === "POST /v1/images/generations") {
 		const edit = operation === "reference-image-edit";
-		if (seedream50Page.models.includes(model) && (edit || operation === "sequential-image-set"))
+		if (
+			(seedream50Page.models.includes(model) || seedream50LitePage.models.includes(model)) &&
+			(edit || operation === "sequential-image-set")
+		)
 			// Seedream 5.0, lines 99–110 and 189.
 			return quotedFormats(
 				"image_urls",
 				["- Image formats: jpeg, png, webp"],
-				"d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07",
+				seedream50Page.models.includes(model)
+					? "b723fa0966ed71bb14cab5be0646083c3892bd40a6a80ff18f15d07d9cbf60e5"
+					: "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07",
 			);
 		if (
 			model === "doubao-seedream-5-0-pro-global" &&

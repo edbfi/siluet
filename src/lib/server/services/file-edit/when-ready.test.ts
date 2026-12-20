@@ -613,7 +613,7 @@ test.each(["shipped", "derived"])(
 		await using api = await open("drafts");
 		const key = {
 			provider: "toapis",
-			model: "doubao-seedream-4-5",
+			model: "doubao-seedream-5-0",
 			operation: "reference-image-edit",
 			route: "POST /v1/images/generations",
 		} as const;

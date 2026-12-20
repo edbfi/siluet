@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { installLegacyToapis } from "../../../../../tests/fixtures/legacy-toapis";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { imageJobStore } from "../../db/image-job-store";
+import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { imageJobContract, toapisVideoJobContract } from "../queue/contract";
@@ -145,3 +146,96 @@ test.each([legacy, current])(
 			expect((await imageJobStore(db).get(id))?.pause_reason).toBe("credential-changed");
 	},
 );
+
+test.each([
+	["doubao-seedream-4-0", "text-to-image"],
+	["doubao-seedream-4-5", "reference-image-edit"],
+	["doubao-seedream-5-0-lite", "sequential-image-set"],
+	["doubao-seedream-5-0", "sequential-image-set"],
+] as const)("%s after restart polls and settles only its own task", async (model, operation) => {
+	await installLegacyToapis(db, "legacy-fixture", start);
+	const set = operation === "sequential-image-set";
+	const contract = imageJobContract(
+		{ provider: "toapis", model, route: "POST /v1/images/generations", operation },
+		"e".repeat(64),
+		set ? "png" : undefined,
+		undefined,
+		set ? 3 : 1,
+	);
+	await db.use((tx) =>
+		tx.run(sql`INSERT INTO image_job
+		(id,binding,provider,revision,quote,state,created_at,model,operation,task_id,contract,submission_recorded_at,next_read_at,poll_deadline)
+		VALUES ('job','binding','toapis',1,'{}','waiting',${start},${model},${operation},'task',${contract},${start},${start + 5_000},${start + 300_000})`),
+	);
+	await db.close();
+	db = await openRuntimeInstallation(directory);
+
+	let now = start + 5_000;
+	const url = "https://cdn.example.org/first.png";
+	const other =
+		model === "doubao-seedream-5-0" ? "doubao-seedream-5-0-lite" : "doubao-seedream-5-0";
+	let echo: string | undefined = other;
+	const calls: string[] = [];
+	const timers: (() => Promise<void>)[] = [];
+	jobs = createJobTracking(db, providerStore(db), {
+		now: () => now,
+		scheduleRead: (run) => {
+			timers.push(run);
+			return () => {};
+		},
+		fetch: async (endpoint, init) => {
+			calls.push(`${init.method} ${endpoint} ${new Headers(init.headers).get("authorization")}`);
+			return Response.json({
+				id: "task",
+				status: "completed",
+				model: echo,
+				result: { data: [{ url: echo === other ? "https://cdn.example.org/wrong.png" : url }] },
+				billing: { status: "settled", credits: echo === other ? "4" : "2", cost_usd: "0.01" },
+			});
+		},
+	});
+	const get = () => imageJobStore(db).get("job");
+	const links = resultLinkStore(db, () => now);
+	const link = () =>
+		db.use((tx) =>
+			tx.transaction((connection) =>
+				links.disclose(connection, "job", { position: 1, role: "primary" }),
+			),
+		);
+	await jobs.resume();
+	expect(timers).toHaveLength(1);
+	await timers[0]();
+	expect(await get()).toMatchObject({
+		state: "waiting",
+		pause_reason: "unknown-status",
+		billing: null,
+		save_due: null,
+	});
+	expect(await link()).toBeNull();
+
+	now += 15_000;
+	echo = set ? model : undefined;
+	await jobs.refresh("job");
+	const job = await get();
+	expect(job).toMatchObject({ model, contract, state: "completed", save_due: now });
+	expect(JSON.parse(job?.billing ?? "null")).toEqual({
+		status: "settled",
+		credits: "2",
+		usd: "0.01",
+	});
+	expect(await link()).toMatchObject({ url });
+	now += 15_000;
+	echo = set ? undefined : model;
+	expect(await jobs.readForSave("job")).toEqual({
+		kind: "delivered",
+		delivery: set ? { set: [{ url }] } : { url, fallback: null },
+	});
+	now += 15_000;
+	echo = other;
+	expect(await jobs.readForSave("job")).toEqual({ kind: "paused", note: "unknown-status" });
+	expect((await get())?.billing).toBe(job?.billing);
+	expect(await link()).toMatchObject({ url });
+	expect(calls).toEqual(
+		Array(4).fill("GET https://toapis.com/v1/images/generations/task Bearer legacy-fixture"),
+	);
+});

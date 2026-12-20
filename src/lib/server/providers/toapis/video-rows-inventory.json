@@ -4,16 +4,16 @@
 		{
 			"model": "doubao-seedance-1-0-pro-fast",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance/generation",
-			"accessed": "2026-12-09",
-			"sha256": "f6a47137a8bd67830f085596992f8a99fc77f5408f94bada2335d2bbc7ce39a4",
-			"disposition": "correlation",
-			"firstMissing": "status route: the page neither names nor links one"
+			"accessed": "2026-12-19",
+			"sha256": "b10ed889130f03cba4db08836679f60042a98654761ee6dd34719c93b82dd49d",
+			"disposition": "availability",
+			"firstMissing": "availability: absent from the model list and the public catalog"
 		},
 		{
 			"model": "doubao-seedance-1-0-pro-quality",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance/generation",
-			"accessed": "2026-12-09",
-			"sha256": "f6a47137a8bd67830f085596992f8a99fc77f5408f94bada2335d2bbc7ce39a4",
+			"accessed": "2026-12-19",
+			"sha256": "b10ed889130f03cba4db08836679f60042a98654761ee6dd34719c93b82dd49d",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},

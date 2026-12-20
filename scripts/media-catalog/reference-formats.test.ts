@@ -73,15 +73,15 @@ test("ToAPIs WebP slots follow operation and transport eligibility on their own 
 		"<!-- catalog:coverage reference-formats -->\n\n<!-- /catalog:coverage -->",
 	);
 	const pages = committedBaseline().pages;
+	const seedreamSlots = [
+		["reference-image-edit", "image_urls"],
+		["sequential-image-set", "image_urls"],
+	] as const;
+	const lite = "doubao-seedream-5-0-lite";
+	const priorGuide = "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07";
 	for (const [model, path, slots] of [
-		[
-			"doubao-seedream-5-0-lite",
-			"images/seedream-5.0",
-			[
-				["reference-image-edit", "image_urls"],
-				["sequential-image-set", "image_urls"],
-			],
-		],
+		["doubao-seedream-5-0", "images/seedream-5.0", seedreamSlots],
+		[lite, "images/seedream-5.0", seedreamSlots],
 		[
 			"doubao-seedream-5-0-pro-global",
 			"images/seedream-5.0-pro",
@@ -103,6 +103,7 @@ test("ToAPIs WebP slots follow operation and transport eligibility on their own 
 	] as const) {
 		const digest = pages.find(({ url }) => url.endsWith(`/${path}/generation.md`))?.sha256;
 		expect(digest).toBeDefined();
+		if (model === lite) expect(digest).not.toBe(priorGuide);
 		const lines = inventory
 			.split("\n")
 			.filter((line) => line.startsWith(`| toapis | \`${model}\` |`));
@@ -112,7 +113,7 @@ test("ToAPIs WebP slots follow operation and transport eligibility on their own 
 				const state =
 					operation === "image-layer-decomposition"
 						? "Provider unsupported"
-						: (model.startsWith("doubao-seedream-") ||
+						: ((model.startsWith("doubao-seedream-") && model !== lite) ||
 									(model === "magi-2" && operation !== "multimodal-reference-to-video")) &&
 								transport === "Public URL"
 							? "Offered unchecked"
@@ -120,7 +121,9 @@ test("ToAPIs WebP slots follow operation and transport eligibility on their own 
 				const record = lines.find((line) =>
 					line.includes(`\`${operation}\` | \`${slot}\` | WebP | ${transport} | ${state}`),
 				);
-				expect(record).toContain(String(digest));
+				expect(record).toContain(model === lite ? priorGuide : String(digest));
+				if (model === lite && transport === "Public URL")
+					expect(record).toContain("availability is unconfirmed");
 			}
 		}
 	}

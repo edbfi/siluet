@@ -16,13 +16,11 @@ import { toapisQueueRows, toapisSchemas } from "./toapis-derive";
 const wire = "metadata.optimize_prompt_options";
 const rows = toapisQueueRows().filter((row) => row.fields.some((field) => field.wire === wire));
 
-test("only thirteen Seedream operations offer prompt optimization", () => {
+test("only seven Seedream operations offer prompt optimization", () => {
 	const ordinary = ["text-to-image", "reference-image-edit"];
 	expect(rows.map(({ key }) => [key.model, key.operation]).sort()).toEqual(
 		[
-			...["doubao-seedream-4-5", "doubao-seedream-5-0", "doubao-seedream-5-0-lite"].flatMap(
-				(model) => [...ordinary, "sequential-image-set"].map((op) => [model, op]),
-			),
+			...[...ordinary, "sequential-image-set"].map((op) => ["doubao-seedream-5-0", op]),
 			...["doubao-seedream-5-0-pro", "doubao-seedream-5-0-pro-global"].flatMap((model) =>
 				ordinary.map((op) => [model, op]),
 			),
@@ -61,13 +59,14 @@ for (const row of rows)
 		if (!offer) throw new Error("Missing Seedream offer.");
 		const wording = derivedWording(offer).samePath;
 		expect(wording).toContain(page.markdownSha256.slice(0, 7));
-		expect(wording).toContain("recording-provider fixtures");
-		if (key.model !== "doubao-seedream-4-5" || key.operation !== "text-to-image") {
-			expect(wording).toContain("doubao-seedream-4-5 text-to-image");
-			expect(wording).toContain(
-				key.operation === "sequential-image-set" ? "doubao-seedream-4-0" : "minimax-h3-image",
-			);
-			expect(wording).toContain("This operation was not tested individually.");
+		if (key.operation === "sequential-image-set") expect(wording).toContain("fixture-verified");
+		else {
+			expect(wording).toContain("recording-provider fixtures");
+			if (key.model !== "doubao-seedream-5-0" || key.operation !== "text-to-image") {
+				expect(wording).toContain("doubao-seedream-5-0 text-to-image");
+				expect(wording).toContain("minimax-h3-image");
+				expect(wording).toContain("This operation was not tested individually.");
+			}
 		}
 		expect<unknown>(supplied.body).toEqual({
 			...omitted.body,

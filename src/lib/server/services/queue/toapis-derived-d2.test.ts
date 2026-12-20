@@ -25,7 +25,7 @@ import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { gemini31FlashOfficialPage } from "../../../shared/media-catalog/toapis/gemini-3.1-flash-official";
-import { seedream45Page } from "../../../shared/media-catalog/toapis/seedream-4.5";
+import { seedream50Page } from "../../../shared/media-catalog/toapis/seedream-5.0";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { toapisRateExpiryMs } from "../../../shared/pricing/toapis-feed";
 import { imageJobStore } from "../../db/image-job-store";
@@ -58,10 +58,11 @@ const prompt = "A glass lantern on a mossy stone, morning mist";
 // (470–475, 530), and 30-day image retention (514–522).
 // https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md
 // 6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f
-// Seedream 4.5 (2026-12-09), 143–152, 163 and 263–318: Standard, one output, omission.
-// Lines 198–259 cover the task and result, with the same status guide as Qwen above.
-// https://docs.toapis.com/docs/en/api-reference/images/seedream-4.5/generation.md
-// 4ed5f0ff1f68fa39e0138a390a15475d85e358c3ebfab17893bc17c794c4c671
+// Seedream 5.0 (2026-12-19), 42, 142–153, 163–172, 183 and 283–297 document the ID,
+// 2K PNG, Standard, one output and omission. The optimization default is undocumented.
+// Lines 223–279 cover the task and result, with the same status guide as Qwen above.
+// https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0/generation.md
+// b723fa0966ed71bb14cab5be0646083c3892bd40a6a80ff18f15d07d9cbf60e5
 const optimization = "metadata.optimize_prompt_options";
 const negativeMarker = "orchard diffraction sentinel";
 const negative = `  Avoid ${negativeMarker}\nand grain.  `;
@@ -74,9 +75,7 @@ describe.each([
 	[qwenNegativePromptKey.model, qwenNegativePromptKey.operation],
 	// Same request and task contract on Pro; only the standard key qualifies the class.
 	["qwen-image-3.0-pro", "text-to-image"],
-	["doubao-seedream-4-5", "text-to-image"],
 	["doubao-seedream-5-0", "text-to-image"],
-	["doubao-seedream-5-0-lite", "text-to-image"],
 	["doubao-seedream-5-0-pro", "text-to-image"],
 	["doubao-seedream-5-0-pro-global", "text-to-image"],
 ] as const)("%s %s", (model, operation) => {
@@ -85,7 +84,7 @@ describe.each([
 	const sampling = samplingRequest(model, first.selection, first.output, first.thinking);
 	const qwen = model.startsWith("qwen-");
 	const seedream = model.startsWith("doubao-seedream-");
-	const representative = model === "doubao-seedream-4-5";
+	const representative = model === "doubao-seedream-5-0";
 	const fullTask = qwen || seedream || gemini;
 	const key = {
 		provider: "toapis",
@@ -111,12 +110,12 @@ describe.each([
 		size: "1:1",
 		"metadata.resolution": "2K",
 		"metadata.watermark": false,
-		...(!representative && { "metadata.output_format": "png" }),
+		"metadata.output_format": "png",
 	};
 	const metadata = {
 		resolution: "2K",
 		watermark: false,
-		...(!representative && { output_format: "png" }),
+		output_format: "png",
 	};
 	const options: Record<string, string | boolean | number> = gemini
 		? { size: "1:1", ...sampling.options }
@@ -362,23 +361,23 @@ describe.each([
 			expect(JSON.parse(saved.draft).options).not.toHaveProperty([optimization]);
 			expect(posts).toEqual([{ ...body, metadata }]);
 		});
-	if (model === "doubao-seedream-5-0-lite")
-		test("Lite needs its own listing and consent even with a fresh Standard price", async () => {
+	if (model === "doubao-seedream-5-0-pro-global")
+		test("Pro Global needs its own listing and consent even with a fresh Standard price", async () => {
 			const bundled = await loadBundledPricing("toapis");
 			if (bundled?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
 			const toapis = { ...bundled, observedAt: new Date(now).toISOString().replace(".000Z", "Z") };
 			runtime = await open({}, async () => ({ toapis }));
 			const input = parseDerivedRequest(request(), "review");
-			if (!input) throw new Error("Missing Lite draft");
+			if (!input) throw new Error("Missing Pro Global draft");
 			const review = await runtime.queue.review("owner", input);
-			if (!("token" in review)) throw new Error("Missing Lite Review");
+			if (!("token" in review)) throw new Error("Missing Pro Global Review");
 			expect(review).toMatchObject({
 				quote: { status: "unknown", reason: "rate-unavailable" },
 				requiresConsent: true,
 				access: { state: "listed" },
 			});
 			const click = parseDerivedRequest(request(review.token), "submit");
-			if (!click) throw new Error("Missing Lite submission");
+			if (!click) throw new Error("Missing Pro Global submission");
 			expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 				error: "invalid",
 			});
@@ -822,7 +821,10 @@ describe.each([
 			if (!input) throw new Error("Invalid Seedream draft");
 			const review = await runtime.queue.review("owner", input);
 			if (!("token" in review)) throw new Error("Missing Seedream Review");
-			expect(review.quote).toMatchObject({ status: "known", usd: { perRequest: "0.0357" } });
+			expect(review.wording.samePath).toMatch(
+				/doubao-seedream-5-0 is verified.*nested object.*recording-provider fixtures.*b723fa0/,
+			);
+			expect(review.quote).toMatchObject({ status: "known", usd: { perRequest: "0.0315" } });
 			const click = parseDerivedRequest(
 				{ ...request(review.token), acceptUnknown: false },
 				"submit",
@@ -844,23 +846,24 @@ describe.each([
 
 		test("a prior claim replays and saves after restart while an unused prior Review expires", async () => {
 			const previous = {
-				...seedream45Page,
-				fields: seedream45Page.fields.filter((field) => field.wire !== optimization),
+				...seedream50Page,
+				accessed: "2026-12-09",
+				markdownSha256: "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07",
 			};
 			const row = toapisQueueRows([previous]).find(
-				(candidate) => candidate.key.operation === "text-to-image",
+				(candidate) => candidate.key.model === model && candidate.key.operation === operation,
 			);
 			if (!row) throw new Error("Missing prior Seedream contract");
 			const schemas = toapisSchemas(row, previous);
 			const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
-			expect(contract).toBe("a87f7626ab3e0ec6d541ea1a71540b5742b236827deecec9fca2198cc204abc1");
+			expect(contract).toBe("8821b5dcf8ae6ee5fd894435a33032b670f2f91ec85692b9e6278c897bdd83ee");
 			runtime = await open({
 				rows: { row: () => imageQueueRowFor([row], row.key), schemas: () => schemas },
 				contracts: () => contract,
 				wording: (row, options) => ({
 					...derivedWording(row, options),
 					samePath:
-						"Options from ToAPIs' model page read 2026-12-09 (4ed5f0f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
+						"Options from ToAPIs' model page read 2026-12-09 (d18e46b). Same request path as verified minimax-h3-image on ToAPIs. Prompt optimization was verified with recording-provider fixtures on doubao-seedream-4-5 text-to-image. This operation was not tested individually.",
 				}),
 			});
 			const input = parseDerivedRequest(request(undefined, defaults), "review");

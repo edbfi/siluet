@@ -22,8 +22,10 @@ import {
 import { createZImageDraft, zImageSizes } from "../../../shared/image-studio/z-image";
 import { canonicalSize } from "../../../shared/media-catalog/custom-size";
 import { queueRows } from "../../../shared/media-catalog/image-queue";
+import { type ReviewOnlyRow, reviewOnlyImageRows } from "../../../shared/media-catalog/picker";
 import { releasedImageOperations, zImageModel } from "../../../shared/media-catalog/registry";
 import { standardPromptSupported } from "../../../shared/media-catalog/toapis/seedream-5.5";
+import { isHeldSeedream } from "../../../shared/media-catalog/toapis/seedream-holds";
 import type { ProviderId } from "../../../shared/providers/connections";
 import {
 	prefillMessage,
@@ -37,7 +39,7 @@ export function imagePrefill(
 	saved: PromptDraft,
 	prompt: string,
 	defaultProvider: ProviderId | null,
-): { composer: ComposerDraft; message: string } {
+): { composer: ComposerDraft; message: string; held?: ReviewOnlyRow } {
 	const shipped = releasedImageOperations.find(sameModel(saved));
 	if (shipped) {
 		const { provider } = shipped.key;
@@ -82,13 +84,22 @@ export function imagePrefill(
 			message: prefillMessage(changed, !!row.references),
 		};
 	}
+	const held =
+		saved.provider === "toapis" && isHeldSeedream(saved.model)
+			? reviewOnlyImageRows.find(
+					(row) => row.provider === saved.provider && row.model === saved.model,
+				)
+			: undefined;
 	return {
+		held,
 		composer: {
 			model: "seedream-5.5",
 			request: { ...createSeedreamDraft(defaultProvider), prompt },
 			references: createReferenceDraft(),
 		},
-		message: unavailableModelMessage(saved),
+		message: held
+			? `New requests for ${held.model} on ToAPIs are on hold. Choose another model to use your prompt.`
+			: unavailableModelMessage(saved),
 	};
 }
 

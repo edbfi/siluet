@@ -590,3 +590,66 @@ describe("an ordered set's result (multi-output image sets spec, T2)", () => {
 		expect(unread).not.toHaveProperty("resultSet");
 	});
 });
+
+describe("Seedream task identity", () => {
+	const model = "doubao-seedream-5-0-lite";
+	const another = "doubao-seedream-5-0";
+	const url = "https://cdn.example.org/set.png";
+	const completed = { id: taskId, status: "completed", result: { data: [{ url }] } };
+	const paused = { kind: "paused", reason: "unknown-status", retryAfter: null } as const;
+
+	test.each([
+		{ ...completed, model, model_id: null },
+		{ ...completed, result: { model: another, data: [{ url }] } },
+		{ ...completed, result: { data: [], failed_images: [{ model: another }] } },
+		{ ...completed, result: { data: [{ model_id: another, url }] } },
+		{ id: taskId, status: "in_progress", model: another },
+		{
+			id: taskId,
+			status: "failed",
+			model_id: another,
+			billing: { status: "refunded", credits: 0, cost_usd: 0 },
+		},
+	])("a conflicting model pauses single-image status (%j)", async (body) => {
+		const image = createToapisImage(async () => Response.json(body));
+		expect(await image.status(jobCredential, taskId, undefined, model)).toEqual(paused);
+	});
+
+	test("5.0 cannot claim a task acknowledged as Lite, even with a second model field", async () => {
+		const submitted = { ...request, body: { ...request.body, model: another } };
+		for (const identity of [
+			`"model":"${model}"`,
+			`"model_id":"${model}"`,
+			`"model":"${model}","model":"${another}"`,
+		]) {
+			const image = createToapisImage(async () => new Response(`{"id":"${taskId}",${identity}}`));
+			expect(await image.submit(key, submitted)).toEqual({ kind: "unknown" });
+		}
+	});
+
+	test("a conflicting later set member stops the whole observation", async () => {
+		const result = { data: [{ url }, { url, model: another }] };
+		const image = createToapisImage(async () => Response.json({ ...completed, model, result }));
+		expect(await image.status(jobCredential, taskId, { count: 3, indexed: false }, model)).toEqual(
+			paused,
+		);
+	});
+
+	test("a last matching echo cannot mask a duplicate model or result", async () => {
+		const read = (fields: string) =>
+			createToapisImage(
+				async () => new Response(`{"id":"${taskId}","status":"completed",${fields}}`),
+			).status(jobCredential, taskId, undefined, model);
+		for (const fields of [
+			`"model":"${another}","mo\\u0064el":"${model}"`,
+			`"model_id":"${another}","model_id":"${model}"`,
+			`"result":{"model":"${another}"},"result":{}`,
+			`"result":{"data":[{"model_id":"${another}","model_id":"${model}"}]}`,
+		])
+			expect(await read(fields)).toEqual(paused);
+		expect(await read(`"metadata":{"unused":1,"unused":2},"model":"${model}"`)).toMatchObject({
+			kind: "observed",
+			state: "completed",
+		});
+	});
+});

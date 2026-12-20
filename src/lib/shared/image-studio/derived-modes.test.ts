@@ -182,14 +182,11 @@ describe("ToAPIs rows leave a field out by mode and restore it after (R7.3)", ()
 		),
 	);
 
-	test("the table is pinned: 16 (ID, field) pairs on 11 IDs", () => {
+	test("the table is pinned: 13 (ID, field) pairs on 8 IDs", () => {
 		const pairs = [...new Set(cases.map(({ model, field }) => `${model} ${field}`))].sort();
 		expect(pairs).toEqual(
 			[
-				"doubao-seedream-4-0 metadata.resolution",
-				"doubao-seedream-4-5 metadata.resolution",
 				"doubao-seedream-5-0 metadata.resolution",
-				"doubao-seedream-5-0-lite metadata.resolution",
 				...[
 					"gpt-image-2.5-flare-official",
 					"gpt-image-2.5-sunburst-official",
@@ -202,7 +199,7 @@ describe("ToAPIs rows leave a field out by mode and restore it after (R7.3)", ()
 				"qwen-image-3.0-pro resolution",
 			].sort(),
 		);
-		expect(new Set(cases.map(({ model }) => model)).size).toBe(11);
+		expect(new Set(cases.map(({ model }) => model)).size).toBe(8);
 	});
 
 	for (const { model, field, combination } of cases) {
@@ -304,10 +301,10 @@ describe("clearing, booleans and validation after collecting (R6.1–R6.3, B-C9)
 	});
 
 	test("omissions are judged against the whole draft (R6.3) and a field missing for another reason stays missing (B-C9)", () => {
-		const seedream = toapisRow("doubao-seedream-4-0");
+		const seedream = toapisRow("doubao-seedream-5-0");
 		const start = createDerivedDraft(seedream).options;
 		const { "metadata.resolution": _tier, ...noTier } = start;
-		expect(valid(seedream, { ...noTier, size: "4K" }).ok).toBe(true);
+		expect(valid(seedream, { ...noTier, size: "3K" }).ok).toBe(true);
 		const ratio = valid(seedream, { ...noTier, size: "1:1" });
 		expect(ratio.ok ? {} : ratio.errors).toHaveProperty(["metadata.resolution"]);
 		const gpt = toapisRow("gpt-image-2.6-flare-official");
@@ -341,12 +338,12 @@ describe("a custom size still being typed counts as custom (R7.2, final revision
 		]);
 	});
 
-	test("Seedream 4.0 from an empty custom box back to 1:1 restores its 4K tier", () => {
-		const row = toapisRow("doubao-seedream-4-0");
+	test("Seedream 5.0 from an empty custom box back to 1:1 restores its 3K tier", () => {
+		const row = toapisRow("doubao-seedream-5-0");
 		const { "metadata.resolution": _tier, ...rest } = createDerivedDraft(row).options;
 		const back = chooseOption(row, { ...rest, size: "" }, "size", "1:1");
-		expect(back.options["metadata.resolution"]).toBe("4K");
-		expect(back.changes.map(resetAnnouncement)).toEqual(["Resolution restored to 4K."]);
+		expect(back.options["metadata.resolution"]).toBe("3K");
+		expect(back.changes.map(resetAnnouncement)).toEqual(["Resolution restored to 3K."]);
 	});
 
 	test("while H3's size is half-typed both fields read left out, and an unrelated choice restores neither", () => {
@@ -360,7 +357,7 @@ describe("a custom size still being typed counts as custom (R7.2, final revision
 	test("Review refuses a half-typed size by its own error alone", () => {
 		const h3Errors = valid(h3(), typing());
 		expect(h3Errors.ok ? [] : Object.keys(h3Errors.errors)).toEqual(["size"]);
-		const seedream = toapisRow("doubao-seedream-4-0");
+		const seedream = toapisRow("doubao-seedream-5-0");
 		const { "metadata.resolution": _tier, ...rest } = createDerivedDraft(seedream).options;
 		const empty = valid(seedream, { ...rest, size: "" });
 		expect(empty.ok ? [] : Object.keys(empty.errors)).toEqual(["size"]);

@@ -47,10 +47,10 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(37);
 	expect(queued).toContain("nano-banana-3");
 	const held = ofProvider(reviewOnlyImageRows, "toapis");
-	expect(held).toHaveLength(9);
+	expect(held).toHaveLength(12);
 	expect(held.some((row) => row.model === "gemini-nano-banana-3-official")).toBe(true);
 	const offered = ofProvider(queueImageRows, "toapis");
-	expect(offered).toHaveLength(35);
+	expect(offered).toHaveLength(32);
 	for (const model of ["muse-image", "muse-image-2"]) {
 		expect(held.find((row) => row.model === model)?.operations).toEqual([
 			"text-to-image",
@@ -58,7 +58,12 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 		]);
 		expect(offered.some((row) => row.model === model)).toBeFalse();
 	}
-	expect(offered.find((row) => row.model === "doubao-seedream-5-0-lite")?.queue).toEqual([
+	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0-lite"]) {
+		expect(held.find((row) => row.model === model)?.reason).toContain(
+			"availability is unconfirmed",
+		);
+	}
+	expect(offered.find((row) => row.model === "doubao-seedream-5-0")?.queue).toEqual([
 		"text-to-image",
 		"reference-image-edit",
 		"sequential-image-set",

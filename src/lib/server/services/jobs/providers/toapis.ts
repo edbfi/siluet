@@ -60,7 +60,7 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 					auth,
 					task_id ?? "",
 					set ? { count: set.count, indexed: imageCountFor(job)?.order === "position" } : undefined,
-					model === "muse-image" ? model : undefined,
+					model,
 				);
 			}
 			// Without a business ID only acknowledged, explicitly uncorrelated jobs can resume.
