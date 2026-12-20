@@ -293,6 +293,14 @@
 			"disposition": "exact-global-contract"
 		},
 		{
+			"model": "seedance-2-6",
+			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-6/generation",
+			"accessed": "2026-12-19",
+			"sha256": "fa963a685b4fb968de9860983c15176e600dd85b7e4a2b2dc82d65c0e316e071",
+			"disposition": "request",
+			"firstMissing": "request: settings and output limits await qualification"
+		},
+		{
 			"model": "seedance-2-ext",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
 			"accessed": "2026-12-09",
