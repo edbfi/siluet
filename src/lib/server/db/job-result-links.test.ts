@@ -20,6 +20,7 @@ import {
 	resultLinkStore,
 	watchWanDisclosures,
 } from "./job-result-links";
+import { blockExclusionWrites } from "./job-result-links.fixture";
 import * as proofs from "./owner-proofs";
 import { providerKeyFilename } from "./provider-key";
 import { providerStore } from "./provider-store";
@@ -247,24 +248,6 @@ test("Wan blocks disclosure already queued ahead of redirect storage", async () 
 	expect(await between).toBeNull();
 	expect((await f.disclose(1, "alternate", wanId))?.url).toBe(alternate.url);
 });
-
-async function blockExclusionWrites(f: Awaited<ReturnType<typeof fixture>>, failure = "abort") {
-	const refuse = failure === "abort" ? sql`RAISE(ABORT,'disk full')` : sql`RAISE(IGNORE)`;
-	await f.installation.use(async (db) => {
-		await db.run(sql`CREATE TRIGGER full BEFORE UPDATE ON job_result_window
-			BEGIN SELECT ${refuse}; END`);
-		await db.run(sql`CREATE TRIGGER blocked BEFORE INSERT ON job_result_cutoff
-			BEGIN SELECT ${refuse}; END`);
-		await db.run(sql`CREATE TRIGGER closed BEFORE UPDATE OF link_expires_at ON image_job
-			BEGIN SELECT ${refuse}; END`);
-	});
-	return () =>
-		f.installation.use(async (db) => {
-			await db.run(sql`DROP TRIGGER full`);
-			await db.run(sql`DROP TRIGGER blocked`);
-			await db.run(sql`DROP TRIGGER closed`);
-		});
-}
 
 async function startExpiry(f: Awaited<ReturnType<typeof fixture>>, now = () => observed) {
 	const timers = new Map<number, () => Promise<void>>();

@@ -1,6 +1,7 @@
 import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
+import { resultLinkStore } from "../../db/job-result-links";
 import {
 	cancelPairRead,
 	currentPairRead,
@@ -74,25 +75,38 @@ export async function refreshOfflinePair(
 	const interval = readInterval(job, random);
 	const { update } = statusUpdate(job, observation, finished, interval);
 	update.nextReadAt = Math.max(update.nextReadAt, observation.queryAfter ?? 0);
+	// Link storage has a private savepoint. Withdrawal of the whole
+	// fixture must also roll back status, both intents and their FIFO ranks.
 	const withdrawn = new Error("Pair status withdrawn");
+	let latest = finished;
+	const current = () => {
+		const time = now();
+		if (!Number.isSafeInteger(time) || time < latest || !enabled()) latest = Infinity;
+		else latest = time;
+		return latest;
+	};
+	const links = resultLinkStore(installation, current, () => current() !== Infinity);
 	try {
-		await installation.use((db) =>
+		return await installation.use((db) =>
 			db.transaction(
 				async (tx) => {
-					const time = now();
-					if (!Number.isSafeInteger(time) || time < finished) return;
-					const checkedAt = await recordPairStatus(tx, job, token, time, update, enabled);
-					if (checkedAt === undefined) return;
-					const readable = await access.readable(tx);
-					const end = now();
-					if (
-						!readable ||
-						!enabled() ||
-						!Number.isSafeInteger(end) ||
-						end < time ||
-						!isFresh(checkedAt, end)
-					)
-						throw withdrawn;
+					const time = current();
+					if (time === Infinity) return;
+					const recorded = await recordPairStatus(
+						tx,
+						job,
+						token,
+						time,
+						update,
+						enabled,
+						observation,
+						finished,
+						links.recordPair,
+					);
+					if (recorded && !(await access.readable(tx))) throw withdrawn;
+					const end = current();
+					if (end === Infinity || (recorded && !isFresh(recorded.checkedAt, end))) throw withdrawn;
+					return recorded?.expiryChanged;
 				},
 				{ behavior: "immediate" },
 			),

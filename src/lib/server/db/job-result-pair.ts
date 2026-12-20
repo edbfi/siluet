@@ -31,7 +31,7 @@ export function pairRecorder(
 		observation: ResultObservation,
 		pair: boolean,
 		clock: () => number,
-	) => Promise<void>,
+	) => Promise<boolean | undefined>,
 ) {
 	return async function recordPair(
 		tx: InstallationTransaction,
@@ -81,9 +81,9 @@ export function pairRecorder(
 			return time;
 		};
 		try {
-			await tx.transaction(async (nested) => {
+			return await tx.transaction(async (nested) => {
 				clock();
-				await writeResult(
+				const expiryChanged = await writeResult(
 					nested,
 					{
 						job,
@@ -98,6 +98,7 @@ export function pairRecorder(
 					clock,
 				);
 				clock();
+				return expiryChanged;
 			});
 		} catch (error) {
 			if (error !== cancelled) throw error;

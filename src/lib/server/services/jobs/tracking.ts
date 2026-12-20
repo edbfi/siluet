@@ -283,7 +283,7 @@ export function createJobTracking(
 			if (!Number.isSafeInteger(time) || (job.next_read_at ?? job.created_at + 5000) > time)
 				return null;
 			if (await readablePair(job)) {
-				await refreshOfflinePair(
+				const expiryChanged = await refreshOfflinePair(
 					installation,
 					job,
 					offlinePair.status,
@@ -292,6 +292,7 @@ export function createJobTracking(
 					random,
 					{ since: time, readable: (db) => readablePair(job, db) },
 				);
+				if (expiryChanged) onResultLinksChanged?.();
 			}
 			return null;
 		}

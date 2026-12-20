@@ -137,6 +137,7 @@ function limit(
 	failed?: Failure,
 	observedExpiry?: number | null,
 ): Limit {
+	const closedShared = isSharedOriginal(job.id) && sharedClosed(job);
 	// closeWanLinks uses zero for a local cutoff. ToAPIs expiry timestamps are positive.
 	if (job.link_expires_at === 0 && tracksRedirects(job)) return { deadline: 0, kind: "retention" };
 	const start = job.submission_recorded_at ?? job.created_at;
@@ -146,7 +147,9 @@ function limit(
 	const layerSave = job.provider === "poyo" && job.operation === layerOperation;
 	// A failed write also records the local cap. Only a shorter result window proves expiry.
 	const expiry = Math.min(
-		layerSave ? Infinity : (job.expires_at ?? Infinity),
+		// A pair Save can honor a supported clip that Jobs rejects for changing
+		// position. Its expiry must not shorten previously retained Jobs links.
+		layerSave || closedShared ? Infinity : (job.expires_at ?? Infinity),
 		job.link_expires_at ?? Infinity,
 		layerSave ? Infinity : (observedExpiry ?? Infinity),
 		failed && failed.end_at < cap ? failed.end_at : Infinity,
@@ -537,12 +540,16 @@ async function closeWanLinks(db: Pick<Reader, "get">, current: SQL, end: number)
 		ON CONFLICT(job_id) DO UPDATE SET deadline=0,end_at=MIN(end_at,excluded.end_at) RETURNING job_id`);
 		if (!saved) throw Error("Redirect cutoff not saved");
 	} catch {
-		// An existing job can still be updated when no new row fits.
-		const saved = await db.get(
-			sql`UPDATE image_job SET link_expires_at=0 WHERE ${current} RETURNING id`,
-		);
-		if (!saved) throw Error("Redirect cutoff not saved");
+		await closeJobLinks(db, current);
 	}
+}
+
+// An existing job can still be updated when no new row fits.
+async function closeJobLinks(db: Pick<Reader, "get">, current: SQL) {
+	const saved = await db.get(
+		sql`UPDATE image_job SET link_expires_at=0 WHERE ${current} RETURNING id`,
+	);
+	if (!saved) throw Error("Link cutoff not saved");
 }
 
 export function resultLinkStore(
@@ -593,7 +600,16 @@ export function resultLinkStore(
 		if (pair && firstCompletion && prior) return;
 		const pairRefresh = pair && !firstCompletion;
 		let admitted = !pairRefresh;
-		if (admitted) await retainExpiry(tx, job.id, end);
+		// A pair window or its failure cutoff independently bounds disclosure.
+		// Once swept, a missing pair history can never be recreated by Refresh.
+		const keepExpiry = async () => {
+			try {
+				await retainExpiry(tx, job.id, end);
+			} catch (error) {
+				if (!pair) throw error;
+			}
+		};
+		if (admitted) await keepExpiry();
 		const at = clock();
 		if (end.deadline <= at && !prior) return;
 		using crypto = resultCrypto(installation);
@@ -755,7 +771,9 @@ export function resultLinkStore(
 						return (before?.revision ?? before?.seal) !== (after?.revision ?? after?.seal);
 					});
 				}
-				return;
+				// ToAPIs pair links share the task window. A replacement within
+				// that window needs no new cleanup timer.
+				return !prior || prior.end_at !== window.end_at || prior.cutoff !== window.cutoff;
 			} catch (error) {
 				if (error instanceof PairObservationCancelled) {
 					admitted = false;
@@ -763,7 +781,7 @@ export function resultLinkStore(
 				}
 				// The savepoint preserves any earlier ciphertext and the outer status write.
 			} finally {
-				if (pairRefresh && admitted) await retainExpiry(tx, job.id, end);
+				if (pairRefresh && admitted) await keepExpiry();
 			}
 		}
 		revokeWanDisclosures(installation, job.id);
@@ -772,10 +790,25 @@ export function resultLinkStore(
 			window.cutoff ?? Infinity,
 			lifetime(job, observedAt, failureEnd).deadline,
 		);
-		await tx.run(sql`INSERT INTO job_result_cutoff(job_id,deadline,end_at,covers_first)
+		try {
+			const saved =
+				await tx.get(sql`INSERT INTO job_result_cutoff(job_id,deadline,end_at,covers_first)
 			VALUES (${job.id},${cutoff},${failureEnd.deadline},${firstCompletion ? 1 : 0})
 			ON CONFLICT(job_id) DO UPDATE SET deadline=MIN(deadline,excluded.deadline),
-			end_at=MIN(end_at,excluded.end_at)`);
+			end_at=MIN(end_at,excluded.end_at) RETURNING job_id`);
+			if (pair && !saved) throw Error("Pair cutoff not saved");
+		} catch (error) {
+			if (!pair) throw error;
+			try {
+				await closeJobLinks(tx, sql`id=${job.id}`);
+				return true;
+			} catch (failure) {
+				// Without a first window, completion itself prevents Refresh
+				// from admitting links. A retained window needs a durable cutoff.
+				if (prior || !firstCompletion) throw failure;
+				return;
+			}
+		}
 		if (prior) {
 			try {
 				await tx.transaction((nested) =>
@@ -786,6 +819,7 @@ export function resultLinkStore(
 				// No new ciphertext survived. Preserve the cutoff and let sweep retry cleanup.
 			}
 		}
+		return !failed || cutoff < failed.deadline || failureEnd.deadline < failed.end_at;
 	}
 
 	async function read(

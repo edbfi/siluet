@@ -239,8 +239,8 @@ function offlineTransport(
 	};
 }
 
-// Only the acknowledged task ID reaches the injected responder. A fresh
-// observation deliberately carries neither private set of delivery links.
+// Only the acknowledged task ID reaches the injected responder. Preserve
+// the decoder’s private candidates through the status transaction.
 export async function readOfflineHappyWanPair(
 	taskId: string,
 	respond: (taskId: string) => Response | Promise<Response>,
@@ -250,7 +250,7 @@ export async function readOfflineHappyWanPair(
 		`${toapisVideoSubmitUrl}/${encodeURIComponent(taskId)}`,
 		"fixture",
 	);
-	return { ...decodeHappyWanPair(reply, taskId, () => true) };
+	return decodeHappyWanPair(reply, taskId, () => true);
 }
 
 function videoTransport(read: CheckFetch, pair: boolean) {
