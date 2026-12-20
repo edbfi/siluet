@@ -244,6 +244,34 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 		},
 	),
 	note(
+		"seedance-2.6",
+		"22153b2be7371dda45b41262e422554d9c37698bd66122b6c40679713132e603",
+		"addressed in order as @Image1, @Image2, and so on.",
+		{
+			order: true,
+			hint: atImage,
+			page: docsPage(
+				"seedance-2-6",
+				"13bca728aa44f1c5dfb2ccc7e72d4aaad631d0efe2ef13d928fcee6aa4242c7b",
+				"Reference tags count independently per media type in array order",
+			),
+		},
+	),
+	note(
+		"seedance-2.6-flash",
+		"cbe2870c1b9d5d26a0d8af90ee66ff1db824754c6b27d10e2c8c3be0e6d7d15d",
+		"addressed in order as @Image1, @Image2, and so on.",
+		{
+			order: true,
+			hint: atImage,
+			page: docsPage(
+				"seedance-2-6-flash",
+				"1c59dbaf976f7a8913f33d9588fdadb36b7d50441c55462c05e7be1acce64d00",
+				"Reference tags count independently per media type in array order",
+			),
+		},
+	),
+	note(
 		"vidu-q4",
 		"52bfed0e7e12fa41091d186fe0f2243aea373c36bc958437a154d099458eefb4",
 		"Provide 1-12 reference images.",

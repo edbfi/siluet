@@ -15,8 +15,13 @@ import type { PromptSnapshot } from "../prompts/snapshot";
 import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
 import { acknowledgePair, issuePairClaim, validPairClaim } from "./contracts/happywan-pair-claim";
+import { happyWanPairProfile as priorProfile } from "./contracts/happywan-pair-v1";
 import { sharedClosed, sharedVersion } from "./contracts/shared-video-binding";
-import { sharedDistinctOutput, validSharedClaim } from "./contracts/shared-video-claim";
+import {
+	sealSharedJob,
+	sharedDistinctOutput,
+	validSharedClaim,
+} from "./contracts/shared-video-claim";
 import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
 import { derivedVideoWording } from "./derived-video/review";
 import { pairFixture, settings, target } from "./happywan-pair.fixture";
@@ -82,6 +87,55 @@ test("a pair binds the accepted job, precise target and acknowledgement in indep
 	expect(f.calls).toBeEmpty();
 });
 
+test("a v1 pair can replay and take a receipt after handoff but cannot start a send", async () => {
+	await using f = await openDelivery();
+	const { job, sign, dispatch } = await pairFixture(f.db);
+	const delivery = priorProfile(settings);
+	if (!delivery) throw Error("Missing v1 pair");
+	// Both generations signed the same target and guide, but different catalog rows.
+	const { seal: _, ...agreement } = JSON.parse(job.contract);
+	const stored = { ...agreement, rowDigest: delivery.rowDigest, delivery };
+	const seal = sealSharedJob(sign, job, stored, "shared-pair-claim-v1");
+	const contract = JSON.stringify({ ...stored, seal });
+	const pair = {
+		...dispatch,
+		proof: sign("shared-pair-dispatch-v1", job.id, seal, dispatch.key, target),
+		started: now,
+		latest: now,
+		enabled: () => true,
+	};
+	const jobs = imageJobStore(f.db);
+	await f.db.use((tx) => tx.run(sql`UPDATE image_job SET contract=${contract} WHERE id=${job.id}`));
+	expect(validPairClaim({ ...job, contract }, sign, "replay")).toBeTrue();
+	expect(await jobs.beginDispatch(job.id, "toapis", now, async () => true, pair)).toBeUndefined();
+
+	// The previous version had already handed this request to the transport.
+	await f.db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET dispatch_started_at=${now} WHERE id=${job.id}`),
+	);
+	const reply = { kind: "accepted", taskId: "prior-pair" } as const;
+	const recorded = now + 1000;
+	const accepted = await jobs.recordSubmission(
+		job.id,
+		reply,
+		recorded,
+		0,
+		0,
+		undefined,
+		undefined,
+		pair,
+	);
+	expect(accepted).toMatchObject({
+		state: "waiting",
+		task_id: reply.taskId,
+		contract: JSON.stringify({
+			...stored,
+			seal,
+			taskSeal: sign("shared-pair-task-v1", seal, reply.taskId, recorded),
+		}),
+	});
+});
+
 test("pair issuance never signs a modified target, a correlated request or a different delivery", async () => {
 	await using f = await openDelivery();
 	const {
@@ -115,6 +169,7 @@ test("the text pair always requires empty input tags and the exact recovery agre
 		{ submitObjects: ["video"] },
 		{ recovery: undefined },
 		{ rowDigest: "b".repeat(64) },
+		{ delivery: { ...agreement.delivery, version: 1 } },
 		{ delivery: { ...agreement.delivery, kind: "single-video" } },
 		{ delivery: { ...agreement.delivery, result: { count: 2, roles: ["video", "last-frame"] } } },
 		{ delivery: { ...agreement.delivery, settings: { ...settings, return_last_frame: false } } },

@@ -11,7 +11,7 @@ import {
 } from "./coverage";
 import { deriveRows, pinned } from "./derive";
 import { checkWanGuidance } from "./providers/poyo/verification";
-import catalogSource from "./sources/poyo-0460d4a.json";
+import catalogSource from "./sources/poyo-695a325.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -87,13 +87,13 @@ describe("Poyo inputs on held operations", () => {
 	});
 });
 describe("G8b reference input items", () => {
-	test("12 reference count items remain, including image_urls on Omni Flash", () => {
+	test("14 reference count items remain, including image_urls on Omni Flash", () => {
 		const count = items.filter(
 			(item) =>
 				(item.option === "reference_image_urls" || item.option === "image_urls") &&
 				!item.slice.includes("frames with image references"),
 		);
-		expect(count).toHaveLength(12);
+		expect(count).toHaveLength(14);
 		expect(count.find((item) => item.model === "muse-video-2")).toMatchObject({
 			values: "11–20",
 			state: "pending",
@@ -152,12 +152,18 @@ describe("G8b reference input items", () => {
 	});
 	test("the remaining public video and audio reference obligations", () => {
 		const media = items.filter((item) => item.slice === "P3 · video or audio references");
-		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(19);
-		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(16);
+		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(21);
+		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(18);
 		expect(media.find((item) => item.model === "muse-video-2")).toMatchObject({
 			option: "reference_audio_urls",
 			values: "1–5 audio clips alone or with 1–20 images",
 		});
+		expect(
+			media.filter((item) => item.model === "seedance-2.6-flash").map((item) => item.values),
+		).toEqual([
+			"1–5 clips, up to 30 seconds combined",
+			"1–5 audio clips with visual references, up to 30 seconds combined",
+		]);
 		for (const item of media)
 			expect(item).toMatchObject({ state: "pending", reason: "P3 · video or audio references" });
 	});
@@ -203,7 +209,7 @@ describe("G8b reference input items", () => {
 	});
 
 	test("counts all outstanding reference inputs once", () => {
-		expect(items.filter((item) => item.state !== "verified")).toHaveLength(57);
+		expect(items.filter((item) => item.state !== "verified")).toHaveLength(63);
 	});
 });
 

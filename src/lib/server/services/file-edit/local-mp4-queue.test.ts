@@ -387,7 +387,7 @@ test("each Flash evidence change blocks a fresh Review and an unused claim", asy
 	expect(review).toMatchObject({
 		terms: expect.stringMatching(/adaptive framing.*result count.*Gallery/i),
 		acceptance: expect.stringMatching(/total charge is unknown/i),
-		evidence: { date: "2026-12-11" },
+		evidence: { date: "2026-12-19" },
 		preview: { prompt: "[Prompt hidden]" },
 	});
 	const disclosures = review.disclosures.join(" ");

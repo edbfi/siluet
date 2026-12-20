@@ -55,7 +55,7 @@ export const singleSaveEnabled = sql`(NOT ${pairMarkerPresent} AND (${sharedOrig
 
 /** Match sharedClosed for Jobs and Activity. Provider and preview operations
  * authenticate the complete claim independently. */
-export const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} ELSE NOT ${misplaced} END)`;
+export const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} OR ${sharedProfile(5)} ELSE NOT ${misplaced} END)`;
 
 // Only known offline trials can be excluded from possible wallet activity.
 // A damaged production marker must not silently clear an uncertain charge.

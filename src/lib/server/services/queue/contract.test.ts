@@ -537,13 +537,13 @@ test("each image contract stores the revision of its provider's rows regardless 
 			),
 		).revision;
 	expect(revision("poyo", "POST /api/generate/submit")).toBe(
-		"0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
+		"695a32515d1b52cfe63fbdee6c81f557e9e06205",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
 		"601d9863d38124696c3477b8e4f248a4069addc5daf2faeeecc2b511eeb1349a",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
-		"0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
+		"695a32515d1b52cfe63fbdee6c81f557e9e06205",
 	);
 });
 

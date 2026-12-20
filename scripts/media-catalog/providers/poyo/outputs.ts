@@ -10,6 +10,7 @@ import { releasedOperations } from "../../../../src/lib/shared/media-catalog/reg
 import type { DerivedOption } from "../../derived-row";
 import type { BoundSchemas } from "./row-schema";
 import { billingText, type RowEvidence, type RowSources } from "./row-sources";
+import { seedance26 } from "./seedance26";
 
 /** A Poyo.ai site model page, whose example response counts only under its checked conditions. */
 const isModelPage = (url: string) =>
@@ -178,7 +179,7 @@ export function deriveOutputs(
 			if (held && !container) examples[operation] = held;
 			if (accepts) counts[operation] = 1;
 			else if (note) counts[operation] = null;
-			else if (model === "muse-video-2")
+			else if (model === "muse-video-2" || seedance26(model))
 				outputPending[operation] = "output evidence awaits qualification";
 			else
 				outputPending[operation] = Object.hasOwn(outputQuestions, key)

@@ -135,7 +135,7 @@ test("the picker's four groups never write to a row", () => {
 		...frozenRows<ReviewOnlyRow>("./toapis-picker.json"),
 	];
 	expect(rows).toStrictEqual([...pickerRows]);
-	expect(rows).toHaveLength(191 + 44);
+	expect(rows).toHaveLength(193 + 44);
 	// The video Review-only list adds ToAPIs' held text keys after the projected rows.
 	expect(pickerGroups(rows)).toStrictEqual({
 		queueImageRows,

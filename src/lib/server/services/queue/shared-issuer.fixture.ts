@@ -1,7 +1,7 @@
 import type { ImageJob } from "../../db/image-job-store";
 import type { reviewSignerIn } from "../../db/review-signature";
 
-type Version = 1 | 2 | 3 | 4;
+type Version = 1 | 2 | 3 | 4 | 5;
 const previousGuide = "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c";
 const currentGuide = "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56";
 const textRows = {
@@ -10,12 +10,14 @@ const textRows = {
 		2: "dc498def3b3dcaf0c8e58d74bc74d673c6b01cf4791fae0c044d2580f2a81afa",
 		3: "dd61231d970352f8294af83fa59d036f6810112e91ae63e3159aa4c0190de292",
 		4: "86724f546cc2cf494193520561d6c0db633df1cd1504d7d77af1c1d8f681f273",
+		5: "d9ce6117c9b0630b798270dc88149ea7a0d9e2298c069f1550b266b0aa1c7613",
 	},
 	toapis: {
 		1: "5f2ef5992a6acc146a0e4a9c83d5454587c258910021b6c3424b5e99a06a915b",
 		2: "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06",
 		3: "dc77d92199c6d550ef3093dd04be9a282351c66bd1dd66396d726fa26f87ab06",
 		4: "69e61e221621a2a166b48e2828939f6e72a014c6033666d465c47333ea44ceac",
+		5: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
 	},
 };
 
@@ -47,17 +49,24 @@ export function reseal(
 	)
 		throw Error("Expected HappyWan Standard text fixture");
 	const { seal: _, taskSeal: _task, ...stored } = JSON.parse(issued.contract);
-	const binding = issued.binding.replace("single-v4:", `single-v${marker}:`);
+	const binding = issued.binding.replace("single-v5:", `single-v${marker}:`);
 	stored.delivery.version = version;
 	if (provider === "poyo") {
-		const currentCatalog = version >= 3;
+		const previous = "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e";
+		const earliest = "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
+		const usesPrevious = version >= 3;
 		stored.revision =
-			currentCatalog !== crossRevision
-				? "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e"
-				: "ecfa1803c30eb12678cc86fac18a51e5ce5fd697";
+			version === 5
+				? crossRevision
+					? previous
+					: "695a32515d1b52cfe63fbdee6c81f557e9e06205"
+				: usesPrevious !== crossRevision
+					? previous
+					: earliest;
 	} else {
-		stored.revision = (version === 4) !== crossRevision ? currentGuide : previousGuide;
-		stored.delivery.evidence.guide = (version === 4) !== crossGuide ? currentGuide : previousGuide;
+		const usesCurrentGuide = version >= 4;
+		stored.revision = usesCurrentGuide !== crossRevision ? currentGuide : previousGuide;
+		stored.delivery.evidence.guide = usesCurrentGuide !== crossGuide ? currentGuide : previousGuide;
 	}
 	stored.rowDigest = textRows[provider][pins];
 	stored.delivery.rowDigest = stored.rowDigest;

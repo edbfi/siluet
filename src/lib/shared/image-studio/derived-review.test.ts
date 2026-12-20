@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-18.json";
+import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-19.json";
 import { priorOfficialText } from "../../../../tests/fixtures/toapis-nano-official";
 import { d4Disclosure } from "../media-catalog/filtering";
 import { geminiOutput } from "../media-catalog/gemini-output";

@@ -144,11 +144,11 @@ const records = {
 };
 const pins: Readonly<Record<string, string>> = {
 	"MiniMax-Hailuo-02/first-frame-to-video":
-		"385d2519099905acacd6900a0b084344d00c98891f6cc08a1118301292e5dd8e",
+		"514d27c4cd92f1a4ab9a00a131f96d822535b5680edfb6aca73bb49ed2e89ceb",
 	"MiniMax-Hailuo-02/first-and-last-frame-to-video":
-		"ef30b04ff00009998da287337b495bdaf85f91ffa32e86275bf7c1bcd2bd7195",
+		"c88d6d207bcd228545288be542983b9e137b95ddae29912b75afac2a30f8a234",
 	"MiniMax-Hailuo-2.3/first-frame-to-video":
-		"3eee5cfd7a2938f5a5117f971d46b370d85277368750565a8b502bdc99622802",
+		"48c2e40f3bfb407285c4897f779754b1b95e1fd5a1ee316e343eee7eabc46b5e",
 };
 export const hailuoFrameCandidates = hailuoFrameRows.map((composer) => {
 	const { key } = composer;

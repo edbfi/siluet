@@ -31,7 +31,7 @@ import {
 } from "./holds";
 import { reviewOnlyReason } from "./picker";
 import { queueRow } from "./queue";
-import catalogSource from "./sources/poyo-0460d4a.json";
+import catalogSource from "./sources/poyo-695a325.json";
 
 const rows = deriveRows();
 const row = (model: string) => {

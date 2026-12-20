@@ -108,10 +108,10 @@ test("the image projection keeps the reviewed contracts under the current catalo
 	// Wan 2.7 Image and Pro add six size presets on text and edit.
 	// Kling Image 4.0 binds 31 positions on the edit and, by inference, the ordered series.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"bb74bed9b1830bf4345d05205abd1a9946277485d40359cbfe3cdc72b6a266aa",
+		"ce9232d0621a09db9824976ece69a601a347ed482a34b0bf6df4a4ce45ad6f30",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"0eb462c9a6d6e18550da06a9bd92a27d56d710058aad64fa0cedd023ae96ac05",
+		"953400f13e93e8c20adb23153503878c19bd158b2bf6deb5273993e7bbbdb89a",
 	);
 });
 

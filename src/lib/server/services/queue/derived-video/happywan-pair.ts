@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { standardProfile } from "../../../../shared/gallery/limits";
-import { happyWanPairProfile } from "../contracts/happywan-pair-v1";
+import { happyWanPairProfile } from "../contracts/happywan-pair-v2";
 import { originalWording, sharedVideoReview } from "../contracts/shared-video-review";
 import type { DerivedVideoRequest } from "./request";
 import type { DerivedVideoWording } from "./review/common";
@@ -21,11 +21,16 @@ export function resolveHappyWanPair(live: DerivedVideoRequest, rows: DerivedVide
 	const { return_last_frame, ...options } = draft.options;
 	if (return_last_frame !== true) return null;
 
-	// The v4 text row rejects media and extra settings. Submit also checks current evidence.
+	// The v5 text row rejects media and extra settings. Submit also checks current evidence.
 	const single = resolveQueueVideo({ ...live, draft: { ...draft, options } }, rows, "submit");
 	if (single?.provider !== "toapis") return null;
 	const base = sharedVideoReview(single);
-	if (base?.version !== 4) return null;
+	if (
+		base?.version !== 5 ||
+		!("return_last_frame" in single.body) ||
+		single.body.return_last_frame !== false
+	)
+		return null;
 
 	// Override only after the row's fixed false has been checked.
 	const body = { ...single.body, return_last_frame } as const;

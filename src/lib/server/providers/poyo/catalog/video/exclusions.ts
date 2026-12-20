@@ -359,6 +359,22 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 	})),
 	// G8: the frame modes send `auto`, which the schema or page names for them.
 	...frames.map((operation) => ({
+		model: "seedance-2.6",
+		operation,
+		field: "aspect_ratio",
+		schemaSha256: "22153b2be7371dda45b41262e422554d9c37698bd66122b6c40679713132e603",
+		excludes: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+		quote: "When image_urls is provided, use auto to match the starting frame aspect ratio.",
+	})),
+	...frames.map((operation) => ({
+		model: "seedance-2.6-flash",
+		operation,
+		field: "aspect_ratio",
+		schemaSha256: "cbe2870c1b9d5d26a0d8af90ee66ff1db824754c6b27d10e2c8c3be0e6d7d15d",
+		excludes: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+		quote: "When image_urls is provided, use auto to match the starting frame aspect ratio.",
+	})),
+	...frames.map((operation) => ({
 		model: "seedance-2.5-flash",
 		operation,
 		field: "aspect_ratio",

@@ -24,7 +24,7 @@ for (const model of models) {
 		expect(JSON.parse(JSON.stringify(evidence))).toStrictEqual(evidence);
 		expect(evidence.key).toEqual(key);
 		expect(evidence.sources.generation.sha256).toBe(page);
-		expect(evidence.sources.catalog.line).toBe(model === "happywan" ? 197 : 198);
+		expect(evidence.sources.catalog.line).toBe(model === "happywan" ? 193 : 194);
 		expect(evidence.omitted.dynamic_range.default).toBe("sdr");
 		expect(evidence.held).toEqual({
 			reference_task_type: "auto",
@@ -35,7 +35,7 @@ for (const model of models) {
 		});
 		expect(evidence.sources.status.sha256).toBe(statusGuide);
 		expect(evidence.sources.catalog.sha256).toBe(
-			"4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9",
+			"943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
 		);
 		expect(evidence.sources.errors.sha256).toBe(
 			"73bdf2e2257cdfcbf1bad06ed16c5b53f17e95a9fe70c7c10bcec239b5c80e1a",

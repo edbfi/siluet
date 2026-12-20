@@ -29,7 +29,7 @@ import {
 } from "./derive";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-0460d4a.json";
+import catalogSource from "./sources/poyo-695a325.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -130,8 +130,13 @@ describe("frame narrowings", () => {
 		}
 	});
 
-	test("value overrides: Seedance 2.5 Flash and Seedance 2.5 frames send auto", () => {
-		for (const model of ["seedance-2.5-flash", "seedance-2.5"])
+	test("value overrides: Seedance 2.5 and 2.6 frames send auto on both editions", () => {
+		for (const model of [
+			"seedance-2.5-flash",
+			"seedance-2.5",
+			"seedance-2.6",
+			"seedance-2.6-flash",
+		])
 			for (const operation of [ff, flf]) {
 				expect(narrowedDomain(row(model), option(model, "aspect_ratio"), operation).values).toEqual(
 					["auto"],
@@ -149,6 +154,10 @@ describe("frame narrowings", () => {
 			"seedance-2.5 aspect_ratio first-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-and-last-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-frame-to-video",
+			"seedance-2.6 aspect_ratio first-and-last-frame-to-video",
+			"seedance-2.6 aspect_ratio first-frame-to-video",
+			"seedance-2.6-flash aspect_ratio first-and-last-frame-to-video",
+			"seedance-2.6-flash aspect_ratio first-frame-to-video",
 			"veo3.1-fast-official generation_type first-and-last-frame-to-video",
 			"veo3.1-quality-official generation_type first-and-last-frame-to-video",
 		]);

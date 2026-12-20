@@ -73,7 +73,7 @@ test("only a new exact H3 Review in the offline archive uses UUIDv5", async () =
 	const claimed = await imageJobStore(f.db).get(id);
 	expect(JSON.parse(claimed?.contract ?? "null")).toMatchObject({
 		issuer: "h3-max-production-v1",
-		revision: "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
+		revision: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
 		rowDigest: null,
 		submit: "POST https://api.poyo.ai/api/generate/submit",
 		delivery: { revision: "h3-max-original-v1", notice: review.disclosures.at(-1) },

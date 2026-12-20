@@ -150,9 +150,9 @@ const digest = (descriptor: unknown) =>
 // Generation 24, 177, 224–252 and 366–376 specify generation.task, model and ID.
 // Status 5, 22 and 51–53 do not establish which route accepts the business ID.
 // Rule 2 uses only an acknowledged task ID. Never look up an uncertain submission.
-// Public model catalog (models.md), lines 197–198, lists both exact IDs.
+// Public model catalog (models.md), lines 193–194, lists both exact IDs.
 const reviewed = "2026-12-18";
-const catalog = "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9";
+const catalog = "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318";
 const generation = "ba08391f4efbaf40d0764da658b373a081f4a41084c0b73ed9a1fdf522dc6a56";
 
 // Keep the reviewed keys and hashes independent of the composers and drift pins.

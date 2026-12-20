@@ -52,6 +52,8 @@ test("the queueing reference keys are verified or contract-covered", () => {
 test("each Review-only reference key keeps its reason and the retired key stays unsupported", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
+		"seedance-2.6": keys["seedance-2.6"],
+		"seedance-2.6-flash": keys["seedance-2.6-flash"],
 		"hailuo-03": keys["hailuo-03"],
 		// Poyo.ai's own field ties 4K's ratio to reference mode (2026-12-10), and its stated frames are
 		// all over the caps. Pro's and standard's stay frame-held: no source sizes a reference-only
@@ -64,6 +66,8 @@ test("each Review-only reference key keeps its reason and the retired key stays 
 		// Its example names no file: a held page (q11).
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
+		"seedance-2.6": ["unknown", "reference framing with auto needs qualification", 11],
+		"seedance-2.6-flash": ["unknown", "reference framing with auto needs qualification", 11],
 		"hailuo-03": frame,
 		"kling-o3/4K": ["pending", "G8b", null],
 		"kling-o3/pro": frame,
@@ -81,7 +85,7 @@ test("each Review-only reference key keeps its reason and the retired key stays 
 		"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its catalog and docs no longer list them",
 		null,
 	]);
-	expect(Object.keys(keys)).toHaveLength(31);
+	expect(Object.keys(keys)).toHaveLength(33);
 });
 
 test("the spec marks G8b delivered and records G8d after it", () => {

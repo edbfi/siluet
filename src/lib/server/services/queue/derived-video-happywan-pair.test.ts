@@ -3,6 +3,7 @@ import { generationV1, matchesGeneration } from "./contracts/happywan-generation
 import { generationV2 } from "./contracts/happywan-generation-v2";
 import { generationV3 } from "./contracts/happywan-generation-v3";
 import { generationV4 } from "./contracts/happywan-generation-v4";
+import { generationV5 } from "./contracts/happywan-generation-v5";
 import { sharedVideoReview } from "./contracts/shared-video-review";
 import { resolveHappyWanPair } from "./derived-video/happywan-pair";
 import { parseDerivedVideoRequest } from "./derived-video/request";
@@ -29,7 +30,7 @@ function request(options: Record<string, unknown> = pair) {
 	return live;
 }
 
-test("only the offline text pair changes the fixed JPEG flag after v4 validation", () => {
+test("only the offline text pair changes the fixed JPEG flag after single-video validation", () => {
 	const live = request();
 	const original = structuredClone(live);
 	const projection = resolveHappyWanPair(live, derivedVideoRows);
@@ -39,6 +40,7 @@ test("only the offline text pair changes the fixed JPEG flag after v4 validation
 	expect(resolved.provider).toBe("toapis");
 	expect(projection.profile).toMatchObject({
 		kind: "video-and-last-frame",
+		version: 2,
 		settings: { return_last_frame: true },
 		rowDigest: base.rowDigest,
 	});
@@ -61,10 +63,10 @@ test("only the offline text pair changes the fixed JPEG flag after v4 validation
 		}),
 	);
 	expect(base).toMatchObject({
-		version: 4,
+		version: 5,
 		kind: "single-video",
 		operationKey: key,
-		rowDigest: "69e61e221621a2a166b48e2828939f6e72a014c6033666d465c47333ea44ceac",
+		rowDigest: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
 		settings: { return_last_frame: false },
 		frames: 0,
 		references: 0,
@@ -77,7 +79,13 @@ test("only the offline text pair changes the fixed JPEG flag after v4 validation
 test("every single-video reader rejects the opt-in with its own matching evidence", () => {
 	const projection = resolveHappyWanPair(request(), derivedVideoRows);
 	if (!projection) throw Error("Missing HappyWan pair");
-	for (const [index, pins] of [generationV1, generationV2, generationV3, generationV4].entries()) {
+	for (const [index, pins] of [
+		generationV1,
+		generationV2,
+		generationV3,
+		generationV4,
+		generationV5,
+	].entries()) {
 		const stored = JSON.parse(
 			JSON.stringify({
 				...projection.base,

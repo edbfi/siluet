@@ -863,7 +863,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
 	expect(toapis.accessed).toBe("2026-12-19");
-	expect(toapis.pages.catalog.accessed).toBe("2026-12-18");
+	expect(toapis.pages.catalog.accessed).toBe("2026-12-19");
 	// Model guides on toapis.com embed their fetch time and are not watched.
 	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
 	expect(inventoryWatched).toHaveLength(37);
@@ -928,7 +928,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-catalog",
 			url: `${ledger.snapshot}.md`,
-			sha256: "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9",
+			sha256: "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
 		},
 		{
 			kind: "toapis-index",
@@ -968,7 +968,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md",
-			sha256: "aff1c62af52aa049a6e1f5bab6c605069e0cb3786dab7074fea74ae65ea3b630",
+			sha256: "cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf",
 		},
 		{
 			kind: "toapis-guide",

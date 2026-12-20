@@ -25,8 +25,8 @@ import type {
 	Schema,
 } from "../../../../src/lib/shared/media-catalog/schema";
 import pageReviews from "../../sources/page-reviews.json";
-import type catalog from "../../sources/poyo-0460d4a.json";
-import openapi from "../../sources/poyo-openapi-2026-12-18.json";
+import type catalog from "../../sources/poyo-695a325.json";
+import openapi from "../../sources/poyo-openapi-2026-12-19.json";
 
 type Entry = (typeof catalog.entries)[number];
 

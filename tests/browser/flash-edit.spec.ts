@@ -27,7 +27,7 @@ const provenance =
 	"Same request path as the verified Seedance 2.5 source edit on ToAPIs. Options from ToAPIs' API reference read 2026-12-11 (d75d19f). This Flash edit was not individually live-tested.";
 const pricingReference = {
 	url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing.md",
-	date: "2026-12-11",
+	date: "2026-12-19",
 	title: "ToAPIs Seedance pricing reference",
 };
 const fixtureBuild = process.env.SILUET_FLASH_EDIT_FIXTURE_BUILD;

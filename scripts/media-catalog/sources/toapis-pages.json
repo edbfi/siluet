@@ -8,8 +8,8 @@
 			"note": "the model-key inventory endpoint (sources.keyList)"
 		},
 		"catalog": {
-			"accessed": "2026-12-18",
-			"sha256": "4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9",
+			"accessed": "2026-12-19",
+			"sha256": "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
 			"note": "the public catalog (sources.snapshot)"
 		},
 		"index": {

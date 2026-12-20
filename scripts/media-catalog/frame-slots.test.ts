@@ -21,7 +21,7 @@ import {
 import { cellVerdicts, frameCells, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { frameRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-0460d4a.json";
+import catalogSource from "./sources/poyo-695a325.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -91,6 +91,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"seedance-2-mini": pair,
 	"seedance-2.5": pair,
 	"seedance-2.5-flash": pair,
+	"seedance-2.6": pair,
+	"seedance-2.6-flash": pair,
 	// Retired on 2026-12-10, and gone from the catalog at c7d4ccd: their role notes went with it.
 	"veo3.1-fast": { [ff]: null, [flf]: null },
 	"veo3.1-fast-official": { [ff]: null, [flf]: urls("s", "e") },
@@ -109,8 +111,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 const frameRows = rows.filter((candidate) => candidate.operations.some(isFrameOperation));
 
 describe("frame slots come from reviewed role notes", () => {
-	test("each of the 62 frame rows' slots, in role order", () => {
-		expect(frameRows).toHaveLength(62);
+	test("each of the 64 frame rows' slots, in role order", () => {
+		expect(frameRows).toHaveLength(64);
 		expect(frameRows.map(({ model }) => model)).toEqual(Object.keys(expected).sort());
 		for (const candidate of frameRows) {
 			const operations: string[] = candidate.operations.filter(isFrameOperation);
@@ -141,7 +143,7 @@ describe("frame slots come from reviewed role notes", () => {
 		deriveRow(ledgerRow(model), model, entryOf(model), { ...pinned, frameRoleNotes: notes });
 
 	test("each role note passes, fails on a changed quote and is stale on a changed hash", () => {
-		expect(frameRoleNotes).toHaveLength(80);
+		expect(frameRoleNotes).toHaveLength(84);
 		for (const note of frameRoleNotes) {
 			const swap = (next: FrameRoleNote) =>
 				derive(

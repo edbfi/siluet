@@ -34,7 +34,7 @@ import { minimalAttempts } from "./providers/poyo/requests";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-0460d4a.json";
+import catalogSource from "./sources/poyo-695a325.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -81,6 +81,8 @@ const expected: Record<string, Expected> = {
 	// Seedance 2.5 and Vidu Q4 document more than 10: the row offers 10, and the rest is its tail.
 	"seedance-2.5": [r2v, [1, 10], 30, "caveat", ["@Image{n}", 1]],
 	"seedance-2.5-flash": [r2v, [1, 10], 10, "promised", ["@Image{n}", 1]],
+	"seedance-2.6": [r2v, [1, 10], 30, "promised", ["@Image{n}", 1]],
+	"seedance-2.6-flash": [r2v, [1, 10], 10, "promised", ["@Image{n}", 1]],
 	"vidu-q4": [r2v, [1, 10], 12, "caveat", null],
 	// No source states Wan 2.7's maximum: it offers Siluet's 10, and 11 and up is question 11.
 	"wan2.7-reference-to-video": [r2v, [1, 10], null, "caveat", null],
@@ -102,8 +104,7 @@ const videoNotes = reviewedReferenceNotes.filter((note) =>
 );
 
 describe("reference rows are typed from reviewed reference notes", () => {
-	test("the 31 reference keys: 29 typed, 2 without a quoted role", () => {
-		expect(referenceRows).toHaveLength(31);
+	test("every reference key has a typed note or an explicit missing role", () => {
 		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
 			[...Object.keys(expected), ...unquoted].sort(),
 		);
@@ -374,6 +375,8 @@ describe("reference notes bind their sources and quotes", () => {
 			"pixverse-v7",
 			"seedance-2.5",
 			"seedance-2.5-flash",
+			"seedance-2.6",
+			"seedance-2.6-flash",
 		]);
 		for (const note of paged) {
 			const page = note.page as NonNullable<ReferenceNote["page"]>;

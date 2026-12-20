@@ -487,11 +487,11 @@
 			"discovery": {
 				"snapshot": {
 					"source": "catalog",
-					"revision": "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
-					"publishedAt": "2026-12-18T08:59:40Z",
-					"schemaVersion": "v1-179c74d7d407",
-					"sha256": "c7802b7344fb80d3abf1051a8ed880d0ac4dbc25667fa559991e53f367005d80",
-					"rows": 298
+					"revision": "695a32515d1b52cfe63fbdee6c81f557e9e06205",
+					"publishedAt": "2026-12-19T07:40:33Z",
+					"schemaVersion": "v1-13795b6f6065",
+					"sha256": "c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f",
+					"rows": 301
 				},
 				"index": "index",
 				"keyContract": null,
@@ -500,7 +500,7 @@
 					"3d": 19,
 					"audio": 16,
 					"audio2audio": 11,
-					"chat": 44,
+					"chat": 45,
 					"image": 1,
 					"moderation": 1,
 					"text2audio": 11
@@ -546,7 +546,7 @@
 			"sources": {
 				"bria-rmbg-3-0": "https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md",
 				"capability": "https://docs.poyo.ai/integrations/catalog",
-				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e/artifacts/capability-catalog.json",
+				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/695a32515d1b52cfe63fbdee6c81f557e9e06205/artifacts/capability-catalog.json",
 				"flux-2": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 				"flux-3": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
 				"flux-3-1": "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
@@ -659,6 +659,8 @@
 				"seedance-1.0-pro": "https://docs.poyo.ai/api-manual/video-series/seedance-1.0-pro.md",
 				"seedance-2": "https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
 				"seedance-2-5-flash": "https://docs.poyo.ai/api-manual/video-series/seedance-2-5-flash.md",
+				"seedance-2-6": "https://docs.poyo.ai/api-manual/video-series/seedance-2-6.md",
+				"seedance-2-6-flash": "https://docs.poyo.ai/api-manual/video-series/seedance-2-6-flash.md",
 				"seedance-2-mini": "https://docs.poyo.ai/api-manual/video-series/seedance-2-mini.md",
 				"seedance-2.5": "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
 				"seedream-4": "https://docs.poyo.ai/api-manual/image-series/seedream-4.md",
@@ -2543,6 +2545,38 @@
 					"sources": ["seedance-2-5-flash"],
 					"catalogCategory": "video",
 					"d4": "closed-absent"
+				},
+				{
+					"ids": ["seedance-2.6"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"reference-to-video"
+					],
+					"contract": "documented",
+					"sources": ["seedance-2-6"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "Use text alone, one or two ordered frames at auto, or visual references with optional audio. Reference tags count from 1 separately for images, videos and audio. One 24 fps MP4 with native audio by default. Keep all four modes pending output qualification."
+				},
+				{
+					"ids": ["seedance-2.6-flash"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"reference-to-video"
+					],
+					"contract": "documented",
+					"sources": ["seedance-2-6-flash"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "Use text alone, one or two ordered frames at auto, or visual references with optional audio. Reference tags count from 1 separately for images, videos and audio. One MP4 with native audio by default. Frame rate unspecified. Keep all four modes pending output qualification."
 				},
 				{
 					"ids": ["sync-lipsync-3"],

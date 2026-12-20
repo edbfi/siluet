@@ -17,7 +17,7 @@ import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.j
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys.ts";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
-import pinned from "../../../media-catalog/sources/poyo-0460d4a.json";
+import pinned from "../../../media-catalog/sources/poyo-695a325.json";
 import { canonicalJson } from "../../local-feed.ts";
 import { catalogRows, type DerivedOperation, derivedOperations, formRate } from "./catalog.ts";
 import { type PriceForm, priceFormFor, priceForms, rateKeyFor } from "./forms.ts";

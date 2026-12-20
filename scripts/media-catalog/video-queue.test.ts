@@ -44,7 +44,7 @@ import {
 	videoQueuePath,
 } from "./queue";
 import { priceBinding, queueField } from "./queue-build";
-import catalogSource from "./sources/poyo-0460d4a.json";
+import catalogSource from "./sources/poyo-695a325.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
 const rows = deriveRows();
@@ -620,6 +620,25 @@ describe("the video queue projection", () => {
 describe("the picker with the video composer (T7)", () => {
 	const picker = pickerRows(rows);
 	const reason = (model: string) => picker.find((entry) => entry.model === model)?.reason;
+	for (const model of ["seedance-2.6", "seedance-2.6-flash"])
+		test(`${model} keeps all four modes out of Queue pending output qualification`, () => {
+			const candidate = row(model);
+			expect(candidate.d4).toEqual({ d4: "closed-absent", closedBy: "both" });
+			expect(projection.pending.filter((p) => p.model === model)).toEqual(
+				[
+					"text-to-video",
+					"first-frame-to-video",
+					"first-and-last-frame-to-video",
+					"reference-to-video",
+				].map((operation) => ({
+					model,
+					operation,
+					reason: "output evidence awaits qualification",
+				})),
+			);
+			expect(projection.rows.some((r) => r.key.model === model)).toBeFalse();
+			expect(reason(model)).toBe("Siluet has not verified how to save this model's result yet");
+		});
 	test("each projected video row queues its text-to-video, and no video row reads an image reason", () => {
 		const projected = queueProjection(rows).rows;
 		expect(

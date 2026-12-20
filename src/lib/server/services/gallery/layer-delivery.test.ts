@@ -127,9 +127,9 @@ test("a guarded linked Layerize Review signs a maximum, preserves price consent 
 	const { seal, ...terms } = JSON.parse(job.contract);
 	expect(terms).toMatchObject({
 		operationKey: poyoLayerKey,
-		revision: "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e",
-		rowDigest: "501d8b827df3a811478bee2eefe546caa6d2f4beabb054cb1815dc3a1ac72ab3",
-		evidence: "6d6b3d3653cb6999d86cba47bbf51b2a2cb3e001871958ee41b4b1afc3bbddae",
+		revision: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
+		rowDigest: "032604dacf06329b3b36008dd743246171d8561801841a3abdec943ec1eb00e5",
+		evidence: "7ee7dba69c52100ba98339d55b54286c64c52f17257b9b35fc402ff7e4eedfed",
 		save: { count: 3, base: "image/png", ocr: true, limits: { statusBytes: 524288 } },
 		delivery: {
 			capture: trial,

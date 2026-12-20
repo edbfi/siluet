@@ -16,9 +16,9 @@ import { klingContracts } from "./kling";
 const base = klingContracts["kling-v3-omni"];
 const source = `${reference}/videos/kling-v3-omni/generation`;
 const pins: Record<string, string> = {
-	"first-frame-to-video": "d63461b0379e18bd6100a2681e9a3edd9401842103fe1a7d9369f68b28bd5e9d",
+	"first-frame-to-video": "709d5d08cf52e8ca0609b5e30219f0d5389365010749ab14215c370796a5ea02",
 	"first-and-last-frame-to-video":
-		"cc8ed97b4edf9399252a1009edeb41cd3d9d21050cc9f83dc4ecd19a6b31f53c",
+		"f7190f0f1815491b5a46d5f142b93e0766cfc16e371b41bcedb9a80fcd6c82b9",
 };
 
 // Rule 4 carries MP4 alone. The shared response section says "typically"

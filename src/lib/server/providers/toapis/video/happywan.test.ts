@@ -155,7 +155,7 @@ for (const row of happyWanCandidates) {
 			sha256: page,
 			accessed: "2026-12-18",
 		});
-		expect(row.catalog).toBe("4e4aae7dec26420bdaef350f9c51c6ac614717cca9c3b028a184473da3b3f3b9");
+		expect(row.catalog).toBe("943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318");
 		expect(row.countNote).toMatchObject({ key, page, statusGuide: videoStatusGuide.sha256 });
 		expect(row.recoveryNote).toMatchObject({ key, page, statusGuide: videoStatusGuide.sha256 });
 		expect(happyWanEvidenceProblem(row)).toBeNull();
