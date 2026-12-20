@@ -1,3 +1,4 @@
+import { isSeedance2Text } from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import { extReferenceLimit, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { referenceCap } from "../../../../shared/image-studio/references";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
@@ -64,7 +65,7 @@ export type DerivedVideoRequest = {
 	readonly draft: DerivedVideoDraft & { referenceAudioUrls?: string[] };
 	readonly acceptUnknown: boolean;
 	/**
-	 * A transfer acknowledgement (G11c) or known-price Save acceptance, present only on submit and
+	 * A separate transfer or Save acceptance, present only on submit and
 	 * claimed only as `true`.
 	 */
 	readonly acceptTerms?: boolean;
@@ -254,6 +255,7 @@ export function parseDerivedVideoRequest(
 		Object.hasOwn(value, "acceptTerms") &&
 		(action !== "submit" ||
 			(referenceKind !== "image-audio" &&
+				!isSeedance2Text(key) &&
 				!isExtReference(key) &&
 				!isHappyWanKey(key) &&
 				!usesEstimateTerms(operationKey)) ||

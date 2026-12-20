@@ -4,6 +4,7 @@ import {
 	toapisSeedreamResolutions,
 } from "../image-studio/seedream-options";
 import { customSizeError } from "../media-catalog/custom-size";
+import { isSeedance2FrameModel, seedance2TextSize } from "../media-catalog/seedance-2-frames";
 import {
 	miniSeedLimits,
 	miniVideoReferenceLimits,
@@ -322,10 +323,21 @@ export function estimateToapis(
 	const isFlash = model === "seedance-2-5-flash";
 	const flashEdit = isFlash && operation === "edit";
 	const flashFrame = isFlash && frame;
-	const seedance2Frame = frame && (model === "seedance-2" || model === "seedance-2-fast");
-	if (model !== "seedance-2-5" && !isMini && !flashEdit && !flashFrame && !seedance2Frame)
+	const seedance2Text =
+		operation === "generate" && sourceCount === 0 && isSeedance2FrameModel(model);
+	const seedance2Frame = frame && isSeedance2FrameModel(model);
+	const seedance2 = seedance2Frame || seedance2Text;
+	if (model !== "seedance-2-5" && !isMini && !flashEdit && !flashFrame && !seedance2)
 		return unknown("unsupported-model");
 	if (!isPricingRecord(options)) return unknown("unsupported-input");
+	if (
+		seedance2Text &&
+		(input.sourceKinds?.length !== 0 ||
+			!seedance2TextSize(model, options.resolution, options.aspect_ratio) ||
+			"video_operation" in options ||
+			"output_format" in options)
+	)
+		return unknown("unsupported-input");
 	const studioTier = options.resolution === "480p" || options.resolution === "720p";
 	if ((isFlash || seedance2Frame) && !studioTier) return unknown("unsupported-input");
 	if (
@@ -340,7 +352,7 @@ export function estimateToapis(
 	const allowScalars =
 		isMini ||
 		flashFrame ||
-		seedance2Frame ||
+		seedance2 ||
 		(model === "seedance-2-5" && studioTier && (text || frame));
 	if (videoInput === undefined || !standardVideoOptions(options, wireOperation, allowScalars))
 		return unknown("unsupported-input");
@@ -348,9 +360,9 @@ export function estimateToapis(
 	if (!feed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(feed.observedAt)) return unknown("invalid-clock");
 	// Standard and Fast publish token quotes for five seconds only.
-	if (seedance2Frame && options.duration !== 5) return unknown("rate-unavailable");
+	if (seedance2 && options.duration !== 5) return unknown("rate-unavailable");
 	const rate = findToapisRate(feed, model, {
-		...(seedance2Frame && { duration: "5s" }),
+		...(seedance2 && { duration: "5s" }),
 		has_video_input: String(videoInput),
 		resolution: typeof options.resolution === "string" ? options.resolution : "",
 	});
@@ -358,7 +370,7 @@ export function estimateToapis(
 		!rate ||
 		feed.models[model]?.unit !== "million-total-tokens" ||
 		// Even editions on one generation page publish separate pricing guides.
-		((flashFrame || seedance2Frame) && feed.models[model].source !== model)
+		((flashFrame || seedance2) && feed.models[model].source !== model)
 	)
 		return unknown("rate-unavailable");
 	const expiry = toapisRateExpiryMs(feed, model);

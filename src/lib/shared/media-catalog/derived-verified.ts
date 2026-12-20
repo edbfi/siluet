@@ -208,6 +208,17 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "toapis-seedance-2-frames",
 		evidence: { d4: "declared" },
 	},
+	{
+		key: {
+			provider: "toapis",
+			model: "seedance-2",
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		},
+		classes: ["enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-seedance-2-text",
+		evidence: { d4: "declared" },
+	},
 	// MAGI-2 text and paired frame requests qualify the closed-absent API and flat media fields.
 	...(["text-to-video", "first-and-last-frame-to-video"] as const).map(
 		(operation) =>

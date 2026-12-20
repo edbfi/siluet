@@ -451,6 +451,27 @@ test("reads each best-effort model guide at its own slug", async () => {
 	]);
 });
 
+test("Standard reconciles its five-second 1080p text tier with the rounded visible price", () => {
+	const page = structuredClone(fiveSecondGuides[0]);
+	const spec = bestEffortGuides.find(({ model }) => model === page.model);
+	const tier = page.tiers[2];
+	if (!spec || !tier.params) throw Error("Missing Standard fixture.");
+	tier.unitPrice = 7.285714;
+	tier.shown = "$7.2857";
+	const read = () => readGuide(guidePage(page), spec);
+	expect(read().rates).toContainEqual({
+		tier: { duration: "5s", resolution: "1080p", has_video_input: "false" },
+		usd: "7.285714",
+	});
+	tier.shown = "$6.5714";
+	expect(read).toThrow();
+	tier.shown = "$7.2857";
+	tier.params.duration = "6s";
+	expect(read).toThrow();
+	delete tier.params.duration;
+	expect(read).toThrow();
+});
+
 test("a conflicting duplicate duration cannot supply a five-second Seedance price", () => {
 	const page = fiveSecondGuides[0];
 	const spec = bestEffortGuides.find(({ model }) => model === page.model);

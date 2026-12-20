@@ -17,7 +17,7 @@ const page = "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950";
 const reviewed = "2026-12-15";
 
 // The shared page guarantees one output for Mini alone. These four decisions
-// require a single actual clip before delivery. The text rows stay on hold.
+// require a single actual clip before delivery.
 export const seedance2FrameCandidates = seedance2FrameComposers.map((composer) => {
 	const { key } = composer;
 	const descriptor = {

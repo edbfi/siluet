@@ -10,7 +10,10 @@ import { isMagiKey } from "../../../../shared/media-catalog/magi";
 import { isPoyoHappyWan } from "../../../../shared/media-catalog/poyo-happywan";
 import { type QueueKey, sameQueueKey } from "../../../../shared/media-catalog/queue-row";
 import { type RowSchemas, validateBody } from "../../../../shared/media-catalog/schema";
-import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
+import {
+	isSeedance2Frame,
+	isSeedance2Text,
+} from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
@@ -71,6 +74,7 @@ import { magiBodyProblem } from "../../../providers/toapis/video/magi";
 import { h3BodyProblem, usesH3Evidence } from "../../../providers/toapis/video/minimax-h3";
 import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
 import { seedance2FrameBodyProblem } from "../../../providers/toapis/video/seedance-2-frames";
+import { seedance2TextBodyProblem } from "../../../providers/toapis/video/seedance-2-text";
 import { viduFrameBodyProblem } from "../../../providers/toapis/video/vidu-frames";
 import { wan26FrameBodyProblem } from "../../../providers/toapis/video/wan26-frame";
 import {
@@ -231,7 +235,7 @@ export function resolveQueueVideo(
 	const row = rows.row(live.key);
 	if (!row || !sameQueueKey(row.key, live.key)) return null;
 	if (
-		(purpose === "submit" || isExtReference(row.key)) &&
+		(purpose === "submit" || isSeedance2Text(row.key) || isExtReference(row.key)) &&
 		(videoEvidenceProblem(row) || videoNumberProblem(row) || hailuoEvidenceProblem(row))
 	)
 		return null;
@@ -276,6 +280,7 @@ export function resolveQueueVideo(
 	if (isGeminiOmniFrame(row.key) && geminiFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isHappyHorseFrame(row.key) && happyHorseFrameBodyProblem(body, validated.draft)) return null;
 	if (isHailuoFrame(row.key) && hailuoFrameBodyProblem(body, validated.draft)) return null;
+	if (isSeedance2Text(row.key) && seedance2TextBodyProblem(body, validated.draft)) return null;
 	if (isSeedance2Frame(row.key) && seedance2FrameBodyProblem(row, body, validated.draft))
 		return null;
 	if (isFlashFrame(row.key) && flashFrameBodyProblem(row, body, validated.draft)) return null;

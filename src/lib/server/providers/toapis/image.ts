@@ -171,7 +171,7 @@ const checkSeedream = (model: string) => model === "doubao-seedream-5-0" || isHe
 function conflictingSeedreamModel(
 	task: Record<string, unknown>,
 	model: string,
-	duplicates?: ReadonlySet<string>,
+	duplicates?: ReadonlyMap<string, unknown>,
 ) {
 	if (!checkSeedream(model)) return false;
 	const conflicts = (value: unknown) =>

@@ -4,7 +4,7 @@
 // Seedance 2 Fast covered by their respective contracts.
 // G11c qualifies the 2.5 Ext reference lifecycle and covers 2 Ext on that path.
 // Offline fixtures only: every provider and CDN answer below is invented.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -70,6 +70,20 @@ const ext25 = "seedance-2.5-ext";
 const flash = "seedance-2-5-flash";
 const standard = "seedance-2";
 const fast = "seedance-2-fast";
+const standardText = textRequest(standard, {
+	duration: 5,
+	resolution: "1080p",
+	aspect_ratio: "16:9",
+	generate_audio: true,
+});
+const fastText = textRequest(fast, {
+	duration: 5,
+	resolution: "720p",
+	aspect_ratio: "9:16",
+	generate_audio: false,
+	seed: 0,
+	watermark: false,
+});
 const extRequest = textRequest(ext, { seconds: 5, size: "16:9" });
 const flashRequest = textRequest(flash, {
 	duration: 5,
@@ -131,7 +145,7 @@ const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
 // Keep each model’s pricing guide separate, with a video-input decoy in each tier.
 const frameRates = {
 	[flash]: { "480p": "1.25", "720p": "1.75" },
-	[standard]: { "480p": "3.25", "720p": "3.75" },
+	[standard]: { "480p": "3.25", "720p": "3.75", "1080p": "3.95" },
 	[fast]: { "480p": "4.25", "720p": "4.75" },
 };
 function framePrice(without?: string) {
@@ -284,7 +298,7 @@ async function open(rows = derivedVideoRows, pricing = price, onFeed?: () => voi
 async function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
 	model = draft.operationKey.model;
 	const result = await reviewVideo(api.queue, draft);
-	if ("references" in draft.draft)
+	if (result.reviewed.wording.terms)
 		return { ...result, click: { ...result.click, acceptTerms: true } };
 	return result;
 }
@@ -692,27 +706,30 @@ for (const request of [
 	});
 }
 
-test("Seedance 2 needs fresh approval when the five-second rate expires before Queue", async () => {
-	now = Date.parse(toapisSnapshot.observedAt) + pricingMaxAgeMs - 1;
-	await db.use((c) =>
-		c.run(sql`UPDATE provider_inventory SET checked_at=${now} WHERE scope='video'`),
-	);
-	runtime = await open(derivedVideoRows, pricedFrames);
-	const { reviewed, click } = await review(runtime, pairedStandard);
-	expect(reviewed.quote).toHaveProperty("advertisedUnitRate");
-	now++;
-	expect(await runtime.queue.submit("owner", click)).toMatchObject({
-		error: "stale",
-		review: {
-			requiresConsent: true,
-			acceptUnknown: false,
-			blockers: [],
-			quote: { status: "unknown", reason: "expired-feed" },
-		},
-	});
-	expect(requests).toEqual([]);
-	expect(await runtime.jobs.list()).toEqual([]);
-});
+test.each([standardText, pairedStandard])(
+	"Seedance 2 needs fresh approval when the five-second rate expires before Queue",
+	async (request) => {
+		now = Date.parse(toapisSnapshot.observedAt) + pricingMaxAgeMs - 1;
+		await db.use((c) =>
+			c.run(sql`UPDATE provider_inventory SET checked_at=${now} WHERE scope='video'`),
+		);
+		runtime = await open(derivedVideoRows, pricedFrames);
+		const { reviewed, click } = await review(runtime, request);
+		expect(reviewed.quote).toHaveProperty("advertisedUnitRate");
+		now++;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({
+			error: "stale",
+			review: {
+				requiresConsent: true,
+				acceptUnknown: false,
+				blockers: [],
+				quote: { status: "unknown", reason: "expired-feed" },
+			},
+		});
+		expect(requests).toEqual([]);
+		expect(await runtime.jobs.list()).toEqual([]);
+	},
+);
 
 test("Seedance 2 refuses insecure and repeated frame links before any transfer", async () => {
 	runtime = await open();
@@ -746,6 +763,7 @@ const invalidFrameResults = [
 	["a different format", [{ ...output, format: "mov" }]],
 ] as const;
 for (const [label, draft, seconds] of [
+	["Standard text", standardText, 16],
 	["Ext images", nineReferences, 16],
 	["2.5 Ext images", extReferences, 31],
 	["Flash paired-frame generation", pairedFlash, 31],
@@ -858,6 +876,7 @@ for (const [label, draft, seconds] of [
 }
 
 const lifecycle = [
+	["Standard text", standardText],
 	["Ext", extRequest],
 	["2.5 Ext references", extReferences],
 	["Flash paired-frame generation", pairedFlash],
@@ -943,6 +962,13 @@ test("Seedance 2 drops unverified failure details while keeping reported billing
 const duplicateId = () =>
 	new Response(JSON.stringify({ ...envelope(), status: "queued" }).replace("{", '{"id":"other",'));
 test.each([
+	["Standard text duplicate ID", standardText, duplicateId],
+	["Fast text duplicate ID", fastText, duplicateId],
+	[
+		"Standard text asset error",
+		standardText,
+		() => Response.json({ error: assetError }, { status: 400 }),
+	],
 	["Ext reference duplicate ID", extReferences, duplicateId],
 	["Ext lost reply", extRequest, () => new Response(null, { status: 502 })],
 	["Flash duplicate ID", pairedFlash, duplicateId],
@@ -983,7 +1009,7 @@ test.each([
 	now += 5000;
 	await jobs.lookup(id);
 	expect((await jobs.list())[0]).toMatchObject({ state: "unknown" });
-	if (draft === extReferences) {
+	if (draft === extReferences || draft === fastText || draft === standardText) {
 		status = () =>
 			new Response(
 				JSON.stringify({ ...envelope(), client_business_id: business, status: "queued" }).replace(
@@ -1450,3 +1476,196 @@ test.each(["imageInput", "references", "rowDigest", "referenceLimit"])(
 		).toHaveLength(0);
 	},
 );
+
+for (const [request, settings, usd] of [
+	[
+		standardText,
+		{ duration: 5, resolution: "1080p", aspect_ratio: "16:9", generate_audio: true },
+		"3.95",
+	],
+	[
+		fastText,
+		{
+			duration: 5,
+			resolution: "720p",
+			aspect_ratio: "9:16",
+			generate_audio: false,
+			seed: 0,
+			watermark: false,
+		},
+		"4.75",
+	],
+] as const) {
+	const id = request.operationKey.model;
+	test(`${id} text binds two approvals and saves one charged video`, async () => {
+		runtime = await open(derivedVideoRows, pricedFrames);
+		const { click, reviewed } = await review(runtime, request);
+		expect(reviewed).toMatchObject({
+			blockers: [],
+			requiresConsent: true,
+			requiresTerms: true,
+			acceptUnknown: false,
+			acceptTerms: false,
+			quote: { status: "unknown", advertisedUnitRate: { usd } },
+			preview: { prompt: "[Prompt hidden]" },
+		});
+		expect(JSON.stringify(reviewed)).not.toContain(prompt);
+		expect(reviewed.wording.output).toContain("Jobs keeps no result links");
+		expect(reviewed.wording.framing).toContain("BytePlus");
+		expect(reviewed.wording.samePath).toContain("Seedance 2 Standard");
+		if (id === fast) expect(reviewed.wording.samePath).toContain("not tested individually");
+		expect(JSON.stringify(reviewed.wording)).not.toMatch(/likeness|asset review/i);
+		for (const change of [
+			{ acceptTerms: false },
+			{ acceptUnknown: false },
+			{ draft: { ...click.draft, options: { ...settings, duration: 6 } } },
+		])
+			expect(await runtime.queue.submit("owner", { ...click, ...change })).toEqual({
+				error: "invalid",
+			});
+		expect(requests).toEqual([]);
+		const claim = await runtime.queue.submit("owner", click);
+		if (!("jobId" in claim)) throw Error(JSON.stringify(claim));
+		expect(posts).toEqual([
+			{
+				model: id,
+				prompt,
+				...settings,
+				disable_nsfw: false,
+				return_last_frame: false,
+				client_business_id: `siluet-${claim.jobId}`,
+			},
+		]);
+		const row = await jobRow(db, claim.jobId);
+		expect(row?.save_seconds).toBe(15);
+		expect(JSON.parse(row?.contract ?? "{}")).toMatchObject({ operationKey: key(id) });
+		status = () => finished(false, [{ url: resultUrl, last_frame_url: backupUrl }]);
+		now += 10000;
+		await runtime.jobs.refresh(claim.jobId);
+		await settle(runtime);
+		expect((await runtime.jobs.list())[0]).toMatchObject({
+			library: "saved",
+			billing: frameBilling,
+		});
+		expect(transfers).toBe(1);
+	});
+	test(`${id} text checks access and current evidence after pricing`, async () => {
+		const rows = { ...derivedVideoRows };
+		let withdraw = false;
+		runtime = await open(rows, pricedFrames, () => {
+			if (withdraw) rows.row = () => undefined;
+		});
+		const { click } = await review(runtime, request);
+		const second = await review(runtime, request);
+		withdraw = true;
+		expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+		const input = parseDerivedVideoRequest(request, "review");
+		if (!input) throw Error("Missing text draft");
+		rows.row = derivedVideoRows.row;
+		expect(await runtime.queue.review("owner", input)).toMatchObject({ error: "invalid" });
+		rows.row = derivedVideoRows.row;
+		withdraw = false;
+		await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
+		expect(await runtime.queue.submit("owner", second.click)).toMatchObject({ error: "stale" });
+		expect(requests).toEqual([]);
+	});
+}
+
+test("Seedance 2 text rejects media, forged options and extra attempts before transfer", async () => {
+	runtime = await open();
+	const { click } = await review(runtime, standardText);
+	const { draft } = standardText;
+	const approval = { token: click.token, acceptTerms: true, acceptUnknown: true };
+	for (const change of [
+		{ count: 2 },
+		{ retryLimit: 1 },
+		{ client_business_id: "mine" },
+		{ draft: { ...draft, frames: [] } },
+		{ draft: { ...draft, references: [] } },
+		{ draft: { ...draft, options: { ...draft.options, image_with_roles: [] } } },
+	]) {
+		const request = { ...standardText, ...change };
+		expect(parseDerivedVideoRequest(request, "review")).toBeNull();
+		expect(parseDerivedVideoRequest({ ...request, ...approval }, "submit")).toBeNull();
+	}
+	for (const extra of [{ aspect_ratio: "4:3" }, { n: 1 }, { disable_nsfw: true }]) {
+		const request = {
+			...standardText,
+			draft: { ...draft, options: { ...draft.options, ...extra } },
+		};
+		const input = parseDerivedVideoRequest(request, "review");
+		const claim = parseDerivedVideoRequest({ ...request, ...approval }, "submit");
+		if (!input || !claim) throw Error("Expected scalar options to reach Queue validation.");
+		expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+		expect(await runtime.queue.submit("owner", claim)).toEqual({ error: "invalid" });
+	}
+	expect(requests).toEqual([]);
+	expect(transfers).toBe(0);
+});
+
+test("Fast text lets Refresh settle an unsupported multi-clip task without selecting a link", async () => {
+	const api = await queueOnce(fastText);
+	now += 10000;
+	status = () =>
+		Response.json({
+			...envelope(),
+			status: "completed",
+			billing: { status: "pending" },
+			result: { type: "video", data: [output, { ...output, model: standard }] },
+		});
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	expect((await api.jobs.list())[0]).toMatchObject({
+		state: "completed",
+		library: "unsupported",
+		billing: { status: "pending" },
+	});
+	status = () => finished(false, [output, { ...output, task_id: "other" }]);
+	now += 15000;
+	await api.jobs.refresh(api.id);
+	expect((await api.jobs.list())[0]).toMatchObject({
+		library: "unsupported",
+		billing: frameBilling,
+	});
+	expect(
+		await db.use((c) => c.all(sql`SELECT * FROM job_result_link WHERE job_id=${api.id}`)),
+	).toHaveLength(0);
+	expect(transfers).toBe(0);
+	expect(posts).toHaveLength(1);
+});
+
+test("Standard text cannot use the backup when expiry passes during the primary GET", async () => {
+	const api = await queueOnce(standardText);
+	now += 10000;
+	status = withBackup;
+	media = () => {
+		now += 1_000_000;
+		return new Response(null, { status: 404 });
+	};
+	backup = clip;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	expect(transfers).toBe(1);
+	expect((await api.jobs.list())[0]).toMatchObject({ library: "expired", billing: frameBilling });
+});
+
+test("Standard text rolls back when the descriptor is withdrawn after the job insert", async () => {
+	const rows = { ...derivedVideoRows };
+	runtime = await open(rows);
+	const { click } = await review(runtime, standardText);
+	const connection = await db.use(async (tx) => tx);
+	const transaction = connection.transaction.bind(connection);
+	using _claim = spyOn(connection, "transaction").mockImplementation((work, options) =>
+		transaction(async (tx) => {
+			const run = tx.run.bind(tx);
+			using _write = spyOn(tx, "run").mockImplementation((statement) => {
+				rows.row = () => undefined;
+				return run(statement);
+			});
+			return await work(tx);
+		}, options),
+	);
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(requests).toEqual([]);
+});

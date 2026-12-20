@@ -75,13 +75,13 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
 		correlation: 13,
-		"output-count": 4,
+		"output-count": 2,
 		redirected: 2,
 		availability: 2,
 		request: 3,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 28,
+		covered: 30,
 	});
 });
 

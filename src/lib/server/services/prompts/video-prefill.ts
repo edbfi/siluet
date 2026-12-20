@@ -15,7 +15,7 @@ import {
 	releasedVideoOperations,
 	seedanceOperation,
 } from "../../../shared/media-catalog/registry";
-import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
+import { isSeedance2Frame, isSeedance2Text } from "../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
@@ -69,6 +69,8 @@ function videoHoldMessage(key: QueueKey) {
 		return "Gemini Omni image requests are on hold. Your prompt is filled in.";
 	if (isHailuoFrame(key) || isHailuoText(key))
 		return "Hailuo requests for this mode are on hold. Your prompt is filled in.";
+	if (isSeedance2Text(key))
+		return "Seedance 2 text requests are on hold. Your prompt is filled in.";
 	if (isSeedance2Frame(key))
 		return "Seedance 2 frame requests are on hold. Your prompt is filled in.";
 	if (isFlashFrame(key))

@@ -191,6 +191,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	["magi-2", "text-to-video", "4:3", "Text to video", []],
 	["magi-2", "first-frame-to-video", "1:1", "Animate a still", [first]],
 	["magi-2", "first-and-last-frame-to-video", "3:4", "First and last frame", [first, last]],
+	["seedance-2", "text-to-video", "4:3", "Text to video", []],
 	["seedance-2", "first-and-last-frame-to-video", "16:9", "First and last frame", [first, last]],
 	["seedance-2-fast", "first-frame-to-video", "9:16", "Animate a still", [first]],
 	["seedance-2-5-flash", "first-frame-to-video", "adaptive", "Animate a still", [httpStart]],
@@ -234,6 +235,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	const flash = model === "seedance-2-5-flash";
 	const fast = model === "seedance-2-fast";
 	const seedance2 = model === "seedance-2" || fast;
+	const seedanceText = seedance2 && !frames.length;
 	const seedanceTier = frames.length === 1 ? "480p" : "720p";
 	const vidu = model === "viduq3-pro";
 	const tier = frames.length === 0 ? "1080p" : frames.length === 1 ? "540p" : "720p";
@@ -242,7 +244,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 	const automatic = ratio === null;
 	const hailuoPair = model === "MiniMax-Hailuo-02";
 	const hailuo = hailuoPair || model === "MiniMax-Hailuo-2.3";
-	const usesRoles = (automatic && !hailuo) || flash || seedance2;
+	const usesRoles = (automatic && !hailuo) || flash || (seedance2 && !seedanceText);
 	const kling = model === "kling-v3";
 	const omni = model === "kling-v3-omni";
 	const hasNegativePrompt = kling || omni;
@@ -330,7 +332,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			await promptField.fill("   ");
 			await expect(reviewButton).toBeDisabled();
 			if (!omni) await promptField.fill(` ${prompt} `);
-			if (seedance2 || hailuo) {
+			if ((seedance2 && !seedanceText) || hailuo) {
 				await starting.fill(httpStart);
 				await expect(reviewButton).toBeDisabled();
 				await starting.fill(first);
@@ -358,7 +360,14 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			await expect(page.locator('input[type="file"]')).toHaveCount(0);
 			if (flash || seedance2) {
 				const resolution = page.getByRole("combobox", { name: "Resolution" });
-				await expect(resolution.getByRole("option")).toHaveText(["480p", "720p"]);
+				if (seedanceText) {
+					await expect(resolution).toHaveValue("1080p");
+					await expect(resolution.getByRole("option")).toHaveText(["480p", "720p", "1080p"]);
+					await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+					const narrower = page.getByRole("radio", { name: "4:3", exact: true });
+					await narrower.check();
+					await expect(narrower).toBeChecked();
+				} else await expect(resolution.getByRole("option")).toHaveText(["480p", "720p"]);
 				await expect(resolution).toHaveValue("720p");
 				if (seedanceTier === "480p") await resolution.selectOption(seedanceTier);
 				const audio = page.getByLabel("Generate audio", { exact: true });
@@ -366,7 +375,10 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				const seed = page.getByLabel("Seed (optional)", { exact: true });
 				await expect(audio).toBeChecked();
 				await expect(seed).toHaveValue("");
-				if (flash) {
+				if (seedanceText) {
+					await expect(watermark).toHaveValue("unset");
+					await audio.uncheck();
+				} else if (flash) {
 					await expect(page.getByRole("radio", { name: /^(?:\d+:\d+|adaptive)$/i })).toHaveCount(0);
 					await expect(page.getByRole("combobox", { name: /\bratio\b/i })).toHaveCount(0);
 					await expect(page.getByText(/Adaptive.*ToAPIs chooses/)).toBeVisible();
@@ -453,7 +465,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				"Match the starting frame to the selected ratio. If the ratios differ, the video may depart from the starting frame.";
 			await expect(
 				page.getByText("ToAPIs does not say whether the selected ratio", { exact: false }),
-			).toHaveCount(seedance2 || (vidu && frames.length) ? 1 : 0);
+			).toHaveCount((seedance2 || vidu) && frames.length ? 1 : 0);
 			await expect(page.getByText(matchStart, { exact: true })).toHaveCount(
 				magi && frames.length ? 1 : 0,
 			);
@@ -517,7 +529,14 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				name: "I accept the unknown price and Gallery Save limitations.",
 			});
 			if (kling) await page.getByLabel("Prompt adherence (optional)").fill("0.6789");
-			if (flash || seedance2 || hailuo || grok || klingFlash || hasNegativePrompt) {
+			if (
+				flash ||
+				(seedance2 && !seedanceText) ||
+				hailuo ||
+				grok ||
+				klingFlash ||
+				hasNegativePrompt
+			) {
 				// Changing only a link signature still needs fresh consent, even inside a negative prompt.
 				const field = kling
 					? page.getByRole("textbox", { name: "Negative prompt" })
@@ -713,13 +732,17 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					await expect(panel).not.toContainText(prompt);
 				}
 				for (const text of [
-					"receives each complete link, including the signed query",
+					...(seedanceText
+						? ["BytePlus"]
+						: ["receives each complete link, including the signed query"]),
 					`5 seconds · 24 fps · Audio ${flash || fast ? "on" : "off"}`,
 					"estimated token deposit",
-					"Clip count unknown, zero submission retries, zero new uploads",
+					seedanceText
+						? "one submission with no uploads or retries"
+						: "Clip count unknown, zero submission retries, zero new uploads",
 					"backup link for the same clip",
 					"Fallback may be available on eligible accounts and regions. Its availability and price are unknown.",
-					"20 minutes per round",
+					...(seedanceText ? [] : ["20 minutes per round"]),
 					...(flash
 						? [
 								"Adaptive · ToAPIs chooses",
@@ -731,7 +754,9 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 								"15 seconds",
 								"2026-12-09",
 								"8159090",
-								"Seedance 2 Standard with starting and ending frames",
+								seedanceText
+									? "offline on Seedance 2 Standard"
+									: "Seedance 2 Standard with starting and ending frames",
 								fast ? "Seed 0 selected" : "Seed unset",
 								fast ? "Watermark is off" : "Watermark unset",
 							]),
@@ -868,6 +893,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 					};
 			expect(reply.preview).toEqual({
 				...outgoing,
+				...(seedanceText && { prompt: "[Prompt hidden]" }),
 				...(hailuo
 					? {
 							prompt: "[Prompt hidden]",
@@ -909,7 +935,14 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				name: /ToAPIs allows only the fields listed for MAGI-2/,
 			});
 			const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
-			if (!magi) {
+			const saveRisk = panel.getByRole("checkbox", { name: /I accept Gallery’s Save limits/ });
+			if (seedanceText) {
+				await expect(total).not.toBeChecked();
+				await expect(saveRisk).not.toBeChecked();
+				await total.check();
+				await expect(queue).toBeDisabled();
+				await saveRisk.check();
+			} else if (!magi) {
 				await expect(panel.getByRole("checkbox")).toHaveCount(1);
 				await expect(consent).not.toBeChecked();
 				await expect(queue).toBeDisabled();
@@ -932,27 +965,33 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 				token: reply.token,
 				acceptUnknown: true,
 				...(magi && { acknowledgeD4: true }),
+				...(seedanceText && { acceptTerms: true }),
 			};
-			const invalidClaims = hasNegativePrompt
-				? [
-						{
-							draft: {
-								...input.draft,
-								options: { ...input.draft.options, "metadata.negative_prompt": "No mist" },
-							},
-						},
-					]
-				: hailuoPair
+			const invalidClaims = seedanceText
+				? [{ acceptUnknown: false }, { acceptTerms: false }]
+				: hasNegativePrompt
 					? [
-							{ acceptUnknown: false },
 							{
-								draft: { ...input.draft, options: { ...input.draft.options, resolution: "1080P" } },
+								draft: {
+									...input.draft,
+									options: { ...input.draft.options, "metadata.negative_prompt": "No mist" },
+								},
 							},
-							{ draft: { ...input.draft, frames: [first, last.replace("https:", "http:")] } },
 						]
-					: operation === "text-to-video" && magi
-						? [{ acceptUnknown: false }, { acknowledgeD4: undefined }]
-						: [];
+					: hailuoPair
+						? [
+								{ acceptUnknown: false },
+								{
+									draft: {
+										...input.draft,
+										options: { ...input.draft.options, resolution: "1080P" },
+									},
+								},
+								{ draft: { ...input.draft, frames: [first, last.replace("https:", "http:")] } },
+							]
+						: operation === "text-to-video" && magi
+							? [{ acceptUnknown: false }, { acknowledgeD4: undefined }]
+							: [];
 			for (const change of invalidClaims) {
 				const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
 					headers: { origin },
@@ -1109,16 +1148,20 @@ for (const model of [
 	"seedance-2",
 ]) {
 	test(`${model} Run again restores only the reviewed settings after refusal`, async ({ page }) => {
-		await checkRefusedFrames(page, model);
+		await checkRefusedVideo(page, model);
 	});
 }
 
-async function checkRefusedFrames(page: Page, model: string) {
+test("seedance-2 text-to-video Run again clears both approvals after refusal", async ({ page }) => {
+	await checkRefusedVideo(page, "seedance-2", true);
+});
+
+async function checkRefusedVideo(page: Page, model: string, text = false) {
 	const flash = model === "seedance-2-5-flash";
 	const grok = model === "grok-video-1.5";
 	const omni = model === "kling-v3-omni";
 	const kling = model === "kling-v3";
-	const frameRefusal = grok || kling || omni || model === "seedance-2";
+	const frameRefusal = grok || kling || omni || (!text && model === "seedance-2");
 	const initial = grok || omni || flash ? httpStart : first;
 	const h3 = model === "MiniMax-H3-Max";
 	const setting = h3 ? "balanced" : "480p";
@@ -1148,14 +1191,18 @@ async function checkRefusedFrames(page: Page, model: string) {
 		await page.goto(`${origin}/video`);
 		const picker = page.getByLabel("Video model and provider");
 		await picker.selectOption(`toapis:${model}`);
-		await page.getByRole("radio", { name: "First and last frame", exact: true }).check();
+		await page
+			.getByRole("radio", { name: text ? "Text to video" : "First and last frame", exact: true })
+			.check();
 		const control = page.getByRole("combobox", { name: h3 ? "Prompt expansion" : "Resolution" });
 		const prompt = omni ? omniPrompt : "A glider over fields";
 		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
 		const start = page.getByRole("textbox", { name: "Starting frame" });
 		const end = page.getByRole("textbox", { name: "Ending frame" });
-		await start.fill(initial);
-		await end.fill(last);
+		if (!text) {
+			await start.fill(initial);
+			await end.fill(last);
+		}
 		const adherence = page.getByLabel("Prompt adherence (optional)");
 		const negative = page.getByRole("textbox", { name: "Negative prompt" });
 		if (omni) await composeOmniPair(page, "direct");
@@ -1179,8 +1226,12 @@ async function checkRefusedFrames(page: Page, model: string) {
 		const review = page.getByRole("button", { name: "Review request" });
 		await review.click();
 		const consent = page.getByRole("checkbox", {
-			name: "I accept the unknown price and Gallery Save limitations.",
+			name: text
+				? "I accept the unknown total charge."
+				: "I accept the unknown price and Gallery Save limitations.",
 		});
+		const saveRisk = page.getByRole("checkbox", { name: /I accept Gallery’s Save limits/ });
+		if (text) await saveRisk.check();
 		await consent.check();
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
 		await queue.click();
@@ -1214,14 +1265,19 @@ async function checkRefusedFrames(page: Page, model: string) {
 			await expect(ratio).toBeChecked();
 		}
 		await expect(editor).toHaveValue(prompt);
-		await expect(start).toHaveValue("");
-		await expect(end).toHaveValue("");
-		await expect(review).toBeDisabled();
+		if (!text) {
+			await expect(start).toHaveValue("");
+			await expect(end).toHaveValue("");
+			await expect(review).toBeDisabled();
+		}
 		await expect(consent).toHaveCount(0);
 		expect(await page.content()).not.toMatch(privateData);
-		await start.fill(initial);
-		await end.fill(last);
+		if (!text) {
+			await start.fill(initial);
+			await end.fill(last);
+		}
 		await review.click();
+		if (text) await expect(saveRisk).not.toBeChecked();
 		await expect(consent).toBeVisible();
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();

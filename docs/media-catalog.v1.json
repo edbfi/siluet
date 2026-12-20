@@ -169,6 +169,12 @@
 			"queue": "one signed submission with audio, disable_nsfw false and unknown-total consent, no resubmission or business ID, reads only by acknowledged task ID",
 			"optionCoverage": "partial"
 		},
+		"toapis-seedance-2-text": {
+			"addedSinceBaseline": true,
+			"review": "Seedance 2 Standard text, 4–15 seconds at 480p or 720p and selected 1080p ratios, audio, optional seed and watermark, unstated result count, estimated token deposit, unknown total and Gallery limits",
+			"queue": "one signed generation without media or retries, business ID recovery, one MP4 with optional backup link, no Save or Jobs links for multiple clips",
+			"optionCoverage": "partial"
+		},
 		"toapis-seedance-2-frames": {
 			"addedSinceBaseline": true,
 			"review": "Seedance 2 Standard paired public HTTPS frames by role and host, 4–15 seconds at 480p or 720p, six fixed ratios, audio, optional seed and watermark, asset review, unstated result count, estimated token deposit, unknown total and Gallery limits",
@@ -4755,6 +4761,7 @@
 				{
 					"ids": ["seedance-2"],
 					"support": {
+						"text-to-video": "toapis-seedance-2-text",
 						"first-and-last-frame-to-video": "toapis-seedance-2-frames"
 					},
 					"media": "video",

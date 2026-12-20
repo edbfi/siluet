@@ -16,6 +16,8 @@ For 480p and 720p without video input, the embedded rates were $6.571429 for Sta
 $4.141791 for Fast per million total tokens. These observations establish neither a rate
 at other durations nor a request total. [Review uses fresh rates only](../../../../../docs/SPEC-catalog-engine.md#seedance-2-standard-and-fast-public-frames-on-toapis).
 
+For [text-to-video](../../../../../docs/SPEC-catalog-engine.md#seedance-2-standard-and-fast-text-on-toapis), the 2026-12-19 [bundled feed](../../../../../pricing/v1/toapis.json) also lists Standard 1080p at $7.285714 per million total tokens for five seconds without video input. The offline collector test uses a synthetic table showing $7.2857. No new HTML capture was available.
+
 To check a saved HTML page offline from the repository root, pass its model ID and path.
 Compare the digest and parsed tiers with the capture above.
 
