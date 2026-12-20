@@ -7,7 +7,7 @@ export const modelRetired = "This model is no longer available. Your prompt is f
 
 export function unavailableModelMessage({ provider, model }: PromptDraft) {
 	return provider === "toapis" && (model === "muse-image" || model === "muse-video")
-		? "New ToAPIs Muse requests are on hold. Your prompt is filled in."
+		? "New requests for this ToAPIs Muse model are on hold. Your prompt is filled in."
 		: modelRetired;
 }
 

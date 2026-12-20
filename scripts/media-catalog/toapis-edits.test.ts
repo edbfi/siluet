@@ -14,7 +14,9 @@ test("only single-delivery edits expose their page's local and public limits", (
 	const text = rows.filter(({ key }) => key.operation === "text-to-image");
 	const edits = rows.filter(({ key }) => key.operation === "reference-image-edit");
 	const held = "gemini-nano-banana-3-official";
-	expect(edits.map(({ key }) => key.model)).toEqual(text.map(({ key }) => key.model));
+	expect(edits.map(({ key }) => key.model)).toEqual(
+		text.filter((row) => !row.heldEdit).map(({ key }) => key.model),
+	);
 	expect(rows.some(({ key }) => key.model === held)).toBe(false);
 	const official = toapisPickerRows().find(({ model }) => model === held);
 	expect(official?.operations).toEqual(

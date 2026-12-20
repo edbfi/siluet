@@ -1321,7 +1321,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(363);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(362);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2473,13 +2473,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1530,
+		pending: 1532,
 		envelope: 256,
-		withoutPath: 791,
-		total: 2577,
+		withoutPath: 793,
+		total: 2581,
 	});
-	expect(result.tagBlocking).toBe(682);
-	expect(result.blocking).toEqual({ A: 398, B: 0, "B-local": 0, C: 134, D: 150, E: 0 });
+	expect(result.tagBlocking).toBe(681);
+	expect(result.blocking).toEqual({ A: 397, B: 0, "B-local": 0, C: 134, D: 150, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2520,9 +2520,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 256,
-		pending: 1535,
-		withoutPath: 791,
-		total: 2582,
+		pending: 1537,
+		withoutPath: 793,
+		total: 2586,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2844,6 +2844,29 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		result.items.filter(
 			(item) => item.provider === "toapis" && item.model === model && item.option === option,
 		);
+
+	test("ToAPIs Muse Image 2 clears one A for text and keeps its edit pending", () => {
+		const model = "muse-image-2";
+		const edit = "reference-image-edit";
+		const text = "text-to-image";
+		const items = result.items.filter((item) => item.provider === "toapis" && item.model === model);
+		expect(items.map(({ operation, option, state }) => [operation, option, state])).toEqual([
+			[text, undefined, "contract-covered"],
+			[text, "prompt", "unknown"],
+			[text, "resolution", "contract-covered"],
+			[text, "size", "contract-covered"],
+			[edit, undefined, "pending"],
+			[edit, "prompt", "unknown"],
+			[edit, "resolution", "pending"],
+			[edit, "size", "pending"],
+			[edit, "image_urls", "pending"],
+		]);
+		expect(
+			result.tag
+				.filter(({ key }) => key?.provider === "toapis" && key.model === model)
+				.map(({ kind, key }) => [kind, key?.operation]),
+		).toEqual([["A", edit]]);
+	});
 
 	test("ordinary edits have their own options and other operations stay untyped", () => {
 		expect(ofToapis("minimax-h3-image", "size").map(({ operation }) => operation)).toEqual([
@@ -4178,7 +4201,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 73, contract-covered 284, pending 363, unsupported 20, unknown 79.",
+		"Keys: verified 73, contract-covered 285, pending 362, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4241,7 +4264,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3819 (Poyo.ai 2365, ToAPIs 1454); verified 358, contract-covered 1326, pending 1423, unsupported 0, unknown 712.",
+		"3826 (Poyo.ai 2365, ToAPIs 1461); verified 358, contract-covered 1328, pending 1426, unsupported 0, unknown 714.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5012,10 +5035,9 @@ describe("G11a admission review", () => {
 		).toBe(false);
 	});
 
-	test("ToAPIs holds all ten Muse keys independently, without current option coverage", () => {
+	test("ToAPIs still holds the earlier Muse Image and both Muse Video IDs", () => {
 		for (const [model, operations] of [
 			["muse-image", ["text-to-image", "reference-image-edit"]],
-			["muse-image-2", ["text-to-image", "reference-image-edit"]],
 			["muse-video", ["text-to-video", "image-reference-to-video"]],
 			[
 				"muse-video-2",

@@ -3,8 +3,10 @@ import { expect, type Locator } from "@playwright/test";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { writeBundledPricing } from "../fixtures/derived-pricing";
 import { markedFile } from "../fixtures/local-image";
+import { providerFixtureKeys } from "../fixtures/provider-connections";
 import { editedPng, signedReference } from "../fixtures/reference-edit";
 import { chooseUrl, jpeg, withEditStudio } from "./edit-studio-fixture";
+import { connectProvider } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
@@ -97,6 +99,8 @@ test("Muse Image 2 requires fresh consent after reordering, preserves tags and d
 		"completed",
 		async ({ origin, cacheHome, fixtures, restart, assertPrivate }) => {
 			await writeBundledPricing(cacheHome);
+			await connectProvider(page, origin, "toapis", providerFixtureKeys.toapis);
+			const calls = fixtures.requests.length;
 			await page.goto(`${origin}/image`);
 			const picker = page.getByLabel("Model", { exact: true });
 			const review = page.getByRole("region", { name: "Review request" });
@@ -116,11 +120,19 @@ test("Muse Image 2 requires fresh consent after reordering, preserves tags and d
 			await prompt.fill("A fern under glass");
 			await acknowledge();
 			await picker.selectOption("toapis:muse-image-2");
-			await expect(review.getByRole("status")).toContainText("request contract");
-			await expect(queue).toHaveCount(0);
+			await expect(queue).toBeDisabled();
 			await expect(acknowledgement).toHaveCount(0);
+			await review.getByRole("button", { name: "Review request" }).click();
+			const unknown = review.getByLabel("I accept the unknown cost of this request.");
+			await expect(unknown).not.toBeChecked();
+			await expect(queue).toBeDisabled();
+			await unknown.check();
+			await expect(queue).toBeEnabled();
 
 			await picker.selectOption("poyo:muse-image-2");
+			await expect(queue).toBeDisabled();
+			await expect(unknown).toHaveCount(0);
+			await acknowledge();
 			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 			await checkGuidance(page.getByRole("group", { name: "Reference images" }), museGuidance);
 			const text = 'Place @Image2  under @Image1.\nKeep the label "@image1".';
@@ -137,8 +149,7 @@ test("Muse Image 2 requires fresh consent after reordering, preserves tags and d
 			await acknowledge();
 			await checkGuidance(review, museGuidance);
 			await expect(review.getByText(galleryWarning)).toBeVisible();
-			expect(fixtures.uploads).toHaveLength(0);
-			expect(fixtures.submissions).toHaveLength(0);
+			expect(fixtures.requests).toHaveLength(calls);
 			await queue.click();
 			await viewQueuedJob(page);
 			const open = page.getByRole("link", { name: "Open saved image" });
@@ -172,5 +183,8 @@ test("Muse Image 2 requires fresh consent after reordering, preserves tags and d
 			expect(await readFile(await (await downloading).path())).toEqual(editedPng);
 			await assertPrivate();
 		},
+		undefined,
+		["muse-image-2"],
+		{ privateMarkers: [providerFixtureKeys.toapis] },
 	);
 });

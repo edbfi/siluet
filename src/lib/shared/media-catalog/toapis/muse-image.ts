@@ -1,4 +1,4 @@
-import type { ToapisPage } from "./descriptor";
+import type { AdmittedPage, ToapisPage } from "./descriptor";
 
 // The December 13 page is historical evidence. On December 18 the URL
 // redirected to another ID, without promising an alias or retiring this one.
@@ -26,12 +26,36 @@ export const museImagePage: ToapisPage = {
 	verdicts: { "text-to-image": availability, "reference-image-edit": availability },
 };
 
-const request = {
-	state: "pending",
-	reason: "request: qualify Muse Image 2 independently of muse-image",
+// models.md:169 lists this exact ID. image-status.md:5,317–404,431–468,514–530
+// covers polling, results, errors and billing. Recheck both before changing a pin.
+export const museImage2Evidence = {
+	catalog: "943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318",
+	imageStatus: "6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f",
 } as const;
 
-export const museImage2Page: ToapisPage = {
+const resolution = {
+	line: 49,
+	quote:
+		"Output image resolution tier (also accepts `image_size`). Defaults to `1K`. Supported values:",
+};
+const size = {
+	line: 60,
+	quote:
+		"Output image aspect ratio (also accepts `aspect_ratio`). Defaults to `1:1`. Supported values (10 ratios):",
+};
+const references = {
+	line: 77,
+	quote:
+		"Array of reference image URL strings for image-to-image generation or editing (also accepts `reference_images`). Up to `10` images; each URL must be publicly accessible. The reference image count does not change the output image count.",
+};
+const webhook = {
+	line: 93,
+	quote:
+		"Optional webhook callback URL invoked when the task completes (`callback_url` is also accepted). Configure and enable [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) on your API Key first.",
+};
+
+// Lines 11–18 distinguish text from edits. Billing is per generated image (133).
+export const museImage2Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/muse-image-2/generation",
 	accessed: "2026-12-18",
 	markdownSha256: "0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
@@ -51,5 +75,82 @@ export const museImage2Page: ToapisPage = {
 			},
 		],
 	},
-	verdicts: { "text-to-image": request, "reference-image-edit": request },
+	origin: { line: 5, quote: "**API:** POST https://api.toapis.com/v1/images/generations" },
+	oneOutput: {
+		line: 13,
+		quote:
+			"- Supports `1K` and `2K` resolution tiers with `10` aspect ratios, returning `1` image per request",
+	},
+	d4: { state: "open-absent" },
+	count: 1,
+	saveBound: { mode: "tier", statement: "gallery" },
+	edit: {
+		hold: "Siluet has yet to qualify reference edits for this model.",
+		max: 10,
+		countQuote: references,
+		order: {
+			line: 43,
+			quote:
+				"When passing multiple reference images, use case-sensitive 1-based tags such as `@Image1` and `@Image2` in `prompt` to reference items by their order in `image_urls`.",
+		},
+		// ToAPIs upload limit. The model guide gives no file limit.
+		file: { maxBytes: 30_000_000 },
+	},
+	fields: [
+		{
+			wire: "prompt",
+			kind: "free-text",
+			quote: {
+				line: 41,
+				quote:
+					"Text description for image generation or editing. Supports both English and Chinese prompts.",
+			},
+			gap: { state: "unknown", reason: "prompt limit not documented", question: 10 },
+		},
+		// Lines 47–52.
+		{
+			wire: "resolution",
+			kind: "enum",
+			quote: resolution,
+			values: ["1K", "2K"],
+			default: "1K",
+		},
+		// Lines 58–67.
+		{
+			wire: "size",
+			kind: "enum",
+			quote: size,
+			values: ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
+			default: "1:1",
+		},
+		{
+			wire: "n",
+			kind: "count",
+			quote: {
+				line: 73,
+				quote:
+					"Number of images to generate per request, fixed at `1` (values greater than `1` are rejected).",
+			},
+			min: 1,
+			max: 1,
+			default: 1,
+		},
+	],
+	combinations: [],
+	recorded: [
+		{ wire: "image_size", reason: "alias", quote: resolution },
+		{ wire: "aspect_ratio", reason: "alias", quote: size },
+		{ wire: "reference_images", reason: "alias", quote: references },
+		{
+			wire: "client_business_id",
+			reason: "business identifier",
+			quote: {
+				line: 89,
+				quote:
+					"Optional business identifier for your task, such as an order or transaction ID. You can query the task by this value through the same status endpoint.",
+			},
+		},
+		{ wire: "webhook", reason: "callback", quote: webhook },
+		{ wire: "callback_url", reason: "alias", quote: webhook },
+	],
 };

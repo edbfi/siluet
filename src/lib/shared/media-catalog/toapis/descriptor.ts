@@ -116,7 +116,8 @@ export type AdmittedPage = ToapisPage & {
 		readonly countQuote: PageQuote;
 		readonly file: NonNullable<QueueReferences["file"]>;
 		readonly fileQuote?: PageQuote;
-		readonly order?: true;
+		/** True if the count line promises order, otherwise cite the separate order rule. */
+		readonly order?: true | PageQuote;
 		readonly prompt?: NonNullable<QueueReferences["prompt"]> & { readonly quote: PageQuote };
 		readonly fixed?: Readonly<Record<string, boolean>>;
 		readonly directPrompt?: PageQuote;
