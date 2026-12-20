@@ -182,6 +182,7 @@ export function originalStorage(installation: Installation) {
 			const settlement = offlinePair && pairSettlement(installation, offlinePair);
 			const charges = (await settlement?.pairCleanupCharges()) ?? [];
 			const keep = new Set<string>();
+			for (const { revision } of await records.pairRemovals()) keep.add(originalName(revision));
 			for (const row of await records.recover()) {
 				const checked = row.ordinary ? await inspect(row) : row;
 				if (row.ordinary && !checked.available && checked.candidate) continue;

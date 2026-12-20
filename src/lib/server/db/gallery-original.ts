@@ -134,12 +134,15 @@ export async function removeOriginals(tx: InstallationTransaction, id: string, r
 	await tx.run(sql`DELETE FROM gallery_original WHERE ${target}`);
 }
 
+// A pair tombstone may still own a charged position. Generic cleanup
+// cannot unlink it or discard the record even when the trial is disabled.
+const ordinaryRemoval = sql`NOT EXISTS (SELECT 1 FROM image_job WHERE image_job.id=gallery_original_removal.job_id AND ${pairMarkerPresent})`;
+
 /** The caller must retire the files before this transaction commits. */
 export function retiringOriginals(tx: InstallationTransaction, id?: string) {
 	return tx.all<{ job_id: string; revision: string }>(
-		id === undefined
-			? sql`DELETE FROM gallery_original_removal RETURNING job_id,revision`
-			: sql`DELETE FROM gallery_original_removal WHERE job_id=${id} RETURNING job_id,revision`,
+		sql`DELETE FROM gallery_original_removal WHERE ${ordinaryRemoval}
+			${id === undefined ? sql.empty() : sql`AND job_id=${id}`} RETURNING job_id,revision`,
 	);
 }
 
@@ -346,10 +349,20 @@ export function originalRecords({ use }: Installation) {
 		retiredReplacements: (id: string) =>
 			use((db) =>
 				db.all<{ revision: string }>(sql`SELECT r.revision FROM gallery_original_removal r
-					JOIN image_job j ON j.id=r.job_id WHERE r.job_id=${id} AND j.save_hold IS NOT 'removed'`),
+					JOIN image_job ON image_job.id=r.job_id WHERE r.job_id=${id} AND image_job.save_hold IS NOT 'removed' AND NOT ${pairMarkerPresent}`),
 			),
 		finishRemoval: (revision: string) =>
-			use((db) => db.run(sql`DELETE FROM gallery_original_removal WHERE revision=${revision}`)),
+			use((db) =>
+				db.run(
+					sql`DELETE FROM gallery_original_removal WHERE revision=${revision} AND ${ordinaryRemoval}`,
+				),
+			),
+		pairRemovals: () =>
+			use((db) =>
+				db.all<{ revision: string }>(
+					sql`SELECT revision FROM gallery_original_removal WHERE NOT ${ordinaryRemoval}`,
+				),
+			),
 		recover: () =>
 			write(async (tx) => {
 				await tx.run(sql`DELETE FROM gallery_original WHERE NOT EXISTS (
