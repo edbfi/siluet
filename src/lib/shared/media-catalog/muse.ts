@@ -16,3 +16,7 @@ export function isMuseKey(key: unknown) {
 		operations.some((operation) => operation === key.operation)
 	);
 }
+
+export function isToapisMuseImage(model: unknown): model is "muse-image" | "muse-image-2" {
+	return model === "muse-image" || model === "muse-image-2";
+}
