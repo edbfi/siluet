@@ -282,13 +282,25 @@ for (const [operation, ratio, mode, frames, imageCount] of [
 				acceptTerms: true,
 			};
 			if (operation === "text-to-video" || imageCount) {
-				for (const missing of [{ acceptUnknown: false }, { acceptTerms: false }]) {
-					const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
+				const refuse = async (action: "review" | "queue", data: unknown) => {
+					const refused = await ownerRequest(page).post(`${origin}/video/${action}`, {
 						headers: { origin },
-						data: { ...accepted, ...missing },
+						data,
 					});
 					expect(refused.status()).toBe(400);
 					expect(await refused.json()).toEqual({ error: "invalid" });
+				};
+				for (const missing of [{ acceptUnknown: false }, { acceptTerms: false }])
+					await refuse("queue", { ...accepted, ...missing });
+				// Before admission only omission selects the single-video contract.
+				if (operation === "text-to-video") {
+					for (const return_last_frame of [true, false]) {
+						const draft = {
+							...input.draft,
+							options: { ...input.draft.options, return_last_frame },
+						};
+						await refuse("review", { ...input, draft });
+					}
 				}
 			}
 			expect(provider.bodies).toEqual([]);

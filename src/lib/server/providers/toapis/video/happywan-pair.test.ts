@@ -1,7 +1,7 @@
-import { expect, test } from "bun:test";
-import { requestImageJson } from "../../image-job";
+import { expect, mock, spyOn, test } from "bun:test";
+import * as imageJob from "../../image-job";
 import { matchesBillingOnly, observedResultLinks } from "../../result-links";
-import { createToapisVideo } from "../video";
+import { createToapisVideo, readOfflineHappyWanPair, submitOfflineHappyWanPair } from "../video";
 import { decodeHappyWanPair, observedHappyWanPair } from "./happywan-pair";
 
 const identity = { provider: "toapis", model: "happywan", taskId: "task_pair" } as const;
@@ -23,7 +23,7 @@ const envelope = {
 	result: { type: "video", data: [file] },
 };
 async function decode(body: unknown, distinct: (url: string) => boolean = () => true) {
-	const reply = await requestImageJson(
+	const reply = await imageJob.requestImageJson(
 		async () => (typeof body === "string" ? new Response(body) : Response.json(body)),
 		"https://api.toapis.com",
 		"fixture",
@@ -223,7 +223,7 @@ test("failed and unfinished tasks retain one billing status without trusting ear
 });
 
 test("a throttled pair read keeps the query deadline without attaching a task", async () => {
-	const response = await requestImageJson(
+	const response = await imageJob.requestImageJson(
 		async () =>
 			Response.json(envelope, {
 				status: 429,
@@ -243,4 +243,41 @@ test("a throttled pair read keeps the query deadline without attaching a task", 
 		queryAfter: 1800000001000,
 		retryAfter: "9",
 	});
+});
+
+test("the offline pair responders only see matching fixture requests", async () => {
+	const body = {
+		model: "happywan",
+		return_last_frame: true,
+		reference_task_type: "auto",
+		output_format: "mp4",
+		disable_nsfw: false,
+	};
+	const respond = mock((_value: unknown) => Response.json(envelope));
+	using wire = spyOn(imageJob, "requestImageJson");
+	await submitOfflineHappyWanPair(body, respond);
+	await readOfflineHappyWanPair(identity.taskId, respond);
+	const route = "https://api.toapis.com/v1/videos/generations";
+	expect(wire.mock.calls.map(([, url]) => url)).toEqual([route, `${route}/task_pair`]);
+	for (const [read, url] of wire.mock.calls) {
+		const submit = url === route;
+		const headers = { Authorization: "Bearer fixture", Accept: "application/json" };
+		const json = { ...headers, "Content-Type": "application/json" };
+		const init = {
+			signal: new AbortController().signal,
+			...(submit
+				? { method: "POST", headers: json, body: JSON.stringify(body) }
+				: { method: "GET", headers }),
+		};
+		await expect(read(`${url}/other`, init)).rejects.toThrow();
+		for (const edit of [
+			{ method: submit ? "GET" : "POST" },
+			{ body: submit ? null : "{}" },
+			{ headers: { ...init.headers, Authorization: "Bearer other" } },
+			{ headers: { ...init.headers, Accept: "text/plain" } },
+			{ headers: submit ? headers : json },
+		])
+			await expect(read(url, { ...init, ...edit })).rejects.toThrow();
+	}
+	expect(respond.mock.calls).toEqual([[body], [identity.taskId]]);
 });

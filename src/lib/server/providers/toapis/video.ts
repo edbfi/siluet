@@ -214,15 +214,30 @@ export function submitOfflineHappyWanPair(
 		"client_business_id" in body
 	)
 		return Promise.resolve({ kind: "rejected", reason: "validation" } as const);
-	const reply = offlineTransport((init) => respond(JSON.parse(String(init.body))));
+	const reply = offlineTransport(null, (init) => respond(JSON.parse(String(init.body))));
 	return videoTransport(reply, true).submit("fixture", body, null);
 }
 
 function offlineTransport(
+	taskId: string | null,
 	respond: (init: RequestInit) => Response | Promise<Response>,
 ): CheckFetch {
-	return async (_url, init) => {
-		const { signal } = init;
+	const submit = taskId === null;
+	const expected = submit ? toapisVideoSubmitUrl : `${toapisVideoSubmitUrl}/${taskId}`;
+	return async (url, init) => {
+		const { signal, method, body } = init;
+		const headers = new Headers(init.headers);
+		if (
+			url !== expected ||
+			headers.get("Authorization") !== "Bearer fixture" ||
+			headers.get("Accept") !== "application/json" ||
+			(submit
+				? method !== "POST" ||
+					headers.get("Content-Type") !== "application/json" ||
+					typeof body !== "string"
+				: method !== "GET" || headers.has("Content-Type") || body != null || !isTaskId(taskId))
+		)
+			throw Error("Unexpected offline pair request");
 		if (!signal) throw Error("Missing request timeout");
 		signal.throwIfAborted();
 		const aborted = Promise.withResolvers<never>();
@@ -246,7 +261,7 @@ export async function readOfflineHappyWanPair(
 	respond: (taskId: string) => Response | Promise<Response>,
 ): Promise<TaskObservation> {
 	const reply = await requestImageJson(
-		offlineTransport(() => respond(taskId)),
+		offlineTransport(taskId, () => respond(taskId)),
 		`${toapisVideoSubmitUrl}/${encodeURIComponent(taskId)}`,
 		"fixture",
 	);
