@@ -1445,8 +1445,11 @@ const frame = css({
 										name="ratio"
 										value={ratio}
 										disabled={!offersCell(current.cells, { ...draft, aspect_ratio: ratio })}
-										bind:group={draft.aspect_ratio}
-										onchange={() => (frameStatus = "")}
+										checked={draft.aspect_ratio === ratio}
+										onchange={() => {
+											frameStatus = "";
+											draft.aspect_ratio = ratio;
+										}}
 									>
 									{ratio}</label
 								>
