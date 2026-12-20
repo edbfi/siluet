@@ -40,6 +40,10 @@ Agreed with the council on 2026-11-25, delegated by the owner. Browsers send a h
 
 Siluet ships, provisions and calls no native tool or helper, and adds no package for work the stack already covers (Bun, SvelteKit, TypeScript, sharp, Turso with Drizzle, Panda with Ark UI). ExifTool is a test-only CI oracle. Supported platforms are Linux and macOS (D8).
 
+### Bounded local checks
+
+Agreed with the council on 2026-12-20. Several agents in parallel worktrees froze a 28 GB machine. Each commit ran the full unit suite (about 2 GB of workers) and the type check (about 4.5 GB), and nothing limited runs across worktrees. Commits now run only the fast hooks. The full suite and type check run in the manual hooks, which CI also runs. [`heavy.ts`](../scripts/heavy.ts) admits one `test` or `check` per machine by default. Each slot is a localhost port, which the kernel frees when its holder exits. A commit hook limited to affected tests was rejected. One shared module selected 300 files and ran longer than the full suite.
+
 ### Uploads in the background
 
 **Owner decisions, 2026-12-08.** Spec: [upload activity](SPEC-upload-activity.md).
