@@ -10,7 +10,7 @@ Use the relevant skills from `addyosmani/agent-skills` pinned in [skills-lock.js
 
 - Keep routine plans in scratch. `tasks/` tracks releases and operations.
 - Start from the spec. Review every spec change and consequential decision with `council`. Verify findings. Council confirmation approves a spec for implementation. Resolve disagreements with its recommendation. Record durable decisions and reasons in `docs/decisions.md`. Bring audience, access, spending or scope changes to the owner with a recommendation.
-- Deliver one outcome at a time, starting with a reproduction or failing test. Test a new model or option at its [D2 tier](docs/decisions.md#testing-by-contract-family). Keep tests beside the code and browser journeys in `tests/browser/`.
+- Deliver one outcome at a time, starting with a reproduction or failing test. Test each new operation, option or input class at its [test tier](docs/decisions.md#testing-by-contract-family). Keep tests beside the code and browser journeys in `tests/browser/`.
 - For mockups, use [Impeccable](README.md#project-skills) and `frontend-design` with the same brief and fixtures. The owner chooses the direction unless delegated. Use Panda tokens, recipes and utilities. Verify styles and Ark UI states on built pages.
 
 ## Architecture
