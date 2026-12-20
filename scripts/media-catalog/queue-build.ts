@@ -25,6 +25,7 @@ import {
 } from "../../src/lib/server/providers/poyo/catalog/image/translator";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
+import { hailuoSpec } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
 import { isPoyoKling4 } from "../../src/lib/server/providers/poyo/catalog/video/kling4";
 import {
 	flf,
@@ -99,6 +100,7 @@ import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { klingReferences } from "../../src/lib/shared/video-studio/kling-references";
 import { kling45Model } from "../../src/lib/shared/video-studio/kling45";
 import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
+import { hailuo23Model } from "../../src/lib/shared/video-studio/poyo-hailuo";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import {
 	formDims,
@@ -125,6 +127,7 @@ import {
 	videoClass,
 } from "./holds";
 import { sha256 } from "./project";
+import { hailuoInput, hailuoPage } from "./providers/poyo/hailuo";
 import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import { type GuidePage, guideBinds, referenceGuides } from "./providers/poyo/image-guides";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
@@ -703,6 +706,17 @@ export function queueRow(
 		qualification = c2,
 	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
+	if (
+		row.model === hailuo23Model &&
+		operation === "text-to-video" &&
+		(row.route !== route ||
+			row.catalog !== hailuoInput ||
+			row.rest !== hailuoInput ||
+			row.spec !== hailuoSpec.path ||
+			row.d4.d4 !== "open-absent" ||
+			!pages.some((p) => p.url === hailuoPage.url && p.sha256 === hailuoPage.sha256))
+	)
+		return "video guide needs review";
 	if (row.model === kling45Model) {
 		const problem = kling45RowProblem(row, operation, pages);
 		if (problem) return problem;
@@ -865,8 +879,10 @@ function buildQueueRow(
 			? veoEvidence(row.model, operation)
 			: undefined;
 	if (veo && !veoImageReady(row, veo)) return "Veo image evidence changed";
-	const evidence =
-		row.model === kling45Model
+	const hailuo = row.model === hailuo23Model && operation === "text-to-video";
+	const evidence = hailuo
+		? [hailuoSpec, hailuoPage]
+		: row.model === kling45Model
 			? kling45Evidence(operation)
 			: (veo ?? videoGuideEvidence(row.model, operation));
 	const orderedSet = operation === klingSetKey.operation;
@@ -1154,6 +1170,7 @@ function buildQueueRow(
 	const combinations = (row.combinations ?? []).filter((rule) =>
 		[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
 	);
+	if (hailuo) combinations.push({ when: { duration: 10 }, refuses: { resolution: ["1080p"] } });
 	// A row starts on its largest eligible tier (G16), whose request must validate: an image row
 	// among its values, a video row with frame cells among those it offers.
 	if (largest && (!video || cells?.fields.length))

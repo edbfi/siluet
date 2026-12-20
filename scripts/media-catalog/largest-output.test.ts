@@ -123,6 +123,7 @@ const unchangedImage: Record<string, string> = {
 
 /** The video rows whose start G16 moves (plan §1). */
 const changedVideo: Record<string, Record<string, [Json, Json]>> = {
+	"hailuo-2.3 text-to-video": { resolution: ["768p", "1080p"] },
 	"kling-4.0 text-to-video": { resolution: ["720p", "1080p"] },
 	"flux-3-max/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"flux-3/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
@@ -431,8 +432,8 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
 	test("only the listed video rows move to their new defaults", () => {
-		expect(video).toHaveLength(122);
-		expect(Object.keys(changedVideo)).toHaveLength(50);
+		expect(video).toHaveLength(123);
+		expect(Object.keys(changedVideo)).toHaveLength(51);
 		expect(Object.keys(unchangedVideo)).toHaveLength(72);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));

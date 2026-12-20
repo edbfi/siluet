@@ -8,6 +8,13 @@ import { validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { geminiOutput } from "../../../shared/media-catalog/gemini-output";
 import { queueRowFor, queueRows } from "../../../shared/media-catalog/image-queue";
 import { flashEditOperation } from "../../../shared/media-catalog/registry";
+import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
+import {
+	chooseVideoOption,
+	createDerivedVideoDraft,
+	refusalReason,
+	validateDerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
 import inventory from "../../providers/toapis/video-rows-inventory.json";
 import { imagePrefill } from "./image-prefill";
 import { attachAgain, optionsChanged, sameModel } from "./restore-options";
@@ -30,6 +37,32 @@ const savedImage: PromptDraft = {
 	},
 	text: {},
 };
+
+test("Hailuo 2.3 text restores valid settings and flags an incompatible stored tier", () => {
+	const saved = {
+		...savedImage,
+		provider: "poyo",
+		model: "hailuo-2.3",
+		operation: "text-to-video",
+	} as const;
+	const row = videoQueueRowFor({ ...saved, route: "POST /api/generate/submit" });
+	if (!row) throw new Error("Missing Hailuo 2.3");
+	const draft = createDerivedVideoDraft(row, prompt);
+	expect(draft.options).toEqual({ duration: 6, resolution: "1080p", prompt_optimizer: false });
+	const ten = chooseVideoOption(row, draft.options, "duration", 10).options;
+	expect(ten).toEqual({ duration: 10, resolution: "768p", prompt_optimizer: false });
+	expect(refusalReason(row, ten, "resolution", "1080p")).not.toBeNull();
+	const six = chooseVideoOption(row, ten, "duration", 6).options;
+	expect(six.resolution).toBe("768p");
+	expect(refusalReason(row, six, "resolution", "1080p")).toBeNull();
+	expect(videoPrefill({ ...saved, options: ten }, prompt)).toMatchObject({
+		options: ten,
+		message: "",
+	});
+	const invalid = { ...ten, resolution: "1080p" };
+	expect(validateDerivedVideoDraft(row, { ...draft, options: invalid }).ok).toBeFalse();
+	expect(videoPrefill({ ...saved, options: invalid }, prompt).message).toBe(optionsChanged);
+});
 
 test("restores a positioned layer request without its source", () => {
 	const options = {

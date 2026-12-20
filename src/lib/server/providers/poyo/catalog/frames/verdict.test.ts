@@ -9,6 +9,25 @@ import { statedFrames } from "./stated-frames";
 import { codecReason, labelNotes, textAutoNotes } from "./tiers";
 import { cellVerdict } from "./verdict";
 
+test("Hailuo 2.3 offers only the two exact text tiers without claiming a pixel size", () => {
+	for (const resolution of ["768p", "1080p"]) {
+		expect(cellVerdict("hailuo-2.3", { resolution })).toEqual({
+			state: "offered",
+			basis: { kind: "tier" },
+		});
+		expect(cellVerdict("hailuo-2.3", { resolution }, {}, "first-frame-to-video").state).toBe(
+			"unknown",
+		);
+	}
+	const invalid: Record<string, string>[] = [
+		{},
+		{ resolution: "720p" },
+		{ resolution: "1080P" },
+		{ resolution: "768p", aspect_ratio: "16:9" },
+	];
+	for (const cell of invalid) expect(cellVerdict("hailuo-2.3", cell).state).toBe("unknown");
+});
+
 describe("label readings", () => {
 	test("tier × ratio, case-insensitive, with explicit frames read as frames", () => {
 		expect(labelFrame("1080p", "16:9")).toEqual({ width: 1920, height: 1080 });

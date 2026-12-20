@@ -11,7 +11,8 @@ import { fitsLabelFrame, labelFrameLimits, videoByteLimit } from "./frame-limits
 
 test("Gallery accepts the widescreen frame offered by H3 Max text Review", () => {
 	const cell = cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: "21:9" });
-	if (cell.state !== "offered") throw new Error("Missing H3 Max widescreen frame");
+	if (cell.state !== "offered" || !("frame" in cell))
+		throw new Error("Missing H3 Max widescreen frame");
 	expect(pictureFits(cell.frame.width, cell.frame.height, h3MaxWidescreenAllowance)).toBe(true);
 	expect(pictureFits(cell.frame.width, cell.frame.height, undefined)).toBe(false);
 });

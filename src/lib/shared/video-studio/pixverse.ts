@@ -1,15 +1,13 @@
 import { parseReferenceUrl, referenceCap } from "../image-studio/references";
 import type { PricedKey } from "../media-catalog/queue-row";
-
 import type { InventoryKey } from "../providers/inventory";
+import { isPoyoVideoModel } from "./poyo-video";
 
 export const pixverseModel = "pixverse-v7";
 
 export function isPixverseV7(key: PricedKey | InventoryKey) {
 	return (
-		key.model === pixverseModel &&
-		key.provider === "poyo" &&
-		key.route === "POST /api/generate/submit" &&
+		isPoyoVideoModel(key, pixverseModel) &&
 		(key.operation === "text-to-video" ||
 			key.operation === "first-frame-to-video" ||
 			key.operation === "reference-to-video")

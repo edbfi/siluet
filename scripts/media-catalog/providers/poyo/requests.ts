@@ -13,6 +13,7 @@ import {
 } from "../../../../src/lib/shared/media-catalog/schema";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import type { Json } from "../../derived-row";
+import { hailuoSchemaProblem } from "./hailuo";
 import { happyWanSchemaProblem } from "./happywan";
 import { kling4SchemaProblem } from "./kling4";
 import { kling45SchemaProblem } from "./kling45";
@@ -130,6 +131,8 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 	);
 	if (model === "kling-4.0" && uncoveredOn(r2v).some(({ field }) => field === "kling_elements"))
 		perOperation.get(r2v)?.push("Missing Kling image-subject rules");
+	if (hailuoSchemaProblem(bound))
+		perOperation.get("text-to-video")?.push("video guide needs review");
 	if (veoReferenceProblem(bound)) perOperation.get(r2v)?.push("Veo reference evidence changed");
 	if (veoSchemaProblem(bound))
 		for (const op of [flf, r2v]) perOperation.get(op)?.push("Veo image evidence changed");

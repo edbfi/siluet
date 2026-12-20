@@ -1,6 +1,14 @@
+import type { PricedKey } from "../media-catalog/queue-row";
+import type { InventoryKey } from "../providers/inventory";
 import { type OfferedCells, offersCell } from "./cells";
 import type { PromptLimit } from "./prompt-limit";
 import type { SaveLimit } from "./save-profile";
+
+export function isPoyoVideoModel(key: PricedKey | InventoryKey, model: string) {
+	return (
+		key.model === model && key.provider === "poyo" && key.route === "POST /api/generate/submit"
+	);
+}
 
 // One Poyo.ai `POST /api/generate/submit` video contract: Bearer JSON `{model, input}`.
 // A descriptor lists the reviewed inputs of one model in that family as data.

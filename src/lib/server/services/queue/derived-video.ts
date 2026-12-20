@@ -4,6 +4,7 @@ import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omn
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
+import { isPoyoHailuoText } from "../../../shared/video-studio/poyo-hailuo";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
@@ -365,7 +366,8 @@ export async function createDerivedVideoQueue(
 				(resolved.pair ||
 					isKlingNegativePrompt(row.key) ||
 					isKling45(row.key) ||
-					isMuseVideoStart(row.key)) &&
+					isMuseVideoStart(row.key) ||
+					isPoyoHailuoText(row.key)) &&
 				resolve(live, "review")?.row.contract !== row.contract
 			)
 				return invalid;
@@ -518,6 +520,7 @@ export async function createDerivedVideoQueue(
 						isKlingOmniFrame(live.key) ||
 						isKlingFlashFrame(live.key) ||
 						isHailuoFrame(live.key) ||
+						isPoyoHailuoText(live.key) ||
 						isHailuoText(live.key) ||
 						row.fields.some((field) => field.kind === "number") ||
 						isLegacyKlingFrame(live.key) ||
@@ -686,7 +689,10 @@ export async function createDerivedVideoQueue(
 				return {
 					key: context.saved.key,
 					proof: issued?.proof,
-					...((resolved.pair || isKling45(row.key) || isMuseVideoStart(row.key)) && {
+					...((resolved.pair ||
+						isKling45(row.key) ||
+						isMuseVideoStart(row.key) ||
+						isPoyoHailuoText(row.key)) && {
 						currentEvidence: () =>
 							!reviewManualProblem(row.key, manualPins) &&
 							resolve(live, "submit")?.row.contract === row.contract,

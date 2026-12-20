@@ -310,6 +310,7 @@ describe("the video queue projection", () => {
 			"h3-max-turbo",
 			// Host documentation sizes their text (2026-12-10).
 			"hailuo-02",
+			"hailuo-2.3",
 			"happy-horse",
 			"happy-horse-1.1",
 			"happywan",
@@ -720,7 +721,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
 		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
 		// documentation's frame sizes the same day.
-		expect(queued).toHaveLength(48);
+		expect(queued).toHaveLength(49);
 		const manualEvidence = new Map([
 			["muse-video-2", "H.264 MP4 video file"],
 			["pixverse-v7", "A completed task returns one MP4 video file"],
@@ -1297,4 +1298,30 @@ test("Kling 4.0 holds only the affected modes when a starting rule or an OpenAPI
 	expect(typeof queueRow(text, "text-to-video")).toBe("string");
 	expect(typeof queueRow(text, "first-frame-to-video")).toBe("object");
 	expect(typeof queueRow(text, "reference-to-video")).toBe("object");
+});
+
+test("Hailuo 2.3 text needs the OpenAPI tier limits and model page, independently of pricing", () => {
+	const model = "hailuo-2.3";
+	const { spec, input } = pinned.models[model];
+	const op = "text-to-video";
+	expect(queueRow(row(model), op)).toMatchObject({
+		save: { seconds: 10 },
+		price: { dims: ["resolution", "duration"] },
+		combinations: [{ when: { duration: 10 }, refuses: { resolution: ["1080p"] } }],
+	});
+	expect(typeof queueRow(row(model), "first-frame-to-video")).toBe("string");
+	const pages = { ...pinned.pages };
+	delete pages["https://poyo.ai/models/hailuo-2-3/llms.txt"];
+	for (const change of [
+		{ pages },
+		{ manifest: { ...pinned.manifest, [spec]: "changed" } },
+		{ descriptions: { ...pinned.descriptions, [spec]: "changed" } },
+		{
+			schemas: {
+				...pinned.schemas,
+				[input]: { ...pinned.schemas[input], additionalProperties: false },
+			},
+		},
+	])
+		expect(typeof queueRow(derive(model, change), op)).toBe("string");
 });

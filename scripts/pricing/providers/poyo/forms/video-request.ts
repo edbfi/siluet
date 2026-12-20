@@ -54,6 +54,36 @@ export const singleOptionForms: readonly PriceForm[] = [
 ];
 
 export const durationTableForms: readonly PriceForm[] = [
+	{
+		model: "hailuo-2.3",
+		kind: "per-request-table",
+		rule: {
+			credits: null,
+			formula: "price_table[resolution][duration]",
+			input_credits: null,
+			output_credits: null,
+			type: "parameterized",
+			unit: "request",
+		},
+		prices: {
+			field: "price_table",
+			expected: { "768p": { "6": 35, "10": 70 }, "1080p": { "6": 60 } },
+			steps: [
+				{ wire: "resolution", keys: ["1080p", "768p"] },
+				{ wire: "duration", keys: ["10", "6"], keysBy: { "768p": ["10", "6"], "1080p": ["6"] } },
+			],
+		},
+		page: {
+			url: "https://poyo.ai/models/hailuo-2-3/llms.txt",
+			sha256: "e1dfee5500347c19308bde7e347e6beddfcff6d47a631c1b35c9527ec26a04d5",
+			accessed: "2026-12-08",
+			lines: [
+				"- 768p - 6s: 35 credits ($0.175) per video",
+				"- 768p - 10s: 70 credits ($0.350) per video",
+				"- 1080p - 6s: 60 credits ($0.300) per video",
+			],
+		},
+	},
 	// Hailuo 02's text queues on AI/ML API's sizes (2026-12-10). It sends no resolution, so it bills
 	// text mode at the default the billing names, 768P, by its duration.
 	{

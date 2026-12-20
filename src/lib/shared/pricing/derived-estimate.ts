@@ -54,6 +54,12 @@ import {
 	validMuseVideoMode,
 } from "../video-studio/muse-video";
 import { isPixverseV7, pixverseModel, validPixverseMode } from "../video-studio/pixverse";
+import {
+	hailuo23Model,
+	hailuoPriceBinding,
+	isPoyoHailuoText,
+	validHailuoText,
+} from "../video-studio/poyo-hailuo";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
@@ -80,7 +86,10 @@ import { type ToapisPricingFeed, toapisModelRates } from "./toapis-feed";
 
 type Reason = Extract<PriceEstimate, { status: "unknown" }>["reason"];
 /** The pricing binding, option fields and frame roles read by an estimate. */
-export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price" | "fields" | "frames"> & {
+export type PricedRow = Pick<
+	QueueRow,
+	"rateKey" | "basis" | "price" | "fields" | "frames" | "fixed"
+> & {
 	readonly key: PricedKey;
 };
 /** A derived row queues one request with zero retries. */
@@ -430,6 +439,11 @@ export function estimateDerivedPrice(
 	// Validate the built input even when pricing runs independently of Queue.
 	const rateModel = row.rateKey?.split(":", 1)[0];
 	const { model: rowModel, operation: mode } = row.key;
+	if (rowModel === hailuo23Model || rateModel === hailuo23Model) {
+		if (!isPoyoHailuoText(row.key) || !hailuoPriceBinding(row)) return unknown("rate-unavailable");
+		if (Object.keys(row.fixed ?? {}).length || !isPricingRecord(input) || !validHailuoText(input))
+			return unknown("unsupported-input");
+	}
 	if (directGenerationRates(rowModel) || directGenerationRates(rateModel)) {
 		const expected = mode === "text-to-video" ? rowModel : `${rowModel}:${mode}`;
 		if (
@@ -742,6 +756,7 @@ const advertisedRate = (
 
 const videoPricing = {
 	credits(rate: PoyoRate, row: PricedRow, input: Readonly<Record<string, unknown>>) {
+		if (isPoyoHailuoText(row.key) && rate.kind !== "per-request-table") return "rate-unavailable";
 		const expected = directGenerationRates(row.key.model);
 		if (expected) {
 			const { price } = row;

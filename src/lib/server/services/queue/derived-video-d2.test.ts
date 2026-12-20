@@ -1894,3 +1894,68 @@ test("HappyWan counts the UTF-8 bytes of the entire signed Queue request", async
 		{ input: { reference_image_urls: references, reference_audio_urls: [draft.referenceAudio] } },
 	]);
 });
+
+test("Hailuo 2.3 text binds the OpenAPI restriction until claim and replays without new evidence", async () => {
+	key = keyOf("hailuo-2.3");
+	now = Date.parse(bundledFeed.confirmedAt);
+	let feeds: PricingFeeds = bundledPair;
+	const options = { duration: 6, resolution: "1080p", prompt_optimizer: false };
+	const manualPins = { ...currentManualPins };
+	let withdraw = true;
+	runtime = await open({
+		feeds: async () => feeds,
+		manualPins,
+		afterWrite: () => {
+			if (withdraw) manualPins["hailuo-2.3"] = "stale";
+		},
+	});
+	const live = parseDerivedVideoRequest(request(options));
+	if (!live) throw new Error("Missing draft");
+	const known = await runtime.queue.review("owner", live);
+	if (!("token" in known)) throw new Error("Missing price");
+	expect(known.quote).toMatchObject({ status: "known", perRequest: "60" });
+	feeds = {};
+	expect(await runtime.queue.submit("owner", { ...live, token: known.token })).toMatchObject({
+		error: "stale",
+		review: { requiresConsent: true, acceptUnknown: false },
+	});
+	const review = await runtime.queue.review("owner", live);
+	if (!("token" in review)) throw new Error("Missing Review");
+	expect(review.wording.d4).toEqual([d4Disclosure("poyo")]);
+	for (const bad of [
+		{ ...options, duration: 10 },
+		{ ...options, aspect_ratio: "16:9" },
+		{ ...options, start_image_url: firstScene },
+	]) {
+		const draft = parseDerivedVideoRequest(request(bad));
+		if (!draft) throw new Error("Missing Hailuo draft for Review");
+		expect(await runtime.queue.review("owner", draft)).toEqual({ error: "invalid" });
+	}
+	expect(review.wording.framing).toBeNull();
+	expect(review.wording.save).toContain("10 seconds");
+	const click = parseDerivedVideoRequest(request(options, review.token), "submit");
+	if (!click) throw new Error("Missing submit");
+	expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(await runtime.jobs.list()).toEqual([]);
+	expect(posts).toEqual([]);
+	withdraw = false;
+	manualPins["hailuo-2.3"] = currentManualPins["hailuo-2.3"];
+	const { id, click: accepted } = await queueOnce(options);
+	expect(
+		await installation.use((db) => db.get(sql`SELECT save_seconds FROM image_job WHERE id=${id}`)),
+	).toEqual({ save_seconds: 10 });
+	await runtime.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = await open({ active: () => false, manualPins: {} });
+	expect(await runtime.queue.submit("owner", accepted)).toEqual({ jobId: id });
+	status = finished;
+	now += 10_000;
+	await runtime.jobs.refresh(id);
+	await settle();
+	expect(await summary(id)).toMatchObject({ library: "saved" });
+	expect(posts).toEqual([body(options)]);
+});

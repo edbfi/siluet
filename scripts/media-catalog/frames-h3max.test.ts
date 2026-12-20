@@ -101,7 +101,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(48);
+		expect(text).toHaveLength(49);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -130,7 +130,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("0f6319097ad3398d5b51e5ca88f69c20b1d32f68c4dbfd39a0b9963b9195a13e");
+		).toBe("62d48f42fcd568f1366bed83ca65cdad35ee55cdd2a6aa2752aa5134564db304");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

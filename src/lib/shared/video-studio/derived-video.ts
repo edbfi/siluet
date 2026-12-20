@@ -43,6 +43,7 @@ import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
+import { isPoyoHailuoText } from "./poyo-hailuo";
 import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
 import {
@@ -263,7 +264,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	} else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const wan = isWan26Generation(row.key);
-	const checkUnicode = wan || isKling45(row.key) || isMuseVideoStart(row.key);
+	const checkUnicode =
+		wan || isPoyoHailuoText(row.key) || isKling45(row.key) || isMuseVideoStart(row.key);
 	if (checkUnicode && !prompt.isWellFormed()) errors.prompt = "Enter valid Unicode text.";
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {

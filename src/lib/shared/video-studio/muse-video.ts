@@ -1,14 +1,13 @@
 import { parseReferenceUrl, referenceCap } from "../image-studio/references";
 import type { PricedKey } from "../media-catalog/queue-row";
 import type { InventoryKey } from "../providers/inventory";
+import { isPoyoVideoModel } from "./poyo-video";
 
 export const museVideoModel = "muse-video-2";
 
 export function isMuseVideoGeneration(key: PricedKey | InventoryKey) {
 	return (
-		key.provider === "poyo" &&
-		key.route === "POST /api/generate/submit" &&
-		key.model === museVideoModel &&
+		isPoyoVideoModel(key, museVideoModel) &&
 		(key.operation === "text-to-video" ||
 			key.operation === "first-frame-to-video" ||
 			key.operation === "reference-to-video")

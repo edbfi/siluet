@@ -26,6 +26,11 @@ import {
 	validMuseVideoMode,
 } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7, validPixverseMode } from "../../../../shared/video-studio/pixverse";
+import {
+	hailuoPriceBinding,
+	isPoyoHailuoText,
+	validHailuoText,
+} from "../../../../shared/video-studio/poyo-hailuo";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import {
 	type C2Qualification,
@@ -119,6 +124,15 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		seconds !== undefined &&
 		((row.save && row.save.seconds !== seconds) ||
 			!poyoWireMatches(row.key, body.input, inputUrls, validated.draft))
+	)
+		return null;
+	if (
+		isPoyoHailuoText(live.key) &&
+		(!schemas.rest ||
+			!hailuoPriceBinding(row) ||
+			Object.keys(row.fixed ?? {}).length ||
+			row.contract !== videoQueueRowFor(live.key)?.contract ||
+			!validHailuoText(body.input))
 	)
 		return null;
 	if (

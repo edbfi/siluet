@@ -199,6 +199,10 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 **Approved for implementation, 2026-12-15 (council).** Qualify [a starting frame and image subjects beside references](SPEC-catalog-engine.md#poyoai-kling-40-starting-frame-and-subjects-with-references) together on Poyo.ai Kling 4.0. Both use the same reference mode, explicit ratio, no-video rate and ordinary Save profile. Keep the first increment within ten public links including subject views. This bounds the new combinations separately from larger requests and leaves every omission counted under D11.
 
+### Hailuo 2.3 text on Poyo.ai
+
+**Approved 2026-12-19 (council). Implemented 2026-12-20.** Apply [D2](#docs-first)’s December 14 tier rule to [Poyo.ai Hailuo 2.3 text](SPEC-catalog-engine.md#poyoai-hailuo-23-text). Poyo.ai documents three resolution and duration choices without a ratio control. The provider chooses the shape and pixels. Bind the OpenAPI description to admission and Review because neither input schema expresses the duration restriction, and a price table alone cannot authorize a request. The starting-frame operation stays held under C1. Poyo.ai does not say what sets the output shape with a frame, and the ToAPIs decision applies only to that provider.
+
 ### HappyWan generation on Poyo.ai
 
 **Reviewed for implementation, 2026-12-14.** For [Poyo.ai HappyWan](SPEC-catalog-engine.md#poyoai-happywan-public-generation), use the [vendor frame evidence rule](#docs-first) on both reference keys. Poyo.ai permits image-only guidance and numbers images in array order. Standard’s nested example closely resembles the manual’s Prime example and carries no model ID of its own. Preserve G8b’s example rule. Alibaba independently permits fixed reference ratios and gives both editions the same capabilities.

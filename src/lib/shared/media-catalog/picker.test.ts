@@ -125,6 +125,7 @@ const projected = [
 	"h3-max-turbo",
 	// Host documentation sizes their text (2026-12-10).
 	"hailuo-02",
+	"hailuo-2.3",
 	"happy-horse",
 	"happy-horse-1.1",
 	"happywan",

@@ -31,6 +31,7 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 			!(
 				key.operation === "text-to-video" &&
 				[
+					"hailuo-2.3",
 					"muse-video-2",
 					"wan2.2-text-to-video-fast",
 					"flux-3.1/text-to-video",
