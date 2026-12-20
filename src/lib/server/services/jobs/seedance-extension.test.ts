@@ -238,25 +238,31 @@ for (const model of models) {
 			expect(f.transfers).toEqual([]);
 		}
 	});
-	test(`${model} checks count, role, outcome, primary and format before Save while keeping billing`, async () => {
-		// Save needs a usable primary MP4. Jobs can still show an identified alternate
-		// or a provider result whose format we cannot save.
-		for (const [result, main, backup] of [
-			[null],
-			[{ type: "video", data: [] }],
-			[{ data: [item] }],
-			[{ type: "image", data: [item] }],
-			[{ type: "video", data: [item, null] }],
-			[{ type: "video", data: [item, item] }],
-			[{ type: "video", data: [{ fallback_url: fallback }] }, undefined, fallback],
-			[{ type: "video", data: [{ url: receipt, fallback_url: fallback }] }],
-			[{ type: "video", data: [{ ...item, role: "reference_video" }] }],
-			[{ type: "video", data: [{ ...item, status: "failed" }] }],
-			[{ type: "video", success: false, data: [item] }],
-			...["mov", " MP4", false].map(
-				(format) => [{ type: "video", data: [{ ...item, format }] }, primary, fallback] as const,
-			),
-		] as const) {
+	// Save needs a usable primary MP4. Jobs can still show an identified alternate
+	// or a provider result whose format we cannot save.
+	for (const [reason, result, main, backup] of [
+		["no result", null],
+		["no files", { type: "video", data: [] }],
+		["missing type", { data: [item] }],
+		["wrong type", { type: "image", data: [item] }],
+		["extra null", { type: "video", data: [item, null] }],
+		["duplicate clip", { type: "video", data: [item, item] }],
+		["alternate only", { type: "video", data: [{ fallback_url: fallback }] }, undefined, fallback],
+		["source echo", { type: "video", data: [{ url: receipt, fallback_url: fallback }] }],
+		["reference role", { type: "video", data: [{ ...item, role: "reference_video" }] }],
+		["failed item", { type: "video", data: [{ ...item, status: "failed" }] }],
+		["failed result", { type: "video", success: false, data: [item] }],
+		...["mov", " MP4", false].map(
+			(format) =>
+				[
+					`format ${JSON.stringify(format)}`,
+					{ type: "video", data: [{ ...item, format }] },
+					primary,
+					fallback,
+				] as const,
+		),
+	] as const) {
+		test(`${model} refuses Save for ${reason} and keeps billing`, async () => {
 			await using f = await fixture(model);
 			f.status({ ...f.task, ...complete, result, billing: { status: "pending" } });
 			await f.start();
@@ -281,8 +287,8 @@ for (const model of models) {
 			expect((await f.link("primary"))?.url).toBe(main);
 			expect((await f.link("alternate"))?.url).toBe(backup);
 			expect(f.resolved).toEqual([]);
-		}
-	});
+		});
+	}
 	test(`${model} keeps ordinary D6 at a four-second total with and without audio`, async () => {
 		for (const audio of [true, false]) {
 			const edge = retimeClip(
