@@ -16,11 +16,9 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { GET, HEAD } from "./+server";
 
 // The route on a server built from the Studio's own Bun.serve options (scripts/server-options.ts),
-// with the owner's idle-timeout override applied as the Bun adapter applies it.
+// with the owner's idle-timeout override applied as the Bun adapter applies it. Each case saves
+// an image of the size it needs.
 const MiB = 1024 * 1024;
-const jobId = "6b0e3f4a-3c2d-4e5f-8a9b-0c1d2e3f4a5b";
-const bytes = Buffer.alloc(80 * MiB, 0x5a);
-const digest = createHash("sha256").update(bytes).digest("hex");
 let directory: string;
 let installation: RuntimeInstallation;
 let server: ReturnType<typeof Bun.serve>;
@@ -31,15 +29,6 @@ beforeAll(async () => {
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
 	await providerStore(installation).save("poyo", "fixture-key", Date.now(), true, 0);
-	await installation.use((db) =>
-		db.run(sql`INSERT INTO image_job
-			(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,save_due)
-			VALUES (${jobId},${jobId},'poyo',1,'{}','completed','seedream-5.5',0,120000,0)`),
-	);
-	const token = crypto.randomUUID();
-	await saveIntentStore(installation).claim(jobId, token, Date.now());
-	const info = { mime: "image/png", width: 1, height: 1 } as const;
-	expect(await galleryStorage(installation).publish(jobId, token, bytes, info)).toBe("saved");
 	const gallery = createGallery(installation);
 	const observed = {
 		...gallery,
@@ -64,7 +53,7 @@ beforeAll(async () => {
 		fetch: (request) => {
 			const event = {
 				locals: { studio: { origin: new URL(server.url), gallery: observed } },
-				params: { jobId },
+				params: { jobId: new URL(request.url).pathname.split("/")[2] },
 				url: new URL(request.url),
 				request,
 			};
@@ -78,30 +67,55 @@ afterAll(async () => {
 	await rm(directory, { recursive: true, force: true });
 }, 60_000);
 
+/** Save a completed job's image of `size` bytes; returns its job ID and the image's SHA-256. */
+async function savedImage(size: number) {
+	const jobId = crypto.randomUUID();
+	await installation.use((db) =>
+		db.run(sql`INSERT INTO image_job
+			(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,save_due)
+			VALUES (${jobId},${jobId},'poyo',1,'{}','completed','seedream-5.5',0,120000,0)`),
+	);
+	const token = crypto.randomUUID();
+	await saveIntentStore(installation).claim(jobId, token, Date.now());
+	const bytes = Buffer.alloc(size, 0x5a);
+	const info = { mime: "image/png", width: 1, height: 1 } as const;
+	expect(await galleryStorage(installation).publish(jobId, token, bytes, info)).toBe("saved");
+	return { jobId, digest: createHash("sha256").update(bytes).digest("hex") };
+}
+
 test("the Studio keeps Bun's own idle timeout", () => {
 	expect(serverOptions).toEqual({ hostname: "127.0.0.1" });
 	expect("idleTimeout" in serverOptions).toBe(false);
 });
 
 test("GET streams the saved image under its X-Siluet-Length, and HEAD sends its headers alone", async () => {
+	// Many 64 KiB slices, hashed as they arrive.
+	const size = 4 * MiB + 1;
+	const { jobId, digest } = await savedImage(size);
 	opened = [];
 	released = [];
 	const answer = await fetch(new URL(`/gallery/${jobId}/media`, server.url));
 	expect(answer.status).toBe(200);
-	expect(answer.headers.get("x-siluet-length")).toBe(String(bytes.length));
-	const body = Buffer.from(await answer.arrayBuffer());
-	expect(createHash("sha256").update(body).digest("hex")).toBe(digest);
+	expect(answer.headers.get("x-siluet-length")).toBe(String(size));
+	const hash = createHash("sha256");
+	for await (const chunk of answer.body ?? []) hash.update(chunk);
+	expect(hash.digest("hex")).toBe(digest);
 	expect([opened.length, released.length]).toEqual([1, 1]);
 	const head = await fetch(new URL(`/gallery/${jobId}/media?download=1`, server.url), {
 		method: "HEAD",
 	});
-	expect(head.headers.get("content-length")).toBe(String(bytes.length));
+	expect(head.headers.get("content-length")).toBe(String(size));
 	expect(head.headers.has("x-siluet-length")).toBe(false);
 	expect(head.headers.get("content-disposition")).toStartWith("attachment;");
 	expect(opened.length).toBe(1);
 }, 60_000);
 
 test("a paused client holds its permit while stalled, and the idle timeout releases it", async () => {
+	// The body must outlast what the kernel absorbs from a paused reader: on Linux on 2026-12-21,
+	// about 3.6 MiB queued to send (capped by the default 4 MiB `tcp_wmem`) and 95 KiB received,
+	// so 1 MiB finished before the stall. 16 MiB is four times the default send-buffer ceiling on
+	// Linux and macOS.
+	const { jobId } = await savedImage(16 * MiB);
 	opened = [];
 	released = [];
 	const port = Number(server.port);

@@ -1,10 +1,21 @@
 import { expect, jest, spyOn, test } from "bun:test";
 import { g13Bounds } from "../../../../../tests/fixtures/gallery-bounds";
-import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
+import { type GalleryProfile, largeProfile, standardProfile } from "../../../shared/gallery/limits";
 import { deliveryResponse, downloadImage, encodedLimit, imageDeadlines } from "./download";
 
 const source = "https://images.example.org/image?signature=private";
 const resolve = async () => "93.184.216.34";
+// Limit and deadline cases run on each profile with its bytes divided by `scale`, in chunks of a
+// scaled MiB, so they hold KiB, not hundreds of MiB. Titles and comments name production sizes.
+const MiB = 1024 * 1024;
+const scale = 1024;
+const KiB = MiB / scale;
+const scaled = <Profile extends { bytes: number }>(profile: Profile) => ({
+	...profile,
+	bytes: profile.bytes / scale,
+});
+const standard = scaled(standardProfile);
+const large = scaled(largeProfile);
 
 test("resolves each origin, then connects only to the vetted IP with its TLS name", async () => {
 	const hosts: string[] = [];
@@ -89,25 +100,25 @@ test("rejects an expired result, partial response, unsafe length, or chunked ove
 		new Response("partial", { status: 206 }),
 		new Response("short", { headers: { "content-length": "6" } }),
 		new Response("compressed", { headers: { "content-encoding": "gzip" } }),
-		new Response("large", { headers: { "content-length": String(encodedLimit + 1) } }),
+		new Response("large", { headers: { "content-length": String(standard.bytes + 1) } }),
 		new Response(
 			new ReadableStream({
 				pull(controller) {
-					controller.enqueue(new Uint8Array(1024 * 1024));
+					controller.enqueue(new Uint8Array(KiB));
 				},
 			}),
 		),
 	]) {
 		await expect(
-			downloadImage(source, { resolve, request: async () => response }),
+			downloadImage(source, { resolve, request: async () => response }, undefined, standard),
 		).rejects.toThrow();
 	}
 });
 
-/** A body of `size` bytes in 1 MiB chunks, declaring `declared` (none when null). */
-function body(size: number, declared: number | null = size) {
+/** A body of `size` bytes in `chunkSize` chunks, declaring `declared` (none when null). */
+function body(size: number, declared: number | null = size, chunkSize = KiB) {
 	let sent = 0;
-	const chunk = new Uint8Array(1024 * 1024).fill(7);
+	const chunk = new Uint8Array(chunkSize).fill(7);
 	const stream = new ReadableStream<Uint8Array>({
 		pull(controller) {
 			const length = Math.min(chunk.length, size - sent);
@@ -121,27 +132,42 @@ function body(size: number, declared: number | null = size) {
 	});
 }
 
-test("the encoded limit is 80 MiB: exactly that much is read, one byte more fails", async () => {
-	expect(encodedLimit).toBe(g13Bounds.bytes);
-	for (const declared of [encodedLimit, null]) {
-		const bytes = await downloadImage(source, {
-			resolve,
-			request: async () => body(encodedLimit, declared),
-		});
-		expect(bytes.length).toBe(encodedLimit);
+/** Exactly `profile.bytes` is read, streamed or declared, and one byte more fails. */
+async function readsExactly(profile: Pick<GalleryProfile, "bytes" | "headersMs" | "totalMs">) {
+	const limit = profile.bytes;
+	for (const declared of [limit, null]) {
+		const bytes = await downloadImage(
+			source,
+			{ resolve, request: async () => body(limit, declared) },
+			undefined,
+			profile,
+		);
+		expect(bytes.length).toBe(limit);
 	}
 	for (const response of [
-		() => body(encodedLimit + 1, null),
-		() => body(encodedLimit + 1, encodedLimit + 1),
-		() => body(0, encodedLimit + 1),
+		() => body(limit + 1, null),
+		() => body(limit + 1, limit + 1),
+		() => body(0, limit + 1),
 	]) {
-		const error = await downloadImage(source, { resolve, request: async () => response() }).catch(
-			(reason: unknown) => reason,
+		await expectFailedDownload(
+			downloadImage(source, { resolve, request: async () => response() }, undefined, profile),
 		);
-		// A failed download, not a hold: D9 retries it.
-		expect(error).toBeInstanceOf(Error);
-		expect(error).not.toHaveProperty("reason");
 	}
+}
+/** A failed download, not a hold: D9 retries it. */
+async function expectFailedDownload(transfer: Promise<unknown>) {
+	const error = await transfer.catch((reason: unknown) => reason);
+	expect(error).toBeInstanceOf(Error);
+	expect(error).not.toHaveProperty("reason");
+}
+
+test("the encoded limit is 80 MiB: exactly that much is read, one byte more fails", async () => {
+	expect(encodedLimit).toBe(g13Bounds.bytes);
+	// The default profile refuses a declared byte past 80 MiB before reading any.
+	await expectFailedDownload(
+		downloadImage(source, { resolve, request: async () => body(0, encodedLimit + 1) }),
+	);
+	await readsExactly(standard);
 });
 
 test("a valid declared length pre-sizes the buffer the body is read into", async () => {
@@ -182,7 +208,6 @@ test("one deadline covers DNS and redirects, and late DNS cannot initiate a conn
 	}
 });
 
-const MiB = 1024 * 1024;
 /** Let promise continuations run between fake-timer steps. */
 async function flush() {
 	for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -192,11 +217,11 @@ async function advance(ms: number) {
 	await jest.advanceTimersByTimeAsync(ms);
 }
 /**
- * `size` bytes in 1 MiB chunks, the first at once and the nth at n × `gapMs`; then a stall.
- * Timers truncate a fractional delay, so each wait is rounded against the running schedule.
+ * `size` bytes in scaled 1 MiB chunks, the first at once and the nth at n × `gapMs`; then a
+ * stall. Timers truncate a fractional delay, so each wait is rounded against the running schedule.
  */
 function paced(size: number, gapMs: number, stallAfter = Number.POSITIVE_INFINITY) {
-	const chunk = new Uint8Array(MiB);
+	const chunk = new Uint8Array(KiB);
 	let sent = 0;
 	let due = 0;
 	return new Response(
@@ -209,8 +234,8 @@ function paced(size: number, gapMs: number, stallAfter = Number.POSITIVE_INFINIT
 					due += gapMs;
 					await new Promise((resolve) => setTimeout(resolve, wait));
 				}
-				controller.enqueue(chunk.subarray(0, Math.min(MiB, size - sent)));
-				sent += MiB;
+				controller.enqueue(chunk.subarray(0, Math.min(KiB, size - sent)));
+				sent += KiB;
 			},
 		}),
 		{ headers: { "content-length": String(size) } },
@@ -259,16 +284,18 @@ test("an 80 MiB body at the floor rate completes within the total deadline", asy
 	jest.useFakeTimers();
 	try {
 		// 1 MiB every 937.5 ms is 32 MiB in 30 s; the last of 80 chunks arrives at 74.06 s.
-		const transfer = downloadImage(source, {
-			resolve,
-			request: async () => paced(encodedLimit, 937.5),
-		});
+		const transfer = downloadImage(
+			source,
+			{ resolve, request: async () => paced(standard.bytes, 937.5) },
+			undefined,
+			standard,
+		);
 		const state = settled(transfer);
 		await advance(74_000);
 		expect(state.done).toBe(false);
 		await advance(200);
 		expect(state).toEqual({ done: true, error: undefined });
-		expect((await transfer).length).toBe(encodedLimit);
+		expect((await transfer).length).toBe(standard.bytes);
 	} finally {
 		jest.useRealTimers();
 	}
@@ -278,7 +305,12 @@ test("a body stalled past 75 s in all fails, and shutdown still aborts at once",
 	jest.useFakeTimers();
 	try {
 		const stalled = settled(
-			downloadImage(source, { resolve, request: async () => paced(encodedLimit, 100, 4 * MiB) }),
+			downloadImage(
+				source,
+				{ resolve, request: async () => paced(standard.bytes, 100, 4 * KiB) },
+				undefined,
+				standard,
+			),
 		);
 		await advance(74_900);
 		expect(stalled.done).toBe(false);
@@ -290,8 +322,9 @@ test("a body stalled past 75 s in all fails, and shutdown still aborts at once",
 		const stopped = settled(
 			downloadImage(
 				source,
-				{ resolve, request: async () => paced(encodedLimit, 100, 4 * MiB) },
+				{ resolve, request: async () => paced(standard.bytes, 100, 4 * KiB) },
 				shutdown.signal,
+				standard,
 			),
 		);
 		await advance(1_000);
@@ -312,31 +345,21 @@ test("the standard profile is the default, at G13's bytes and deadlines", () => 
 });
 
 test("on the 8K profile 257 MiB is read, streamed or declared, and one byte more fails", async () => {
-	const limit = largeProfile.bytes;
-	expect(limit).toBe(269_484_032);
-	for (const declared of [limit, null]) {
-		const bytes = await downloadImage(
-			source,
-			{ resolve, request: async () => body(limit, declared) },
-			undefined,
-			largeProfile,
-		);
-		expect(bytes.length).toBe(limit);
-	}
-	for (const response of [
-		() => body(limit + 1, null),
-		() => body(limit + 1, limit + 1),
-		() => body(0, limit + 1),
-	]) {
-		const error = await downloadImage(
-			source,
-			{ resolve, request: async () => response() },
-			undefined,
-			largeProfile,
-		).catch((reason: unknown) => reason);
-		expect(error).toBeInstanceOf(Error);
-		expect(error).not.toHaveProperty("reason");
-	}
+	expect(largeProfile.bytes).toBe(269_484_032);
+	await readsExactly(large);
+});
+
+// The scaled profiles sit below the module's own 80 MiB constant, so only real bytes past it show
+// that the 8K profile, not the standard limit, bounds the read and the reclaim before it.
+test("on the 8K profile a real body past the standard 80 MiB is read in full", async () => {
+	const size = encodedLimit + MiB;
+	const bytes = await downloadImage(
+		source,
+		{ resolve, request: async () => body(size, size, MiB) },
+		undefined,
+		largeProfile,
+	);
+	expect(bytes.length).toBe(size);
 }, 60_000);
 
 test("on the 8K profile 257 MiB at the floor rate completes before 241 s", async () => {
@@ -345,16 +368,16 @@ test("on the 8K profile 257 MiB at the floor rate completes before 241 s", async
 		// 1 MiB every 937.5 ms is 32 MiB in 30 s; the last of 257 chunks arrives at 240 s.
 		const transfer = downloadImage(
 			source,
-			{ resolve, request: async () => paced(largeProfile.bytes, 937.5) },
+			{ resolve, request: async () => paced(large.bytes, 937.5) },
 			undefined,
-			largeProfile,
+			large,
 		);
 		const state = settled(transfer);
 		await advance(239_900);
 		expect(state.done).toBe(false);
 		await advance(200);
 		expect(state).toEqual({ done: true, error: undefined });
-		expect((await transfer).length).toBe(largeProfile.bytes);
+		expect((await transfer).length).toBe(large.bytes);
 	} finally {
 		jest.useRealTimers();
 	}
@@ -366,9 +389,9 @@ test("on the 8K profile a body stalled past 241 s fails, and shutdown still abor
 		const stalled = settled(
 			downloadImage(
 				source,
-				{ resolve, request: async () => paced(largeProfile.bytes, 100, 4 * MiB) },
+				{ resolve, request: async () => paced(large.bytes, 100, 4 * KiB) },
 				undefined,
-				largeProfile,
+				large,
 			),
 		);
 		// Past the standard 75 s, the 8K transfer is still running.
@@ -382,9 +405,9 @@ test("on the 8K profile a body stalled past 241 s fails, and shutdown still abor
 		const stopped = settled(
 			downloadImage(
 				source,
-				{ resolve, request: async () => paced(largeProfile.bytes, 100, 4 * MiB) },
+				{ resolve, request: async () => paced(large.bytes, 100, 4 * KiB) },
 				shutdown.signal,
-				largeProfile,
+				large,
 			),
 		);
 		await advance(1_000);

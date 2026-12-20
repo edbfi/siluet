@@ -13,16 +13,24 @@ import {
 	readCap,
 	readPrivate,
 	readVideoRange,
+	scaleLimitsForTests,
 } from "./private-media";
 
 // The tab's media limits ([browser key sessions](../../../../docs/SPEC-browser-key.md#media)):
 // four reads at a time and 594 MiB held, against a fake studio whose answers the test releases.
 // Images are the largest kind (257 MiB, the 8K profile's), so the cases read them. A standard
 // image is 80 MiB, and three files of a third of the cap (198 MiB) fill it.
-const MiB = 1024 * 1024;
-const image = mediaLimits.image;
-const standard = galleryImageLimits.bytes;
-const third = readCap / 3;
+// The tab enforces every byte limit divided by `scale`, so the cases hold KiB, not GiB, of blobs
+// in the same ratios. Titles and comments name production sizes; `MiB` is one at this scale.
+const productionMiB = 1024 * 1024;
+const scale = 1024;
+scaleLimitsForTests(scale);
+const MiB = productionMiB / scale;
+const limitOf = (kind: MediaKind) => mediaLimits[kind] / scale;
+const image = limitOf("image");
+const standard = galleryImageLimits.bytes / scale;
+const cap = readCap / scale;
+const third = cap / 3;
 // Zeroed and never written, so only the bytes a test's blobs copy become resident.
 const bytes = new Uint8Array(image);
 let session: string | null = "s1";
@@ -69,6 +77,7 @@ const observer = "IntersectionObserver" in globalThis;
 const visibility = new WeakMap<object, (visible: boolean) => void>();
 const responses = new Map<string, Response>();
 afterAll(() => {
+	scaleLimitsForTests(1);
 	Object.assign(globalThis, originals);
 	if (!observer) Reflect.deleteProperty(globalThis, "IntersectionObserver");
 });
@@ -207,15 +216,19 @@ async function deliver(src: string) {
 
 test("the per-tab cap is 594 MiB, two of the largest images and a standard one, and downloads pin at most 337 MiB", () => {
 	const largest = Math.max(...Object.values(mediaLimits));
-	expect(largest).toBe(image);
-	expect(image).toBe(257 * MiB);
-	expect(readCap).toBe(594 * MiB);
-	expect(readCap).toBe(2 * largest + standard);
+	const standardImage = galleryImageLimits.bytes;
+	expect(largest).toBe(mediaLimits.image);
+	expect(mediaLimits.image).toBe(257 * productionMiB);
+	expect(readCap).toBe(594 * productionMiB);
+	expect(readCap).toBe(2 * largest + standardImage);
 	expect(downloadCap).toBe(readCap - largest);
-	expect(downloadCap).toBe(337 * MiB);
+	expect(downloadCap).toBe(337 * productionMiB);
 	// A held standard download never blocks the largest image's.
-	expect(downloadCap).toBeGreaterThanOrEqual(image + standard);
-	expect(third).toBe(198 * MiB);
+	expect(downloadCap).toBeGreaterThanOrEqual(mediaLimits.image + standardImage);
+	expect(readCap / 3).toBe(198 * productionMiB);
+	// The cases below keep these ratios at their scale.
+	expect([cap, image, standard, third]).toEqual([594, 257, 80, 198].map((n) => n * MiB));
+	expect(() => scaleLimitsForTests(1000)).toThrow(RangeError);
 });
 
 test("reads in flight count against the tab's 594 MiB, evicting the least recently visible file", async () => {
@@ -411,7 +424,7 @@ test.each([
 
 test("an X-Siluet-Length over the kind's limit is unavailable and cancels the body", async () => {
 	sizes.set("/huge", 1);
-	declared.set("/huge", siluet(mediaLimits.image + 1, { "content-length": "1" }));
+	declared.set("/huge", siluet(image + 1, { "content-length": "1" }));
 	unending.add("/huge");
 	const read = readPrivate("/huge", "image/png", "image", new AbortController().signal);
 	const failure = read.catch((error: unknown) => error);
@@ -426,7 +439,7 @@ test("an X-Siluet-Length over the kind's limit is unavailable and cancels the bo
  * held, then answer a 1-byte read: it evicts the older shown file only if `src` reserved 257 MiB.
  */
 async function reservesWhole(src: string, headers: Record<string, string>, size: number) {
-	for (const shown of ["/s1", "/s2"]) sizes.set(shown, (readCap - image) / 2);
+	for (const shown of ["/s1", "/s2"]) sizes.set(shown, (cap - image) / 2);
 	const s1 = show("/s1");
 	const s2 = show("/s2");
 	await tick();
@@ -1149,9 +1162,9 @@ test.each([
 ] as const)("a thumbnail failure (%s) distinguishes missing originals", async (kind, missing) => {
 	const headers = {
 		"content-type": kind === "image/png" ? kind : "image/webp",
-		...(kind === "oversize" && { "content-length": "262145" }),
+		...(kind === "oversize" && { "content-length": String(limitOf("thumbnail") + 1) }),
 	};
-	const data = kind === "stream" ? new Uint8Array(262145) : new Uint8Array(1);
+	const data = kind === "stream" ? new Uint8Array(limitOf("thumbnail") + 1) : new Uint8Array(1);
 	const tile = thumbnail(
 		0,
 		new Response(data, { status: typeof kind === "number" ? kind : 200, headers }),
@@ -1429,27 +1442,35 @@ test("a denied writable file cancels the private response", async () => {
 	expect(cancelled).toBe(true);
 });
 
+// The playback window is a fixed 1 MiB, past the scaled 64 MiB video limit, so this case reads
+// at the production limits.
 test("playback requests a bounded window with the original session, including after a seek", async () => {
-	const signal = new AbortController().signal;
-	const seek = 10 * MiB;
-	const size = 14 * MiB;
-	const headers = {
-		"Content-Type": "video/mp4",
-		"Content-Range": `bytes ${seek}-${seek + MiB - 1}/${size}`,
-		"X-Siluet-Length": String(MiB),
-	};
-	responses.set("clip", new Response(bytes.subarray(0, MiB), { status: 206, headers }));
-	const result = readVideoRange("clip", size, `bytes=${seek}-`, signal, "fixture-revision");
-	await tick();
-	const { init } = calls[0];
-	expect(new Headers(init.headers).get("range")).toBe(`bytes=${seek}-${seek + MiB - 1}`);
-	expect(new Headers(init.headers).get("x-siluet-revision")).toBe("fixture-revision");
-	expect(init.siluetSession).toBe("s1");
-	expect(init.cache).toBe("no-store");
-	await deliver("clip");
-	const { blob, start, last, size: total } = await result;
-	expect(blob).toHaveProperty("size", MiB);
-	expect([start, last, total]).toEqual([seek, size - 1, size]);
+	scaleLimitsForTests(1);
+	try {
+		const signal = new AbortController().signal;
+		const window = productionMiB;
+		const seek = 10 * window;
+		const size = 14 * window;
+		const headers = {
+			"Content-Type": "video/mp4",
+			"Content-Range": `bytes ${seek}-${seek + window - 1}/${size}`,
+			"X-Siluet-Length": String(window),
+		};
+		responses.set("clip", new Response(new Uint8Array(window), { status: 206, headers }));
+		const result = readVideoRange("clip", size, `bytes=${seek}-`, signal, "fixture-revision");
+		await tick();
+		const { init } = calls[0];
+		expect(new Headers(init.headers).get("range")).toBe(`bytes=${seek}-${seek + window - 1}`);
+		expect(new Headers(init.headers).get("x-siluet-revision")).toBe("fixture-revision");
+		expect(init.siluetSession).toBe("s1");
+		expect(init.cache).toBe("no-store");
+		await deliver("clip");
+		const { blob, start, last, size: total } = await result;
+		expect(blob).toHaveProperty("size", window);
+		expect([start, last, total]).toEqual([seek, size - 1, size]);
+	} finally {
+		scaleLimitsForTests(scale);
+	}
 });
 
 test("a player can request the tail without fetching the whole video", async () => {
@@ -1536,7 +1557,7 @@ const binary = "application/octet-stream";
 test.each(["image", "video"] as const)(
 	"a large captured %s streams to disk without raising the blob limit",
 	async (kind) => {
-		const size = mediaLimits[kind] + MiB;
+		const size = limitOf(kind) + MiB;
 		const chunk = new Uint8Array(MiB);
 		let sent = 0;
 		let written = 0;
