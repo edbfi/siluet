@@ -16,7 +16,7 @@ import {
 } from "../../db/gallery-positioned";
 import type { InstallationTransaction } from "../../db/installation";
 import { closeAfterFailure } from "../media-staging/disk-space";
-import { checkMember, memberStat, memberUnchanged } from "./file-integrity";
+import { type BeforeImageBuffer, checkMember, memberStat, memberUnchanged } from "./file-integrity";
 import { UnsupportedGalleryImage } from "./verify-image";
 
 const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
@@ -118,6 +118,7 @@ export async function readPositionedMember(
 	position: number,
 	mode: "read" | "head" | "export",
 	signal?: AbortSignal,
+	beforeBuffer?: BeforeImageBuffer,
 ) {
 	const member = manifest.members[position - 1];
 	if (!member) return null;
@@ -125,7 +126,15 @@ export async function readPositionedMember(
 	const source = { mime: member.mime, size: member.size, digest: member.digest, path };
 	// The copy verifies the selected member while writing, before publication.
 	if (mode === "export") return { ...source, bytes: null };
-	const result = await checkMember(path, member, standardProfile.bytes, mode === "read", signal);
+	const result = await checkMember(
+		path,
+		member,
+		standardProfile.bytes,
+		mode === "read",
+		signal,
+		undefined,
+		beforeBuffer,
+	);
 	return result && (await memberUnchanged(path, result.identity, true))
 		? { ...source, bytes: result.bytes }
 		: null;

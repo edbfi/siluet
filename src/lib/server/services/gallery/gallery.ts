@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import type { SetPosition } from "../../../shared/gallery/image-set";
 import { galleryImageLimits } from "../../../shared/gallery/limits";
 import { originalSummaries } from "../../db/gallery-delivery";
@@ -35,19 +36,24 @@ export function createGallery(
 	const exports = originalExports(installation, storage);
 	const reads = createSlots(imageReads);
 	const thumbnails = createSlots(1);
+	let largeCover: { request: AbortSignal; drain: EventTarget } | undefined;
 
 	async function thumbnailBytes(id: string, signal: AbortSignal) {
-		let large = false;
 		try {
 			return await reads.run(signal, async () => {
 				const image = await storage.read(id, signal);
 				if (!image) return null;
-				large = image.bytes.length > galleryImageLimits.bytes;
+				if (image.bytes.length > galleryImageLimits.bytes)
+					largeCover = { request: signal, drain: new EventTarget() };
 				return verification.run(signal, () => encodeThumbnail(image.bytes));
 			});
 		} finally {
 			// A finished 8K cover can otherwise stay resident through the next Gallery read.
-			if (large) Bun.gc(true);
+			if (largeCover) {
+				Bun.gc(true);
+				largeCover.drain.dispatchEvent(new Event("done"));
+				largeCover = undefined;
+			}
 		}
 	}
 
@@ -125,7 +131,11 @@ export function createGallery(
 			const release = await reads.take(signal);
 			try {
 				signal.throwIfAborted();
-				const image = await storage.read(id, signal, position);
+				// Leaving the grid cancels its request, but sharp can still hold the 8K buffer.
+				// Live previews continue to share the two read permits with originals.
+				const image = await storage.read(id, signal, position, () =>
+					largeCover?.request.aborted ? once(largeCover.drain, "done", { signal }) : undefined,
+				);
 				signal.throwIfAborted();
 				if (image) return { ...image, size: image.bytes.length, release };
 			} catch (error) {
