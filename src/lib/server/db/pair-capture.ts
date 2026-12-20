@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { capture } from "../services/queue/contracts/original-delivery";
 import { deliveryRevision } from "./delivery-revision";
-import type { Identity, OriginalRow } from "./gallery-original";
+import type { Identity } from "./gallery-original";
 import type { Installation, InstallationTransaction } from "./installation";
 import { firstPairWork } from "./pair-completion";
 import { claimedPairWork, type PairWriter, pairAuthority } from "./pair-staging";
@@ -80,58 +80,4 @@ export async function commitPairCapture(
 		if (error !== withdrawn) throw error;
 		return false;
 	}
-}
-
-// A local scan needs the seals and original identity. No provider, key or
-// clock is needed. It never grants permission to fetch missing bytes.
-export function pairOriginals(installation: Installation, enabled: () => boolean) {
-	const local = (tx: InstallationTransaction, id: string) =>
-		firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
-	return {
-		pending: () =>
-			installation.use((db) =>
-				db.transaction(async (tx) => {
-					const rows: OriginalRow[] = [];
-					if (!enabled()) return rows;
-					const jobs = await tx.all<{ job_id: string }>(
-						sql`SELECT DISTINCT job_id FROM gallery_pair_member WHERE outcome='captured'`,
-					);
-					for (const { job_id } of jobs) {
-						const work = await local(tx, job_id);
-						if (!work) continue;
-						rows.push(
-							...(await tx.all<OriginalRow>(
-								sql`SELECT * FROM gallery_original WHERE job_id=${job_id} AND available=1 ORDER BY position`,
-							)),
-						);
-					}
-					return enabled() ? rows : [];
-				}),
-			),
-		missing: (row: OriginalRow) =>
-			installation.use((db) =>
-				db.transaction(
-					async (tx) => {
-						const { job_id, position, revision } = row;
-						const work = await local(tx, job_id);
-						if (
-							!enabled() ||
-							!work?.members.some(
-								(m) => m.position === position && m.original === revision && m.available === 1,
-							)
-						)
-							return;
-						const original = await tx.get(
-							sql`UPDATE gallery_original SET available=0 WHERE revision=${revision} AND file_identity=${row.file_identity} AND available=1 RETURNING revision`,
-						);
-						if (!original) return;
-						const member = await tx.get(
-							sql`UPDATE gallery_pair_member SET outcome='unavailable' WHERE job_id=${job_id} AND position=${position} AND outcome='captured' RETURNING position`,
-						);
-						if (!member || !enabled()) throw Error("Pair availability was not recorded");
-					},
-					{ behavior: "immediate" },
-				),
-			),
-	};
 }

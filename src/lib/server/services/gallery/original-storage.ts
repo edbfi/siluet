@@ -8,10 +8,11 @@ import {
 	originalRecords,
 } from "../../db/gallery-original";
 import type { Installation, InstallationTransaction } from "../../db/installation";
-import { commitPairCapture, type PairCapture, pairOriginals } from "../../db/pair-capture";
+import { commitPairCapture, type PairCapture } from "../../db/pair-capture";
 import { pairSettlement } from "../../db/pair-settlement";
 import { captureDiskFull, type captureOriginal, cleanupCapture } from "./capture";
 import { checkMember, fileIdentity, memberStat } from "./file-integrity";
+import { reconcilePairFiles } from "./pair-verification";
 import { type Publication, syncDirectory } from "./storage";
 
 type Captured = Awaited<ReturnType<typeof captureOriginal>>;
@@ -30,7 +31,7 @@ export function originalStorage(installation: Installation) {
 	const withPath = (row: Row) => ({ ...row, path: pathOf(row.revision) });
 	// A restored backup can have a different file identity. Rehash only changed
 	// files, with fixed-size reads outside the database transaction.
-	async function inspect(row: Row, signal?: AbortSignal, missing = records.missing) {
+	async function inspect(row: Row, signal?: AbortSignal) {
 		if (!row.available) return row;
 		const path = pathOf(row.revision);
 		const stat = await memberStat(path);
@@ -47,7 +48,7 @@ export function originalStorage(installation: Installation) {
 			return { ...row, file_identity };
 		}
 		signal?.throwIfAborted();
-		await missing(row);
+		await records.missing(row);
 		return { ...row, available: 0 };
 	}
 	async function retire(revision: string) {
@@ -73,14 +74,7 @@ export function originalStorage(installation: Installation) {
 		},
 		// The offline fixture reconciles pair originals before scheduling any reads.
 		async pendingPairs(enabled: () => boolean) {
-			const pairs = pairOriginals(installation, enabled);
-			const rows = [];
-			for (const row of await pairs.pending()) {
-				if (!enabled()) return [];
-				const checked = await inspect(row, undefined, pairs.missing);
-				if (checked.available) rows.push(withPath(checked));
-			}
-			return enabled() ? rows : [];
+			return reconcilePairFiles(installation, enabled);
 		},
 		/** Consume exactly the private attempt returned by captureOriginal.
 		 * Pair members transfer ownership independently under their own claims. */

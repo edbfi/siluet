@@ -27,6 +27,7 @@ import { deliveryRevision, originalStorage } from "./original-storage";
 import type { createSlots } from "./slots";
 import type { galleryStorage } from "./storage";
 import { UnsupportedGalleryImage, type verifyImage } from "./verify-image";
+import { videoRefusal } from "./video-refusal";
 
 export class StaleResultLink extends Error {}
 
@@ -39,17 +40,6 @@ type ImageResult = Result<Awaited<ReturnType<typeof verifyImage>>> & {
 	unchanged?: () => Promise<boolean>;
 };
 type Original = Awaited<ReturnType<ReturnType<typeof originalStorage>["pending"]>>[number];
-
-function videoRefusal(error: UnsupportedVideoError): Result {
-	const detail = error.detail;
-	if (error.reason === "webm") return { classification: "unsupported", reason: "format" };
-	if (detail === "presented duration") return { classification: "unsupported", reason: "duration" };
-	if (detail === "video sample entry" || detail === "audio sample entry")
-		return { classification: "unsupported", reason: "codec" };
-	if (detail === "picture size" || detail === "HEVC picture size")
-		return { classification: "unsupported", reason: "dimensions" };
-	return { classification: "unsupported", reason: "profile" };
-}
 
 export function singleCaptures(
 	installation: RuntimeInstallation,

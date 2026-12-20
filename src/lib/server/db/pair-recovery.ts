@@ -34,7 +34,23 @@ export async function recoverySnapshot(
 		!work.members.some((m) => m.due !== null)
 	)
 		return;
-	if (expected && !isDeepStrictEqual(work.members, expected)) return;
+	// Publishing an authenticated capture does not change its sibling's transfer.
+	if (
+		expected &&
+		!work.members.every((member, i) => {
+			const prior = expected[i];
+			return (
+				isDeepStrictEqual(member, prior) ||
+				(prior?.outcome === "captured" &&
+					member.position === prior.position &&
+					member.original === prior.original &&
+					member.available === 1 &&
+					member.due === null &&
+					member.classification !== "pending")
+			);
+		})
+	)
+		return;
 	return work.members;
 }
 

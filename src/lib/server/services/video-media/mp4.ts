@@ -645,6 +645,11 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 		movie,
 		tracks,
 		ftyp,
+		get presentedMilliseconds() {
+			// Round up from movie ticks. In floating point, even 2.007 s can exceed 2007 ms.
+			const denominator = longest.den * BigInt(scale);
+			return Number((longest.num * 1000n + denominator - 1n) / denominator);
+		},
 		children(box: Box) {
 			const rule = rules[box.type];
 			if (!rule) return null;
