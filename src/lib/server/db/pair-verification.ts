@@ -19,7 +19,7 @@ export type PairFile = {
 };
 export type PairClassification =
 	| Exclude<Classification, { classification: "verified" }>
-	| { classification: "verified"; width: number; height: number; duration?: number };
+	| { classification: "verified"; width: number; height: number; durationMs?: number };
 type Change =
 	| { kind: "missing" }
 	| { kind: "restored"; signature: string }
@@ -124,8 +124,7 @@ export function pairOriginals(installation: Installation, enabled: () => boolean
 									width: result.width,
 									height: result.height,
 									saved_at: savedAt,
-									duration_ms:
-										result.duration === undefined ? null : Math.ceil(result.duration * 1000),
+									duration_ms: result.durationMs ?? null,
 								});
 							} else {
 								expected.outcome = result.classification;

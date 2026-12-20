@@ -89,12 +89,16 @@ export function pairVerification(
 				? async (file) => {
 						check();
 						try {
-							const { info } = await readVideoFile(file, happyWanPreviewTrial, check);
+							const { info, presentedMilliseconds } = await readVideoFile(
+								file,
+								happyWanPreviewTrial,
+								check,
+							);
 							return {
 								classification: "verified",
 								width: info.width,
 								height: info.height,
-								duration: info.duration,
+								durationMs: presentedMilliseconds,
 							};
 						} catch (error) {
 							if (error instanceof TruncatedVideoError)

@@ -12,12 +12,10 @@ import { pairVerification } from "./pair-verification";
 import { createSlots } from "./slots";
 import * as image from "./verify-image";
 
-const clip = retimeClip(
-	await fs.readFile(
-		join(import.meta.dir, "../../../../../tests/fixtures/video/text-frames/2206x946-24.mp4"),
-	),
-	46,
+const second = await fs.readFile(
+	join(import.meta.dir, "../../../../../tests/fixtures/video/text-frames/2206x946-24.mp4"),
 );
+const clip = retimeClip(second, 46);
 const frame = await jpeg();
 const states = (f: DeliveryFixture) =>
 	f.db.use((db) =>
@@ -57,7 +55,10 @@ test.each([1, 2] as const)(
 	"publish position %d while its sibling is claimed, then finish the other without a key after expiry",
 	async (first) => {
 		await using f = await openDelivery();
-		const { h, save, finish, verify } = await captured(f);
+		const { h, save, finish, verify } = await captured(
+			f,
+			first === 1 ? retimeClip(second, 2007, 1000) : clip,
+		);
 		const next = first === 1 ? 2 : 1;
 		await save(first);
 		await finish(first);
@@ -82,7 +83,7 @@ test.each([1, 2] as const)(
 				revision: video.revision,
 				width: 2206,
 				height: 946,
-				duration_ms: 46000,
+				duration_ms: first === 1 ? 2007 : 46000,
 				hold: null,
 			},
 			{
