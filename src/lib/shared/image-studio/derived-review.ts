@@ -14,6 +14,7 @@ import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { d4Wording } from "../media-catalog/filtering";
 import { geminiOutput } from "../media-catalog/gemini-output";
+import { geminiSafety } from "../media-catalog/gemini-safety";
 import { geminiThinking } from "../media-catalog/gemini-thinking";
 import {
 	imageRepresentatives,
@@ -100,7 +101,7 @@ function toapisSamePath(row: GuidanceRow) {
 		: "verified minimax-h3-image";
 	const sampling = row.fields.some(({ wire }) => wire === "metadata.temperature");
 	const evidence = row.fields.some(({ wire }) => wire === geminiOutput.mime)
-		? `Siluet verified output${offersThinking(row) ? " and thinking" : ""} settings${sampling ? ", Temperature and Top P" : ""} offline with recording-provider fixtures on ${imageRepresentatives.geminiSampling.key.model} text-to-image. This operation follows the same contract and was not tested individually. ToAPIs acceptance is unverified.`
+		? `Siluet verified output${offersThinking(row) ? ", thinking" : ""} and safety settings${sampling ? ", plus Temperature and Top P," : ""} offline with recording-provider fixtures on ${imageRepresentatives.geminiSampling.key.model} text-to-image. This operation follows the same contract and was not tested individually. ToAPIs acceptance is unverified.`
 		: row.fields.some(({ wire }) => wire === promptOptimizationWire)
 			? "Prompt optimization was verified with recording-provider fixtures on doubao-seedream-5-0 text-to-image. This operation was not tested individually."
 			: "This model was not tested individually.";
@@ -133,7 +134,7 @@ function verifiedSentence(row: GuidanceRow, schemaSentence: string, localGif: bo
 	if (row.key.provider === "toapis") {
 		const method = verified.recordingFixture ? " using recording-provider fixtures" : "";
 		if (row.fields.some(({ wire }) => wire === geminiOutput.mime))
-			return `${row.key.model} is verified offline for ${named}${offersThinking(row) ? ", including thinking settings," : ""} on text-to-image${method}. ${toapisPage(row)} ToAPIs acceptance is unverified.`;
+			return `${row.key.model} is verified offline for ${named}${offersThinking(row) ? ", including thinking and safety settings," : ""} on text-to-image${method}. ${toapisPage(row)} ToAPIs acceptance is unverified.`;
 		return `${row.key.model} is verified on ToAPIs for ${named}${method}. ${toapisPage(row)}`;
 	}
 	const method = localGif ? " using recording-provider fixtures" : "";
@@ -442,6 +443,7 @@ export type DerivedWording = {
 	/** Optional field defaults and explicit sampling values. */
 	readonly defaults?: readonly string[];
 	readonly thinking?: string;
+	readonly safety?: string;
 	readonly output?: { readonly mime: string; readonly quality?: string };
 	readonly colorNote?: string;
 	/**
@@ -539,6 +541,23 @@ export function languageLabel(value: unknown) {
 	return value === "auto" ? "Detect automatically" : displayLanguage.of(String(value));
 }
 
+function safetySummary(options: Options) {
+	const lines = geminiSafety.map(({ label, threshold, method }) => {
+		const value = options[threshold];
+		const choice =
+			value === undefined
+				? "provider default"
+				: `${value}, method ${options[method] ?? "provider default"}`;
+		return `${label} — ${choice}.`;
+	});
+	if (geminiSafety.every(({ threshold }) => options[threshold] === undefined))
+		lines.unshift("No safety settings sent.");
+	lines.push(
+		"ToAPIs does not document the defaults, how these settings interact with disable_nsfw or whether they affect the price.",
+	);
+	return lines.join(" ");
+}
+
 /** An unfinished budget is neither a token count nor a request for the default. */
 function thinkingLine(rule: ReviewGuidance["thinking"], options: Options) {
 	if (!rule) return;
@@ -571,6 +590,9 @@ export function draftWording(
 		return sent && typeof options[wire] === "number" ? [`${sent} set to ${options[wire]}.`] : [];
 	});
 	const thinking = thinkingLine(guidance.thinking, options);
+	const safety = row.fields.some(({ wire }) => wire === geminiSafety[0].threshold)
+		? safetySummary(options)
+		: undefined;
 	const mime = options[geminiOutput.mime];
 	const quality = options[geminiOutput.quality];
 	const output =
@@ -642,6 +664,7 @@ export function draftWording(
 		...(defaults?.length && { defaults }),
 		...(output && { output }),
 		...(thinking && { thinking }),
+		...(safety && { safety }),
 		...(colors.length && { colorNote: `${colors.join(" · ")}. ${guidance.colorPreference}` }),
 		...(images && { images }),
 		gallery: singleSize + (guidance.held8k ?? "") + saveBound + guidance.gallery,

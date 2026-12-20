@@ -119,8 +119,12 @@ export function beforeThinking(row: ToapisImageRow): ToapisImageRow {
 	};
 }
 
-/** Withdraw just the thinking rule, leaving the row and its signed wording intact. */
-export function withdrawThinkingRule(rows: DerivedRows, withdrawn: () => boolean): DerivedRows {
+/** Withdraw one nested rule, leaving the row and its signed wording intact. */
+export function withdrawGeminiRule(
+	rows: DerivedRows,
+	withdrawn: () => boolean,
+	field: "thinkingConfig" | "safetySettings" = "thinkingConfig",
+): DerivedRows {
 	return {
 		...rows,
 		schemas: (key) => {
@@ -129,8 +133,8 @@ export function withdrawThinkingRule(rows: DerivedRows, withdrawn: () => boolean
 			if (!schemas || !("metadata" in schemas)) throw new Error("Missing Gemini schemas");
 			const copy = structuredClone(schemas);
 			const fields = copy.metadata.catalog.schema.properties as Record<string, unknown>;
-			if (!Object.hasOwn(fields, "thinkingConfig")) throw new Error("Missing thinking rule");
-			delete fields.thinkingConfig;
+			if (!Object.hasOwn(fields, field)) throw new Error(`Missing ${field} rule`);
+			delete fields[field];
 			return copy;
 		},
 	};

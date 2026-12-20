@@ -31,6 +31,7 @@ import {
 } from "../../../shared/image-studio/references";
 import { toapisImageUrl } from "../../../shared/image-studio/toapis-derived";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
+import { geminiOutputModels } from "../../../shared/media-catalog/gemini-output";
 import { isWanImage } from "../../../shared/media-catalog/image-counts";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
@@ -43,6 +44,11 @@ import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { boundRules, type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { outputPage } from "../../../shared/media-catalog/toapis/gemini-output";
+import {
+	completeSafetyFields,
+	geminiSafetyRules,
+	geminiSafetySchema,
+} from "../../../shared/media-catalog/toapis/gemini-safety";
 import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
 import { thinkingPage } from "../../../shared/media-catalog/toapis/gemini-thinking";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
@@ -299,6 +305,18 @@ export function resolveDerived(
 	const schemas = rows.schemas(live.key);
 	const contract = contracts(live.key);
 	if (!found || !schemas || !contract) return null;
+	if (live.key.provider === "toapis" && geminiOutputModels.some((id) => id === live.key.model)) {
+		if (
+			!("metadata" in schemas) ||
+			!sameQueueKey(found.key, live.key) ||
+			!completeSafetyFields(found.fields)
+		)
+			return null;
+		const sha256 = geminiSafetyRules.get(live.key.model)?.schemaSha256;
+		// The composer projection shortens the displayed digest. Both schema pins stay full.
+		if (!sha256 || (found.page?.sha256 !== sha256 && found.page?.sha256 !== sha256.slice(0, 7)))
+			return null;
+	}
 	// A signed omission also relies on the current rule. Earlier rows offered neither field.
 	if (live.key.provider === "toapis" && found.fields.some(({ wire }) => isThinkingField(wire))) {
 		if (!("metadata" in schemas)) return null;
@@ -484,19 +502,35 @@ export function validDerivedBody(
 	const thinking = !nanoStandardOperation(key) && Object.hasOwn(metadata, "thinkingConfig");
 	const output = Object.hasOwn(metadata, "imageOutputOptions");
 	const sampling = Object.hasOwn(metadata, "temperature") || Object.hasOwn(metadata, "topP");
+	// Review, claim and substituted edits all require the same closed array declaration,
+	// even when all five settings are omitted.
+	const safety = Object.hasOwn(metadata, "safetySettings");
 	if (
-		(output || sampling || thinking) &&
-		(key.route !== "POST /v1/images/generations" ||
-			schemas.top.catalog.sha256 !== schemas.metadata.catalog.sha256 ||
+		output ||
+		sampling ||
+		thinking ||
+		safety ||
+		geminiOutputModels.some((id) => id === key.model)
+	) {
+		const { schema, sha256 } = schemas.metadata.catalog;
+		const rule = geminiSafetyRules.get(key.model);
+		if (
+			!rule ||
+			key.route !== "POST /v1/images/generations" ||
+			request.method !== "POST" ||
 			(key.operation === "reference-image-edit") !== Object.hasOwn(top, "image_urls") ||
-			(sampling && !samplingPage(key.model, key.operation, schemas.metadata.catalog.sha256)) ||
-			(thinking &&
-				(!output || !thinkingPage(key.model, key.operation, schemas.metadata.catalog.sha256))) ||
-			(output &&
-				(!outputPage(key.model, key.operation, schemas.metadata.catalog.sha256) ||
-					request.method !== "POST")))
-	)
-		return false;
+			schemas.top.catalog.sha256 !== sha256 ||
+			!outputPage(key.model, key.operation, sha256) ||
+			(sampling && !samplingPage(key.model, key.operation, sha256)) ||
+			(thinking && (!output || !thinkingPage(key.model, key.operation, sha256))) ||
+			!plain(schema.properties) ||
+			canonicalJson(schema.properties.safetySettings) !== canonicalJson(geminiSafetySchema) ||
+			!boundRules(schema, { ...target, source: "catalog", sha256, rules: toapisRules }).includes(
+				rule,
+			)
+		)
+			return false;
+	}
 	// The separate field schemas cannot enforce the Standard guide's format pairing (line 229).
 	if (
 		nanoStandardOperation(key) &&

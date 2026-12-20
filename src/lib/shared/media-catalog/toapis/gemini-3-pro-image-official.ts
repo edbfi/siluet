@@ -1,5 +1,6 @@
 import type { AdmittedPage } from "./descriptor";
 import { jpegOnly, outputFields } from "./gemini-output";
+import { safetyFields } from "./gemini-safety";
 import { thinkingSettings } from "./gemini-thinking";
 
 const thinking = thinkingSettings("gemini-3-pro-image-official");
@@ -152,18 +153,7 @@ export const gemini3ProImageOfficialPage: AdmittedPage = {
 		},
 		...outputFields(156),
 		...thinking.fields,
-		{
-			wire: "metadata.safetySettings",
-			kind: "construct",
-			quote: {
-				line: 182,
-				quote: "Safety settings array for content safety filtering",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
-		},
+		...safetyFields(180),
 	],
 	combinations: [...jpegOnly(160), ...thinking.combinations],
 	recorded: [],

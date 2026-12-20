@@ -1,5 +1,6 @@
 import type { AdmittedPage } from "./descriptor";
 import { jpegOnly, outputFields } from "./gemini-output";
+import { safetyFields } from "./gemini-safety";
 
 /** ToAPIs' Gemini 2.5 Flash Official page, typed in full (G10a). Each quote is its line on the page. */
 export const gemini25FlashOfficialPage: AdmittedPage = {
@@ -120,18 +121,7 @@ export const gemini25FlashOfficialPage: AdmittedPage = {
 			optional: true,
 		},
 		...outputFields(130),
-		{
-			wire: "metadata.safetySettings",
-			kind: "construct",
-			quote: {
-				line: 138,
-				quote: "Safety settings array for content safety filtering",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
-		},
+		...safetyFields(136),
 	],
 	combinations: jpegOnly(134),
 	recorded: [],

@@ -35,6 +35,10 @@ import {
 	toapisPages,
 } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { checkOutputFields } from "../../src/lib/shared/media-catalog/toapis/gemini-output";
+import {
+	checkSafetyFields,
+	geminiSafetySchema,
+} from "../../src/lib/shared/media-catalog/toapis/gemini-safety";
 import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
 import { checkThinkingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-thinking";
 import { museImage2Evidence } from "../../src/lib/shared/media-catalog/toapis/muse-image";
@@ -174,6 +178,7 @@ function operationFields(
 	const checked = samplingFields(page, model, operation, fields);
 	checkOutputFields(page, model, operation, checked);
 	checkThinkingFields(page, model, operation, checked);
+	checkSafetyFields(page, model, operation, checked);
 	return checked;
 }
 
@@ -546,6 +551,8 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 		else if (field.wire === geminiThinking.level)
 			metadata.thinkingConfig = { type: "object", description: quote(field.wire) };
 		else if (field.wire === geminiThinking.budget) continue;
+		else if (field.wire.startsWith("metadata.safetySettings."))
+			metadata.safetySettings ??= geminiSafetySchema;
 		else if (field.wire.startsWith("metadata."))
 			metadata[field.wire.slice("metadata.".length)] = declaration(field, quote(field.wire));
 		else top[field.wire] = declaration(field, quote(field.wire));

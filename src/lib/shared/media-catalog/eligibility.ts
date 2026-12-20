@@ -6,6 +6,7 @@
 import { isKlingSet } from "../gallery/kling-image-set";
 import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
 import { geminiOutput } from "./gemini-output";
+import { geminiSafety } from "./gemini-safety";
 import { geminiThinking } from "./gemini-thinking";
 import { promptOptimizationWire } from "./prompt-optimization";
 import { isVideoQueueOperation } from "./queue-row";
@@ -115,6 +116,7 @@ export function optionClass({ field, kind, domain }: OptionShape) {
 			field === seedreamSearchWire ||
 			field === nanoThinkingWire ||
 			field === geminiOutput.mime ||
+			geminiSafety.some(({ threshold, method }) => field === threshold || field === method) ||
 			field === geminiThinking.level)
 	)
 		return "nested object";

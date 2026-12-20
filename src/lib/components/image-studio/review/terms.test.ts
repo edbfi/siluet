@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
 import { derivedWording } from "#lib/shared/image-studio/catalog-review.ts";
 import { createDerivedDraft } from "#lib/shared/image-studio/derived.ts";
+import { buildDerivedFor, derivedPricedInput } from "#lib/shared/image-studio/derived-request.ts";
 import { geminiOutput } from "#lib/shared/media-catalog/gemini-output.ts";
 import { geminiThinking } from "#lib/shared/media-catalog/gemini-thinking.ts";
 import { queueRowFor } from "#lib/shared/media-catalog/image-queue.ts";
+import { estimateDerivedPrice } from "#lib/shared/pricing/derived-estimate.ts";
+import { decodeToapisPricingFeed } from "#lib/shared/pricing/toapis-feed.ts";
+import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
 import { hasDisclosure, type ReviewTerms } from "./terms";
 
 test("Seedream web search requires the signed note, unknown price and consent without custom wording", () => {
@@ -113,3 +117,50 @@ test.each(["text-to-image", "reference-image-edit"] as const)(
 		}
 	},
 );
+
+test("2.5 Flash requires the signed safety choices even with a known price", () => {
+	const row = queueRowFor({
+		provider: "toapis",
+		model: "gemini-2.5-flash-image-official",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	});
+	if (!row) throw new Error("Missing Gemini 2.5 Flash Official.");
+	const draft = createDerivedDraft(row, "Morning mist");
+	const omitted = derivedWording(row, draft.options);
+	draft.options["metadata.safetySettings.HARM_CATEGORY_HARASSMENT.threshold"] =
+		"BLOCK_LOW_AND_ABOVE";
+	const bound = derivedWording(row, draft.options);
+	const input = { draft, operationKey: row.key, count: 1, retryLimit: 0 };
+	const { model } = row.key;
+	const feed = decodeToapisPricingFeed(
+		toapisFeed({
+			...toapisSnapshot,
+			models: {
+				...toapisSnapshot.models,
+				[model]: {
+					source: "gemini-2-5-flash-image-official",
+					unit: "request",
+					cacheAgeSeconds: null,
+					receiptDelaySeconds: 0,
+					references: { covered: 0 },
+				},
+			},
+			rates: [...toapisSnapshot.rates, { model, tier: {}, usd: "0.061" }],
+		}),
+	);
+	if (!feed) throw new Error("Invalid ToAPIs feed.");
+	const quote = estimateDerivedPrice(
+		{ toapis: feed },
+		row,
+		derivedPricedInput(buildDerivedFor(row, draft)),
+		Date.parse(feed.observedAt) + 1000,
+	);
+	expect(quote.status).toBe("known");
+	const terms = { token: "review", quote, requiresConsent: false, wording: bound };
+	expect(hasDisclosure(input, terms, row, bound)).toBe(true);
+	expect(bound.safety).toContain("Harassment — BLOCK_LOW_AND_ABOVE");
+	expect(omitted.safety).toContain("No safety settings sent.");
+	for (const wording of [omitted, { ...bound, safety: undefined }, { ...bound, d4: [] }])
+		expect(hasDisclosure(input, { ...terms, wording }, row, bound)).toBe(false);
+});

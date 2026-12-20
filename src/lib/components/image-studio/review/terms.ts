@@ -45,7 +45,10 @@ export function hasDisclosure(
 		wording.output?.mime !== bound?.output?.mime ||
 		wording.output?.quality !== bound?.output?.quality ||
 		wording.thinking !== bound?.thinking ||
-		((bound?.output || bound?.thinking || search) && wording.samePath !== bound?.samePath)
+		wording.safety !== bound?.safety ||
+		(bound?.safety && JSON.stringify(wording.d4) !== JSON.stringify(bound.d4)) ||
+		((bound?.output || bound?.thinking || bound?.safety || search) &&
+			wording.samePath !== bound?.samePath)
 	)
 		return false;
 	const lines = wording.d4;

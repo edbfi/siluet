@@ -21,6 +21,7 @@ import {
 } from "../../../shared/image-studio/seedream-options";
 import { createZImageDraft, zImageSizes } from "../../../shared/image-studio/z-image";
 import { canonicalSize } from "../../../shared/media-catalog/custom-size";
+import { geminiSafety } from "../../../shared/media-catalog/gemini-safety";
 import { queueRows } from "../../../shared/media-catalog/image-queue";
 import { type ReviewOnlyRow, reviewOnlyImageRows } from "../../../shared/media-catalog/picker";
 import { releasedImageOperations, zImageModel } from "../../../shared/media-catalog/registry";
@@ -72,6 +73,11 @@ export function imagePrefill(
 			},
 			(options, wire, value) => chooseOption(row, options, wire, value).options,
 		);
+		// A malformed non-scalar method is discarded before validation can reset the pair.
+		for (const { threshold, method } of geminiSafety) {
+			if (Object.hasOwn(saved.options, method) && !Object.hasOwn(options, method))
+				delete options[threshold];
+		}
 		return {
 			composer: {
 				model: "derived",

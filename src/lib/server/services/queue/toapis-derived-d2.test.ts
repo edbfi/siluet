@@ -11,7 +11,7 @@ import {
 	invalidThinking,
 	samplingRepresentative,
 	samplingRequest,
-	withdrawThinkingRule,
+	withdrawGeminiRule,
 } from "../../../../../tests/fixtures/gemini-sampling";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
@@ -82,6 +82,8 @@ describe.each([
 	const gemini = model.startsWith("gemini-");
 	const [first, ...others] = geminiRecordings(model);
 	const sampling = samplingRequest(model, first.selection, first.output, first.thinking);
+	const safety = model === samplingRepresentative;
+	const threshold = "metadata.safetySettings.HARM_CATEGORY_CIVIC_INTEGRITY.threshold";
 	const qwen = model.startsWith("qwen-");
 	const seedream = model.startsWith("doubao-seedream-");
 	const representative = model === "doubao-seedream-5-0";
@@ -118,7 +120,7 @@ describe.each([
 		output_format: "png",
 	};
 	const options: Record<string, string | boolean | number> = gemini
-		? { size: "1:1", ...sampling.options }
+		? { size: "1:1", ...sampling.options, ...(safety && { [threshold]: "BLOCK_ONLY_HIGH" }) }
 		: seedream
 			? {
 					...defaults,
@@ -140,7 +142,17 @@ describe.each([
 		model: key.model,
 		prompt,
 		...(gemini
-			? { size: "1:1", ...sampling.wire }
+			? {
+					size: "1:1",
+					metadata: {
+						...sampling.wire.metadata,
+						...(safety && {
+							safetySettings: [
+								{ category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "BLOCK_ONLY_HIGH" },
+							],
+						}),
+					},
+				}
 			: seedream
 				? {
 						size: "1:1",
@@ -463,7 +475,9 @@ describe.each([
 			let withdrawn = false;
 			runtime = await open(
 				{
-					rows: { ...derivedRows, row: (key) => (withdrawn ? undefined : queueRowFor(key)) },
+					rows: safety
+						? withdrawGeminiRule(derivedRows, () => withdrawn, "safetySettings")
+						: { ...derivedRows, row: (key) => (withdrawn ? undefined : queueRowFor(key)) },
 					wording: (...args) => {
 						const wording = derivedWording(...args);
 						return withdrawOutput ? { ...wording, output: undefined } : wording;
@@ -497,6 +511,7 @@ describe.each([
 				access: { state: "listed" },
 			});
 			for (const [wire, value] of [
+				[threshold, "BLOCK_ONLY_HIGH"],
 				[geminiOutput.mime, "image/webp"],
 				[geminiOutput.quality, 0],
 				[geminiThinking.level, "HIGH"],
@@ -555,7 +570,7 @@ describe.each([
 					let withdrawn = false;
 					runtime = await open(
 						{
-							rows: withdrawThinkingRule(derivedRows, () => withdrawn && thinking === undefined),
+							rows: withdrawGeminiRule(derivedRows, () => withdrawn && thinking === undefined),
 							wording: (...args) => {
 								const wording = derivedWording(...args);
 								return withdrawn && thinking !== undefined
@@ -598,10 +613,13 @@ describe.each([
 			["sampling", "bd809621f38eae473b98ee3af7c28cf0c14d29d87aaf03740f843cc07ceb3ce9"],
 			["output formats", "0aa368a522e95a208a4cb68eb0fcb2213985cc89bac0e1fcd6f857df9d741ffd"],
 			["thinking", "d2fbe15e569d5176a6a254f48a228a656c1348ee2be06b2ca9273262a194641f"],
+			["safety settings", "f715f72ed147eacc6fc2d404a5d51c8f2bbc0d0a64a0f719c28e75f861629616"],
 		])("after the %s upgrade only a previously claimed Review replays", async (upgrade, digest) => {
-			const current = beforeThinking(toapisQueueRows([gemini31FlashOfficialPage])[0]);
+			const latest = toapisQueueRows([gemini31FlashOfficialPage])[0];
+			const hasThinking = upgrade === "safety settings";
+			const current = hasThinking ? latest : beforeThinking(latest);
 			const numbers = upgrade !== "sampling";
-			const output = upgrade === "thinking";
+			const output = hasThinking || upgrade === "thinking";
 			const row = output
 				? current
 				: {
@@ -614,8 +632,15 @@ describe.each([
 								(numbers || kind !== "number"),
 						),
 					};
+			// Rebuild the historical digest separately. Validate unchanged omissions
+			// against today's safety rule even when issuing a fixture for an older claim.
+			const prior = {
+				...row,
+				fields: row.fields.filter(({ wire }) => !wire.startsWith("metadata.safetySettings.")),
+			};
+			const historical = { row: prior, schemas: toapisSchemas(prior, gemini31FlashOfficialPage) };
 			const schemas = toapisSchemas(row, gemini31FlashOfficialPage);
-			const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
+			const contract = createHash("sha256").update(canonicalJson(historical)).digest("hex");
 			expect(contract).toBe(digest);
 			const rows = { row: () => imageQueueRowFor([row], row.key), schemas: () => schemas };
 			runtime = await open({
@@ -623,11 +648,14 @@ describe.each([
 				contracts: () => contract,
 				wording: (row, options) => ({
 					...derivedWording(row, options),
-					samePath: output
-						? "gemini-3.1-flash-image-official is verified offline for nested object and number options on text-to-image using recording-provider fixtures. Options from ToAPIs' model page read 2026-12-09 (6de977f). ToAPIs acceptance is unverified."
-						: numbers
-							? "gemini-3.1-flash-image-official is verified on ToAPIs for number options using recording-provider fixtures. Options from ToAPIs' model page read 2026-12-09 (6de977f)."
-							: "Options from ToAPIs' model page read 2026-12-09 (6de977f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
+					safety: undefined,
+					samePath: hasThinking
+						? "gemini-3.1-flash-image-official is verified offline for nested object and number options, including thinking settings, on text-to-image using recording-provider fixtures. Options from ToAPIs' gemini-3.1-flash-image-official page read 2026-12-09 (6de977f). ToAPIs acceptance is unverified. Siluet offers only MINIMAL and HIGH for Gemini 3.1 Flash."
+						: output
+							? "gemini-3.1-flash-image-official is verified offline for nested object and number options on text-to-image using recording-provider fixtures. Options from ToAPIs' model page read 2026-12-09 (6de977f). ToAPIs acceptance is unverified."
+							: numbers
+								? "gemini-3.1-flash-image-official is verified on ToAPIs for number options using recording-provider fixtures. Options from ToAPIs' model page read 2026-12-09 (6de977f)."
+								: "Options from ToAPIs' model page read 2026-12-09 (6de977f). Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.",
 				}),
 			});
 			const omitted = {

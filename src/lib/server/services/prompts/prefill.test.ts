@@ -166,6 +166,37 @@ for (const model of geminiOutputModels) {
 	);
 }
 
+test("Run again resets only the invalid Gemini pair and keeps a lone threshold", () => {
+	const model = "gemini-3.1-flash-image-official";
+	const threshold = "metadata.safetySettings.HARM_CATEGORY_CIVIC_INTEGRITY.threshold";
+	const method = "metadata.safetySettings.HARM_CATEGORY_CIVIC_INTEGRITY.method";
+	const keep = {
+		size: "3:2",
+		...samplingRequest(model, { topP: 0 }, { mimeType: "image/png" }, "HIGH").options,
+		"metadata.safetySettings.HARM_CATEGORY_HARASSMENT.threshold": "OFF",
+	};
+	const restore = (extra: Record<string, unknown>) =>
+		imagePrefill(
+			{ ...savedImage, model, options: { ...keep, ...extra } as PromptDraft["options"] },
+			prompt,
+			"toapis",
+		);
+	const pair = { [threshold]: "BLOCK_ONLY_HIGH", [method]: "SEVERITY" };
+	const valid = restore(pair);
+	expect(valid.message).toBe("");
+	expect(valid.composer.request.options).toStrictEqual({ ...keep, ...pair });
+	for (const invalid of [
+		{ [method]: "SEVERITY" },
+		{ ...pair, [method]: "old" },
+		{ ...pair, [method]: ["SEVERITY"] },
+		{ ...pair, [threshold]: false },
+	]) {
+		const reset = restore(invalid);
+		expect(reset.message).toBe(optionsChanged);
+		expect(reset.composer.request.options).toStrictEqual(keep);
+	}
+});
+
 test("Run again restores Seedream 5.0 web search without consent and explains an invalid choice", () => {
 	const key = {
 		provider: "toapis",
