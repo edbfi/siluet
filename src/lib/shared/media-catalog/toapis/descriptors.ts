@@ -29,7 +29,7 @@ import { museImage2Page, museImagePage } from "./muse-image";
 import { qwenImage30Page } from "./qwen-image-3.0";
 import { seedream40Page } from "./seedream-4.0";
 import { seedream45Page } from "./seedream-4.5";
-import { seedream50Page } from "./seedream-5.0";
+import { seedream50LitePage, seedream50Page } from "./seedream-5.0";
 import { seedream50ProPage } from "./seedream-5.0-pro";
 import { seedream55Descriptor } from "./seedream-5.5";
 import { viduImagePage } from "./vidu-image";
@@ -77,6 +77,7 @@ export const toapisAdmittedPages: readonly AdmittedPage[] = [
 	seedream40Page,
 	seedream45Page,
 	seedream50Page,
+	seedream50LitePage,
 	gemini25FlashOfficialPage,
 	gemini25FlashPage,
 	gemini3ProImagePage,
@@ -90,8 +91,14 @@ export const toapisAdmittedPages: readonly AdmittedPage[] = [
 /** Every typed ToAPIs text-to-image page but released Seedream 5.5's: stubs, then admitted pages. */
 export const toapisPages: readonly ToapisPage[] = [...toapisStubPages, ...toapisAdmittedPages];
 
-/** Watch live Markdown separately from Muse Image’s redirect. */
+/** Watch current guides once. Historical pages may now redirect or share a live URL. */
 export const toapisDescriptorPages: readonly DescriptorPage[] = [
 	seedream55Descriptor,
-	...toapisPages.filter((page) => page !== museImagePage),
+	...toapisPages.filter(
+		(page) =>
+			page !== museImagePage &&
+			page !== seedream40Page &&
+			page !== seedream45Page &&
+			page !== seedream50LitePage,
+	),
 ];

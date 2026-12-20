@@ -92,16 +92,16 @@ const offersThinking = (row: GuidanceRow) =>
 function toapisSamePath(row: GuidanceRow) {
 	const page = toapisPage(row);
 	const set = row.key.operation === "sequential-image-set";
-	if (set && row.key.model === "doubao-seedream-4-0")
+	if (set && row.key.model === "doubao-seedream-5-0")
 		return `${page} This sequential set is fixture-verified on ToAPIs.`;
 	const path = set
-		? "doubao-seedream-4-0's fixture-verified sequential set"
+		? "doubao-seedream-5-0's fixture-verified sequential set"
 		: "verified minimax-h3-image";
 	const sampling = row.fields.some(({ wire }) => wire === "metadata.temperature");
 	const evidence = row.fields.some(({ wire }) => wire === geminiOutput.mime)
 		? `Siluet verified output${offersThinking(row) ? " and thinking" : ""} settings${sampling ? ", Temperature and Top P" : ""} offline with recording-provider fixtures on ${imageRepresentatives.geminiSampling.key.model} text-to-image. This operation follows the same contract and was not tested individually. ToAPIs acceptance is unverified.`
 		: row.fields.some(({ wire }) => wire === promptOptimizationWire)
-			? "Prompt optimization was verified with recording-provider fixtures on doubao-seedream-4-5 text-to-image. This operation was not tested individually."
+			? "Prompt optimization was verified with recording-provider fixtures on doubao-seedream-5-0 text-to-image. This operation was not tested individually."
 			: "This model was not tested individually.";
 	return `${page} Same request path as ${path} on ToAPIs. ${evidence}`;
 }

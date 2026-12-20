@@ -14,6 +14,8 @@ import videoInventory from "../../../../src/lib/server/providers/toapis/video-ro
 import { videoStatusGuide } from "../../../../src/lib/server/providers/toapis/video-status-guide";
 import { toapisDescriptorPages } from "../../../../src/lib/shared/media-catalog/toapis/descriptors";
 import { seedance25Page } from "../../../../src/lib/shared/media-catalog/toapis/seedance-2-5";
+import { seedream40Page } from "../../../../src/lib/shared/media-catalog/toapis/seedream-4.0";
+import { seedream45Page } from "../../../../src/lib/shared/media-catalog/toapis/seedream-4.5";
 import { type Redirect, redirectText, type WatchedPage } from "../../drift/sources";
 import { sha256 } from "../../project";
 import toapisPages from "../../sources/toapis-pages.json";
@@ -28,6 +30,10 @@ export function toapisWatchedPages() {
 	const museRedirect = {
 		status: 308,
 		location: "/docs/en/api-reference/images/muse-image-2/generation.md",
+	};
+	const seedreamRedirect = {
+		status: 308,
+		location: "/docs/en/api-reference/images/seedream-5.0/generation.md",
 	};
 	const { modelList, catalog, index, llms } = toapisPages.pages;
 	const toapis: WatchedPage[] = [
@@ -144,6 +150,15 @@ export function toapisWatchedPages() {
 			redirect: museRedirect,
 			note: "Muse Image availability",
 		},
+		...[seedream40Page, seedream45Page].map(
+			(page): WatchedPage => ({
+				kind: "toapis-guide",
+				url: `${page.url}.md`,
+				sha256: sha256(redirectText(seedreamRedirect)),
+				redirect: seedreamRedirect,
+				note: `${page.models[0]} availability`,
+			}),
+		),
 		...toapisDescriptorPages.map(
 			(page): WatchedPage => ({
 				kind: "toapis-descriptor",

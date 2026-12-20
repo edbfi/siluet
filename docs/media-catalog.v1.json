@@ -69,7 +69,7 @@
 		},
 		"toapis-seedream-prompt-optimization": {
 			"addedSinceBaseline": true,
-			"review": "Seedream 4.5 text-to-image with optional Standard prompt optimization and the model page",
+			"review": "Seedream 5.0 text-to-image with optional Standard prompt optimization and the model page",
 			"queue": "one reviewed image request with metadata.optimize_prompt_options omitted or containing only the selected standard mode",
 			"optionCoverage": "partial"
 		},
@@ -3320,6 +3320,7 @@
 					"operations": ["text-to-image", "reference-image-edit", "sequential-image-set"],
 					"contract": "documented",
 					"sources": ["seed40"],
+					"variant": "Historical contract. On December 19 the guide redirected to 5.0 and the catalog omitted this ID. Hold new requests.",
 					"gaps": [
 						"Image output via the advertised openai-video compatibility family is unverified."
 					]
@@ -3331,9 +3332,7 @@
 					"operations": ["text-to-image", "reference-image-edit", "sequential-image-set"],
 					"contract": "documented",
 					"sources": ["seed45", "imageStatus"],
-					"support": {
-						"text-to-image": "toapis-seedream-prompt-optimization"
-					},
+					"variant": "Historical contract. On December 19 the guide redirected to 5.0 and the catalog omitted this ID. Hold new requests.",
 					"d4": "declared",
 					"gaps": [
 						"Image output via the advertised openai-video compatibility family is unverified."
@@ -3345,7 +3344,11 @@
 					"route": "POST /v1/images/generations",
 					"operations": ["text-to-image", "reference-image-edit", "sequential-image-set"],
 					"contract": "documented",
-					"sources": ["seed50"]
+					"sources": ["seed50", "imageStatus"],
+					"support": {
+						"text-to-image": "toapis-seedream-prompt-optimization"
+					},
+					"d4": "declared"
 				},
 				{
 					"ids": ["doubao-seedream-5-0-lite"],
@@ -3355,7 +3358,7 @@
 					"contract": "documented",
 					"sources": ["seed50", "guide:doubao-seedream-5-0-lite"],
 					"d4": "declared",
-					"variant": "The page names this exact selector and shows a Lite request (12, 42, 325). Sequential mode permits at most 15 references and outputs combined. Web search uses metadata.tools (13–14, 157–205)."
+					"variant": "On December 19 the catalog and guide omitted Lite. Hold new requests. The December 9 page named this exact selector and showed a Lite request (12, 42, 325). Sequential mode permits at most 15 references and outputs combined. Web search uses metadata.tools (13–14, 157–205)."
 				},
 				{
 					"ids": ["doubao-seedream-5-0-pro"],
@@ -4100,7 +4103,7 @@
 					"operations": ["text-to-video", "first-frame-to-video", "image-reference-to-video"],
 					"contract": "documented",
 					"sources": ["doubao-seedance"],
-					"variant": "Fast channel. Supports first frame or single reference; explicit last_frame is quality-only."
+					"variant": "Historical Fast channel. On December 19 neither the catalog nor the guide named the ID. Hold all three operations."
 				},
 				{
 					"ids": ["doubao-seedance-1-0-pro-quality"],

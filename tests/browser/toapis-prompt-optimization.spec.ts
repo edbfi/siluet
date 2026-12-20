@@ -11,7 +11,8 @@ import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
-const model = "doubao-seedream-4-5";
+const model = "doubao-seedream-5-0";
+const models = ["doubao-seedream-5-0-pro-global", "doubao-seedream-5-0-pro", model];
 const task = "tsk_img_lantern_1";
 const prompt = "A glass lantern at dawn";
 const feed = decodeToapisPricingFeed(pricing);
@@ -34,14 +35,7 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 			return Response.json({
 				success: true,
 				object: "list",
-				data: [
-					"doubao-seedream-4-0",
-					model,
-					"doubao-seedream-5-0",
-					"doubao-seedream-5-0-lite",
-					"doubao-seedream-5-0-pro",
-					"doubao-seedream-5-0-pro-global",
-				].map((id) => ({ id })),
+				data: models.map((id) => ({ id })),
 			});
 		const job = { id: task, object: "generation.task", model };
 		if (path === "/toapis/submit") {
@@ -79,15 +73,7 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 		const picker = page.getByLabel("Model", { exact: true });
 		const operation = page.getByLabel("Operation", { exact: true });
 		const input = page.getByLabel("Prompt optimization (optional)", { exact: true });
-		await picker.selectOption("toapis:doubao-seedream-4-0");
-		await expect(input).toHaveCount(0);
-		for (const id of [
-			"doubao-seedream-5-0-pro-global",
-			"doubao-seedream-5-0-pro",
-			"doubao-seedream-5-0",
-			"doubao-seedream-5-0-lite",
-			model,
-		]) {
+		for (const id of models) {
 			await picker.selectOption(`toapis:${id}`);
 			const choices = ["reference-image-edit", "text-to-image"];
 			if (id.includes("-pro")) {
@@ -120,10 +106,10 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 		await openReview.click();
 		await expect(
 			review.getByText(
-				/doubao-seedream-4-5 is verified.*nested object.*recording-provider fixtures.*4ed5f0f/,
+				/doubao-seedream-5-0 is verified.*nested object.*recording-provider fixtures.*b723fa0/,
 			),
 		).toBeVisible();
-		await expect(review.getByText("Estimated $0.0357 USD.")).toBeVisible();
+		await expect(review.getByText("Estimated $0.0315 USD.")).toBeVisible();
 		await expect(review.getByRole("checkbox", { name: /^I accept the unknown cost/ })).toHaveCount(
 			0,
 		);
@@ -140,6 +126,7 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 				size: "1:1",
 				metadata: {
 					resolution: "2K",
+					output_format: "png",
 					watermark: false,
 					optimize_prompt_options: { mode: "standard" },
 				},

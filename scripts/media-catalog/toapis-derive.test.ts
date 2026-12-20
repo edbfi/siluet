@@ -30,6 +30,7 @@ import {
 	renderToapisPicker,
 	renderToapisQueue,
 	renderToapisSchemas,
+	toapisContractRow,
 	toapisContractsPath,
 	toapisPickerPath,
 	toapisPickerRows,
@@ -53,7 +54,7 @@ test("the composer offers both Muse Image 2 operations only through Poyo.ai", ()
 });
 
 test("only the exact documented global POST admits new text, edit and sequential rows", () => {
-	const page = toapisAdmittedPages.find((page) => page.sequential);
+	const page = toapisAdmittedPages.find((page) => page.models.includes("doubao-seedream-5-0"));
 	if (!page) throw new Error("Missing sequential guide");
 	expect(toapisQueueRows([page]).map(({ key }) => key.operation)).toContain("sequential-image-set");
 	for (const url of [
@@ -360,7 +361,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(displayRows(rows)));
-		expect(rows).toHaveLength(74);
+		expect(rows).toHaveLength(65);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(contracts.revision).toMatch(/^[0-9a-f]{64}$/);
@@ -399,10 +400,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			"kling-image-4.0": ["resolution", "4K"],
 			"doubao-seedream-5-0-pro": ["metadata.resolution", "2K"],
 			"doubao-seedream-5-0-pro-global": ["metadata.resolution", "2K"],
-			"doubao-seedream-4-0": ["metadata.resolution", "4K"],
-			"doubao-seedream-4-5": ["metadata.resolution", "4K"],
 			"doubao-seedream-5-0": ["metadata.resolution", "3K"],
-			"doubao-seedream-5-0-lite": ["metadata.resolution", "3K"],
 			"gemini-2.5-flash-image-official": undefined,
 			"gemini-2.5-flash-image-preview": ["metadata.resolution", "1K"],
 			"gemini-3-pro-image-preview": ["metadata.resolution", "4K"],
@@ -433,10 +431,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 
 	test("the named starts: a ratio size beside the largest tier", () => {
 		for (const [model, tier] of [
-			["doubao-seedream-4-0", "4K"],
-			["doubao-seedream-4-5", "4K"],
 			["doubao-seedream-5-0", "3K"],
-			["doubao-seedream-5-0-lite", "3K"],
 			["doubao-seedream-5-0-pro", "2K"],
 		])
 			expect(draft(model).options).toMatchObject({ size: "1:1", "metadata.resolution": tier });
@@ -512,7 +507,8 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			expect([size, qwenAt(size)]).toEqual([size, false]);
 		for (const size of ["3K", "auto", "1600x1200"])
 			expect(errors("doubao-seedream-5-0-pro", { size })).toContain("size");
-		expect(errors("doubao-seedream-4-0", { size: "4K" })).toEqual(["metadata.resolution"]);
+		for (const size of ["1K", "4K", "auto"])
+			expect(errors("doubao-seedream-5-0", { size })).toContain("size");
 	});
 
 	test("two-schema validation refuses another key, a nested value, the D4 field set true, another model and two images", () => {
@@ -601,13 +597,13 @@ describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T
 		"doubao-seedream-5-0",
 		"doubao-seedream-5-0-lite",
 	];
-	const rows = toapisQueueRows();
-	const rowOf = (model: string, operation: string) =>
-		rows.find(
-			(candidate) => candidate.key.model === model && candidate.key.operation === operation,
-		) as ToapisImageRow;
 	const page = (model: string) =>
 		toapisAdmittedPages.find((candidate) => candidate.models.includes(model)) as AdmittedPage;
+	// Exercise historical contracts without admitting them for new work.
+	const rowOf = (
+		model: string,
+		operation: "text-to-image" | "reference-image-edit" | "sequential-image-set",
+	) => toapisContractRow(page(model), model, operation);
 	const prompt = "Four seasons of one orchard, one image each";
 	const bodyErrors = (model: string, body: Record<string, unknown>) => {
 		const schemas = toapisSchemas(rowOf(model, "sequential-image-set"), page(model));
@@ -619,17 +615,37 @@ describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T
 		];
 	};
 
-	test("only Seedream 4.0, 4.5, 5.0 and 5.0 Lite queue a sequential set; 5.0 Pro stays provider unsupported", () => {
+	test("only Seedream 5.0 queues a sequential set and 5.0 Pro stays provider unsupported", () => {
+		const rows = toapisQueueRows();
 		expect(
 			rows
 				.filter((candidate) => candidate.key.operation === "sequential-image-set")
 				.map((candidate) => candidate.key.model),
-		).toEqual(seedreams);
+		).toEqual(["doubao-seedream-5-0"]);
 		expect(page("doubao-seedream-5-0-pro").sequential).toBeUndefined();
 	});
 
+	test.each([
+		["doubao-seedream-4-0", "4K"],
+		["doubao-seedream-4-5", "4K"],
+		["doubao-seedream-5-0-lite", "3K"],
+	])("%s keeps its prior tier but offers no Queue operation", (model, tier) => {
+		expect(toapisQueueRows([page(model)])).toEqual([]);
+		expect(reason(model)).toContain("availability is unconfirmed");
+		const row = rowOf(model, "text-to-image");
+		const draft = createDerivedDraft(row, prompt);
+		expect(draft.options).toMatchObject({ size: "1:1", "metadata.resolution": tier });
+		if (model === "doubao-seedream-4-0") {
+			const check = validateDerivedDraft(row, {
+				...draft,
+				options: { ...draft.options, size: "4K" },
+			});
+			expect(check.ok ? [] : Object.keys(check.errors)).toEqual(["metadata.resolution"]);
+		}
+	});
+
 	test.each(seedreams)(
-		"%s offers Images 2–15 and 0–13 references, sending `auto` fixed",
+		"%s contract specifies Images 2–15 and 0–13 references, sending `auto` fixed",
 		(model) => {
 			const row = rowOf(model, "sequential-image-set");
 			expect(row.fields.find((field) => field.wire === "n")).toEqual({

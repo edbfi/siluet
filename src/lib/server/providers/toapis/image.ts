@@ -1,4 +1,5 @@
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { isHeldSeedream } from "../../../shared/media-catalog/toapis/seedream-holds";
 import { type ToapisOrigin, toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
@@ -158,6 +159,32 @@ function orderedSet(result: unknown, { count, indexed }: ToapisSetResult) {
 	return { resultSet: set };
 }
 
+// The original 5.0 and Lite contracts shared a guide, never a task identity.
+const checkSeedream = (model: string) => model === "doubao-seedream-5-0" || isHeldSeedream(model);
+
+// Optional echoes bind the entire observation, including short sets and refunds.
+function conflictingSeedreamModel(
+	task: Record<string, unknown>,
+	model: string,
+	duplicates?: ReadonlySet<string>,
+) {
+	if (!checkSeedream(model)) return false;
+	const conflicts = (value: unknown) =>
+		isRecord(value) &&
+		(("model" in value && value.model !== model) ||
+			("model_id" in value && value.model_id !== model));
+	const result = task.result;
+	return (
+		["id", "model", "model_id", "result"].some((key) => duplicates?.has(key)) ||
+		conflicts(task) ||
+		conflicts(result) ||
+		(isRecord(result) &&
+			[result.data, result.failed_images].some(
+				(entries) => Array.isArray(entries) && entries.some(conflicts),
+			))
+	);
+}
+
 // Bind Muse acknowledgements and status reads to the same task envelope (G10a and G10b).
 function museTask(body: Record<string, unknown>) {
 	return (
@@ -189,18 +216,18 @@ export function createToapisImage(read: CheckFetch = fetch) {
 		// https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation
 		async submit(key: string, request: ReviewedImageRequest): Promise<Submission> {
 			if (request.url !== endpoint) return { kind: "unknown" };
-			const { ok, status, body, unreadable, retryAfter, category } = await requestImageJson(
-				read,
-				endpoint,
-				key,
-				request,
-			);
+			const { ok, status, body, unreadable, retryAfter, category, ambiguousFields } =
+				await requestImageJson(read, endpoint, key, {
+					...request,
+					checkMembers: checkSeedream(request.body.model),
+				});
 			const muse = request.body.model === "muse-image";
 			if (isRecord(body)) {
 				if (Object.hasOwn(body, "id")) {
 					return ok &&
 						isTaskId(body.id) &&
 						(!muse || museTask(body)) &&
+						!conflictingSeedreamModel(body, request.body.model, ambiguousFields) &&
 						body.error == null &&
 						(body.success === undefined || body.success === true)
 						? { kind: "accepted", taskId: body.id }
@@ -223,13 +250,17 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			{ key, origin }: ToapisJobCredential,
 			taskId: string,
 			set?: ToapisSetResult,
-			responseModel?: "muse-image",
+			model?: string,
 		): Promise<TaskObservation> {
 			if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
+			const response = await requestImageJson(read, `${origin}${path}/${taskId}`, key);
 			const { ok, status, body, unreadable, retryAfter, category, remaining, reset, ambiguous } =
-				await requestImageJson(read, `${origin}${path}/${taskId}`, key);
+				response;
 			const quota = queryLimit(category, remaining, reset);
 			const task = isRecord(body) ? body : null;
+			if (ok && task && model && conflictingSeedreamModel(task, model, response.ambiguousFields))
+				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
+			const responseModel = model === "muse-image" ? model : undefined;
 			const invalidEnvelope =
 				ok &&
 				responseModel &&

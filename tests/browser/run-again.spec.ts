@@ -97,6 +97,7 @@ async function seed(directory: string, unavailable: boolean, seedreamHistory = f
 						${now},'batch',${slot},${attempt},${task})`);
 			for (const [id, state, provider, model, operation, video, skipped] of [
 				["size", "failed", "poyo", "flux-3-klein", "text-to-image", null, null],
+				["held", "failed", "toapis", "doubao-seedream-4-5", "text-to-image", null, null],
 				["flare", "failed", "poyo", "gpt-image-2.6-flare", "text-to-image", null, null],
 				["ratio", "rejected", "toapis", "minimax-h3-image", "text-to-image", null, null],
 				["bria", "rejected", "poyo", "bria-rmbg-3.0", "image-background-removal", null, null],
@@ -231,6 +232,7 @@ async function seed(directory: string, unavailable: boolean, seedreamHistory = f
 			{},
 			miniImageAudioKey.provider,
 		);
+		await save("held", "image", marker, "doubao-seedream-4-5", {}, "text-to-image", {}, "toapis");
 		await save("retired", "image", marker, "retired-model", size);
 		await save("batch", "image", batchPrompt, "seedream-5.5", {
 			size: "4:3",
@@ -421,6 +423,29 @@ async function attachSquareReference(page: Page) {
 	await file.setInputFiles({ name: "square.png", mimeType: "image/png", buffer: referencePng });
 	await expect(file).toHaveAccessibleDescription(/Cleaned copy ready|Original checked/);
 }
+
+test("Run again keeps a held Seedream prompt editable until a model is chosen", async ({
+	page,
+}) => {
+	await withStudio(page, async (origin) => {
+		await page.goto(`${origin}/jobs`);
+		await again(page, "held").click();
+		const model = page.getByLabel("Model", { exact: true });
+		await expect(model).toHaveValue("toapis:doubao-seedream-4-5");
+		await expect(draft(page)).toHaveValue(marker);
+		const review = page.getByRole("button", { name: "Review request", exact: true });
+		const edited = `${marker}, edited`;
+		await draft(page).fill(edited);
+		await expect(review).toHaveCount(0);
+		await model.selectOption("seedream-5.5");
+		await expect(draft(page)).toHaveValue(edited);
+		const fresh = reviewed(page);
+		await review.click();
+		expect((await fresh).ok()).toBe(true);
+		await page.goBack();
+		await expect(again(page, "held")).toBeVisible();
+	});
+});
 
 test("Run again keeps the saved ToAPIs Seedream ratio through reattachment and fresh Review", async ({
 	page,

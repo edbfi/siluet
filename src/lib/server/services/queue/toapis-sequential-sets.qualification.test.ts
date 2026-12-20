@@ -1,11 +1,4 @@
-// D2 fixtures for ToAPIs Seedream 4.0, 4.5, 5.0 and 5.0 Lite sequential sets (T3).
-// Each set has 2–15 outputs and 0–13 references, with at most 15 combined. Review asks for
-// consent because the price is unknown. Check each row at both ends of N and with references.
-// Seedream 4.0, the D2 representative, covers Review's set lines, a set saved in order and replayed
-// across restart with one POST, the most images a set offers, submission outcomes, structural holds, a
-// short delivery, `expires_at` passing mid-set and before any member, a transient last member with
-// Retry missing positions, a failed download and replay past a removed admission; Seedream 5.0
-// covers references. The evidence sits with the fixture.
+// D2 fixtures for ToAPIs Seedream 5.0 sequential sets (T3). The evidence sits with the fixture.
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -28,13 +21,11 @@ import {
 	toapisSetUncertain,
 } from "../../providers/toapis/image-sets.fixture";
 import {
-	type SequentialSetRow,
-	seedreamLiteSet,
+	seedreamSet,
 	sequentialImages,
 	sequentialPaths,
 	sequentialPrompt,
 	sequentialResult,
-	sequentialSetRows,
 	sequentialSource,
 } from "../../providers/toapis/sequential-sets.fixture";
 import { createAutoSave } from "../gallery/auto-save";
@@ -52,36 +43,31 @@ const omitted = Symbol("omitted");
 const sources = (count: number) =>
 	Array.from({ length: count }, (_, index) => sequentialSource.replace(".png", `-${index}.png`));
 
-const request = (
-	row: SequentialSetRow,
-	n: unknown = 3,
-	references: readonly string[] = [],
-	acceptUnknown = true,
-) => ({
+const request = (n: unknown = 3, references: readonly string[] = [], acceptUnknown = true) => ({
 	draft: {
-		model: row.key.model,
-		operation: row.key.operation,
+		model: seedreamSet.key.model,
+		operation: seedreamSet.key.operation,
 		prompt: sequentialPrompt,
 		// The composer's start (owner decision, 2026-12-09: Images starts on its minimum, 2).
 		options: {
-			"metadata.resolution": row.resolution,
+			"metadata.resolution": "3K",
 			size: "1:1",
-			...(row.format && { "metadata.output_format": row.format }),
+			"metadata.output_format": "png",
 			"metadata.watermark": false,
 			...(n !== omitted && { n }),
 		},
 		references: references.map((url) => ({ kind: "url", url })),
 	},
-	operationKey: row.key,
+	operationKey: seedreamSet.key,
 	count: 1,
 	retryLimit: 0,
 	acceptUnknown,
 });
-const setSave = (row: SequentialSetRow, count: number) => ({
+const setSave = (count: number) => ({
 	version: 2,
 	kind: "ordered-image-set",
 	count,
-	mimes: row.mimes,
+	mimes: ["image/png"],
 	profile: "standard",
 });
 /** A status read on the simulated clock: the links expire 30 days after `epoch`. */
@@ -99,7 +85,6 @@ let requests: Array<{ url: string; method: string }>;
 let sent: unknown[];
 let transfers: number[];
 let images: Awaited<ReturnType<typeof sequentialImages>>;
-let row: SequentialSetRow;
 
 beforeAll(async () => {
 	images = await sequentialImages();
@@ -122,7 +107,7 @@ beforeEach(async () => {
 			revision: 1,
 			generation: 1,
 			checkedAt: time,
-			result: { outcome: "succeeded", models: sequentialSetRows.map(({ key }) => key.model) },
+			result: { outcome: "succeeded", models: [seedreamSet.key.model] },
 		}),
 	);
 	active = await start();
@@ -208,10 +193,11 @@ function studio() {
 	return active;
 }
 async function review(n = 3, references: readonly string[] = []) {
-	const live = parseDerivedRequest(request(row, n, references));
-	if (!live) throw new Error(`${row.label} should review ${n} images.`);
+	const live = parseDerivedRequest(request(n, references));
+	if (!live) throw new Error(`${seedreamSet.key.model} should review ${n} images.`);
 	const result = await studio().queue.review(owner, live);
-	if (!("token" in result)) throw new Error(`Expected a reviewed ${row.label} request.`);
+	if (!("token" in result))
+		throw new Error(`Expected a reviewed ${seedreamSet.key.model} request.`);
 	return result;
 }
 async function claim(
@@ -220,10 +206,7 @@ async function claim(
 	references: readonly string[] = [],
 	acceptUnknown = true,
 ) {
-	const live = parseDerivedRequest(
-		{ ...request(row, n, references, acceptUnknown), token },
-		"submit",
-	);
+	const live = parseDerivedRequest({ ...request(n, references, acceptUnknown), token }, "submit");
 	if (!live) return { error: "invalid" };
 	return studio().queue.submit(owner, live);
 }
@@ -251,7 +234,7 @@ async function settle() {
 	}
 }
 function sentOnce(n = 3, references: readonly string[] = []) {
-	expect(sent).toEqual([row.body(n, references)]);
+	expect(sent).toEqual([seedreamSet.body(n, references)]);
 	expect(requests.filter(({ method }) => method === "POST")).toHaveLength(1);
 }
 async function opensInOrder(id: string, positions: readonly number[]) {
@@ -269,67 +252,60 @@ async function opensInOrder(id: string, positions: readonly number[]) {
 	}
 }
 
-describe.each(sequentialSetRows.map((each) => [each.label, each] as const))(
-	"%s",
-	(_label, each) => {
-		beforeEach(() => {
-			row = each;
-		});
+describe("doubao-seedream-5-0, the D2 representative", () => {
+	test("Review starts on two images, accepts both ends of the range and refuses invalid counts", () => {
+		for (const n of [2, 15])
+			expect<unknown>(parseDerivedRequest(request(n))?.request?.body).toEqual(seedreamSet.body(n));
+		// A draft without Images reviews the documented minimum, two (owner decision, 2026-12-09).
+		expect<unknown>(parseDerivedRequest(request(omitted))?.request?.body).toEqual(
+			seedreamSet.body(2),
+		);
+		for (const n of [0, 1, 16, 2.5, "3", -1, null])
+			expect([n, parseDerivedRequest(request(n))]).toEqual([n, null]);
+	});
 
-		test("Review builds the exact body at both ends of N, starts on 2 and refuses any other count", () => {
-			for (const n of [2, 15])
-				expect<unknown>(parseDerivedRequest(request(each, n))?.request?.body).toEqual(each.body(n));
-			// A draft without Images reviews the documented minimum, two (owner decision, 2026-12-09).
-			expect<unknown>(parseDerivedRequest(request(each, omitted))?.request?.body).toEqual(
-				each.body(2),
-			);
-			for (const n of [0, 1, 16, 2.5, "3", -1, null])
-				expect([n, parseDerivedRequest(request(each, n))]).toEqual([n, null]);
-		});
+	test("5.0 refuses 4K in either size field", () => {
+		const { draft, ...rest } = request();
+		const { "metadata.resolution": _resolution, ...options } = draft.options;
+		for (const values of [
+			{ ...options, size: "4K" },
+			{ ...options, "metadata.resolution": "4K" },
+		])
+			expect(parseDerivedRequest({ ...rest, draft: { ...draft, options: values } })).toBeNull();
+	});
 
-		test("Review with Images left out binds the two-image set the request sends", async () => {
-			const live = parseDerivedRequest(request(each, omitted));
-			if (!live) throw new Error(`${each.label} should review its default count.`);
-			expect<unknown>(live.request?.body).toEqual(each.body(2));
-			const reviewed = await studio().queue.review(owner, live);
-			if (!("token" in reviewed)) throw new Error("Expected a Review.");
-			expect(reviewed.wording.images?.[0]).toBe(
-				"A series of 2 images, in delivery order. Gallery saves them as one set by position.",
-			);
-			expect(reviewed.wording.images?.[3]).toStartWith("ToAPIs may deliver fewer than 2 images.");
-		});
+	test("Review with Images left out binds the two-image set the request sends", async () => {
+		const live = parseDerivedRequest(request(omitted));
+		if (!live) throw new Error(`${seedreamSet.key.model} should review its default count.`);
+		expect<unknown>(live.request?.body).toEqual(seedreamSet.body(2));
+		const reviewed = await studio().queue.review(owner, live);
+		if (!("token" in reviewed)) throw new Error("Expected a Review.");
+		expect(reviewed.wording.images?.[0]).toBe(
+			"A series of 2 images, in delivery order. Gallery saves them as one set by position.",
+		);
+		expect(reviewed.wording.images?.[3]).toStartWith("ToAPIs may deliver fewer than 2 images.");
+	});
 
-		test("references run 0–13 with references + N ≤ 15", () => {
-			for (const [refs, n] of [
-				[1, 2],
-				[13, 2],
-				[5, 10],
-				[1, 14],
-			] as const)
-				expect<unknown>([
-					refs,
-					n,
-					parseDerivedRequest(request(each, n, sources(refs)))?.request?.body,
-				]).toEqual([refs, n, each.body(n, sources(refs))]);
-			for (const [refs, n] of [
-				[13, 3],
-				[14, 1],
-				[14, 2],
-				[1, 15],
-				[6, 10],
-			] as const)
-				expect([refs, n, parseDerivedRequest(request(each, n, sources(refs)))]).toEqual([
-					refs,
-					n,
-					null,
-				]);
-		});
-	},
-);
-
-describe("doubao-seedream-4-0, the D2 representative", () => {
-	beforeEach(() => {
-		row = sequentialSetRows[0];
+	test("references run 0–13 with references + N ≤ 15", () => {
+		for (const [refs, n] of [
+			[1, 2],
+			[13, 2],
+			[5, 10],
+			[1, 14],
+		] as const)
+			expect<unknown>([
+				refs,
+				n,
+				parseDerivedRequest(request(n, sources(refs)))?.request?.body,
+			]).toEqual([refs, n, seedreamSet.body(n, sources(refs))]);
+		for (const [refs, n] of [
+			[13, 3],
+			[14, 1],
+			[14, 2],
+			[1, 15],
+			[6, 10],
+		] as const)
+			expect([refs, n, parseDerivedRequest(request(n, sources(refs)))]).toEqual([refs, n, null]);
 	});
 
 	test("D2 acceptance: three images quote unknown, need consent, save in delivery order and replay with one POST", async () => {
@@ -339,7 +315,7 @@ describe("doubao-seedream-4-0, the D2 representative", () => {
 		expect(unused.requiresConsent).toBe(true);
 		expect(unused.wording.images).toEqual([
 			"A series of 3 images, in delivery order. Gallery saves them as one set by position.",
-			"Listed reference size of each image: 4096 × 4096.",
+			"Listed reference size of each image: 3072 × 3072.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			"ToAPIs may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 		]);
@@ -350,10 +326,10 @@ describe("doubao-seedream-4-0, the D2 representative", () => {
 		expect(sent).toEqual([]);
 		const { id, token } = await queue();
 		expect(JSON.parse((await dbJob(id))?.contract ?? "null")).toMatchObject({
-			operationKey: row.key,
+			operationKey: seedreamSet.key,
 			adapter: "toapis-image-v1",
 			statusRoute: "GET /v1/images/generations/{task_id}",
-			save: setSave(row, 3),
+			save: setSave(3),
 		});
 		await refresh(id);
 		expect(transfers).toEqual([0, 1, 2]);
@@ -374,7 +350,7 @@ describe("doubao-seedream-4-0, the D2 representative", () => {
 	test("fifteen images, the most a set offers, store a set contract of that size and save them all", async () => {
 		status = () => statusOf(sequentialResult(15));
 		const { id } = await queue(15);
-		expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(setSave(row, 15));
+		expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(setSave(15));
 		await refresh(id);
 		expect(transfers).toEqual(Array.from({ length: 15 }, (_, index) => index));
 		expect(await studio().gallery.get(id)).toMatchObject({
@@ -387,8 +363,10 @@ describe("doubao-seedream-4-0, the D2 representative", () => {
 		const { id, token } = await queue();
 		const admissions = imageCounts as ImageCount[];
 		const at = admissions.findIndex(
-			({ key }) => key.model === row.key.model && key.operation === row.key.operation,
+			({ key }) =>
+				key.model === seedreamSet.key.model && key.operation === seedreamSet.key.operation,
 		);
+		expect(at).toBeGreaterThanOrEqual(0);
 		const [removed] = admissions.splice(at, 1);
 		try {
 			// Replay reads the signed claim, never the current admission, and sends nothing.
@@ -576,36 +554,29 @@ describe("doubao-seedream-4-0, the D2 representative", () => {
 		expect(reads()).toHaveLength(1);
 		sentOnce();
 	});
-});
 
-test("Seedream 5.0 Lite keeps expired and undelivered positions distinct across restart and replay", async () => {
-	row = seedreamLiteSet;
-	const expiresAt = Math.floor((epoch + 30_000) / 1000);
-	status = () => statusOf(sequentialResult(2), { expires_at: expiresAt });
-	deliver = (position) => {
-		time = expiresAt * 1000 + 1;
-		return toapisSetDelivery(images[position].bytes, images[position].mime);
-	};
-	const { id, token, quote } = await queue();
-	expect(quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
-	await refresh(id);
-	await restart();
-	expect(await claim(token)).toEqual({ jobId: id });
-	expect(await studio().gallery.get(id)).toMatchObject({
-		set: { requested: 3, delivered: 2, saved: 1 },
-		members: [
-			{ position: 1, state: "saved" },
-			{ position: 2, state: "unavailable", reason: "expired" },
-			{ position: 3, state: "undelivered", reason: "undelivered" },
-		],
-	});
-	expect(transfers).toEqual([0]);
-	sentOnce();
-});
-
-describe("doubao-seedream-5-0 with references", () => {
-	beforeEach(() => {
-		row = sequentialSetRows[2];
+	test("expired and undelivered positions stay distinct across restart and replay", async () => {
+		const expiresAt = Math.floor((epoch + 30_000) / 1000);
+		status = () => statusOf(sequentialResult(2), { expires_at: expiresAt });
+		deliver = (position) => {
+			time = expiresAt * 1000 + 1;
+			return toapisSetDelivery(images[position].bytes, images[position].mime);
+		};
+		const { id, token, quote } = await queue();
+		expect(quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+		await refresh(id);
+		await restart();
+		expect(await claim(token)).toEqual({ jobId: id });
+		expect(await studio().gallery.get(id)).toMatchObject({
+			set: { requested: 3, delivered: 2, saved: 1 },
+			members: [
+				{ position: 1, state: "saved" },
+				{ position: 2, state: "unavailable", reason: "expired" },
+				{ position: 3, state: "undelivered", reason: "undelivered" },
+			],
+		});
+		expect(transfers).toEqual([0]);
+		sentOnce();
 	});
 
 	test("thirteen public references and two images send both counts and save the set", async () => {

@@ -68,7 +68,7 @@ const sequentialRules = toapisAdmittedPages.flatMap((page): ReviewedRule[] => {
 // A descriptor re-pin needs a fresh review of Standard before it inherits this rule.
 const reviewedPromptPages = new Map([
 	["doubao-seedream-4-5", "4ed5f0ff1f68fa39e0138a390a15475d85e358c3ebfab17893bc17c794c4c671"],
-	["doubao-seedream-5-0", "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07"],
+	["doubao-seedream-5-0", "b723fa0966ed71bb14cab5be0646083c3892bd40a6a80ff18f15d07d9cbf60e5"],
 	["doubao-seedream-5-0-lite", "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07"],
 	["doubao-seedream-5-0-pro", "23663c392970a3a054edd9d98577769d44241fd1dc13aee142955956bf53fb0b"],
 	[

@@ -221,7 +221,6 @@ test("the tag-blocking count matches the ledger", () => {
 	// adds kling-v3's, the representative of Kling's mode wire and the legacy Kling reply.
 	// M6 adds Qwen Image 3.0's local still WebP edit on ToAPIs.
 	// Its text-to-image operation qualifies ToAPIs image free text.
-	// Seedream 4.5 text qualifies ToAPIs image nested objects.
 	// Wan 3.0 verifies Standard’s two frame operations and Poyo.ai’s single-video guidance.
 	// Hailuo 02 verifies duration and resolution tiers without a ratio.
 	// HappyWan Standard verifies text on both providers and both frame modes and references on ToAPIs.
@@ -1051,8 +1050,7 @@ test("the December 12 ToAPIs placements retain their per-operation holds", () =>
 	};
 	for (const [model, operations] of Object.entries(placements)) {
 		const covered = (operation: string) =>
-			model === "doubao-seedream-5-0-lite" ||
-			(model === "doubao-seedream-5-0-pro-global" && image.includes(operation));
+			model === "doubao-seedream-5-0-pro-global" && image.includes(operation);
 		const route = operations.includes("text-to-image")
 			? "POST /v1/images/generations"
 			: "POST /v1/videos/generations";
@@ -1313,7 +1311,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(348);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(357);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2465,13 +2463,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1445,
+		pending: 1505,
 		envelope: 256,
-		withoutPath: 778,
-		total: 2479,
+		withoutPath: 772,
+		total: 2533,
 	});
-	expect(result.tagBlocking).toBe(668);
-	expect(result.blocking).toEqual({ A: 379, B: 0, "B-local": 0, C: 139, D: 150, E: 0 });
+	expect(result.tagBlocking).toBe(671);
+	expect(result.blocking).toEqual({ A: 388, B: 0, "B-local": 0, C: 133, D: 150, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2512,9 +2510,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 256,
-		pending: 1450,
-		withoutPath: 778,
-		total: 2484,
+		pending: 1510,
+		withoutPath: 772,
+		total: 2538,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2913,7 +2911,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		const newBlockers = noToapis.items.filter(
 			({ reason }) => reason === "G10b: more than 10 references",
 		);
-		expect(newBlockers).toHaveLength(20);
+		expect(newBlockers).toHaveLength(17);
 		expect(newBlockers.every(({ provider }) => provider === "toapis")).toBe(true);
 		expect(
 			noToapis.tag
@@ -3155,31 +3153,31 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				(name) => name !== "nested object",
 			),
 		});
-	test("Seedream 4.5 text verifies only prompt optimization and exposes every omitted nested option", () => {
+	test("Seedream 5.0 text verifies only prompt optimization and exposes every omitted nested option", () => {
 		const wire = "metadata.optimize_prompt_options";
-		const representative = "doubao-seedream-4-5";
-		for (const model of [
-			representative,
-			"doubao-seedream-5-0",
-			"doubao-seedream-5-0-lite",
-			"doubao-seedream-5-0-pro",
-		]) {
-			const ordinary = ["text-to-image", "reference-image-edit"];
-			const operations = model.endsWith("-pro") ? ordinary : [...ordinary, "sequential-image-set"];
+		const representative = "doubao-seedream-5-0";
+		const ordinary = ["text-to-image", "reference-image-edit"];
+		const withSet = [...ordinary, "sequential-image-set"];
+		expect(
+			ofToapis(representative, wire).map(({ operation, state }) => [operation, state]),
+		).toEqual([
+			["text-to-image", "verified"],
+			["reference-image-edit", "contract-covered"],
+			["sequential-image-set", "contract-covered"],
+		]);
+		for (const model of ["doubao-seedream-5-0-pro", "doubao-seedream-5-0-pro-global"]) {
 			expect(ofToapis(model, wire).map(({ operation, state }) => [operation, state])).toEqual(
-				operations.map((operation) => [
-					operation,
-					model === representative && operation === "text-to-image"
-						? "verified"
-						: "contract-covered",
-				]),
+				ordinary.map((operation) => [operation, "contract-covered"]),
 			);
 		}
-		expect(
-			ofToapis(representative, "metadata.watermark").every(
-				(item) => item.state === "contract-covered",
-			),
-		).toBe(true);
+		for (const model of ["doubao-seedream-4-5", "doubao-seedream-5-0-lite"]) {
+			expect(ofToapis(model, wire).map(({ operation, state }) => [operation, state])).toEqual(
+				withSet.map((operation) => [operation, "pending"]),
+			);
+		}
+		expect(ofToapis(representative, "metadata.watermark").map((item) => item.state)).toEqual(
+			withSet.map(() => "contract-covered"),
+		);
 		const earlier = beforeNested();
 		expect(earlier.blocking.B).toBe(result.blocking.B + 1);
 		const incomplete = (report: typeof result) =>
@@ -3188,12 +3186,9 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				.map(({ key }) => [key?.model, key?.operation].join(" "));
 		const previous = new Set(incomplete(earlier));
 		const newlyCounted = incomplete(result).filter((name) => !previous.has(name));
-		const ordinary = ["text-to-image", "reference-image-edit"];
 		expect(newlyCounted.sort()).toEqual(
 			[
-				...["doubao-seedream-4-0", "doubao-seedream-5-0", "doubao-seedream-5-0-lite"].flatMap(
-					(model) => [...ordinary, "sequential-image-set"].map((op) => `${model} ${op}`),
-				),
+				...withSet.map((op) => `${representative} ${op}`),
 				...[
 					"gemini-2.5-flash-image-official",
 					"gemini-3-pro-image-official",
@@ -3211,8 +3206,16 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			const { [wire]: _removed, ...offered } = entry.offered;
 			return { ...entry, offered };
 		});
-		const withdrawn = coverage({ rows, contract });
-		expect(withdrawn.blocking.C).toBe(result.blocking.C + 1);
+		// Isolate prompt optimization. A missing tools object already counts this edit under C.
+		const contracts = [...toapis, ...toapisVideoCoverageRows()].map((row) =>
+			row.model === representative && row.operations.includes("reference-image-edit")
+				? { ...row, options: row.options.filter(({ field }) => field !== "metadata.tools") }
+				: row,
+		);
+		const complete = coverage({ rows, toapis: contracts });
+		expect(incomplete(complete)).not.toContain(`${representative} reference-image-edit`);
+		const withdrawn = coverage({ rows, toapis: contracts, contract });
+		expect(withdrawn.blocking.C).toBe(complete.blocking.C + 1);
 		expect(incomplete(withdrawn)).toContain(`${representative} reference-image-edit`);
 	});
 
@@ -3303,9 +3306,9 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		).toHaveLength(2);
 	});
 
-	test("once covered, Seedream 4.5's page-bounded 4K is no question-11 item while Seedream 4.0's is", () => {
+	test("the prior Seedream 4.5 page bounds 4K while 4.0 leaves its dimensions unknown", () => {
 		const tierItems = (model: string) => {
-			const row = toapisRow(model);
+			const row = { ...toapisRow(model), pending: [] };
 			const option = row.options.find((o) => o.field === "metadata.resolution") as DerivedOption;
 			return optionObligations(
 				toapisKey(model),
@@ -3769,14 +3772,13 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Qualifying image free text moves two incomplete composers to C (+2).
 		// Qwen’s seven named ratios cover both IDs on text and edit (−4).
 		// Seedream qualifies nested objects and adds Global (+14). Wan free text exposes Kling v2.6 and v3 (+2).
-		// Lite leaves web search pending on all three operations (+3).
 		// Gemini Omni Flash keeps every explicit duration and lists omission as gap 3 (−1).
 		// Hailuo 02 keeps the refused 512P at 6 s setting (+1). The Flash edit holds public links (+1).
 		// Five legacy Kling operations still omit camera control. Omni text now offers negative prompt.
 		// Nested objects keep four Gemini Omni and six Vidu Q3 keys.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(79);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(73);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3861,7 +3863,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		expect(unregistered.tagBlocking).toBe(held.tagBlocking - 1);
 	});
 
-	test("T3: Seedream 4.0, 4.5, 5.0 and 5.0 Lite queue their sequential sets and pin text and edit `n` to 1", () => {
+	test("T3 keeps the original set limits while only Seedream 5.0 can queue", () => {
 		const own = (model: string, operation: string) =>
 			result.items.filter(
 				(item) =>
@@ -3873,21 +3875,20 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 			"doubao-seedream-5-0",
 			"doubao-seedream-5-0-lite",
 		]) {
-			// The set's key leaves A, and Images offers its documented 2–15 in full.
-			const set = own(model, "sequential-image-set");
-			expect(set[0]).toMatchObject({ state: "contract-covered" });
-			expect(set.find((item) => item.option === "n")).toMatchObject({
-				values: "2–15",
-				state: "contract-covered",
-				reason: "offered in full",
-			});
-			// Only 4.5 has no nested option left pending.
-			const remaining: "C"[] = model === "doubao-seedream-4-5" ? [] : ["C"];
-			expect(kindsOf(model, "sequential-image-set", result, "toapis")).toEqual(remaining);
-			// Text and edit make one image without the sequential mode: `n` adds no item and no C.
-			for (const operation of ["text-to-image", "reference-image-edit"]) {
-				expect(own(model, operation).filter((item) => item.option === "n")).toEqual([]);
-				expect(kindsOf(model, operation, result, "toapis")).toEqual(remaining);
+			const held = model !== "doubao-seedream-5-0";
+			for (const operation of ["text-to-image", "reference-image-edit", "sequential-image-set"]) {
+				const items = own(model, operation);
+				const state = held ? "pending" : "contract-covered";
+				expect(items[0]).toMatchObject({
+					state: !held && operation === "text-to-image" ? "verified" : state,
+				});
+				if (held) expect(items[0]?.reason).toContain("availability is unconfirmed");
+				expect(kindsOf(model, operation, result, "toapis")).toEqual([held ? "A" : "C"]);
+				const counts = items.filter(({ option }) => option === "n");
+				if (operation === "sequential-image-set") {
+					expect(counts).toMatchObject([{ values: "2–15", state }]);
+					if (!held) expect(counts[0]?.reason).toBe("offered in full");
+				} else expect(counts).toEqual([]);
 			}
 		}
 		// Seedream 5.0 Pro's set stays provider unsupported (T1).
@@ -4167,7 +4168,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 73, contract-covered 291, pending 348, unsupported 20, unknown 75.",
+		"Keys: verified 73, contract-covered 282, pending 357, unsupported 20, unknown 75.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4223,7 +4224,6 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// ToAPIs Nano Banana 3 adds 36 options (16 covered, 12 pending, eight unknown).
 	// G14c qualifies five Poyo.ai text cells (pending −5).
 	// Nano Banana 2.1 Official adds two continuation fields (pending +2).
-	// Seedream prompt optimization verifies one nested field and contract-covers seven (pending −8).
 	// Flash frames add five verified options on paired, five contract-covered on starting and five gaps each.
 	// Seedance 2 adds six verified, eighteen contract-covered, ten pending and twelve unknown options.
 	// Hailuo adds five verified paired options, twelve single-frame options and one held cell.
@@ -4231,7 +4231,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3781 (Poyo.ai 2324, ToAPIs 1457); verified 358, contract-covered 1367, pending 1353, unsupported 0, unknown 703.",
+		"3778 (Poyo.ai 2324, ToAPIs 1454); verified 358, contract-covered 1319, pending 1404, unsupported 0, unknown 697.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4513,6 +4513,17 @@ describe("G11a admission review", () => {
 			);
 		expect(keyItem("seedance-2-fast-ext", "text-to-video")?.reason).toBe(
 			"G11a; first missing fact: availability: a 308 to seedance-2-ext, and absent from the public catalog and llms.txt",
+		);
+	});
+
+	test("Seedance 1.0 Fast is held on availability while Quality still lacks a status route", () => {
+		const fast = "doubao-seedance-1-0-pro-fast";
+		for (const operation of ["text-to-video", "first-frame-to-video", "image-reference-to-video"]) {
+			expect(keyItem(fast, operation)?.reason).toContain("first missing fact: availability:");
+			expect(tagKinds(fast, operation)).toEqual(["A"]);
+		}
+		expect(keyItem("doubao-seedance-1-0-pro-quality", "text-to-video")?.reason).toContain(
+			"first missing fact: status route:",
 		);
 	});
 

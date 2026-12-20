@@ -3,6 +3,7 @@ import { tick, untrack } from "svelte";
 import DerivedImageFields from "#lib/components/image-studio/DerivedImageFields.svelte";
 import { getImageDraftContext } from "#lib/components/image-studio/draft-context.ts";
 import ImageComposer from "#lib/components/image-studio/ImageComposer.svelte";
+import ImagePrompt from "#lib/components/image-studio/ImagePrompt.svelte";
 import ImageReview from "#lib/components/image-studio/ImageReview.svelte";
 import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
@@ -170,6 +171,7 @@ let previewIndex = $state(0);
 let reviewOnly = $state.raw<ReviewOnlyRow | null>(null);
 let pending = $state<"review" | "queue" | null>(null);
 let prefillNotice = $state("");
+let heldPrefill = $state(false);
 let keepProvider = $state(false);
 let draftVersion = $state(0);
 const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
@@ -187,7 +189,8 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 			saved.request.options.toapisRatio !== undefined;
 		ratioSource = saved?.model === "derived" || seedreamRatio ? "chosen" : "default";
 		previewIndex = 0;
-		reviewOnly = null;
+		reviewOnly = prefill && "held" in prefill ? (prefill.held ?? null) : null;
+		heldPrefill = !!reviewOnly;
 		draftVersion += 1;
 		rememberDraft = false;
 	},
@@ -246,6 +249,11 @@ function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: 
 }
 function switchModel(id: string) {
 	reviewOnly = data.reviewOnlyImageRows.find((row) => pickerToken(row) === id) ?? null;
+	if (heldPrefill && !reviewOnly) {
+		heldPrefill = false;
+		prefillNotice = "";
+		editDraft();
+	}
 	if (reviewOnly || id === composerModel) {
 		cancelPrefill();
 		return;
@@ -491,6 +499,14 @@ $effect(() => {
 			{#if prefillNotice}
 				<p class={requestHelp} role="status">{prefillNotice}</p>
 			{/if}
+			{#if heldPrefill && composer.model === "seedream-5.5"}
+				<!-- A prompt edit alone must not remember the fallback model as a selection. -->
+				<ImagePrompt
+					bind:prompt={composer.request.prompt}
+					operation="generate"
+					onEdit={cancelPrefill}
+				/>
+			{/if}
 			<div
 				class={setAside}
 				hidden={!!reviewOnly}
@@ -499,7 +515,7 @@ $effect(() => {
 				onsubmitcapture={cancelPrefill}
 			>
 				{#key draftVersion}
-					{#if composer.model === "seedream-5.5" && seedream}
+					{#if !heldPrefill && composer.model === "seedream-5.5" && seedream}
 						<SeedreamFields
 							choices={data.seedreamChoices}
 							guidance={reviewCatalog.review.seedream}

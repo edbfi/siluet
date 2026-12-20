@@ -181,15 +181,25 @@ test("each descriptor's page is the ledger's source for its IDs and their operat
 			for (const model of page.models) expect(rowOf(model)?.operations).toContain(operation);
 });
 
-test("drift watches current Markdown separately from the prior Muse redirect", () => {
+test("drift watches current Markdown separately from historical Muse and Seedream pages", () => {
 	expect(toapisDescriptorPages.map((page) => page.url)).toEqual([
 		`${base}seedream-5.5/generation`,
-		...toapisPages.filter((page) => !page.models.includes("muse-image")).map((page) => page.url),
+		...toapisPages
+			.filter(
+				(page) =>
+					![
+						"muse-image",
+						"doubao-seedream-4-0",
+						"doubao-seedream-4-5",
+						"doubao-seedream-5-0-lite",
+					].includes(page.models[0]),
+			)
+			.map((page) => page.url),
 	]);
 });
 
-test("the 24 admitted pages type 36 IDs, each citing the status route and a single-image request", () => {
-	expect(toapisAdmittedPages).toHaveLength(24);
+test("the 25 typed pages type 36 IDs, each citing the status route and a single-image request", () => {
+	expect(toapisAdmittedPages).toHaveLength(25);
 	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(36);
 	for (const page of toapisAdmittedPages) {
 		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
@@ -199,11 +209,13 @@ test("the 24 admitted pages type 36 IDs, each citing the status route and a sing
 		);
 		const model = page.models[0];
 		expect(page.accessed).toBe(
-			model === "gemini-nano-banana-3"
-				? "2026-12-17"
-				: model === "gemini-nano-banana-3-official"
-					? "2026-12-12"
-					: "2026-12-09",
+			model === "doubao-seedream-5-0"
+				? "2026-12-19"
+				: model === "gemini-nano-banana-3"
+					? "2026-12-17"
+					: model === "gemini-nano-banana-3-official"
+						? "2026-12-12"
+						: "2026-12-09",
 		);
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
 		const host = model === "gemini-nano-banana-3-official" ? "toapis.com" : "api.toapis.com";

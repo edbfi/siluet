@@ -301,9 +301,9 @@ test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
 	},
 );
 
-test("Seedream 5.0 Lite pins its model and one output for edits with 1–14 references", async () => {
+test("Seedream 5.0 pins its model and one output for edits with 1–14 references", async () => {
 	const { parseDerivedRequest, validDerivedBody } = await import("../../services/queue/derived");
-	const model = "doubao-seedream-5-0-lite";
+	const model = "doubao-seedream-5-0";
 	const operationKey = {
 		provider: "toapis",
 		route: "POST /v1/images/generations",
@@ -335,10 +335,18 @@ test("Seedream 5.0 Lite pins its model and one output for edits with 1–14 refe
 	expect(edit(1, { "metadata.tools": "web_search" })).toBeNull();
 	const request = edit(14, { seed: 2147483647 })?.request;
 	if (request?.url !== "https://api.toapis.com/v1/images/generations") throw new Error(model);
-	expect(request.body).toMatchObject({ model, n: 1, seed: 2147483647, disable_nsfw: false });
-	expect(request.body.image_urls).toHaveLength(14);
+	expect(request.body).toEqual({
+		model,
+		prompt: "Morning light",
+		size: "1:1",
+		n: 1,
+		seed: 2147483647,
+		disable_nsfw: false,
+		image_urls: Array.from({ length: 14 }, (_, i) => `https://images.example.com/${i}.png`),
+		metadata: { resolution: "3K", output_format: "png", watermark: false },
+	});
 	const changes: DerivedDraft["options"][] = [
-		{ model: "doubao-seedream-5-0" },
+		{ model: "doubao-seedream-5-0-lite" },
 		{ n: 2 },
 		{ disable_nsfw: true },
 	];
@@ -348,12 +356,12 @@ test("Seedream 5.0 Lite pins its model and one output for edits with 1–14 refe
 		).toBe(false);
 });
 
-test("all 74 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("all 65 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(74);
+	expect(toapisQueueRows).toHaveLength(65);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),
@@ -424,32 +432,32 @@ test("a Seedream sequential set never reuses G10c's per-request quote for one im
 	const feed = await loadBundledPricing("toapis");
 	if (feed?.provider !== "toapis") throw new Error("Missing bundled ToAPIs feed");
 	const at = Date.parse(feed.observedAt) + 1;
-	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
-		const key = (operation: "text-to-image" | "sequential-image-set") =>
-			({ provider: "toapis", route: "POST /v1/images/generations", model, operation }) as const;
-		const text = toapisQueueRowFor(key("text-to-image"));
-		const set = toapisQueueRowFor(key("sequential-image-set"));
-		if (!text || !set) throw new Error(model);
-		const one = buildToapisDerivedTemplate(text, createDerivedDraft(text, "Orchard")).body;
-		// The same request for one image has a known per-request price.
-		expect(estimateDerivedPrice({ toapis: feed }, text, one, at)).toMatchObject({
-			status: "known",
+	const model = "doubao-seedream-5-0";
+	const key = (operation: "text-to-image" | "sequential-image-set") =>
+		({ provider: "toapis", route: "POST /v1/images/generations", model, operation }) as const;
+	const text = toapisQueueRowFor(key("text-to-image"));
+	const set = toapisQueueRowFor(key("sequential-image-set"));
+	if (!text || !set) throw new Error(model);
+	const one = buildToapisDerivedTemplate(text, createDerivedDraft(text, "Orchard")).body;
+	// pricing/v1/toapis.json lists one flat USD rate for this exact ID, per request.
+	expect(estimateDerivedPrice({ toapis: feed }, text, one, at)).toMatchObject({
+		status: "known",
+		usd: { perRequest: "0.0315" },
+	});
+	for (const n of [2, 15]) {
+		const draft = createDerivedDraft(set, "Orchard");
+		const body = buildToapisDerivedTemplate(set, {
+			...draft,
+			options: { ...draft.options, n },
+		}).body;
+		expect(estimateDerivedPrice({ toapis: feed }, set, body, at)).toEqual({
+			status: "unknown",
+			reason: "count-unpriced",
+			maxAttempts: 1,
 		});
-		for (const n of [2, 15]) {
-			const draft = createDerivedDraft(set, "Orchard");
-			const body = buildToapisDerivedTemplate(set, {
-				...draft,
-				options: { ...draft.options, n },
-			}).body;
-			expect(estimateDerivedPrice({ toapis: feed }, set, body, at)).toEqual({
-				status: "unknown",
-				reason: "count-unpriced",
-				maxAttempts: 1,
-			});
-			// Even a body whose count reads one stays unknown once the sequential mode is on.
-			expect(
-				estimateDerivedPrice({ toapis: feed }, text, { ...one, metadata: body.metadata }, at),
-			).toMatchObject({ status: "unknown", reason: "count-unpriced" });
-		}
+		// Even a body whose count reads one stays unknown once the sequential mode is on.
+		expect(
+			estimateDerivedPrice({ toapis: feed }, text, { ...one, metadata: body.metadata }, at),
+		).toMatchObject({ status: "unknown", reason: "count-unpriced" });
 	}
 });
