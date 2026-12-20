@@ -85,16 +85,16 @@ type MemberCheck = boolean | TopLevelCheck;
 // JSON.parse keeps the last value of a repeated member. Check operations that reject
 // duplicates before tracking or Save. Never retain links from ambiguous fields.
 // Scan only valid, byte-bounded JSON. Decode escaped names in their own object scope.
-// When every duplicate is inside one array, report its path as well. A caller
+// For each root field, keep the array path if all its duplicates share one array. A caller
 // discarding that entire array can still use the unambiguous envelope.
 // On submit check the envelope and its error, keeping numeric tokens only for top-level IDs.
-type Duplicate = { fields: Set<string>; arrayPath?: string[] };
+type Duplicate = Map<string, string[] | undefined>;
 function repeatedMember(json: string, topLevel?: TopLevelCheck): Duplicate | null {
 	const objects: { keys: Set<string>; name: string }[] = [];
 	let arrays = 0,
 		outerDepth = 0;
 	let duplicate: Duplicate | null = null;
-	let leftArray = false;
+	let arrayPath: string[] | undefined;
 	for (const match of json.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}[\]]/g)) {
 		const [token] = match;
 		if (token === "{") objects.push({ keys: new Set(), name: "" });
@@ -102,7 +102,7 @@ function repeatedMember(json: string, topLevel?: TopLevelCheck): Duplicate | nul
 		else if (token === "[") {
 			if (arrays++ === 0) outerDepth = objects.length;
 		} else if (token === "]") {
-			if (--arrays === 0 && duplicate) leftArray = true;
+			if (--arrays === 0) arrayPath = undefined;
 		} else if (token.endsWith(":")) {
 			const root = !arrays && objects.length === 1;
 			if (topLevel && !root && objects[0]?.name !== "error") continue;
@@ -114,12 +114,12 @@ function repeatedMember(json: string, topLevel?: TopLevelCheck): Duplicate | nul
 			if (scope.keys.has(name)) {
 				// Keep scanning after unrelated duplicates. A later one can affect
 				// task identity even when the first occurs in an unused subtree.
-				duplicate ??= {
-					fields: new Set<string>(),
-					arrayPath: arrays ? objects.slice(0, outerDepth).map((object) => object.name) : undefined,
-				};
-				duplicate.fields.add(objects[0].name);
-				if (!arrays || leftArray) duplicate.arrayPath = undefined;
+				duplicate ??= new Map();
+				const field = objects[0].name;
+				if (arrays) arrayPath ??= objects.slice(0, outerDepth).map((object) => object.name);
+				// Compare array identity, so two sibling arrays never count as one.
+				if (!duplicate.has(field)) duplicate.set(field, arrayPath);
+				else if (duplicate.get(field) !== arrayPath) duplicate.set(field, undefined);
 				if (identifier) return duplicate;
 			}
 			scope.keys.add(name);
@@ -188,6 +188,7 @@ export async function requestImageJson(
 			request ? (request.checkMembers ?? false) : true,
 		).catch(() => undefined);
 		const unreadable = decoded === undefined || decoded === oversizedBody;
+		const fields = !unreadable ? (decoded?.duplicate ?? undefined) : undefined;
 		return {
 			ok: response.ok,
 			status: response.status,
@@ -196,9 +197,9 @@ export async function requestImageJson(
 			reset: response.headers.get("X-RateLimit-Reset"),
 			retryAfter: response.headers.get("Retry-After"),
 			body: unreadable ? null : (decoded?.body ?? null),
-			ambiguous: !unreadable && !!decoded?.duplicate,
-			ambiguousFields: !unreadable ? decoded?.duplicate?.fields : undefined,
-			ambiguousArray: !unreadable ? decoded?.duplicate?.arrayPath : undefined,
+			ambiguous: !!fields,
+			ambiguousFields: fields,
+			ambiguousArray: fields?.size === 1 ? fields.values().next().value : undefined,
 			unreadable,
 			oversized: decoded === oversizedBody,
 		};

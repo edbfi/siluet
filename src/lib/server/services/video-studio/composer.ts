@@ -25,10 +25,6 @@ import {
 	h3FrameCandidates,
 	h3FrameEvidenceProblem,
 } from "#lib/server/providers/toapis/video/minimax-h3.ts";
-import {
-	seedance2FrameCandidates,
-	seedance2FrameEvidenceProblem,
-} from "#lib/server/providers/toapis/video/seedance-2-frames.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import {
 	localExtensionQualified,
@@ -392,8 +388,11 @@ export function prepareVideoComposer(
 		);
 	for (const model of seedance2FrameModels)
 		checkModel(
-			seedance2FrameCandidates.filter(({ key }) => key.model === model),
-			seedance2FrameEvidenceProblem,
+			videoComposerRows.filter(({ key }) => key.provider === "toapis" && key.model === model),
+			({ key }) =>
+				toapisVideoQueueRowFor(key)
+					? null
+					: "Seedance 2 requires current evidence for this operation",
 		);
 	checkModel(
 		videoComposerRows.filter(({ key }) => isWan26Generation(key)),

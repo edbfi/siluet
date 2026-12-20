@@ -16,7 +16,7 @@ import {
 	type VideoComposerRow,
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
-import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
+import { isSeedance2Frame, isSeedance2Text } from "../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
@@ -67,6 +67,7 @@ import {
 	seedance2FrameDescriptorFor,
 	seedance2FrameEvidenceProblem,
 } from "./video/seedance-2-frames";
+import { seedance2TextDescriptorFor, seedance2TextEvidenceProblem } from "./video/seedance-2-text";
 import { extDescriptorFor, extEvidenceProblem } from "./video/seedance-ext";
 import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
 import { viduEvidenceProblem, viduFrameDescriptorFor } from "./video/vidu-frames";
@@ -145,6 +146,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 	if (isGeminiOmniFrame(key))
 		return geminiOmniFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isHailuoFrame(key)) return hailuoFrameDescriptorFor(key);
+	if (isSeedance2Text(key)) return seedance2TextDescriptorFor(key);
 	if (isSeedance2Frame(key)) return seedance2FrameDescriptorFor(key);
 	if (isFlashFrame(key)) return flashFrameDescriptorFor(key);
 	if (isH3Frame(key)) return h3FrameDescriptorFor(key);
@@ -184,6 +186,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 	if (isExtReference(row.key)) return extEvidenceProblem(row);
 	if (isGrokReference(row.key)) return grokReferenceEvidenceProblem(row);
 	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
+	if (isSeedance2Text(row.key)) return seedance2TextEvidenceProblem(row);
 	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);
 	if (isFlashFrame(row.key)) return flashFrameEvidenceProblem(row);
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);

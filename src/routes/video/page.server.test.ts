@@ -10,6 +10,7 @@ import { klingOmniFrameCandidates } from "#lib/server/providers/toapis/video/kli
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { seedance2FrameCandidates } from "#lib/server/providers/toapis/video/seedance-2-frames.ts";
+import { seedance2TextCandidates } from "#lib/server/providers/toapis/video/seedance-2-text.ts";
 import { viduFrameCandidates } from "#lib/server/providers/toapis/video/vidu-frames.ts";
 import { wan26FrameCandidate } from "#lib/server/providers/toapis/video/wan26-frame.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
@@ -426,28 +427,54 @@ for (const stale of [...omniModels, "catalog"])
 	});
 
 for (const model of ["seedance-2", "seedance-2-fast"])
-	test(`${model} keeps a qualified frame mode selected and moves to Review only when both are held`, async () => {
+	test(`${model} keeps text and frame holds separate until all three are held`, async () => {
 		const choice = { provider: "toapis", model };
 		const locals = { studio: { cleaning: { read: async () => null } } };
 		const url = new URL(`http://localhost/video?model=toapis:${model}`);
 		const page = async () => (await load({ locals, url } as never)) as Record<string, unknown>;
-		const rows = seedance2FrameCandidates.filter(({ key }) => key.model === model);
-		const [start, pair] = rows;
+		const rows = [...seedance2TextCandidates, ...seedance2FrameCandidates].filter(
+			({ key }) => key.model === model,
+		);
+		const [text, start, pair] = rows;
+		const saved = {
+			v: 1,
+			...choice,
+			operation: "text-to-video",
+			text: {},
+			options: {
+				duration: 5,
+				aspect_ratio: "16:9",
+				resolution: "720p",
+				generate_audio: true,
+				seed: 0,
+				watermark: false,
+			},
+		} as const;
+		expect(videoPrefill(saved, "Wave")).toMatchObject({
+			derived: text.key,
+			options: saved.options,
+		});
 		const originals = rows.map(({ countNote }) => countNote.statusGuide);
 		try {
 			Object.assign(start.countNote, { statusGuide: "0".repeat(64) });
+			expect((await page()).initialDerived).toEqual(text.key);
+			Object.assign(text.countNote, { statusGuide: "0".repeat(64) });
+			expect(videoPrefill(saved, "Wave")).not.toHaveProperty("derived");
 			const partial = await page();
 			expect(partial.initialDerived).toEqual(pair.key);
 			expect(partial.queueVideoModels).toContainEqual(choice);
 			expect(partial.operationHolds).toContainEqual(
-				expect.objectContaining({ ...choice, operations: [start.key.operation] }),
+				expect.objectContaining({
+					...choice,
+					operations: [text.key.operation, start.key.operation],
+				}),
 			);
 
 			Object.assign(pair.countNote, { statusGuide: "0".repeat(64) });
 			const held = await page();
 			expect(held.initialReviewOnly).toMatchObject({
 				...choice,
-				operations: [start.key.operation, pair.key.operation],
+				operations: [text.key.operation, start.key.operation, pair.key.operation],
 				reason: expect.stringContaining("current evidence"),
 			});
 			expect(held.queueVideoModels).not.toContainEqual(choice);

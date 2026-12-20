@@ -11,7 +11,10 @@ import {
 	isLegacyKlingFrame,
 } from "../../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../../shared/media-catalog/magi";
-import { isSeedance2Frame } from "../../../../shared/media-catalog/seedance-2-frames";
+import {
+	isSeedance2Frame,
+	isSeedance2Text,
+} from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
@@ -110,6 +113,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 							prompt:
 								isExtReference(row.key) ||
 								isGrokMedia(row.key) ||
+								isSeedance2Text(row.key) ||
 								isSeedance2Frame(row.key) ||
 								isFlashFrame(row.key) ||
 								isH3Frame(row.key) ||

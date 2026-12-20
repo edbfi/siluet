@@ -155,6 +155,7 @@ for (const action of ["review", "submit"] as const) {
 		["text-to-video", {}, undefined, "happyhorse-1.1"],
 		["image-reference-to-video", { references: [image] }, undefined, "happyhorse-1.1"],
 		["first-frame-to-video", { frames: [image] }, undefined, "happyhorse-1.1"],
+		["text-to-video", {}, undefined, "seedance-2"],
 		["first-frame-to-video", { frames: [image] }, undefined, "seedance-2-fast"],
 		[
 			"first-and-last-frame-to-video",

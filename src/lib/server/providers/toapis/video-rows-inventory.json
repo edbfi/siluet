@@ -259,16 +259,14 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
 			"accessed": "2026-12-09",
 			"sha256": "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
-			"disposition": "output-count",
-			"firstMissing": "count: the page fixes one output for Mini alone"
+			"disposition": "covered"
 		},
 		{
 			"model": "seedance-2-fast",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
 			"accessed": "2026-12-09",
 			"sha256": "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
-			"disposition": "output-count",
-			"firstMissing": "count: the page fixes one output for Mini alone"
+			"disposition": "covered"
 		},
 		{
 			"model": "seedance-2-mini",

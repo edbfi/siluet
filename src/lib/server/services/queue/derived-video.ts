@@ -34,7 +34,7 @@ import {
 import { isMagiKey } from "../../../shared/media-catalog/magi";
 import { isHappyWanReference, isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
-import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
+import { isSeedance2Frame, isSeedance2Text } from "../../../shared/media-catalog/seedance-2-frames";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -302,7 +302,10 @@ export async function createDerivedVideoQueue(
 						...(allowance ? [allowance] : []),
 						...(scope ? [scope] : []),
 					)
-				: (isToapisHappyWanReference(row.key) || isExtReference(row.key)) && !line?.queues
+				: (isToapisHappyWanReference(row.key) ||
+							isExtReference(row.key) ||
+							isSeedance2Text(row.key)) &&
+						!line?.queues
 					? null
 					: sign(
 							"derived-video-terms-v1",
@@ -366,7 +369,8 @@ export async function createDerivedVideoQueue(
 			);
 			if (
 				(kling30PairTier(row.key) && reviewManualProblem(row.key, manualPins)) ||
-				((isExtReference(row.key) ||
+				((isSeedance2Text(row.key) ||
+					isExtReference(row.key) ||
 					resolved.pair ||
 					kling30PairTier(row.key) ||
 					isKlingNegativePrompt(row.key) ||
@@ -464,7 +468,7 @@ export async function createDerivedVideoQueue(
 		if (d4Blocked(row.d4, written.d4, provider, row.key)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
-		// Transfer terms need both acceptances. Estimate acceptance depends on the rechecked quote.
+		// Separate transfer or Save terms need both acceptances. Estimate acceptance depends on the rechecked quote.
 		if (
 			resolved.pair || written.terms
 				? live.acceptTerms !== true || !live.acceptUnknown
@@ -514,6 +518,7 @@ export async function createDerivedVideoQueue(
 						sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isFlashFrame(live.key) ||
+						isSeedance2Text(live.key) ||
 						isSeedance2Frame(live.key) ||
 						isPoyoHappyWan(live.key) ||
 						isVeoImage(live.key) ||
@@ -700,7 +705,8 @@ export async function createDerivedVideoQueue(
 				return {
 					key: context.saved.key,
 					proof: issued?.proof,
-					...((isExtReference(row.key) ||
+					...((isSeedance2Text(row.key) ||
+						isExtReference(row.key) ||
 						resolved.pair ||
 						kling30PairTier(row.key) ||
 						isKling45(row.key) ||

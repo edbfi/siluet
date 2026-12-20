@@ -58,7 +58,7 @@ import {
 	isHappyWanReference,
 } from "../../../shared/media-catalog/poyo-happywan";
 import { flashEditOperation, isFlashEditKey } from "../../../shared/media-catalog/registry";
-import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
+import { isSeedance2Frame, isSeedance2Text } from "../../../shared/media-catalog/seedance-2-frames";
 import { toapisImageLinks } from "../../../shared/media-catalog/toapis-image-links";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-mini";
 import { isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
@@ -378,6 +378,7 @@ export function contractRecovery(contract: string | null) {
 						references: stored.references,
 					},
 				}),
+			...(isSeedance2Text(stored.operationKey) && { strictMp4: "seedance-text" as const }),
 			...((isSeedance2Frame(stored.operationKey) || isFlashFrame(stored.operationKey)) && {
 				strictMp4: "seedance-frame" as const,
 			}),

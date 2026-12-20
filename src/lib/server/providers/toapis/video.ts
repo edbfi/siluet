@@ -333,7 +333,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				grokReference ||
 				geminiFrame ||
 				hailuoFrame ||
-				(isSeedance2FrameModel(body.model) && "image_with_roles" in body) ||
+				isSeedance2FrameModel(body.model) ||
 				(body.model === "seedance-2-5-flash" &&
 					body.video_operation === "generate" &&
 					"image_with_roles" in body) ||
@@ -457,6 +457,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 					| "retry-missing-primary"
 					| "single-clip-frame"
 					| "seedance-frame"
+					| "seedance-text"
 					| "strict-frame"
 					| "seedance-extension"
 					| "happywan-extension"
@@ -504,6 +505,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				return { kind: "paused", reason: "unknown-status", ...limits };
 			const media = result.result;
 			const strictEdit = flashEdit && expectedModel === flashEditOperation.key.model;
+			const seedanceText = strictMp4 === "seedance-text" && isSeedance2FrameModel(expectedModel);
 			const seedanceFrame =
 				strictMp4 === "seedance-frame" &&
 				(expectedModel === flashEditOperation.key.model || isSeedance2FrameModel(expectedModel));
@@ -537,17 +539,24 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				Array.isArray(media.data) &&
 				(discardNonVideo || media.data.length > 1);
 			// Ignore duplicate result fields only if all are inside the discarded array.
-			const pathOfDuplicates = response.ambiguousArray;
+			// Seedance text handles usage separately. A repeated token count loses only the count.
+			const pathOfDuplicates = seedanceText
+				? response.ambiguousFields?.get("result")
+				: response.ambiguousArray;
 			const discardedDuplicates =
 				discardedItems &&
 				pathOfDuplicates?.length === 2 &&
 				pathOfDuplicates[0] === "result" &&
 				pathOfDuplicates[1] === "data";
 			const ambiguousStatus = strictIdentity
-				? response.ambiguous
-				: statusFields.some((field) => response.ambiguousFields?.has(field));
+				? response.ambiguous && !discardedDuplicates
+				: statusFields.some(
+						(field) =>
+							(field !== "result" || !discardedDuplicates) && response.ambiguousFields?.has(field),
+					) ||
+					(seedanceText && response.ambiguousFields?.has("generation"));
 			if (
-				(ambiguousStatus && !discardedDuplicates) ||
+				ambiguousStatus ||
 				!consistentTaskIdentity(result, expectedModel, business, {
 					wanMedia,
 					ignoreBusiness: !strictIdentity && business === null,
@@ -571,7 +580,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 						? frameOutput(candidate, distinctOutput, extReference)
 						: candidate;
 			const output = item ? toapisOutput(item, "video") : undefined;
-			const checkFrameOutput = seedanceFrame || singleClipFrame;
+			const checkFrameOutput = seedanceFrame || seedanceText || singleClipFrame;
 			const readUrl = strictHappyWan || checkFrameOutput ? resultLinkUrl : imageResultUrl;
 			const resultUrl = item && readUrl(item.url);
 			const unsupportedShape =
@@ -619,7 +628,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			const unsupportedVideoResult = unsupportedShape || rejectedOutput || rejectedEcho;
 			const billing = videoBilling(result.billing);
 			const tokens =
-				(extReference || strictEdit || extension || seedanceFrame) &&
+				(extReference || strictEdit || extension || seedanceFrame || seedanceText) &&
 				!response.ambiguousFields?.has("usage") &&
 				isRecord(result.usage)
 					? result.usage.total_tokens

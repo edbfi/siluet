@@ -12,7 +12,10 @@ import { isLegacyKlingFrame } from "../../../../../../shared/media-catalog/legac
 import { isMagiKey } from "../../../../../../shared/media-catalog/magi";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { toapisAccessNote } from "../../../../../../shared/media-catalog/review-evidence";
-import { isSeedance2Frame } from "../../../../../../shared/media-catalog/seedance-2-frames";
+import {
+	isSeedance2Frame,
+	isSeedance2Text,
+} from "../../../../../../shared/media-catalog/seedance-2-frames";
 import { isKlingFlashFrame } from "../../../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../../../shared/media-catalog/toapis-kling-omni";
 import { miniTextKey } from "../../../../../../shared/media-catalog/toapis-mini";
@@ -49,6 +52,9 @@ import {
 import { viduFrameWording } from "./vidu";
 import { wan26FrameWording } from "./wan26";
 
+const singleSubmissionAcceptance =
+	"I accept Gallery’s Save limits and the risk of a charge for an unsaved clip. I authorize one submission with no uploads or retries.";
+const seedance2Count = `${unstatedCountDisclosure} If several clips arrive, Jobs keeps no result links.`;
 const frameRouting = `${seedanceMediaNotes} If the primary download is inaccessible, Gallery can try a backup link for the same clip. This does not start another generation or extend the expiry.`;
 const frameDeposit =
 	"ToAPIs reserves an estimated token deposit at submission and settles on the actual total tokens used. The total charge is unknown.";
@@ -90,8 +96,37 @@ export function toapisWording(
 			price: "ToAPIs gives no exact rate for this selection.",
 			access: toapisAccessNote,
 			acceptance: unknownTotalAcceptance,
-			terms:
-				"I accept Gallery’s Save limits and the risk of a charge for an unsaved clip. I authorize one submission with no uploads or retries.",
+			terms: singleSubmissionAcceptance,
+		};
+	}
+	if (isSeedance2Text(row.key)) {
+		const fast = row.key.model === "seedance-2-fast";
+		const edition = fast ? "Fast" : "Standard";
+		return {
+			samePath: [
+				"Siluet tested the full text-to-video request and recovery process offline on Seedance 2 Standard.",
+				fast && "Fast shares this path and was not tested individually through that full process.",
+				`ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}).`,
+			]
+				.filter(Boolean)
+				.join(" "),
+			evidence: row.page && { url: seedance2PageUrl, date: row.page.accessed },
+			references: null,
+			routing: `${fallbackPriceDisclosure} If the primary download is inaccessible, Gallery can try a backup link for the same clip without extending expiry. After a lost reply Siluet checks the business ID and never resubmits.`,
+			framing:
+				"Siluet uses BytePlus sizes to check these choices. ToAPIs may deliver different dimensions or codecs.",
+			scalarOptions: [
+				`Seedance 2 ${edition} · Text to video · ${input?.resolution} · ${input?.aspect_ratio}.`,
+				...frameSettings(input),
+				...seedance2Scalars(edition, input),
+			],
+			d4: [seedreamEligibilityNote],
+			output: seedance2Count,
+			access: toapisAccessNote,
+			price: `${frameDeposit} Any displayed unit rate is the advertised global rate. Your account or region may have a different rate.`,
+			save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits}`,
+			acceptance: unknownTotalAcceptance,
+			terms: singleSubmissionAcceptance,
 		};
 	}
 	if (isSeedance2Frame(row.key)) {
@@ -118,7 +153,7 @@ export function toapisWording(
 				...seedance2Scalars(fast ? "Fast" : "Standard", input),
 			],
 			d4: [seedreamEligibilityNote],
-			output: `${unstatedCountDisclosure} If several clips arrive, Jobs keeps no result links.`,
+			output: seedance2Count,
 			access: toapisAccessNote,
 			price: frameDeposit,
 			save: saveDisclosure({ save: row.save ?? null }),

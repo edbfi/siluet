@@ -1218,6 +1218,55 @@ for (const [model, low, high] of [
 		},
 	);
 
+	test(`${model} prices only offered five-second text cells with no sources`, () => {
+		const fresh = Date.parse(bundled.observedAt) + 1000;
+		const quote = (
+			resolution: string,
+			aspect_ratio: string,
+			duration = 5,
+			sourceKinds: PriceInput["sourceKinds"] = [],
+		) =>
+			estimatePrice(
+				bundled,
+				{
+					provider: "toapis",
+					model,
+					operation: "generate",
+					sourceCount: sourceKinds.length,
+					sourceKinds,
+					count: 1,
+					retryLimit: 0,
+					options: { duration, resolution, aspect_ratio, generate_audio: true },
+				},
+				fresh,
+			);
+		for (const tier of ["480p", "720p", "1080p", "4k"])
+			for (const ratio of ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"]) {
+				const rate =
+					ratio === "adaptive" || tier === "4k"
+						? undefined
+						: tier === "1080p"
+							? model === "seedance-2" && ["16:9", "9:16", "1:1"].includes(ratio)
+								? "7.285714"
+								: undefined
+							: model === "seedance-2"
+								? "6.571429"
+								: "4.141791";
+				if (rate)
+					expect(quote(tier, ratio)).toMatchObject({
+						status: "unknown",
+						reason: "token-usage-unknown",
+						advertisedUnitRate: { usd: rate },
+					});
+				else expect(quote(tier, ratio)).not.toHaveProperty("advertisedUnitRate");
+			}
+		for (const invalid of [
+			quote("720p", "16:9", 4),
+			quote("720p", "16:9", 15),
+			quote("720p", "16:9", 5, ["video"]),
+		])
+			expect(invalid).not.toHaveProperty("advertisedUnitRate");
+	});
 	test(`${model} does not borrow a rate from another guide, tier, edition or operation`, () => {
 		const input = {
 			...seedance("720p", ["image"]),
@@ -1273,7 +1322,6 @@ for (const [model, low, high] of [
 				reason: "unsupported-input",
 			});
 		for (const change of [
-			{ operation: "generate", sourceCount: 0, sourceKinds: [] },
 			{ operation: "generate" },
 			{ operation: "edit", sourceKinds: ["video"] },
 			{ model: `${model}-global` },

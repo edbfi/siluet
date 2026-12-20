@@ -19,6 +19,7 @@ import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
 import { seedance2FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
+import { seedance2TextEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-text";
 import { extEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-ext";
 import { viduEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { wan26EvidenceProblem } from "../../src/lib/server/providers/toapis/video/wan26-frame";
@@ -43,7 +44,10 @@ import { isLegacyKlingFrame } from "../../src/lib/shared/media-catalog/legacy-kl
 import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
 import type { QueueField, VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
-import { isSeedance2Frame } from "../../src/lib/shared/media-catalog/seedance-2-frames";
+import {
+	isSeedance2Frame,
+	isSeedance2Text,
+} from "../../src/lib/shared/media-catalog/seedance-2-frames";
 import { extReferenceLimit, isExtReference } from "../../src/lib/shared/media-catalog/seedance-ext";
 import {
 	seedance25Fields,
@@ -78,6 +82,7 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.flatMap(({ key }) => {
  * A missing or stale count, recovery, framing or paid-container note closes its Queue path.
  */
 const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStatusGuide.sha256) =>
+	(isSeedance2Text(row.key) ? seedance2TextEvidenceProblem(row, statusGuide) : null) ??
 	(isExtReference(row.key) ? extEvidenceProblem(row, statusGuide) : null) ??
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
@@ -1058,7 +1063,7 @@ const seedance2Prompt: DerivedOption = {
 
 // Seedance 2 generation lines 60–85, 193–242 and 289–301. Record the guide defaults
 // here even where Siluet starts with explicit choices to keep the output bounded.
-function seedance2FrameOptions(model: string): DerivedOption[] {
+function seedance2Options(model: string, text = false): DerivedOption[] {
 	const standard = model === "seedance-2";
 	const higherTiers = standard ? ["1080p", "4k"] : [];
 	return [
@@ -1081,12 +1086,19 @@ function seedance2FrameOptions(model: string): DerivedOption[] {
 			domain: { values: ["480p", "720p", ...higherTiers] },
 			default: resolved("720p"),
 			...(standard && {
-				held: {
-					values: higherTiers,
-					slice: "G11b",
-					reason: "Gallery has yet to qualify 1080p and 4k across all permitted input ratios",
-					envelope: true,
-				},
+				held: text
+					? {
+							values: ["4k"],
+							slice: "G11a",
+							reason: "The BytePlus 4k tier exceeds Gallery limits",
+							envelope: true,
+						}
+					: {
+							values: higherTiers,
+							slice: "G11b",
+							reason: "Gallery has yet to qualify 1080p and 4k across all permitted input ratios",
+							envelope: true,
+						},
 			}),
 		},
 		{
@@ -1103,9 +1115,9 @@ function seedance2FrameOptions(model: string): DerivedOption[] {
 			default: resolved(true),
 		},
 		...sharedOptions.map((option) =>
-			option.held ? { ...option, held: { ...option.held, slice: "G11b" } } : option,
+			!text && option.held ? { ...option, held: { ...option.held, slice: "G11b" } } : option,
 		),
-		likenessGroup,
+		text ? textTools : likenessGroup,
 	];
 }
 
@@ -1213,7 +1225,7 @@ function documentedMediaOptions(key: VideoQueueRow["key"]) {
 		return admittedOptions[key.model].filter(({ field }) => field !== "aspect_ratio");
 	if (isKlingOmniFrame(key) || isGeminiOmniFrame(key) || isGrokFrame(key))
 		return [...admittedOptions[key.model]];
-	if (isSeedance2Frame(key)) return seedance2FrameOptions(key.model);
+	if (isSeedance2Frame(key)) return seedance2Options(key.model);
 	// HappyHorse generation lines 53 and 111 allow a blank prompt and ignore the ratio.
 	if (isHappyHorseFrame(key))
 		return admittedOptions[key.model].flatMap<DerivedOption>((option) => {
@@ -1248,20 +1260,22 @@ export function toapisVideoCoverageRows(
 				options: mediaOptions,
 			};
 
-		const admitted = isToapisHappyWanReference(row.key)
-			? happyWanReferenceOptions()
-			: isHappyWanKey(row.key)
-				? happyWanOptions()
-				: isHappyHorseReference(row.key)
-					? [...admittedOptions[row.key.model], ...referenceCounts(row)]
-					: isH3Frame(row.key) || isLegacyKlingFrame(row.key)
-						? admittedOptions[row.key.model].filter(
-								(option) =>
-									option.field !== "aspect_ratio" &&
-									// v2.6 audio forces pro. Its 1080p hold is already counted under the tier.
-									!(row.key.model === "kling-v2-6" && option.field === "audio"),
-							)
-						: admittedOptions[row.key.model];
+		const admitted = isSeedance2Text(row.key)
+			? seedance2Options(row.key.model, true)
+			: isToapisHappyWanReference(row.key)
+				? happyWanReferenceOptions()
+				: isHappyWanKey(row.key)
+					? happyWanOptions()
+					: isHappyHorseReference(row.key)
+						? [...admittedOptions[row.key.model], ...referenceCounts(row)]
+						: isH3Frame(row.key) || isLegacyKlingFrame(row.key)
+							? admittedOptions[row.key.model].filter(
+									(option) =>
+										option.field !== "aspect_ratio" &&
+										// v2.6 audio forces pro. Its 1080p hold is already counted under the tier.
+										!(row.key.model === "kling-v2-6" && option.field === "audio"),
+								)
+							: admittedOptions[row.key.model];
 		if (admitted)
 			return {
 				...coverageRow(row),

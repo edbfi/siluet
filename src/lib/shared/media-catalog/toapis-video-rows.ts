@@ -4,7 +4,12 @@ import { frameOperations, operationRoles } from "./frame-roles";
 import { happyHorseFrameKey, happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
-import { seedance2FrameModels } from "./seedance-2-frames";
+import {
+	seedance2FrameModels,
+	seedance2Ratios,
+	seedance2TextSize,
+	standardHdRatios,
+} from "./seedance-2-frames";
 import { extReferenceLimit } from "./seedance-ext";
 import { h3FrameComposers, promptExpansion } from "./toapis/video/h3-frames";
 import { hailuoFrameRows, hailuoTextRows } from "./toapis/video/hailuo";
@@ -26,7 +31,7 @@ const miniFields = [
 	{
 		wire: "aspect_ratio",
 		kind: "enum",
-		values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+		values: seedance2Ratios,
 		preselect: "16:9",
 	},
 	{ wire: "generate_audio", kind: "boolean", preselect: true },
@@ -102,6 +107,34 @@ export const seedance2FrameComposers = seedance2FrameModels.flatMap((model) =>
 			}) as const satisfies VideoComposerRow,
 	),
 );
+
+export const seedance2TextComposers = seedance2FrameModels.map((model) => {
+	const standard = model === "seedance-2";
+	const tiers = standard ? ["480p", "720p", "1080p"] : ["480p", "720p"];
+	const grid = rectangular({ resolution: tiers, aspect_ratio: seedance2Ratios });
+	return {
+		...mini,
+		key: { ...mini.key, model },
+		fields: miniFields.map((field) =>
+			field.wire === "duration"
+				? { ...field, preselect: 5 }
+				: field.wire === "resolution" && standard
+					? {
+							...field,
+							values: tiers,
+							preselect: "1080p",
+							verified: { "1080p": { aspect_ratio: standardHdRatios } },
+						}
+					: field,
+		),
+		cells: {
+			fields: grid.fields,
+			offered: grid.offered.filter((cell) =>
+				seedance2TextSize(model, cell.resolution, cell.aspect_ratio),
+			),
+		},
+	} as const satisfies VideoComposerRow;
+});
 
 const textKey = (model: string) => ({ ...mini.key, model, operation: "text-to-video" }) as const;
 // No G11a page states a prompt limit (question 10): Siluet's 4,000-byte envelope applies.
@@ -855,6 +888,7 @@ export const toapisVideoRows = [
 	...klingFrameComposers,
 	...viduFrameComposers,
 	...flashFrameComposers,
+	...seedance2TextComposers,
 	...seedance2FrameComposers,
 	...hailuoFrameRows,
 	...h3FrameComposers,
