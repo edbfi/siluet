@@ -47,6 +47,9 @@ export function noise(length: number, seed: number, mask = 255) {
 const raw = (width: number, height: number, channels: 1 | 3 | 4, seed: number, mask = 255) =>
 	sharp(noise(width * height * channels, seed, mask), { raw: { width, height, channels } });
 
+export const noiseJpeg = (width: number, height: number) =>
+	raw(width, height, 3, 2).jpeg({ quality: 100, chromaSubsampling: "4:4:4" }).toBuffer();
+
 // Two bits of noise per channel, deflated fast: within the encoded bound, unlike full noise.
 const lowEntropyPng = (width: number, height: number, seed: number) =>
 	raw(width, height, 3, seed, 3).png({ compressionLevel: 1 }).toBuffer();
@@ -120,7 +123,7 @@ const specs = {
 		width: 5000,
 		height: 4000,
 		mime: "image/jpeg",
-		make: () => raw(5000, 4000, 3, 2).jpeg({ quality: 100, chromaSubsampling: "4:4:4" }).toBuffer(),
+		make: () => noiseJpeg(5000, 4000),
 	},
 	/** 5000×4000 lossless RGBA WebP, the costliest decode. */
 	webp20: {
