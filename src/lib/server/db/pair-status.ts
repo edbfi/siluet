@@ -104,8 +104,8 @@ export async function recordPairStatus(
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)} RETURNING *`);
 	if (!row) return;
-	if (!completed) return { checkedAt };
-	if (first) await recordPairIntents(tx, row, reply, now);
+	if (!completed) return { checkedAt, row };
+	const armed = first ? await recordPairIntents(tx, row, reply, now) : undefined;
 	const expiryChanged = await recordLinks(tx, row, reply, observedAt, first);
-	return { checkedAt, expiryChanged };
+	return { checkedAt, row, completion: { armed, due: now, expiryChanged } };
 }

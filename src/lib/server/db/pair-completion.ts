@@ -66,6 +66,7 @@ export async function recordPairIntents(
 	if (!job.task_id || reply.kind !== "observed") return;
 	const candidates = observedHappyWanPair(reply, job.task_id);
 	const retryUntil = resultExpiresAt(job) ?? 0;
+	const armed: (1 | 2)[] = [];
 	// The global FIFO rank is assigned by insertion order.
 	for (const position of [2, 1] as const) {
 		const { outcome, hold, reason } = intent(candidates?.[position - 1], retryUntil <= now);
@@ -80,7 +81,9 @@ export async function recordPairIntents(
 			))
 		)
 			throw Error("Pair staging position was not recorded");
+		if (!hold) armed.push(position);
 	}
+	return armed;
 }
 
 export const pairAttempt = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
