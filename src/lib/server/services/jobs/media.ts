@@ -1,3 +1,4 @@
+import { isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
 import {
 	type FrameSources,
 	labelList,
@@ -80,7 +81,8 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 		return inputs.referenceCount ? "reference" : inputs.frames ? "frame" : "other";
 	const { referenceKind } = inputs;
 	if (
-		(job.model === "muse-video" ||
+		(isExtModel(job.model) ||
+			job.model === "muse-video" ||
 			job.model === "happyhorse-1.1" ||
 			job.model === "grok-video-1.5") &&
 		job.operation === "image-reference-to-video"

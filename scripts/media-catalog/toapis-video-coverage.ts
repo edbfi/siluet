@@ -19,6 +19,7 @@ import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
 import { seedance2FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
+import { extEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-ext";
 import { viduEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { wan26EvidenceProblem } from "../../src/lib/server/providers/toapis/video/wan26-frame";
 import { toapisVideoDescriptorFor } from "../../src/lib/server/providers/toapis/video-rows";
@@ -43,6 +44,7 @@ import { isMagiKey } from "../../src/lib/shared/media-catalog/magi";
 import type { QueueField, VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { flashEditOperation } from "../../src/lib/shared/media-catalog/registry";
 import { isSeedance2Frame } from "../../src/lib/shared/media-catalog/seedance-2-frames";
+import { extReferenceLimit, isExtReference } from "../../src/lib/shared/media-catalog/seedance-ext";
 import {
 	seedance25Fields,
 	seedance25Page,
@@ -76,6 +78,7 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.flatMap(({ key }) => {
  * A missing or stale count, recovery, framing or paid-container note closes its Queue path.
  */
 const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStatusGuide.sha256) =>
+	(isExtReference(row.key) ? extEvidenceProblem(row, statusGuide) : null) ??
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
 	(isFlashFrame(row.key) ? flashFrameEvidenceProblem(row, statusGuide) : null) ??
@@ -1186,6 +1189,11 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = admittedFlashEdit?
 	: textAndReferenceOptions;
 
 function documentedMediaOptions(key: VideoQueueRow["key"]) {
+	if (isExtReference(key))
+		return [
+			...admittedOptions[key.model],
+			roleCount("reference_images", extReferenceLimit(key.model)),
+		];
 	if (isGrokReference(key)) return grokOptions(true);
 	if (isFlashFrame(key)) return flashFrameOptions();
 	// Wan 2.6 generation 45–195, 244–254. Image mode uses a tier and optional ratio.

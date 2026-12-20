@@ -1,3 +1,4 @@
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { seedreamEligibilityNote } from "../../../../../../shared/image-studio/seedream-options";
 import { d4Wording } from "../../../../../../shared/media-catalog/filtering";
 import { isFlashFrame } from "../../../../../../shared/media-catalog/flash-frames";
@@ -25,7 +26,12 @@ import {
 } from "../../../../../../shared/video-studio/seedance-review";
 import type { CheckedFrame, DerivedVideoWording } from "../common";
 import { admittedVideoWording } from "./admission";
-import { scalarWording, unstatedCountDisclosure, videoLimits } from "./disclosures";
+import {
+	scalarWording,
+	unknownTotalAcceptance,
+	unstatedCountDisclosure,
+	videoLimits,
+} from "./disclosures";
 import { happyHorseWording } from "./happyhorse";
 import { happyWanWording } from "./happywan";
 import { klingFrameWording } from "./kling";
@@ -57,6 +63,37 @@ export function toapisWording(
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
+	if (isExtReference(row.key)) {
+		const count = Array.isArray(input?.reference_images) ? input.reference_images.length : 0;
+		const source = admittedText[row.key.model];
+		return {
+			samePath: [
+				"Seedance 2.5 Ext is the offline representative for image references and recovery.",
+				row.key.model === "seedance-2-ext" &&
+					"Seedance 2 Ext shares this path without an individual lifecycle check.",
+				`ToAPIs guide read ${row.page?.accessed} (${row.page?.sha256}).`,
+			]
+				.filter(Boolean)
+				.join(" "),
+			evidence: row.page && { url: source.page, date: row.page.accessed, title: source.title },
+			routing:
+				"ToAPIs receives the full links, including signed queries. Siluet never opens them. After a lost reply, use Check submission in Jobs. Siluet checks the business ID and never resubmits.",
+			framing:
+				"Images guide the clip. ToAPIs does not guarantee acceptance of repeats or how the order affects the result.",
+			scalarOptions: [
+				`720p · Size ${input?.size} · ${input?.seconds} seconds · ${count} reference image${count === 1 ? "" : "s"}.`,
+			],
+			references: null,
+			d4: [...(d4Wording("toapis", row.d4) ?? []), seedreamEligibilityNote],
+			save: `${saveDisclosure({ save: row.save ?? null })} ${videoLimits}`,
+			output: `${unstatedCountDisclosure} Multiple clips leave no links in Jobs.`,
+			price: "ToAPIs gives no exact rate for this selection.",
+			access: toapisAccessNote,
+			acceptance: unknownTotalAcceptance,
+			terms:
+				"I accept Gallery’s Save limits and the risk of a charge for an unsaved clip. I authorize one submission with no uploads or retries.",
+		};
+	}
 	if (isSeedance2Frame(row.key)) {
 		const fast = row.key.model === "seedance-2-fast";
 		const paired = row.key.operation === "first-and-last-frame-to-video";

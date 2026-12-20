@@ -338,6 +338,12 @@ A malformed numeric ID can repeat a private serial number even if its value diff
 
 **2026-12-16.** Extend [rule 1](#toapis-text-to-video-admission) to the [Kling 4.0 Flash starting frame](SPEC-catalog-engine.md#kling-40-flash-public-starting-frame-on-toapis). Its guide gives no count or multiple-output instruction. Rule 4 carries MP4 alone from this ID’s text check. Rule 7’s acknowledgement exception remains text-only. Require the documented `generation.task` on frame submission and recover uncertainty through the documented business ID lookup. The entire input-following 2:5 to 5:2 range fits G8 at 720p under both readings. Gallery checks the actual file. No new spend, access or media allowance.
 
+### Seedance Ext public image references on ToAPIs
+
+**2026-12-19.** Extend [rule 1](#toapis-text-to-video-admission) to the two [Ext reference operations](SPEC-catalog-engine.md#seedance-ext-public-image-references-on-toapis). Neither page states an output count or offers multiple clips. Status reads item zero. Each guide documents 720p MP4 at 24 fps and a finite duration. Keep G11a’s open-absent D4 treatment. The [pricing guide](https://docs.toapis.com/docs/en/api-reference/videos/seedance/pricing) leaves the applicable rate unresolved.
+
+Verify 2.5 Ext as the larger case with the 15-second exclusion. Its 11–30 image range depends on the reviewed HappyWan Standard plain-array qualification. A separate ten-image offer preserves the smaller domain if that evidence lapses. Sign the issued limit and digest so earlier deliveries survive later evidence changes. Neither contract authorizes another file. An unsolicited last-frame address makes the delivery ambiguous, so withhold both Jobs links and Save while preserving identified charges.
+
 ### Grok Video 1.5 public image references on ToAPIs
 
 **2026-12-16.** Extend [rules 1 and 2](#toapis-text-to-video-admission) to the [Grok Video 1.5 reference action](SPEC-catalog-engine.md#grok-video-15-public-image-references-on-toapis). The guide requires the explicit reference selector to distinguish even one reference from a starting frame. It accepts both public URL schemes. Keep one ordered string array and count repeated positions. The provider documents task-ID polling but no business-ID lookup, output count or multiple clips. Rule 4 carries MP4 alone from the exact ID’s text check. All 14 documented tier and ratio choices pass the nominal D6 check. Gallery verifies the actual clip. No change to spend, access or media allowances.

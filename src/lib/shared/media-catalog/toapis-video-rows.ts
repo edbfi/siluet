@@ -5,6 +5,7 @@ import { happyHorseFrameKey, happyHorseReferenceKey } from "./happyhorse";
 import { happyWanComposers } from "./happywan";
 import type { VideoComposerRow } from "./queue-row";
 import { seedance2FrameModels } from "./seedance-2-frames";
+import { extReferenceLimit } from "./seedance-ext";
 import { h3FrameComposers, promptExpansion } from "./toapis/video/h3-frames";
 import { hailuoFrameRows, hailuoTextRows } from "./toapis/video/hailuo";
 import { adherence, klingFrameComposers, klingNegative } from "./toapis/video/legacy-kling-frames";
@@ -800,15 +801,32 @@ export const wanFrameComposers = [wanTextKey, wanPrimeTextKey].flatMap(({ model 
 	);
 });
 
+const extTextRows = [
+	// The same six ratios as Mini (46), 4–15 s from 5 s (38–40).
+	ext(extTextKey.model, 15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
+	// Five ratios (50), 4–30 s from 4 s (38–40); the 15 s refusal applies only with media (44).
+	ext(ext25TextKey.model, 30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
+] as const;
+export const extReferenceRows = extTextRows.map(
+	(row) =>
+		({
+			...row,
+			key: { ...row.key, operation: "image-reference-to-video" },
+			references: {
+				min: 1,
+				max: extReferenceLimit(row.key.model),
+				httpsOnly: true,
+				order: { caveat: true },
+			},
+		}) as const satisfies VideoComposerRow,
+);
+
 export const toapisBaseVideoRows = [
 	mini,
 	...miniFrames,
 	...miniReferences,
 	flash,
-	// The same six ratios as Mini (46), 4–15 s from 5 s (38–40).
-	ext(extTextKey.model, 15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
-	// Five ratios (50), 4–30 s from 4 s (38–40); the 15 s refusal applies only with media (44).
-	ext(ext25TextKey.model, 30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
+	...extTextRows,
 	wan26,
 	wan(wanTextKey.model),
 	wan(wanPrimeTextKey.model),
@@ -847,6 +865,7 @@ export const toapisVideoRows = [
 	...geminiOmniFrames,
 	...grokFrames,
 	grokReferences,
+	...extReferenceRows,
 	klingFlashFrame,
 	...klingOmniFrames,
 	wan26Frame,

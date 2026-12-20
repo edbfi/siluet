@@ -34,6 +34,7 @@ import {
 	sameQueueKey,
 } from "../media-catalog/queue-row";
 import { isSeedance2Frame } from "../media-catalog/seedance-2-frames";
+import { isExtModel, isExtReference } from "../media-catalog/seedance-ext";
 import {
 	grokReferenceLimit,
 	isGrokMedia,
@@ -46,6 +47,7 @@ import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/t
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { isWan26Generation } from "../media-catalog/toapis-wan26";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
+import { validExtBody } from "../video-studio/ext-body";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
 import {
 	kling30Pair,
@@ -446,6 +448,20 @@ export function estimateDerivedPrice(
 	// Validate the built input even when pricing runs independently of Queue.
 	const rateModel = row.rateKey?.split(":", 1)[0];
 	const { model: rowModel, operation: mode } = row.key;
+	if (
+		(isExtModel(rowModel) || isExtModel(rateModel)) &&
+		(mode === "image-reference-to-video" ||
+			row.rateKey?.endsWith(":image-reference-to-video") ||
+			Object.hasOwn(input, "reference_images"))
+	) {
+		if (
+			!isExtReference(row.key) ||
+			row.rateKey !== `${rowModel}:image-reference-to-video` ||
+			!validExtBody(input, rowModel)
+		)
+			return unknown("unsupported-input");
+		return unknown(isPricingClock(nowMs) ? "unsupported-model" : "invalid-clock");
+	}
 	if (
 		(rowModel === kling30Pair.model && mode !== "text-to-video") ||
 		kling30PairRate === row.rateKey

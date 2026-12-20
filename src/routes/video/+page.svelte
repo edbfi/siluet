@@ -76,6 +76,7 @@ import {
 	releasedVideoOperations,
 	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isGrokReference } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import { isKlingOmniFrame } from "#lib/shared/media-catalog/toapis-kling-omni.ts";
 import { isWan26Generation } from "#lib/shared/media-catalog/toapis-wan26.ts";
@@ -1334,9 +1335,12 @@ const frame = css({
 									hints={data.referenceHints}
 									muse={isMuseVideoGeneration(derivedRow.key)}
 									pixverse={isPixverseV7(derivedRow.key)}
+									imageGuide={data.frameHints.extReferences[derivedRow.key.model]}
 									imageLinkHint={isGrokReference(derivedRow.key)
 										? data.frameHints.grokLink
-										: undefined}
+										: isExtReference(derivedRow.key)
+											? data.referenceHints.image
+											: undefined}
 									references={derivedRow.references}
 									kind={seedanceReferences}
 									bind:values={derivedReferences}

@@ -11,6 +11,7 @@
 // request against. A row joins only when every static Queue condition holds; any other row is
 // pending with the first condition it fails.
 
+import { qualifiedExtReferences } from "../../src/lib/server/providers/toapis/video/seedance-ext";
 import { qualifiedMiniReferences } from "../../src/lib/server/providers/toapis/video-rows";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
@@ -242,15 +243,18 @@ export function renderVideoComposerProjection({
 /** The ToAPIs composer keeps the same fields and choices, with only offered frame cells. */
 export function renderToapisVideoComposer() {
 	const rows: readonly VideoComposerRow[] = toapisVideoRows;
-	const offeredRows = rows.map(qualifiedMiniReferences).map(({ cells, ...row }) => ({
-		...row,
-		...(cells && {
-			cells: {
-				fields: cells.fields,
-				offered: cells.offered.filter((cell) => offersCell(cells, cell)),
-			},
-		}),
-	}));
+	const offeredRows = rows
+		.map(qualifiedMiniReferences)
+		.map(qualifiedExtReferences)
+		.map(({ cells, ...row }) => ({
+			...row,
+			...(cells && {
+				cells: {
+					fields: cells.fields,
+					offered: cells.offered.filter((cell) => offersCell(cells, cell)),
+				},
+			}),
+		}));
 	return `${canonicalJson(
 		tabulateVideoComposer(
 			offeredRows,

@@ -80,6 +80,7 @@ export type VideoTarget =
 			business: string | null;
 			objects?: readonly SubmitObject[];
 			checkTaskPrivacy?: true;
+			referenceKey?: QueueKey;
 			/** A rule 6 row's acknowledgement statuses; with them, no `error` member is allowed. */
 			statuses?: readonly string[];
 	  }

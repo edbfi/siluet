@@ -1,3 +1,4 @@
+import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { layerOperation } from "../../../../shared/gallery/positioned-layers";
 import { imageCountFor } from "../../../../shared/media-catalog/image-counts";
 import {
@@ -14,6 +15,7 @@ import { createToapisImage } from "../../../providers/toapis/image";
 import { createToapisVideo } from "../../../providers/toapis/video";
 import { contractReader, contractRecovery, contractSetSave } from "../../queue/contract";
 import { distinctFrameOutput } from "../../queue/contracts/frame-input";
+import { videoInputGuard } from "../../queue/contracts/poyo-input";
 import { wanDelivery, wanStatusOnly, wanStatusProfile } from "../../queue/contracts/wan-input";
 import { isSharedOriginal } from "../../queue/review-signature";
 import { held, type StatusReader } from "./status";
@@ -54,6 +56,15 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 				});
 			}
 			if (reader === "held") return held;
+			const ext = isExtReferenceJob(job);
+			if (
+				ext &&
+				(business !== `siluet-${job.id}` ||
+					reader !== "current" ||
+					revision !== job.revision ||
+					origin !== toapisOrigin)
+			)
+				return held;
 			if (media === "image") {
 				const set = contractSetSave(contract);
 				return image.status(
@@ -74,18 +85,21 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 				recovery?.frameInput || model === "wan2.6"
 					? await installation.use(availableReviewSignerIn)
 					: undefined;
-			const wan = wanDelivery(job, signer);
-			const withholdOutput = wan !== undefined && !wan.distinctOutput;
+			const guard = ext ? videoInputGuard(job, signer) : wanDelivery(job, signer);
+			const withholdOutput = guard !== undefined && !guard.distinctOutput;
 			// A damaged delivery contract can misstate audio presence in either direction.
-			const profile = withholdOutput ? wanStatusProfile(job) : undefined;
+			const profile = !ext && withholdOutput ? wanStatusProfile(job) : undefined;
 			return video.status(auth, business, task_id, model, {
 				container: recovery?.containerChecked ?? false,
-				requireUniqueLookup: isKlingNegativePrompt({
-					provider: job.provider,
-					model,
-					route: klingFrameRoute,
-					operation: job.operation ?? undefined,
-				}),
+				// Ext checks the retained envelopes in its own reader. Keep the lookup guard if its profile is missing.
+				requireUniqueLookup:
+					ext ||
+					isKlingNegativePrompt({
+						provider: job.provider,
+						model,
+						route: klingFrameRoute,
+						operation: job.operation ?? undefined,
+					}),
 				flashEdit: recovery?.flashEdit ?? false,
 				strictMp4:
 					profile === "media"
@@ -94,8 +108,8 @@ export function toapisJobs(installation: Installation, read?: CheckFetch) {
 							? undefined
 							: recovery?.strictMp4,
 				withholdOutput,
-				distinctOutput: wan
-					? wan.distinctOutput
+				distinctOutput: guard
+					? guard.distinctOutput
 					: recovery?.frameInput
 						? distinctFrameOutput(
 								signer,

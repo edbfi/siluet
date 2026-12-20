@@ -1,3 +1,4 @@
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { parseReferenceUrl } from "../../../../shared/image-studio/references";
 import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
@@ -107,6 +108,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...body,
 						...(body.prompt !== undefined && {
 							prompt:
+								isExtReference(row.key) ||
 								isGrokMedia(row.key) ||
 								isSeedance2Frame(row.key) ||
 								isFlashFrame(row.key) ||

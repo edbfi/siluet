@@ -1,3 +1,4 @@
+import { isExtModel, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import type { ProviderId } from "../../../../shared/providers/connections";
 import type { Installation } from "../../../db/installation";
 import { type CheckFetch, isRecord } from "../../../providers/connection-check";
@@ -45,6 +46,17 @@ export async function submitVideo(
 		case "poyo":
 			return adapters.poyo.video.submit(key, target.body, target.referenceKey, issuer);
 		case "toapis": {
+			if (
+				target.referenceKey ||
+				(isExtModel(target.body.model) && "reference_images" in target.body)
+			) {
+				if (
+					!isExtReference(target.referenceKey) ||
+					target.referenceKey?.model !== target.body.model ||
+					!("reference_images" in target.body)
+				)
+					return { kind: "rejected", reason: "validation" };
+			}
 			const result = await adapters.toapis.video.submit(
 				key,
 				target.body,

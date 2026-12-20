@@ -1,3 +1,4 @@
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailuo";
@@ -59,6 +60,8 @@ import type { PromptDraft } from "./snapshot";
 function videoHoldMessage(key: QueueKey) {
 	if (isWan26Generation(key))
 		return `Wan 2.6 ${key.operation === "text-to-video" ? "text" : "image"} requests are on hold. Your prompt is filled in.`;
+	if (isExtReference(key))
+		return "Seedance Ext image references are on hold. Your prompt is filled in.";
 	if (isGrokReference(key))
 		return "Grok image reference requests are on hold. Your prompt is filled in.";
 	if (isGrokFrame(key)) return "Grok frame requests are on hold. Your prompt is filled in.";

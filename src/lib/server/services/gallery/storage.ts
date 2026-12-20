@@ -1,6 +1,7 @@
 import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import type { SetSave } from "../../../shared/gallery/image-set";
 import { permitsExtension } from "../../db/extension-read";
 import * as items from "../../db/gallery-items";
@@ -96,11 +97,13 @@ export async function syncDirectory(path: string) {
 
 /** Re-authenticate the exact delivery in the same transaction that checks its writer. */
 async function guardedOutput(tx: Write, job: ImageJob) {
+	const ext = isExtReferenceJob(job);
 	if (
 		!job.task_id ||
-		job.business_id !== null ||
+		job.business_id !== (ext ? `siluet-${job.id}` : null) ||
 		job.video_terms === null ||
-		(job.provider === "toapis" && job.save_seconds !== 15) ||
+		(job.provider === "toapis" &&
+			job.save_seconds !== (ext && job.model === "seedance-2.5-ext" ? 30 : 15)) ||
 		!job.save_attempt
 	)
 		return;

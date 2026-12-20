@@ -1,3 +1,4 @@
+import { isExtReference, issuedExtLimit } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isFrameOperation, operationRoles } from "../../../../shared/media-catalog/frame-roles";
 import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
 import {
@@ -15,7 +16,13 @@ type FrameKey = { provider?: string; model?: string; route?: string; operation?:
 
 // HTTP inputs can be returned with an HTTPS upgrade. Bind every position in order.
 function orderedInputs(key: FrameKey) {
-	return isGrokMedia(key) || isWan26Frame(key) || isKlingOmniFrame(key) || isKlingFlashFrame(key);
+	return (
+		isExtReference(key) ||
+		isGrokMedia(key) ||
+		isWan26Frame(key) ||
+		isKlingOmniFrame(key) ||
+		isKlingFlashFrame(key)
+	);
 }
 
 export function requiresInputProof(key: FrameKey | undefined) {
@@ -29,7 +36,21 @@ function tagFor(sign: Sign, id: string, url: URL, upgrade: boolean) {
 	return sign("toapis-frame-input-v1", id, url.href);
 }
 
-function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[]) {
+type Issued = { referenceLimit?: unknown; rowDigest?: unknown; revision?: unknown };
+function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[], issued?: Issued) {
+	if (isExtReference(key))
+		return sign(
+			"toapis-ext-reference-v1",
+			id,
+			key.provider,
+			key.model,
+			key.route,
+			key.operation,
+			issued?.rowDigest,
+			issued?.revision,
+			issued?.referenceLimit,
+			tags,
+		);
 	const roles =
 		key.operation && isFrameOperation(key.operation) ? operationRoles[key.operation] : [];
 	return sign(
@@ -47,10 +68,16 @@ function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[]) {
 	);
 }
 
-export function frameInputProof(sign: Sign, id: string, key: FrameKey, inputs: readonly string[]) {
+export function frameInputProof(
+	sign: Sign,
+	id: string,
+	key: FrameKey,
+	inputs: readonly string[],
+	issued?: Issued,
+) {
 	const ordered = orderedInputs(key);
 	const tags = inputs.map((input) => tagFor(sign, id, new URL(input), ordered));
-	const binding = bind(sign, id, key, tags);
+	const binding = bind(sign, id, key, tags, issued);
 	return ordered ? { tags, binding } : { tag: tags[0], binding };
 }
 
@@ -61,26 +88,36 @@ export function distinctFrameOutput(
 	key: FrameKey,
 	proof: unknown,
 	referenceCount?: unknown,
+	issued?: Issued,
 ) {
 	if (!sign || !proof || typeof proof !== "object" || !("binding" in proof) || !key.operation)
 		return;
 	const ordered = orderedInputs(key);
 	// Every ordered position is signed, including repeated URLs. Match the count kept for Jobs.
-	const count = isGrokReference(key)
-		? typeof referenceCount === "number" &&
-			referenceCount >= 1 &&
-			referenceCount <= grokReferenceLimit
-			? referenceCount
-			: undefined
-		: isFrameOperation(key.operation)
-			? operationRoles[key.operation].length
-			: undefined;
+	const ext = isExtReference(key);
+	if (
+		ext &&
+		(!issuedExtLimit(key.model, issued?.referenceLimit) ||
+			typeof issued?.rowDigest !== "string" ||
+			!/^[0-9a-f]{64}$/.test(issued.rowDigest))
+	)
+		return;
+	const count =
+		ext || isGrokReference(key)
+			? typeof referenceCount === "number" &&
+				referenceCount >= 1 &&
+				referenceCount <= (ext ? Number(issued?.referenceLimit) : grokReferenceLimit)
+				? referenceCount
+				: undefined
+			: isFrameOperation(key.operation)
+				? operationRoles[key.operation].length
+				: undefined;
 	const tags = ordered ? "tags" in proof && proof.tags : "tag" in proof && [proof.tag];
 	if (
 		!Array.isArray(tags) ||
 		tags.length !== count ||
 		!tags.every((tag) => typeof tag === "string" && /^[0-9a-f]{64}$/.test(tag)) ||
-		proof.binding !== bind(sign, id, key, tags)
+		proof.binding !== bind(sign, id, key, tags, issued)
 	)
 		return;
 	return (value: unknown) => {

@@ -2,7 +2,7 @@ import { type SQL, sql, TransactionRollbackError } from "drizzle-orm";
 import { klingSetKey } from "../../shared/gallery/kling-image-set";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { capture } from "../services/queue/contracts/original-delivery";
-import { protectsPoyoInput, videoInputGuard } from "../services/queue/contracts/poyo-input";
+import { requiresSaveInputProof, videoInputGuard } from "../services/queue/contracts/poyo-input";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
 import { sharedVersion } from "../services/queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../services/queue/contracts/shared-video-claim";
@@ -158,9 +158,9 @@ function saveTarget(target: string | ImageJob) {
 		: { id: target.id, current: sameDelivery(target) };
 }
 
-async function unverifiedPoyoInput(tx: Pick<InstallationTransaction, "get">, job: ImageJob) {
+async function unverifiedVideoInput(tx: Pick<InstallationTransaction, "get">, job: ImageJob) {
 	return (
-		protectsPoyoInput(job) &&
+		requiresSaveInputProof(job) &&
 		!videoInputGuard(job, await availableReviewSignerIn(tx))?.distinctOutput
 	);
 }
@@ -282,12 +282,12 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 			);
 		},
 		/** A paused or keyless Save cannot reach the worker's transfer check. */
-		stopUnverifiedPoyoSave(job: ImageJob, now: number) {
+		stopUnverifiedVideoSave(job: ImageJob, now: number) {
 			return use(async (db) => {
-				if (!(await unverifiedPoyoInput(db, job))) return false;
+				if (!(await unverifiedVideoInput(db, job))) return false;
 				return db.transaction(
 					async (tx) => {
-						if (!(await unverifiedPoyoInput(tx, job))) return false;
+						if (!(await unverifiedVideoInput(tx, job))) return false;
 						const stopped =
 							await tx.get(sql`UPDATE image_job SET save_due=NULL,save_hold='unsupported',phase_changed_at=${now}
 							WHERE ${sameDelivery(job)} AND ${claimable(now)} RETURNING id`);
@@ -654,7 +654,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 							const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE ${current}`);
 							if (
 								!job ||
-								(await unverifiedPoyoInput(tx, job)) ||
+								(await unverifiedVideoInput(tx, job)) ||
 								(isExtensionClaim(job) &&
 									!(await permitsExtension(tx, job, "retry", extensionEnabled(installation))))
 							)

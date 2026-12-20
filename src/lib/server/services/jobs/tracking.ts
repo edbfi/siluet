@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { canRunAgain } from "../../../shared/prompts/run-again";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { isFresh } from "../../../shared/providers/inventory";
@@ -48,7 +49,7 @@ import {
 } from "../queue/contracts/original-claim";
 import {
 	hasPoyoVideoClick,
-	protectsPoyoInput,
+	requiresSaveInputProof,
 	videoInputGuard,
 } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
@@ -573,6 +574,9 @@ export function createJobTracking(
 		// Recheck the input proof on every protected transfer. Bind the status
 		// reservation without retaining a closure over the old signer.
 		const guardedInput = resultUrl && videoInputGuard(reserved, undefined);
+		// A successful lookup records the first task ID. Preserve the rest of the reservation.
+		const recovered = guardedInput && lookup && isExtReferenceJob(reserved);
+		if (recovered && (!observation.taskId || observation.taskId !== saved.task_id)) return null;
 		const expiresAt =
 			deliveryExpiry !== null && (saved.expires_at === null || deliveryExpiry < saved.expires_at)
 				? deliveryExpiry
@@ -588,7 +592,11 @@ export function createJobTracking(
 								url: resultUrl,
 								fallback: observation.fallback ?? null,
 								...(guardedInput
-									? { guardedInput: deliveryIdentity(reserved) }
+									? {
+											guardedInput: deliveryIdentity(
+												recovered ? { ...reserved, task_id: saved.task_id } : reserved,
+											),
+										}
 									: observation.distinctOutput && { distinctOutput: observation.distinctOutput }),
 								...(extension && { extension: deliveryIdentity(saved) }),
 								...(reviewed && saved.task_id && { taskId: saved.task_id }),
@@ -1086,7 +1094,7 @@ export function createJobTracking(
 				job.save_hold !== null ||
 				job.save_due === null ||
 				saveExpired(job, now()) ||
-				(protectsPoyoInput(job) &&
+				(requiresSaveInputProof(job) &&
 					!videoInputGuard(job, await installation.use(availableReviewSignerIn))?.distinctOutput)
 			)
 				return false;

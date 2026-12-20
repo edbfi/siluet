@@ -293,6 +293,7 @@ test.each(providers)(
 									[
 										"minimax-h3-image",
 										"seedance-2-ext",
+										"seedance-2.5-ext",
 										"happyhorse-1.1",
 										"kling-v3",
 										"kling-v3-omni",
@@ -363,10 +364,10 @@ test.each(providers)(
 			// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02, Grok 1.5 and Kling v3 Omni verify paired frames on ToAPIs.
 			// Gemini Omni 1.1 Official verifies image mode. Grok 1.5 verifies image references.
 			// Kling 4.0 Flash and Wan 2.6 verify their public starting frames.
-			review: provider === "poyo" ? 23 : 50,
-			queue: provider === "poyo" ? 23 : 50,
-			partialOptions: provider === "poyo" ? 23 : 50,
-			addedSinceBaseline: provider === "poyo" ? 21 : 48,
+			review: provider === "poyo" ? 23 : 51,
+			queue: provider === "poyo" ? 23 : 51,
+			partialOptions: provider === "poyo" ? 23 : 51,
+			addedSinceBaseline: provider === "poyo" ? 21 : 49,
 		});
 	},
 );

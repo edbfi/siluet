@@ -14,7 +14,7 @@ import type { InstallationTransaction, StudioDatabase } from "../../db/installat
 import { verifyingJob } from "../../db/job-overview";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { previewRevisionSql } from "../../db/save-intent";
-import { protectsPoyoInput, videoInputGuard } from "../queue/contracts/poyo-input";
+import { requiresSaveInputProof, videoInputGuard } from "../queue/contracts/poyo-input";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed } from "../queue/contracts/shared-video-binding";
 import { savedSets } from "./set-summary";
@@ -63,7 +63,7 @@ export async function summarizeSnapshot(
 	const ids = rows.map((job) => job.id);
 
 	const needsProof = (job: ImageJob) =>
-		job.task_id !== null && hasModelHandoff(job) && protectsPoyoInput(job);
+		job.task_id !== null && hasModelHandoff(job) && requiresSaveInputProof(job);
 	const sign = rows.some(needsProof) ? await availableReviewSignerIn(db) : undefined;
 	const credential = rows.some((job) => job.save_due !== null && job.save_outcome)
 		? (await jobCredentialState(db, readable)).credential

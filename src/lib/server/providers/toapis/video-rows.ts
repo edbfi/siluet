@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
@@ -66,6 +67,7 @@ import {
 	seedance2FrameDescriptorFor,
 	seedance2FrameEvidenceProblem,
 } from "./video/seedance-2-frames";
+import { extDescriptorFor, extEvidenceProblem } from "./video/seedance-ext";
 import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
 import { viduEvidenceProblem, viduFrameDescriptorFor } from "./video/vidu-frames";
 import { viduContracts } from "./video/vidu-q3";
@@ -137,6 +139,7 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 		return klingOmniFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isWan26Frame(key)) return wan26FrameCandidate;
 	if (isKlingFlashFrame(key)) return klingFlashFrameCandidate;
+	if (isExtReference(key)) return extDescriptorFor(key);
 	if (isGrokReference(key)) return grokReferenceCandidate;
 	if (isGrokFrame(key)) return grokFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isGeminiOmniFrame(key))
@@ -178,6 +181,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 	if (isKlingOmniFrame(row.key)) return klingOmniFrameEvidenceProblem(row);
 	if (isWan26Generation(row.key)) return wan26EvidenceProblem(row);
 	if (isKlingFlashFrame(row.key)) return klingFlashFrameEvidenceProblem(row);
+	if (isExtReference(row.key)) return extEvidenceProblem(row);
 	if (isGrokReference(row.key)) return grokReferenceEvidenceProblem(row);
 	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
 	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);
