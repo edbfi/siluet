@@ -20,11 +20,7 @@ import {
 	toapisPromptMax,
 } from "#lib/shared/image-studio/seedream-options.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
-import {
-	releasedImageOperations,
-	releasedProviders,
-	seedreamModel,
-} from "#lib/shared/media-catalog/registry.ts";
+import { releasedProviders, seedreamModel } from "#lib/shared/media-catalog/registry.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
 import type { LocalCopies } from "../studio/local-copy.svelte.ts";
@@ -42,6 +38,7 @@ import {
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
+import ImageSelect, { operationChoices } from "./ImageSelect.svelte";
 import SeedreamSize from "./SeedreamSize.svelte";
 
 const alignFields = css({ alignItems: "start" });
@@ -125,13 +122,6 @@ const ratioReference = $derived.by((): RatioInput => {
 });
 let connectedProviders = $derived(
 	releasedProviders.filter((provider) => eligibleProviders.includes(provider)),
-);
-const operations = $derived(
-	releasedImageOperations.filter(
-		(entry) =>
-			entry.modelId === seedreamModel.id &&
-			entry.key.provider === (draft.provider ?? releasedProviders[0]),
-	),
 );
 const rememberedOptions = new Map<
 	string,
@@ -220,23 +210,12 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 		{/if}
 	</fieldset>
 
-	<div class={[requestField, requestLabel]}>
-		<label for={`${id}-operation`}>Operation</label>
-		<select
-			class={requestControl}
-			id={`${id}-operation`}
-			value={draft.operation}
-			onchange={(event) => {
-				const value = event.currentTarget.value;
-				const entry = operations.find(({ mode }) => mode === value);
-				if (entry) select(draft.provider, entry.mode);
-			}}
-		>
-			{#each operations as entry (entry.key.operation)}
-				<option value={entry.mode}>{entry.label}</option>
-			{/each}
-		</select>
-	</div>
+	<ImageSelect
+		label="Operation"
+		choices={operationChoices(seedreamModel.id, draft.provider ?? releasedProviders[0])}
+		value={draft.operation}
+		onchange={(mode) => select(draft.provider, mode)}
+	/>
 </div>
 
 {#if draft.operation === "edit"}
@@ -317,33 +296,25 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 			Advanced options
 		</summary>
 		<div class={[requestFields, alignFields]}>
-			<div class={[requestField, requestLabel]}>
-				<label for={`${id}-background`}>Background</label>
-				<select
-					class={requestControl}
-					id={`${id}-background`}
-					bind:value={() => draft.options.background, setBackground}
-				>
-					{#each seedreamBackgrounds as background (background)}
-						<option value={background}>
-							{background[0].toUpperCase() + background.slice(1)}
-						</option>
-					{/each}
-				</select>
-			</div>
-			<div class={[requestField, requestLabel]}>
-				<label for={`${id}-format`}>Output format</label>
-				<select class={requestControl} id={`${id}-format`} bind:value={draft.options.outputFormat}>
-					{#each choices.formats[draft.provider].values as format (format)}
-						<option
-							value={format}
-							disabled={format !== "png" && draft.options.background === "transparent"}
-						>
-							{format.toUpperCase()}
-						</option>
-					{/each}
-				</select>
-			</div>
+			<ImageSelect
+				label="Background"
+				value={draft.options.background}
+				choices={seedreamBackgrounds.map((value) => ({
+					value,
+					label: value[0].toUpperCase() + value.slice(1),
+				}))}
+				onchange={setBackground}
+			/>
+			<ImageSelect
+				label="Output format"
+				value={draft.options.outputFormat}
+				choices={choices.formats[draft.provider].values.map((value) => ({
+					value,
+					label: value.toUpperCase(),
+					disabled: value !== "png" && draft.options.background === "transparent",
+				}))}
+				onchange={(format) => (draft.options.outputFormat = format)}
+			/>
 		</div>
 		{#if draft.options.background === "transparent"}
 			<p class={[requestHelp, css({ marginTop: "0.375rem" })]}>Transparency requires PNG.</p>

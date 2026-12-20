@@ -7,7 +7,7 @@ import {
 	zImagePromptHint,
 	zImageSizes,
 } from "#lib/shared/image-studio/z-image.ts";
-import { releasedImageOperations, zImageModel } from "#lib/shared/media-catalog/registry.ts";
+import { zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { css } from "#styled-system/css";
 import {
 	referenceAction,
@@ -22,6 +22,7 @@ import {
 	requestLink,
 } from "../studio/request-styles.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
+import ImageSelect, { operationChoices, ratioChoices } from "./ImageSelect.svelte";
 
 let {
 	draft = $bindable(),
@@ -37,7 +38,6 @@ let {
 	promptError?: string;
 } = $props();
 const id = $props.id();
-const operations = releasedImageOperations.filter((entry) => entry.modelId === zImageModel.id);
 let candidate = $state("");
 let urlError = $state("");
 let urlField = $state<HTMLInputElement>();
@@ -89,22 +89,12 @@ async function remove() {
 			>
 		{/if}
 	</div>
-	<div class={[requestField, requestLabel]}>
-		<label for={`${id}-operation`}>Operation</label>
-		<select
-			class={requestControl}
-			id={`${id}-operation`}
-			value={draft.operation}
-			onchange={(event) => {
-				const entry = operations.find((entry) => entry.mode === event.currentTarget.value);
-				if (entry) switchMode(entry.mode);
-			}}
-		>
-			{#each operations as entry (entry.mode)}
-				<option value={entry.mode}>{entry.label}</option>
-			{/each}
-		</select>
-	</div>
+	<ImageSelect
+		label="Operation"
+		choices={operationChoices(zImageModel.id, draft.provider)}
+		value={draft.operation}
+		onchange={switchMode}
+	/>
 </div>
 {#if draft.operation === "edit"}
 	<fieldset class={requestFieldset}>
@@ -156,22 +146,9 @@ async function remove() {
 	error={promptError}
 	hint={zImagePromptHint}
 />
-<div class={[requestField, requestLabel]}>
-	<label for={`${id}-size`}>Aspect ratio</label>
-	<select
-		class={requestControl}
-		id={`${id}-size`}
-		value={draft.options.size ?? ""}
-		onchange={(event) => {
-			const size = zImageSizes.find((size) => size === event.currentTarget.value);
-			draft.options = size ? { size } : {};
-		}}
-	>
-		{#if draft.operation === "edit"}
-			<option value="">Provider default</option>
-		{/if}
-		{#each zImageSizes as size (size)}
-			<option value={size}>{size}</option>
-		{/each}
-	</select>
-</div>
+<ImageSelect
+	label="Aspect ratio"
+	value={draft.options.size ?? ""}
+	choices={ratioChoices(zImageSizes, draft.operation === "edit" ? "Provider default" : undefined)}
+	onchange={(size) => (draft.options = size ? { size } : {})}
+/>

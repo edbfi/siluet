@@ -25,6 +25,7 @@ import {
 	requestLabel,
 	requestLegend,
 } from "../studio/request-styles.ts";
+import ImageSelect, { ratioChoices } from "./ImageSelect.svelte";
 
 const framingButton = {
 	display: "grid",
@@ -121,6 +122,8 @@ function pickRatio(ratio: SeedreamDraft["options"]["aspectRatio"]) {
 	options.aspectRatio = ratio;
 }
 
+const pixelDimensions = ["width", "height"] as const;
+const poyoPresets = poyoAspectRatios.map((ratio) => ({ ratio }));
 const toapisPresets = [
 	{ ratio: "1:1", width: 2048, height: 2048 },
 	{ ratio: "4:3", width: 2304, height: 1728 },
@@ -128,6 +131,33 @@ const toapisPresets = [
 	{ ratio: "16:9", width: 2560, height: 1440 },
 	{ ratio: "9:16", width: 1440, height: 2560 },
 ] as const;
+
+type Preset = (typeof poyoPresets)[number] | (typeof toapisPresets)[number];
+
+function selected(preset: Preset) {
+	if (!("width" in preset)) return options.aspectRatio === preset.ratio;
+	return (
+		!error &&
+		options.sizeMode === "pixels" &&
+		!!options.width &&
+		!!options.height &&
+		options.width * preset.height === options.height * preset.width
+	);
+}
+
+function pickPreset(preset: Preset) {
+	if (!("width" in preset)) return pickRatio(preset.ratio);
+	const { width, height } = preset;
+	if (
+		options.sizeMode === "pixels" &&
+		options.width === width &&
+		options.height === height &&
+		options.toapisRatio === undefined
+	)
+		return;
+	onEdit();
+	options = { ...options, sizeMode: "pixels", width, height, toapisRatio: undefined };
+}
 
 function frameDimensions(ratio: string) {
 	const [width, height] = ratio.split(":").map(Number);
@@ -149,152 +179,100 @@ const linkLine = $derived(
 			{provider === "poyo" ? "Aspect ratio" : "Framing presets"}
 		</legend>
 		<div class={css({ display: "flex", flexWrap: "wrap", gap: "0.375rem" })}>
-			{#if provider === "poyo"}
-				{#each poyoAspectRatios as ratio (ratio)}
-					{@const dimensions = frameDimensions(ratio)}
-					<button
-						class={ratioButton}
-						type="button"
-						aria-pressed={options.aspectRatio === ratio}
-						onclick={() => pickRatio(ratio)}
-					>
-						<span
-							class={frame}
-							style:--frame-width={dimensions.width}
-							style:--frame-height={dimensions.height}
-							aria-hidden="true"
-						></span>{ratio}
-					</button>
-				{/each}
-				{#if operation === "edit"}
-					<button
-						class={followReferencesButton}
-						type="button"
-						aria-pressed={options.aspectRatio === "auto"}
-						onclick={() => pickRatio("auto")}
-					>
-						Follow references
-					</button>
-				{/if}
-			{:else}
-				{#each toapisPresets as { ratio, width, height } (ratio)}
-					{@const dimensions = frameDimensions(ratio)}
-					<button
-						class={ratioButton}
-						type="button"
-						aria-pressed={!error &&
-							options.sizeMode === "pixels" &&
-							!!options.width &&
-							!!options.height &&
-							options.width * height === options.height * width}
-						onclick={() => {
-							if (
-								options.sizeMode === "pixels" &&
-								options.width === width &&
-								options.height === height &&
-								options.toapisRatio === undefined
-							)
-								return;
-							onEdit();
-							options = { ...options, sizeMode: "pixels", width, height, toapisRatio: undefined };
-						}}
-					>
-						<span
-							class={frame}
-							style:--frame-width={dimensions.width}
-							style:--frame-height={dimensions.height}
-							aria-hidden="true"
-						></span>{ratio}
-					</button>
-				{/each}
+			{#each provider === "poyo" ? poyoPresets : toapisPresets as preset (preset.ratio)}
+				{@const dimensions = frameDimensions(preset.ratio)}
+				<button
+					class={ratioButton}
+					type="button"
+					aria-pressed={selected(preset)}
+					onclick={() => pickPreset(preset)}
+				>
+					<span
+						class={frame}
+						style:--frame-width={dimensions.width}
+						style:--frame-height={dimensions.height}
+						aria-hidden="true"
+					></span>{preset.ratio}
+				</button>
+			{/each}
+			{#if provider === "poyo" && operation === "edit"}
+				<button
+					class={followReferencesButton}
+					type="button"
+					aria-pressed={options.aspectRatio === "auto"}
+					onclick={() => pickRatio("auto")}
+				>
+					Follow references
+				</button>
 			{/if}
 		</div>
 	</fieldset>
 
 	<div class={requestFields}>
 		{#if provider === "toapis"}
-			<div class={requestField}>
-				<label class={requestLabel} for={`${id}-size-mode`}>Size mode</label>
-				<select
-					class={requestControl}
-					id={`${id}-size-mode`}
-					value={options.sizeMode}
-					onchange={(event) =>
-						setMode(event.currentTarget.value as SeedreamDraft["options"]["sizeMode"])}
-				>
-					<option value="tier">Resolution tier</option>
-					<option value="resolution">Resolution and aspect ratio</option>
-					<option value="preset">Preset ratio at 2K</option>
-					<option value="pixels">Exact dimensions</option>
-				</select>
-			</div>
+			<ImageSelect
+				label="Size mode"
+				value={options.sizeMode}
+				compact={false}
+				choices={[
+					{ value: "tier", label: "Resolution tier" },
+					{ value: "resolution", label: "Resolution and aspect ratio" },
+					{ value: "preset", label: "Preset ratio at 2K" },
+					{ value: "pixels", label: "Exact dimensions" },
+				] as const}
+				onchange={setMode}
+			/>
 		{/if}
 		{#if provider === "poyo" || options.sizeMode === "tier" || options.sizeMode === "resolution"}
-			<div class={requestField}>
-				<label class={requestLabel} for={`${id}-resolution`}>Resolution</label>
-				<select class={requestControl} id={`${id}-resolution`} bind:value={options.resolution}>
-					{#each provider === "toapis"
-						? toapisSeedreamResolutions
-						: seedreamResolutions as resolution (resolution)}
-						<option value={resolution}>{resolution}</option>
-					{/each}
-				</select>
-			</div>
+			<ImageSelect
+				label="Resolution"
+				value={options.resolution}
+				compact={false}
+				choices={(provider === "toapis" ? toapisSeedreamResolutions : seedreamResolutions).map(
+					(value) => ({
+						value,
+						label: value,
+					}),
+				)}
+				onchange={(resolution) => (options.resolution = resolution)}
+			/>
 		{/if}
 	</div>
 	{#if provider === "toapis"}
 		{#if options.sizeMode === "pixels"}
 			<div class={requestFields}>
-				<label class={[requestField, requestLabel]}>
-					Width (px)
-					<input
-						class={requestControl}
-						type="number"
-						min="1"
-						step="1"
-						bind:value={options.width}
-						aria-invalid={!!error}
-						aria-describedby={`${id}-dimensions`}
-					>
-				</label>
-				<label class={[requestField, requestLabel]}>
-					Height (px)
-					<input
-						class={requestControl}
-						type="number"
-						min="1"
-						step="1"
-						bind:value={options.height}
-						aria-invalid={!!error}
-						aria-describedby={`${id}-dimensions`}
-					>
-				</label>
+				{#each pixelDimensions as dimension}
+					<label class={[requestField, requestLabel]}>
+						{dimension === "width" ? "Width" : "Height"} (px)
+						<input
+							class={requestControl}
+							type="number"
+							min="1"
+							step="1"
+							bind:value={options[dimension]}
+							aria-invalid={!!error}
+							aria-describedby={`${id}-dimensions`}
+						>
+					</label>
+				{/each}
 			</div>
 			<p class={error ? requestError : requestHelp} id={`${id}-dimensions`}>
 				{error ?? "921,600–8,294,400 pixels total. Ratio from 1:16 to 16:1."}
 			</p>
 		{:else}
-			<label class={[requestField, requestLabel]} for={`${id}-toapis-ratio`}
-				>Aspect ratio
-				<select
-					class={requestControl}
-					id={`${id}-toapis-ratio`}
-					value={options.toapisRatio ?? ""}
-					onchange={(event) => {
-						ratio.pick();
-						options.toapisRatio = poyoAspectRatios.find(
-							(value) => value === event.currentTarget.value,
-						);
-					}}
-				>
-					{#if options.sizeMode !== "preset"}
-						<option value="">Model default</option>
-					{/if}
-					{#each poyoAspectRatios as offered (offered)}
-						<option value={offered}>{offered}</option>
-					{/each}
-				</select>
-			</label>
+			<ImageSelect
+				id={`${id}-toapis-ratio`}
+				label="Aspect ratio"
+				value={options.toapisRatio ?? ""}
+				choices={ratioChoices(
+					poyoAspectRatios,
+					options.sizeMode === "preset" ? undefined : "Model default",
+				)}
+				onchange={(value) => {
+					ratio.pick();
+					options.toapisRatio = value || undefined;
+				}}
+			/>
 			{#if linkLine}
 				<p class={requestHelp}>{linkLine}</p>
 			{/if}
