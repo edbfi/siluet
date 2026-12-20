@@ -1,4 +1,4 @@
-<script lang="ts">
+<script module lang="ts">
 import {
 	requestControl,
 	requestField,
@@ -6,6 +6,10 @@ import {
 } from "#lib/components/studio/request-styles.ts";
 import * as style from "#lib/components/studio/review-styles.ts";
 
+export { frameLink };
+</script>
+
+<script lang="ts">
 // One public URL field per frame role. Each provider's composer passes its own labels, hints and
 // framing note, so Poyo.ai frames never borrow ToAPIs' copy (G8).
 let {
@@ -25,7 +29,13 @@ let {
 } = $props();
 </script>
 
-{#each roles as role (role)}
+{#snippet frameLink(
+	role: string,
+	values: Record<string, string>,
+	labels: Readonly<Record<string, string>>,
+	hints: Readonly<Record<string, string>>,
+	errors: Partial<Record<string, string>>,
+)}
 	<label class={requestField}
 		><span class={requestLabel}>{labels[role]}</span>
 		<input
@@ -43,5 +53,9 @@ let {
 	<p class={style.note} id={`${role}-help`}>
 		{(values[role] && errors[role]) || hints[role]}
 	</p>
+{/snippet}
+
+{#each roles as role (role)}
+	{@render frameLink(role, values, labels, hints, errors)}
 {/each}
 <p class={style.note}>{note}</p>

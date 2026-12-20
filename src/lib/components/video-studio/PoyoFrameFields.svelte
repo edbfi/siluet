@@ -3,7 +3,6 @@ import LocalCopyProgress from "#lib/components/studio/LocalCopyProgress.svelte";
 import type { LocalCopies } from "#lib/components/studio/local-copy.svelte.ts";
 import {
 	referenceAction,
-	requestControl,
 	requestField,
 	requestFieldset,
 	requestLabel,
@@ -13,6 +12,7 @@ import * as style from "#lib/components/studio/review-styles.ts";
 import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
 import { localImageLimitRefusal } from "#lib/shared/media-staging/limits.ts";
 import { css } from "#styled-system/css";
+import { frameLink } from "./KeyframeFields.svelte";
 
 // A Poyo.ai frame row's slots (G8, G8c): each frame is a public link or, where the row takes local
 // frames, a local JPEG or PNG that Siluet prepares and uploads to Poyo.ai's file service. The ending
@@ -82,23 +82,7 @@ function remove(role: string) {
 	<fieldset class={[requestFieldset, css({ display: "grid", gap: "0.5rem" })]}>
 		<legend class={requestLegend}>{labels[role]}</legend>
 		{#if !file}
-			<label class={requestField}
-				><span class={requestLabel}>{labels[role]}</span>
-				<input
-					type="text"
-					inputmode="url"
-					autocomplete="off"
-					spellcheck="false"
-					class={requestControl}
-					required
-					bind:value={values[role]}
-					aria-describedby={`${role}-help`}
-					aria-invalid={!!errors[role] && !!values[role]}
-				></label
-			>
-			<p class={style.note} id={`${role}-help`}>
-				{(values[role] && errors[role]) || hints[role]}
-			</p>
+			{@render frameLink(role, values, labels, hints, errors)}
 		{/if}
 		{#if local}
 			<div class={fileRow}>
