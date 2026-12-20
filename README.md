@@ -75,7 +75,7 @@ The manual hooks include `bun run --bun check`, `bun run --bun lint` and `bun ru
 
 Commits run only the fast hooks. Run the manual hooks once on the finished change set before you push.
 
-`bun run test` and `bun run check` wait for a machine-wide slot, so parallel worktrees queue instead of running out of memory. One runs at a time by default. On a machine with spare memory, `export SILUET_HEAVY_SLOTS=2` allows two. `SILUET_HEAVY=off` skips it. If another program holds the port, set `SILUET_HEAVY_PORT` to the same free port in every worktree. Focused runs such as `bun test <file>` are not gated.
+`bun run test` and `bun run check` wait for a machine-wide slot, so parallel worktrees queue instead of running out of memory. One runs at a time by default. On a machine with spare memory, `export SILUET_HEAVY_SLOTS=2` allows two. `SILUET_HEAVY=off` skips it. If another program holds the port, set `SILUET_HEAVY_PORT` to the same free port in every worktree. Focused runs such as `bun test <file>` are not gated. `prek` shows a hook's output only when it finishes, so a queued manual run looks idle; `bun run test` and `bun run check` print the wait message directly.
 
 Unit tests use two workers by default. On a machine with spare CPU and memory, try `export SILUET_TEST_WORKERS=4` in your shell. Use `unset SILUET_TEST_WORKERS` to restore the default.
 
