@@ -163,7 +163,7 @@ Seedream 5.0 Pro's key becomes **provider unsupported** with the quoted lines ab
 
 ## Slices
 
-Every slice runs the D2 fixtures, which are listed in the Kling spec. Each slice except T1 also passes a built-app journey: Review → Queue → automatic Save → restart and renew the session → disable fixture traffic → reopen and download each member. Expected deltas are against 566.
+Every slice runs the D2 fixtures, which are listed in the Kling spec. Each slice except T1 also passes a built-app journey: Review → Queue → automatic Save → restart and renew the session → disable fixture traffic → reopen and download each member. Since 2026-12-20, S1 and T2 are the set families' representatives and later work follows the [test tiers](decisions.md#testing-by-contract-family). Expected deltas are against 566.
 
 | Slice | Scope | Δ tag-blocking |
 | --- | --- | --- |

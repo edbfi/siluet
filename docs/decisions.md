@@ -121,6 +121,17 @@ Review names the verified model on the same path and the schema date, and states
 
 Live billable calls need express owner approval. Paid checks have standing approval within the cap [below](#docs-first). A new family whose responses cannot be authored from documentation may use one cheapest call, and its redacted response becomes a fixture.
 
+### Testing by contract family
+
+Agreed with the council on 2026-12-20. Applies [verification by contract family](#verification-by-contract-family) to tests. Test effort grew per model for three reasons. Slice specs asked for the seven cases and a built journey on each model or mode. Production gated shared checks by model lists. Generic checks could not reach new rows. Each spec and PR that adds an operation names one tier:
+
+1. **Contract-covered member.** It gets no lifecycle fixtures and no browser journey. Add an expected request written independently of the request builder, with field order. Add passing and refusing fixtures for its reviewed rules, and its price cells. The family conformance tests check schema validation, qualified classes, withdrawn evidence and Review wording for every derived row.
+2. **New input class.** The qualifying model gets the seven cases and one built journey through the family's shared harness. Later members that send the class are tier 1.
+3. **New family.** A different acknowledgement, status and recovery, result or Save contract gets the seven cases and one built journey on its representative. Field names, nesting and order are wire differences that tier 1 covers.
+4. **Unique capability.** Test only what one model adds, such as a reviewed rule, a result shape or a raised bound. Repeat a lifecycle case only where the capability changes its code path, and name that path.
+
+A spec that asks for more on a member names the capability that needs it. Acceptance items for raised bounds, local-file kinds and D4 cells keep their journeys. A shared safety check that production applies by model list is tested on each listed model until a row property selects it. Existing representatives keep their tests. Retiring one changes Review wording, so it needs owner approval.
+
 ### Docs first
 
 **Output tiers, owner clarification 2026-12-14.** Across both providers, trust the documented quality tier and aspect ratio for the selected operation. The provider chooses the pixels unless it specifies them. A missing pixel table alone never warrants a hold, warning or extra consent. Use a published size when available. Do not extrapolate rounding or a contradiction from another setting. References guide content. Only a documented framing rule makes an input determine the output shape. A starting-frame range gates admission and local frames. Review never presents it as a prediction that Gallery will save the clip. Preserve explicit restrictions, local upload consent, pricing and delivery limits. Gallery checks the actual file under D5 and D6.
