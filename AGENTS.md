@@ -38,4 +38,4 @@ Billable calls require owner approval. [D2](docs/decisions.md#docs-first) covers
 
 Review the diff for regressions and remove obsolete code. Update callers, tests and docs. Keep docs brief. Link unchanged rules and date pre-implementation descriptions. Cite local paths and symbols instead of line numbers for live code. Leave generated files to their tools.
 
-The manual prek run includes lint, unit tests and type checking. Run the [local checks](README.md#development) before signed-off Conventional Commits (`git commit -s`). Use Conventional PR titles. Follow the global PR workflow.
+The manual prek run includes lint, unit tests and type checking. Commits run only fast hooks. Run the [local checks](README.md#development) once on the finished change set before pushing, and use focused tests while iterating. Use signed-off Conventional Commits (`git commit -s`). Use Conventional PR titles. Follow the global PR workflow.

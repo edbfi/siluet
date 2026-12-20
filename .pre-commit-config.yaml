@@ -97,11 +97,13 @@ repos:
         name: Unit tests
         entry: bun run --bun test
         language: system
+        stages: [manual]
         pass_filenames: false
         always_run: true
       - id: check
         name: Type check
         entry: bun run --bun check
         language: system
+        stages: [manual]
         pass_filenames: false
         always_run: true
