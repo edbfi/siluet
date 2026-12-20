@@ -3042,6 +3042,7 @@
 				"seedance-2-5": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation",
 				"seedance-2-5-ext": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation",
 				"seedance-2-5-flash": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation",
+				"seedance-2-6": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-6/generation",
 				"seedance-2-ext": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
 				"seedance-2-fast-ext": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-fast-ext/generation",
 				"seedanceDraft": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/draft",
@@ -3310,6 +3311,10 @@
 				{
 					"ids": ["muse-image-2", "muse-video-2", "pixverse-v7"],
 					"catalogListedOn": "2026-12-18"
+				},
+				{
+					"ids": ["seedance-2-6"],
+					"catalogListedOn": "2026-12-19"
 				}
 			],
 			"rows": [
@@ -4831,6 +4836,24 @@
 					"sources": ["seedance-2-5-flash"],
 					"d4": "declared",
 					"variant": "Same video_operation forms and adaptive ratio/duration rules as 2.5. Faster/lower-cost 480p/720p option, up to 10 image/5 video/5 audio refs; audio-only reference allowed. Draft explicitly unsupported."
+				},
+				{
+					"ids": ["seedance-2-6"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multimodal-reference-to-video"
+					],
+					"contract": "documented",
+					"sources": ["seedance-2-6"],
+					"d4": "declared",
+					"variant": "Guide checked 2026-12-19, lines 13–16, 47–77 and 130–136. Frame modes require adaptive and exclude references. Image-only, video-only, audio-only and mixed references share one mode. MP4 at 24 fps, 720p, 1080p or 4k for 4–30 seconds. Omitted duration defaults to 5 seconds with 30 seconds preauthorized.",
+					"gaps": [
+						"Quote, output count and prompt limit are unknown. Request settings, asset review, account and regional D4 eligibility, frame bounds including 4k and Save of the video and optional last frame await qualification."
+					]
 				},
 				{
 					"ids": ["seedance-2-5-flash-global"],

@@ -91,6 +91,15 @@ test("ToAPIs WebP slots follow operation and transport eligibility on their own 
 			],
 		],
 		[
+			"seedance-2-6",
+			"videos/seedance-2-6",
+			[
+				["first-frame-to-video", "image_with_roles"],
+				["first-and-last-frame-to-video", "image_with_roles"],
+				["multimodal-reference-to-video", "image_with_roles"],
+			],
+		],
+		[
 			"magi-2",
 			"videos/magi-2",
 			[

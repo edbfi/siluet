@@ -866,12 +866,13 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(toapis.pages.catalog.accessed).toBe("2026-12-18");
 	// Model guides on toapis.com embed their fetch time and are not watched.
 	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
-	expect(inventoryWatched).toHaveLength(36);
+	expect(inventoryWatched).toHaveLength(37);
 	expect(inventoryWatched.every(({ kind }) => kind === "toapis-guide")).toBe(true);
-	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(36);
+	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(37);
 	for (const [model, sha256] of [
 		["magi-2", "28e6d67afe16661511ff714f1ef85beb2a4c4a84513d94a248c05cbd1612c8a3"],
 		["muse-video-2", "2954706baad2bfad0ccc1bfead90aaadfb4b28b9603062777ed1079649324930"],
+		["seedance-2-6", "fa963a685b4fb968de9860983c15176e600dd85b7e4a2b2dc82d65c0e316e071"],
 	])
 		expect(inventoryWatched.find(({ url }) => url === `${ledger[model]}.md`)).toMatchObject({
 			sha256,
@@ -934,12 +935,10 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			url: "https://docs.toapis.com/docs/en.md",
 			sha256: "243eb7accb971c1a3aaf732225465a9be0468e02b0bc193dc18ced4c788bca0a",
 		},
-		// G11a admission review, read 2026-12-08: lines 98–99 (100–101 from 2026-12-09) list only the
-		// 2.5 and 2 Ext pages. The 2026-12-12 re-pin changes only the Standard Nano summary at line 42.
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "4cbf03505d77c549a92a10ac298190747c9549a247435f129129425b797d3cd2",
+			sha256: "abd522efae6056db4caaf447a4da8c685316801f359b35e08f0c45759f8b7910",
 		},
 		{
 			kind: "toapis-guide",

@@ -46,7 +46,8 @@ test("each section lists every ToAPIs ledger ID of its media, shipped first", as
 	const image = await inventorySection(inventory, "image");
 	const video = await inventorySection(inventory, "video");
 	expect(image.models).toHaveLength(62);
-	expect(video.models).toHaveLength(72);
+	expect(video.models).toHaveLength(73);
+	expect(video.models).toContainEqual({ id: "seedance-2-6", status: "absent" });
 	for (const section of [image, video])
 		for (const suffix of ["", "-2"])
 			expect(section.models).toContainEqual({

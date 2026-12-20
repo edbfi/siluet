@@ -21,8 +21,8 @@
 		"llms": {
 			"url": "https://docs.toapis.com/llms.txt",
 			"accessed": "2026-12-19",
-			"sha256": "4cbf03505d77c549a92a10ac298190747c9549a247435f129129425b797d3cd2",
-			"note": "the docs page list adds Muse Video 2 extension to the guide summary and still has no seedance-2-fast-ext page"
+			"sha256": "abd522efae6056db4caaf447a4da8c685316801f359b35e08f0c45759f8b7910",
+			"note": "The page list adds Seedance 2.6 at line 98, drops the Seedream 4.0 and 4.5 links and removes Lite from the Seedream 5.0 summary at line 61. It still has no seedance-2-fast-ext page."
 		}
 	}
 }
