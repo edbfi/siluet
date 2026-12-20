@@ -8,6 +8,7 @@ import { capture } from "../services/queue/contracts/original-delivery";
 import { type ImageJob, unpausedSql } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { availableReviewSignerIn } from "./review-signature";
+import { saveBackoff } from "./save-retry";
 
 type Candidate = NonNullable<ReturnType<typeof observedHappyWanPair>>[number];
 
@@ -97,6 +98,7 @@ export function uncommittedPairToken(token: string | SQL) {
 
 // Inspect the whole first completion. A pending sibling may have its own
 // writer, but its rank and charge must agree with the member's attempt.
+// Only local settlement may inspect paused or expired work.
 export async function firstPairWork(
 	tx: InstallationTransaction,
 	id: string,
@@ -119,21 +121,25 @@ export async function firstPairWork(
 		return;
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign || !validPairClaim(job, sign)) return;
+	// A recovery read covers both pending positions, including a sibling
+	// in backoff. The clock must still cover the failure that set its due time.
 	const members = await tx.all<{
 		position: 1 | 2;
 		due: number | null;
 		attempt: string | null;
 		claimed_at: number | null;
+		tries: number;
 		rank: number | null;
 		staging_token: string | null;
 		bytes: number | null;
 		hold: string | null;
 		outcome: string;
 		details: string | null;
-	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,s.position AS rank,s.attempt AS staging_token,s.bytes,m.hold,m.outcome,m.details
+	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes,m.hold,m.outcome,m.details
 		FROM gallery_pair_member m LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
-		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND m.tries=0 AND m.revision IS NULL
-		AND ((m.due BETWEEN ${job.submission_recorded_at} AND ${now} AND m.outcome='pending' AND
+		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND m.revision IS NULL
+		AND ((m.due - CASE m.tries WHEN 0 THEN 0 WHEN 1 THEN ${saveBackoff[0]} WHEN 2 THEN ${saveBackoff[1]} END
+			BETWEEN ${job.submission_recorded_at} AND ${now} AND m.outcome='pending' AND
 			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR
 			(m.claimed_at BETWEEN m.due AND ${now} AND m.attempt=s.attempt AND s.bytes=${capture.bytes}
 				AND ${uncommittedPairToken(sql`s.attempt`)})))

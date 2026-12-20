@@ -266,3 +266,88 @@ test("losing key access during recovery discards the reply without refunding the
 	expect(controls.reads).toBe(2);
 	await h.jobs.close();
 });
+
+test("restart counts both interrupted writers once and shares a read during backoff", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls, id } = h;
+	await h.refresh();
+	await h.claim(2);
+	await h.claim(1);
+	expect(await h.reopen()).toBe(2);
+	expect(await h.saves.recoverCrashedPairs(controls.time)).toBe(0);
+	const after = await positions(f);
+	expect(after).toMatchObject(
+		[1, 2].map((position) => ({
+			position,
+			tries: 1,
+			due: controls.time + 30000,
+			attempt: null,
+			bytes: 0,
+		})),
+	);
+	const jobs = h.jobs;
+	await jobs.recoverPair?.(id);
+	expect(controls.reads).toBe(2);
+	expect(await positions(f)).toEqual(after);
+	controls.time += 30000;
+	const urls: string[] = [];
+	for (const position of [2, 1] as const) {
+		const claim = await h.claim(position);
+		await jobs.startPair?.(claim, (source) => {
+			urls.push(source.url);
+		});
+	}
+	expect(urls).toEqual([pairFiles.last_frame_url, pairFiles.url]);
+	await jobs.close();
+});
+
+test("a deferred frame does not prevent recovering and starting a ready clip", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls, id } = h;
+	await h.refresh();
+	const due = controls.time + 30000;
+	const attempt = await h.claim(2);
+	attempt.releaseWriter();
+	expect(await h.saves.failPairStaged(attempt, controls.time)).toBe(true);
+	await h.reopen();
+	await h.jobs.recoverPair?.(id);
+	expect(controls.reads).toBe(2);
+	const video = await h.claim(1);
+	const urls: string[] = [];
+	await h.jobs.startPair?.(video, (source) => {
+		urls.push(source.url);
+	});
+	controls.time = due;
+	const frame = await h.claim(2);
+	await h.jobs.startPair?.(frame, (source) => {
+		urls.push(source.url);
+	});
+	expect(urls).toEqual([pairFiles.url, pairFiles.last_frame_url]);
+	await h.jobs.close();
+});
+
+test("a recovered frame expiring at its retry time spends no further try", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls, id } = h;
+	await h.refresh();
+	const shared = controls.expiry;
+	await h.claim(2);
+	expect(await h.reopen()).toBe(1);
+	controls.item = { last_frame_url: recovered.last_frame_url };
+	controls.expiry = controls.time + 30000;
+	await h.jobs.recoverPair?.(id);
+	expect((await positions(f))[1]).toMatchObject({
+		outcome: "failed",
+		due: null,
+		rank: null,
+		tries: 1,
+	});
+	expect(await f.db.use((db) => db.get(sql`SELECT expires_at FROM image_job`))).toEqual({
+		expires_at: shared,
+	});
+	expect(controls.timers.size).toBe(0);
+	await h.jobs.close();
+});
