@@ -4,6 +4,7 @@ import { type GalleryRow, unavailableSet } from "../../../db/gallery-items";
 import { type gallerySetStore, type SavedMember, savedMembers } from "../../../db/gallery-set";
 import type { Installation } from "../../../db/installation";
 import {
+	type BeforeImageBuffer,
 	checkMember,
 	type FileIdentity,
 	memberStat,
@@ -53,6 +54,7 @@ export function verifiedSetReader(
 		position: SetPosition | undefined,
 		mode: "read" | "head" | "export",
 		signal?: AbortSignal,
+		beforeBuffer?: BeforeImageBuffer,
 	) {
 		const retain = mode === "read";
 		const setAttempt = row.set_attempt;
@@ -93,7 +95,15 @@ export function verifiedSetReader(
 				}
 			}
 			if (retain && isSelected && member.size > galleryImageLimits.bytes) Bun.gc(true);
-			const file = await checkMember(path, member, limit, retain && isSelected, signal);
+			const file = await checkMember(
+				path,
+				member,
+				limit,
+				retain && isSelected,
+				signal,
+				undefined,
+				beforeBuffer,
+			);
 			if (!file) {
 				valid = false;
 				break;

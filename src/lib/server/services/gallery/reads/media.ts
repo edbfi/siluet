@@ -3,7 +3,7 @@ import * as items from "../../../db/gallery-items";
 import { type PositionedHeader, positionedHeader } from "../../../db/gallery-positioned";
 import type { gallerySetStore } from "../../../db/gallery-set";
 import type { Installation } from "../../../db/installation";
-import { type FileIdentity, fileIdentity } from "../file-integrity";
+import { type BeforeImageBuffer, type FileIdentity, fileIdentity } from "../file-integrity";
 import {
 	positionedManifest,
 	positionedPresent,
@@ -36,6 +36,7 @@ export function galleryReads(
 		position: number,
 		mode: "read" | "head" | "export",
 		signal?: AbortSignal,
+		beforeBuffer?: BeforeImageBuffer,
 	) {
 		const id = row.job_id;
 		if (!Number.isInteger(position) || position < 1 || position > header.delivered) return null;
@@ -44,7 +45,7 @@ export function galleryReads(
 			manifest &&
 			(await positionedPresent(directory, id, manifest)) &&
 			(await readPositionedText(directory, id, header)) &&
-			(await readPositionedMember(directory, id, manifest, position, mode, signal));
+			(await readPositionedMember(directory, id, manifest, position, mode, signal, beforeBuffer));
 		signal?.throwIfAborted();
 		if (!found) {
 			await items.markPositionedUnavailable(liveUpdate, id, header);
@@ -128,21 +129,33 @@ export function galleryReads(
 		 * A saved image's bytes after its digest check, or null once it is unavailable. An abort of
 		 * `signal` stops the file read and rejects; the image stays available.
 		 */
-		async read(id: string, signal?: AbortSignal, position?: SetPosition) {
+		async read(
+			id: string,
+			signal?: AbortSignal,
+			position?: SetPosition,
+			beforeBuffer?: BeforeImageBuffer,
+		) {
 			const row = await imageRow(id);
 			if (row?.set_attempt) {
-				const result = await checkedSet(row, position, "read", signal);
+				const result = await checkedSet(row, position, "read", signal, beforeBuffer);
 				return result?.bytes ? { mime: result.mime, bytes: result.bytes } : null;
 			}
 			const positioned = row?.positioned_attempt && (await use((db) => positionedHeader(db, id)));
 			if (row && positioned) {
-				const result = await checkedPositioned(row, positioned, position ?? 1, "read", signal);
+				const result = await checkedPositioned(
+					row,
+					positioned,
+					position ?? 1,
+					"read",
+					signal,
+					beforeBuffer,
+				);
 				return result?.bytes
 					? { mime: result.mime, bytes: result.bytes, positioned: true as const }
 					: null;
 			}
 			if (position !== undefined) return null;
-			const bytes = row && (await checkedImage(directory, liveUpdate, row, signal));
+			const bytes = row && (await checkedImage(directory, liveUpdate, row, signal, beforeBuffer));
 			return row && bytes ? { mime: row.mime as SetMime, bytes } : null;
 		},
 		/** A saved image's type and size. For an image set, check the member without retaining bytes. */

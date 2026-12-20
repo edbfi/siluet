@@ -9,7 +9,7 @@ import {
 	markUnavailable,
 	refreshVideoIdentity,
 } from "../../../db/gallery-items";
-import { fileIdentity, memberStat, sameIdentity } from "../file-integrity";
+import { type BeforeImageBuffer, fileIdentity, memberStat, sameIdentity } from "../file-integrity";
 
 export const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 export const filename = (id: string) => `gallery-${hash(id)}`;
@@ -103,6 +103,7 @@ export async function checkedImage(
 	update: GalleryUpdate,
 	row: GalleryRow,
 	signal?: AbortSignal,
+	beforeBuffer?: BeforeImageBuffer,
 ) {
 	try {
 		const file = await open(
@@ -112,6 +113,9 @@ export async function checkedImage(
 		try {
 			const info = await file.stat({ bigint: true });
 			if (info.isFile() && info.size === BigInt(row.size)) {
+				const wait = beforeBuffer?.();
+				if (wait) await wait;
+				signal?.throwIfAborted();
 				// Reclaim finished 8K covers before the next large Gallery read.
 				if (row.size > galleryImageLimits.bytes) Bun.gc(true);
 				const bytes = await file.readFile({ signal });

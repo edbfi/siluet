@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { type FileHandle, link, lstat, open, rm } from "node:fs/promises";
 
+/** Check after opening and inspecting the file, immediately before allocating a full image. */
+export type BeforeImageBuffer = () => Promise<unknown> | undefined;
+
 export const fileIdentity = (s: { dev: bigint; ino: bigint; ctimeNs: bigint }) =>
 	[s.dev, s.ino, s.ctimeNs].join("/");
 
@@ -55,6 +58,7 @@ export async function checkMember<T = never>(
 	reader?:
 		| { matches?: (stat: FileIdentity) => boolean; write(chunk: Buffer): Promise<void> }
 		| ((file: FileHandle) => Promise<T>),
+	beforeBuffer?: BeforeImageBuffer,
 ) {
 	const copy = typeof reader === "function" ? undefined : reader;
 	if (!Number.isSafeInteger(member.size) || member.size < 1 || member.size > maxBytes) return null;
@@ -66,6 +70,11 @@ export async function checkMember<T = never>(
 			// Bind a streamed attachment to the opened descriptor before sending its first byte.
 			if (copy?.matches && !copy.matches(before))
 				throw new Error("The saved file changed before delivery.");
+			if (retain) {
+				const wait = beforeBuffer?.();
+				if (wait) await wait;
+				signal?.throwIfAborted();
+			}
 			const bytes = retain ? Buffer.allocUnsafe(member.size) : Buffer.allocUnsafe(65_536);
 			const digest = createHash("sha256");
 			let offset = 0;
