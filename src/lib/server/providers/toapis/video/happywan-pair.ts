@@ -19,7 +19,23 @@ type Pair = readonly [video: Primary, frame: Primary];
 
 // Like Jobs links, these private Save candidates belong only to the original
 // observation. Neither a spread nor the single-video resultUrl can carry them.
-const deliveries = new WeakMap<TaskObservation, { taskId: string; pair: Pair | null }>();
+const deliveries = new WeakMap<
+	TaskObservation,
+	{ taskId: string; pair: Pair | null; destinations?: Map<string, number> }
+>();
+
+// Reserve destinations only within this authenticated response. A held
+// primary keeps its position without giving the writer access to its URL.
+export function pairDestinations(observation: TaskObservation, taskId: string) {
+	const delivery = deliveries.get(observation);
+	const owners = delivery?.taskId === taskId && delivery.destinations;
+	if (!owners) return;
+	return (position: 1 | 2, url: string) => {
+		const address = wanMediaAddress(new URL(url));
+		if (!owners.has(address)) owners.set(address, position);
+		return owners.get(address) === position;
+	};
+}
 
 // Rejected completions can establish an empty first link window. Even
 // those must come from the pair decoder and match the acknowledged task.
@@ -65,9 +81,13 @@ function readPair(item: Record<string, unknown>, distinct: (url: string) => bool
 	}
 	const video = primary(item.url, clip, frame);
 	const jpeg = primary(item.last_frame_url, frame, clip);
+	const destinations = new Map<string, number>();
+	if (clip) destinations.set(clip.address, 1);
+	if (frame) destinations.set(frame.address, 2);
 	return {
 		video,
 		jpeg,
+		destinations,
 		files: [
 			{
 				entry: item,
@@ -133,11 +153,12 @@ export function decodeHappyWanPair(
 		recordResultLinks(observation, identity, envelopes, [], "rejected");
 		return observation;
 	}
-	const { video, jpeg, files } = readPair(item, distinct);
+	const { video, jpeg, files, destinations } = readPair(item, distinct);
 	recordResultLinks(observation, identity, envelopes, files, "ordinary");
 	const held = heldFormat(item) || heldFormat(result.generation, "output_format");
 	deliveries.set(observation, {
 		taskId,
+		destinations,
 		pair: [held && video.state === "available" ? { state: "held" } : video, jpeg],
 	});
 	return observation;

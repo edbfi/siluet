@@ -686,6 +686,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Pair Save, 2026-12-19 (council).** On [layout v15](#pair-storage-on-layout-v15), only the two members carry Save intents for a pair. The job owns the shared deadline and joint removal record. Keep member outcomes after removal so neither a missing file nor a damaged binding can restart an ordinary download. Both positions count against the same staging budget. This prepares offline storage only.
 
+**Pair capture, 2026-12-19 (council).** [Offline Save](SPEC-happywan-last-frame.md#contract-and-result) reserves redirect destinations by position within each observation. The first authorized position keeps a new destination because a later redirect cannot undo a transfer already made. Keep Jobs disclosure independent. Commit each complete original privately under its own claim so a failed sibling cannot block offline recovery. Verification and activation remain separate.
+
 ### Poyo.ai FLUX 3.1 and Muse Image 2
 
 **2026-12-18 (council).** Apply [G4–G6](SPEC-catalog-engine.md#poyoai-flux-31-and-muse-image-2) to text and edit on all three IDs. Both manuals guarantee one image. FLUX identifies the base but does not say that `auto` follows it. Muse numbers references without assigning a base. Use the closest offered ratio from local slot one on all three edits. The approximate 4K area justifies neither exact dimensions nor a wider Gallery limit.

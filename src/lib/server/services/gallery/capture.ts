@@ -15,7 +15,9 @@ import {
 } from "./download";
 import { syncDirectory } from "./storage";
 
-type Delivery = { kind: "image"; url: string } | ({ kind: "video" } & VideoDelivery);
+type Delivery = ({ kind: "image"; url: string } | ({ kind: "video" } & VideoDelivery)) & {
+	reserveDestination?: (url: string) => boolean;
+};
 export type CaptureBudget = { bytes: number; headersMs: number; stallMs: number; totalMs: number };
 
 const refused = () => new Error("The result transfer failed.");
@@ -240,7 +242,9 @@ export async function captureOriginal(
 	try {
 		check();
 		const response = await deliveryResponse(
-			source.kind === "video" ? source : { url: source.url },
+			source.kind === "video"
+				? source
+				: { url: source.url, reserveDestination: source.reserveDestination },
 			transport,
 			signal,
 			// Reserve half the shared header window for a fallback, even under a shorter total cap.

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { resolveAccess } from "../../shared/providers/inventory";
+import { isFresh } from "../../shared/providers/inventory";
 import { toapisOrigin } from "../../shared/providers/toapis-origin";
 import type { Submission } from "../providers/image-job";
 import { acknowledgePair, validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
@@ -52,22 +52,26 @@ export async function pairAllowed(
 	return pair.enabled();
 }
 
-export async function pairListing(tx: InstallationTransaction, job: ImageJob, now: number) {
+// A started body can finish after the snapshot ages. Still require
+// the original revision, successful snapshot and exact listed model.
+export async function pairListing(
+	tx: InstallationTransaction,
+	job: ImageJob,
+	now: number,
+	purpose: "retrieve" | "commit" = "retrieve",
+) {
 	const snapshot = await currentSnapshot(tx, toapisOrigin, "video");
-	const listing = resolveAccess(
-		{
-			provider: "toapis",
-			model: "happywan",
-			route: "POST /v1/videos/generations",
-			operation: "text-to-video",
-		},
-		"video",
-		{ revision: job.revision, snapshot },
-		now,
-	);
-	return listing.state === "listed" && Number.isSafeInteger(listing.checkedAt)
-		? listing.checkedAt
-		: null;
+	if (
+		!snapshot ||
+		snapshot.revision !== job.revision ||
+		snapshot.outcome !== "succeeded" ||
+		!Array.isArray(snapshot.models) ||
+		!snapshot.models.includes("happywan")
+	)
+		return null;
+	const { checkedAt } = snapshot;
+	if (!Number.isSafeInteger(checkedAt) || checkedAt < 0 || checkedAt > now) return null;
+	return purpose === "commit" || isFresh(checkedAt, now) ? checkedAt : null;
 }
 
 // An intact claim can still take its receipt if the key or fixture was

@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { link, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { deliveryRevision } from "../../db/delivery-revision";
 import {
 	type Classification,
 	type OriginalClaim,
@@ -8,6 +8,7 @@ import {
 	originalRecords,
 } from "../../db/gallery-original";
 import type { Installation, InstallationTransaction } from "../../db/installation";
+import { commitPairCapture, type PairCapture, pairOriginals } from "../../db/pair-capture";
 import { captureDiskFull, type captureOriginal, cleanupCapture } from "./capture";
 import { checkMember, fileIdentity, memberStat } from "./file-integrity";
 import { type Publication, syncDirectory } from "./storage";
@@ -17,32 +18,7 @@ const attempt =
 	/^capture-([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\.part$/;
 const original = /^original-[a-f0-9]{32}$/;
 
-/** Bind the retained bytes to the reviewed claim and its eventual task. The random
- * Save attempt makes each revision unique, even for identical retries. No task ID
- * or credential is needed in the filename or a second persistent record. */
-export function deliveryRevision(
-	job: NonNullable<OriginalClaim["reviewed"]>,
-	attempt: string,
-	position: number,
-	digest: string,
-) {
-	return createHash("sha256")
-		.update(
-			JSON.stringify([
-				"delivery-v1",
-				job.id,
-				job.revision,
-				job.binding,
-				job.contract,
-				job.task_id,
-				attempt,
-				position,
-				digest,
-			]),
-		)
-		.digest("hex")
-		.slice(0, 32);
-}
+export { deliveryRevision } from "../../db/delivery-revision";
 
 /** Owns capture files independently of the preview and composition manifests. */
 export function originalStorage(installation: Installation) {
@@ -53,7 +29,7 @@ export function originalStorage(installation: Installation) {
 	const withPath = (row: Row) => ({ ...row, path: pathOf(row.revision) });
 	// A restored backup can have a different file identity. Rehash only changed
 	// files, with fixed-size reads outside the database transaction.
-	async function inspect(row: Row, signal?: AbortSignal) {
+	async function inspect(row: Row, signal?: AbortSignal, missing = records.missing) {
 		if (!row.available) return row;
 		const path = pathOf(row.revision);
 		const stat = await memberStat(path);
@@ -70,7 +46,7 @@ export function originalStorage(installation: Installation) {
 			return { ...row, file_identity };
 		}
 		signal?.throwIfAborted();
-		await records.missing(row);
+		await missing(row);
 		return { ...row, available: 0 };
 	}
 	async function retire(revision: string) {
@@ -94,16 +70,35 @@ export function originalStorage(installation: Installation) {
 		async pending() {
 			return (await records.pending()).map(withPath);
 		},
-		/** Consume exactly the private attempt returned by captureOriginal. The caller
-		 * settles the D9 claim when all positions have finished. */
-		async publish(claim: OriginalClaim, file: Captured): Promise<Publication> {
+		// The offline fixture reconciles pair originals before scheduling any reads.
+		async pendingPairs(enabled: () => boolean) {
+			const pairs = pairOriginals(installation, enabled);
+			const rows = [];
+			for (const row of await pairs.pending()) {
+				if (!enabled()) return [];
+				const checked = await inspect(row, undefined, pairs.missing);
+				if (checked.available) rows.push(withPath(checked));
+			}
+			return enabled() ? rows : [];
+		},
+		/** Consume exactly the private attempt returned by captureOriginal.
+		 * Pair members transfer ownership independently under their own claims. */
+		async publish(claim: OriginalClaim | PairCapture, file: Captured): Promise<Publication> {
 			const name = basename(file.path);
 			const transfer = attempt.exec(name)?.[1];
 			if (!transfer || file.path !== join(directory, name))
 				throw new Error("Invalid capture path.");
-			const revision = claim.reviewed
-				? deliveryRevision(claim.reviewed, claim.attempt, claim.position, file.digest)
-				: transfer.replaceAll("-", "");
+			const revision =
+				"writer" in claim
+					? deliveryRevision(
+							claim.writer.job,
+							claim.writer.token,
+							claim.writer.position,
+							file.digest,
+						)
+					: claim.reviewed
+						? deliveryRevision(claim.reviewed, claim.attempt, claim.position, file.digest)
+						: transfer.replaceAll("-", "");
 			const path = pathOf(revision);
 			let linked = false;
 			let partial = true;
@@ -135,16 +130,16 @@ export function originalStorage(installation: Installation) {
 				await syncDirectory(directory);
 				const checked = await checkMember(path, file, file.size, false);
 				if (!checked) throw new Error("The captured original failed its integrity check.");
-				const saved = await records.publish(
-					claim,
-					{
-						revision,
-						size: file.size,
-						digest: file.digest,
-						file_identity: fileIdentity(checked.identity),
-					},
-					checked.unchanged,
-				);
+				const identity = {
+					revision,
+					size: file.size,
+					digest: file.digest,
+					file_identity: fileIdentity(checked.identity),
+				};
+				const saved =
+					"writer" in claim
+						? await commitPairCapture(installation, claim, identity, checked.unchanged)
+						: await records.publish(claim, identity, checked.unchanged);
 				if (saved) return "saved";
 			} catch (error) {
 				await cleanupCapture(discard, captureDiskFull(error));

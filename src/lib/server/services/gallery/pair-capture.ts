@@ -1,0 +1,122 @@
+import { isFresh } from "../../../shared/providers/inventory";
+import type { ImageJob } from "../../db/image-job-store";
+import type { Installation, InstallationTransaction } from "../../db/installation";
+import { claimedPairWork, type PairWriter } from "../../db/pair-staging";
+import { isRuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
+import { saveIntentStore } from "../../db/save-intent";
+import { resultExpiresAt } from "../jobs/result-window";
+import { capture } from "../queue/contracts/original-delivery";
+import { CaptureCleanupFailed, captureDiskFull, captureOriginal } from "./capture";
+import { DeliveryPolicyError, DeliveryStopped, type Transport } from "./download";
+import { originalStorage } from "./original-storage";
+
+type Start = (
+	claim: PairWriter,
+	begin: (
+		source: { url: string; expiresAt: number },
+		reserve: (url: string) => boolean,
+		latest: number,
+	) => void,
+) => Promise<void>;
+
+// Only the guarded tracker supplies an observed primary. No default
+// transport, fallback, polling or scheduling lives here.
+export function pairCaptures(
+	installation: Installation,
+	enabled: () => boolean,
+	now: () => number,
+	readable: (job: ImageJob, db: Pick<InstallationTransaction, "get">) => Promise<boolean>,
+	start: Start,
+) {
+	if (!isRuntimeInstallation(installation)) return;
+	const active = new Set<string>();
+	const saves = saveIntentStore(installation, enabled);
+	const originals = originalStorage(installation);
+	return async (claim: PairWriter, transport: Transport, shutdown?: AbortSignal) => {
+		const writer = { ...claim, job: { ...claim.job } };
+		const { job, position, token } = writer;
+		if (active.has(token)) return "fenced" as const;
+		if (!isRuntimeInstallation(installation)) {
+			// Storage has closed. Only startup can settle the persisted reservation.
+			writer.releaseWriter();
+			return "fenced" as const;
+		}
+		active.add(token);
+		const close = runtimeEntry(installation).closing.signal;
+		const signal = shutdown ? AbortSignal.any([close, shutdown]) : close;
+		let release = true;
+		let transferring = false;
+		try {
+			let running: Promise<"saved" | "fenced"> | undefined;
+			if (
+				!signal.aborted &&
+				typeof transport?.resolve === "function" &&
+				typeof transport?.request === "function"
+			)
+				await start(writer, (source, reserveDestination, latest) => {
+					const current = () => {
+						const time = now();
+						latest =
+							enabled() && !signal.aborted && Number.isSafeInteger(time) && time >= latest
+								? time
+								: NaN;
+						return latest;
+					};
+					const access = (tx: InstallationTransaction) => readable(job, tx);
+					const authority = { writer, current, readable: access, expiresAt: source.expiresAt };
+					const stopped = () =>
+						installation.use((db) =>
+							db.transaction(async (tx) => {
+								const work = await claimedPairWork(tx, writer, current());
+								if (!work || !(await access(tx))) return true;
+								authority.expiresAt = Math.min(authority.expiresAt, resultExpiresAt(work.job) ?? 0);
+								const end = current();
+								return !isFresh(work.checkedAt, end) || end >= authority.expiresAt;
+							}),
+						);
+					const kind = position === 1 ? "video" : "image";
+					transferring = true;
+					running = captureOriginal(
+						installation,
+						{ kind, url: source.url, fallback: null, reserveDestination },
+						transport,
+						signal,
+						capture,
+						stopped,
+					).then((file) => {
+						transferring = false;
+						return originals.publish(authority, file);
+					});
+				});
+			if (running && (await running) === "saved") {
+				release = false;
+				return "saved" as const;
+			}
+		} catch (error) {
+			if (error instanceof CaptureCleanupFailed) {
+				release = false;
+				throw error;
+			}
+			if (!transferring && !captureDiskFull(error)) throw error;
+			if (!signal.aborted && enabled() && !(error instanceof DeliveryStopped)) {
+				const reason =
+					error instanceof DeliveryPolicyError
+						? "destination"
+						: captureDiskFull(error)
+							? "disk"
+							: undefined;
+				release = false;
+				if (await saves.failPairStaged(writer, now(), reason)) return "failed" as const;
+				release = true;
+			}
+		} finally {
+			try {
+				writer.releaseWriter();
+				if (release) await saves.releasePairStaged(writer);
+			} finally {
+				active.delete(token);
+			}
+		}
+		return "fenced" as const;
+	};
+}

@@ -45,30 +45,16 @@ async function candidate(
 	time: number,
 	expected?: ImageJob,
 	attempt: string | null = null,
+	purpose: "retrieve" | "commit" = "retrieve",
 ) {
-	const work = await firstPairWork(tx, id, time);
+	const work = await firstPairWork(tx, id, time, purpose);
 	if (
 		!work?.members.some(
 			(m) => m.position === position && m.attempt === attempt && m.due !== null && m.due <= time,
 		)
 	)
 		return;
-	const { job } = work;
-	// Refresh can advance the shared clock after the last primary left the tracker.
-	if (
-		job.updated_at !== null &&
-		(!Number.isSafeInteger(job.updated_at) || job.updated_at < 0 || time < job.updated_at)
-	)
-		return;
-	if (
-		!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id}
-		${expected ? sql`AND ${sameDelivery(expected)}` : sql.empty()}
-		AND ${currentCredential} AND EXISTS (SELECT 1 FROM provider_credential WHERE provider=image_job.provider
-			AND instr(ciphertext,${toapisCredentialPrefix})=1)`))
-	)
-		return;
-	const checkedAt = await pairListing(tx, job, time);
-	if (checkedAt !== null) return { job, checkedAt, members: work.members };
+	return pairAuthority(tx, work, time, purpose, expected);
 }
 
 type PairWork = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>;
@@ -101,17 +87,44 @@ function onlyWriterChanged(
 	);
 }
 
+export async function pairAuthority(
+	tx: InstallationTransaction,
+	work: PairWork,
+	time: number,
+	purpose: "retrieve" | "commit",
+	expected?: ImageJob,
+) {
+	const { job } = work;
+	// Refresh can advance the shared clock after the last primary left the tracker.
+	if (
+		job.updated_at !== null &&
+		(!Number.isSafeInteger(job.updated_at) || job.updated_at < 0 || time < job.updated_at)
+	)
+		return;
+	const id = job.id;
+	if (
+		!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id}
+		${expected ? sql`AND ${sameDelivery(expected)}` : sql.empty()}
+		AND ${currentCredential} AND EXISTS (SELECT 1 FROM provider_credential WHERE provider=image_job.provider
+			AND instr(ciphertext,${toapisCredentialPrefix})=1)`))
+	)
+		return;
+	const checkedAt = await pairListing(tx, job, time, purpose);
+	if (checkedAt !== null) return { job, checkedAt, members: work.members };
+}
+
 // A cached primary belongs to the exact first-completion intent and its
 // currently charged writer. Recheck both ranks even after admission.
 export async function claimedPairWork(
 	tx: InstallationTransaction,
 	claim: PairWriter,
 	time: number,
+	purpose: "retrieve" | "commit" = "retrieve",
 ) {
 	const { position, token, generation, claimedAt, due, rank, tries } = claim;
 	const job = { ...claim.job };
 	if (generation !== 1 || !token) return;
-	const work = await candidate(tx, job.id, position, time, job, token);
+	const work = await candidate(tx, job.id, position, time, job, token, purpose);
 	if (
 		!work?.members.some(
 			(m) =>
@@ -239,8 +252,8 @@ export function pairStaging(
 								generation,
 								token,
 								due: target.due,
-								tries: target.tries,
 								rank: target.rank,
+								tries: target.tries,
 								releaseWriter: release,
 							};
 						},
@@ -277,6 +290,7 @@ export function pairStaging(
 							AND generation=${generation} AND cause='completion' AND due=${due} AND tries=${tries}
 							AND ${uncommittedPairToken(token)}
 							AND EXISTS (SELECT 1 FROM image_job WHERE ${sameDelivery(job)})
+							AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=${job.id} AND position=${position})
 							AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position=${position} AND position=${rank} AND bytes=${capture.bytes} AND attempt=${token})`;
 						if (!(await tx.get(sql`SELECT 1 FROM gallery_pair_member ${owned}`))) return false;
 						const row = await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL
