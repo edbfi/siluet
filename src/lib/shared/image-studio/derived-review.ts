@@ -272,17 +272,18 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 				? " Siluet offers only MINIMAL and HIGH for Gemini 3.1 Flash."
 				: "";
 	const gifPath = verifiedSentence(row, schemaSentence, true);
-	// FLUX and Muse show the same input limits beside the slots and in signed Review.
+	// On Poyo.ai, FLUX and Muse show the same input limits beside the slots and in signed Review.
 	const museTags =
-		!toapis &&
-		row.key.model === "muse-image-2" &&
-		row.references &&
-		"promised" in row.references.order;
+		row.key.model === "muse-image-2" && row.references && "promised" in row.references.order;
 	const linked = !toapis && (row.references?.base || museTags) ? row.references?.file : undefined;
 	const fileLimits =
-		row.references?.file && !linked
-			? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
-			: undefined;
+		toapis && museTags
+			? [
+					`ToAPIs accepts prepared uploads up to ${referenceFileByteLimit("toapis") / 1_000_000} MB each. Siluet does not check linked images. ToAPIs gives no file limits for this model.`,
+				]
+			: row.references?.file && !linked
+				? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
+				: undefined;
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
 	if (toapis && row.key.model === "muse-image-2")
 		priceNotes.push(

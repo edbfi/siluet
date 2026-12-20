@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { d4Disclosure } from "../../src/lib/shared/media-catalog/filtering";
+import { markedFile } from "../fixtures/local-image";
 import { providerFixtureKeys } from "../fixtures/provider-connections";
-import { editedImagePath, editedPng } from "../fixtures/reference-edit";
-import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { editedImagePath, editedPng, signedReference } from "../fixtures/reference-edit";
+import { chooseUrl, prompt, uploadConsent, withEditStudio } from "./edit-studio-fixture";
 import { installMuseTask } from "./muse-fixture";
 import { ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
@@ -24,10 +25,11 @@ async function checkSavedImage(page: Page) {
 	expect(await readFile(await (await downloading).path())).toEqual(editedPng);
 }
 
-test("ToAPIs Muse Image 2 holds edits and saves one text request after unknown-cost consent", async ({
-	page,
-}) => {
+async function saveMuseImage2(page: Page, operation: "text-to-image" | "reference-image-edit") {
 	test.setTimeout(60_000);
+	const edit = operation === "reference-image-edit";
+	const text = edit ? 'Light @Image1  like @Image2.\nKeep "@image1" on the sign.' : prompt;
+	const guidance = /@Image1 through @Image10 in the order shown\. The tags are case-sensitive\./;
 	await withEditStudio(
 		page,
 		"toapis",
@@ -36,13 +38,26 @@ test("ToAPIs Muse Image 2 holds edits and saves one text request after unknown-c
 			const before = fixtures.requests.length;
 			await page.goto(`${origin}/image`);
 			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${successor}`);
-			await expect(page.getByLabel("Operation", { exact: true })).toHaveCount(0);
-			await expect(page.getByText("Create image", { exact: true })).toBeVisible();
-			await expect(page.getByText(/Edit with references · Review only/)).toBeVisible();
-			await expect(page.getByRole("group", { name: "Reference images" })).toHaveCount(0);
-			await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
+			const mode = page.getByLabel("Operation", { exact: true });
+			await expect(mode).toHaveValue("text-to-image");
+			if (edit) await mode.selectOption(operation);
+			const size = page.getByLabel("Size", { exact: true });
+			await expect(size).toHaveValue("1:1");
 			await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("2K");
-			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(`  ${prompt}  `);
+			const field = page.getByRole("textbox", { name: "Prompt", exact: true });
+			await field.fill(`  ${text}  `);
+			const references = page.getByRole("group", { name: "Reference images" });
+			if (edit) {
+				await expect(references.getByText(guidance)).toBeVisible();
+				await chooseUrl(page, 1, signedReference);
+				const second = page.getByLabel("Reference image 2", { exact: true });
+				await second.setInputFiles(await markedFile("png"));
+				await expect(second).toHaveAccessibleDescription(/Cleaned copy ready/);
+				await expect(size).toHaveValue("1:1");
+				await page.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
+				await expect(field).toHaveValue(`  ${text}  `);
+				await expect(size).toHaveValue("4:3");
+			} else await expect(references).toHaveCount(0);
 			const review = page.getByRole("region", { name: "Review request" });
 			await review.getByRole("button", { name: "Review request" }).click();
 			await expect(review).toContainText(d4Disclosure("toapis"));
@@ -54,6 +69,15 @@ test("ToAPIs Muse Image 2 holds edits and saves one text request after unknown-c
 			await expect(consent).not.toBeChecked();
 			await expect(queue).toBeDisabled();
 			await consent.check();
+			if (edit) {
+				await expect(review.getByText(guidance)).toBeVisible();
+				await expect(review.locator("[data-studio-reference-file-limit]")).toHaveText(
+					"ToAPIs accepts prepared uploads up to 30 MB each. Siluet does not check linked images. ToAPIs gives no file limits for this model.",
+				);
+				await expect(uploadConsent(page)).not.toBeChecked();
+				await expect(queue).toBeDisabled();
+				await uploadConsent(page).check();
+			}
 			await expect(queue).toBeEnabled();
 			expect(fixtures.requests).toHaveLength(before);
 			await queue.click();
@@ -63,9 +87,17 @@ test("ToAPIs Muse Image 2 holds edits and saves one text request after unknown-c
 			const gallery = await saved.getAttribute("href");
 			expect(gallery).toMatch(/^\/gallery\//);
 			assertOneSubmission();
-			expect(fixtures.uploads).toEqual([]);
+			expect(fixtures.uploads).toHaveLength(edit ? 1 : 0);
 			expect(fixtures.submissions).toEqual([
-				{ model: successor, prompt, resolution: "2K", size: "1:1", n: 1, disable_nsfw: false },
+				{
+					model: successor,
+					prompt: text,
+					resolution: "2K",
+					size: edit ? "4:3" : "1:1",
+					n: 1,
+					disable_nsfw: false,
+					...(edit && { image_urls: [fixtures.hostedFor(1), signedReference] }),
+				},
 			]);
 			expect(fixtures.mediaStatuses).toEqual([200]);
 			await assertPrivate();
@@ -79,9 +111,13 @@ test("ToAPIs Muse Image 2 holds edits and saves one text request after unknown-c
 		models,
 		{ provider: { taskModel: successor } },
 	);
-});
+}
 
 for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+	test(`ToAPIs Muse Image 2 saves ${operation} after unknown-cost consent`, async ({ page }) => {
+		await saveMuseImage2(page, operation);
+	});
+
 	test(`ToAPIs holds Muse Image while an earlier ${operation} saves once`, async ({ page }) => {
 		test.setTimeout(60_000);
 		await withEditStudio(

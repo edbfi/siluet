@@ -378,7 +378,9 @@ export function toapisContractRow(
 				localMax: edit.max,
 				file: edit.file,
 				order: edit.order ? { promised: true as const } : { caveat: true as const },
-				...(edit.order && { hint: { template: "@image_{n}", first: 1 } }),
+				...(edit.order && {
+					hint: { template: key.model === "muse-image-2" ? "@Image{n}" : "@image_{n}", first: 1 },
+				}),
 				...(edit.prompt && {
 					prompt: { from: edit.prompt.from, maxCodePoints: edit.prompt.maxCodePoints },
 				}),

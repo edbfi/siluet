@@ -85,7 +85,6 @@ export const museImage2Page: AdmittedPage = {
 	count: 1,
 	saveBound: { mode: "tier", statement: "gallery" },
 	edit: {
-		hold: "Siluet has yet to qualify reference edits for this model.",
 		max: 10,
 		countQuote: references,
 		order: {
@@ -93,8 +92,8 @@ export const museImage2Page: AdmittedPage = {
 			quote:
 				"When passing multiple reference images, use case-sensitive 1-based tags such as `@Image1` and `@Image2` in `prompt` to reference items by their order in `image_urls`.",
 		},
-		// ToAPIs upload limit. The model guide gives no file limit.
-		file: { maxBytes: 30_000_000 },
+		// No model-specific file limits. The shared ToAPIs upload cap still applies.
+		file: {},
 	},
 	fields: [
 		{
