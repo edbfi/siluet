@@ -35,7 +35,8 @@ export async function freshPairCompletion(tx: InstallationTransaction, job: Imag
 		UNION ALL SELECT 1 FROM gallery_staging WHERE job_id=${job.id} LIMIT 1`));
 }
 
-// Only a supported clip can shorten the pending shared Save deadline.
+// First completion bounds both files, even if only the frame is available.
+// Later Refresh can shorten the Save deadline only with a supported clip.
 // This never changes the separate authenticated Jobs link window.
 export function pairExpiry(job: ImageJob, reply: TaskObservation, first: boolean) {
 	if (!job.task_id || reply.kind !== "observed" || reply.expiresAt === null) return job.expires_at;

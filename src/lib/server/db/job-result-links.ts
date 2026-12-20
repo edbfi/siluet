@@ -137,19 +137,19 @@ function limit(
 	failed?: Failure,
 	observedExpiry?: number | null,
 ): Limit {
-	const pair = isSharedOriginal(job.id) && sharedClosed(job);
+	const closedShared = isSharedOriginal(job.id) && sharedClosed(job);
 	// closeWanLinks uses zero for a local cutoff. ToAPIs expiry timestamps are positive.
 	if (job.link_expires_at === 0 && tracksRedirects(job)) return { deadline: 0, kind: "retention" };
 	const start = job.submission_recorded_at ?? job.created_at;
 	const cap = start + statusCycle.endMs[job.provider];
-	// A pair Save can honor a supported clip that Jobs rejects for changing
-	// position. Its expiry must not shorten previously retained Jobs links.
 	// Layer status synthesizes expires_at for Save from the first delivery.
 	// Jobs clocks each URL separately, including on a link-only read.
 	const layerSave = job.provider === "poyo" && job.operation === layerOperation;
 	// A failed write also records the local cap. Only a shorter result window proves expiry.
 	const expiry = Math.min(
-		layerSave || pair ? Infinity : (job.expires_at ?? Infinity),
+		// A pair Save can honor a supported clip that Jobs rejects for changing
+		// position. Its expiry must not shorten previously retained Jobs links.
+		layerSave || closedShared ? Infinity : (job.expires_at ?? Infinity),
 		job.link_expires_at ?? Infinity,
 		layerSave ? Infinity : (observedExpiry ?? Infinity),
 		failed && failed.end_at < cap ? failed.end_at : Infinity,
