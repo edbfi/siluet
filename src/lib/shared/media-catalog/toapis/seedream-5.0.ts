@@ -1,3 +1,4 @@
+import type { ReviewedRule } from "../schema";
 import type { AdmittedPage } from "./descriptor";
 
 /** ToAPIs' Seedream 5.0 page, typed in full (G10a). Each quote is its line on the page. */
@@ -247,3 +248,28 @@ export const seedream50LitePage: AdmittedPage = {
 	markdownSha256: "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07",
 	models: ["doubao-seedream-5-0-lite"],
 };
+
+// The tool example at 159 appears on one text request with n = 1 (319–335).
+// The ordinary examples omit tools (283–317). No default or edit support is stated.
+export const seedreamSearchRule = {
+	id: "toapis doubao-seedream-5-0 tools",
+	model: "doubao-seedream-5-0",
+	operations: ["text-to-image"],
+	source: "catalog",
+	schemaSha256: "b723fa0966ed71bb14cab5be0646083c3892bd40a6a80ff18f15d07d9cbf60e5",
+	field: "tools",
+	constructs: ["nested object"],
+	quote: '"tools": [{ "type": "web_search" }]',
+	check: (value) => {
+		const tool: unknown = Array.isArray(value) && value.length === 1 ? value[0] : null;
+		return typeof tool === "object" &&
+			tool !== null &&
+			!Array.isArray(tool) &&
+			Object.keys(tool).length === 1 &&
+			Object.hasOwn(tool, "type") &&
+			"type" in tool &&
+			tool.type === "web_search"
+			? null
+			: "requires exactly one web_search tool";
+	},
+} as const satisfies ReviewedRule;

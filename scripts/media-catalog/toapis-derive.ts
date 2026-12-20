@@ -24,6 +24,7 @@ import type {
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations, seedreamRoutes } from "../../src/lib/shared/media-catalog/registry";
 import type { RowSchemas, Schema } from "../../src/lib/shared/media-catalog/schema";
+import { seedreamSearchWire } from "../../src/lib/shared/media-catalog/seedream-search";
 import type {
 	AdmittedPage,
 	DescriptorField,
@@ -37,6 +38,7 @@ import { checkOutputFields } from "../../src/lib/shared/media-catalog/toapis/gem
 import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
 import { checkThinkingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-thinking";
 import { museImage2Evidence } from "../../src/lib/shared/media-catalog/toapis/muse-image";
+import { seedreamSearchRule } from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { isHeldSeedream } from "../../src/lib/shared/media-catalog/toapis/seedream-holds";
 import { nanoThinkingWire } from "../../src/lib/shared/media-catalog/toapis-nano";
@@ -142,6 +144,19 @@ function operationFields(
 				(!editOnly || edit !== undefined) && !Object.hasOwn(edit?.fixed ?? {}, wire),
 		)
 		.map((field): DescriptorField => {
+			if (
+				field.wire === seedreamSearchWire &&
+				model === seedreamSearchRule.model &&
+				operation === "text-to-image" &&
+				page.markdownSha256 === seedreamSearchRule.schemaSha256
+			)
+				return {
+					wire: field.wire,
+					kind: "enum",
+					values: ["web_search"],
+					optional: true,
+					quote: { line: 159, quote: seedreamSearchRule.quote },
+				};
 			if (edit?.directPrompt && field.wire === "metadata.prompt_extend_mode")
 				return { ...field, values: ["direct"], quote: edit.directPrompt };
 			if (edit?.prompt && field.wire === "prompt")
@@ -464,6 +479,14 @@ export type ToapisRowSchemas = {
 
 /** Nested objects and custom strings need a reviewed rule beside their declaration. */
 function declaration(field: QueueField, quote: string): Schema {
+	if (field.wire === seedreamSearchWire)
+		return {
+			type: "array",
+			minItems: 1,
+			maxItems: 1,
+			items: { type: "object" },
+			description: seedreamSearchRule.quote,
+		};
 	if (field.wire === promptOptimizationWire || field.wire === nanoThinkingWire)
 		return { type: "object", description: quote };
 	if (field.kind === "boolean") return { type: "boolean" };

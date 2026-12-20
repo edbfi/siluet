@@ -11,6 +11,7 @@ import { nanoStandardModel, nanoThinkingLevels, nanoThinkingWire } from "../toap
 import { toapisAdmittedPages } from "./descriptors";
 import { outputPage, validOutputOptions } from "./gemini-output";
 import { thinkingPage, validThinking } from "./gemini-thinking";
+import { seedreamSearchRule } from "./seedream-5.0";
 
 /**
  * A sequential set's `metadata.sequential_image_generation_options` (T3): exactly `{max_images: N}`
@@ -212,4 +213,8 @@ const fieldRules = toapisAdmittedPages.flatMap((page) =>
 	}),
 );
 
-export const toapisRules: readonly ReviewedRule[] = [...fieldRules, ...sequentialRules];
+export const toapisRules: readonly ReviewedRule[] = [
+	...fieldRules,
+	seedreamSearchRule,
+	...sequentialRules,
+];

@@ -2490,13 +2490,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1526,
+		pending: 1525,
 		envelope: 268,
 		withoutPath: 804,
-		total: 2598,
+		total: 2597,
 	});
-	expect(result.tagBlocking).toBe(680);
-	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 136, D: 152, E: 0 });
+	expect(result.tagBlocking).toBe(679);
+	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 135, D: 152, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2537,9 +2537,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 268,
-		pending: 1531,
+		pending: 1530,
 		withoutPath: 804,
-		total: 2603,
+		total: 2602,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3202,11 +3202,18 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				(name) => name !== "nested object",
 			),
 		});
-	test("Seedream 5.0 text verifies only prompt optimization and exposes every omitted nested option", () => {
+	test("Seedream 5.0 text verifies both nested options and its siblings keep the search gap", () => {
 		const wire = "metadata.optimize_prompt_options";
 		const representative = "doubao-seedream-5-0";
 		const ordinary = ["text-to-image", "reference-image-edit"];
 		const withSet = [...ordinary, "sequential-image-set"];
+		expect(
+			ofToapis(representative, "metadata.tools").map(({ operation, state }) => [operation, state]),
+		).toEqual([
+			["text-to-image", "verified"],
+			["reference-image-edit", "pending"],
+			["sequential-image-set", "pending"],
+		]);
 		expect(
 			ofToapis(representative, wire).map(({ operation, state }) => [operation, state]),
 		).toEqual([
@@ -3237,7 +3244,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		const newlyCounted = incomplete(result).filter((name) => !previous.has(name));
 		expect(newlyCounted.sort()).toEqual(
 			[
-				...withSet.map((op) => `${representative} ${op}`),
+				...["reference-image-edit", "sequential-image-set"].map((op) => `${representative} ${op}`),
 				...[
 					"gemini-2.5-flash-image-official",
 					"gemini-3-pro-image-official",
@@ -3827,7 +3834,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Nested objects keep four Gemini Omni and six Vidu Q3 keys.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(75);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(74);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3932,7 +3939,9 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 					state: !held && operation === "text-to-image" ? "verified" : state,
 				});
 				if (held) expect(items[0]?.reason).toContain("availability is unconfirmed");
-				expect(kindsOf(model, operation, result, "toapis")).toEqual([held ? "A" : "C"]);
+				expect(kindsOf(model, operation, result, "toapis")).toEqual(
+					held ? ["A"] : operation === "text-to-image" ? [] : ["C"],
+				);
 				const counts = items.filter(({ option }) => option === "n");
 				if (operation === "sequential-image-set") {
 					expect(counts).toMatchObject([{ values: "2–15", state }]);
@@ -4280,7 +4289,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3872 (Poyo.ai 2365, ToAPIs 1507); verified 369, contract-covered 1341, pending 1437, unsupported 0, unknown 725.",
+		"3872 (Poyo.ai 2365, ToAPIs 1507); verified 370, contract-covered 1341, pending 1436, unsupported 0, unknown 725.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

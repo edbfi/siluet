@@ -120,7 +120,11 @@ describe.each([
 	const options: Record<string, string | boolean | number> = gemini
 		? { size: "1:1", ...sampling.options }
 		: seedream
-			? { ...defaults, [optimization]: "standard" }
+			? {
+					...defaults,
+					[optimization]: "standard",
+					...(representative && { "metadata.tools": "web_search" }),
+				}
 			: qwen
 				? qwenOptions
 				: h3Options;
@@ -138,7 +142,14 @@ describe.each([
 		...(gemini
 			? { size: "1:1", ...sampling.wire }
 			: seedream
-				? { size: "1:1", metadata: { ...metadata, optimize_prompt_options: { mode: "standard" } } }
+				? {
+						size: "1:1",
+						metadata: {
+							...metadata,
+							optimize_prompt_options: { mode: "standard" },
+							...(representative && { tools: [{ type: "web_search" }] }),
+						},
+					}
 				: qwen
 					? {
 							size: "1:1",
@@ -358,7 +369,7 @@ describe.each([
 			await sentinel.settle();
 			const saved = await sentinel.store.read(id);
 			if (!saved?.prompt) throw new Error("Missing Seedream draft");
-			expect(JSON.parse(saved.draft).options).not.toHaveProperty([optimization]);
+			expect(JSON.parse(saved.draft).options).toEqual(defaults);
 			expect(posts).toEqual([{ ...body, metadata }]);
 		});
 	if (model === "doubao-seedream-5-0-pro-global")
@@ -807,6 +818,29 @@ describe.each([
 	});
 
 	if (representative) {
+		test("web search binds unknown-cost consent to the reviewed choice without prompt optimization", async () => {
+			runtime = await open();
+			const chosen = { ...defaults, "metadata.tools": "web_search" };
+			const input = parseDerivedRequest(request(undefined, chosen), "review");
+			if (!input) throw new Error("Missing search draft");
+			const review = await runtime.queue.review("owner", input);
+			if (!("token" in review)) throw new Error("Missing search Review");
+			expect(review).toMatchObject({
+				quote: { status: "unknown", reason: "unsupported-input" },
+				requiresConsent: true,
+			});
+			const click = parseDerivedRequest(request(review.token, chosen), "submit");
+			const changed = parseDerivedRequest(request(review.token, defaults), "submit");
+			if (!click || !changed) throw new Error("Missing search submission");
+			for (const submission of [changed, { ...click, acceptUnknown: false }])
+				expect(await runtime.queue.submit("owner", submission)).toEqual({ error: "invalid" });
+			expect(posts).toBeEmpty();
+			expect(await runtime.queue.submit("owner", click)).toHaveProperty("jobId");
+			expect(posts).toEqual([
+				{ ...body, metadata: { ...metadata, tools: [{ type: "web_search" }] } },
+			]);
+		});
+
 		test("a price expiring between Review and Queue requires fresh consent before any transfer", async () => {
 			const bundled = await loadBundledPricing("toapis");
 			if (bundled?.provider !== "toapis") throw new Error("Missing ToAPIs feed");
@@ -817,7 +851,7 @@ describe.each([
 				.replace(".000Z", "Z");
 			const toapis = { ...bundled, observedAt };
 			runtime = await open({}, async () => ({ toapis }));
-			const input = parseDerivedRequest(request(), "review");
+			const input = parseDerivedRequest(request(undefined, defaults), "review");
 			if (!input) throw new Error("Invalid Seedream draft");
 			const review = await runtime.queue.review("owner", input);
 			if (!("token" in review)) throw new Error("Missing Seedream Review");
@@ -826,7 +860,7 @@ describe.each([
 			);
 			expect(review.quote).toMatchObject({ status: "known", usd: { perRequest: "0.0315" } });
 			const click = parseDerivedRequest(
-				{ ...request(review.token), acceptUnknown: false },
+				{ ...request(review.token, defaults), acceptUnknown: false },
 				"submit",
 			);
 			if (!click) throw new Error("Invalid Seedream click");
@@ -858,7 +892,8 @@ describe.each([
 			const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
 			expect(contract).toBe("8821b5dcf8ae6ee5fd894435a33032b670f2f91ec85692b9e6278c897bdd83ee");
 			runtime = await open({
-				rows: { row: () => imageQueueRowFor([row], row.key), schemas: () => schemas },
+				// Issue the old row and signed terms, validating the unchanged omission against current evidence.
+				rows: { ...derivedRows, row: () => imageQueueRowFor([row], row.key) },
 				contracts: () => contract,
 				wording: (row, options) => ({
 					...derivedWording(row, options),
@@ -898,9 +933,9 @@ describe.each([
 			const saved = await sentinel.store.read(id);
 			if (!saved?.prompt) throw new Error("Missing saved draft");
 			const draft = JSON.parse(saved.draft);
-			expect(draft.options[optimization]).toBe("standard");
+			expect(draft.options).toEqual(options);
 			expect(imagePrefill(draft, saved.prompt, "toapis")).toMatchObject({
-				composer: { request: { options: { [optimization]: "standard" } } },
+				composer: { request: { options } },
 			});
 			expect(JSON.stringify(await summary(id))).not.toContain(prompt);
 			await sentinel.turnOffAndExpectNone([prompt]);

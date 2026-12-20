@@ -6,6 +6,45 @@ import { geminiThinking } from "#lib/shared/media-catalog/gemini-thinking.ts";
 import { queueRowFor } from "#lib/shared/media-catalog/image-queue.ts";
 import { hasDisclosure, type ReviewTerms } from "./terms";
 
+test("Seedream web search requires the signed note, unknown price and consent without custom wording", () => {
+	const row = queueRowFor({
+		provider: "toapis",
+		model: "doubao-seedream-5-0",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	});
+	if (!row) throw new Error("Missing Seedream 5.0.");
+	const draft = createDerivedDraft(row, "Morning mist");
+	const omitted = derivedWording(row, draft.options);
+	draft.options["metadata.tools"] = "web_search";
+	const input = { draft, operationKey: row.key, count: 1, retryLimit: 0 };
+	const bound = derivedWording(row, draft.options);
+	expect(bound.priceConsent).toBeUndefined();
+	const terms: ReviewTerms = {
+		token: "review",
+		quote: { status: "unknown", reason: "unsupported-input", maxAttempts: 1 },
+		requiresConsent: true,
+		wording: bound,
+	};
+	expect(hasDisclosure(input, terms, row, bound)).toBe(true);
+	for (const wording of [
+		omitted,
+		{ ...bound, priceNotes: undefined },
+		{ ...bound, priceNotes: [] },
+		{ ...bound, priceNotes: ["Stale note"] },
+		{ ...bound, samePath: "Old evidence" },
+		{ ...bound, priceConsent: "Other consent" },
+	])
+		expect(hasDisclosure(input, { ...terms, wording }, row, bound)).toBe(false);
+	expect(hasDisclosure(input, { ...terms, requiresConsent: false }, row, bound)).toBe(false);
+	for (const quote of [
+		undefined,
+		{ status: "known", perRequest: "6.3" },
+		{ ...terms.quote, advertisedUnitRate: { unit: "delivered-image" } },
+	])
+		expect(hasDisclosure(input, { ...terms, quote } as ReviewTerms, row, bound)).toBe(false);
+});
+
 test("a Gemini Review cannot authorize a different format, omitted quality or older evidence", () => {
 	const row = queueRowFor({
 		provider: "toapis",

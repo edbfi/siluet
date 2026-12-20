@@ -46,6 +46,7 @@ import { outputPage } from "../../../shared/media-catalog/toapis/gemini-output";
 import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
 import { thinkingPage } from "../../../shared/media-catalog/toapis/gemini-thinking";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
+import { seedreamSearchRule } from "../../../shared/media-catalog/toapis/seedream-5.0";
 import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { fluxOrMuseImage } from "../../providers/poyo/catalog/image/flux-muse";
@@ -456,6 +457,30 @@ export function validDerivedBody(
 	}
 	const { metadata = {}, ...top } = request.body;
 	if (!plain(metadata)) return false;
+	// Even omission needs the rule. Existing claims replay before validation.
+	const search = Object.hasOwn(metadata, "tools");
+	const seedreamText = key.model === seedreamSearchRule.model && key.operation === "text-to-image";
+	if (search || seedreamText) {
+		const { schema, sha256 } = schemas.metadata.catalog;
+		if (
+			!seedreamText ||
+			key.route !== "POST /v1/images/generations" ||
+			request.method !== "POST" ||
+			schemas.top.catalog.sha256 !== sha256 ||
+			!boundRules(schema, { ...target, source: "catalog", sha256, rules: toapisRules }).includes(
+				seedreamSearchRule,
+			)
+		)
+			return false;
+		if (
+			search &&
+			(top.n !== 1 ||
+				Object.hasOwn(top, "image_urls") ||
+				Object.hasOwn(metadata, "sequential_image_generation") ||
+				Object.hasOwn(metadata, "sequential_image_generation_options"))
+		)
+			return false;
+	}
 	const thinking = !nanoStandardOperation(key) && Object.hasOwn(metadata, "thinkingConfig");
 	const output = Object.hasOwn(metadata, "imageOutputOptions");
 	const sampling = Object.hasOwn(metadata, "temperature") || Object.hasOwn(metadata, "topP");

@@ -3,6 +3,7 @@ import { geminiThinking } from "../media-catalog/gemini-thinking";
 import { imagesField } from "../media-catalog/image-counts";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
 import type { ComposerRow } from "../media-catalog/queue-row";
+import { seedreamSearchWire } from "../media-catalog/seedream-search";
 import { nanoThinkingWire } from "../media-catalog/toapis-nano";
 import { toapisOrigin } from "../providers/toapis-origin";
 import type { DerivedDraft } from "./derived";
@@ -24,6 +25,7 @@ export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft
 		if (!Object.hasOwn(draft.options, wire)) continue;
 		if (wire === promptOptimizationWire)
 			metadata.optimize_prompt_options = { mode: draft.options[wire] };
+		else if (wire === seedreamSearchWire) metadata.tools = [{ type: draft.options[wire] }];
 		else if (wire === geminiThinking.budget)
 			metadata.thinkingConfig = { thinkingBudget: draft.options[wire] };
 		else if (wire === nanoThinkingWire || wire === geminiThinking.level)

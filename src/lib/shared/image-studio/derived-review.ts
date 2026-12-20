@@ -34,6 +34,7 @@ import {
 	secondRoleClass,
 	toapisAccessNote,
 } from "../media-catalog/review-evidence";
+import { seedreamSearchWire } from "../media-catalog/seedream-search";
 import { setGuidance, setLines, sizeKey } from "./set-review";
 
 /** A row as Review reads it: an image row ships without its contract digest. */
@@ -605,6 +606,10 @@ export function draftWording(
 	const singleSize = size ? `${(references && guidance.autoWithReferences?.[key]) || size} ` : "";
 	if (estimate) priceNotes.push(estimate);
 	if (guidance.depositNote) priceNotes.push(guidance.depositNote);
+	if (options[seedreamSearchWire] === "web_search")
+		priceNotes.push(
+			"You requested web search. ToAPIs does not document the price, how many searches it will run or whether it will include citations.",
+		);
 	const grounding = options["metadata.grounding"];
 	if (
 		guidance.groundingNote &&
