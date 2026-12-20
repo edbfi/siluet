@@ -13,7 +13,8 @@ export const strip = {
 	root: css({ background: "surface", borderBlockEnd: divider, fontSize: "0.8125rem" }),
 	body: css({
 		display: "flex",
-		minHeight: "4.75rem",
+		// Fit the two-line count and three-line batch card before the first poll.
+		minHeight: "5.25rem",
 		[narrow]: {
 			display: "none",
 			minHeight: 0,
@@ -81,7 +82,7 @@ export const strip = {
 		_hover: { background: "canvas" },
 		_focusVisible: { outlineOffset: "-3px" },
 		"&[aria-current]": { background: "accentSurface" },
-		"&[data-recent]": { gridTemplateColumns: "minmax(0, 1fr)", width: "10rem" },
+		"&[data-recent]": { gridTemplateColumns: "minmax(0, 1fr)", width: "14rem" },
 		[narrow]: {
 			width: "auto",
 			"&[data-recent]": { width: "auto" },
