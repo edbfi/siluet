@@ -702,6 +702,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Pair verification, 2026-12-19 (council).** [Offline verification](SPEC-happywan-last-frame.md#capture-and-recovery) publishes metadata against the authenticated private revision. A second copy or ordinary Gallery row would create another owner of those bytes. Local loss clears publication independently of damage to a delivered file. Neither case grants retrieval authority.
 
+**Pair retirement, 2026-12-19 (council).** [Offline replacement](SPEC-happywan-last-frame.md#capture-and-recovery) keeps a durable retirement record until unlink and directory sync succeed. The candidate owns the logical charge through either promotion or rejection. Recover that position independently so cleanup cannot block a healthy sibling or reserve the same physical bytes twice.
+
 ### Poyo.ai FLUX 3.1 and Muse Image 2
 
 **2026-12-18 (council).** Apply [G4–G6](SPEC-catalog-engine.md#poyoai-flux-31-and-muse-image-2) to text and edit on all three IDs. Both manuals guarantee one image. FLUX identifies the base but does not say that `auto` follows it. Muse numbers references without assigning a base. Use the closest offered ratio from local slot one on all three edits. The approximate 4K area justifies neither exact dimensions nor a wider Gallery limit.
