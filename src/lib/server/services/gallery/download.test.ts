@@ -187,23 +187,28 @@ const MiB = 1024 * 1024;
 async function flush() {
 	for (let i = 0; i < 20; i++) await Promise.resolve();
 }
-/** Advance fake time by `ms` in 100 ms steps, flushing continuations after each. */
+/** Advance fake time by `ms`, running promise callbacks between timers so paced pulls stay on time. */
 async function advance(ms: number) {
-	for (let elapsed = 0; elapsed < ms; elapsed += 100) {
-		jest.advanceTimersByTime(Math.min(100, ms - elapsed));
-		await flush();
-	}
+	await jest.advanceTimersByTimeAsync(ms);
 }
-/** `size` bytes in 1 MiB chunks, the first at once and each next after `gapMs`; then a stall. */
+/**
+ * `size` bytes in 1 MiB chunks, the first at once and the nth at n × `gapMs`; then a stall.
+ * Timers truncate a fractional delay, so each wait is rounded against the running schedule.
+ */
 function paced(size: number, gapMs: number, stallAfter = Number.POSITIVE_INFINITY) {
 	const chunk = new Uint8Array(MiB);
 	let sent = 0;
+	let due = 0;
 	return new Response(
 		new ReadableStream<Uint8Array>({
 			async pull(controller) {
 				if (sent >= size) return controller.close();
 				if (sent >= stallAfter) return new Promise<void>(() => {});
-				if (sent > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
+				if (sent > 0) {
+					const wait = Math.round(due + gapMs) - Math.round(due);
+					due += gapMs;
+					await new Promise((resolve) => setTimeout(resolve, wait));
+				}
 				controller.enqueue(chunk.subarray(0, Math.min(MiB, size - sent)));
 				sent += MiB;
 			},

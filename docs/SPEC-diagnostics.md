@@ -226,7 +226,7 @@ The template is plain text. When the selected event has `providerTextWithheld`, 
 ```text
 Siluet provider support report
 Generated: 2026-12-08T21:40:05Z (UTC)
-Siluet 0.1.0 · Bun 1.4.5 · linux x64
+Siluet 0.1.0 · Bun 1.5.0 · linux x64
 
 Problem
   Summary: File in slot 1 could not be uploaded after 6 attempts.

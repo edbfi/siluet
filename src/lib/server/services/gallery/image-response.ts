@@ -16,7 +16,7 @@ export const imageIdleMs = 60_000;
 const sliceBytes = 65_536;
 
 /**
- * The saved image's headers with its exact length under `length`. Bun 1.4.5 drops a set
+ * The saved image's headers with its exact length under `length`. Bun 1.5.0 drops a set
  * `Content-Length` from a JavaScript stream body, so a GET declares the verified length as
  * `X-Siluet-Length`, which the tab reserves (private-media.ts); a HEAD keeps `Content-Length`.
  */

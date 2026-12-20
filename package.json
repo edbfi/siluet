@@ -4,7 +4,7 @@
 	"version": "0.1.0",
 	"license": "AGPL-3.0-or-later",
 	"type": "module",
-	"packageManager": "bun@1.4.5",
+	"packageManager": "bun@1.5.0",
 	"scripts": {
 		"prepare": "bun --bun svelte-kit sync && bun --bun panda codegen",
 		"dev": "bun --bun vite dev",
@@ -38,7 +38,7 @@
 		"@sveltejs/adapter-bun": "1.0.3",
 		"@sveltejs/kit": "3.5.2",
 		"@sveltejs/vite-plugin-svelte": "7.3.3",
-		"@types/bun": "1.4.5",
+		"@types/bun": "1.5.0",
 		"svelte": "5.61.0",
 		"svelte-check": "4.8.0",
 		"typescript": "6.0.3",

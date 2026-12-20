@@ -8,7 +8,7 @@ import {
 	UploadTransportError,
 } from "./upload-post";
 
-// SPEC-upload-activity §9 slice 3: establish on Bun 1.4.5 whether a connect or TLS failure after
+// SPEC-upload-activity §9 slice 3: establish on the pinned Bun whether a connect or TLS failure after
 // the pin is provably unsent, before row 3 relies on it. Loopback only.
 const { cert, key } = loopbackCertificate();
 type Listener = TCPSocketListener<undefined>;
@@ -76,7 +76,7 @@ afterAll(() => {
 	for (const listener of listeners) listener.stop(true);
 });
 
-describe("Bun 1.4.5 connect failures on loopback", () => {
+describe("Bun connect failures on loopback", () => {
 	test("a refused connect fails before any pull", async () => {
 		expect(await post(closedPort)).toEqual({ code: "ECONNREFUSED", pulls: 0 });
 	});
