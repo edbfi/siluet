@@ -2054,10 +2054,13 @@ test("single capture can classify another job while a local publication awaits r
 	try {
 		runtime = open({ captureLimits, verification });
 		await runtime.start();
-		for (const id of ["a", "b"]) {
-			await insert(id);
-			await runtime.jobs.refresh(id);
-		}
+		// The first preview link fails to sync. Queue A for verification before B can overtake it.
+		using queued = spyOn(verification, "run");
+		await insert("a");
+		await runtime.jobs.refresh("a");
+		await until(() => queued.mock.calls.length === 1);
+		await insert("b");
+		await runtime.jobs.refresh("b");
 		const store = originalStorage(installation);
 		await until(async () => (await store.pending()).length === 2);
 		{
