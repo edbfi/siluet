@@ -36,10 +36,12 @@ import {
 import { checkOutputFields } from "../../src/lib/shared/media-catalog/toapis/gemini-output";
 import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
 import { checkThinkingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-thinking";
+import { museImage2Evidence } from "../../src/lib/shared/media-catalog/toapis/muse-image";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { isHeldSeedream } from "../../src/lib/shared/media-catalog/toapis/seedream-holds";
 import { nanoThinkingWire } from "../../src/lib/shared/media-catalog/toapis-nano";
 import type { DerivedOption, DerivedRow } from "./derive";
+import sources from "./sources/toapis-pages.json";
 
 // A typed page remains evidence for prior jobs even while its global POST is unavailable.
 const { origin, path } = seedreamRoutes.toapis;
@@ -58,14 +60,11 @@ function verdictReason(model: string, verdict: KeyVerdict) {
 		return "ToAPIs does not document that it returns one image";
 	if (verdict.state === "pending" && verdict.reason.startsWith("availability: "))
 		return "ToAPIs no longer lists this model. Its availability is unconfirmed";
-	// A pending verdict's reason opens with its first missing fact.
-	if (verdict.state === "pending" && verdict.reason.startsWith("request: "))
-		return "ToAPIs' request contract for this model is not typed yet";
 	throw new Error(`No picker reason for ToAPIs ${model} (${verdict.state}).`);
 }
 
 /**
- * Every ToAPIs text-to-image ID the picker lists, Review-only, in ledger order. Released IDs keep
+ * Every derived ToAPIs text-to-image ID the picker lists, in ledger order. Released IDs keep
  * their own entry, and a key a page shows is provider-unsupported is not listed.
  */
 export function toapisPickerRows(): ReviewOnlyRow[] {
@@ -104,7 +103,9 @@ export function toapisPickerRows(): ReviewOnlyRow[] {
 						...(queue.length && { queue }),
 						reason: held
 							? verdictReason(model, held)
-							: ((typed && pageHold(typed)) ?? "This operation is available only in Review"),
+							: ((typed && pageHold(typed)) ??
+								typed?.edit?.hold ??
+								"This operation is available only in Review"),
 					},
 				];
 			}),
@@ -192,7 +193,7 @@ export function descriptorOption(field: DescriptorField): DerivedOption {
 }
 
 /**
- * Each typed ToAPIs text-to-image row, as coverage reads it: the 36 admitted IDs and released
+ * Each typed ToAPIs image row for coverage, including pending edits and released
  * Seedream 5.5, whose composer keeps its own offers until G10a-3.
  */
 export function toapisRows(): DerivedRow[] {
@@ -236,7 +237,12 @@ export function toapisRows(): DerivedRow[] {
 						min: 1,
 						max: edit.max,
 						documentedMax: edit.max,
-						order: edit.order ? { promised: true, quote: edit.countQuote.quote } : { caveat: true },
+						order: edit.order
+							? {
+									promised: true,
+									quote: (edit.order === true ? edit.countQuote : edit.order).quote,
+								}
+							: { caveat: true },
 					},
 				});
 			// The sequential set: the text fields with the page's `n`, and 0 to 13 references.
@@ -448,7 +454,11 @@ export function toapisQueueRows(typed = toapisAdmittedPages): ToapisImageRow[] {
 }
 
 /** A ToAPIs body's two closed, flat schemas: the body without `metadata`, and `metadata` itself. */
-export type ToapisRowSchemas = { readonly top: RowSchemas; readonly metadata: RowSchemas };
+export type ToapisRowSchemas = {
+	readonly top: RowSchemas;
+	readonly metadata: RowSchemas;
+	readonly evidence?: typeof museImage2Evidence;
+};
 
 /** Nested objects and custom strings need a reviewed rule beside their declaration. */
 function declaration(field: QueueField, quote: string): Schema {
@@ -521,11 +531,20 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 		},
 		rest: null,
 	});
+	const muse = row.key.model === "muse-image-2";
+	if (
+		muse &&
+		(sources.pages.catalog.sha256 !== museImage2Evidence.catalog ||
+			ledger.providers.toapis.lifecycleMarkdownPins.imageStatus !== museImage2Evidence.imageStatus)
+	)
+		throw new Error("Revalidate the Muse Image 2 catalog and task status evidence.");
 	return {
+		...(muse && { evidence: museImage2Evidence }),
 		top: closed(top, [
 			"model",
 			"prompt",
 			...(row.count === 1 ? ["n"] : []),
+			...(muse ? ["resolution", "size"] : []),
 			"disable_nsfw",
 			...(row.references?.min ? ["image_urls"] : []),
 		]),

@@ -284,6 +284,10 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 			? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 			: undefined;
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	if (toapis && row.key.model === "muse-image-2")
+		priceNotes.push(
+			"ToAPIs charges per generated image with no extra fee for input images. Exact dimensions are unspecified. If the reply is lost, ToAPIs may still charge you and Siluet cannot track the task.",
+		);
 	if (isKlingImageEdit(row.key) && row.references?.elements)
 		priceNotes.push(
 			"Poyo.ai expects PNG output. Each ordinary image and each element adds one credit per request, regardless of the number of views.",

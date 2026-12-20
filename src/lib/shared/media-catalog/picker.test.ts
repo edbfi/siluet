@@ -47,17 +47,18 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(37);
 	expect(queued).toContain("nano-banana-3");
 	const held = ofProvider(reviewOnlyImageRows, "toapis");
-	expect(held).toHaveLength(12);
+	expect(held).toHaveLength(11);
 	expect(held.some((row) => row.model === "gemini-nano-banana-3-official")).toBe(true);
 	const offered = ofProvider(queueImageRows, "toapis");
-	expect(offered).toHaveLength(32);
-	for (const model of ["muse-image", "muse-image-2"]) {
-		expect(held.find((row) => row.model === model)?.operations).toEqual([
-			"text-to-image",
-			"reference-image-edit",
-		]);
-		expect(offered.some((row) => row.model === model)).toBeFalse();
-	}
+	expect(offered).toHaveLength(33);
+	expect(held.find((row) => row.model === "muse-image")?.operations).toEqual([
+		"text-to-image",
+		"reference-image-edit",
+	]);
+	expect(offered.find((row) => row.model === "muse-image-2")).toMatchObject({
+		operations: ["text-to-image", "reference-image-edit"],
+		queue: ["text-to-image"],
+	});
 	for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0-lite"]) {
 		expect(held.find((row) => row.model === model)?.reason).toContain(
 			"availability is unconfirmed",
@@ -77,7 +78,7 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 });
 
 test("IDs both providers offer are listed apart, each under its own provider's token", () => {
-	for (const model of ["minimax-h3-image", "flux-2-pro", "gpt-image-2.5-flare"]) {
+	for (const model of ["minimax-h3-image", "flux-2-pro", "gpt-image-2.5-flare", "muse-image-2"]) {
 		const listed = images.filter((row) => row.model === model);
 		expect(listed.map((row) => row.provider)).toEqual(["poyo", "toapis"]);
 		expect(listed.map(pickerToken)).toEqual([`poyo:${model}`, `toapis:${model}`]);

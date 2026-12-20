@@ -54,7 +54,6 @@ export const toapisStubPages: readonly ToapisPage[] = [
 	gemini3ProImageVipPage,
 	gemini31FlashVipPage,
 	museImagePage,
-	museImage2Page,
 ];
 
 /**
@@ -86,6 +85,7 @@ export const toapisAdmittedPages: readonly AdmittedPage[] = [
 	grokImagePage,
 	viduImagePage,
 	flux2Page,
+	museImage2Page,
 ];
 
 /** Every typed ToAPIs text-to-image page but released Seedream 5.5's: stubs, then admitted pages. */

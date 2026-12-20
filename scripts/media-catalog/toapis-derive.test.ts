@@ -36,6 +36,7 @@ import {
 	toapisPickerRows,
 	toapisQueuePath,
 	toapisQueueRows,
+	toapisRows,
 	toapisSchemas,
 	toapisSchemasPath,
 } from "./toapis-derive";
@@ -45,11 +46,12 @@ test("the composer reads ToAPIs page rows between generated Poyo rows and Layeri
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows()), poyoLayerRow]);
 });
 
-test("the composer offers both Muse Image 2 operations only through Poyo.ai", () => {
+test("the composer offers Muse Image 2 text on both providers and edits only on Poyo.ai", () => {
 	const muse = composerRows.filter(({ key }) => ["muse-image", "muse-image-2"].includes(key.model));
 	expect(muse.map(({ key }) => [key.provider, key.model, key.operation])).toEqual([
 		["poyo", "muse-image-2", "text-to-image"],
 		["poyo", "muse-image-2", "reference-image-edit"],
+		["toapis", "muse-image-2", "text-to-image"],
 	]);
 });
 
@@ -298,7 +300,7 @@ test("each ToAPIs row's reason comes from its page's verdict, else its slice", (
 	for (const model of ["flux-kontext-max", "flux-kontext-pro"])
 		expect(reason(model)).toBe("ToAPIs does not document that it returns one image");
 	expect(reason("muse-image")).toContain("availability is unconfirmed");
-	expect(reason("muse-image-2")).toContain("request contract");
+	expect(reason("muse-image-2")).toContain("reference");
 	expect(reason("minimax-h3-image")).toBe("This operation is available only in Review");
 	for (const model of ["gemini-nano-banana-3", "flux-2-pro", "gpt-image-2.5-flare"])
 		expect(reason(model)).toBe("This operation is available only in Review");
@@ -329,6 +331,100 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			...validateBody(schemas.metadata, metadata as Record<string, unknown>, toapisRules, target),
 		];
 	};
+
+	test("Muse Image 2 sends one text request for every documented tier and ratio", () => {
+		const model = "muse-image-2";
+		const text = row(model);
+		expect(text).toMatchObject({
+			prompt: { min: 1, max: 5000, documented: false },
+			d4: { d4: "open-absent" },
+			saveBound: { mode: "tier", statement: "gallery" },
+		});
+		expect(draft(model).options).toEqual({ resolution: "2K", size: "1:1" });
+		const schemas = toapisSchemas(text, page(model));
+		for (const resolution of ["1K", "2K"])
+			for (const size of [
+				"1:1",
+				"2:3",
+				"3:2",
+				"3:4",
+				"4:3",
+				"4:5",
+				"5:4",
+				"9:16",
+				"16:9",
+				"21:9",
+			]) {
+				const check = validateDerivedDraft(text, {
+					...draft(model, { resolution, size }),
+					prompt: `  ${prompt}  `,
+				});
+				if (!check.ok) throw new Error(JSON.stringify(check.errors));
+				const request = buildToapisDerivedTemplate(text, check.draft);
+				expect(request).toEqual({
+					method: "POST",
+					url: "https://api.toapis.com/v1/images/generations",
+					body: { model, prompt, resolution, size, n: 1, disable_nsfw: false },
+				});
+				expect(validDerivedBody(text.key, schemas, request)).toBe(true);
+			}
+	});
+
+	test("Muse Image 2 applies the local prompt limit and refuses incomplete or extended bodies", () => {
+		const model = "muse-image-2";
+		const text = row(model);
+		expect(validateDerivedDraft(text, { ...draft(model), references: [] }).ok).toBe(false);
+		const limit = "𠮷".repeat(5000);
+		expect(validateDerivedDraft(text, { ...draft(model), prompt: limit }).ok).toBe(true);
+		for (const invalid of ["  ", `${limit}x`])
+			expect(validateDerivedDraft(text, { ...draft(model), prompt: invalid }).ok).toBe(false);
+		const body = { model, prompt, resolution: "2K", size: "1:1", n: 1, disable_nsfw: false };
+		// The separate schemas cannot distinguish an empty metadata object from omission.
+		expect(
+			validDerivedBody(text.key, toapisSchemas(text, page(model)), {
+				method: "POST",
+				url: "https://api.toapis.com/v1/images/generations",
+				body: { ...body, metadata: {} },
+			}),
+		).toBeFalse();
+		for (const field of Object.keys(body))
+			expect(
+				bodyErrors(
+					model,
+					Object.fromEntries(Object.entries(body).filter(([wire]) => wire !== field)),
+				),
+			).not.toEqual([]);
+		for (const invalid of [
+			{ size: "1024x1024" },
+			{ resolution: "4K" },
+			{ n: 2 },
+			{ n: "1" },
+			{ disable_nsfw: true },
+			{ image_urls: [] },
+			{ image_size: "2K" },
+			{ aspect_ratio: "1:1" },
+			{ reference_images: [] },
+			{ quality: "high" },
+			{ webhook: "hook" },
+			{ callback_url: "callback" },
+			{ client_business_id: "id" },
+			{ metadata: { resolution: "2K" } },
+		])
+			expect(bodyErrors(model, { ...body, ...invalid })).not.toEqual([]);
+	});
+
+	test("Muse Image 2 binds reference order separately from the count", () => {
+		const model = "muse-image-2";
+		const edit = toapisRows().find(
+			(row) => row.model === model && row.operations.includes("reference-image-edit"),
+		);
+		expect(edit?.references).toMatchObject({
+			min: 1,
+			max: 10,
+			documentedMax: 10,
+			order: { promised: true, quote: expect.stringContaining("@Image1") },
+		});
+	});
 
 	test("catalog:derive reproduces the queue, schema and contract files byte for byte", () => {
 		expect(renderToapisQueue()).toBe(readFileSync(toapisQueuePath, "utf8"));
@@ -361,7 +457,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(displayRows(rows));
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(displayRows(rows)));
-		expect(rows).toHaveLength(65);
+		expect(rows).toHaveLength(66);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(contracts.revision).toMatch(/^[0-9a-f]{64}$/);
@@ -414,6 +510,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			"viduq3-fast": ["resolution", "4K"],
 			"flux-2-flex": ["metadata.resolution", "2K"],
 			"flux-2-pro": ["metadata.resolution", "2K"],
+			"muse-image-2": ["resolution", "2K"],
 		});
 		for (const candidate of rows) {
 			const tier = tierField(candidate.fields);

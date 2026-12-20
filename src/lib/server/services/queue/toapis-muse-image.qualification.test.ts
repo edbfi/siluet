@@ -6,6 +6,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
 import { priorMuseReview } from "../../../../../tests/fixtures/toapis-muse";
+import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import { imageQueueRowFor } from "../../../shared/media-catalog/image-queue-row";
@@ -13,6 +14,7 @@ import {
 	decodeToapisPricingFeed,
 	type ToapisPricingFeed,
 } from "../../../shared/pricing/toapis-feed";
+import { inventoryFreshMs } from "../../../shared/providers/inventory";
 import { imageJobStore } from "../../db/image-job-store";
 import { recordSnapshot } from "../../db/inventory-store";
 import { resultLinkStore } from "../../db/job-result-links";
@@ -73,6 +75,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		directory = root;
 
 		const calls: string[] = [];
+		const posts: unknown[] = [];
 		let status: unknown = task;
 		async function open() {
 			const db = await openRuntimeInstallation(root);
@@ -88,7 +91,11 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 					if (headers.get("authorization") !== `Bearer ${credential}`)
 						return new Response(null, { status: 401 });
 
-					if (init.method !== "GET") throw Error("Unexpected submission");
+					if (init.method === "POST") {
+						posts.push(JSON.parse(String(init.body)));
+						return Response.json({ ...task, model: "muse-image-2" });
+					}
+					if (init.method !== "GET") throw Error("Unexpected method");
 					return Response.json(status);
 				},
 				onDelivery: (id, delivery) => saves.deliver(id, delivery),
@@ -165,6 +172,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			prior,
 			click,
 			calls,
+			posts,
 			snapshot,
 			started: now,
 			advance(ms: number) {
@@ -212,7 +220,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 			);
 	});
 
-	test("Neither Muse ID allows fresh Review, prefill or a prior unused approval, even with listings and cached rates", async () => {
+	test("Held operations refuse Review, prefill and prior approval despite listings and cached rates", async () => {
 		const cached = decodeToapisPricingFeed(
 			toapisFeed({
 				...toapisSnapshot,
@@ -230,7 +238,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 		if (!cached) throw new Error("Invalid Muse feed fixture");
 
 		const { prior, click, service, calls, db } = await setup(undefined, cached);
-		for (const id of [model, "muse-image-2"]) {
+		for (const id of edit ? [model, "muse-image-2"] : [model]) {
 			const operationKey = { ...key, model: id };
 			const draft = { ...prior.request.draft, model: id };
 			expect(parseDerivedRequest({ ...prior.request, operationKey, draft })).toBeNull();
@@ -336,6 +344,71 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("Muse Image %s
 	});
 
 	if (!edit) {
+		const operationKey = { ...key, model: "muse-image-2" };
+		const body = {
+			model: "muse-image-2",
+			prompt: "A paper crane",
+			size: "1:1",
+			resolution: "2K",
+			n: 1,
+			disable_nsfw: false,
+		};
+
+		test.each(["listed", "absent", "stale"])(
+			"Muse Image 2 requires consent and checks its own listing at claim (%s)",
+			async (access) => {
+				const { service, snapshot, advance, calls, posts, summary, jobs, prior } = await setup();
+				const row = queueRowFor(operationKey);
+				if (!row) throw Error("Missing Muse Image 2 row");
+				const request = {
+					operationKey,
+					draft: createDerivedDraft(row, " A paper crane "),
+					count: 1,
+					retryLimit: 0,
+					acceptUnknown: false,
+				};
+				const input = parseDerivedRequest(request);
+				if (!input) throw Error("Invalid Muse Image 2 draft");
+				const review = await service.review("owner", input);
+				if (!("token" in review)) throw Error("Missing Muse Image 2 Review");
+				expect(review).toMatchObject({
+					quote: { status: "unknown" },
+					requiresConsent: true,
+					acceptUnknown: false,
+					access: { state: "listed" },
+					wording: {
+						priceNotes: expect.arrayContaining([expect.stringContaining("per generated image")]),
+					},
+				});
+				const click = parseDerivedRequest(
+					{ ...request, token: review.token, acceptUnknown: true },
+					"submit",
+				);
+				if (!click) throw Error("Invalid Muse Image 2 submission");
+				expect(await service.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+					error: "invalid",
+				});
+				expect(await service.submit("owner", { ...click, token: prior.click.token })).toEqual({
+					error: "invalid",
+				});
+				expect(calls).toEqual([]);
+				if (access === "absent") await snapshot(2, [model]);
+				if (access === "stale") advance(inventoryFreshMs);
+				const claim = await service.submit("owner", click);
+				if (access !== "listed") {
+					expect(claim).toMatchObject({ error: "stale", review: { access: { state: access } } });
+					expect(await jobs.list()).toEqual([]);
+					expect(calls).toEqual([]);
+					return;
+				}
+				expect(claim).toHaveProperty("jobId");
+				expect(await service.submit("owner", click)).toEqual(claim);
+				expect(await summary()).toMatchObject({ state: "waiting", taskId: task.id });
+				expect(calls).toEqual([`POST ${endpoint}`]);
+				expect(posts).toEqual([body]);
+			},
+		);
+
 		test("a conflicting status identity pauses after restart and re-pin", async () => {
 			const app = await setup();
 			const id = await app.claim();

@@ -1407,7 +1407,7 @@ Reuse D2 family fixtures for HTTP 200 business errors, permission refusals, clea
 
 ### G10a and G10b · Muse Image 2 on ToAPIs
 
-**Approved for implementation, 2026-12-20 (council).** Qualify only `muse-image-2` at `POST https://api.toapis.com/v1/images/generations`. Keep text-to-image and reference-image-edit held until each passes separately. At claim require a fresh G9 image listing for that ID, origin and credential revision. Keep secrets server-side. The earlier Muse ID stays held for new requests.
+**Approved for implementation, 2026-12-20 (council).** Qualify only `muse-image-2` at `POST https://api.toapis.com/v1/images/generations`. Text-to-image is qualified offline. Keep reference-image-edit held until it passes separately. At claim require a fresh G9 image listing for that ID, origin and credential revision. Keep secrets server-side. The earlier Muse ID stays held for new requests.
 
 **Evidence.** Bind the [guide](https://docs.toapis.com/docs/en/api-reference/images/muse-image-2/generation.md) (5, 11–18, 33–133, 231, accessed December 18, SHA-256 `0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea`), [catalog](https://docs.toapis.com/docs/en/api-reference/models.md) (169, SHA-256 `943039cf7ec7a37211bf6dfc71f4e5b2a38ce6219d4529abfd68cede60f7d318`) and [status](https://docs.toapis.com/docs/en/api-reference/tasks/image-status.md) (5, 317–404, 431–468, 514–530, SHA-256 `6dca954ba6183d5f22e30727f51f420ba2dcfe80988aca5ee2e14d9925e81a6f`) to the descriptor and catalog drift checks. Rechecked the pinned copies December 20. Revalidate on change.
 

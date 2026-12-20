@@ -428,6 +428,21 @@ export function validDerivedBody(
 	}
 	if (key.provider !== "toapis" || request.url !== toapisImageUrl || !("top" in schemas))
 		return false;
+	// Muse Image 2 has no metadata envelope. Validate the selected operation before
+	// separating top-level fields from optional metadata for the shared schemas.
+	if (key.model === "muse-image-2") {
+		const { prompt } = request.body;
+		if (
+			key.route !== "POST /v1/images/generations" ||
+			key.operation !== "text-to-image" ||
+			request.method !== "POST" ||
+			Object.hasOwn(request.body, "metadata") ||
+			typeof prompt !== "string" ||
+			prompt !== prompt.trim() ||
+			!prompt.isWellFormed()
+		)
+			return false;
+	}
 	const { metadata = {}, ...top } = request.body;
 	if (!plain(metadata)) return false;
 	const thinking = !nanoStandardOperation(key) && Object.hasOwn(metadata, "thinkingConfig");

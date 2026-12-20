@@ -158,7 +158,7 @@ for (const [model, page] of Object.entries(expected))
 	});
 
 test("question 2 holds exactly the stubs that neither name nor link the status route", () => {
-	expect(toapisStubPages).toHaveLength(10);
+	expect(toapisStubPages).toHaveLength(9);
 	for (const page of toapisPages)
 		expect(
 			Object.values(page.verdicts ?? {}).some(
@@ -198,9 +198,9 @@ test("drift watches current Markdown separately from historical Muse and Seedrea
 	]);
 });
 
-test("the 25 typed pages type 36 IDs, each citing the status route and a single-image request", () => {
-	expect(toapisAdmittedPages).toHaveLength(25);
-	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(36);
+test("the 26 typed pages type 37 IDs, each citing the status route and a single-image request", () => {
+	expect(toapisAdmittedPages).toHaveLength(26);
+	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(37);
 	for (const page of toapisAdmittedPages) {
 		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
 		// Only Seedream 5.0 Pro carries a verdict: its sequential set is provider-unsupported (T1).
@@ -211,11 +211,13 @@ test("the 25 typed pages type 36 IDs, each citing the status route and a single-
 		expect(page.accessed).toBe(
 			model === "doubao-seedream-5-0"
 				? "2026-12-19"
-				: model === "gemini-nano-banana-3"
-					? "2026-12-17"
-					: model === "gemini-nano-banana-3-official"
-						? "2026-12-12"
-						: "2026-12-09",
+				: model === "muse-image-2"
+					? "2026-12-18"
+					: model === "gemini-nano-banana-3"
+						? "2026-12-17"
+						: model === "gemini-nano-banana-3-official"
+							? "2026-12-12"
+							: "2026-12-09",
 		);
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
 		const host = model === "gemini-nano-banana-3-official" ? "toapis.com" : "api.toapis.com";
@@ -304,36 +306,42 @@ test("T3: Seedream 4.0, 4.5, 5.0 and 5.0 Lite type their sequential set; 5.0 Pro
 	}
 });
 
-test("Muse Image availability and Muse Image 2 qualification are independent holds", () => {
-	for (const [model, accessed, markdownSha256, links, reason] of [
-		[
-			"muse-image",
-			"2026-12-13",
-			"4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
-			[206],
-			"availability",
-		],
-		[
-			"muse-image-2",
-			"2026-12-18",
-			"0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
-			[129, 231],
-			"request",
-		],
-	] as const) {
-		const page = toapisStubPages.find((page) => page.models.includes(model));
-		const hold = {
-			state: "pending",
-			reason: expect.stringMatching(new RegExp(`^${reason}: `)),
-		};
-		expect(page).toMatchObject({
-			models: [model],
-			accessed,
-			markdownSha256,
-			url: `${base}${model}/generation`,
-			verdicts: { "text-to-image": hold, "reference-image-edit": hold },
-		});
-		expect(page?.status.names).toEqual([]);
-		expect(page?.status.links.map(({ line }) => line)).toEqual([...links]);
-	}
+test("the historical Muse Image guide holds both operations for availability", () => {
+	const page = toapisStubPages.find((page) => page.models.includes("muse-image"));
+	const hold = { state: "pending", reason: expect.stringMatching(/^availability: /) };
+	expect(page).toMatchObject({
+		models: ["muse-image"],
+		accessed: "2026-12-13",
+		markdownSha256: "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
+		url: `${base}muse-image/generation`,
+		status: { names: [], links: [{ line: 206 }] },
+		verdicts: { "text-to-image": hold, "reference-image-edit": hold },
+	});
+});
+
+test("Muse Image 2 documents one output and separate reference count and order rules", () => {
+	const page = toapisAdmittedPages.find((page) => page.models.includes("muse-image-2"));
+	expect(page).toMatchObject({
+		models: ["muse-image-2"],
+		url: `${base}muse-image-2/generation`,
+		markdownSha256: "0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
+		status: { names: [], links: [{ line: 129 }, { line: 231 }] },
+		oneOutput: { line: 13, quote: expect.stringContaining("returning `1` image") },
+		count: 1,
+		d4: { state: "open-absent" },
+		edit: {
+			hold: expect.stringContaining("reference"),
+			max: 10,
+			countQuote: { line: 77 },
+			order: { line: 43, quote: expect.stringContaining("case-sensitive 1-based") },
+		},
+	});
+	expect(page?.recorded.map(({ wire }) => wire)).toEqual([
+		"image_size",
+		"aspect_ratio",
+		"reference_images",
+		"client_business_id",
+		"webhook",
+		"callback_url",
+	]);
 });
