@@ -1,14 +1,13 @@
 import { parseReferenceUrl } from "../image-studio/references";
 import type { PricedKey } from "../media-catalog/queue-row";
 import type { InventoryKey } from "../providers/inventory";
+import { isPoyoVideoModel } from "./poyo-video";
 
 export const kling45Model = "kling-4.5-preview";
 
 export function isKling45(key: PricedKey | InventoryKey) {
 	return (
-		key.model === kling45Model &&
-		key.provider === "poyo" &&
-		key.route === "POST /api/generate/submit" &&
+		isPoyoVideoModel(key, kling45Model) &&
 		(key.operation === "text-to-video" ||
 			key.operation === "first-frame-to-video" ||
 			key.operation === "first-and-last-frame-to-video")

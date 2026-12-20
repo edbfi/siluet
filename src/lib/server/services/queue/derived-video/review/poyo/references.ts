@@ -41,7 +41,7 @@ function referenceEvidence(
 	guidance: boolean,
 ) {
 	const verdict = inputVerdict(row, input);
-	if (verdict.state !== "offered") return null;
+	if (verdict.state !== "offered" || !("frame" in verdict)) return null;
 	const source = explicitRatios.find(
 		({ model, operations }) => model === row.key.model && operations.includes(row.key.operation),
 	)?.source;

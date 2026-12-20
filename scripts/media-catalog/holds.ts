@@ -142,6 +142,7 @@ export function videoCells(
 						cell.aspect_ratio === ratio &&
 						cell.resolution === "720p" &&
 						verdict.state === "offered" &&
+						"frame" in verdict &&
 						verdict.basis.kind === "stated" &&
 						verdict.frame.width === width &&
 						verdict.frame.height === height,
@@ -169,6 +170,7 @@ export function videoCells(
 				);
 			if (
 				(verdict.state !== "offered" && verdict.state !== "envelope") ||
+				!("frame" in verdict) ||
 				verdict.basis.kind !== "stated"
 			)
 				return false;

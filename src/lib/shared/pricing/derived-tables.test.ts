@@ -659,3 +659,72 @@ test("G16's video and frame defaults quote from the bundled feed", () => {
 	expect(credits("pixverse-v6-max", "first-frame-to-video")).toBe("44");
 	expect(credits("muse-video-2", "first-frame-to-video")).toBe("72");
 });
+
+test("Hailuo 2.3 text quotes the three documented choices with either optimizer setting", () => {
+	const model = "hailuo-2.3";
+	const row = videoQueueRows.find(
+		({ key }) => key.model === model && key.operation === "text-to-video",
+	);
+	if (!row) throw new Error(model);
+	const prompt = "On a misty morning";
+	for (const [resolution, duration, perRequest] of [
+		["768p", 6, "35"],
+		["768p", 10, "70"],
+		["1080p", 6, "60"],
+	] as const) {
+		for (const prompt_optimizer of [false, true]) {
+			const options = { resolution, duration, prompt_optimizer };
+			const checked = validateDerivedVideoDraft(row, {
+				...createDerivedVideoDraft(row, ` ${prompt} `),
+				options,
+			});
+			if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+			const input = {
+				prompt,
+				resolution,
+				duration,
+				prompt_optimizer,
+				enable_safety_checker: false,
+			};
+			expect(buildDerivedVideoBody(row, checked.draft)).toEqual({ model, input });
+			expect(estimateDerivedPrice(bundled, row, input, atBundle)).toMatchObject({
+				status: "known",
+				perRequest,
+			});
+		}
+	}
+	const input = {
+		prompt,
+		resolution: "1080p",
+		duration: 6,
+		prompt_optimizer: true,
+		enable_safety_checker: false,
+	};
+	const poyo = decodePoyoPricingFeed({
+		...bundledFeed,
+		rates: {
+			...bundledFeed.rates,
+			[model]: {
+				kind: "per-request-table",
+				table: { "768p": { "6": "35", "10": "70" }, "1080p": { "6": "60", "10": "90" } },
+			},
+		},
+	});
+	if (!poyo) throw new Error("Missing broadened feed");
+	for (const bad of [
+		{ duration: 10 },
+		{ duration: "6" },
+		{ resolution: "1080P" },
+		{ aspect_ratio: "16:9" },
+		{ start_image_url: "https://example.com/image.jpg" },
+		{ prompt_optimizer: undefined },
+		{ enable_safety_checker: true },
+		{ prompt: "\ud800" },
+		{ prompt: " ".repeat(2) },
+		{ prompt: "a".repeat(5001) },
+	]) {
+		expect(
+			estimateDerivedPrice({ ...bundled, poyo }, row, { ...input, ...bad }, atBundle),
+		).toMatchObject({ status: "unknown", reason: "unsupported-input" });
+	}
+});

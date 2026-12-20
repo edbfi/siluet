@@ -116,6 +116,10 @@ const klingTextRates = {
 	// three queue on host documentation's frame sizes (2026-12-10).
 	"kling-o3/standard": { kind: "per-second-table", table: { false: "10", true: "13" } },
 	"kling-o3/pro": { kind: "per-second-table", table: { false: "13", true: "16" } },
+	"hailuo-2.3": {
+		kind: "per-request-table",
+		table: { "768p": { "6": "35", "10": "70" }, "1080p": { "6": "60" } },
+	},
 	"hailuo-02": { kind: "per-request-table", table: { "6": "42", "10": "70" } },
 };
 const revision = "1234567890abcdef1234567890abcdef12345678";
@@ -1344,7 +1348,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(149);
+		expect(formOperations).toHaveLength(150);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1413,8 +1417,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(183);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(180);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(184);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(181);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1786,6 +1790,14 @@ describe("reviewed price forms", () => {
 			},
 			"Its billing has a tier the reviewed form does not name.",
 		],
+		[
+			"a Hailuo price that disagrees with its page",
+			"hailuo-2.3",
+			(billing) => {
+				table(billing, "price_table")["1080p"] = { "6": 61 };
+			},
+			"A reviewed billing value changed.",
+		],
 	])("a one-field drift (%s) gaps the row with its reason", async (_, model, change, reason) => {
 		expect(await gapsOf([drifted(model, change)], textOf([model]))).toEqual([[model, reason]]);
 	});
@@ -1945,6 +1957,7 @@ describe("reviewed price forms", () => {
 			"gpt-image-2.6-sunburst",
 			"grok-imagine-video-1.5",
 			"grok-imagine-video-1.5",
+			"hailuo-2.3",
 			"happy-horse",
 			// Its reference and first-frame forms keep the same page.
 			"happy-horse",

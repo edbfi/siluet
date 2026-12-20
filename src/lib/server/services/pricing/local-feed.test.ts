@@ -505,6 +505,11 @@ describe("the Poyo.ai price basis", () => {
 					: {};
 			const input = {
 				...options,
+				...(row.key.model === "hailuo-2.3" &&
+					row.key.operation === "text-to-video" && {
+						prompt: "A kite moves",
+						enable_safety_checker: false,
+					}),
 				...(row.key.model === "kling-4.5-preview" &&
 					row.key.operation === "text-to-video" && { prompt: "A kite moves" }),
 				// PixVerse checks the prompt and reference tags before quoting a mode.

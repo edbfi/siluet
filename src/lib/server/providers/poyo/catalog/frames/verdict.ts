@@ -22,6 +22,7 @@ import {
 	labelFrameLimits,
 } from "../../../../../shared/video-studio/frame-limits";
 import { frameAt, statedShape } from "../../../../../shared/video-studio/frame-shape";
+import { hailuo23Model } from "../../../../../shared/video-studio/poyo-hailuo";
 import { referenceOperations } from "../../../../../shared/video-studio/poyo-references";
 import { frameBounds } from "./bounds";
 import type {
@@ -42,6 +43,7 @@ import { codecCells, codecReason, labelNotes, textAutoNotes } from "./tiers";
 
 /** One cell's verdict: offered within the caps, held over them, a codec D6 refuses, or unknown. */
 export type CellVerdict =
+	| { readonly state: "offered"; readonly basis: { readonly kind: "tier" } }
 	| { readonly state: "offered"; readonly frame: Frame; readonly basis: FrameBasis }
 	| {
 			readonly state: "envelope";
@@ -154,6 +156,12 @@ export function cellVerdict(
 	}: FrameRecords = {},
 	operation = "text-to-video",
 ): CellVerdict {
+	// Poyo.ai chooses the shape for this text request. No ratio or dimensions are implied.
+	if (model === hailuo23Model && operation === "text-to-video")
+		return Object.keys(cell).length === 1 &&
+			(cell.resolution === "768p" || cell.resolution === "1080p")
+			? { state: "offered", basis: { kind: "tier" } }
+			: unknown("Hailuo 2.3 text requires a documented tier alone");
 	// A case-only alias is the same cell (`1080P` is `1080p`), for a codec value too.
 	for (const codec of codecCells)
 		if (

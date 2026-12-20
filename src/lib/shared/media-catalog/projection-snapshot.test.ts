@@ -40,10 +40,10 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"d3fd25ec2c6ecd43e090a8d6384e0fcbca5a01e69b8d8751c0e546b3d07fb73c",
+		"c5f27db3d17d7e92c0969b78cff72bbd99989bc8be9ecbf1781bb87c57ca366b",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"e0f3ab0e296e0dfb0456eb7b67665f94f58122211896757b42d8877f5666e914",
+		"e6b5a2fb1f50173e5545c1e4c1441e647107286ec62318998344fbba21edef05",
 	);
 	const added = [
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
@@ -78,6 +78,7 @@ test("the video composer rows keep today's values and property order", () => {
 		"grok-imagine-video-1.5 first-frame-to-video",
 		"happy-horse first-frame-to-video",
 		"happy-horse-1.1 first-frame-to-video",
+		"hailuo-2.3 text-to-video",
 		"hailuo-02 text-to-video",
 		"kling-o3/pro text-to-video",
 		"kling-o3/standard text-to-video",
@@ -161,17 +162,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	// M7 adds Layerize to Queue, followed by G5 image translation, eight HappyWan operations and four Kling 4.0 modes.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"a6bc9ad5efabfd0de863163ae9f03ff40c4d2caafbeac870b6f21509fcafe516",
+		"f25a2c4cfa82561457bc9c50a1b867a9db9aae9967158b292ec8bec4e8952f5f",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"a410c10cf64166606a8ecdf95341865356f414a92754aedd73667f82c07d5669",
+		"6339c36319c139c1f5f0ab004b93cde861d4ef9efd921c22c3936d3b1e16cd55",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"44fd601e0ee2e6ba886c64172cc73342f7bf01b819875009621f3ae75e2ae949",
+		"67235aff130a41433ae0a268a48cbec7e9b0a20ae768f45e18fea61c4f9d911a",
 	);
-	expect(order(rows)).toBe("72b41156c78b1c5ceb4843b2033f26c092f827589dfc123aed4dda91ac8f4827");
+	expect(order(rows)).toBe("fc29e0772d825ec65191308da3850b6f811c0d1bd825f93c0c099726863c2662");
 });

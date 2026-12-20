@@ -248,7 +248,7 @@ describe("holds", () => {
 	});
 	test("a held key never reads the output reason, ahead of which the hold comes everywhere", () => {
 		// wan2.2-text-to-video-fast's measured Save limit (2026-12-10) leaves it unheld.
-		for (const model of ["hailuo-03", "hailuo-2.3", "kling-1.6/pro", "kling-1.6/standard"]) {
+		for (const model of ["hailuo-03", "kling-1.6/pro", "kling-1.6/standard"]) {
 			const injected = withOutput(model);
 			const others = rows.filter((r) => r.model !== model);
 			const items = keyItems([injected, ...others], model);

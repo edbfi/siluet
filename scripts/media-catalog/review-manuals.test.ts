@@ -83,3 +83,24 @@ test("the four preserved evidence manuals stay outside the Review pin projection
 		),
 	).toEqual({});
 });
+
+test("Hailuo 2.3 text uses only its full OpenAPI pin, with no companion fallback", () => {
+	const model = "hailuo-2.3";
+	const key = {
+		provider: "poyo",
+		model,
+		route: "POST /api/generate/submit",
+		operation: "text-to-video",
+	} as const;
+	const pin = {
+		path: "/api-manual/video-series/hailuo-2-3.json",
+		sha256: "5ffddd4eb3a6f092c3cd0ecb14a5965b07761cc87b587f6f10e30badc67b2892",
+	};
+	expect(reviewManuals([model], pages, [pin])).toEqual({ [model]: `openapi:sha256:${pin.sha256}` });
+	expect(reviewManualProblem(key)).toBeNull();
+	expect(reviewManualProblem(key, reviewManuals([model], pages, []))).toContain("Hailuo");
+	expect(reviewManualProblem(key, { [model]: pin.sha256 })).toContain("Hailuo");
+	expect(() => reviewManuals([model], pages, [pin, { ...pin, sha256: "changed" }])).toThrow(
+		"conflicting Review pins",
+	);
+});

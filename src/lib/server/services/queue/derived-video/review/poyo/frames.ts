@@ -168,7 +168,7 @@ export function documentedFrame(
 		if (!isMuseVideoStart(row.key)) details.push(startingFrame(frame, veo));
 	}
 	const verdict = inputVerdict(row, input);
-	if (verdict.state === "offered") {
+	if (verdict.state === "offered" && "frame" in verdict) {
 		const { basis } = verdict;
 		if (basis.kind === "stated") {
 			if (row.key.model === "flux-3.1/image-to-video")
