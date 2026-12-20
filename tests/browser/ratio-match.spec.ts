@@ -556,3 +556,33 @@ test("ToAPIs Seedream 5.5 matches a local reference by keyboard and explains lin
 		expect(fixtures.requests).toHaveLength(before);
 	});
 });
+
+test("ToAPIs Seedream 5.5 tracks exact dimensions and restricts transparent output to PNG", async ({
+	page,
+}) => {
+	await withEditStudio(page, "toapis", "completed", async ({ origin }) => {
+		await page.goto(`${origin}/image`);
+		const request = page.getByRole("region", { name: "Request", exact: true });
+		const preset = request.getByRole("button", { name: "4:3", exact: true });
+		await preset.click();
+		await expect(request.getByLabel("Size mode")).toHaveValue("pixels");
+		const width = request.getByLabel("Width (px)");
+		const height = request.getByLabel("Height (px)");
+		await expect(width).toHaveValue("2304");
+		await expect(height).toHaveValue("1728");
+		await width.fill("1600");
+		await expect(preset).toHaveAttribute("aria-pressed", "false");
+		await height.fill("1200");
+		await expect(preset).toHaveAttribute("aria-pressed", "true");
+		await request.getByText("Advanced options").click();
+		const format = request.getByLabel("Output format");
+		await format.selectOption("jpeg");
+		const background = request.getByLabel("Background");
+		await background.selectOption("transparent");
+		await expect(format).toHaveValue("png");
+		const jpeg = format.getByRole("option", { name: "JPEG" });
+		await expect(jpeg).toBeDisabled();
+		await background.selectOption("auto");
+		await expect(jpeg).toBeEnabled();
+	});
+});
