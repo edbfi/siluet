@@ -9,6 +9,7 @@ import { geminiOutput } from "./gemini-output";
 import { geminiThinking } from "./gemini-thinking";
 import { promptOptimizationWire } from "./prompt-optimization";
 import { isVideoQueueOperation } from "./queue-row";
+import { seedreamSearchWire } from "./seedream-search";
 import { nanoThinkingWire } from "./toapis-nano";
 
 export {
@@ -103,7 +104,7 @@ export type OptionShape = {
 
 /**
  * The class of one option the row sends. A reviewed rule whose domain is a listed set projects
- * as an enum. Prompt optimization, reasoning and Gemini formats use scalar controls for nested objects.
+ * as an enum. Some scalar controls, including web search, send nested objects.
  */
 export function optionClass({ field, kind, domain }: OptionShape) {
 	if (kind === "color" && field === "colors") return "nested object";
@@ -111,6 +112,7 @@ export function optionClass({ field, kind, domain }: OptionShape) {
 	if (
 		kind === "enum" &&
 		(field === promptOptimizationWire ||
+			field === seedreamSearchWire ||
 			field === nanoThinkingWire ||
 			field === geminiOutput.mime ||
 			field === geminiThinking.level)

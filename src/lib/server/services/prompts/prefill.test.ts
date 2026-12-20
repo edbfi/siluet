@@ -166,6 +166,43 @@ for (const model of geminiOutputModels) {
 	);
 }
 
+test("Run again restores Seedream 5.0 web search without consent and explains an invalid choice", () => {
+	const key = {
+		provider: "toapis",
+		model: "doubao-seedream-5-0",
+		operation: "text-to-image",
+	} as const;
+	const row = queueRowFor({ ...key, route: "POST /v1/images/generations" });
+	if (!row) throw new Error("Missing Seedream 5.0.");
+	const base = {
+		size: "1:1",
+		"metadata.resolution": "3K",
+		"metadata.output_format": "png",
+		"metadata.watermark": false,
+		"metadata.optimize_prompt_options": "standard",
+	};
+	const options = { ...base, "metadata.tools": "web_search" };
+	const { draft } = fieldSnapshot(
+		"image",
+		key,
+		{ prompt },
+		{ ...options, acceptUnknown: true },
+		row.fields,
+	);
+	expect(draft.options).toStrictEqual(options);
+	const restore = (saved: PromptDraft["options"]) =>
+		imagePrefill({ ...draft, options: saved }, prompt, "poyo");
+	for (const saved of [base, options]) {
+		const { composer, message } = restore(saved);
+		expect(composer.request.options).toStrictEqual(saved);
+		expect(composer).not.toHaveProperty("acceptUnknown");
+		expect(message).toBe("");
+	}
+	const invalid = restore({ ...base, "metadata.tools": "web" });
+	expect(invalid.composer.request.options).toStrictEqual(base);
+	expect(invalid.message).toBe(optionsChanged);
+});
+
 test("Nano Banana 3 Standard restores valid controls without references and defaults stale choices", () => {
 	const restore = (background: string, format?: string, controls = {}) => {
 		const options = {

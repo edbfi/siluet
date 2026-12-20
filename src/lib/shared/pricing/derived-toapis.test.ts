@@ -251,3 +251,16 @@ test.each([
 		}
 	},
 );
+
+test("Seedream web search cannot inherit a one-image quote, even before tool validation", () => {
+	const { row, input } = imageRequest("doubao-seedream-5-0", {});
+	const metadata = input.metadata;
+	if (!metadata || typeof metadata !== "object") throw new Error("Missing Seedream metadata.");
+	for (const tools of [[{ type: "web_search" }], [], null]) {
+		const request = { ...input, metadata: { ...metadata, tools } };
+		expect(estimateDerivedPrice({ toapis: feed }, row, request, now)).toMatchObject({
+			status: "unknown",
+			reason: "unsupported-input",
+		});
+	}
+});

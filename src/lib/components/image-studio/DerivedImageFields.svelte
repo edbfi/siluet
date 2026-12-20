@@ -41,6 +41,7 @@ import type {
 	QueueField,
 } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
+import { seedreamSearchWire } from "#lib/shared/media-catalog/seedream-search.ts";
 import { nanoStandardOperation, nanoThinkingWire } from "#lib/shared/media-catalog/toapis-nano.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { css } from "#styled-system/css";
@@ -149,6 +150,7 @@ function valueLabel(field: QueueField, value: unknown) {
 	if (field.wire === "output_format") return text.toUpperCase();
 	if (field.wire === geminiOutput.mime) return expectedImageType(text, row.key)?.name;
 	if (field.wire === promptOptimizationWire) return sentence(text);
+	if (field.wire === seedreamSearchWire) return "Request web search";
 	if (nanoStandard) {
 		if (field.wire === "metadata.grounding") return searchNames[text] ?? text;
 		if (field.wire === nanoThinkingWire)

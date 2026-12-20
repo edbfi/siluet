@@ -893,6 +893,8 @@ function catalogPrice(
 		// G10c quotes one image per request; a count or a sequential set is not priced (spec). Where
 		// the page documents settlement per delivered image, only the local estimate is missing.
 		const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
+		if (row.key.model === "doubao-seedream-5-0" && Object.hasOwn(metadata, "tools"))
+			return unknown("unsupported-input");
 		if (metadata.sequential_image_generation === "auto") return unknown("count-unpriced");
 		if (count > 1)
 			return unknown(admission?.refund === "undelivered" ? "count-unestimated" : "count-unpriced");

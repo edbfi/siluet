@@ -34,6 +34,7 @@ import {
 	type RatioInput,
 	type Shape,
 } from "../media-catalog/ratio-match";
+import { seedreamSearchWire } from "../media-catalog/seedream-search";
 import { nanoThinkingWire } from "../media-catalog/toapis-nano";
 import type { StageShape } from "../media-staging/descriptor";
 import { fileByteLimit, isFilePlaceholderHost } from "./file-edit";
@@ -117,6 +118,7 @@ const labels: Readonly<Record<string, string>> = {
 	max_images: "maximum images",
 	text_recognition: "recognize text",
 	[promptOptimizationWire]: "prompt optimization",
+	[seedreamSearchWire]: "web search",
 	[nanoThinkingWire]: "reasoning",
 	"metadata.media_resolution": "reference detail",
 	"metadata.extra.prompt_expansion_mode": "prompt expansion",
@@ -827,7 +829,7 @@ export function optionalHelp(field: QueueField) {
 		return field.wire === "colors"
 			? `Enter up to 10 #RRGGBB colors separated by commas. ${colorPreference}`
 			: "Enter one #RRGGBB color or leave it to the model.";
-	if (field.wire === promptOptimizationWire)
+	if (field.wire === promptOptimizationWire || field.wire === seedreamSearchWire)
 		return "Model default leaves this option out. ToAPIs does not document the default.";
 	if (field.wire === "metadata.systemInstruction")
 		return `Guide the style or content. Siluet accepts up to ${field.maxLength?.toLocaleString("en-US")} characters.`;

@@ -18,7 +18,7 @@ const prompt = "A glass lantern at dawn";
 const feed = decodeToapisPricingFeed(pricing);
 if (!feed) throw new Error("The bundled ToAPIs feed does not decode.");
 
-test("Seedream Standard prompt optimization reviews, queues and saves a verified image for offline reopen", async ({
+test("Seedream Standard prompt optimization with web search reviews, queues and saves a verified image for offline reopen", async ({
 	browser,
 	page,
 }) => {
@@ -72,6 +72,7 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 		await page.goto(`${origin}/image`);
 		const picker = page.getByLabel("Model", { exact: true });
 		const operation = page.getByLabel("Operation", { exact: true });
+		const search = page.getByLabel("Web search (optional)", { exact: true });
 		const input = page.getByLabel("Prompt optimization (optional)", { exact: true });
 		for (const id of models) {
 			await picker.selectOption(`toapis:${id}`);
@@ -82,6 +83,7 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 			for (const choice of choices) {
 				await operation.selectOption(choice);
 				await expect(input).toBeVisible();
+				await expect(search).toHaveCount(id === model && choice === "text-to-image" ? 1 : 0);
 			}
 		}
 		await expect(input.locator("option")).toHaveText(["Model default", "Standard"]);
@@ -113,7 +115,17 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 		await expect(review.getByRole("checkbox", { name: /^I accept the unknown cost/ })).toHaveCount(
 			0,
 		);
-		await review.getByRole("button", { name: "Queue 1 request" }).click();
+		await expect(search).toHaveValue("");
+		await search.selectOption("web_search");
+		await openReview.click();
+		await expect(review.getByText(/You requested web search.*citations/)).toBeVisible();
+		await expect(review).not.toContainText("$0.0315");
+		const consent = review.getByLabel("I accept the unknown cost of this request.");
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		await consent.check();
+		await queue.click();
 		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved image" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
@@ -129,6 +141,7 @@ test("Seedream Standard prompt optimization reviews, queues and saves a verified
 					output_format: "png",
 					watermark: false,
 					optimize_prompt_options: { mode: "standard" },
+					tools: [{ type: "web_search" }],
 				},
 				n: 1,
 				disable_nsfw: false,

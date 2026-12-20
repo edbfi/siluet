@@ -13,6 +13,7 @@ import {
 	chooseOption,
 	createDerivedDraft,
 	type DerivedDraft,
+	fieldLabel,
 	optionalHelp,
 	resetAnnouncement,
 	validateDerivedDraft,
@@ -1011,6 +1012,33 @@ test("a choice that refuses every custom size resets one still being typed", () 
 			"very_low",
 		).options.size,
 	).toBe("2048x");
+});
+
+test("Seedream 5.0 accepts one scalar web search choice and clears it independently", () => {
+	const target = queueRowFor({
+		provider: "toapis",
+		model: "doubao-seedream-5-0",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	});
+	if (!target) throw new Error("Missing Seedream 5.0.");
+	const wire = "metadata.tools";
+	const field = target.fields.find((field) => field.wire === wire);
+	expect(fieldLabel(wire)).toBe("web search");
+	if (!field) throw new Error("Missing Web search.");
+	expect(optionalHelp(field)).toContain("ToAPIs does not document the default.");
+	const draft = createDerivedDraft(target, prompt);
+	const base = { ...draft.options, "metadata.optimize_prompt_options": "standard" };
+	const tool = { type: "web_search" };
+	const options = chooseOption(target, base, wire, "web_search").options;
+	expect(errors(target, { ...draft, options })).toBeNull();
+	expect(chooseOption(target, options, wire, undefined).options).toStrictEqual(base);
+	for (const value of [null, true, 1, "", "web", ["web_search"], tool, [tool]])
+		expect(errors(target, { ...draft, options: { ...base, [wire]: value } })?.[wire]).toBeDefined();
+	for (const alias of ["tools", "web_search", "metadata.web_search", "metadata.tools.type"])
+		expect(
+			errors(target, { ...draft, options: { ...base, [alias]: "web_search" } }),
+		).not.toBeNull();
 });
 
 test("each optional field has its own help, and output_compression has no seed wording", () => {

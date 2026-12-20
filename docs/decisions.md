@@ -742,6 +742,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 Qualify 5.0 independently for prompt optimization and [sequential sets](SPEC-multi-output-image-sets.md#toapis-sequential-sets). Preserve prior models, credentials, prices, count limits and Save contracts. A status that names a different model cannot establish a delivery or charge for the claimed job. Keep existing links and billing intact and let the owner refresh status.
 
+**Seedream web search, 2026-12-20 (council).** Keep the [single-image text request](SPEC-catalog-engine.md#toapis-seedream-web-search) priced when it omits `tools`. This exception to the unresolved-default rule preserves the existing request. The guide describes enabling search explicitly, and its ordinary examples omit the field. An explicit search has no documented total, so require unknown-cost consent even with a current image rate.
+
 ### Provider results in Jobs
 
 **Owner direction, 2026-12-15. Council approved offline implementation.** Fix Gallery when it fails and keep the provider’s link on every completed job. A creator may have paid for a file that Siluet cannot preview or save. Restarting should not cost them the chance to retrieve it.

@@ -5,9 +5,9 @@ Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-
 <!-- catalog:coverage summary -->
 Expanded keys: 819, of which Poyo.ai 399 (23 verified) and ToAPIs 420 (52 verified). Engine slices hold 531, Phase 3 225 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 75, contract-covered 288, pending 357, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3872 (Poyo.ai 2365, ToAPIs 1507); verified 369, contract-covered 1341, pending 1437, unsupported 0, unknown 725. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 75, contract-covered 288, pending 357, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3872 (Poyo.ai 2365, ToAPIs 1507); verified 370, contract-covered 1341, pending 1436, unsupported 0, unknown 725. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 680.** A, C and D affect 610 distinct operations. A single operation can count under both C and D. Blocking operations (A) 392; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 136; operations that can queue with output Gallery cannot save yet (D) 152; items a guard catches (E) 0.
+**Tag-blocking count: 679.** A, C and D affect 609 distinct operations. A single operation can count under both C and D. Blocking operations (A) 392; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 135; operations that can queue with output Gallery cannot save yet (D) 152; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 

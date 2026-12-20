@@ -3,6 +3,7 @@ import type { ReviewOperation } from "#lib/shared/image-studio/review.ts";
 import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import { reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { zImageModel } from "#lib/shared/media-catalog/registry.ts";
+import { seedreamSearchWire } from "#lib/shared/media-catalog/seedream-search.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import type { PricingProvider } from "#lib/shared/pricing/feeds.ts";
 import type { ReviewedAccess } from "../review-access.ts";
@@ -37,11 +38,14 @@ export function hasDisclosure(
 	}
 	const wording = terms.wording;
 	if (!wording) return false;
+	const search =
+		input.draft.operation === "text-to-image" &&
+		input.draft.options[seedreamSearchWire] === "web_search";
 	if (
 		wording.output?.mime !== bound?.output?.mime ||
 		wording.output?.quality !== bound?.output?.quality ||
 		wording.thinking !== bound?.thinking ||
-		((bound?.output || bound?.thinking) && wording.samePath !== bound.samePath)
+		((bound?.output || bound?.thinking || search) && wording.samePath !== bound?.samePath)
 	)
 		return false;
 	const lines = wording.d4;
@@ -53,11 +57,13 @@ export function hasDisclosure(
 	)
 		return false;
 	if (
-		bound?.priceConsent &&
-		(!terms.requiresConsent ||
-			terms.quote.status !== "unknown" ||
-			wording.priceConsent !== bound.priceConsent ||
-			!bound.priceNotes?.every((note) => wording.priceNotes?.includes(note)))
+		(bound?.priceConsent || search) &&
+		(terms.requiresConsent !== true ||
+			terms.quote?.status !== "unknown" ||
+			(search && (terms.quote.advertisedUnitRate || terms.quote.advertisedSecondRate)) ||
+			wording.priceConsent !== bound?.priceConsent ||
+			!bound?.priceNotes?.length ||
+			JSON.stringify(wording.priceNotes) !== JSON.stringify(bound.priceNotes))
 	)
 		return false;
 	if (!catalogRow.references) return true;
