@@ -163,7 +163,7 @@ Seedream 5.0 Pro's key becomes **provider unsupported** with the quoted lines ab
 
 ## Slices
 
-Every slice runs the D2 fixtures, which are listed in the Kling spec. Each slice except T1 also passes a built-app journey: Review → Queue → automatic Save → restart and renew the session → disable fixture traffic → reopen and download each member. Expected deltas are against 566.
+Before 2026-12-20, the spec required every slice to run the D2 fixtures, which are listed in the Kling spec, and each slice except T1 to pass a built-app journey: Review → Queue → automatic Save → restart and renew the session → disable fixture traffic → reopen and download each member. Since then, S1 on `ideogram-v4.6` and `-edit` and T2 on `minimax-h3-image` text-to-image represent the set families, T3 keeps its Seedream sequential checks, and later work follows its [test tier](decisions.md#testing-by-contract-family). Expected deltas are against 566.
 
 | Slice | Scope | Δ tag-blocking |
 | --- | --- | --- |
@@ -202,7 +202,7 @@ Stop probing an operation once it has a recorded disposition.
 
 ### Checks
 
-Run these checks for each slice.
+Before 2026-12-20, the spec required every check below for each slice. Since then, S1, T2 and T3 run every check. Later slices run the Review check, the focused adapter and `budget` tests, the exact bodies at the minimum and maximum of N and the price rule from the acceptance list, coverage and drift, and whatever else their [test tier](decisions.md#testing-by-contract-family) names, including a built-page check for any new control.
 
 - Check Review for a custom size, a published size or example, a fixed ratio and tier, and an automatic or omitted size. Verify any stated default belongs to that operation and that missing pixels add no warning or consent.
 - the focused adapter, queue, `gallery/image-set`, `auto-save`, `gallery`, `budget` and `budget.qualification` tests
@@ -212,7 +212,7 @@ Run these checks for each slice.
 
 Then confirm the delta against the regenerated count.
 
-**Acceptance per slice:**
+**Acceptance for S1, T2 and T3 (later slices per their tier):**
 
 - exact bodies at the minimum and maximum of N, and N = 1 on the single-image contract
 - short delivery: 2 of 3 publishes with position 3 `undelivered` and distinct requested, delivered and saved counts
