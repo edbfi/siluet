@@ -30,6 +30,7 @@ import {
 } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { type CanSchedule, earlierPair, pairStaging } from "./pair-staging";
 import { availableReviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
 import { localSetWork } from "./set-capture";
@@ -166,7 +167,7 @@ async function unverifiedPoyoInput(tx: Pick<InstallationTransaction, "get">, job
 }
 
 /** The durable intent, hold and attempt fence behind automatic Save (D9). */
-export function saveIntentStore(installation: Installation) {
+export function saveIntentStore(installation: Installation, offlinePair?: () => boolean) {
 	const { use } = installation;
 	const enabled = () =>
 		sql`(${singleSaveEnabled} AND ${extensionWorkEnabled(extensionEnabled(installation))})`;
@@ -191,6 +192,22 @@ export function saveIntentStore(installation: Installation) {
 		sql`EXISTS (SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id AND r.due<=${now}
 			AND ${missingClaimable(now, sql`r.revision`)}
 			${revision === undefined ? sql.empty() : sql`AND r.revision=${revision}`})`;
+
+	async function earlierStaged(
+		tx: InstallationTransaction,
+		id: string,
+		position: 0 | 1 | 2,
+		now: number,
+		canSchedule: CanSchedule,
+	) {
+		const earlier = await tx.all<ImageJob>(sql`SELECT image_job.* FROM gallery_staging s
+			JOIN image_job ON image_job.id=s.job_id
+			WHERE s.media_position=0 AND s.position<(
+				SELECT position FROM gallery_staging WHERE job_id=${id} AND media_position=${position})
+				AND s.attempt IS NULL AND (${automaticStaged(now)} OR ${queuedMissing(now)})`);
+		if (earlier.some((job) => canSchedule(job, 0))) return true;
+		return (position !== 0 || !!offlinePair?.()) && earlierPair(tx, id, position, now, canSchedule);
+	}
 
 	/**
 	 * Every outcome applies only to the attempt that still holds the job, under its current key
@@ -226,6 +243,7 @@ export function saveIntentStore(installation: Installation) {
 		return (row ? "done" : "fenced") satisfies SaveOutcome;
 	}
 	return {
+		...pairStaging(installation, offlinePair, earlierStaged),
 		/** A pause can release the claim before its writer stops. Keep the link
 		 * only for the same pending intent, even if Refresh already resumed it.
 		 * A recovery read can set the first cutoff after the claim. Retry
@@ -319,7 +337,7 @@ export function saveIntentStore(installation: Installation) {
 				bytes: number;
 				limit: number;
 				clock: () => number;
-				canSchedule: (job: ImageJob) => boolean;
+				canSchedule: CanSchedule;
 				reserveWriter?: () => boolean;
 				revision?: string;
 				refresh?: (job: ImageJob) => boolean;
@@ -345,7 +363,7 @@ export function saveIntentStore(installation: Installation) {
 						)
 							return "refresh" as const;
 						if (
-							!canSchedule(job) ||
+							!canSchedule(job, 0) ||
 							(isProductionOriginal(id) && (revision !== undefined || bytes !== capture.bytes))
 						)
 							return;
@@ -357,16 +375,18 @@ export function saveIntentStore(installation: Installation) {
 						}
 						// Refresh and cooldown can make an older job eligible after the worker's scan.
 						// No other status write can intervene between this check and the reservation.
-						const earlier = await tx.all<ImageJob>(sql`SELECT image_job.* FROM gallery_staging s
-							JOIN image_job ON image_job.id=s.job_id
-							WHERE s.media_position=0 AND s.position<(
-								SELECT position FROM gallery_staging WHERE job_id=${id} AND media_position=0)
-								AND s.attempt IS NULL AND (${automaticStaged(now)} OR ${queuedMissing(now)})`);
-						if (refresh?.(job) || earlier.some(canSchedule)) return "refresh" as const;
+						if ((await earlierStaged(tx, id, 0, now, canSchedule)) || refresh?.(job))
+							return "refresh" as const;
 						if (!room || (reserveWriter && !reserveWriter())) return "capacity" as const;
+						if (offlinePair) {
+							const end = clock();
+							if (!Number.isSafeInteger(end) || end < now) return;
+							if (await earlierStaged(tx, id, 0, end, canSchedule)) return "refresh" as const;
+						}
 						const claimed = await tx.get<ImageJob>(sql`UPDATE image_job
 							SET save_attempt=${token}, save_claimed_at=${now} WHERE id=${id} RETURNING *`);
-						await chargeStagedSave(tx, id, token, bytes);
+						if (!claimed || !(await chargeStagedSave(tx, id, token, bytes)))
+							throw Error("Save charge was not recorded");
 						// Only a pending request survives startup. An admitted request gets one status read.
 						if (revision !== undefined) await cancelMissingRetry(tx, id);
 						return claimed;
