@@ -306,10 +306,11 @@ test("T3: Seedream 4.0, 4.5, 5.0 and 5.0 Lite type their sequential set; 5.0 Pro
 	}
 });
 
+// Bun 1.4.5 writes asymmetric matchers into the received object. Keep them out of the shared catalog.
 test("the historical Muse Image guide holds both operations for availability", () => {
 	const page = toapisStubPages.find((page) => page.models.includes("muse-image"));
 	const hold = { state: "pending", reason: expect.stringMatching(/^availability: /) };
-	expect(page).toMatchObject({
+	expect(structuredClone(page)).toMatchObject({
 		models: ["muse-image"],
 		accessed: "2026-12-13",
 		markdownSha256: "4c4c8fd35a348b19a7faf55e10c7217756723ab9518671f8837255e880dfacab",
@@ -321,7 +322,7 @@ test("the historical Muse Image guide holds both operations for availability", (
 
 test("Muse Image 2 documents one output and separate reference count and order rules", () => {
 	const page = toapisAdmittedPages.find((page) => page.models.includes("muse-image-2"));
-	expect(page).toMatchObject({
+	expect(structuredClone(page)).toMatchObject({
 		models: ["muse-image-2"],
 		url: `${base}muse-image-2/generation`,
 		markdownSha256: "0367a53ea00b3430a0aa94b683e995b5be38a2e44d71d3d381a1e9853f16b5ea",
