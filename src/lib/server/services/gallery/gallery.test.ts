@@ -32,6 +32,7 @@ import { createScratchPool, ScratchFull } from "../media-staging/scratch";
 import { videoByteLimit } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { exportOriginal } from "./export-route";
+import { checkMember } from "./file-integrity";
 import { createGallery } from "./gallery";
 import { imageResponse } from "./image-response";
 import { createSlots } from "./slots";
@@ -367,6 +368,22 @@ test("the thumbnail is an oriented private WebP, separate from the unchanged ori
 	image?.release();
 	await gallery.remove(jobId);
 	expect(await gallery.thumbnail(jobId, live())).toBeNull();
+});
+
+test("only a full image waits for a canceled cover, and leaving during that wait preserves the file", async () => {
+	const path = join(directory, "member");
+	await writeFile(path, referencePng);
+	const member = { size: referencePng.length, digest: digest(referencePng) };
+	const request = new AbortController();
+	const wait = async () => {
+		await Promise.resolve();
+		request.abort(new Error("Left Gallery"));
+	};
+	const read = (retain: boolean) =>
+		checkMember(path, member, member.size, retain, request.signal, undefined, wait);
+	expect((await read(false))?.bytes).toBeNull();
+	await expect(read(true)).rejects.toThrow("Left Gallery");
+	expect((await checkMember(path, member, member.size, true))?.bytes).toEqual(referencePng);
 });
 
 test("waiting thumbnails leave a reader for originals and wait for Save to release the decoder", async () => {
