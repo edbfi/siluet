@@ -7,8 +7,9 @@ import {
 	c2Profile,
 	c2Projection,
 } from "../../src/lib/server/providers/poyo/c2-qualification";
-import previous from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-14.json";
-import reissue from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-18.json";
+import december14 from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-14.json";
+import december18 from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-18.json";
+import reissue from "../../src/lib/server/providers/poyo/seedance-2.5-c2.2026-12-19.json";
 import check from "../../src/lib/server/providers/poyo/seedance-2.5-c2.check.json";
 import { videoQueueRowFor } from "../../src/lib/server/providers/poyo/video-queue";
 import {
@@ -33,11 +34,12 @@ test("the Runware refresh preserves prior rows for Save and issues new claims on
 	const { held, qualified } = c2ProductionRows();
 	const current = derivedVideoRows.c2;
 	if (!current) throw Error("Missing live C2 evidence");
-	for (const issuance of [previous, reissue])
+	for (const issuance of [december14, december18, reissue])
 		expect(sha256(canonicalJson(check))).toBe(issuance.canonicalCheckSha256);
 	const retired = [
 		{ host: check.c2.pins.host, digest: check.admissionRowSha256 },
-		{ host: previous.host.sha256, digest: previous.admissionRowSha256 },
+		{ host: december14.host.sha256, digest: december14.admissionRowSha256 },
+		{ host: december18.host.sha256, digest: december18.admissionRowSha256 },
 	];
 	for (const { host, digest } of retired) {
 		const pins = { ...check.c2.pins, host };

@@ -181,10 +181,9 @@ export const inputFollowing: readonly InputFollowing[] = [
 	),
 	// Seedance 2.5's frame mode sends `auto`, its only frame-mode value on Poyo.ai's page. BytePlus
 	// allows only `adaptive` in those modes for the 2.5 series and says the model keeps the first
-	// frame's aspect ratio there; its 1080p and 4k are codec-held whatever the frame. Conflict,
-	// recorded: Runway's `seedance2_5` image-to-video entry takes a `ratio` in keyframe mode too, so
-	// Runway is no source here. Poyo.ai sends none there, so the maker's words stand for Poyo.ai's
-	// `auto`, as a ceiling.
+	// frame's aspect ratio there; its 1080p and 4k are codec-held whatever the frame. Runway agrees
+	// that keyframes set the shape (api.md, `seedance2_5`, 937). Poyo.ai and BytePlus supply
+	// the evidence for `auto`.
 	{
 		model: "seedance-2.5",
 		operations: both,

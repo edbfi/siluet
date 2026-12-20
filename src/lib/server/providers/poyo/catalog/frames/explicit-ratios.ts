@@ -35,7 +35,7 @@ function seedanceReferenceRatio(tiers: string) {
 		].join("\n"),
 	);
 }
-/** Runway's image-to-video entries take Seedance's references with the same `ratio` as its keyframes. */
+/** Runway's keyframe shape rule applies only with a position. Seedance references omit it. */
 const runwaySeedanceReference =
 	"- `promptImage` (string or array of object, required) - An image or array of images. Use position `first`/`last` for keyframe mode, or omit position for reference images. The two modes cannot be mixed.";
 
@@ -248,6 +248,10 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			quote: geminiRatio,
 		},
 	},
+	// Poyo.ai's paired example sends a ratio (also in the Seedance 2 manual, 130–144).
+	// BytePlus permits a fixed ratio for 2.0 and crops a mismatched last frame to the first
+	// (create-video-generation-task-api.md, 532–535 and 265). Runway instead uses the ratio
+	// only for the tier with keyframes (api.md, 817). Poyo.ai leaves precedence unclear.
 	{
 		model: "seedance-2",
 		operations: last,
@@ -442,21 +446,21 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 				"seedance-2",
 				["480p", "720p", "1080p"],
 				"#### POST /v1/image_to_video - model `seedance2`",
-				"- `ratio` (string) - one of `992:432`, `864:496`, `752:560`, `640:640`, `560:752`, `496:864`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`, `2206:946`, `1920:1080`, `1664:1248`, `1440:1440`, `1248:1664`, `1080:1920`, `3840:1646`, `3840:2160`, `3840:2880`, `3840:3840`, `2880:3840`, `2160:3840`. The resolution of the output video.",
+				"- `ratio` (string) - one of `992:432`, `864:496`, `752:560`, `640:640`, `560:752`, `496:864`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`, `2206:946`, `1920:1080`, `1664:1248`, `1440:1440`, `1248:1664`, `1080:1920`, `3840:1646`, `3840:2160`, `3840:2880`, `3840:3840`, `2880:3840`, `2160:3840`. The resolution of the output video. With a first or last frame in `promptImage`, the video keeps the frame's shape and `ratio` only sets the resolution tier, so the delivered size follows the frame.",
 				"* **Seedance\\\\-2.0**: Default `720p`; Options `480p`, `720p`, `1080p`, `4k`",
 			],
 			[
 				"seedance-2-mini",
 				["480p", "720p"],
 				"#### POST /v1/image_to_video - model `seedance2_mini`",
-				"- `ratio` (string) - one of `992:432`, `864:496`, `752:560`, `640:640`, `560:752`, `496:864`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`. The resolution of the output video. Seedance 2.0 Mini supports 480p and 720p only.",
+				"- `ratio` (string) - one of `992:432`, `864:496`, `752:560`, `640:640`, `560:752`, `496:864`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`. The resolution of the output video. Seedance 2.0 Mini supports 480p and 720p only. With a first or last frame in `promptImage`, the video keeps the frame's shape and `ratio` only sets the resolution tier, so the delivered size follows the frame.",
 				"* **Seedance\\\\-2.0\\\\-mini**: Default `720p`; Options `480p`, `720p`",
 			],
 			[
 				"seedance-2.5",
 				["480p", "720p"],
 				"#### POST /v1/image_to_video - model `seedance2_5`",
-				"- `ratio` (string) - one of `992:432`, `854:480`, `752:560`, `640:640`, `560:752`, `480:854`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`, `2206:946`, `1920:1080`, `1664:1248`, `1440:1440`, `1248:1664`, `1080:1920`, `3840:1646`, `3840:2160`, `3840:2880`, `3840:3840`, `2880:3840`, `2160:3840`. The resolution of the output video. Seedance 2.5 supports 480p, 720p, 1080p, and 4K.",
+				"- `ratio` (string) - one of `992:432`, `854:480`, `752:560`, `640:640`, `560:752`, `480:854`, `1470:630`, `1280:720`, `1112:834`, `960:960`, `834:1112`, `720:1280`, `2206:946`, `1920:1080`, `1664:1248`, `1440:1440`, `1248:1664`, `1080:1920`, `4398:1886`, `3840:2160`, `3326:2494`, `2880:2880`, `2494:3326`, `2160:3840`, `3840:1646`, `3840:2880`, `3840:3840`, `2880:3840`. The resolution of the output video. Seedance 2.5 supports 480p, 720p, 1080p, and 4K. With a first or last frame in `promptImage`, the video keeps the frame's shape and `ratio` only sets the resolution tier, so the delivered size follows the frame.",
 				"* **Seedance\\\\-2.5**: Default `720p`; Options `480p`, `720p`, `1080p`, `4k`",
 			],
 		] as const

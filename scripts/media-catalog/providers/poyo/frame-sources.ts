@@ -77,7 +77,7 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			},
 		],
 	},
-	// BytePlus' Seedance guide and API reference, read 2026-12-18 in their embedded Markdown, which no
+	// BytePlus' Seedance guide and API reference, read 2026-12-19 in their embedded Markdown, which no
 	// per-request log ID enters: the capability table, the resolution and ratio section and the
 	// reference-input limits on the guide, and the task-type, resolution and ratio parameters and the
 	// image roles on the API reference. A restriction beside a quote, such as reference mode limited
@@ -87,8 +87,9 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "## Model capabilities",
 				to: "## Basic usage",
-				// Only the new 2.6 column excludes 480p. The reviewed 2.x tiers are unchanged.
-				sha256: "03aaf5e0b0370584e14feffabfc1565c0a3d3f914f81ab1cca402545c36ea11f",
+				// The split tables retain the six fixed ratios and bit depths at each reviewed tier.
+				// The 2.5 table also lists adaptive, already covered by the ratio section below.
+				sha256: "dc15a4a309b4315abc5fba818ff97d27c33f86c2de3d0d4f6dc56de9344219da",
 			},
 			{
 				from: "#### Resolution and aspect ratio",

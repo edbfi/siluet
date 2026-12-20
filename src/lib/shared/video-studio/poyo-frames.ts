@@ -2,7 +2,7 @@
 // Seedance's ToAPIs keyframe copy (keyframes.ts) names another provider's terms and is not reused.
 import { parseReferenceUrl } from "../image-studio/references";
 import type { FrameRole, FrameSlot } from "../media-catalog/frame-roles";
-import type { QueueRow } from "../media-catalog/queue-row";
+import type { QueueKey, QueueRow } from "../media-catalog/queue-row";
 
 /** What the composer, Review, the request preview and Jobs call each frame. */
 export const poyoFrameLabels: Readonly<Record<FrameRole, string>> = {
@@ -14,14 +14,19 @@ export const poyoFrameLabels: Readonly<Record<FrameRole, string>> = {
 export const poyoFrameHint =
 	"Public HTTP or HTTPS image URL. Siluet sends it to Poyo.ai exactly as entered and never opens it.";
 
-/**
- * The composer's framing note under a frame row's fields. An input-following row's clip follows
- * its starting frame, and with a ratio Review states which sets the shape at the chosen value; an
- * explicit-ratio row's chosen ratio sets it.
- */
-export function poyoFrameNote(
-	row: Pick<QueueRow, "following"> & { readonly fields: readonly { readonly wire: string }[] },
-) {
+/** The paired example confirms the request, but leaves the output shape open. */
+export function seedancePairNote(key: QueueKey) {
+	return key.provider === "poyo" &&
+		key.model === "seedance-2" &&
+		key.operation === "first-and-last-frame-to-video"
+		? "Poyo.ai’s example sends a ratio with both frames. It does not say whether the ratio or the starting frame sets the clip’s shape."
+		: null;
+}
+
+/** The composer's framing note under a frame row's fields. */
+export function poyoFrameNote(row: Pick<QueueRow, "key" | "following" | "fields">) {
+	const pair = seedancePairNote(row.key);
+	if (pair) return pair;
 	if (!row.following) return "The chosen ratio sets this clip's shape.";
 	return row.fields.some(({ wire }) => wire === "aspect_ratio")
 		? "Review states what sets this clip's framing."

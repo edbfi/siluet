@@ -13,14 +13,13 @@ export const alibabaWan3 = (page: "guide" | "api-reference", quote: string): Sta
 export const wan3Models =
 	"wan3.0-video / wan3.0-video-prime are All-in-One models that cover all of the following task types without switching model names.";
 
-// Runway serves these models under their own names. On 2026-12-18 all
-// 11 framing records still matched their nine model sections. Changes to
-// Seedance duration, draft and container prose do not supply Poyo.ai terms.
+// On 2026-12-19, eight of eleven records across nine model sections were unchanged.
+// Runway clarified keyframe shape for three Seedance models and added sizes for 2.5.
 export const runway = (quote: string): StatedSource => ({
 	url: "https://docs.dev.runwayml.com/api.md",
-	accessedAt: "2026-12-18",
+	accessedAt: "2026-12-19",
 	quote,
-	sha256: "ee8ac115f6efddd07af35093c741e752faaa6aa2e892806de465b53f353a0a3a",
+	sha256: "e25cd1daca0ce4962136f4b292e1a607a0ebdc5bdca0387f9670aa57161cd74a",
 });
 
 /** A Poyo.ai docs page re-read 2026-12-11 at its digest. */
@@ -49,7 +48,7 @@ export const ratioPage = (slug: string, sha256: string, quote: string): FrameEvi
  */
 export const byteplusPage = (slug: string, quote: string): StatedSource => ({
 	url: `https://docs.byteplus.com/en/docs/modelark/${slug}`,
-	accessedAt: "2026-12-18",
+	accessedAt: "2026-12-19",
 	quote,
 });
 
