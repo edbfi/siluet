@@ -2,6 +2,7 @@ import { isGrokMedia, isGrokReference } from "../../../shared/media-catalog/toap
 import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
+import { kling30PairTier } from "../../../shared/video-studio/kling30-pair";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
 import { isPoyoHailuoText } from "../../../shared/video-studio/poyo-hailuo";
@@ -363,12 +364,14 @@ export async function createDerivedVideoQueue(
 				now(),
 			);
 			if (
-				(resolved.pair ||
+				(kling30PairTier(row.key) && reviewManualProblem(row.key, manualPins)) ||
+				((resolved.pair ||
+					kling30PairTier(row.key) ||
 					isKlingNegativePrompt(row.key) ||
 					isKling45(row.key) ||
 					isMuseVideoStart(row.key) ||
 					isPoyoHailuoText(row.key)) &&
-				resolve(live, "review")?.row.contract !== row.contract
+					resolve(live, "review")?.row.contract !== row.contract)
 			)
 				return invalid;
 			const { shared, line, blockers, bound, digest, quote, requiresConsent, estimateTerms } =
@@ -690,6 +693,7 @@ export async function createDerivedVideoQueue(
 					key: context.saved.key,
 					proof: issued?.proof,
 					...((resolved.pair ||
+						kling30PairTier(row.key) ||
 						isKling45(row.key) ||
 						isMuseVideoStart(row.key) ||
 						isPoyoHailuoText(row.key)) && {

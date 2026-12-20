@@ -293,6 +293,7 @@ test("the tag-blocking count matches the ledger", () => {
 			["kling-1.6/pro", "pending"],
 			["kling-1.6/pro", "pending"],
 			["kling-1.6/standard", "pending"],
+			["kling-3.0/standard", "contract-covered"],
 			["kling-4.0", "contract-covered"],
 			["kling-4.0", "contract-covered"],
 			// HappyWan queues public frames with a positive duration.
@@ -1038,9 +1039,9 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(530);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(531);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(225);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(64);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(63);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -2472,13 +2473,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1534,
+		pending: 1530,
 		envelope: 256,
-		withoutPath: 792,
-		total: 2582,
+		withoutPath: 791,
+		total: 2577,
 	});
 	expect(result.tagBlocking).toBe(682);
-	expect(result.blocking).toEqual({ A: 399, B: 0, "B-local": 0, C: 133, D: 150, E: 0 });
+	expect(result.blocking).toEqual({ A: 398, B: 0, "B-local": 0, C: 134, D: 150, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2519,9 +2520,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 256,
-		pending: 1539,
-		withoutPath: 792,
-		total: 2587,
+		pending: 1535,
+		withoutPath: 791,
+		total: 2582,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4177,7 +4178,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 73, contract-covered 283, pending 363, unsupported 20, unknown 80.",
+		"Keys: verified 73, contract-covered 284, pending 363, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4240,7 +4241,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3820 (Poyo.ai 2366, ToAPIs 1454); verified 358, contract-covered 1323, pending 1427, unsupported 0, unknown 712.",
+		"3819 (Poyo.ai 2365, ToAPIs 1454); verified 358, contract-covered 1326, pending 1423, unsupported 0, unknown 712.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

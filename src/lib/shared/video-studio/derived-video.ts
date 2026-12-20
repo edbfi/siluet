@@ -39,6 +39,7 @@ import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
+import { kling30PairTier } from "./kling30-pair";
 import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
@@ -265,7 +266,11 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const wan = isWan26Generation(row.key);
 	const checkUnicode =
-		wan || isPoyoHailuoText(row.key) || isKling45(row.key) || isMuseVideoStart(row.key);
+		wan ||
+		kling30PairTier(row.key) ||
+		isPoyoHailuoText(row.key) ||
+		isKling45(row.key) ||
+		isMuseVideoStart(row.key);
 	if (checkUnicode && !prompt.isWellFormed()) errors.prompt = "Enter valid Unicode text.";
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {

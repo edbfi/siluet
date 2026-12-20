@@ -98,6 +98,7 @@ import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/sc
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { klingReferences } from "../../src/lib/shared/video-studio/kling-references";
+import { kling30Pair, kling30PairTier } from "../../src/lib/shared/video-studio/kling30-pair";
 import { kling45Model } from "../../src/lib/shared/video-studio/kling45";
 import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
 import { hailuo23Model } from "../../src/lib/shared/video-studio/poyo-hailuo";
@@ -131,6 +132,7 @@ import { hailuoInput, hailuoPage } from "./providers/poyo/hailuo";
 import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import { type GuidePage, guideBinds, referenceGuides } from "./providers/poyo/image-guides";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
+import { kling30PairEvidence, kling30PairReady } from "./providers/poyo/kling30-pair";
 import { kling45Evidence, kling45RowProblem } from "./providers/poyo/kling45";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
@@ -717,6 +719,8 @@ export function queueRow(
 			!pages.some((p) => p.url === hailuoPage.url && p.sha256 === hailuoPage.sha256))
 	)
 		return "video guide needs review";
+	if (row.model === kling30Pair.model && operation === flf && !kling30PairReady(row, pages))
+		return "video guide needs review";
 	if (row.model === kling45Model) {
 		const problem = kling45RowProblem(row, operation, pages);
 		if (problem) return problem;
@@ -880,11 +884,13 @@ function buildQueueRow(
 			: undefined;
 	if (veo && !veoImageReady(row, veo)) return "Veo image evidence changed";
 	const hailuo = row.model === hailuo23Model && operation === "text-to-video";
-	const evidence = hailuo
-		? [hailuoSpec, hailuoPage]
-		: row.model === kling45Model
-			? kling45Evidence(operation)
-			: (veo ?? videoGuideEvidence(row.model, operation));
+	const evidence = kling30PairTier(key)
+		? kling30PairEvidence
+		: hailuo
+			? [hailuoSpec, hailuoPage]
+			: row.model === kling45Model
+				? kling45Evidence(operation)
+				: (veo ?? videoGuideEvidence(row.model, operation));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (
@@ -1065,6 +1071,8 @@ function buildQueueRow(
 		if ("fixed" in made) fixed[option.field] = made.fixed;
 		else fields.push(made);
 	}
+	if (kling30PairTier(key) && (fixed.multi_shots !== false || Object.keys(fixed).length !== 1))
+		return "video guide needs review";
 	// An Images admission offers `n` from its minimum to its documented maximum, starting on the
 	// minimum (spec S1, S9).
 	const images = imagesOffer(row, operation, count);

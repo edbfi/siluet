@@ -111,6 +111,10 @@ const klingTextRates = {
 	// Kling 3.0 Standard and Pro bill as 2.6 does (2026-12-10): {"false": 27, "true": 39} and
 	// {"false": 39, "true": 49}.
 	"kling-3.0/standard": { kind: "per-second-table", table: { false: "27", true: "39" } },
+	"kling-3.0/standard:first-and-last-frame-to-video": {
+		kind: "per-second-table",
+		table: { false: "27", true: "39" },
+	},
 	"kling-3.0/pro": { kind: "per-second-table", table: { false: "39", true: "49" } },
 	// Kling O3 Standard and Pro bill the same way, and Hailuo 02's text bills 768P by duration; all
 	// three queue on host documentation's frame sizes (2026-12-10).
@@ -1087,6 +1091,17 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
+	test("a Kling sound price that disagrees with the page gaps only paired frames", async () => {
+		const model = "kling-3.0/standard";
+		const pair = { model, operation: "first-and-last-frame-to-video" } as const;
+		const changed = drifted(model, (billing) => {
+			table(billing, "sound_credits").true = 40;
+		});
+		expect(await gapsOf([changed], [{ model, operation: "text-to-video" }, pair])).toEqual([
+			[keyOf(pair), "A reviewed billing value changed."],
+		]);
+	});
+
 	test("a changed translation price no longer matches the reviewed billing digest", async () => {
 		const row = queueRows.find(({ key }) => key.operation === "image-translation");
 		if (!row?.rateKey) throw new Error("Missing translator rate");
@@ -1348,7 +1363,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(150);
+		expect(formOperations).toHaveLength(151);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1417,8 +1432,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(184);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(181);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(185);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(182);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1962,6 +1977,7 @@ describe("reviewed price forms", () => {
 			// Its reference and first-frame forms keep the same page.
 			"happy-horse",
 			"happy-horse",
+			"kling-3.0/standard",
 			"kling-4.5-preview",
 			"kling-4.5-preview",
 			"kling-4.5-preview",

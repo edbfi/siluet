@@ -9,6 +9,16 @@ import { statedFrames } from "./stated-frames";
 import { codecReason, labelNotes, textAutoNotes } from "./tiers";
 import { cellVerdict } from "./verdict";
 
+test("Kling 3 Standard paired frames use the fixed tier only for an empty cell", () => {
+	const mode = "first-and-last-frame-to-video";
+	const model = "kling-3.0/standard";
+	expect(cellVerdict(model, {}, {}, mode)).toMatchObject({
+		state: "offered",
+		basis: { kind: "following", shape: "3:8 and 8:3" },
+	});
+	expect(cellVerdict(model, { resolution: "720p" }, {}, mode).state).toBe("unknown");
+	expect(cellVerdict(model, { aspect_ratio: "1:1" }, {}, mode).state).toBe("unknown");
+});
 test("Hailuo 2.3 offers only the two exact text tiers without claiming a pixel size", () => {
 	for (const resolution of ["768p", "1080p"]) {
 		expect(cellVerdict("hailuo-2.3", { resolution })).toEqual({

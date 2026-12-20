@@ -238,6 +238,8 @@ async function review(value: unknown) {
 const scratchFiles = async () => (runtime ? readdir(runtime.stages.directory) : []);
 const tokenTerms = (answer: Record<string, unknown>) => String(answer.token).split(".")[2];
 
+const standard = "kling-3.0/standard";
+const standardOptions = { duration: 3, sound: true };
 const kling45 = "kling-4.5-preview";
 const draft45 = { resolution: "480p", duration: 10 };
 const muse = "muse-video-2";
@@ -610,6 +612,8 @@ describe("claim and dispatch", () => {
 	);
 
 	test.each([
+		[standard, "ready"],
+		[standard, "pending"],
 		[kling45, "ready"],
 		[kling45, "pending"],
 		[muse, "ready"],
@@ -623,9 +627,11 @@ describe("claim and dispatch", () => {
 		});
 		const frame = await staged(300, 750);
 		const request =
-			model === kling45
-				? body(model, [link, frame], draft45)
-				: body(model, [frame], { duration: 5 });
+			model === standard
+				? body(model, [frame, link], standardOptions)
+				: model === kling45
+					? body(model, [link, frame], draft45)
+					: body(model, [frame], { duration: 5 });
 		const ask = () =>
 			runtime?.files.frames.review(
 				state === "pending"
@@ -639,6 +645,13 @@ describe("claim and dispatch", () => {
 		const reviewed = await ask();
 		expect(reviewed).toHaveProperty("token");
 		expect(reviewed).not.toHaveProperty("preview.input.aspect_ratio");
+		if (model === standard) {
+			const text = JSON.stringify(reviewed);
+			expect(text).toContain("3:8 and 8:3");
+			expect(text).toContain("still charged");
+			expect(text).toContain(state === "pending" ? "when preparation finishes" : "300 × 750");
+			if (state === "pending") expect(text).not.toContain("Siluet checked this starting frame");
+		}
 		if (model === muse)
 			expect(reviewed).toMatchObject({
 				wording: { framing: expect.stringMatching(/closest.*16 MiB.*10 MB/i) },
@@ -664,6 +677,63 @@ describe("claim and dispatch", () => {
 			[muse, { duration: 5 }],
 		] as const)
 			expect(parseFileRequest(body(model, [webp], options), "review")).toBeNull();
+	});
+
+	test("Kling 3 Standard checks only the local start and binds its implicit tier through upload", async () => {
+		const manualPins: Record<string, string> = { [standard]: currentManualPins[standard] };
+		let withdraw = true;
+		runtime = await open({
+			manualPins,
+			feeds: pricedAt(now),
+			afterWrite: () => {
+				if (withdraw) delete manualPins[standard];
+			},
+		});
+		const start = await staged(800, 300);
+		const tall = await staged(300, 800, 2);
+		for (const frame of [start, tall])
+			expect(await review(body(standard, [frame, link], standardOptions))).toMatchObject({
+				quote: { status: "known", perRequest: "117" },
+			});
+		for (const [width, height] of [
+			[801, 300],
+			[300, 801],
+		]) {
+			const bad = await staged(width, height, 3);
+			const refusal = await review(body(standard, [bad, link], standardOptions));
+			expect(refusal).toMatchObject({
+				error: "frame-shape",
+				position: 1,
+				width,
+				height,
+				tier: "720p",
+			});
+			expect(refusal.message).toContain(`${width} × ${height}`);
+			expect(refusal.message).toContain("3:8 and 8:3");
+			expect(refusal.message).not.toMatch(/link|choose/i);
+			expect(await review(body(standard, [link, bad], standardOptions))).toHaveProperty("token");
+		}
+		const request = async () => queueFrames(standard, [start, start], standardOptions);
+		expect((await request()).answer).toMatchObject({ error: "stale" });
+		expect([uploads, posts]).toEqual([0, 0]);
+		withdraw = false;
+		manualPins[standard] = currentManualPins[standard];
+		const { answer } = await request();
+		expect(answer).toHaveProperty("jobId");
+		expect(sent.uploads).toEqual([start.digest]);
+		expect(sent.videos).toEqual([
+			{
+				model: standard,
+				input: {
+					prompt,
+					duration: 3,
+					sound: true,
+					multi_shots: false,
+					enable_safety_checker: false,
+					image_urls: ["https://files.poyo.ai/frame-1.jpg", "https://files.poyo.ai/frame-1.jpg"],
+				},
+			},
+		]);
 	});
 
 	test("Kling 4.5 checks each oriented size at Review and again under the claim", async () => {

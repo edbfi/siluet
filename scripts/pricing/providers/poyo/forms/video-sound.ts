@@ -127,9 +127,26 @@ export const klingSoundForms: readonly PriceForm[] = [
 	},
 	// Kling 3.0 Standard and Pro bill as 2.6 does; their text queues on its model page (2026-12-10).
 	// Kling O3 Standard and Pro bill the same way; their text queues on Runway's O3 sizes (2026-12-10).
-	...["kling-3.0/standard", "kling-3.0/pro", "kling-o3/standard", "kling-o3/pro"].map(
-		(model): PriceForm => ({
-			model,
+	...[
+		...["kling-3.0/standard", "kling-3.0/pro", "kling-o3/standard", "kling-o3/pro"].map(
+			(model) => ({ model }),
+		),
+		{
+			model: "kling-3.0/standard",
+			operation: "first-and-last-frame-to-video" as const,
+			page: {
+				url: "https://poyo.ai/models/kling-3-api/llms.txt",
+				sha256: "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35",
+				accessed: "2026-12-10",
+				lines: [
+					"- 720p - no audio: 27 credits ($0.135) per second",
+					"- 720p - with audio: 39 credits ($0.195) per second",
+				],
+			},
+		},
+	].map(
+		(entry): PriceForm => ({
+			...entry,
 			kind: "per-second-table",
 			rule: {
 				credits: null,
@@ -139,7 +156,11 @@ export const klingSoundForms: readonly PriceForm[] = [
 				type: "parameterized",
 				unit: "second",
 			},
-			prices: { field: "sound_credits", steps: [{ wire: "sound", keys: ["false", "true"] }] },
+			prices: {
+				field: "sound_credits",
+				...("operation" in entry && { expected: { false: 27, true: 39 } }),
+				steps: [{ wire: "sound", keys: ["false", "true"] }],
+			},
 			seconds: "duration",
 		}),
 	),
