@@ -29,7 +29,14 @@ jobs:
         run: |
           bash scripts/ci/install-linux-browser.sh firefox
           bash scripts/ci/install-linux-browser.sh webkit
-      - run: bun run --bun qualify
+      - run: |
+          # Forward cancellation to the x64 browser coordinator through Bun and its shell.
+          if [[ "$EXPECT_RUNNER" != linux/x64 ]]; then bun run --bun qualify; exit; fi
+          set -m
+          bun run --bun qualify &
+          step=$!
+          trap 'trap "" INT TERM; kill -INT -- "-$step" 2>/dev/null || true; wait "$step" || true; exit 130' INT TERM
+          wait "$step"
         env: { EXPECT_RUNNER: "linux/${{ matrix.arch }}" }
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
