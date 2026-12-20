@@ -22,6 +22,7 @@ import {
 	labelFrameLimits,
 } from "../../../../../shared/video-studio/frame-limits";
 import { frameAt, statedShape } from "../../../../../shared/video-studio/frame-shape";
+import { kling30Pair, kling30PairTier } from "../../../../../shared/video-studio/kling30-pair";
 import { hailuo23Model } from "../../../../../shared/video-studio/poyo-hailuo";
 import { referenceOperations } from "../../../../../shared/video-studio/poyo-references";
 import { frameBounds } from "./bounds";
@@ -85,14 +86,20 @@ const sized = (frame: Frame, basis: FrameBasis, over: string): CellVerdict =>
  */
 function followingVerdict(
 	model: string,
+	operation: string,
 	cell: Cell,
 	record: InputFollowing,
 	stated: readonly StatedFrame[],
 ): CellVerdict {
+	const implicit =
+		operation === kling30Pair.operation ? kling30PairTier({ ...kling30Pair, model }) : null;
+	if (implicit && Object.keys(cell).length)
+		return unknown("Kling 3 Standard pairs take no frame settings");
 	const tier =
-		typeof cell.resolution === "string"
+		implicit ??
+		(typeof cell.resolution === "string"
 			? cell.resolution.toLowerCase()
-			: (idTier(model)?.toLowerCase() ?? undefined);
+			: idTier(model)?.toLowerCase());
 	const rawRatio = cellRatio(cell);
 	const label = `${tier ?? "no tier"} × ${rawRatio ?? "no ratio"}`;
 	if (tier === undefined) return unknown(`${label}: no documented frame bound`);
@@ -187,7 +194,7 @@ export function cellVerdict(
 			);
 		}
 		const record = followingRecord(model, operation, following);
-		if (record) return followingVerdict(model, cell, record, stated);
+		if (record) return followingVerdict(model, operation, cell, record, stated);
 	}
 	// Explicit framing needs a record that ties the output ratio to this image mode.
 	// A vendor record covers only the tiers and ratios its pages state.

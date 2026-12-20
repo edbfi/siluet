@@ -3,11 +3,11 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27, to `31c3c39` on 2026-12-09, to `c7d4ccd` on 2026-12-10, to `ecfa180` on 2026-12-12, to `0460d4a` on 2026-12-18 and to `695a325` on 2026-12-19) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 819, of which Poyo.ai 399 (23 verified) and ToAPIs 420 (50 verified). Engine slices hold 530, Phase 3 225 and evidence questions 64. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 819, of which Poyo.ai 399 (23 verified) and ToAPIs 420 (50 verified). Engine slices hold 531, Phase 3 225 and evidence questions 63. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 73, contract-covered 283, pending 363, unsupported 20, unknown 80. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3820 (Poyo.ai 2366, ToAPIs 1454); verified 358, contract-covered 1323, pending 1427, unsupported 0, unknown 712. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 73, contract-covered 284, pending 363, unsupported 20, unknown 79. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 3819 (Poyo.ai 2365, ToAPIs 1454); verified 358, contract-covered 1326, pending 1423, unsupported 0, unknown 712. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-**Tag-blocking count: 682.** A, C and D affect 614 distinct operations. A single operation can count under both C and D. Blocking operations (A) 399; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 133; operations that can queue with output Gallery cannot save yet (D) 150; items a guard catches (E) 0.
+**Tag-blocking count: 682.** A, C and D affect 614 distinct operations. A single operation can count under both C and D. Blocking operations (A) 398; untested classes (B) 0; local-file kinds (B-local) 0; operations that can queue with an incomplete composer (C) 134; operations that can queue with output Gallery cannot save yet (D) 150; items a guard catches (E) 0.
 
 Untested classes: none. Local-file kinds: none.
 
@@ -33,7 +33,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G6 | Poyo.ai | `image-background-removal` | 1 | 1 |
 | G7 | Poyo.ai | `text-to-video` | 59 | 4 |
 | G8 | Poyo.ai | `first-frame-to-video` | 34 | 1 |
-| G8 | Poyo.ai | `first-and-last-frame-to-video` | 26 | 1 |
+| G8 | Poyo.ai | `first-and-last-frame-to-video` | 27 | 1 |
 | G8b | Poyo.ai | `reference-to-video` | 26 | 4 |
 | G10a | ToAPIs | `text-to-image` | 45 | 5 |
 | G10b | ToAPIs | `reference-image-edit` | 45 | 3 |
@@ -52,7 +52,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | Q · documented MP4 output | Poyo.ai | `reference-to-video` | 2 |  |
 | Q · documented MP4 output | Poyo.ai | `first-and-last-frame-to-video` | 1 |  |
 | Q · documented frame size | Poyo.ai | `first-frame-to-video` | 26 |  |
-| Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 15 |  |
+| Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 14 |  |
 | Q · documented frame size | Poyo.ai | `reference-to-video` | 3 |  |
 | Q · documented frame size | Poyo.ai | `text-to-video` | 3 |  |
 | Q · documented frame size | Poyo.ai | `image-reference-to-video` | 2 |  |

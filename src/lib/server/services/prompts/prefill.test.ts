@@ -64,6 +64,25 @@ test("Hailuo 2.3 text restores valid settings and flags an incompatible stored t
 	expect(videoPrefill({ ...saved, options: invalid }, prompt).message).toBe(optionsChanged);
 });
 
+test("Run again restores Kling 3 Standard settings and asks for both frames again", () => {
+	const options = { duration: 15, sound: false };
+	const saved = {
+		...savedImage,
+		provider: "poyo",
+		model: "kling-3.0/standard",
+		operation: "first-and-last-frame-to-video",
+		options,
+	} as const;
+	const restored = videoPrefill(saved, prompt);
+	expect(restored).toMatchObject({
+		derived: { model: saved.model, operation: saved.operation },
+		draft: { prompt },
+		message: attachAgain,
+	});
+	expect(restored.options).toEqual(options);
+	expect(restored).not.toHaveProperty("frames");
+	expect(restored).not.toHaveProperty("acceptUnknown");
+});
 test("restores a positioned layer request without its source", () => {
 	const options = {
 		resolution: "1.5K",

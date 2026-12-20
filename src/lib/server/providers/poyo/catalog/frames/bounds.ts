@@ -1,3 +1,4 @@
+import { kling30Manual } from "../video/kling30-pair";
 import type { FrameBound, StatedSource } from "./evidence";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
 
@@ -24,12 +25,7 @@ const klingTiers = [
 	"| `settings.resolution` | string | No | `720p` | `720p`, `1080p` | The resolution of the generated video |",
 	"| `settings.aspect_ratio` | string | No | `16:9` | `16:9`, `9:16`, `1:1` | The aspect ratio (width:height) of the generated video frames |",
 ].join("\n");
-const kling30 = (quote: string) =>
-	poyoDocsPage(
-		"kling-3-0",
-		"7ae2c743a6979c57c615ebe03d3a5e51c218c77ea9820a7cb8cf23aefe06e9d3",
-		quote,
-	);
+const kling30 = (quote: string) => poyoDocsPage("kling-3-0", kling30Manual.sha256, quote);
 const kling30Ratios = kling30(
 	"**Aspect Ratios**: 1:1 (square), 16:9 (landscape), and 9:16 (portrait)",
 );
@@ -199,7 +195,7 @@ export const frameBounds: readonly FrameBound[] = [
 		ratios: klingRatios,
 		...labelBound("720p"),
 		sources: [
-			kling30("HD resolution (\\~720p/1K)"),
+			kling30(kling30Manual.quote),
 			kling30Ratios,
 			runway(
 				"`ratio` (string, required) - one of `1280:720`, `720:1280`, `960:960`. The resolution of the output video.",

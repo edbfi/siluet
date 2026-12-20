@@ -1,5 +1,6 @@
 import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import { kling30PairTier } from "../../../shared/video-studio/kling30-pair";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../shared/video-studio/pixverse";
@@ -7,6 +8,7 @@ import { isPoyoHailuoText } from "../../../shared/video-studio/poyo-hailuo";
 import { hailuoSpec } from "./catalog/video/hailuo";
 import { happyWanManual } from "./catalog/video/happywan";
 import { isPoyoKling4, kling4Manual } from "./catalog/video/kling4";
+import { kling30Manual } from "./catalog/video/kling30-pair";
 import { kling45Manual } from "./catalog/video/kling45";
 import { museVideoManual } from "./catalog/video/muse";
 import { pixverseManual } from "./catalog/video/pixverse";
@@ -24,6 +26,8 @@ export function reviewManualTerms(
 }
 
 export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
+	if (kling30PairTier(key) && reviewManualTerms(key, pins)[0] !== kling30Manual.sha256)
+		return "Kling 3.0 Standard documentation changed. Review is required.";
 	if (
 		isPoyoHailuoText(key) &&
 		reviewManualTerms(key, pins)[0] !== `openapi:sha256:${hailuoSpec.sha256}`

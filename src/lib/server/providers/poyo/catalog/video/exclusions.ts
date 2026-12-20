@@ -448,6 +448,14 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		excludes: ["frame"],
 		quote: "`reference`: requires exactly 3 `image_urls`",
 	})),
+	{
+		model: "kling-3.0/standard",
+		operation: flf,
+		field: "multi_shots",
+		schemaSha256: kling30,
+		excludes: [true],
+		quote: "When false, use prompt string.",
+	},
 	// Text-to-video sends the prompt; multi-shot is its own operation.
 	...(
 		[

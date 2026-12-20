@@ -1,8 +1,10 @@
 import { parseReferenceUrl } from "../image-studio/references";
+import { isPoyoVideoModel } from "./poyo-video";
 
+const model = "kling-4.0";
 export const klingReferenceKey = {
 	provider: "poyo",
-	model: "kling-4.0",
+	model,
 	route: "POST /api/generate/submit",
 	operation: "reference-to-video",
 } as const;
@@ -12,11 +14,7 @@ export const klingReferences = (key: {
 	model?: unknown;
 	route?: unknown;
 	operation?: unknown;
-}) =>
-	key.provider === klingReferenceKey.provider &&
-	key.model === klingReferenceKey.model &&
-	key.route === klingReferenceKey.route &&
-	key.operation === klingReferenceKey.operation;
+}) => isPoyoVideoModel(key, model) && key.operation === "reference-to-video";
 
 export type KlingImages = { startImage?: string; subjects?: string[][] };
 

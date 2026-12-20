@@ -20,6 +20,11 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../../shared/video-studio/derived-video";
+import {
+	kling30PairBinding,
+	kling30PairTier,
+	validKling30Pair,
+} from "../../../../shared/video-studio/kling30-pair";
 import { isKling45, validKling45Mode } from "../../../../shared/video-studio/kling45";
 import {
 	isMuseVideoGeneration,
@@ -124,6 +129,17 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		seconds !== undefined &&
 		((row.save && row.save.seconds !== seconds) ||
 			!poyoWireMatches(row.key, body.input, inputUrls, validated.draft))
+	)
+		return null;
+	if (
+		kling30PairTier(live.key) &&
+		(!schemas.rest ||
+			!row.following ||
+			row.cells ||
+			row.save?.seconds !== 15 ||
+			row.contract !== videoQueueRowFor(live.key)?.contract ||
+			!kling30PairBinding(row) ||
+			!validKling30Pair(body.input))
 	)
 		return null;
 	if (

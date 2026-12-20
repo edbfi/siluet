@@ -728,3 +728,63 @@ test("Hailuo 2.3 text quotes the three documented choices with either optimizer 
 		).toMatchObject({ status: "unknown", reason: "unsupported-input" });
 	}
 });
+
+test("Kling 3 Standard paired frames never borrow the text rate or accept other modes", () => {
+	const model = "kling-3.0/standard";
+	const row = videoQueueRows.find(
+		({ key }) => key.model === model && key.operation === "first-and-last-frame-to-video",
+	);
+	if (!row) throw new Error(model);
+	const image_urls = ["https://example.com/start.png", "https://example.com/end.png"];
+	const input = {
+		prompt: "Move",
+		duration: 15,
+		sound: false,
+		multi_shots: false,
+		enable_safety_checker: false,
+		image_urls,
+	};
+	expect(estimateDerivedPrice(bundled, row, input, atBundle)).toMatchObject({
+		status: "known",
+		perRequest: "405",
+	});
+	const poyo = decodePoyoPricingFeed({
+		...bundledFeed,
+		rates: {
+			...bundledFeed.rates,
+			[`${model}:first-and-last-frame-to-video`]: {
+				kind: "per-second-table",
+				table: { false: "27", true: "40" },
+			},
+		},
+	});
+	expect(poyo).toBeDefined();
+	expect(
+		estimateDerivedPrice({ ...bundled, poyo }, row, { ...input, sound: true }, atBundle),
+	).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
+	for (const bad of [
+		{ rateKey: model },
+		{ fixed: { multi_shots: true } },
+		{ price: { dims: ["sound"] } },
+		{ key: { ...row.key, operation: "text-to-video" as const } },
+	])
+		expect(estimateDerivedPrice(bundled, { ...row, ...bad }, input, atBundle).status).toBe(
+			"unknown",
+		);
+	for (const bad of [
+		{ duration: 3.5 },
+		{ sound: "true" },
+		{ multi_shots: true },
+		{ aspect_ratio: "1:1" },
+		{ resolution: "720p" },
+		{ kling_elements: [] },
+		{ prompt: "\ud800" },
+		{ image_urls: [image_urls[0]] },
+		{ image_urls: [image_urls[0], `${image_urls[1]}\ud800`] },
+	]) {
+		expect(estimateDerivedPrice(bundled, row, { ...input, ...bad }, atBundle)).toMatchObject({
+			status: "unknown",
+			reason: "unsupported-input",
+		});
+	}
+});

@@ -199,6 +199,10 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 **Approved for implementation, 2026-12-15 (council).** Qualify [a starting frame and image subjects beside references](SPEC-catalog-engine.md#poyoai-kling-40-starting-frame-and-subjects-with-references) together on Poyo.ai Kling 4.0. Both use the same reference mode, explicit ratio, no-video rate and ordinary Save profile. Keep the first increment within ten public links including subject views. This bounds the new combinations separately from larger requests and leaves every omission counted under D11.
 
+### Kling 3.0 Standard paired frames on Poyo.ai
+
+**Approved 2026-12-19 (council). Implemented 2026-12-20.** Amend G8c for [this paired-frame key](SPEC-catalog-engine.md#poyoai-kling-30-standard-paired-frames) alone. The Standard ID fixes an approximate 720p tier and Poyo.ai explicitly gives the starting frame precedence over the requested ratio. This supports G8’s inclusive 3:8 to 8:3 admission range without sending a tier. The range is Siluet’s local check. Delivery dimensions and rounding remain unknown, so disclose charge risk at Review. Use the consistent single-shot field rules over the mixed example. Keep the existing text contract and the holds on other Kling frame operations.
+
 ### Hailuo 2.3 text on Poyo.ai
 
 **Approved 2026-12-19 (council). Implemented 2026-12-20.** Apply [D2](#docs-first)’s December 14 tier rule to [Poyo.ai Hailuo 2.3 text](SPEC-catalog-engine.md#poyoai-hailuo-23-text). Poyo.ai documents three resolution and duration choices without a ratio control. The provider chooses the shape and pixels. Bind the OpenAPI description to admission and Review because neither input schema expresses the duration restriction, and a price table alone cannot authorize a request. The starting-frame operation stays held under C1. Poyo.ai does not say what sets the output shape with a frame, and the ToAPIs decision applies only to that provider.

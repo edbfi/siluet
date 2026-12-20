@@ -1,3 +1,4 @@
+import { kling30Following } from "../video/kling30-pair";
 import { pixverseV7 } from "../video/schemas";
 import type { InputFollowing } from "./evidence";
 import { alibabaWan3, byteplusPage, poyoDocsPage, ratioPage, wan3Models } from "./sources";
@@ -24,6 +25,7 @@ const first = ["first-frame-to-video"];
 
 /** Frame operations quoted as following their starting frame, each with its source. */
 export const inputFollowing: readonly InputFollowing[] = [
+	kling30Following,
 	{
 		model: "h3-max",
 		operations: both,

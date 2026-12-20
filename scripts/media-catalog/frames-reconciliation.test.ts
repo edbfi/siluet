@@ -38,6 +38,7 @@ const queueing = [
 	`grok-imagine-video-1.5 ${ff}`,
 	`happy-horse ${ff}`,
 	`happy-horse-1.1 ${ff}`,
+	`kling-3.0/standard ${flf}`,
 	...both("kling-4.0"),
 	...both("kling-4.5-preview"),
 	`kling-4.0-flash ${ff}`,
@@ -74,7 +75,7 @@ const reviewOnly = {
 		...both("hailuo-03"),
 		...both("kling-3.0/4K"),
 		...both("kling-3.0/pro"),
-		...both("kling-3.0/standard"),
+		`kling-3.0/standard ${ff}`,
 	],
 	// No source documents a frame for its image mode (question 11).
 	frameRange: [...both("seedance-2.6"), ...both("seedance-2.6-flash")],
@@ -122,8 +123,8 @@ describe("every Poyo.ai frame key by name", () => {
 		);
 		expect(frameKeys).toHaveLength(105);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(48);
-		expect(held).toHaveLength(49);
+		expect(queueing).toHaveLength(49);
+		expect(held).toHaveLength(48);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -131,7 +132,7 @@ describe("every Poyo.ai frame key by name", () => {
 			Object.fromEntries(Object.entries(reviewOnly).map(([name, keys]) => [name, keys.length])),
 		).toEqual({
 			webm: 5,
-			noTier: 8,
+			noTier: 7,
 			frameRange: 4,
 			noFrame: 22,
 			c1: 4,

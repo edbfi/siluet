@@ -1,17 +1,16 @@
 import type { QueueKey } from "../media-catalog/queue-row";
+import { isPoyoVideoModel } from "./poyo-video";
 
+const model = "h3-max";
 export const h3LocalReferenceKey = {
 	provider: "poyo",
-	model: "h3-max",
+	model,
 	route: "POST /api/generate/submit",
 	operation: "reference-to-video",
 } as const satisfies QueueKey;
 
 export const isH3LocalReference = (key: Partial<Record<keyof QueueKey, unknown>>) =>
-	key.provider === h3LocalReferenceKey.provider &&
-	key.model === h3LocalReferenceKey.model &&
-	key.route === h3LocalReferenceKey.route &&
-	key.operation === h3LocalReferenceKey.operation;
+	isPoyoVideoModel(key, model) && key.operation === "reference-to-video";
 export const h3ReferenceLimit = 9;
 
 export const h3ReferenceFileLimits =

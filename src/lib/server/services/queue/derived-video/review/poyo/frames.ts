@@ -3,6 +3,7 @@ import { isFrameOperation } from "../../../../../../shared/media-catalog/frame-r
 import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
+import { kling30PairTier } from "../../../../../../shared/video-studio/kling30-pair";
 import { isMuseVideoStart } from "../../../../../../shared/video-studio/muse-video";
 import { museFrameLink, seedancePairNote } from "../../../../../../shared/video-studio/poyo-frames";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
@@ -56,8 +57,21 @@ function endingFrameLink(fullLink: boolean) {
 	return `Siluet sends the ending frame link${destination} without opening it.`;
 }
 
+function kling30Statement(start: string) {
+	return [
+		"Poyo.ai says the clip follows the starting frame’s shape at about 720p.",
+		"Siluet accepts a local starting frame between 3:8 and 8:3, inclusive.",
+		start,
+		"Even a frame at the edge of this range can produce a clip outside Gallery’s limits.",
+		galleryLimits,
+		staysWithPoyo,
+	].join(" ");
+}
+
 export function pendingFrameStatement(row: Pick<VideoQueueRow, "key">, endingLink: boolean) {
 	const pending = "Siluet will check the starting frame dimensions when preparation finishes.";
+	if (kling30PairTier(row.key))
+		return kling30Statement(endingLink ? `${pending} ${endingFrameLink(true)}` : pending);
 	return endingLink ? `${pending} ${endingFrameLink(isVeoImage(row.key))}` : pending;
 }
 
@@ -76,6 +90,7 @@ export function framingStatement(
 	frame?: CheckedFrame,
 ) {
 	if (!row.following || row.key.provider !== "poyo") return null;
+	if (kling30PairTier(row.key)) return kling30Statement(startingFrame(frame, true));
 	const tier = typeof input?.resolution === "string" ? input.resolution : null;
 	const { model, operation } = row.key;
 	const c1 = firstFrameFramingFor(model, operation);
