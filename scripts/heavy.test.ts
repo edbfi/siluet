@@ -30,7 +30,14 @@ test("passes the command's output and exit code through", async () => {
 });
 
 test("runs && steps in order and stops at the first failure", async () => {
-	const child = gate().run([...sh("echo one"), "&&", ...sh("exit 4"), "&&", ...sh("echo three")]);
+	const child = gate().run([
+		"--steps",
+		...sh("echo one"),
+		"&&",
+		...sh("exit 4"),
+		"&&",
+		...sh("echo three"),
+	]);
 	expect(await child.exited).toBe(4);
 	expect(await text(child.stdout)).toBe("one\n");
 });
@@ -67,7 +74,7 @@ test("a nested or disabled run skips the gate", async () => {
 	try {
 		const skips: Record<string, string>[] = [
 			{ SILUET_HEAVY_HELD: "1" },
-			{ SILUET_HEAVY: "off", SILUET_HEAVY_PORT: "" },
+			{ SILUET_HEAVY: "off", SILUET_HEAVY_PORT: "bad" },
 		];
 		for (const env of skips) expect(await run(sh("true"), env).exited).toBe(0);
 	} finally {
@@ -84,6 +91,12 @@ test("a terminated gate stops the running step before freeing its slot", async (
 	expect(await child.exited).toBe(143);
 	expect(() => process.kill(pid, 0)).toThrow();
 	hold().stop(true);
+});
+
+test("passes && through untouched without --steps", async () => {
+	const child = gate().run(["echo", "a", "&&", "b"]);
+	expect(await child.exited).toBe(0);
+	expect(await text(child.stdout)).toBe("a && b\n");
 });
 
 test("refuses an invalid slot count", async () => {

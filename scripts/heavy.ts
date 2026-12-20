@@ -2,9 +2,12 @@
 // exhausting memory. Each slot is a localhost port: the kernel refuses a second holder and frees
 // the port when its holder exits, so no stale lock remains.
 //
-// Steps separated by a literal `&&` run one at a time as direct children, in the caller's
-// process group: Ctrl-C and a group kill reach them, and a signal sent to this process is
-// forwarded to the running step. A step killed with this process by SIGKILL alone keeps running.
+// Slots are shared within one network namespace, so a sandbox with its own network has its own.
+//
+// After `--steps`, commands separated by a literal `&&` run one at a time. Each command runs as a
+// direct child in the caller's process group: Ctrl-C and a group kill reach it, and a signal sent
+// to this process is forwarded to it. If this process alone is killed with SIGKILL, the running
+// command keeps going.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { constants } from "node:os";
@@ -12,12 +15,14 @@ import { constants } from "node:os";
 const env = process.env;
 const argv = Bun.argv.slice(2);
 if (!argv.length)
-	throw new Error("Usage: bun scripts/heavy.ts <command> [args...] [&& <command> ...]");
+	throw new Error("Usage: bun scripts/heavy.ts [--steps] <command> [args...] [&& <command> ...]");
 const steps: string[][] = [[]];
-for (const arg of argv) {
-	if (arg === "&&") steps.push([]);
-	else steps[steps.length - 1].push(arg);
-}
+if (argv[0] !== "--steps") steps[0] = argv;
+else
+	for (const arg of argv.slice(1)) {
+		if (arg === "&&") steps.push([]);
+		else steps[steps.length - 1].push(arg);
+	}
 if (steps.some((step) => !step.length)) throw new Error("Each step needs a command.");
 
 function count(name: string, fallback: number, min: number, max: number) {
@@ -37,7 +42,12 @@ function claim() {
 		try {
 			return Bun.listen({ hostname: "127.0.0.1", port: base + slot, socket: { data() {} } });
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+			const { code } = error as NodeJS.ErrnoException;
+			if (code !== "EADDRINUSE")
+				throw new Error(
+					`Can't listen on 127.0.0.1:${base + slot} (${code}). Set SILUET_HEAVY=off to skip the gate.`,
+					{ cause: error },
+				);
 		}
 	}
 }
@@ -47,7 +57,7 @@ let held = gated ? claim() : undefined;
 if (gated && !held) {
 	const ports = slots === 1 ? `port ${base}` : `ports ${base}–${base + slots - 1}`;
 	console.error(
-		`Waiting for a heavy-check slot (${ports} in use; \`lsof -iTCP:${base} -sTCP:LISTEN\` shows the holder). Set SILUET_HEAVY_SLOTS to allow more, or SILUET_HEAVY=off to skip the gate.`,
+		`Waiting for a heavy-check slot (${ports} in use; \`lsof -iTCP:${base}-${base + slots - 1} -sTCP:LISTEN\` shows the holders). Set SILUET_HEAVY_SLOTS to allow more, or SILUET_HEAVY=off to skip the gate.`,
 	);
 	while (!held) {
 		await Bun.sleep(1000);

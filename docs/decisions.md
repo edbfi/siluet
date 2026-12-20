@@ -42,7 +42,7 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 
 ### Bounded local checks
 
-Agreed with the council on 2026-12-20. Several agents in parallel worktrees froze a 28 GB machine. Each commit ran the full unit suite (about 2 GB of workers) and the type check (about 4.5 GB), and nothing limited runs across worktrees. Commits now run only the fast hooks. The full suite and type check run in the manual hooks, which CI also runs. [`heavy.ts`](../scripts/heavy.ts) admits one `test` or `check` per machine by default. Each slot is a localhost port, which the kernel frees when its holder exits. A commit hook limited to affected tests was rejected. A change to one shared module selected 300 files, which took 427 s with one worker, against about 4 minutes for the full suite with two.
+Agreed with the council on 2026-12-20. Several agents in parallel worktrees froze a 28 GB machine. Each commit ran the full unit suite (about 2 GB of workers) and the type check (about 4.5 GB), and nothing limited runs across worktrees. Commits now run only the fast hooks. The full suite and type check run in the manual hooks, which CI also runs. [`heavy.ts`](../scripts/heavy.ts) admits one `test` or `check` per machine by default. Each slot is a localhost port, which the kernel frees when its holder exits. Slots are shared within one network namespace. A commit hook limited to affected tests was rejected. A change to one shared module selected 300 files, which took 427 s with one worker, against about 4 minutes for the full suite with two.
 
 ### Uploads in the background
 
