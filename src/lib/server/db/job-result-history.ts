@@ -8,6 +8,8 @@ export type AddressHistory = {
 	admitUntil?: number;
 	redirects?: string[];
 	exhausted?: true;
+	/** Pair windows can initially contain gaps alone, without a dated link. */
+	firstObservedAt?: number;
 };
 
 // Only Jobs needs the position history. Save compares the current response.
@@ -17,13 +19,14 @@ export function rememberAddress(
 	end: number,
 	keys: Pick<ResultKeys, "digest">,
 	mode: "ordinary" | "pair",
+	exhausted = stored.exhausted === true,
 ) {
 	const history = stored.entries;
 	const pair = mode === "pair";
 	if (pair && position !== 1 && position !== 2) return null;
 	const digest = keys.digest(pair ? wanMediaAddress(new URL(url)) : url);
 	const known = history.filter((entry) => entry[2] === digest);
-	if (pair && (known.some((entry) => entry[0] !== position) || (!known.length && stored.exhausted)))
+	if (pair && (known.some((entry) => entry[0] !== position) || (!known.length && exhausted)))
 		return null;
 	// An address keeps its earliest deadline, even when it switches roles.
 	const deadline = Math.min(end, ...known.map((entry) => entry[3]));

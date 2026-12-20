@@ -19,7 +19,13 @@ type Pair = readonly [video: Primary, frame: Primary];
 
 // Like Jobs links, these private Save candidates belong only to the original
 // observation. Neither a spread nor the single-video resultUrl can carry them.
-const deliveries = new WeakMap<TaskObservation, { taskId: string; pair: Pair }>();
+const deliveries = new WeakMap<TaskObservation, { taskId: string; pair: Pair | null }>();
+
+// Rejected completions can establish an empty first link window. Even
+// those must come from the pair decoder and match the acknowledged task.
+export function pairCompletion(observation: TaskObservation, taskId: string) {
+	return deliveries.get(observation)?.taskId === taskId;
+}
 
 export function observedHappyWanPair(observation: TaskObservation, taskId: string) {
 	const delivery = deliveries.get(observation);
@@ -122,6 +128,7 @@ export function decodeHappyWanPair(
 		conflictingOutput(toapisOutput(media, "video")) ||
 		conflictingOutput(toapisOutput(item, "video"))
 	) {
+		deliveries.set(observation, { taskId, pair: null });
 		observation.unsupportedVideoResult = true;
 		recordResultLinks(observation, identity, envelopes, [], "rejected");
 		return observation;

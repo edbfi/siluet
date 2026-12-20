@@ -22,6 +22,7 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { type ResultKeys as Keys, resultCrypto } from "./job-result-crypto";
 import { type AddressHistory, type Entry, rememberAddress } from "./job-result-history";
+import { PairObservationCancelled, pairRecorder, permitsPair } from "./job-result-pair";
 import { availableReviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
 import { pairMemberPresent } from "./set-retry";
@@ -241,7 +242,12 @@ async function checkAdmissions(
 	return { history: { ...prior, admitUntil }, keep };
 }
 
-async function authorized(tx: InstallationTransaction, job: ImageJob, origin: Origin) {
+async function authorized(
+	tx: InstallationTransaction,
+	job: ImageJob,
+	origin: Origin,
+	pair: boolean,
+) {
 	if (job.state !== "completed" || !job.task_id) return false;
 	if (
 		job.provider === "poyo"
@@ -257,11 +263,19 @@ async function authorized(tx: InstallationTransaction, job: ImageJob, origin: Or
 				: sql`1`;
 	return Boolean(
 		await tx.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
-		AND state='completed' AND NOT ${pairMemberPresent} AND expires_at IS ${job.expires_at}
+		AND state='completed' ${pair ? sql`` : sql`AND NOT ${pairMemberPresent}`} AND expires_at IS ${job.expires_at}
 		AND created_at=${job.created_at} AND submission_recorded_at IS ${job.submission_recorded_at}
 		AND EXISTS (SELECT 1 FROM provider_credential WHERE provider=${job.provider}
 		AND revision=${job.revision} AND ciphertext IS NOT NULL AND ${credential})`),
 	);
+}
+
+// Keep the earliest provider expiry even after sweeping the encrypted window.
+async function retainExpiry(tx: InstallationTransaction, id: string, end: Limit) {
+	if (end.kind === "expiry") {
+		await tx.run(sql`UPDATE image_job SET link_expires_at=${end.deadline}
+			WHERE id=${id} AND (link_expires_at IS NULL OR link_expires_at>${end.deadline})`);
+	}
 }
 
 async function writeWindow(tx: InstallationTransaction, id: string, w: Window) {
@@ -323,6 +337,8 @@ async function writeBatch(
 	keys: Keys,
 	create: boolean,
 	failed: boolean,
+	pair: boolean,
+	dropAlternates: readonly number[],
 	now: () => number,
 ) {
 	const retry = new Error("Result link expired during write");
@@ -336,6 +352,7 @@ async function writeBatch(
 				let earliest = Infinity;
 				for (const row of rows) {
 					const written = await writeLink(nested, id, row, Math.max(floor, now()));
+					if (!written && pair) throw Error("Pair link not saved");
 					if (!written) continue;
 					const { observed_at, deadline, kind } = row;
 					heads[slotKey(row)] = {
@@ -347,6 +364,13 @@ async function writeBatch(
 					};
 					if (written.seal && priorHeads[slotKey(row)]?.deadline > deadline)
 						earliest = Math.min(earliest, deadline);
+				}
+				for (const position of dropAlternates) {
+					const removed = await nested.get(
+						sql`DELETE FROM job_result_link WHERE job_id=${id} AND position=${position} AND role='alternate' RETURNING position`,
+					);
+					if (!removed) throw Error("Pair alternate not removed");
+					delete heads[slotKey({ position, role: "alternate" })];
 				}
 				window.heads = JSON.stringify(heads);
 				await sealWindow(nested, id, window, keys);
@@ -369,6 +393,7 @@ function prepare(
 	window: Window,
 	stored: History,
 	keep: Set<string>,
+	pair: boolean,
 	keys: Keys,
 	now: () => number,
 ) {
@@ -376,6 +401,9 @@ function prepare(
 	const end = lifetime(job, observedAt, { deadline: window.end_at, kind: window.kind });
 	const history = historyFields(stored);
 	const { admitUntil = Infinity } = history;
+	// An overflow only makes future observations ambiguous. The pair decoder
+	// already checked that this reply's candidates are distinct.
+	const exhausted = history.exhausted === true;
 	const rows: Stored[] = [];
 	for (const { position, role, url } of links) {
 		if (
@@ -392,7 +420,8 @@ function prepare(
 			{ position, role, url },
 			end.deadline,
 			keys,
-			"ordinary",
+			pair ? "pair" : "ordinary",
+			exhausted,
 		);
 		if (!address) continue;
 		const { deadline } = address;
@@ -516,7 +545,11 @@ async function closeWanLinks(db: Pick<Reader, "get">, current: SQL, end: number)
 	}
 }
 
-export function resultLinkStore(installation: Installation, now: () => number = Date.now) {
+export function resultLinkStore(
+	installation: Installation,
+	now: () => number = Date.now,
+	offlinePair?: () => boolean,
+) {
 	function drainExclusions(db: Reader) {
 		return sweepWanDisclosures(installation, now(), (id, end) =>
 			closeWanLinks(db, sql`id=${id} AND state='completed'`, end),
@@ -525,14 +558,24 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 
 	/** Call only for an authorized completed observation inside recordStatus's immediate transaction. */
 	async function record(tx: InstallationTransaction, observation: ResultObservation) {
-		const { job, observedAt, firstCompletion, origin } = observation;
+		const { job } = observation;
 		if (sharedClosed(job)) return;
+		await writeResult(tx, observation, false, now);
+	}
+
+	async function writeResult(
+		tx: InstallationTransaction,
+		observation: ResultObservation,
+		pair: boolean,
+		clock: () => number,
+	) {
+		const { job, observedAt, firstCompletion, origin } = observation;
 		const extension = isExtensionClaim(job);
 		const distinct = extension
 			? await authorizedExtensionOutput(tx, job, "links", extensionEnabled(installation))
 			: undefined;
 		if (extension && !distinct) return;
-		if (!(await authorized(tx, job, origin))) return;
+		if (!(await authorized(tx, job, origin, pair))) return;
 		const prior = await readWindow(tx, job.id);
 		if (prior && prior.origin !== origin) return;
 		let delivery = observation;
@@ -545,13 +588,13 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		}
 		const failed = await readCutoff(tx, job.id);
 		const end = limit(job, prior, failed, observation.expiresAt);
-		// Retain only the earliest provider expiry in ordinary job history. Once
-		// the encrypted window is swept a later read must not reopen it.
-		if (end.kind === "expiry") {
-			await tx.run(sql`UPDATE image_job SET link_expires_at=${end.deadline}
-				WHERE id=${job.id} AND (link_expires_at IS NULL OR link_expires_at>${end.deadline})`);
-		}
-		const at = now();
+		// A pair Refresh must pass position history and retained-role checks
+		// before even a failed write may shorten the prior window.
+		if (pair && firstCompletion && prior) return;
+		const pairRefresh = pair && !firstCompletion;
+		let admitted = !pairRefresh;
+		if (admitted) await retainExpiry(tx, job.id, end);
+		const at = clock();
 		if (end.deadline <= at && !prior) return;
 		using crypto = resultCrypto(installation);
 		const keys = await crypto.forJob(job, origin).catch(() => null);
@@ -562,6 +605,10 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 			extension || isSharedOriginal(job.id) || videoInputGuard(job, undefined)
 				? 0
 				: lifetime(job, job.submission_recorded_at ?? job.created_at, end).deadline;
+		// Even a failed first write may have seen both addresses. A cutoff
+		// cannot establish their positions. Never rebuild a pair window from
+		// a later response or displace surviving authenticated siblings.
+		if (pair && ((!prior && !firstCompletion) || (!signed && (failed || (prior && keys))))) return;
 		const window: Window = {
 			origin,
 			end_at: end.deadline,
@@ -581,12 +628,25 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		}
 		if (keys) {
 			try {
-				const priorHistory: History = signed ? JSON.parse(prior.history) : [];
+				const priorHistory: History = signed
+					? JSON.parse(prior.history)
+					: pair
+						? { entries: [], firstObservedAt: observedAt }
+						: [];
 				const heads: Heads = signed ? JSON.parse(prior.heads) : {};
+				if (
+					pair &&
+					(Array.isArray(priorHistory) ||
+						priorHistory.firstObservedAt === undefined ||
+						!valid(priorHistory.firstObservedAt) ||
+						priorHistory.firstObservedAt > observedAt ||
+						!(await headsMatch(tx, job.id, heads)))
+				)
+					return;
 				// An empty read reuses the signed heads unchanged. Check every slot
 				// before using this history to grant a delivery its own clock.
 				const { history, keep } =
-					signed && observation.links.length
+					signed && !pair && observation.links.length
 						? await checkAdmissions(tx, job.id, heads, priorHistory, fallback, keys)
 						: { history: priorHistory, keep: new Set<string>() };
 				// Retain the reason for each gap across partial Refreshes. Only an
@@ -594,23 +654,68 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				const priorGaps: Gap[] = signed ? JSON.parse(prior.gaps) : [];
 				const gaps = new Map(priorGaps.map((gap) => [slotKey(gap), gap]));
 				for (const { position, role, state } of observation.gaps ?? []) {
-					gaps.set(slotKey({ position, role }), { position, role, state });
+					const slot = slotKey({ position, role });
+					if (pair && state === "missing" && gaps.has(slot)) continue;
+					gaps.set(slot, { position, role, state });
 				}
-				const guard = !extension && observation.links.length && (await redirectGuard(tx, job));
+				const guard =
+					!pair && !extension && observation.links.length && (await redirectGuard(tx, job));
 				if (guard)
 					delivery = {
 						...observation,
 						links: distinctLinks(observation.links, guard.distinctOutput),
 					};
-				const rows = prepare(delivery, window, history, keep, keys, now);
+				// A failed write may have seen an unrecorded address. Keep the
+				// known positions so their deadlines can still be shortened.
+				if (pair && failed) historyFields(history).exhausted = true;
+				const exhausted = historyFields(history).exhausted;
+				const rows = prepare(delivery, window, history, keep, pair, keys, clock);
+				const dropAlternates: number[] = [];
+				// The decoder compares the current response. A partial response
+				// can also collide with the opposite role retained from an earlier read.
+				if (pair && signed) {
+					// A temporary disclosure hold can hide a retained primary. Do not
+					// treat that as evidence that its alternate is distinct.
+					if (wanDisclosureHeld(installation, job.id)) return;
+					for (const row of [...rows]) {
+						const primary = row.role === "primary";
+						if (primary && !row.ciphertext) continue;
+						const role = primary ? "alternate" : "primary";
+						const position = row.position;
+						if (rows.some((r) => r.position === position && r.role === role)) continue;
+						const [other] = await read(tx, crypto, job.id, { position, role }, undefined, clock);
+						if (wanDisclosureHeld(installation, job.id)) return;
+						const candidate = delivery.links.find((link) => slotKey(link) === slotKey(row));
+						if (
+							!other?.url ||
+							!candidate ||
+							redirectDigest(keys, other.url) !== redirectDigest(keys, candidate.url)
+						)
+							continue;
+						if (primary) dropAlternates.push(position);
+						else rows.splice(rows.indexOf(row), 1);
+					}
+					if (pairRefresh && !rows.length) {
+						// Remember overflow even when nothing was admitted. Keep all
+						// prior heads, deadlines and gaps, including the address clocks.
+						if (!exhausted && historyFields(history).exhausted) {
+							const full = { ...JSON.parse(prior.history), exhausted: true };
+							await tx.transaction((nested) =>
+								sealWindow(nested, job.id, { ...prior, history: JSON.stringify(full) }, keys),
+							);
+						}
+						return;
+					}
+					admitted = true;
+				}
 				for (const row of rows) {
 					gaps.delete(slotKey(row));
-					if ((!extension && !guard) || !row.ciphertext) continue;
+					if ((!pair && !extension && !guard) || !row.ciphertext) continue;
 					// Refresh still advances the observation clock and uses a fresh nonce.
 					// Keep the signed disclosure revision only for an identical live link.
 					row.revision = revisionOf(row.ciphertext);
 					if (!signed || !heads[slotKey(row)]?.seal) continue;
-					const [previous] = await read(tx, crypto, job.id, row);
+					const [previous] = await read(tx, crypto, job.id, row, undefined, clock);
 					if (
 						previous?.url &&
 						previous.metadata.deadline === row.deadline &&
@@ -629,7 +734,9 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 					keys,
 					!prior,
 					Boolean(failed),
-					now,
+					pair,
+					dropAlternates,
+					clock,
 				);
 				// Revoke while the write still owns the connection, before any new
 				// disclosure can read the replacement. A rollback just closes the view.
@@ -649,22 +756,33 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 					});
 				}
 				return;
-			} catch {
+			} catch (error) {
+				if (error instanceof PairObservationCancelled) {
+					admitted = false;
+					throw error;
+				}
 				// The savepoint preserves any earlier ciphertext and the outer status write.
+			} finally {
+				if (pairRefresh && admitted) await retainExpiry(tx, job.id, end);
 			}
 		}
 		revokeWanDisclosures(installation, job.id);
-		const cutoff = Math.min(window.cutoff ?? Infinity, lifetime(job, observedAt, end).deadline);
+		const failureEnd = admitted ? end : limit(job, prior, failed);
+		const cutoff = Math.min(
+			window.cutoff ?? Infinity,
+			lifetime(job, observedAt, failureEnd).deadline,
+		);
 		await tx.run(sql`INSERT INTO job_result_cutoff(job_id,deadline,end_at,covers_first)
-			VALUES (${job.id},${cutoff},${end.deadline},${firstCompletion ? 1 : 0})
+			VALUES (${job.id},${cutoff},${failureEnd.deadline},${firstCompletion ? 1 : 0})
 			ON CONFLICT(job_id) DO UPDATE SET deadline=MIN(deadline,excluded.deadline),
 			end_at=MIN(end_at,excluded.end_at)`);
 		if (prior) {
 			try {
 				await tx.transaction((nested) =>
-					clearExpired(nested, expiredForJob(job.id, cutoff, now())),
+					clearExpired(nested, expiredForJob(job.id, cutoff, clock())),
 				);
-			} catch {
+			} catch (error) {
+				if (error instanceof PairObservationCancelled) throw error;
 				// No new ciphertext survived. Preserve the cutoff and let sweep retry cleanup.
 			}
 		}
@@ -676,22 +794,28 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		id: string,
 		slot?: Slot,
 		gaps?: ResultMetadata[],
+		clock = now,
 	) {
-		const job = await db.get<ResultJob>(
-			sql`SELECT * FROM image_job WHERE id=${id} AND state='completed' AND NOT ${pairMemberPresent}`,
+		const job = await db.get<ResultJob & { pair_member: number }>(
+			sql`SELECT *, ${pairMemberPresent} AS pair_member FROM image_job WHERE id=${id} AND state='completed'`,
 		);
-		if (!job?.task_id || sharedClosed(job)) return [];
+		if (!job?.task_id) return [];
+		const pair = sharedClosed(job);
+		if (pair ? !(await permitsPair(db, job, offlinePair)) : job.pair_member) return [];
 		const extension = isExtensionClaim(job);
 		const extensionOutput = extension
 			? await authorizedExtensionOutput(db, job, "disclose", extensionEnabled(installation))
 			: undefined;
 		if (extension && !extensionOutput) return [];
 		const window = await readWindow(db, id);
+		if (pair && window && window.origin !== toapisOrigin) return [];
 		const failed = window ? await readCutoff(db, id) : undefined;
 		const end = limit(job, window, failed);
 		// Once the whole window closes, report one expiry for the job even
 		// after cleanup has removed the individual positions.
-		if (end.deadline <= now()) {
+		const openedAt = clock();
+		if (pair && !valid(openedAt)) return [];
+		if (end.deadline <= openedAt) {
 			gaps?.push({ position: 1, role: "primary", state: "expired", windowClosed: true, ...end });
 			return [];
 		}
@@ -703,10 +827,12 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		// The link store has its own encryption key. Recheck the input binding even
 		// when a link was admitted before a change to the Review signer.
 		const key = videoKey(job);
-		const redirects = extensionOutput
-			? { distinctOutput: extensionOutput }
-			: await redirectGuard(db, job);
-		const guarded = !!redirects || requiresInputProof(key);
+		const redirects = pair
+			? undefined
+			: extensionOutput
+				? { distinctOutput: extensionOutput }
+				: await redirectGuard(db, job);
+		const guarded = !pair && (!!redirects || requiresInputProof(key));
 		const input = guarded && !redirects ? contractRecovery(job.contract)?.frameInput : undefined;
 		const distinct =
 			input && input.key.model === job.model && input.key.operation === job.operation
@@ -720,7 +846,25 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				: redirects?.distinctOutput;
 		const intact = keys && window.seal === keys.sealHistory(historyData(window));
 		const heads: Heads = intact ? JSON.parse(window.heads) : {};
-		const history: History = intact && redirects ? JSON.parse(window.history) : [];
+		const history: History = intact && (redirects || pair) ? JSON.parse(window.history) : [];
+		// The requested slot can predate a sibling. Keep the clock sample
+		// that validated every signed head through the final disclosure check.
+		let pairAt = pair ? openedAt : undefined;
+		if (pair && intact) {
+			const at = clock();
+			if (
+				Array.isArray(history) ||
+				history.firstObservedAt === undefined ||
+				!valid(history.firstObservedAt) ||
+				history.firstObservedAt > at ||
+				!offlinePair?.() ||
+				at < openedAt ||
+				!valid(at) ||
+				Object.values(heads).some((head) => head.observed_at > at)
+			)
+				return [];
+			pairAt = at;
+		}
 		const cutoff = Math.min(window.cutoff ?? Infinity, failed?.deadline ?? Infinity);
 		if (gaps && intact) {
 			const present = new Set(rows.map(slotKey));
@@ -733,7 +877,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 			const bounded = lifetime(job, row.observed_at, end);
 			const { deadline, kind } = retained(bounded.deadline < row.deadline ? bounded : row, cutoff);
 			const metadata: ResultMetadata = { position, role, deadline, kind, state: "unavailable" };
-			if (valid(deadline) && deadline <= now()) metadata.state = "expired";
+			if (valid(deadline) && deadline <= (pairAt ?? clock())) metadata.state = "expired";
 			else if (
 				valid(deadline) &&
 				!wanDisclosureHeld(installation, id) &&
@@ -745,7 +889,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 			) {
 				// Only explicit disclosure and redirect checks need the plaintext.
 				let url: string | undefined;
-				if (slot || redirects) {
+				if (slot || redirects || pair) {
 					try {
 						url = keys.decrypt(linkData(row), ciphertext);
 						if (!safeUrl(url) || (distinct && !distinct(url)) || blocked(history, keys, url))
@@ -757,7 +901,12 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 				metadata.state = "available";
 				// Expose neither the seal nor a stable URL digest.
 				metadata.revision = heads[slotKey(row)].revision ?? revisionOf(ciphertext);
-				return { metadata, url: slot ? url : undefined, redirects: !!redirects };
+				return {
+					metadata,
+					url: slot ? url : undefined,
+					redirects: pair || !!redirects,
+					pairAt,
+				};
 			}
 			return { metadata };
 		});
@@ -765,6 +914,7 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 
 	return {
 		record,
+		recordPair: pairRecorder(offlinePair, now, writeResult),
 		async metadata(db: Reader, ids: readonly string[]) {
 			using crypto = resultCrypto(installation);
 			const byId = new Map<string, ResultMetadata[]>();
@@ -782,9 +932,11 @@ export function resultLinkStore(installation: Installation, now: () => number = 
 		async disclose(tx: InstallationTransaction, id: string, slot: Slot) {
 			using crypto = resultCrypto(installation);
 			const item = (await read(tx, crypto, id, slot))[0];
+			const at = item?.url ? now() : 0;
 			return item?.url &&
 				item.metadata.state === "available" &&
-				now() < item.metadata.deadline &&
+				(item.pairAt === undefined || (valid(at) && at >= item.pairAt && offlinePair?.())) &&
+				at < item.metadata.deadline &&
 				!wanDisclosureHeld(installation, id)
 				? { ...item.metadata, url: item.url, ...(item.redirects && { watch: true as const }) }
 				: null;
