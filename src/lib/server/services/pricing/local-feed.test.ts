@@ -9,6 +9,10 @@ import pinned from "../../../../../scripts/media-catalog/sources/poyo-695a325.js
 import { unpricedFor } from "../../../../../scripts/pricing/providers/poyo/unpriced";
 import h3Fixture from "../../../../../tests/fixtures/h3-rate.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
+import {
+	toapisFeed as tabulateFeed,
+	toapisSnapshot,
+} from "../../../../../tests/fixtures/toapis-feed";
 import { validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { buildPoyoDerivedTemplate } from "../../../shared/image-studio/poyo-derived";
@@ -155,35 +159,31 @@ describe("ToAPIs local rates", () => {
 	});
 
 	test("compares each page with the same model's page, not its neighbour's", async () => {
-		// Seedream 4.5 is a gap in the cache. Seedream 5.0's cached page is a second older than
-		// its installed page, yet as new as the installed Seedream 4.5 page beside it.
-		const { tables, rows } = toapisFeed;
-		const gone = tables.model.indexOf("doubao-seedream-4-5");
-		const { "doubao-seedream-4-5": dropped, ...models } = toapisFeed.models;
-		const next = { ...models["doubao-seedream-5-0"], cacheAgeSeconds: null };
-		const installed = decodeToapisPricingFeed({
-			...toapisFeed,
-			models: {
-				...toapisFeed.models,
-				"doubao-seedream-4-5": {
-					...dropped,
-					cacheAgeSeconds: null,
-					receiptDelaySeconds: next.receiptDelaySeconds + 1,
-				},
-				"doubao-seedream-5-0": next,
-			},
-		});
+		// In the cache Seedream takes the missing model's slot. Its page is a second older
+		// than its installed page, yet as new as the missing model's installed page.
 		const shift = 60;
-		const cached = decodeToapisPricingFeed({
-			...toapisFeed,
-			observedAt: iso(observed + shift * 1000),
-			models: { ...models, "doubao-seedream-5-0": { ...next, cacheAgeSeconds: shift + 1 } },
-			gaps: { "doubao-seedream-4-5": "unavailable" },
-			tables: { ...tables, model: tables.model.filter((_, at) => at !== gone) },
-			rows: rows
-				.filter((row) => row.model !== gone)
-				.map((row) => ({ ...row, model: row.model > gone ? row.model - 1 : row.model })),
-		});
+		const missing = "missing-model";
+		const retained = "doubao-seedream-5-5";
+		const next = toapisSnapshot.models[retained];
+		const installed = decodeToapisPricingFeed(
+			tabulateFeed({
+				...toapisSnapshot,
+				observedAt: iso(observed),
+				models: {
+					[missing]: { ...next, source: missing, receiptDelaySeconds: 1 },
+					...toapisSnapshot.models,
+				},
+				rates: [{ model: missing, tier: {}, usd: "0.01" }, ...toapisSnapshot.rates],
+			}),
+		);
+		const cached = decodeToapisPricingFeed(
+			tabulateFeed({
+				...toapisSnapshot,
+				observedAt: iso(observed + shift * 1000),
+				models: { ...toapisSnapshot.models, [retained]: { ...next, cacheAgeSeconds: shift + 1 } },
+				gaps: { [missing]: "unavailable" },
+			}),
+		);
 		if (!installed || !cached) throw new Error("The test feeds must decode.");
 		const cachePath = pricingCachePath(directory, "toapis");
 		await writeCache(cachePath, { checkedAt, feed: cached });
