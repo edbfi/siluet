@@ -238,7 +238,8 @@ export function createJobTracking(
 	const handoffs = offlinePair?.status
 		? pairHandoffs(
 				installation,
-				() => !closed && offlinePair.enabled(),
+				() => offlinePair.enabled(),
+				() => closed,
 				now,
 				readablePair,
 				offlinePair.scheduleExpiry ?? scheduleReadTimer,

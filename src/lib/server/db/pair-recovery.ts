@@ -30,7 +30,7 @@ export async function recoverySnapshot(
 	const work = await firstPairWork(tx, id, now);
 	if (
 		!work ||
-		work.members.some((m) => m.attempt !== null) ||
+		work.members.some((m) => m.attempt !== null || m.cleanup !== null) ||
 		!work.members.some((m) => m.due !== null)
 	)
 		return;

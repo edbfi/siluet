@@ -123,8 +123,12 @@ export async function firstPairWork(
 		return;
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign || !validPairClaim(job, sign)) return;
-	// A recovery read covers both pending positions, including a sibling
-	// in backoff. The clock must still cover the failure that set its due time.
+	// Only the staging row retains a stopped writer's token while cleanup is outstanding.
+	// An unrelated or malformed charge must never become cleanup authority.
+	const cleanup = sql`(m.attempt IS NULL AND s.bytes=${capture.bytes} AND s.position>0
+		AND s.attempt IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=s.attempt)
+		AND ${uncommittedPairToken(sql`s.attempt`)})`;
 	const members = await tx.all<{
 		position: 1 | 2;
 		due: number | null;
@@ -136,21 +140,22 @@ export async function firstPairWork(
 		hold: string | null;
 		outcome: string;
 		details: string | null;
+		cleanup: string | null;
 		tries: number;
 		original: string | null;
 		available: number | null;
 		writing_attempt: string | null;
 		digest: string | null;
-	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes,m.hold,m.outcome,m.details,
+	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes, CASE WHEN m.attempt IS NULL THEN s.attempt END AS cleanup,m.hold,m.outcome,m.details,
 		o.revision AS original,o.available,o.writing_attempt,o.digest
 		FROM gallery_pair_member m LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
 		LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position
 		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND m.revision IS NULL
 		AND ((o.revision IS NULL AND m.due - CASE m.tries WHEN 0 THEN 0 WHEN 1 THEN ${saveBackoff[0]} WHEN 2 THEN ${saveBackoff[1]} END
 			BETWEEN ${job.submission_recorded_at} AND ${now} AND m.outcome='pending' AND
-			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR
+			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR ${cleanup} OR
 			(m.claimed_at BETWEEN m.due AND ${now} AND m.attempt=s.attempt AND s.bytes=${capture.bytes} AND ${uncommittedPairToken(sql`s.attempt`)})))
-		OR (m.due IS NULL AND s.position IS NULL AND (
+		OR (m.due IS NULL AND (s.position IS NULL OR (o.revision IS NULL AND m.outcome='failed' AND ${cleanup})) AND (
 			(o.revision IS NULL AND ((m.outcome IN ('failed','missing') AND m.hold='failed')
 				OR (m.outcome='unsupported' AND m.hold='unsupported')))
 			OR (m.hold IS NULL AND o.classification='pending' AND o.size<=${capture.bytes}
@@ -163,6 +168,7 @@ export async function firstPairWork(
 	for (const m of members) {
 		if (m.rank !== null && (!Number.isSafeInteger(m.rank) || m.rank < 1)) return;
 		if (m.attempt !== null && !pairAttempt.test(m.attempt)) return;
+		if (m.cleanup !== null && !pairAttempt.test(m.cleanup)) return;
 		if (
 			m.original &&
 			(!m.writing_attempt ||

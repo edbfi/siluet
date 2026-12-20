@@ -16,6 +16,7 @@ import {
 import { syncDirectory } from "./storage";
 
 type Delivery = ({ kind: "image"; url: string } | ({ kind: "video" } & VideoDelivery)) & {
+	syncDiscard?: boolean;
 	reserveDestination?: (url: string) => boolean;
 };
 export type CaptureBudget = { bytes: number; headersMs: number; stallMs: number; totalMs: number };
@@ -58,6 +59,7 @@ function deliveryHeaders({ status, headers }: Response, kind: Delivery["kind"], 
 }
 
 type Transfer = {
+	syncDiscard?: boolean;
 	reader: ReadableStreamDefaultReader<Uint8Array>;
 	length: number | null;
 	svg: boolean;
@@ -184,8 +186,11 @@ async function saveAttempt(installation: RuntimeInstallation, transfer: Transfer
 		disk.release();
 		return { path, ...result };
 	} catch (error) {
+		let partial = true;
 		await cleanupCapture(async () => {
-			await rm(path, { force: true });
+			if (partial) await rm(path, { force: true });
+			partial = false;
+			if (transfer.syncDiscard) await syncDirectory(installation.directory);
 			disk.release();
 		}, captureDiskFull(error));
 		throw error;
@@ -257,6 +262,7 @@ export async function captureOriginal(
 		progress();
 		// After EOF local sync and handoff are bounded only by the original total deadline.
 		return await saveAttempt(installation, {
+			syncDiscard: source.syncDiscard,
 			reader,
 			limit: bytes,
 			...deliveryHeaders(response, source.kind, bytes),

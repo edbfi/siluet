@@ -25,12 +25,14 @@ type Pending = {
 // reconstruct a primary from a Jobs link or a later status Refresh.
 export function pairHandoffs(
 	installation: Installation,
-	enabled: () => boolean,
+	fixtureEnabled: () => boolean,
+	closed: () => boolean,
 	now: () => number,
 	readable: (job: ImageJob, connection: Pick<StudioDatabase, "get">) => Promise<boolean>,
 	schedule: typeof scheduleReadTimer,
 	wake?: (id: string) => void,
 ) {
+	const enabled = () => !closed() && fixtureEnabled();
 	const pending = new Map<string, Pending>();
 	function discard(id: string) {
 		pending.get(id)?.cancel?.();
@@ -164,6 +166,8 @@ export function pairHandoffs(
 		},
 		start: (claim: PairWriter, begin: (source: Source) => unknown) =>
 			start(claim, (source) => begin(source)),
-		capture: pairCaptures(installation, enabled, now, readable, start),
+		// Tracker close aborts the transfer. Local cleanup can still record its
+		// outcome while the fixture itself remains enabled.
+		capture: pairCaptures(installation, fixtureEnabled, now, readable, start),
 	};
 }
