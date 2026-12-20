@@ -159,7 +159,13 @@ function resultLinks(text: string) {
 	return [...urls];
 }
 
-const resultFields = new Set(["file_url", "fallback_url", "url", "last_frame_url"]);
+const resultFields = new Set([
+	"file_url",
+	"fallback_url",
+	"url",
+	"last_frame_url",
+	"fallback_last_frame_url",
+]);
 
 type ResponseRead =
 	| { kind: "unsafe" }

@@ -1,3 +1,4 @@
+import { isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isGeminiOmniModel } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoModel } from "../../../shared/media-catalog/hailuo";
 import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
@@ -5,6 +6,7 @@ import { isSeedance2FrameModel } from "../../../shared/media-catalog/seedance-2-
 import { klingNegative } from "../../../shared/media-catalog/toapis/video/legacy-kling-frames";
 import { isViduModel } from "../../../shared/media-catalog/vidu-frames";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
+import { validExtBody } from "../../../shared/video-studio/ext-body";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
 	imageResultUrl,
@@ -101,12 +103,14 @@ function numericTaskEcho(token: string, privateTaskId: TaskEcho) {
 
 function frameOutput(
 	item: Record<string, unknown>,
-	distinct?: (url: unknown) => boolean,
+	distinct: ((url: unknown) => boolean) | undefined,
+	extReference: boolean,
 ): Record<string, unknown> | null {
 	if (!distinct?.(item.url)) return null;
 	if (item.fallback_url == null || distinct(item.fallback_url)) return item;
-	// Only a confirmed input echo can be dropped on its own.
-	if (typeof item.fallback_url !== "string" || !URL.canParse(item.fallback_url)) return null;
+	// Ext also drops unusable alternates. Other frame contracts drop only confirmed input echoes.
+	if (!extReference && (typeof item.fallback_url !== "string" || !URL.canParse(item.fallback_url)))
+		return null;
 	return { ...item, fallback_url: undefined };
 }
 
@@ -296,6 +300,9 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			if (issuer && (!happyWan(body.model) || business !== null || privateTaskId))
 				return { kind: "rejected", reason: "validation" };
 			if (happyExtension && business !== null) return { kind: "rejected", reason: "validation" };
+			const extReference = isExtModel(body.model) && "reference_images" in body;
+			if (extReference && (!business || !validExtBody(body, body.model)))
+				return { kind: "rejected", reason: "validation" };
 			const grokReference =
 				body.model === "grok-video-1.5" &&
 				body.video_generation_mode === "reference_images_to_video";
@@ -321,6 +328,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				(body.model === "kling-4.0-flash" && "image_with_roles" in body) ||
 				horseFrame ||
 				happyExtension ||
+				extReference ||
 				grokFrame ||
 				grokReference ||
 				geminiFrame ||
@@ -361,7 +369,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				response.body,
 				business,
 				payload.model,
-				happyExtension ? taskObject : objects,
+				happyExtension || extReference ? taskObject : objects,
 			);
 			// Rule 3: a `task_id` beside `id` names the same task, here and on every status read.
 			// Rows with status criteria also reject an unlisted status or any `error` member.
@@ -391,7 +399,8 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 					? business === null && isViduFrameBody(body)
 					: body.model === "magi-2"
 						? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
-						: omniFrame ||
+						: extReference ||
+							omniFrame ||
 							"image_with_roles" in body ||
 							"video_with_roles" in body ||
 							(hailuoFrame &&
@@ -478,12 +487,14 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			if ("kind" in limits) return limits;
 			const result = task(response.body, business, expectedModel);
 			const state = result && states.get(result.status);
+			const extReference = strictMp4 === "single-clip-frame" && isExtModel(expectedModel);
 			const wanMedia = strictMp4 === "single-clip-frame" && expectedModel === "wan2.6";
 			if (
 				!result ||
 				!state ||
 				(taskId === null &&
 					requireUniqueLookup &&
+					!extReference && // Ext checks the retained envelopes and duplicate locations below.
 					(lookupFields.some((field) => response.ambiguousFields?.has(field)) ||
 						!consistentTaskIdentity(result, expectedModel, business, { wanMedia: false }))) ||
 				(taskId ? result.id !== taskId : result.client_business_id !== business) ||
@@ -498,7 +509,8 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				(expectedModel === flashEditOperation.key.model || isSeedance2FrameModel(expectedModel));
 			const guarded =
 				strictMp4 === "single-clip-frame" &&
-				(isGeminiOmniModel(expectedModel) ||
+				(extReference ||
+					isGeminiOmniModel(expectedModel) ||
 					expectedModel === "grok-video-1.5" ||
 					expectedModel === "wan2.6" ||
 					expectedModel === "kling-v3-omni" ||
@@ -556,7 +568,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				(strictHappyWan || extension) && candidate
 					? sharedOutput(candidate, distinctOutput)
 					: guarded && candidate
-						? frameOutput(candidate, distinctOutput)
+						? frameOutput(candidate, distinctOutput, extReference)
 						: candidate;
 			const output = item ? toapisOutput(item, "video") : undefined;
 			const checkFrameOutput = seedanceFrame || singleClipFrame;
@@ -577,7 +589,15 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			// Only a typed video can supply a clip. Check its role and outcome before Save.
 			// A malformed result cannot establish an empty delivery or a new link deadline.
 			// Shared originals keep strict identity checks even on discarded clips.
-			const ordinaryOutput = !strictIdentity || sharedOriginal;
+			const ordinaryOutput = !strictIdentity || sharedOriginal || extReference;
+			// Ext references authorize just the clip. Even a usable primary cannot
+			// identify the agreed delivery when either envelope offers another file.
+			const extraFrame =
+				extReference &&
+				[media, soleItem].some(
+					(field) =>
+						isRecord(field) && ("last_frame_url" in field || "fallback_last_frame_url" in field),
+				);
 			const expiresAt = expiry(result.expires_at);
 			const invalidExpiry = sharedOriginal && "expires_at" in result && expiresAt === null;
 			const rejectedOutput =
@@ -585,7 +605,8 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				(!ordinaryOutput
 					? (output !== undefined && conflictingOutput(output)) ||
 						(isRecord(media) && conflictingResult(media))
-					: invalidExpiry ||
+					: extraFrame ||
+						invalidExpiry ||
 						(media != null && conflictingOutput(toapisOutput(media, "video"))) ||
 						(data != null && (!Array.isArray(data) || (data.length > 0 && !item))) ||
 						(soleItem !== null && conflictingOutput(toapisOutput(soleItem, "video"))));
@@ -598,7 +619,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			const unsupportedVideoResult = unsupportedShape || rejectedOutput || rejectedEcho;
 			const billing = videoBilling(result.billing);
 			const tokens =
-				(strictEdit || extension || seedanceFrame) &&
+				(extReference || strictEdit || extension || seedanceFrame) &&
 				!response.ambiguousFields?.has("usage") &&
 				isRecord(result.usage)
 					? result.usage.total_tokens
@@ -644,7 +665,9 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			// Ordinary reads already checked all fields used to settle the charge.
 			// A repeated progress field still prevents retaining links from that reply.
 			const envelopes =
-				(!strictIdentity || !response.ambiguous || (wanMedia && discardedDuplicates)) &&
+				(!strictIdentity ||
+					!response.ambiguous ||
+					((wanMedia || extReference) && discardedDuplicates)) &&
 				(completed || state === "failed") &&
 				(singleClipEnvelopes ?? linkEnvelopes(result, media, true));
 			if (
@@ -658,7 +681,11 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 					observation,
 					{ provider: "toapis", taskId: result.id, model: expectedModel },
 					envelopes,
-					output ? [output] : [],
+					extReference && rejectedOutput && soleItem
+						? [{ entry: soleItem, url: undefined }]
+						: output
+							? [output]
+							: [],
 					!ordinaryOutput && !rejectedEcho
 						? undefined
 						: response.ambiguous || rejectedOutput || rejectedEcho

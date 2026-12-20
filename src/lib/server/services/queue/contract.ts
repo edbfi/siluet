@@ -1,4 +1,9 @@
 import {
+	isExtReference,
+	isExtReferenceJob,
+	issuedExtLimit,
+} from "#lib/shared/media-catalog/seedance-ext.ts";
+import {
 	grokReferenceLimit,
 	isGrokReference,
 } from "../../../shared/media-catalog/toapis-grok-frames";
@@ -275,6 +280,7 @@ export function toapisVideoJobContract(
 	sentFormat?: "mp4",
 	{
 		references,
+		referenceLimit,
 		mediaCounts,
 		uncorrelated,
 		submitObjects,
@@ -283,6 +289,7 @@ export function toapisVideoJobContract(
 		wanInputs,
 	}: {
 		references?: number;
+		referenceLimit?: number;
 		mediaCounts?: SeedanceMediaCounts | HappyWanMediaCounts;
 		/** Decision 2: no business ID; the job reads only by its acknowledged task ID. */
 		uncorrelated?: true;
@@ -310,6 +317,7 @@ export function toapisVideoJobContract(
 		formats: { sent: sentFormat ?? null, expected: "video/mp4" },
 		...(frames && { frames }),
 		...(references && { references }),
+		...(referenceLimit && { referenceLimit }),
 		...(mediaCounts && { mediaCounts }),
 		...(uncorrelated && { recovery: "uncorrelated" }),
 		...(submitObjects && { submitObjects }),
@@ -362,6 +370,11 @@ export function contractRecovery(contract: string | null) {
 					frameInput: {
 						key: stored.operationKey,
 						proof: stored.imageInput,
+						...(isExtReference(stored.operationKey) && {
+							rowDigest: stored.rowDigest,
+							revision: stored.revision,
+							referenceLimit: stored.referenceLimit,
+						}),
 						references: stored.references,
 					},
 				}),
@@ -586,6 +599,18 @@ export function contractReferenceMedia(contract: string | null, job?: VideoJobId
 			const counts = happyWanMediaCounts(stored);
 			return counts && { references: counts.image, referenceAudio: counts.audio === 1 };
 		}
+		if (isExtReference(key) || (job && isExtReferenceJob(job))) {
+			if (
+				!stored ||
+				!key ||
+				!isExtReference(key) ||
+				!issuedExtLimit(key.model, stored.referenceLimit) ||
+				!isReferenceCount(stored.references, stored.referenceLimit) ||
+				(job && !matchesToapisVideo(stored, job))
+			)
+				return;
+			return { references: stored.references, referenceAudio: false };
+		}
 		const kind = key && seedanceReferenceKind(key);
 		const max = isGrokReference(key)
 			? grokReferenceLimit
@@ -721,6 +746,7 @@ type StoredContract = {
 	frames?: unknown;
 	shared?: unknown;
 	references?: unknown;
+	referenceLimit?: unknown;
 	referenceVideo?: unknown;
 	referenceAudio?: unknown;
 	subjectViews?: unknown;
@@ -861,6 +887,24 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 		);
 	if (mediaCounts !== undefined) return false;
 	// A damaged count must not interrupt billing reads. distinctFrameOutput checks it before delivery.
+	if (isExtReference(key))
+		return (
+			contract.recovery === undefined &&
+			contract.container === undefined &&
+			contract.wanInputs === undefined &&
+			contract.sources === undefined &&
+			contract.frameAllowance === undefined &&
+			contract.frameCell === undefined &&
+			contract.save === undefined &&
+			contract.referenceVideo === undefined &&
+			contract.shared === undefined &&
+			contract.formats?.sent === null &&
+			typeof contract.revision === "string" &&
+			/^[0-9a-f]{64}$/.test(contract.revision) &&
+			Array.isArray(contract.submitObjects) &&
+			contract.submitObjects.length === 1 &&
+			contract.submitObjects[0] === "generation.task"
+		);
 	if (isGrokReference(key)) return true;
 	if (kind === "video") return isReferenceCount(count, miniVideoReferenceLimits.max);
 	if (
@@ -1002,7 +1046,10 @@ export function contractReader(
 			isToapisHappyWanReferenceJob({ provider, model: job.model, operation: job.operation })) ||
 			orderedSet ||
 			(toapisImage && isToapisMuseImage(job?.model)) ||
-			(media === "video" && (standardJob || isKlingReferenceJob(provider, job)))
+			(media === "video" &&
+				(standardJob ||
+					(job && isExtReferenceJob({ provider, ...job })) ||
+					isKlingReferenceJob(provider, job)))
 			? "held"
 			: "shipped";
 	try {

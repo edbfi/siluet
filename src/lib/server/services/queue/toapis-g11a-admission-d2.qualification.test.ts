@@ -2,6 +2,7 @@
 // descriptor fixtures for 2.5 flash and 2.5 Ext, the multi-item result and the stale count note.
 // G11b qualifies paired Flash and Seedance 2 Standard frames, with starting frames and
 // Seedance 2 Fast covered by their respective contracts.
+// G11c qualifies the 2.5 Ext reference lifecycle and covers 2 Ext on that path.
 // Offline fixtures only: every provider and CDN answer below is invented.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
@@ -16,6 +17,8 @@ import {
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { d4Disclosure } from "../../../shared/media-catalog/filtering";
+import { expandToapisVideoComposerRows } from "../../../shared/media-catalog/video-cells-projection";
+import * as videoQueue from "../../../shared/media-catalog/video-queue";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
@@ -24,17 +27,19 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { countNoteBlocker } from "../../providers/toapis/count-notes";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
+import inventory from "../../providers/toapis/video-rows-inventory.json";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
+import { prepareVideoComposer } from "../video-studio/composer";
 import {
 	createDerivedVideoQueue,
 	derivedVideoRows,
 	parseDerivedVideoRequest,
 } from "./derived-video";
 import { unstatedCountDisclosure } from "./derived-video/review/toapis/disclosures";
-import { reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
+import { jobRow, reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 
 const credential = "fixture-g11a-key";
 const endpoint = "https://api.toapis.com/v1/videos/generations";
@@ -102,7 +107,25 @@ function frameRequest(
 const pairedFlash = frameRequest(flash, pair);
 const pairedStandard = frameRequest(standard, pair);
 const fastStart = frameRequest(fast, start);
-type Request = ReturnType<typeof textRequest> | ReturnType<typeof frameRequest>;
+function referenceRequest(model = ext25, count = 11) {
+	const operation = "image-reference-to-video";
+	const images = Array.from(
+		{ length: count },
+		(_, i) => `https://img${i}.example.net/seed.jpg?sig=private${i}#ref`,
+	);
+	images[2] = images[0];
+	return {
+		...extRequest,
+		operationKey: { ...key(model), operation } as const,
+		draft: { model, operation, prompt, options: { seconds: 14, size: "9:16" }, references: images },
+	};
+}
+const extReferences = referenceRequest();
+const nineReferences = referenceRequest(ext, 9);
+type Request =
+	| ReturnType<typeof textRequest>
+	| ReturnType<typeof frameRequest>
+	| ReturnType<typeof referenceRequest>;
 
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
 // Keep each model’s pricing guide separate, with a video-input decoy in each tier.
@@ -258,9 +281,12 @@ async function open(rows = derivedVideoRows, pricing = price, onFeed?: () => voi
 	};
 }
 
-function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
+async function review(api: Awaited<ReturnType<typeof open>>, draft: Request) {
 	model = draft.operationKey.model;
-	return reviewVideo(api.queue, draft);
+	const result = await reviewVideo(api.queue, draft);
+	if ("references" in draft.draft)
+		return { ...result, click: { ...result.click, acceptTerms: true } };
+	return result;
 }
 
 async function queueOnce(draft: Request) {
@@ -316,6 +342,75 @@ test.each([
 );
 
 // 1. Acceptance.
+test.each([nineReferences, extReferences])(
+	"Ext references require both approvals, save one clip and block Download again after proof loss",
+	async (draft) => {
+		runtime = await open();
+		const { reviewed, click } = await review(runtime, draft);
+		expect(reviewed).toMatchObject({
+			requiresConsent: true,
+			requiresTerms: true,
+			acceptTerms: false,
+			acceptUnknown: false,
+			blockers: [],
+			quote: { status: "unknown", reason: "unsupported-model" },
+			preview: { prompt: "[Prompt hidden]" },
+		});
+		expect(JSON.stringify(reviewed)).not.toContain("private");
+		for (const edit of [
+			{ acceptTerms: false },
+			{ acceptUnknown: false },
+			{ draft: { ...click.draft, references: draft.draft.references.toReversed() } },
+		])
+			expect(await runtime.queue.submit("owner", { ...click, ...edit })).toEqual({
+				error: "invalid",
+			});
+		expect(posts).toHaveLength(0);
+		const claim = await runtime.queue.submit("owner", click);
+		if (!("jobId" in claim)) throw Error(JSON.stringify(claim));
+		const id = claim.jobId;
+		expect(posts).toEqual([
+			{
+				model,
+				prompt,
+				seconds: 14,
+				size: "9:16",
+				disable_nsfw: false,
+				resolution: "720p",
+				reference_images: draft.draft.references,
+				client_business_id: `siluet-${id}`,
+			},
+		]);
+		const row = await jobRow(db, id);
+		expect(row?.save_seconds).toBe(model === ext ? 15 : 30);
+		const stored = JSON.parse(row?.contract ?? "{}");
+		expect(stored.referenceLimit).toBe(model === ext ? 9 : 30);
+		expect(stored.imageInput.tags).toHaveLength(draft.draft.references.length);
+		expect(stored.imageInput.tags[0]).toBe(stored.imageInput.tags[2]);
+		expect(JSON.stringify(row)).not.toMatch(/private0|img0\.example/);
+		status = () => finished();
+		now += 10000;
+		await runtime.jobs.refresh(id);
+		await settle(runtime);
+		expect((await runtime.jobs.list())[0]).toMatchObject({ library: "saved" });
+		expect(transfers).toBe(1);
+		expect(reads).toEqual([taskId]);
+		await createGallery(db).remove(id);
+		expect((await runtime.jobs.list())[0]).toMatchObject({ library: "removed", retryable: true });
+		stored.imageInput.tags.pop();
+		await db.use((c) =>
+			c.run(sql`UPDATE image_job SET contract=${JSON.stringify(stored)} WHERE id=${id}`),
+		);
+		expect((await runtime.jobs.list())[0]).toMatchObject({
+			inputUnverified: true,
+			retryable: false,
+			canRefresh: true,
+		});
+		expect(await runtime.autoSave.retry(id)).toBeFalse();
+		expect((await runtime.jobs.list())[0].library).toBe("removed");
+	},
+);
+
 test("seedance-2-ext sends the exact Ext body with disable_nsfw false, then saves the clip", async () => {
 	runtime = await open();
 	const { reviewed, click } = await review(runtime, extRequest);
@@ -651,11 +746,24 @@ const invalidFrameResults = [
 	["a different format", [{ ...output, format: "mov" }]],
 ] as const;
 for (const [label, draft, seconds] of [
+	["Ext images", nineReferences, 16],
+	["2.5 Ext images", extReferences, 31],
 	["Flash paired-frame generation", pairedFlash, 31],
 	["Seedance 2 Standard paired-frame generation", pairedStandard, 16],
 	["Seedance 2 Fast starting-frame generation", fastStart, 16],
 ] as const) {
-	const cases = draft === fastStart ? [twoClips] : invalidFrameResults;
+	const cases =
+		draft === fastStart || draft === nineReferences
+			? [twoClips]
+			: draft === extReferences
+				? ([
+						...invalidFrameResults,
+						["an input echo", [{ url: extReferences.draft.references[10].split("#")[0] }]],
+						["a last frame", [{ ...output, last_frame_url: backupUrl }]],
+						["a backup frame", [{ ...output, fallback_last_frame_url: backupUrl }]],
+						["a conflicting file type", [{ ...output, file_type: "image" }]],
+					] as const)
+				: invalidFrameResults;
 	test.each(cases)(`${label} holds %s before any media read`, async (_, items) => {
 		const api = await queueOnce(draft);
 		now += 10_000;
@@ -665,7 +773,11 @@ for (const [label, draft, seconds] of [
 		expect(transfers).toBe(0);
 		expect(posts).toHaveLength(1);
 		const [job] = await api.jobs.list();
-		if (items.length !== 1) {
+		if (
+			items.length !== 1 ||
+			(draft === extReferences &&
+				!items.some((item) => item && "format" in item && item.format === "mov"))
+		) {
 			const links = await db.use((c) =>
 				c.all(sql`SELECT * FROM job_result_link WHERE job_id=${api.id}`),
 			);
@@ -747,6 +859,7 @@ for (const [label, draft, seconds] of [
 
 const lifecycle = [
 	["Ext", extRequest],
+	["2.5 Ext references", extReferences],
 	["Flash paired-frame generation", pairedFlash],
 	["Seedance 2 Standard paired-frame generation", pairedStandard],
 ] as const;
@@ -830,6 +943,7 @@ test("Seedance 2 drops unverified failure details while keeping reported billing
 const duplicateId = () =>
 	new Response(JSON.stringify({ ...envelope(), status: "queued" }).replace("{", '{"id":"other",'));
 test.each([
+	["Ext reference duplicate ID", extReferences, duplicateId],
 	["Ext lost reply", extRequest, () => new Response(null, { status: 502 })],
 	["Flash duplicate ID", pairedFlash, duplicateId],
 	["Seedance 2 Standard duplicate ID", pairedStandard, duplicateId],
@@ -869,6 +983,34 @@ test.each([
 	now += 5000;
 	await jobs.lookup(id);
 	expect((await jobs.list())[0]).toMatchObject({ state: "unknown" });
+	if (draft === extReferences) {
+		status = () =>
+			new Response(
+				JSON.stringify({ ...envelope(), client_business_id: business, status: "queued" }).replace(
+					'{"id":',
+					'{"client_business_id":"wrong","id":',
+				),
+			);
+		now += 5000;
+		await jobs.lookup(id);
+		expect((await jobs.list())[0]).toMatchObject({ state: "unknown" });
+		status = () =>
+			Response.json({
+				...envelope(),
+				client_business_id: business,
+				status: "completed",
+				result: { type: "video", data: [output] },
+			});
+		now += 5000;
+		await jobs.lookup(id);
+		if (!runtime) throw Error("Missing runtime");
+		await settle(runtime);
+		expect((await jobs.list())[0]).toMatchObject({ state: "completed", taskId, library: "saved" });
+		expect(reads).toEqual([business, business, business, business]);
+		expect(transfers).toBe(1);
+		expect(posts).toHaveLength(1);
+		return;
+	}
 	status = () => Response.json({ ...envelope(), client_business_id: business, status: "queued" });
 	now += 5000;
 	await jobs.lookup(id);
@@ -1194,3 +1336,117 @@ test("a count note bound to a stale digest, or dropped at a re-pin, leaves the r
 	expect(await runtime.queue.submit("owner", dropped.click)).toMatchObject({ error: "stale" });
 	expect(requests).toEqual([]);
 });
+
+test("Ext keeps the issued limit across withdrawal and restoration of the many-image evidence", async () => {
+	const source = inventory.text.find((row) => row.model === "happywan");
+	if (!source || !("sha256" in source)) throw Error("Missing HappyWan evidence");
+	const original = source.sha256;
+	const composerLimit = () => {
+		const { toapisVideoComposer } = prepareVideoComposer(videoQueue, null);
+		return expandToapisVideoComposerRows(toapisVideoComposer).find(
+			({ key }) => key.model === ext25 && key.operation === "image-reference-to-video",
+		)?.references?.max;
+	};
+	const withdraw = () => {
+		source.sha256 = "0".repeat(64);
+	};
+	const restore = () => {
+		source.sha256 = original;
+	};
+	try {
+		let change: (() => void) | undefined;
+		runtime = await open(derivedVideoRows, price, () => change?.());
+		const full = referenceRequest(ext25, 30);
+		const ten = referenceRequest(ext25, 10);
+		const { click: old } = await review(runtime, full);
+		const { click: unused } = await review(runtime, ten);
+		const first = await runtime.queue.submit("owner", old);
+		if (!("jobId" in first)) throw Error("Expected full claim");
+		change = withdraw;
+		expect(await runtime.queue.submit("owner", unused)).toMatchObject({ error: "stale" });
+		expect(await runtime.queue.submit("owner", old)).toEqual(first);
+		expect(toapisVideoQueueRowFor(full.operationKey)?.references?.max).toBe(10);
+		expect(composerLimit()).toBe(10);
+		expect(toapisVideoQueueRowFor(nineReferences.operationKey)?.references?.max).toBe(9);
+		const input = parseDerivedVideoRequest(full, "review");
+		if (!input) throw Error("Replay reader must still recognize this draft.");
+		expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+		now += 10_000;
+		status = () => finished();
+		await runtime.jobs.refresh(first.jobId);
+		await settle(runtime);
+		expect((await runtime.jobs.list())[0]).toMatchObject({ library: "saved" });
+		const { click: capped } = await review(runtime, ten);
+		const second = await runtime.queue.submit("owner", capped);
+		if (!("jobId" in second)) throw Error(JSON.stringify(second));
+		expect(JSON.parse((await jobRow(db, second.jobId))?.contract ?? "{}").referenceLimit).toBe(10);
+		change = undefined;
+		restore();
+		const restarted = await restart();
+		expect(toapisVideoQueueRowFor(full.operationKey)?.references?.max).toBe(30);
+		expect(composerLimit()).toBe(30);
+		expect(await restarted.queue.submit("owner", capped)).toEqual(second);
+		expect(await restarted.queue.submit("owner", old)).toEqual(first);
+		expect(posts).toHaveLength(2);
+	} finally {
+		restore();
+	}
+});
+
+test("Ext checks cached Save redirects against image 30 and revokes the chain across restart", async () => {
+	const draft = referenceRequest(ext25, 30);
+	const api = await queueOnce(draft);
+	status = () => finished();
+	media = () => new Response(null, { status: 404 });
+	now += 10_000;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	const disclose = () =>
+		db.use((c) =>
+			c.transaction((tx) =>
+				resultLinkStore(db, () => now).disclose(tx, api.id, { position: 1, role: "primary" }),
+			),
+		);
+	expect((await disclose())?.url).toBe(resultUrl);
+	media = () => Response.redirect(draft.draft.references[29].replace("#ref", "#other"));
+	now += 30_000;
+	api.autoSave.start();
+	await settle(api);
+	expect(transfers).toBe(2);
+	expect(reads).toEqual([taskId]);
+	expect(await disclose()).toBeFalsy();
+	const reopened = await restart();
+	now += 10_000;
+	await reopened.jobs.refresh(api.id);
+	expect(await disclose()).toBeFalsy();
+	expect(await createGallery(db).list()).toHaveLength(0);
+	expect(transfers).toBe(2);
+});
+
+test.each(["imageInput", "references", "rowDigest", "referenceLimit"])(
+	"Ext damage to %s preserves the charge and blocks Jobs and Save",
+	async (field) => {
+		const api = await queueOnce(referenceRequest(ext25, 10));
+		const contract = JSON.parse((await jobRow(db, api.id))?.contract ?? "{}");
+		if (field === "imageInput") contract.imageInput.tags.reverse();
+		if (field === "references") delete contract.references;
+		if (field === "rowDigest") contract.rowDigest = "0".repeat(64);
+		if (field === "referenceLimit") contract.referenceLimit = 10;
+		await db.use((c) =>
+			c.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id=${api.id}`),
+		);
+		status = withBackup;
+		now += 10_000;
+		await api.jobs.refresh(api.id);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({
+			state: "completed",
+			library: "unsupported",
+			billing: frameBilling,
+		});
+		expect(transfers).toBe(0);
+		expect(
+			await db.use((c) => c.all(sql`SELECT * FROM job_result_link WHERE job_id=${api.id}`)),
+		).toHaveLength(0);
+	},
+);

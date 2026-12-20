@@ -1,3 +1,4 @@
+import { extReferenceLimit, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { referenceCap } from "../../../../shared/image-studio/references";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
 import { grokStartKey } from "../../../../shared/media-catalog/grok-frame";
@@ -132,7 +133,7 @@ export function parseDerivedVideoRequest(
 	const imageLinks =
 		plain(key) &&
 		key.operation === "image-reference-to-video" &&
-		(isMuseKey(key) || isHappyHorseReference(key) || isGrokReference(key));
+		(isExtReference(key) || isMuseKey(key) || isHappyHorseReference(key) || isGrokReference(key));
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
@@ -172,17 +173,19 @@ export function parseDerivedVideoRequest(
 		return null;
 	const mediaKeys = framed ? frameDraftKeys : referenced ? referenceDraftKeys : draftKeys;
 	const maxReferences =
-		plain(key) && isGrokReference(key)
-			? grokReferenceLimit
-			: happyLinks
-				? happyWanReferenceLimit
-				: standard
-					? happyWanImageLimit
-					: referenceKind === "video"
-						? miniVideoReferenceLimits.max
-						: referenceKind === "image" || miniAudio || imageLinks
-							? toapisImageLinks.max
-							: referenceCap;
+		plain(key) && isExtReference(key)
+			? extReferenceLimit(key.model)
+			: plain(key) && isGrokReference(key)
+				? grokReferenceLimit
+				: happyLinks
+					? happyWanReferenceLimit
+					: standard
+						? happyWanImageLimit
+						: referenceKind === "video"
+							? miniVideoReferenceLimits.max
+							: referenceKind === "image" || miniAudio || imageLinks
+								? toapisImageLinks.max
+								: referenceCap;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
@@ -251,6 +254,7 @@ export function parseDerivedVideoRequest(
 		Object.hasOwn(value, "acceptTerms") &&
 		(action !== "submit" ||
 			(referenceKind !== "image-audio" &&
+				!isExtReference(key) &&
 				!isHappyWanKey(key) &&
 				!usesEstimateTerms(operationKey)) ||
 			typeof value.acceptTerms !== "boolean")

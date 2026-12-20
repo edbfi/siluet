@@ -1,3 +1,4 @@
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isGrokMedia, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
@@ -301,7 +302,7 @@ export async function createDerivedVideoQueue(
 						...(allowance ? [allowance] : []),
 						...(scope ? [scope] : []),
 					)
-				: isToapisHappyWanReference(row.key) && !line?.queues
+				: (isToapisHappyWanReference(row.key) || isExtReference(row.key)) && !line?.queues
 					? null
 					: sign(
 							"derived-video-terms-v1",
@@ -365,7 +366,8 @@ export async function createDerivedVideoQueue(
 			);
 			if (
 				(kling30PairTier(row.key) && reviewManualProblem(row.key, manualPins)) ||
-				((resolved.pair ||
+				((isExtReference(row.key) ||
+					resolved.pair ||
 					kling30PairTier(row.key) ||
 					isKlingNegativePrompt(row.key) ||
 					isKling45(row.key) ||
@@ -482,6 +484,7 @@ export async function createDerivedVideoQueue(
 						body,
 						business,
 						objects: row.submitObjects,
+						...(isExtReference(row.key) && { referenceKey: row.key }),
 						...(isKlingNegativePrompt(row.key) && { checkTaskPrivacy: true }),
 						statuses: row.submitStatuses,
 					};
@@ -517,6 +520,7 @@ export async function createDerivedVideoQueue(
 						usesEstimateTerms(live.key) ||
 						isMagiKey(live.key) ||
 						usesH3Evidence(live.key) ||
+						isExtReference(live.key) ||
 						isGrokMedia(live.key) ||
 						isWan26Generation(live.key) ||
 						isKlingNegativePrompt(live.key) ||
@@ -555,6 +559,7 @@ export async function createDerivedVideoQueue(
 				)
 					return invalid;
 				const save = row.save?.seconds ?? null;
+				const referenceLimit = isExtReference(row.key) ? row.references?.max : undefined;
 				const contract =
 					live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
 						? toapisVideoJobContract(
@@ -571,7 +576,10 @@ export async function createDerivedVideoQueue(
 													sign,
 													id,
 													row.key,
-													isGrokReference(row.key) ? references : resolved.frames,
+													isGrokReference(row.key) || isExtReference(row.key)
+														? references
+														: resolved.frames,
+													{ rowDigest: row.contract, revision: row.basis, referenceLimit },
 												),
 											}),
 									...(isToapisHappyWanReference(row.key)
@@ -589,7 +597,7 @@ export async function createDerivedVideoQueue(
 														live.draft.referenceAudioUrls?.length,
 													),
 												}
-											: { references: references.length || undefined }),
+											: { references: references.length || undefined, referenceLimit }),
 									...(uncorrelated
 										? {
 												uncorrelated: true as const,
@@ -692,7 +700,8 @@ export async function createDerivedVideoQueue(
 				return {
 					key: context.saved.key,
 					proof: issued?.proof,
-					...((resolved.pair ||
+					...((isExtReference(row.key) ||
+						resolved.pair ||
 						kling30PairTier(row.key) ||
 						isKling45(row.key) ||
 						isMuseVideoStart(row.key) ||

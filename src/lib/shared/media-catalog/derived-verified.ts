@@ -8,6 +8,7 @@ import type { QueueKey } from "./queue-row";
 import { manyReferencesClass } from "./review-evidence";
 import { miniTextKey } from "./toapis-mini";
 import {
+	ext25TextKey,
 	extTextKey,
 	geminiOmni11TextKey,
 	geminiOmniTextKey,
@@ -146,6 +147,12 @@ export const videoVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		key: extTextKey,
 		classes: ["enum", "integer"],
 		profile: "toapis-ext-text",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: { ...ext25TextKey, operation: "image-reference-to-video" },
+		classes: ["image references", "enum", "integer"],
+		profile: "toapis-ext-image-references",
 		evidence: { d4: "open-absent" },
 	},
 	{

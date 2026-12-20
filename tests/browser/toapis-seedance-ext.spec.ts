@@ -1,8 +1,8 @@
-// G11a admission review: the Ext wire's built-app journey on its representative `seedance-2-ext`,
+// G11a and G11c representatives for text and image references,
 // from Queue to verified Save, offline reopen and byte-identical download. Offline fixtures only.
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation
 import { readFile, rm } from "node:fs/promises";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { writeReviewPricing } from "../fixtures/review-pricing";
@@ -14,17 +14,39 @@ import { viewQueuedJob } from "./queued-job";
 import { loadSavedVideo } from "./saved-video-playback";
 import { test } from "./studio-test";
 
-const model = "seedance-2-ext";
+const images = Array.from(
+	{ length: 30 },
+	(_, i) => `https://img${i}.example.net/seed.jpg?sig=private${i}#ref`,
+);
+
 const priceAcceptance = "I accept the unknown price and Gallery Save limitations.";
 const d4Disclosure =
 	"ToAPIs does not document disable_nsfw for this model. Siluet sends disable_nsfw: false anyway.";
 const countDisclosure =
 	"ToAPIs does not state how many clips this model returns. If it returns more than one, Siluet saves none.";
 
-test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved clip offline", async ({
+test("ToAPIs seedance-2-ext queues one text task and reopens its saved clip offline", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
+	await journey(page, "seedance-2-ext", false);
+});
+test("ToAPIs seedance-2.5-ext queues one 30-image task and reopens its saved clip offline", async ({
+	page,
+	browserName,
+}) => {
+	test.setTimeout(60_000);
+	await journey(page, "seedance-2.5-ext", browserName === "chromium");
+});
+async function journey(
+	page: Page,
+	model: "seedance-2-ext" | "seedance-2.5-ext",
+	checkDuration: boolean,
+) {
+	const references = model === "seedance-2.5-ext";
+	const operation = references ? "image-reference-to-video" : "text-to-video";
+	const ordered = images.with(29, images[28]).with(28, images[29]);
+
 	const directory = await createOwnerDirectory();
 	const cacheHome = await createOwnerDirectory();
 	const nearExpiry = await writeReviewPricing(cacheHome, 30 * 24 * 60 * 60 - 180);
@@ -40,6 +62,7 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 				model,
 				prompt,
 				seconds: 8,
+				...(references && { reference_images: ordered }),
 				size: "9:16",
 				resolution: "720p",
 				disable_nsfw: false,
@@ -80,14 +103,16 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 		await expect(
 			page.getByRole("heading", { name: `${model} · ToAPIs`, exact: true }),
 		).toBeVisible();
-		// Its one operation needs no mode choice.
+		if (references) await page.getByRole("radio", { name: "Guide with reference images" }).check();
+		else
+			await expect(page.getByRole("radio", { name: "Text to video", exact: true })).toBeChecked();
 		await expect(page.getByText("Text to video", { exact: true })).toBeVisible();
-		await expect(page.getByRole("radio", { name: "Text to video", exact: true })).toHaveCount(0);
+
 		// Its page's defaults; the tier is fixed, and nothing offers audio, seed or watermark.
 		const seconds = page.getByRole("combobox", { name: "Seconds", exact: true });
 		const size = page.getByRole("combobox", { name: "Size (aspect ratio)", exact: true });
-		await expect(seconds).toHaveValue("5");
-		await expect(seconds.getByRole("option")).toHaveCount(12);
+		await expect(seconds).toHaveValue(references ? "4" : "5");
+		await expect(seconds.getByRole("option")).toHaveCount(references ? 27 : 12);
 		await expect(size).toHaveValue("16:9");
 		await expect(size.getByRole("option")).toHaveText([
 			"16:9",
@@ -95,11 +120,38 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 			"4:3",
 			"3:4",
 			"1:1",
-			"21:9",
+			...(references ? [] : ["21:9"]),
 		]);
 		for (const name of ["Resolution", "Generate audio", "Seed (optional)", "Watermark"])
 			await expect(page.getByLabel(name, { exact: true })).toHaveCount(0);
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(` ${prompt} `);
+		if (references) {
+			const group = page.getByRole("group", { name: "Reference images" });
+			await expect(group).not.toContainText(/Poyo.ai|30 MB/);
+			await expect(group).toContainText("array order");
+			await expect(group.locator('input[type="file"]')).toHaveCount(0);
+			const add = group.getByRole("button", { name: "Add a reference image" });
+			if (checkDuration) await seconds.selectOption("15");
+			for (const [i, image] of images.entries()) {
+				if (i) await add.click();
+				await group
+					.getByRole("textbox", { name: `Reference image ${i + 1}`, exact: true })
+					.fill(image);
+			}
+			await expect(add).toHaveCount(0);
+			if (checkDuration) {
+				await expect(seconds).toHaveValue("15");
+				await expect(page.getByText(/15 seconds allows at most 10 images/).first()).toBeVisible();
+				await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+				await seconds.selectOption("16");
+				await seconds.selectOption("15");
+				await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+				await expect(group.getByRole("textbox", { name: "Reference image 30" })).toHaveValue(
+					images[29],
+				);
+			}
+			await group.getByRole("button", { name: "Move up reference image 30" }).press("Enter");
+		}
 		await seconds.selectOption("8");
 		await size.selectOption("9:16");
 
@@ -123,30 +175,57 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 			resolution: "720p",
 			disable_nsfw: false,
 			model,
-			prompt,
+			prompt: references ? "[Prompt hidden]" : prompt,
+			...(references && {
+				reference_images: images.map((_, i) => `[Reference image ${i + 1} URL hidden]`),
+			}),
 			client_business_id: "[Siluet assigns a correlation ID at Queue]",
 		});
 		const panel = page.getByRole("region", { name: "Review", exact: true });
 		await expect(panel.getByText(d4Disclosure, { exact: false })).toBeVisible();
 		await expect(panel.getByText(countDisclosure, { exact: false })).toBeVisible();
-		await expect(panel.getByText(/verified ToAPIs representative for text-to-video/)).toBeVisible();
-		await expect(panel.getByText(/H\.264\/AAC MP4 files up to 15 seconds.+1 second/)).toBeVisible();
-		await expect(panel.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
-		await expect(
-			page.getByRole("link", { name: "seedance-2-ext API reference · 2026-12-09" }),
-		).toHaveAttribute(
-			"href",
-			"https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
-		);
+		if (references) {
+			expect(JSON.stringify(reply)).not.toContain("private");
+			await expect(panel.getByText(/use Check submission in Jobs/)).toBeVisible();
+			await expect(
+				panel.getByText("720p · Size 9:16 · 8 seconds · 30 reference images."),
+			).toBeVisible();
+			await expect(
+				panel.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+			).toHaveText(
+				ordered.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`),
+			);
+			await expect(
+				panel.getByText(/H\.264\/AAC MP4 files up to 30 seconds.+1 second/),
+			).toBeVisible();
+		} else {
+			await expect(
+				panel.getByText(/verified ToAPIs representative for text-to-video/),
+			).toBeVisible();
+			await expect(
+				panel.getByText(/H\.264\/AAC MP4 files up to 15 seconds.+1 second/),
+			).toBeVisible();
+			await expect(panel.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
+			await expect(
+				page.getByRole("link", { name: "seedance-2-ext API reference · 2026-12-09" }),
+			).toHaveAttribute(
+				"href",
+				"https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
+			);
+		}
 		await expect(
 			page.getByText("1 potentially billable submission", { exact: true }),
 		).toBeVisible();
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
-		const consent = panel.getByRole("checkbox", { name: priceAcceptance, exact: true });
+		const consent = panel.getByRole("checkbox", {
+			name: references ? "I accept the unknown total charge." : priceAcceptance,
+			exact: true,
+		});
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
 		// Unchecked consent and a scalar edit after Review send nothing.
 		const draftRequest = {
+			...(references && { acceptTerms: true }),
 			batch: {
 				...review.request().postDataJSON().batch,
 				terms: reply.batch.terms,
@@ -154,7 +233,8 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 			},
 			draft: {
 				model,
-				operation: "text-to-video",
+				operation,
+				...(references && { references: ordered }),
 				prompt: ` ${prompt} `,
 				options: { seconds: 8, size: "9:16" },
 			},
@@ -162,7 +242,7 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 				provider: "toapis",
 				model,
 				route: "POST /v1/videos/generations",
-				operation: "text-to-video",
+				operation,
 			},
 			count: 1,
 			retryLimit: 0,
@@ -185,6 +265,13 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 		expect(submissions()).toHaveLength(0);
 
 		await consent.check();
+		if (references) {
+			const terms = panel.getByRole("checkbox", { name: /I accept Gallery’s Save limits/ });
+			await expect(terms).not.toBeChecked();
+			await expect(queue).toBeDisabled();
+			await terms.check();
+		}
+		await page.route("**/video/queue", (route) => route.continue(), { times: 1 });
 		const queuing = page.waitForResponse(
 			(response) =>
 				new URL(response.url()).pathname === "/video/queue" &&
@@ -193,7 +280,7 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 		await queue.click();
 		const queued = await queuing;
 		expect(queued.ok()).toBe(true);
-		const request = { ...draftRequest, acceptUnknown: true, token: reply.token };
+		const request = queued.request().postDataJSON();
 		const { jobId } = await queued.json();
 		const job = page.locator(`#job-${jobId}`);
 		await viewQueuedJob(page, jobId);
@@ -243,4 +330,4 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 		await rm(directory, { recursive: true, force: true });
 		await rm(cacheHome, { recursive: true, force: true });
 	}
-});
+}

@@ -59,6 +59,7 @@ import type {
 } from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
 import { seedance2FrameModels } from "#lib/shared/media-catalog/seedance-2-frames.ts";
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isGrokFrame } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import {
 	geminiOmni11TextKey,
@@ -87,6 +88,7 @@ import {
 	sourceClipHint,
 } from "#lib/shared/video-studio/source-edit.ts";
 import ledger from "../../../../../docs/media-catalog.v1.json";
+import { extReferenceRows } from "../../../shared/media-catalog/toapis-video-rows";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
 import {
 	grokFrameCandidates,
@@ -102,6 +104,11 @@ import {
 	klingOmniFrameCandidates,
 	klingOmniFrameEvidenceProblem,
 } from "../../providers/toapis/video/kling-omni-frames";
+import {
+	extDescriptorFor,
+	extEvidenceProblem,
+	qualifiedExtReferences,
+} from "../../providers/toapis/video/seedance-ext";
 import { wan26Hints } from "../queue/derived-video/review/toapis/wan26";
 
 const operationNames: Record<VideoQueueOperation, string> = {
@@ -304,6 +311,26 @@ function sourceHolds<Row extends Pick<VideoQueueRow, "key">>(
 	return holds;
 }
 
+// Only 2.5 Ext has this 30-position descriptor. Projection expansion preserves
+// the table objects by identity. Do not mutate them or target unrelated rows.
+function liveProjection(
+	projection: typeof videoQueue.toapisVideoComposer,
+	rows: typeof videoQueue.videoComposerRows,
+) {
+	const ext = rows.find(({ key }) => isExtReference(key) && key.model === "seedance-2.5-ext");
+	const table = projection.tables?.references;
+	if (!ext?.references || !table) return projection;
+	const offered = qualifiedExtReferences(ext);
+	if (offered === ext) return projection;
+	return {
+		...projection,
+		tables: {
+			...projection.tables,
+			references: table.map((entry) => (entry === ext.references ? offered.references : entry)),
+		},
+	};
+}
+
 /** Select the requested model on the server and send only the compact projections to the page. */
 export function prepareVideoComposer(
 	{ poyoVideoComposer, toapisVideoComposer, videoComposerRows }: typeof videoQueue,
@@ -319,6 +346,10 @@ export function prepareVideoComposer(
 	const held: ReviewOnlyRow[] = [];
 	// Text stays available when only a media operation has lost its evidence.
 	const operationHolds = [
+		...sourceHolds(extReferenceRows, ({ key }) => {
+			const row = extDescriptorFor(key);
+			return row ? extEvidenceProblem(row) : "Seedance Ext image references are on hold.";
+		}),
 		...sourceHolds([grokReferenceCandidate], grokReferenceEvidenceProblem),
 		...sourceHolds(grokFrameCandidates, grokFrameEvidenceProblem),
 		...sourceHolds(flashFrameCandidates, flashFrameEvidenceProblem),
@@ -442,6 +473,12 @@ export function prepareVideoComposer(
 			imageFrameHints,
 			wanAudio: wan26Hints.audio,
 			grokLink: hints.grok.link,
+			extReferences: Object.fromEntries(
+				extReferenceRows.map(({ key }) => [
+					key.model,
+					`${key.model === "seedance-2-ext" ? "The ToAPIs example uses ‘image 1’." : "Name images ‘image 1’, ‘image 2’ and so on in array order."} For one image ToAPIs lists JPEG, PNG or WebP, aspect ratio 2:5–5:2, and recommends 300–6,000 px.`,
+				]),
+			),
 			miniLimit: hints.miniLimit,
 		},
 		localMp4Qualified,
@@ -485,7 +522,7 @@ export function prepareVideoComposer(
 			: videoChoices,
 		// Serve each compact composer projection with the authenticated Video page.
 		poyoVideoComposer,
-		toapisVideoComposer,
+		toapisVideoComposer: liveProjection(toapisVideoComposer, videoComposerRows),
 		poyoVideoHint: poyoVideoHint(videoComposerRows),
 		queueNotes,
 		extensionHolds,

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isPublicReferenceUrl } from "../../../../shared/image-studio/file-edit";
 import { isFlashFrame } from "../../../../shared/media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../../../../shared/media-catalog/gemini-omni";
@@ -20,6 +22,7 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../../shared/video-studio/derived-video";
+import { validExtBody } from "../../../../shared/video-studio/ext-body";
 import {
 	kling30PairBinding,
 	kling30PairTier,
@@ -228,7 +231,7 @@ export function resolveQueueVideo(
 	const row = rows.row(live.key);
 	if (!row || !sameQueueKey(row.key, live.key)) return null;
 	if (
-		purpose === "submit" &&
+		(purpose === "submit" || isExtReference(row.key)) &&
 		(videoEvidenceProblem(row) || videoNumberProblem(row) || hailuoEvidenceProblem(row))
 	)
 		return null;
@@ -254,6 +257,20 @@ export function resolveQueueVideo(
 	if (isKlingOmniFrame(row.key) && klingOmniFrameBodyProblem(body, validated.draft)) return null;
 	if (isWan26Frame(row.key) && wan26FrameBodyProblem(body, validated.draft)) return null;
 	if (isKlingFlashFrame(row.key) && klingFlashFrameBodyProblem(body, validated.draft)) return null;
+	if (
+		isExtReference(row.key) &&
+		(!validExtBody(body, row.key.model) ||
+			!isDeepStrictEqual(body, {
+				model: row.key.model,
+				prompt: validated.draft.prompt,
+				reference_images: validated.draft.references,
+				seconds: validated.draft.options.seconds,
+				size: validated.draft.options.size,
+				resolution: "720p",
+				disable_nsfw: false,
+			}))
+	)
+		return null;
 	if (isGrokReference(row.key) && grokReferenceBodyProblem(body, validated.draft)) return null;
 	if (isGrokFrame(row.key) && grokFrameBodyProblem(body, validated.draft)) return null;
 	if (isGeminiOmniFrame(row.key) && geminiFrameBodyProblem(row, body, validated.draft)) return null;

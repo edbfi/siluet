@@ -1,6 +1,9 @@
+import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { wanMediaAddress } from "../../../../shared/media-catalog/toapis-wan26";
 import type { ImageJob } from "../../../db/image-job-store";
+import { contractReader, contractRecovery } from "../contract";
 import { reviewIdV4, type reviewSigner } from "../review-signature";
+import { distinctFrameOutput } from "./frame-input";
 import { isPoyoInputV2, matchesInputCount, poyoInputSeconds } from "./poyo-input-v2";
 import { wanDelivery } from "./wan-input";
 
@@ -34,6 +37,10 @@ export function protectsPoyoInput(job: Identity & Pick<Job, "binding">) {
 		job.binding?.startsWith("poyo2.") ||
 		isPoyoInput({ provider: job.provider, model: job.model, operation: job.operation, route })
 	);
+}
+
+export function requiresSaveInputProof(job: Identity & Pick<Job, "binding">) {
+	return protectsPoyoInput(job) || isExtReferenceJob(job);
 }
 
 // The contract fixes the roles and counts, while the binding can vary by batch member.
@@ -160,6 +167,16 @@ function distinctPoyoOutput(job: Job, sign: Sign | undefined) {
 
 /** An absent guard means ordinary delivery. A guard without a predicate withholds media. */
 export function videoInputGuard(job: Job, sign: Sign | undefined) {
+	if (isExtReferenceJob(job)) {
+		const input =
+			sign && contractReader(job.contract, "video", job.provider, job) === "current"
+				? contractRecovery(job.contract)?.frameInput
+				: undefined;
+		return {
+			distinctOutput:
+				input && distinctFrameOutput(sign, job.id, input.key, input.proof, input.references, input),
+		};
+	}
 	return protectsPoyoInput(job)
 		? { distinctOutput: distinctPoyoOutput(job, sign) }
 		: wanDelivery(job, sign);

@@ -97,6 +97,12 @@
 			"queue": "one signed text-to-video generation under its business ID, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-ext-image-references": {
+			"addedSinceBaseline": true,
+			"review": "ordered image hosts and count, seconds, size, fixed 720p, open-absent filtering and unstated count disclosures, separate unknown-total and Save approval",
+			"queue": "one signed business-ID generation with 1–30 public HTTPS links in reference_images, at most ten for 15 seconds, disable_nsfw false and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-grok-text": {
 			"addedSinceBaseline": true,
 			"review": "duration, tier and ratio with the text generation mode fixed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
@@ -4996,6 +5002,9 @@
 				},
 				{
 					"ids": ["seedance-2.5-ext"],
+					"support": {
+						"image-reference-to-video": "toapis-ext-image-references"
+					},
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [

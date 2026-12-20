@@ -48,7 +48,7 @@ import {
 } from "../queue/contracts/original-claim";
 import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
-import { protectsPoyoInput, videoInputGuard } from "../queue/contracts/poyo-input";
+import { requiresSaveInputProof, videoInputGuard } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
 import { sharedClosed, sharedVersion } from "../queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../queue/contracts/shared-video-claim";
@@ -1051,7 +1051,7 @@ export function createAutoSave(
 			} else {
 				// Paused and key-less jobs wait for Refresh or stay as they are; nothing polls.
 				if (isReadPaused(job.pause_reason) || !canRead(job)) {
-					if (protectsPoyoInput(job) && (await saves.stopUnverifiedPoyoSave(job, time)))
+					if (requiresSaveInputProof(job) && (await saves.stopUnverifiedVideoSave(job, time)))
 						deliveries.delete(job.id);
 					continue;
 				}

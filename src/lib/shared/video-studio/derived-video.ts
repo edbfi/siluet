@@ -31,6 +31,7 @@ import type {
 	VideoQueueRow,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
+import { isExtReference } from "../media-catalog/seedance-ext";
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
 import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame, omniMarkerProblem } from "../media-catalog/toapis-kling-omni";
@@ -404,6 +405,9 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 						: min === max
 							? `Add exactly ${max} reference image${max === 1 ? "" : "s"}.`
 							: `Add ${min} to ${max} reference images.`;
+		if (isExtReference(row.key) && chosen.seconds === 15 && references.length > 10)
+			errors.seconds =
+				"15 seconds allows at most 10 images. Choose another duration or remove images.";
 		const grok = isGrokReference(row.key);
 		for (const [index, link] of references.entries()) {
 			const problem = grok
@@ -543,7 +547,8 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 									url: frames[i],
 								})),
 							}),
-		...((isGrokReference(row.key) ||
+		...((isExtReference(row.key) ||
+			isGrokReference(row.key) ||
 			isHappyHorseReference(row.key) ||
 			isToapisHappyWanReference(row.key)) &&
 			row.references && { reference_images: references }),

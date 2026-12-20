@@ -913,3 +913,105 @@ test("a HappyWan issuer cannot narrow duplicate detection to top-level task IDs"
 	expect(await submit(() => false)).toEqual({ kind: "rejected", reason: "validation" });
 	expect(calls).toBe(1);
 });
+
+describe("Seedance Ext image references", () => {
+	const model = "seedance-2.5-ext";
+	const identity = { provider: "toapis", model, taskId: envelope.id } as const;
+	const source = "https://img.example.org/image.jpg";
+	const body = {
+		model,
+		prompt: "Wind in the trees",
+		reference_images: [source],
+		seconds: 6,
+		size: "16:9",
+		resolution: "720p",
+		disable_nsfw: false,
+	};
+	const business = envelope.client_business_id;
+	test("only a consistent task-free private asset refusal identifies reference media", async () => {
+		for (const [status, result, expected] of [
+			[
+				400,
+				{ error: { code: "invalid_private_assets" } },
+				{ kind: "rejected", reason: "media-input" },
+			],
+			[400, { error: { code: "invalid_image" } }, { kind: "unknown" }],
+			[400, { error: { code: "invalid_image_file" } }, { kind: "unknown" }],
+			[400, { id: envelope.id, error: { code: "invalid_private_assets" } }, { kind: "unknown" }],
+			[200, { ...envelope, model, model_id: "seedance-2-ext" }, { kind: "unknown" }],
+			[200, { ...envelope, model, task_id: "other" }, { kind: "unknown" }],
+			[200, { ...envelope, model, object: "video" }, { kind: "unknown" }],
+		] as const) {
+			const adapter = createToapisVideo(async () => Response.json(result, { status }));
+			expect(await adapter.submit("fixture", body, business)).toEqual(expected);
+		}
+		let calls = 0;
+		const adapter = createToapisVideo(async () => {
+			calls++;
+			return Response.json(envelope);
+		});
+		for (const invalid of [
+			{ ...body, client_business_id: undefined },
+			{ ...body, seconds: 0 },
+			{ ...body, reference_images: [] },
+			{ ...body, aspect_ratio: "16:9" },
+		]) {
+			expect(await adapter.submit("fixture", invalid, business)).toMatchObject({
+				kind: "rejected",
+			});
+		}
+		expect(calls).toBe(0);
+	});
+
+	const clip = { url: "https://cdn.example.net/clip.mp4" };
+	const video = { type: "video", data: [clip] };
+	const read = (result: unknown, guard = true, lookup = false) =>
+		createToapisVideo(async () => Response.json({ ...envelope, model, result })).status(
+			jobCredential,
+			business,
+			lookup ? null : envelope.id,
+			model,
+			{
+				strictMp4: "single-clip-frame",
+				requireUniqueLookup: true,
+				distinctOutput: guard
+					? (value) => typeof value === "string" && URL.canParse(value) && value !== source
+					: undefined,
+			},
+		);
+	test.each([
+		["no comparison proof", video, false],
+		["extra frame", { ...video, last_frame_url: source }, true],
+		["extra alternate frame", { ...video, fallback_last_frame_url: null }, true],
+		["ambiguous clips", { ...video, data: [clip, { ...clip, task_id: "other" }] }, true],
+		["failed result", { ...video, success: false }, true],
+		["invalid media role", { ...video, role: "input" }, true],
+	] as const)("keeps billing alone for %s", async (_, result, guard) => {
+		const reply = await read(result, guard, true);
+		expect(reply).toMatchObject({
+			unsupportedVideoResult: true,
+			resultUrl: null,
+			fallback: null,
+			billing: { status: "pending" },
+		});
+		expect(matchesBillingOnly(reply, identity)).toBe(true);
+		expect(observedResultLinks(reply, identity) ?? []).toBeEmpty();
+	});
+	test("an unusable alternate does not hide a distinct primary", async () => {
+		const reply = await read({ ...video, data: [{ ...clip, fallback_url: "/bad" }] });
+		expect(reply).toMatchObject({ resultUrl: clip.url, fallback: null });
+		expect(observedResultLinks(reply, identity)).toEqual([
+			{ position: 1, role: "primary", state: "available", url: clip.url },
+		]);
+	});
+	test("local format refusal keeps the distinct primary and excludes an echoed alternate", async () => {
+		const reply = await read({
+			...video,
+			data: [{ ...clip, fallback_url: source, format: "mov" }],
+		});
+		expect(reply).toMatchObject({ unsupportedVideoResult: true, resultUrl: null, fallback: null });
+		expect(observedResultLinks(reply, identity)).toEqual([
+			{ position: 1, role: "primary", state: "available", url: clip.url },
+		]);
+	});
+});

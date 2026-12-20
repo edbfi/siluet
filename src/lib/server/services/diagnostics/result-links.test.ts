@@ -237,7 +237,13 @@ for (const endpoint of [poyo, toapis]) {
 				request_id: "FragmentMarker",
 				...(endpoint === poyo
 					? { data: { files: [link] } }
-					: { result: { data: [{ last_frame_url: link }] } }),
+					: {
+							result: {
+								data: [
+									{ [link === encodedLink ? "last_frame_url" : "fallback_last_frame_url"]: link },
+								],
+							},
+						}),
 			});
 			const event = status(endpoint, null, {
 				ids: { providerTask: "task_FragmentMarker" },

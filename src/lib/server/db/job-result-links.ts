@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
+import { isExtReferenceJob } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { parseReferenceUrl } from "../../shared/image-studio/references";
 import { isWan26Generation, wanMediaAddress } from "../../shared/media-catalog/toapis-wan26";
@@ -95,6 +96,7 @@ const tracksRedirects = (job: ImageJob) =>
 	isExtensionClaim(job) ||
 	isSharedOriginal(job.id) ||
 	protectsPoyoInput(job) ||
+	isExtReferenceJob(job) ||
 	isWan26Generation(videoKey(job));
 
 async function redirectGuard(db: Reader, job: ImageJob) {
