@@ -1,3 +1,4 @@
+import { isToapisMuseImage } from "../../../shared/media-catalog/muse";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { isHeldSeedream } from "../../../shared/media-catalog/toapis/seedream-holds";
 import { type ToapisOrigin, toapisOrigin } from "../../../shared/providers/toapis-origin";
@@ -18,6 +19,8 @@ import {
 import { recordResultLinks } from "../result-links";
 import { queryLimit, submitThrottled } from "./rate-limits";
 import { linkEnvelopes, toapisImageFiles } from "./result-links";
+
+import { consistentTaskIdentity, task as generationTask } from "./video-task";
 
 const path = seedreamRoutes.toapis.path;
 const endpoint = `${toapisOrigin}${path}`;
@@ -63,8 +66,10 @@ const errors = new Map<unknown, Rejection>([
 /** The documented error codes, which diagnostics keeps without free-text inputs. */
 export const toapisErrorCodes: readonly string[] = [...errors.keys()].map(String);
 
+const transient = (status: number) => status >= 500 || status === 408 || status === 429;
+
 function rejection(status: number, body: unknown) {
-	if (status >= 500 || status === 408 || status === 429) return null;
+	if (transient(status)) return null;
 	const error = isRecord(body) && isRecord(body.error) ? body.error : null;
 	const code = error?.code;
 	const noCode = code == null || code === "";
@@ -186,11 +191,15 @@ function conflictingSeedreamModel(
 }
 
 // Bind Muse acknowledgements and status reads to the same task envelope (G10a and G10b).
-function museTask(body: Record<string, unknown>) {
+function museTask(body: Record<string, unknown>, model: string) {
+	const envelope = generationTask(body, null, model);
 	return (
-		body.object === "generation.task" &&
-		body.model === "muse-image" &&
-		(!("task_id" in body) || body.task_id === body.id)
+		envelope !== null &&
+		consistentTaskIdentity(envelope, model, null, {
+			wanMedia: false,
+			checkMetadata: true,
+			ignoreBusiness: true,
+		})
 	);
 }
 
@@ -216,18 +225,20 @@ export function createToapisImage(read: CheckFetch = fetch) {
 		// https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation
 		async submit(key: string, request: ReviewedImageRequest): Promise<Submission> {
 			if (request.url !== endpoint) return { kind: "unknown" };
+			const model = request.body.model;
+			const muse = isToapisMuseImage(model);
 			const { ok, status, body, unreadable, retryAfter, category, ambiguousFields } =
 				await requestImageJson(read, endpoint, key, {
 					...request,
-					checkMembers: checkSeedream(request.body.model),
+					checkMembers: muse || checkSeedream(model),
 				});
-			const muse = request.body.model === "muse-image";
+			if (muse && ambiguousFields) return { kind: "unknown" };
 			if (isRecord(body)) {
 				if (Object.hasOwn(body, "id")) {
 					return ok &&
 						isTaskId(body.id) &&
-						(!muse || museTask(body)) &&
-						!conflictingSeedreamModel(body, request.body.model, ambiguousFields) &&
+						(!muse || museTask(body, model)) &&
+						!conflictingSeedreamModel(body, model, ambiguousFields) &&
 						body.error == null &&
 						(body.success === undefined || body.success === true)
 						? { kind: "accepted", taskId: body.id }
@@ -260,20 +271,27 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			const task = isRecord(body) ? body : null;
 			if (ok && task && model && conflictingSeedreamModel(task, model, response.ambiguousFields))
 				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
-			const responseModel = model === "muse-image" ? model : undefined;
+			const responseModel = isToapisMuseImage(model) ? model : undefined;
 			const invalidEnvelope =
-				ok &&
-				responseModel &&
-				(!task ||
-					task.id !== taskId ||
-					!museTask(task) ||
-					(task.success !== undefined && task.success !== true));
+				ok && responseModel && (!task || task.id !== taskId || !museTask(task, responseModel));
 			const state = task?.id === taskId ? states.get(task.status) : undefined;
 			const error = isRecord(task?.error) ? task.error : null;
 			const httpAuth = status === 401 || status === 403;
-			if (responseModel && (httpAuth || status === 404) && (unreadable || !requestErrorOnly(body)))
-				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
-			const queryError = ok && state !== "failed" && (!invalidEnvelope || requestErrorOnly(body));
+			const requestOnly = !responseModel || requestErrorOnly(body);
+			if (
+				responseModel &&
+				(ambiguous ||
+					(unreadable && !transient(status)) ||
+					(!requestOnly && (!ok || (task?.error != null && state !== "failed"))))
+			)
+				return {
+					kind: "paused",
+					reason: "unknown-status",
+					retryAfter,
+					...quota,
+					...(status === 429 && { limited: true }),
+				};
+			const queryError = ok && state !== "failed" && requestOnly;
 			if (
 				httpAuth ||
 				(queryError &&

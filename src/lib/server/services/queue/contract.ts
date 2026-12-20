@@ -47,7 +47,7 @@ import {
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { isLegacyKlingFrame } from "../../../shared/media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../../../shared/media-catalog/magi";
-import { isMuseKey } from "../../../shared/media-catalog/muse";
+import { isMuseKey, isToapisMuseImage } from "../../../shared/media-catalog/muse";
 import {
 	happyWanImageLimit,
 	isHappyWanReference,
@@ -165,7 +165,7 @@ export function imageJobTerms(
 		result: {
 			envelope: adapter,
 			responseModel:
-				operationKey.provider === "toapis" && operationKey.model === "muse-image"
+				operationKey.provider === "toapis" && isToapisMuseImage(operationKey.model)
 					? operationKey.model
 					: "none",
 		},
@@ -965,7 +965,7 @@ function matchesMuseImage(contract: StoredContract, job?: JobOperation) {
 	const { adapter, statusRoute } = contracts.toapis.image;
 	const key = contract.operationKey;
 	return (
-		job?.model === "muse-image" &&
+		isToapisMuseImage(job?.model) &&
 		contract.adapter === adapter &&
 		key?.provider === "toapis" &&
 		key.model === job.model &&
@@ -1001,7 +1001,7 @@ export function contractReader(
 			job &&
 			isToapisHappyWanReferenceJob({ provider, model: job.model, operation: job.operation })) ||
 			orderedSet ||
-			(toapisImage && job?.model === "muse-image") ||
+			(toapisImage && isToapisMuseImage(job?.model)) ||
 			(media === "video" && (standardJob || isKlingReferenceJob(provider, job)))
 			? "held"
 			: "shipped";
@@ -1041,9 +1041,9 @@ export function contractReader(
 			return matchesToapisVideo(parsed, job) ? "current" : "held";
 		if (
 			toapisImage &&
-			(job?.model === "muse-image" ||
-				parsed.operationKey?.model === "muse-image" ||
-				parsed.result?.responseModel === "muse-image")
+			(isToapisMuseImage(job?.model) ||
+				isToapisMuseImage(parsed.operationKey?.model) ||
+				isToapisMuseImage(parsed.result?.responseModel))
 		)
 			return matchesMuseImage(parsed, job) ? "current" : "held";
 		const { adapter } = configured[media];

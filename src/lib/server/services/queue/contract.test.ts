@@ -25,6 +25,22 @@ const key = (operation: string) => ({
 	operation,
 });
 
+test("ToAPIs Muse Image 2 requires its own stored response model", () => {
+	const job = { model: "muse-image-2", operation: "text-to-image" };
+	const contract = imageJobContract(
+		{ ...job, provider: "toapis", route: "POST /v1/images/generations" },
+		"a".repeat(64),
+		undefined,
+	);
+	const stored = JSON.parse(contract);
+	expect(stored.result.responseModel).toBe(job.model);
+	expect(contractReader(contract, "image", "toapis", job)).toBe("current");
+	expect(contractReader(null, "image", "toapis", job)).toBe("held");
+	expect(contractReader(contract, "image", "toapis", { ...job, model: "muse-image" })).toBe("held");
+	stored.result.responseModel = "none";
+	expect(contractReader(JSON.stringify(stored), "image", "toapis", job)).toBe("held");
+});
+
 test("contractReader reads image and video contracts separately and holds any other version", () => {
 	const image = imageJobContract(key("text-to-image"), "a".repeat(64), "png");
 	const video = videoJobContract(key("text-to-video"), "b".repeat(64));

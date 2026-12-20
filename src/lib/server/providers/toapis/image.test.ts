@@ -121,6 +121,49 @@ const readMuse = (body: unknown, status = 200) =>
 		body === undefined ? new Response(null, { status }) : Response.json(body, { status }),
 	).status(jobCredential, taskId, undefined, "muse-image");
 
+test.each(["muse-image", "muse-image-2"])(
+	"%s cannot claim the other Muse task or charge",
+	async (model) => {
+		const other = model === "muse-image" ? "muse-image-2" : "muse-image";
+		const submitted = { ...muse, body: { ...muse.body, model } };
+		const exact = {
+			...completedMuse,
+			model,
+			billing: { status: "settled", credits: "5", cost_usd: "0.025" },
+		};
+		const valid = createToapisImage(async () => Response.json(exact));
+		expect(await valid.submit(key, submitted)).toEqual({ kind: "accepted", taskId });
+		expect(await valid.status(jobCredential, taskId, undefined, model)).toMatchObject({
+			kind: "observed",
+			resultUrl: museResult.url,
+			billing: { status: "settled" },
+		});
+		for (const body of [
+			JSON.stringify({ ...exact, model: other }),
+			`{"model":"${other}",${JSON.stringify(exact).slice(1)}`,
+			JSON.stringify({ ...exact, result: { ...exact.result, task_id: "other" } }),
+			JSON.stringify({
+				...exact,
+				result: { ...exact.result, data: [{ ...museResult, task_id: "other" }] },
+			}),
+			JSON.stringify({ ...exact, model_id: other }),
+			JSON.stringify({ ...exact, billing: { ...exact.billing, task_id: "other" } }),
+			JSON.stringify({
+				...exact,
+				result: { ...exact.result, data: [{ ...museResult, model: other }] },
+			}),
+		]) {
+			const image = createToapisImage(async () => new Response(body));
+			expect(await image.submit(key, submitted)).toEqual({ kind: "unknown" });
+			expect(await image.status(jobCredential, taskId, undefined, model)).toEqual({
+				kind: "paused",
+				reason: "unknown-status",
+				retryAfter: null,
+			});
+		}
+	},
+);
+
 test.each([
 	["missing ID", { id: undefined, task_id: taskId }],
 	["invalid ID", { id: "../other" }],
@@ -214,7 +257,11 @@ test.each(["oversized", "malformed", "interrupted"])(
 				);
 			});
 		expect(await image(401).submit(key, muse)).toEqual({ kind: "unknown" });
-		for (const status of [403, 404])
+		expect(await image(429).status(jobCredential, taskId, undefined, "muse-image")).toMatchObject({
+			kind: "temporary",
+			limited: true,
+		});
+		for (const status of [403, 404, 410])
 			expect(await image(status).status(jobCredential, taskId, undefined, "muse-image")).toEqual({
 				kind: "paused",
 				reason: "unknown-status",
@@ -274,8 +321,14 @@ test("Muse distinguishes a request error from a task without its expected identi
 		expect(await readMuse(body)).toEqual({ kind: "paused", reason, retryAfter: null });
 	}
 	const error = { code: "task_not_found" };
+	expect(await readMuse(completedMuse, 429)).toMatchObject({
+		kind: "paused",
+		reason: "unknown-status",
+		limited: true,
+	});
 	for (const body of [
 		{ ...completedMuse, id: "another-task" },
+		{ ...museTask, status: "in_progress", error },
 		{ error, id: "another-task" },
 		{ error, task_id: taskId },
 		{ error, status: "failed" },
