@@ -74,6 +74,7 @@ export type TaskObservation = {
 	| { kind: "temporary" }
 );
 
+export const submitTimeoutMs = 30_000;
 export const statusTimeoutMs = 5_000;
 export const maxImageResponseBytes = 256 * 1024;
 const oversizedBody = Symbol("oversized response");
@@ -178,7 +179,7 @@ export async function requestImageJson(
 			headers,
 			...(request && { keepalive: false, body: JSON.stringify(request.body) }),
 			redirect: "error",
-			signal: AbortSignal.timeout(request ? 30_000 : statusTimeoutMs),
+			signal: AbortSignal.timeout(request ? submitTimeoutMs : statusTimeoutMs),
 		});
 		// Empty replies and JSON null have no body. A failed read or decode can conceal task data.
 		const decoded = await boundedJson(
