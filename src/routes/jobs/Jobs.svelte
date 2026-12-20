@@ -4,7 +4,7 @@ import VideoTile from "#lib/components/gallery/VideoTile.svelte";
 import JobPrompt from "#lib/components/jobs/JobPrompt.svelte";
 import { privateSource } from "#lib/components/media/private-media.ts";
 import ActivityProgress from "#lib/components/workspace/ActivityProgress.svelte";
-import { shell } from "#lib/components/workspace/studio-shell-styles.ts";
+import * as shell from "#lib/components/workspace/studio-shell-styles.ts";
 import type { Activity, UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { shortJobId } from "#lib/shared/jobs/short-id.ts";
@@ -17,7 +17,7 @@ import { fileSlotLabel, fileSlotProgress } from "./file-state.ts";
 import { historyChanges, historyPollMs } from "./history-refresh.ts";
 import JobOriginals from "./JobOriginals.svelte";
 import JobResultLinks from "./JobResultLinks.svelte";
-import { styles } from "./jobs-styles.ts";
+import * as styles from "./jobs-styles.ts";
 import { filters, type JobUpdate, jobAnnouncement } from "./presentation.ts";
 
 // The fetch wrapper requests projected rows. Only an older tab consumes the other load shape.

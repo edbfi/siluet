@@ -3,7 +3,7 @@ import PrivateExport from "#lib/components/media/PrivateExport.svelte";
 import { originalFileName } from "#lib/shared/gallery/file-name.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import type { PageProps } from "./$types";
-import { styles } from "./jobs-styles.ts";
+import * as styles from "./jobs-styles.ts";
 
 let {
 	id,

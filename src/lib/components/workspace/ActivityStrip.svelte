@@ -15,8 +15,8 @@ import { jobSuffix, shortJobId } from "#lib/shared/jobs/short-id.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
 import { cx } from "#styled-system/css";
 import ActivityProgress from "./ActivityProgress.svelte";
-import { strip } from "./activity-strip-styles.ts";
-import { shell } from "./studio-shell-styles.ts";
+import * as strip from "./activity-strip-styles.ts";
+import * as shell from "./studio-shell-styles.ts";
 
 let { hash, pathname }: { hash: string; pathname: string } = $props();
 const bodyId = $props.id();

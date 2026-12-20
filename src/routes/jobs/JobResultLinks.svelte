@@ -4,7 +4,7 @@ import { createNotices } from "#lib/shared/owner/notices.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
 import { css } from "#styled-system/css";
 import { beforeNavigate } from "$app/navigation";
-import { styles } from "./jobs-styles.ts";
+import * as styles from "./jobs-styles.ts";
 import { discloseLink, linkMessage, type ResultFile } from "./result-link.ts";
 
 let { id, files, now }: { id: string; files: readonly ResultFile[]; now: number } = $props();

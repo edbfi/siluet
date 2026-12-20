@@ -8,7 +8,7 @@ import { categoryOf } from "#lib/shared/settings/categories.ts";
 import { skipLink } from "#lib/shared/styles/navigation.ts";
 import { cx } from "#styled-system/css";
 import ActivityStrip from "./ActivityStrip.svelte";
-import { drawer, shell } from "./studio-shell-styles.ts";
+import * as shell from "./studio-shell-styles.ts";
 
 let {
 	pathname,
@@ -166,7 +166,7 @@ const triggerProps = $derived(menu().getTriggerProps());
 						{...triggerProps}
 						type="button"
 						aria-controls={menu().open ? triggerProps["aria-controls"] : undefined}
-						class={drawer.trigger}
+						class={shell.drawer.trigger}
 						aria-label="Menu"
 						disabled={!menuReady}
 					>
@@ -175,11 +175,11 @@ const triggerProps = $derived(menu().getTriggerProps());
 						</svg>
 					</button>
 					{#if menu().open}
-						<div {...menu().getBackdropProps()} class={drawer.backdrop}></div>
-						<div {...menu().getPositionerProps()} class={drawer.positioner}>
-							<div {...menu().getContentProps()} class={cx(shell.rail, drawer.content)}>
+						<div {...menu().getBackdropProps()} class={shell.drawer.backdrop}></div>
+						<div {...menu().getPositionerProps()} class={shell.drawer.positioner}>
+							<div {...menu().getContentProps()} class={cx(shell.rail, shell.drawer.content)}>
 								<header class={shell.drawerHeader}>
-									<h2 {...menu().getTitleProps()} class={drawer.title}>
+									<h2 {...menu().getTitleProps()} class={shell.drawer.title}>
 										<span class={shell.identity}>
 											<img src={icon} alt="" width="40" height="40">Siluet<span
 												class={shell.screenReaderText}
@@ -191,7 +191,7 @@ const triggerProps = $derived(menu().getTriggerProps());
 									<button
 										{...menu().getCloseTriggerProps()}
 										type="button"
-										class={drawer.closeTrigger}
+										class={shell.drawer.closeTrigger}
 										aria-label="Close menu"
 									>
 										<svg class={shell.icon} viewBox="0 0 24 24" aria-hidden="true">
