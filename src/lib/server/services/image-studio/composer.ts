@@ -49,6 +49,8 @@ export function prepareImageComposer({
 				"d4Notes",
 				"priceNotes",
 				"groundingNote",
+				"safetyNote",
+				"jpegDefault",
 				"promptNote",
 				"held8k",
 				"autoSize",

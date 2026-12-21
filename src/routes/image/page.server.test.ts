@@ -102,7 +102,11 @@ test("Image Studio loads key refusals and expands its packed composer projection
 	expect(() => filteringFor({ ...queueRows[0].key, model: "unknown" })).toThrow(
 		"Missing Image Review filtering",
 	);
+	// An older projection may have reference help but no signed disclosures.
+	const older = structuredClone(decoded.guidance);
+	for (const reference of older.tables.reference) delete reference.disclosure;
 	for (const guidance of [
+		older,
 		{ ...decoded.guidance, rows: notes.slice(0, -1) },
 		{ ...decoded.guidance, tables: { ...tables, filtering: [] } },
 		{ ...decoded.guidance, tables: { ...tables, imageCount: [] } },
@@ -173,6 +177,36 @@ test("the packed composer checks the same draft fields and count limits as Queue
 	}
 });
 
+test("packed Seedream search notes follow the operation, references and current choice", async () => {
+	const { imageComposer } = prepareImageComposer(imageQueue);
+	const { rows, guidanceFor } = expandImageComposer(await decodeProjection(imageComposer));
+	for (const { key } of rows) {
+		const packed = guidanceFor(key);
+		if (key.provider !== "toapis" || key.model !== "doubao-seedream-5-0") {
+			expect(packed.search).toBeUndefined();
+			continue;
+		}
+		expect(packed.search?.price).toContain("whether it will include citations");
+		const row = imageQueueRowFor(rows, key);
+		if (!row) throw new Error(key.model);
+		for (const references of [1, 0]) {
+			const options = { "metadata.tools": "web_search" };
+			const shown = draftWording(packed, row, options, references);
+			expect(shown).toStrictEqual(derivedWording(row, options, references));
+			expect(shown.priceNotes?.at(-1)).toContain("You requested web search.");
+			if (key.operation === "text-to-image") expect(shown.samePath).toBe(packed.samePath);
+			else {
+				const mode = key.operation === "reference-image-edit" ? "edits" : "image sets";
+				expect(shown.samePath).toContain(`Search for ${mode} is unverified.`);
+				expect(shown.samePath.includes("including any uploaded files")).toBe(!!references);
+			}
+			const cleared = draftWording(packed, row, {}, references);
+			expect(cleared.samePath).toBe(packed.samePath);
+			expect(cleared.priceNotes?.join(" ") ?? "").not.toContain("You requested web search.");
+		}
+	}
+});
+
 test("packed reference guidance keeps file formats, optional ranges and guide roles distinct", async () => {
 	const { imageComposer } = prepareImageComposer(imageQueue);
 	const catalog = expandImageComposer(await decodeProjection(imageComposer));
@@ -186,6 +220,7 @@ test("packed reference guidance keeps file formats, optional ranges and guide ro
 			continue;
 		}
 		if (key.operation === "localized-mask-image-edit") {
+			expect(note?.disclosure[0]).toContain("Keep the source, mask and guides reachable");
 			expect(note?.intro).toContain("one source image, one mask and up to three guides");
 			expect(note?.sourceIntro).toContain("public link");
 			expect(note?.guideHelp).toContain("public image links");

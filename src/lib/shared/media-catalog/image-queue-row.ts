@@ -45,6 +45,7 @@ export function expandImageComposer(catalog: {
 				!!imagesField(row) !== !!imageCount ||
 				(row.references &&
 					(!reference?.intro ||
+						!reference.disclosure?.length ||
 						!reference.requirement ||
 						(row.guides && (!reference.sourceIntro || !reference.guideHelp))))
 			);
