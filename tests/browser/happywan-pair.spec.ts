@@ -403,7 +403,7 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 	await savePair(page, "both");
 });
 
-test("Retry finds the missing frame once even when Jobs loses the action reply", async ({
+test("Retry survives a lost reply and Download again restores the removed pair", async ({
 	page,
 }) => {
 	await savePair(page, "missing frame");
@@ -556,6 +556,34 @@ async function savePair(page: Page, initial: "both" | "missing frame") {
 			expect(
 				provider.requests.filter((r) => r.path.startsWith("/media/")).map((r) => r.path),
 			).toEqual(["/media/video", "/media/image"]);
+			await page.goto(`${origin}/gallery/${id}`);
+			await page.getByRole("link", { name: "Remove both from Gallery" }).first().click();
+			await page.getByRole("button", { name: "Remove both", exact: true }).click();
+			await expect(page).toHaveURL(`${origin}/gallery`);
+			await page.goto(`${origin}/jobs/${id}`);
+			const again = page.getByRole("button", { name: "Download again", exact: true });
+			await expect(again).toBeEnabled({ timeout: 30000 });
+			await expect(page.getByText("Check for the video and last frame.")).toBeVisible();
+			const checked = page.waitForResponse(
+				(r) => r.request().method() === "POST" && r.url().includes("retryPair"),
+			);
+			await again.press("Enter");
+			expect((await checked).ok()).toBe(true);
+			await expect(files.locator("legend")).toHaveText(labels, { timeout: 15000 });
+			await expect(again).toHaveCount(0);
+			expect(posts).toBe(2);
+			expect(checks).toBe(3);
+			expect(submissions).toHaveLength(1);
+			expect(
+				provider.requests
+					.filter((r) => r.path.startsWith("/media/"))
+					.map((r) => r.path)
+					.sort(),
+			).toEqual(["/media/image", "/media/image", "/media/video", "/media/video"]);
+			await page.goto("about:blank");
+			await studio.stop();
+			studio = undefined;
+			await savedPair(archive, directory, id, digests);
 			expect(outbound).toEqual([]);
 			return;
 		}

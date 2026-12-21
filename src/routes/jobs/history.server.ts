@@ -283,8 +283,12 @@ export async function loadJobs({
 			job.id === params.jobId && job.video && job.state === "completed"
 				? await studio.gallery.pairDetail?.(job.id, request.signal)
 				: null;
-		if (pair) {
+		if (
+			pair ||
+			(job.id === params.jobId && job.video && job.library === "removed" && !pending.has(job.id))
+		)
 			pairId = job.id;
+		if (pair) {
 			page.polling ||= pair.jobs.some(
 				(member) =>
 					member.status === "queued" ||
@@ -324,9 +328,18 @@ export async function loadJobs({
 		previews: {},
 		studios: {} as Record<string, "image" | "video">,
 	}));
-	const retryOptions =
-		session && pairId ? await studio.jobs.pairRetryOptions?.(pairId, session.digest) : undefined;
-	const pairRetries = retryOptions?.map(({ position, signature, delay, until, reason }) => {
+	const again =
+		session && pairId && detail?.job?.library === "removed"
+			? await studio.jobs.pairAgainOption?.(pairId, session.digest)
+			: undefined;
+	const retryOptions = again
+		? [again]
+		: session && pairId
+			? await studio.jobs.pairRetryOptions?.(pairId, session.digest)
+			: undefined;
+	const pairRetries = retryOptions?.map((option) => {
+		const { signature, delay, until } = option;
+		const position = "position" in option ? option.position : undefined;
 		const next =
 			until && until <= 8640000000000000 ? ` Check again at ${new Date(until).toUTCString()}.` : "";
 		const why =
@@ -340,17 +353,27 @@ export async function loadJobs({
 		return {
 			position,
 			signature,
-			label: position === 1 ? "Retry video download" : "Retry last frame download",
+			label: !position
+				? "Download again"
+				: position === 1
+					? "Retry video download"
+					: "Retry last frame download",
 			note: [
-				{
-					disk: "Free disk space before retrying.",
-					read: "The last task check failed.",
-					destination: "The file could not be saved here.",
-					"invalid-link": "The provider returned an unusable link.",
-					"not-returned": "Check the existing task for a new link.",
-					download: "The download failed.",
-					damaged: "The damaged original stays available until a replacement is verified.",
-				}[reason],
+				"positions" in option
+					? option.positions.length === 2
+						? "Check for the video and last frame."
+						: option.positions[0] === 1
+							? "Only the video is still in time."
+							: "Only the last frame is still in time."
+					: {
+							disk: "Free disk space before retrying.",
+							read: "The last task check failed.",
+							destination: "The file could not be saved here.",
+							"invalid-link": "The provider returned an unusable link.",
+							"not-returned": "Check the existing task for a new link.",
+							download: "The download failed.",
+							damaged: "The damaged original stays available until a replacement is verified.",
+						}[option.reason],
 				why + next,
 			]
 				.filter(Boolean)

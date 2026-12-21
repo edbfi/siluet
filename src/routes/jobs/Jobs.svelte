@@ -201,6 +201,8 @@ function submit(id: string, action: Action): SubmitFunction {
 		<input type="hidden" name="id" value={id}>
 		{#if position}
 			<input type="hidden" name="position" value={position}>
+		{/if}
+		{#if signature}
 			<input type="hidden" name="signature" value={signature}>
 		{:else if revision}
 			<input type="hidden" name="revision" value={revision}>
