@@ -1292,3 +1292,41 @@ test("no local preview is published for a missing, removed or refused file", asy
 		expect(links?.[0]).toMatchObject({ state: "available", local });
 	}
 });
+
+test("the last frame and its alternate keep their own label when the primary is missing", async () => {
+	const data = await open(
+		{
+			detail: () => ({
+				job: {
+					...job("clip"),
+					provider: "toapis",
+					model: "happywan",
+					operation: "text-to-video",
+					video: true,
+					taskId: "one",
+				},
+			}),
+			resultMetadata: async () =>
+				new Map([
+					[
+						"clip",
+						[
+							{ position: 2, role: "alternate", state: "available" },
+							{ position: 2, role: "primary", state: "missing" },
+							{ position: 1, role: "primary", state: "available" },
+						].map((slot) => ({ ...slot, kind: "retention", deadline: Date.now() + 60_000 })),
+					],
+				]),
+		},
+		{ jobId: "clip" },
+	);
+	const view = data.views.clip;
+	expect(view.resultLinks).toMatchObject([
+		{ label: "Video", role: "primary" },
+		{ label: "Last frame", role: "primary", state: "missing" },
+		{ label: "Last frame", role: "alternate", state: "available" },
+	]);
+	expect(view.notes.join(" ")).toContain(
+		"Use an alternate link only if the primary link is missing or does not work.",
+	);
+});

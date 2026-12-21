@@ -350,6 +350,10 @@ export function jobDetails(
 		: [{ position: 1, role: "primary", state: "unavailable", deadline: 0, kind: "retention" }];
 	const closed = files[0].windowClosed;
 	const multiple = !!job.set || files.some((file) => file.position > 1);
+	// The only second position on an authorized video result is its last frame.
+	const pair = video && files.some((file) => file.position === 2);
+	if (pair && files.some((file) => file.role === "alternate" && file.state === "available"))
+		notes.push("Use an alternate link only if the primary link is missing or does not work.");
 	function localStatus(position: number) {
 		if (job.library === "removed") return "Removed";
 		const original = originals.find((file) => file.position === position);
@@ -376,7 +380,7 @@ export function jobDetails(
 					state,
 					deadline,
 					kind,
-					local: role === "primary" && !closed ? localStatus(position) : undefined,
+					local: role === "primary" && !closed && !pair ? localStatus(position) : undefined,
 					label: closed
 						? "All files"
 						: layers
@@ -384,7 +388,9 @@ export function jobDetails(
 								? "Base image"
 								: `Layer ${position - 1}`
 							: video
-								? "Video"
+								? position === 2
+									? "Last frame"
+									: "Video"
 								: multiple
 									? `Image ${position}`
 									: "Image",
