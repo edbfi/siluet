@@ -11,6 +11,7 @@ import { createDraftBatches } from "../file-edit/draft-batches";
 import { inClaim } from "../file-edit/in-claim.fixture";
 import type { DraftTerms } from "../file-edit/numbered-copies";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
+import { summarizeJob } from "../jobs/summary";
 import { createJobTracking } from "../jobs/tracking";
 import type { PromptSnapshot } from "../prompts/snapshot";
 import { videoPrefill } from "../prompts/video-prefill";
@@ -27,7 +28,7 @@ import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-vid
 import { derivedVideoWording } from "./derived-video/review";
 import { pairFixture, settings, target } from "./happywan-pair.fixture";
 import { sharedReviewId } from "./review-signature";
-import { withProviderSendLock } from "./submit-gate";
+import { createSubmitGate, withProviderSendLock } from "./submit-gate";
 
 test("a pair binds the accepted job, precise target and acknowledgement in independent domains", async () => {
 	await using f = await openDelivery();
@@ -489,6 +490,8 @@ test.each([
 	"tampered",
 	"refused",
 	"throttled",
+	"throttle rollback",
+	"longer hold",
 ] as const)("offline HappyWan pair dispatch and acknowledgement: %s", async (mode) => {
 	await using f = await openDelivery();
 	const store = providerStore(f.db);
@@ -506,7 +509,36 @@ test.each([
 	let enabled = mode !== "withdrawn";
 	let time = now;
 	const timeout = new AbortController();
-	const tracked = mode === "expired listing" || mode === "lost";
+	const rollback = mode === "receipt rollback" || mode === "throttle rollback";
+	const tracked = mode === "expired listing" || mode === "lost" || mode === "at handoff";
+	const starts = () =>
+		f.db.use((db) =>
+			db.all(
+				sql`SELECT rowid,started FROM provider_start WHERE provider='toapis' AND kind='submit' ORDER BY rowid`,
+			),
+		);
+	if (mode === "accepted" || mode === "at handoff")
+		await f.db.use((db) =>
+			db.run(
+				sql`INSERT INTO provider_start SELECT 'toapis','submit',${now} FROM json_each('[1,2,3,4]')`,
+			),
+		);
+	const prior = await starts();
+	let competitor: Promise<unknown> | undefined;
+	let duringReply = false;
+	let waiting = false;
+	const compete = () =>
+		createSubmitGate(
+			f.db,
+			() => time,
+			() => 0,
+		)("toapis", Infinity, 1, async () => ({ kind: "unknown" }), {
+			allowed: async () => {
+				duringReply = waiting;
+				return true;
+			},
+			blocked: async () => {},
+		});
 	if (tracked)
 		await f.db.use((tx) =>
 			tx.run(sql`INSERT INTO draft_member(job_id,batch_id,position,owner)
@@ -521,19 +553,28 @@ test.each([
 	const installation = inClaim("get", (value) => {
 		if (typeof value !== "object" || !value) return;
 		if ("until" in value) {
-			if (mode === "receipt rollback") time += 100;
-			if (mode === "at handoff") enabled = false;
+			if (rollback) time += 100;
+			if (mode === "lost") time += 900;
 			if (mode === "expired listing") time += 86_400_000;
 			if (mode === "fractional clock") time += 0.5;
 			if (mode === "gate rollback") time--;
 		}
+		// recordProviderStart returns just the numeric rowid as id.
+		if (
+			mode === "at handoff" &&
+			"id" in value &&
+			typeof value.id === "number" &&
+			Object.keys(value).length === 1
+		)
+			enabled = false;
 		if ("id" in value && value.id === job.id && Object.keys(value).length === 1) {
 			if (mode === "gate rollback") time += 100;
 			marked.resolve();
 		}
 	})(f.db);
 	const jobs = createJobTracking(installation, store, {
-		now: () => time,
+		// Recover immediately after the bad sample. Settlement must use the reply clock.
+		now: () => (mode === "throttle rollback" && time === now + 99 ? time++ : time),
 		fetch: async () => {
 			f.calls.push("ordinary");
 			throw Error("Unexpected ordinary transport");
@@ -546,7 +587,23 @@ test.each([
 			enabled: () => enabled,
 			respond: async (body) => {
 				sent.push(body);
-				if (mode === "receipt rollback") time--;
+				if (rollback) time--;
+				if (mode === "accepted" || mode === "throttled") {
+					// Drain the handoff first. An unlocked send would then reach
+					// the database ahead of the second read.
+					await f.db.use((db) => db.get(sql`SELECT 1`));
+					waiting = true;
+					competitor = compete();
+					await Promise.resolve();
+					await f.db.use((db) => db.get(sql`SELECT 1`));
+					waiting = false;
+				}
+				if (mode === "longer hold")
+					await f.db.use((db) =>
+						db.run(
+							sql`UPDATE provider_gate SET submit_after=${now + 60000} WHERE provider='toapis'`,
+						),
+					);
 				enabled = false;
 				switch (mode) {
 					case "body timeout":
@@ -563,16 +620,6 @@ test.each([
 					case "timeout":
 						timeout.abort();
 						await Bun.sleep(20);
-						break;
-					case "accepted":
-						// Another ordinary request can start before this mock replies.
-						if (
-							!(await Promise.race([
-								withProviderSendLock(f.db, "toapis", async () => true),
-								Bun.sleep(1000).then(() => false),
-							]))
-						)
-							throw Error("Provider lock still held");
 						break;
 					case "lost":
 						throw Error("offline");
@@ -592,6 +639,8 @@ test.each([
 						);
 					case "refused":
 						return Response.json({ error: { code: "invalid_request" } }, { status: 400 });
+					case "throttle rollback":
+					case "longer hold":
 					case "throttled":
 						return Response.json(
 							{ error: { code: "rate_limit_exceeded" } },
@@ -629,6 +678,14 @@ test.each([
 			mode === "gate rollback" ||
 			mode === "withdrawn" ||
 			mode === "unlisted";
+		if (mode === "accepted" || mode === "throttled") {
+			expect(await competitor).toEqual({
+				blocked: "cooldown",
+				until: now + (mode === "accepted" ? 1000 : 30000),
+			});
+			expect(duringReply).toBeFalse();
+		}
+		const throttled = mode === "throttled" || mode === "longer hold";
 		expect(sent).toEqual(stopped ? [] : [target.body]);
 		const after = await imageJobStore(f.db).get(job.id);
 		if (!after) throw Error("No acknowledgement");
@@ -639,17 +696,25 @@ test.each([
 				mode === "accepted" ? "waiting" : stopped || mode === "refused" ? "rejected" : "unknown",
 			task_id: mode === "accepted" ? "pair_ack" : null,
 			business_id: null,
-			throttle: Number(mode === "throttled"),
+			throttle: Number(throttled),
+			retry_at: throttled ? now + 30000 : null,
 			...(stopped && { skipped: "interrupted" }),
 		});
+		const holds: Partial<Record<typeof mode, number>> = {
+			throttled: now + 30_000,
+			"throttle rollback": now + 30_100,
+			"longer hold": now + 60_000,
+		};
 		expect(
 			await f.db.use((tx) =>
 				tx.get(sql`SELECT submit_after FROM provider_gate WHERE provider='toapis'`),
 			),
-		).toEqual({ submit_after: 0 });
-		expect(
-			await f.db.use((tx) => tx.all(sql`SELECT * FROM provider_start WHERE kind='submit'`)),
-		).toBeEmpty();
+		).toEqual({ submit_after: holds[mode] ?? 0 });
+		if (throttled) expect(summarizeJob(after, true, time).submitAfter).toBe(now + 30000);
+		const rows = await starts();
+		expect(rows).toHaveLength(prior.length + Number(!stopped));
+		if (mode === "lost") expect(rows[0]).toMatchObject({ started: now + 900 });
+		if (prior.length) expect(rows.slice(0, prior.length)).toEqual(prior);
 		if (tracked)
 			expect(
 				await f.db.use((tx) =>
@@ -657,8 +722,7 @@ test.each([
 				),
 			).toEqual({ handoff_at: stopped ? null : now });
 		if (stopped) expect(after.submission_recorded_at).toBeGreaterThanOrEqual(now);
-		if (mode === "receipt rollback" || mode === "gate rollback")
-			expect(after.updated_at).toBe(now + 100);
+		if (rollback || mode === "gate rollback") expect(after.updated_at).toBe(now + 100);
 		if (stopped) expect(Number.isSafeInteger(after.submission_recorded_at)).toBeTrue();
 		expect(validPairClaim(after, sign, "replay")).toBe(mode !== "tampered");
 		expect(validSharedClaim(after, sign, "replay")).toBeFalse();
