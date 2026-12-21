@@ -15,6 +15,7 @@ import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
+	checkOfflinePlayback,
 	checkViewerFit,
 	framesShown,
 	loadSavedVideo,
@@ -22,7 +23,6 @@ import {
 	playAfterSeek,
 	playerState,
 	playsH264,
-	seekThenPlay,
 	startPlayback,
 	watchNote,
 } from "./saved-video-playback";
@@ -219,7 +219,7 @@ test("video-only key reviews once, saves one video and reopens its original byte
 			await page.goto(origin + path);
 			const video = await loadSavedVideo(page);
 			await expect(video).toBeVisible();
-			await seekThenPlay(page, video);
+			await checkOfflinePlayback(page, video);
 			// The saved clip's own headers keep it sandboxed and unframeable.
 			const inline = await ownerRequest(page).get(media);
 			expect(inline.headers()).toMatchObject({
