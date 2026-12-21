@@ -77,22 +77,41 @@ async function useMatch() {
 	checked?.focus();
 }
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const range = (min: number, max: number) =>
-	Array.from({ length: max - min + 1 }, (_, index) => min + index);
-// A bounded integer such as a duration is a list; an open one, such as a seed, is typed.
-const listed = (field: QueueField) =>
-	field.kind === "integer" &&
-	!field.optional &&
-	field.min !== undefined &&
-	field.max !== undefined &&
-	field.max - field.min <= 120;
+// A short bounded integer is a list. A seed or other open integer is typed.
+function choices(field: QueueField) {
+	const { kind, min, max } = field;
+	if (kind === "enum") return (field.values ?? []) as readonly Value[];
+	if (kind === "boolean" && field.optional) return [true, false];
+	if (
+		kind === "integer" &&
+		!field.optional &&
+		min !== undefined &&
+		max !== undefined &&
+		max - min <= 120
+	)
+		return Array.from({ length: max - min + 1 }, (_, index) => min + index);
+}
+function label(field: QueueField, listed: boolean) {
+	const name = sentence(fieldLabel(field.wire));
+	if (!listed) return field.optional ? `${name} (optional)` : name;
+	if (field.wire === "duration") return `${name} (seconds)`;
+	if (field.wire === "size" && field.values?.every((value) => /^\d+:\d+$/.test(String(value))))
+		return `${name} (aspect ratio)`;
+	return name;
+}
+function hint(field: QueueField) {
+	return field.kind === "number"
+		? `From ${field.min} to ${field.max} inclusive. Leave blank to omit (${field.omitted}).`
+		: (field.omitted ??
+				boundedSeedHint(field) ??
+				`Leave empty to let ${providerNames[row.key.provider]} choose.`);
+}
 // The page keys this component by row, so an announcement never outlives its row.
 let status = $state("");
 
 const ratioWire = "aspect_ratio";
-const ratioField = $derived(
-	input && row.fields.find((field) => field.wire === ratioWire && field.kind === "enum"),
-);
+const aspect = $derived(row.fields.find((field) => field.wire === ratioWire));
+const ratioField = $derived(input && aspect?.kind === "enum" ? aspect : undefined);
 const follows = (value: unknown) => followsVideoInput(row, value);
 const ratio = new RatioFollower({
 	role: untrack(() => role),
@@ -178,208 +197,141 @@ const choice = css({
 });
 </script>
 <div class={css({ display: "grid", gap: "1rem" })} data-derived-video-fields>
-	{#each row.fields.filter((field) => field.wire === "aspect_ratio") as field (field.wire)}
-		<fieldset
-			class={requestFieldset}
-			aria-describedby={errors[field.wire] ? `${id}-${field.wire}-error` : undefined}
-		>
-			<legend class={requestLegend}>{sentence(fieldLabel(field.wire))}</legend>
+	{#if aspect}
+		{@const field = aspect}
+		{@const name = `${id}-${ratioWire}`}
+		{@const error = errors[ratioWire]}
+		{@const values = (field.values ?? []) as readonly Value[]}
+		<fieldset class={requestFieldset} aria-describedby={error ? `${name}-error` : undefined}>
+			<legend class={requestLegend}>{sentence(fieldLabel(ratioWire))}</legend>
 			<div class={ratioFrame}>
-				{#if field.optional}
+				{#each field.optional ? [undefined, ...values] : values as value (value)}
 					<label class={choice}
 						><input
 							type="radio"
-							name={`${id}-${field.wire}`}
-							value=""
-							checked={options[field.wire] === undefined}
-							onchange={() => enter(field, "")}
-						>Model default</label
-					>
-				{/if}
-				{#each field.values ?? [] as value (String(value))}
-					<label class={choice}
-						><input
-							type="radio"
-							name={`${id}-${field.wire}`}
-							value={String(value)}
-							checked={options[field.wire] === value}
-							disabled={!selectableValue(row, options, field.wire, value as Value)}
-							onchange={() => choose(field, value as Value)}
+							{name}
+							value={String(value ?? "")}
+							checked={options[ratioWire] === value}
+							disabled={value !== undefined && !selectableValue(row, options, ratioWire, value)}
+							onchange={() => (value === undefined ? enter(field, "") : choose(field, value))}
 						>
-						{optionLabel(field.wire, value as Value)}</label
+						{value === undefined ? "Model default" : optionLabel(ratioWire, value)}</label
 					>
 				{/each}
 			</div>
-			{#if errors[field.wire]}
-				<p class={requestError} id={`${id}-${field.wire}-error`} role="status">
-					{errors[field.wire]}
-				</p>
+			{#if error}
+				<p class={requestError} id={`${name}-error`} role="status">{error}</p>
 			{/if}
 		</fieldset>
-	{/each}
+	{/if}
 	<div class={requestFields}>
-		{#each row.fields.filter((field) => field.wire !== "aspect_ratio") as field (field.wire)}
-			{#if field.kind === "enum" || listed(field)}
-				{@const values =
-					field.kind === "enum" ? (field.values ?? []) : range(field.min ?? 0, field.max ?? 0)}
-				<div class={[requestField, requestLabel]}>
-					<label for={`${id}-${field.wire}`}
-						>{sentence(fieldLabel(field.wire))}{field.wire === "duration"
-							? " (seconds)"
-							: field.wire === "size" &&
-									field.values?.every((value) => /^\d+:\d+$/.test(String(value)))
-								? " (aspect ratio)"
-								: ""}</label
-					>
-					<select
-						class={requestControl}
-						id={`${id}-${field.wire}`}
-						value={String(options[field.wire] ?? "")}
-						disabled={field.wire === "metadata.audio_type" && options.audio !== true}
-						aria-invalid={!!errors[field.wire]}
-						onchange={(event) => {
-							const select = event.currentTarget;
-							// A forced disabled choice leaves the draft unchanged, so restore the DOM too.
-							if (select.selectedOptions[0]?.disabled) {
-								select.value = String(options[field.wire] ?? "");
-								return;
-							}
-							if (field.optional && select.value === "") return enter(field, "");
-							const value = values.find((offered) => String(offered) === select.value);
-							if (value !== undefined) choose(field, value as Value);
-						}}
-					>
-						{#if field.optional}
-							<option value="">Leave unset{field.omitted ? ` (${field.omitted})` : ""}</option>
-						{/if}
-						{#each values as value (String(value))}
-							<option
-								value={String(value)}
-								disabled={(guidance && field.wire === "duration" && Number(value) > 15) ||
-									!selectableValue(row, options, field.wire, value as Value)}
-							>
-								{optionLabel(field.wire, value as Value)}
-							</option>
-						{/each}
-					</select>
-					{#if errors[field.wire]}
-						<p class={requestError} role="status">{errors[field.wire]}</p>
-					{/if}
-				</div>
-			{:else if field.kind === "boolean" && field.optional}
-				<div class={[requestField, requestLabel]}>
-					<label for={`${id}-${field.wire}`}>{sentence(fieldLabel(field.wire))}</label>
-					<select
-						class={requestControl}
-						id={`${id}-${field.wire}`}
-						value={Object.hasOwn(options, field.wire) ? String(options[field.wire]) : "unset"}
-						aria-invalid={!!errors[field.wire]}
-						aria-describedby={errors[field.wire] ? `${id}-${field.wire}-error` : undefined}
-						onchange={(event) => {
-							const value = event.currentTarget.value;
-							if (value === "unset") {
-								const { [field.wire]: _removed, ...rest } = options;
-								options = rest;
-							} else options = { ...options, [field.wire]: value === "true" };
-						}}
-					>
-						<option value="unset">Leave unset</option>
-						<option value="true">On</option>
-						<option value="false">Off</option>
-					</select>
-					{#if errors[field.wire]}
-						<p class={requestError} id={`${id}-${field.wire}-error`} role="status">
-							{errors[field.wire]}
-						</p>
-					{/if}
-				</div>
-			{:else if field.kind === "boolean"}
-				<!-- A switch another choice refuses is disabled with the reason, as a refused option is (H3 Max's watermark at 1080P). -->
-				{@const refused = refusalReason(row, options, field.wire, !options[field.wire])}
-				{@const note = errors[field.wire] ?? refused}
-				{#snippet toggle()}
-					<label class={[requestLabel, choice]}
+		{#each row.fields.filter((field) => field.wire !== ratioWire) as field (field.wire)}
+			{@const wire = field.wire}
+			{@const controlId = `${id}-${wire}`}
+			{@const error = errors[wire]}
+			{@const checkbox = field.kind === "boolean" && !field.optional}
+			{@const values = choices(field)}
+			<!-- A disabled switch explains which setting prevents the change. -->
+			{@const refused = checkbox ? refusalReason(row, options, wire, !options[wire]) : undefined}
+			{@const note = error ?? refused ?? (!values && field.optional ? hint(field) : undefined)}
+			{@const described = note
+				? `${controlId}-${checkbox ? "note" : error ? "error" : "hint"}`
+				: undefined}
+			<div class={[requestField, requestLabel]}>
+				{#if checkbox}
+					<label class={choice}
 						><input
 							class={css({ accentColor: "accent" })}
 							type="checkbox"
-							checked={options[field.wire] === true}
+							checked={options[wire] === true}
 							disabled={!!refused}
-							aria-invalid={!!errors[field.wire]}
-							aria-describedby={note ? `${id}-${field.wire}-note` : undefined}
+							aria-invalid={!!error}
+							aria-describedby={described}
 							onchange={(event) => choose(field, event.currentTarget.checked)}
 						>
-						{sentence(fieldLabel(field.wire))}</label
+						{sentence(fieldLabel(wire))}</label
 					>
-				{/snippet}
-				{#if note}
-					<div class={requestField}>
-						{@render toggle()}
-						<p
-							class={errors[field.wire] ? requestError : requestHelp}
-							id={`${id}-${field.wire}-note`}
-							role={errors[field.wire] ? "status" : undefined}
-						>
-							{note}
-						</p>
-					</div>
 				{:else}
-					{@render toggle()}
-				{/if}
-			{:else}
-				<div class={[requestField, requestLabel]}>
-					<label for={`${id}-${field.wire}`}
-						>{sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label
-					>
-					{#if field.kind === "free-text"}
+					<label for={controlId}>{label(field, !!values)}</label>
+					{#if values}
+						{@const toggle = field.kind === "boolean"}
+						{@const unset = toggle ? "unset" : ""}
+						{@const selected = String(options[wire] ?? unset)}
+						<select
+							class={requestControl}
+							id={controlId}
+							value={selected}
+							disabled={wire === "metadata.audio_type" && options.audio !== true}
+							aria-invalid={!!error}
+							aria-describedby={described}
+							onchange={(event) => {
+								const select = event.currentTarget;
+								// A forced disabled choice leaves the draft unchanged, so restore the DOM too.
+								if (select.selectedOptions[0]?.disabled) {
+									select.value = selected;
+									return;
+								}
+								if (field.optional && select.value === unset) return enter(field, "");
+								const value = values.find((offered) => String(offered) === select.value);
+								if (value === undefined) return;
+								if (toggle) options = { ...options, [wire]: value };
+								else choose(field, value);
+							}}
+						>
+							{#if field.optional}
+								<option value={unset}>
+									Leave unset{!toggle && field.omitted ? ` (${field.omitted})` : ""}
+								</option>
+							{/if}
+							{#each values as value (String(value))}
+								<option
+									value={String(value)}
+									disabled={!toggle &&
+										((guidance && wire === "duration" && Number(value) > 15) ||
+											!selectableValue(row, options, wire, value))}
+								>
+									{toggle ? (value ? "On" : "Off") : optionLabel(wire, value)}
+								</option>
+							{/each}
+						</select>
+					{:else if field.kind === "free-text"}
 						<textarea
 							class={requestControl}
-							id={`${id}-${field.wire}`}
+							id={controlId}
 							rows="2"
 							autocomplete="off"
-							value={String(options[field.wire] ?? "")}
-							aria-invalid={!!errors[field.wire]}
-							aria-describedby={errors[field.wire]
-								? `${id}-${field.wire}-error`
-								: field.optional
-									? `${id}-${field.wire}-hint`
-									: undefined}
+							value={String(options[wire] ?? "")}
+							aria-invalid={!!error}
+							aria-describedby={described}
 							oninput={(event) => enter(field, event.currentTarget.value)}
 						></textarea>
 					{:else}
 						<input
 							class={requestControl}
-							id={`${id}-${field.wire}`}
+							id={controlId}
 							inputmode={field.kind === "number"
 								? "decimal"
 								: field.min === undefined || field.min < 0
 									? "text"
 									: "numeric"}
 							autocomplete="off"
-							value={decimalText[field.wire] ?? String(options[field.wire] ?? "")}
-							aria-invalid={!!errors[field.wire]}
-							aria-describedby={errors[field.wire]
-								? `${id}-${field.wire}-error`
-								: field.optional
-									? `${id}-${field.wire}-hint`
-									: undefined}
+							value={decimalText[wire] ?? String(options[wire] ?? "")}
+							aria-invalid={!!error}
+							aria-describedby={described}
 							oninput={(event) => enter(field, event.currentTarget.value)}
 						>
 					{/if}
-					{#if errors[field.wire]}
-						<p class={requestError} id={`${id}-${field.wire}-error`} role="status">
-							{errors[field.wire]}
-						</p>
-					{:else if field.optional}
-						<p class={requestHelp} id={`${id}-${field.wire}-hint`}>
-							{field.kind === "number"
-								? `From ${field.min} to ${field.max} inclusive. Leave blank to omit (${field.omitted}).`
-								: (field.omitted ??
-									boundedSeedHint(field) ??
-									`Leave empty to let ${providerNames[row.key.provider]} choose.`)}
-						</p>
-					{/if}
-				</div>
-			{/if}
+				{/if}
+				{#if note}
+					<p
+						id={described}
+						class={error ? requestError : requestHelp}
+						role={error ? "status" : undefined}
+					>
+						{note}
+					</p>
+				{/if}
+			</div>
 		{/each}
 	</div>
 	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">{status}</p>
