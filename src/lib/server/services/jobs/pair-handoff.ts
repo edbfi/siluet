@@ -3,7 +3,13 @@ import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
-import { claimedPairWork, type PairWriter } from "../../db/pair-staging";
+import type { PairResult } from "../../db/pair-settlement";
+import {
+	claimedPairWork,
+	type PairQueue,
+	type PairSlot,
+	type PairWriter,
+} from "../../db/pair-staging";
 import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { pairCaptures } from "../gallery/pair-capture";
@@ -18,7 +24,15 @@ type Pending = {
 	observedAt: number;
 	expiresAt: number;
 	reserve: (position: 1 | 2, url: string) => boolean;
-	urls: Map<1 | 2, { url: string; due: number }>;
+	urls: Map<
+		1 | 2,
+		{
+			url: string;
+			due: number;
+			active?: boolean;
+			retry?: Pick<PairWriter, "tries" | "rank" | "generation">;
+		}
+	>;
 };
 
 // This cache lives only for the lifetime of one offline tracker. Never
@@ -64,25 +78,67 @@ export function pairHandoffs(
 				.then(() => enabled() && wake(id))
 				.catch(() => {});
 	}
+	// Snapshot references before the database scan. A new completion or
+	// settlement during the scan must never be purged by older evidence.
+	function cleanupSnapshot() {
+		const existing = [...pending.values()].flatMap((entry) =>
+			[...entry.urls].flatMap(([position, source]) =>
+				source.active ? [] : [{ entry, position, source }],
+			),
+		);
+		return (queue: PairQueue, time: number) => {
+			if (!enabled() || !Number.isSafeInteger(time)) return;
+			const jobs = new Map(queue.map((item) => [item.job.id, item]));
+			for (const { entry, position, source } of existing) {
+				if (entry.urls.get(position) !== source || source.active || !current(entry, time)) continue;
+				const work = jobs.get(entry.job.id);
+				const member = work?.positions.find((m) => m.position === position);
+				if (work && member && ready(work.job, member, time)) continue;
+				entry.urls.delete(position);
+				if (!entry.urls.size) discard(entry.job.id);
+			}
+		};
+	}
+	function ready(job: ImageJob, member: PairSlot, time: number, worker = true) {
+		const entry = pending.get(job.id);
+		const source = entry?.urls.get(member.position);
+		if (
+			!entry ||
+			!source ||
+			source.active ||
+			!current(entry, time) ||
+			member.generation !== 1 ||
+			!isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
+		)
+			return false;
+		const retry = source.retry;
+		return (
+			source.due === member.due &&
+			(!retry ||
+				(worker &&
+					retry.tries === member.tries &&
+					retry.rank === member.rank &&
+					retry.generation === member.generation))
+		);
+	}
 	// Consume a primary once, immediately before starting its writer. Never
 	// await a transfer while the installation connection is reserved.
 	async function start(
 		claim: PairWriter,
-		begin: (source: Source, reserve: (url: string) => boolean, latest: number) => void,
+		begin: (
+			source: Source,
+			reserve: (url: string) => boolean,
+			latest: number,
+			finish: (result?: PairResult) => void,
+		) => void,
+		worker = true,
 	) {
 		const { job, position } = claim;
 		const snapshot = { ...claim };
 		const id = job.id;
 		const entry = pending.get(id);
 		const cached = entry?.urls.get(position);
-		if (
-			!entry ||
-			!enabled() ||
-			!cached ||
-			cached.due !== claim.due ||
-			!isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
-		)
-			return;
+		if (!entry || !cached || !enabled() || !ready(job, snapshot, now(), worker)) return;
 		const writer = await installation.use(async (db) => {
 			const time = now();
 			if (!current(entry, time)) return;
@@ -92,17 +148,38 @@ export function pairHandoffs(
 			// A failed check can also outlast the cached address.
 			const allowed = work && (await readable(entry.job, db));
 			if (work) arm(entry, resultExpiresAt(work.job) ?? 0);
-			const url = entry.urls.get(position)?.url;
 			const end = now();
-			if (!current(entry, end) || !work || !allowed || !url || !isFresh(work.checkedAt, end))
+			if (
+				!ready(job, snapshot, end, worker) ||
+				!work ||
+				!allowed ||
+				entry.urls.get(position) !== cached ||
+				!isFresh(work.checkedAt, end)
+			)
 				return;
-			entry.urls.delete(position);
-			if (!entry.urls.size) discard(id);
+			// A one-shot tracker handoff cannot consume the worker's retry.
+			// A stopped worker may retain its private source only after commit.
+			cached.active = true;
+			const finish = (result?: PairResult) => {
+				if (entry.urls.get(position) !== cached) return;
+				if (result?.kind === "deferred" && current(entry, now())) {
+					entry.urls.set(position, {
+						url: cached.url,
+						due: result.due,
+						retry: { rank: snapshot.rank, generation: snapshot.generation, tries: result.tries },
+					});
+					return;
+				}
+				entry.urls.delete(position);
+				if (!entry.urls.size && pending.get(id) === entry) discard(id);
+			};
+			if (!worker) finish();
 			return {
 				started: begin(
-					{ url, observedAt: entry.observedAt, expiresAt: entry.expiresAt },
+					{ url: cached.url, observedAt: entry.observedAt, expiresAt: entry.expiresAt },
 					(url) => entry.reserve(position, url),
 					end,
+					finish,
 				),
 			};
 		});
@@ -110,6 +187,10 @@ export function pairHandoffs(
 	}
 	return {
 		clear,
+		enabled,
+		cleanupSnapshot,
+		ready,
+		discard,
 		committed({
 			row: job,
 			previous,
@@ -165,7 +246,7 @@ export function pairHandoffs(
 			arm(entry);
 		},
 		start: (claim: PairWriter, begin: (source: Source) => unknown) =>
-			start(claim, (source) => begin(source)),
+			start(claim, (source) => begin(source), false),
 		// Tracker close aborts the transfer. Local cleanup can still record its
 		// outcome while the fixture itself remains enabled.
 		capture: pairCaptures(installation, fixtureEnabled, now, readable, start),

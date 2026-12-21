@@ -920,6 +920,12 @@ export function createJobTracking(
 		}
 	}
 
+	const recoverPair = reopened
+		? async (id: string) => {
+				if ((await reopened).has(id) && !closed)
+					await readStatus(id, false, false, "pair-recovery", `pair:${id}`);
+			}
+		: undefined;
 	const capture = handoffs?.capture;
 	const stopCapture = new AbortController();
 	const capturePair: typeof capture =
@@ -933,12 +939,20 @@ export function createJobTracking(
 	return {
 		startPair: handoffs?.start,
 		capturePair,
-		recoverPair: reopened
-			? async (id: string) => {
-					if ((await reopened).has(id) && !closed)
-						await readStatus(id, false, false, "pair-recovery", `pair:${id}`);
-				}
-			: undefined,
+		recoverPair,
+		pairWorker:
+			handoffs && capturePair && recoverPair
+				? {
+						enabled: handoffs.enabled,
+						cleanupSnapshot: handoffs.cleanupSnapshot,
+						ready: handoffs.ready,
+						discard: handoffs.discard,
+						clear: handoffs.clear,
+						capture: capturePair,
+						recover: recoverPair,
+						pendingRead: async (id: string) => !closed && !!(await reopened)?.has(id),
+					}
+				: undefined,
 		dispatchVideo: (...args: Parameters<typeof runners.dispatchVideo>) =>
 			supervise(runners.dispatchVideo(...args)),
 		/** Track a job a file dispatcher recorded, as Queue does for its own submissions. */

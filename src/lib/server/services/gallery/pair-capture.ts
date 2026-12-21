@@ -1,6 +1,7 @@
 import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction } from "../../db/installation";
+import type { PairResult } from "../../db/pair-settlement";
 import { claimedPairWork, type PairWriter } from "../../db/pair-staging";
 import { isRuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
@@ -16,6 +17,7 @@ type Start = (
 		source: { url: string; expiresAt: number },
 		reserve: (url: string) => boolean,
 		latest: number,
+		finish: (result?: PairResult) => void,
 	) => void,
 ) => Promise<void>;
 
@@ -46,6 +48,8 @@ export function pairCaptures(
 		const signal = shutdown ? AbortSignal.any([close, shutdown]) : close;
 		let release = true;
 		let transferring = false;
+		let settled: PairResult | undefined;
+		let finish: ((result?: PairResult) => void) | undefined;
 		try {
 			let running: Promise<"saved" | "fenced"> | undefined;
 			if (
@@ -53,7 +57,8 @@ export function pairCaptures(
 				typeof transport?.resolve === "function" &&
 				typeof transport?.request === "function"
 			)
-				await start(writer, (source, reserveDestination, latest) => {
+				await start(writer, (source, reserveDestination, latest, done) => {
+					finish = done;
 					const current = () => {
 						const time = now();
 						latest =
@@ -101,11 +106,11 @@ export function pairCaptures(
 					: signal.aborted || !enabled() || !transferring
 						? "close"
 						: undefined;
-				const time = now();
-				let result = await saves.settlePairStaged(writer, time, reason, true);
+				settled = await saves.settlePairStaged(writer, now, reason, true);
 				// A backwards clock can prevent scheduling a retry. Retire only the writer.
-				if (!reason && result.kind === "fenced")
-					result = await saves.settlePairStaged(writer, time, "close", true);
+				if (!reason && settled.kind === "fenced")
+					settled = await saves.settlePairStaged(writer, now, "close", true);
+				const fenced = settled.kind === "fenced";
 				let pending: Promise<void> | undefined;
 				const retry = (): Promise<void> => (pending ??= reconcile());
 				const reconcile = async () => {
@@ -113,7 +118,7 @@ export function pairCaptures(
 						await error.retry();
 						// SQLite can run out of space too. Persist a late hold before sync releases the charge.
 						if (disk && !error.disk) await saves.reconcilePairCleanup(writer, "shortage");
-						if (result.kind === "fenced") await saves.releasePairStaged(writer);
+						if (fenced) await saves.releasePairStaged(writer);
 						else await saves.reconcilePairCleanup(writer);
 					} catch (failure) {
 						if (captureDiskFull(failure)) {
@@ -137,8 +142,8 @@ export function pairCaptures(
 							? "disk"
 							: undefined;
 				release = false;
-				if ((await saves.settlePairStaged(writer, now(), reason)).kind !== "fenced")
-					return "failed" as const;
+				settled = await saves.settlePairStaged(writer, now, reason);
+				if (settled.kind !== "fenced") return "failed" as const;
 				release = true;
 			}
 		} finally {
@@ -147,6 +152,7 @@ export function pairCaptures(
 				if (release) await saves.releasePairStaged(writer);
 			} finally {
 				active.delete(token);
+				finish?.(settled);
 			}
 		}
 		return "fenced" as const;

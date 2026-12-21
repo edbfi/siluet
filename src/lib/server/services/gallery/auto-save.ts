@@ -21,6 +21,7 @@ import {
 } from "../../db/image-job-store";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { blockWanRedirects } from "../../db/job-result-links";
+import type { PairSlot, PairWriter } from "../../db/pair-staging";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import {
 	extensionEnabled,
@@ -36,7 +37,7 @@ import {
 	originalRetryUntil,
 	saveExpiresAt,
 } from "../jobs/result-window";
-import type { ResultDelivery, SaveRead } from "../jobs/tracking";
+import type { createJobTracking, ResultDelivery, SaveRead } from "../jobs/tracking";
 import { diskFull } from "../media-staging/disk-space";
 import { contractC2Colour } from "../queue/c2-contract";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
@@ -83,6 +84,11 @@ import { galleryStorage, type Publication, unremovedScratch } from "./storage";
 import { UnsupportedGalleryImage, verifyImage } from "./verify-image";
 
 type AutoSaveDependencies = {
+	/** Paired retrieval is fixture-only. Never inherit the production transport. */
+	offlinePair?: {
+		tracker: NonNullable<ReturnType<typeof createJobTracking>["pairWorker"]>;
+		transport: Transport;
+	};
 	/** One status read for this job under its cooldown, gate and key; never a submission. */
 	readForSave: (id: string, attempt: string) => Promise<SaveRead>;
 	/** Whether each job's original key is still current and readable. */
@@ -140,6 +146,7 @@ const settling = <T>(write: Promise<T>) =>
 export function createAutoSave(
 	installation: RuntimeInstallation,
 	{
+		offlinePair,
 		readForSave,
 		readability,
 		now = Date.now,
@@ -159,7 +166,13 @@ export function createAutoSave(
 	}: AutoSaveDependencies,
 ) {
 	const captureLimits = requestedLimits && Object.freeze({ ...requestedLimits });
-	const saves = saveIntentStore(installation);
+	const pairs =
+		typeof offlinePair?.transport?.request === "function" &&
+		typeof offlinePair.transport.resolve === "function"
+			? offlinePair.tracker
+			: undefined;
+	const recovering = new Map<string, Promise<void>>();
+	const saves = saveIntentStore(installation, pairs?.enabled);
 	const extensionDisabled = (job: ImageJob) =>
 		!extensionEnabled(installation) && isExtensionClaim(job);
 	const readC2 =
@@ -951,6 +964,36 @@ export function createAutoSave(
 		);
 	}
 
+	const pairKey = (id: string, position: 1 | 2) => `pair/${id}/${position}`;
+	function beginPair(writer: PairWriter) {
+		if (!offlinePair) return;
+		const { token, job, position } = writer;
+		const key = pairKey(job.id, position);
+		const stop = new AbortController();
+		captureStops.set(key, stop);
+		const signal = AbortSignal.any([shutdown.signal, stop.signal]);
+		const done = (async () => {
+			try {
+				await offlinePair.tracker.capture(writer, offlinePair.transport, signal);
+			} catch (error) {
+				if (error instanceof CaptureCleanupFailed) {
+					recovery.keep(key, {
+						cleanup: async () => {
+							await error.retry();
+							releaseWriter(token);
+						},
+					});
+				} else retryFill();
+			} finally {
+				if (!recovery.has(key)) releaseWriter(token);
+				active.delete(key);
+				captureStops.delete(key);
+				wake();
+			}
+		})();
+		active.set(key, { video: position === 1, token, done, missing: false, transfer: true });
+	}
+
 	async function fill() {
 		// Keep claims that are settling a failed capture as well as running transfers.
 		const tokens = [...active.values()].map((entry) => entry.token);
@@ -1015,7 +1058,11 @@ export function createAutoSave(
 		const due = await saves.pendingSaves(time);
 		const manual = await saves.missingRequests(time);
 		if (shutdown.signal.aborted) return;
-		const canRead = readable ?? (due.length || manual.length ? await readability() : nothing);
+		const prune = pairs?.cleanupSnapshot();
+		const paired = pairs && (await saves.stagedPairs(time, now));
+		if (paired) prune?.(paired, time);
+		const canRead =
+			readable ?? (due.length || manual.length || paired?.length ? await readability() : nothing);
 		if (shutdown.signal.aborted) return;
 		capped = false;
 		const staged = new Map<string, { job: ImageJob; revision?: string }>();
@@ -1027,6 +1074,12 @@ export function createAutoSave(
 		let videoTaken = running(true) >= caps.video;
 		function startOrdinary() {
 			if (!ordinary || videoTaken) return;
+			// A recovery reply or backoff expiry can make an older clip ready
+			// during image admission. Compare the video heads again before reserving.
+			if (pairs && (again || now() >= nextEligibility)) {
+				again = true;
+				return "refresh";
+			}
 			const job = ordinary;
 			ordinary = undefined;
 			if (reserveLegacyWriter("video")) {
@@ -1074,34 +1127,137 @@ export function createAutoSave(
 			if (canRead(job)) staged.set(job.id, { job, revision: job.retry_revision });
 			else await saves.cancelMissing(job.id, job.retry_revision);
 		}
-		const charges = await staging.queued([...staged.keys()]);
-
-		const canSchedule = (job: ImageJob) => {
+		type PairCandidate = { job: ImageJob; member: PairSlot };
+		const charges: { position: number; job_id: string; pair?: PairCandidate }[] =
+			await staging.queued([...staged.keys()]);
+		if (pairs && paired) {
+			for (const { job, end, positions, readAfter } of paired) {
+				if (shutdown.signal.aborted) return;
+				if (time >= end) {
+					await saves.expirePairStaged(job.id, time);
+					pairs.discard(job.id);
+					continue;
+				}
+				waiting.push(end);
+				if (!positions.some((m) => !m.blocked) || !canRead(job) || isReadPaused(job.pause_reason))
+					continue;
+				// Only the tracker knows whether this job was pending at startup.
+				// A recovery read covers both positions, including any in backoff.
+				if (!positions.some((m) => pairs.ready(job, m, now()))) {
+					if (recovering.has(job.id) || !(await pairs.pendingRead(job.id))) continue;
+					if (readAfter > time) waiting.push(readAfter);
+					else if (!shutdown.signal.aborted) {
+						// A slow status reply must not stall unrelated Save admissions.
+						const read = pairs
+							.recover(job.id)
+							.then(async () => {
+								// A refused read may have raced a new provider or per-job cooldown.
+								const spent = !(await pairs.pendingRead(job.id));
+								// Measure the rolling gate at the scan time. It may have
+								// reopened between refusing the read and this check.
+								if (
+									spent ||
+									((await saves.stagedPairs(time, now, job.id))?.[0]?.readAfter ?? 0) > time
+								)
+									wake();
+							})
+							.catch(retryFill)
+							.finally(() => recovering.delete(job.id));
+						recovering.set(job.id, read);
+					}
+					continue;
+				}
+				for (const member of positions) {
+					if (member.blocked || !pairs.ready(job, member, now())) continue;
+					if (member.due > time) {
+						nextEligibility = Math.min(nextEligibility, member.due);
+						continue;
+					}
+					const pair = { job, member };
+					charges.push({ position: member.rank, job_id: job.id, pair });
+				}
+			}
+			charges.sort((a, b) => a.position - b.position);
+		}
+		// An active clip can finish while an image is reserving space. Rebuild
+		// the video order before admitting a younger writer into that space.
+		const needsRefresh = (at: number) =>
+			at >= nextEligibility || (!!pairs && videoTaken && running(true) < caps.video);
+		const canSchedule = (job: ImageJob, member: 0 | PairSlot) => {
+			const position = member === 0 ? 0 : member.position;
 			// Paused rows in staging must not block the next eligible writer.
-			if (extensionDisabled(job) || (sharedClosed(job) && !staged.has(job.id))) return false;
-			if (active.has(job.id) || cleaning.has(job.id) || !canRead(job)) return false;
-			const video = isVideoJob(job);
-			if (video && !capturesFor(job.id)) return false;
+			const key = position ? pairKey(job.id, position) : job.id;
+			if (active.has(key) || cleaning.has(key) || !canRead(job)) return false;
+			const video = position ? position === 1 : isVideoJob(job);
+			if (member) {
+				if (!pairs?.ready(job, member, now())) return false;
+			} else {
+				if (extensionDisabled(job) || (sharedClosed(job) && !staged.has(job.id))) return false;
+				if (video && !capturesFor(job.id)) return false;
+			}
 			if (video ? !videoTaken : running(false) < caps.image) return true;
 			capped = true;
 			return false;
 		};
-		for (const { job_id: id } of charges) {
+		for (const { job_id: id, pair } of charges) {
 			if (shutdown.signal.aborted) return;
 			const candidate = staged.get(id);
-			if (!candidate || !canSchedule(candidate.job)) continue;
+			const job = pair?.job ?? candidate?.job;
+			const position = pair?.member.position ?? 0;
+			if (!job || !canSchedule(job, pair?.member ?? 0)) continue;
 			if (
-				isVideoJob(candidate.job) &&
+				(position ? position === 1 : isVideoJob(job)) &&
 				ordinary &&
-				due.indexOf(ordinary) < due.indexOf(candidate.job)
+				(pair
+					? (ordinary.save_due ?? Infinity) < pair.member.due ||
+						(ordinary.save_due === pair.member.due &&
+							(ordinary.created_at < job.created_at ||
+								(ordinary.created_at === job.created_at && ordinary.id < id)))
+					: due.indexOf(ordinary) < due.indexOf(job))
 			) {
-				startOrdinary();
+				if (startOrdinary() === "refresh") return;
 				if (videoTaken) {
 					capped = true;
 					continue;
 				}
 			}
-			const { job, revision } = candidate;
+			if (pair) {
+				let handedOff = false;
+				// Rollback releases the registration here. After commit beginPair
+				// owns it through asynchronous partial-file cleanup.
+				const admitted = await saves.claimPairStaged(
+					{ job, position: pair.member.position, generation: pair.member.generation },
+					{
+						clock: now,
+						limit: stagingLimit,
+						canSchedule,
+						refresh: (at, slot) =>
+							needsRefresh(at) ||
+							slot.rank !== pair.member.rank ||
+							slot.due !== pair.member.due ||
+							slot.tries !== pair.member.tries,
+						reserveWriter(token) {
+							if (shutdown.signal.aborted) return;
+							entry.captureWriters.add(token);
+							return () => {
+								if (!handedOff) releaseWriter(token);
+							};
+						},
+					},
+				);
+				if (admitted === "refresh") {
+					again = true;
+					return;
+				}
+				if (admitted === "capacity") break;
+				if (admitted) {
+					if (position === 1) videoTaken = true;
+					handedOff = true;
+					beginPair(admitted);
+				}
+				continue;
+			}
+			const revision = candidate?.revision;
 			// A capture trial reserves no separate video slot during export.
 			// Account for an ordinary extension writer at its own D6 limit.
 			const extension = isExtensionClaim(job);
@@ -1162,7 +1318,7 @@ export function createAutoSave(
 					},
 					revision,
 					refresh: (current) =>
-						now() >= nextEligibility || hasLayerBinding(job) !== hasLayerBinding(current),
+						needsRefresh(now()) || hasLayerBinding(job) !== hasLayerBinding(current),
 				})
 				.catch((error) => {
 					releaseWriter(token);
@@ -1341,6 +1497,8 @@ export function createAutoSave(
 		progress: (id: string) => capturedSets?.progress(id) ?? sets.progress(id),
 		/** Remove committed its intent: cancel the positioned attempt and discard retained set members. */
 		async discard(id: string) {
+			pairs?.discard(id);
+			for (const position of [1, 2] as const) captureStops.get(pairKey(id, position))?.abort();
 			captureStops.get(id)?.abort();
 			verifyAfter.delete(id);
 			deliveries.delete(id);
@@ -1353,9 +1511,10 @@ export function createAutoSave(
 		retainedBytes: () => sets.charged(),
 		/** Resolves once no attempt is running (tests). */
 		async idle() {
-			while (pass || active.size || classifying) {
+			while (pass || active.size || classifying || recovering.size) {
 				await classifying;
 				await pass;
+				await Promise.all(recovering.values());
 				await Promise.all([...active.values()].map((entry) => entry.done));
 				await Bun.sleep(1);
 			}
@@ -1365,12 +1524,14 @@ export function createAutoSave(
 			shutdown.abort(new Error("Siluet is stopping."));
 			clearTimeout(timer);
 			clearTimeout(recheck);
-			while (pass || active.size || classifying) {
+			while (pass || active.size || classifying || recovering.size) {
 				await classifying;
 				await pass;
+				await Promise.all(recovering.values());
 				await Promise.all([...active.values()].map((entry) => entry.done));
 			}
 			deliveries.clear();
+			pairs?.clear();
 			await sets.close();
 			entry.captureOnly = undefined;
 			await recovery.close();
