@@ -19,6 +19,51 @@ if (
 
 // Only the global trial opts into capture for every profile.
 const { root, mode, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
+
+// Isolate each candidate before setup, including recovery and restarts.
+async function isolateStorage(candidate: "pair" | "seedance") {
+	const pair = candidate === "pair";
+	const installation = "src/lib/server/db/installation.ts";
+	await replaceOnce(
+		installation,
+		'export const markerVersion = "v15";',
+		`export const markerVersion = "${pair ? "p15" : "s15"}";`,
+	);
+	await replaceOnce(
+		installation,
+		"const fresh = inspected === null;",
+		`const fresh = inspected === null;
+		if (fresh && (await readdir(directory)).length) throw storageError();`,
+	);
+	await replaceOnce(
+		"src/lib/server/services/owner/data-directory.ts",
+		"const home = process.env.XDG_DATA_HOME;",
+		`if (!process.env.SILUET_DATA_DIR) throw new Error("${pair ? "Pair" : "Seedance"} fixtures require SILUET_DATA_DIR.");
+		const home = process.env.XDG_DATA_HOME;`,
+	);
+	const policy = "src/lib/server/db/private-directory.ts";
+	await replaceOnce(
+		policy,
+		"import { lstat,",
+		`import { candidateDirectory, candidateRoot } from "../../../../tests/fixtures/candidate-directory";
+		import { lstat,`,
+	);
+	await replaceOnce(
+		policy,
+		"requireOutsideCheckout(checkout, directory);",
+		`requireOutsideCheckout(checkout, directory);
+		if (!isAbsolute(candidateRoot)) throw new DirectoryPolicyError("Use an absolute temporary directory.");
+		const root = await resolveStablePath(candidateRoot, readAccounts);
+		await requireStableFolder(root, await lstat(root), readAccounts);
+		const expected = await candidateDirectory(directory, root, "${candidate}");`,
+	);
+	await replaceOnce(
+		policy,
+		"if (!existing) await createPrivatePath(canonical, readAccounts);",
+		`if (canonical !== expected) throw new DirectoryPolicyError("Unexpected ${candidate} fixture path.");`,
+	);
+}
+
 if (mode === "h3-ordinary") {
 	// Leave Seedream and all earlier claims enabled. Only new H3 Reviews use ordinary Save.
 	if (!/^[a-f0-9]{40}$/.test(Bun.argv[3])) throw new Error("Pass the full H3 source object ID.");
@@ -37,6 +82,7 @@ if (mode === "h3-ordinary") {
 } else if (mode === "shared-video") {
 	// Keep production issuance unchanged under the offline transport guard.
 } else if (mode === "seedance-pro-candidate") {
+	await isolateStorage("seedance");
 	// Derive from the stamped archive, even when the invoking checkout differs.
 	const { seedanceProComposer }: typeof import("../fixtures/seedance-pro-composer") = await import(
 		join(root, "tests/fixtures/seedance-pro-composer.ts")
@@ -44,46 +90,7 @@ if (mode === "h3-ordinary") {
 	const { before, after } = seedanceProComposer();
 	await replaceOnce("src/lib/shared/media-catalog/poyo-video-queue.json", before, after);
 } else if (mode === "pair-candidate") {
-	// Only this guarded archive can issue pairs. Isolate its storage before setup.
-	const installation = "src/lib/server/db/installation.ts";
-	await replaceOnce(
-		installation,
-		'export const markerVersion = "v15";',
-		'export const markerVersion = "p15";',
-	);
-	await replaceOnce(
-		installation,
-		"const fresh = inspected === null;",
-		`const fresh = inspected === null;
-		if (fresh && (await readdir(directory)).length) throw storageError();`,
-	);
-	await replaceOnce(
-		"src/lib/server/services/owner/data-directory.ts",
-		"const home = process.env.XDG_DATA_HOME;",
-		`if (!process.env.SILUET_DATA_DIR) throw new Error("Pair fixtures require SILUET_DATA_DIR.");
-		const home = process.env.XDG_DATA_HOME;`,
-	);
-	const policy = "src/lib/server/db/private-directory.ts";
-	await replaceOnce(
-		policy,
-		"import { lstat,",
-		`import { pairDirectory, pairRoot } from "../../../../tests/fixtures/pair-directory";
-		import { lstat,`,
-	);
-	await replaceOnce(
-		policy,
-		"requireOutsideCheckout(checkout, directory);",
-		`requireOutsideCheckout(checkout, directory);
-		if (!isAbsolute(pairRoot)) throw new DirectoryPolicyError("Use an absolute temporary directory.");
-		const root = await resolveStablePath(pairRoot, readAccounts);
-		await requireStableFolder(root, await lstat(root), readAccounts);
-		const expected = await pairDirectory(directory, root);`,
-	);
-	await replaceOnce(
-		policy,
-		"if (!existing) await createPrivatePath(canonical, readAccounts);",
-		'if (canonical !== expected) throw new DirectoryPolicyError("Unexpected pair fixture path.");',
-	);
+	await isolateStorage("pair");
 	const runtime = "src/lib/server/services/owner/runtime.ts";
 	await replaceOnce(
 		"src/routes/video/+page.server.ts",
