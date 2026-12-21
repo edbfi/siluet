@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
 import { fileDispatchLimit } from "../../shared/activity/activity";
+import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
 import {
 	authenticExtensionMember,
 	isExtensionClaim,
 } from "../services/queue/contracts/seedance-extension";
-import { sharedVersion } from "../services/queue/contracts/shared-video-binding";
+import { pairBindingPrefix, sharedVersion } from "../services/queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../services/queue/contracts/shared-video-claim";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { isProductionOriginal, isSharedOriginal } from "../services/queue/review-signature";
@@ -243,6 +244,7 @@ export async function claimDraftMember(
 			// An offline Pro draft can group locally authenticated claims from the
 			// same archive. Membership never authorizes a send or a status read.
 			const trial = isSharedOriginal(job) && sharedVersion(row.binding) === 6;
+			const pair = isSharedOriginal(job) && row.binding?.startsWith(pairBindingPrefix);
 			let sharedProfile: unknown;
 			let stamp: string | undefined;
 			for (const member of rows) {
@@ -250,9 +252,11 @@ export async function claimDraftMember(
 					member.revision !== rows[0].revision ||
 					member.model !== row.model ||
 					isSharedOriginal(member.id) !== isSharedOriginal(job) ||
-					!(trial
-						? sharedVersion(member.binding) === 6 && validSharedClaim(member, sign, "replay")
-						: await authenticProductionClaim(member, async () => sign))
+					!(pair
+						? validPairClaim(member, sign, "replay")
+						: trial
+							? sharedVersion(member.binding) === 6 && validSharedClaim(member, sign, "replay")
+							: await authenticProductionClaim(member, async () => sign))
 				)
 					throw new DraftContractChanged();
 				// The composer fingerprint covers the exact inputs. Compare authenticated delivery
@@ -260,6 +264,8 @@ export async function claimDraftMember(
 				if (isSharedOriginal(job)) {
 					if (!member.contract) throw new DraftContractChanged();
 					const { delivery: profile, candidateStamp } = JSON.parse(member.contract);
+					// Earlier pairs can finish and replay, but cannot join a fresh draft.
+					if (pair && profile.version !== 2) throw new DraftContractChanged();
 					if (trial) {
 						stamp ??= candidateStamp;
 						if (stamp !== candidateStamp) throw new DraftContractChanged();
