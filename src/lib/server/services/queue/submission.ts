@@ -390,7 +390,7 @@ export async function createSubmissionQueue(
 								format,
 								resolved.sources,
 								count,
-								live.draft.references?.length,
+								(live.draft.references?.length ?? 0) + (live.draft.guides?.length ?? 0),
 							);
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
 						VALUES(${id},${storedBinding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);

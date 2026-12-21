@@ -17,6 +17,7 @@ export function resolveImage(
 	wording: typeof derivedWording,
 	manualPins?: ReviewManualPins,
 ) {
+	if (live.key.operation === "localized-mask-image-edit") return null;
 	const webp = live.files.some(({ stage }) => stage.mime === "image/webp");
 	if (webp && (live.slots.length !== 1 || !(isBriaWebpKey(live.key) || isQwenWebpKey(live.key))))
 		return null;

@@ -15,6 +15,7 @@ import { layerOperation, poyoLayerModel } from "../../../shared/gallery/position
 import {
 	type DerivedDraft,
 	isThinkingField,
+	maskLinkIdentity,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
 import { buildDerivedFor, type ImageTemplate } from "../../../shared/image-studio/derived-request";
@@ -26,6 +27,8 @@ import {
 } from "../../../shared/image-studio/recraft-colors";
 import {
 	elementSources,
+	isLocalizedKey,
+	maskSources,
 	maxReferenceSlots,
 	parseReferenceUrl,
 } from "../../../shared/image-studio/references";
@@ -61,11 +64,16 @@ import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { fluxOrMuseImage } from "../../providers/poyo/catalog/image/flux-muse";
 import { klingElementEvidence, klingSchema } from "../../providers/poyo/catalog/image/kling";
 import { translator } from "../../providers/poyo/catalog/image/translator";
+import { ideogramMaskEvidence } from "../../providers/poyo/catalog/references";
 import { reviewedRules } from "../../providers/poyo/catalog/rules";
 import { imageContract } from "../../providers/poyo/image-contracts";
 import { poyoLayerAdmission } from "../../providers/poyo/layer-admission";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
-import { type ReviewManualPins, reviewManualTerms } from "../../providers/poyo/review-manuals";
+import {
+	type ReviewManualPins,
+	reviewManualProblem,
+	reviewManualTerms,
+} from "../../providers/poyo/review-manuals";
 import {
 	type ToapisRowSchemas,
 	toapisImageContract,
@@ -136,6 +144,7 @@ const draftKeys = ["model", "operation", "prompt", "options"];
 const operations = [
 	"text-to-image",
 	"reference-image-edit",
+	ideogramMaskEvidence.operation,
 	"image-background-removal",
 	"image-translation",
 	klingSetKey.operation,
@@ -161,16 +170,21 @@ const scalar = (value: unknown) =>
  * No URL in two slots of either role. The row's own ranges are checked once it resolves.
  * Local files take the file-edit path, so a file slot is refused here.
  */
-function urlReferences(value: unknown, guides: unknown = []) {
+function urlReferences(value: unknown, guides: unknown = [], localized = false) {
 	if (!Array.isArray(value) || !Array.isArray(guides)) return false;
+	if (localized && (value.length !== 2 || guides.length > 3)) return false;
 	const slots: unknown[] = [...value, ...guides];
 	const seen = new Set<string>();
 	for (const reference of slots) {
 		if (!plain(reference) || !exactly(reference, ["kind", "url"]) || reference.kind !== "url")
 			return false;
-		const parsed = typeof reference.url === "string" && parseReferenceUrl(reference.url);
-		if (!parsed || parsed.url !== reference.url || seen.has(parsed.url)) return false;
-		seen.add(parsed.url);
+		const identity = localized
+			? maskLinkIdentity(reference.url)
+			: typeof reference.url === "string" &&
+				parseReferenceUrl(reference.url)?.url === reference.url &&
+				reference.url;
+		if (!identity || seen.has(identity)) return false;
+		seen.add(identity);
 	}
 	return true;
 }
@@ -184,7 +198,7 @@ function urlReferences(value: unknown, guides: unknown = []) {
 export function derivedShape(
 	value: Record<string, unknown>,
 	action: "review" | "submit",
-	references: (value: unknown, guides?: unknown) => boolean = urlReferences,
+	references: typeof urlReferences = urlReferences,
 ) {
 	const acknowledgeD4 = parseAcknowledgement(value, action);
 	if (
@@ -214,6 +228,7 @@ export function derivedShape(
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||
 		(key.operation === translator.operation && key.model !== translator.model) ||
+		(key.operation === ideogramMaskEvidence.operation && !isLocalizedKey(key)) ||
 		(key.operation === layerOperation &&
 			(key.model !== poyoLayerModel || key.provider !== "poyo")) ||
 		key.model.includes("..") ||
@@ -248,7 +263,8 @@ export function derivedShape(
 	const guided = edit && !orderedSet && Object.hasOwn(draft, "guides");
 	if (
 		!exactly(draft, guided ? [...keys, "guides"] : keys) ||
-		(edit && !references(draft.references, guided ? draft.guides : undefined)) ||
+		(edit &&
+			!references(draft.references, guided ? draft.guides : undefined, isLocalizedKey(key))) ||
 		draft.model !== key.model ||
 		draft.operation !== key.operation ||
 		typeof draft.prompt !== "string" ||
@@ -293,8 +309,9 @@ export function parseDerivedRequest(
 	return { ...live, row, request, options };
 }
 
-/** These signed disclosures depend on the nested rules even when the fields are omitted. */
+/** These signed disclosures depend on the current manual or nested rules even when the fields are omitted. */
 export function recheckImageEvidence(key: QueueKey) {
+	if (isLocalizedKey(key)) return true;
 	return (
 		key.provider === "toapis" &&
 		(key.model === seedreamSearchRule.model || geminiOutputModels.some((id) => id === key.model))
@@ -316,6 +333,14 @@ export function resolveDerived(
 	const schemas = rows.schemas(live.key);
 	const contract = contracts(live.key);
 	if (!found || !schemas || !contract) return null;
+	if (
+		isLocalizedKey(live.key) &&
+		(!sameQueueKey(found.key, live.key) ||
+			found.d4.d4 !== "closed-absent" ||
+			found.d4.closedBy !== "both" ||
+			reviewManualProblem(live.key, manualPins))
+	)
+		return null;
 	if (live.key.provider === "toapis" && geminiOutputModels.some((id) => id === live.key.model)) {
 		if (
 			!("metadata" in schemas) ||
@@ -363,10 +388,51 @@ export function resolveDerived(
 	const request = buildDerivedFor(row, validated.draft);
 	// `options` are the reviewed values, with any count validation supplied, for the saved draft.
 	const total = validated.draft.references?.length ?? 0;
-	const sources = elementSources(total, validated.draft.elementViews);
+	const sources = isLocalizedKey(live.key)
+		? maskSources(validated.draft.guides?.length ?? 0)
+		: elementSources(total, validated.draft.elementViews);
 	return validDerivedBody(live.key, schemas, request)
 		? { row, schemas, request, options: validated.draft.options, sources }
 		: null;
+}
+
+function matchesSchema(source: RowSchemas["rest"], sha256: string) {
+	return (
+		source?.sha256 === sha256 &&
+		source.schema &&
+		createHash("sha256").update(canonicalJson(source.schema)).digest("hex") === sha256
+	);
+}
+
+/** The schemas allow omissions, other modes and data URIs. Check the link-only subset. */
+function localizedInput(input: Record<string, unknown>) {
+	const { image_urls: sources, mask_url: mask, reference_image_urls: guides, prompt } = input;
+	if (
+		!exactly(input, [
+			"prompt",
+			"size",
+			"quality",
+			"context_window",
+			"edit_precision",
+			"n",
+			"image_urls",
+			"mask_url",
+			...(Object.hasOwn(input, "seed") ? ["seed"] : []),
+			...(guides !== undefined ? ["reference_image_urls"] : []),
+		]) ||
+		input.size !== "auto" ||
+		input.context_window !== "auto" ||
+		input.edit_precision !== "high" ||
+		typeof prompt !== "string" ||
+		prompt !== prompt.trim() ||
+		!prompt.isWellFormed() ||
+		!Array.isArray(sources) ||
+		sources.length !== 1 ||
+		(guides !== undefined && (!Array.isArray(guides) || !guides.length || guides.length > 3))
+	)
+		return false;
+	const links = [sources[0], mask, ...(guides ?? [])].map(maskLinkIdentity);
+	return !links.includes(null) && new Set(links).size === links.length;
 }
 
 /** Check the exact provider request at Review and again after filling staged references. */
@@ -377,6 +443,7 @@ export function validDerivedBody(
 ) {
 	const target = { model: key.model, operation: key.operation };
 	if (request.body.model !== key.model) return false;
+	if (key.operation === ideogramMaskEvidence.operation && !isLocalizedKey(key)) return false;
 	if (key.operation === translator.operation && key.provider !== "poyo") return false;
 	if (key.provider === "poyo") {
 		if (request.url !== poyoImageUrl || "top" in schemas) return false;
@@ -404,8 +471,18 @@ export function validDerivedBody(
 			)
 				return false;
 		}
-		// Ideogram's schemas also cover masked edits. Only the unmasked mode is queued.
-		if (key.model === "ideogram-v4.5-edit" || key.model === "ideogram-v4.6-edit") {
+		// Both modes share schemas. The selected operation fixes the mask and context.
+		if (isLocalizedKey(key)) {
+			const pins = ideogramMaskEvidence.inputs;
+			if (
+				request.method !== "POST" ||
+				!exactly(request.body, ["model", "input"]) ||
+				!matchesSchema(schemas.catalog, pins.catalog) ||
+				!matchesSchema(schemas.rest, pins.rest) ||
+				!localizedInput(input)
+			)
+				return false;
+		} else if (key.model === "ideogram-v4.5-edit" || key.model === "ideogram-v4.6-edit") {
 			if (key.operation !== "reference-image-edit" || Object.hasOwn(input, "mask_url"))
 				return false;
 			if (key.model === "ideogram-v4.6-edit" && input.context_window !== "none") return false;
@@ -421,12 +498,8 @@ export function validDerivedBody(
 			(!isKlingElementKey(key) ||
 				request.method !== "POST" ||
 				!exactly(request.body, ["model", "input"]) ||
-				![schemas.catalog, schemas.rest].every(
-					(source) =>
-						source?.sha256 === klingSchema &&
-						source.schema &&
-						createHash("sha256").update(canonicalJson(source.schema)).digest("hex") === klingSchema,
-				))
+				!matchesSchema(schemas.catalog, klingSchema) ||
+				!matchesSchema(schemas.rest, klingSchema))
 		)
 			return false;
 		// Series elements rely on the same grouping passing the independent edit rules.
