@@ -176,6 +176,40 @@ test("Review redacts Ideogram's guide URLs by slot and keeps them out of the pri
 	expect(JSON.stringify(review)).not.toMatch(/source-secret|guide-secret|upload-placeholder/);
 });
 
+test("Review hides the scalar mask link and excludes it from pricing", () => {
+	const mask_url = "https://mask.example.test/m.png?sig=mask-secret";
+	const fields = {
+		size: "auto",
+		image_urls: ["https://source.example.test/source.png"],
+		mask_url,
+		reference_image_urls: ["https://guide.example.test/guide.png"],
+	};
+	const links = [fields.image_urls[0], mask_url, fields.reference_image_urls[0]];
+	const request = { ...poyoWire, body: { model: "ideogram-v4.6-edit", input: fields } };
+	const review = createImageReview(
+		{
+			...input,
+			references: links.map(
+				(url): ReviewReference => ({ kind: "url", url, hostname: new URL(url).hostname }),
+			),
+		},
+		request,
+	);
+	expect(review.outgoing.body).toEqual({
+		model: "ideogram-v4.6-edit",
+		input: {
+			size: "auto",
+			image_urls: ["[remote URL hidden]"],
+			mask_url: "[remote URL hidden]",
+			reference_image_urls: ["[remote URL hidden]"],
+		},
+	});
+	expect(review.pricing.options).toEqual({ size: "auto" });
+	expect(review.pricing.sourceCount).toBe(1);
+	expect(JSON.stringify(review)).not.toContain("mask-secret");
+	expect(fields.mask_url).toBe(mask_url);
+});
+
 test("Review retains ToAPIs top-level fields and generation omits references", () => {
 	const review = createImageReview(toapisInput, toapisWire);
 	expect(review.sources).toEqual([]);

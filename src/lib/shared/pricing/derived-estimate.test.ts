@@ -6,6 +6,7 @@ import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cPricingCases } from "../../../../tests/fixtures/poyo-g7c-keys";
 import { createDerivedDraft, validateDerivedDraft } from "../image-studio/derived";
+import { derivedPricedInput } from "../image-studio/derived-request";
 import { buildPoyoDerivedTemplate } from "../image-studio/poyo-derived";
 import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow, QueueField, QueuePrice } from "../media-catalog/queue-row";
@@ -280,6 +281,24 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 			quoteOf(minimax, { size: "3000x2000", resolution: "1K", image_urls: urls(1) }),
 		).toEqual(priceOf("known", "11.7"));
 	});
+
+	test.each(["ideogram-v4.5-edit", "ideogram-v4.6-edit"])(
+		"%s never quotes ordinary edit rates for a mask or automatic context",
+		(model) => {
+			const edit = row(`${model}:reference-image-edit`);
+			const request = buildPoyoDerivedTemplate(edit, createDerivedDraft(edit, "Restyle"));
+			for (const [field, value] of [
+				["mask_url", urls(1)[0]],
+				["context_window", "auto"],
+			] as const) {
+				const input = { ...request.body.input, [field]: value };
+				const priced = derivedPricedInput({ ...request, body: { model, input } });
+				expect<unknown>(estimateDerivedPrice(bundledFeeds, edit, priced, bundledAt)).toEqual(
+					unknown("unsupported-input"),
+				);
+			}
+		},
+	);
 
 	test("ideogram-v4.6-edit quotes auto as at most its 4K cell, except very_low at 2K", () => {
 		const edit = priced(

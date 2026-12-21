@@ -17,6 +17,25 @@ test("before staging, each guide slot keeps its local or remote placeholder", ()
 	expect(hostedPreview(redacted, null, sources)).toEqual(redacted);
 });
 
+test("a mask link stays hidden with or without hosted slots", () => {
+	const mask_url = "https://mask.example.test/m.png?sig=mask-secret";
+	const body = {
+		model: redacted.model,
+		input: {
+			image_urls: ["[remote URL hidden]"],
+			mask_url,
+			reference_image_urls: ["[local image]"],
+		},
+	};
+	expect(hostedPreview(body, new Set([3]))?.input).toEqual({
+		image_urls: ["[remote URL hidden]"],
+		mask_url: "[remote URL hidden]",
+		reference_image_urls: ["[hosted upload URL]"],
+	});
+	expect(hostedPreview(body, null)?.input.mask_url).toBe("[remote URL hidden]");
+	expect(body.input.mask_url).toBe(mask_url);
+});
+
 test("after staging, each hosted slot names its role", () => {
 	expect(hostedPreview(redacted, new Set([1, 2, 4]), sources)).toEqual({
 		...redacted,

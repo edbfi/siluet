@@ -116,6 +116,32 @@ The text keys of all four queue, Omni Flash's container stated by its maker as a
 
 **Video references (G8b).** Offer up to the smaller of the documented maximum and 10 public URLs. The minimum is 1 unless the exact operation requires more. [Veo Official](#veo-31-official-public-references-on-poyoai) requires exactly three for reference mode. The tail above the offer is its own coverage item: a documented tail `11–N` is pending under Phase 3 "more than 10 video references", and an undocumented one (`11–…`) is unknown with question 11. Siluet's 16 stored reference positions bound image rows only, so `seedance-2.5` (30) and `vidu-q4` (12) derive. Local reference files are G8d's, after G8b and G8c: they reuse G8c's file path and this 10-uploads window.
 
+### Localized Ideogram edits on Poyo.ai
+
+**Approved for offline implementation, 2026-12-20 (council).** Keep `localized-mask-image-edit` held until the [link-only path](decisions.md#docs-first) qualifies on `ideogram-v4.6-edit`, `POST /api/generate/submit`. Ordinary edits on 4.5 and 4.6 refuse `mask_url` and automatic context. Ordinary masks remain held.
+
+**Evidence.** Bind catalog revision `695a325`, the catalog and REST schemas in `catalog/image/ideogram.ts` (`6d63d0da`, `6aeb4e58`), OpenAPI `9ecb8979` and the [manual](https://docs.poyo.ai/api-manual/image-series/ideogram-v4-6-edit.md) (`486e5ffa`, 32–61, 68, 74, 95–113, 138–140). Check full digests during derivation and drift checks. Include mask roles and fallback in the reviewed evidence, row digest and signed Review. Check `reviewManualProblem` before Review and fresh claim. A missing or stale pin blocks new work. Changing the shared manual pin expires unused Reviews for ordinary 4.6 edits too. Keep existing claims replayable.
+
+**Links.** Use the same positions in both previews, the transfer disclosure and Jobs, including jobs without uploads.
+
+| Position | Role | Input |
+| --- | --- | --- |
+| 1 | Source image | One link in `image_urls` |
+| 2 | Mask | One link in `mask_url` |
+| 3–5 | Numbered guides | Zero to three in `reference_image_urls`, omitted when empty |
+
+Require distinct canonical public links across roles. Check `isPublicReferenceUrl` in the draft and final body. Reject placeholders, private addresses, data URIs, staged inputs and file submissions. Offer no local slots, upload controls or cleaning instructions. Preserve guide order without promising priority. Switching modes with four guides requires removing one and reviewing again or explicitly confirming a reset.
+
+**Options.** Trim the prompt and require 1–10,000 characters. Offer `very_low`, `low`, `medium` (initial) and `high` quality, an optional integer seed from 0 to 2,147,483,647 and one to eight images starting at one. Fix `size` to `auto` with its billing tier, `edit_precision` to `high` and `context_window` to `auto`. Refuse custom sizes, background, output format, callbacks and extra input. Require [D4](#d4-by-catalog-and-rest-evidence) acknowledgement and omit the filtering field.
+
+**Review.** Identify each host and explain that Poyo.ai receives the full links. Show the schema date, eligibility, price and Gallery limits. The mask must match the source dimensions and contain both black and white. Black marks changes and white preserves pixels. Siluet cannot inspect linked pixels. Poyo.ai keeps source geometry and may switch to a whole-image edit for a large mask. The threshold and treatment of grey or alpha are unknown. Poyo.ai limits `very_low` outputs to 4,194,304 pixels. With automatic sizing a larger source may be refused.
+
+Sign the ordered links, roles, choices, disclosures and approvals. Treat the mask as media in previews, pricing, diagnostics and snapshots. Keep only the validated role counts for media layout in the job contract. Require one source, one mask and up to three guides, with the total matching the links. Preserve old guide and element layouts and prompt opt-out. Exclude media and approvals from Run again.
+
+**Price and Save.** Give this operation its own collector entry. Wait for the next paired refresh to update bundled feeds. Require unknown-total consent without a matching fresh rate and basis. Never use ordinary edit rates. Multiply the count by the 2K rate at `very_low` or quote the 4K rate as a maximum at other qualities. Settlement refunds undelivered images. No separate mask or guide charge is documented. Submit once. Use D5 Save for one image and v2 ordered sets in delivery order for two to eight, with existing expiry and recovery.
+
+**Proof.** The mask is a [tier 2 input class](decisions.md#testing-by-contract-family) in the Poyo.ai image family. Reuse the family’s seven [D2 fixtures](decisions.md#verification-by-contract-family) and ordered delivery tests with the localized request. Check that a claimed request replays after restart without another submission. Verify Review, Queue, Save and offline reopen in one built journey. Check exact bodies with zero and three guides and counts of one and eight. Prove refusal before transfer on invalid roles, options, links, approvals or stale evidence. Verify role labels and media-free reuse. On admission replace the A item with a C item for local files and regenerate coverage.
+
 ## Deriving and validating rows
 
 **ToAPIs refresh, 2026-12-18.** The [new placements](SPEC-media-catalog.md#toapis-documentation-on-18-december-2026) add 38 held operations. Follow the [current source pins](../scripts/media-catalog/sources/toapis-pages.json) for the public catalog and page list. For each video contract that signs the catalog, recheck the exact ID and route before renewing it. The [BytePlus pricing table](https://docs.byteplus.com/docs/en/modelark/model-pricing.md) (275, 289–304) supplies the Poyo.ai Seedance 1.0 Pro text-to-video dimensions. Earlier claims retain their original terms.

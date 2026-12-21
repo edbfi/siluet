@@ -918,6 +918,13 @@ function catalogPrice(
 		!Object.hasOwn(feed.rates, rateKey)
 	)
 		return unknown("rate-unavailable");
+	// The same model accepts localized edits. Ordinary rates never cover those requests.
+	if (
+		(rateKey === "ideogram-v4.5-edit:reference-image-edit" ||
+			rateKey === "ideogram-v4.6-edit:reference-image-edit") &&
+		(Object.hasOwn(input, "mask_url") || input.context_window === "auto")
+	)
+		return unknown("unsupported-input");
 	const rate = feed.rates[rateKey];
 	const outputRate = video?.outputSeconds(rate, row, input, feed, expiresAt);
 	if (outputRate) return outputRate;

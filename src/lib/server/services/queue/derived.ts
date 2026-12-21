@@ -393,6 +393,12 @@ export function validDerivedBody(
 			)
 				return false;
 		}
+		// Ideogram's schemas also cover masked edits. Only the unmasked mode is queued.
+		if (key.model === "ideogram-v4.5-edit" || key.model === "ideogram-v4.6-edit") {
+			if (key.operation !== "reference-image-edit" || Object.hasOwn(input, "mask_url"))
+				return false;
+			if (key.model === "ideogram-v4.6-edit" && input.context_window !== "none") return false;
+		}
 		if (key.model === klingSetKey.model) {
 			if (key.route !== klingSetKey.route || input.enable_sequential !== isKlingSet(key))
 				return false;
