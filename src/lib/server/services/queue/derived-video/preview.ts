@@ -16,7 +16,11 @@ import {
 	isSeedance2Text,
 } from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
-import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
+import {
+	isKlingFlashFrame,
+	isKlingFlashMedia,
+	isKlingFlashReference,
+} from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
@@ -121,7 +125,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isWan26Generation(row.key) ||
 								isKlingNegativePrompt(row.key) ||
 								isKlingOmniFrame(row.key) ||
-								isKlingFlashFrame(row.key) ||
+								isKlingFlashMedia(row.key) ||
 								isLegacyKlingFrame(row.key) ||
 								isGeminiOmniFrame(row.key) ||
 								isHappyHorseFrame(row.key) ||
@@ -163,13 +167,16 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...(body.reference_images && {
 							reference_images: body.reference_images.map((_, i) => hiddenReference(i + 1)),
 						}),
-						// Current ToAPIs image_urls carry frames. A reference mode using this
-						// wire must mask its entries with hiddenReference instead.
-						...("image_urls" in body && {
-							image_urls: body.image_urls.map((_, i) =>
-								isMagiKey(row.key) ? "[Starting frame URL hidden]" : frameLabels[i],
-							),
-						}),
+						...("image_urls" in body &&
+							body.image_urls && {
+								image_urls: body.image_urls.map((_, i) =>
+									isKlingFlashReference(row.key)
+										? hiddenReference(i + 1)
+										: isMagiKey(row.key)
+											? "[Starting frame URL hidden]"
+											: frameLabels[i],
+								),
+							}),
 						...("last_frame_url" in body && { last_frame_url: "[Ending frame URL hidden]" }),
 						...(body.image_with_roles && {
 							image_with_roles: body.image_with_roles.map(({ role }, i) => ({

@@ -303,6 +303,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			const extReference = isExtModel(body.model) && "reference_images" in body;
 			if (extReference && (!business || !validExtBody(body, body.model)))
 				return { kind: "rejected", reason: "validation" };
+			const flashReference = body.model === "kling-4.0-flash" && "image_urls" in body;
 			const grokReference =
 				body.model === "grok-video-1.5" &&
 				body.video_generation_mode === "reference_images_to_video";
@@ -325,6 +326,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				!!issuer ||
 				wanMedia ||
 				omniFrame ||
+				flashReference ||
 				(body.model === "kling-4.0-flash" && "image_with_roles" in body) ||
 				horseFrame ||
 				happyExtension ||
@@ -399,7 +401,8 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 					? business === null && isViduFrameBody(body)
 					: body.model === "magi-2"
 						? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
-						: extReference ||
+						: flashReference ||
+							extReference ||
 							omniFrame ||
 							"image_with_roles" in body ||
 							"video_with_roles" in body ||

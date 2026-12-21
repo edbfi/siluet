@@ -16,7 +16,7 @@ import {
 	isSeedance2Frame,
 	isSeedance2Text,
 } from "../../../../../../shared/media-catalog/seedance-2-frames";
-import { isKlingFlashFrame } from "../../../../../../shared/media-catalog/toapis-kling-flash";
+import { isKlingFlashMedia } from "../../../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../../../shared/media-catalog/toapis-kling-omni";
 import { miniTextKey } from "../../../../../../shared/media-catalog/toapis-mini";
 import { isWan26Frame } from "../../../../../../shared/media-catalog/toapis-wan26";
@@ -180,7 +180,7 @@ export function toapisWording(
 	}
 	if (isWan26Frame(row.key)) return wan26FrameWording(row, input);
 	if (isH3Frame(row.key)) return h3FrameWording(row, input);
-	if (isKlingOmniFrame(row.key) || isKlingFlashFrame(row.key) || isLegacyKlingFrame(row.key))
+	if (isKlingOmniFrame(row.key) || isKlingFlashMedia(row.key) || isLegacyKlingFrame(row.key))
 		return klingFrameWording(row, input);
 	if (isViduFrame(row.key)) return viduFrameWording(row, input);
 	if (isHappyHorseReference(row.key) || isHappyHorseFrame(row.key))

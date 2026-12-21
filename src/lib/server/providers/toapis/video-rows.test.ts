@@ -6,6 +6,7 @@ import {
 	grokFrames,
 	grokReferences,
 	klingFlashFrame,
+	klingFlashReferences,
 	klingOmniFrames,
 	toapisVideoRows,
 	wan26TextKey,
@@ -1323,6 +1324,35 @@ describe("the rule 7 Kling 4.0 text rows", () => {
 			expect(row.fields.map(({ wire }) => wire)).not.toContain("audio");
 		},
 	);
+
+	test("Flash references use the explicit ratio and an array even for one image, without a text rate", () => {
+		const row = toapisVideoQueueRowFor(klingFlashReferences.key);
+		if (!row) throw Error("Missing Flash references");
+		const draft = createDerivedVideoDraft(row, "Use @image_1");
+		expect(draft.references).toEqual([""]);
+		expect(draft.options).toEqual({ duration: 5, aspect_ratio: "16:9", watermark: false });
+		expect(row.references).toMatchObject({ wire: "image_urls", min: 1, max: 10, localMax: 0 });
+		expect(row.rateKey).toBeNull();
+		const url = "http://example.org/still.jpg?version=1#first";
+		const request = { ...draft, references: [url] };
+		expect(validateDerivedVideoDraft(row, request).ok).toBe(true);
+		const body = buildToapisDerivedVideoBody(row, request);
+		expect<unknown>(body).toEqual({
+			model: "kling-4.0-flash",
+			prompt: "Use @image_1",
+			duration: 5,
+			aspect_ratio: "16:9",
+			watermark: false,
+			resolution: "720p",
+			dynamic_range: "sdr",
+			disable_nsfw: false,
+			image_urls: [url],
+		});
+		expect(estimateDerivedPrice({}, row, body, 0)).toMatchObject({
+			status: "unknown",
+			reason: "unsupported-model",
+		});
+	});
 
 	test("Flash accepts the guide’s first-frame request with an unknown price and a distinct submit rule", () => {
 		const row = toapisVideoQueueRowFor(klingFlashFrame.key);

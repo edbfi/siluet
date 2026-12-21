@@ -80,8 +80,6 @@ import {
 	releasedVideoOperations,
 	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
-import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
-import { isGrokReference } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import { isKlingOmniFrame } from "#lib/shared/media-catalog/toapis-kling-omni.ts";
 import { isWan26Generation } from "#lib/shared/media-catalog/toapis-wan26.ts";
 import {
@@ -1309,17 +1307,17 @@ const frame = css({
 								{(referenceVideo && derivedErrors.referenceVideo) || referenceHints.wanClipLimits}
 							</p>
 						{:else if derivedRow.references}
+							{@const imageHints =
+								provider === "toapis" && derivedRow.key.operation === "image-reference-to-video"
+									? frameHints.imageReferences[derivedRow.key.model]
+									: undefined}
 							{#key localVideo}
 								<VideoReferenceFields
 									hints={referenceHints}
 									muse={isMuseVideoGeneration(derivedRow.key)}
 									pixverse={isPixverseV7(derivedRow.key)}
-									imageGuide={frameHints.extReferences[derivedRow.key.model]}
-									imageLinkHint={isGrokReference(derivedRow.key)
-										? frameHints.grokLink
-										: isExtReference(derivedRow.key)
-											? referenceHints.image
-											: undefined}
+									imageGuide={imageHints?.guide}
+									imageLinkHint={imageHints?.link}
 									references={derivedRow.references}
 									kind={seedanceReferences}
 									bind:values={derivedReferences}
