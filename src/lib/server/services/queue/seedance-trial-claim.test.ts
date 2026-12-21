@@ -1,0 +1,340 @@
+import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import poyo from "../../../../../pricing/v1/poyo.json";
+import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
+import { seedanceProTextEvidence } from "../../../../../scripts/media-catalog/providers/poyo/seedance-pro-text";
+import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
+import { fileAttemptStore } from "../../db/file-attempt";
+import { imageJobStore } from "../../db/image-job-store";
+import { providerStore } from "../../db/provider-store";
+import { reviewSignerIn } from "../../db/review-signature";
+import { createDraftBatches } from "../file-edit/draft-batches";
+import type { DraftTerms } from "../file-edit/numbered-copies";
+import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
+import { createJobTracking } from "../jobs/tracking";
+import { createVideoAccess } from "../providers/video-access";
+import { sharedDispatchProof, validSharedClaim } from "./contracts/shared-video-claim";
+import { videoDispatchCheck } from "./contracts/video-dispatch";
+import {
+	createDerivedVideoQueue,
+	type DerivedVideoOptions,
+	parseDerivedVideoRequest,
+} from "./derived-video";
+
+const evidence = seedanceProTextEvidence();
+if (!evidence) throw Error("Missing trial evidence");
+const trial = { stamp: `${"a".repeat(40)} ${"b".repeat(40)} seedance-pro-candidate`, evidence };
+const feeds = { poyo: decodePoyoPricingFeed(poyo), poyoBasis };
+const now = () => Date.parse(poyo.confirmedAt);
+const model = "seedance-1.0-pro";
+const operation = "text-to-video";
+function request(duration = 5, resolution = "1080p") {
+	const live = parseDerivedVideoRequest({
+		operationKey: { provider: "poyo", model, route: "POST /api/generate/submit", operation },
+		draft: { model, operation, prompt: "harbour", options: { duration, resolution } },
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	if (!live) throw Error("Invalid Pro text fixture");
+	return live;
+}
+
+function queue(f: DeliveryFixture, options: DerivedVideoOptions = {}) {
+	return createDerivedVideoQueue(
+		f.db,
+		createVideoAccess(f.db, providerStore(f.db)),
+		async () => {
+			f.calls.push("dispatch");
+		},
+		{ now, feeds: async () => feeds, ...options },
+	);
+}
+
+test.each([5, 10])(
+	"offline %i s Pro text binds the build, quote and wording without enabling dispatch",
+	async (duration) => {
+		await using f = await openDelivery();
+		const live = request(duration);
+		const sign = await f.db.use(reviewSignerIn);
+		const drafts =
+			duration === 10 ? { batches: createDraftBatches(10, now), runtime: "trial" } : undefined;
+		const q = await queue(f, { seedanceTrial: () => trial, drafts });
+		const review = await q.review("owner", live);
+		if (!("token" in review)) throw Error("Missing trial Review");
+		expect(review).toMatchObject({
+			blockers: [],
+			requiresConsent: false,
+			requiresAcknowledgement: false,
+			quote: { status: "known", perRequest: duration === 5 ? "43" : "86" },
+		});
+		const { token } = review;
+		const id = token.split(".")[0];
+		const submit = { ...live, token };
+		expect(await q.submit("owner", { ...submit, acknowledgeD4: true })).toEqual({
+			error: "invalid",
+		});
+		expect(await q.submit("owner", submit)).toEqual({ jobId: id });
+		const key = "fixture-key";
+		const target = {
+			provider: "poyo",
+			body: {
+				model,
+				input: { prompt: "harbour", duration, resolution: "1080p", enable_safety_checker: false },
+			},
+		} as const;
+		const job = await imageJobStore(f.db).get(id);
+		if (!job?.contract) throw Error("Missing trial");
+		const stored = JSON.parse(job.contract);
+		expect(job).toMatchObject({
+			state: "rejected",
+			skipped: "interrupted",
+			dispatch_started_at: null,
+			wallet_open: 0,
+		});
+		expect(stored).toMatchObject({
+			candidateStamp: trial.stamp,
+			delivery: { version: 6, settings: { duration } },
+			inputTags: [],
+			targetDigest: sign("shared-single-video-target-v1", id, target),
+		});
+		const proof = sharedDispatchProof(sign, id, stored.seal, key, target);
+		const pending = {
+			...job,
+			state: "submitting" as const,
+			submission_recorded_at: null,
+			skipped: null,
+		};
+		expect(validSharedClaim(pending, sign, "replay")).toBeTrue();
+		expect(
+			validSharedClaim({ ...pending, submission_recorded_at: job.created_at }, sign, "replay"),
+		).toBeFalse();
+		expect(validSharedClaim(pending, sign, { key, target, proof })).toBeFalse();
+		expect(validSharedClaim(job, sign, "replay")).toBeTrue();
+		expect(JSON.parse(job.video_terms ?? "[]")).toContain(
+			"Expect one video. Poyo.ai shows an MP4 example. The format and codec are not guaranteed.",
+		);
+		expect(validSharedClaim({ ...job, video_terms: "[]" }, sign, "replay")).toBeFalse();
+		expect(
+			validSharedClaim(
+				{ ...job, contract: job.contract.replace(trial.stamp, trial.stamp.replace("a", "c")) },
+				sign,
+				"replay",
+			),
+		).toBeFalse();
+		if (duration === 10) {
+			expect(
+				await f.db.use((tx) =>
+					tx.get(sql`SELECT live,handoff_at FROM draft_member WHERE job_id=${id}`),
+				),
+			).toEqual({ live: 0, handoff_at: null });
+			const tracker = () =>
+				createJobTracking(f.db, providerStore(f.db), {
+					now: () => now() + 1,
+					fetch: async () => {
+						f.calls.push("provider");
+						throw Error("Unexpected request");
+					},
+				});
+			const tracking = tracker();
+			// Recreate a crash just before the local draft finalizer runs.
+			await f.db.use((tx) =>
+				tx.run(
+					sql`UPDATE image_job SET state='submitting',submission_recorded_at=NULL,skipped=NULL WHERE id=${id}`,
+				),
+			);
+			await f.db.use((tx) => tx.run(sql`UPDATE draft_member SET live=1 WHERE job_id=${id}`));
+			try {
+				await tracking.dispatchVideo(id, key, target, proof);
+			} finally {
+				await tracking.close();
+			}
+			expect(await imageJobStore(f.db).get(id)).toMatchObject({
+				state: "submitting",
+				dispatch_started_at: null,
+				wallet_open: 0,
+			});
+			const started = now() + 1;
+			await f.db.use((db) =>
+				db.transaction(async (tx) => {
+					await tx.run(sql`UPDATE image_job SET dispatch_started_at=${started} WHERE id=${id}`);
+					expect(
+						await videoDispatchCheck(id, key, target, started, undefined, proof)(tx),
+					).toBeFalse();
+					await tx.run(sql`UPDATE image_job SET dispatch_started_at=NULL WHERE id=${id}`);
+				}),
+			);
+			await f.restart();
+			await fileAttemptStore(f.db, "restarted").recover(now() + 1);
+			const resumed = tracker();
+			try {
+				await resumed.resume();
+			} finally {
+				await resumed.close();
+			}
+			expect(
+				await f.db.use((tx) =>
+					tx.get(sql`SELECT live,handoff_at FROM draft_member WHERE job_id=${id}`),
+				),
+			).toEqual({ live: 0, handoff_at: null });
+			expect(await imageJobStore(f.db).get(id)).toMatchObject({
+				state: "rejected",
+				skipped: "interrupted",
+				wallet_open: 0,
+			});
+		}
+		const ordinary = await queue(f, {
+			feeds: async () => {
+				throw Error("Replay read pricing");
+			},
+		});
+		expect(await ordinary.submit("owner", submit)).toEqual({ jobId: id });
+		expect(f.calls).toBeEmpty();
+	},
+);
+
+test("only the current archive can use an unused approval, and an unknown price requires consent", async () => {
+	await using f = await openDelivery();
+	const live = request();
+	const q = await queue(f, { seedanceTrial: () => trial, feeds: async () => ({}) });
+	const review = await q.review("owner", live);
+	if (!("token" in review)) throw Error("Missing trial Review");
+	expect(review.requiresConsent).toBeTrue();
+	const submit = { ...live, token: review.token };
+	expect(await q.submit("owner", submit)).toEqual({ error: "invalid" });
+	const sign = await f.db.use(reviewSignerIn);
+	const uuid = crypto.randomUUID();
+	const digest = review.token.split(".")[1];
+	const ordinarySignature = sign(
+		"derived-video-review-v1",
+		uuid,
+		digest,
+		"owner",
+		live.key,
+		live.draft,
+		1,
+		0,
+	);
+	expect(
+		await q.submit("owner", {
+			...submit,
+			acceptUnknown: true,
+			token: [uuid, digest, ordinarySignature].join("."),
+		}),
+	).toMatchObject({ error: "stale" });
+	const other = await queue(f, {
+		seedanceTrial: () => ({ ...trial, stamp: trial.stamp.replace("a", "c") }),
+		feeds: async () => ({}),
+	});
+	expect(await other.submit("owner", { ...submit, acceptUnknown: true })).toMatchObject({
+		error: "stale",
+	});
+	const ordinary = await queue(f);
+	expect(await ordinary.review("owner", live)).toEqual({ error: "invalid" });
+	expect(await ordinary.submit("owner", { ...submit, acceptUnknown: true })).toEqual({
+		error: "stale",
+	});
+	expect(await imageJobStore(f.db).list()).toBeEmpty();
+	expect(f.calls).toBeEmpty();
+});
+
+test("trial withdrawal or changed evidence cannot leave a claim", async () => {
+	await using f = await openDelivery();
+	const live = request();
+	const q = await queue(f, { seedanceTrial: () => trial });
+	const review = await q.review("owner", live);
+	if (!("token" in review)) throw Error("Missing trial Review");
+	for (const options of [
+		{ issueSharedOriginals: false, seedanceTrial: () => trial },
+		{ seedanceTrial: () => ({ ...trial, stamp: "HEAD" }) },
+	]) {
+		const disabled = await queue(f, options);
+		expect(await disabled.review("owner", live)).toEqual({ error: "invalid" });
+		expect(await disabled.review("owner", request(5, "720p"))).toMatchObject({
+			blockers: [],
+			quote: { perRequest: "21" },
+		});
+	}
+	let enabled = true;
+	const withdrawing = await queue(f, {
+		seedanceTrial: () => (enabled ? trial : null),
+		feeds: async () => {
+			enabled = false;
+			return feeds;
+		},
+	});
+	expect(await withdrawing.review("owner", live)).toEqual({ error: "invalid" });
+	enabled = true;
+	expect(await withdrawing.submit("owner", { ...live, token: review.token })).toMatchObject({
+		error: "stale",
+	});
+	// Withdraw only at the final evidence check, after resolution and transactional recheck.
+	let reads = 0;
+	const changed = await queue(f, { seedanceTrial: () => (++reads < 3 ? trial : null) });
+	expect(await changed.submit("owner", { ...live, token: review.token })).toMatchObject({
+		error: "stale",
+	});
+	expect(await imageJobStore(f.db).list()).toBeEmpty();
+	expect(f.calls).toBeEmpty();
+});
+
+test("a changed trial row rolls back before the draft is admitted", async () => {
+	await using f = await openDelivery();
+	const drafts = {
+		batches: createDraftBatches(10, now),
+		runtime: "trial",
+	};
+	const q = await queue(f, { seedanceTrial: () => trial, drafts });
+	const editor = {
+		session: "session",
+		composer: crypto.randomUUID(),
+		revision: 0,
+		attachments: [],
+	};
+	const live = request();
+	const review = await q.review("owner", live, editor);
+	if (!("token" in review && "batch" in review)) throw Error("Missing trial draft");
+	const accepted = {
+		...editor,
+		terms: (review.batch as { terms: DraftTerms }).terms,
+		acceptUploadCost: false,
+	};
+	const submit = { ...live, token: review.token };
+	const id = review.token.split(".")[0];
+	await f.db.use((tx) =>
+		tx.run(
+			sql`CREATE TRIGGER alter_trial AFTER INSERT ON image_job BEGIN UPDATE image_job SET video_terms='[]' WHERE id=NEW.id; END`,
+		),
+	);
+	expect(await q.submit("owner", submit, accepted)).toMatchObject({ error: "stale" });
+	expect(await imageJobStore(f.db).list()).toBeEmpty();
+	await f.db.use((tx) => tx.run(sql`DROP TRIGGER alter_trial`));
+	expect(await q.submit("owner", submit, accepted)).toEqual({ jobId: id });
+	expect(
+		await f.db.use((tx) =>
+			tx.get(sql`SELECT live,handoff_at FROM draft_member WHERE job_id=${id}`),
+		),
+	).toEqual({ live: 0, handoff_at: null });
+	const next = await q.review("owner", live, editor);
+	if (!("token" in next && "batch" in next)) throw Error("Missing second trial Review");
+	const terms = (next.batch as { terms: DraftTerms }).terms;
+	expect(terms.batch).toBe(accepted.terms.batch);
+	const second = next.token.split(".")[0];
+	expect(second).not.toBe(id);
+	expect(await q.submit("owner", { ...live, token: next.token }, { ...accepted, terms })).toEqual({
+		jobId: second,
+	});
+	expect(
+		await f.db.use((tx) =>
+			tx.get(sql`SELECT position,live,handoff_at FROM draft_member WHERE job_id=${second}`),
+		),
+	).toEqual({ position: 2, live: 0, handoff_at: null });
+	const crossed = await queue(f, {
+		seedanceTrial: () => ({ ...trial, stamp: trial.stamp.replace("a", "c") }),
+		drafts,
+	});
+	const other = await crossed.review("owner", live, editor);
+	if (!("token" in other && "batch" in other)) throw Error("Missing changed build Review");
+	expect((other.batch as { terms: DraftTerms }).terms.batch).not.toBe(terms.batch);
+	expect(f.calls).toBeEmpty();
+});

@@ -5,6 +5,8 @@ import {
 	authenticExtensionMember,
 	isExtensionClaim,
 } from "../services/queue/contracts/seedance-extension";
+import { sharedVersion } from "../services/queue/contracts/shared-video-binding";
+import { validSharedClaim } from "../services/queue/contracts/shared-video-claim";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import { isProductionOriginal, isSharedOriginal } from "../services/queue/review-signature";
 import type { FileStop, SlotOutcome, StopFileJob } from "./file-attempt";
@@ -238,20 +240,30 @@ export async function claimDraftMember(
 				(SELECT job_id FROM draft_member WHERE batch_id=${batch})`);
 			if (rows.length !== position) throw new DraftContractChanged();
 			const sign = await reviewSignerIn(tx);
+			// An offline Pro draft can group locally authenticated claims from the
+			// same archive. Membership never authorizes a send or a status read.
+			const trial = isSharedOriginal(job) && sharedVersion(row.binding) === 6;
 			let sharedProfile: unknown;
+			let stamp: string | undefined;
 			for (const member of rows) {
 				if (
 					member.revision !== rows[0].revision ||
 					member.model !== row.model ||
 					isSharedOriginal(member.id) !== isSharedOriginal(job) ||
-					!(await authenticProductionClaim(member, async () => sign))
+					!(trial
+						? sharedVersion(member.binding) === 6 && validSharedClaim(member, sign, "replay")
+						: await authenticProductionClaim(member, async () => sign))
 				)
 					throw new DraftContractChanged();
 				// The composer fingerprint covers the exact inputs. Compare authenticated delivery
 				// profiles here, leaving the quote and per-job seals to each fresh Review.
 				if (isSharedOriginal(job)) {
 					if (!member.contract) throw new DraftContractChanged();
-					const profile = JSON.parse(member.contract).delivery;
+					const { delivery: profile, candidateStamp } = JSON.parse(member.contract);
+					if (trial) {
+						stamp ??= candidateStamp;
+						if (stamp !== candidateStamp) throw new DraftContractChanged();
+					}
 					sharedProfile ??= profile;
 					if (!isDeepStrictEqual(sharedProfile, profile)) throw new DraftContractChanged();
 				}

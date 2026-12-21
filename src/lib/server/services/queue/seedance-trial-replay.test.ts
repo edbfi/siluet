@@ -53,14 +53,23 @@ test("a sealed Pro trial survives restart without restoring download or provider
 	if (!job) throw Error("Missing trial job");
 	const stored = {
 		v: 1,
+		candidateStamp: `${"a".repeat(40)} ${"b".repeat(40)} seedance-pro-candidate`,
+		adapter: "poyo-video-v1",
+		statusRoute: "GET /api/generate/status/{task_id}",
+		result: { envelope: "poyo-video-v1", responseModel: "none" },
 		revision: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
 		operationKey: delivery.operationKey,
 		rowDigest: delivery.rowDigest,
 		delivery,
 		targetDigest: "b".repeat(64),
 	};
-	function signed(row: ImageJob, inputTags?: string[], targetDigest = stored.targetDigest) {
-		const body = inputTags ? { ...stored, targetDigest, inputTags } : stored;
+	function signed(
+		row: ImageJob,
+		inputTags?: string[],
+		targetDigest = stored.targetDigest,
+		fields: Record<string, unknown> = {},
+	) {
+		const body = inputTags ? { ...stored, targetDigest, inputTags, ...fields } : stored;
 		const seal = sealSharedJob(sign, row, body, "shared-single-video-claim-v1");
 		const taskSeal = sign("shared-single-video-task-v1", seal, "task", now);
 		return { ...row, contract: JSON.stringify({ ...body, seal, taskSeal }) };
@@ -72,6 +81,10 @@ test("a sealed Pro trial survives restart without restoring download or provider
 	for (const wrong of [
 		signed(job),
 		signed(job, [], ""),
+		signed(job, [], undefined, { candidateStamp: undefined }),
+		signed(job, [], undefined, { candidateStamp: "HEAD" }),
+		signed(job, [], undefined, { adapter: "other" }),
+		signed(job, [], undefined, { frames: [] }),
 		signed(job, ["c".repeat(64)]),
 		signed({ ...job, save_seconds: 45, binding: binding.replace("v6:", "v5:") }, []),
 		{ ...trial, task_id: "other" },
