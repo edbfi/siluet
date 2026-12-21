@@ -10,6 +10,7 @@ import { ordinaryGallery } from "./gallery-ownership";
 import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { firstPairWork } from "./pair-completion";
 import { removalReservations } from "./pair-removal-receipt";
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, saveEnd, singleSaveEnabled } from "./set-retry";
@@ -143,6 +144,39 @@ export async function removeOriginals(tx: InstallationTransaction, id: string, r
 const unownedRevision = sql`NOT EXISTS (SELECT 1 FROM gallery_original WHERE revision=gallery_original_removal.revision)`;
 const ordinaryRemoval = ordinaryGallery(sql`gallery_original_removal.job_id`);
 
+// A surviving member may be the last record of a publication. Keep the
+// revision even when its original or job disappeared or changed owners.
+async function pairClaims(db: Pick<InstallationTransaction, "get" | "all">) {
+	const reserved = await removalReservations(db);
+	if (!reserved) return;
+	const pending = reserved.size > 0;
+	for (const { revision } of await db.all<{
+		revision: string;
+	}>(sql`SELECT m.revision FROM gallery_pair_member m
+		WHERE m.revision IS NOT NULL AND NOT EXISTS (SELECT 1 FROM gallery_original o
+			WHERE o.job_id=m.job_id AND o.position=m.position AND o.revision=m.revision AND o.candidate=0)`))
+		reserved.add(revision);
+	// A displaced file may have lost its tombstone. Check the raw envelope
+	// too, so escaped or duplicate keys cannot hide an unresolved retirement.
+	for (const { job_id, position, details } of await db.all<{
+		job_id: string;
+		position: number;
+		details: string;
+	}>(sql`SELECT job_id,position,details FROM gallery_pair_member
+		WHERE instr(details,'retirement') OR instr(details,'previousRevision') OR instr(details,'\\u')`)) {
+		const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
+		const member = work?.members.find((m) => m.position === position);
+		if (!member?.original) return;
+		if (member.retirement) reserved.add(member.retirement.revision);
+		else if (
+			details !== JSON.stringify({ retryUntil: member.cutoff, previousRevision: member.original })
+		)
+			return;
+		reserved.add(member.original);
+	}
+	return { reserved, pending };
+}
+
 /** The caller must retire the files before this transaction commits. */
 export async function retiringOriginals(tx: InstallationTransaction, id?: string) {
 	const candidates = await tx.all<{
@@ -151,7 +185,7 @@ export async function retiringOriginals(tx: InstallationTransaction, id?: string
 	}>(sql`SELECT job_id,revision FROM gallery_original_removal WHERE ${ordinaryRemoval}
 			${id === undefined ? sql.empty() : sql`AND job_id=${id}`}`);
 	if (!candidates.length) return [];
-	const reserved = await removalReservations(tx);
+	const reserved = (await pairClaims(tx))?.reserved;
 	if (!reserved) return [];
 	const rows = [];
 	for (const row of candidates) {
@@ -371,13 +405,31 @@ export function originalRecords({ use }: Installation) {
 				db.all<{ revision: string }>(sql`SELECT r.revision FROM gallery_original_removal r
 					JOIN image_job ON image_job.id=r.job_id WHERE r.job_id=${id} AND image_job.save_hold IS NOT 'removed' AND NOT ${pairMarkerPresent}`),
 			),
+		// Startup may remove abandoned poster scratch beside a signed video
+		// even after local loss cleared its publication dimensions.
+		ownsPairVideo: (id: string, revision: string) =>
+			use(async (db) => {
+				const work = await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle");
+				const video = work?.members.find((m) => m.position === 1);
+				if (
+					!video ||
+					video.original !== revision ||
+					video.classification !== "verified" ||
+					video.retirement ||
+					video.details !== JSON.stringify({ retryUntil: video.cutoff })
+				)
+					return false;
+				return !(await db.get(sql`SELECT 1 FROM gallery_original_removal WHERE revision=${revision}
+					UNION ALL SELECT 1 FROM gallery_pair_member WHERE revision=${revision} AND (job_id<>${id} OR position<>1) LIMIT 1`));
+			}),
 		pairRemovals: () =>
 			use(async (db) => {
-				const keep = await removalReservations(db);
-				if (!keep) return { reservations: undefined, paired: true };
+				const claims = await pairClaims(db);
+				if (!claims) return { reservations: undefined, paired: true };
+				const keep = claims.reserved;
 				// A transfer partial has a private name unrelated to its staging token.
 				const paired =
-					keep.size > 0 ||
+					claims.pending ||
 					!!(await db.get(
 						sql`SELECT 1 FROM gallery_staging WHERE media_position>0 AND attempt IS NOT NULL LIMIT 1`,
 					));
@@ -395,14 +447,14 @@ export function originalRecords({ use }: Installation) {
 					)
 				)
 					return;
-				const reserved = await removalReservations(db);
+				const reserved = (await pairClaims(db))?.reserved;
 				if (!reserved) throw Error("Uncertain revision ownership");
 				if (!reserved.has(revision)) await unlink();
 			});
 		},
 		finishRemoval(revision: string, unlink?: () => Promise<void>) {
 			return write(async (tx) => {
-				if ((await removalReservations(tx))?.has(revision) !== false) return;
+				if ((await pairClaims(tx))?.reserved.has(revision) !== false) return;
 				if (
 					await tx.get(
 						sql`DELETE FROM gallery_original_removal WHERE revision=${revision} AND ${ordinaryRemoval} AND ${unownedRevision} RETURNING revision`,

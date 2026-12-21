@@ -24,6 +24,7 @@ import {
 	memberUnchanged,
 	sameIdentity,
 } from "./file-integrity";
+import { pairPosterFilename, pairPosterName } from "./pair-poster-name";
 import { reconcilePairFiles } from "./pair-verification";
 import { type Publication, syncDirectory } from "./storage";
 
@@ -69,6 +70,28 @@ export function originalStorage(installation: Installation) {
 		await records.missing(row);
 		return { ...row, available: 0 };
 	}
+	async function unlinkPairAndSync(
+		files: { position: 1 | 2; revision: string }[],
+		live: () => boolean,
+	) {
+		for (const { position, revision } of files) {
+			const paths = [pathOf(revision)];
+			if (position === 1) {
+				const poster = join(directory, pairPosterName(revision));
+				paths.push(poster, `${poster}.part`);
+			}
+			for (const path of paths) {
+				if (!live()) throw Error("Pair cleanup stopped");
+				const stat = await memberStat(path);
+				if (stat && !stat.isFile())
+					throw Error("Unexpected entry at a reserved original or poster");
+				if (!live()) throw Error("Pair cleanup stopped");
+				if (stat) await rm(path, { force: true });
+			}
+		}
+		if (!live()) throw Error("Pair cleanup stopped");
+		await syncDirectory(directory);
+	}
 	function jointRemoval(enabled: () => boolean, swept = false) {
 		const entry = isRuntimeInstallation(installation) ? runtimeEntry(installation) : undefined;
 		const live = () => !!entry && !entry.closing.signal.aborted && enabled();
@@ -87,18 +110,7 @@ export function originalStorage(installation: Installation) {
 						}
 						return entry?.pairStops.get(id)?.has(key) === true;
 					},
-					async (revisions) => {
-						for (const revision of revisions) {
-							if (!live()) throw Error("Pair cleanup stopped");
-							const path = pathOf(revision);
-							const stat = await memberStat(path);
-							if (stat && !stat.isFile()) throw Error("Unexpected entry at a reserved original");
-							if (!live()) throw Error("Pair cleanup stopped");
-							if (stat) await rm(path, { force: true });
-						}
-						if (!live()) throw Error("Pair cleanup stopped");
-						await syncDirectory(directory);
-					},
+					(files) => unlinkPairAndSync(files, live),
 				);
 				if (result === "complete") entry?.pairStops.delete(id);
 				return result;
@@ -166,7 +178,7 @@ export function originalStorage(installation: Installation) {
 			const inspection = await inspectRetirement(row, signal);
 			await pairRetirements(installation, enabled).finish(
 				row,
-				unlinkAndSync,
+				(file) => unlinkPairAndSync([file], () => !signal.aborted && enabled()),
 				inspection,
 				retry,
 				signal,
@@ -307,12 +319,15 @@ export function originalStorage(installation: Installation) {
 				const retirements = pairRetirements(installation, offlinePair);
 				for (const row of await retirements.pending()) {
 					if (row.retirement.candidate) continue;
-					await retirements.finish(row, unlinkAndSync).catch(() => {
-						/* The durable charge remains for a later pass. */
-					});
+					await retirements
+						.finish(row, (file) => unlinkPairAndSync([file], offlinePair))
+						.catch(() => {
+							/* The durable charge remains for a later pass. */
+						});
 				}
 			}
 			const keep = new Set<string>();
+			const owners = new Map<string, string>();
 			const { reservations, paired } = await records.pairRemovals();
 			const attempts = new Set(
 				(await installation.use((db) => stagingWriters(db, "recovery"))).map((w) => w.attempt),
@@ -327,13 +342,28 @@ export function originalStorage(installation: Installation) {
 			const jobs = (await removals?.pending()) ?? [];
 			for (const revision of reservations ?? []) keep.add(originalName(revision));
 			for (const row of await records.recover()) {
+				if (enabled) owners.set(row.revision, row.job_id);
 				const checked = row.ordinary ? await inspect(row) : row;
 				if (row.ordinary && !checked.available && checked.candidate) continue;
 				keep.add(originalName(row.revision));
 			}
 			let removed = false;
 			for (const entry of await readdir(directory, { withFileTypes: true })) {
-				if (closing?.aborted || (enabled && !offlinePair?.())) return;
+				if (closing?.aborted || (enabled && !offlinePair?.())) break;
+				if (enabled && offlinePair && reservations && entry.isFile()) {
+					const poster = pairPosterFilename.exec(entry.name);
+					if (poster) {
+						const [, revision, part] = poster;
+						if (reservations.has(revision)) continue;
+						const owner = owners.get(revision);
+						if (owner !== undefined && (!part || !(await records.ownsPairVideo(owner, revision))))
+							continue;
+						if (!offlinePair()) break;
+						await rm(join(directory, entry.name), { force: true });
+						removed = true;
+						continue;
+					}
+				}
 				if (attempt.test(entry.name) && paired) {
 					if (!enabled || !reservations) {
 						skipped = true;
@@ -350,8 +380,8 @@ export function originalStorage(installation: Installation) {
 					removed = true;
 				}
 			}
-			if (closing?.aborted || (enabled && !offlinePair?.())) return;
 			if (removed || charges.length || jobs.length || attempts.size) await syncDirectory(directory);
+			if (closing?.aborted || (enabled && !offlinePair?.())) return;
 			if (runtime && !skipped && !closing?.aborted && (!enabled || offlinePair?.()))
 				runtime.unsweptAttempts = undefined;
 			if (!offlinePair?.()) return;

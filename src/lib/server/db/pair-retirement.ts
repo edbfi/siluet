@@ -65,12 +65,16 @@ export async function authenticRetirement(
 		writing_attempt: string | null;
 		classification: string | null;
 		details: string | null;
+		cutoff: number | null;
 	},
 	r: Retirement,
 	available?: (retirement: Retirement) => boolean,
 ) {
 	if (
 		!r ||
+		// The writer serializes this envelope. Reject duplicate keys that SQLite
+		// and the cleanup reader could interpret differently.
+		m.details !== JSON.stringify({ retryUntil: m.cutoff, retirement: r }) ||
 		Object.keys(r).filter((k) => k !== "candidate" && k !== "classifiedAt" && k !== "retryDue")
 			.length !== 10 ||
 		(r.candidate !== undefined &&
@@ -161,7 +165,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 		},
 		async finish(
 			expected: BoundRetirement,
-			unlinkAndSync: (revision: string) => Promise<void>,
+			unlinkAndSync: (file: Pick<Retirement, "position" | "revision">) => Promise<void>,
 			inspected?: Inspection,
 			retry?: PairRetry,
 			signal?: AbortSignal,
@@ -216,7 +220,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 							const keep = lost && inspected.candidate && r.candidate;
 							if (!keep) {
 								await check();
-								await unlinkAndSync(r.revision);
+								await unlinkAndSync({ position: r.position, revision: r.revision });
 								unlinked = true;
 								await check();
 							}
