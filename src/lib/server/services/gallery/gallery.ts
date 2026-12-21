@@ -124,7 +124,12 @@ export function createGallery(
 			installation.use((db) => pendingOriginalRemovals(db, ids)),
 		removeOriginals: (id: string, confirmation: "remove" | "retry") =>
 			storage.remove(id, onRemovalCommitted, confirmation),
-		exportOriginal: exports.exportOriginal,
+		exportOriginal: (id: string, request: AbortSignal, position?: SetPosition | CaptureRef) =>
+			exports.exportFile(id, request, "original", position),
+		exportPairMedia: offlinePair
+			? (id: string, request: AbortSignal, ref: CaptureRef) =>
+					exports.exportFile(id, request, "verified", ref)
+			: undefined,
 		downloadCapture: (id: string, ref: CaptureRef, signal: AbortSignal) =>
 			downloadCapture(installation, reads, id, ref, signal, offlinePair),
 		openVideo: storage.openVideo,

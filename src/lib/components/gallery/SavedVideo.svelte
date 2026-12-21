@@ -22,13 +22,16 @@ let {
 	unavailable: () => void;
 } = $props();
 
+// Updating a sibling can replace the clip object while playback stays on the same revision.
+const revision = $derived(clip.revision);
+const size = $derived(clip.size);
+const poster = $derived(clip.poster);
 const hevc = $derived(clip.codec === "hevc-main10");
 let opened = $state(false);
 // Reserve the verified frame only until the player reports its own display dimensions.
 let readyState = $state(0);
 let issue = $state<PlaybackIssue>(null);
 const attach: Attachment<HTMLVideoElement> = (video) => {
-	const { revision } = clip;
 	if (!revision) return;
 	// Probe Main 10 before reserving a private read. A positive or inconclusive
 	// answer still needs an actual picture from this file.
@@ -40,8 +43,8 @@ const attach: Attachment<HTMLVideoElement> = (video) => {
 	const detach = playability((value) => {
 		issue = value;
 	})(video);
-	const release = videoSource(video, src, clip.size, unavailable, revision);
-	const cancel = clip.poster ? undefined : capturePoster(video, src, revision);
+	const release = videoSource(video, src, size, unavailable, revision);
+	const cancel = poster ? undefined : capturePoster(video, src, revision);
 	return () => {
 		cancel?.();
 		detach?.();

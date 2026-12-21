@@ -49,7 +49,12 @@ export async function savedMedia(
 	return imageResponse(image, url, filename(image));
 }
 
-// Called only by the guarded pair fixture. No HTTP route or ordinary fallback.
+export function parsePairReference({ position, revision }: { position: string; revision: string }) {
+	if ((position !== "1" && position !== "2") || !/^[a-f0-9]{32}$/.test(revision)) return null;
+	return { position: position === "1" ? 1 : 2, revision } as const;
+}
+
+// Only the guarded fixture supplies a pair reader. Never fall back to ordinary media.
 export async function pairMedia(
 	{ gallery, origin }: { gallery: ReturnType<typeof createGallery>; origin: URL },
 	id: string,

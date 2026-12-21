@@ -1,6 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { galleryImageLimits } from "#lib/shared/gallery/limits.ts";
 import { setSessionClient } from "#lib/shared/owner/session-client.ts";
+import { capturePoster } from "../gallery/capture-poster";
 import { videoSource } from "../gallery/video-source";
 import {
 	downloadCap,
@@ -1381,10 +1382,32 @@ test("cancelling while a chosen file streams aborts the writer and the response"
 	expect(cancelled).toBe(true);
 });
 
+test("paired playback never starts the ordinary poster decoder", () => {
+	const revision = "0123456789abcdef0123456789abcdef";
+	const player = {
+		requestVideoFrameCallback() {
+			throw new Error("unexpected poster request");
+		},
+	};
+	expect(
+		capturePoster(player as never, `/gallery/job/media/1/${revision}`, revision),
+	).toBeUndefined();
+});
+
 const capture = "/jobs/job/original/8/0123456789abcdef0123456789abcdef";
 test.each([
 	["/gallery/job/media", "/gallery/job/export", false],
 	[original, "/gallery/job/export/2", true],
+	[
+		"/gallery/job/media/1/0123456789abcdef0123456789abcdef",
+		"/gallery/job/export/1/0123456789abcdef0123456789abcdef",
+		false,
+	],
+	[
+		"/gallery/job/media/2/0123456789abcdef0123456789abcdef",
+		"/gallery/job/export/2/0123456789abcdef0123456789abcdef",
+		false,
+	],
 	[capture, capture, false],
 ] as const)(
 	"machine export posts only the original identity for %s",
@@ -1629,11 +1652,56 @@ test("the direct blob player resets its decoder after unmount revokes its source
 			resets.push(video.src);
 		},
 	};
-	const stop = videoSource(video as never, "clip", 1, () => {}, "fixture-revision");
+	const src = "/gallery/clip/media";
+	const stop = videoSource(video as never, src, 1, () => {}, "fixture-revision");
 	await tick();
-	await deliver("clip");
+	await deliver(src);
 	expect(video.src).toMatch(/^blob:/);
 	stop?.();
 	expect(resets).toEqual([""]);
 	expect(new Headers(calls[0].init.headers).get("x-siluet-revision")).toBe("fixture-revision");
+});
+
+test("only the mounted pair video can answer its revision's playback requests", async () => {
+	const worker = Object.assign(new EventTarget(), { controller: {} });
+	const video = Object.assign(new EventTarget(), {
+		src: "",
+		removeAttribute() {
+			video.src = "";
+		},
+		load() {},
+	});
+	const revision = "a".repeat(32);
+	const src = `/gallery/pair/media/1/${revision}`;
+	const path = `/gallery/pair/playback/1/${revision}`;
+	const request = (path: string) =>
+		worker.dispatchEvent(
+			Object.assign(new Event("message"), {
+				source: worker.controller,
+				data: { path, range: "bytes=0-" },
+				ports: [{ postMessage() {}, close() {} }],
+			}),
+		);
+	Object.assign(navigator, { serviceWorker: worker });
+	try {
+		let failures = 0;
+		const mount = (rev: string) => videoSource(video as never, src, 2, () => failures++, rev);
+		const stop = mount("b".repeat(32));
+		expect(video.src).toBe("");
+		stop();
+		expect(failures).toBe(1);
+		cleanups.push(mount(revision));
+		expect(video.src).toBe(path);
+		request("/gallery/pair/playback");
+		request(path.replace(revision, "b".repeat(32)));
+		request(path);
+		await tick();
+		expect(calls.map(({ src }) => src)).toEqual([src]);
+		expect(new Headers(calls[0].init.headers).get("x-siluet-revision")).toBe(revision);
+		remount();
+		expect(calls[0].init.signal?.aborted).toBe(true);
+		expect(video.src).toBe("");
+	} finally {
+		Reflect.deleteProperty(navigator, "serviceWorker");
+	}
 });

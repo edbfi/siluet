@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { ScratchFull } from "#lib/server/services/media-staging/scratch.ts";
 import { POST } from "./+server";
 import { POST as member } from "./[position]/+server";
+import { POST as pair } from "./[position]/[revision]/+server";
 
 const origin = new URL("http://127.0.0.1:8800");
 const target = "/private/exports/siluet-image-job-id.png";
@@ -72,4 +73,32 @@ test("export failures expose only the action status", async () => {
 			})
 		).status,
 	).toBe(507);
+});
+
+test("Gallery exports only the verified member at the requested revision", async () => {
+	const revision = "ab".repeat(16);
+	const url = new URL(`/gallery/job/export/2/${revision}`, origin);
+	const request = new Request(url, { method: "POST", headers: { origin: origin.origin } });
+	const calls: unknown[][] = [];
+	const gallery = {
+		exportOriginal: async () => ({ path: "unverified.bin" }),
+		exportPairMedia: async (...args: unknown[]) => {
+			calls.push(args);
+			return { path: target };
+		},
+	};
+	const sendPair = (position = "2", value = revision, enabled = true) =>
+		pair({
+			locals: {
+				studio: { origin, gallery: enabled ? gallery : { exportOriginal: gallery.exportOriginal } },
+			},
+			params: { jobId: "job", position, revision: value },
+			request,
+			url,
+		} as never);
+	expect(await (await sendPair()).json()).toEqual({ path: target });
+	expect((await sendPair("3")).status).toBe(404);
+	expect((await sendPair("2", revision.toUpperCase())).status).toBe(404);
+	expect((await sendPair("2", revision, false)).status).toBe(404);
+	expect(calls).toEqual([["job", request.signal, { position: 2, revision }]]);
 });

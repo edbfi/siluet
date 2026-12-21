@@ -1,6 +1,6 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import { originalFileName } from "../../../shared/gallery/file-name";
+import { mediaFileName, originalFileName } from "../../../shared/gallery/file-name";
 import { originalName } from "../../db/gallery-original";
 import type { Installation } from "../../db/installation";
 import { pairDelivery } from "../../db/pair-delivery";
@@ -112,7 +112,10 @@ export async function pairSource(
 		digest,
 		size,
 		file_identity,
-		name: originalFileName(id, position),
+		name:
+			mode === "verified"
+				? mediaFileName(id, position === 1 ? "video/mp4" : "image/jpeg", position)
+				: originalFileName(id, position),
 		pair: true,
 		recheck,
 		unavailable: recheck,

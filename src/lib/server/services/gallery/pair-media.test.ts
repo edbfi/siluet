@@ -64,6 +64,12 @@ test("both mismatched verified members play offline after restart while position
 		if (!original) throw Error("Missing capture");
 		expect(Buffer.from(await original.arrayBuffer())).toEqual(bytes);
 		const mime = position === 1 ? "video/mp4" : "image/jpeg";
+		const saved = await gallery.exportPairMedia?.(h.id, signal, member);
+		if (!saved) throw Error("Missing verified export");
+		expect(saved.path).toMatch(
+			position === 1 ? /siluet-video-.*\.mp4$/ : /siluet-image-.*-2-[a-f0-9-]+\.jpg$/,
+		);
+		expect(await fs.readFile(saved.path)).toEqual(bytes);
 		for (const method of ["GET", "HEAD"]) {
 			const req = request({ method, headers: { "x-siluet-revision": revision } });
 			await expect(
@@ -90,6 +96,40 @@ test("both mismatched verified members play offline after restart while position
 		expect(Buffer.from(await attachment.arrayBuffer())).toEqual(bytes);
 	}
 	expect(h.controls.reads).toBe(1);
+	await h.jobs.close();
+});
+
+test("losing the pinned publication before link refuses Gallery export but leaves the Jobs capture available", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await captured(f);
+	await save(2);
+	const [ref] = await originalStorage(f.db).list(h.id);
+	const gallery = offlineGallery(f, h);
+	const signal = new AbortController().signal;
+	const publish = () => gallery.exportPairMedia?.(h.id, signal, ref);
+	expect(await publish()).toBeNull();
+	await finish(2);
+	const open = fs.open;
+	let changed = false;
+	using _late = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+		const file = await open(path, ...args);
+		if (!changed && args[0] !== "wx" && String(path).includes("/exports/.siluet-")) {
+			const close = file.close.bind(file);
+			file.close = async () => {
+				await close();
+				await f.db.use((db) =>
+					db.run(sql`UPDATE gallery_pair_member SET saved_at=saved_at+1 WHERE position=2`),
+				);
+				changed = true;
+			};
+		}
+		return file;
+	});
+	expect(await publish()).toBeNull();
+	expect(changed).toBe(true);
+	expect(await fs.readdir(`${f.db.directory}/exports`)).toBeEmpty();
+	const original = await gallery.exportOriginal(h.id, signal, ref);
+	expect(original?.path).toEndWith(".bin");
 	await h.jobs.close();
 });
 
@@ -440,6 +480,15 @@ test("bad references, oversized publications and withdrawn access never open a f
 		}
 		h.controls.enabled = false;
 		await expect(seek()).rejects.toMatchObject({ status: 404 });
+		const entry = runtimeEntry(f.db);
+		entry.exporting = { settled: Promise.resolve() };
+		try {
+			expect(
+				await gallery.exportPairMedia?.(h.id, signal, { position: 1, revision: video.revision }),
+			).toBeNull();
+		} finally {
+			entry.exporting = undefined;
+		}
 		h.controls.enabled = true;
 		expect(_db).not.toHaveBeenCalled();
 	}

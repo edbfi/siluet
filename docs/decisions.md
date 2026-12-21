@@ -789,6 +789,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Gallery ownership, 2026-12-21 (council).** A [paired result](SPEC-happywan-last-frame.md#capture-and-recovery) shares its job ID with both files. A missing ordinary lookup cannot prove pair ownership, and an ordinary row cannot override a surviving pair member. Close both paths on conflicting evidence so a stale reader cannot expose, replace or remove either file. Recovery needs the complete inventory to protect files and disk charges. Dropping even an empty reservation could hide the conflict after restart.
 
+**Verified pair actions, 2026-12-21 (council).** [Gallery actions](SPEC-happywan-last-frame.md#capture-and-recovery) refer to the displayed publication. Recheck it through export and removal so an unchecked replacement cannot inherit the owner’s choice. Keep the existing Jobs original export separate because it can offer unverified bytes.
+
 ### Poyo.ai FLUX 3.1 and Muse Image 2
 
 **2026-12-18 (council).** Apply [G4–G6](SPEC-catalog-engine.md#poyoai-flux-31-and-muse-image-2) to text and edit on all three IDs. Both manuals guarantee one image. FLUX identifies the base but does not say that `auto` follows it. Muse numbers references without assigning a base. Use the closest offered ratio from local slot one on all three edits. The approximate 4K area justifies neither exact dimensions nor a wider Gallery limit.
