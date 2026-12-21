@@ -186,3 +186,33 @@ test("only a signed joint Download again can restore two fileless ranks after ge
 		}),
 	);
 });
+
+test.each([1, 2])(
+	"a partial Download again cannot revive an earlier generation %d rank",
+	async (generation) => {
+		await using f = await openDelivery();
+		const job = await completedPair(f.db);
+		const { id } = job;
+		const reply = await pairObservation(pairFiles, time + 60000);
+		await f.db.use((db) =>
+			db.transaction(async (tx) => {
+				await recordPairIntents(tx, job, reply, time);
+				await tx.run(sql`DELETE FROM gallery_staging WHERE media_position=1`);
+				await tx.run(
+					sql`UPDATE gallery_pair_member SET outcome='failed',hold='failed',due=NULL,details='{"reason":"disk"}' WHERE position=1`,
+				);
+				const generations = { 1: generation + 1, 2: generation };
+				await stagePairIntent(tx, id, generations, {
+					1: "download-again",
+					2: generation === 1 ? "completion" : "download-again",
+				});
+				expect(await firstPairWork(tx, id, time)).toBeUndefined();
+				expect((await settledPairBatch(tx, [id], time)).size).toBe(0);
+				if (generation > 1) {
+					await stagePairIntent(tx, id, generations, { 1: "download-again", 2: "retry" });
+					expect(await firstPairWork(tx, id, time)).toBeDefined();
+				}
+			}),
+		);
+	},
+);

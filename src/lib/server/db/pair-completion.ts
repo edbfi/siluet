@@ -254,6 +254,17 @@ export async function validatePairMembers(
 ) {
 	if (!authenticPairIntent(sign, job, members)) return;
 	const [frame, video] = members;
+	// Joint removal retired every earlier file and rank. Only a separate Retry
+	// can restart the sibling that Download again left behind.
+	const [newer, older] = frame.generation > video.generation ? [frame, video] : [video, frame];
+	if (
+		newer.cause === "download-again" &&
+		newer.generation > older.generation &&
+		older.cause !== "retry" &&
+		(older.rank !== null || older.original !== null)
+	)
+		return;
+
 	if (
 		frame.rank !== null &&
 		video.rank !== null &&
