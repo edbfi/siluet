@@ -4717,6 +4717,8 @@
 					"route": "POST /v1/videos/generations",
 					"operations": [
 						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
 						"video-edit",
 						"multimodal-reference-to-video",
 						"video-extension"
@@ -4724,10 +4726,10 @@
 					"contract": "documented",
 					"sources": ["muse-video-2"],
 					"d4": "open-absent",
-					"variant": "Guide checked 2026-12-19. One 720p MP4 with sound at 24 fps, 4–30 seconds. Omit video_mode for text or mixed references. Allow up to 20 JPEG, PNG or WebP images, five MP4 or MOV videos totalling at most 30 seconds and five MP3 or WAV clips. Only the first 30 seconds of each audio clip are used. For editing and extension, use video_mode edit or extend with at least one source in video_urls under the same video limits. The guide accepts video_operation and reference_videos as aliases. Billing adds all measured input video seconds to output duration.",
+					"variant": "Guide checked 2026-12-21. One 720p MP4 with sound at 24 fps, 4–30 seconds. Omit video_mode for text, frames or references. Use first_frame_image with optional last_frame_image. Frames or PDF references in document_urls cap all attachments at ten and exclude 5:4 and 4:5. PDFs add no input-duration fee. Allow up to 20 JPEG, PNG or WebP images, five MP4 or MOV videos totalling at most 30 seconds and five MP3 or WAV clips. Only the first 30 seconds of each audio clip are used. For editing and extension, use video_mode edit or extend with at least one source in video_urls under the same video limits. The guide accepts video_operation and reference_videos as aliases. Billing adds all measured input video seconds to output duration.",
 					"gaps": [
-						"Input duration rounding and unit rates are unconfirmed.",
-						"Image and audio combinations with edit or extension and inclusion of the source in an extended clip remain unconfirmed."
+						"Input duration rounding and unit rates are unconfirmed. The guide names client_business_id and the same status endpoint without an exact lookup path.",
+						"PDF size, page and upload limits are unknown. Mixed frame inputs, supplementary media with edit or extension and inclusion of the source in an extended clip remain unconfirmed."
 					]
 				},
 				{
@@ -4899,14 +4901,16 @@
 						"text-to-video",
 						"first-frame-to-video",
 						"first-and-last-frame-to-video",
-						"multimodal-reference-to-video"
+						"multimodal-reference-to-video",
+						"video-edit",
+						"video-extension"
 					],
 					"contract": "documented",
 					"sources": ["seedance-2-6"],
 					"d4": "declared",
-					"variant": "Guide checked 2026-12-19, lines 13–16, 47–77 and 130–136. Frame modes require adaptive and exclude references. Image-only, video-only, audio-only and mixed references share one mode. MP4 at 24 fps, 720p, 1080p or 4k for 4–30 seconds. Omitted duration defaults to 5 seconds with 30 seconds preauthorized.",
+					"variant": "Guide checked 2026-12-21, lines 13–16, 43–92, 145–162 and 228–249. Frame modes require adaptive and exclude references. Image-only, video-only, audio-only and mixed references share one mode. For video_operation edit or extend, require video_with_roles and adaptive. Edit uses duration -1 to match the source and can include a reference image. Extension takes the total duration or -1 for automatic length. MP4 at 24 fps, 720p, 1080p or 4k for 4–30 seconds. Generation defaults to 5 seconds. Omission and -1 preauthorize 30 seconds.",
 					"gaps": [
-						"Quote, output count and prompt limit are unknown. Request settings, asset review, account and regional D4 eligibility, frame bounds including 4k and Save of the video and optional last frame await qualification."
+						"Quote, output count, prompt limit and precedence on conflicting operation selectors are unknown. Request settings, asset review, account and regional D4 eligibility, frame bounds including 4k and Save of the video and optional last frame await qualification."
 					]
 				},
 				{

@@ -169,24 +169,49 @@ function additionalWebp({ model, operation, route }: CoverageItem): InputQuote[]
 	if (route === "POST /v1/videos/generations") {
 		if (
 			model === "seedance-2-6" &&
-			(frames.has(operation) || operation === "multimodal-reference-to-video")
+			(frames.has(operation) ||
+				operation === "multimodal-reference-to-video" ||
+				operation === "video-edit")
 		)
-			// Seedance 2.6, lines 59–69. Only the explicit role array states the image formats.
+			// Seedance 2.6, lines 76–84 and 228–238. Only the explicit role array states the image formats.
 			return quotedFormats(
 				"image_with_roles",
 				[
 					"`jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB`",
 				],
-				"fa963a685b4fb968de9860983c15176e600dd85b7e4a2b2dc82d65c0e316e071",
+				"a7dcf70580096a4a70dbeb02381208d7514061a498a98a03e375c9992ecbdfa8",
 			);
-		if (model === "muse-video-2" && operation === "multimodal-reference-to-video")
-			return quotedFormats(
-				"image_urls",
-				[
-					"Public HTTP(S) reference image URLs (JPG, PNG, or WEBP), up to `20` images. Upload local images first via the [Upload Image API](/docs/en/api-reference/uploads/images).",
-				],
-				"2954706baad2bfad0ccc1bfead90aaadfb4b28b9603062777ed1079649324930",
-			);
+		if (model === "muse-video-2") {
+			const digest = "9eb62d6da4f0afaa79197e9cadc0e10d9a26d5ddb5b490d0e4a84136beb2d440";
+			if (operation === "multimodal-reference-to-video")
+				return quotedFormats(
+					"image_urls",
+					[
+						"Public HTTP(S) reference image URLs (JPG, PNG, or WEBP), up to `20` images (capped at `10` total attachments across all media when combined with frames or PDF documents). Upload local images first via the [Upload Image API](/docs/en/api-reference/uploads/images).",
+					],
+					digest,
+				);
+			if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
+				const slots = quotedFormats(
+					"first_frame_image",
+					[
+						"Public HTTP(S) URL of the starting frame image (JPG, PNG, or WEBP). Upload local images first via the [Upload Image API](/docs/en/api-reference/uploads/images).",
+					],
+					digest,
+				);
+				if (operation === "first-and-last-frame-to-video")
+					slots.push(
+						...quotedFormats(
+							"last_frame_image",
+							[
+								"Public HTTP(S) URL of the ending frame image (JPG, PNG, or WEBP) for first-to-last frame transitions.",
+							],
+							digest,
+						),
+					);
+				return slots;
+			}
+		}
 		if (
 			model === "pixverse-v7" &&
 			(operation === "first-frame-to-video" || operation === "multimodal-reference-to-video")
