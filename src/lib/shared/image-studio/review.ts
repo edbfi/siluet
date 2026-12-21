@@ -28,6 +28,7 @@ export type ImageFields = Readonly<
 		prompt?: string;
 		metadata?: Readonly<Record<string, unknown>>;
 		image_urls?: readonly string[];
+		mask_url?: string;
 		reference_image_urls?: readonly string[];
 		kling_elements?: readonly { element_input_urls: readonly string[] }[];
 	} & Record<string, unknown>
@@ -50,15 +51,21 @@ export const redactPrompt = (prompt: string) =>
 		urlSpans(prompt).map((span) => ({ ...span, label: "[URL hidden]" })),
 	);
 
-/** Both previews number media in upload order. Never copy other fields from an element. */
+const hiddenLink = "[remote URL hidden]";
+
+/** Both previews number media in role order. Never copy other fields from an element. */
 export function mapPreviewMedia(
-	{ image_urls, reference_image_urls, kling_elements }: ImageFields,
+	{ image_urls, mask_url, reference_image_urls, kling_elements }: ImageFields,
 	label: (position: number, value: string) => string,
 ) {
 	let position = 0;
 	const replace = (url: string) => label(++position, url);
+	const sources = image_urls?.map(replace);
+	// The link-only mask has its own position but can never name a hosted upload.
+	if (mask_url !== undefined) position++;
 	return {
-		...(image_urls && { image_urls: image_urls.map(replace) }),
+		...(sources && { image_urls: sources }),
+		...(mask_url !== undefined && { mask_url: hiddenLink }),
 		...(kling_elements && {
 			kling_elements: kling_elements.map((group) => ({
 				element_input_urls: group.element_input_urls.map(replace),
@@ -81,12 +88,13 @@ export function createImageReview(
 	} else {
 		fields = request.body.input;
 	}
-	// Guide URLs (G6b) are media, like image_urls: redacted by slot and never priced as options.
+	// Keep all media out of scalar pricing options.
 	const {
 		prompt,
 		image_urls: urls,
-		reference_image_urls: guides,
-		kling_elements: elements,
+		mask_url: _mask,
+		reference_image_urls: _guides,
+		kling_elements: _elements,
 		...options
 	} = fields;
 	const metadata = fields.metadata && { ...fields.metadata };
@@ -97,10 +105,8 @@ export function createImageReview(
 		...fields,
 		...(prompt !== undefined && { prompt: redactPrompt(prompt) }),
 		...(metadata && { metadata }),
-		...mapPreviewMedia(
-			{ image_urls: urls, reference_image_urls: guides, kling_elements: elements },
-			(position) =>
-				references[position - 1]?.kind === "file" ? "[local image]" : "[remote URL hidden]",
+		...mapPreviewMedia(fields, (position) =>
+			references[position - 1]?.kind === "file" ? "[local image]" : hiddenLink,
 		),
 	};
 	const body = request.body.input ? { model, input: safeFields } : { model, ...safeFields };

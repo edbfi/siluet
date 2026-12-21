@@ -4,7 +4,7 @@ import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import { type ImageQueueRow, sameQueueKey } from "../../../shared/media-catalog/queue-row";
-import { type DerivedRows, derivedRows, parseDerivedRequest } from "./derived";
+import { type DerivedRows, derivedRows, parseDerivedRequest, validDerivedBody } from "./derived";
 import { parseQueueRequest } from "./request";
 
 const draft = { ...createSeedreamDraft("poyo"), prompt: "a folding screen" };
@@ -447,6 +447,38 @@ describe("derived edits with guides", () => {
 		retryLimit: 0,
 		acceptUnknown: false,
 	});
+
+	test.each(["ideogram-v4.5-edit", "ideogram-v4.6-edit"])(
+		"%s keeps masks and automatic context out of the ordinary edit body",
+		(model) => {
+			const edit = { ...key, model };
+			const schemas = derivedRows.schemas(edit);
+			if (!schemas) throw new Error(model);
+			const input = {
+				prompt: "Restyle the room",
+				size: "auto",
+				edit_precision: "high",
+				quality: "medium",
+				n: 1,
+				image_urls: [source.url],
+			};
+			const check = (fields: Record<string, string>) =>
+				validDerivedBody(edit, schemas, {
+					method: "POST",
+					url: "https://api.poyo.ai/api/generate/submit",
+					body: { model, input: { ...input, ...fields } },
+				});
+			const mask_url = "https://media.example.com/mask.png";
+			const ordinary: Record<string, string> =
+				model === "ideogram-v4.5-edit" ? {} : { context_window: "none" };
+			expect(check(ordinary)).toBeTrue();
+			expect(check({ ...ordinary, mask_url })).toBeFalse();
+			if (model === "ideogram-v4.6-edit") {
+				expect(check({})).toBeFalse();
+				expect(check({ context_window: "auto" })).toBeFalse();
+			}
+		},
+	);
 
 	test("derivedShape takes an optional guides list by shape alone, and Review checks the row", () => {
 		const four = [1, 2, 3, 4].map(guide);
