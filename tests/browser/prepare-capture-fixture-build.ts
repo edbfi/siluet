@@ -8,7 +8,8 @@ let wideSource: string | undefined;
 if (
 	requestedMode === "shared-control" ||
 	requestedMode === "shared-video" ||
-	requestedMode === "pair-candidate"
+	requestedMode === "pair-candidate" ||
+	requestedMode === "seedance-pro-candidate"
 ) {
 	if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Pass the full wide source commit.");
 	const object = process.env.GITHUB_ACTIONS === "true" ? `${commit}^{commit}` : commit;
@@ -35,6 +36,13 @@ if (mode === "h3-ordinary") {
 	);
 } else if (mode === "shared-video") {
 	// Keep production issuance unchanged under the offline transport guard.
+} else if (mode === "seedance-pro-candidate") {
+	// Derive from the stamped archive, even when the invoking checkout differs.
+	const { seedanceProComposer }: typeof import("../fixtures/seedance-pro-composer") = await import(
+		join(root, "tests/fixtures/seedance-pro-composer.ts")
+	);
+	const { before, after } = seedanceProComposer();
+	await replaceOnce("src/lib/shared/media-catalog/poyo-video-queue.json", before, after);
 } else if (mode === "pair-candidate") {
 	// Only this guarded archive can issue pairs. Isolate its storage before setup.
 	const installation = "src/lib/server/db/installation.ts";
