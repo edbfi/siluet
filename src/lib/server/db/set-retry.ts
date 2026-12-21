@@ -10,6 +10,9 @@ import {
 	originalSetPrefix,
 } from "../services/queue/contracts/original-set-binding";
 import {
+	activeSeedanceStamp,
+	checkBuildStamp,
+	invalidTrialNumber,
 	pairBindingPrefix,
 	pairMarker,
 	type SharedVersion,
@@ -71,11 +74,32 @@ export const singleSaveEnabled = sql`(NOT ${pairMarkerPresent} AND (${sharedOrig
 
 /** Match sharedClosed for Jobs and Activity. Provider and preview operations
  * authenticate the complete claim independently. */
-export const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} OR ${sharedProfile(5)} ELSE NOT ${misplaced} END)`;
-
-// Only known offline trials can be excluded from possible wallet activity.
-// A damaged production marker must not silently clear an uncertain charge.
-export const offlineTrial = sql`(${sharedOriginal} AND (${sharedProfile(1)} OR ${sharedProfile(6)}) AND NOT ${pairMarkerPresent})`;
+export function sharedRoutingSql(stamp: string | null) {
+	checkBuildStamp(stamp);
+	const key = '"candidateStamp"';
+	// Turso can evaluate the table function before the outer CASE. Guard its input too.
+	const active =
+		stamp === null
+			? sql.empty()
+			: sql` OR CASE WHEN ${sharedProfile(6)} THEN
+				json_extract(image_job.contract,'$.candidateStamp') IS ${stamp}
+				AND instr(image_job.contract,char(92))=0
+				AND NOT regexp(${invalidTrialNumber.source},image_job.contract)
+				AND json(image_job.contract)=image_job.contract
+				AND NOT EXISTS (SELECT 1 FROM json_tree(
+					CASE WHEN json_valid(image_job.contract) THEN image_job.contract ELSE '{}' END)
+					GROUP BY parent,key HAVING COUNT(*)>1)
+				AND instr(image_job.contract,${`${key}:"${stamp}"`})>0
+				AND instr(substr(image_job.contract,instr(image_job.contract,${key})+${key.length}),${key})=0
+			ELSE 0 END`;
+	const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WHEN ${sharedOriginal} THEN ${sharedProfile(2)} OR ${sharedProfile(3)} OR ${sharedProfile(4)} OR ${sharedProfile(5)}${active} ELSE NOT ${misplaced} END)`;
+	// In a Pro archive even a damaged or mismatched v6 may represent a charge.
+	const trials =
+		stamp === null ? sql`(${sharedProfile(1)} OR ${sharedProfile(6)})` : sharedProfile(1);
+	const offlineTrial = sql`(${sharedOriginal} AND ${trials} AND NOT ${pairMarkerPresent})`;
+	return { originalWorkEnabled, offlineTrial };
+}
+export const { originalWorkEnabled, offlineTrial } = sharedRoutingSql(activeSeedanceStamp);
 
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.
  * GLOB and json_valid read only the prefix before an embedded NUL. */
