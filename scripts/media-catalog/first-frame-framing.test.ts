@@ -154,7 +154,9 @@ test("each C1 record binds both expanded schemas, tier domain, mode and absent r
 		);
 		const resolution = bound.options.find(({ field }) => field === "resolution");
 		if (!resolution)
-			expect(["kling-2.1/standard", "kling-3.0-turbo/standard"]).toContain(bound.model);
+			expect(["kling-2.1/standard", "kling-3.0-turbo/standard", "kling-o3/standard"]).toContain(
+				bound.model,
+			);
 		const replacement = {
 			...(resolution ?? bound.options[0]),
 			field: "resolution",
@@ -204,8 +206,8 @@ test("C1 watches the whole model and framing section through incidental HTML cha
 	// Wan 2.2 Fast shares its existing C1 digest with G7’s text-only output review.
 	const pages = committedBaseline().pages;
 	const watched = pages.filter(({ note }) => note.startsWith("C1 first frame:"));
-	expect(watched).toHaveLength(15);
-	expect(new Set(watched.map(({ url }) => url)).size).toBe(15);
+	expect(watched).toHaveLength(16);
+	expect(new Set(watched.map(({ url }) => url)).size).toBe(16);
 	expect(pages.filter(({ url }) => url === firstFramePages.wan22.url)).toMatchObject([
 		{ ...firstFramePages.wan22, kind: "poyo-model", verdict: { problems: [] } },
 	]);
@@ -392,4 +394,24 @@ test("Grok watches the visible pricing and policy sections even with a duplicate
 				page.url === "https://docs.poyo.ai/api-manual/video-series/grok-imagine-video-1-5.md",
 		)?.sha256,
 	).toBe("20964cea04faa55e045ba2542ebdab7ef9fe127cf64057d820db15b7ae278d81");
+});
+
+test("Runway’s O3 guide watches the Standard endpoint tables separately from pricing", () => {
+	const { url, sections } = firstFramePages.klingO3Guide;
+	const watched = committedBaseline().pages.find((page) => page.url === url);
+	expect(watched?.quoted?.sections).toEqual(sections);
+	const table = sections[1];
+	const fields = table.quotes.join(" ");
+	const pricing = "### Kling O3 Standard Pricing";
+	const document = [pricing, table.from, fields, table.to].join(" ");
+	const check = (body: string) =>
+		quoteProblems(body, {
+			quotes: [],
+			sections: [{ ...table, sha256: sha256(`${table.from} ${fields}`) }],
+		});
+	expect(check(document)).toEqual([]);
+	expect(check(document.replace("Pricing", "New prices"))).toEqual([]);
+	expect(check(document.replace(fields, `${fields} New restriction`))).toEqual([
+		`section changed: ${table.from}`,
+	]);
 });

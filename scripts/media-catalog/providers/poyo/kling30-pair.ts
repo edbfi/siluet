@@ -9,30 +9,35 @@ import {
 	klingO3Page,
 } from "../../../../src/lib/server/providers/poyo/catalog/video/kling30-pair";
 import {
-	flf,
+	ff,
 	kling30,
 	klingO3,
 } from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
 import { canonicalJson } from "../../../../src/lib/shared/media-catalog/canonical";
+import type { FrameOperation } from "../../../../src/lib/shared/media-catalog/frame-roles";
+import type { QueueKey } from "../../../../src/lib/shared/media-catalog/queue-row";
 import {
 	kling30Pair,
 	kling30PairTier,
 	klingO3Pair,
 	klingO3PairTier,
+	klingO3Start,
+	klingO3StartTier,
 } from "../../../../src/lib/shared/video-studio/kling30-pair";
 import type { DerivedRow } from "../../derived-row";
 import { sha256 } from "../../project";
+import { klingO3Guide } from "../../sources/first-frame-pages.json";
 import type { GuidePage } from "./image-guides";
 import type { BoundSchemas } from "./row-schema";
 
-export const kling30PairEvidence = {
+const kling30PairEvidence = {
 	manual: kling30Manual,
 	page: kling30Page,
 	following: kling30Following,
 	tier: kling30PairTier(kling30Pair),
 };
 
-export const klingO3PairEvidence = {
+const klingO3PairEvidence = {
 	manual: klingO3Manual,
 	page: klingO3Page,
 	following: klingO3Following,
@@ -41,7 +46,19 @@ export const klingO3PairEvidence = {
 	sha256: "8db569cfcbeb2a50f58211323153af0510703cfa6da668caaeeb119403e009ca",
 };
 
-function pairPins(model: string) {
+const klingO3StartEvidence = {
+	...klingO3PairEvidence,
+	tier: klingO3StartTier(klingO3Start),
+	guide: klingO3Guide,
+};
+
+export function klingShotEvidence(key: QueueKey) {
+	if (klingO3StartTier(key)) return klingO3StartEvidence;
+	if (klingO3PairTier(key)) return klingO3PairEvidence;
+	if (kling30PairTier(key)) return kling30PairEvidence;
+}
+
+function framePins(model: string) {
 	if (model === klingO3Pair.model)
 		return {
 			input: klingO3,
@@ -75,8 +92,14 @@ function guideMatches(
 			page.following?.[klingO3Pair.model] === klingO3Following.source.quote)
 	);
 }
-export function klingPairSchemaProblem({ model, api, apiSchema, evidence, sources }: BoundSchemas) {
-	const pins = pairPins(model);
+export function klingFrameSchemaProblem({
+	model,
+	api,
+	apiSchema,
+	evidence,
+	sources,
+}: BoundSchemas) {
+	const pins = framePins(model);
 	return (
 		pins &&
 		(api?.spec !== pins.spec ||
@@ -88,16 +111,26 @@ export function klingPairSchemaProblem({ model, api, apiSchema, evidence, source
 			pins.guides.some((pin) => !guideMatches(pin, sources.pages?.[pin.url])))
 	);
 }
-export function klingPairReady(
+export function klingFrameReady(
 	row: DerivedRow,
+	operation: FrameOperation,
 	pages: readonly GuidePage[],
 	following: InputFollowing | undefined,
 ) {
-	const slots = row.frames?.[flf];
-	const pins = pairPins(row.model);
+	const slots = row.frames?.[operation];
+	const pins = framePins(row.model);
+	if (!pins || (operation === ff && row.model !== klingO3Start.model)) return true;
+	if (operation === ff) {
+		// Pin the entire reviewed guide record including section boundaries, hashes and quotes.
+		const guide = pages.find(({ url }) => url === klingO3Guide.url);
+		if (
+			!guide ||
+			sha256(canonicalJson(guide)) !==
+				"6e618455d74df5bb241b80bfc7bfe57d4c232306c1101e7351e939f6cf3bb320"
+		)
+			return false;
+	} else if (!isDeepStrictEqual(following, pins.following)) return false;
 	return (
-		pins &&
-		isDeepStrictEqual(following, pins.following) &&
 		row.route === kling30Pair.route &&
 		row.catalog === pins.input &&
 		row.rest === pins.input &&
@@ -109,7 +142,7 @@ export function klingPairReady(
 				pages.find((page) => page.url === pin.url),
 			),
 		) &&
-		slots?.length === 2 &&
+		slots?.length === (operation === ff ? 1 : 2) &&
 		slots.every(
 			(s, i) =>
 				s.wire === "image_urls" &&

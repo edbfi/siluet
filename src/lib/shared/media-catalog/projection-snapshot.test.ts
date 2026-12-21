@@ -40,10 +40,10 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"e24fd655eb7db4565f85f9e9fccd244dd5dfccf4b304ffe471110ae1e8c9ecc2",
+		"71f6d338e1b49016e6829c0d15b8953926fdb42066483cd8fc0afaa1793f3693",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"2a385affb71f946575072628c6c99aa642e6ce2e230dfd45adaabffa80f50d6d",
+		"b8057dbfccccb360c93896d3ea45054a298ee6d568d97c9670504dd772018d66",
 	);
 	const added = [
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
@@ -85,6 +85,7 @@ test("the video composer rows keep today's values and property order", () => {
 		"hailuo-02 text-to-video",
 		"kling-o3/pro text-to-video",
 		"kling-o3/standard text-to-video",
+		"kling-o3/standard first-frame-to-video",
 		"kling-o3/standard first-and-last-frame-to-video",
 		"seedance-2 reference-to-video",
 		"seedance-2-mini reference-to-video",
@@ -166,17 +167,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	// M7 adds Layerize to Queue, followed by G5 image translation, eight HappyWan operations and four Kling 4.0 modes.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"3fc35d3d5f8ad6bd40a90cdf30dff7bd24488b9b027f505a9c9af65369adcbac",
+		"e8922bf2cdb533fa202a2135c8d1c495d37814991da1515fd762de1f19d4a762",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"89b5e535697c9c4ff5815a4e638a0750ab49c9717fa4a961f03b6239c689b14e",
+		"888b8a06b40e17dca7448118f9067178ec10b52f878c3fc93d9f0ed686cc8caf",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"c569b4e9a7e8670785a80b64f4950d4e8e771875d0b753b42814e8a648abde78",
+		"856ad5275c149ad5ad026d2a4d185d91ba0f5ff9d16b377e98e03bd00393775d",
 	);
-	expect(order(rows)).toBe("e6a494e98c88b0f8bfada8f0e89fbbeb02921ba58e812c3a02a81bab197cf217");
+	expect(order(rows)).toBe("579384b5371a0d90b572db8f08cbc6d4b5b6bf784ab03d0dcfe8b3ff6a5be731");
 });

@@ -13,13 +13,14 @@ import {
 	type Schema,
 	validateBody,
 } from "../../../../src/lib/shared/media-catalog/schema";
+import { klingO3Start } from "../../../../src/lib/shared/video-studio/kling30-pair";
 import { referenceOperations } from "../../../../src/lib/shared/video-studio/poyo-references";
 import type { Json } from "../../derived-row";
 import { hailuoSchemaProblem } from "./hailuo";
 import { happyWanSchemaProblem } from "./happywan";
 import { klingStartSchemaProblem } from "./kling-start";
 import { kling4SchemaProblem } from "./kling4";
-import { klingPairSchemaProblem } from "./kling30-pair";
+import { klingFrameSchemaProblem } from "./kling30-pair";
 import { kling45SchemaProblem } from "./kling45";
 import { ideogramMaskSchemaProblem, localizedMediaProbe } from "./references";
 import type { BoundSchemas } from "./row-schema";
@@ -140,7 +141,11 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 		perOperation.get(ideogramMaskEvidence.operation)?.push("Ideogram mask evidence changed");
 	if (klingStartSchemaProblem(bound))
 		perOperation.get("first-frame-to-video")?.push("video guide needs review");
-	if (klingPairSchemaProblem(bound)) perOperation.get(flf)?.push("video guide needs review");
+	if (klingFrameSchemaProblem(bound)) {
+		perOperation.get(flf)?.push("video guide needs review");
+		if (model === klingO3Start.model)
+			perOperation.get(klingO3Start.operation)?.push("video guide needs review");
+	}
 	if (hailuoSchemaProblem(bound))
 		perOperation.get("text-to-video")?.push("video guide needs review");
 	if (veoReferenceProblem(bound)) perOperation.get(r2v)?.push("Veo reference evidence changed");

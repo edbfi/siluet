@@ -1,4 +1,41 @@
 {
+	"klingO3Guide": {
+		"url": "https://dev.runwayml.com/learn/kling-o3-api.md",
+		"sections": [
+			{
+				"from": "## What inputs does Kling O3 accept?",
+				"to": "### Kling O3 Pro",
+				"sha256": "4b5d4d2e0a815cc7dc671ea6f911d8273d75a19d32221db7ddc9ff5916798221",
+				"quotes": [
+					"On `POST /v1/image_to_video`",
+					"needs a `first` frame and can add a `last` one",
+					"The clip takes the first frame's shape.",
+					"Kling O3 Standard takes One of `1280:720`, `720:1280` or `960:960`"
+				]
+			},
+			{
+				"from": "### Kling O3 Standard #### `POST /v1/image_to_video`",
+				"to": "#### `POST /v1/video_to_video`",
+				"sha256": "d39ca1a0102227e1e3875f43d3f10168630e014e2adf665721e933ab326a017f",
+				"quotes": [
+					"`model` (required) | `klingO3_standard`",
+					"`promptImage` (required) | One image, or a list of up to 2 images",
+					"`ratio` | One of `1280:720`, `720:1280` or `960:960`",
+					"#### `POST /v1/text_to_video`",
+					"`ratio` (required) | One of `1280:720`, `720:1280` or `960:960`"
+				]
+			},
+			{
+				"from": "**What are the Kling O3 model IDs on Runway Dev?**",
+				"to": "**How long can a Kling O3 video be, and at what sizes?**",
+				"sha256": "8199968f409ce74faf40c4f44e5c883a470d344fe735a56516fd4f7a8a256f4d",
+				"quotes": [
+					"`klingO3_standard` for Kling O3 Standard",
+					"Each works on the same three endpoints: `POST /v1/image_to_video`"
+				]
+			}
+		]
+	},
 	"kling21Host": {
 		"visibleHtml": true,
 		"url": "https://kie.ai/kling/v2-1",

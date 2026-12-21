@@ -2358,6 +2358,9 @@ describe("frame source pages", () => {
 		});
 	});
 	test("the vendor hosts are accepted, on plain paths only", () => {
+		expect(mirrorPath("https://dev.runwayml.com/learn/kling-o3-api.md")).toBe(
+			"pages/dev.runwayml.com/learn/kling-o3-api.md",
+		);
 		expect(mirrorPath("https://kie.ai/kling/v2-1")).toBe("pages/kie.ai/kling/v2-1");
 		expect(mirrorPath("https://kling.ai/document-api/api/video/2-6/text-to-video.md")).toBe(
 			"pages/kling.ai/document-api/api/video/2-6/text-to-video.md",
@@ -2365,6 +2368,7 @@ describe("frame source pages", () => {
 		for (const url of [
 			"https://docs.byteplus.com/docs/en/modelark/model-pricing.md#seedance-1-0-pro-price-examples",
 			"https://kie.ai/kling/v2-2",
+			"https://dev.runwayml.com/learn/kling-o3.md",
 			"https://www.kling.ai/document-api/api/video/2-6/text-to-video.md",
 			"https://docs.dev.runwayml.com/api.md?x=1",
 			"https://docs.dev.runwayml.com/api.md?",

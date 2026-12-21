@@ -731,16 +731,19 @@ test("Hailuo 2.3 text quotes the three documented choices with either optimizer 
 	}
 });
 
-const klingPairs = [
-	["kling-3.0/standard", "405", "585", "27"],
-	["kling-o3/standard", "150", "195", "10"],
+const klingFrames = [
+	["kling-3.0/standard", "first-and-last-frame-to-video", 27, 39],
+	["kling-o3/standard", "first-frame-to-video", 10, 13],
+	["kling-o3/standard", "first-and-last-frame-to-video", 10, 13],
 ] as const;
-test.each(klingPairs)("%s quotes only the paired rate", (model, silent, audio, rate) => {
-	const row = videoQueueRows.find(
-		({ key }) => key.model === model && key.operation === "first-and-last-frame-to-video",
-	);
-	if (!row) throw new Error(model);
-	const image_urls = ["https://example.com/start.png", "https://example.com/end.png"];
+test.each(klingFrames)("%s %s requires its own rate", (model, operation, silent, audio) => {
+	const row = videoQueueRows.find(({ key }) => key.model === model && key.operation === operation);
+	if (!row) throw new Error(`${model}:${operation}`);
+	const single = operation === "first-frame-to-video";
+	const start = "https://example.com/start.png";
+	const pair = [start, "https://example.com/end.png"];
+	const image_urls = single ? [start] : pair;
+	const invalidUrl = "https://example.com/image.png\ud800";
 	const input = {
 		prompt: "Move",
 		duration: 15,
@@ -749,35 +752,35 @@ test.each(klingPairs)("%s quotes only the paired rate", (model, silent, audio, r
 		enable_safety_checker: false,
 		image_urls,
 	};
-	expect(estimateDerivedPrice(bundled, row, input, atBundle)).toMatchObject({
-		status: "known",
-		perRequest: silent,
+	for (let duration = 3; duration <= 15; duration++) {
+		for (const sound of [false, true]) {
+			const quote = estimateDerivedPrice(bundled, row, { ...input, duration, sound }, atBundle);
+			expect(quote).toMatchObject({
+				status: "known",
+				perRequest: times(sound ? audio : silent, duration),
+			});
+		}
+	}
+	checkVideoRateBinding(row, input, `${model}:${operation}`, {
+		false: String(silent),
+		true: String(audio),
 	});
-	expect(estimateDerivedPrice(bundled, row, { ...input, sound: true }, atBundle)).toMatchObject({
-		status: "known",
-		perRequest: audio,
-	});
-	const poyo = decodePoyoPricingFeed({
-		...bundledFeed,
-		rates: {
-			...bundledFeed.rates,
-			[`${model}:first-and-last-frame-to-video`]: {
-				kind: "per-second-table",
-				table: { false: rate, true: "40" },
-			},
-		},
-	});
-	expect(poyo).toBeDefined();
-	expect(
-		estimateDerivedPrice({ ...bundled, poyo }, row, { ...input, sound: true }, atBundle),
-	).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
+	if (single) {
+		for (const frames of [
+			row.frames?.map((frame) => ({ ...frame, index: 1 })),
+			row.frames?.map((frame) => ({ ...frame, wire: "start_image_url" })),
+		])
+			expect(estimateDerivedPrice(bundled, { ...row, frames }, input, atBundle)).toMatchObject({
+				status: "unknown",
+				reason: "rate-unavailable",
+			});
+	}
 	const text = videoQueueRows.find(
 		({ key }) => key.model === model && key.operation === "text-to-video",
 	);
 	if (!text) throw new Error(model);
 	expect(estimateDerivedPrice(bundled, text, input, atBundle).status).toBe("unknown");
 	for (const bad of [
-		{ rateKey: model },
 		{ fixed: { multi_shots: true } },
 		{ price: { dims: ["sound"] } },
 		{ key: { ...row.key, operation: "text-to-video" as const } },
@@ -793,8 +796,8 @@ test.each(klingPairs)("%s quotes only the paired rate", (model, silent, audio, r
 		{ resolution: "720p" },
 		{ kling_elements: [] },
 		{ prompt: "\ud800" },
-		{ image_urls: [image_urls[0]] },
-		{ image_urls: [image_urls[0], `${image_urls[1]}\ud800`] },
+		{ image_urls: single ? pair : [start] },
+		{ image_urls: single ? [invalidUrl] : [start, invalidUrl] },
 	]) {
 		expect(estimateDerivedPrice(bundled, row, { ...input, ...bad }, atBundle)).toMatchObject({
 			status: "unknown",

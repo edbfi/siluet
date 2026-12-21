@@ -456,14 +456,14 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		excludes: [true],
 		quote: "When false, use prompt string.",
 	},
-	{
+	...frames.map((operation) => ({
 		model: "kling-o3/standard",
-		operation: flf,
+		operation,
 		field: "multi_shots",
 		schemaSha256: klingO3,
 		excludes: [true],
 		quote: "When true, use `multi_prompt` instead of `prompt`.",
-	},
+	})),
 	// Text-to-video sends the prompt; multi-shot is its own operation.
 	...(
 		[

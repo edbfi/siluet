@@ -28,6 +28,7 @@ export type FirstFrameRecords = Readonly<Record<string, FirstFrameFraming>>;
 export const firstFrameFraming: FirstFrameRecords = {
 	"grok-imagine-video-1.5": { tiers: ["480p", "720p"], source: "xAI" },
 	"kling-4.5-preview": { tiers: ["480p"], source: "Poyo.ai", provider: true, kling45: true },
+	"kling-o3/standard": { tiers: ["720p"], source: "Runway" },
 	"kling-2.1/standard": { tiers: ["720p"], source: "Kie.ai" },
 	"kling-3.0-turbo/standard": { tiers: ["720p"], source: "ToAPIs", klingTurbo: true },
 	"kling-4.0": { tiers: ["720p"], source: "Kling", kling4: true },

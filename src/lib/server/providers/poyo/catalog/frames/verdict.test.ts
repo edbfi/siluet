@@ -12,6 +12,7 @@ import { cellVerdict } from "./verdict";
 test.each([
 	["kling-3.0-turbo/standard", "2:5 and 5:2", "ToAPIs"],
 	["kling-2.1/standard", "3:8 and 8:3", "Kie.ai"],
+	["kling-o3/standard", "3:8 and 8:3", "Runway"],
 ])("%s uses its host’s frame rule only for an empty starting cell", (model, shape, source) => {
 	const mode = "first-frame-to-video";
 	expect(cellVerdict(model, {}, {}, mode)).toMatchObject({
@@ -435,8 +436,8 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			frame: { width: 2880, height: 2880 },
 			basis: { kind: "stated" },
 		});
-		// Image mode ignores the ratio and Poyo.ai states no tier there: still unknown.
-		expect(cellVerdict("kling-o3/standard", {}, {}, "first-frame-to-video").state).toBe("unknown");
+		// Standard’s host guide does not qualify Pro.
+		expect(cellVerdict("kling-o3/pro", {}, {}, "first-frame-to-video").state).toBe("unknown");
 	});
 	test("a bound only a host's pages state names the host", () => {
 		expect(

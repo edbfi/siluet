@@ -6,6 +6,7 @@ import { type Frame, labelFrameLimits } from "../../../../../../shared/video-stu
 import { kling21StartTier } from "../../../../../../shared/video-studio/kling21";
 import {
 	klingO3PairTier,
+	klingO3StartTier,
 	klingStandardPairTier,
 } from "../../../../../../shared/video-studio/kling30-pair";
 import { klingTurboStartTier } from "../../../../../../shared/video-studio/kling30-turbo";
@@ -23,7 +24,10 @@ import { flashModel } from "../../../../../providers/poyo/catalog/frames/flash-t
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
-import { klingO3Framing } from "../../../../../providers/poyo/catalog/video/kling30-pair";
+import {
+	klingO3Framing,
+	klingO3StartFraming,
+} from "../../../../../providers/poyo/catalog/video/kling30-pair";
 import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";
 import { type CheckedFrame, count } from "../common";
 
@@ -85,6 +89,7 @@ function klingPairStatement(row: Pick<VideoQueueRow, "key">, start: string) {
 
 export function pendingFrameStatement(row: Pick<VideoQueueRow, "key">, endingLink: boolean) {
 	const pending = "Siluet will check the starting frame dimensions when preparation finishes.";
+	if (klingO3StartTier(row.key)) return klingStartStatement(klingO3StartFraming, pending);
 	if (kling21StartTier(row.key)) return klingStartStatement(kling21FrameNote, pending);
 	if (klingTurboStartTier(row.key)) return klingStartStatement(klingTurboFrameNote, pending);
 	if (klingStandardPairTier(row.key))
@@ -107,6 +112,8 @@ export function framingStatement(
 	frame?: CheckedFrame,
 ) {
 	if (!row.following || row.key.provider !== "poyo") return null;
+	if (klingO3StartTier(row.key))
+		return klingStartStatement(klingO3StartFraming, startingFrame(frame, true));
 	if (kling21StartTier(row.key))
 		return klingStartStatement(kling21FrameNote, startingFrame(frame, true));
 	if (klingTurboStartTier(row.key))

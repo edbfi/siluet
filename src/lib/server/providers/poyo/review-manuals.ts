@@ -2,7 +2,11 @@ import { isLocalizedKey } from "../../../shared/image-studio/references";
 import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { kling21StartTier } from "../../../shared/video-studio/kling21";
-import { kling30PairTier, klingO3PairTier } from "../../../shared/video-studio/kling30-pair";
+import {
+	kling30PairTier,
+	klingO3PairTier,
+	klingO3StartTier,
+} from "../../../shared/video-studio/kling30-pair";
 import { klingTurboStartTier } from "../../../shared/video-studio/kling30-turbo";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../shared/video-studio/muse-video";
@@ -38,7 +42,10 @@ export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
 		return "Kling 2.1 Standard documentation changed. Review is required.";
 	if (klingTurboStartTier(key) && reviewManualTerms(key, pins)[0] !== klingTurboManual.sha256)
 		return "Kling 3.0 Turbo Standard documentation changed. Review is required.";
-	if (klingO3PairTier(key) && reviewManualTerms(key, pins)[0] !== klingO3Manual.sha256)
+	if (
+		(klingO3PairTier(key) || klingO3StartTier(key)) &&
+		reviewManualTerms(key, pins)[0] !== klingO3Manual.sha256
+	)
 		return "Kling O3 Standard documentation changed. Review is required.";
 	if (kling30PairTier(key) && reviewManualTerms(key, pins)[0] !== kling30Manual.sha256)
 		return "Kling 3.0 Standard documentation changed. Review is required.";
