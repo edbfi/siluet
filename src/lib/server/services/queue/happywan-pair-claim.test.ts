@@ -9,6 +9,7 @@ import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
 import { createDraftBatches } from "../file-edit/draft-batches";
 import { inClaim } from "../file-edit/in-claim.fixture";
+import type { DraftTerms } from "../file-edit/numbered-copies";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
 import { createJobTracking } from "../jobs/tracking";
 import type { PromptSnapshot } from "../prompts/snapshot";
@@ -198,8 +199,7 @@ test("the text pair always requires empty input tags and the exact recovery agre
 	expect(validPairClaim({ ...job, contract: recoded }, sign, "replay")).toBeFalse();
 });
 
-test("the fixture alone signs both pair consents and a disabled queue can only replay an accepted click", async () => {
-	await using f = await openDelivery();
+async function pairRequest(f: Awaited<ReturnType<typeof openDelivery>>) {
 	const store = providerStore(f.db);
 	await store.save("toapis", "offline", now, false, 0);
 	await f.db.use((tx) =>
@@ -234,6 +234,99 @@ test("the fixture alone signs both pair consents and a disabled queue can only r
 	});
 	if (!request) throw Error("Missing request");
 	const access = createVideoAccess(f.db, store);
+	return { store, request, access, options };
+}
+
+test("fresh Reviews of an unchanged HappyWan pair draft add independent jobs to the same batch", async () => {
+	await using f = await openDelivery();
+	const { store, request, access } = await pairRequest(f);
+	const editor = {
+		session: "session",
+		composer: crypto.randomUUID(),
+		revision: 0,
+		attachments: [],
+	};
+	const enabled = () => true;
+	let batch: string | undefined;
+	const approvals: { token: string; terms: DraftTerms; jobId: string }[] = [];
+	const bodies: unknown[] = [];
+	const jobs = createJobTracking(f.db, store, {
+		now: () => now,
+		fetch: async () => {
+			throw Error("Unexpected ordinary transport");
+		},
+		offlinePair: {
+			enabled,
+			respond: (body) => {
+				bodies.push(body);
+				return Response.json({ ...receipt, id: `pair_${bodies.length}` });
+			},
+		},
+	});
+	try {
+		const queue = await createDerivedVideoQueue(f.db, access, jobs.dispatchVideo, {
+			now: () => now,
+			drafts: { batches: createDraftBatches(10, () => now), runtime: "runtime" },
+			feeds: async () => ({}),
+			offlinePair: enabled,
+		});
+		for (const position of [1, 2]) {
+			const review = await queue.review("owner", request, editor);
+			if (!("token" in review && "batch" in review)) throw Error("Missing pair Review");
+			const { terms } = review.batch as { terms: DraftTerms };
+			batch ??= terms.batch;
+			expect(review.batch).toMatchObject({ position, terms: { batch } });
+			const jobId = review.token.split(".")[0];
+
+			const click = { ...request, token: review.token, acceptUnknown: true, acceptTerms: true };
+			const accepted = { ...editor, terms, acceptUploadCost: false };
+			expect(await queue.submit("owner", click, accepted)).toEqual({ jobId });
+			approvals.push({ token: review.token, terms, jobId });
+			expect(await imageJobStore(f.db).get(jobId)).toMatchObject({
+				state: "waiting",
+				task_id: `pair_${position}`,
+			});
+		}
+	} finally {
+		await jobs.close();
+	}
+	await f.restart();
+	const reopened = await createDerivedVideoQueue(
+		f.db,
+		createVideoAccess(f.db, providerStore(f.db)),
+		async () => {
+			throw Error("Unexpected replay dispatch");
+		},
+		{
+			now: () => now,
+			drafts: { batches: createDraftBatches(10, () => now), runtime: "reopened" },
+			feeds: async () => {
+				throw Error("Unexpected replay pricing");
+			},
+		},
+	);
+	for (const { token, terms, jobId } of approvals) {
+		const click = { ...request, token, acceptUnknown: true, acceptTerms: true };
+		const accepted = { ...editor, terms, acceptUploadCost: false };
+		const fresh = { ...accepted, session: "after restart" };
+		expect(await reopened.submit("owner", click, fresh)).toEqual({ jobId });
+		expect(await reopened.submit("owner", { ...click, acceptTerms: false }, fresh)).toEqual({
+			error: "invalid",
+		});
+	}
+	const ids = approvals.map((item) => item.jobId);
+	expect(new Set(ids).size).toBe(2);
+	expect(bodies).toEqual(ids.map(() => ({ ...target.body, duration: -1 })));
+	expect(
+		await f.db.use((tx) =>
+			tx.all(sql`SELECT job_id,batch_id,position,live FROM draft_member ORDER BY position`),
+		),
+	).toEqual(ids.map((job_id, i) => ({ job_id, batch_id: batch, position: i + 1, live: 0 })));
+});
+
+test("the fixture alone signs both pair consents and a disabled queue can only replay an accepted click", async () => {
+	await using f = await openDelivery();
+	const { store, request, access, options } = await pairRequest(f);
 	let enabled = true;
 	let withdraw = false;
 	const snapshots: PromptSnapshot[] = [];
