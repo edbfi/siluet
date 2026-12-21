@@ -1,4 +1,5 @@
 import { isFresh } from "../../../shared/providers/inventory";
+import { deliveryRevision } from "../../db/delivery-revision";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import type { PairResult } from "../../db/pair-settlement";
@@ -17,7 +18,7 @@ type Start = (
 		source: { url: string; expiresAt: number },
 		reserve: (url: string) => boolean,
 		latest: number,
-		finish: (result?: PairResult) => void,
+		finish: (result?: PairResult, revision?: string, floor?: number) => void,
 	) => void,
 ) => Promise<void>;
 
@@ -49,7 +50,8 @@ export function pairCaptures(
 		let release = true;
 		let transferring = false;
 		let settled: PairResult | undefined;
-		let finish: ((result?: PairResult) => void) | undefined;
+		let revision: string | undefined;
+		let finish: ((result?: PairResult, revision?: string) => void) | undefined;
 		try {
 			let running: Promise<"saved" | "fenced"> | undefined;
 			if (
@@ -58,7 +60,7 @@ export function pairCaptures(
 				typeof transport?.request === "function"
 			)
 				await start(writer, (source, reserveDestination, latest, done) => {
-					finish = done;
+					finish = (result, captured) => done(result, captured, latest);
 					const current = () => {
 						const time = now();
 						latest =
@@ -94,6 +96,7 @@ export function pairCaptures(
 						stopped,
 					).then((file) => {
 						transferring = false;
+						revision = deliveryRevision(job, token, position, file.digest);
 						return originals.publish(authority, file);
 					});
 				});
@@ -156,7 +159,7 @@ export function pairCaptures(
 				if (release) await saves.releasePairStaged(writer);
 			} finally {
 				active.delete(token);
-				finish?.(settled);
+				finish?.(settled, release || settled ? undefined : revision);
 			}
 		}
 		return "fenced" as const;

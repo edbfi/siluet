@@ -2,7 +2,7 @@ import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { resultLinkStore } from "../../db/job-result-links";
-import { recoverablePair } from "../../db/pair-recovery";
+import { type RecoverySnapshot, recoverablePair } from "../../db/pair-recovery";
 import {
 	cancelPairRead,
 	currentPairRead,
@@ -28,7 +28,7 @@ export async function refreshOfflinePair(
 	access: { since: number; readable: (db: Pick<StudioDatabase, "get">) => Promise<boolean> },
 	committed?: ReturnType<typeof pairHandoffs>["committed"],
 	recovery?: {
-		take: () => boolean;
+		take: (snapshot: RecoverySnapshot) => boolean;
 	},
 ) {
 	const id = job.task_id;
@@ -66,7 +66,8 @@ export async function refreshOfflinePair(
 					sent < started ||
 					sent >= started + hold ||
 					!isFresh(current, sent) ||
-					(recovery && (!snapshot || !recoverablePair(job, snapshot, sent) || !recovery.take()))
+					(recovery &&
+						(!snapshot || !recoverablePair(job, snapshot, sent) || !recovery.take(snapshot)))
 				) {
 					await cancelPairRead(tx, job, token);
 					return;

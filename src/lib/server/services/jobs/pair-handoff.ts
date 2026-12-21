@@ -3,13 +3,16 @@ import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
+import { type RecoverySnapshot, reopenedPairs } from "../../db/pair-recovery";
 import type { PairResult } from "../../db/pair-settlement";
 import {
 	claimedPairWork,
 	type PairQueue,
 	type PairSlot,
 	type PairWriter,
+	pendingSlot,
 } from "../../db/pair-staging";
+import { saveTryLimit } from "../../db/save-retry";
 import type { TaskObservation } from "../../providers/image-job";
 import { observedHappyWanPair, pairDestinations } from "../../providers/toapis/video/happywan-pair";
 import { pairCaptures } from "../gallery/pair-capture";
@@ -31,6 +34,7 @@ type Pending = {
 			url: string;
 			due: number;
 			active?: boolean;
+			captured?: string;
 			retry?: Retry;
 			oneShot?: boolean;
 		}
@@ -50,12 +54,55 @@ export function pairHandoffs(
 ) {
 	const enabled = () => !closed() && fixtureEnabled();
 	const pending = new Map<string, Pending>();
+	// One startup snapshot, one recovery read per job. Unclassified first
+	// captures cannot trigger a read until their damage retry commits.
+	const eligible = new Map<string, number>();
+	const bound = new Map<string, Map<1 | 2, PairSlot>>();
+	const captured = new Map<string, Map<1 | 2, string>>();
+	const reopened = reopenedPairs(installation)
+		.then((rows) => {
+			for (const { job_id: id, position, revision } of rows) {
+				if (revision === null) eligible.set(id, 0);
+				else {
+					const revisions = captured.get(id) ?? new Map<1 | 2, string>();
+					revisions.set(position, revision);
+					captured.set(id, revisions);
+				}
+			}
+			return eligible;
+		})
+		.catch(() => eligible);
+	function take(id: string, snapshot?: RecoverySnapshot) {
+		// A newly classified position must still own its exact rank at dispatch.
+		const slots = bound.get(id);
+		const drifted =
+			snapshot &&
+			slots &&
+			snapshot.some((member) => {
+				const slot = slots.get(member.position);
+				return slot && member.due !== null && !isDeepStrictEqual(slot, pendingSlot(member));
+			});
+		bound.delete(id);
+		captured.delete(id);
+		return eligible.delete(id) && !drifted;
+	}
+	function forget(id: string, position: 1 | 2, revision: string) {
+		const revisions = captured.get(id);
+		if (revisions?.get(position) !== revision) return;
+		revisions.delete(position);
+		if (!revisions.size) captured.delete(id);
+	}
 	function discard(id: string) {
 		pending.get(id)?.cancel?.();
 		pending.delete(id);
 	}
 	function clear() {
 		for (const id of pending.keys()) discard(id);
+		void reopened.then(() => {
+			eligible.clear();
+			bound.clear();
+			captured.clear();
+		});
 	}
 	function arm(entry: Pending, deadline = entry.expiresAt) {
 		const id = entry.job.id;
@@ -88,14 +135,19 @@ export function pairHandoffs(
 				source.active ? [] : [{ entry, position, source }],
 			),
 		);
-		return (queue: PairQueue, time: number) => {
+		return (queue: PairQueue, time: number, unclassified: readonly { revision: string }[]) => {
 			if (!enabled() || !Number.isSafeInteger(time)) return;
 			const jobs = new Map(queue.map((item) => [item.job.id, item]));
 			for (const { entry, position, source } of existing) {
 				if (entry.urls.get(position) !== source || source.active || !current(entry, time)) continue;
 				const work = jobs.get(entry.job.id);
 				const member = work?.positions.find((m) => m.position === position);
-				if (work && member && ready(work.job, member, time)) continue;
+				if (
+					source.captured
+						? unclassified.some((row) => row.revision === source.captured)
+						: work && member && ready(work.job, member, time)
+				)
+					continue;
 				entry.urls.delete(position);
 				if (!entry.urls.size) discard(entry.job.id);
 			}
@@ -108,6 +160,7 @@ export function pairHandoffs(
 			!entry ||
 			!source ||
 			source.active ||
+			source.captured ||
 			!current(entry, time) ||
 			member.generation !== 1 ||
 			!isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
@@ -133,7 +186,7 @@ export function pairHandoffs(
 			source: Source,
 			reserve: (url: string) => boolean,
 			latest: number,
-			finish: (result?: PairResult) => void,
+			finish: (result?: PairResult, revision?: string, floor?: number) => void,
 		) => void,
 		worker = true,
 	) {
@@ -169,8 +222,17 @@ export function pairHandoffs(
 			// A one-shot tracker handoff cannot consume the worker's retry.
 			// A stopped worker may retain its private source only after commit.
 			cached.active = true;
-			const finish = (result?: PairResult) => {
+			const finish = (result?: PairResult, revision?: string, floor = end) => {
 				if (entry.urls.get(position) !== cached) return;
+				if (
+					revision &&
+					!snapshot.previousRevision &&
+					snapshot.tries + 1 < saveTryLimit &&
+					current(entry, Math.max(entry.latest, floor))
+				) {
+					entry.urls.set(position, { url: cached.url, due: cached.due, captured: revision });
+					return;
+				}
 				if (result?.kind === "deferred" && current(entry, now())) {
 					entry.urls.set(position, {
 						url: cached.url,
@@ -200,11 +262,56 @@ export function pairHandoffs(
 		await writer?.started;
 	}
 	return {
+		reopened,
+		take,
+		async available(job: ImageJob, position: 1 | 2, revision: string, time: number) {
+			await reopened;
+			if (!enabled()) return false;
+			if (captured.get(job.id)?.get(position) === revision)
+				return time >= (eligible.get(job.id) ?? 0);
+			const entry = pending.get(job.id);
+			return (
+				!!entry &&
+				current(entry, time) &&
+				entry.urls.get(position)?.captured === revision &&
+				isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
+			);
+		},
+		bind(id: string, revision: string, slot: PairSlot, floor: number) {
+			const entry = pending.get(id);
+			if (enabled() && captured.get(id)?.get(slot.position) === revision) {
+				forget(id, slot.position, revision);
+				const slots = bound.get(id) ?? new Map<1 | 2, PairSlot>();
+				slots.set(slot.position, slot);
+				bound.set(id, slots);
+				eligible.set(id, Math.max(eligible.get(id) ?? 0, floor));
+				return;
+			}
+			const source = entry?.urls.get(slot.position);
+			// Use the last authorized sample. A clock rollback after commit
+			// must delay the writer without dropping its only source.
+			if (enabled() && entry && source?.captured === revision) {
+				entry.latest = Math.max(entry.latest, floor);
+				entry.urls.set(slot.position, { url: source.url, due: slot.due, retry: slot });
+			}
+		},
+		complete(id: string, position: 1 | 2, revision: string) {
+			forget(id, position, revision);
+			const entry = pending.get(id);
+			if (entry?.urls.get(position)?.captured === revision) {
+				entry.urls.delete(position);
+				if (!entry.urls.size) discard(id);
+			}
+		},
 		clear,
 		enabled,
 		cleanupSnapshot,
+		clockFloor: (id: string) => pending.get(id)?.latest ?? 0,
 		ready,
-		discard,
+		discard(id: string) {
+			discard(id);
+			void reopened.then(() => take(id));
+		},
 		committed({
 			row: job,
 			previous,

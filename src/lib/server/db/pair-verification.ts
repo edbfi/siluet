@@ -5,6 +5,7 @@ import { currentCredential, type ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
 import { firstPairWork } from "./pair-completion";
+import { damageRetry, type PairRetry } from "./pair-retry";
 
 type Work = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>;
 type Member = Work["members"][number];
@@ -119,6 +120,7 @@ export function pairOriginals(
 	installation: Installation,
 	enabled: () => boolean,
 	readable?: Readable,
+	retry?: PairRetry,
 ) {
 	async function current(tx: InstallationTransaction, row: PairFile) {
 		const work = await local(tx, row.job_id);
@@ -182,8 +184,9 @@ export function pairOriginals(
 					throw Error("Pair file changed");
 				signal?.throwIfAborted();
 			};
-			return installation.use((db) =>
-				db.transaction(
+			const withdrawn = new Error("Pair retry withdrawn");
+			const recorded = installation.use(async (db) => {
+				const result = await db.transaction(
 					async (tx) => {
 						const { work, target } = await current(tx, row);
 						await check();
@@ -206,7 +209,7 @@ export function pairOriginals(
 						if (replacement && member.available && !promote && !fallback) {
 							const prior = file(work, target);
 							if (!prior) throw Error("Missing pair fallback");
-							return { prior };
+							return { prior, bind: undefined };
 						}
 						if (replacement) await replace(tx, expected, change, promote);
 						if (!replacement || promote) {
@@ -264,6 +267,31 @@ export function pairOriginals(
 								}
 							}
 						}
+						const attempt =
+							!replacement &&
+							change.kind === "classify" &&
+							change.result.classification === "damaged"
+								? await damageRetry(tx, retry, work.job, expected, revision, change.now())
+								: undefined;
+						if (attempt) {
+							const { rank, due } = attempt;
+							if (
+								!(await tx.get(
+									sql`INSERT INTO gallery_staging(position,job_id,media_position) VALUES(${rank},${id},${position}) RETURNING position`,
+								))
+							)
+								throw Error("Pair retry was not staged");
+							Object.assign(expected, {
+								rank,
+								due,
+								bytes: 0,
+								hold: null,
+								details: JSON.stringify({
+									retryUntil: member.cutoff,
+									previousRevision: revision,
+								}),
+							});
+						}
 						const original =
 							(replacement && !promote) ||
 							(await tx.get(sql`UPDATE gallery_original SET candidate=0,classification=${expected.classification},reason=${expected.reason},available=${expected.available},file_identity=${expected.file_identity}
@@ -287,11 +315,36 @@ export function pairOriginals(
 						)
 							throw Error("Pair availability was not recorded");
 						await check();
-						return expected.candidate ? { fresh: file(after, expected, true) } : {};
+						if (attempt) {
+							const valid = await attempt.valid();
+							if (!enabled()) throw Error("Pair verification stopped");
+							if (!valid) throw withdrawn;
+							signal?.throwIfAborted();
+						}
+						return {
+							bind: attempt?.bind,
+							...(expected.candidate && { fresh: file(after, expected, true) }),
+						};
 					},
 					{ behavior: "immediate" },
-				),
-			);
+				);
+				// Publish the committed rank before the next queued scan sees it.
+				const { bind, ...fresh } = result;
+				bind?.();
+				return fresh;
+			});
+			return recorded.catch((error) => {
+				// Lost retrieval authority rolls back the rank. Reauthenticate the
+				// same bytes and record the local finding without another transfer.
+				if (error !== withdrawn) throw error;
+				return pairOriginals(installation, enabled, readable).change(
+					row,
+					change,
+					unchanged,
+					signal,
+					fallback,
+				);
+			});
 		},
 	};
 }

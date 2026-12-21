@@ -6,18 +6,19 @@ import { resultExpiresAt } from "../services/jobs/result-window";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { firstPairWork, pairOutcome } from "./pair-completion";
+import { saveTryLimit } from "./save-retry";
 
 // Take the list before this tracker can make any new completion visible.
 // This is only a shortlist. Reauthenticate both members at each write.
 export function reopenedPairs(installation: Installation) {
-	return installation.use(
-		async (db) =>
-			new Map<string, number>(
-				(
-					await db.all<{ job_id: string }>(sql`SELECT DISTINCT job_id FROM gallery_pair_member
- WHERE due IS NOT NULL AND hold IS NULL AND attempt IS NULL AND cause='completion' AND generation=1`)
-				).map((row) => [row.job_id, 0] as const),
-			),
+	return installation.use((db) =>
+		db.all<{ job_id: string; position: 1 | 2; revision: string | null }>(sql`
+			SELECT m.job_id,m.position,CASE WHEN m.due IS NULL THEN o.revision END AS revision
+			FROM gallery_pair_member m LEFT JOIN gallery_original o
+			ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0
+			WHERE m.hold IS NULL AND m.attempt IS NULL AND m.cause='completion' AND m.generation=1
+			AND (m.due IS NOT NULL OR (m.outcome='captured' AND m.tries < ${saveTryLimit - 1}
+				AND o.classification='pending' AND o.available=1))`),
 	);
 }
 export type RecoverySnapshot = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>["members"];

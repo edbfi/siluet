@@ -81,8 +81,9 @@ export function pairVerification(
 	now: () => number,
 	verification: ReturnType<typeof createSlots>,
 	readable?: Parameters<typeof pairOriginals>[2],
+	retry?: Parameters<typeof pairOriginals>[3],
 ) {
-	const records = pairOriginals(installation, enabled, readable);
+	const records = pairOriginals(installation, enabled, readable, retry);
 	async function classify(snapshot: PairFile, signal: AbortSignal) {
 		const check = () => {
 			signal.throwIfAborted();

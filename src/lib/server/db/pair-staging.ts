@@ -160,7 +160,7 @@ export async function claimedPairWork(
 }
 
 // Use the member read under the claim fence. The shortlist may predate a retry or unblock.
-function pendingSlot(member: PairWork["members"][number]): PairSlot | undefined {
+export function pendingSlot(member: PairWork["members"][number]): PairSlot | undefined {
 	const { position, rank, due, tries, original } = member;
 	if (rank === null || due === null) return;
 	return { position, rank, due, tries, generation: 1, previousRevision: original ?? undefined };
