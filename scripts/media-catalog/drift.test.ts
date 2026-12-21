@@ -2287,21 +2287,36 @@ describe("frame source pages", () => {
 				frames.flatMap((frame, at) =>
 					[5, 10].map(
 						(seconds) =>
-							`|${at === 0 && seconds === 5 ? `${tier} ` : ""}|${["16:9", "4:3", "1:1", "21:9"][at]} |${frame} |<br>24<br> |${seconds} |`,
+							`|${at === 0 && seconds === 5 ? `${tier} ` : ""}|${["16:9", "4:3", "1:1", "21:9"][at]} |${frame} |<br>24<br> |<br>${seconds}<br> |`,
 					),
 				);
 			const table = [
 				...rows("480p", ["864×480", "736×544", "640×640", "960×416"]),
 				...rows("720p", ["1248×704", "1120×832", "960×960", "1504×640"]),
-				...rows("1080p", ["1920×1088", "1664×1248", "1440×1440", "2176×928"]),
+				...rows("1080p", ["1920×1088", "1664×1248", "1440×1440", "2176×928"]).map((row, i) => {
+					const tokens = [244800, 489600, 243360, 486720, 243000, 486000, 236640, 473280];
+					const prices = ["0.61", "1.22", "0.61", "1.22", "0.61", "1.22", "0.59", "1.18"];
+					return `${row}<br>${tokens[i]}<br> |<br>$${prices[i]}<br> |`;
+				}),
 			].join("\n");
 			// The fast model's rows repeat Seedance-1.0-pro's; only the heading's own section counts.
-			const page = `#### Seedance\\-1.0\\-pro\n\n|Resolution |Ratio |Long side × short side (px) |\n${table}\n\n#### Seedance\\-1.0\\-pro\\-fast\n\n${table}\n`;
+			const page = `#### Seedance\\-1.0\\-pro\n\nTo get more estimated prices,\n\n|Resolution |Ratio |Long side × short side (px) |\n${table}\n\n#### Seedance\\-1.0\\-pro\\-fast\n\n${table}\n`;
 			expect(findings(url, page)).toEqual([]);
+			expect(findings(url, page.replace("pro\n", "pro Fast\n"))).not.toEqual([]);
+			// Removing either duration still leaves the same distinct sizes in this tier.
+			for (const seconds of [5, 10]) {
+				const row = table
+					.split("\n")
+					.find((line) => line.includes("2176×928") && line.includes(`<br>${seconds}<br>`));
+				if (!row) throw Error("Missing Pro row");
+				expect(findings(url, page.replace(row, ""))).toContainEqual(
+					"section changed: #### Seedance\\-1.0\\-pro To get more estimated prices, › |1080p |",
+				);
+			}
 			const appended = page.replace("|2176×928 |", "|2176×928 |\n||21:9 |2560×1088 |");
-			expect(findings(url, appended)).toEqual(["|1080p | added 2560×1088"]);
+			expect(findings(url, appended)).toContainEqual("|1080p | added 2560×1088");
 			const spaced = page.replace("|2176×928 |", "|2176×928 |\n||21:9 |2560 × 1088 |");
-			expect(findings(url, spaced)).toEqual(["|1080p | added 2560×1088"]);
+			expect(findings(url, spaced)).toContainEqual("|1080p | added 2560×1088");
 			const removed = page.replaceAll(/\|\|1:1 \|960×960 \|[^|]*\|[^|]*\|(\n)?/g, "");
 			expect(findings(url, removed)).toContainEqual("|720p | removed 960×960");
 		});

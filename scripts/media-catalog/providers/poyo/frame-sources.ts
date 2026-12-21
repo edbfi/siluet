@@ -16,12 +16,29 @@ import { veoParameters } from "./veo";
  * heading of the Markdown page. Each tier's frames must be exactly those quoted,
  * so a frame appended to a list is drift as much as one removed or changed.
  */
+// Whitespace is folded. Include the start of the next paragraph so "pro Fast"
+// and other longer headings cannot supply the evidence for Pro.
+const seedanceProSection = {
+	from: "#### Seedance\\-1.0\\-pro To get more estimated prices,",
+	to: "####",
+};
+
 const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "sections">>> = {
 	[happyWanMaker.api]: { sections: happyWan.api.sections },
 	[happyWanMaker.guide]: { sections: happyWan.guide.sections },
 	[veoPairPage]: veoParameters,
 	"https://docs.byteplus.com/docs/en/modelark/model-pricing.md": {
-		section: { from: "#### Seedance\\-1.0\\-pro ", to: "####" },
+		section: seedanceProSection,
+		// The distinct sizes do not reveal a change to just one duration. Read both
+		// examples for every ratio together (BytePlus Markdown, 2026-12-21, 297–304).
+		sections: [
+			{
+				within: seedanceProSection,
+				from: "|1080p |",
+				to: "####",
+				sha256: "5a77372252060588e736ae45ebb5f09102491344b6e7d2619c1a0dbc7d77437d",
+			},
+		],
 		lists: [
 			{ from: "|720p |", to: "|1080p |", separator: "×" },
 			{ from: "|1080p |", to: "####", separator: "×" },
