@@ -3,7 +3,7 @@ import { isFresh } from "../../shared/providers/inventory";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
-import { firstPairWork } from "./pair-completion";
+import { firstPairWork, type PairMember } from "./pair-completion";
 import { type PairSlot, pairAuthority } from "./pair-staging";
 import { saveBackoff, saveTryLimit } from "./save-retry";
 
@@ -16,6 +16,7 @@ export type PairRetry = {
 		revision: string,
 		time: number,
 		generation: number,
+		cause: PairMember["cause"],
 	) => Promise<boolean>;
 	bind: (id: string, revision: string, slot: PairSlot, floor: number) => void;
 };
@@ -26,7 +27,7 @@ export async function damageRetry(
 	tx: InstallationTransaction,
 	access: PairRetry | undefined,
 	job: ImageJob,
-	member: { generation: number; position: 1 | 2; tries: number; cutoff: number | null },
+	member: Pick<PairMember, "generation" | "cause" | "position" | "tries" | "cutoff">,
 	revision: string,
 	classifiedAt: number,
 	previousRevision = revision,
@@ -56,7 +57,14 @@ export async function damageRetry(
 			latest >= time &&
 			latest < end &&
 			isFresh(grant.checkedAt, latest) &&
-			(await access.available(work.job, position, revision, latest, member.generation))
+			(await access.available(
+				work.job,
+				position,
+				revision,
+				latest,
+				member.generation,
+				member.cause,
+			))
 		);
 	};
 	if (!(await valid())) return;
@@ -78,6 +86,7 @@ export async function damageRetry(
 					due,
 					tries,
 					generation: member.generation,
+					cause: member.cause,
 					previousRevision,
 				},
 				latest,

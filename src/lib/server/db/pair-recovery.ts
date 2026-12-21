@@ -107,10 +107,14 @@ export async function recoverPending(
 	const armed: {
 		position: 1 | 2;
 		due: number;
-		retry: { rank: number; tries: number; generation: number; previousRevision?: string };
+		cutoff: number;
+		retry: Pick<PairMember, "tries" | "generation" | "cause"> & {
+			rank: number;
+			previousRevision?: string;
+		};
 	}[] = [];
 	const cutoffs: Partial<Record<1 | 2, number>> = {};
-	for (const { position, generation, due, rank, original, cutoff, tries } of members) {
+	for (const { position, generation, cause, due, rank, original, cutoff, tries } of members) {
 		if (due === null || rank === null) continue;
 		const retryUntil = Math.min(end, cutoff ?? Infinity);
 		const { outcome, hold, reason } =
@@ -121,7 +125,7 @@ export async function recoverPending(
 			if (
 				retryUntil < (cutoff ?? resultExpiresAt(job) ?? Infinity) &&
 				!(await tx.get(
-					sql`UPDATE gallery_pair_member SET details=json_set(COALESCE(details,'{}'),'$.retryUntil',${retryUntil}) WHERE job_id=${job.id} AND position=${position} AND generation=${generation} AND due=${due} RETURNING position`,
+					sql`UPDATE gallery_pair_member SET details=json_set(COALESCE(details,'{}'),'$.retryUntil',${retryUntil}) WHERE job_id=${job.id} AND position=${position} AND generation=${generation} AND cause=${cause} AND due=${due} RETURNING position`,
 				))
 			)
 				throw Error("Pair cutoff was not recorded");
@@ -129,14 +133,15 @@ export async function recoverPending(
 			armed.push({
 				position,
 				due,
-				retry: { rank, tries, generation, previousRevision: original ?? undefined },
+				cutoff: retryUntil,
+				retry: { rank, tries, generation, cause, previousRevision: original ?? undefined },
 			});
 			continue;
 		}
 		cutoffs[position] = retryUntil;
 		const stopped =
 			await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${original ? "damaged" : outcome},hold=${original ? "failed" : hold},details=${JSON.stringify({ retryUntil, reason: original ? undefined : reason })}
- WHERE job_id=${job.id} AND position=${position} AND generation=${generation} AND due=${due} AND attempt IS NULL RETURNING position`);
+ WHERE job_id=${job.id} AND position=${position} AND generation=${generation} AND cause=${cause} AND due=${due} AND attempt IS NULL RETURNING position`);
 		if (
 			!stopped ||
 			!(await tx.get(sql`DELETE FROM gallery_staging WHERE position=${rank} AND job_id=${job.id}

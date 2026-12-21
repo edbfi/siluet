@@ -1511,6 +1511,7 @@ export function createAutoSave(
 						position: pair.member.position,
 						previousRevision: pair.member.previousRevision,
 						generation: pair.member.generation,
+						cause: pair.member.cause,
 					},
 					{
 						clock: () => pairClock(job.id),

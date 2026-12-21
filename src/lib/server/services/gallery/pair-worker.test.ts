@@ -785,7 +785,8 @@ test.each(["late withdrawal", "exhausted", "due at cutoff"])(
 		await h.reopen();
 		const tracker = h.jobs.pairWorker;
 		if (!tracker) throw Error("missing tracker");
-		const available = () => tracker.available(claim.job, 2, revision, h.controls.time);
+		const available = () =>
+			tracker.available(claim.job, 2, revision, h.controls.time, claim.generation, claim.cause);
 		expect(await available()).toBe(!exhausted);
 		using source = spyOn(tracker, "available");
 		if (reason === "late withdrawal")

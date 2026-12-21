@@ -347,7 +347,7 @@ export function pairOriginals(
 							change.kind === "restored" ||
 							(await tx.get(sql`UPDATE gallery_pair_member SET details=${expected.details},due=${expected.due},outcome=${expected.outcome},hold=${expected.hold},tries=${expected.tries},
 					revision=${expected.revision},width=${expected.width},height=${expected.height},saved_at=${expected.saved_at},duration_ms=${expected.duration_ms}
-					WHERE job_id=${id} AND position=${position} AND generation=${member.generation} AND due IS ${member.due} AND attempt IS NULL RETURNING position`));
+					WHERE job_id=${id} AND position=${position} AND generation=${member.generation} AND cause=${member.cause} AND due IS ${member.due} AND attempt IS NULL RETURNING position`));
 						const after = await local(tx, id);
 						if (
 							!original ||

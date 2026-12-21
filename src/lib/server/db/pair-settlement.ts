@@ -14,19 +14,11 @@ export type PairResult =
 type Settlement =
 	| "expired"
 	| "interrupted"
-	| {
+	| (Omit<PairWriter, "job" | "releaseWriter"> & {
 			identity: ReturnType<typeof deliveryIdentity>;
-			position: 1 | 2;
-			generation: number;
-			token: string;
-			claimedAt: number;
-			rank: number;
-			due: number;
-			tries: number;
-			previousRevision?: string;
 			reason?: "destination" | "disk" | "close";
 			cleanup: boolean;
-	  };
+	  });
 
 // A failed transfer and a crash consume the same D9 try. A deadline
 // sweep only retires waiters. It never takes a live writer's charge.
@@ -53,6 +45,7 @@ async function settle(
 		const {
 			position,
 			generation,
+			cause,
 			retirement,
 			due,
 			attempt,
@@ -72,7 +65,7 @@ async function settle(
 			// Keep the displaced file and its charge bound until authenticated cleanup.
 			if (
 				!(await tx.get(sql`UPDATE gallery_pair_member SET details=json_remove(details,'$.retirement.retryDue','$.retirement.classifiedAt')
-				WHERE job_id=${id} AND position=${position} AND generation=${generation} AND details=${member.details} RETURNING position`))
+				WHERE job_id=${id} AND position=${position} AND generation=${generation} AND cause=${cause} AND details=${member.details} RETURNING position`))
 			)
 				throw Error("Pair retry expiry failed");
 			results.push({ kind: "held" });
@@ -85,6 +78,7 @@ async function settle(
 			typeof action !== "string" &&
 			(action.position !== position ||
 				action.generation !== generation ||
+				action.cause !== cause ||
 				action.token !== attempt ||
 				action.claimedAt !== claimed_at ||
 				action.rank !== rank ||
@@ -118,7 +112,7 @@ async function settle(
 		const updated =
 			await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL,tries=${spent},due=${next},
 			outcome=${original ? "damaged" : held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${details}
-			WHERE job_id=${id} AND position=${position} AND generation=${generation} AND attempt IS ${attempt} AND due=${due}
+			WHERE job_id=${id} AND position=${position} AND generation=${generation} AND cause=${cause} AND attempt IS ${attempt} AND due=${due}
 			RETURNING position`);
 		if (!updated) throw Error("Pair attempt was not settled");
 		if (!cleanup && !(typeof action !== "string" && action.cleanup))
@@ -186,6 +180,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 				token,
 				claimedAt,
 				generation,
+				cause,
 				rank,
 				due,
 				tries,
@@ -204,6 +199,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 					settle(tx, identity.id, clock(), {
 						identity,
 						generation,
+						cause,
 						previousRevision,
 						position,
 						token,
@@ -230,7 +226,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 					for (const { job_id } of jobs) {
 						const work = await firstPairWork(tx, job_id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!work) continue;
-						for (const { position, generation, cleanup, rank, original } of work.members)
+						for (const { position, generation, cause, cleanup, rank, original } of work.members)
 							if (cleanup && rank !== null)
 								charges.push({
 									job: work.job,
@@ -238,6 +234,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 									token: cleanup,
 									rank,
 									generation,
+									cause,
 									previousRevision: original ?? undefined,
 								});
 					}
@@ -254,9 +251,10 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 				previousRevision,
 				rank,
 				generation,
+				cause,
 			}: Pick<
 				PairWriter,
-				"job" | "position" | "token" | "rank" | "generation" | "previousRevision"
+				"job" | "position" | "token" | "rank" | "generation" | "cause" | "previousRevision"
 			>,
 			state: "synced" | "shortage" = "synced",
 		) {
@@ -270,6 +268,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 						(m) =>
 							m.position === position &&
 							m.generation === generation &&
+							m.cause === cause &&
 							m.cleanup === token &&
 							m.rank === rank &&
 							(m.original ?? undefined) === previousRevision,
@@ -288,7 +287,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 								});
 						if (
 							!(await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${previousRevision ? "damaged" : "failed"},hold='failed',details=${details}
-					WHERE job_id=${identity.id} AND position=${position} AND generation=${generation} AND attempt IS NULL RETURNING position`))
+					WHERE job_id=${identity.id} AND position=${position} AND generation=${generation} AND cause=${cause} AND attempt IS NULL RETURNING position`))
 						)
 							throw Error("Pair shortage was not recorded");
 						if (!previousRevision && cutoff !== undefined && cutoff !== member.cutoff)

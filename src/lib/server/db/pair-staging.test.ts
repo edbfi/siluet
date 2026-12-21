@@ -9,7 +9,8 @@ import { capture } from "../services/queue/contracts/original-delivery";
 import { completedPair, pairObservation } from "../services/queue/happywan-pair.fixture";
 import { imageStagingLimit, stagingWriters } from "./gallery-staging";
 import { recordPairIntents } from "./pair-completion";
-import { claimedPairWork } from "./pair-staging";
+import { stagePairIntent } from "./pair-intent.fixture";
+import { claimedPairWork, type PairSlot, type PairWriter } from "./pair-staging";
 import { saveIntentStore } from "./save-intent";
 
 async function queue(f: DeliveryFixture) {
@@ -28,9 +29,11 @@ async function queue(f: DeliveryFixture) {
 	const slots = new Set<number>([0, 1, 2]);
 	const controls = { enabled: true, time, reserved: 0, released: 0, onReserve: () => {} };
 	const saves = saveIntentStore(f.db, () => controls.enabled);
-	const claim = (position: 1 | 2, nextEligibility = Infinity) => {
+	const claim = (slot: 1 | 2 | PairSlot, nextEligibility = Infinity) => {
 		return saves.claimPairStaged(
-			{ job, position, generation: 1 },
+			typeof slot === "number"
+				? { job, position: slot, generation: 1, cause: "completion" }
+				: { job, ...slot },
 			{
 				clock: () => controls.time,
 				limit: imageStagingLimit,
@@ -509,4 +512,45 @@ test("fixture withdrawal and an ignored staging write cannot partially settle in
 		saveIntentStore(f.db, () => true).recoverCrashedPairs(controls.time),
 	).rejects.toThrow("Pair attempt was not settled");
 	expect(await members(f)).toEqual(initial);
+});
+
+test("a Download again writer and its cleanup charge reject Retry at the same generation", async () => {
+	await using f = await openDelivery();
+	const { claim, saves, job, controls } = await queue(f);
+	const { time } = controls;
+	await f.db.use((db) =>
+		db.transaction((tx) =>
+			stagePairIntent(tx, job.id, { 1: 4, 2: 4 }, { 1: "download-again", 2: "download-again" }),
+		),
+	);
+	const clock = () => controls.time;
+	const [pair] = (await saves.stagedPairs(time, clock, job.id)) ?? [];
+	expect(pair?.positions).toMatchObject([
+		{ position: 2, generation: 4, cause: "download-again" },
+		{ position: 1, generation: 4, cause: "download-again" },
+	]);
+	const [frame, video] = pair.positions;
+	expect(await claim(video)).toBe("refresh");
+	expect(await claim({ ...frame, cause: "retry" })).toBeUndefined();
+	const a = await claim(frame);
+	const b = await claim(video);
+	if (!a || typeof a === "string" || !b || typeof b === "string")
+		throw Error("missing reservations");
+	expect(a.cause).toBe("download-again");
+	const stale = { ...a, cause: "retry" as const };
+	const check = (writer: PairWriter) =>
+		f.db.use((db) => db.transaction((tx) => claimedPairWork(tx, writer, time)));
+	expect(await check(a)).toBeDefined();
+	expect(await check(stale)).toBeUndefined();
+	a.releaseWriter();
+	b.releaseWriter();
+	expect(await saves.releasePairStaged(stale)).toBeFalse();
+	expect(await saves.releasePairStaged(b)).toBeTrue();
+	expect(await saves.settlePairStaged(stale, clock)).toEqual({ kind: "fenced" });
+	expect(await saves.settlePairStaged(a, clock, "close", true)).toEqual({ kind: "released" });
+	const [charge] = await saves.pairCleanupCharges();
+	expect(charge).toMatchObject({ generation: 4, cause: "download-again", token: a.token });
+	expect(await saves.reconcilePairCleanup(stale, "shortage")).toBeFalse();
+	expect(await saves.reconcilePairCleanup(stale)).toBeFalse();
+	expect(await saves.reconcilePairCleanup(charge)).toBeTrue();
 });

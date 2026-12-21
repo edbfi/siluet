@@ -56,7 +56,7 @@ export async function commitPairCapture(
 				VALUES(${id},${position},${file.revision},${token},${position === 1 ? "video" : "image"},${file.size},${file.file_identity},${file.digest},'pending',1,${Number(!!previousRevision)}) RETURNING revision`);
 					const member =
 						await tx.get(sql`UPDATE gallery_pair_member SET outcome=${previousRevision ? "damaged" : "captured"},due=NULL,attempt=NULL,claimed_at=NULL,details=${JSON.stringify({ retryUntil, previousRevision })}
-				WHERE job_id=${id} AND position=${position} AND generation=${writer.generation} AND attempt=${token} AND claimed_at=${writer.claimedAt} AND tries=${tries} AND due=${due} RETURNING position`);
+				WHERE job_id=${id} AND position=${position} AND generation=${writer.generation} AND cause=${writer.cause} AND attempt=${token} AND claimed_at=${writer.claimedAt} AND tries=${tries} AND due=${due} RETURNING position`);
 					const charge =
 						previousRevision ||
 						(await tx.get(
@@ -74,6 +74,7 @@ export async function commitPairCapture(
 							(m) =>
 								m.position === position &&
 								m.generation === writer.generation &&
+								m.cause === writer.cause &&
 								(previousRevision ? m.candidate?.revision : m.original) === file.revision &&
 								m.available === 1 &&
 								m.tries === tries,
