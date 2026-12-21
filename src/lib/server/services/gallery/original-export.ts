@@ -1,3 +1,4 @@
+import { linkSync, lstatSync } from "node:fs";
 import { link, lstat, mkdir, open, readdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { layerFileName, mediaFileName } from "../../../shared/gallery/file-name";
@@ -7,8 +8,9 @@ import { stagingWriters } from "../../db/gallery-staging";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { closeAfterFailure, diskFull, reserveDisk } from "../media-staging/disk-space";
 import { videoByteLimit } from "../video-media/limits";
-import { type CaptureRef, capturedSource } from "./captured-original";
-import { checkMember, type FileIdentity } from "./file-integrity";
+import { type CaptureRef, capturedSource, captureRef } from "./captured-original";
+import { checkMember, type FileIdentity, sameIdentity } from "./file-integrity";
+import type { PairRead } from "./pair-delivery";
 import { createSlots } from "./slots";
 import { type galleryStorage, syncDirectory } from "./storage";
 
@@ -22,14 +24,16 @@ async function exportSource(
 	id: string,
 	signal: AbortSignal,
 	position?: SetPosition | CaptureRef,
+	offlinePair?: PairRead,
 ) {
 	if (typeof position === "object") {
-		const source = await capturedSource(installation, id, position, signal);
+		const source = await capturedSource(installation, id, position, signal, offlinePair);
 		return (
 			source && {
 				...source,
 				limit: source.size,
-				publish: (_identity: FileIdentity, commit: () => Promise<string>) => source.publish(commit),
+				publish: (_identity: FileIdentity, commit: () => Promise<string>) =>
+					"pair" in source ? source.publish(commit, true) : source.publish(commit),
 			}
 		);
 	}
@@ -123,21 +127,33 @@ async function copy(
 	let published = false;
 	try {
 		let identity: FileIdentity | undefined;
+		let destination = false;
 		try {
 			const valid = await checkMember(source.path, source, source.limit, false, signal, {
+				matches: "pair" in source ? source.matches : undefined,
 				async write(chunk) {
 					signal.throwIfAborted();
+					destination = true;
 					await file.writeFile(chunk);
 					disk.written(chunk.byteLength);
+					destination = false;
 				},
 			});
 			if (valid && (await valid.unchanged())) {
 				identity = valid.identity;
+				destination = true;
 				await file.sync();
 			}
 		} catch (error) {
 			return await closeAfterFailure(file, error).catch(async (failure: unknown) => {
-				if (diskFull(failure) || signal.aborted) throw failure;
+				// checkMember already returns null for a missing or invalid source.
+				// Keep transient I/O failures retryable even if a pair recheck would defer.
+				if (
+					diskFull(failure) ||
+					signal.aborted ||
+					("pair" in source && (destination || (failure instanceof Error && "code" in failure)))
+				)
+					throw failure;
 				// A source edit can interrupt the copy before it reaches publication.
 				if ("recheck" in source && !(await source.recheck())?.available) return null;
 				throw failure;
@@ -153,10 +169,17 @@ async function copy(
 		const checked = await checkMember(temp, source, source.limit, false, signal);
 		if (!checked) throw new Error("The export copy failed its integrity check.");
 		const commit = async () => {
-			if (!(await checked.unchanged())) throw new Error("The export copy changed.");
+			// Keep the final pair identity checks and link in one turn under the
+			// publication lock. Copying, hashing and flushing stay asynchronous.
+			if ("pair" in source) {
+				const stat = lstatSync(temp, { bigint: true, throwIfNoEntry: false });
+				if (!stat?.isFile() || !sameIdentity(checked.identity, stat))
+					throw new Error("The export copy changed.");
+			} else if (!(await checked.unchanged())) throw new Error("The export copy changed.");
 			signal.throwIfAborted();
 			try {
-				await link(temp, target);
+				if ("pair" in source) linkSync(temp, target);
+				else await link(temp, target);
 			} catch (error) {
 				// EPERM can also mean the folder policy forbids this hard link.
 				if (
@@ -196,6 +219,7 @@ async function copy(
 export function originalExports(
 	installation: RuntimeInstallation,
 	storage: ReturnType<typeof galleryStorage>,
+	offlinePair?: PairRead,
 ) {
 	const folder = join(installation.directory, "exports");
 	const slots = createSlots(1);
@@ -212,6 +236,9 @@ export function originalExports(
 				if (file.isFile() && partial.test(file.name)) await unlink(join(folder, file.name));
 		},
 		exportOriginal(id: string, request: AbortSignal, position?: SetPosition | CaptureRef) {
+			const pinned = typeof position === "object" ? captureRef(id, position) : position;
+			if (typeof id !== "string" || (typeof position === "object" && !pinned))
+				return Promise.resolve(null);
 			const entry = runtimeEntry(installation);
 			const signal = AbortSignal.any([request, entry.closing.signal]);
 			return slots.run(signal, async () => {
@@ -219,7 +246,8 @@ export function originalExports(
 				const done = Promise.withResolvers<void>();
 				entry.exporting = { settled: done.promise };
 				try {
-					const source = await exportSource(installation, storage, id, signal, position);
+					const source = await exportSource(installation, storage, id, signal, pinned, offlinePair);
+					signal.throwIfAborted();
 					if (!source) return null;
 					await mkdir(folder, { mode: 0o700, recursive: true });
 					if (!(await privateFolder(folder)))
@@ -233,7 +261,9 @@ export function originalExports(
 						signal.throwIfAborted();
 						return reserveExport(installation, folder, source.size, writers);
 					});
-					return await copy(installation, source, folder, signal, space.disk);
+					const result = await copy(installation, source, folder, signal, space.disk);
+					if (!result) signal.throwIfAborted();
+					return result;
 				} finally {
 					entry.exporting = undefined;
 					done.resolve();

@@ -11,7 +11,7 @@ import type { createSlots } from "./slots";
 
 export type CaptureRef = { position: number; revision: string };
 
-function captureRef(id: string, ref: CaptureRef) {
+export function captureRef(id: string, ref: CaptureRef) {
 	if (typeof id !== "string" || !ref || typeof ref !== "object") return;
 	const { position, revision } = ref;
 	if (

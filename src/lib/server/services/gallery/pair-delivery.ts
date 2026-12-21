@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { originalFileName } from "../../../shared/gallery/file-name";
 import { originalName } from "../../db/gallery-original";
@@ -6,7 +7,7 @@ import { pairDelivery } from "../../db/pair-delivery";
 import { pairOriginals } from "../../db/pair-verification";
 import { isSharedOriginal } from "../queue/review-signature";
 import type { CaptureRef } from "./captured-original";
-import { fileIdentity, memberStat } from "./file-integrity";
+import { type FileIdentity, fileIdentity, memberStat } from "./file-integrity";
 import { inspectPairFile } from "./pair-verification";
 
 export type PairRead = {
@@ -56,7 +57,10 @@ export async function pairSource(
 		}
 		return null;
 	};
+	const matches = (identity: FileIdentity) =>
+		enabled() && fileIdentity(identity) === file_identity && identity.size === BigInt(size);
 	return {
+		matches,
 		path,
 		digest,
 		size,
@@ -67,14 +71,10 @@ export async function pairSource(
 		unavailable: recheck,
 		async publish<T>(commit: () => Promise<T>, full = false) {
 			const result = await delivery.publish(full, async () => {
-				const stat = await memberStat(path);
-				if (
-					!stat?.isFile() ||
-					fileIdentity(stat) !== file_identity ||
-					stat.size !== BigInt(size) ||
-					!enabled()
-				)
-					return null;
+				const stat = full
+					? lstatSync(path, { bigint: true, throwIfNoEntry: false })
+					: await memberStat(path);
+				if (!stat?.isFile() || !matches(stat)) return null;
 				return commit();
 			});
 			if (result === null) await recheck();

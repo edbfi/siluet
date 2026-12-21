@@ -59,8 +59,10 @@ test("only explicit guarded capture references deliver a private pair member", a
 	const { h, gallery, ref } = await captured(f);
 	const g = gallery();
 	expect(await createGallery(f.db).downloadCapture(h.id, ref, signal)).toBeNull();
+	expect(await createGallery(f.db).exportOriginal(h.id, signal, ref)).toBeNull();
 	h.controls.enabled = false;
 	expect(await g.downloadCapture(h.id, ref, signal)).toBeNull();
+	expect(await g.exportOriginal(h.id, signal, ref)).toBeNull();
 	h.controls.enabled = true;
 	for (const bad of [
 		null,
@@ -70,12 +72,14 @@ test("only explicit guarded capture references deliver a private pair member", a
 		{ ...ref, revision: "a".repeat(32) },
 	]) {
 		expect(await g.downloadCapture(h.id, bad as CaptureRef, signal)).toBeNull();
+		expect(await g.exportOriginal(h.id, signal, bad as CaptureRef)).toBeNull();
 	}
 	expect(await g.originals([h.id])).toBeEmpty();
 	expect(await originalStorage(f.db).get(h.id, 2)).toBeNull();
 	expect(await g.exportOriginal(h.id, signal)).toBeNull();
 	expect(await g.openImage(h.id, signal)).toBeNull();
 	expect(await g.remove(h.id)).toBe(false);
+	expect(await g.removeOriginals(h.id, "remove")).toBe(false);
 	const mutable = { ...ref };
 	const response = g.downloadCapture(h.id, mutable, signal);
 	mutable.revision = "a".repeat(32);
@@ -103,6 +107,9 @@ test("a pinned attachment survives local publication after key loss but withdraw
 	expect(body).not.toBeNull();
 	await finish();
 	expect(Buffer.from(await read(body))).toEqual(clip);
+	const saved = await g.exportOriginal(h.id, signal, ref);
+	if (!saved) throw Error("Offline clip unavailable");
+	expect(await fs.readFile(saved.path)).toEqual(clip);
 	const next = await g.downloadCapture(h.id, ref, signal);
 	h.controls.enabled = false;
 	await expect(read(next)).rejects.toThrow();
@@ -110,28 +117,38 @@ test("a pinned attachment survives local publication after key loss but withdraw
 	await h.jobs.close();
 });
 
-test("a restored image during attachment verification fails the pinned read and refreshes the next one", async () => {
-	await using f = await openDelivery();
-	const { h, gallery, ref, row } = await captured(f);
-	const g = gallery();
-	const open = fs.open;
-	let restored = false;
-	using _swap = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
-		if (path === row.path && !restored) {
-			restored = true;
-			await fs.rm(path);
-			await fs.writeFile(path, frame);
+test.each(["attachment", "export"])(
+	"a restored image during %s fails the pinned read and refreshes the next one",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { h, gallery, ref, row } = await captured(f);
+		const g = gallery();
+		const open = fs.open;
+		let restored = false;
+		using _swap = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+			if (path === row.path && !restored) {
+				restored = true;
+				await fs.rm(path);
+				await fs.writeFile(path, frame);
+			}
+			return open(path, ...args);
+		});
+		if (mode === "export") {
+			expect(await g.exportOriginal(h.id, signal, ref)).toBeNull();
+			const saved = await g.exportOriginal(h.id, signal, ref);
+			if (!saved) throw Error("Fresh capture unavailable");
+			expect(await fs.readFile(saved.path)).toEqual(frame);
+		} else {
+			const response = await g.downloadCapture(h.id, ref, signal);
+			expect(response).not.toBeNull();
+			await expect(read(response)).rejects.toThrow();
+			const fresh = await g.downloadCapture(h.id, ref, signal);
+			expect(Buffer.from(await read(fresh))).toEqual(frame);
 		}
-		return open(path, ...args);
-	});
-	const response = await g.downloadCapture(h.id, ref, signal);
-	expect(response).not.toBeNull();
-	await expect(read(response)).rejects.toThrow();
-	expect(restored).toBe(true);
-	const fresh = await g.downloadCapture(h.id, ref, signal);
-	expect(Buffer.from(await read(fresh))).toEqual(frame);
-	await h.jobs.close();
-});
+		expect(restored).toBe(true);
+		await h.jobs.close();
+	},
+);
 
 test("loss and restore during recovery leave the sibling read intact", async () => {
 	await using f = await openDelivery();
@@ -168,5 +185,54 @@ test("every chunk is fenced by the sealed contract without holding the installat
 	expect((await reader.read()).value?.byteLength).toBe(65536);
 	await f.db.use((db) => db.run(sql`UPDATE image_job SET contract=NULL WHERE id=${h.id}`));
 	await expect(reader.read()).rejects.toThrow();
+	await h.jobs.close();
+});
+
+test("the unsupported primary exports byte for byte, and only published copies survive a later withdrawal or loss", async () => {
+	await using f = await openDelivery();
+	const bytes = await jpeg({ orientation: 6 });
+	const { h, ref, row, gallery, finish } = await captured(f, bytes);
+	await finish();
+	expect((await originalStorage(f.db).list(h.id))[0].classification).toBe("unsupported");
+	const g = gallery();
+	const mutable = { ...ref };
+	const first = g.exportOriginal(h.id, signal, mutable);
+	mutable.position = 1;
+	const saved = await first;
+	if (!saved) throw Error("No saved export");
+	expect(saved.path).toMatch(/-2-[a-f0-9-]+\.bin$/);
+	const open = fs.open;
+	let action: "disable" | "remove" | "change" | "sync" = "sync";
+	using _late = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+		const file = await open(path, ...args);
+		if (!String(path).includes("/exports/.siluet-")) return file;
+		if (args[0] === "wx") {
+			if (action === "sync")
+				file.sync = async () => {
+					throw Error("Destination sync failed.");
+				};
+		} else {
+			const close = file.close.bind(file);
+			file.close = async () => {
+				await close();
+				if (action === "change") await fs.appendFile(path, "changed");
+				else if (action === "disable") h.controls.enabled = false;
+				else await fs.rm(row.path, { force: true });
+			};
+		}
+		return file;
+	});
+	await expect(g.exportOriginal(h.id, signal, ref)).rejects.toThrow("Destination sync failed.");
+	action = "change";
+	await expect(g.exportOriginal(h.id, signal, ref)).rejects.toThrow("The export copy changed.");
+	action = "disable";
+	expect(await g.exportOriginal(h.id, signal, ref)).toBeNull();
+	expect(h.controls.enabled).toBe(false);
+	h.controls.enabled = true;
+	action = "remove";
+	expect(await g.exportOriginal(h.id, signal, ref)).toBeNull();
+	expect((await originalStorage(f.db).list(h.id))[0].available).toBe(0);
+	expect(await fs.readFile(saved.path)).toEqual(bytes);
+	expect(await fs.readdir(`${f.db.directory}/exports`)).toHaveLength(1);
 	await h.jobs.close();
 });

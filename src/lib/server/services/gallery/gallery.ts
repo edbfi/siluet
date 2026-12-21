@@ -36,7 +36,7 @@ export function createGallery(
 ) {
 	const storage = galleryStorage(installation, record);
 	const originals = originalStorage(installation);
-	const exports = originalExports(installation, storage);
+	const exports = originalExports(installation, storage, offlinePair);
 	const reads = createSlots(imageReads);
 	const thumbnails = createSlots(1);
 	let largeCover: { request: AbortSignal; drain: EventTarget } | undefined;
