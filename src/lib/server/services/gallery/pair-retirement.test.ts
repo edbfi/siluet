@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { deliveryRevision } from "../../db/delivery-revision";
 import { originalName, originalRecords } from "../../db/gallery-original";
 import { stagingWriters } from "../../db/gallery-staging";
+import { stagePairIntent } from "../../db/pair-intent.fixture";
 import { reopenedPairs } from "../../db/pair-recovery";
 import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
@@ -15,7 +16,7 @@ import { createAutoSave } from "./auto-save";
 import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
-import { offlineGallery } from "./pair-verification.fixture";
+import { captured, frame, offlineGallery } from "./pair-verification.fixture";
 
 test("ordinary startup and replacement cleanup preserve an unbound pair tombstone, even after losing both markers", async () => {
 	await using f = await openDelivery();
@@ -41,7 +42,12 @@ test("ordinary startup and replacement cleanup preserve an unbound pair tombston
 const charges = (f: DeliveryFixture) =>
 	f.db.use((db) =>
 		db.all(
-			sql`SELECT m.position,m.outcome,m.tries,s.bytes,s.attempt,json_extract(m.details,'$.retirement.revision') AS retiring FROM gallery_pair_member m LEFT JOIN gallery_staging s ON m.job_id=s.job_id AND m.position=s.media_position ORDER BY m.position`,
+			sql`SELECT m.position,m.generation,m.outcome,m.tries,m.due,m.hold,s.bytes,s.attempt,
+				json_extract(m.details,'$.retirement.revision') AS retiring,
+				json_extract(m.details,'$.retirement.retryDue') AS retry,
+				json_extract(m.details,'$.previousRevision') AS prior
+				FROM gallery_pair_member m LEFT JOIN gallery_staging s
+				ON m.job_id=s.job_id AND m.position=s.media_position ORDER BY m.position`,
 		),
 	);
 
@@ -160,7 +166,11 @@ test("a crossed retirement does not authorize an unlink or release a physical re
 	await h.jobs.close();
 });
 
-function startRetirement(f: DeliveryFixture, h: Awaited<ReturnType<typeof setup>>) {
+function startRetirement(
+	f: DeliveryFixture,
+	h: Awaited<ReturnType<typeof setup>>,
+	response = () => new Response(null, { status: 503 }),
+) {
 	const { controls } = h;
 	const tracker = h.jobs.pairWorker;
 	if (!tracker) throw Error("missing tracker");
@@ -169,7 +179,7 @@ function startRetirement(f: DeliveryFixture, h: Awaited<ReturnType<typeof setup>
 		resolve: async () => "93.184.216.34",
 		request: async (url: URL) => {
 			requested.push(url.pathname);
-			return new Response(null, { status: 503 });
+			return response();
 		},
 	};
 	const worker = createAutoSave(f.db, {
@@ -183,6 +193,83 @@ function startRetirement(f: DeliveryFixture, h: Awaited<ReturnType<typeof setup>
 	worker.start();
 	return { worker, requested };
 }
+
+test("Retry on held damage rearms generation two after both timed retirements", async () => {
+	await using f = await openDelivery();
+	const truncated = frame.subarray(0, -2);
+	const { h, save, finish } = await captured(f, undefined, truncated);
+	const { controls, id } = h;
+	for (const position of [2, 1] as const) {
+		await save(position);
+		await finish(position);
+	}
+	const [, prior] = await originalStorage(f.db).list(id);
+	await f.db.use((db) =>
+		db.transaction(async (tx) => {
+			const details = { retryUntil: controls.expiry, previousRevision: prior.revision };
+			await tx.run(
+				sql`UPDATE gallery_pair_member SET tries=0,due=${controls.time},hold=NULL,details=${JSON.stringify(details)} WHERE position=2`,
+			);
+			await tx.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES(${id},2)`);
+			await stagePairIntent(tx, id, { 1: 1, 2: 2 });
+		}),
+	);
+	await h.reopen();
+	let transfers = 0;
+	const start = () =>
+		startRetirement(f, h, () => new Response(++transfers < 3 ? truncated : frame)).worker;
+	// Restart with the first replacement captured but still awaiting classification.
+	const tracker = h.jobs.pairWorker;
+	if (!tracker) throw Error("missing tracker");
+	const captureFrame = tracker.capture;
+	using _defer = spyOn(tracker, "capture").mockImplementationOnce(async (...args) => {
+		const result = await captureFrame(...args);
+		controls.enabled = false;
+		return result;
+	});
+	await start().idle();
+	expect((await charges(f))[1]).toMatchObject({
+		generation: 2,
+		tries: 0,
+		due: null,
+		bytes: capture.bytes,
+	});
+	controls.enabled = true;
+	await h.reopen();
+	const rm = fs.rm;
+	let blocked = true;
+	using _busy = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+		if (blocked && String(path).startsWith(`${f.db.directory}/original-`)) throw Error("busy");
+		return rm(path, options);
+	});
+	let worker = start();
+	for (const [tries, delay] of [
+		[1, 30000],
+		[2, 120000],
+	] as const) {
+		const due = controls.time + delay;
+		const reads = controls.reads;
+		await worker.idle();
+		const held = { generation: 2, tries, due: null, hold: "failed", bytes: capture.bytes };
+		expect((await charges(f))[1]).toMatchObject({ ...held, retry: due });
+		await h.reopen();
+		expect(controls.reads).toBe(reads);
+		blocked = false;
+		worker = start();
+		await worker.idle();
+		const queued = { generation: 2, tries, due, hold: null, bytes: 0, retiring: null };
+		expect((await charges(f))[1]).toMatchObject({ ...queued, prior: prior.revision });
+		expect(controls.reads).toBe(reads + 1);
+		expect(transfers).toBe(tries);
+		blocked = tries === 1;
+		controls.time = due;
+		worker.recheck();
+	}
+	await worker.idle();
+	expect(transfers).toBe(3);
+	expect((await charges(f))[1]).toMatchObject({ outcome: "saved", tries: 2, bytes: null });
+	await h.jobs.close();
+});
 
 test("restart rearms at the pre-delete FIFO tail from the classification time before the single recovery read", async () => {
 	await using f = await openDelivery();

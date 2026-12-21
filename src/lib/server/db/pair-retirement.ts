@@ -31,6 +31,7 @@ export function liveRetirementRetry(
 	retirement: Retirement,
 	cutoff: number | null,
 	now: number,
+	tries: 1 | 2,
 ) {
 	const { classifiedAt, retryDue } = retirement;
 	const end = Math.min(cutoff ?? 0, resultExpiresAt(job) ?? 0);
@@ -45,7 +46,7 @@ export function liveRetirementRetry(
 		Number.isSafeInteger(end) &&
 		classifiedAt >= (job.submission_recorded_at ?? Infinity) &&
 		classifiedAt <= now &&
-		retryDue === classifiedAt + saveBackoff[1] &&
+		retryDue === classifiedAt + saveBackoff[tries - 1] &&
 		Math.max(now, retryDue) < end
 	);
 }

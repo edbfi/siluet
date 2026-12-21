@@ -35,9 +35,9 @@ export function reopenedPairs(installation: Installation) {
 				m.due IS NOT NULL
 				OR (m.outcome='captured' AND m.hold IS NULL AND m.tries < ${saveTryLimit - 1} AND o.classification='pending')
 				OR (m.outcome='damaged' AND o.classification='damaged' AND (
-					(m.hold IS NULL AND m.tries=1 AND c.classification='pending'
+					(m.hold IS NULL AND (m.tries=1 OR (m.tries=0 AND m.cause='retry')) AND c.classification='pending'
 						AND json_extract(m.details,'$.previousRevision')=o.revision)
-					OR (m.hold='failed' AND m.tries=2 AND json_extract(m.details,'$.retirement.kind')='rejected'
+					OR (m.hold='failed' AND (m.tries=2 OR (m.tries=1 AND m.cause='retry')) AND json_extract(m.details,'$.retirement.kind')='rejected'
 						AND json_extract(m.details,'$.retirement.survivor')=o.revision
 						AND json_type(m.details,'$.retirement.revision')='text'
 						AND json_type(m.details,'$.retirement.classifiedAt')='integer'
