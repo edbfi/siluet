@@ -72,7 +72,11 @@ import {
 	seedance2FrameDescriptorFor,
 	seedance2FrameEvidenceProblem,
 } from "./video/seedance-2-frames";
-import { seedance2TextDescriptorFor, seedance2TextEvidenceProblem } from "./video/seedance-2-text";
+import {
+	isDerivedSeedanceText,
+	seedance2TextDescriptorFor,
+	seedance2TextEvidenceProblem,
+} from "./video/seedance-2-text";
 import { extDescriptorFor, extEvidenceProblem } from "./video/seedance-ext";
 import { miniContracts, miniMediaDescriptor } from "./video/seedance-mini";
 import { viduEvidenceProblem, viduFrameDescriptorFor } from "./video/vidu-frames";
@@ -192,7 +196,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 	if (isExtReference(row.key)) return extEvidenceProblem(row);
 	if (isGrokReference(row.key)) return grokReferenceEvidenceProblem(row);
 	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);
-	if (isSeedance2Text(row.key)) return seedance2TextEvidenceProblem(row);
+	if (isDerivedSeedanceText(row.key)) return seedance2TextEvidenceProblem(row);
 	if (isSeedance2Frame(row.key)) return seedance2FrameEvidenceProblem(row);
 	if (isFlashFrame(row.key)) return flashFrameEvidenceProblem(row);
 	if (isLegacyKlingFrame(row.key)) return klingFrameEvidenceProblem(row);

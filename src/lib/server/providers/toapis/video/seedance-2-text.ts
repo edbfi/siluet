@@ -6,6 +6,7 @@ import {
 	type VideoQueueRow,
 } from "../../../../shared/media-catalog/queue-row";
 import {
+	isSeedance2Text,
 	seedance2Ratios,
 	seedance2TextSize,
 } from "../../../../shared/media-catalog/seedance-2-frames";
@@ -83,42 +84,64 @@ export const seedance2TextCandidates = seedance2TextComposers.map((composer) => 
 export const seedance2TextDescriptorFor = (key: QueueKey) =>
 	seedance2TextCandidates.find((row) => sameQueueKey(row.key, key));
 
-const pins = {
-	"seedance-2": "796091d8dbdf4fa45145880cb63bd1cb52a64f7d105b05b4b14402255ef16a6a",
-	"seedance-2-fast": "a5a09fd1312d6afe91e62a5aed9a4f2b2bb24584ae47a1a83da87aae5be53fe2",
+// Generation guides rechecked 2026-12-21. Seedance 2 lines 220–232 and 2.5
+// Flash lines 118–122 allow [{type:"web_search"}] on text only. Neither
+// specifies a default or a search rate. The entire text descriptor is pinned.
+const pins: Readonly<Record<string, string>> = {
+	"seedance-2-mini": "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
+	"seedance-2-5-flash": "15498a13afb6f4c8041b0f2d022ab27536296ddacfc17e1f6b1ad5eb8dc8dfe5",
+	"seedance-2": "b04ea4ae0f3d10e1b84c1fcf3ea8b52bc8040b07e703e15ed20489c692b2a310",
+	"seedance-2-fast": "a7ec2ed15540a7ef2af3c5331dd32cac336f688a346813a01998228ee36172e6",
 };
+export function isDerivedSeedanceText(key: QueueKey) {
+	return (
+		key.provider === "toapis" &&
+		key.route === "POST /v1/videos/generations" &&
+		key.operation === "text-to-video" &&
+		Object.hasOwn(pins, key.model)
+	);
+}
+
 export function seedance2TextEvidenceProblem(row: VideoQueueRow, statusGuide?: string) {
 	const { contract, ...definition } = row;
 	const current = seedance2TextDescriptorFor(row.key);
 	const guides = inventory.text.filter((entry) => entry.model === row.key.model);
 	const page = guides[0];
-	return !current ||
-		guides.length !== 1 ||
-		page.disposition !== "covered" ||
-		page.source !== current.source ||
-		page.sha256 !== current.page.sha256 ||
-		page.accessed !== current.page.accessed ||
-		sources.pages.catalog.sha256 !== frameCatalog ||
-		sources.pages.modelList.sha256 !== current.modelList ||
-		errorGuide.url !== `${reference}/errors.md` ||
-		errorGuide.sha256 !== frameErrors ||
+	const slug = row.key.model === "seedance-2-5-flash" ? row.key.model : "seedance-2";
+	const countProblem = countNoteProblem(row, statusGuide);
+	if (countProblem) return countProblem;
+	return !isDerivedSeedanceText(row.key) ||
 		videoStatusGuide.url !== `${reference}/tasks/video-status.md` ||
 		videoStatusGuide.sha256 !== frameStatus ||
 		seedancePricingGuide.url !== `${reference}/videos/seedance/pricing.md` ||
-		seedancePricingGuide.sha256 !== current.pricingGuide ||
-		!row.countNote ||
-		countNoteProblem(row, statusGuide) ||
-		contract !== pins[current.key.model] ||
+		seedancePricingGuide.sha256 !==
+			"cda43173850fc52508115592aef3f716e2a74e49676d0cbc09ee18319691e5cf" ||
+		guides.length !== 1 ||
+		page.disposition !== "covered" ||
+		page.source !== `${reference}/videos/${slug}/generation` ||
+		page.sha256 !== row.page?.sha256 ||
+		page.accessed !== row.page?.accessed ||
+		(isSeedance2Text(row.key) &&
+			(!current ||
+				sources.pages.catalog.sha256 !== frameCatalog ||
+				sources.pages.modelList.sha256 !== current.modelList ||
+				errorGuide.url !== `${reference}/errors.md` ||
+				errorGuide.sha256 !== frameErrors ||
+				seedancePricingGuide.sha256 !== current.pricingGuide ||
+				!row.countNote)) ||
+		contract !== pins[row.key.model] ||
 		contractDigest(definition) !== contract
-		? "Seedance 2 requires current evidence for text-to-video."
+		? "Seedance requires current evidence for text-to-video."
 		: null;
 }
 
 export function seedance2TextBodyProblem(body: unknown, draft: DerivedVideoDraft) {
-	const { duration, resolution, aspect_ratio, generate_audio, seed, watermark } = draft.options;
+	const { duration, resolution, aspect_ratio, generate_audio, seed, watermark, tools } =
+		draft.options;
 	return !isDeepStrictEqual(body, {
 		model: draft.model,
 		prompt: draft.prompt,
+		...(draft.model === "seedance-2-5-flash" && { output_format: "mp4" }),
 		duration,
 		resolution,
 		aspect_ratio,
@@ -127,5 +150,6 @@ export function seedance2TextBodyProblem(body: unknown, draft: DerivedVideoDraft
 		return_last_frame: false,
 		...(seed !== undefined && { seed }),
 		...(watermark !== undefined && { watermark }),
+		...(tools === "web_search" && { tools: [{ type: "web_search" }] }),
 	});
 }

@@ -508,6 +508,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		"metadata.prompt_optimizer": prompt_optimizer,
 		"metadata.fast_pretreatment": fast_pretreatment,
 		"metadata.aigc_watermark": aigc_watermark,
+		tools,
 		...options
 	} = Object.fromEntries(
 		row.fields
@@ -548,6 +549,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 	const audioCount = draft.audioCount ?? 1;
 	return {
 		...options,
+		...(tools === "web_search" && { tools: [{ type: tools }] }),
 		...row.fixed,
 		model: row.key.model,
 		...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
@@ -605,6 +607,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
  * or off.
  */
 export function frameValueLabel(wire: string, value: Value) {
+	if (wire === "tools") return "Request web search";
 	if (wire === "duration" && value === -1) return "Smart";
 	if (wire === "metadata.shot_type")
 		return value === "multi" ? "Cinematic cuts" : "Single continuous shot";

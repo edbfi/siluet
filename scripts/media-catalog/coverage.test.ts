@@ -10,6 +10,7 @@ import { localWebpClass } from "../../src/lib/shared/image-studio/local-webp";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	manyReferencesClass,
+	optionClass,
 	qualifiedClasses,
 	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
@@ -2489,10 +2490,10 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1500,
+		pending: 1496,
 		envelope: 268,
 		withoutPath: 809,
-		total: 2577,
+		total: 2573,
 	});
 	expect(result.tagBlocking).toBe(664);
 	expect(result.blocking).toEqual({ A: 390, B: 0, "B-local": 0, C: 122, D: 152, E: 0 });
@@ -2606,9 +2607,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 268,
-		pending: 1506,
+		pending: 1502,
 		withoutPath: 809,
-		total: 2583,
+		total: 2579,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4194,7 +4195,7 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 				values: "true",
 				envelope: true,
 			}),
-			expect.objectContaining({ option: "tools", state: "pending", reason: "uses nested object" }),
+			expect.objectContaining({ option: "tools", state: "contract-covered" }),
 			expect.objectContaining({
 				operation: "first-frame-to-video",
 				option: "seed",
@@ -4216,7 +4217,7 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 			key.model === "seedance-2-mini" &&
 			key.operation === "text-to-video",
 	);
-	// Hailuo qualifies the class. Mini's tools remain pending under C.
+	// Hailuo qualifies nested objects. The duration and output holds remain.
 	expect(tag.map(({ kind }) => kind).sort()).toEqual(["C", "D"]);
 });
 
@@ -4370,7 +4371,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	expect(report).toContain(
-		"3952 (Poyo.ai 2366, ToAPIs 1586); verified 388, contract-covered 1421, pending 1413, unsupported 0, unknown 730.",
+		"3952 (Poyo.ai 2366, ToAPIs 1586); verified 388, contract-covered 1425, pending 1409, unsupported 0, unknown 730.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5885,24 +5886,36 @@ test("Hailuo loses each missing or narrowed switch independently of the 512P hol
 	}
 });
 
-test("aggregate video nested object holds leave five options pending on five keys", () => {
-	const pending = result.items.filter(
-		(item) =>
-			item.provider === "toapis" &&
-			item.route === "POST /v1/videos/generations" &&
-			item.reason === "uses nested object",
+test("Seedance web search inherits Hailuo's nested object coverage on the four derived text keys", () => {
+	const models = ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5-flash"];
+	const tools = result.items.filter(
+		(item) => item.provider === "toapis" && item.option === "tools",
 	);
-	expect(pending).toHaveLength(5);
-	const keys = new Set(pending.map((item) => `${item.model} ${item.operation}`));
-	expect(keys.size).toBe(5);
-	expect(pending.every((item) => item.state === "pending")).toBe(true);
-	for (const name of keys)
+	expect(tools).toHaveLength(5);
+	expect(tools.filter((item) => item.state === "pending")).toMatchObject([
+		{ model: "seedance-2-5", operation: "text-to-video" },
+	]);
+	expect(optionClass({ field: "tools", kind: "enum", domain: {} })).toBe("nested object");
+	expect(
+		derivedVerifiedOperations.find((entry) => entry.profile === "toapis-hailuo-text"),
+	).toMatchObject({
+		key: { model: "MiniMax-Hailuo-02" },
+		classes: expect.arrayContaining(["nested object"]),
+	});
+	for (const model of models) {
+		expect(tools.filter((item) => item.model === model)).toMatchObject([
+			{ operation: "text-to-video", state: "contract-covered" },
+		]);
 		expect(
-			result.tag.filter(
-				({ key, kind }) =>
-					kind === "C" && key?.provider === "toapis" && `${key.model} ${key.operation}` === name,
-			),
-		).toHaveLength(1);
+			result.tag
+				.filter(
+					({ key }) =>
+						key?.provider === "toapis" && key.model === model && key.operation === "text-to-video",
+				)
+				.map(({ kind }) => kind)
+				.sort(),
+		).toEqual(["C", "D"]);
+	}
 });
 
 test("Hailuo opens four public links and keeps Fast and all files held", () => {

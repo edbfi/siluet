@@ -25,6 +25,7 @@ import {
 	h3FrameCandidates,
 	h3FrameEvidenceProblem,
 } from "#lib/server/providers/toapis/video/minimax-h3.ts";
+import { isDerivedSeedanceText } from "#lib/server/providers/toapis/video/seedance-2-text.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import {
 	localExtensionQualified,
@@ -58,7 +59,10 @@ import type {
 	VideoQueueRow,
 } from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
-import { seedance2FrameModels } from "#lib/shared/media-catalog/seedance-2-frames.ts";
+import {
+	isSeedance2FrameModel,
+	seedance2FrameModels,
+} from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isGrokFrame } from "#lib/shared/media-catalog/toapis-grok-frames.ts";
 import {
@@ -354,6 +358,13 @@ export function prepareVideoComposer(
 		...sourceHolds([grokReferenceCandidate], grokReferenceEvidenceProblem),
 		...sourceHolds(grokFrameCandidates, grokFrameEvidenceProblem),
 		...sourceHolds(flashFrameCandidates, flashFrameEvidenceProblem),
+		...sourceHolds(
+			videoComposerRows.filter(
+				({ key }) => isDerivedSeedanceText(key) && !isSeedance2FrameModel(key.model),
+			),
+			({ key }) =>
+				toapisVideoQueueRowFor(key) ? null : "Seedance text requests require current evidence",
+		),
 		...sourceHolds(
 			happyWanCandidates.filter((row) => row.references),
 			happyWanEvidenceProblem,

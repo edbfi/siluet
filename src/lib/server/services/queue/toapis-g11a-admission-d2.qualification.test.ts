@@ -26,6 +26,7 @@ import { resultLinkStore } from "../../db/job-result-links";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { countNoteBlocker } from "../../providers/toapis/count-notes";
+import * as seedanceText from "../../providers/toapis/video/seedance-2-text";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import inventory from "../../providers/toapis/video-rows-inventory.json";
 import { createAutoSave } from "../gallery/auto-save";
@@ -68,6 +69,7 @@ const textRequest = (model: string, options: Record<string, unknown>) => ({
 const ext = "seedance-2-ext";
 const ext25 = "seedance-2.5-ext";
 const flash = "seedance-2-5-flash";
+const mini = "seedance-2-mini";
 const standard = "seedance-2";
 const fast = "seedance-2-fast";
 const standardText = textRequest(standard, {
@@ -144,6 +146,7 @@ type Request =
 const price = decodePricingFeeds(toapisFeed(toapisSnapshot));
 // Keep each model’s pricing guide separate, with a video-input decoy in each tier.
 const frameRates = {
+	[mini]: { "480p": "2.75", "720p": "2.95" },
 	[flash]: { "480p": "1.25", "720p": "1.75" },
 	[standard]: { "480p": "3.25", "720p": "3.75", "1080p": "3.95" },
 	[fast]: { "480p": "4.25", "720p": "4.75" },
@@ -164,7 +167,7 @@ function framePrice(without?: string) {
 				...entries.flatMap(([model, rates]) =>
 					Object.entries(rates).flatMap(([resolution, usd]) => {
 						const tier: Record<string, string> = { resolution };
-						if (model !== flash) tier.duration = "5s";
+						if (model !== flash && model !== mini) tier.duration = "5s";
 						return [
 							{ model, tier: { ...tier, has_video_input: "false" }, usd },
 							{ model, tier: { ...tier, has_video_input: "true" }, usd: "2.25" },
@@ -221,7 +224,7 @@ beforeEach(async () => {
 	backup = undefined;
 	directory = await createOwnerDirectory();
 	db = await openRuntimeInstallation(directory);
-	await seedVideoAccess(db, credential, now, [ext, ext25, flash, standard, fast]);
+	await seedVideoAccess(db, credential, now, [ext, ext25, flash, standard, fast, mini]);
 });
 afterEach(async () => {
 	await runtime?.close();
@@ -1105,7 +1108,13 @@ test.each(lifecycle)("%s retries the download on the same task", async (_, draft
 });
 
 // 7. Replay across restart.
-test.each(lifecycle)("%s replays after restart without its key or row", async (_, draft) => {
+test.each([
+	...lifecycle,
+	[
+		"Standard text with web search",
+		textRequest(standard, { ...standardText.draft.options, tools: "web_search" }),
+	],
+] as const)("%s replays after restart without its key or row", async (_, draft) => {
 	const { id, click, jobs } = await queueOnce(draft);
 	expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
 	await providerStore(db).remove("toapis");
@@ -1203,7 +1212,11 @@ test("2.5 flash sends MP4, no last frame, its watermark and disable_nsfw false, 
 			d4: [seedreamEligibilityNote],
 			output: unstatedCountDisclosure,
 		});
-		if (scalar) expect(reviewed.wording.scalarOptions).toEqual([...scalar]);
+		if (scalar)
+			expect(reviewed.wording.scalarOptions?.slice(0, scalar.length + 1)).toEqual([
+				...scalar,
+				"Web search omitted.",
+			]);
 		expect(reviewed.wording.save).toMatch(/up to 30 seconds/);
 		expect(posts).toEqual([
 			{
@@ -1235,18 +1248,22 @@ test("Flash text reconciles a claim from the prior pin and refreshes unused Revi
 	const sha256 = "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55";
 	const previous = {
 		...current,
+		fields: current.fields.filter(({ wire }) => wire !== "tools"),
 		page: { accessed: "2026-12-09", sha256 },
 		basis: sha256,
 		countNote: { ...current.countNote, page: sha256 },
 		contract: "9e7e4cd19f8370c3f5ea2cbe325f3450e3dbacc767a3e724736dbe9cd6832156",
 	};
+	// Simulate the former approval only while issuing its historical claim.
+	using priorPin = spyOn(seedanceText, "seedance2TextEvidenceProblem").mockReturnValue(null);
 	runtime = await open({ ...derivedVideoRows, row: () => previous });
 	const { click } = await review(runtime, flashRequest);
 	const unused = await review(runtime, flashRequest);
 	const claim = await runtime.queue.submit("owner", click);
 	if (!("jobId" in claim) || !claim.jobId) throw new Error("Missing prior Flash text claim.");
 	const id = claim.jobId;
-
+	priorPin.mockRestore();
+	expect(seedanceText.seedance2TextEvidenceProblem(previous)).toBeTruthy();
 	now += 10_000;
 	const reopened = await restart();
 	expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
@@ -1283,7 +1300,7 @@ test.each([
 	["an empty seed", { seed: "" }],
 	["a fractional seed", { seed: 1.5 }],
 	["a seed past 2^32-1", { seed: 4_294_967_296 }],
-	["tools", { tools: "web_search" }],
+	["unknown tools", { tools: "other" }],
 ])("2.5 flash refuses %s with zero POSTs", async (_, options) => {
 	runtime = await open();
 	const input = parseDerivedVideoRequest(
@@ -1669,3 +1686,94 @@ test("Standard text rolls back when the descriptor is withdrawn after the job in
 	expect(await runtime.jobs.list()).toEqual([]);
 	expect(requests).toEqual([]);
 });
+
+for (const [id, rates] of Object.entries(frameRates)) {
+	test(`${id} sends only an explicit web search as one top-level object`, async () => {
+		runtime = await open(derivedVideoRows, pricedFrames);
+		const expected: string[] = [];
+		for (const requested of [false, true]) {
+			const settings = {
+				duration: 5,
+				resolution: "720p",
+				aspect_ratio: "16:9",
+				generate_audio: true,
+				seed: 0,
+				watermark: false,
+			};
+			const { click } = await review(
+				runtime,
+				textRequest(id, { ...(requested && { tools: "web_search" }), ...settings }),
+			);
+			const claim = await runtime.queue.submit("owner", click);
+			if (!("jobId" in claim)) throw Error(JSON.stringify(claim));
+			expected.push(
+				JSON.stringify({
+					...settings,
+					...(requested && { tools: [{ type: "web_search" }] }),
+					...(id === flash
+						? { output_format: "mp4", return_last_frame: false, disable_nsfw: false }
+						: { disable_nsfw: false, return_last_frame: false }),
+					model: id,
+					prompt,
+					client_business_id: `siluet-${claim.jobId}`,
+				}),
+			);
+		}
+		expect(rawPosts).toEqual(expected);
+	});
+	test(`${id} web search binds its disclosure and hides the prompt and ordinary rates`, async () => {
+		runtime = await open(derivedVideoRows, pricedFrames);
+		for (const [resolution, usd] of Object.entries(rates)) {
+			const settings = {
+				duration: 5,
+				resolution,
+				aspect_ratio: "16:9",
+				generate_audio: true,
+				...(id === flash && { watermark: false }),
+			};
+			const omitted = await review(runtime, textRequest(id, settings));
+			expect(omitted.reviewed.wording.scalarOptions).toContain("Web search omitted.");
+			expect(omitted.reviewed.quote).toMatchObject({ status: "unknown" });
+			if (id === flash) expect(omitted.reviewed.quote).not.toHaveProperty("advertisedUnitRate");
+			else expect(omitted.reviewed.quote).toMatchObject({ advertisedUnitRate: { usd } });
+			const { click, reviewed } = await review(
+				runtime,
+				textRequest(id, { ...settings, tools: "web_search" }),
+			);
+			expect(reviewed).toMatchObject({
+				requiresConsent: true,
+				acceptUnknown: false,
+				quote: { status: "unknown" },
+				preview: { prompt: "[Prompt hidden]", tools: [{ type: "web_search" }] },
+			});
+			expect(reviewed.quote).not.toHaveProperty("advertisedUnitRate");
+			// Only pricing varies by tier. Check disclosure and consent once per model.
+			if (resolution !== "720p") continue;
+			expect(JSON.stringify(reviewed)).not.toContain(prompt);
+			const terms = reviewed.wording.scalarOptions?.join(" ");
+			for (const phrase of [
+				"Web search requested.",
+				"external queries",
+				"additional cost",
+				"default",
+				"MiniMax-Hailuo-02",
+				"not tested individually",
+				"2026-12-21",
+			])
+				expect(terms).toContain(phrase);
+			const separate = id === standard || id === fast;
+			expect(!!reviewed.wording.terms).toBe(separate);
+			if (separate)
+				expect(await runtime.queue.submit("owner", { ...click, acceptTerms: false })).toEqual({
+					error: "invalid",
+				});
+			for (const attempt of [
+				{ ...click, acceptUnknown: false },
+				{ ...click, token: omitted.click.token },
+				{ ...omitted.click, token: click.token },
+			])
+				expect(await runtime.queue.submit("owner", attempt)).toEqual({ error: "invalid" });
+			expect(requests).toEqual([]);
+		}
+	});
+}

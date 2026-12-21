@@ -19,7 +19,10 @@ import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
 import { seedance2FrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-frames";
-import { seedance2TextEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-2-text";
+import {
+	isDerivedSeedanceText,
+	seedance2TextEvidenceProblem,
+} from "../../src/lib/server/providers/toapis/video/seedance-2-text";
 import { extEvidenceProblem } from "../../src/lib/server/providers/toapis/video/seedance-ext";
 import { viduEvidenceProblem } from "../../src/lib/server/providers/toapis/video/vidu-frames";
 import { wan26EvidenceProblem } from "../../src/lib/server/providers/toapis/video/wan26-frame";
@@ -87,7 +90,7 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.flatMap(({ key }) => {
  * A missing or stale count, recovery, framing or paid-container note closes its Queue path.
  */
 const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStatusGuide.sha256) =>
-	(isSeedance2Text(row.key) ? seedance2TextEvidenceProblem(row, statusGuide) : null) ??
+	(isDerivedSeedanceText(row.key) ? seedance2TextEvidenceProblem(row, statusGuide) : null) ??
 	(isExtReference(row.key) ? extEvidenceProblem(row, statusGuide) : null) ??
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
@@ -172,10 +175,9 @@ const sharedOptions: DerivedOption[] = [
 
 const textTools: DerivedOption = {
 	field: "tools",
-	kind: "construct",
+	kind: "enum",
 	domain: { values: ["web_search"] },
 	default: { state: "unresolved", reason: "optional tools may be omitted" },
-	gap: { state: "pending", reason: "uses nested object" },
 };
 
 // Each reference image, reference video or frame may carry a likeness group.
@@ -1313,7 +1315,7 @@ export function toapisVideoCoverageRows(
 		// Text and the image-and-audio key (G11c) hold both Auto durations under question 11.
 		const autoHeld = text || row.references?.media !== undefined;
 		const options = row.fields
-			.filter(({ wire }) => !sharedOptions.some(({ field }) => field === wire))
+			.filter(({ wire }) => wire !== "tools" && !sharedOptions.some(({ field }) => field === wire))
 			// Compare each row with Mini's full documented domain so omitted choices stay visible.
 			.map(
 				(field): QueueField =>

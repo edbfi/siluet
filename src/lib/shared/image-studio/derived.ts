@@ -128,6 +128,7 @@ const labels: Readonly<Record<string, string>> = {
 	text_recognition: "recognize text",
 	[promptOptimizationWire]: "prompt optimization",
 	[seedreamSearchWire]: "web search",
+	tools: "web search",
 	[nanoThinkingWire]: "reasoning",
 	"metadata.media_resolution": "reference detail",
 	"metadata.extra.prompt_expansion_mode": "prompt expansion",

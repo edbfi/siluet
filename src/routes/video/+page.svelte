@@ -958,7 +958,10 @@ async function act(
 					!!result.blockers.length &&
 					!slots.length &&
 					!!derivedRow &&
-					isToapisHappyWanReference(derivedRow.key)
+					(isToapisHappyWanReference(derivedRow.key) ||
+						(derivedRow.key.provider === "toapis" &&
+							derivedRow.key.operation === "text-to-video" &&
+							derivedRow.fields.some(({ wire }) => wire === "tools")))
 				: matchesReview(result, editor, slots));
 		if (replay) {
 			const confirmed = await composer.confirmEdits(JSON.parse(replay).batch);

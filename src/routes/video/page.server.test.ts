@@ -15,6 +15,7 @@ import { viduFrameCandidates } from "#lib/server/providers/toapis/video/vidu-fra
 import { wan26FrameCandidate } from "#lib/server/providers/toapis/video/wan26-frame.ts";
 import { toapisVideoQueueRowFor } from "#lib/server/providers/toapis/video-rows.ts";
 import inventory from "#lib/server/providers/toapis/video-rows-inventory.json";
+import { fieldSnapshot } from "#lib/server/services/prompts/snapshot.ts";
 import { videoPrefill } from "#lib/server/services/prompts/video-prefill.ts";
 import type { prepareVideoComposer } from "#lib/server/services/video-studio/composer.ts";
 import { queuedVideoChoices, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
@@ -748,3 +749,41 @@ test.each(["kling-v2-6", "kling-v3", "kling-v3-omni"])(
 		}
 	},
 );
+
+test("Run again restores only the scalar search choice on its original eligible text key", () => {
+	const key = {
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	} as const;
+	const row = toapisVideoQueueRowFor(key);
+	if (!row) throw Error("Missing Mini text row");
+	const options = {
+		resolution: "720p",
+		aspect_ratio: "1:1",
+		duration: 5,
+		generate_audio: true,
+		tools: "web_search",
+	};
+	const { draft } = fieldSnapshot(
+		"video",
+		key,
+		{ prompt: "Wave", tools: [{ type: "web_search" }] },
+		options,
+		row.fields,
+	);
+	expect(draft.options).toEqual(options);
+	expect(videoPrefill(draft, "Wave")).toMatchObject({ derived: key, options, message: "" });
+	const { tools, ...ordinary } = options;
+	const omitted = videoPrefill({ ...draft, options: ordinary }, "Wave");
+	expect(omitted).not.toHaveProperty("options.tools");
+	for (const invalid of [
+		{ ...draft, operation: "first-frame-to-video" },
+		{ ...draft, options: { ...options, tools: "other" } },
+	]) {
+		const restored = videoPrefill(invalid, "Wave");
+		expect(restored).not.toHaveProperty("options.tools");
+		expect(restored.message).toContain("Some options changed back to their defaults.");
+	}
+});

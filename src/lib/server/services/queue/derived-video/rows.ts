@@ -80,7 +80,10 @@ import { magiBodyProblem } from "../../../providers/toapis/video/magi";
 import { h3BodyProblem, usesH3Evidence } from "../../../providers/toapis/video/minimax-h3";
 import { videoNumberProblem } from "../../../providers/toapis/video/numbers";
 import { seedance2FrameBodyProblem } from "../../../providers/toapis/video/seedance-2-frames";
-import { seedance2TextBodyProblem } from "../../../providers/toapis/video/seedance-2-text";
+import {
+	isDerivedSeedanceText,
+	seedance2TextBodyProblem,
+} from "../../../providers/toapis/video/seedance-2-text";
 import { viduFrameBodyProblem } from "../../../providers/toapis/video/vidu-frames";
 import { wan26FrameBodyProblem } from "../../../providers/toapis/video/wan26-frame";
 import {
@@ -238,10 +241,14 @@ export function resolveQueueVideo(
 		return null;
 	// This curated ToAPIs row is itself the reviewed schema. The same strict draft validation
 	// checks each field, its domain, and the row's exact frame slots.
+	if (Object.hasOwn(live.draft.options, "tools") && !isDerivedSeedanceText(live.key)) return null;
 	const row = rows.row(live.key);
 	if (!row || !sameQueueKey(row.key, live.key)) return null;
 	if (
-		(purpose === "submit" || isSeedance2Text(row.key) || isExtReference(row.key)) &&
+		(purpose === "submit" ||
+			isSeedance2Text(row.key) ||
+			live.draft.options.tools !== undefined ||
+			isExtReference(row.key)) &&
 		(videoEvidenceProblem(row) || videoNumberProblem(row) || hailuoEvidenceProblem(row))
 	)
 		return null;
@@ -288,7 +295,8 @@ export function resolveQueueVideo(
 	if (isGeminiOmniFrame(row.key) && geminiFrameBodyProblem(row, body, validated.draft)) return null;
 	if (isHappyHorseFrame(row.key) && happyHorseFrameBodyProblem(body, validated.draft)) return null;
 	if (isHailuoFrame(row.key) && hailuoFrameBodyProblem(body, validated.draft)) return null;
-	if (isSeedance2Text(row.key) && seedance2TextBodyProblem(body, validated.draft)) return null;
+	if (isDerivedSeedanceText(row.key) && seedance2TextBodyProblem(body, validated.draft))
+		return null;
 	if (isSeedance2Frame(row.key) && seedance2FrameBodyProblem(row, body, validated.draft))
 		return null;
 	if (isFlashFrame(row.key) && flashFrameBodyProblem(row, body, validated.draft)) return null;

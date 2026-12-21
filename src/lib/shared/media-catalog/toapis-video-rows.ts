@@ -26,6 +26,10 @@ import {
 } from "./toapis-mini";
 import { viduAudioTypes, viduModels, viduMovement } from "./vidu-frames";
 
+// 2026-12-21. Seedance 2 generation 220–232 and Flash 118–122 allow this
+// singleton on text alone. Keep media rows on their original fields.
+const webSearch = { wire: "tools", kind: "enum", values: ["web_search"], optional: true } as const;
+
 const miniFields = [
 	{ wire: "duration", kind: "integer", min: 4, max: 15, preselect: 10 },
 	{ wire: "resolution", kind: "enum", values: ["480p", "720p"], preselect: "720p" },
@@ -116,18 +120,21 @@ export const seedance2TextComposers = seedance2FrameModels.map((model) => {
 	return {
 		...mini,
 		key: { ...mini.key, model },
-		fields: miniFields.map((field) =>
-			field.wire === "duration"
-				? { ...field, preselect: 5 }
-				: field.wire === "resolution" && standard
-					? {
-							...field,
-							values: tiers,
-							preselect: "1080p",
-							verified: { "1080p": { aspect_ratio: standardHdRatios } },
-						}
-					: field,
-		),
+		fields: [
+			...miniFields.map((field) =>
+				field.wire === "duration"
+					? { ...field, preselect: 5 }
+					: field.wire === "resolution" && standard
+						? {
+								...field,
+								values: tiers,
+								preselect: "1080p",
+								verified: { "1080p": { aspect_ratio: standardHdRatios } },
+							}
+						: field,
+			),
+			webSearch,
+		],
 		cells: {
 			fields: grid.fields,
 			offered: grid.offered.filter((cell) =>
@@ -868,10 +875,10 @@ export const extReferenceRows = extTextRows.map(
 );
 
 export const toapisBaseVideoRows = [
-	mini,
+	{ ...mini, fields: [...mini.fields, webSearch] },
 	...miniFrames,
 	...miniReferences,
-	flash,
+	{ ...flash, fields: [...flash.fields, webSearch] },
 	...extTextRows,
 	wan26,
 	wan(wanTextKey.model),

@@ -76,7 +76,9 @@ export function operationObligations(
 			const name = optionClass(option);
 			const optionCoverage =
 				representative &&
-				(representative.classOptionsOnly || name === untestedClasses.freeText) &&
+				(representative.classOptionsOnly ||
+					name === untestedClasses.freeText ||
+					option.field === "tools") &&
 				!representative.classes.includes(name)
 					? "contract-covered"
 					: covered;

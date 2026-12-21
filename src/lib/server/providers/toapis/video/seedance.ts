@@ -92,15 +92,6 @@ export const seedanceContracts = {
 				media("image_with_roles", "object[]", 76, "Up to 10 images may be supplied.", 10),
 				media("video_with_roles", "object[]", 80, "Up to 5 videos may be supplied.", 5),
 				media("audio_with_roles", "object[]", 84, "Up to 5 audio clips may be supplied.", 5),
-				// A nested object the family has not qualified.
-				{
-					wire: "tools",
-					type: "array",
-					values: [[{ type: "web_search" }]],
-					reason: "held",
-					line: 120,
-					quote: 'The supported value is `[{ "type": "web_search" }]`.',
-				},
 				...platform(
 					[126, "ToAPIs task-completion callback URL."],
 					[130, "A caller-supplied tracing ID."],

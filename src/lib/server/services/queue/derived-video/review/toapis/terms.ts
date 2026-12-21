@@ -48,6 +48,7 @@ import {
 	seedance2PageUrl,
 	seedance2Scalars,
 	seedanceMediaNotes,
+	seedanceSearchDisclosure,
 } from "./seedance-mini";
 import { viduFrameWording } from "./vidu";
 import { wan26FrameWording } from "./wan26";
@@ -65,6 +66,23 @@ function frameSettings(input?: Readonly<Record<string, unknown>>) {
 }
 
 export function toapisWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+	frame?: CheckedFrame,
+): DerivedVideoWording {
+	const terms = operationWording(row, input, frame);
+	if (!row.fields.some(({ wire }) => wire === "tools")) return terms;
+	const search = input?.tools !== undefined;
+	return {
+		...terms,
+		scalarOptions: [...(terms.scalarOptions ?? []), ...seedanceSearchDisclosure(search)],
+		...(search && {
+			price: `${frameDeposit} No web search rate is published. Check provider billing for the final charge.`,
+		}),
+	};
+}
+
+function operationWording(
 	row: VideoQueueRow,
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,

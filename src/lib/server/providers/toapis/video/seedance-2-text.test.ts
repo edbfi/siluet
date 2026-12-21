@@ -164,3 +164,16 @@ for (const taskId of [null, id]) {
 		).toMatchObject({ ...settled, resultUrl: url });
 	});
 }
+
+test("web search usage does not change the result, settlement or total tokens", async () => {
+	const completed = (search: boolean) => {
+		const usage = { total_tokens: 721, ...(search && { tool_usage: { web_search: 3 } }) };
+		return read(id, clip, `"usage":${JSON.stringify(usage)},`);
+	};
+	const ordinary = await completed(false);
+	expect(ordinary).toMatchObject({
+		resultUrl: url,
+		billing: { status: "settled", credits: "12", totalTokens: 721 },
+	});
+	expect(await completed(true)).toEqual(ordinary);
+});

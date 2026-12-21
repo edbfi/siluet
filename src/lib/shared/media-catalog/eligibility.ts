@@ -116,6 +116,7 @@ export function optionClass({ field, kind, domain }: OptionShape) {
 		kind === "enum" &&
 		(field === promptOptimizationWire ||
 			field === seedreamSearchWire ||
+			field === "tools" ||
 			field === nanoThinkingWire ||
 			field === geminiOutput.mime ||
 			geminiSafety.some(({ threshold, method }) => field === threshold || field === method) ||

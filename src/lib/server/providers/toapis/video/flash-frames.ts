@@ -35,7 +35,7 @@ export const flashFrameCandidates = flashFrameComposers.map((composer) => {
 			quote: "Roles: `first_frame`, `last_frame`, or `reference_image`.",
 		})),
 		recorded: (base.recorded ?? []).filter(
-			({ wire }) => wire !== "video_operation" && wire !== "image_with_roles" && wire !== "tools",
+			({ wire }) => wire !== "video_operation" && wire !== "image_with_roles",
 		),
 	} as const;
 	return Object.freeze({ ...descriptor, contract: contractDigest(descriptor) });
