@@ -77,7 +77,7 @@ export function firstFrameShape(
 }
 
 export const kling21FrameNote =
-	"Kie.ai describes Kling 2.1 Standard as 720p and says the clip follows the starting frame’s shape. Poyo.ai may deliver a different result. Use a starting frame between 3:8 and 8:3, inclusive, for files and links. With a 720 px short edge, either extreme leaves zero margin. Even a fitting frame can produce a clip outside Gallery’s limits.";
+	"Kie.ai describes Kling 2.1 Standard as 720p and says the clip follows the starting frame’s shape. Poyo.ai may deliver a different result. Use a starting frame between 3:8 and 8:3, inclusive, for files and links. Kie.ai gives a 960 × 960 example for a square image. If the clip’s shorter side is 720 px, either extreme puts the longer side at Gallery’s 1,920 px limit. Even a fitting frame can produce a clip outside Gallery’s limits.";
 
 export const klingTurboFrameNote =
 	"Poyo.ai lists Standard at 720p. ToAPIs describes Kling 3.0 Turbo as following the starting frame’s shape. The actual clip may differ. Siluet accepts local starting frames between 2:5 and 5:2, inclusive. Use the same range for links.";
