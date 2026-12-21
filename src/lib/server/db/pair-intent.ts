@@ -61,7 +61,11 @@ export function pairIntent(
 	});
 }
 
-export function authenticPairIntent(sign: Sign, job: ImageJob, members: readonly Member[]) {
+export function authenticPairIntent(
+	sign: Sign,
+	job: ImageJob,
+	members: readonly Member[],
+): { withheld: 1 | 2 | undefined } | undefined {
 	if (job.save_outcome === null)
 		return pairIntent(sign, job, members) === null ? { withheld: undefined } : undefined;
 	if (typeof job.save_outcome !== "string") return;
