@@ -4,7 +4,13 @@ import type { Classification } from "./gallery-original";
 import { currentCredential, type ImageJob, unpausedSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
-import { expiredSave, liveLinks, originalSet, originalWorkEnabled } from "./set-retry";
+import {
+	expiredSave,
+	liveLinks,
+	originalSet,
+	originalWorkEnabled,
+	pairMarkerPresent,
+} from "./set-retry";
 
 /** Link-free work left after transfer. A captured position supersedes its provisional gap. */
 export type SetWork = {
@@ -73,7 +79,7 @@ export function setCaptureStore({ use }: Installation) {
 			use((db) =>
 				db.run(sql`UPDATE image_job SET save_attempt=NULL,save_claimed_at=NULL,
 					save_outcome=CASE WHEN ${ordinaryDelivery(job)} THEN ${JSON.stringify(work)} ELSE save_outcome END
-					WHERE id=${job.id} AND save_attempt=${work.captureSet} AND save_hold IS NULL`),
+					WHERE id=${job.id} AND NOT ${pairMarkerPresent} AND save_attempt=${work.captureSet} AND save_hold IS NULL`),
 			),
 		// If a retry cannot begin, hand the prior positions back to local verification.
 		stop: (job: ImageJob, token: string, reason: "stop" | "disk" = "stop") =>

@@ -52,6 +52,14 @@ test("manual Refresh is available only in the guarded detail for the signed, cur
 		await jobs.refresh(id, "status");
 		expect(controls.reads).toBe(0);
 		controls.time = until;
+		await f.db.use((db) =>
+			db.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
+				VALUES (${id},'saved','image/png',1,1,1,'ordinary',${controls.time})`),
+		);
+		await closed();
+		await jobs.refresh(id, "status");
+		expect(controls.reads).toBe(0);
+		await f.db.use((db) => db.run(sql`DELETE FROM gallery_image WHERE job_id=${id}`));
 		await jobs.refresh(id, "status");
 		expect(controls.reads).toBe(1);
 		expect(await summary()).toMatchObject({
@@ -75,6 +83,82 @@ test("manual Refresh is available only in the guarded detail for the signed, cur
 		);
 		await closed();
 		expect(controls.reads).toBe(1);
+	} finally {
+		await jobs.close();
+	}
+});
+
+test.each(["completion", "recovery"])(
+	"an ordinary reservation during %s preserves billing and links without changing Save",
+	async (mode) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { id, controls } = h;
+		try {
+			const recovery = mode === "recovery";
+			const previous = recovery ? controls.expiry : null;
+			if (recovery) {
+				await h.refresh();
+				await h.reopen();
+				controls.expiry -= 60000;
+				controls.wakes.length = 0;
+			}
+			const intents = () =>
+				f.db.use((db) =>
+					db.all(sql`SELECT * FROM gallery_pair_member WHERE job_id=${id} ORDER BY position`),
+				);
+			const before = await intents();
+			expect(before).toHaveLength(recovery ? 2 : 0);
+			controls.settled = true;
+			controls.beforeReply = async () => {
+				await f.db.use((db) =>
+					db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},0)`),
+				);
+			};
+			if (recovery) await h.jobs.recoverPair?.(id);
+			else await h.refresh();
+			expect(
+				await f.db.use((db) =>
+					db.get(sql`SELECT read_token, completion_seen, expires_at, json_extract(billing,'$.status') AS status
+						FROM image_job WHERE id=${id}`),
+				),
+			).toEqual({
+				read_token: null,
+				completion_seen: 1,
+				expires_at: previous,
+				status: "settled",
+			});
+			expect(await intents()).toEqual(before);
+			expect(controls.wakes).toEqual([]);
+			const files = (await h.jobs.resultMetadata([id])).get(id);
+			expect(files).toHaveLength(4);
+			for (const file of files ?? [])
+				expect(file).toMatchObject({ state: "available", deadline: controls.expiry });
+		} finally {
+			await h.jobs.close();
+		}
+	},
+);
+
+test("an ordinary Save deadline appearing after reservation cancels the unsent Refresh", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { id, controls, jobs } = h;
+	try {
+		await f.db.use((db) =>
+			db.run(sql`CREATE TRIGGER dispute AFTER UPDATE OF read_token ON image_job
+			WHEN NEW.read_token IS NOT NULL BEGIN
+				UPDATE image_job SET save_due=NEW.next_read_at WHERE id=NEW.id;
+			END`),
+		);
+		await h.refresh();
+		expect(controls.reads).toBe(0);
+		expect(
+			await f.db.use((db) =>
+				db.get(sql`SELECT read_token, save_due IS NOT NULL AS reserved
+					FROM image_job WHERE id=${id}`),
+			),
+		).toEqual({ read_token: null, reserved: 1 });
 	} finally {
 		await jobs.close();
 	}

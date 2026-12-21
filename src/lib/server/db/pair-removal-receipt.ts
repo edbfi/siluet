@@ -9,6 +9,7 @@ import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
 import { type PairMember, pairAttempt } from "./pair-completion";
+import { isolatedPair, isolatedPairSql } from "./pair-isolation";
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, pairRemovalState } from "./set-retry";
 
@@ -165,15 +166,15 @@ export async function issueRemoval(db: Reader, job: ImageJob, members: PairMembe
 	return { intent, raw: context.receipt(intent) };
 }
 
-export async function isolatedPair(db: Reader, id: string) {
-	return !(await db.get(sql`SELECT 1 FROM gallery_image WHERE job_id=${id}
- UNION ALL SELECT 1 FROM gallery_member WHERE job_id=${id}
- UNION ALL SELECT 1 FROM gallery_layer_member WHERE job_id=${id}
- UNION ALL SELECT 1 FROM gallery_positioned WHERE job_id=${id}
- UNION ALL SELECT 1 FROM gallery_missing_retry WHERE job_id=${id}
- UNION ALL SELECT 1 FROM gallery_staging WHERE job_id=${id} AND media_position=0
- UNION ALL SELECT 1 FROM image_job WHERE id=${id} AND (save_claimed_at IS NOT NULL OR save_tries<>0)
- LIMIT 1`));
+// Only authenticated joint removal can leave a hold without blocking Refresh.
+export async function isolatedPairRead(db: Reader, id: string) {
+	const job = await db.get<Pick<ImageJob, "save_hold" | "save_outcome">>(
+		sql`SELECT save_hold,save_outcome FROM image_job WHERE id=${id} AND ${isolatedPairSql}`,
+	);
+	if (!job) return false;
+	if (job.save_hold === "removed")
+		return !!((await completedRemoval(db, id)) || (await pendingRemoval(db, id)));
+	return job.save_hold === null && job.save_outcome === null;
 }
 
 async function terminalPair(db: Reader, id: string) {

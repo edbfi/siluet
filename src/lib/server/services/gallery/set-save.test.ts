@@ -169,7 +169,7 @@ test("the image worker leaves room for an older set before allowing a younger si
 						typeof query !== "string" &&
 						dialect
 							.sqlToQuery(query.getSQL())
-							.sql.startsWith("DELETE FROM gallery_staging WHERE bytes=0")
+							.sql.startsWith("DELETE FROM gallery_staging AS s WHERE bytes=0")
 					)
 						scanned.resolve();
 					return result;

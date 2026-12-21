@@ -10,6 +10,7 @@ import {
 } from "#lib/server/db/runtime-installation.ts";
 import { saveIntentStore } from "#lib/server/db/save-intent.ts";
 import { createGallery } from "#lib/server/services/gallery/gallery.ts";
+import { savedMedia } from "#lib/server/services/gallery/media-route.ts";
 import { originalPath } from "#lib/server/services/gallery/reads/files.ts";
 import { galleryStorage } from "#lib/server/services/gallery/storage.ts";
 import { serverEnvPrefix, serverOptions } from "../../../../../scripts/server-options";
@@ -174,3 +175,16 @@ test("a paused client holds its permit while stalled, and the idle timeout relea
 		socket.destroy();
 	}
 }, 60_000);
+
+test("a new ownership conflict stops an ordinary image between chunks", async () => {
+	const { jobId } = await savedImage(65537);
+	const gallery = createGallery(installation);
+	const origin = server.url;
+	const response = await savedMedia({ gallery, origin }, jobId, origin, new Request(origin));
+	const reader = response.body?.getReader();
+	expect((await reader?.read())?.value?.length).toBe(65536);
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET save_outcome='{"pairRemoved":null}' WHERE id=${jobId}`),
+	);
+	await expect(reader?.read()).rejects.toThrow("Saved file unavailable.");
+});

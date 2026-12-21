@@ -13,6 +13,7 @@ import {
 	pendingOriginalRemovals,
 	retiringOriginals,
 } from "../../db/gallery-original";
+import { ordinaryOwner, pairOwners } from "../../db/gallery-ownership";
 import {
 	deletePositionedManifest,
 	positionedHeader,
@@ -137,7 +138,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		if (row?.state === "deleting") return false;
 		if (row?.state !== "saved") return;
 		if (row.set_attempt) return true;
-		const update: items.GalleryUpdate = (statement) => tx.get(statement);
+		const update = items.lockedUpdate(tx);
 		if (row.mime === "video/mp4") return singleAvailable(directory, update, row, true);
 		if (await positionedHeader(tx, row.job_id)) return true;
 		if (await singleAvailable(directory, update, row)) return true;
@@ -227,7 +228,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 
 	// A poster must never trigger digest recovery or open the original for reading.
 	async function posterRow(tx: Pick<Write, "get">, id: string) {
-		const row = await items.galleryRow(tx, id);
+		const row = await items.galleryMedia(tx, id);
 		if (row?.mime !== "video/mp4" || row.state !== "saved") return null;
 		const stat = await lstat(pathFor(id), { bigint: true }).catch(() => null);
 		return stat?.isFile() &&
@@ -266,10 +267,20 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			const charged = new Set((await staging.charged()).map(({ job_id }) => hash(job_id)));
 			await locked(async (tx) => {
 				await finishOriginalRemoval(tx);
+				const owners = await pairOwners(tx);
+				const protectedHashes = new Set(owners.map(({ id }) => hash(id)));
 				const rows = await items.recoveryRows(tx);
 				const published = new Set<string>();
+				for (const { attempt } of owners) if (attempt) published.add(`video-${attempt}.part`);
 				const unavailable = new Set<string>();
 				for (const row of rows) {
+					if (protectedHashes.has(hash(row.job_id))) {
+						if (row.mime === "video/mp4") {
+							published.add(posterName(row));
+							published.add(`${posterName(row)}.part`);
+						}
+						continue;
+					}
 					if (row.state === "deleting") await finishRemoval(tx, row);
 					else if (row.set_attempt) {
 						// Each member's file keeps the name of the try that wrote it.
@@ -280,11 +291,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 						if (positioned) {
 							for (const name of positionedFiles(row.job_id, positioned)) published.add(name);
 						} else {
-							const available = await singleAvailable(
-								directory,
-								(statement) => tx.get(statement),
-								row,
-							);
+							const available = await singleAvailable(directory, items.lockedUpdate(tx), row);
 							(available ? published : unavailable).add(filename(row.job_id));
 							if (available && row.mime === "video/mp4" && (await readPoster(directory, row)))
 								published.add(posterName(row));
@@ -301,13 +308,14 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 						continue;
 					}
 					const jobHash = imageFileJobHash(file.name);
+					if (jobHash && protectedHashes.has(jobHash)) continue;
 					if ((file.isFile() || file.isSymbolicLink()) && jobHash && !published.has(file.name)) {
 						await rm(join(directory, file.name), { force: true }).catch((error: unknown) => {
 							if (!charged.has(jobHash) && !unavailable.has(file.name)) throw error;
 						});
 					}
-					// No attempt survives a restart, so every video scratch file is left over.
-					else if (scratchName.test(file.name))
+					// A disputed claim may still account for its scratch file.
+					else if (scratchName.test(file.name) && !published.has(file.name))
 						await rm(join(directory, file.name), { force: true }).catch(() =>
 							unremovedScratch(file.name, record),
 						);
@@ -551,6 +559,7 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			// Cancel in-memory Save after the intent commits, outside both storage transactions.
 			if (onRemovalCommitted) await onRemovalCommitted(id);
 			return locked(async (tx) => {
+				if (!(await ordinaryOwner(tx, id))) return false;
 				const removed = await finishOriginalRemoval(tx, id);
 				if ((await pendingOriginalRemovals(tx, [id])).length)
 					throw Error("Original removal still pending");

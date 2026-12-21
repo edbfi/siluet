@@ -626,3 +626,20 @@ test.each(["mode", "replacement", "replacement after rehash"])(
 		expect(await read(2)).toEqual(bytes[1]);
 	},
 );
+
+test("a pair marker hides a committed set but keeps its files through recovery", async () => {
+	const token = await firstRevision();
+	const storage = galleryStorage(install);
+	const source = await storage.exportSource(jobId, signal, 1);
+	if (!source) throw new Error("Missing export");
+	await install.use((db) =>
+		db.run(sql`UPDATE image_job SET binding='original-shared-pair-damaged' WHERE id=${jobId}`),
+	);
+	expect(await storage.setHeader(jobId)).toBeUndefined();
+	await source.unavailable();
+	await restart();
+	expect(await read(1)).toBeNull();
+	await install.use((db) => db.run(sql`UPDATE image_job SET binding='binding' WHERE id=${jobId}`));
+	expect((await galleryStorage(install).setHeader(jobId))?.setAttempt).toBe(token);
+	expect(await read(1)).toEqual(bytes[0]);
+});

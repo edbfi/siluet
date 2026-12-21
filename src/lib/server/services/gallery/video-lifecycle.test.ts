@@ -763,3 +763,22 @@ test("failed poster cleanup does not block Remove or Download again", async () =
 		expect((await gallery.get("clip"))?.available).toBe(true);
 	});
 });
+
+test("a new ownership conflict stops an ordinary clip between chunks", async () => {
+	const padded = Buffer.concat([sample, box("free", Buffer.alloc(65536))]);
+	await withRuntime(
+		async ({ db, gallery, queue, idle }) => {
+			await queue("clip");
+			await idle();
+			const origin = new URL("http://studio.test");
+			const response = await savedMedia({ gallery, origin }, "clip", origin, new Request(origin));
+			const reader = response.body?.getReader();
+			expect((await reader?.read())?.value?.length).toBe(65536);
+			await db.use((c) =>
+				c.run(sql`UPDATE image_job SET save_outcome='{"pairRemoval":null}' WHERE id='clip'`),
+			);
+			await expect(reader?.read()).rejects.toThrow("Saved file unavailable.");
+		},
+		fromBody(() => new Response(padded)),
+	);
+});

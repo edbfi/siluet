@@ -471,3 +471,18 @@ test("bad references, oversized publications and withdrawn access never open a f
 	expect(opens).toBe(0);
 	await h.jobs.close();
 });
+
+test("a new ownership conflict withholds a buffered paired frame", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await captured(f);
+	await save(2);
+	await finish(2);
+	const [row] = await originalStorage(f.db).list(h.id);
+	const gallery = offlineGallery(f, h);
+	const res = await pairMedia({ origin, gallery }, h.id, 2, row.revision, request());
+	await f.db.use((db) =>
+		db.run(sql`INSERT INTO gallery_staging(job_id, media_position) VALUES (${h.id},0)`),
+	);
+	await expect(res.arrayBuffer()).rejects.toThrow("Saved file unavailable.");
+	await h.jobs.close();
+});

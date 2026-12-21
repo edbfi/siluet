@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { ordinaryGallery } from "./gallery-ownership";
 import type { Installation, InstallationTransaction, StudioDatabase } from "./installation";
 
 /** Shared staging ceiling for images, sets and private captures, including video. */
@@ -23,8 +24,14 @@ export const galleryMissingRetrySchema = `CREATE TABLE gallery_missing_retry (
 	FOREIGN KEY (job_id,media_position) REFERENCES gallery_staging(job_id,media_position)
 )`;
 
-export function cancelMissingRetry(tx: InstallationTransaction, id: string) {
-	return tx.run(sql`DELETE FROM gallery_missing_retry WHERE job_id=${id}`);
+export function cancelMissingRetry(
+	tx: Pick<InstallationTransaction, "run">,
+	id: string,
+	revision?: string,
+) {
+	return tx.run(sql`DELETE FROM gallery_missing_retry WHERE job_id=${id}
+		AND ${ordinaryGallery(sql`${id}`)}
+		${revision === undefined ? sql.empty() : sql`AND revision=${revision}`}`);
 }
 
 export type StagingCharge = {
@@ -36,7 +43,7 @@ export type StagingCharge = {
 
 /** Assign the original queue position in the transaction that first arms Save. */
 export function enqueueImageSave(tx: Pick<InstallationTransaction, "run">, id: string) {
-	return tx.run(sql`INSERT INTO gallery_staging(job_id) VALUES (${id})
+	return tx.run(sql`INSERT INTO gallery_staging(job_id) SELECT ${id} WHERE ${ordinaryGallery(sql`${id}`)}
 		ON CONFLICT(job_id,media_position) DO NOTHING`);
 }
 
@@ -72,26 +79,22 @@ export function chargeStagedSave(
 
 // Only a primary belongs to the owner. Its replacement still occupies staging
 // until promotion or rejection, including the unlink and directory sync.
-// A paired replacement has a separate charge. Require the exact writing
-// attempt and position before excluding it from ordinary reconciliation.
-const noCandidate = sql`NOT EXISTS (SELECT 1 FROM gallery_original o
-	WHERE o.job_id=s.job_id AND o.candidate=1 AND NOT EXISTS (
-		SELECT 1 FROM gallery_staging p WHERE p.job_id=o.job_id
-		AND p.media_position=o.position AND p.attempt=o.writing_attempt
-	))`;
+const settledOwner = sql`${ordinaryGallery(sql`s.job_id`)} AND NOT EXISTS (
+	SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.candidate=1)`;
 
 /** A reconciliation may only touch a charge that still belongs to the settled attempt. */
 export function canReconcileStaging(tx: InstallationTransaction, charge: StagingCharge) {
 	return tx.get(sql`SELECT 1 FROM gallery_staging s JOIN image_job j ON j.id=s.job_id
 		WHERE s.media_position=0 AND s.position=${charge.position} AND s.job_id=${charge.job_id}
 		AND s.attempt IS ${charge.attempt} AND s.bytes=${charge.bytes} AND j.save_attempt IS NULL
-		AND ${noCandidate} AND NOT EXISTS (SELECT 1 FROM gallery_original_removal r WHERE r.job_id=s.job_id)`);
+		AND ${settledOwner} AND NOT EXISTS (SELECT 1 FROM gallery_original_removal r WHERE r.job_id=s.job_id)`);
 }
 
 /** Lower the charge in the same transaction that reconciles the files. */
 export function reconcileStagingCharge(tx: InstallationTransaction, id: string, retained: number) {
 	return tx.run(
-		sql`UPDATE gallery_staging SET attempt=NULL, bytes=${retained} WHERE job_id=${id} AND media_position=0`,
+		sql`UPDATE gallery_staging SET attempt=NULL, bytes=${retained} WHERE job_id=${id} AND media_position=0
+			AND ${ordinaryGallery(sql`${id}`)}`,
 	);
 }
 
@@ -169,15 +172,15 @@ export function galleryStagingStore({ use }: Installation) {
 		reconcilable: () =>
 			use((db) =>
 				db.all<StagingCharge>(
-					sql`${ordinary} AND s.bytes>0 AND ${noCandidate} ORDER BY s.position`,
+					sql`${ordinary} AND s.bytes>0 AND ${settledOwner} ORDER BY s.position`,
 				),
 			),
 		prune() {
 			return use((db) =>
-				db.run(sql`DELETE FROM gallery_staging WHERE bytes=0 AND media_position=0
-					AND NOT EXISTS (SELECT 1 FROM gallery_missing_retry WHERE job_id=gallery_staging.job_id)
+				db.run(sql`DELETE FROM gallery_staging AS s WHERE bytes=0 AND media_position=0 AND ${ordinaryGallery(sql`s.job_id`)}
+					AND NOT EXISTS (SELECT 1 FROM gallery_missing_retry WHERE job_id=s.job_id)
 					AND NOT EXISTS (
-						SELECT 1 FROM image_job WHERE id=gallery_staging.job_id
+						SELECT 1 FROM image_job WHERE id=s.job_id
 						AND state='completed' AND save_due IS NOT NULL AND save_hold IS NULL
 					)`),
 			);

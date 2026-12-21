@@ -82,7 +82,7 @@ test("pair tiles follow the newest surviving publication, even after offline reo
 		using opens = spyOn(fs, "open");
 		expect(await list()).toEqual([tile(id, start + 2, 1, 2), tile(h.id, start, 2)]);
 		// One snapshot, then two reads per batch of at most 16 jobs.
-		expect(reads.mock.calls.length + gets.mock.calls.length).toBeLessThanOrEqual(1 + 4 * 11);
+		expect(reads.mock.calls.length + gets.mock.calls.length).toBeLessThanOrEqual(1 + 4 * 10);
 		expect(stats).toHaveBeenCalledTimes(4);
 		expect(opens).not.toHaveBeenCalled();
 	}
@@ -127,6 +127,7 @@ test("pair tiles recheck each publication and both members after unlocked file c
 	).toEqual([video]);
 	for (const change of [
 		sql`UPDATE gallery_original SET size=68157440 WHERE position=1`,
+		sql`UPDATE image_job SET save_tries=1 WHERE id=${h.id}`,
 		...["deleting", "unavailable"].map(
 			(state) =>
 				sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at) VALUES(${h.id},${state},'image/jpeg',1,1,1,'x',1)`,
@@ -138,6 +139,7 @@ test("pair tiles recheck each publication and both members after unlocked file c
 		expect(probe).not.toHaveBeenCalled();
 		await f.db.use(async (db) => {
 			await db.run(sql`UPDATE gallery_original SET size=${clip.length} WHERE position=1`);
+			await db.run(sql`UPDATE image_job SET save_tries=0 WHERE id=${h.id}`);
 			await db.run(sql`DELETE FROM gallery_image WHERE job_id=${h.id}`);
 		});
 	}

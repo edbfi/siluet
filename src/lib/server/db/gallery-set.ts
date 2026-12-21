@@ -6,6 +6,7 @@ import type {
 	SetPosition,
 	SetProfile,
 } from "../../shared/gallery/image-set";
+import { ordinaryGallery } from "./gallery-ownership";
 import type { Installation, InstallationTransaction } from "./installation";
 
 /** A saved member's file and the try that wrote it. */
@@ -134,9 +135,9 @@ export type SetHeader = {
 };
 
 export function gallerySetStore({ use }: Installation) {
+	const ordinary = ordinaryGallery(sql`gallery_image.job_id`);
 	return {
 		members: (id: string, setAttempt: string) => use((db) => setMembers(db, id, setAttempt)),
-		referencedFiles: (id: string) => use((db) => referencedFiles(db, id)),
 		async published(id: string, setAttempt: string) {
 			return Boolean(
 				await use((db) =>
@@ -149,7 +150,7 @@ export function gallerySetStore({ use }: Installation) {
 			return Boolean(
 				await use((db) =>
 					db.get(sql`SELECT 1 FROM gallery_image
-				WHERE job_id=${id} AND set_attempt=${setAttempt} AND state='saved'`),
+				WHERE job_id=${id} AND set_attempt=${setAttempt} AND state='saved' AND ${ordinary}`),
 				),
 			);
 		},
@@ -157,12 +158,12 @@ export function gallerySetStore({ use }: Installation) {
 		header: (id: string) =>
 			use((db) =>
 				db.get<SetHeader>(sql`SELECT set_attempt AS setAttempt,requested,delivered,profile
-					FROM gallery_image WHERE job_id=${id} AND set_attempt IS NOT NULL AND state='saved'`),
+					FROM gallery_image WHERE job_id=${id} AND set_attempt IS NOT NULL AND state='saved' AND ${ordinary}`),
 			),
 		unavailable: (id: string, setAttempt: string) =>
 			use((db) =>
 				db.run(sql`UPDATE gallery_image
-			SET state='unavailable' WHERE job_id=${id} AND set_attempt=${setAttempt} AND state='saved'`),
+			SET state='unavailable' WHERE job_id=${id} AND set_attempt=${setAttempt} AND state='saved' AND ${ordinary}`),
 			),
 	};
 }

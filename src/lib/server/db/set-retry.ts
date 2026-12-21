@@ -53,7 +53,7 @@ const pairRemovedPresent = outcomePresent("pairRemoved", pairRemovedMarker);
 export const pairRemovalState = sql`(${pairRemovalPresent} OR ${pairRemovedPresent})`;
 export const pairMarkerPresent = sql`(${pairRemovalState} OR coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1 OR CASE WHEN instr(image_job.contract,'video-and-last-frame') OR instr(image_job.contract,'\\u')
 	THEN regexp(${pairMarker.source},image_job.contract) ELSE 0 END
-	OR ${pairMemberPresent})`;
+	OR ${pairMemberPresent} OR EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position>0))`;
 const misplaced = sql`(coalesce(instr(image_job.binding,${sharedBindingPrefix}),0)=1
 	OR CASE WHEN instr(image_job.contract,'shared-original') OR instr(image_job.contract,'single-video') OR instr(image_job.contract,'\\u')
 	THEN regexp(${sharedIssuerMarker.source},image_job.contract) OR regexp(${sharedSingleMarker.source},image_job.contract) ELSE 0 END)`;

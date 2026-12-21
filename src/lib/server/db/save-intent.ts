@@ -10,6 +10,7 @@ import { isProductionOriginal } from "../services/queue/review-signature";
 import { permitsExtension } from "./extension-read";
 import { extensionMarker, extensionWorkEnabled } from "./extension-trial";
 import { currentOriginal, pendingOriginalRemovals, queueSinglePreview } from "./gallery-original";
+import { ordinaryGallery } from "./gallery-ownership";
 import {
 	cancelMissingRetry,
 	chargeStagedSave,
@@ -56,7 +57,7 @@ async function releaseTrialReplacements(tx: InstallationTransaction) {
 	const pending = await tx.all<ImageJob>(sql`SELECT image_job.* FROM gallery_staging s
 		JOIN gallery_original o ON o.job_id=s.job_id AND o.writing_attempt=s.attempt
 		JOIN image_job ON image_job.id=s.job_id
-		WHERE s.media_position=0 AND o.candidate=1 AND o.kind='video' AND ${sharedOriginal}
+		WHERE s.media_position=0 AND o.candidate=1 AND o.kind='video' AND ${sharedOriginal} AND NOT ${pairMarkerPresent}
 		AND image_job.state='completed' AND image_job.save_attempt IS NULL
 		AND NOT EXISTS (SELECT 1 FROM gallery_original_removal WHERE job_id=s.job_id)`);
 	if (!pending.length) return;
@@ -235,7 +236,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 			if (!done)
 				await db.run(
 					sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
-						WHERE id=${id} AND save_attempt=${token}`,
+						WHERE id=${id} AND save_attempt=${token} AND NOT ${pairMarkerPresent}`,
 				);
 			return done;
 		});
@@ -485,7 +486,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 					async (tx) => {
 						if (
 							!(await tx.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
-							WHERE id=${id} AND save_attempt=${token} RETURNING id`))
+							WHERE id=${id} AND save_attempt=${token} AND NOT ${pairMarkerPresent} RETURNING id`))
 						)
 							return;
 						await tx.run(sql`INSERT INTO gallery_missing_retry(job_id,revision,due)
@@ -501,7 +502,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						await tx.run(sql`DELETE FROM gallery_missing_retry AS r WHERE NOT EXISTS (
+						await tx.run(sql`DELETE FROM gallery_missing_retry AS r WHERE ${ordinaryGallery(sql`r.job_id`)} AND NOT EXISTS (
 							SELECT 1 FROM image_job WHERE id=r.job_id AND ${missingTarget(sql`r.revision`)}
 							AND ${liveLinks(now)} AND ${currentCredential} AND (r.due>${now} OR ${unpausedSql})
 						)`);
@@ -524,9 +525,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 						AND json_type(save_outcome,'$.missing') IS 'text'`),
 			),
 		cancelMissing: (id: string, revision: string) =>
-			use((db) =>
-				db.run(sql`DELETE FROM gallery_missing_retry WHERE job_id=${id} AND revision=${revision}`),
-			),
+			use((db) => cancelMissingRetry(db, id, revision)),
 		/**
 		 * The provider's link has expired: nothing is left to download. Expiry is a row timestamp
 		 * that needs no key, so a replaced or removed key cannot keep the intent pending.
@@ -540,7 +539,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 				if (!done)
 					await db.run(
 						sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
-							WHERE id=${id} AND save_attempt=${token}`,
+							WHERE id=${id} AND save_attempt=${token} AND NOT ${pairMarkerPresent}`,
 					);
 				return done;
 			});
@@ -581,7 +580,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 									WHERE g.job_id=image_job.id AND g.set_attempt IS NOT NULL)))`);
 						await tx.run(
 							sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
-								WHERE save_attempt IS NOT NULL`,
+								WHERE save_attempt IS NOT NULL AND NOT ${pairMarkerPresent}`,
 						);
 					},
 					{ behavior: "immediate" },
@@ -602,7 +601,7 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 			return use((db) =>
 				db.run(
 					sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL
-						WHERE save_attempt IS NOT NULL${keep}`,
+						WHERE save_attempt IS NOT NULL AND NOT ${pairMarkerPresent}${keep}`,
 				),
 			);
 		},

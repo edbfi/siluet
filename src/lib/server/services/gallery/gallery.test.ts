@@ -1055,3 +1055,77 @@ test("export counts legacy images and video alongside physical capture and both 
 	}
 	expect(entry.pendingDisk).toBe(0n);
 });
+
+test("a late pair marker withdraws ordinary reads and fences the export already in flight", async () => {
+	await publishImage(await claim());
+	const storage = galleryStorage(installation);
+	const source = await storage.exportSource(jobId, live());
+	if (!source) throw new Error("Missing export");
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET save_outcome='{"pairRemoval":null}' WHERE id=${jobId}`),
+	);
+	expect(
+		await source.publish(await fs.stat(source.path, { bigint: true }), async () => "unexpected"),
+	).toBeNull();
+	await source.unavailable();
+	expect(await gallery.list()).toEqual([]);
+	expect(await gallery.get(jobId)).toBeNull();
+	expect(await gallery.thumbnail(jobId, live())).toBeNull();
+	expect(await gallery.headImage(jobId)).toBeNull();
+	expect(await storage.read(jobId)).toBeNull();
+	await gallery.recover();
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET save_outcome=NULL WHERE id=${jobId}`),
+	);
+	expect((await storage.read(jobId))?.bytes).toEqual(referencePng);
+});
+
+test("a surviving member without its job blocks ordinary playback, posters and removal", async () => {
+	await publishVideo(await claim(jobId, "h3-max"));
+	const revision = (await gallery.get(jobId))?.revision;
+	if (!revision) throw Error("Missing revision");
+	const storage = galleryStorage(installation);
+	expect(await storage.savePoster(jobId, revision, referencePng, live())).toBeTrue();
+	await installation.use(async (db) => {
+		await db.run(
+			sql`UPDATE image_job SET binding=${`original-shared-pair-v1:${"a".repeat(64)}`},task_id='task' WHERE id=${jobId}`,
+		);
+		await db.run(
+			sql`INSERT INTO gallery_pair_member(job_id,position,generation,due) VALUES (${jobId},2,1,0)`,
+		);
+		await db.run(sql`DELETE FROM image_job WHERE id=${jobId}`);
+	});
+	expect(await gallery.remove(jobId)).toBeFalse();
+	expect(await gallery.poster(jobId)).toBeNull();
+	expect(await gallery.openVideo(jobId)).toBeNull();
+	expect(await gallery.list()).toEqual([]);
+	await gallery.recover();
+	await installation.use((db) =>
+		db.run(sql`DELETE FROM gallery_pair_member WHERE job_id=${jobId}`),
+	);
+	expect(await gallery.poster(jobId)).toEqual(referencePng);
+});
+
+test("recovery preserves disputed deletions and unavailable files even with only paired staging left", async () => {
+	const other = crypto.randomUUID();
+	await publishImage(await claim());
+	await publishImage(await claim(other), other);
+	for (const id of [jobId, other])
+		await installation.use(async (db) => {
+			await db.run(
+				sql`UPDATE gallery_image SET state=${id === other ? "unavailable" : "deleting"} WHERE job_id=${id}`,
+			);
+			await db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},2)`);
+			await db.run(sql`DELETE FROM image_job WHERE id=${id}`);
+		});
+	await gallery.recover();
+	expect(await gallery.list()).toEqual([]);
+	for (const id of [jobId, other]) {
+		expect(await readFile(join(directory, `gallery-${digest(id)}`))).toEqual(referencePng);
+		expect(
+			await installation.use((db) =>
+				db.get(sql`SELECT state FROM gallery_image WHERE job_id=${id}`),
+			),
+		).toEqual({ state: id === other ? "unavailable" : "deleting" });
+	}
+});

@@ -6,6 +6,7 @@ import {
 	permitsProductionOriginal,
 } from "../services/queue/contracts/original-claim";
 import { capture } from "../services/queue/contracts/original-delivery";
+import { ordinaryGallery } from "./gallery-ownership";
 import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
@@ -140,7 +141,7 @@ export async function removeOriginals(tx: InstallationTransaction, id: string, r
 // A pair tombstone may still own a charged position. Generic cleanup
 // cannot unlink it or discard the record even when the trial is disabled.
 const unownedRevision = sql`NOT EXISTS (SELECT 1 FROM gallery_original WHERE revision=gallery_original_removal.revision)`;
-const ordinaryRemoval = sql`NOT EXISTS (SELECT 1 FROM image_job WHERE image_job.id=gallery_original_removal.job_id AND ${pairMarkerPresent})`;
+const ordinaryRemoval = ordinaryGallery(sql`gallery_original_removal.job_id`);
 
 /** The caller must retire the files before this transaction commits. */
 export async function retiringOriginals(tx: InstallationTransaction, id?: string) {
@@ -412,8 +413,8 @@ export function originalRecords({ use }: Installation) {
 		},
 		recover: () =>
 			write(async (tx) => {
-				await tx.run(sql`DELETE FROM gallery_original WHERE NOT EXISTS (
-					SELECT 1 FROM image_job WHERE id=gallery_original.job_id AND (save_hold IS NOT 'removed' OR ${pairMarkerPresent}))`);
+				await tx.run(sql`DELETE FROM gallery_original WHERE ${ordinaryGallery(sql`gallery_original.job_id`)}
+					AND NOT EXISTS (SELECT 1 FROM image_job WHERE id=gallery_original.job_id AND save_hold IS NOT 'removed')`);
 				return tx.all<Row & { ordinary: number }>(
 					sql`SELECT *,${ordinaryCapture} AS ordinary FROM gallery_original`,
 				);

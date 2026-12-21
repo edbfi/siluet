@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
-import { jobActionsClosed, jobStatusClosed } from "../../db/extension-trial";
+import { jobActionsClosed, jobStatusClosed, wanStatus } from "../../db/extension-trial";
 import { type FileSlotRow, readFileSlots } from "../../db/file-attempt";
 import { waitingUploadCounts } from "../../db/file-line-position";
+import { ordinaryGallery } from "../../db/gallery-ownership";
 import { readJobHistory } from "../../db/image-batch-store";
 import {
 	currentCredential,
@@ -85,8 +86,22 @@ export async function summarizeSnapshot(
  THEN 'unavailable-set' ELSE state END AS state,
  CASE WHEN state='unavailable' THEN (${previewRevisionSql}) END AS preview,
  (SELECT p.delivered FROM gallery_positioned p WHERE p.job_id=gallery_image.job_id) AS delivered
- FROM json_each(${JSON.stringify(ids)}) AS selected LEFT JOIN gallery_image ON gallery_image.job_id=${selectedId}`);
+ FROM json_each(${JSON.stringify(ids)}) AS selected LEFT JOIN gallery_image ON gallery_image.job_id=${selectedId}
+ WHERE ${ordinaryGallery(selectedId)}`);
 	const gallery = new Map(entries.map((row) => [row.job_id, row]));
+	// A foreign marker can close Gallery without closing independent Wan
+	// status reads. A surviving member still blocks those reads.
+	const disputedWan = rows
+		.filter((job) => !gallery.has(job.id) && job.model === "wan2.6")
+		.map((job) => job.id);
+	const independent = new Set(
+		disputedWan.length
+			? (
+					await db.all<{ id: string }>(sql`SELECT id FROM image_job
+ WHERE id IN (SELECT value FROM json_each(${JSON.stringify(disputedWan)})) AND ${wanStatus}`)
+				).map((row) => row.id)
+			: [],
+	);
 	const sets = await savedSets(db, ids);
 	const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
 	// Only the guarded single-job detail can offer a manual status read.
@@ -98,11 +113,16 @@ export async function summarizeSnapshot(
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
 		const trialClosed = !extensionTrial && isExtensionClaim(job);
-		const statusClosed = jobStatusClosed(job, extensionTrial);
+		const statusClosed =
+			jobStatusClosed(job, extensionTrial) || (!entry && !independent.has(job.id));
 		const closed = trialClosed || sharedClosed(job);
 		const state = entry?.state ?? null;
+		// Do not reconstruct a disputed set or Save action from the job's
+		// fallback report. The pair detail authenticates its own files.
 		const summary = summarizeJob(
-			job,
+			entry
+				? job
+				: { ...job, save_hold: null, save_due: null, save_attempt: null, save_outcome: null },
 			readable(job),
 			now,
 			closed && state === "verifying" ? "unavailable" : state,

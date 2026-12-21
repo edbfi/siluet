@@ -5,6 +5,8 @@ import {
 	now,
 	openDelivery,
 } from "../services/gallery/original-delivery.fixture";
+import { selectedJobs } from "../services/jobs/job-snapshot";
+import { savedSets } from "../services/jobs/set-summary";
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { videoDispatchCheck } from "../services/queue/contracts/video-dispatch";
 import { wanTerms } from "../services/queue/contracts/wan-input";
@@ -15,6 +17,7 @@ import { fence } from "./gallery-items";
 import { originalRecords, queueSinglePreview } from "./gallery-original";
 import { type ImageJob, imageJobStore } from "./image-job-store";
 import { sameDelivery } from "./job-delivery";
+import { historyState, memberAmounts, overviewPage, thumbnails } from "./job-overview";
 import { providerStore } from "./provider-store";
 import { saveIntentStore } from "./save-intent";
 import { offlineTrial, originalWorkEnabled } from "./set-retry";
@@ -312,6 +315,29 @@ test("ordinary Retry and Download again cannot clear a pair hold after both mark
 	expect(await saves.claim(id, "save", now)).toBeUndefined();
 });
 
+test("a surviving member hides disputed Gallery results from Jobs without hiding the task", async () => {
+	await using f = await openDelivery();
+	const id = await completedPair(f.db, "member");
+	await f.db.use(async (db) => {
+		const snapshot = async () => (await selectedJobs(db, [id], () => true, now))[0];
+		await db.run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+			VALUES (${id},2,lower(hex(randomblob(16))),${crypto.randomUUID()},'image',1,'1/2/3',${"b".repeat(64)},'pending',1,0)`);
+		expect((await snapshot())?.library).toBe("none");
+		await db.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile)
+			VALUES (${id},'saved','image/png',1,1,1,'private',${now},'attempt',2,1,'standard')`);
+		await db.run(sql`INSERT INTO gallery_member(job_id,set_attempt,position,state,reason)
+			VALUES (${id},'attempt',2,'undelivered','undelivered')`);
+		expect(await snapshot()).toMatchObject({ state: "completed", library: "none" });
+		expect((await savedSets(db, [id])).size).toBe(0);
+		const state = await historyState(db, () => true, now);
+		const group = { type: "job", id } as const;
+		expect((await overviewPage(db, { filter: "saved" }, state)).total).toBe(0);
+		expect(await thumbnails(db, group)).toBeEmpty();
+		const [amount] = await Array.fromAsync(memberAmounts(db, group, state));
+		expect(amount?.phase).toBe("completed");
+	});
+});
+
 test("a surviving member blocks Activity endings, ordinary status reads and completion writes", async () => {
 	await using f = await openDelivery();
 	const id = await completedPair(f.db, "member");
@@ -356,13 +382,21 @@ test("Wan status can survive a foreign binding, but cannot override membership",
 		db.run(sql`UPDATE image_job SET model='wan2.6',video_terms=${terms} WHERE id=${id}`),
 	);
 	const store = imageJobStore(f.db);
+	const mayRead = async () =>
+		f.db.use(async (db) => (await selectedJobs(db, [id], () => true, now))[0].canRefresh);
+	expect(await mayRead()).toBeFalse();
 	expect(await store.reserveRead(id, "read", () => now, 5000, false)).toBeUndefined();
 	await f.db.use(async (db) => {
 		await db.run(sql`DELETE FROM gallery_pair_member WHERE job_id=${id}`);
 		await db.run(
 			sql`UPDATE image_job SET binding='original-shared-pair-v1:damaged' WHERE id=${id}`,
 		);
+		await db.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
+			VALUES (${id},'saved','image/png',1,1,1,'private',${now})`);
 	});
+	const activity = await activityRows(f.db, now, 60000, 1, async () => () => true);
+	expect(activity.recent).toMatchObject([{ id, phase: "completed" }]);
+	expect(await mayRead()).toBeTrue();
 	expect(await store.reserveRead(id, "read", () => now, 5000, false)).toMatchObject({ id });
 });
 
@@ -382,5 +416,36 @@ test("a surviving member overrides both active and offline single-video profiles
 			);
 			expect(await db.get(read)).toEqual({ enabled: 0, trial: 0 });
 		}
+	});
+});
+
+test("paired staging invalidates a cached Save and hides failed set details and actions", async () => {
+	await using f = await openDelivery();
+	const id = await completedPair(f.db, "member");
+	await f.db.use(async (db) => {
+		await db.run(sql`DELETE FROM gallery_pair_member WHERE job_id=${id}`);
+		await db.run(
+			sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at) VALUES (${id},'saved','image/png',1,1,1,'private',${now})`,
+		);
+		const state = await historyState(db, () => true, now);
+		const count = async () => (await overviewPage(db, { filter: "saved" }, state)).total;
+		expect(await count()).toBe(1);
+		await db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},2)`);
+		expect(await count()).toBe(0);
+		await db.run(sql`DELETE FROM gallery_staging WHERE job_id=${id}`);
+		expect(await count()).toBe(1);
+		await db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},2)`);
+		const report = JSON.stringify({
+			requested: 2,
+			delivered: 1,
+			saved: 0,
+			members: [{ position: 1, state: "unavailable", reason: "missing" }],
+		});
+		await db.run(
+			sql`UPDATE image_job SET save_hold='failed',save_outcome=${report} WHERE id=${id}`,
+		);
+		const [job] = await selectedJobs(db, [id], () => true, now);
+		expect(job).toMatchObject({ library: "none", retryable: false, canRefresh: false });
+		expect(job.set).toBeUndefined();
 	});
 });

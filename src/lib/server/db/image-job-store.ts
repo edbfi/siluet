@@ -54,6 +54,7 @@ import {
 	missingPositions,
 	originalSet,
 	originalWorkEnabled,
+	pairMarkerPresent,
 	pairRemovalState,
 } from "./set-retry";
 import { type CycleSpan, cycleOpenSql, readAllowedAtSql } from "./status-cycle";
@@ -87,8 +88,8 @@ export const unpausedSql = sql`(image_job.pause_reason IS NULL OR image_job.paus
 // authorize the old writer or charge it a failed attempt.
 const revokeSave = (
 	when: SQL | number,
-) => sql`save_attempt=CASE WHEN ${when} THEN NULL ELSE save_attempt END,
-	save_claimed_at=CASE WHEN ${when} THEN NULL ELSE save_claimed_at END`;
+) => sql`save_attempt=CASE WHEN ${when} AND NOT ${pairMarkerPresent} THEN NULL ELSE save_attempt END,
+	save_claimed_at=CASE WHEN ${when} AND NOT ${pairMarkerPresent} THEN NULL ELSE save_claimed_at END`;
 const revokeExtensionSave = revokeSave(extensionMarker);
 
 export type ImageJob = {

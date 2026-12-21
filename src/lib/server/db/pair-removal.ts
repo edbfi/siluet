@@ -6,7 +6,6 @@ import { publication } from "./pair-delivery";
 import {
 	type Charge,
 	completedRemoval,
-	isolatedPair,
 	issueRemoval,
 	pendingReceipt,
 	pendingRemoval,
@@ -61,7 +60,7 @@ export function pairRemoval(installation: Installation, enabled: () => boolean) 
 				}
 				if (mode !== "remove-both") return;
 				const work = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
-				if (!work || !(await isolatedPair(tx, id))) return;
+				if (!work) return;
 				const { members, job } = work;
 				if (
 					!members.some(

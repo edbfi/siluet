@@ -4,6 +4,7 @@ import type { ProviderId } from "../../shared/providers/connections";
 import { extensionWorkEnabled, jobWorkEnabled, wanStatus } from "./extension-trial";
 import type { FilePhase } from "./file-attempt";
 import { uploadLine } from "./file-line-position";
+import { ordinaryGallery } from "./gallery-ownership";
 import {
 	currentCredential,
 	type JobCredentialScope,
@@ -294,6 +295,7 @@ export async function activityRows(
 			CASE WHEN g.state='saved' THEN 'saved' ELSE endings.phase END AS phase
 		FROM endings LEFT JOIN draft_member m ON m.job_id=endings.id LEFT JOIN gallery_image AS g
 			ON endings.phase='completed' AND g.job_id=endings.id AND g.state='saved'
+			AND ${ordinaryGallery(sql`endings.id`)}
 		ORDER BY endings.time DESC, endings.id`);
 		// Settlement can precede a member's handoff or follow its stop. Follow
 		// assignments from the two indexed sets, never scan settled copies.
