@@ -258,10 +258,13 @@ test.each([true, false])(
 				await h.jobs.capturePair?.(writer, transport(promote ? frame : frame.subarray(0, -2)));
 				const [row] = await local.pending();
 				candidate = row.revision;
+				if (promote) expect(await g.openPairMedia?.(h.id, 2, candidate, true, signal)).toBeNull();
 				expect(
 					await g.downloadCapture(h.id, { position: 2, revision: candidate }, signal),
 				).toBeNull();
 				await local.finish(row, signal);
+				if (promote)
+					expect((await g.openPairMedia?.(h.id, 2, candidate, true, signal))?.kind).toBe("head");
 			}
 			return file;
 		});

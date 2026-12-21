@@ -1,64 +1,24 @@
 import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
-import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import { retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { providerStore } from "../../db/provider-store";
-import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
-import { pairVerification } from "./pair-verification";
-import { createSlots } from "./slots";
+import { captured, clip, frame, shortClip } from "./pair-verification.fixture";
 import * as image from "./verify-image";
 
-const second = await fs.readFile(
-	join(import.meta.dir, "../../../../../tests/fixtures/video/text-frames/2206x946-24.mp4"),
-);
-const clip = retimeClip(second, 46);
-const frame = await jpeg();
 const states = (f: DeliveryFixture) =>
 	f.db.use((db) =>
 		db.all(
 			sql`SELECT m.position,m.outcome,m.hold,m.tries,m.width,m.height,m.saved_at,m.duration_ms,m.revision,o.revision AS original,o.classification,o.available,o.reason FROM gallery_pair_member m LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position ORDER BY m.position`,
 		),
 	);
-async function captured(f: DeliveryFixture, video = clip, still = frame) {
-	const h = await setup(f);
-	await h.refresh();
-	const writers = [await h.claim(2), await h.claim(1)];
-	const save = async (position: 1 | 2) =>
-		expect(
-			await h.jobs.capturePair?.(writers[2 - position], {
-				resolve: async () => "93.184.216.34",
-				request: async () => new Response(position === 1 ? video : still),
-			}),
-		).toBe("saved");
-	const slots = createSlots(1);
-	const verify = () =>
-		pairVerification(
-			f.db,
-			() => h.controls.enabled,
-			() => h.controls.time,
-			slots,
-		);
-	const finish = async (position: 1 | 2) => {
-		const local = verify();
-		const row = (await local.pending()).find((m) => m.position === position);
-		if (!row) throw Error("missing pending original");
-		await local.finish(row, new AbortController().signal);
-	};
-	return { h, slots, save, verify, finish };
-}
-
 test.each([1, 2] as const)(
 	"publish position %d while its sibling is claimed, then finish the other without a key after expiry",
 	async (first) => {
 		await using f = await openDelivery();
-		const { h, save, finish, verify } = await captured(
-			f,
-			first === 1 ? retimeClip(second, 2007, 1000) : clip,
-		);
+		const { h, save, finish, verify } = await captured(f, first === 1 ? shortClip : clip);
 		const next = first === 1 ? 2 : 1;
 		await save(first);
 		await finish(first);

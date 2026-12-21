@@ -21,11 +21,12 @@ export async function pairSource(
 	ref: CaptureRef,
 	signal: AbortSignal,
 	access: PairRead,
+	mode: "original" | "verified" = "original",
 ) {
 	const { position, revision } = ref;
 	const enabled = () => !signal.aborted && access.enabled();
 	if (!enabled() || !isSharedOriginal(id) || (position !== 1 && position !== 2)) return null;
-	const delivery = await pairDelivery(installation, id, position, revision, enabled);
+	const delivery = await pairDelivery(installation, id, position, revision, enabled, mode);
 	if (!delivery || !enabled()) return null;
 	const { digest, size, file_identity } = delivery.handle;
 	const path = join(installation.directory, originalName(revision));
@@ -50,6 +51,8 @@ export async function pairSource(
 					),
 					row,
 					signal,
+					// A media digest mismatch can disprove the cached file identity.
+					mode === "verified",
 				);
 		} catch {
 			signal.throwIfAborted();
@@ -60,6 +63,7 @@ export async function pairSource(
 	const matches = (identity: FileIdentity) =>
 		enabled() && fileIdentity(identity) === file_identity && identity.size === BigInt(size);
 	return {
+		delivery,
 		matches,
 		path,
 		digest,

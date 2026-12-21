@@ -19,8 +19,8 @@ export function originalFileName(jobId: string, position: number) {
  */
 export function mediaFileName(jobId: string, mime: string, position?: SetPosition, series = false) {
 	const name = fileId(jobId);
-	if (mime === "video/mp4") return `siluet-video-${name}.mp4`;
 	const member = position === undefined ? "" : series ? `-panel-${position}` : `-${position}`;
+	if (mime === "video/mp4") return `siluet-video-${name}${member}.mp4`;
 	return `siluet-image-${name}${member}.${imageExtension[mime] ?? "jpg"}`;
 }
 

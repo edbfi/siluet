@@ -44,10 +44,20 @@ export function imageHead(image: Pick<OpenedImage, "mime" | "size">, url: URL, f
  * pull release the permit and drop the buffer. A default stream, not a byte stream, which would
  * transfer the shared buffer away.
  */
-export function imageResponse(image: OpenedImage, url: URL, filename: string) {
+export function imageResponse(
+	image: OpenedImage,
+	url: URL,
+	filename: string,
+	guard?: { signal: AbortSignal; enabled: () => boolean },
+) {
 	let offset = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let abort: () => void;
+	let finished = false;
 	const finish = () => {
+		if (finished) return;
+		finished = true;
+		guard?.signal.removeEventListener("abort", abort);
 		clearTimeout(timer);
 		image.bytes = null;
 		image.release();
@@ -59,21 +69,38 @@ export function imageResponse(image: OpenedImage, url: URL, filename: string) {
 			finish();
 		}, imageIdleMs);
 	};
-	const body = new ReadableStream<Uint8Array>({
-		start: arm,
-		pull(controller) {
-			const bytes = image.bytes;
-			if (!bytes || offset >= bytes.length) {
-				controller.close();
-				finish();
-				return;
-			}
-			const end = Math.min(offset + sliceBytes, bytes.length);
-			controller.enqueue(bytes.subarray(offset, end));
-			offset = end;
-			arm(controller);
+	const body = new ReadableStream<Uint8Array>(
+		{
+			start(controller) {
+				if (guard) {
+					abort = () => {
+						controller.error(new Error("Saved file unavailable."));
+						finish();
+					};
+					if (guard.signal.aborted || !guard.enabled()) return abort();
+					guard.signal.addEventListener("abort", abort, { once: true });
+				}
+				arm(controller);
+			},
+			pull(controller) {
+				const bytes = image.bytes;
+				if (!bytes || offset >= bytes.length) {
+					controller.close();
+					finish();
+					return;
+				}
+				const end = Math.min(offset + sliceBytes, bytes.length);
+				if (guard && (guard.signal.aborted || !guard.enabled())) return abort();
+				controller.enqueue(bytes.subarray(offset, end));
+				offset = end;
+				if (guard && offset === bytes.length) {
+					controller.close();
+					finish();
+				} else arm(controller);
+			},
+			cancel: finish,
 		},
-		cancel: finish,
-	});
+		guard ? { highWaterMark: 0 } : undefined,
+	);
 	return new Response(body, { headers: headers(image, url, filename, "x-siluet-length") });
 }

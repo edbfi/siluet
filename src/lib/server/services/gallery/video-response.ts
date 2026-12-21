@@ -2,11 +2,18 @@ import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { byteRange } from "../../../shared/media/range";
 import { mediaHeaders } from "../../http/security-headers";
+export type VideoGuard = {
+	signal: AbortSignal;
+	enabled: () => boolean;
+	release: (last: boolean, enqueue: () => void) => Promise<void>;
+	reinspect: (mismatch: boolean) => Promise<void>;
+};
 export async function videoResponse(
 	request: Request,
 	url: URL,
 	{ handle, size, digest }: { handle: FileHandle; size: number; digest: string },
 	filename: string,
+	guard?: VideoGuard,
 ) {
 	const download = url.searchParams.get("download") === "1";
 	const headers = new Headers({
@@ -18,6 +25,7 @@ export async function videoResponse(
 	if (request.method === "HEAD") {
 		headers.set("Content-Length", String(size));
 		await handle.close();
+		guard?.signal.throwIfAborted();
 		return new Response(null, { headers });
 	}
 	const range = request.headers.has("if-range")
@@ -25,6 +33,7 @@ export async function videoResponse(
 		: byteRange(request.headers.get("range"), size);
 	if (range === "unsatisfiable") {
 		await handle.close();
+		guard?.signal.throwIfAborted();
 		headers.set("Content-Range", `bytes */${size}`);
 		headers.set("Content-Length", "0");
 		return new Response(null, { status: 416, headers });
@@ -37,32 +46,61 @@ export async function videoResponse(
 	}
 	const hash = download && !range ? createHash("sha256") : null;
 	let offset = start;
-	const stream = new ReadableStream<Uint8Array>({
-		async pull(controller) {
-			try {
-				const bytes = new Uint8Array(Math.min(65536, end - offset + 1));
-				const { bytesRead } = await handle.read(bytes, 0, bytes.length, offset);
-				if (!bytesRead) throw new Error("Saved file unavailable.");
-				const chunk = bytes.subarray(0, bytesRead);
-				hash?.update(chunk);
-				offset += bytesRead;
-				// Withhold the last chunk so even a transport that ends early cannot
-				// present a full-length but corrupt attachment as a completed download.
-				if (hash && offset > end && hash.digest("hex") !== digest)
-					throw new Error("Saved file unavailable.");
-				controller.enqueue(chunk);
-				if (offset > end) {
-					controller.close();
-					await handle.close();
+	let closed: Promise<void> | undefined;
+	let abort: () => void;
+	const close = () => {
+		guard?.signal.removeEventListener("abort", abort);
+		closed ??= handle.close();
+		return closed;
+	};
+	const stream = new ReadableStream<Uint8Array>(
+		{
+			start(controller) {
+				if (!guard) return;
+				abort = () => {
+					controller.error(new Error("Saved file unavailable."));
+					void close().catch(() => {});
+				};
+				if (guard.signal.aborted || !guard.enabled()) return abort();
+				guard.signal.addEventListener("abort", abort, { once: true });
+			},
+			async pull(controller) {
+				const check = () => {
+					if (closed || (guard && (guard.signal.aborted || !guard.enabled())))
+						throw Error("Saved file unavailable.");
+				};
+				let mismatch = false;
+				try {
+					check();
+					const bytes = new Uint8Array(Math.min(65536, end - offset + 1));
+					const { bytesRead } = await handle.read(bytes, 0, bytes.length, offset);
+					check();
+					const chunk = bytes.subarray(0, bytesRead);
+					hash?.update(chunk);
+					offset += bytesRead;
+					const last = offset > end;
+					// Withhold the last chunk until the attachment digest agrees.
+					if (!bytesRead || (hash && last && hash.digest("hex") !== digest)) {
+						mismatch = true;
+						throw Error("Saved file unavailable.");
+					}
+					const enqueue = () => {
+						check();
+						controller.enqueue(chunk);
+						if (last) controller.close();
+					};
+					if (guard) await guard.release(last, enqueue);
+					else enqueue();
+					if (last) await close();
+				} catch {
+					await close().catch(() => {});
+					await guard?.reinspect(mismatch);
+					controller.error(new Error("Saved file unavailable."));
 				}
-			} catch {
-				controller.error(new Error("Saved file unavailable."));
-				await handle.close();
-			}
+			},
+			cancel: close,
 		},
-		async cancel() {
-			await handle.close();
-		},
-	});
+		guard ? { highWaterMark: 0 } : undefined,
+	);
 	return new Response(stream, { status: range ? 206 : 200, headers });
 }

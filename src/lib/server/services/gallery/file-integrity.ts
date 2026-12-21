@@ -50,7 +50,7 @@ export async function memberUnchanged(
 /** Hash with fixed reads. Only the member being served is retained in memory. */
 export async function checkMember<T = never>(
 	path: string,
-	member: { size: number; digest: string },
+	member: { size: number; digest: string; acceptIdentity?: (stat: FileIdentity) => boolean },
 	/** The set's stored profile's byte limit. */
 	maxBytes: number,
 	retain: boolean,
@@ -66,7 +66,12 @@ export async function checkMember<T = never>(
 		const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 		try {
 			const before = await file.stat({ bigint: true });
-			if (!before.isFile() || before.size !== BigInt(member.size)) return null;
+			if (
+				!before.isFile() ||
+				before.size !== BigInt(member.size) ||
+				(member.acceptIdentity && !member.acceptIdentity(before))
+			)
+				return null;
 			// Bind a streamed attachment to the opened descriptor before sending its first byte.
 			if (copy?.matches && !copy.matches(before))
 				throw new Error("The saved file changed before delivery.");
@@ -101,7 +106,7 @@ export async function checkMember<T = never>(
 			if (before.ctimeNs !== after.ctimeNs || before.size !== after.size) {
 				// Remove can unlink a copy's open source. A change to a present file is
 				// retryable, even if the transfer ended before the expected length.
-				if (copy && !(await memberStat(path))?.isFile()) return null;
+				if (member.acceptIdentity || (copy && !(await memberStat(path))?.isFile())) return null;
 				throw new Error("The saved image set changed during verification.");
 			}
 			if (!matches) return null;
