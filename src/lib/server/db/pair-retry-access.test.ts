@@ -45,7 +45,9 @@ async function fixture(f: DeliveryFixture, active = false) {
 test("a missing frame waits for the clip and then the job and provider cooldowns", async () => {
 	await using f = await openDelivery();
 	const { controls, options } = await fixture(f, true);
-	expect(await options()).toEqual([{ position: 2, reason: "not-returned", delay: "pending" }]);
+	expect(await options()).toEqual([
+		{ position: 2, reason: "not-returned", delay: "pending", expiresAt: controls.expiry },
+	]);
 	await f.db.use(async (db) => {
 		await db.run(sql`DELETE FROM gallery_staging WHERE media_position=1`);
 		await db.run(
@@ -65,7 +67,7 @@ test("a missing frame waits for the clip and then the job and provider cooldowns
 		),
 	);
 	expect(await options(until - 1)).toEqual([
-		{ position: 2, reason: "not-returned", delay: "cooldown", until },
+		{ position: 2, reason: "not-returned", delay: "cooldown", until, expiresAt: controls.expiry },
 	]);
 	expect((await options(until))[0]?.signature).toMatch(/^[a-f0-9]{64}$/);
 	expect(await options(controls.expiry)).toBeEmpty();
@@ -125,6 +127,7 @@ test("actions belong to one file and session and are spent by even a cancelled r
 		reason: "not-returned",
 		delay: "pending",
 		until: reserved.until,
+		expiresAt: controls.expiry,
 	});
 	const afterTimeout = (await options(reserved.until))[0].signature;
 	expect(afterTimeout).toBeDefined();
@@ -233,7 +236,7 @@ test("only the unchanged held damaged revision can be retried after cleanup", as
 		);
 	});
 	expect(await options(controls.time, intact)).toEqual([
-		{ position: 1, reason: "invalid-link", delay: "pending" },
+		{ position: 1, reason: "invalid-link", delay: "pending", expiresAt: controls.expiry },
 	]);
 	await f.db.use((db) => db.run(sql`DELETE FROM gallery_staging WHERE media_position=2`));
 	expect((await options(controls.time, intact)).map((o) => o.position)).toEqual([2, 1]);

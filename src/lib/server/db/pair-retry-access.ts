@@ -19,6 +19,7 @@ type Readable = (job: ImageJob, tx: InstallationTransaction) => Promise<boolean>
 type Reserved = { token: string; until: number; prior: ImageJob; settling?: boolean };
 export type PairRetryAction = { id: string; digest: string; position: Position; signature: string };
 export type PairRetryOption = {
+	expiresAt: number;
 	position: Position;
 	reason:
 		| "not-returned"
@@ -210,15 +211,15 @@ export async function pairRetryOptions(
 		const earliest = Math.max(current.last, current.until);
 		if (current.last >= end || (!current.reading && earliest >= end)) continue;
 		const until = earliest < Math.min(end, current.sessionEnd) ? earliest : undefined;
-		if (current.pending) options.push({ position, reason, delay: "pending" });
+		const offer = { position, reason, expiresAt: Math.min(end, current.sessionEnd) };
+		if (current.pending) options.push({ ...offer, delay: "pending" });
 		else if (now < earliest)
 			options.push({
-				position,
-				reason,
+				...offer,
 				delay: now < current.last ? "clock" : current.reading ? "pending" : "cooldown",
 				until,
 			});
-		else options.push({ position, reason, signature: current.signature(position) });
+		else options.push({ ...offer, signature: current.signature(position) });
 	}
 	return options;
 }

@@ -442,6 +442,12 @@ async function savePair(page: Page, initial: "both" | "missing frame") {
 			await expect(files.locator("legend")).toContainText([labels[0]], { timeout: 15000 });
 			const retry = page.getByRole("button", { name: "Retry last frame download", exact: true });
 			await expect(retry).toBeEnabled({ timeout: 30000 });
+			await expect(
+				page.getByText("Check the existing task for a new link.", { exact: false }),
+			).toBeVisible();
+			await page.evaluate(() => {
+				location.hash = "files";
+			});
 			let posts = 0;
 			page.on("request", (request) => {
 				if (request.method() === "POST" && request.url().includes("retryPair")) posts++;
@@ -458,7 +464,8 @@ async function savePair(page: Page, initial: "both" | "missing frame") {
 				}, original);
 			});
 			const reload = page.waitForRequest(
-				(r) => r.method() === "GET" && r.isNavigationRequest() && r.url() === page.url(),
+				(r) =>
+					r.method() === "GET" && r.isNavigationRequest() && r.url() === page.url().split("#")[0],
 			);
 			await retry.press("Enter");
 			await reload;

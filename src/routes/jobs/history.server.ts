@@ -331,7 +331,7 @@ export async function loadJobs({
 			until && until <= 8640000000000000 ? ` Check again at ${new Date(until).toUTCString()}.` : "";
 		const why =
 			delay === "pending"
-				? "Wait for both files to finish."
+				? "Wait for the current check or download to finish."
 				: delay === "clock"
 					? "The studio clock moved back."
 					: delay === "cooldown"
@@ -373,6 +373,7 @@ export async function loadJobs({
 	const activityStates = new Map<string, string | null>();
 	let historyDelay = page.polling ? historyPollMs : Infinity;
 	for (const option of retryOptions ?? []) {
+		historyDelay = Math.min(historyDelay, Math.max(0, option.expiresAt - now) + 50);
 		if (option.delay === "pending") historyDelay = Math.min(historyDelay, historyPollMs);
 		if (option.until && option.until > now)
 			historyDelay = Math.min(historyDelay, option.until - now + 50);

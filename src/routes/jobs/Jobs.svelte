@@ -161,21 +161,23 @@ function submit(id: string, action: Action): SubmitFunction {
 		}
 		pending[id] = action;
 		return async ({ update, result, action: target }) => {
+			// A lost reply can follow a committed check. Keep controls locked until
+			// the current detail page reloads, even at a fragment URL.
+			if (action === "retryPair" && result.type === "error") {
+				if (location.pathname === target.pathname) location.reload();
+				else delete pending[id];
+				return;
+			}
 			try {
-				if (action === "retryPair" && result.type === "error") {
-					// The check may have committed. Read the current job without replaying the POST.
-					if (location.pathname === target.pathname) location.replace(location.href);
-					return;
-				}
 				await update({ navigate: false, refreshAll: true });
 			} finally {
 				delete pending[id];
 			}
 			// The download button is gone once the job is armed; keep keyboard focus on its status.
-			if (action === "download" || action === "retryPair" || action === "preview") {
+			if (action === "download" || action === "preview") {
 				await tick();
 				document.getElementById(`job-${id}-library`)?.focus();
-			} else if (action === "leave" || action === "remove") {
+			} else if (action === "leave" || action === "remove" || action === "retryPair") {
 				await tick();
 				document.getElementById(`job-${id}`)?.focus();
 			}
