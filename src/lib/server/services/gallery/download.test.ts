@@ -163,18 +163,30 @@ async function expectFailedDownload(transfer: Promise<unknown>) {
 
 test("the encoded limit is 80 MiB: exactly that much is read, one byte more fails", async () => {
 	expect(encodedLimit).toBe(g13Bounds.bytes);
-	// The default profile refuses a declared byte past 80 MiB before reading any.
+	// The default profile refuses a declared byte past 80 MiB before reading any, and sizes the
+	// buffer for a declared 80 MiB: the read starts, and fails only because the body is short.
 	await expectFailedDownload(
 		downloadImage(source, { resolve, request: async () => body(0, encodedLimit + 1) }),
 	);
+	const allocate = spyOn(Buffer, "allocUnsafe");
+	try {
+		await expectFailedDownload(
+			downloadImage(source, { resolve, request: async () => body(KiB, encodedLimit) }),
+		);
+		expect(allocate.mock.calls).toEqual([[encodedLimit]]);
+	} finally {
+		allocate.mockRestore();
+	}
+	// The boundary itself at 1/1024: exactly 80 KiB is read, and 80 KiB and one byte fails.
+	expect(standard.bytes).toBe(80 * KiB);
 	await readsExactly(standard);
 });
 
 test("a valid declared length pre-sizes the buffer the body is read into", async () => {
 	const allocate = spyOn(Buffer, "allocUnsafe");
 	try {
-		await downloadImage(source, { resolve, request: async () => body(3 * 1024 * 1024) });
-		expect(allocate.mock.calls).toEqual([[3 * 1024 * 1024]]);
+		await downloadImage(source, { resolve, request: async () => body(3 * MiB, 3 * MiB, MiB) });
+		expect(allocate.mock.calls).toEqual([[3 * MiB]]);
 		const undeclared = await downloadImage(source, {
 			resolve,
 			request: async () => body(1024, null),
@@ -350,16 +362,23 @@ test("on the 8K profile 257 MiB is read, streamed or declared, and one byte more
 });
 
 // The scaled profiles sit below the module's own 80 MiB constant, so only real bytes past it show
-// that the 8K profile, not the standard limit, bounds the read and the reclaim before it.
+// that the 8K profile, not the standard limit, bounds the read, and that crossing 80 MiB asks Bun
+// for one full collection.
 test("on the 8K profile a real body past the standard 80 MiB is read in full", async () => {
 	const size = encodedLimit + MiB;
-	const bytes = await downloadImage(
-		source,
-		{ resolve, request: async () => body(size, size, MiB) },
-		undefined,
-		largeProfile,
-	);
-	expect(bytes.length).toBe(size);
+	const gc = spyOn(Bun, "gc");
+	try {
+		const bytes = await downloadImage(
+			source,
+			{ resolve, request: async () => body(size, size, MiB) },
+			undefined,
+			largeProfile,
+		);
+		expect(bytes.length).toBe(size);
+		expect(gc.mock.calls).toEqual([[true]]);
+	} finally {
+		gc.mockRestore();
+	}
 }, 60_000);
 
 test("on the 8K profile 257 MiB at the floor rate completes before 241 s", async () => {

@@ -24,7 +24,7 @@ import {
 // in the same ratios. Titles and comments name production sizes; `MiB` is one at this scale.
 const productionMiB = 1024 * 1024;
 const scale = 1024;
-scaleLimitsForTests(scale);
+const restoreLimits = scaleLimitsForTests(scale);
 const MiB = productionMiB / scale;
 const limitOf = (kind: MediaKind) => mediaLimits[kind] / scale;
 const image = limitOf("image");
@@ -77,7 +77,7 @@ const observer = "IntersectionObserver" in globalThis;
 const visibility = new WeakMap<object, (visible: boolean) => void>();
 const responses = new Map<string, Response>();
 afterAll(() => {
-	scaleLimitsForTests(1);
+	restoreLimits();
 	Object.assign(globalThis, originals);
 	if (!observer) Reflect.deleteProperty(globalThis, "IntersectionObserver");
 });
@@ -228,7 +228,21 @@ test("the per-tab cap is 594 MiB, two of the largest images and a standard one, 
 	expect(readCap / 3).toBe(198 * productionMiB);
 	// The cases below keep these ratios at their scale.
 	expect([cap, image, standard, third]).toEqual([594, 257, 80, 198].map((n) => n * MiB));
-	expect(() => scaleLimitsForTests(1000)).toThrow(RangeError);
+	// Independent of `thumbnailByteLimit`, so raising the thumbnail cap fails here.
+	expect(mediaLimits.thumbnail).toBe(256 * 1024);
+});
+
+test.each([
+	[0, "positive integer"],
+	[-1024, "positive integer"],
+	[1.5, "positive integer"],
+	[Number.NaN, "positive integer"],
+	[Number.POSITIVE_INFINITY, "positive integer"],
+	[1000, "Uneven"],
+])("a test scale of %p is refused", (divisor, message) => {
+	const refuse = () => scaleLimitsForTests(divisor);
+	expect(refuse).toThrow(RangeError);
+	expect(refuse).toThrow(message);
 });
 
 test("reads in flight count against the tab's 594 MiB, evicting the least recently visible file", async () => {
@@ -1445,7 +1459,7 @@ test("a denied writable file cancels the private response", async () => {
 // The playback window is a fixed 1 MiB, past the scaled 64 MiB video limit, so this case reads
 // at the production limits.
 test("playback requests a bounded window with the original session, including after a seek", async () => {
-	scaleLimitsForTests(1);
+	const restore = scaleLimitsForTests(1);
 	try {
 		const signal = new AbortController().signal;
 		const window = productionMiB;
@@ -1469,7 +1483,7 @@ test("playback requests a bounded window with the original session, including af
 		expect(blob).toHaveProperty("size", window);
 		expect([start, last, total]).toEqual([seek, size - 1, size]);
 	} finally {
-		scaleLimitsForTests(scale);
+		restore();
 	}
 });
 

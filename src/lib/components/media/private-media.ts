@@ -40,10 +40,13 @@ export const downloadCap = production.downloadCap;
 /** The limits the tab enforces: `production` outside tests. */
 let limits = production;
 /**
- * Tests only: divide every byte limit by `divisor`, which must divide each, so the cap and share
- * arithmetic runs on small blobs in the production ratios. A divisor of 1 restores them.
+ * Tests only: divide every byte limit by `divisor`, a positive integer that must divide each, so
+ * the cap and share arithmetic runs on small blobs in the production ratios. Returns a function
+ * that restores the limits in force before the call.
  */
 export function scaleLimitsForTests(divisor: number) {
+	if (!Number.isSafeInteger(divisor) || divisor < 1)
+		throw new RangeError("Media limit scale must be a positive integer.");
 	const scale = (bytes: number) => {
 		if (!Number.isSafeInteger(bytes / divisor)) throw new RangeError("Uneven media limit scale.");
 		return bytes / divisor;
@@ -51,7 +54,11 @@ export function scaleLimitsForTests(divisor: number) {
 	const kinds = Object.fromEntries(
 		Object.entries(mediaLimits).map(([kind, bytes]) => [kind, scale(bytes)]),
 	) as Record<MediaKind, number>;
+	const previous = limits;
 	limits = tabLimits(kinds, scale(readCap));
+	return () => {
+		limits = previous;
+	};
 }
 /** A download link outlives its click long enough for the browser to start saving. */
 const downloadMs = 60000;

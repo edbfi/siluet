@@ -110,12 +110,25 @@ test("GET streams the saved image under its X-Siluet-Length, and HEAD sends its 
 	expect(opened.length).toBe(1);
 }, 60_000);
 
+/**
+ * The body must outlast what the kernel absorbs from a paused reader, or the response finishes
+ * before the stall: on Linux on 2026-12-21, about 3.6 MiB queued to send (capped by the 4 MiB
+ * `tcp_wmem` maximum) and 95 KiB received, so 1 MiB finished. A host with a raised send buffer
+ * absorbs more, so Linux sizes the body at four times its `tcp_wmem` maximum, and at least 16 MiB,
+ * four times the default ceiling on Linux and macOS, which other platforms use.
+ */
+async function pausedBodyBytes() {
+	const floor = 16 * MiB;
+	if (process.platform !== "linux") return floor;
+	const wmem = await Bun.file("/proc/sys/net/ipv4/tcp_wmem")
+		.text()
+		.catch(() => "");
+	const max = Number(wmem.trim().split(/\s+/)[2]);
+	return Number.isSafeInteger(max) ? Math.max(floor, 4 * max) : floor;
+}
+
 test("a paused client holds its permit while stalled, and the idle timeout releases it", async () => {
-	// The body must outlast what the kernel absorbs from a paused reader: on Linux on 2026-12-21,
-	// about 3.6 MiB queued to send (capped by the default 4 MiB `tcp_wmem`) and 95 KiB received,
-	// so 1 MiB finished before the stall. 16 MiB is four times the default send-buffer ceiling on
-	// Linux and macOS.
-	const { jobId } = await savedImage(16 * MiB);
+	const { jobId } = await savedImage(await pausedBodyBytes());
 	opened = [];
 	released = [];
 	const port = Number(server.port);
