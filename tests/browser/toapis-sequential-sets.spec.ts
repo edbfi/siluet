@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import {
 	toapisSetAck,
 	toapisSetDelivery,
+	toapisSetRejected,
 	toapisSetStatus,
 	toapisSetTask,
 } from "../../src/lib/server/providers/toapis/image-sets.fixture";
@@ -17,11 +18,12 @@ import {
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
+import { chooseUrl } from "./edit-studio-fixture";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
 
-test("ToAPIs Seedream 5.0 sequential set: starts on two, four with a reference need unknown-price consent, a short delivery saves in order, reopens offline and downloads each original", async ({
+test("ToAPIs Seedream 5.0 sequential set: starts on two, web search with a reference needs fresh consent, a short delivery saves in order, reopens offline and downloads each original", async ({
 	page,
 }) => {
 	test.setTimeout(75_000);
@@ -39,7 +41,7 @@ test("ToAPIs Seedream 5.0 sequential set: starts on two, four with a reference n
 			});
 		if (path === "/toapis/submit" && request.method === "POST") {
 			posts.push(await request.json());
-			return toapisSetAck();
+			return posts.length === 1 ? toapisSetRejected() : toapisSetAck();
 		}
 		// Four requested, three delivered: `max_images` is a maximum.
 		if (path === `/toapis/status/${toapisSetTask}`) return toapisSetStatus(sequentialResult(3));
@@ -79,13 +81,13 @@ test("ToAPIs Seedream 5.0 sequential set: starts on two, four with a reference n
 		await count.press("4");
 		await count.blur();
 		await expect(count).toHaveValue("4");
-		await page.getByText("Use a URL", { exact: true }).first().press("Enter");
-		const link = page.getByRole("textbox", { name: "HTTP or HTTPS URL for reference image 1" });
-		await link.fill(sequentialSource);
-		await link.press("Enter");
+		await chooseUrl(page, 1, sequentialSource);
 
 		const review = page.getByRole("region", { name: "Review request" });
-		await review.getByRole("button", { name: "Review request" }).click();
+		const openReview = review.getByRole("button", { name: "Review request", exact: true });
+		const search = page.getByLabel("Web search (optional)", { exact: true });
+		await expect(search).toHaveValue("");
+		await openReview.click();
 		// A Seedream series with a reference is still a series, as the composer calls it.
 		await expect(
 			page
@@ -106,18 +108,55 @@ test("ToAPIs Seedream 5.0 sequential set: starts on two, four with a reference n
 		).toBeVisible();
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeDisabled();
-		await review
-			.getByRole("checkbox", { name: "I accept the unknown cost of this request." })
-			.check();
+		const consent = review.getByLabel("I accept the unknown cost of this request.");
+		await consent.check();
+		await expect(queue).toBeEnabled();
+
+		await search.selectOption("web_search");
+		await openReview.click();
+		await expect(consent).toBeVisible();
+		const contract = review.locator("[data-studio-contract]");
+		await expect(contract).toContainText(
+			"ToAPIs shows web search only for doubao-seedream-5-0 text-to-image.",
+		);
+		await expect(contract).toContainText("Search for image sets is unverified.");
+		await expect(review).toContainText("does not document the price");
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		await consent.check();
 		await expect(queue).toBeEnabled();
 		expect(posts).toEqual([]);
+		await queue.click();
+		await viewQueuedJob(page);
+		// Only a refused request can offer Run again here. Reusing the settings
+		// must leave the link behind and require a new approval.
+		const again = page.getByRole("link", { name: "Run again", exact: true });
+		await expect(again).toBeVisible();
+		await again.click();
+		await expect(search).toHaveValue("web_search");
+		await expect(count).toHaveValue("4");
+		await expect(
+			page.getByText("Attach the files or links again.", { exact: false }),
+		).toBeVisible();
+		await review.getByRole("tab", { name: "Outgoing request" }).click();
+		await expect(review.locator("pre code")).not.toContainText("image_urls");
+		await review.getByRole("tab", { name: "Review", exact: true }).click();
+		await chooseUrl(page, 1, sequentialSource);
+		await openReview.click();
+		await expect(consent).toBeVisible();
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		expect(posts).toHaveLength(1);
+		await consent.check();
 		await queue.click();
 		await viewQueuedJob(page);
 		const saved = page.getByRole("link", { name: "Open saved images" });
 		await expect(saved).toBeVisible({ timeout: 20_000 });
 		const path = await saved.getAttribute("href");
 		if (!path) throw new Error("Missing Gallery link.");
-		expect(posts).toEqual([seedreamSet.body(4, [sequentialSource])]);
+		const body = seedreamSet.body(4, [sequentialSource]);
+		const requested = { ...body, metadata: { ...body.metadata, tools: [{ type: "web_search" }] } };
+		expect(posts).toEqual([requested, requested]);
 		await page.goto(`${origin}/jobs`);
 		await expect(page.getByText("Requested 4 · delivered 3 · saved 3")).toBeVisible();
 		await expect(page.getByText("Saved 3 of 4")).toBeVisible();

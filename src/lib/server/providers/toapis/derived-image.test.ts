@@ -301,7 +301,7 @@ test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
 	},
 );
 
-test("Seedream 5.0 pins its model and one output for edits with 1–14 references", async () => {
+test("Seedream 5.0 pins its model and one output for 1–14 references, including edits with web search", async () => {
 	const { parseDerivedRequest, validDerivedBody } = await import("../../services/queue/derived");
 	const model = "doubao-seedream-5-0";
 	const operationKey = {
@@ -332,8 +332,7 @@ test("Seedream 5.0 pins its model and one output for edits with 1–14 reference
 		});
 	for (const n of [0, 15]) expect(edit(n)).toBeNull();
 	expect(edit(1)?.request?.body).toMatchObject({ model, n: 1 });
-	expect(edit(1, { "metadata.tools": "web_search" })).toBeNull();
-	const request = edit(14, { seed: 2147483647 })?.request;
+	const request = edit(14, { seed: 2147483647, "metadata.tools": "web_search" })?.request;
 	if (request?.url !== "https://api.toapis.com/v1/images/generations") throw new Error(model);
 	expect(request.body).toEqual({
 		model,
@@ -343,7 +342,12 @@ test("Seedream 5.0 pins its model and one output for edits with 1–14 reference
 		seed: 2147483647,
 		disable_nsfw: false,
 		image_urls: Array.from({ length: 14 }, (_, i) => `https://images.example.com/${i}.png`),
-		metadata: { resolution: "3K", output_format: "png", watermark: false },
+		metadata: {
+			resolution: "3K",
+			output_format: "png",
+			watermark: false,
+			tools: [{ type: "web_search" }],
+		},
 	});
 	const changes: DerivedDraft["options"][] = [
 		{ model: "doubao-seedream-5-0-lite" },

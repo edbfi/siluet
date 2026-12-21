@@ -847,7 +847,20 @@ describe.each([
 
 	if (representative) {
 		test("web search binds unknown-cost consent to the reviewed choice without prompt optimization", async () => {
-			runtime = await open();
+			let withdraw = false;
+			let withdrawn = false;
+			runtime = await open(
+				{
+					rows: {
+						...derivedRows,
+						schemas: (key) => (withdrawn ? undefined : derivedRows.schemas(key)),
+					},
+				},
+				async () => {
+					withdrawn = withdraw;
+					return {};
+				},
+			);
 			const chosen = { ...defaults, "metadata.tools": "web_search" };
 			const input = parseDerivedRequest(request(undefined, chosen), "review");
 			if (!input) throw new Error("Missing search draft");
@@ -862,6 +875,9 @@ describe.each([
 			if (!click || !changed) throw new Error("Missing search submission");
 			for (const submission of [changed, { ...click, acceptUnknown: false }])
 				expect(await runtime.queue.submit("owner", submission)).toEqual({ error: "invalid" });
+			withdraw = true;
+			expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+			withdraw = withdrawn = false;
 			expect(posts).toBeEmpty();
 			expect(await runtime.queue.submit("owner", click)).toHaveProperty("jobId");
 			expect(posts).toEqual([

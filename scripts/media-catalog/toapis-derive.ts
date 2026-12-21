@@ -42,7 +42,10 @@ import {
 import { samplingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-sampling";
 import { checkThinkingFields } from "../../src/lib/shared/media-catalog/toapis/gemini-thinking";
 import { museImage2Evidence } from "../../src/lib/shared/media-catalog/toapis/muse-image";
-import { seedreamSearchRule } from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
+import {
+	seedreamSearchRule,
+	seedreamSearchSchema,
+} from "../../src/lib/shared/media-catalog/toapis/seedream-5.0";
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { isHeldSeedream } from "../../src/lib/shared/media-catalog/toapis/seedream-holds";
 import { nanoThinkingWire } from "../../src/lib/shared/media-catalog/toapis-nano";
@@ -151,7 +154,7 @@ function operationFields(
 			if (
 				field.wire === seedreamSearchWire &&
 				model === seedreamSearchRule.model &&
-				operation === "text-to-image" &&
+				seedreamSearchRule.operations.some((allowed) => allowed === operation) &&
 				page.markdownSha256 === seedreamSearchRule.schemaSha256
 			)
 				return {
@@ -484,14 +487,7 @@ export type ToapisRowSchemas = {
 
 /** Nested objects and custom strings need a reviewed rule beside their declaration. */
 function declaration(field: QueueField, quote: string): Schema {
-	if (field.wire === seedreamSearchWire)
-		return {
-			type: "array",
-			minItems: 1,
-			maxItems: 1,
-			items: { type: "object" },
-			description: seedreamSearchRule.quote,
-		};
+	if (field.wire === seedreamSearchWire) return seedreamSearchSchema;
 	if (field.wire === promptOptimizationWire || field.wire === nanoThinkingWire)
 		return { type: "object", description: quote };
 	if (field.kind === "boolean") return { type: "boolean" };

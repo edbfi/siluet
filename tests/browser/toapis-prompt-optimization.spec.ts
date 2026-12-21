@@ -7,6 +7,7 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { writeReviewPricing } from "../fixtures/review-pricing";
 import { startStudio } from "./built-studio";
+import { chooseUrl } from "./edit-studio-fixture";
 import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import { test } from "./studio-test";
@@ -83,7 +84,8 @@ test("Seedream Standard prompt optimization with web search reviews, queues and 
 			for (const choice of choices) {
 				await operation.selectOption(choice);
 				await expect(input).toBeVisible();
-				await expect(search).toHaveCount(id === model && choice === "text-to-image" ? 1 : 0);
+				if (id === model) await expect(search).toBeVisible();
+				else await expect(search).toHaveCount(0);
 			}
 		}
 		await expect(input.locator("option")).toHaveText(["Model default", "Standard"]);
@@ -91,11 +93,28 @@ test("Seedream Standard prompt optimization with web search reviews, queues and 
 		await expect(input).toHaveAccessibleDescription(
 			"Model default leaves this option out. ToAPIs does not document the default.",
 		);
-		await page.getByLabel("Resolution", { exact: true }).selectOption("2K");
-		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-
 		const review = page.getByRole("region", { name: "Review request" });
 		const openReview = review.getByRole("button", { name: "Review request", exact: true });
+		const consent = review.getByLabel("I accept the unknown cost of this request.");
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await operation.selectOption("reference-image-edit");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await chooseUrl(page, 1, "https://93.184.216.34/lantern.png");
+		await search.selectOption("web_search");
+		await openReview.click();
+		await expect(consent).toBeVisible();
+		const contract = review.locator("[data-studio-contract]");
+		await expect(contract).toContainText(
+			"ToAPIs shows web search only for doubao-seedream-5-0 text-to-image.",
+		);
+		await expect(contract).toContainText("Search for edits is unverified.");
+		await expect(review).toContainText("does not document the price");
+		await expect(consent).not.toBeChecked();
+		await expect(queue).toBeDisabled();
+		expect(posts).toEqual([]);
+
+		await operation.selectOption("text-to-image");
+		await page.getByLabel("Resolution", { exact: true }).selectOption("2K");
 		await review.getByRole("tab", { name: "Outgoing request" }).click();
 		const preview = review.locator("pre code");
 		await expect(preview).not.toContainText("optimize_prompt_options");
@@ -120,8 +139,6 @@ test("Seedream Standard prompt optimization with web search reviews, queues and 
 		await openReview.click();
 		await expect(review.getByText(/You requested web search.*citations/)).toBeVisible();
 		await expect(review).not.toContainText("$0.0315");
-		const consent = review.getByLabel("I accept the unknown cost of this request.");
-		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		await expect(consent).not.toBeChecked();
 		await expect(queue).toBeDisabled();
 		await consent.check();

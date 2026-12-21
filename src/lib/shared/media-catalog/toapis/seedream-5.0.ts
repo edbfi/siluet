@@ -250,11 +250,11 @@ export const seedream50LitePage: AdmittedPage = {
 };
 
 // The tool example at 159 appears on one text request with n = 1 (319–335).
-// The ordinary examples omit tools (283–317). No default or edit support is stated.
+// The ordinary examples omit tools (283–317). Search on edits and sets is inferred from the shared field.
 export const seedreamSearchRule = {
 	id: "toapis doubao-seedream-5-0 tools",
 	model: "doubao-seedream-5-0",
-	operations: ["text-to-image"],
+	operations: ["text-to-image", "reference-image-edit", "sequential-image-set"],
 	source: "catalog",
 	schemaSha256: "b723fa0966ed71bb14cab5be0646083c3892bd40a6a80ff18f15d07d9cbf60e5",
 	field: "tools",
@@ -273,3 +273,11 @@ export const seedreamSearchRule = {
 			: "requires exactly one web_search tool";
 	},
 } as const satisfies ReviewedRule;
+
+export const seedreamSearchSchema = {
+	type: "array",
+	minItems: 1,
+	maxItems: 1,
+	items: { type: "object" },
+	description: seedreamSearchRule.quote,
+} as const;

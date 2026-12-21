@@ -628,10 +628,19 @@ export function draftWording(
 	const singleSize = size ? `${(references && guidance.autoWithReferences?.[key]) || size} ` : "";
 	if (estimate) priceNotes.push(estimate);
 	if (guidance.depositNote) priceNotes.push(guidance.depositNote);
-	if (options[seedreamSearchWire] === "web_search")
+	let samePath = guidance.samePath;
+	if (options[seedreamSearchWire] === "web_search") {
 		priceNotes.push(
 			"You requested web search. ToAPIs does not document the price, how many searches it will run or whether it will include citations.",
 		);
+		if (row.key.operation !== "text-to-image") {
+			const mode = row.key.operation === "reference-image-edit" ? "edits" : "image sets";
+			const inputs = references
+				? "your prompt and references, including any uploaded files,"
+				: "your prompt";
+			samePath += ` ToAPIs shows web search only for doubao-seedream-5-0 text-to-image. Search for ${mode} is unverified. ToAPIs may use ${inputs} to form queries. It does not document who receives them or how long they are kept.`;
+		}
+	}
 	const grounding = options["metadata.grounding"];
 	if (
 		guidance.groundingNote &&
@@ -654,7 +663,7 @@ export function draftWording(
 				? guidance.elementPath
 				: localGif && guidance.gifPath
 					? guidance.gifPath
-					: guidance.samePath,
+					: samePath,
 		d4: guidance.d4,
 		...(promptNote && { promptNote }),
 		...(guidance.d4Notes && { d4Notes: guidance.d4Notes }),

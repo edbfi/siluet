@@ -556,7 +556,7 @@ test("each image contract stores the revision of its provider's rows regardless 
 		"695a32515d1b52cfe63fbdee6c81f557e9e06205",
 	);
 	expect(revision("toapis", "POST /v1/images/generations")).toBe(
-		"e1174ca700e3a166273350698f8c2181506e0cdea1ef8ce8fe59664e0a4c15a2",
+		"846cd8dfda10cd32049ef9a2790cb9787ce1cb8cab7545cb2b252c4a0580c75f",
 	);
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"695a32515d1b52cfe63fbdee6c81f557e9e06205",

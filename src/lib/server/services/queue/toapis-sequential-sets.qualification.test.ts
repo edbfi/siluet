@@ -579,6 +579,46 @@ describe("doubao-seedream-5-0, the D2 representative", () => {
 		sentOnce();
 	});
 
+	test("web search on a referenced series needs fresh consent even when the ordinary set is unpriced", async () => {
+		const references = [sequentialSource];
+		const ordinary = await review(3, references);
+		expect(ordinary.quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+		const { draft, ...rest } = request(3, references);
+		const selected = {
+			...rest,
+			draft: { ...draft, options: { ...draft.options, "metadata.tools": "web_search" } },
+		};
+		const input = parseDerivedRequest(selected);
+		if (!input) throw new Error("Expected a web search draft.");
+		const reviewed = await studio().queue.review(owner, input);
+		if (!("token" in reviewed)) throw new Error("Expected a web search Review.");
+		expect(reviewed.quote).toEqual({
+			status: "unknown",
+			reason: "unsupported-input",
+			maxAttempts: 1,
+		});
+		expect(reviewed.requiresConsent).toBe(true);
+		expect(reviewed.wording.samePath).toContain(
+			"ToAPIs shows web search only for doubao-seedream-5-0 text-to-image.",
+		);
+		expect(reviewed.wording.priceNotes).toContain(
+			"You requested web search. ToAPIs does not document the price, how many searches it will run or whether it will include citations.",
+		);
+		const click = parseDerivedRequest({ ...selected, token: reviewed.token }, "submit");
+		if (!click) throw new Error("Expected a web search submission.");
+		for (const changed of [
+			{ ...click, token: ordinary.token },
+			{ ...click, acceptUnknown: false },
+		])
+			expect(await studio().queue.submit(owner, changed)).toEqual({ error: "invalid" });
+		expect(requests).toBeEmpty();
+		expect(await studio().queue.submit(owner, click)).toHaveProperty("jobId");
+		const body = seedreamSet.body(3, references);
+		expect(sent).toEqual([
+			{ ...body, metadata: { ...body.metadata, tools: [{ type: "web_search" }] } },
+		]);
+	});
+
 	test("thirteen public references and two images send both counts and save the set", async () => {
 		const references = sources(13);
 		status = () => statusOf(sequentialResult(2));
