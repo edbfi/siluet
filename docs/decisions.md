@@ -581,6 +581,8 @@ The owner directed on 2026-12-01: check for 5 minutes, take a short cooldown, th
 
 **Automatic pair reads, 2026-12-21 (council).** Test the [offline HappyWan reader](SPEC-happywan-last-frame.md#capture-and-recovery) directly before scheduling it. These videos have no correlation ID and leave `video_poll_deadline` null. Use the 600 s window from acknowledgement even when the image deadline is absent. Keep the earliest valid expiry reported while active, including on Refresh. ToAPIs documents expiry on completion only, but ignoring an earlier value could extend polling, Save and link access.
 
+**Pair timers in tests, 2026-12-22 (council).** Keep the calibrated builds on manual Refresh. Test [automatic polling](SPEC-happywan-last-frame.md#capture-and-recovery) with the same per-job exclusion as Refresh and Retry. Even an obsolete Retry can briefly hold that slot. Check again when it settles so an unsent request cannot consume the only wake.
+
 ## D4 · Optional filtering on media requests
 
 Siluet uses a fixed default for image and video generation and edits so switching models keeps the single creator’s chosen filtering policy. The composer sends `input.enable_safety_checker: false` to Poyo.ai and `disable_nsfw: false` to ToAPIs. On eligible ToAPIs accounts and regions the latter permits fallback. Show known schema conflicts before queuing. Preserve a rejection because dropping a field and resubmitting could change the result and incur a second charge.

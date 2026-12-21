@@ -45,6 +45,8 @@ Update the consecutive 429 count and record any provider hold before settling th
 
 Reserve and send in the same open span. Check the pause, deadlines, expiry and observation again at handoff and settlement. On local refusal release only the matching reservation and preserve a changed due time. Accept an authenticated reply after the span closes. Cap only its ordinary delay at the original close. Leave Refresh, recovery and signed download actions independent.
 
+**Polling in tests, 2026-12-22.** Only a test that supplies a separate pair timer can schedule the reader. Arm after acknowledgement, on restart and after Refresh. Respect the shared query delay and the next open span. Recheck access and deadlines on wake. Refresh can join a dispatched poll. After an unsent poll it checks again. Wait for a busy job and recheck unless a newer timer took over. Stop on lost access, clock rollback or a positive delay with no clock progress. Cancel timers and drain outstanding work on shutdown.
+
 Use [layout v15](decisions.md#pair-storage-on-layout-v15). Update marker, constraints, fingerprint, startup, recovery and documentation together. Refuse earlier directories before database open or recovery lock. Preserve them as backups. Use one job with two independently keyed Gallery members. Persist attempt, due time, tries, outcome, hold and revision per position. Keep the existing single-file and set layouts separate.
 
 **Fixture isolation, 2026-12-21.** First isolate storage with pair work disabled. Build the disposable pair archive beside the guarded `shared-video` control. Verify both source stamps against the same commit, tree and respective modes. Keep the loopback and preload guard first on server startup. Keep production unchanged.
