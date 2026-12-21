@@ -203,9 +203,11 @@ async function checkPairGallery(
 		).toBeVisible();
 	}
 	const copies: string[] = [];
+	const actions = (name: string) => page.getByRole("region", { name, exact: true });
 	for (const [i, revision] of revisions.entries()) {
 		const label = i === 0 ? "video" : "last frame";
-		const link = page.getByRole("link", { name: `Download ${label}`, exact: true });
+		const group = actions(i === 0 ? "Video" : "Last frame");
+		const link = group.getByRole("link", { name: `Download ${label}`, exact: true });
 		await expect(link).toHaveAttribute(
 			"href",
 			`${galleryPath}/media/${i + 1}/${revision}?download=1`,
@@ -213,7 +215,7 @@ async function checkPairGallery(
 		const [download] = await Promise.all([page.waitForEvent("download"), link.press("Enter")]);
 		expect((await fileIdentity(await download.path())).sha256).toBe(digests[i]);
 		const response = page.waitForResponse(`${item}/export/${i + 1}/${revision}`);
-		await page.getByRole("button", { name: "Export on this machine", exact: true }).nth(i).click();
+		await group.getByRole("button", { name: "Export on this machine", exact: true }).click();
 		const exported = await response;
 		expect(exported.request().method()).toBe("POST");
 		expect(exported.status()).toBe(200);
@@ -224,12 +226,12 @@ async function checkPairGallery(
 		copies.push(path);
 	}
 	expect(unexpected).toEqual([]);
-	const remove = page.getByRole("link", { name: "Remove both from Gallery" });
-	await remove.first().click();
+	const remove = (name: string) =>
+		actions(name).getByRole("link", { name: "Remove both from Gallery" });
+	await remove("Video").click();
 	await expect(page).toHaveURL(`${item}/remove?position=1&revision=${revisions[0]}`);
 	await page.getByRole("link", { name: "Cancel" }).click();
-	await expect(remove).toHaveCount(2);
-	await remove.last().click();
+	await remove("Last frame").click();
 	await expect(page).toHaveURL(`${item}/remove?position=2&revision=${revisions[1]}`);
 	await page.getByRole("button", { name: "Remove both", exact: true }).click();
 	await expect(page).toHaveURL(`${origin}/gallery`);

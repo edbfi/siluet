@@ -141,35 +141,36 @@ function unavailable(permanent = true) {
 {/if}
 <!-- Keep actions in place as private media loads or fails. -->
 <div class={viewerActions}>
+	{#key image.jobId}
+		{@const available =
+			image.available && (!members || !!selected) && (!position || !unavailableFile)}
+		<div class={download.group}>
+			{#if available}
+				{#key source}
+					<PrivateDownload
+						{...media}
+						size={video ? undefined : details.size}
+						label={`Download ${downloadLabel}`}
+						fresh={!!position}
+					/>
+				{/key}
+			{/if}
+			<PrivateExport
+				{available}
+				{...media}
+				downloadUrl={`${source}?download=1`}
+				size={details.size}
+				{actions}
+				status={download.status}
+			/>
+			{#if available && !pair}
+				<p class={download.status}>
+					Exports go to the Siluet machine. Remove leaves exported copies alone.
+				</p>
+			{/if}
+		</div>
+	{/key}
 	{#if !pair || !unavailableFile}
-		{#key image.jobId}
-			{@const available = image.available && (!members || (!!selected && !unavailableFile))}
-			<div class={download.group}>
-				{#if available}
-					{#key source}
-						<PrivateDownload
-							{...media}
-							size={video ? undefined : details.size}
-							label={`Download ${downloadLabel}`}
-							fresh={!!position}
-						/>
-					{/key}
-				{/if}
-				<PrivateExport
-					{available}
-					{...media}
-					downloadUrl={`${source}?download=1`}
-					size={details.size}
-					{actions}
-					status={download.status}
-				/>
-				{#if available && !pair}
-					<p class={download.status}>
-						Exports go to the Siluet machine. Remove leaves exported copies alone.
-					</p>
-				{/if}
-			</div>
-		{/key}
 		<a class={link} href={`${href}/remove${ref}`}
 			>{pair ? "Remove both from Gallery" : "Remove from Gallery"}</a
 		>
