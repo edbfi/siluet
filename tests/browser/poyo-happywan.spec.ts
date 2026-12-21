@@ -6,7 +6,6 @@ import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { poyoVideoProvider, task } from "../fixtures/poyo-video";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { happyWanClips } from "../fixtures/video/happywan";
-import { h264Aac } from "../fixtures/video/mp4-boxes";
 import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
@@ -24,7 +23,12 @@ test("Poyo HappyWan changes how the closing link is sent and requires a fresh Re
 }) => {
 	const directory = await createOwnerDirectory();
 	const sent: unknown[] = [];
-	const fixture = startProviderFixtures(poyoVideoProvider(h264Aac(), sent));
+	const submit = poyoVideoProvider(new Uint8Array(), sent);
+	const fixture = startProviderFixtures(async (request, path) =>
+		path === `/poyo/status/${task}`
+			? Response.json({ code: 200, data: { task_id: task, status: "failed" } })
+			: submit(request, path),
+	);
 	const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
@@ -43,6 +47,9 @@ test("Poyo HappyWan changes how the closing link is sent and requires a fresh Re
 		await expect(separate).toHaveCount(0);
 		await pair.check();
 		await expect(separate).not.toBeChecked();
+		const prompt = "Follow the boat to shore";
+		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
+		await editor.fill(prompt);
 		await page.getByRole("textbox", { name: "Starting frame" }).fill(first);
 		await page.getByRole("textbox", { name: "Ending frame" }).fill(other);
 		const request = page.getByRole("button", { name: "Review request" });
@@ -86,6 +93,7 @@ test("Poyo HappyWan changes how the closing link is sent and requires a fresh Re
 				{
 					model: "happywan",
 					input: {
+						prompt,
 						duration: 5,
 						resolution: "1080p",
 						aspect_ratio: "16:9",
@@ -98,6 +106,15 @@ test("Poyo HappyWan changes how the closing link is sent and requires a fresh Re
 					},
 				},
 			]);
+		await viewQueuedJob(page);
+		await expect(page.getByRole("article")).toContainText("Job failed", { timeout: 25_000 });
+		await page.getByRole("link", { name: "Run again", exact: true }).press("Enter");
+		await expect(pair).toBeChecked();
+		await expect(editor).toHaveValue(prompt);
+		await expect(separate).not.toBeChecked();
+		await expect(page.getByRole("textbox", { name: "Starting frame" })).toHaveValue("");
+		await expect(page.getByRole("textbox", { name: "Ending frame" })).toHaveValue("");
+		await expect(request).toBeDisabled();
 	} finally {
 		await server?.stop();
 		await fixture.stop();

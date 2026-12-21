@@ -189,11 +189,7 @@ export function validateDerivedVideoDraft(
 	)
 		return { ok: false, errors: { references: seedanceImageAudioCountError } };
 	const separate =
-		row.frames &&
-		isPoyoHappyWanPair(row.key) &&
-		plain(value) &&
-		Object.hasOwn(value, "separateClosingLink") &&
-		value.separateClosingLink === true;
+		row.frames && isPoyoHappyWanPair(row.key) && plain(value) && value.separateClosingLink === true;
 	const mediaKeys = separate
 		? [...frameDraftKeys, "separateClosingLink"]
 		: row.frames
