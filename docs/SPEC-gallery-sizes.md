@@ -12,7 +12,7 @@ Use the eight [Poyo.ai](SPEC-catalog-engine.md#poyoai-happywan-public-generation
 
 ## Seedance 1.0 Pro text
 
-**Offline proposal, 2026-12-21.** Qualify 1080p for Poyo.ai `seedance-1.0-pro` text on `POST /api/generate/submit`. Keep production, 720p, Fast and first frames unchanged. Require the offline transport and [isolated storage](decisions.md#seedance-10-pro-text-trial) in the stamped candidate. Outside it, issue no trial claims. Apply the [version 1 local-only rules](#one-delivery-contract) in SQL and services, including replay, wallet checks, staging cleanup and existing files.
+**Offline proposal, 2026-12-21.** Qualify 1080p for Poyo.ai `seedance-1.0-pro` text on `POST /api/generate/submit`. Keep production, 720p, Fast and first frames unchanged. Require the offline transport and [isolated storage](decisions.md#seedance-10-pro-text-trial) in the stamped candidate. Allow only that exact build to reopen its directory. Outside it, issue no trial claims. Apply the [version 1 local-only rules](#one-delivery-contract) in SQL and services, including replay, wallet checks, staging cleanup and existing files.
 
 Use [OpenAPI](https://docs.poyo.ai/api-manual/video-series/seedance-1.0-pro.json) (`a4e78b7e`, 42–44 and 133–177) and the [model page](https://poyo.ai/models/seedance-1-pro/llms.txt) (`d1a8fc7e`, 20–23, 55–73, 145–146). Offer 5 or 10 seconds for 43 or 86 credits respectively. Preserve D4, price consent and the text request shape. Start at 1080p for 5 seconds in the candidate. Keep 720p selectable at both durations with its existing Save terms. Never send a ratio. Expect one video under G7. The example MP4 gives no codec guarantee.
 

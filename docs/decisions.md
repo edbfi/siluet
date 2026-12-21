@@ -606,6 +606,8 @@ On 2026-11-26 the owner asked Gallery to support every output size the providers
 
 **Disposable Pro fixtures, 2026-12-21 (council).** Give the Seedance archive its own `s15` installation marker so neither the ordinary studio nor the HappyWan archive can recover or clean up trial jobs. Apply the [pair storage rules](SPEC-happywan-last-frame.md#capture-and-recovery) with `siluet-seedance-XXXXXX/studio`. Keep `v15` and `p15` unchanged.
 
+**Pro restart isolation, 2026-12-21 (council).** A different build could release a crashed replacement’s space reservation before the original build resumes. Append the claim’s commit, tree and mode to `s15`. Require the matching clean checkout when preparing the archive. Reject other stamps and plain `s15` before opening either database, including during recovery. Recreate disposable fixtures from older builds.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
