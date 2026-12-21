@@ -82,8 +82,12 @@ export function authenticH3Claim(job: Claim, signer: Signer) {
 	return isProductionH3(job.id) && matchesSingle(job, signer, productionH3());
 }
 
-export async function authenticProductionClaim(job: Claim, signer: Signer) {
-	if (isSharedOriginal(job.id)) return validSharedClaim(job, await signer());
+export async function authenticProductionClaim(
+	job: Claim,
+	signer: Signer,
+	purpose: "task" | "receipt" | "wallet" = "task",
+) {
+	if (isSharedOriginal(job.id)) return validSharedClaim(job, await signer(), purpose);
 	if (isProductionH3(job.id)) return authenticH3Claim(job, signer);
 	return isProductionSeedream(job.id) && authenticSeedreamClaim(job, signer);
 }

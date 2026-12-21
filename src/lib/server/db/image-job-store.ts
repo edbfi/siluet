@@ -15,7 +15,7 @@ import { awaitingPrivacyHold, pendingTaskChecks } from "../services/jobs/live-su
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { recoverableSavePause } from "../services/jobs/state";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
-import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
+import { sharedClosed, sharedVersion } from "../services/queue/contracts/shared-video-binding";
 import { authenticProductionClaim } from "../services/queue/contracts/single-claim";
 import {
 	isOriginalVideoId,
@@ -274,9 +274,13 @@ export type StatusCommit = (
 // Include the state and time bounds. An older
 // observation must never overwrite a newly shortened deadline.
 function sameStatusJob(job: ImageJob) {
+	const trial =
+		sharedVersion(job.binding) === 6
+			? sql`AND skipped IS ${job.skipped} AND rejection IS ${job.rejection} AND NOT ${pairMarkerPresent}`
+			: sql.empty();
 	return sql`${sameDelivery(job)} AND state=${job.state}
 		AND created_at=${job.created_at} AND submission_recorded_at IS ${job.submission_recorded_at}
-		AND expires_at IS ${job.expires_at}`;
+		AND expires_at IS ${job.expires_at} ${trial}`;
 }
 
 function sameStatusRead(job: ImageJob) {
@@ -295,7 +299,7 @@ async function authenticStatus(
 	// A confirmed rejection closes the wallet with a claim seal but no provider task.
 	if (job.task_id === null && !(purpose === "wallet" && job.state === "rejected")) return false;
 	const sign = await availableReviewSignerIn(tx);
-	return !!sign && authenticProductionClaim(job, async () => sign);
+	return !!sign && authenticProductionClaim(job, async () => sign, purpose);
 }
 
 type StatusUpdate = {
@@ -591,7 +595,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 									(check && !(await check(tx))) ||
 									(isProductionOriginal(id) &&
 										((result.kind === "accepted" && !isTaskId(result.taskId)) ||
-											!(await authenticProductionClaim(job, () => reviewSignerIn(tx)))))
+											!(await authenticProductionClaim(job, () => reviewSignerIn(tx), "receipt"))))
 						) {
 							// The POST may have reached the provider. Never attach a task to a changed claim.
 							const time = pair && !validPairTime(pair, now) ? pair.latest : now;
