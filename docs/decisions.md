@@ -220,6 +220,10 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 **2026-12-21.** Apply [vendor frame evidence](#docs-first) to [Flash text Auto](SPEC-catalog-engine.md#video-save-limits). Poyo.ai says the model chooses the ratio without media. BytePlus identifies the choice by prompt and lists the available dimensions. Both guides also require automatic framing for image mode, consistent with Poyo.ai’s `auto` corresponding to BytePlus’s `adaptive`. Use the BytePlus 2.5 series column as an inferred ceiling. The widest 720p frame and the largest area come from different ratios. Do not predict a single frame size or transfer the rule to other editions or media inputs.
 
+### Hailuo 2.3 first frames on Poyo.ai
+
+**2026-12-21.** Apply the [named host rule](#owner-decisions-2026-12-10) to [Hailuo 2.3](SPEC-catalog-engine.md#poyoai-hailuo-23-first-frames) at 768p. Poyo.ai names the starting image and omits the output shape. Leonardo describes the same model at both lengths and ties framing to that image. Neither its examples nor its AUTO setting predicts exact Poyo.ai pixel dimensions. Use the input-following limit and keep 1080p held.
+
 ### Kling O3 Standard first frames on Poyo.ai
 
 **2026-12-21.** For [one starting frame](SPEC-catalog-engine.md#poyoai-kling-o3-standard-first-frames), Runway’s guide names Kling O3 Standard and says image mode follows the start with an optional end. Its API reference confirms following explicitly for pairs only. The guide also lists ratios by tier. Text requires a ratio, image mode makes it optional and Poyo.ai ignores it. Use the image rule for the expected shape under the [host evidence rule](#owner-decisions-2026-12-10). Keep the uncertainty visible and hold other tiers and references.
