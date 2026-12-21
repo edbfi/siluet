@@ -1,6 +1,10 @@
 import { type SQL, sql } from "drizzle-orm";
 import { poyoResultWindowMs, resultWindowMs } from "../services/jobs/result-window";
-import { pairRemovalMarker, pairRemovedMarker } from "../services/queue/contracts/contract-marker";
+import {
+	pairIntentMarker,
+	pairRemovalMarker,
+	pairRemovedMarker,
+} from "../services/queue/contracts/contract-marker";
 import {
 	originalLayerPrefix,
 	originalSetPrefix,
@@ -49,10 +53,12 @@ const outcomePresent = (
 	marker: RegExp,
 ) => sql`(CASE WHEN instr(image_job.save_outcome,${key}) OR instr(image_job.save_outcome,'\\u')
  THEN regexp(${marker.source},image_job.save_outcome) ELSE 0 END)`;
+const pairIntentPresent = outcomePresent("pairIntent", pairIntentMarker);
 export const pairRemovalPresent = outcomePresent("pairRemoval", pairRemovalMarker);
 const pairRemovedPresent = outcomePresent("pairRemoved", pairRemovedMarker);
 export const pairRemovalState = sql`(${pairRemovalPresent} OR ${pairRemovedPresent})`;
-export const pairMarkerPresent = sql`(${pairRemovalState} OR coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1 OR CASE WHEN instr(image_job.contract,'video-and-last-frame') OR instr(image_job.contract,'\\u')
+export const pairOutcomePresent = sql`(${pairIntentPresent} OR ${pairRemovalState})`;
+export const pairMarkerPresent = sql`(${pairOutcomePresent} OR coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1 OR CASE WHEN instr(image_job.contract,'video-and-last-frame') OR instr(image_job.contract,'\\u')
 	THEN regexp(${pairMarker.source},image_job.contract) ELSE 0 END
 	OR ${pairStoragePresent})`;
 const misplaced = sql`(coalesce(instr(image_job.binding,${sharedBindingPrefix}),0)=1
