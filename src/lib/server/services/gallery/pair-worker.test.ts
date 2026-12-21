@@ -7,6 +7,7 @@ import { stagingWriters } from "../../db/gallery-staging";
 import { providerStore } from "../../db/provider-store";
 import { runtimeEntry } from "../../db/runtime-installation";
 import { setup } from "../jobs/pair-handoff.fixture";
+import { jpeg } from "../media-cleanup/original.fixture";
 import { freeSpaceFloor } from "../media-staging/disk-space";
 import { capture } from "../queue/contracts/original-delivery";
 import { videoByteLimit } from "../video-media/limits";
@@ -17,6 +18,7 @@ import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture"
 import { pausedExport } from "./paused-export.fixture";
 import { handoff, insert, productionSave } from "./seedream-save.fixture";
 import { videoTicket } from "./single-delivery.fixture";
+import { createSlots } from "./slots";
 
 const members = (f: DeliveryFixture) =>
 	f.db.use((db) =>
@@ -24,26 +26,36 @@ const members = (f: DeliveryFixture) =>
 			sql`SELECT position,outcome,due,tries,attempt,json_extract(details,'$.reason') AS reason FROM gallery_pair_member ORDER BY position`,
 		),
 	);
-const success = () => new Response(new Uint8Array([0, 1, 2, 3]));
+const frame = await jpeg();
+const clip = await fs.readFile(
+	new URL("../../../../../tests/fixtures/video/text-frames/2206x946-24.mp4", import.meta.url),
+);
+const success = (url: URL) => new Response(url.pathname === "/frame" ? frame : clip);
+const transport = {
+	resolve: async () => "93.184.216.34",
+	request: async (url: URL) => success(url),
+};
 function start(
 	f: DeliveryFixture,
 	h: Awaited<ReturnType<typeof setup>>,
 	request: Transport["request"],
 	stagingBytes?: number,
+	verification?: ReturnType<typeof createSlots>,
 ) {
 	const tracker = h.jobs.pairWorker;
 	if (!tracker) throw Error("Missing guarded worker");
-	const transport = { resolve: async () => "93.184.216.34", request };
+	const source = { resolve: transport.resolve, request };
 	const worker = createAutoSave(f.db, {
-		transport,
+		transport: source,
 		now: () => h.controls.time,
 		readability: providerStore(f.db).jobReadability,
 		readForSave: async () => {
 			f.calls.push("ordinary status");
 			return { kind: "failed" };
 		},
-		offlinePair: { tracker, transport },
+		offlinePair: { tracker, transport: source },
 		stagingBytes,
+		verification,
 	});
 	f.worker = worker;
 	h.controls.recheck = worker.recheck;
@@ -59,7 +71,7 @@ test("worker retries only failed primaries at 30 and 120 seconds, ignoring repla
 	const worker = start(f, h, async (url) => {
 		requests.push(url.pathname);
 		if (url.pathname === "/frame" && requests.filter((x) => x === "/frame").length === 2)
-			return success();
+			return success(url);
 		return new Response(null, { status: 503 });
 	});
 	await h.refresh();
@@ -92,7 +104,7 @@ test("worker retries only failed primaries at 30 and 120 seconds, ignoring repla
 	}
 	expect(await members(f)).toMatchObject([
 		{ tries: 2, due: first + 150000 },
-		{ tries: 1, outcome: "captured" },
+		{ tries: 1, outcome: "saved" },
 	]);
 	controls.time += 1000;
 	worker.recheck();
@@ -100,7 +112,7 @@ test("worker retries only failed primaries at 30 and 120 seconds, ignoring repla
 	expect(requests.sort()).toEqual(["/clip", "/clip", "/clip", "/frame", "/frame"]);
 	expect(await members(f)).toMatchObject([
 		{ tries: 3, reason: "download", due: null },
-		{ tries: 1, outcome: "captured" },
+		{ tries: 1, outcome: "saved" },
 	]);
 	expect(controls.reads).toBe(2);
 	expect(f.calls).toBeEmpty();
@@ -123,7 +135,7 @@ test.each([0, 1])(
 				requests.push(url.pathname);
 				if (requests.length === 2 - short) opened.resolve();
 				await finish.promise;
-				return success();
+				return success(url);
 			},
 			2 * capture.bytes - short,
 		);
@@ -188,11 +200,11 @@ test("shutdown cancels both transfers for free and reopening recovers both with 
 		{ attempt: null, tries: 0 },
 	]);
 	expect(await h.reopen()).toBe(0);
-	await start(f, h, async () => success()).idle();
+	await start(f, h, transport.request).idle();
 	expect(h.controls.reads).toBe(2);
 	expect(await members(f)).toMatchObject([
-		{ outcome: "captured", tries: 0 },
-		{ outcome: "captured", tries: 0 },
+		{ outcome: "saved", tries: 0 },
+		{ outcome: "saved", tries: 0 },
 	]);
 	await h.jobs.close();
 });
@@ -212,15 +224,15 @@ test.each([0, 1])(
 		using _space = spyOn(disk, "statfsSync").mockReturnValue({
 			...info,
 			bsize: 1n,
-			bavail: freeSpaceFloor + supply + BigInt(4 - short),
+			bavail: freeSpaceFloor + supply + BigInt(clip.length - short),
 		});
 		await pausedExport(
 			() => createGallery(f.db).exportOriginal(s.id, new AbortController().signal),
 			async () => {
 				expect(runtimeEntry(f.db).pendingDisk).toBe(supply);
-				await start(f, h, async () => success()).idle();
+				await start(f, h, transport.request).idle();
 				expect((await members(f))[0]).toMatchObject(
-					short ? { reason: "disk", tries: 0 } : { outcome: "captured", tries: 0 },
+					short ? { reason: "disk", tries: 0 } : { outcome: "saved", tries: 0 },
 				);
 				expect(runtimeEntry(f.db).pendingDisk).toBe(supply);
 			},
@@ -246,7 +258,7 @@ test("two occupied image slots let the paired clip start while the frame waits f
 		calls.push(url.pathname);
 		if (calls.length === 3) started.resolve();
 		await release.promise;
-		return url.pathname.startsWith("/image") ? new Response(referencePng) : success();
+		return url.pathname.startsWith("/image") ? new Response(referencePng) : success(url);
 	};
 	s.state.response = request;
 	const worker = s.start(handoff(s.id), {
@@ -320,7 +332,7 @@ test.each([-1, 1])(
 		const requests: string[] = [];
 		const worker = start(f, h, async (url) => {
 			requests.push(url.pathname);
-			return success();
+			return success(url);
 		});
 		worker.deliver(id, { url: "https://cdn.example.net/ordinary", fallback: null });
 		await worker.idle();
@@ -344,7 +356,7 @@ test("a deferred primary survives failed cleanup without another read or overlap
 		calls.push(url.pathname);
 		return url.pathname === "/frame" && blocked
 			? new Response(new Uint8Array([0]), { headers: { "content-length": "2" } })
-			: success();
+			: success(url);
 	});
 	await worker.idle();
 	expect((await members(f))[1]).toMatchObject({ attempt: null, tries: 1 });
@@ -357,8 +369,8 @@ test("a deferred primary survives failed cleanup without another read or overlap
 	worker.recheck();
 	await worker.idle();
 	expect(await members(f)).toMatchObject([
-		{ outcome: "captured", tries: 0 },
-		{ outcome: "captured", tries: 1 },
+		{ outcome: "saved", tries: 0 },
+		{ outcome: "saved", tries: 1 },
 	]);
 	expect(calls.toSorted()).toEqual(["/clip", "/frame", "/frame"]);
 	expect(h.controls.reads).toBe(1);
@@ -419,14 +431,14 @@ test("the shared recovery read wakes after the provider gate without polling", a
 	});
 	const read = Promise.withResolvers<void>();
 	h.controls.beforeReply = async () => read.resolve();
-	const worker = start(f, h, async () => success());
+	const worker = start(f, h, transport.request);
 	await worker.idle();
 	expect(h.controls.reads).toBe(1);
 	h.controls.time = until;
 	await Promise.race([read.promise, Bun.sleep(1000)]);
 	await worker.idle();
 	expect(h.controls.reads).toBe(2);
-	expect(await members(f)).toMatchObject([{ outcome: "captured" }, { outcome: "captured" }]);
+	expect(await members(f)).toMatchObject([{ outcome: "saved" }, { outcome: "saved" }]);
 	await h.jobs.close();
 });
 
@@ -462,8 +474,152 @@ test("a lost deferral reply cannot rearm the old primary or spend a second try a
 		f.worker = undefined;
 	}
 	expect(await h.reopen()).toBe(0);
-	await start(f, h, async () => success()).idle();
+	await start(f, h, transport.request).idle();
 	expect(h.controls.reads).toBe(2);
-	expect((await members(f))[0]).toMatchObject({ outcome: "captured", tries: 1 });
+	expect((await members(f))[0]).toMatchObject({ outcome: "saved", tries: 1 });
+	await h.jobs.close();
+});
+
+test("the pending frame uses the shared decoder before the reopened clip's single recovery read", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	await h.refresh();
+	expect(await h.jobs.capturePair?.(await h.claim(2), transport)).toBe("saved");
+	await h.reopen();
+	const slots = createSlots(1);
+	const release = await slots.take(new AbortController().signal);
+	const queued = Promise.withResolvers<void>();
+	const run = slots.run;
+	using _pause = spyOn(slots, "run").mockImplementation((signal, work) => {
+		queued.resolve();
+		return run(signal, work);
+	});
+	let during: unknown;
+	h.controls.beforeReply = async () => {
+		during = (await members(f))[1];
+	};
+	const worker = start(f, h, transport.request, undefined, slots);
+	try {
+		await queued.promise;
+		expect(h.controls.reads).toBe(1);
+	} finally {
+		release();
+	}
+	await worker.idle();
+	expect(during).toMatchObject({ outcome: "saved", tries: 0 });
+	expect(h.controls.reads).toBe(2);
+	expect(await members(f)).toMatchObject([{ outcome: "saved" }, { outcome: "saved" }]);
+	await h.jobs.close();
+});
+
+test("a transient local failure allows the sibling read, but its retry waits for the read while unrelated transfers continue", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	await h.refresh();
+	expect(
+		await h.jobs.capturePair?.(await h.claim(2), {
+			...transport,
+			request: async () => new Response(frame.subarray(0, -2)),
+		}),
+	).toBe("saved");
+	await h.reopen();
+	const reading = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	h.controls.beforeReply = async () => {
+		reading.resolve();
+		await release.promise;
+	};
+	const open = fs.open;
+	let attempts = 0;
+	using _defer = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+		if (String(path).startsWith(`${f.db.directory}/original-`) && ++attempts === 1)
+			throw Object.assign(Error("busy"), { code: "EBUSY" });
+		return open(path, ...args);
+	});
+	const other = Promise.withResolvers<void>();
+	const worker = start(f, h, async (url) => {
+		if (url.pathname === "/image") {
+			other.resolve();
+			return new Response(referencePng);
+		}
+		return success(url);
+	});
+	try {
+		await reading.promise;
+		expect(attempts).toBe(1);
+		h.controls.time += 30000;
+		const id = await insert(f);
+		worker.deliver(id, handoff(id));
+		await Promise.race([
+			other.promise,
+			Bun.sleep(1000).then(() => {
+				throw Error("ordinary writer blocked");
+			}),
+		]);
+		expect((await members(f))[1]).toMatchObject({ outcome: "captured", tries: 0 });
+	} finally {
+		release.resolve();
+	}
+	await worker.idle();
+	expect(await members(f)).toMatchObject([
+		{ outcome: "saved" },
+		{ outcome: "damaged", tries: 1, due: null },
+	]);
+	expect(h.controls.reads).toBe(2);
+	await h.jobs.close();
+});
+
+test("a fully captured pair finishes offline after expiry with no recovery read", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	await h.refresh();
+	for (const position of [2, 1] as const)
+		expect(await h.jobs.capturePair?.(await h.claim(position), transport)).toBe("saved");
+	await providerStore(f.db).remove("toapis");
+	h.controls.time = h.controls.expiry;
+	await h.reopen();
+	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(false);
+	await start(f, h, async () => {
+		throw Error("unexpected request");
+	}).idle();
+	expect(h.controls.reads).toBe(1);
+	expect(await members(f)).toMatchObject([{ outcome: "saved" }, { outcome: "saved" }]);
+	await h.jobs.close();
+});
+
+test("shutdown drains the one in-flight recovery read without starting its returned transfers", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	await h.refresh();
+	await h.reopen();
+	const reading = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	h.controls.beforeReply = async () => {
+		reading.resolve();
+		await release.promise;
+	};
+	let transfers = 0;
+	const worker = start(f, h, async (url) => {
+		transfers++;
+		return success(url);
+	});
+	await reading.promise;
+	let closed = false;
+	const stop = worker.close().then(() => {
+		closed = true;
+	});
+	try {
+		await Bun.sleep(10);
+		expect(closed).toBe(false);
+	} finally {
+		release.resolve();
+	}
+	await stop;
+	expect(h.controls.reads).toBe(2);
+	expect(transfers).toBe(0);
+	expect(await members(f)).toMatchObject([
+		{ attempt: null, tries: 0 },
+		{ attempt: null, tries: 0 },
+	]);
 	await h.jobs.close();
 });
