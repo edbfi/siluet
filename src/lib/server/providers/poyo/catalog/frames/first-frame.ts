@@ -75,6 +75,9 @@ export function firstFrameShape(
 		: statedShape(tier);
 }
 
+export const klingTurboFrameNote =
+	"Poyo.ai lists Standard at 720p. ToAPIs describes Kling 3.0 Turbo as following the starting frame’s shape. The actual clip may differ. Siluet accepts local starting frames between 2:5 and 5:2, inclusive. Use the same range for links.";
+
 export function firstFrameBasis(framing: FirstFrameFraming) {
 	if (framing.kling4)
 		return "Kling says the starting frame sets the video’s aspect ratio, even with an ending frame. Poyo.ai documents the frame order only.";

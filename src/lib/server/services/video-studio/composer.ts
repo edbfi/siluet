@@ -1,6 +1,7 @@
 import {
 	firstFrameBasis,
 	firstFrameFraming,
+	klingTurboFrameNote,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import {
@@ -81,6 +82,7 @@ import {
 } from "#lib/shared/media-staging/limits.ts";
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import { imageFrameHints } from "#lib/shared/video-studio/keyframes.ts";
+import { klingTurboStartTier } from "#lib/shared/video-studio/kling30-turbo.ts";
 import {
 	frameUploadGuidance,
 	poyoFrameHint,
@@ -241,6 +243,7 @@ const hints = {
 		"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
 };
 function frameGuidance(row: VideoComposerRow) {
+	if (klingTurboStartTier(row.key)) return { link: poyoFrameHint, note: klingTurboFrameNote };
 	if (isMuseVideoStart(row.key))
 		return {
 			link: poyoFrameHint,

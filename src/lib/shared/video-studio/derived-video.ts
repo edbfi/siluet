@@ -45,6 +45,7 @@ import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
 import { kling30PairTier } from "./kling30-pair";
+import { klingTurboStartTier } from "./kling30-turbo";
 import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
@@ -283,6 +284,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	const checkUnicode =
 		wan ||
 		kling30PairTier(row.key) ||
+		klingTurboStartTier(row.key) ||
 		isPoyoHailuoText(row.key) ||
 		isKling45(row.key) ||
 		isMuseVideoStart(row.key);

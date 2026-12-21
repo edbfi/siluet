@@ -12,6 +12,7 @@ import {
 	firstFrameBasis,
 	firstFrameFramingFor,
 	firstFrameShape,
+	klingTurboFrameNote,
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
@@ -59,13 +60,7 @@ function endingFrameLink(fullLink: boolean) {
 }
 
 function turboStatement(start: string) {
-	return [
-		"Poyo.ai lists Standard at 720p. ToAPIs describes Kling 3.0 Turbo as following the starting frame’s shape. The actual clip may differ.",
-		"Siluet accepts local starting frames between 2:5 and 5:2, inclusive. Use the same range for links.",
-		start,
-		galleryLimits,
-		staysWithPoyo,
-	].join(" ");
+	return [klingTurboFrameNote, start, galleryLimits, staysWithPoyo].join(" ");
 }
 
 function kling30Statement(start: string) {
