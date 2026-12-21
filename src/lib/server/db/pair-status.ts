@@ -7,6 +7,7 @@ import { type ImageJob, isReadPaused } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import type { resultLinkStore } from "./job-result-links";
+import { admitPairAgain, pairAgainDecision } from "./pair-again-admission";
 import {
 	firstPairWork,
 	freshPairCompletion,
@@ -18,7 +19,7 @@ import { pairListing } from "./pair-dispatch";
 import { narrowPairIntent } from "./pair-intent";
 import { type RecoverySnapshot, recoverPending, recoverySnapshot } from "./pair-recovery";
 import { isolatedPairRead } from "./pair-removal-receipt";
-import type { PairRetryAuthorization } from "./pair-retry-access";
+import type { PairAgainAuthorization, PairRetryAuthorization } from "./pair-retry-access";
 import { admitPairRetry, pairRetryDecision } from "./pair-retry-admission";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
@@ -145,7 +146,7 @@ export async function recordPairStatus(
 	observedAt: number,
 	recordLinks: ReturnType<typeof resultLinkStore>["recordPair"],
 	recovery?: { snapshot: RecoverySnapshot; sent: number },
-	retry?: PairRetryAuthorization | { disputedUntil: number },
+	retry?: PairAgainAuthorization | PairRetryAuthorization | { disputedUntil: number },
 	priorUnchanged?: (member: PairMember) => Promise<boolean>,
 ) {
 	const checkedAt = await listed(tx, job, now);
@@ -185,14 +186,17 @@ export async function recordPairStatus(
 		note = completed ? null : update.note;
 		retry = undefined;
 	} else if (retry && !isolated) return;
-	const decision = retry && pairRetryDecision(job, retry.position, reply, update);
+	const again = retry && "removal" in retry && pairAgainDecision(job, reply, update);
+	if (again) note = again.note;
+	const decision =
+		retry && "position" in retry && pairRetryDecision(job, retry.position, reply, update);
 	if (decision) note = decision.note;
 	const row =
 		await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state}, pause_reason=${note},
 		next_read_at=${update.nextReadAt}, read_token=NULL, read_failures=${update.failures},
 		billing=${update.billing && JSON.stringify(update.billing)},
 		completion_seen=MAX(completion_seen,${Number(completed)}),
-		expires_at=${decision ? decision.expiresAt : isolated && completed ? pairExpiry(job, reply, first, now, work?.members) : job.expires_at},
+		expires_at=${again ? again.expiresAt : decision ? decision.expiresAt : isolated && completed ? pairExpiry(job, reply, first, now, work?.members) : job.expires_at},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(now)} RETURNING *`);
 	if (!row) return;
@@ -205,12 +209,17 @@ export async function recordPairStatus(
 			? await recoverPending(tx, row, snapshot, reply, now)
 			: undefined;
 	if (!completed) return { checkedAt, row };
-	const armed =
-		decision && retry
+	const readmitted =
+		again && retry && "removal" in retry
+			? await admitPairAgain(tx, retry.removal, row, again, now)
+			: undefined;
+	const armed = readmitted
+		? readmitted.armed
+		: decision && retry && "position" in retry
 			? await admitPairRetry(tx, retry, row, decision, now, priorUnchanged)
 			: isolated && first
 				? await recordPairIntents(tx, row, reply, now)
 				: recovered;
 	const expiryChanged = await recordLinks(tx, row, reply, observedAt, first);
-	return { checkedAt, row, completion: { armed, expiryChanged } };
+	return { checkedAt, row, completion: { armed, expiryChanged, recheckAt: readmitted?.recheckAt } };
 }
