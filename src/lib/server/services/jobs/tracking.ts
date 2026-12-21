@@ -273,7 +273,7 @@ export function createJobTracking(
 					inFlight,
 					store.get,
 					readablePair,
-					async (job, since, live, sent) => {
+					async (job, since, clock, live, sent) => {
 						const respond = offlinePair.status;
 						if (!respond) return;
 						const changed = await refreshOfflinePair(
@@ -284,7 +284,7 @@ export function createJobTracking(
 								return respond(task);
 							},
 							live,
-							now,
+							clock,
 							random,
 							holdQuery,
 							{ since, readable: (db) => readablePair(job, db).catch(() => false) },
@@ -711,13 +711,14 @@ export function createJobTracking(
 			if (!shared) break;
 			const result = await shared;
 			if (result !== "save-cancelled") return result;
+			if (key === id || !pairTimers) break;
 		}
 		if (closed) return null;
 		try {
 			const result = await readStatus(id, false, false, purpose, key);
 			return result === "save-cancelled" ? null : result;
 		} finally {
-			if (key !== id) await pairTimers?.arm(id);
+			if (key !== id && pairTimers) await pairTimers.arm(id);
 		}
 	}
 
@@ -938,7 +939,7 @@ export function createJobTracking(
 				}
 			}
 			if (pair) {
-				if (job?.task_id) await pairTimers?.arm(id);
+				if (job?.task_id && pairTimers) await pairTimers.arm(id);
 				return;
 			}
 			if (job) {
@@ -1188,7 +1189,7 @@ export function createJobTracking(
 				)
 					scheduleHoldRetry();
 				for (const job of await store.list()) {
-					if (closed) return;
+					if (closed && pairTimers) return;
 					if (pairTimers && job.binding?.startsWith(pairBindingPrefix))
 						await pairTimers.arm(job.id);
 					else schedule(job);

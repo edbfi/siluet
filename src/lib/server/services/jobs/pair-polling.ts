@@ -16,7 +16,13 @@ export function pairPolling<T>(
 	inFlight: Map<string, Promise<T | null | "save-cancelled">>,
 	get: (id: string) => Promise<ImageJob | undefined>,
 	readable: (job: ImageJob, db: Pick<StudioDatabase, "get">) => Promise<boolean>,
-	read: (job: ImageJob, since: number, live: () => boolean, sent: () => void) => Promise<void>,
+	read: (
+		job: ImageJob,
+		since: number,
+		clock: () => number,
+		live: () => boolean,
+		sent: () => void,
+	) => Promise<void>,
 ) {
 	const entries = new Map<string, Entry>();
 	function stop(id: string) {
@@ -36,12 +42,14 @@ export function pairPolling<T>(
 		async function schedule() {
 			const job = await get(id);
 			if (!job || !current()) return discard();
+			const checked = now();
+			if (!Number.isSafeInteger(checked) || checked < floor) return discard();
 			const due = await installation.use(async (db) => {
-				const at = await automaticPairAt(db, job, floor);
+				const at = await automaticPairAt(db, job, checked);
 				if (at !== null && current() && (await readable(job, db))) return at;
 			});
 			const start = now();
-			if (due === undefined || !current() || !Number.isSafeInteger(start) || start < floor)
+			if (due === undefined || !current() || !Number.isSafeInteger(start) || start < checked)
 				return discard();
 			const delay = Math.max(0, due - start);
 			// Outside triggers may wake immediately. A tick needs either a real
@@ -70,10 +78,18 @@ export function pairPolling<T>(
 				return;
 			}
 			let sent = false;
+			// Keep the settlement clock visible through re-arming. The reader
+			// still accounts for provider holds even if the reply clock regresses.
+			let latest = time;
+			function clock() {
+				const value = now();
+				latest = Number.isSafeInteger(value) && value >= latest ? value : Infinity;
+				return value;
+			}
 			const run = async () => {
 				const job = await get(id);
 				if (job && current() && (job.state === "waiting" || job.state === "running"))
-					await read(job, time, current, () => {
+					await read(job, time, clock, current, () => {
 						sent = true;
 					});
 			};
@@ -83,7 +99,7 @@ export function pairPolling<T>(
 				.finally(() => inFlight.delete(key));
 			inFlight.set(key, flight);
 			await flight;
-			if (current()) await arm(id, time, sent ? time : null);
+			if (current()) await arm(id, latest, sent ? time : null);
 		}
 		return supervise(schedule().catch(discard));
 	}

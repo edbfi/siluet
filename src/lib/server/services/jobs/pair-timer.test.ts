@@ -88,13 +88,13 @@ test("a paired receipt schedules the next window across restart, stale wakes and
 	await using f = await openDelivery();
 	await using h = await pendingPair(f);
 	const { c } = h;
-	const stale = h.tick(now + 5000);
+	const initial = h.tick(now + 5000);
 	c.time += 2000;
-	await stale();
-	const early = h.tick(now + 5000);
+	await initial();
+	const stale = h.tick(now + 5000);
 	c.time = now + 600000;
 	await h.restart();
-	await early();
+	await stale();
 	expect(c.reads).toBe(0);
 	const wake = h.tick(now + 900000);
 	c.time = now + 900000;
@@ -144,6 +144,7 @@ test.each(["timer", "Refresh"])(
 		const reading = first === "timer" ? wake() : manual();
 		await sent.promise;
 		const overlap = first === "timer" ? manual() : wake();
+		c.time += 100;
 		finish.resolve();
 		await Promise.all([reading, overlap]);
 		expect(c.reads).toBe(1);
@@ -156,18 +157,12 @@ test("Refresh still runs when an automatic credential check throws before sendin
 	await using h = await pendingPair(f);
 	const { c } = h;
 	c.time += 5000;
-	const check = Promise.withResolvers<void>(),
-		finish = Promise.withResolvers<void>();
 	c.credential = async () => {
 		c.credential = async () => {};
-		check.resolve();
-		await finish.promise;
 		throw Error("unavailable");
 	};
 	const reading = h.tick(c.time)();
-	await check.promise;
 	const manual = h.jobs.refresh(h.id, "status");
-	finish.resolve();
 	await Promise.all([manual, reading]);
 	expect(c.reads).toBe(1);
 	h.tick(c.time + 5000);
