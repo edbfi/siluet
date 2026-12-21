@@ -17,6 +17,7 @@ import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
 
 type Source = { url: string; observedAt: number; expiresAt: number };
+type Retry = Pick<PairWriter, "tries" | "rank" | "generation" | "previousRevision">;
 type Pending = {
 	cancel?: () => void;
 	job: ImageJob;
@@ -30,7 +31,8 @@ type Pending = {
 			url: string;
 			due: number;
 			active?: boolean;
-			retry?: Pick<PairWriter, "tries" | "rank" | "generation">;
+			retry?: Retry;
+			oneShot?: boolean;
 		}
 	>;
 };
@@ -114,11 +116,13 @@ export function pairHandoffs(
 		const retry = source.retry;
 		return (
 			source.due === member.due &&
-			(!retry ||
-				(worker &&
+			(!retry
+				? !member.previousRevision
+				: (worker || source.oneShot === true) &&
+					retry.previousRevision === member.previousRevision &&
 					retry.tries === member.tries &&
 					retry.rank === member.rank &&
-					retry.generation === member.generation))
+					retry.generation === member.generation)
 		);
 	}
 	// Consume a primary once, immediately before starting its writer. Never
@@ -148,11 +152,16 @@ export function pairHandoffs(
 			// A failed check can also outlast the cached address.
 			const allowed = work && (await readable(entry.job, db));
 			if (work) arm(entry, resultExpiresAt(work.job) ?? 0);
+			const cutoff = Math.min(
+				entry.expiresAt,
+				work?.members.find((m) => m.position === position)?.cutoff ?? Infinity,
+			);
 			const end = now();
 			if (
 				!ready(job, snapshot, end, worker) ||
 				!work ||
 				!allowed ||
+				end >= cutoff ||
 				entry.urls.get(position) !== cached ||
 				!isFresh(work.checkedAt, end)
 			)
@@ -166,7 +175,12 @@ export function pairHandoffs(
 					entry.urls.set(position, {
 						url: cached.url,
 						due: result.due,
-						retry: { rank: snapshot.rank, generation: snapshot.generation, tries: result.tries },
+						retry: {
+							previousRevision: snapshot.previousRevision,
+							rank: snapshot.rank,
+							generation: snapshot.generation,
+							tries: result.tries,
+						},
 					});
 					return;
 				}
@@ -176,7 +190,7 @@ export function pairHandoffs(
 			if (!worker) finish();
 			return {
 				started: begin(
-					{ url: cached.url, observedAt: entry.observedAt, expiresAt: entry.expiresAt },
+					{ url: cached.url, observedAt: entry.observedAt, expiresAt: cutoff },
 					(url) => entry.reserve(position, url),
 					end,
 					finish,
@@ -201,7 +215,7 @@ export function pairHandoffs(
 		}: {
 			row: ImageJob;
 			previous: ImageJob;
-			completion?: { armed: { position: 1 | 2; due: number }[] | undefined };
+			completion?: { armed: { position: 1 | 2; due: number; retry?: Retry }[] | undefined };
 			observedAt: number;
 			reply: TaskObservation;
 			latest: number;
@@ -226,9 +240,10 @@ export function pairHandoffs(
 			const reserve = job.task_id && pairDestinations(reply, job.task_id);
 			if (!reserve || !candidates || prior || latest >= expiresAt) return;
 			const urls: Pending["urls"] = new Map();
-			for (const { position, due } of armed) {
+			for (const { position, due, retry } of armed) {
 				const primary = candidates[position - 1];
-				if (primary.state === "available") urls.set(position, { url: primary.url, due });
+				if (primary.state === "available")
+					urls.set(position, { url: primary.url, due, retry, oneShot: !retry?.previousRevision });
 			}
 			if (!urls.size) return;
 			const entry: Pending = {

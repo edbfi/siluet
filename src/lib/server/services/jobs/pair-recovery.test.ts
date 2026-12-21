@@ -158,7 +158,7 @@ test.each(["status", "recovery", "expired recovery"])(
 	},
 );
 
-test.each(["rank", "token", "generation", "key", "disabled", "expiry"])(
+test.each(["rank", "token", "generation", "key", "disabled", "expiry", "swept"])(
 	"recovery stops at the handoff guard (%s)",
 	async (mode) => {
 		await using f = await openDelivery();
@@ -168,9 +168,10 @@ test.each(["rank", "token", "generation", "key", "disabled", "expiry"])(
 		await h.reopen();
 		controls.beforeReply = async () => {
 			if (mode === "disabled") controls.enabled = false;
-			if (mode === "expiry") {
+			if (mode === "expiry" || mode === "swept") {
 				controls.time = controls.expiry;
 				controls.settled = true;
+				if (mode === "swept") await h.saves.expirePairStaged(id, controls.time);
 			}
 			const change =
 				mode === "rank"
@@ -185,7 +186,7 @@ test.each(["rank", "token", "generation", "key", "disabled", "expiry"])(
 			if (change) await f.db.use((db) => db.run(change));
 		};
 		await h.jobs.recoverPair?.(id);
-		if (mode === "expiry") {
+		if (mode === "expiry" || mode === "swept") {
 			expect(
 				await f.db.use((db) =>
 					db.get(sql`SELECT read_token,json_extract(billing,'$.status') AS status FROM image_job`),
@@ -351,5 +352,28 @@ test("a recovered frame expiring at its retry time spends no further try", async
 		expires_at: shared,
 	});
 	expect(controls.timers.size).toBe(0);
+	await h.jobs.close();
+});
+
+test("reopening a lone frame due after its retained cutoff spends no recovery read", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls, id } = h;
+	controls.item = { last_frame_url: recovered.last_frame_url };
+	await h.refresh();
+	await h.reopen();
+	controls.expiry = controls.time + 45000;
+	await h.jobs.recoverPair?.(id);
+	const writer = await h.claim(2);
+	controls.time += 20000;
+	writer.releaseWriter();
+	expect(await h.saves.settlePairStaged(writer, () => controls.time)).toMatchObject({
+		kind: "deferred",
+		due: controls.time + 30000,
+	});
+	await h.reopen();
+	expect(controls.time).toBeLessThan(controls.expiry);
+	await h.jobs.recoverPair?.(id);
+	expect(controls.reads).toBe(2);
 	await h.jobs.close();
 });

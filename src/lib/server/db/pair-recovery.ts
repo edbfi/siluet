@@ -21,6 +21,13 @@ export function reopenedPairs(installation: Installation) {
 	);
 }
 export type RecoverySnapshot = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>["members"];
+// A shared read can recover a sibling in backoff only if it can still start.
+export function recoverablePair(job: ImageJob, members: RecoverySnapshot, now: number) {
+	const end = resultExpiresAt(job) ?? 0;
+	return members.some(
+		({ due, cutoff }) => due !== null && Math.max(now, due) < Math.min(end, cutoff ?? Infinity),
+	);
+}
 export async function recoverySnapshot(
 	tx: InstallationTransaction,
 	id: string,
@@ -31,7 +38,7 @@ export async function recoverySnapshot(
 	if (
 		!work ||
 		work.members.some((m) => m.attempt !== null || m.cleanup !== null) ||
-		!work.members.some((m) => m.due !== null)
+		!recoverablePair(work.job, work.members, now)
 	)
 		return;
 	// Publishing an authenticated capture does not change its sibling's transfer.
@@ -68,9 +75,13 @@ export async function recoverPending(
 		resultExpiresAt(job) ?? 0,
 		reply.kind === "observed" ? (reply.expiresAt ?? Infinity) : Infinity,
 	);
-	const armed: { position: 1 | 2; due: number }[] = [];
-	for (const { position, due, rank, original, cutoff } of members) {
-		if (due === null) continue;
+	const armed: {
+		position: 1 | 2;
+		due: number;
+		retry: { rank: number; tries: number; generation: 1; previousRevision?: string };
+	}[] = [];
+	for (const { position, due, rank, original, cutoff, tries } of members) {
+		if (due === null || rank === null) continue;
 		const { outcome, hold, reason } =
 			reply.kind === "temporary"
 				? { outcome: "failed", hold: "failed", reason: "read" }
@@ -79,7 +90,19 @@ export async function recoverPending(
 						Math.min(end, cutoff ?? Infinity) <= Math.max(now, due),
 					);
 		if (!hold) {
-			armed.push({ position, due });
+			const retryUntil = Math.min(end, cutoff ?? Infinity);
+			if (
+				retryUntil < (cutoff ?? resultExpiresAt(job) ?? Infinity) &&
+				!(await tx.get(
+					sql`UPDATE gallery_pair_member SET details=json_set(COALESCE(details,'{}'),'$.retryUntil',${retryUntil}) WHERE job_id=${job.id} AND position=${position} AND generation=1 AND due=${due} RETURNING position`,
+				))
+			)
+				throw Error("Pair cutoff was not recorded");
+			armed.push({
+				position,
+				due,
+				retry: { rank, tries, generation: 1, previousRevision: original ?? undefined },
+			});
 			continue;
 		}
 		const stopped =

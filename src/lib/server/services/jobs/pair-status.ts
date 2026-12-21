@@ -2,6 +2,7 @@ import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { resultLinkStore } from "../../db/job-result-links";
+import { recoverablePair } from "../../db/pair-recovery";
 import {
 	cancelPairRead,
 	currentPairRead,
@@ -14,7 +15,6 @@ import { statusUpdate } from "./observation";
 import type { pairHandoffs } from "./pair-handoff";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
-import { resultExpiresAt } from "./result-window";
 
 // Fixture Refresh and explicit restart recovery only. Keep the reservation through handoff, but
 // release the database before waiting for a simulated response.
@@ -66,7 +66,7 @@ export async function refreshOfflinePair(
 					sent < started ||
 					sent >= started + hold ||
 					!isFresh(current, sent) ||
-					(recovery && (sent >= (resultExpiresAt(job) ?? 0) || !recovery.take()))
+					(recovery && (!snapshot || !recoverablePair(job, snapshot, sent) || !recovery.take()))
 				) {
 					await cancelPairRead(tx, job, token);
 					return;

@@ -36,7 +36,7 @@ export type PairQueue = {
 	job: ImageJob;
 	end: number;
 	readAfter: number;
-	positions: (PairSlot & { blocked: boolean })[];
+	positions: (PairSlot & { blocked: boolean; end: number })[];
 }[];
 // The worker checks readable credentials and available slots. Position zero
 // is an ordinary job, 1 needs a video slot and 2 an image slot.
@@ -227,6 +227,7 @@ export function pairStaging(
 							if (slot)
 								positions.push({
 									...slot,
+									end: Math.min(member.cutoff ?? Infinity, end),
 									blocked: member.attempt !== null || member.cleanup !== null,
 								});
 						}
