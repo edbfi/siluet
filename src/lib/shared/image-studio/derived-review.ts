@@ -256,6 +256,20 @@ function referenceFileStatements(file: NonNullable<QueueReferences["file"]>, pro
 		: undefined;
 }
 
+function searchGuidance({ operation }: GuidanceRow["key"]) {
+	const mode = operation === "reference-image-edit" ? "edits" : "image sets";
+	const note = (inputs: string) =>
+		operation === "text-to-image"
+			? ""
+			: ` ToAPIs shows web search only for doubao-seedream-5-0 text-to-image. Search for ${mode} is unverified. ToAPIs may use ${inputs} to form queries. It does not document who receives them or how long they are kept.`;
+	return {
+		price:
+			"You requested web search. ToAPIs does not document the price, how many searches it will run or whether it will include citations.",
+		withReferences: note("your prompt and references, including any uploaded files,"),
+		withoutReferences: note("your prompt"),
+	};
+}
+
 /**
  * Render fixed terms and selectable notes once for the offline composer.
  * The server derives them independently from the pinned row when signing and claiming.
@@ -363,10 +377,27 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 				omitted: "The model chooses how much to think. ToAPIs states no exact default.",
 			},
 		}),
+		...(row.fields.some(({ wire }) => wire === geminiSafety[0].threshold) && {
+			safetyNote:
+				"ToAPIs does not document the defaults, how these settings interact with disable_nsfw or whether they affect the price.",
+		}),
+		...(row.fields.some(({ wire }) => wire === geminiOutput.mime) && {
+			jpegDefault: "JPEG quality left out: model default undocumented.",
+		}),
+		...(row.fields.some(({ wire }) => wire === seedreamSearchWire) && {
+			search: searchGuidance(row.key),
+		}),
+		...(row.key.operation === layerOperation && {
+			layerNote:
+				"includes the base image. Your balance must cover that many images. Poyo.ai may return fewer and charges for the images delivered plus the reference.",
+		}),
 		...(colors && { colorPreference }),
 		...(row.references && {
 			reference: localized
 				? {
+						disclosure: [
+							"Poyo.ai receives each full link, including any query parameters. Keep the source, mask and guides reachable without cookies or extra headers.",
+						],
 						intro:
 							"Use distinct public links for one source image, one mask and up to three guides.",
 						requirement: "Add a source image and a mask using distinct public links.",
@@ -379,6 +410,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 					}
 				: {
 						...referenceHelp(row, row.references),
+						disclosure: editDisclosure(row.key.provider),
 						// For translation, draftWording supplies the selected languages in place of input order.
 						order: translation
 							? ""
@@ -561,7 +593,7 @@ export function languageLabel(value: unknown) {
 	return value === "auto" ? "Detect automatically" : displayLanguage.of(String(value));
 }
 
-function safetySummary(options: Options) {
+function safetySummary(options: Options, note: string) {
 	const lines = geminiSafety.map(({ label, threshold, method }) => {
 		const value = options[threshold];
 		const choice =
@@ -572,9 +604,7 @@ function safetySummary(options: Options) {
 	});
 	if (geminiSafety.every(({ threshold }) => options[threshold] === undefined))
 		lines.unshift("No safety settings sent.");
-	lines.push(
-		"ToAPIs does not document the defaults, how these settings interact with disable_nsfw or whether they affect the price.",
-	);
+	lines.push(note);
 	return lines.join(" ");
 }
 
@@ -610,30 +640,23 @@ export function draftWording(
 		return sent && typeof options[wire] === "number" ? [`${sent} set to ${options[wire]}.`] : [];
 	});
 	const thinking = thinkingLine(guidance.thinking, options);
-	const safety = row.fields.some(({ wire }) => wire === geminiSafety[0].threshold)
-		? safetySummary(options)
-		: undefined;
+	const safety = guidance.safetyNote && safetySummary(options, guidance.safetyNote);
 	const mime = options[geminiOutput.mime];
 	const quality = options[geminiOutput.quality];
 	const output =
-		typeof mime === "string" && row.fields.some(({ wire }) => wire === geminiOutput.mime)
+		typeof mime === "string" && guidance.jpegDefault
 			? {
 					mime,
 					...(mime === "image/jpeg" && {
 						quality:
-							quality === undefined
-								? "JPEG quality left out: model default undocumented."
-								: `JPEG quality set to ${quality}.`,
+							quality === undefined ? guidance.jpegDefault : `JPEG quality set to ${quality}.`,
 					}),
 				}
 			: undefined;
 	// Separate drafts share the projected notes. Append only to a fresh copy.
 	const priceNotes = [...guidance.priceNotes];
-	const positioned = row.key.operation === layerOperation;
-	if (positioned)
-		priceNotes.push(
-			`The limit of ${options.max_images} includes the base image. Your balance must cover that many images. Poyo.ai may return fewer and charges for the images delivered plus the reference.`,
-		);
+	if (guidance.layerNote)
+		priceNotes.push(`The limit of ${options.max_images} ${guidance.layerNote}`);
 	const colors = row.fields.flatMap(({ wire, kind }) => {
 		if (kind !== "color") return [];
 		const color = parseColor(wire, options[wire]).value;
@@ -649,17 +672,9 @@ export function draftWording(
 	if (estimate) priceNotes.push(estimate);
 	if (guidance.depositNote) priceNotes.push(guidance.depositNote);
 	let samePath = guidance.samePath;
-	if (options[seedreamSearchWire] === "web_search") {
-		priceNotes.push(
-			"You requested web search. ToAPIs does not document the price, how many searches it will run or whether it will include citations.",
-		);
-		if (row.key.operation !== "text-to-image") {
-			const mode = row.key.operation === "reference-image-edit" ? "edits" : "image sets";
-			const inputs = references
-				? "your prompt and references, including any uploaded files,"
-				: "your prompt";
-			samePath += ` ToAPIs shows web search only for doubao-seedream-5-0 text-to-image. Search for ${mode} is unverified. ToAPIs may use ${inputs} to form queries. It does not document who receives them or how long they are kept.`;
-		}
+	if (guidance.search && options[seedreamSearchWire] === "web_search") {
+		priceNotes.push(guidance.search.price);
+		samePath += references ? guidance.search.withReferences : guidance.search.withoutReferences;
 	}
 	const grounding = options["metadata.grounding"];
 	if (
@@ -700,11 +715,7 @@ export function draftWording(
 		access: guidance.access,
 		...(guidance.reference && {
 			edit: {
-				disclosure: isLocalizedKey(row.key)
-					? [
-							"Poyo.ai receives each full link, including any query parameters. Keep the source, mask and guides reachable without cookies or extra headers.",
-						]
-					: editDisclosure(row.key.provider),
+				disclosure: guidance.reference.disclosure,
 				order:
 					row.key.operation === "image-translation"
 						? `Source language: ${languageLabel(options.source_language ?? "auto")}. Target language: ${options.target_language ? languageLabel(options.target_language) : "choose a language"}.`
