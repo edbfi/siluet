@@ -39,7 +39,7 @@ export type PoyoVideoDescriptor = Readonly<{
 	cells?: OfferedCells;
 }>;
 
-/** A Poyo.ai video body; a frame request also sends its frame URLs as an array (G8). */
+/** A Poyo.ai video body; frame URLs follow the scalar or array slots of the model (G8). */
 export type PoyoVideoBody = {
 	model: string;
 	input: Record<

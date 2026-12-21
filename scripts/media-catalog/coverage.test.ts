@@ -1066,6 +1066,7 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// and reference keys stay on the frame-size question. Host and maker documentation (2026-12-10)
 	// moves nine keys from the frame-size question to their slices: Kling O3's two text and 4K
 	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
+	// Kling 2.1 Standard also leaves the frame-size question for its first-frame slice.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
 	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(537);

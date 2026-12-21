@@ -103,9 +103,8 @@ const kling4Rates = Object.fromEntries(
 		{ kind: "per-second-table", table: { "720p": "28.5", "1080p": "42.5", "4k": "99" } },
 	]),
 );
-// Kling 2.5 Turbo Pro and 2.6 queue their text once their model pages show one output. Their
-// pinned billing: `duration_credits` {"5": 42, "10": 84}, and `duration * sound_credits[sound]`
-// with {"false": 13, "true": 24}.
+// Kling 2.1 Standard prices a start by duration. Kling 2.5 Turbo Pro prices text by
+// duration and 2.6 prices text by seconds and sound.
 const klingAndHailuoRates = {
 	"kling-2.1/standard:first-frame-to-video": {
 		kind: "per-request-table",

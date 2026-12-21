@@ -918,7 +918,10 @@ describe("C1 first-frame Review and Queue", () => {
 		let priced = false;
 		const manualPins: Record<string, string> = { [model]: currentManualPins["kling-2.1/standard"] };
 		runtime = await open({ feeds: async () => (priced ? current : {}), manualPins });
-		const draft = { options: { duration: 5, negative_prompt: "  haze  " }, frames: [startUrl] };
+		const draft = {
+			options: { duration: 5, negative_prompt: `  haze ${startUrl}  ` },
+			frames: [startUrl],
+		};
 		const missing = await review(draft);
 		if (!("token" in missing)) throw Error("Missing unpriced Review");
 		expect(missing.requiresConsent).toBeTrue();
@@ -975,7 +978,7 @@ describe("C1 first-frame Review and Queue", () => {
 				input: {
 					prompt,
 					duration: 5,
-					negative_prompt: "haze",
+					negative_prompt: `haze ${startUrl}`,
 					start_image_url: startUrl,
 					enable_safety_checker: false,
 				},

@@ -52,6 +52,9 @@ export function redacted(
 	const input: Record<string, unknown> = {
 		...body.input,
 		...(body.input.prompt !== undefined && { prompt: redactPrompt(String(body.input.prompt)) }),
+		...(typeof body.input.negative_prompt === "string" && {
+			negative_prompt: redactPrompt(body.input.negative_prompt),
+		}),
 	};
 	for (const slot of row?.frames ?? []) {
 		const hidden = `[${poyoFrameLabels[slot.role]} URL hidden]`;
