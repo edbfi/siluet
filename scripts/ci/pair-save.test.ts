@@ -3,6 +3,23 @@ import { pairJpegPins } from "../../tests/fixtures/video/pair-jpegs";
 import { browserRSS, common, invocation, metadata } from "../../tests/fixtures/video/wide-journey";
 import { checkWideJourney, wideCases } from "./wide-measurement";
 
+import { pairCeilingsMiB } from "./wide-memory";
+
+function checkLimits(
+	check: (patch: object) => void,
+	key: "thumbnail" | `${"shared-video" | "pair-candidate"}.${"landscape" | "portrait"}`,
+) {
+	const serverPeakBytes = pairCeilingsMiB[`pair.${key}.server`] * 2 ** 20;
+	const offlinePeakBytes = pairCeilingsMiB[`pair.${key}.offline`] * 2 ** 20;
+	const peakBytes = pairCeilingsMiB[`pair.${key}.browser`] * 2 ** 20;
+	check({ serverPeakBytes, offlinePeakBytes, browserRSS: { ...browserRSS, peakBytes } });
+	expect(() => check({ serverPeakBytes: serverPeakBytes + 1 })).toThrow(/exceeded/);
+	expect(() => check({ offlinePeakBytes: offlinePeakBytes + 1 })).toThrow(/exceeded/);
+	expect(() => check({ browserRSS: { ...browserRSS, peakBytes: peakBytes + 1 } })).toThrow(
+		/exceeded/,
+	);
+}
+
 test("both 46 s orientations measure the same video with and without its JPEG in isolated Chromium processes", () => {
 	const journeys = (engine: string) =>
 		wideCases(engine).filter((j) => j.prefix === "GALLERY-PAIR-SAVE");
@@ -53,6 +70,7 @@ test("both 46 s orientations measure the same video with and without its JPEG in
 				pids,
 			);
 		const used = new Set<number>();
+		checkLimits(check, `${run.build}.${run.mode}`);
 		check({}, used);
 		expect(() => check({}, used)).toThrow();
 		for (const patch of [
@@ -127,7 +145,7 @@ test("the first maximum JPEG thumbnail has threefold generation margin independe
 			invocation,
 			new Set(),
 		);
-	check({});
+	checkLimits(check, "thumbnail");
 	for (const patch of [
 		{ frame: pairJpegPins.landscape },
 		{ thumbnail: null },

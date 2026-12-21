@@ -21,8 +21,35 @@ export const wideCeilingsMiB = {
 	"mixed.portrait.browser": 3616,
 } as const;
 
-export function checkWidePeak(name: keyof typeof wideCeilingsMiB, bytes: unknown) {
-	const ceiling = wideCeilingsMiB[name];
+// Linux Qualification 50853436708. See pair-figures.json.
+export const pairCeilingsMiB = {
+	"pair.shared-video.landscape.server": 320,
+	"pair.shared-video.landscape.offline": 288,
+	"pair.shared-video.landscape.browser": 1376,
+	"pair.pair-candidate.landscape.server": 320,
+	"pair.pair-candidate.landscape.offline": 288,
+	"pair.pair-candidate.landscape.browser": 1504,
+	"pair.shared-video.portrait.server": 320,
+	"pair.shared-video.portrait.offline": 288,
+	"pair.shared-video.portrait.browser": 1376,
+	"pair.pair-candidate.portrait.server": 320,
+	"pair.pair-candidate.portrait.offline": 288,
+	"pair.pair-candidate.portrait.browser": 1504,
+	"pair.thumbnail.server": 416,
+	"pair.thumbnail.offline": 544,
+	"pair.thumbnail.browser": 1824,
+	"pair.mixed.landscape.server": 1312,
+	"pair.mixed.landscape.offline": 736,
+	"pair.mixed.landscape.browser": 3328,
+	"pair.mixed.portrait.server": 1312,
+	"pair.mixed.portrait.offline": 736,
+	"pair.mixed.portrait.browser": 3616,
+} as const;
+
+const ceilings = { ...wideCeilingsMiB, ...pairCeilingsMiB };
+
+export function checkWidePeak(name: keyof typeof ceilings, bytes: unknown) {
+	const ceiling = ceilings[name];
 	if (!positiveInteger(bytes)) throw new Error(`Invalid ${name} RSS peak.`);
 	if (ceiling === null) throw new Error(`No Linux calibration for ${name}.`);
 	if (bytes > ceiling * 2 ** 20)

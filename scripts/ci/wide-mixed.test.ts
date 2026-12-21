@@ -4,7 +4,7 @@ import { browserRSS, common, invocation, metadata } from "../../tests/fixtures/v
 import { wideClips, wideMixedPins } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
 import { checkWideJourney, wideCases } from "./wide-measurement";
-import { wideCeilingsMiB } from "./wide-memory";
+import { pairCeilingsMiB, wideCeilingsMiB } from "./wide-memory";
 
 const mib = 2 ** 20;
 const presented = "frame presented";
@@ -203,10 +203,12 @@ for (const browserName of ["chromium", "firefox", "webkit"]) {
 				imagesAtD6: heldBytes.slice(0, 2),
 				exportAtVideoSync: 20,
 				exportAtJpegSync: 20,
-				// Calibration must accept readings above the previous mixed ceilings.
-				serverPeakBytes: 2000 * mib,
-				offlinePeakBytes: 2000 * mib,
-				browserRSS: { ...browserRSS, peakBytes: 5000 * mib },
+				serverPeakBytes: pairCeilingsMiB[`pair.mixed.${mode}.server`] * mib,
+				offlinePeakBytes: pairCeilingsMiB[`pair.mixed.${mode}.offline`] * mib,
+				browserRSS: {
+					...browserRSS,
+					peakBytes: pairCeilingsMiB[`pair.mixed.${mode}.browser`] * mib,
+				},
 			};
 			const check = (patch: object = {}) =>
 				checkWideJourney(
@@ -222,8 +224,12 @@ for (const browserName of ["chromium", "firefox", "webkit"]) {
 				playback: refused,
 				viewing: [refused],
 			};
-			if (browserName === "firefox") check(refusal);
-			else expect(() => check(refusal)).toThrow();
+			expect(() => check(refusal)).toThrow();
+			expect(() => check({ serverPeakBytes: sample.serverPeakBytes + 1 })).toThrow(/exceeded/);
+			expect(() => check({ offlinePeakBytes: sample.offlinePeakBytes + 1 })).toThrow(/exceeded/);
+			expect(() =>
+				check({ browserRSS: { ...browserRSS, peakBytes: sample.browserRSS.peakBytes + 1 } }),
+			).toThrow(/exceeded/);
 			// The malformed records exercise the same checks in every browser and orientation.
 			if (browserName !== "chromium" || mode !== "landscape") continue;
 			for (const patch of [

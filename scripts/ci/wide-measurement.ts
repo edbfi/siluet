@@ -247,20 +247,25 @@ export function checkWideJourney(
 			videoSamples: 2760,
 			audioSamples: 2317,
 		});
-	// Calibration only. These readings cannot set ceilings until both Linux
-	// jobs supply matching first-attempt evidence for council review.
 	if (
 		journey.prefix === "GALLERY-PAIR-SAVE" ||
 		journey.prefix === "GALLERY-PAIR-THUMBNAIL" ||
 		journey.prefix === "GALLERY-PAIR-MIXED"
 	) {
-		ok(
-			positiveInteger(data.serverPeakBytes) &&
-				positiveInteger(data.offlinePeakBytes) &&
-				positiveInteger(browserPeak(data.browserRSS)),
-		);
-		if (journey.prefix === "GALLERY-PAIR-MIXED")
-			return checkWideMixed(data, journey, playback(data, browserName));
+		const workload =
+			journey.prefix === "GALLERY-PAIR-THUMBNAIL"
+				? "thumbnail"
+				: journey.prefix === "GALLERY-PAIR-MIXED"
+					? (`mixed.${journey.mode}` as const)
+					: (`${journey.build}.${journey.mode}` as const);
+		checkWidePeak(`pair.${workload}.server`, data.serverPeakBytes);
+		checkWidePeak(`pair.${workload}.offline`, data.offlinePeakBytes);
+		checkWidePeak(`pair.${workload}.browser`, browserPeak(data.browserRSS));
+		if (journey.prefix === "GALLERY-PAIR-MIXED") {
+			const result = playback(data, browserName);
+			strictEqual(result, "frame presented", "No paired calibration for a playback refusal.");
+			return checkWideMixed(data, journey, result);
+		}
 		const paired = journey.build === "pair-candidate";
 		strictEqual(browserName, "chromium");
 		strictEqual(data.viewing, "frame presented");
