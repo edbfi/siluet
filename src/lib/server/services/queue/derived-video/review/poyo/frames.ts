@@ -17,6 +17,7 @@ import {
 	firstFrameShape,
 	klingTurboFrameNote,
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
+import { flashModel } from "../../../../../providers/poyo/catalog/frames/flash-text";
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
@@ -37,8 +38,8 @@ export function inputVerdict(
 }
 
 /** A bound's ceiling: every frame of the cell, not one frame. */
-export const ceiling = (frame: { readonly width: number; readonly height: number }) =>
-	`${count(frame.width)} px per edge and ${count(frame.width * frame.height)} px`;
+export const ceiling = ({ edge, area }: { readonly edge: number; readonly area: number }) =>
+	`${count(edge)} px per edge and ${count(area)} px`;
 
 export const galleryLimits = `Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px.`;
 export const staysWithPoyo =
@@ -205,16 +206,20 @@ export function documentedFrame(
 					`Siluet uses the ${input?.resolution === "720p" ? "hd" : "fhd"} dimensions for Poyo.ai’s ${input?.resolution} tier.`,
 				);
 			details.push(...statedFrameDetails(verdict.frame, basis.sources));
+		} else if (basis.kind === "bound" && row.key.model === flashModel && !frames) {
+			details.push(
+				`The model chooses the aspect ratio. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.5 table.`,
+			);
 		} else if (basis.kind === "bound" && basis.host) {
 			details.push(
-				`${basis.host}, which serves the same model under its name, documents its clips within ${ceiling(verdict.frame)}.`,
+				`${basis.host}, which serves the same model under its name, documents its clips within ${ceiling(basis)}.`,
 			);
 		} else if (basis.kind === "bound") {
 			// Only these sources in frames/bounds.ts list pixel sizes. Other bounds come from tier labels.
 			const maker = basis.sources
 				.map(publisher)
 				.find((name) => name === "Runway" || name === "BytePlus" || name === "Alibaba Cloud");
-			if (maker) details.push(`${maker} lists frames up to ${ceiling(verdict.frame)}.`);
+			if (maker) details.push(`${maker} lists frames up to ${ceiling(basis)}.`);
 		} else if (basis.kind === "explicit") {
 			details.push("Poyo.ai takes the selected pixel dimensions directly.");
 		}

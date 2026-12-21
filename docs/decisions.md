@@ -216,6 +216,10 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 **Approved for implementation, 2026-12-15 (council).** Qualify [a starting frame and image subjects beside references](SPEC-catalog-engine.md#poyoai-kling-40-starting-frame-and-subjects-with-references) together on Poyo.ai Kling 4.0. Both use the same reference mode, explicit ratio, no-video rate and ordinary Save profile. Keep the first increment within ten public links including subject views. This bounds the new combinations separately from larger requests and leaves every omission counted under D11.
 
+### Seedance 2.5 Flash text Auto on Poyo.ai
+
+**2026-12-21.** Apply [vendor frame evidence](#docs-first) to [Flash text Auto](SPEC-catalog-engine.md#video-save-limits). Poyo.ai says the model chooses the ratio without media. BytePlus identifies the choice by prompt and lists the available dimensions. Both guides also require automatic framing for image mode, consistent with Poyo.ai’s `auto` corresponding to BytePlus’s `adaptive`. Use the BytePlus 2.5 series column as an inferred ceiling. The widest 720p frame and the largest area come from different ratios. Do not predict a single frame size or transfer the rule to other editions or media inputs.
+
 ### Kling O3 Standard paired frames on Poyo.ai
 
 **2026-12-21.** Use the [host evidence rule](#owner-decisions-2026-12-10) for [O3 Standard with two frames](SPEC-catalog-engine.md#poyoai-kling-o3-standard-paired-frames). Poyo.ai defines the roles and ignores the ratio. Runway names the same Standard model, describes first-frame following specifically for two keyframes and lists three sizes of 921,600 pixels. Use G8’s 720p range for the pair. Keep the 1,280 px edge for text only. The actual shape and rounding on Poyo.ai remain uncertain. Keep its request, pricing and delivery evidence separate. This does not qualify a starting frame alone or a reference request.

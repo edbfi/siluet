@@ -155,7 +155,7 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
  * vendor quote on `auto` or an image mode's ratio, one per URL without its fragment: at that
  * digest, or, where no source has one, by every quote.
  */
-export function frameSourcePages(): WatchedPage[] {
+export function frameSourcePages(watched: readonly WatchedPage[] = []): WatchedPage[] {
 	const pages = new Map<string, { sha256?: string; quotes: string[]; models: Set<string> }>();
 	const sources = [
 		...frameBounds.flatMap(({ model, sources }) => sources.map((source) => ({ model, source }))),
@@ -177,6 +177,13 @@ export function frameSourcePages(): WatchedPage[] {
 		const url = source.url.split("#")[0];
 		// The per-ID Veo checks in evidenceSourcePages include Fast's reference quotes.
 		if (url === vertexVeo31.url) continue;
+		// The Seedance extension watch already binds the entire BytePlus grid.
+		const existing = watched.find((page) => page.url === url && page.sha256);
+		if (existing && source.sha256) {
+			if (existing.sha256 !== source.sha256)
+				throw new Error(`Frame evidence for ${url} disagrees with its existing watch.`);
+			continue;
+		}
 		const page = pages.get(url) ?? { quotes: [], models: new Set<string>() };
 		if (source.sha256 !== undefined) {
 			if (page.sha256 !== undefined && page.sha256 !== source.sha256)

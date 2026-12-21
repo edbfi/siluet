@@ -1,6 +1,7 @@
 import { kling30Manual, klingO3Manual } from "../video/kling30-pair";
 import { klingTurboPage } from "../video/kling30-turbo";
 import type { FrameBound, StatedSource } from "./evidence";
+import { flashTextBounds } from "./flash-text";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
 
 // Re-read 2026-12-10: both pages add the same response-body tables, output and billing notes and
@@ -48,6 +49,7 @@ const kling30TurboSources = [
  * documents for that mode.
  */
 export const frameBounds: readonly FrameBound[] = [
+	...flashTextBounds,
 	// Runway's text entry for gen4.5 states 1280×720 and 720×1280 alone. Poyo.ai's six ratios match
 	// Runway's image_to_video gen4.5 set instead, so Poyo.ai's text route is not a confirmed match
 	// for either entry; the bound covers only the two ratios both state, and the other four stay held.

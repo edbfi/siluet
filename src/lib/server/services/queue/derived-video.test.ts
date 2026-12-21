@@ -217,6 +217,47 @@ describe("the structural parse", () => {
 
 describe("Review, claim and replay", () => {
 	test.each([
+		["480p", "992 px per edge and 428,544 px"],
+		["720p", "1,470 px per edge and 927,408 px"],
+	])("Seedance 2.5 Flash text Auto uses the inferred %s ceilings", async (resolution, limits) => {
+		const model = "seedance-2.5-flash";
+		const seen = calls();
+		const row = rowOf(model);
+		let current = row;
+		const { queue } = await connected(seen, { rows: withRow(model, () => current) });
+		const start = reviewed(model);
+		expect(start.draft.options).toMatchObject({ resolution: "720p", aspect_ratio: "auto" });
+		const draft = { ...start.draft, options: { ...start.draft.options, resolution } };
+		const review = await queue.review("owner", { ...start, draft });
+		if (!("token" in review)) throw new Error(JSON.stringify(review));
+		expect(review.wording.framing).toContain(
+			`The model chooses the aspect ratio. Siluet infers limits of ${limits} from BytePlus`,
+		);
+		expect(review.wording.framing).toContain("still charged");
+		const tap = { ...click(model, review.token, { ack: true }), draft };
+		if (resolution === "720p") {
+			if (!row.cells) throw new Error("Missing Flash cells");
+			current = {
+				...row,
+				cells: {
+					...row.cells,
+					offered: row.cells.offered.filter((cell) => cell.aspect_ratio !== "auto"),
+				},
+			};
+			expect(await queue.submit("owner", tap)).toEqual({ error: "stale" });
+			expect(seen.posts).toBe(0);
+			current = row;
+		}
+		expect(await queue.submit("owner", tap)).toHaveProperty("jobId");
+		expect(seen.bodies).toEqual([
+			{
+				model,
+				input: { prompt, resolution, aspect_ratio: "auto", duration: 4, generate_audio: true },
+			},
+		]);
+	});
+
+	test.each([
 		["flux-3.1/text-to-video", "720p", "480"],
 		["flux-3.1-fast/text-to-video", "1080p", "800"],
 	] as const)(

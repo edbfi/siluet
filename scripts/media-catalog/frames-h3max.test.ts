@@ -126,11 +126,12 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// Kling 4.0 adds SDR text with provider and maker guidance (9a780b07… before).
 		// MAGI-2 and both Kling Turbo text contracts bind requested seconds (4ab221b2… before).
 		// HappyWan Standard and Prime add six choices each (cd6fd230… before).
+		// Seedance 2.5 Flash text offers Auto at both tiers (62d48f42… before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("62d48f42fcd568f1366bed83ca65cdad35ee55cdd2a6aa2752aa5134564db304");
+		).toBe("6e17f1ead58a4ddd04c2f49276341a6c60560f57e924083a1e85e4174d0e6a5f");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

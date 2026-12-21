@@ -69,7 +69,7 @@ function referenceEvidence(
 	} else if (verdict.basis.kind === "label" && vendor?.host) {
 		details.push(`${vendor.host} lists a size within Gallery's limits.`);
 	} else if (verdict.basis.kind === "bound") {
-		details.push(`Siluet expects a clip within ${ceiling(verdict.frame)}.`);
+		details.push(`Siluet expects a clip within ${ceiling(verdict.basis)}.`);
 	}
 	return [...details, galleryLimits, staysWithPoyo].join(" ");
 }

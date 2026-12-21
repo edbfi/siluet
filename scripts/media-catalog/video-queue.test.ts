@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { flashTextBounds } from "../../src/lib/server/providers/poyo/catalog/frames/flash-text";
 import { statedFrames } from "../../src/lib/server/providers/poyo/catalog/frames/stated-frames";
 import { outputNotes } from "../../src/lib/server/providers/poyo/catalog/outputs";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
@@ -59,6 +60,42 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 		catalogSource.entries.find((entry) => entry.model_id === model) as never,
 		{ ...pinned, ...changes },
 	);
+
+test("Seedance 2.5 Flash text loses only Auto when its bound is unverified", () => {
+	const model = "seedance-2.5-flash";
+	const text = "text-to-video";
+	const source = row(model);
+	const { input } = pinned.models[model];
+	const changed = { ...pinned.schemas[input], title: "changed" };
+	const maker = "https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md";
+	const pages = { ...pinned.pages };
+	delete pages[maker];
+	const models = { ...pinned.models };
+	delete models[model];
+	for (const result of [
+		queueRow({ ...source, catalog: "stale" }, text),
+		queueRow(derive(model, { models }), text),
+		queueRow(derive(model, { schemas: { ...pinned.schemas, [input]: changed } }), text),
+		queueRow(derive(model, { pages }), text),
+		...[
+			"https://poyo.ai/models/seedance-2-5-flash/llms.txt",
+			"https://docs.poyo.ai/api-manual/video-series/seedance-2-5-flash.md",
+			maker,
+		].map((url) =>
+			queueRow(source, text, { pages: guidePages.filter((page) => page.url !== url) }),
+		),
+		queueRow(source, text, {
+			records: { bounds: flashTextBounds.map((bound) => ({ ...bound, sources: [] })) },
+		}),
+	]) {
+		if (typeof result === "string") throw new Error(result);
+		expect(result.cells?.offered).toHaveLength(12);
+		expect(result.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ aspect_ratio: "auto", resolution: "480p" },
+			{ aspect_ratio: "auto", resolution: "720p" },
+		]);
+	}
+});
 
 test("HappyWan requires both branches of the reviewed duration and the exact operation evidence", () => {
 	const model = "happywan";
@@ -395,7 +432,6 @@ describe("the video queue projection", () => {
 			["wan3.0-prime-text-to-video", "adaptive"],
 			["flux-3/text-to-video", "auto"],
 			["kling-4.5-preview", "auto"],
-			["seedance-2.5-flash", "auto"],
 		]) {
 			const entry = queued.find((candidate) => candidate.key.model === model);
 			const ratio = entry?.fields.find(({ wire }) => wire === "aspect_ratio");
