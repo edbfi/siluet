@@ -32,6 +32,7 @@ import {
 	jobWorkEnabled,
 } from "./extension-trial";
 import { type FilePhase, type FileStop, readFileSlots } from "./file-attempt";
+import { ordinaryOwner } from "./gallery-ownership";
 import { enqueueImageSave } from "./gallery-staging";
 import { markWalletOverlap, readJobHistory, uncertainUpload } from "./image-batch-store";
 import {
@@ -593,6 +594,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 								: closed ||
 									(isOriginalVideoId(id) && !check) ||
 									(check && !(await check(tx))) ||
+									(sharedVersion(job.binding) === 6 && !(await ordinaryOwner(tx, id))) ||
 									(isProductionOriginal(id) &&
 										((result.kind === "accepted" && !isTaskId(result.taskId)) ||
 											!(await authenticProductionClaim(job, () => reviewSignerIn(tx), "receipt"))))
