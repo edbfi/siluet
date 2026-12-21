@@ -948,7 +948,6 @@ export function createJobTracking(
 						enabled: handoffs.enabled,
 						readable: readablePair,
 						bind: handoffs.bind,
-						complete: handoffs.complete,
 						available: handoffs.available,
 						cleanupSnapshot: handoffs.cleanupSnapshot,
 						clockFloor: handoffs.clockFloor,

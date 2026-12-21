@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { originalName } from "../../db/gallery-original";
 import { stagingWriters } from "../../db/gallery-staging";
+import { reopenedPairs } from "../../db/pair-recovery";
 import { pairRetirements } from "../../db/pair-retirement";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
@@ -67,6 +68,15 @@ test("a replacement binds the prior through claim, capture and release and leave
 	);
 	expect(await h.jobs.capturePair?.(writer, transport(frame))).toBe("saved");
 	expect(await h.saves.releasePairStaged(writer)).toBe(false);
+	const [candidate] = await pairVerification(
+		f.db,
+		() => true,
+		() => h.controls.time,
+		createSlots(1),
+	).pending();
+	expect((await reopenedPairs(f.db)).find((m) => m.position === 2)?.revision).toBe(
+		candidate.revision,
+	);
 	expect(await state(f)).toMatchObject({
 		outcome: "damaged",
 		hold: null,

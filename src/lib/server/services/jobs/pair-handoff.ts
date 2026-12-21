@@ -54,8 +54,8 @@ export function pairHandoffs(
 ) {
 	const enabled = () => !closed() && fixtureEnabled();
 	const pending = new Map<string, Pending>();
-	// One startup snapshot, one recovery read per job. Unclassified first
-	// captures cannot trigger a read until their damage retry commits.
+	// One startup snapshot, one recovery read per job. A pending classification
+	// or retirement cannot trigger a read until its damage retry commits.
 	const eligible = new Map<string, number>();
 	const bound = new Map<string, Map<1 | 2, PairSlot>>();
 	const captured = new Map<string, Map<1 | 2, string>>();
@@ -135,8 +135,12 @@ export function pairHandoffs(
 				source.active ? [] : [{ entry, position, source }],
 			),
 		);
-		return (queue: PairQueue, time: number, unclassified: readonly { revision: string }[]) => {
+		return (queue: PairQueue, time: number, retained: ReadonlySet<string>) => {
 			if (!enabled() || !Number.isSafeInteger(time)) return;
+			// Startup revisions are only removed after the initial snapshot.
+			for (const [id, positions] of captured)
+				for (const [position, revision] of positions)
+					if (!retained.has(revision)) forget(id, position, revision);
 			const jobs = new Map(queue.map((item) => [item.job.id, item]));
 			for (const { entry, position, source } of existing) {
 				if (entry.urls.get(position) !== source || source.active || !current(entry, time)) continue;
@@ -144,7 +148,7 @@ export function pairHandoffs(
 				const member = work?.positions.find((m) => m.position === position);
 				if (
 					source.captured
-						? unclassified.some((row) => row.revision === source.captured)
+						? retained.has(source.captured)
 						: work && member && ready(work.job, member, time)
 				)
 					continue;
@@ -226,7 +230,6 @@ export function pairHandoffs(
 				if (entry.urls.get(position) !== cached) return;
 				if (
 					revision &&
-					!snapshot.previousRevision &&
 					snapshot.tries + 1 < saveTryLimit &&
 					current(entry, Math.max(entry.latest, floor))
 				) {
@@ -267,6 +270,8 @@ export function pairHandoffs(
 		async available(job: ImageJob, position: 1 | 2, revision: string, time: number) {
 			await reopened;
 			if (!enabled()) return false;
+			// Recovery reserves and consumes this snapshot in one installation.use.
+			// A Refresh or a crashed reader's token cannot spend it.
 			if (captured.get(job.id)?.get(position) === revision)
 				return time >= (eligible.get(job.id) ?? 0);
 			const entry = pending.get(job.id);
@@ -293,14 +298,6 @@ export function pairHandoffs(
 			if (enabled() && entry && source?.captured === revision) {
 				entry.latest = Math.max(entry.latest, floor);
 				entry.urls.set(slot.position, { url: source.url, due: slot.due, retry: slot });
-			}
-		},
-		complete(id: string, position: 1 | 2, revision: string) {
-			forget(id, position, revision);
-			const entry = pending.get(id);
-			if (entry?.urls.get(position)?.captured === revision) {
-				entry.urls.delete(position);
-				if (!entry.urls.size) discard(id);
 			}
 		},
 		clear,

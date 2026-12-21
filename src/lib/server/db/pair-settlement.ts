@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
-import { firstPairWork } from "./pair-completion";
+import { firstPairWork, scheduledRetirement } from "./pair-completion";
 import type { PairWriter } from "./pair-staging";
 import { saveBackoff, saveTryLimit } from "./save-retry";
 
@@ -45,17 +45,34 @@ async function settle(
 	if (typeof action !== "string" && !isDeepStrictEqual(action.identity, deliveryIdentity(job)))
 		return [];
 	const results: PairResult[] = [];
-	for (const {
-		position,
-		due,
-		attempt,
-		claimed_at,
-		tries,
-		rank,
-		cleanup,
-		original,
-		cutoff,
-	} of members) {
+	for (const member of members) {
+		const {
+			position,
+			retirement,
+			due,
+			attempt,
+			claimed_at,
+			tries,
+			rank,
+			cleanup,
+			original,
+			cutoff,
+		} = member;
+		if (
+			action === "expired" &&
+			retirement &&
+			(retirement.retryDue !== undefined || retirement.classifiedAt !== undefined)
+		) {
+			if (scheduledRetirement(job, member, now)) continue;
+			// Keep the displaced file and its charge bound until authenticated cleanup.
+			if (
+				!(await tx.get(sql`UPDATE gallery_pair_member SET details=json_remove(details,'$.retirement.retryDue','$.retirement.classifiedAt')
+				WHERE job_id=${id} AND position=${position} AND generation=1 AND details=${member.details} RETURNING position`))
+			)
+				throw Error("Pair retry expiry failed");
+			results.push({ kind: "held" });
+			continue;
+		}
 		const expired = now >= Math.min(cutoff ?? Infinity, end);
 		if (action === "expired" && !expired) continue;
 		if (due === null || (action === "expired" ? attempt !== null : attempt === null)) continue;

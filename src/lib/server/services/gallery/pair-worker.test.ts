@@ -837,3 +837,70 @@ test("reopened retry only spends a read for the committed rank", async () => {
 	expect(controls.reads).toBe(1);
 	await h.jobs.close();
 });
+
+test("failed replacement cleanup keeps the charge and the original second backoff while the third transfer uses the first URL", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls } = h;
+	let frames = 0;
+	const worker = start(f, h, async (url) => {
+		if (url.pathname === "/frame" && ++frames < 3) return new Response(frame.subarray(0, -2));
+		return success(url);
+	});
+	await h.refresh();
+	const startTime = controls.time;
+	await worker.idle();
+	const retire = () =>
+		f.db.use((db) =>
+			db.get(
+				sql`SELECT m.tries,m.due,s.bytes,json_extract(m.details,'$.retirement.retryDue') AS retry FROM gallery_pair_member m LEFT JOIN gallery_staging s ON m.job_id=s.job_id AND m.position=s.media_position WHERE m.position=2`,
+			),
+		);
+	const rm = fs.rm;
+	let blocked = 0;
+	{
+		using _busy = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+			if (String(path).startsWith(`${f.db.directory}/original-`)) {
+				blocked++;
+				throw Error("busy");
+			}
+			return rm(path, options);
+		});
+		controls.time += 30000;
+		worker.recheck();
+		await worker.idle();
+		expect(await retire()).toMatchObject({
+			tries: 2,
+			due: null,
+			bytes: capture.bytes,
+			retry: startTime + 150000,
+		});
+		expect(await f.db.use(stagingWriters)).toBeEmpty();
+		// Refresh shortens the shared deadline without replacing the private primary.
+		controls.item = {
+			url: "https://cdn.example.net/other",
+			last_frame_url: "https://cdn.example.net/other-frame",
+		};
+		controls.expiry = startTime + 160000;
+		await h.refresh();
+		await worker.idle();
+		expect(blocked).toBe(1);
+	}
+	controls.time = startTime + 60000;
+	worker.recheck();
+	await worker.idle();
+	expect(await retire()).toMatchObject({
+		tries: 2,
+		due: startTime + 150000,
+		bytes: 0,
+		retry: null,
+	});
+	controls.time = startTime + 150000;
+	worker.recheck();
+	await worker.idle();
+	expect(await retire()).toMatchObject({ tries: 2, due: null, bytes: null, retry: null });
+	expect((await members(f))[1]).toMatchObject({ outcome: "saved" });
+	expect(frames).toBe(3);
+	expect(controls.reads).toBe(2);
+	await h.jobs.close();
+});

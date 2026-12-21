@@ -9,16 +9,33 @@ import { firstPairWork, pairOutcome } from "./pair-completion";
 import { saveTryLimit } from "./save-retry";
 
 // Take the list before this tracker can make any new completion visible.
-// This is only a shortlist. Reauthenticate both members at each write.
+// Only a pending transfer (NULL revision) can request a read. Other rows
+// bind a future retry to the capture, candidate or rejected file on disk.
+// Reauthenticate both members at each write.
 export function reopenedPairs(installation: Installation) {
 	return installation.use((db) =>
 		db.all<{ job_id: string; position: 1 | 2; revision: string | null }>(sql`
-			SELECT m.job_id,m.position,CASE WHEN m.due IS NULL THEN o.revision END AS revision
-			FROM gallery_pair_member m LEFT JOIN gallery_original o
-			ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0
-			WHERE m.hold IS NULL AND m.attempt IS NULL AND m.cause='completion' AND m.generation=1
-			AND (m.due IS NOT NULL OR (m.outcome='captured' AND m.tries < ${saveTryLimit - 1}
-				AND o.classification='pending' AND o.available=1))`),
+			SELECT m.job_id,m.position,CASE
+				WHEN m.due IS NOT NULL THEN NULL
+				WHEN m.outcome='captured' THEN o.revision
+				WHEN m.hold IS NULL THEN c.revision
+				ELSE json_extract(m.details,'$.retirement.revision') END AS revision
+			FROM gallery_pair_member m
+			LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0 AND o.available=1
+			LEFT JOIN gallery_original c ON c.job_id=m.job_id AND c.position=m.position AND c.candidate=1 AND c.available=1
+			WHERE m.attempt IS NULL AND m.cause='completion' AND m.generation=1 AND (
+				m.due IS NOT NULL
+				OR (m.outcome='captured' AND m.hold IS NULL AND m.tries < ${saveTryLimit - 1} AND o.classification='pending')
+				OR (m.outcome='damaged' AND o.classification='damaged' AND (
+					(m.hold IS NULL AND m.tries=1 AND c.classification='pending'
+						AND json_extract(m.details,'$.previousRevision')=o.revision)
+					OR (m.hold='failed' AND m.tries=2 AND json_extract(m.details,'$.retirement.kind')='rejected'
+						AND json_extract(m.details,'$.retirement.survivor')=o.revision
+						AND json_type(m.details,'$.retirement.revision')='text'
+						AND json_type(m.details,'$.retirement.classifiedAt')='integer'
+						AND json_type(m.details,'$.retirement.retryDue')='integer')
+				))
+			)`),
 	);
 }
 export type RecoverySnapshot = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>["members"];

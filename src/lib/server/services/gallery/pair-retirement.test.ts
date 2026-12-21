@@ -7,8 +7,11 @@ import { sql } from "drizzle-orm";
 import { deliveryRevision } from "../../db/delivery-revision";
 import { originalName, originalRecords } from "../../db/gallery-original";
 import { stagingWriters } from "../../db/gallery-staging";
+import { reopenedPairs } from "../../db/pair-recovery";
+import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { capture } from "../queue/contracts/original-delivery";
+import { createAutoSave } from "./auto-save";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 
@@ -40,7 +43,7 @@ const charges = (f: DeliveryFixture) =>
 		),
 	);
 
-async function retiredFrame(f: DeliveryFixture) {
+async function retiredFrame(f: DeliveryFixture, timed = false) {
 	const h = await setup(f);
 	await h.refresh();
 	const frame = await h.claim(2);
@@ -67,6 +70,11 @@ async function retiredFrame(f: DeliveryFixture) {
 		survivor: prior.revision,
 		token,
 		rank: 3,
+		...(timed && {
+			classifiedAt: h.controls.time,
+			retryDue: h.controls.time + 120000,
+			candidate: { size: 8, reason: "decode" as const },
+		}),
 	};
 	await f.db.use(async (db) => {
 		await db.run(sql`UPDATE gallery_original SET classification='damaged',reason='decode'`);
@@ -135,3 +143,193 @@ test("a crossed retirement does not authorize an unlink or release a physical re
 	}
 	await h.jobs.close();
 });
+
+function startRetirement(f: DeliveryFixture, h: Awaited<ReturnType<typeof setup>>) {
+	const { controls } = h;
+	const tracker = h.jobs.pairWorker;
+	if (!tracker) throw Error("missing tracker");
+	const requested: string[] = [];
+	const transport = {
+		resolve: async () => "93.184.216.34",
+		request: async (url: URL) => {
+			requested.push(url.pathname);
+			return new Response(null, { status: 503 });
+		},
+	};
+	const worker = createAutoSave(f.db, {
+		now: () => controls.time,
+		readForSave: async () => ({ kind: "failed" }),
+		readability: providerStore(f.db).jobReadability,
+		transport,
+		offlinePair: { tracker, transport },
+	});
+	f.worker = worker;
+	worker.start();
+	return { worker, requested };
+}
+
+test("restart rearms at the pre-delete FIFO tail from the classification time before the single recovery read", async () => {
+	await using f = await openDelivery();
+	const { h, retirement } = await retiredFrame(f, true);
+	const due = h.controls.time + 120000;
+
+	await h.reopen();
+	const row = () =>
+		f.db.use((db) =>
+			db.get(
+				sql`SELECT m.tries,m.due,s.position AS rank,s.bytes FROM gallery_pair_member m LEFT JOIN gallery_staging s ON m.job_id=s.job_id AND m.position=s.media_position WHERE m.position=2`,
+			),
+		);
+	expect(await row()).toMatchObject({
+		tries: 2,
+		due: null,
+		rank: retirement.rank,
+		bytes: capture.bytes,
+	});
+	expect(h.controls.reads).toBe(1);
+	let atRead: unknown;
+	h.controls.beforeReply = async () => {
+		atRead = await row();
+	};
+	const { worker } = startRetirement(f, h);
+	await worker.idle();
+	expect(atRead).toMatchObject({ tries: 2, due, rank: retirement.rank + 1, bytes: 0 });
+	expect(h.controls.reads).toBe(2);
+	expect(await row()).toMatchObject({ tries: 2, due, rank: retirement.rank + 1, bytes: 0 });
+	await h.jobs.close();
+});
+
+test("the pending clip spends the only read while frame retirement is blocked, and its snapshot survives delayed cleanup", async () => {
+	await using f = await openDelivery();
+	const { h, path } = await retiredFrame(f, true);
+	const { controls } = h;
+
+	let blocked = true;
+	const rm = fs.rm;
+	using _blocked = spyOn(fs, "rm").mockImplementation(async (p, options) => {
+		if (blocked && p === path) throw Error("busy");
+		return rm(p, options);
+	});
+	await h.reopen();
+	const reading = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	controls.beforeReply = async () => {
+		reading.resolve();
+		await resume.promise;
+	};
+	const { worker, requested } = startRetirement(f, h);
+	try {
+		await reading.promise;
+		blocked = false;
+		controls.time += 30000;
+		worker.recheck();
+		await f.db.use((db) => db.get(sql`SELECT 1`));
+		expect((await charges(f))[1]).toMatchObject({ bytes: capture.bytes, tries: 2 });
+	} finally {
+		resume.resolve();
+	}
+	await worker.idle();
+	expect(controls.reads).toBe(2);
+	expect(requested).toEqual(["/clip"]);
+	expect((await charges(f))[1]).toMatchObject({ bytes: null, tries: 2, retiring: null });
+	expect(
+		await f.db.use((db) => db.get(sql`SELECT due,hold FROM gallery_pair_member WHERE position=2`)),
+	).toEqual({ due: null, hold: "failed" });
+	await h.jobs.close();
+});
+
+test.each(["live", "invalid delay"])(
+	"Refresh shortens Save only for a live retirement and expiry preserves cleanup (%s)",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { h, retirement } = await retiredFrame(f, true);
+		const { controls, id, saves } = h;
+		const clip = await h.claim(1);
+		clip.releaseWriter();
+		expect(await saves.settlePairStaged(clip, () => controls.time, "destination")).toEqual({
+			kind: "held",
+		});
+		const previous = controls.expiry;
+		const due = controls.time + 120000;
+		if (mode === "invalid delay")
+			await f.db.use((db) =>
+				db.run(
+					sql`UPDATE gallery_pair_member SET details=json_set(details,'$.retirement.retryDue',${due - 1}) WHERE position=2`,
+				),
+			);
+		const deadline = () =>
+			f.db.use((db) => db.get(sql`SELECT expires_at FROM image_job WHERE id=${id}`));
+		if (mode === "live") {
+			expect(await reopenedPairs(f.db)).toEqual([
+				{ job_id: id, position: 2, revision: retirement.revision },
+			]);
+			controls.expiry = due + 1000;
+			await h.refresh();
+			expect(await deadline()).toEqual({ expires_at: controls.expiry });
+			expect(await saves.expirePairStaged(id, controls.time)).toBe(0);
+		}
+		controls.expiry = due;
+		await h.refresh();
+		expect(await deadline()).toEqual({ expires_at: mode === "live" ? due : previous });
+		expect(controls.wakes).toHaveLength(mode === "live" ? 3 : 1);
+		expect(await saves.expirePairStaged(id, controls.time)).toBe(1);
+		expect(await saves.expirePairStaged(id, controls.time)).toBe(0);
+		expect(await reopenedPairs(f.db)).toBeEmpty();
+		expect((await charges(f))[1]).toMatchObject({
+			tries: 2,
+			bytes: capture.bytes,
+			retiring: retirement.revision,
+		});
+		const row = await f.db.use((db) =>
+			db.get<{ details: string }>(sql`SELECT details FROM gallery_pair_member WHERE position=2`),
+		);
+		const { classifiedAt: _at, retryDue: _due, ...identity } = retirement;
+		expect(JSON.parse(row?.details ?? "{}").retirement).toEqual(identity);
+		await h.jobs.close();
+	},
+);
+
+test.each(["lost prior", "changed prior", "both lost", "after unlink"])(
+	"a timed retirement rechecks the survivor at restart and through directory sync (%s)",
+	async (kind) => {
+		await using f = await openDelivery();
+		const { h, path, prior, retirement } = await retiredFrame(f, true);
+		const remove = fs.rm;
+		if (kind === "changed prior") await writeFile(prior.path, "bad");
+		else if (kind !== "after unlink") await remove(prior.path);
+		if (kind === "both lost") await remove(path);
+		await h.reopen();
+		using _remove = spyOn(fs, "rm").mockImplementation(async (p, options) => {
+			await remove(p, options);
+			if (kind === "after unlink" && path === p) await remove(prior.path, { force: true });
+		});
+		const { worker } = startRetirement(f, h);
+		await worker.idle();
+		if (kind === "after unlink") {
+			h.controls.time += 30000;
+			worker.recheck();
+			await worker.idle();
+		}
+		const retained = kind === "lost prior" || kind === "changed prior";
+		expect((await charges(f))[1]).toMatchObject({
+			bytes: null,
+			retiring: null,
+			tries: 2,
+			outcome: retained ? "damaged" : "unavailable",
+		});
+		if (retained) {
+			expect(await readFile(path, "utf8")).toBe("rejected");
+			expect((await originalStorage(f.db).list(h.id)).find((r) => r.position === 2)).toMatchObject({
+				revision: retirement.revision,
+				classification: "damaged",
+				available: 1,
+			});
+		}
+		expect(
+			await f.db.use((db) =>
+				db.get(sql`SELECT due,hold FROM gallery_pair_member WHERE position=2`),
+			),
+		).toEqual({ due: null, hold: retained ? "failed" : null });
+		await h.jobs.close();
+	},
+);

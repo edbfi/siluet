@@ -70,7 +70,7 @@ export async function reconcilePairFiles(installation: Installation, enabled: ()
 	const records = pairOriginals(installation, enabled);
 	for (const row of await records.scan(false)) {
 		if (!enabled()) return [];
-		await inspect(installation, records, row);
+		if (!row.member.retirement?.candidate) await inspect(installation, records, row);
 	}
 	return records.scan();
 }
