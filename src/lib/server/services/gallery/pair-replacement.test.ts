@@ -241,7 +241,10 @@ test.each([true, false])(
 		const g = createGallery(f.db, {
 			offlinePair: h.jobs.pairWorker && { ...h.jobs.pairWorker, now: () => h.controls.time },
 		});
-		const ref = { position: 2, revision: prior.revision };
+		const ref = { position: 2, revision: prior.revision } as const;
+		const status = async () => (await g.pairDetail?.(h.id, signal))?.jobs[1];
+		const damaged = { ...ref, size: prior.size, status: "damaged", reason: "decode" } as const;
+		expect(await status()).toEqual({ ...damaged, replacement: "queued" });
 		const local = pairVerification(
 			f.db,
 			() => true,
@@ -255,14 +258,26 @@ test.each([true, false])(
 			const file = await open(path, ...args);
 			if (args[0] === "wx" && String(path).includes("/exports/.siluet-")) {
 				const writer = await claim();
+				expect(await status()).toEqual({ ...damaged, replacement: "active" });
 				await h.jobs.capturePair?.(writer, transport(promote ? frame : frame.subarray(0, -2)));
 				const [row] = await local.pending();
 				candidate = row.revision;
+				expect(await status()).toEqual({ ...damaged, replacement: "active" });
 				if (promote) expect(await g.openPairMedia?.(h.id, 2, candidate, true, signal)).toBeNull();
 				expect(
 					await g.downloadCapture(h.id, { position: 2, revision: candidate }, signal),
 				).toBeNull();
 				await local.finish(row, signal);
+				expect(await status()).toEqual(
+					promote
+						? {
+								position: 2,
+								revision: candidate,
+								size: frame.length,
+								status: "verified",
+							}
+						: damaged,
+				);
 				if (promote)
 					expect((await g.openPairMedia?.(h.id, 2, candidate, true, signal))?.kind).toBe("head");
 			}
@@ -292,10 +307,13 @@ test("delivery defers loss while a replacement is active and withdraws its waiti
 	const ref = { position: 2, revision: prior.revision };
 	const writer = await claim();
 	await rm(prior.path);
+	const frameDetail = async () => (await g.pairDetail?.(h.id, signal))?.jobs[1];
+	expect(await frameDetail()).toEqual({ position: 2, status: "changed" });
 	expect(await g.exportOriginal(h.id, signal, ref)).toBeNull();
 	expect(await state(f)).toMatchObject({ attempt: writer.token, outcome: "damaged" });
 	expect(await h.saves.releasePairStaged(writer)).toBe(true);
 	expect(await g.exportOriginal(h.id, signal, ref)).toBeNull();
+	expect(await frameDetail()).toEqual({ position: 2, status: "unavailable" });
 	expect(await state(f)).toMatchObject({
 		outcome: "unavailable",
 		bytes: null,

@@ -18,7 +18,7 @@ function pin({ member, ...row }: PairFile) {
 	};
 }
 
-function publication({ member: m, position, size, revision }: PairFile) {
+export function publication({ member: m, position, size, revision }: PairFile) {
 	const { width, height, saved_at, duration_ms } = m;
 	const video = position === 1;
 	const edge = video ? happyWanPreviewTrial.displayed.edge : galleryImageLimits.edge;
