@@ -23,7 +23,7 @@ import type { PairAgainAuthorization, PairRetryAuthorization } from "./pair-retr
 import { admitPairRetry, pairRetryDecision } from "./pair-retry-admission";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
-import { cycleAt, readAllowedAt, readAllowedAtSql } from "./status-cycle";
+import { cycleAt, nextCheckAt, readAllowedAt, readAllowedAtSql } from "./status-cycle";
 
 // The signed task and the original listing must still agree at both writes.
 // No single-video status or Save permission is granted by this fixture.
@@ -73,7 +73,7 @@ function clockAllowsRead(now: number) {
 	return sql`(updated_at IS NULL OR (typeof(updated_at)='integer' AND updated_at BETWEEN 0 AND ${now}))`;
 }
 
-function automaticClose(job: ImageJob, now: number) {
+function automaticDue(job: ImageJob, now: number) {
 	const ack = job.submission_recorded_at;
 	const due = job.next_read_at;
 	if (
@@ -87,10 +87,26 @@ function automaticClose(job: ImageJob, now: number) {
 		due === null ||
 		!Number.isSafeInteger(due) ||
 		due < 0 ||
-		due > now ||
 		!Number.isSafeInteger(now)
 	)
 		return null;
+	return due;
+}
+
+export async function automaticPairAt(
+	db: Pick<InstallationTransaction, "get" | "all">,
+	job: ImageJob,
+	now: number,
+) {
+	const due = automaticDue(job, now);
+	if (due === null) return null;
+	const gate = await manualPairReadAt(db, job, now);
+	return gate === undefined ? null : nextCheckAt(cycleSpan(job), due, now, gate);
+}
+
+function automaticClose(job: ImageJob, now: number) {
+	const due = automaticDue(job, now);
+	if (due === null || due > now) return null;
 	// cycleSpan uses the signed video acknowledgement and rejects an unsafe retention end.
 	const span = cycleAt(cycleSpan(job), now);
 	return span?.open ? span.closesAt : null;
