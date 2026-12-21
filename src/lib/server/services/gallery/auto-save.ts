@@ -1286,7 +1286,12 @@ export function createAutoSave(
 				// Rollback releases the registration here. After commit beginPair
 				// owns it through asynchronous partial-file cleanup.
 				const admitted = await saves.claimPairStaged(
-					{ job, position: pair.member.position, generation: pair.member.generation },
+					{
+						job,
+						position: pair.member.position,
+						previousRevision: pair.member.previousRevision,
+						generation: pair.member.generation,
+					},
 					{
 						clock: now,
 						limit: stagingLimit,

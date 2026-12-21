@@ -90,10 +90,10 @@ export async function setup(f: DeliveryFixture) {
 			await jobs.close();
 			await f.restart();
 			await originalStorage(f.db).recover(enabled);
-			await originalStorage(f.db).pendingPairs(enabled);
 			controls.time += 15000;
 			saves = saveIntentStore(f.db, enabled);
 			const interrupted = await saves.recoverCrashedPairs(controls.time);
+			await originalStorage(f.db).pendingPairs(enabled);
 			jobs = tracking();
 			return interrupted;
 		},
@@ -101,11 +101,15 @@ export async function setup(f: DeliveryFixture) {
 			controls.time += 15000;
 			await jobs.refresh(id, "status");
 		},
-		async claim(position: 1 | 2, free: (slot: number) => boolean = () => true) {
+		async claim(
+			position: 1 | 2,
+			free: (slot: number) => boolean = () => true,
+			previousRevision?: string,
+		) {
 			const job = await imageJobStore(f.db).get(id);
 			if (!job) throw Error("missing job");
 			const claim = await saves.claimPairStaged(
-				{ job, position, generation: 1 },
+				{ job, position, previousRevision, generation: 1 },
 				{
 					clock,
 					limit: imageStagingLimit,

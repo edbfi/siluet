@@ -74,7 +74,11 @@ export function pairCaptures(
 							db.transaction(async (tx) => {
 								const work = await claimedPairWork(tx, writer, current());
 								if (!work || !(await access(tx))) return true;
-								authority.expiresAt = Math.min(authority.expiresAt, resultExpiresAt(work.job) ?? 0);
+								authority.expiresAt = Math.min(
+									authority.expiresAt,
+									resultExpiresAt(work.job) ?? 0,
+									work.members.find((m) => m.position === position)?.cutoff ?? Infinity,
+								);
 								const end = current();
 								return !isFresh(work.checkedAt, end) || end >= authority.expiresAt;
 							}),

@@ -15,7 +15,7 @@ export type PairCapture = {
 };
 
 // File ownership transfers to the database only when the member and
-// its exact charge move together. No preview or replacement at this stage.
+// its exact charge move together. A candidate keeps the charge through retirement.
 export async function commitPairCapture(
 	installation: Installation,
 	claim: PairCapture,
@@ -24,7 +24,7 @@ export async function commitPairCapture(
 ) {
 	const { current, readable, expiresAt } = claim;
 	const writer = { ...claim.writer, job: { ...claim.writer.job } };
-	const { job, position, token, rank, due, tries } = writer;
+	const { job, position, token, rank, due, tries, previousRevision } = writer;
 	const id = job.id;
 	if (
 		file.size > capture.bytes ||
@@ -44,16 +44,22 @@ export async function commitPairCapture(
 						!Number.isSafeInteger(current())
 					)
 						return false;
-					const retryUntil = Math.min(expiresAt, resultExpiresAt(work.job) ?? 0);
+					const retryUntil = Math.min(
+						expiresAt,
+						resultExpiresAt(work.job) ?? 0,
+						work.members.find((m) => m.position === position)?.cutoff ?? Infinity,
+					);
 					const original =
 						await tx.get(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
-				VALUES(${id},${position},${file.revision},${token},${position === 1 ? "video" : "image"},${file.size},${file.file_identity},${file.digest},'pending',1,0) RETURNING revision`);
+				VALUES(${id},${position},${file.revision},${token},${position === 1 ? "video" : "image"},${file.size},${file.file_identity},${file.digest},'pending',1,${Number(!!previousRevision)}) RETURNING revision`);
 					const member =
-						await tx.get(sql`UPDATE gallery_pair_member SET outcome='captured',due=NULL,attempt=NULL,claimed_at=NULL,details=${JSON.stringify({ retryUntil })}
+						await tx.get(sql`UPDATE gallery_pair_member SET outcome=${previousRevision ? "damaged" : "captured"},due=NULL,attempt=NULL,claimed_at=NULL,details=${JSON.stringify({ retryUntil, previousRevision })}
 				WHERE job_id=${id} AND position=${position} AND generation=1 AND attempt=${token} AND claimed_at=${writer.claimedAt} AND tries=${tries} AND due=${due} RETURNING position`);
-					const charge = await tx.get(
-						sql`DELETE FROM gallery_staging WHERE position=${rank} AND job_id=${id} AND media_position=${position} AND attempt=${token} AND bytes=${capture.bytes} RETURNING position`,
-					);
+					const charge =
+						previousRevision ||
+						(await tx.get(
+							sql`DELETE FROM gallery_staging WHERE position=${rank} AND job_id=${id} AND media_position=${position} AND attempt=${token} AND bytes=${capture.bytes} RETURNING position`,
+						));
 					if (!original || !member || !charge) throw Error("Pair capture did not commit");
 					const time = current();
 					const finished = await firstPairWork(tx, id, time, "commit");
@@ -61,7 +67,7 @@ export async function commitPairCapture(
 						!finished?.members.some(
 							(m) =>
 								m.position === position &&
-								m.original === file.revision &&
+								(previousRevision ? m.candidate?.revision : m.original) === file.revision &&
 								m.available === 1 &&
 								m.tries === tries,
 						) ||
