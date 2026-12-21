@@ -121,6 +121,11 @@ import { beforeNavigate } from "$app/navigation";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
+const queueNotes = $derived(data.queueNotes);
+const frameHints = $derived(data.frameHints);
+const referenceHints = $derived(data.referenceHints);
+const sourceEditCopy = $derived(data.sourceEditCopy);
+const mp4Hints = $derived(data.mp4Hints);
 // Raw: registry entries are compared by identity and never mutated.
 let operation = $state.raw<Operation>(
 	untrack(
@@ -194,7 +199,7 @@ let seedText = $state("");
 const seed = $derived(/^-?\d+$/.test(seedText) ? Number(seedText) : undefined);
 const invalidSeed = $derived(seedText !== "" && !seedanceSeed(seed));
 const extensionModel = $derived(
-	data.mp4Hints.extension &&
+	mp4Hints.extension &&
 		!reviewOnly &&
 		provider === "toapis" &&
 		(currentModel === "seedance-2-5" || currentModel === "seedance-2-5-flash")
@@ -239,11 +244,11 @@ const derivedReferenceValues = $derived(
 );
 const localFrameLimit = $derived(
 	localReferences
-		? data.referenceHints.h3ReferenceFileLimits
+		? referenceHints.h3ReferenceFileLimits
 		: derivedRow?.key.provider === "toapis"
-			? data.frameHints.miniLimit
+			? frameHints.miniLimit
 			: derivedRow
-				? (data.frameHints.poyoUploads[derivedRow.key.model]?.note ?? "")
+				? (frameHints.poyoUploads[derivedRow.key.model]?.note ?? "")
 				: "",
 );
 // The starting frame the ratio follows (G15): empty, a link, or a local file with its copy's shape.
@@ -396,9 +401,9 @@ async function checkAgain() {
 			await act(false);
 			return;
 		}
-		notice = answer?.message ?? data.queueNotes.checkFailed;
+		notice = answer?.message ?? queueNotes.checkFailed;
 	} catch {
-		notice = data.queueNotes.checkFailed;
+		notice = queueNotes.checkFailed;
 	} finally {
 		checking = false;
 	}
@@ -443,7 +448,7 @@ const derivedErrors = $derived.by(() => {
 	const { errors } = checkVideoFields(derivedRow, { ...template, options: derivedOptions });
 	if (!draft.prompt && isPixverseV7(derivedRow.key)) delete errors.prompt;
 	if (extra) {
-		const { klingError } = data.referenceHints;
+		const { klingError } = referenceHints;
 		for (const [index, url] of derivedReferences.entries())
 			if (!klingLink(url)) errors[referenceErrorKey(index + 1)] = klingError;
 		// Empty required slots block Review silently until there is a link to correct.
@@ -451,7 +456,7 @@ const derivedErrors = $derived.by(() => {
 			if (!klingLink(url)) errors[url ? "kling" : "draft"] = klingError;
 	}
 	return localVideo && overMiniDuration(localCopies.files)
-		? { ...errors, references: data.queueNotes.clipLimit }
+		? { ...errors, references: queueNotes.clipLimit }
 		: errors;
 });
 // The last pending slot can put the group over its limit, even before Review when ready is pressed.
@@ -633,7 +638,7 @@ const flashModel = $derived(
 );
 function modeName(operation: VideoComposerRow["key"]["operation"]) {
 	return derivedRow && isToapisHappyWanReference({ ...derivedRow.key, operation })
-		? data.referenceHints.happyWanMode
+		? referenceHints.happyWanMode
 		: data.operationNames[operation];
 }
 const queueOperationChoices = $derived([
@@ -703,7 +708,7 @@ beforeNavigate(({ shallow, willUnload }) => {
 async function finishWaiting() {
 	await tick();
 	if (extending && composer.waiting && !totals?.selected) {
-		composer.cancel(data.queueNotes.tooShort);
+		composer.cancel(queueNotes.tooShort);
 		clearReview();
 		return;
 	}
@@ -809,13 +814,13 @@ $effect(() => {
 	if (!reviewed || expiresAt === undefined) return;
 	const watch = watchReviewExpiry(expiresAt, (time) => {
 		if (time < expiresAt) return;
-		composer.cancel(data.queueNotes.expired);
+		composer.cancel(queueNotes.expired);
 		reviewed = null;
 		acceptTerms = false;
 		acceptTransfer = false;
 		acceptChargeRisk = false;
 		// An interrupted Queue may already be claimed; its retry is the safe next step.
-		notice = attempt ? data.queueNotes.expiredRetry : data.queueNotes.expiredRates;
+		notice = attempt ? queueNotes.expiredRetry : queueNotes.expiredRates;
 	});
 	window.addEventListener("focus", watch.refresh);
 	document.addEventListener("visibilitychange", watch.refresh);
@@ -939,7 +944,7 @@ async function act(
 			(isHappyWanReference(derivedRow.key) || isToapisHappyWanReference(derivedRow.key)) &&
 			new TextEncoder().encode(body).length > 512 * 1024
 		) {
-			notice = data.queueNotes.tooLarge;
+			notice = queueNotes.tooLarge;
 			return;
 		}
 		const matches = (result: VideoReview | undefined) =>
@@ -1013,7 +1018,7 @@ async function act(
 			if (replay && answer?.error === "stale") {
 				attempt = null;
 				if (JSON.parse(replay).token === reviewed?.token) clearReview();
-				notice = data.queueNotes.notQueued;
+				notice = queueNotes.notQueued;
 				return;
 			}
 			const refusal = frameRefusal(response.status, answer, videoFiles, data);
@@ -1037,17 +1042,17 @@ async function act(
 				refusal?.error === "stale" || refusal?.error === "invalid" || refusal?.error === "changed";
 			if (replay !== undefined) {
 				if (!unclaimed) {
-					notice = data.queueNotes.retryFailed;
+					notice = queueNotes.retryFailed;
 					return;
 				}
 				attempt = null;
 				// A newer Review keeps its consent; the refused one does not.
 				if (JSON.parse(replay).token !== reviewed?.token) {
-					notice = data.queueNotes.notQueued;
+					notice = queueNotes.notQueued;
 					return;
 				}
 				clearReview();
-				notice = data.queueNotes.reviewAgain;
+				notice = queueNotes.reviewAgain;
 				return;
 			}
 			if (queue && !unclaimed) throw new Error("Queue interrupted.");
@@ -1073,7 +1078,7 @@ async function act(
 				return;
 			}
 			clearReview();
-			notice = fileUnavailableMessage(refusal?.error, "Review") ?? data.queueNotes.terms;
+			notice = fileUnavailableMessage(refusal?.error, "Review") ?? queueNotes.terms;
 			return;
 		}
 		const result = answer;
@@ -1106,7 +1111,7 @@ async function act(
 			attempt = { body, target };
 		} else if (revision === composer.revision) clearReview();
 		else return;
-		notice = queue ? data.queueNotes.interrupted : data.queueNotes.unavailable;
+		notice = queue ? queueNotes.interrupted : queueNotes.unavailable;
 	} finally {
 		pending = false;
 	}
@@ -1260,7 +1265,7 @@ const frame = css({
 				<p class={style.note} id="prompt-help">
 					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
 					{#if guidance}
-						{data.referenceHints.wanIntentWarning}
+						{referenceHints.wanIntentWarning}
 					{/if}
 				</p>
 				{#if derivedRow}
@@ -1269,9 +1274,7 @@ const frame = css({
 						{@const wan26 = isWan26Generation(derivedRow.key)}
 						{#if derivedRow.frames}
 							{@const frameHelp =
-								data.frameHints.byRow[
-									`${provider}/${derivedRow.key.model}/${derivedRow.key.operation}`
-								]}
+								frameHints.byRow[`${provider}/${derivedRow.key.model}/${derivedRow.key.operation}`]}
 							<PoyoFrameFields
 								onchange={edit}
 								roles={frameRoleNames(derivedRow)}
@@ -1326,20 +1329,19 @@ const frame = css({
 							</label>
 							<p class={style.note} id="wan-clip">
 								Queue sends the full video link to Poyo.ai.
-								{(referenceVideo && derivedErrors.referenceVideo) ||
-									data.referenceHints.wanClipLimits}
+								{(referenceVideo && derivedErrors.referenceVideo) || referenceHints.wanClipLimits}
 							</p>
 						{:else if derivedRow.references}
 							{#key localVideo}
 								<VideoReferenceFields
-									hints={data.referenceHints}
+									hints={referenceHints}
 									muse={isMuseVideoGeneration(derivedRow.key)}
 									pixverse={isPixverseV7(derivedRow.key)}
-									imageGuide={data.frameHints.extReferences[derivedRow.key.model]}
+									imageGuide={frameHints.extReferences[derivedRow.key.model]}
 									imageLinkHint={isGrokReference(derivedRow.key)
-										? data.frameHints.grokLink
+										? frameHints.grokLink
 										: isExtReference(derivedRow.key)
-											? data.referenceHints.image
+											? referenceHints.image
 											: undefined}
 									references={derivedRow.references}
 									kind={seedanceReferences}
@@ -1349,7 +1351,7 @@ const frame = css({
 									kling={!!extra}
 									bind:files={referenceFiles}
 									copies={localReferenceFiles ? localCopies : undefined}
-									mp4Hint={localVideo ? data.mp4Hints.mini : ""}
+									mp4Hint={localVideo ? mp4Hints.mini : ""}
 									errors={derivedErrors}
 									onchange={(swappedEqualLinks) => {
 										edit();
@@ -1382,10 +1384,10 @@ const frame = css({
 							<p class={style.note} id="reference-audio">
 								{derivedErrors.referenceAudio ||
 									(wan26
-										? data.frameHints.wanAudio
+										? frameHints.wanAudio
 										: poyo
-											? data.referenceHints.happyWanAudio
-											: data.referenceHints.toapisHappyWanAudio)}
+											? referenceHints.happyWanAudio
+											: referenceHints.toapisHappyWanAudio)}
 							</p>
 						{/if}
 						<DerivedVideoFields
@@ -1408,26 +1410,20 @@ const frame = css({
 						errors={frameErrors}
 						labels={frameLabels}
 						hints={{
-							...data.frameHints.imageFrameHints,
-							reference_video: flashEdit
-								? data.sourceEditCopy.flashHint
-								: data.sourceEditCopy.regularHint,
+							...frameHints.imageFrameHints,
+							reference_video: flashEdit ? sourceEditCopy.flashHint : sourceEditCopy.regularHint,
 						}}
 						note={extending
-							? data.sourceEditCopy.extension
+							? sourceEditCopy.extension
 							: flashEdit
-								? data.sourceEditCopy.flashEdit
+								? sourceEditCopy.flashEdit
 								: roles.includes("reference_video")
-									? data.sourceEditCopy.regularEdit
-									: data.sourceEditCopy.still}
+									? sourceEditCopy.regularEdit
+									: sourceEditCopy.still}
 					/>
 					{#if localMp4}
 						<Mp4Source
-							hint={extending
-								? data.mp4Hints.extension
-								: localFlash
-									? data.mp4Hints.flash
-									: data.mp4Hints.source}
+							hint={extending ? mp4Hints.extension : localFlash ? mp4Hints.flash : mp4Hints.source}
 							file={sourceFile}
 							copies={localCopies}
 							onchange={(file) => {
@@ -1518,7 +1514,7 @@ const frame = css({
 					</div>
 					<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
 						{#if extending}
-							{totals && !totals.selected ? data.queueNotes.newTotal : data.queueNotes.total}
+							{totals && !totals.selected ? queueNotes.newTotal : queueNotes.total}
 						{:else}
 							{frameStatus}
 						{/if}
@@ -1633,7 +1629,7 @@ const frame = css({
 			{/if}
 			{#if attempt}
 				<p id="queue-retry">
-					{data.queueNotes.retry}
+					{queueNotes.retry}
 				</p>
 				<button
 					type="button"
@@ -1726,7 +1722,7 @@ const frame = css({
 							{#if reviewed.quote.status === "unknown"}
 								<label
 									><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-									{data.queueNotes.unknown}</label
+									{queueNotes.unknown}</label
 								>
 							{/if}
 						{:else}
@@ -1735,12 +1731,12 @@ const frame = css({
 								{usesMp4
 									? reviewed.acceptance
 									: reviewed.quote.status === "known"
-										? data.queueNotes.estimate
+										? queueNotes.estimate
 										: reviewed.quote.status === "maximum"
-											? data.queueNotes.maximum
+											? queueNotes.maximum
 											: (reviewed.acceptance ??
 												(editing
-													? data.sourceEditCopy.regularAcceptance
+													? sourceEditCopy.regularAcceptance
 													: unknownVideoPriceAcceptance))}</label
 							>
 						{/if}
@@ -1775,7 +1771,7 @@ const frame = css({
 					</button>
 				{/if}
 			{:else}
-				<p>{data.queueNotes.beforeQueue}</p>
+				<p>{queueNotes.beforeQueue}</p>
 			{/if}
 			<p class={style.note}>
 				{disconnected === provider
