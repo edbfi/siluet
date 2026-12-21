@@ -230,6 +230,8 @@ export function checkWideJourney(
 		const paired = journey.build === "pair-candidate";
 		strictEqual(browserName, "chromium");
 		strictEqual(data.viewing, "frame presented");
+		strictEqual(data.posterStatus, 204);
+		strictEqual(data.statusTrigger, paired ? "manual-refresh" : "automatic");
 		deepStrictEqual(data.frame, paired ? pairJpegPins[journey.mode] : null);
 		deepStrictEqual(data.calls, { submits: 1, status: 1, downloads: paired ? 2 : 1 });
 		ok(

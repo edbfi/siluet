@@ -47,8 +47,10 @@ async function reopen(
 	await page.goto(`${origin}/settings/providers/toapis`);
 	await expect(page.getByText("No key is saved.", { exact: true })).toBeVisible();
 	const path = `/gallery/${id}`;
-	await page.goto(origin + path);
 	const paired = files.length === 2;
+	const poster = `${origin}${path}/poster${paired ? `/1/${revisions[0]}` : ""}`;
+	const posted = page.waitForResponse((r) => r.request().method() === "POST" && r.url() === poster);
+	await page.goto(origin + path);
 	if (paired) {
 		const still = page.getByAltText("Saved last frame");
 		await expect
@@ -61,6 +63,9 @@ async function reopen(
 		`${path}/playback${paired ? `/1/${revisions[0]}` : ""}`,
 	);
 	await playAfterSeek(player, 1);
+	// Include the detached decoder and completed poster write in both peaks.
+	const posterStatus = (await posted).status();
+	expect(posterStatus).toBe(204);
 	for (const [index, file] of files.entries()) {
 		const label = index ? "last frame" : "video";
 		const link = page.getByRole("link", { name: `Download ${label}`, exact: true });
@@ -69,6 +74,7 @@ async function reopen(
 		const [download] = await Promise.all([page.waitForEvent("download"), link.press("Enter")]);
 		expect(await fileIdentity(await download.path())).toEqual(file);
 	}
+	return posterStatus;
 }
 
 async function measureSave(
@@ -147,7 +153,7 @@ async function measureSave(
 		origin = studio.origin.origin;
 		const start = performance.now();
 		await signInOwner(page, origin, password);
-		await reopen(page, origin, job.id, revisions, files, fixture);
+		const posterStatus = await reopen(page, origin, job.id, revisions, files, fixture);
 		const offlineElapsedMs = performance.now() - start;
 		await page.goto("about:blank");
 		await studio.stop();
@@ -160,6 +166,8 @@ async function measureSave(
 			frame,
 			calls,
 			viewing: "frame presented",
+			posterStatus,
+			statusTrigger: paired ? "manual-refresh" : "automatic",
 			unit,
 			serverPeakBytes,
 			offlinePeakBytes,
