@@ -3,7 +3,9 @@ import type { SetPosition } from "../../../shared/gallery/image-set";
 import { galleryImageLimits } from "../../../shared/gallery/limits";
 import { originalSummaries } from "../../db/gallery-delivery";
 import { pendingOriginalRemovals } from "../../db/gallery-original";
-import type { RuntimeInstallation } from "../../db/runtime-installation";
+import { reopenedPairs } from "../../db/pair-recovery";
+import { pairSettlement } from "../../db/pair-settlement";
+import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { reserveDisk } from "../media-staging/disk-space";
 import { type CaptureRef, downloadCapture } from "./captured-original";
@@ -94,11 +96,28 @@ export function createGallery(
 						beforeBuffer,
 					)
 			: undefined,
-		/** Startup: finish interrupted removal, drop unindexed files and leftover video scratch. */
-		async recover() {
+		/** Sweep interrupted saves before selecting pairs for one recovery read per job. */
+		async recover(pair?: Pick<PairRead, "enabled" | "now">) {
+			// Delivery access alone cannot authorize paired cleanup. Once withdrawn,
+			// no later step can resume this startup with a skipped prerequisite.
+			const runtime = runtimeEntry(installation);
+			let live = pair?.enabled() === true;
+			const enabled = () => {
+				live = live && !runtime.closing.signal.aborted && pair?.enabled() === true;
+				return live;
+			};
 			await storage.recover();
-			await originals.recover();
+			await originals.recover(pair && enabled);
+			let interrupted = 0;
+			if (pair && enabled() && !runtime.unsweptAttempts?.size) {
+				interrupted = await pairSettlement(installation, enabled).recoverCrashedPairs(pair.now());
+				if (enabled()) await originals.pendingPairs(enabled);
+			}
 			await exports.recover();
+			if (!pair) return;
+			if (!enabled() || runtime.unsweptAttempts?.size) return { interrupted };
+			const pairs = await reopenedPairs(installation);
+			return { interrupted, pairs: enabled() ? pairs : undefined };
 		},
 		originals: (ids: readonly string[]) => originalSummaries(installation, ids),
 		pendingRemovals: (ids: readonly string[]) =>

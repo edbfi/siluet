@@ -3,7 +3,7 @@ import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
-import { type RecoverySnapshot, reopenedPairs } from "../../db/pair-recovery";
+import type { RecoverySnapshot, reopenedPairs } from "../../db/pair-recovery";
 import type { PairResult } from "../../db/pair-settlement";
 import {
 	claimedPairWork,
@@ -59,19 +59,22 @@ export function pairHandoffs(
 	const eligible = new Map<string, number>();
 	const bound = new Map<string, Map<1 | 2, PairSlot>>();
 	const captured = new Map<string, Map<1 | 2, string>>();
-	const reopened = reopenedPairs(installation)
-		.then((rows) => {
-			for (const { job_id: id, position, revision } of rows) {
-				if (revision === null) eligible.set(id, 0);
-				else {
-					const revisions = captured.get(id) ?? new Map<1 | 2, string>();
-					revisions.set(position, revision);
-					captured.set(id, revisions);
-				}
+	// A live completion can race startup. It already had its observation.
+	let live: Set<string> | undefined = new Set();
+	function resume(rows?: Awaited<ReturnType<typeof reopenedPairs>>) {
+		const exclude = live;
+		live = undefined;
+		if (!exclude || !rows || !enabled()) return;
+		for (const { job_id: id, position, revision } of rows) {
+			if (exclude.has(id)) continue;
+			if (revision === null) eligible.set(id, 0);
+			else {
+				const revisions = captured.get(id) ?? new Map<1 | 2, string>();
+				revisions.set(position, revision);
+				captured.set(id, revisions);
 			}
-			return eligible;
-		})
-		.catch(() => eligible);
+		}
+	}
 	function take(id: string, snapshot?: RecoverySnapshot) {
 		// A newly classified position must still own its exact rank at dispatch.
 		const slots = bound.get(id);
@@ -98,11 +101,10 @@ export function pairHandoffs(
 	}
 	function clear() {
 		for (const id of pending.keys()) discard(id);
-		void reopened.then(() => {
-			eligible.clear();
-			bound.clear();
-			captured.clear();
-		});
+		live = undefined;
+		eligible.clear();
+		bound.clear();
+		captured.clear();
 	}
 	function arm(entry: Pending, deadline = entry.expiresAt) {
 		const id = entry.job.id;
@@ -265,10 +267,10 @@ export function pairHandoffs(
 		await writer?.started;
 	}
 	return {
-		reopened,
+		reopened: eligible,
+		resume,
 		take,
 		async available(job: ImageJob, position: 1 | 2, revision: string, time: number) {
-			await reopened;
 			if (!enabled()) return false;
 			// Recovery reserves and consumes this snapshot in one installation.use.
 			// A Refresh or a crashed reader's token cannot spend it.
@@ -307,7 +309,7 @@ export function pairHandoffs(
 		ready,
 		discard(id: string) {
 			discard(id);
-			void reopened.then(() => take(id));
+			take(id);
 		},
 		committed({
 			row: job,
@@ -324,6 +326,10 @@ export function pairHandoffs(
 			reply: TaskObservation;
 			latest: number;
 		}) {
+			// Withdrawal can suppress publication after commit. This completion
+			// still belongs to the running tracker, never to restart recovery.
+			if (completion?.armed?.length) live?.add(job.id);
+			if (!enabled()) return;
 			const expiresAt = resultExpiresAt(job) ?? 0;
 			const prior = pending.get(job.id);
 			if (prior) {

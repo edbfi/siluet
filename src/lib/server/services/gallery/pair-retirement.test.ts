@@ -12,6 +12,7 @@ import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { capture } from "../queue/contracts/original-delivery";
 import { createAutoSave } from "./auto-save";
+import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { offlineGallery } from "./pair-verification.fixture";
@@ -89,6 +90,20 @@ async function retiredFrame(f: DeliveryFixture, timed = false) {
 	});
 	return { h, retirement, path, prior };
 }
+
+test("delivery access grants no restart cleanup without a separate enabled permit", async () => {
+	await using f = await openDelivery();
+	const { h, retirement, path } = await retiredFrame(f);
+	await h.jobs.close();
+	await f.reopenInstallation();
+	const gallery = createGallery(f.db, {
+		offlinePair: { enabled: () => true, reading: () => false, now: () => h.controls.time },
+	});
+	await gallery.recover();
+	await gallery.recover({ enabled: () => false, now: () => h.controls.time });
+	expect(await readFile(path, "utf8")).toBe("rejected");
+	expect((await charges(f))[1]).toMatchObject({ attempt: retirement.token, bytes: capture.bytes });
+});
 
 test("a rejected candidate costs staging but no growth, keeps the sibling claimable and must sync again after unlink", async () => {
 	await using f = await openDelivery();

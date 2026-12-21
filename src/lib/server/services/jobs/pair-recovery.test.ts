@@ -3,6 +3,7 @@ import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { providerKeyFilename } from "../../db/provider-key";
+import { createGallery } from "../gallery/gallery";
 import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
 import { pairFiles } from "../queue/happywan-pair.fixture";
 import { setup } from "./pair-handoff.fixture";
@@ -276,6 +277,48 @@ test("losing key access during recovery discards the reply without refunding the
 	expect(controls.reads).toBe(2);
 	await h.jobs.close();
 });
+
+test.each(["sweep", "settlement", "resume", "live"])(
+	"startup excludes a second read at %s",
+	async (mode) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		if (mode !== "live") await h.refresh();
+		await h.jobs.close();
+		await f.reopenInstallation();
+		const jobs = h.tracking();
+		try {
+			h.controls.time += 15000;
+			if (mode === "live") await jobs.refresh(h.id, "status");
+			expect(h.controls.reads).toBe(1);
+			const initial = await positions(f);
+			let withdraw = false;
+			const recovered = await createGallery(f.db).recover({
+				enabled: () => {
+					if (!withdraw) return mode !== "sweep";
+					withdraw = false;
+					return false;
+				},
+				now: () => {
+					// Withdraw exactly once as settlement starts, then re-enable.
+					withdraw = mode === "settlement";
+					return h.controls.time;
+				},
+			});
+			if (mode === "resume" || mode === "live") expect(recovered?.pairs).toHaveLength(2);
+			else expect(recovered?.pairs).toBeUndefined();
+			h.controls.enabled = mode !== "resume";
+			await jobs.resume(recovered?.pairs);
+			h.controls.enabled = true;
+			h.controls.time += 15000;
+			await jobs.recoverPair?.(h.id);
+			expect(h.controls.reads).toBe(1);
+			expect(await positions(f)).toEqual(initial);
+		} finally {
+			await jobs.close();
+		}
+	},
+);
 
 test("restart counts both interrupted writers once and shares a read during backoff", async () => {
 	await using f = await openDelivery();

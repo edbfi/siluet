@@ -121,7 +121,7 @@ export async function refreshOfflinePair(
 				{ behavior: "immediate" },
 			);
 			// Publish after commit and before a queued worker can inspect either rank.
-			if (result && committed && enabled())
+			if (result && committed)
 				committed({ ...result, previous: job, observedAt: finished, reply: observation, latest });
 			return result?.completion?.expiryChanged;
 		});
