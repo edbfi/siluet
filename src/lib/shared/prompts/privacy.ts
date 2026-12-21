@@ -14,7 +14,8 @@ export type PromptsView = {
 };
 
 export const promptMessages = {
-	confirm: "Turning off Save prompts deletes every saved prompt, so it needs your confirmation.",
+	failed: "Siluet could not save this setting. Try again.",
+	unconfirmed: "Siluet could not confirm whether this setting was saved. Reload Settings to check.",
 	stale: "Changed in another tab",
 	off: "Storing is off, but Siluet couldn't delete the saved prompts. Try again.",
 	on: "Siluet couldn't delete the saved prompts, so Save prompts stays off. Try again.",
@@ -29,6 +30,9 @@ export const promptCopy = {
 	deleting:
 		"Storing is off, but saved prompts are still on this computer. If another link to a prompt file exists, for example in a backup made with hard links, remove it, then use Delete now.",
 	remains: "Some deleted prompt files remain.",
+	warning: "Turning off Save prompts deletes every saved prompt from Siluet.",
+	consequences:
+		"Copies in a backup are not affected. Jobs stops showing them, and Run again can't fill them in. New jobs won't save their prompts.",
 	title: "Are you sure?",
 	confirm: "Turn off and delete",
 	pending: "Deleting…",
@@ -53,12 +57,8 @@ export function dialogCount(count: number | null) {
 }
 
 /** The dialog's body, with its {count} sentence where known. */
-export function dialogBody(count: number | null) {
-	return [
-		"Turning off Save prompts deletes every saved prompt from Siluet.",
-		dialogCount(count),
-		"Copies in a backup are not affected. Jobs stops showing them, and Run again can't fill them in. New jobs won't save their prompts.",
-	]
+export function dialogBody(count: number | null, copy: typeof promptCopy) {
+	return [copy.warning, dialogCount(count), copy.consequences]
 		.filter((sentence) => sentence !== null)
 		.join(" ");
 }
@@ -74,6 +74,7 @@ export type PromptIntent = "on" | "off" | "sweep";
 export function recoveredPrompts(
 	intent: PromptIntent,
 	current: Pick<PromptsView, "enabled" | "state" | "remains">,
+	messages: typeof promptMessages,
 ): { done: true } | { done: false; message: string } {
 	const deleting = current.state === "deleting";
 	const done = {
@@ -82,8 +83,7 @@ export function recoveredPrompts(
 		sweep: current.enabled && !current.remains,
 	}[intent];
 	if (done) return { done: true };
-	if (intent === "sweep" && current.enabled)
-		return { done: false, message: promptMessages.remains };
-	if (intent !== "sweep" && deleting) return { done: false, message: promptMessages[intent] };
-	return { done: false, message: "Siluet could not save this setting. Try again." };
+	if (intent === "sweep" && current.enabled) return { done: false, message: messages.remains };
+	if (intent !== "sweep" && deleting) return { done: false, message: messages[intent] };
+	return { done: false, message: messages.failed };
 }

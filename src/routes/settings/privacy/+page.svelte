@@ -13,8 +13,6 @@ import {
 	dialogBody,
 	type PromptIntent,
 	type PromptsView,
-	promptCopy,
-	promptMessages,
 	recoveredPrompts,
 	savedCount,
 } from "#lib/shared/prompts/privacy.ts";
@@ -22,6 +20,8 @@ import { type ActionResult, applyAction, enhance, type SubmitFunction } from "$a
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
+const promptCopy = $derived(data.promptCopy);
+const messages = $derived(data.messages);
 // The stored values and revisions this tab last saw. A save or a conflict updates them in place.
 let stored = $state.raw(untrack(() => ({ enabled: data.enabled, revision: data.revision })));
 let enabled = $state(untrack(() => data.enabled));
@@ -166,15 +166,14 @@ async function settlePrompts(
 	// With no stored value in the answer the change may still have committed, so read it.
 	const current = await readState();
 	if (!current?.prompts) {
-		const message =
-			"Siluet could not confirm whether this setting was saved. Reload Settings to check.";
+		const message = messages.unconfirmed;
 		if (fromDialog) dialogError = message;
 		else status = message;
 		return;
 	}
 	showPrompts({ ...prompts, ...current.prompts });
 	// A turn-off or Delete now is done only once its deletion is; a turn-on once storing is on.
-	const recovered = recoveredPrompts(intent, current.prompts);
+	const recovered = recoveredPrompts(intent, current.prompts, messages);
 	notifyPromptChange(intent, sent, current.prompts, recovered.done);
 	if (recovered.done) {
 		if (fromDialog) dialogOpen = false;
@@ -185,7 +184,7 @@ async function settlePrompts(
 	// A change in another tab shows as a conflict, with the count read now in the dialog.
 	const moved = movedElsewhere(sent, current.prompts, intent === "off");
 	if (moved && fromDialog) dialogCount = current.prompts.count;
-	const message = moved ? promptMessages.stale : recovered.message;
+	const message = moved ? messages.stale : recovered.message;
 	if (fromDialog) dialogError = message;
 	else rowError = message;
 }
@@ -289,13 +288,13 @@ const offerEnhance: SubmitFunction = async ({ formData, cancel, controller }) =>
 				showPrompts(answer.prompts);
 				if (fromDialog && result.type === "failure" && result.status === 409)
 					dialogCount = answer.prompts.count;
-				fail(answer.message ?? "Siluet could not save this setting. Try again.");
+				fail(answer.message ?? messages.failed);
 				return;
 			}
 			// With no stored values in the answer the save may still have committed, so read them.
 			const current = await readState();
 			if (!current) {
-				fail("Siluet could not confirm whether this setting was saved. Reload Settings to check.");
+				fail(messages.unconfirmed);
 				return;
 			}
 			stored = { enabled: current.enabled, revision: current.revision };
@@ -331,10 +330,10 @@ const offerEnhance: SubmitFunction = async ({ formData, cancel, controller }) =>
 			if (moved && fromDialog) dialogCount = prompts.count;
 			fail(
 				moved
-					? promptMessages.stale
+					? messages.stale
 					: deleting
-						? promptMessages[choice.prompts ? "on" : "off"]
-						: (answer.message ?? "Siluet could not save this setting. Try again."),
+						? messages[choice.prompts ? "on" : "off"]
+						: (answer.message ?? messages.failed),
 			);
 		} finally {
 			finishDeletion?.();
@@ -370,7 +369,7 @@ const countText = $derived(
 			promptsOn = prompts.enabled;
 		}}
 	>
-		<p>{dialogBody(dialogCount)}</p>
+		<p>{dialogBody(dialogCount, promptCopy)}</p>
 	</ConfirmDialog>
 {/snippet}
 
@@ -407,17 +406,14 @@ const countText = $derived(
 					const current = await readStored();
 					pending = false;
 					if (!current) {
-						status =
-							"Siluet could not confirm whether this setting was saved. Reload Settings to check.";
+						status = messages.unconfirmed;
 						return;
 					}
 					// The stored value matches the choice: saved, or already stored.
 					const committed = current.enabled === enabled;
 					stored = current;
 					enabled = stored.enabled;
-					status = committed
-						? "Saved."
-						: (saved.message ?? "Siluet could not save this setting. Try again.");
+					status = committed ? "Saved." : (saved.message ?? messages.failed);
 				};
 			}}
 		>
@@ -428,17 +424,10 @@ const countText = $derived(
 						<h2 id="metadata-title">Remove metadata before upload</h2>
 					</div>
 					<p id="attached-files-effect" class={setting.para}>
-						{#if enabled}
-							Siluet sends only a cleaned private copy, without location, camera, authorship or
-							AI-source tags. An embedded color profile stays; its creator, copyright and device
-							fields can survive.
-						{:else}
-							Siluet sends each file exactly as attached, including that metadata. Files are still
-							checked on this computer first.
-						{/if}
+						{enabled ? data.metadata.cleaned : data.metadata.original}
 					</p>
 					<p id="attached-files-review" class={setting.para}>
-						Changing this needs a new Review; jobs already queued keep the file they reviewed.
+						{data.metadata.review}
 					</p>
 				</div>
 				<label class={setting.toggle}>

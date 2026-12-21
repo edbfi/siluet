@@ -1,8 +1,20 @@
 import { error, fail, redirect } from "@sveltejs/kit";
 import type { PromptOutcome } from "#lib/server/services/prompts/privacy.ts";
 import { confirmed } from "#lib/server/services/prompts/privacy.ts";
-import { promptMessages } from "#lib/shared/prompts/privacy.ts";
+import { promptCopy, promptMessages } from "#lib/shared/prompts/privacy.ts";
 import type { Actions, PageServerLoad } from "./$types";
+
+const metadata = {
+	cleaned:
+		"Siluet sends only a cleaned private copy, without location, camera, authorship or AI-source tags. An embedded color profile stays; its creator, copyright and device fields can survive.",
+	original:
+		"Siluet sends each file exactly as attached, including that metadata. Files are still checked on this computer first.",
+	review: "Changing this needs a new Review; jobs already queued keep the file they reviewed.",
+};
+const actionMessages = {
+	...promptMessages,
+	confirm: "Turning off Save prompts deletes every saved prompt, so it needs your confirmation.",
+};
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const [setting, prompts] = await Promise.all([
@@ -10,7 +22,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		locals.studio.prompts.status().catch(() => null),
 	]);
 	if (!setting || !prompts) error(503, "The privacy settings are unavailable.");
-	return { ...setting, prompts, offer: url.searchParams.has("offer") };
+	return {
+		...setting,
+		prompts,
+		offer: url.searchParams.has("offer"),
+		metadata,
+		promptCopy,
+		messages: promptMessages,
+	};
 };
 
 /** A revision field, or a 400: the page always sends the revision it read. */
@@ -29,7 +48,7 @@ const promptRequest = (data: FormData) => ({
 function answer(outcome: PromptOutcome) {
 	const prompts = outcome.view;
 	if (outcome.status === 200) return { prompts, message: "Saved." };
-	return fail(outcome.status, { prompts, message: promptMessages[outcome.reason] });
+	return fail(outcome.status, { prompts, message: actionMessages[outcome.reason] });
 }
 
 export const actions = {
@@ -39,9 +58,9 @@ export const actions = {
 		const expected = revision(data, "expectedRevision");
 		const enabled = data.get("enabled") === "on";
 		const result = await locals.studio.cleaning.set(enabled, expected).catch(() => null);
-		if (!result) return fail(503, { message: "Siluet could not save this setting. Try again." });
+		if (!result) return fail(503, { message: promptMessages.failed });
 		const { saved, ...stored } = result;
-		if (!saved) return fail(409, { ...stored, message: "Changed in another tab" });
+		if (!saved) return fail(409, { ...stored, message: promptMessages.stale });
 		// A change retires every copy prepared under an earlier revision before anyone reviews it.
 		if (stored.revision !== expected) await locals.studio.stages.retireAll(stored.revision);
 		return { ...stored, message: "Saved." };
@@ -50,7 +69,7 @@ export const actions = {
 	prompts: async ({ locals, request }) => {
 		const data = await request.formData();
 		const outcome = await locals.studio.prompts.privacy.set(promptRequest(data)).catch(() => null);
-		if (!outcome) return fail(503, { message: "Siluet could not save this setting. Try again." });
+		if (!outcome) return fail(503, { message: promptMessages.failed });
 		return answer(outcome);
 	},
 	/** Delete now for files an earlier period left behind while storing is on. */
@@ -80,7 +99,7 @@ export const actions = {
 		return fail(outcome.status, {
 			cleaning: outcome.cleaning,
 			prompts: outcome.view,
-			message: promptMessages[outcome.reason],
+			message: actionMessages[outcome.reason],
 		});
 	},
 } satisfies Actions;
