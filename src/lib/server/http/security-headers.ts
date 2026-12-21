@@ -14,7 +14,7 @@ const baseline = {
 /**
  * Endpoints, redirects, refusals and the access page: plain text, JSON or fixed markup.
  * SvelteKit's static error page, used for an endpoint error opened in a tab, styles
- * itself with an inline <style> block, so inline styles are allowed. Scripts are not.
+ * its body with an inline style attribute. Keep scripts disabled.
  */
 export const responsePolicy =
 	"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
