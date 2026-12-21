@@ -44,11 +44,12 @@ test("settle batches match the individual reader through replacement, cleanup an
 		);
 		const digest = "e".repeat(64);
 		const tokens = [crypto.randomUUID(), crypto.randomUUID()];
+		const replacements = [crypto.randomUUID(), crypto.randomUUID()];
 		for (const position of [1, 2] as const) {
 			const kind = position === 1 ? "video" : "image";
 			const primary = tokens[position - 1];
 			const survivor = deliveryRevision(job, primary, position, digest);
-			const token = crypto.randomUUID();
+			const token = replacements[position - 1];
 			const revision = deliveryRevision(job, token, position, digest);
 			const staged = await db.get<{
 				rank: number;
@@ -89,9 +90,22 @@ test("settle batches match the individual reader through replacement, cleanup an
 		await parity([job.id]);
 		await db.run(sql`UPDATE image_job SET save_attempt=NULL WHERE id='outside'`);
 		await parity(ids);
+		// A claim or second writer outside the batch also disqualifies a
+		// replacement candidate and the file awaiting retirement.
+		for (const token of replacements) {
+			await db.run(sql`UPDATE image_job SET save_attempt=${token} WHERE id='outside'`);
+			await parity([other.id]);
+		}
+		await db.run(sql`UPDATE image_job SET save_attempt=NULL WHERE id='outside'`);
 		await db.run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
 			VALUES('outside',1,${"b".repeat(32)},${tokens[0]},'video',3,'1/2/3',${digest},'verified',1,0)`);
 		await parity([other.id]);
+		for (const token of replacements) {
+			await db.run(
+				sql`UPDATE gallery_original SET writing_attempt=${token} WHERE job_id='outside'`,
+			);
+			await parity([other.id]);
+		}
 		await db.run(sql`UPDATE gallery_original SET revision=(SELECT revision FROM gallery_original_removal WHERE job_id=${job.id}),
 			writing_attempt=${crypto.randomUUID()} WHERE job_id='outside'`);
 		await parity([other.id]);
@@ -103,6 +117,20 @@ test("settle batches match the individual reader through replacement, cleanup an
 		await db.run(
 			sql`UPDATE gallery_pair_member SET details=json_set(details,'$.retirement.attempt',json_extract(details,'$.retirement.token')) WHERE job_id=${job.id} AND position=2`,
 		);
+		await parity(ids);
+		// After promotion the retired writer differs from the survivor's
+		// staging token. Its old token must not be reserved at another rank.
+		await db.run(
+			sql`UPDATE gallery_staging SET attempt=${tokens[1]} WHERE job_id=${job.id} AND media_position=2`,
+		);
+		await db.run(sql`UPDATE gallery_pair_member SET details=json_set(details,'$.retirement.kind','promoted','$.retirement.token',${tokens[1]})
+            WHERE job_id=${job.id} AND position=2`);
+		await parity(ids);
+		await db.run(
+			sql`INSERT INTO gallery_staging(job_id,attempt,bytes) VALUES('outside',${replacements[1]},${capture.bytes})`,
+		);
+		await parity([other.id]);
+		await db.run(sql`DELETE FROM gallery_staging WHERE job_id='outside'`);
 		await parity(ids);
 		await db.run(
 			sql`INSERT INTO gallery_original_removal VALUES (${job.id},${"a".repeat(32)}),(${job.id},${"b".repeat(32)})`,
