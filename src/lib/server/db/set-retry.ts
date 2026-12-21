@@ -76,12 +76,17 @@ export const singleSaveEnabled = sql`(NOT ${pairMarkerPresent} AND (${sharedOrig
 export function sharedRoutingSql(stamp: string | null) {
 	checkBuildStamp(stamp);
 	const key = '"candidateStamp"';
+	// Turso can evaluate the table function before the outer CASE. Guard its input too.
 	const active =
 		stamp === null
 			? sql.empty()
 			: sql` OR CASE WHEN ${sharedProfile(6)} THEN
 				json_extract(image_job.contract,'$.candidateStamp') IS ${stamp}
 				AND instr(image_job.contract,char(92))=0
+				AND json(image_job.contract)=image_job.contract
+				AND NOT EXISTS (SELECT 1 FROM json_tree(
+					CASE WHEN json_valid(image_job.contract) THEN image_job.contract ELSE '{}' END)
+					GROUP BY parent,key HAVING COUNT(*)>1)
 				AND instr(image_job.contract,${`${key}:"${stamp}"`})>0
 				AND instr(substr(image_job.contract,instr(image_job.contract,${key})+${key.length}),${key})=0
 			ELSE 0 END`;

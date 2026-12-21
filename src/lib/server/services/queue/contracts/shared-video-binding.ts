@@ -63,13 +63,15 @@ export function sharedRouting(stamp: string | null) {
 		const version = sharedVersion(job.binding);
 		if (!version || version === 1 || (version === 6 && !stamp) || !job.contract) return true;
 		try {
-			const { delivery, candidateStamp } = JSON.parse(job.contract);
+			const parsed = JSON.parse(job.contract);
+			const { delivery, candidateStamp } = parsed;
 			if (version === 6) {
 				// The sealed contract contains no creator text. Require one compact root
-				// stamp so SQLite and JS cannot select different copies of the key.
+				// stamp and reject duplicate fields. SQLite takes the first and JS the last.
 				const key = '"candidateStamp"';
 				if (
 					candidateStamp !== stamp ||
+					JSON.stringify(parsed) !== job.contract ||
 					job.contract.includes("\\") ||
 					!job.contract.includes(`${key}:"${stamp}"`) ||
 					job.contract.indexOf(key) !== job.contract.lastIndexOf(key)

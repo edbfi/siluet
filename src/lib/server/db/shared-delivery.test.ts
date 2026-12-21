@@ -127,6 +127,8 @@ test("only the owning archive routes a Pro job and keeps it out of paused cleanu
 			`${contract.slice(0, -1)},${duplicate}}`,
 			`${contract.slice(0, -1)},"nested":{"candidateStamp":"${stamp}"}}`,
 			contract.replace('"version":6', '"version":5'),
+			contract.replace('"version":6', '"version":5,"version":6'),
+			contract.replace('"version":6', '"version":6,"version":5'),
 			`${contract.slice(0, -1)},"kind":"video-and-last-frame"}`,
 		])
 			await check(stamp, { ...job, contract: changed }, false);
