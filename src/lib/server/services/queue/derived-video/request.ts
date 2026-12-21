@@ -1,9 +1,5 @@
 import { isSeedance2Text } from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import { extReferenceLimit, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
-import {
-	isKling4Reference,
-	kling4ReferenceLimit,
-} from "#lib/shared/media-catalog/toapis-kling4.ts";
 import { referenceCap } from "../../../../shared/image-studio/references";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
 import { grokStartKey } from "../../../../shared/media-catalog/grok-frame";
@@ -25,10 +21,6 @@ import {
 	type VideoQueueOperation,
 } from "../../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../../shared/media-catalog/registry";
-import {
-	grokReferenceLimit,
-	isGrokReference,
-} from "../../../../shared/media-catalog/toapis-grok-frames";
 import { toapisImageLinks } from "../../../../shared/media-catalog/toapis-image-links";
 import {
 	miniVideoReferenceLimits,
@@ -50,6 +42,7 @@ import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";
+import { fixedReferenceLimit } from "../contracts/frame-input";
 
 /** Operations whose known estimate and Gallery Save limitations share a signed acceptance. */
 export function usesEstimateTerms(key: QueueKey) {
@@ -136,14 +129,15 @@ export function parseDerivedVideoRequest(
 	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
 	// The exact ToAPIs operation selects its reference kind and slot limit.
 	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
+	const imageLimit = !plain(key)
+		? undefined
+		: isExtReference(key)
+			? extReferenceLimit(key.model)
+			: fixedReferenceLimit(key);
 	const imageLinks =
 		plain(key) &&
 		key.operation === "image-reference-to-video" &&
-		(isExtReference(key) ||
-			isMuseKey(key) ||
-			isHappyHorseReference(key) ||
-			isGrokReference(key) ||
-			isKling4Reference(key));
+		(imageLimit !== undefined || isMuseKey(key) || isHappyHorseReference(key));
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
@@ -191,21 +185,16 @@ export function parseDerivedVideoRequest(
 				? referenceDraftKeys
 				: draftKeys;
 	const maxReferences =
-		plain(key) && isExtReference(key)
-			? extReferenceLimit(key.model)
-			: plain(key) && isKling4Reference(key)
-				? kling4ReferenceLimit
-				: plain(key) && isGrokReference(key)
-					? grokReferenceLimit
-					: happyLinks
-						? happyWanReferenceLimit
-						: standard
-							? happyWanImageLimit
-							: referenceKind === "video"
-								? miniVideoReferenceLimits.max
-								: referenceKind === "image" || miniAudio || imageLinks
-									? toapisImageLinks.max
-									: referenceCap;
+		imageLimit ??
+		(happyLinks
+			? happyWanReferenceLimit
+			: standard
+				? happyWanImageLimit
+				: referenceKind === "video"
+					? miniVideoReferenceLimits.max
+					: referenceKind === "image" || miniAudio || imageLinks
+						? toapisImageLinks.max
+						: referenceCap);
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||

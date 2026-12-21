@@ -1,7 +1,10 @@
 import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
-import { isGrokMedia, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
-import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
-import { isKling4Media, isKling4Reference } from "../../../shared/media-catalog/toapis-kling4";
+import { isGrokMedia } from "../../../shared/media-catalog/toapis-grok-frames";
+import {
+	isKlingOmniMedia,
+	isKlingOmniReference,
+} from "../../../shared/media-catalog/toapis-kling-omni";
+import { isKling4Media } from "../../../shared/media-catalog/toapis-kling4";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { klingStandardFrameTier } from "../../../shared/video-studio/kling-standard";
 import { isKling45 } from "../../../shared/video-studio/kling45";
@@ -255,7 +258,7 @@ export async function createDerivedVideoQueue(
 			usesH3Evidence(row.key) ||
 			isLegacyKlingFrame(row.key) ||
 			isWan26Frame(row.key) ||
-			isKlingOmniFrame(row.key) ||
+			isKlingOmniMedia(row.key) ||
 			isKling4Media(row.key) ||
 			(row.key.provider === "toapis" && isViduModel(row.key.model))
 				? null
@@ -379,6 +382,7 @@ export async function createDerivedVideoQueue(
 					reviewManualProblem(row.key, manualPins)) ||
 				((isDerivedSeedanceText(row.key) ||
 					isExtReference(row.key) ||
+					isKlingOmniReference(row.key) ||
 					resolved.pair ||
 					klingStandardFrameTier(row.key) ||
 					isKlingNegativePrompt(row.key) ||
@@ -506,7 +510,9 @@ export async function createDerivedVideoQueue(
 						business,
 						objects: row.submitObjects,
 						...(isExtReference(row.key) && { referenceKey: row.key }),
-						...(isKlingNegativePrompt(row.key) && { checkTaskPrivacy: true }),
+						...((isKlingNegativePrompt(row.key) || isKlingOmniReference(row.key)) && {
+							checkTaskPrivacy: true,
+						}),
 						statuses: row.submitStatuses,
 					};
 		const ticket = prompts?.enter();
@@ -546,7 +552,7 @@ export async function createDerivedVideoQueue(
 						isGrokMedia(live.key) ||
 						isWan26Generation(live.key) ||
 						isKlingNegativePrompt(live.key) ||
-						isKlingOmniFrame(live.key) ||
+						isKlingOmniMedia(live.key) ||
 						isKling4Media(live.key) ||
 						isHailuoFrame(live.key) ||
 						isPoyoHailuo(live.key) ||
@@ -598,9 +604,7 @@ export async function createDerivedVideoQueue(
 													sign,
 													id,
 													row.key,
-													isGrokReference(row.key) ||
-														isExtReference(row.key) ||
-														isKling4Reference(row.key)
+													row.key.operation === "image-reference-to-video"
 														? references
 														: resolved.frames,
 													{ rowDigest: row.contract, revision: row.basis, referenceLimit },
@@ -726,6 +730,7 @@ export async function createDerivedVideoQueue(
 					proof: issued?.proof,
 					...((isDerivedSeedanceText(row.key) ||
 						isExtReference(row.key) ||
+						isKlingOmniReference(row.key) ||
 						resolved.pair ||
 						klingStandardFrameTier(row.key) ||
 						isKling45(row.key) ||

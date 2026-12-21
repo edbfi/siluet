@@ -32,6 +32,11 @@ function privateTaskId(body: ToapisVideoBody, key: string) {
 				isRecord(entry) && typeof entry.url === "string" ? [entry.url] : [],
 			)
 		: [];
+	if (Array.isArray(metadata?.image_list)) {
+		for (const entry of metadata.image_list) {
+			if (isRecord(entry) && typeof entry.image_url === "string") frames.push(entry.image_url);
+		}
+	}
 	return (id: string, expandedDecimal = false) =>
 		echoesPrivateInput(id, key, texts, frames, ["tsk_vid_", "video_"], expandedDecimal);
 }

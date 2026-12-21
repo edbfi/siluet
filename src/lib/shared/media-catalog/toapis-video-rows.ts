@@ -17,6 +17,7 @@ import { adherence, klingFrameComposers, klingNegative } from "./toapis/video/le
 import { magiComposers } from "./toapis/video/magi";
 import { grokReferenceLimit } from "./toapis-grok-frames";
 import { toapisImageLinks } from "./toapis-image-links";
+import { klingOmniReferenceLimit } from "./toapis-kling-omni";
 import { kling4ReferenceLimit } from "./toapis-kling4";
 import {
 	miniImageAudioMax,
@@ -730,6 +731,18 @@ export const klingOmniFrames = (
 		}) as const satisfies VideoComposerRow,
 );
 
+// Omni generation 41–50 and 194–200 number images in prompt order.
+export const klingOmniReference = {
+	...klingV3Omni,
+	key: { ...klingV3Omni.key, operation: "image-reference-to-video" },
+	references: {
+		min: 1,
+		max: klingOmniReferenceLimit,
+		order: { promised: true },
+		hint: { template: "<<<image_{n}>>>", first: 1 },
+	},
+} as const satisfies VideoComposerRow;
+
 // Both Kling 4.0 generation guides (33, 59) assign image numbers in array order.
 export const kling4ReferenceRows = [kling4, kling4Flash].map(
 	(row) =>
@@ -926,5 +939,6 @@ export const toapisVideoRows = [
 	klingFlashFrame,
 	...kling4ReferenceRows,
 	...klingOmniFrames,
+	klingOmniReference,
 	wan26Frame,
 ] as const;

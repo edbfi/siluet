@@ -33,7 +33,12 @@ import type {
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import { isExtReference } from "../media-catalog/seedance-ext";
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
-import { isKlingOmniFrame, omniMarkerProblem } from "../media-catalog/toapis-kling-omni";
+import {
+	isKlingOmniFrame,
+	isKlingOmniMedia,
+	isKlingOmniReference,
+	omniMarkerProblem,
+} from "../media-catalog/toapis-kling-omni";
 import {
 	isKling4Reference,
 	isKlingFlashFrame,
@@ -275,14 +280,19 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	else if (isPixverseV7(row.key) && row.key.operation === "reference-to-video") {
 		const marker = pixverseTagProblem(prompt, value.references?.length ?? 0);
 		if (marker) errors.prompt = marker;
-	} else if (isKlingOmniFrame(row.key)) {
-		const marker = omniMarkerProblem(prompt, row.key.operation === "first-and-last-frame-to-video");
+	} else if (isKlingOmniMedia(row.key)) {
+		const marker = omniMarkerProblem(
+			prompt,
+			row.frames?.length ?? value.references?.length ?? 0,
+			!!row.frames,
+		);
 		if (marker) errors.prompt = marker;
 	} else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const wan = isWan26Generation(row.key);
 	const scalarStart = kling21StartTier(row.key);
 	const checkUnicode =
+		isKlingOmniReference(row.key) ||
 		wan ||
 		klingStandardFrameTier(row.key) ||
 		isPoyoHailuo(row.key) ||
@@ -314,7 +324,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			field.kind === "free-text" &&
 			typeof given === "string" &&
 			!given.isWellFormed() &&
-			(scalarStart || wan || isKlingNegativePrompt(row.key))
+			(scalarStart || wan || isKlingNegativePrompt(row.key) || isKlingOmniReference(row.key))
 		) {
 			errors[field.wire] = "Enter valid Unicode text.";
 			continue;
@@ -427,7 +437,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			errors.seconds =
 				"15 seconds allows at most 10 images. Choose another duration or remove images.";
 		const kling = isKling4Reference(row.key);
-		const publicLinks = kling || isGrokReference(row.key);
+		const omni = isKlingOmniReference(row.key);
+		const publicLinks = kling || omni || isGrokReference(row.key);
 		const seen = new Set<string>();
 		for (const [index, link] of references.entries()) {
 			const problem = publicLinks
@@ -437,6 +448,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
 					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
+			else if (omni && !link.isWellFormed())
+				errors[referenceErrorKey(index + 1)] = "Enter valid Unicode text.";
 			else if (kling) {
 				const id = kling4LinkIdentity(new URL(link));
 				if (seen.has(id))
@@ -532,6 +545,9 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 					type: index ? "end_frame" : "first_frame",
 				})),
 			}),
+		...(isKlingOmniReference(row.key) && {
+			image_list: draft.references?.map((image_url) => ({ image_url })),
+		}),
 		...(isGeminiOmniFrame(row.key) && { task: "image_to_video" }),
 		...(isHailuoFrame(row.key) && frames?.[1] && { last_frame_image: frames[1] }),
 		...(typeof movement_amplitude === "string" && { movement_amplitude }),

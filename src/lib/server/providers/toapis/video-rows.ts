@@ -18,7 +18,11 @@ import {
 } from "../../../shared/media-catalog/queue-row";
 import { isSeedance2Frame, isSeedance2Text } from "../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
-import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
+import {
+	isKlingOmniFrame,
+	isKlingOmniMedia,
+	isKlingOmniReference,
+} from "../../../shared/media-catalog/toapis-kling-omni";
 import {
 	isKling4Media,
 	isKling4Reference,
@@ -53,7 +57,11 @@ import {
 } from "./video/happywan";
 import { klingContracts } from "./video/kling";
 import { klingFrameDescriptorFor, klingFrameEvidenceProblem } from "./video/kling-frames";
-import { klingOmniFrameCandidates, klingOmniFrameEvidenceProblem } from "./video/kling-omni-frames";
+import {
+	klingOmniFrameCandidates,
+	klingOmniMediaEvidenceProblem,
+	klingOmniReferenceCandidate,
+} from "./video/kling-omni-frames";
 import {
 	kling4MediaEvidenceProblem,
 	kling4ReferenceCandidates,
@@ -145,6 +153,7 @@ export function qualifiedMiniReferences<Row extends VideoComposerRow>(row: Row) 
 
 /** Review keeps the descriptor so it can explain which evidence changed. */
 export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefined {
+	if (isKlingOmniReference(key)) return klingOmniReferenceCandidate;
 	if (isKlingOmniFrame(key))
 		return klingOmniFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isWan26Frame(key)) return wan26FrameCandidate;
@@ -191,7 +200,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 		const problem = h3EvidenceProblem(row) ?? viduEvidenceProblem(row);
 		if (problem || usesH3Evidence(row.key) || isViduModel(row.key.model)) return problem;
 	}
-	if (isKlingOmniFrame(row.key)) return klingOmniFrameEvidenceProblem(row);
+	if (isKlingOmniMedia(row.key)) return klingOmniMediaEvidenceProblem(row);
 	if (isWan26Generation(row.key)) return wan26EvidenceProblem(row);
 	if (isKling4Media(row.key)) return kling4MediaEvidenceProblem(row);
 	if (isExtReference(row.key)) return extEvidenceProblem(row);

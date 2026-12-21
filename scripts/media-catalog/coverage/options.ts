@@ -1,5 +1,6 @@
 import { undocumentedTiers } from "../../../src/lib/server/providers/poyo/catalog/image/tiers";
 import { isFrameOperation } from "../../../src/lib/shared/media-catalog/frame-roles";
+import { isKlingOmniReference } from "../../../src/lib/shared/media-catalog/toapis-kling-omni";
 import { type Key, p3 } from "../assignment";
 import {
 	type DerivedOption,
@@ -172,6 +173,22 @@ export function optionObligations(
 	// An integer with no documented maximum is unknown, as a count without one is, even when the
 	// composer offers it (question 11). Listed values bound it.
 	if (option.kind === "integer" && domain.maximum === undefined && !domain.values) {
+		// Omni documents the list without a maximum. Count the offered range and its unknown tail separately.
+		const offer =
+			isKlingOmniReference(key) &&
+			option.field === "metadata.image_list" &&
+			offered?.[option.field];
+		if (covered && offer && "maximum" in offer && offer.minimum === 1) {
+			items.push({ ...base, values: range(offer), state: covered, reason: "offered by Video" });
+			items.push({
+				...base,
+				values: range({ minimum: offer.maximum + 1 }),
+				state: "unknown",
+				reason: "no documented maximum",
+				question: 11,
+			});
+			return items;
+		}
 		items.push({
 			...base,
 			values,

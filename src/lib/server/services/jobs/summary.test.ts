@@ -786,6 +786,7 @@ test("media input wording follows the job's operation", () => {
 	for (const [job, expected] of [
 		[{ ...seedance, model: "happywan", operation: "first-frame-to-video" }, publicFrame],
 		[{ ...seedance, model: "kling-v2-6", operation: "first-frame-to-video" }, publicFrame],
+		[{ ...seedance, model: "kling-v3-omni", operation: "image-reference-to-video" }, reference],
 		[{ ...seedance, model: "kling-v3", operation: "first-frame-to-video" }, publicFrame],
 		[{ ...seedance, model: "kling-v3", operation: "first-and-last-frame-to-video" }, publicFrame],
 		[{ ...seedance, model: "kling-3.0-turbo", operation: "first-frame-to-video" }, publicFrame],

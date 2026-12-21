@@ -6,7 +6,11 @@ import {
 	isGrokMedia,
 	isGrokReference,
 } from "../../../../shared/media-catalog/toapis-grok-frames";
-import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import {
+	isKlingOmniMedia,
+	isKlingOmniReference,
+	klingOmniReferenceLimit,
+} from "../../../../shared/media-catalog/toapis-kling-omni";
 import {
 	isKling4Media,
 	isKling4Reference,
@@ -19,13 +23,20 @@ import type { reviewSigner } from "../review-signature";
 type Sign = Awaited<ReturnType<typeof reviewSigner>>;
 type FrameKey = { provider?: string; model?: string; route?: string; operation?: string | null };
 
+// Jobs and delivery use the same cap. Ext claims carry their issued limit separately.
+export function fixedReferenceLimit(key: FrameKey | undefined) {
+	if (isKlingOmniReference(key)) return klingOmniReferenceLimit;
+	if (isKling4Reference(key)) return kling4ReferenceLimit;
+	if (isGrokReference(key)) return grokReferenceLimit;
+}
+
 // HTTP inputs can be returned with an HTTPS upgrade. Bind every position in order.
 function orderedInputs(key: FrameKey) {
 	return (
 		isExtReference(key) ||
 		isGrokMedia(key) ||
 		isWan26Frame(key) ||
-		isKlingOmniFrame(key) ||
+		isKlingOmniMedia(key) ||
 		isKling4Media(key)
 	);
 }
@@ -66,7 +77,7 @@ function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[], is
 		key.model,
 		key.route,
 		key.operation,
-		isGrokReference(key) || isKling4Reference(key)
+		fixedReferenceLimit(key) !== undefined
 			? tags
 			: orderedInputs(key)
 				? roles.map((role, i) => [role, tags[i]])
@@ -108,16 +119,10 @@ export function distinctFrameOutput(
 			!/^[0-9a-f]{64}$/.test(issued.rowDigest))
 	)
 		return;
+	const limit = ext ? Number(issued?.referenceLimit) : fixedReferenceLimit(key);
 	const count =
-		ext || isGrokReference(key) || isKling4Reference(key)
-			? typeof referenceCount === "number" &&
-				referenceCount >= 1 &&
-				referenceCount <=
-					(ext
-						? Number(issued?.referenceLimit)
-						: isKling4Reference(key)
-							? kling4ReferenceLimit
-							: grokReferenceLimit)
+		limit !== undefined
+			? typeof referenceCount === "number" && referenceCount >= 1 && referenceCount <= limit
 				? referenceCount
 				: undefined
 			: isFrameOperation(key.operation)

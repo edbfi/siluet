@@ -123,13 +123,14 @@ export const sameQueueKey = (a: QueueKey, b: PricedKey) =>
 export type QueueReferences = {
 	readonly wire:
 		| "image_urls"
+		| "metadata.image_list"
 		| "reference_images"
 		| "reference_image_urls"
 		| "image_with_roles"
 		| "video_with_roles";
 	readonly min: number;
 	readonly max: number;
-	/** The documented maximum, or null when Poyo.ai documents none. */
+	/** The documented maximum, or null when the provider documents none. */
 	readonly documentedMax: number | null;
 	/** Slot one is the base, without a promise about the order of the rest. */
 	readonly base?: true;

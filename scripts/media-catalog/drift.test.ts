@@ -1769,11 +1769,28 @@ const geminiDelivery =
 describe("evidence source pages", () => {
 	const baseline = committedBaseline();
 	const pages = baseline.pages.filter((page) => page.kind === "evidence-source");
+	const omniMaker = {
+		kind: "evidence-source",
+		url: "https://kling.ai/document-api/api/video/3-0-omni/video-omni/create-omni-video.md",
+		sha256: "8d31cf2f06a96c24971bdfe082fa0e0eec6545f779adc61eb7c81f78bc5ab928",
+	};
+	test("Kling’s Omni guide is watched in full for Siluet’s seven-reference cap", () => {
+		const { url } = omniMaker;
+		const watched = baseline.pages.filter((page) => page.url === url);
+		const files = upstreamFiles();
+		const fixture = { ...fixtureBaseline(files), pages: watched };
+		files[mirrorPath(url)] = "Changed image limits";
+		expect(drift(fixture, reader(files)).findings).toMatchObject([
+			{ change: "changed", source: "Evidence source page", subject: url },
+		]);
+	});
 	test("each measured Save limit's docs page is watched at the digest its record ran under", () => {
-		expect(pages).toMatchObject(
-			evidenceSourcePages(baseline.pages.filter(({ kind }) => kind === "rest")),
-		);
-		expect(pages.filter(({ note }) => note.startsWith("measured Save: "))).toEqual([
+		expect(pages).toMatchObject([
+			omniMaker,
+			...evidenceSourcePages(baseline.pages.filter(({ kind }) => kind === "rest")),
+		]);
+		const measured = pages.filter(({ note }) => note.startsWith("measured Save: "));
+		expect(measured).toEqual([
 			{
 				kind: "evidence-source",
 				url: "https://docs.poyo.ai/api-manual/video-series/wan2.2-text-to-video-fast.md",
@@ -1783,7 +1800,7 @@ describe("evidence source pages", () => {
 			},
 		]);
 		// A page that changes, such as one that comes to state an output length, is drift.
-		const [page] = pages;
+		const [page] = measured;
 		const changed = drift(committedBaseline(), (path) =>
 			path === mirrorPath(page.url) ? "Output length: 5 seconds." : undefined,
 		);
