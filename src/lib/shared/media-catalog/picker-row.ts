@@ -43,3 +43,29 @@ export const reviewOnlyGroups = (rows: readonly ReviewOnlyRow[]) =>
 		.filter((group) => group.rows.length > 0);
 /** A queueable derived video row as the picker lists it: its model and its MP4 output. */
 export const videoRowLabel = (model: string) => `${model} · MP4`;
+
+/** Queue choices omit the reason a Review-only row must explain. */
+export type PickerModel = Pick<ReviewOnlyRow, "provider" | "model"> & { reason?: never };
+type ModelOption = { id: string; label: string; reason?: string | null };
+export type ModelGroup = {
+	label: string;
+	routes: readonly (ModelOption | PickerModel | ReviewOnlyRow)[];
+};
+
+/** Only Poyo.ai keeps its bare video IDs in the derived picker. */
+export const videoPickerValue = (row: Pick<ReviewOnlyRow, "provider" | "model">) =>
+	row.provider === "poyo" ? row.model : pickerToken(row);
+
+// The same compact rows also drive model switching. Review-only models are selectable.
+export function modelOption(row: ModelGroup["routes"][number], video: boolean): ModelOption {
+	if ("id" in row) return row;
+	return {
+		id: video ? videoPickerValue(row) : pickerToken(row),
+		label:
+			"reason" in row
+				? `${row.model} (Review only: ${row.reason})`
+				: video
+					? videoRowLabel(row.model)
+					: row.model,
+	};
+}

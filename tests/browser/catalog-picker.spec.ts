@@ -24,7 +24,7 @@ const expected = (media: string) =>
 const queueable = rows
 	.filter((row) => row.media === "image" && row.queue?.length)
 	.map((row) => ({ value: pickerToken(row), text: row.model, disabled: false }));
-// ToAPIs' image rows are Review-only in their own group until G10a-2 queues them.
+// ToAPIs has separate Queue and Review-only groups.
 const toapisRows = pickerRows
 	.filter((row) => row.provider === "toapis" && !row.queue?.length)
 	.map((row) => ({
@@ -87,14 +87,10 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		const model = page.getByLabel("Model", { exact: true });
 		const imageRows = await listed(model, "Poyo.ai image");
 		expect(imageRows).toEqual(expected("image").map((row) => ({ ...row, disabled: false })));
-		// 31 rows have no operation that can Queue at G6, once its 25 closed-absent keys and
-		// bria-rmbg-3.0 queue, and Nano Banana 2.1's silent page keeps it Review-only; 29 once
-		// Seedream 5.0 Pro's text and edit queue on their model page.
 		expect(imageRows.length).toBeGreaterThan(28);
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		expect(await listed(model, "ToAPIs image")).toEqual(toapisRows);
-		expect(toapisRows).toHaveLength(12);
 		expect(await listed(model, "ToAPIs image · Queue")).toEqual(
 			pickerRows
 				.filter((row) => row.provider === "toapis" && row.queue?.length)

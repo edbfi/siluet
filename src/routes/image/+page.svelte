@@ -497,8 +497,7 @@ $effect(() => {
 				: (composer.model === "z-image" ? zImageModel : seedreamModel).family}
 		reviewOnly={!!reviewOnly}
 		locked={!!pending}
-		queueImageRows={data.queueImageRows}
-		reviewOnlyImageRows={data.reviewOnlyImageRows}
+		modelGroups={data.modelGroups}
 		onModel={switchModel}
 		reviewHref={`#${reviewOnly ? reviewOnlyHeadingId : headingId}`}
 		operation={withReferences ? "edit" : "generate"}

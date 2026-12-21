@@ -43,6 +43,7 @@ import { isHappyHorseFrame } from "#lib/shared/media-catalog/happyhorse.ts";
 import { isKlingNegativePrompt } from "#lib/shared/media-catalog/legacy-kling-frames.ts";
 import { isMagiKey } from "#lib/shared/media-catalog/magi.ts";
 import {
+	modelGroups,
 	parsePickerToken,
 	queuedVideoChoices,
 	type ReviewOnlyRow,
@@ -448,6 +449,13 @@ export function prepareVideoComposer(
 						operations.includes("video-extension"),
 				)
 			: undefined);
+	const queueVideoModels = held.length
+		? videoChoices.filter(
+				({ provider, model }) =>
+					!held.some((row) => row.provider === provider && row.model === model),
+			)
+		: videoChoices;
+	const reviews = held.length ? [...reviewRows, ...held] : reviewRows;
 	return {
 		operationNames,
 		operationHolds,
@@ -509,16 +517,11 @@ export function prepareVideoComposer(
 			flashHint: flashSourceHint,
 			regularAcceptance: editAcceptance,
 		},
-		routes,
+		modelGroups: modelGroups("video", routes, queueVideoModels, reviews),
 		initialModel: initialReleased?.key ?? seedanceOperation.key,
 		initialDerived,
 		initialReviewOnly,
-		queueVideoModels: held.length
-			? videoChoices.filter(
-					({ provider, model }) =>
-						!held.some((row) => row.provider === provider && row.model === model),
-				)
-			: videoChoices,
+		queueVideoModels,
 		// Serve each compact composer projection with the authenticated Video page.
 		poyoVideoComposer,
 		toapisVideoComposer: liveProjection(toapisVideoComposer, videoComposerRows),
@@ -526,6 +529,6 @@ export function prepareVideoComposer(
 		queueNotes,
 		extensionHolds,
 		firstFrameGuidance,
-		reviewOnlyVideoRows: held.length ? [...reviewRows, ...held] : reviewRows,
+		reviewOnlyVideoRows: reviews,
 	};
 }
