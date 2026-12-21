@@ -10,7 +10,12 @@ import { isPoyoHailuo } from "../../../shared/video-studio/poyo-hailuo";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
-import { matchesSharedBinding, sharedSingleBinding } from "./contracts/shared-video-binding";
+import { seedanceGenerationV6 } from "./contracts/seedance-generation-v6";
+import {
+	matchesSharedBinding,
+	sharedSingleBinding,
+	sharedVersion,
+} from "./contracts/shared-video-binding";
 import { originalWording, sharedVideoReview } from "./contracts/shared-video-review";
 import { wanAccepted, wanBinding, wanDelivery, wanTerms } from "./contracts/wan-input";
 import { pairWording, resolveHappyWanPair } from "./derived-video/happywan-pair";
@@ -411,10 +416,13 @@ export async function createDerivedVideoQueue(
 	async function submit(owner: string, input: DerivedVideoRequest, editor?: Editor) {
 		const live = structuredClone(input);
 		const wan = isWan26Generation(live.key);
+		const proTrial =
+			sameQueueKey(live.key, seedanceGenerationV6.operationKey) &&
+			live.draft.options.resolution === "1080p";
 		const match =
 			typeof live.token === "string" &&
 			(tokenFormat.exec(live.token) ??
-				(isHappyWanKey(live.key) || isPoyoHappyWan(live.key)
+				(proTrial || isHappyWanKey(live.key) || isPoyoHappyWan(live.key)
 					? sharedToken.exec(live.token)
 					: null) ??
 				(wan && wanToken.exec(live.token)));
@@ -455,7 +463,11 @@ export async function createDerivedVideoQueue(
 				const signer = await availableReviewSignerIn(db);
 				return signer && validPairClaim(row, signer, "replay") ? { jobId: id } : invalid;
 			}
-			if (!matchesSharedBinding(row.binding, binding)) return invalid;
+			if (
+				(sharedVersion(row.binding) === 6) !== proTrial ||
+				!matchesSharedBinding(row.binding, binding)
+			)
+				return invalid;
 			const signer = await availableReviewSignerIn(db);
 			return signer && validSharedClaim(row, signer, "replay") ? { jobId: id } : invalid;
 		};
@@ -464,6 +476,8 @@ export async function createDerivedVideoQueue(
 			return row && replay(row, db);
 		});
 		if (prior) return prior;
+		// A shared Seedance token can only reopen an existing offline job.
+		if (proTrial && shared) return stale;
 		const resolved = resolve(live, "submit");
 		if (!resolved) return stale;
 		const { row, body, references, provider, options } = resolved;
