@@ -51,3 +51,6 @@ export const klingO3Following = {
 		),
 	},
 } satisfies InputFollowing;
+
+export const klingO3Framing =
+	"Runway says Kling O3 Standard follows the starting frame’s shape when both frames are supplied. Siluet uses the 720p range. Poyo.ai may deliver a different shape.";

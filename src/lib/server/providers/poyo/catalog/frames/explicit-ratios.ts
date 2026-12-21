@@ -485,8 +485,8 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		}),
 	),
 	// Kling O3's own field ties its ratio to reference mode, and Poyo.ai's native 4K holds every cell
-	// (D). Its pro and standard stay frame-held there: Runway sizes only their text requests, and its
-	// image endpoint requires a starting image, so no source sizes a reference-only request.
+	// (D). Pro and Standard lack reference-only sizes. Runway's image endpoint requires a
+	// starting image, and its text sizes do not cover references.
 	{
 		model: "kling-o3/4K",
 		operations: ["reference-to-video"],

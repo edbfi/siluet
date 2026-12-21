@@ -423,7 +423,7 @@ describe("the Review-only reference keys and their holds", () => {
 	// reference key keeps its WebM hold, read before its frame hold.
 	const expected: Record<string, string> = {
 		"hailuo-03": frame,
-		// Runway sizes only O3's text requests, so no source sizes a reference-only request.
+		// Runway's text and keyframe sizes do not cover reference-only requests.
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
 		"omni-flash": holdSentences.output("webm"),

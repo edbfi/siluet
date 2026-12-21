@@ -20,6 +20,7 @@ import {
 import { followingRecord } from "../../../../../providers/poyo/catalog/frames/input-following";
 import { cellVerdict } from "../../../../../providers/poyo/catalog/frames/verdict";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
+import { klingO3Framing } from "../../../../../providers/poyo/catalog/video/kling30-pair";
 import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";
 import { type CheckedFrame, count } from "../common";
 
@@ -66,8 +67,6 @@ function turboStatement(start: string) {
 	return [klingTurboFrameNote, start, galleryLimits, staysWithPoyo].join(" ");
 }
 
-export const klingO3Framing =
-	"Runway says Kling O3 Standard follows the starting frame’s shape when both frames are supplied. Siluet uses the 720p range. Poyo.ai may deliver a different shape.";
 function klingPairStatement(row: Pick<VideoQueueRow, "key">, start: string) {
 	return [
 		klingO3PairTier(row.key)

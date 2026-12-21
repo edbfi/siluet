@@ -3,6 +3,7 @@ import {
 	firstFrameFraming,
 	klingTurboFrameNote,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
+import { klingO3Framing } from "#lib/server/providers/poyo/catalog/video/kling30-pair.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import {
 	flashFrameCandidates,
@@ -35,7 +36,6 @@ import {
 	localMp4AudioQualified,
 	localMp4Qualified,
 } from "#lib/server/services/file-edit/mp4-qualification.ts";
-import { klingO3Framing } from "#lib/server/services/queue/derived-video/review/poyo/frames.ts";
 import {
 	kling4ImageHint,
 	kling4ReferenceGuide,
