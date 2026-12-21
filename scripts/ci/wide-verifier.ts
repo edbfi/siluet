@@ -1,4 +1,5 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert";
+import { seedanceProClips } from "../../tests/fixtures/video/seedance-pro";
 import { wideClips, type writeWideClip } from "../../tests/fixtures/video/wide-preview";
 import type { measureTransfer } from "../gallery/measure-transfer";
 import { runner } from "../gallery/text-frame-measurement";
@@ -8,16 +9,39 @@ import { wideSource } from "./wide-source";
 const mib = 1024 * 1024;
 const prefix = "GALLERY-WIDE ";
 
+export function wideVerifierCases() {
+	const cases = [
+		...wideClips.map((clip) => ({ clip, profile: "wide-avc-trial" })),
+		{ clip: seedanceProClips.landscape, profile: "seedance-pro-avc-trial" },
+		{ clip: seedanceProClips.portrait, profile: "seedance-pro-avc-trial" },
+		{ clip: seedanceProClips.control, profile: "save-10" },
+	] as const;
+	strictEqual(wideClips.length, 8);
+	strictEqual(cases.length, 11);
+	strictEqual(new Set(cases.map(({ clip }) => clip.sha256)).size, cases.length);
+	return cases;
+}
+
+const samples = {
+	11: { videoSamples: 660, audioSamples: 567 },
+	45: { videoSamples: 1080, audioSamples: 2111 },
+	46: { videoSamples: 2760, audioSamples: 2317 },
+};
+
 type Reading = Awaited<ReturnType<typeof measureTransfer>> & {
+	profile: string;
 	fixture: Awaited<ReturnType<typeof writeWideClip>>;
 };
 
-export function checkWideClip(clip: (typeof wideClips)[number], row: Reading) {
+export function checkWideClip(
+	{ clip, profile }: ReturnType<typeof wideVerifierCases>[number],
+	row: Reading,
+) {
 	const { fixture, stagesMs, maxRSS } = row;
 	const { width, height, seconds, sha256 } = clip;
-	const combined = seconds === 46;
-	const videoSamples = combined ? 2760 : 1080;
-	const audioSamples = combined ? 2317 : 2111;
+	const combined = seconds !== 45;
+	const { videoSamples, audioSamples } = samples[seconds];
+	strictEqual(row.profile, profile);
 	strictEqual(fixture.width, width);
 	strictEqual(fixture.height, height);
 	strictEqual(fixture.seconds, seconds);
@@ -28,10 +52,11 @@ export function checkWideClip(clip: (typeof wideClips)[number], row: Reading) {
 	if (combined) strictEqual(fixture.moovBytes, 4 * mib);
 	strictEqual(fixture.videoSamples, videoSamples);
 	strictEqual(fixture.audioSamples, audioSamples);
-	strictEqual(
-		fixture.encoding.audio,
-		`AAC-LC, mono, 48 kHz, ${combined ? 960 : 1024} PCM samples per access unit`,
-	);
+	deepStrictEqual(fixture.encoding, {
+		video: "AVC Constrained Baseline Level 4.2, 8-bit 4:2:0",
+		audio: `AAC-LC, mono, 48 kHz, ${combined ? 960 : 1024} PCM samples per access unit`,
+		colour: "Limited range, BT.709 matrix, unspecified primaries and transfer in SPS",
+	});
 	deepStrictEqual(row.transfer, { size: fixture.bytes, digest: sha256 });
 	strictEqual(row.scratchBytes, fixture.bytes);
 	deepStrictEqual(row.video, {
@@ -68,9 +93,8 @@ export function checkWideVerifier(
 ) {
 	ok(invocation, "Missing wide verifier invocation.");
 	const lines = log.trimEnd().split("\n");
-	strictEqual(lines.length, 8, "Expected eight wide verifier records.");
-	strictEqual(wideClips.length, 8);
-	strictEqual(new Set(wideClips.map((clip) => clip.sha256)).size, 8);
+	const verifierCases = wideVerifierCases();
+	strictEqual(lines.length, verifierCases.length, "Expected one record per wide verifier fixture.");
 	const pids = new Set<number>();
 	const expectedRunner = runner();
 	let unit: number | undefined;
@@ -83,10 +107,9 @@ export function checkWideVerifier(
 		strictEqual(row.build, "source");
 		deepStrictEqual(row.runner, expectedRunner);
 		strictEqual(row.scenario, "verifier");
-		strictEqual(row.profile, "wide-avc-trial");
 		ok(positiveInteger(row.pid) && !pids.has(row.pid), "Missing or reused wide verifier PID.");
 		pids.add(row.pid);
-		checkWideClip(wideClips[index], row);
+		checkWideClip(verifierCases[index], row);
 		unit ??= row.maxRSS.unit;
 		strictEqual(row.maxRSS.unit, unit, "Inconsistent wide verifier RSS units.");
 	}

@@ -1,3 +1,4 @@
+import type { seedanceProClips } from "./seedance-pro";
 import { writeTextFrameClip } from "./text-frame-mp4";
 
 // Each digest pins the interleaved file used for both verification and playback.
@@ -64,7 +65,10 @@ export const wideClips = [
 	},
 ] as const;
 
-export async function writeWideClip(path: string, clip: (typeof wideClips)[number]) {
+type WideClip =
+	(typeof wideClips)[number] | (typeof seedanceProClips)[keyof typeof seedanceProClips];
+
+export async function writeWideClip(path: string, clip: WideClip) {
 	const { width, height, seconds, fps, sha256 } = clip;
 	const fixture = await writeTextFrameClip(
 		path,
