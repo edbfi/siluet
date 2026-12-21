@@ -23,7 +23,7 @@ const alternateFrame = "https://cdn.example.net/alternate?sig=example%2B2#j2";
 const privateLink = /93\.184\.216\.34|example%2B2|#j2/;
 const shape = { width: 1920, height: 1080 };
 
-async function queue(page: Page, origin: string) {
+async function composePair(page: Page, origin: string) {
 	await connectProvider(page, origin, "toapis", key);
 	await page.goto(`${origin}/settings/providers/toapis/models`);
 	const checking = page.waitForResponse("**/providers/inventory");
@@ -36,9 +36,20 @@ async function queue(page: Page, origin: string) {
 	await expect(frame).not.toBeChecked();
 	await frame.check();
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+	const panel = page.getByRole("region", { name: "Review", exact: true });
+	const button = page.getByRole("button", { name: "Queue 1 request" });
+	const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
+	const save = panel.getByRole("checkbox", {
+		name: /risk of a charge even if either file is missing/,
+	});
+	const reviewButton = page.getByRole("button", { name: "Review request" });
+	return { frame, panel, reviewButton, button, total, save };
+}
+
+async function queue(page: Page, origin: string) {
+	const { frame, panel, reviewButton, button, total, save } = await composePair(page, origin);
 	await frame.uncheck();
 	const single = page.waitForResponse("**/video/review");
-	const reviewButton = page.getByRole("button", { name: "Review request" });
 	await reviewButton.click();
 	const ordinary = await single;
 	expect(ordinary.ok()).toBe(true);
@@ -66,13 +77,7 @@ async function queue(page: Page, origin: string) {
 		expect(declined.status()).toBe(400);
 		expect(await declined.json()).toEqual({ error: "invalid" });
 	}
-	const panel = page.getByRole("region", { name: "Review", exact: true });
 	await expect(panel).toContainText("last frame as a JPEG");
-	const button = page.getByRole("button", { name: "Queue 1 request" });
-	const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
-	const save = panel.getByRole("checkbox", {
-		name: /risk of a charge even if either file is missing/,
-	});
 	for (const box of [total, save]) {
 		await expect(box).not.toBeChecked();
 		await box.check();
@@ -318,6 +323,79 @@ async function checkPairGallery(
 	await expect(page.getByRole("link", { name: "Open saved result", exact: true })).toHaveCount(0);
 	await expect(page.getByRole("list", { name: "Provider links" })).toBeVisible();
 }
+
+test("fresh Reviews of an unchanged HappyWan pair add two jobs with separate consent", async ({
+	page,
+}) => {
+	const { pair } = await pairBuild();
+	const home = await createOwnerDirectory("siluet-pair-");
+	const directory = join(home, "studio");
+	const frameFlags: boolean[] = [];
+	const provider = startProviderFixtures(async (request, path) => {
+		if (path === "/toapis/video-models")
+			return Response.json({ success: true, object: "list", data: [{ id: "happywan" }] });
+		if (path !== "/toapis/video-submit" || request.method !== "POST") return null;
+		frameFlags.push((await request.json()).return_last_frame);
+		// A refused second request makes Run again available.
+		if (frameFlags.length === 2)
+			return Response.json({ error: { code: "invalid_request" } }, { status: 400 });
+		return Response.json({ ...task, id: `task_${frameFlags.length}`, status: "queued" });
+	});
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		await mkdir(directory, { mode: 0o700 });
+		studio = await startStudio(directory, "0", false, provider.env, pair);
+		await claimOwner(page, studio, crypto.randomUUID());
+		const { frame, panel, reviewButton, button, total, save } = await composePair(
+			page,
+			studio.origin.origin,
+		);
+		const receipt = panel.getByRole("link", { name: "View job" });
+		const reviewPair = async () => {
+			await reviewButton.click();
+			await expect(total).not.toBeChecked();
+			await expect(save).not.toBeChecked();
+			await expect(button).toBeDisabled();
+		};
+		const queuePair = async (position: number) => {
+			await reviewPair();
+			await expect(panel).toContainText(
+				position === 1 ? "Starts a new batch." : "Adds job 2 to this batch.",
+			);
+			await total.check();
+			await save.check();
+			await button.click();
+			await expect(panel).toContainText(`Adds job ${position + 1} to this batch.`);
+			await expect.poll(() => frameFlags.length).toBe(position);
+		};
+		await queuePair(1);
+		const first = (await receipt.getAttribute("href")) ?? "";
+		await queuePair(2);
+		await expect(receipt).not.toHaveAttribute("href", first);
+		await receipt.click();
+		await expect(page.getByRole("heading", { name: "Job 2 of 2" })).toBeVisible();
+		await expect(page.getByRole("link", { name: "Previous job" })).toHaveAttribute("href", first);
+		await page.getByRole("link", { name: "Run again", exact: true }).click();
+		await expect(frame).toBeChecked();
+		await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(prompt);
+		await expect(button).toHaveCount(0);
+		await reviewPair();
+		await frame.uncheck();
+		await expect(button).toHaveCount(0);
+		await reviewButton.click();
+		await expect(total).not.toBeChecked();
+		await expect(save).toHaveCount(0);
+		await total.check();
+		await panel.getByRole("checkbox", { name: /risk of a charge for an unsaved clip/ }).check();
+		await button.click();
+		await expect(receipt).toBeVisible();
+		await expect.poll(() => frameFlags).toEqual([true, true, false]);
+	} finally {
+		await studio?.stop();
+		await provider.stop();
+		await rm(home, { recursive: true, force: true });
+	}
+});
 
 test("HappyWan accepts one request and saves its clip and last frame on manual Refresh", async ({
 	page,
