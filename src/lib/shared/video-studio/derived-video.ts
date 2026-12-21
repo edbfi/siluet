@@ -33,7 +33,11 @@ import type {
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import { isExtReference } from "../media-catalog/seedance-ext";
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
-import { isKlingFlashFrame } from "../media-catalog/toapis-kling-flash";
+import {
+	flashLinkIdentity,
+	isKlingFlashFrame,
+	isKlingFlashReference,
+} from "../media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame, omniMarkerProblem } from "../media-catalog/toapis-kling-omni";
 import { isWan26Frame, isWan26Generation, wanAudioProblem } from "../media-catalog/toapis-wan26";
 import { isViduFrame } from "../media-catalog/vidu-frames";
@@ -418,15 +422,23 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 		if (isExtReference(row.key) && chosen.seconds === 15 && references.length > 10)
 			errors.seconds =
 				"15 seconds allows at most 10 images. Choose another duration or remove images.";
-		const grok = isGrokReference(row.key);
+		const flash = isKlingFlashReference(row.key);
+		const publicLinks = flash || isGrokReference(row.key);
+		const seen = new Set<string>();
 		for (const [index, link] of references.entries()) {
-			const problem = grok
+			const problem = publicLinks
 				? frameUrlProblem("first_frame", link) &&
 					"Enter a public HTTP or HTTPS image URL without credentials, up to 2,048 UTF-8 bytes."
 				: kind
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
 					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
+			else if (flash) {
+				const id = flashLinkIdentity(new URL(link));
+				if (seen.has(id))
+					errors[referenceErrorKey(index + 1)] = "Use a different link for each image.";
+				seen.add(id);
+			}
 		}
 		// Keep repeated links in one group. Report cross-role reuse on the offending audio slot.
 		if (kind === "image-audio" && !errors.references) {
@@ -560,6 +572,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 									url: frames[i],
 								})),
 							}),
+		...(isKlingFlashReference(row.key) && { image_urls: references }),
 		...((isExtReference(row.key) ||
 			isGrokReference(row.key) ||
 			isHappyHorseReference(row.key) ||

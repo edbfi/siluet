@@ -33,7 +33,10 @@ import {
 	localMp4AudioQualified,
 	localMp4Qualified,
 } from "#lib/server/services/file-edit/mp4-qualification.ts";
-import { klingFrameHints } from "#lib/server/services/queue/derived-video/review/toapis/kling.ts";
+import {
+	flashReferenceGuide,
+	klingFrameHints,
+} from "#lib/server/services/queue/derived-video/review/toapis/kling.ts";
 import { magiFrameNote } from "#lib/server/services/queue/derived-video/review/toapis/magi.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
 import { isFlashFrame } from "#lib/shared/media-catalog/flash-frames.ts";
@@ -95,7 +98,8 @@ import {
 } from "../../providers/toapis/video/grok";
 import {
 	klingFlashFrameCandidate,
-	klingFlashFrameEvidenceProblem,
+	klingFlashMediaEvidenceProblem,
+	klingFlashReferenceCandidate,
 } from "../../providers/toapis/video/kling-flash-frame";
 import {
 	klingOmniFrameCandidates,
@@ -360,7 +364,10 @@ export function prepareVideoComposer(
 			h3FrameEvidenceProblem,
 		),
 		...sourceHolds(klingOmniFrameCandidates, klingOmniFrameEvidenceProblem),
-		...sourceHolds([klingFlashFrameCandidate], klingFlashFrameEvidenceProblem),
+		...sourceHolds(
+			[klingFlashFrameCandidate, klingFlashReferenceCandidate],
+			klingFlashMediaEvidenceProblem,
+		),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
 		...sourceHolds(
 			videoComposerRows.filter(
@@ -479,13 +486,23 @@ export function prepareVideoComposer(
 			),
 			imageFrameHints,
 			wanAudio: wan26Hints.audio,
-			grokLink: hints.grok.link,
-			extReferences: Object.fromEntries(
-				extReferenceRows.map(({ key }) => [
-					key.model,
-					`${key.model === "seedance-2-ext" ? "The ToAPIs example uses ‘image 1’." : "Name images ‘image 1’, ‘image 2’ and so on in array order."} For one image ToAPIs lists JPEG, PNG or WebP, aspect ratio 2:5–5:2, and recommends 300–6,000 px.`,
-				]),
-			),
+			imageReferences: Object.fromEntries<{ link: string; guide?: string }>([
+				["grok-video-1.5", { link: hints.grok.link }],
+				[
+					"kling-4.0-flash",
+					{ link: hints.kling["kling-4.0-flash"].link, guide: flashReferenceGuide },
+				],
+				...extReferenceRows.map(
+					({ key }) =>
+						[
+							key.model,
+							{
+								link: referenceHints.image,
+								guide: `${key.model === "seedance-2-ext" ? "The ToAPIs example uses ‘image 1’." : "Name images ‘image 1’, ‘image 2’ and so on in array order."} For one image ToAPIs lists JPEG, PNG or WebP, aspect ratio 2:5–5:2, and recommends 300–6,000 px.`,
+							},
+						] as const,
+				),
+			]),
 			miniLimit: hints.miniLimit,
 		},
 		localMp4Qualified,

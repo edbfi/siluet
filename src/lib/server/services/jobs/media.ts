@@ -85,7 +85,8 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 		(isExtModel(job.model) ||
 			job.model === "muse-video" ||
 			job.model === "happyhorse-1.1" ||
-			job.model === "grok-video-1.5") &&
+			job.model === "grok-video-1.5" ||
+			job.model === "kling-4.0-flash") &&
 		job.operation === "image-reference-to-video"
 	)
 		return "reference";

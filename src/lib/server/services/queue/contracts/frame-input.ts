@@ -6,7 +6,12 @@ import {
 	isGrokMedia,
 	isGrokReference,
 } from "../../../../shared/media-catalog/toapis-grok-frames";
-import { isKlingFlashFrame } from "../../../../shared/media-catalog/toapis-kling-flash";
+import {
+	flashLinkIdentity,
+	flashReferenceLimit,
+	isKlingFlashMedia,
+	isKlingFlashReference,
+} from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
 import type { reviewSigner } from "../review-signature";
@@ -21,7 +26,7 @@ function orderedInputs(key: FrameKey) {
 		isGrokMedia(key) ||
 		isWan26Frame(key) ||
 		isKlingOmniFrame(key) ||
-		isKlingFlashFrame(key)
+		isKlingFlashMedia(key)
 	);
 }
 
@@ -29,10 +34,11 @@ export function requiresInputProof(key: FrameKey | undefined) {
 	return !!key && (orderedInputs(key) || isGeminiOmniFrame(key));
 }
 
-function tagFor(sign: Sign, id: string, url: URL, upgrade: boolean) {
+function tagFor(sign: Sign, id: string, url: URL, key: FrameKey) {
+	if (isKlingFlashReference(key)) return sign("toapis-frame-input-v1", id, flashLinkIdentity(url));
 	// Media requests include the signed query but never the fragment.
 	url.hash = "";
-	if (upgrade && url.protocol === "http:") url.protocol = "https:";
+	if (orderedInputs(key) && url.protocol === "http:") url.protocol = "https:";
 	return sign("toapis-frame-input-v1", id, url.href);
 }
 
@@ -60,7 +66,7 @@ function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[], is
 		key.model,
 		key.route,
 		key.operation,
-		isGrokReference(key)
+		isGrokReference(key) || isKlingFlashReference(key)
 			? tags
 			: orderedInputs(key)
 				? roles.map((role, i) => [role, tags[i]])
@@ -76,7 +82,7 @@ export function frameInputProof(
 	issued?: Issued,
 ) {
 	const ordered = orderedInputs(key);
-	const tags = inputs.map((input) => tagFor(sign, id, new URL(input), ordered));
+	const tags = inputs.map((input) => tagFor(sign, id, new URL(input), key));
 	const binding = bind(sign, id, key, tags, issued);
 	return ordered ? { tags, binding } : { tag: tags[0], binding };
 }
@@ -103,10 +109,15 @@ export function distinctFrameOutput(
 	)
 		return;
 	const count =
-		ext || isGrokReference(key)
+		ext || isGrokReference(key) || isKlingFlashReference(key)
 			? typeof referenceCount === "number" &&
 				referenceCount >= 1 &&
-				referenceCount <= (ext ? Number(issued?.referenceLimit) : grokReferenceLimit)
+				referenceCount <=
+					(ext
+						? Number(issued?.referenceLimit)
+						: isKlingFlashReference(key)
+							? flashReferenceLimit
+							: grokReferenceLimit)
 				? referenceCount
 				: undefined
 			: isFrameOperation(key.operation)
@@ -122,6 +133,6 @@ export function distinctFrameOutput(
 		return;
 	return (value: unknown) => {
 		const url = typeof value === "string" && URL.parse(value);
-		return !!url && !tags.includes(tagFor(sign, id, url, ordered));
+		return !!url && !tags.includes(tagFor(sign, id, url, key));
 	};
 }

@@ -158,6 +158,22 @@ const flashFrame = {
 	draft: { ...flashBase.draft, operation: start, frames: [`  ${httpFirst}  `] },
 };
 
+const referenceMode = "image-reference-to-video";
+const links = [
+	...Array.from({ length: 9 }, (_, i) => `https://img.example.org/image?v=${i}`),
+	httpFirst.replace(".org/", ".org./"),
+];
+const flashReferences = {
+	...flashBase,
+	operationKey: { ...flashBase.operationKey, operation: referenceMode },
+	draft: {
+		...flashBase.draft,
+		operation: referenceMode,
+		options: { duration: 20, aspect_ratio: "21:9", watermark: true },
+		references: links,
+	},
+};
+
 const negativeWire = "metadata.negative_prompt";
 const negative = "Avoid violet streaks <<<image_9>>> https://example.net/hide?sig=negative";
 function omniFrame(operation: typeof start | typeof pair) {
@@ -183,6 +199,8 @@ const frameCases = [
 	["Flash starting frame", flashFrame],
 	["Omni frame pair", omniPair],
 ] as const;
+
+const mediaCases = [...frameCases, ["Flash references", flashReferences]] as const;
 
 const decimal = { "metadata.cfg_scale": 0.6789 };
 function withNegative<T extends Request>(request: T) {
@@ -1927,6 +1945,191 @@ for (const [label, original] of [
 		},
 	);
 
+test("Flash reviews the public reference limits and refuses other inputs before dispatch", async () => {
+	runtime = await open();
+	const { draft } = flashReferences;
+	const { click } = await review(runtime, flashReferences);
+	const edge = "https://images.example.org/".padEnd(2048, "a");
+	for (const aspect_ratio of ["16:9", "9:16", "1:1", "21:9"]) {
+		const options = { duration: 3, aspect_ratio, watermark: false };
+		const valid = {
+			...flashReferences,
+			draft: { ...draft, options, prompt: "🎈".repeat(8000), references: [edge] },
+		};
+		const { reviewed } = await review(runtime, valid);
+		expect(reviewed.blockers).toEqual([]);
+		expect(reviewed.preview).toMatchObject({
+			...options,
+			image_urls: ["[Reference image 1 URL hidden]"],
+		});
+	}
+	for (const change of [
+		{ prompt: "" },
+		{ prompt: "a".repeat(8001) },
+		{ frames: [first] },
+		{ referenceVideo: first },
+		{ referenceAudio: last },
+		{ image_urls: [first] },
+		{ references: [] },
+		{ references: [...links, last] },
+		{ references: [{ file: "local" }] },
+		...[
+			`${edge}é`,
+			"https://user:pass@example.org/",
+			"data:image/png;base64,abc",
+			"http://localhost/frame",
+		].map((link) => ({ references: [link] })),
+		...[first, httpFirst, upgraded, first.replace(".org/", ".org./")].map((link) => ({
+			references: [first, link],
+		})),
+		...[
+			{ duration: 2 },
+			{ duration: 21 },
+			{ duration: 3.5 },
+			{ aspect_ratio: undefined },
+			{ aspect_ratio: "auto" },
+			{ aspect_ratio: "adaptive" },
+			{ aspect_ratio: "4:3" },
+			{ audio: true },
+			{ resolution: "720p" },
+			{ metadata: { keep_original_sound: true } },
+			{ image_with_roles: [] },
+		].map((value) => ({ options: { ...draft.options, ...value } })),
+	]) {
+		const changed = { ...draft, ...change };
+		const parsed = parseDerivedVideoRequest({ ...flashReferences, draft: changed }, "review");
+		expect(parsed && (await runtime.queue.review("owner", parsed))).not.toHaveProperty("token");
+		const claim = parseDerivedVideoRequest({ ...click, draft: changed }, "submit");
+		if (claim) expect(await runtime.queue.submit("owner", claim)).toHaveProperty("error");
+	}
+	expect(requests).toEqual([]);
+});
+
+test("Flash references restore options but no links and stale evidence restores only the prompt", async () => {
+	sentinel = sentinelPrompts(db);
+	submit = () =>
+		Response.json(
+			{ error: { code: "invalid_private_assets", message: links.join(" ") } },
+			{ status: 400 },
+		);
+	const { jobs, id } = await queueOnce(flashReferences);
+	expect((await jobs.list())[0]).toMatchObject({
+		state: "rejected",
+		message: expect.stringMatching(/reference image/i),
+	});
+	const saved = await loadRunAgain(
+		{ jobs, prompts: sentinel.store },
+		"video",
+		new URLSearchParams({ from: id }),
+	);
+	if (!saved || !("draft" in saved)) throw Error("Missing Flash reference prompt.");
+	expect(JSON.stringify(saved.draft)).not.toMatch(/example.org/);
+	const restored = videoPrefill(saved.draft, saved.prompt);
+	expect(restored).toMatchObject({
+		derived: flashReferences.operationKey,
+		draft: { prompt },
+		options: flashReferences.draft.options,
+	});
+	expect(restored.draft).not.toHaveProperty("references");
+	const page = inventory.text.find((entry) => entry.model === flash);
+	if (!page) throw Error(flash);
+	const digest = page.sha256;
+	try {
+		page.sha256 = "0".repeat(64);
+		const held = videoPrefill(saved.draft, saved.prompt);
+		expect(held).not.toHaveProperty("derived");
+		expect(held).toMatchObject({ draft: { prompt }, message: expect.stringContaining("on hold") });
+	} finally {
+		page.sha256 = digest;
+	}
+});
+
+test.each([undefined, 0, 9, 11])(
+	"Flash reference count %p preserves billing but cannot authorize delivery",
+	async (count) => {
+		const { id } = await queueOnce(flashReferences);
+		const contract = JSON.parse((await imageJobStore(db).get(id))?.contract ?? "{}");
+		contract.references = count;
+		await db.use((tx) =>
+			tx.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id=${id}`),
+		);
+		const api = await restart();
+		expect(await completeFrame(api, id)).toMatchObject({
+			library: "unsupported",
+			retryable: false,
+		});
+		expect(await linksFor(id)).toEqual([]);
+		expect(resolvedHosts).toEqual([]);
+	},
+);
+
+test("Flash signs every reference without sending frame roles or borrowing a price", async () => {
+	runtime = await open();
+	const { reviewed, click } = await review(runtime, flashReferences);
+	expect(reviewed).toMatchObject({
+		quote: { status: "unknown" },
+		requiresConsent: true,
+		requiresAcknowledgement: false,
+		blockers: [],
+		preview: { prompt: "[Prompt hidden]" },
+		wording: { d4: [d4Disclosure("toapis")] },
+	});
+	expect(JSON.stringify(reviewed)).not.toMatch(/sig=|#crop|paper boat|image\?v=/);
+	expect(reviewed.references).toEqual(
+		links.map((link, i) => `Reference image ${i + 1} · ${new URL(link).hostname}`),
+	);
+	expect(reviewed.preview).toMatchObject({
+		image_urls: links.map((_, i) => `[Reference image ${i + 1} URL hidden]`),
+	});
+	for (const [wire, value] of [
+		["watermark", false],
+		["aspect_ratio", "1:1"],
+		["duration", 19],
+	] as const)
+		expect(
+			await runtime.queue.submit("owner", {
+				...click,
+				draft: { ...click.draft, options: { ...click.draft.options, [wire]: value } },
+			}),
+		).toEqual({ error: "invalid" });
+	for (const references of [
+		links.toReversed(),
+		links.slice(1),
+		links.with(9, links[9].replace("#crop", "#other")),
+	])
+		expect(
+			await runtime.queue.submit("owner", { ...click, draft: { ...click.draft, references } }),
+		).toEqual({ error: "invalid" });
+	expect(await runtime.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	const claim = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw Error("Missing Flash reference claim.");
+	const expected = {
+		duration: 20,
+		aspect_ratio: "21:9",
+		watermark: true,
+		resolution: "720p",
+		dynamic_range: "sdr",
+		disable_nsfw: false,
+		model: flash,
+		prompt,
+		image_urls: links,
+		client_business_id: `siluet-${claim.jobId}`,
+	};
+	expect(posts).toEqual([expected]);
+	expect(Object.keys(posts[0])).toEqual(Object.keys(expected));
+	const job = await imageJobStore(db).get(claim.jobId);
+	expect(job).toMatchObject({ task_id: taskId, save_seconds: 20 });
+	expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
+		references: 10,
+		submitObjects: ["generation.task"],
+		imageInput: { tags: links.map(() => expect.any(String)) },
+	});
+	expect(JSON.stringify(job)).not.toMatch(privateData);
+	expect(await completeFrame(runtime, claim.jobId)).toMatchObject({ library: "saved" });
+});
+
 test("Flash starting frame signs the full link and settings, then saves one acknowledged task", async () => {
 	using direct = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch"));
 	runtime = await open();
@@ -2106,7 +2309,7 @@ test.each(negativeCases)("%s signs both texts and requires fresh consent", async
 	expect((await runtime.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
 });
 
-const accessCases = [...frameCases, ["Omni starting frame", omniStart] as const, ...negativeCases];
+const accessCases = [...mediaCases, ["Omni starting frame", omniStart] as const, ...negativeCases];
 test.each(accessCases)(
 	"%s checks evidence and exact access after pricing at Review and claim",
 	async (_, request) => {
@@ -2172,7 +2375,7 @@ test.each(accessCases)(
 	},
 );
 
-for (const [label, request] of frameCases)
+for (const [label, request] of mediaCases)
 	test.each([
 		{ id: undefined },
 		{ task_id: "tsk_vid_other" },
@@ -2221,11 +2424,11 @@ test.each([
 	},
 );
 
-test.each(frameCases)(
+test.each(mediaCases)(
 	"%s needs manual lookup and attaches once by exact business ID after restart",
 	async (_, request) => {
 		// Flash cannot accept the recorded video label. Omni cannot accept it on an HTTP error.
-		submit = () => acknowledged({}, request === flashFrame ? 200 : 502);
+		submit = () => acknowledged({}, request.operationKey.model === flash ? 200 : 502);
 		const { id, click } = await queueOnce(request);
 		const { jobs, queue } = await restart();
 		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
@@ -2291,7 +2494,7 @@ const disclose = (id: string, role: "primary" | "alternate" = "primary") =>
 async function damageTag(id: string, damage: "invalid" | "missing" | "reversed") {
 	const contract = JSON.parse((await imageJobStore(db).get(id))?.contract ?? "{}");
 	const tags: string[] = contract.imageInput.tags;
-	expect(tags).toHaveLength(model === omni ? 2 : 1);
+	expect(tags).toHaveLength(model === omni ? 2 : (contract.references ?? 1));
 	if (damage === "reversed") tags.reverse();
 	else if (damage === "missing") tags.pop();
 	else tags[0] = "0".repeat(64);
@@ -2316,7 +2519,7 @@ async function completeFrame(api: Awaited<ReturnType<typeof open>>, id: string, 
 	return jobs[0];
 }
 
-for (const [label, request] of frameCases)
+for (const [label, request] of mediaCases)
 	test.each([
 		["zero clips", [], null],
 		[
@@ -2326,7 +2529,7 @@ for (const [label, request] of frameCases)
 		],
 		["a missing tag", [{ url: resultUrl }], "missing"],
 		["an invalid tag", [{ url: resultUrl }], "invalid"],
-		...(request === omniPair
+		...(request === omniPair || request === flashReferences
 			? [["reordered tags", [{ url: resultUrl }], "reversed"] as const]
 			: []),
 	] as const)(
@@ -2348,6 +2551,7 @@ for (const [label, request] of frameCases)
 
 for (const [label, request, echo] of [
 	["Flash starting frame", flashFrame, upgraded],
+	["Flash reference ten", flashReferences, upgraded],
 	["Omni starting frame over HTTPS", omniPair, upgraded],
 	["Omni ending frame", omniPair, last],
 ] as const)

@@ -88,6 +88,37 @@ const omniOptions = {
 	watermark: true,
 };
 
+async function reviewFlashReferences(page: Page) {
+	await page.getByRole("radio", { name: "Guide with reference images" }).check();
+	await page
+		.getByRole("textbox", { name: "Prompt", exact: true })
+		.fill("Fly from @image_1 to @image_2.");
+	const group = page.getByRole("group", { name: "Reference images" });
+	await expect(group).toContainText("@image_1");
+	await expect(group).toContainText("Siluet cannot compare the files.");
+	await group.getByRole("textbox", { name: "Reference image 1" }).fill(httpStart);
+	await group.getByRole("button", { name: "Add a reference image" }).click();
+	const second = group.getByRole("textbox", { name: "Reference image 2" });
+	await second.fill(first.replace("#opening", "#other"));
+	const review = page.getByRole("button", { name: "Review request" });
+	await expect(group).toContainText("Use a different link for each image.");
+	await expect(review).toBeDisabled();
+	await second.fill(last);
+	await review.click();
+	const panel = page.getByRole("region", { name: "Review", exact: true });
+	await expect(
+		panel.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+	).toHaveText(["Reference image 1 · first.example.com", "Reference image 2 · last.example.com"]);
+	await expect(panel.locator("details").filter({ hasText: "Outgoing request" })).toHaveJSProperty(
+		"open",
+		false,
+	);
+	for (const text of ["16:9", "Seedance 2.5 Ext", "not individually tested"])
+		await expect(panel).toContainText(text);
+	await expect(panel).not.toContainText(/private-first|private-last/);
+	await expect(panel.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+}
+
 async function composeOmniPair(page: Page, entry: "keyboard" | "direct") {
 	const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
 	const negative = page.getByRole("textbox", { name: /Negative prompt/i });
@@ -316,6 +347,7 @@ for (const [model, operation, ratio, mode, frames, audioType] of [
 			await page.goto(`${origin}/video`);
 			await page.getByLabel("Video model and provider").selectOption(`toapis:${model}`);
 			const prompt = omni ? omniPrompt : "A paper boat sails through the reeds.";
+			if (klingFlash) await reviewFlashReferences(page);
 			if (hailuoPair) await switchToHailuoPair(page, prompt);
 			else await page.getByRole("radio", { name: mode, exact: true }).check();
 			const reviewButton = page.getByRole("button", { name: "Review request" });

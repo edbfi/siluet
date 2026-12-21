@@ -1,5 +1,9 @@
 import { isSeedance2Text } from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import { extReferenceLimit, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import {
+	flashReferenceLimit,
+	isKlingFlashReference,
+} from "#lib/shared/media-catalog/toapis-kling-flash.ts";
 import { referenceCap } from "../../../../shared/image-studio/references";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
 import { grokStartKey } from "../../../../shared/media-catalog/grok-frame";
@@ -135,7 +139,11 @@ export function parseDerivedVideoRequest(
 	const imageLinks =
 		plain(key) &&
 		key.operation === "image-reference-to-video" &&
-		(isExtReference(key) || isMuseKey(key) || isHappyHorseReference(key) || isGrokReference(key));
+		(isExtReference(key) ||
+			isMuseKey(key) ||
+			isHappyHorseReference(key) ||
+			isGrokReference(key) ||
+			isKlingFlashReference(key));
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
@@ -185,17 +193,19 @@ export function parseDerivedVideoRequest(
 	const maxReferences =
 		plain(key) && isExtReference(key)
 			? extReferenceLimit(key.model)
-			: plain(key) && isGrokReference(key)
-				? grokReferenceLimit
-				: happyLinks
-					? happyWanReferenceLimit
-					: standard
-						? happyWanImageLimit
-						: referenceKind === "video"
-							? miniVideoReferenceLimits.max
-							: referenceKind === "image" || miniAudio || imageLinks
-								? toapisImageLinks.max
-								: referenceCap;
+			: plain(key) && isKlingFlashReference(key)
+				? flashReferenceLimit
+				: plain(key) && isGrokReference(key)
+					? grokReferenceLimit
+					: happyLinks
+						? happyWanReferenceLimit
+						: standard
+							? happyWanImageLimit
+							: referenceKind === "video"
+								? miniVideoReferenceLimits.max
+								: referenceKind === "image" || miniAudio || imageLinks
+									? toapisImageLinks.max
+									: referenceCap;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
