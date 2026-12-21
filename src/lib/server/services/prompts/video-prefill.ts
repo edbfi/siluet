@@ -35,6 +35,7 @@ import {
 	createDerivedVideoDraft,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
+import { happyWanPairKey, offerLastFrame } from "../../../shared/video-studio/happywan-pair";
 import {
 	seedanceDuration,
 	seedanceResolutions,
@@ -108,6 +109,7 @@ export function videoPrefill(
 	evidenceFor: typeof extensionEvidence | undefined = localExtensionQualified
 		? extensionEvidence
 		: undefined,
+	offlinePair = false,
 ) {
 	if (
 		saved.operation === "video-extension" &&
@@ -149,19 +151,15 @@ export function videoPrefill(
 			message: prefillMessage(changed, true),
 		};
 	}
-	if (
-		saved.provider === "toapis" &&
-		saved.model === "happywan" &&
-		saved.operation === "text-to-video" &&
-		saved.options.return_last_frame === true
-	) {
+	const matches = sameModel(saved);
+	const lastFrame = saved.options.return_last_frame === true && matches({ key: happyWanPairKey });
+	if (lastFrame && (!offlinePair || !toapisVideoQueueRowFor(happyWanPairKey))) {
 		return {
 			draft: { ...videoDefaults, prompt },
 			message:
 				"HappyWan requests that include a JPEG of the last frame are on hold. Your prompt is filled in.",
 		};
 	}
-	const matches = sameModel(saved);
 	const shipped =
 		flashEditAvailable && matches(flashEditOperation)
 			? flashEditOperation
@@ -221,7 +219,8 @@ export function videoPrefill(
 			),
 		};
 	}
-	const row = videoComposerRows.find(matches);
+	const matched = videoComposerRows.find(matches);
+	const row = matched && lastFrame ? offerLastFrame(matched) : matched;
 	const hold = row && videoHoldMessage(row.key);
 	if (row && (hold === undefined || toapisVideoQueueRowFor(row.key))) {
 		const request = createDerivedVideoDraft(row, prompt);

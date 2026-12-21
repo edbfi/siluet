@@ -14,7 +14,11 @@ import {
 } from "#lib/components/studio/request-styles.ts";
 import { decimalOption } from "#lib/shared/image-studio/decimal.ts";
 import { fieldLabel } from "#lib/shared/image-studio/derived.ts";
-import type { QueueField, VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
+import {
+	type QueueField,
+	sameQueueKey,
+	type VideoComposerRow,
+} from "#lib/shared/media-catalog/queue-row.ts";
 import {
 	linkShapeLine,
 	type RatioInput,
@@ -32,6 +36,7 @@ import {
 	videoChangeAnnouncement,
 	videoRatioFor,
 } from "#lib/shared/video-studio/derived-video.ts";
+import { happyWanPairKey } from "#lib/shared/video-studio/happywan-pair.ts";
 import { isKling45 } from "#lib/shared/video-studio/kling45.ts";
 import { css } from "#styled-system/css";
 
@@ -229,7 +234,8 @@ const choice = css({
 			{@const wire = field.wire}
 			{@const controlId = `${id}-${wire}`}
 			{@const error = errors[wire]}
-			{@const checkbox = field.kind === "boolean" && !field.optional}
+			{@const lastFrame = wire === "return_last_frame" && sameQueueKey(row.key, happyWanPairKey)}
+			{@const checkbox = field.kind === "boolean" && (!field.optional || lastFrame)}
 			{@const values = choices(field)}
 			<!-- A disabled switch explains which setting prevents the change. -->
 			{@const refused = checkbox ? refusalReason(row, options, wire, !options[wire]) : undefined}
@@ -247,9 +253,12 @@ const choice = css({
 							disabled={!!refused}
 							aria-invalid={!!error}
 							aria-describedby={described}
-							onchange={(event) => choose(field, event.currentTarget.checked)}
+							onchange={(event) =>
+								lastFrame && !event.currentTarget.checked
+									? enter(field, "")
+									: choose(field, event.currentTarget.checked)}
 						>
-						{sentence(fieldLabel(wire))}</label
+						{lastFrame ? "Save last frame as JPEG" : sentence(fieldLabel(wire))}</label
 					>
 				{:else}
 					<label for={controlId}>{label(field, !!values)}</label>

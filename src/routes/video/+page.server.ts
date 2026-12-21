@@ -5,6 +5,7 @@ import * as videoQueue from "#lib/shared/media-catalog/video-queue.ts";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ url, locals }) => {
+	const offlinePair = false;
 	const composer = prepareVideoComposer(videoQueue, url.searchParams.get("model"));
 	const saved = await loadRunAgain(locals.studio, "video", url.searchParams);
 	const prefill =
@@ -15,6 +16,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 						saved.draft,
 						saved.prompt,
 						composer.flashEditAvailable || composer.localFlashMp4Qualified,
+						undefined,
+						offlinePair,
 					),
 					revision: saved.revision,
 					startupId: locals.studio.startupId,
@@ -35,6 +38,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// and Review refuse on the server.
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		...composer,
+		offlinePair,
 		...(prefill && { prefill, disconnected }),
 	};
 };

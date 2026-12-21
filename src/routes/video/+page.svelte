@@ -102,6 +102,7 @@ import {
 	rowPromptLimit,
 } from "#lib/shared/video-studio/derived-video.ts";
 import { isH3LocalReference } from "#lib/shared/video-studio/h3-local-references.ts";
+import { offerLastFrame } from "#lib/shared/video-studio/happywan-pair.ts";
 import { frameLabels } from "#lib/shared/video-studio/keyframes.ts";
 import { klingLink, klingReferenceKey } from "#lib/shared/video-studio/kling-references.ts";
 import { isMuseVideoGeneration } from "#lib/shared/video-studio/muse-video.ts";
@@ -138,10 +139,13 @@ let operation = $state.raw<Operation>(
 	),
 );
 const current = $derived(controls(operation));
-const composerRows = $derived([
-	...expandVideoComposerRows(data.poyoVideoComposer),
-	...expandToapisVideoComposerRows(data.toapisVideoComposer),
-]);
+const composerRows = $derived.by(() => {
+	const toapis = expandToapisVideoComposerRows(data.toapisVideoComposer);
+	return [
+		...expandVideoComposerRows(data.poyoVideoComposer),
+		...(data.offlinePair ? toapis.map(offerLastFrame) : toapis),
+	];
+});
 const initialDerived = untrack(() =>
 	composerRows.find(({ key }) => data.initialDerived && sameQueueKey(key, data.initialDerived)),
 );

@@ -1,22 +1,19 @@
 import { isDeepStrictEqual } from "node:util";
 import { standardProfile } from "../../../../shared/gallery/limits";
+import { happyWanPairKey } from "../../../../shared/video-studio/happywan-pair";
 import { happyWanPairProfile } from "../contracts/happywan-pair-v2";
 import { originalWording, sharedVideoReview } from "../contracts/shared-video-review";
 import type { DerivedVideoRequest } from "./request";
 import type { DerivedVideoWording } from "./review/common";
 import { type DerivedVideoRows, resolveQueueVideo } from "./rows";
 
-const textKey = {
-	provider: "toapis",
-	model: "happywan",
-	route: "POST /v1/videos/generations",
-	operation: "text-to-video",
-} as const;
-
 /** Offline qualification only. Keep the original opt-in draft intact for signing. */
 export function resolveHappyWanPair(live: DerivedVideoRequest, rows: DerivedVideoRows) {
 	const { key, draft } = live;
-	if (!isDeepStrictEqual(key, textKey) || !Object.hasOwn(draft.options, "return_last_frame"))
+	if (
+		!isDeepStrictEqual(key, happyWanPairKey) ||
+		!Object.hasOwn(draft.options, "return_last_frame")
+	)
 		return null;
 	const { return_last_frame, ...options } = draft.options;
 	if (return_last_frame !== true) return null;
