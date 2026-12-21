@@ -1,7 +1,7 @@
 // Only the stamped archive imports this module. Bind in the startup hook,
 // then recheck the same transport whenever Review or claim needs the trial.
 const key = Symbol.for("siluet.fixture.seedance");
-let bound: { record: object; fetch: unknown } | undefined;
+let bound: { record: object; fetch: typeof fetch } | undefined;
 
 function immutable(target: object, key: PropertyKey): unknown {
 	const field = Object.getOwnPropertyDescriptor(target, key);
@@ -32,10 +32,15 @@ export function bindSeedancePreload(stamp: string) {
 		return false;
 	const installed = immutable(record, "fetch");
 	if (typeof installed !== "function" || !current(installed)) return false;
-	bound = { record, fetch: installed };
+	bound = { record, fetch: installed as typeof fetch };
 	return true;
 }
 
 export function seedancePreloadReady() {
 	return !!bound && immutable(globalThis, key) === bound.record && current(bound.fetch);
+}
+
+export function fetchSeedanceFixture(url: string, init: BunFetchRequestInit) {
+	if (!bound || !seedancePreloadReady()) throw new Error("Missing Seedance fixture preload.");
+	return bound.fetch(url, init);
 }
