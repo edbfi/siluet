@@ -6,7 +6,7 @@ import { deliveryRevision } from "./delivery-revision";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
-import { firstPairWork, scheduledRetirement } from "./pair-completion";
+import { firstPairWork, type PairMember, scheduledRetirement } from "./pair-completion";
 import { damageRetry, type PairRetry } from "./pair-retry";
 import { saveBackoff } from "./save-retry";
 
@@ -127,6 +127,7 @@ export async function authenticRetirement(
 export type BoundRetirement = {
 	job: ImageJob;
 	retirement: Retirement;
+	cause: PairMember["cause"];
 	cutoff: number | null;
 	tries: number;
 	available: number | null;
@@ -152,6 +153,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 						if (!work) continue;
 						for (const {
 							retirement,
+							cause,
 							cutoff,
 							tries,
 							available,
@@ -163,6 +165,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 								rows.push({
 									job: work.job,
 									retirement,
+									cause,
 									cutoff,
 									tries,
 									available,
@@ -201,6 +204,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 								!m?.details ||
 								!isDeepStrictEqual(m.retirement, r) ||
 								!isDeepStrictEqual(deliveryIdentity(job), deliveryIdentity(work.job)) ||
+								m.cause !== expected.cause ||
 								m.available !== expected.available ||
 								m.file_identity !== survivor.file_identity ||
 								m.digest !== survivor.digest ||

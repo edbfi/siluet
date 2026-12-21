@@ -13,7 +13,9 @@ type Member = Pick<PairMember, "position" | "generation" | "cause" | "cutoff">;
 export function validPairGeneration(generation: number, cause: string) {
 	return generation === 1
 		? cause === "completion"
-		: Number.isSafeInteger(generation) && generation > 1 && cause === "retry";
+		: Number.isSafeInteger(generation) &&
+				generation > 1 &&
+				(cause === "retry" || cause === "download-again");
 }
 
 const limit = (n: number | null) => n === null || (Number.isSafeInteger(n) && n >= 0);

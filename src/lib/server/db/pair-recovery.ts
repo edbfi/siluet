@@ -5,7 +5,7 @@ import { observedHappyWanPair } from "../providers/toapis/video/happywan-pair";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
-import { firstPairWork, pairOutcome } from "./pair-completion";
+import { firstPairWork, type PairMember, pairOutcome } from "./pair-completion";
 import { narrowPairIntent } from "./pair-intent";
 import { saveTryLimit } from "./save-retry";
 
@@ -18,7 +18,7 @@ export function reopenedPairs(installation: Installation) {
 		db.all<{
 			job_id: string;
 			generation: number;
-			cause: "retry" | "completion";
+			cause: PairMember["cause"];
 			position: 1 | 2;
 			revision: string | null;
 		}>(sql`
@@ -31,7 +31,7 @@ export function reopenedPairs(installation: Installation) {
 			JOIN image_job j ON j.id=m.job_id AND j.save_hold IS NULL AND (j.save_outcome IS NULL OR CASE WHEN json_valid(j.save_outcome) THEN json_extract(j.save_outcome,'$.pairIntent')=1 END)
 			LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0 AND o.available=1
 			LEFT JOIN gallery_original c ON c.job_id=m.job_id AND c.position=m.position AND c.candidate=1 AND c.available=1
-			WHERE m.attempt IS NULL AND ((m.cause='completion' AND m.generation=1) OR (m.cause='retry' AND m.generation>1)) AND (
+			WHERE m.attempt IS NULL AND ((m.cause='completion' AND m.generation=1) OR (m.cause IN ('retry','download-again') AND m.generation>1)) AND (
 				m.due IS NOT NULL
 				OR (m.outcome='captured' AND m.hold IS NULL AND m.tries < ${saveTryLimit - 1} AND o.classification='pending')
 				OR (m.outcome='damaged' AND o.classification='damaged' AND (
