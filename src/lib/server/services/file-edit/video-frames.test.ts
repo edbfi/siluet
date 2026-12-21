@@ -679,6 +679,36 @@ describe("claim and dispatch", () => {
 			expect(parseFileRequest(body(model, [webp], options), "review")).toBeNull();
 	});
 
+	test("Turbo Standard applies Siluet’s 720p range before upload and checks the manual again at claim", async () => {
+		const model = "kling-3.0-turbo/standard";
+		const manualPins: Record<string, string> = { [model]: currentManualPins[model] };
+		runtime = await open({
+			manualPins,
+			feeds: pricedAt(now),
+			afterWrite: () => {
+				delete manualPins[model];
+			},
+		});
+		const options = { duration: 5 };
+		const wide = await staged(750, 300);
+		for (const frame of [wide, await staged(300, 750, 2)]) {
+			expect(await review(body(model, [frame], options))).toMatchObject({
+				quote: { status: "known", perRequest: "85" },
+			});
+		}
+		for (const [width, height] of [
+			[751, 300],
+			[300, 751],
+		]) {
+			const refusal = await review(body(model, [await staged(width, height, 3)], options));
+			expect(refusal).toMatchObject({ error: "frame-shape", width, height, tier: "720p" });
+			expect(refusal.message).toContain("2:5");
+			expect(refusal.message).not.toMatch(/model requires|link/i);
+		}
+		expect((await queueFrames(model, [wide], options)).answer).toMatchObject({ error: "stale" });
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
 	test("Kling 3 Standard checks only the local start and binds its implicit tier through upload", async () => {
 		const manualPins: Record<string, string> = { [standard]: currentManualPins[standard] };
 		let withdraw = true;

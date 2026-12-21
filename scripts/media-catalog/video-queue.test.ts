@@ -32,6 +32,7 @@ import {
 } from "./derive";
 import { holdSentences, holds, liftedExample } from "./holds";
 import { pickerRows, reviewOnlyReason } from "./picker";
+import { guidePages } from "./providers/poyo/row-sources";
 import {
 	composerRow,
 	queueProjection,
@@ -1348,4 +1349,34 @@ test("Kling 3 Standard pairs use the model tier without a resolution or ratio se
 		typeof queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), op),
 	).toBe("string");
 	expect(typeof queueRow(row(model), op, { records: { following: [] } })).toBe("string");
+});
+
+test("Kling Turbo Standard uses one starting frame at a fixed tier with all three guides", () => {
+	const model = "kling-3.0-turbo/standard",
+		op = "first-frame-to-video";
+	const start = queueRow(row(model), op);
+	expect(start).toMatchObject({
+		following: true,
+		localFrames: true,
+		save: { seconds: 15 },
+		price: { dims: [], seconds: "duration" },
+	});
+	expect(start).not.toHaveProperty("cells");
+	expect(typeof queueRow(row("kling-3.0-turbo/pro"), op)).toBe("string");
+	for (const url of [
+		"https://poyo.ai/models/kling-3-0-turbo/llms.txt",
+		"https://docs.poyo.ai/api-manual/video-series/kling-3-0-turbo.md",
+		"https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation.md",
+	]) {
+		const pages = { ...pinned.pages };
+		pages[url] = { ...pages[url], sha256: "changed" };
+		expect(typeof queueRow(derive(model, { pages }), op)).toBe("string");
+		expect(
+			typeof queueRow(row(model), op, { pages: guidePages.filter((page) => page.url !== url) }),
+		).toBe("string");
+	}
+	const { spec } = pinned.models[model];
+	expect(
+		typeof queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), op),
+	).toBe("string");
 });

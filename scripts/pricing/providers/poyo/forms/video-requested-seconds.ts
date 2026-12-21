@@ -20,6 +20,12 @@ function turbo(tier: "standard" | "pro", credits: number, basis: string): PriceF
 	};
 }
 
+const standard = turbo(
+	"standard",
+	17,
+	"a9a19f99be3084f2ae4889120453bffe274b900a4b5432e3138c46a6de88feaf",
+);
+
 // The acf5d25 and ecfa180 catalog entries agree. Model guides checked 2026-12-14:
 // https://poyo.ai/models/magi-2/llms.txt line 20 (4dd16415…)
 // https://poyo.ai/models/kling-3-0-turbo/llms.txt lines 20–21 (9c1d248b…)
@@ -45,6 +51,16 @@ export const requestedSecondForms: readonly PriceForm[] = [
 		prices: { field: "credits_per_second", expected: 14, steps: [] },
 		seconds: "duration",
 	},
-	turbo("standard", 17, "a9a19f99be3084f2ae4889120453bffe274b900a4b5432e3138c46a6de88feaf"),
+	standard,
+	{
+		...standard,
+		operation: "first-frame-to-video",
+		page: {
+			url: "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
+			sha256: "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe",
+			accessed: "2026-12-10",
+			lines: ["- 720p: 17 credits ($0.085) per second"],
+		},
+	},
 	turbo("pro", 22, "ebb44ccef6ccd71c0f2f643e58a95419d35c16033f35dfaa7e3215789c24c510"),
 ];

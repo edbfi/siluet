@@ -907,6 +907,45 @@ describe("C1 first-frame Review and Queue", () => {
 		now = Date.parse(feed.confirmedAt) + 60_000;
 	});
 
+	test("Turbo Standard signs the first-frame risk, estimate and 15-second Save limit", async () => {
+		model = "kling-3.0-turbo/standard";
+		const manualPins: Record<string, string> = {
+			[model]: currentManualPins["kling-3.0-turbo/standard"],
+		};
+		runtime = await open({ feeds: async () => current, manualPins });
+		const draft = { options: { duration: 3 }, frames: [startUrl] };
+		const reviewed = await review(draft);
+		if (!("token" in reviewed)) throw new Error("Missing Turbo Standard Review");
+		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "51" });
+		expect(reviewed.wording.framing).toContain("ToAPIs");
+		expect(reviewed.wording.framing).toContain("2:5");
+		expect(reviewed.wording.framing).toContain("without opening");
+		expect(reviewed.requiresAcknowledgement).toBeFalse();
+		const click = parseDerivedVideoRequest(
+			{ ...request(reviewed.token, draft), acceptUnknown: false, acceptTerms: true },
+			"submit",
+		);
+		if (!click) throw new Error("Missing Turbo Standard click");
+		expect(await runtime.queue.submit("owner", { ...click, acceptTerms: false })).toEqual({
+			error: "invalid",
+		});
+		const pin = manualPins[model];
+		delete manualPins[model];
+		expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		expect(posts).toEqual([]);
+		manualPins[model] = pin;
+		expect(await runtime.queue.submit("owner", click)).toHaveProperty("jobId");
+		expect(posts).toEqual([
+			{
+				model,
+				input: { prompt, duration: 3, enable_safety_checker: false, image_urls: [startUrl] },
+			},
+		]);
+		const [stored] = await imageJobStore(installation).list();
+		expect(stored.save_seconds).toBe(15);
+		expect(stored.binding).toMatch(/^poyo2\./);
+	});
+
 	test.each([
 		["happy-horse", "80", "160"],
 		["happy-horse-1.1", "110", "220"],

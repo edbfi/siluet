@@ -25,6 +25,7 @@ const profiles: Readonly<Record<string, Limits>> = {
 	"happy-horse": { start: 15, references: 15 },
 	"happy-horse-1.1": { start: 15, references: 15 },
 	"kling-3.0/standard": { pair: 15 },
+	"kling-3.0-turbo/standard": { start: 15 },
 	"kling-4.0": { start: 30, pair: 30, references: 30 },
 	"kling-4.0-flash": { start: 20, references: 20 },
 	"kling-4.5-preview": { start: 45, pair: 45 },

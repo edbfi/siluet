@@ -153,13 +153,17 @@ test("each C1 record binds both expanded schemas, tier domain, mode and absent r
 			false,
 		);
 		const resolution = bound.options.find(({ field }) => field === "resolution");
-		if (!resolution) throw new Error("Missing resolution.");
-		const replacement = { ...resolution, domain: { values: ["720p"] } };
+		if (!resolution) expect(bound.model).toBe("kling-3.0-turbo/standard");
+		const replacement = {
+			...(resolution ?? bound.options[0]),
+			field: "resolution",
+			domain: { values: ["720p"] },
+		};
 		expect(
 			firstFrameEvidenceBinds(
 				{
 					...bound,
-					options: bound.options.map((option) => (option === resolution ? replacement : option)),
+					options: [...bound.options.filter((option) => option !== resolution), replacement],
 				},
 				evidence,
 			),
@@ -168,7 +172,7 @@ test("each C1 record binds both expanded schemas, tier domain, mode and absent r
 			firstFrameEvidenceBinds(
 				{
 					...bound,
-					options: [...bound.options, { ...resolution, field: "ratio" }],
+					options: [...bound.options, { ...replacement, field: "ratio" }],
 				},
 				evidence,
 			),
@@ -199,8 +203,8 @@ test("C1 watches the whole model and framing section through incidental HTML cha
 	// Wan 2.2 Fast shares its existing C1 digest with G7’s text-only output review.
 	const pages = committedBaseline().pages;
 	const watched = pages.filter(({ note }) => note.startsWith("C1 first frame:"));
-	expect(watched).toHaveLength(13);
-	expect(new Set(watched.map(({ url }) => url)).size).toBe(13);
+	expect(watched).toHaveLength(14);
+	expect(new Set(watched.map(({ url }) => url)).size).toBe(14);
 	expect(pages.filter(({ url }) => url === firstFramePages.wan22.url)).toMatchObject([
 		{ ...firstFramePages.wan22, kind: "poyo-model", verdict: { problems: [] } },
 	]);

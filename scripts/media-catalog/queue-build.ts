@@ -102,6 +102,10 @@ import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { klingReferences } from "../../src/lib/shared/video-studio/kling-references";
 import { kling30Pair, kling30PairTier } from "../../src/lib/shared/video-studio/kling30-pair";
+import {
+	klingTurboStart,
+	klingTurboStartTier,
+} from "../../src/lib/shared/video-studio/kling30-turbo";
 import { kling45Model } from "../../src/lib/shared/video-studio/kling45";
 import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
 import { hailuo23Model } from "../../src/lib/shared/video-studio/poyo-hailuo";
@@ -136,6 +140,7 @@ import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import { type GuidePage, guideBinds, referenceGuides } from "./providers/poyo/image-guides";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
 import { kling30PairEvidence, kling30PairReady } from "./providers/poyo/kling30-pair";
+import { klingTurboEvidence, klingTurboReady } from "./providers/poyo/kling30-turbo";
 import { kling45Evidence, kling45RowProblem } from "./providers/poyo/kling45";
 import {
 	fixedMaskSelector,
@@ -143,6 +148,7 @@ import {
 	localizedMediaProbe,
 	maskManualBinds,
 } from "./providers/poyo/references";
+import { guidePages } from "./providers/poyo/row-sources";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-695a325.json";
@@ -717,7 +723,7 @@ export function queueRow(
 	operation: QueueOperation = "text-to-image",
 	{
 		records,
-		pages = pageReviews.pages,
+		pages = guidePages,
 		classes = row.media === "video" ? videoQualifiedClasses() : qualifiedClasses(),
 		largest = true,
 		seedanceDigests = seedanceFrameIssuanceDigests,
@@ -734,6 +740,12 @@ export function queueRow(
 			row.spec !== hailuoSpec.path ||
 			row.d4.d4 !== "open-absent" ||
 			!pages.some((p) => p.url === hailuoPage.url && p.sha256 === hailuoPage.sha256))
+	)
+		return "video guide needs review";
+	if (
+		row.model === klingTurboStart.model &&
+		operation === klingTurboStart.operation &&
+		!klingTurboReady(row, pages)
 	)
 		return "video guide needs review";
 	if (row.model === kling30Pair.model && operation === flf && !kling30PairReady(row, pages))
@@ -917,13 +929,15 @@ function buildQueueRow(
 	}
 	const evidence = localized
 		? ideogramMaskEvidence
-		: kling30PairTier(key)
-			? kling30PairEvidence
-			: hailuo
-				? [hailuoSpec, hailuoPage]
-				: row.model === kling45Model
-					? kling45Evidence(operation)
-					: (veo ?? videoGuideEvidence(row.model, operation));
+		: klingTurboStartTier(key)
+			? klingTurboEvidence
+			: kling30PairTier(key)
+				? kling30PairEvidence
+				: hailuo
+					? [hailuoSpec, hailuoPage]
+					: row.model === kling45Model
+						? kling45Evidence(operation)
+						: (veo ?? videoGuideEvidence(row.model, operation));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (

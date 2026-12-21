@@ -4,6 +4,7 @@ import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happ
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
 import { kling30PairTier } from "../../../../../../shared/video-studio/kling30-pair";
+import { klingTurboStartTier } from "../../../../../../shared/video-studio/kling30-turbo";
 import { isMuseVideoStart } from "../../../../../../shared/video-studio/muse-video";
 import { museFrameLink, seedancePairNote } from "../../../../../../shared/video-studio/poyo-frames";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
@@ -57,6 +58,16 @@ function endingFrameLink(fullLink: boolean) {
 	return `Siluet sends the ending frame link${destination} without opening it.`;
 }
 
+function turboStatement(start: string) {
+	return [
+		"Poyo.ai lists Standard at 720p. ToAPIs describes Kling 3.0 Turbo as following the starting frame’s shape. The actual clip may differ.",
+		"Siluet accepts local starting frames between 2:5 and 5:2, inclusive. Use the same range for links.",
+		start,
+		galleryLimits,
+		staysWithPoyo,
+	].join(" ");
+}
+
 function kling30Statement(start: string) {
 	return [
 		"Poyo.ai says the clip follows the starting frame’s shape at about 720p.",
@@ -70,6 +81,7 @@ function kling30Statement(start: string) {
 
 export function pendingFrameStatement(row: Pick<VideoQueueRow, "key">, endingLink: boolean) {
 	const pending = "Siluet will check the starting frame dimensions when preparation finishes.";
+	if (klingTurboStartTier(row.key)) return turboStatement(pending);
 	if (kling30PairTier(row.key))
 		return kling30Statement(endingLink ? `${pending} ${endingFrameLink(true)}` : pending);
 	return endingLink ? `${pending} ${endingFrameLink(isVeoImage(row.key))}` : pending;
@@ -90,6 +102,7 @@ export function framingStatement(
 	frame?: CheckedFrame,
 ) {
 	if (!row.following || row.key.provider !== "poyo") return null;
+	if (klingTurboStartTier(row.key)) return turboStatement(startingFrame(frame, true));
 	if (kling30PairTier(row.key)) return kling30Statement(startingFrame(frame, true));
 	const tier = typeof input?.resolution === "string" ? input.resolution : null;
 	const { model, operation } = row.key;

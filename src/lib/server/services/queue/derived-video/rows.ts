@@ -34,6 +34,10 @@ import {
 	kling30PairTier,
 	validKling30Pair,
 } from "../../../../shared/video-studio/kling30-pair";
+import {
+	klingTurboStartTier,
+	validKlingTurboStart,
+} from "../../../../shared/video-studio/kling30-turbo";
 import { isKling45, validKling45Mode } from "../../../../shared/video-studio/kling45";
 import {
 	isMuseVideoGeneration,
@@ -145,6 +149,13 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		seconds !== undefined &&
 		((row.save && row.save.seconds !== seconds) ||
 			!poyoWireMatches(row.key, body.input, inputUrls, validated.draft))
+	)
+		return null;
+	if (
+		klingTurboStartTier(live.key) &&
+		(!schemas.rest ||
+			!isDeepStrictEqual(row, videoQueueRowFor(live.key)) ||
+			!validKlingTurboStart(body.input))
 	)
 		return null;
 	if (

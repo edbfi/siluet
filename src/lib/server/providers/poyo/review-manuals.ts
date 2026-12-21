@@ -2,6 +2,7 @@ import { isLocalizedKey } from "../../../shared/image-studio/references";
 import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { kling30PairTier } from "../../../shared/video-studio/kling30-pair";
+import { klingTurboStartTier } from "../../../shared/video-studio/kling30-turbo";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../shared/video-studio/pixverse";
@@ -11,6 +12,7 @@ import { hailuoSpec } from "./catalog/video/hailuo";
 import { happyWanManual } from "./catalog/video/happywan";
 import { isPoyoKling4, kling4Manual } from "./catalog/video/kling4";
 import { kling30Manual } from "./catalog/video/kling30-pair";
+import { klingTurboManual } from "./catalog/video/kling30-turbo";
 import { kling45Manual } from "./catalog/video/kling45";
 import { museVideoManual } from "./catalog/video/muse";
 import { pixverseManual } from "./catalog/video/pixverse";
@@ -30,6 +32,8 @@ export function reviewManualTerms(
 export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
 	if (isLocalizedKey(key) && reviewManualTerms(key, pins)[0] !== ideogramMaskEvidence.manual.sha256)
 		return "Ideogram 4.6 Edit documentation changed. Review is required.";
+	if (klingTurboStartTier(key) && reviewManualTerms(key, pins)[0] !== klingTurboManual.sha256)
+		return "Kling 3.0 Turbo Standard documentation changed. Review is required.";
 	if (kling30PairTier(key) && reviewManualTerms(key, pins)[0] !== kling30Manual.sha256)
 		return "Kling 3.0 Standard documentation changed. Review is required.";
 	if (

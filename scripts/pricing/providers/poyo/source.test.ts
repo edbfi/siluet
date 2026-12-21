@@ -28,6 +28,7 @@ import { unpricedFor } from "./unpriced.ts";
 const secondRates: Readonly<Record<string, unknown>> = {
 	"magi-2": { kind: "per-second", credits: "14" },
 	"kling-3.0-turbo/standard": { kind: "per-second", credits: "17" },
+	"kling-3.0-turbo/standard:first-frame-to-video": { kind: "per-second", credits: "17" },
 	"kling-3.0-turbo/pro": { kind: "per-second", credits: "22" },
 };
 const kling45Rate = { kind: "per-second-table", table: { "480p": "8.8", "1080p": "35.4" } };
@@ -1125,6 +1126,7 @@ describe("reviewed price forms", () => {
 	test.each([
 		["magi-2", "text-to-video", 4, 30, ["56", "70", "420"]],
 		["kling-3.0-turbo/standard", "text-to-video", 3, 15, ["51", "85", "255"]],
+		["kling-3.0-turbo/standard", "first-frame-to-video", 3, 15, ["51", "85", "255"]],
 		["kling-3.0-turbo/pro", "text-to-video", 3, 15, ["66", "110", "330"]],
 	] as const)(
 		"requested seconds for %s %s bind the sent duration alone",
@@ -1135,8 +1137,10 @@ describe("reviewed price forms", () => {
 				"first-frame-to-video",
 				"first-and-last-frame-to-video",
 			] as const)
-				expect(priceFormFor(model, other)).toBeUndefined();
+				if (model !== "kling-3.0-turbo/standard" || other !== "first-frame-to-video")
+					expect(priceFormFor(model, other)).toBeUndefined();
 			const key = { model, operation };
+			expect(priceFormFor(model, operation)).toBeDefined();
 			const rateKey = keyOf(key);
 			const row = videoQueueRows.find((r) => r.rateKey === rateKey);
 			if (!row) throw new Error(rateKey);
@@ -1144,24 +1148,29 @@ describe("reviewed price forms", () => {
 			expect<unknown>(decodeUnfamiliarRate(feed.rates[rateKey])).toEqual(secondRates[rateKey]);
 			expect(row.price).toEqual({ dims: [], seconds: "duration" });
 			const feeds = { poyo: feed, poyoBasis: basis };
-			for (const [i, duration] of [min, 5, max].entries()) {
-				for (const audio of model === "magi-2" ? [true, false] : [undefined]) {
-					const input = {
-						duration,
-						aspect_ratio: "16:9",
-						...(audio !== undefined
-							? { generate_audio: audio, resolution: "1080p" }
-							: { enable_safety_checker: false }),
-					};
-					expect(estimateDerivedPrice(feeds, row, input, clock())).toMatchObject({
+			const framing =
+				operation === "first-frame-to-video"
+					? { prompt: "Fly", image_urls: ["https://example.com/start.jpg"] }
+					: { aspect_ratio: "16:9" };
+			for (const audio of model === "magi-2" ? [true, false] : [undefined]) {
+				const input = {
+					...framing,
+					...(audio !== undefined
+						? { generate_audio: audio, resolution: "1080p" }
+						: { enable_safety_checker: false }),
+				};
+				for (const [i, duration] of [min, 5, max].entries()) {
+					expect(estimateDerivedPrice(feeds, row, { ...input, duration }, clock())).toMatchObject({
 						status: "known",
 						perRequest: totals[i],
 					});
 				}
+				expect(estimateDerivedPrice(feeds, row, input, clock()).status).toBe("unknown");
+				for (const duration of [null, "5", 0, min - 1, 5.5, max + 1])
+					expect(estimateDerivedPrice(feeds, row, { ...input, duration }, clock()).status).toBe(
+						"unknown",
+					);
 			}
-			expect(estimateDerivedPrice(feeds, row, {}, clock()).status).toBe("unknown");
-			for (const duration of [null, "5", 0, min - 1, 5.5, max + 1])
-				expect(estimateDerivedPrice(feeds, row, { duration }, clock()).status).toBe("unknown");
 			const entry = pinnedEntry(model);
 			const field = model === "magi-2" ? "credits_per_second" : "credits_per_unit";
 			for (const changed of [
@@ -1380,7 +1389,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(152);
+		expect(formOperations).toHaveLength(153);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1451,8 +1460,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(185);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(182);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(186);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(183);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1996,6 +2005,7 @@ describe("reviewed price forms", () => {
 			// Its reference and first-frame forms keep the same page.
 			"happy-horse",
 			"happy-horse",
+			"kling-3.0-turbo/standard",
 			"kling-3.0/standard",
 			"kling-4.5-preview",
 			"kling-4.5-preview",

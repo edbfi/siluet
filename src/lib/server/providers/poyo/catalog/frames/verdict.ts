@@ -23,6 +23,10 @@ import {
 } from "../../../../../shared/video-studio/frame-limits";
 import { frameAt, statedShape } from "../../../../../shared/video-studio/frame-shape";
 import { kling30Pair, kling30PairTier } from "../../../../../shared/video-studio/kling30-pair";
+import {
+	klingTurboStart,
+	klingTurboStartTier,
+} from "../../../../../shared/video-studio/kling30-turbo";
 import { hailuo23Model } from "../../../../../shared/video-studio/poyo-hailuo";
 import { referenceOperations } from "../../../../../shared/video-studio/poyo-references";
 import { frameBounds } from "./bounds";
@@ -179,7 +183,10 @@ export function cellVerdict(
 	if (isFrameOperation(operation)) {
 		const first = firstFrameFramingFor(model, operation, firstFrames);
 		if (first) {
-			const tier = String(cell.resolution ?? "no tier");
+			const fixed = klingTurboStartTier({ ...klingTurboStart, model, operation });
+			if (fixed && Object.keys(cell).length)
+				return unknown("Standard fixes the frame tier without a resolution or ratio field");
+			const tier = fixed ?? String(cell.resolution ?? "no tier");
 			if (cellRatio(cell) !== undefined)
 				return unknown("This first-frame operation has no ratio field");
 			const shape = firstFrameShape(first, tier);

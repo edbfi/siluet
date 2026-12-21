@@ -507,6 +507,8 @@ describe("the Poyo.ai price basis", () => {
 			const input = {
 				...options,
 				...(((row.key.model === "hailuo-2.3" && row.key.operation === "text-to-video") ||
+					(row.key.model === "kling-3.0-turbo/standard" &&
+						row.key.operation === "first-frame-to-video") ||
 					(row.key.model === "kling-3.0/standard" &&
 						row.key.operation === "first-and-last-frame-to-video")) && {
 					prompt: "A kite moves",
