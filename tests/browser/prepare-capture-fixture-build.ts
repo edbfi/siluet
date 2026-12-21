@@ -150,8 +150,12 @@ if (mode === "h3-ordinary") {
 		runtime,
 		"import type { EventEmitter }",
 		`import { seedancePreloadReady } from "../../../../../tests/fixtures/seedance-preload";
+ import { seedanceRequest } from "../../../../../tests/fixtures/seedance-request";
  import type { EventEmitter }`,
 	);
+	await replaceOnce(runtime, "checkPoyoConnection()", "checkPoyoConnection(seedanceRequest)");
+	const tracking = "const jobs = createJobTracking(installation, store, {";
+	await replaceOnce(runtime, tracking, `${tracking} fetch: seedanceRequest,`);
 	await replaceOnce(
 		runtime,
 		"{ inventory, prompts, drafts, issueSharedOriginals }",

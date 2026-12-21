@@ -614,6 +614,10 @@ On 2026-11-26 the owner asked Gallery to support every output size the providers
 
 **Pro fixture identity, 2026-12-21 (council).** Bun resolves the preload before the server changes directories. Start both processes in the archive and require its stamped fixture before opening storage. Check the original fetch function again at Review and claim. This catches accidental mix-ups. It cannot protect against arbitrary code in the server. Keep dispatch disabled pending separate checks for provider requests, DNS and media transfers.
 
+**Pro fixture requests, 2026-12-21 (council).** In the disposable Pro archive only, guard Poyo.ai Connect and the shared Jobs transport. Allow the fixture key on balance and the designated video task’s status, plus Seedance 1.0 Pro text submission in exact wire order. Reject ToAPIs requests and Poyo.ai image submissions on this transport. Ordinary 720p can reach the guard. Only the direct adapter check exercises 1080p. With no active stamp, v6 claims remain interrupted and never dispatch.
+
+Accept only exact URL strings. Copy and validate the request before calling the bound preload. Connect supplies plain headers. Jobs uses `Headers` for submission and tracking. Require exactly the fixture bearer and JSON Accept header. Only submission adds the JSON content type. Recheck loopback and preload identity immediately before the call. Inventory, ToAPIs Connect, the file queue including file edits and Gallery are separate. Before activation, guard DNS and media independently and check the claim, stamp, shutdown and credential at handoff.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
