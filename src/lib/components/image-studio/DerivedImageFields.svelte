@@ -122,6 +122,7 @@ async function useMatch() {
 const operationNames: Record<ImageQueueOperation, string> = {
 	"text-to-image": "Create image",
 	"reference-image-edit": "Edit with references",
+	"localized-mask-image-edit": "Localized mask edit",
 	"image-background-removal": "Remove background",
 	"image-translation": "Translate image",
 	"sequential-image-set": "Create image series",

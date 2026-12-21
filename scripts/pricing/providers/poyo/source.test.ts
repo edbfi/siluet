@@ -1356,6 +1356,21 @@ describe("reviewed price forms", () => {
 		expect(drift.basis.digests[rateKey]).toBeUndefined();
 	});
 
+	test("Ideogram 4.6 collects only the requested edit key and its paired basis", async () => {
+		const model = "ideogram-v4.6-edit";
+		const operation = "localized-mask-image-edit";
+		const localized = `${model}:${operation}`;
+		const ordinary = `${model}:reference-image-edit`;
+		const { feed, basis } = await collect([pinnedEntry(model)], [{ model, operation }]);
+		expect(derivedRates(feed.rates)).toEqual({ [localized]: g7cRates[ordinary] });
+		expect(basis.digests).toEqual({ [localized]: entryDigest(model) });
+		expect(priceFormFor(model, operation)?.tier?.rule.auto).toEqual({
+			atMost: "4K",
+			only: { field: "quality", values: ["very_low"], tier: "2K" },
+		});
+		expect(priceFormFor("ideogram-v4.5-edit", operation)).toBeUndefined();
+	});
+
 	test("each reviewed form emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
@@ -1363,7 +1378,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(151);
+		expect(formOperations).toHaveLength(152);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1384,6 +1399,8 @@ describe("reviewed price forms", () => {
 			...singleImageRates,
 			...singleImageEditRates,
 			...g7cForms,
+			"ideogram-v4.6-edit:localized-mask-image-edit":
+				g7cRates["ideogram-v4.6-edit:reference-image-edit"],
 			...g8Rates,
 			...c1Rates,
 		});

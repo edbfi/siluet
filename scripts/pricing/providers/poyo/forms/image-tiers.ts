@@ -18,6 +18,7 @@ const ideogramTier: BilledTier = {
 	auto: "2K",
 	custom: { upTo: [[4_194_304, "2K"]], above: "4K", resolution: "ignored" },
 };
+const ideogramEditOperations = ["reference-image-edit", "localized-mask-image-edit"] as const;
 
 // MiniMax H3: "resolution ... for ratio or auto size; custom WIDTHxHEIGHT up to 4,500,000 pixels
 // bills as 2K, larger bills as 4K".
@@ -69,9 +70,9 @@ export const tieredImageForms: readonly PriceForm[] = [
 		prices: ideogramPrices,
 		tier: { rule: ideogramTier, parameter: "size" },
 	},
-	{
+	...ideogramEditOperations.map<PriceForm>((operation) => ({
 		model: "ideogram-v4.6-edit",
-		operation: "reference-image-edit",
+		operation,
 		kind: "per-request-table",
 		rule: {
 			credits: null,
@@ -87,7 +88,7 @@ export const tieredImageForms: readonly PriceForm[] = [
 			type: "parameterized",
 			unit: "image",
 		},
-		// Guides in `reference_image_urls` appear in no formula, so they are not billed.
+		// The formula includes no separate charge for mask_url or reference_image_urls.
 		prices: ideogramPrices,
 		tier: {
 			rule: {
@@ -96,7 +97,7 @@ export const tieredImageForms: readonly PriceForm[] = [
 			},
 			parameter: "size",
 		},
-	},
+	})),
 	{
 		model: "ideogram-v4.5-edit",
 		operation: "reference-image-edit",
