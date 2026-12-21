@@ -50,6 +50,7 @@ test("Video Studio sends the picker in catalog order and both compact composers 
 	expect(data.localMiniMp4Qualified).toBe(true);
 	expect(data.localFlashMp4Qualified).toBe(true);
 	expect(data.flashEditAvailable).toBe(false);
+	expect(data.offlinePair).toBe(false);
 	expect(data.mp4Hints).toEqual({
 		extension: "",
 		source: expect.stringContaining("H.264 video with optional AAC-LC audio, 4–15 seconds"),

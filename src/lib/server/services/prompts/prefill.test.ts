@@ -418,6 +418,42 @@ test("restores video text and seed, and leaves media slots empty even for a prom
 	});
 });
 
+test("Run again restores the last-frame option only for guarded HappyWan Standard text", () => {
+	const saved: PromptDraft = {
+		v: 1,
+		provider: "toapis",
+		operation: "text-to-video",
+		model: "happywan",
+		options: { duration: 5, resolution: "1080p", ratio: "16:9", audio: true, watermark: false },
+		text: {},
+	};
+	const pair = { ...saved, options: { ...saved.options, return_last_frame: true } };
+	const restore = (draft: PromptDraft) => videoPrefill(draft, prompt, false, undefined, true);
+	expect(restore(pair)).toMatchObject({
+		derived: { provider: "toapis", model: "happywan", operation: "text-to-video" },
+		options: pair.options,
+		message: "",
+	});
+	expect(restore(saved).options).toEqual(saved.options);
+	for (const draft of [
+		{ ...pair, model: "happywan-prime" },
+		{ ...pair, provider: "poyo" },
+		{ ...pair, operation: "first-frame-to-video" },
+		{ ...saved, options: { ...saved.options, return_last_frame: false } },
+	])
+		expect(restore(draft)).not.toHaveProperty("options.return_last_frame");
+
+	const guide = inventory.text.find(({ model }) => model === "happywan");
+	if (!guide) throw new Error("Missing HappyWan guide.");
+	const digest = guide.sha256;
+	try {
+		guide.sha256 = "stale";
+		expect(restore(pair)).toEqual(videoPrefill(pair, prompt));
+	} finally {
+		guide.sha256 = digest;
+	}
+});
+
 test("Wan 2.6 Run again restores only reviewed settings and leaves media empty", () => {
 	const guide = inventory.text.find(({ model }) => model === "wan2.6");
 	if (!guide) throw new Error("Missing Wan 2.6 guide.");
