@@ -57,6 +57,7 @@ test("both 46 s orientations measure the same video with and without its JPEG in
 		expect(() => check({}, used)).toThrow();
 		for (const patch of [
 			{ build: "shared-control" },
+			{ thumbnail: { generationMs: 1 } },
 			{ frame: pair ? null : pairJpegPins[run.mode] },
 			{ fixture: { ...record.fixture, seconds: 45 } },
 			{ calls: { ...record.calls, status: 2 } },

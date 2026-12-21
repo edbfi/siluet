@@ -268,6 +268,7 @@ export function checkWideJourney(
 		);
 		ok(Math.abs(saveElapsedMs - statusWaitMs - publicationMs) < 0.001);
 		if (cold) {
+			ok(data.thumbnail && typeof data.thumbnail === "object");
 			const { thumbnailWaitMs, readWaitMs, verificationWaitMs, generationMs, webpBytes } =
 				data.thumbnail as Row;
 			ok(positiveInteger(webpBytes) && webpBytes <= 256 * 1024);
@@ -281,7 +282,7 @@ export function checkWideJourney(
 				total += wait;
 			}
 			ok(total <= offlineElapsedMs);
-		}
+		} else strictEqual(data.thumbnail, undefined);
 		return;
 	}
 	if (journey.prefix === "wide-mixed") {
