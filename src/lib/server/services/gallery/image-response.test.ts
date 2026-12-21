@@ -104,3 +104,24 @@ test("HEAD declares the saved length as Content-Length and no X-Siluet-Length", 
 	expect(head.headers.has("x-siluet-length")).toBe(false);
 	expect(head.body).toBeNull();
 });
+
+test("guarded images hold no unread slice and release at the last pull or paused abort", async () => {
+	const abort = new AbortController();
+	const guard = { signal: abort.signal, enabled: () => true };
+	const image = opened(10);
+	const reader = imageResponse(image, url, "a.jpg", guard).body?.getReader();
+	await flush();
+	expect(released).toBe(0);
+	abort.abort();
+	expect([released, image.bytes]).toEqual([1, null]);
+	await expect(reader?.read()).rejects.toThrow();
+	const next = opened(10);
+	const last = imageResponse(next, url, "a.jpg", {
+		...guard,
+		signal: new AbortController().signal,
+	}).body?.getReader();
+	expect((await last?.read())?.value?.length).toBe(10);
+	expect([released, next.bytes]).toEqual([2, null]);
+	jest.advanceTimersByTime(imageIdleMs);
+	expect(released).toBe(2);
+});

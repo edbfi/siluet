@@ -47,10 +47,16 @@ export async function inspectPairFile(
 	records: Records,
 	row: PairFile,
 	signal?: AbortSignal,
+	rehash = false,
 ) {
 	const path = join(installation.directory, originalName(row.revision));
 	const stat = await memberStat(path);
-	if (stat?.isFile() && stat.size === BigInt(row.size) && fileIdentity(stat) === row.file_identity)
+	if (
+		!rehash &&
+		stat?.isFile() &&
+		stat.size === BigInt(row.size) &&
+		fileIdentity(stat) === row.file_identity
+	)
 		return { unchanged: () => memberUnchanged(path, stat) };
 	const checked = await checkMember(path, row, row.size, false, signal);
 	if (!checked) {

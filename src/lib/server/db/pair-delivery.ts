@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
+import { galleryImageLimits } from "../../shared/gallery/limits";
+import { happyWanPreviewTrial, videoByteLimit } from "../services/video-media/limits";
 import type { Installation } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { firstPairWork } from "./pair-completion";
@@ -16,12 +18,46 @@ function pin({ member, ...row }: PairFile) {
 	};
 }
 
+function publication({ member: m, position, size, revision }: PairFile) {
+	const { width, height, saved_at, duration_ms } = m;
+	const video = position === 1;
+	const edge = video ? happyWanPreviewTrial.displayed.edge : galleryImageLimits.edge;
+	const area = video ? happyWanPreviewTrial.displayed.area : galleryImageLimits.pixels;
+	if (
+		m.outcome !== "saved" ||
+		m.classification !== "verified" ||
+		m.candidate ||
+		m.revision !== revision ||
+		m.reason !== null ||
+		m.due !== null ||
+		m.hold !== null ||
+		m.attempt !== null ||
+		size > (video ? videoByteLimit : galleryImageLimits.bytes) ||
+		!width ||
+		!height ||
+		width > edge ||
+		height > edge ||
+		width * height > area ||
+		saved_at === null ||
+		!Number.isSafeInteger(saved_at) ||
+		saved_at < 0 ||
+		(video
+			? duration_ms === null ||
+				duration_ms < 1 ||
+				duration_ms > happyWanPreviewTrial.bounds.presented * 1000
+			: duration_ms !== null)
+	)
+		return;
+	return { width, height, saved_at, duration_ms };
+}
+
 export async function pairDelivery(
 	installation: Installation,
 	id: string,
 	position: 1 | 2,
 	revision: string,
 	enabled: () => boolean,
+	mode: "original" | "verified" = "original",
 ) {
 	const lookup = () =>
 		installation.use((db) =>
@@ -34,17 +70,31 @@ export async function pairDelivery(
 				if (row && enabled()) return { row, job: work.job };
 			}),
 		);
+	if (!enabled()) return;
 	const initial = await lookup();
 	if (!initial) return;
 	const { job } = initial;
 	const handle = pin(initial.row);
+	const saved = mode === "verified" ? publication(initial.row) : undefined;
+	if (mode === "verified" && !saved) return;
+	const matches = (row: PairFile) =>
+		isDeepStrictEqual(handle, pin(row)) && (!saved || isDeepStrictEqual(saved, publication(row)));
 	const { digest, size, file_identity, role, attempt, generation } = handle;
 	const current = sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
 		AND state='completed' AND completion_seen=1 AND save_hold IS NULL AND save_due IS NULL AND save_attempt IS NULL AND save_outcome IS NULL
 		AND EXISTS(SELECT 1 FROM gallery_pair_member m JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position
 			WHERE m.job_id=image_job.id AND m.position=${position} AND m.generation=${generation} AND m.cause='completion'
 			AND o.candidate=0 AND o.available=1 AND o.kind=${role} AND o.revision=${revision} AND o.writing_attempt=${attempt}
-			AND o.digest=${digest} AND o.size=${size} AND o.file_identity=${file_identity})`;
+			AND o.digest=${digest} AND o.size=${size} AND o.file_identity=${file_identity}
+			${
+				saved
+					? sql`AND o.classification='verified' AND o.reason IS NULL AND m.outcome='saved' AND m.revision=o.revision
+			AND m.width=${saved.width} AND m.height=${saved.height} AND m.saved_at=${saved.saved_at} AND m.duration_ms IS ${saved.duration_ms}
+			AND m.attempt IS NULL AND m.claimed_at IS NULL AND m.hold IS NULL AND m.due IS NULL
+			AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=m.job_id AND position=m.position AND candidate=1)
+			AND NOT EXISTS (SELECT 1 FROM gallery_original_removal WHERE job_id=m.job_id AND revision=o.revision)`
+					: sql.empty()
+			})`;
 	return {
 		handle,
 		async inspect() {
@@ -54,7 +104,7 @@ export async function pairDelivery(
 				fresh &&
 				!fresh.row.member.attempt &&
 				!fresh.row.member.retirement?.candidate &&
-				isDeepStrictEqual(handle, pin(fresh.row))
+				matches(fresh.row)
 			)
 				return fresh.row;
 		},
@@ -66,7 +116,7 @@ export async function pairDelivery(
 					const work = await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle");
 					const member = work?.members.find((m) => m.position === position);
 					const row = member && work && pairFile(work, member);
-					if (!row || !isDeepStrictEqual(handle, pin(row))) return null;
+					if (!row || !matches(row)) return null;
 				} else if (!(await db.get(current))) return null;
 				return enabled() ? commit() : null;
 			});

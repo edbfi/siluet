@@ -48,3 +48,47 @@ export async function savedMedia(
 	if (!image) error(404, "The saved file is unavailable.");
 	return imageResponse(image, url, filename(image));
 }
+
+// Called only by the guarded pair fixture. No HTTP route or ordinary fallback.
+export async function pairMedia(
+	{ gallery, origin }: { gallery: ReturnType<typeof createGallery>; origin: URL },
+	id: string,
+	position: number,
+	revision: string,
+	request: Request,
+) {
+	if (request.method !== "GET" && request.method !== "HEAD") error(405, "Use GET or HEAD.");
+	const url = new URL(request.url);
+	if (url.origin !== origin.origin) error(403, "Open the saved media from Gallery.");
+	checkMediaOrigin(origin, request);
+	const header = request.headers.get("x-siluet-revision");
+	if (header !== null && header !== revision) error(404, "The saved file is unavailable.");
+	const opened = await gallery
+		.openPairMedia?.(id, position, revision, request.method === "HEAD", request.signal)
+		.catch(() => error(503, "The saved file could not be read."));
+	if (!opened) error(404, "The saved file is unavailable.");
+	const filename = mediaFileName(
+		id,
+		opened.kind === "video" ? "video/mp4" : "image/jpeg",
+		opened.kind === "video" ? 1 : 2,
+	);
+	switch (opened.kind) {
+		case "video": {
+			const response = await videoResponse(
+				request,
+				url,
+				opened.video,
+				filename,
+				opened.guard,
+			).catch(() => error(503, "The saved file could not be read."));
+			// A bodyless response has no pull to check access after closing the descriptor.
+			if (!response.body && !opened.guard.enabled()) error(404, "The saved file is unavailable.");
+			return response;
+		}
+		case "head":
+			if (!opened.guard.enabled()) error(404, "The saved file is unavailable.");
+			return imageHead(opened.image, url, filename);
+		case "image":
+			return imageResponse(opened.image, url, filename, opened.guard);
+	}
+}

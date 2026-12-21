@@ -11,6 +11,7 @@ import type { OpenedImage } from "./image-response";
 import { originalExports } from "./original-export";
 import { originalStorage } from "./original-storage";
 import type { PairRead } from "./pair-delivery";
+import { openPairMedia } from "./pair-media";
 import { posterRecordSize } from "./poster-storage";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
@@ -41,6 +42,11 @@ export function createGallery(
 	const thumbnails = createSlots(1);
 	let largeCover: { request: AbortSignal; drain: EventTarget } | undefined;
 
+	// Leaving the grid cancels its request, but sharp can still hold the 8K buffer.
+	function beforeBuffer(signal: AbortSignal) {
+		return largeCover?.request.aborted ? once(largeCover.drain, "done", { signal }) : undefined;
+	}
+
 	async function thumbnailBytes(id: string, signal: AbortSignal) {
 		try {
 			return await reads.run(signal, async () => {
@@ -61,6 +67,20 @@ export function createGallery(
 	}
 
 	return {
+		openPairMedia: offlinePair
+			? (id: string, position: number, revision: string, head: boolean, signal: AbortSignal) =>
+					openPairMedia(
+						installation,
+						reads,
+						offlinePair,
+						id,
+						position,
+						revision,
+						head,
+						signal,
+						beforeBuffer,
+					)
+			: undefined,
 		/** Startup: finish interrupted removal, drop unindexed files and leftover video scratch. */
 		async recover() {
 			await storage.recover();
@@ -134,11 +154,7 @@ export function createGallery(
 			const release = await reads.take(signal);
 			try {
 				signal.throwIfAborted();
-				// Leaving the grid cancels its request, but sharp can still hold the 8K buffer.
-				// Live previews continue to share the two read permits with originals.
-				const image = await storage.read(id, signal, position, () =>
-					largeCover?.request.aborted ? once(largeCover.drain, "done", { signal }) : undefined,
-				);
+				const image = await storage.read(id, signal, position, () => beforeBuffer(signal));
 				signal.throwIfAborted();
 				if (image) return { ...image, size: image.bytes.length, release };
 			} catch (error) {
