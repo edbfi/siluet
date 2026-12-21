@@ -12,6 +12,7 @@ import { pairListing } from "./pair-dispatch";
 import { type RecoverySnapshot, recoverPending, recoverySnapshot } from "./pair-recovery";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
+import { readAllowedAtSql } from "./status-cycle";
 
 // The signed task and the original listing must still agree at both writes.
 // No single-video status or Save permission is granted by this fixture.
@@ -47,7 +48,7 @@ export async function reservePairRead(
 	// Cancellation may restore only the deadline this reservation replaced.
 	const row = await tx.get(sql`UPDATE image_job SET read_token=${token}, next_read_at=${now + hold}
 		WHERE ${unchanged(job)} AND next_read_at IS ${job.next_read_at} AND read_token IS ${job.read_token}
-		AND COALESCE(next_read_at, created_at + 5000)<=${now} RETURNING id`);
+		AND ${readAllowedAtSql}<=${now} RETURNING id`);
 	return row ? { snapshot } : null;
 }
 

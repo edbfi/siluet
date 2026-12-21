@@ -9,6 +9,8 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { firstPairWork, uncommittedPairToken } from "./pair-completion";
 import { pairListing } from "./pair-dispatch";
+import { nextProviderStart } from "./provider-gate";
+import { readAllowedAt } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
 
 type Position = 1 | 2;
@@ -25,9 +27,16 @@ export type PairWriter = PairReservation & {
 	rank: number;
 	releaseWriter: () => void;
 };
+export type PairSlot = Pick<PairWriter, "position" | "rank" | "due" | "tries" | "generation">;
+export type PairQueue = {
+	job: ImageJob;
+	end: number;
+	readAfter: number;
+	positions: (PairSlot & { blocked: boolean })[];
+}[];
 // The worker checks readable credentials and available slots. Position zero
 // is an ordinary job, 1 needs a video slot and 2 an image slot.
-export type CanSchedule = (job: ImageJob, position: 0 | Position) => boolean;
+export type CanSchedule = (job: ImageJob, slot: 0 | PairSlot) => boolean;
 type Earlier = (
 	tx: InstallationTransaction,
 	id: string,
@@ -144,6 +153,13 @@ export async function claimedPairWork(
 	return work;
 }
 
+// Use the member read under the claim fence. The shortlist may predate a retry or unblock.
+function pendingSlot(work: PairWork, position: Position): PairSlot | undefined {
+	const member = work.members.find((m) => m.position === position);
+	if (!member || member.rank === null || member.due === null) return;
+	return { position, rank: member.rank, due: member.due, tries: member.tries, generation: 1 };
+}
+
 export async function earlierPair(
 	tx: InstallationTransaction,
 	id: string,
@@ -159,7 +175,9 @@ export async function earlierPair(
 			WHERE job_id=${id} AND media_position=${position}) ORDER BY position`);
 	for (const row of rows) {
 		const ready = await candidate(tx, row.job_id, row.media_position, time);
-		if (ready && canSchedule(ready.job, row.media_position)) return true;
+		if (!ready) continue;
+		const slot = pendingSlot(ready, row.media_position);
+		if (slot && canSchedule(ready.job, slot)) return true;
 	}
 	return false;
 }
@@ -170,12 +188,62 @@ export function pairStaging(
 	earlier: Earlier,
 ) {
 	return {
+		// Read-only shortlist. A pending row alone cannot arm a transfer or a read.
+		async stagedPairs(
+			time: number,
+			clock: () => number,
+			only?: string,
+		): Promise<PairQueue | undefined> {
+			if (!enabled?.() || !Number.isSafeInteger(time)) return;
+			return installation.use((db) =>
+				db.transaction(async (tx) => {
+					// A sibling may have settled since the scan began. Validate both
+					// members at the transaction time, but keep the original rolling gate.
+					const at = clock();
+					if (!Number.isSafeInteger(at) || at < time) return;
+					const ids = await tx.all<{ job_id: string }>(
+						sql`SELECT DISTINCT job_id FROM gallery_pair_member WHERE due IS NOT NULL AND generation=1 AND cause='completion'
+ ${only === undefined ? sql`` : sql`AND job_id=${only}`}`,
+					);
+					if (!ids.length) return [];
+					const gate = await nextProviderStart(tx, "toapis", "query", time);
+					const queue = [];
+					for (const { job_id } of ids) {
+						const work = await firstPairWork(tx, job_id, at, "settle");
+						if (!work) continue;
+						const { job } = work;
+						const end = resultExpiresAt(job);
+						if (end === null || (!end && job.expires_at !== 0)) continue;
+						const positions = [];
+						for (const { position, rank, tries, due, attempt, cleanup } of work.members) {
+							if (rank === null || due === null) continue;
+							positions.push({
+								position,
+								rank,
+								tries,
+								due,
+								generation: 1,
+								blocked: attempt !== null || cleanup !== null,
+							});
+						}
+						queue.push({
+							job,
+							end,
+							positions,
+							readAfter: Math.max(gate, readAllowedAt(job)),
+						});
+					}
+					return enabled() ? queue : undefined;
+				}),
+			);
+		},
 		async claimPairStaged(
 			reservation: PairReservation,
 			options: {
 				clock: () => number;
 				limit: number;
 				canSchedule: CanSchedule;
+				refresh?: (time: number, slot: PairSlot) => boolean;
 				reserveWriter: (token: string) => undefined | (() => void);
 			},
 		) {
@@ -192,15 +260,10 @@ export function pairStaging(
 							const time = options.clock();
 							if (!Number.isSafeInteger(time)) return;
 							const ready = await candidate(tx, job.id, position, time, job);
-							const target = ready?.members.find((m) => m.position === position);
-							if (
-								!ready ||
-								!target ||
-								target.rank === null ||
-								target.due === null ||
-								!options.canSchedule(ready.job, position)
-							)
-								return;
+							if (!ready) return;
+							const slot = pendingSlot(ready, position);
+							if (!slot || !options.canSchedule(ready.job, slot)) return;
+							if (options.refresh?.(time, slot)) return "refresh" as const;
 							if (await earlier(tx, job.id, position, time, options.canSchedule))
 								return "refresh" as const;
 							if (
@@ -230,18 +293,16 @@ export function pairStaging(
 							if (!member || !(await chargeStagedSave(tx, job.id, token, capture.bytes, position)))
 								throw withdrawn;
 							const charged = await candidate(tx, job.id, position, time, job, token);
+							const check = options.clock();
+							if (!Number.isSafeInteger(check) || check < time) throw withdrawn;
+							// A slot may open within the same clock tick. An older Save can
+							// also become due while we read the queue.
+							if (await earlier(tx, job.id, position, check, options.canSchedule)) throw refresh;
 							const end = options.clock();
-							if (
-								Number.isSafeInteger(end) &&
-								// A slot may open within the same clock tick.
-								end >= time &&
-								(await earlier(tx, job.id, position, end, options.canSchedule))
-							)
-								throw refresh;
+							if (!Number.isSafeInteger(end) || end < check) throw withdrawn;
+							if (options.refresh?.(end, slot)) throw refresh;
 							if (
 								!enabled() ||
-								!Number.isSafeInteger(end) ||
-								end < time ||
 								!charged ||
 								!onlyWriterChanged(ready, charged, position, token, time) ||
 								!isFresh(charged.checkedAt, end) ||
@@ -253,12 +314,8 @@ export function pairStaging(
 							return {
 								job: ready.job,
 								claimedAt: time,
-								position,
-								generation,
+								...slot,
 								token,
-								due: target.due,
-								rank: target.rank,
-								tries: target.tries,
 								releaseWriter: release,
 							};
 						},

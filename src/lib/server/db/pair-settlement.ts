@@ -132,15 +132,17 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 		// Commit the outcome even if file cleanup still owns the staging charge.
 		async settlePairStaged(
 			{ job, position, token, claimedAt, generation, rank, due, tries }: PairWriter,
-			now: number,
+			clock: () => number,
 			reason?: "destination" | "disk" | "close",
 			cleanup = false,
 		): Promise<PairResult> {
 			if (generation !== 1 || !token) return { kind: "fenced" };
 			const identity = deliveryIdentity(job);
+			// A sibling can claim or defer while this writer waits for the connection.
+			// Validate the pair and start backoff at the same transaction time.
 			const results = await write(
 				(tx) =>
-					settle(tx, identity.id, now, {
+					settle(tx, identity.id, clock(), {
 						identity,
 						position,
 						token,

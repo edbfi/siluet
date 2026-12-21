@@ -55,7 +55,7 @@ import {
 	originalSet,
 	originalWorkEnabled,
 } from "./set-retry";
-import { type CycleSpan, cycleOpenSql } from "./status-cycle";
+import { type CycleSpan, cycleOpenSql, readAllowedAtSql } from "./status-cycle";
 import { legacyToapisSlot } from "./toapis-credential";
 
 export type JobState = "submitting" | "unknown" | "rejected" | TaskState;
@@ -743,7 +743,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						const until = await nextProviderStart(tx, job.provider, "query", now);
 						if (until > now) {
 							await tx.run(
-								sql`UPDATE image_job SET next_read_at=MAX(COALESCE(next_read_at,created_at+5000),${until}) WHERE id=${id}`,
+								sql`UPDATE image_job SET next_read_at=MAX(${readAllowedAtSql},${until}) WHERE id=${id}`,
 							);
 							return;
 						}
@@ -752,7 +752,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							: sql`task_id IS NOT NULL`;
 						const reserved =
 							await tx.get<ImageJob>(sql`UPDATE image_job SET read_token=${token}, next_read_at=${holdUntil}
-				WHERE id=${id} AND ${identity} AND COALESCE(next_read_at,created_at+5000)<=${now}
+				WHERE id=${id} AND ${identity} AND ${readAllowedAtSql}<=${now}
 					AND ${currentCredential} ${automaticGuard} RETURNING *`);
 						if (reserved) await recordProviderStart(tx, job.provider, "query", now);
 						return reserved;

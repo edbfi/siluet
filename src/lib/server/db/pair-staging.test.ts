@@ -28,13 +28,14 @@ async function queue(f: DeliveryFixture) {
 	const slots = new Set<number>([0, 1, 2]);
 	const controls = { enabled: true, time, reserved: 0, released: 0, onReserve: () => {} };
 	const saves = saveIntentStore(f.db, () => controls.enabled);
-	const claim = (position: 1 | 2) => {
+	const claim = (position: 1 | 2, nextEligibility = Infinity) => {
 		return saves.claimPairStaged(
 			{ job, position, generation: 1 },
 			{
 				clock: () => controls.time,
 				limit: imageStagingLimit,
-				canSchedule: (_job, member) => slots.has(member),
+				canSchedule: (_job, member) => slots.has(member === 0 ? 0 : member.position),
+				refresh: (at) => at >= nextEligibility,
 				reserveWriter(token) {
 					controls.reserved++;
 					controls.onReserve();
@@ -124,7 +125,7 @@ test("an ordinary Save cannot share a live writer token with the pair", async ()
 		await f.db.use((db) => db.transaction((tx) => claimedPairWork(tx, frame, controls.time))),
 	).toBeUndefined();
 	expect(await saves.releasePairStaged(frame)).toBe(false);
-	expect(await saves.settlePairStaged(frame, controls.time)).toEqual({ kind: "fenced" });
+	expect(await saves.settlePairStaged(frame, () => controls.time)).toEqual({ kind: "fenced" });
 	await assign(null);
 	expect(await saves.releasePairStaged(frame)).toBe(true);
 	frame.releaseWriter();
@@ -327,7 +328,7 @@ test("a new writer in the same tick cannot be released by the former writer", as
 	expect(
 		await f.db.use((db) => db.transaction((tx) => claimedPairWork(tx, old, controls.time))),
 	).toBeUndefined();
-	expect(await saves.settlePairStaged(old, controls.time)).toEqual({ kind: "fenced" });
+	expect(await saves.settlePairStaged(old, () => controls.time)).toEqual({ kind: "fenced" });
 	expect(await saves.releasePairStaged(old)).toBe(false);
 	next.releaseWriter();
 	expect(await saves.releasePairStaged(next)).toBe(true);
@@ -370,7 +371,7 @@ test("failed charge release rolls back the member change and a committed capture
 			(${job.id},2,${"a".repeat(32)},${frame.token},'image',5,'1/2/3',${"b".repeat(64)},'pending',1,0)`);
 	});
 	expect(await saves.releasePairStaged(frame)).toBe(false);
-	expect(await saves.settlePairStaged(frame, now + 15000)).toEqual({ kind: "fenced" });
+	expect(await saves.settlePairStaged(frame, () => now + 15000)).toEqual({ kind: "fenced" });
 	expect(await saves.recoverCrashedPairs(now + 15000)).toBe(0);
 	expect(await f.db.use(stagingWriters)).toBeEmpty();
 	expect(
@@ -389,15 +390,23 @@ function members(f: DeliveryFixture) {
 
 test("a frame in backoff leaves the clip eligible, then retries at its original rank", async () => {
 	await using f = await openDelivery();
-	const { claim, controls, saves } = await queue(f);
+	const { claim, controls, saves, slots } = await queue(f);
 	const initial = await members(f);
 	let frame = await claim(2);
 	for (const delay of [30_000, 120_000]) {
 		if (!frame || typeof frame === "string") throw Error("missing frame claim");
+		const scan = controls.time;
 		frame.releaseWriter();
-		expect(await saves.settlePairStaged(frame, controls.time)).toMatchObject({ kind: "deferred" });
-		expect(await saves.settlePairStaged(frame, controls.time)).toEqual({ kind: "fenced" });
+		const settlement = saves.settlePairStaged(frame, () => controls.time);
+		// Backoff starts under the write lock, even if the request waited for a sibling.
+		controls.time++;
+		expect(await settlement).toMatchObject({ kind: "deferred" });
+		expect(await saves.settlePairStaged(frame, () => controls.time)).toEqual({ kind: "fenced" });
 		expect((await members(f))[1]).toMatchObject({ due: controls.time + delay, rank: 1, bytes: 0 });
+		// A scan begun before settlement must still see the sibling's pending primary.
+		expect(await saves.stagedPairs(scan, () => controls.time)).toMatchObject([
+			{ positions: expect.arrayContaining([expect.objectContaining({ position: 1 })]) },
+		]);
 		expect(await claim(2)).toBeUndefined();
 		const video = await claim(1);
 		if (!video || typeof video === "string") throw Error("missing clip claim");
@@ -406,12 +415,19 @@ test("a frame in backoff leaves the clip eligible, then retries at its original 
 		expect((await members(f))[0]).toEqual(initial[0]);
 		controls.time += delay - 1;
 		expect(await claim(2)).toBeUndefined();
-		controls.time++;
+		// This pass did not shortlist the waiting frame. It becomes ready before commit.
+		slots.delete(2);
+		controls.onReserve = () => {
+			controls.time++;
+		};
+		expect(await claim(1, controls.time + 1)).toBe("refresh");
+		controls.onReserve = () => {};
+		slots.add(2);
 		frame = await claim(2);
 	}
 	if (!frame || typeof frame === "string") throw Error("missing last frame claim");
 	frame.releaseWriter();
-	expect(await saves.settlePairStaged(frame, controls.time)).toMatchObject({ kind: "held" });
+	expect(await saves.settlePairStaged(frame, () => controls.time)).toMatchObject({ kind: "held" });
 	expect(await members(f)).toMatchObject([
 		initial[0],
 		{ tries: 3, due: null, hold: "failed", outcome: "failed", rank: null },
@@ -427,7 +443,7 @@ test("expiry retires a paused waiter without releasing a live writer or spending
 	const end = controls.time + 1;
 	await f.db.use((db) => db.run(sql`UPDATE image_job SET expires_at=${end - 0.5}`));
 	expect(await saves.expirePairStaged(job.id, end)).toBe(0);
-	expect(await saves.settlePairStaged(frame, end)).toEqual({ kind: "fenced" });
+	expect(await saves.settlePairStaged(frame, () => end)).toEqual({ kind: "fenced" });
 	await f.db.use((db) =>
 		db.run(sql`UPDATE image_job SET expires_at=${end},pause_reason='authorization'`),
 	);
@@ -439,7 +455,7 @@ test("expiry retires a paused waiter without releasing a live writer or spending
 		{ tries: 0, attempt: frame.token, bytes: capture.bytes },
 	]);
 	frame.releaseWriter();
-	expect(await saves.settlePairStaged(frame, end)).toMatchObject({ kind: "held" });
+	expect(await saves.settlePairStaged(frame, () => end)).toMatchObject({ kind: "held" });
 	expect((await members(f))[1]).toMatchObject({
 		tries: 1,
 		reason: "expired",
@@ -457,19 +473,19 @@ test("failed settlement is bound to the original writer even if the caller reuse
 		throw Error("missing reservations");
 	const original = await members(f);
 	const crossed = { ...frame, token: video.token };
-	const result = saves.settlePairStaged(crossed, controls.time);
+	const result = saves.settlePairStaged(crossed, () => controls.time);
 	crossed.token = frame.token;
 	expect(await result).toEqual({ kind: "fenced" });
 	expect(
 		await saves.settlePairStaged(
 			{ ...frame, job: { ...frame.job, task_id: "other" } },
-			controls.time,
+			() => controls.time,
 		),
 	).toEqual({ kind: "fenced" });
-	expect(await saves.settlePairStaged({ ...frame, generation: 2 }, controls.time)).toEqual({
+	expect(await saves.settlePairStaged({ ...frame, generation: 2 }, () => controls.time)).toEqual({
 		kind: "fenced",
 	});
-	expect(await saves.settlePairStaged(frame, controls.time - 1)).toEqual({ kind: "fenced" });
+	expect(await saves.settlePairStaged(frame, () => controls.time - 1)).toEqual({ kind: "fenced" });
 	expect(await members(f)).toEqual(original);
 });
 

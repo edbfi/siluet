@@ -3,6 +3,11 @@ import type { ProviderId } from "../../shared/providers/connections";
 import { resultWindowMs } from "../services/jobs/result-window";
 import { resultEnd } from "./set-retry";
 
+const firstReadDelay = 5_000;
+export const readAllowedAt = (job: { next_read_at: number | null; created_at: number }) =>
+	job.next_read_at ?? job.created_at + firstReadDelay;
+export const readAllowedAtSql = sql`COALESCE(next_read_at, created_at + ${firstReadDelay})`;
+
 /**
  * When automatic status reads run (G13e). The owner's direction (2026-12-01): check for
  * 5 minutes, pause, then check for the next 5 minutes, respecting the providers' APIs.

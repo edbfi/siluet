@@ -186,7 +186,9 @@ test("a shorter Refresh deadline expires a frame in backoff and the waiting vide
 	await h.refresh();
 	const frame = await h.claim(2);
 	frame.releaseWriter();
-	expect(await saves.settlePairStaged(frame, controls.time)).toMatchObject({ kind: "deferred" });
+	expect(await saves.settlePairStaged(frame, () => controls.time)).toMatchObject({
+		kind: "deferred",
+	});
 	controls.expiry = controls.time + 15000;
 	await h.refresh();
 	expect(controls.wakes).toEqual([id, id]);

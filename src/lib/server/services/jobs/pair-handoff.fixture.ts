@@ -27,6 +27,7 @@ export async function setup(f: DeliveryFixture) {
 		enabled: true,
 		reads: 0,
 		wakes: [] as string[],
+		recheck: () => {},
 		linksChanged: () => {},
 		item: { ...pairFiles } as Record<string, unknown>,
 		expiry: now + 300000,
@@ -50,7 +51,10 @@ export async function setup(f: DeliveryFixture) {
 					respond: () => {
 						throw Error("unexpected send");
 					},
-					wake: (id: string) => controls.wakes.push(id),
+					wake: (id: string) => {
+						controls.wakes.push(id);
+						controls.recheck();
+					},
 					status: async (task) => {
 						controls.reads++;
 						await controls.beforeReply();
@@ -81,6 +85,8 @@ export async function setup(f: DeliveryFixture) {
 			return saves;
 		},
 		async reopen() {
+			await f.worker?.close();
+			f.worker = undefined;
 			await jobs.close();
 			await f.restart();
 			await originalStorage(f.db).recover(enabled);
@@ -103,7 +109,7 @@ export async function setup(f: DeliveryFixture) {
 				{
 					clock,
 					limit: imageStagingLimit,
-					canSchedule: (_, slot) => free(slot),
+					canSchedule: (_, slot) => free(slot === 0 ? 0 : slot.position),
 					reserveWriter: () => () => {},
 				},
 			);

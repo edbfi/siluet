@@ -381,7 +381,8 @@ export function saveIntentStore(installation: Installation, offlinePair?: () => 
 						if (offlinePair) {
 							const end = clock();
 							if (!Number.isSafeInteger(end) || end < now) return;
-							if (await earlierStaged(tx, id, 0, end, canSchedule)) return "refresh" as const;
+							if ((await earlierStaged(tx, id, 0, end, canSchedule)) || refresh?.(job))
+								return "refresh" as const;
 						}
 						const claimed = await tx.get<ImageJob>(sql`UPDATE image_job
 							SET save_attempt=${token}, save_claimed_at=${now} WHERE id=${id} RETURNING *`);

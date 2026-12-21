@@ -29,7 +29,7 @@ import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { extensionEnabled } from "../../db/runtime-installation";
 import { originalWorkEnabled } from "../../db/set-retry";
-import { cycleAt } from "../../db/status-cycle";
+import { cycleAt, readAllowedAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
 import {
 	type PositionedEntry,
@@ -311,8 +311,7 @@ export function createJobTracking(
 				return time;
 			};
 			const time = pairTime();
-			if (!Number.isSafeInteger(time) || (job.next_read_at ?? job.created_at + 5000) > time)
-				return null;
+			if (!Number.isSafeInteger(time) || readAllowedAt(job) > time) return null;
 			if (await readablePair(job)) {
 				const expiryChanged = await refreshOfflinePair(
 					installation,
@@ -335,7 +334,7 @@ export function createJobTracking(
 			purpose === "pair-recovery" ||
 			statusClosed(job) ||
 			(lookup ? !canLookupSubmission(job) : !hasModelHandoff(job) || !job.task_id) ||
-			(job.next_read_at ?? job.created_at + 5000) > now()
+			readAllowedAt(job) > now()
 		)
 			return null;
 		if (automatic && (!autoTrack(job) || ended(job))) return null;
@@ -920,6 +919,12 @@ export function createJobTracking(
 		}
 	}
 
+	const recoverPair = reopened
+		? async (id: string) => {
+				if ((await reopened).has(id) && !closed)
+					await readStatus(id, false, false, "pair-recovery", `pair:${id}`);
+			}
+		: undefined;
 	const capture = handoffs?.capture;
 	const stopCapture = new AbortController();
 	const capturePair: typeof capture =
@@ -933,12 +938,20 @@ export function createJobTracking(
 	return {
 		startPair: handoffs?.start,
 		capturePair,
-		recoverPair: reopened
-			? async (id: string) => {
-					if ((await reopened).has(id) && !closed)
-						await readStatus(id, false, false, "pair-recovery", `pair:${id}`);
-				}
-			: undefined,
+		recoverPair,
+		pairWorker:
+			handoffs && capturePair && recoverPair
+				? {
+						enabled: handoffs.enabled,
+						cleanupSnapshot: handoffs.cleanupSnapshot,
+						ready: handoffs.ready,
+						discard: handoffs.discard,
+						clear: handoffs.clear,
+						capture: capturePair,
+						recover: recoverPair,
+						pendingRead: async (id: string) => !closed && !!(await reopened)?.has(id),
+					}
+				: undefined,
 		dispatchVideo: (...args: Parameters<typeof runners.dispatchVideo>) =>
 			supervise(runners.dispatchVideo(...args)),
 		/** Track a job a file dispatcher recorded, as Queue does for its own submissions. */
