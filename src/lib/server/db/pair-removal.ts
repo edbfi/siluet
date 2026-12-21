@@ -10,8 +10,10 @@ import {
 	pendingReceipt,
 	pendingRemoval,
 } from "./pair-removal-receipt";
-import { pairFile } from "./pair-verification";
+import { type PairFile, pairFile } from "./pair-verification";
 import { pairRemovalPresent } from "./set-retry";
+
+const pendingIds = sql`SELECT id FROM image_job WHERE save_hold='removed' AND ${pairRemovalPresent}`;
 
 export function pairRemoval(installation: Installation, enabled: () => boolean) {
 	const write = <T>(fn: (tx: InstallationTransaction) => Promise<T>) =>
@@ -20,18 +22,23 @@ export function pairRemoval(installation: Installation, enabled: () => boolean) 
 		if (!value || !enabled()) throw Error("Pair removal did not commit");
 	}
 	return {
-		pending: () =>
-			installation.use((db) =>
-				db.all<{ id: string }>(
-					sql`SELECT id FROM image_job WHERE save_hold='removed' AND ${pairRemovalPresent}`,
-				),
-			),
+		pending: () => installation.use((db) => db.all<{ id: string }>(pendingIds)),
+		hasPending: () =>
+			installation.use(async (db) => {
+				if (!enabled()) return false;
+				for (const { id } of await db.all<{ id: string }>(pendingIds)) {
+					if (!enabled()) return false;
+					if (await pendingReceipt(db, id)) return enabled();
+				}
+				return false;
+			}),
 		fence(
 			id: string,
 			position: number,
 			revision: string,
 			mode: "remove-both" | "retry",
 			revoke: () => void,
+			galleryFile?: (file: PairFile) => Promise<boolean>,
 		) {
 			return write(async (tx) => {
 				if (
@@ -44,6 +51,7 @@ export function pairRemoval(installation: Installation, enabled: () => boolean) 
 				)
 					return;
 				if (mode === "retry") {
+					if (galleryFile) return;
 					const intent = await pendingRemoval(tx, id);
 					if (
 						intent?.files.some(
@@ -68,12 +76,16 @@ export function pairRemoval(installation: Installation, enabled: () => boolean) 
 					)
 				)
 					return;
+				let selected: PairFile | undefined;
 				for (const m of members) {
 					if (m.outcome === "saved") {
 						const row = pairFile(work, m);
 						if (!row || !publication(row)) return;
+						if (m.position === position) selected = row;
 					}
 				}
+				// Jobs can remove an unchecked original. Gallery requires a verified selection.
+				if (galleryFile && !selected) return;
 				const issued = await issueRemoval(tx, job, members);
 				if (!issued || !enabled()) return;
 				const { intent, raw } = issued;
@@ -109,6 +121,7 @@ export function pairRemoval(installation: Installation, enabled: () => boolean) 
 							),
 						);
 				check((await pendingReceipt(tx, id))?.raw === raw);
+				if (galleryFile && selected) check(await galleryFile(selected));
 				revoke();
 				check(true);
 				return intent;

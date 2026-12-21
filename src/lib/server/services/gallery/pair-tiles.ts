@@ -1,12 +1,9 @@
-import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { originalName } from "../../db/gallery-original";
 import { pairBatchLimit, pairTileBatch, pairTileIds } from "../../db/pair-batch";
 import { pin } from "../../db/pair-delivery";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
-import { fileIdentity, memberStat } from "./file-integrity";
 import type { PairRead } from "./pair-delivery";
-import { preparePairMember } from "./pair-detail";
+import { currentPairFile, preparePairMember } from "./pair-detail";
 
 type Tile = { kind: "video-and-last-frame"; jobId: string; savedAt: number; positions: (1 | 2)[] };
 
@@ -45,16 +42,9 @@ export async function pairTiles(
 			const rows = [];
 			for (const file of publications(work, access.now())) {
 				if (!enabled()) return null;
-				const path = join(installation.directory, originalName(file.revision));
-				const stat = await memberStat(path).catch(() => null);
+				const presentFile = await currentPairFile(installation, file).catch(() => false);
 				if (!enabled()) return null;
-				if (
-					!stat?.isFile() ||
-					stat.size !== BigInt(file.size) ||
-					fileIdentity(stat) !== file.file_identity
-				)
-					continue;
-				rows.push(file);
+				if (presentFile) rows.push(file);
 			}
 			if (rows.length) present.set(id, rows);
 		}
@@ -76,8 +66,23 @@ export async function pairTiles(
 		}
 	}
 	if (!enabled()) return null;
-	return tiles.sort((a, b) => {
-		if (a.savedAt !== b.savedAt) return b.savedAt - a.savedAt;
-		return a.jobId === b.jobId ? 0 : a.jobId < b.jobId ? -1 : 1;
-	});
+	return tiles.sort(newestFirst);
+}
+
+type Saved = Pick<Tile, "jobId" | "savedAt">;
+
+function newestFirst(a: Saved, b: Saved) {
+	if (a.savedAt !== b.savedAt) return b.savedAt - a.savedAt;
+	return a.jobId === b.jobId ? 0 : a.jobId < b.jobId ? -1 : 1;
+}
+
+// Ordinary and paired tiles are separate snapshots. If ownership changed
+// between reads, neither observation is safe to show.
+export function mergeTiles<T extends Saved>(ordinary: T[], pairs?: Tile[] | null) {
+	if (!pairs?.length) return ordinary;
+	const unique = new Map<string, T | Tile | null>();
+	for (const tile of [...ordinary, ...pairs]) {
+		unique.set(tile.jobId, unique.has(tile.jobId) ? null : tile);
+	}
+	return [...unique.values()].filter((tile) => tile !== null).sort(newestFirst);
 }

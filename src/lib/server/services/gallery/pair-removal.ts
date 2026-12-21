@@ -2,11 +2,22 @@ import { pairRemoval } from "../../db/pair-removal";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { originalStorage, stopKey } from "./original-storage";
 import type { PairRead } from "./pair-delivery";
+import { currentPairFile } from "./pair-detail";
+
+export function pendingPairRemoval(installation: RuntimeInstallation, access: PairRead) {
+	const { closing } = runtimeEntry(installation);
+	return async (signal: AbortSignal) => {
+		const live = () => !signal.aborted && !closing.signal.aborted && access.enabled();
+		if (!(signal instanceof AbortSignal) || !live()) return false;
+		return (await pairRemoval(installation, live).hasPending()) && live();
+	};
+}
 
 export function jointRemoval(
 	installation: RuntimeInstallation,
 	access: PairRead,
 	discard: (id: string) => Promise<void>,
+	from: "jobs" | "gallery",
 ) {
 	const entry = runtimeEntry(installation);
 	const originals = originalStorage(installation);
@@ -24,10 +35,17 @@ export function jointRemoval(
 		try {
 			const records = pairRemoval(installation, live);
 			const intent = await records
-				.fence(id, position, revision, mode, () => {
-					// Stop even already-buffered reads before the asynchronous COMMIT.
-					for (const reader of entry.pairReaders.get(id) ?? []) reader.abort();
-				})
+				.fence(
+					id,
+					position,
+					revision,
+					mode,
+					() => {
+						// Stop even already-buffered reads before the asynchronous COMMIT.
+						for (const reader of entry.pairReaders.get(id) ?? []) reader.abort();
+					},
+					from === "gallery" ? (file) => currentPairFile(installation, file) : undefined,
+				)
 				.catch(() => undefined);
 			if (!intent) return "refused";
 			// The committed hold outlives the request. Never join a worker under use().

@@ -10,6 +10,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-session";
+import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { pairBuild } from "./wide-qualification";
 
@@ -148,6 +149,103 @@ async function savedPair(archive: string, directory: string, id: string, digests
 	} finally {
 		await installation.close();
 	}
+}
+
+async function checkPairGallery(
+	page: Page,
+	origin: string,
+	id: string,
+	revisions: string[],
+	digests: string[],
+	directory: string,
+) {
+	const galleryPath = `/gallery/${id}`;
+	const item = `${origin}${galleryPath}`;
+	const unexpected: string[] = [];
+	const rangeSizes: number[] = [];
+	page.on("response", (response) => {
+		const path = new URL(response.url()).pathname;
+		if (!path.startsWith(`${galleryPath}/`)) return;
+		const request = response.request();
+		if (
+			/\/(thumbnail|poster)$/.test(path) ||
+			(path.includes("/media/") && request.method() === "POST")
+		)
+			unexpected.push(`${request.method()} ${path}`);
+		if (path === `${galleryPath}/media/1/${revisions[0]}` && response.status() === 206) {
+			const headers = response.headers();
+			const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(headers["content-range"]);
+			const length = Number(headers["x-siluet-length"]);
+			rangeSizes.push(range && Number(range[2]) - Number(range[1]) + 1 === length ? length : -1);
+		}
+	});
+	await page.getByRole("link", { name: "Open saved result", exact: true }).click();
+	await expect(page.getByRole("heading", { name: "Last frame", exact: true })).toBeVisible();
+	const still = page.getByAltText("Saved last frame");
+	await expect
+		.poll(() => still.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]))
+		.toEqual([1920, 1080]);
+	await page.getByRole("link", { name: "Back to Gallery" }).click();
+	const tile = page.locator(`a[href="${galleryPath}"]`);
+	await expect(tile).toHaveCount(1);
+	await expect(tile).toContainText("Video and last frame");
+	await expect(tile.locator("video,img")).toHaveCount(0);
+	await tile.click();
+	const player = await loadSavedVideo(page);
+	await expect(player).toHaveAttribute("src", `${galleryPath}/playback/1/${revisions[0]}`);
+	if (await playsH264(player)) {
+		await playAfterSeek(player, 1);
+		expect(rangeSizes.length).toBeGreaterThan(0);
+		expect(rangeSizes.every((n) => n > 0 && n <= 1024 * 1024)).toBe(true);
+	} else {
+		await expect(
+			page.getByText("This browser can't play this video.", { exact: false }),
+		).toBeVisible();
+	}
+	const copies: string[] = [];
+	for (const [i, revision] of revisions.entries()) {
+		const label = i === 0 ? "video" : "last frame";
+		const link = page.getByRole("link", { name: `Download ${label}`, exact: true });
+		await expect(link).toHaveAttribute(
+			"href",
+			`${galleryPath}/media/${i + 1}/${revision}?download=1`,
+		);
+		const [download] = await Promise.all([page.waitForEvent("download"), link.press("Enter")]);
+		expect((await fileIdentity(await download.path())).sha256).toBe(digests[i]);
+		const response = page.waitForResponse(`${item}/export/${i + 1}/${revision}`);
+		await page.getByRole("button", { name: "Export on this machine", exact: true }).nth(i).click();
+		const exported = await response;
+		expect(exported.request().method()).toBe("POST");
+		expect(exported.status()).toBe(200);
+		const { path } = await exported.json();
+		expect(dirname(path)).toBe(join(await realpath(directory), "exports"));
+		expect(path.endsWith(i === 0 ? ".mp4" : ".jpg")).toBe(true);
+		expect((await fileIdentity(path)).sha256).toBe(digests[i]);
+		copies.push(path);
+	}
+	expect(unexpected).toEqual([]);
+	const remove = page.getByRole("link", { name: "Remove both from Gallery" });
+	await remove.first().click();
+	await expect(page).toHaveURL(`${item}/remove?position=1&revision=${revisions[0]}`);
+	await page.getByRole("link", { name: "Cancel" }).click();
+	await expect(remove).toHaveCount(2);
+	await remove.last().click();
+	await expect(page).toHaveURL(`${item}/remove?position=2&revision=${revisions[1]}`);
+	await page.getByRole("button", { name: "Remove both", exact: true }).click();
+	await expect(page).toHaveURL(`${origin}/gallery`);
+	await expect(tile).toHaveCount(0);
+	for (const [i, path] of copies.entries())
+		expect((await fileIdentity(path)).sha256).toBe(digests[i]);
+	for (const [i, revision] of revisions.entries()) {
+		const response = await ownerRequest(page).get(`${item}/media/${i + 1}/${revision}?download=1`, {
+			headers: { origin },
+		});
+		expect(response.status()).toBe(404);
+	}
+	await page.goto(`${origin}/jobs/${id}`);
+	await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+	await expect(page.getByRole("link", { name: "Open saved result", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("list", { name: "Provider links" })).toBeVisible();
 }
 
 test("HappyWan accepts one request and saves its clip and last frame on manual Refresh", async ({
@@ -319,6 +417,17 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 			expect(await savedPair(archive, directory, id, digests)).toEqual(revisions);
 			expect(provider.requests).toHaveLength(calls);
 		}
+		ownerRequest(page).reset();
+		studio = await startStudio(directory, "0", false, provider.env, archive);
+		origin = studio.origin.origin;
+		await signInOwner(page, origin, password);
+		await page.goto(`${origin}/jobs/${id}`);
+		await checkPairGallery(page, origin, id, revisions, digests, directory);
+		await page.goto("about:blank");
+		await studio.stop();
+		expect(studio.diagnostics()).not.toMatch(privateLink);
+		studio = undefined;
+		expect(provider.requests).toHaveLength(calls);
 		expect(provider.requests.slice(3).sort((a, b) => a.path.localeCompare(b.path))).toEqual(
 			["/media/image", "/media/video", `/toapis/video-status/${task.id}`].map((path) => ({
 				path,
