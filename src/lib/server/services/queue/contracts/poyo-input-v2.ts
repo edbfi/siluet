@@ -29,6 +29,7 @@ const profiles: Readonly<Record<string, Limits>> = {
 	"kling-4.0": { start: 30, pair: 30, references: 30 },
 	"kling-4.0-flash": { start: 20, references: 20 },
 	"kling-4.5-preview": { start: 45, pair: 45 },
+	"kling-o3/standard": { pair: 15 },
 	"ltx-2.5-fast": { start: 20, pair: 20 },
 	"ltx-2.5-pro": { start: 10, pair: 10 },
 	"magi-2": { references: 30 },

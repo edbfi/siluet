@@ -25,9 +25,12 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 			!["happywan", "happywan-prime"].includes(key.model) &&
 			!(
 				key.operation === "first-and-last-frame-to-video" &&
-				["kling-3.0/standard", "veo3.1-fast-official", "veo3.1-quality-official"].includes(
-					key.model,
-				)
+				[
+					"kling-3.0/standard",
+					"kling-o3/standard",
+					"veo3.1-fast-official",
+					"veo3.1-quality-official",
+				].includes(key.model)
 			) &&
 			!(key.model === "seedance-2.5" && key.operation.endsWith("frame-to-video")) &&
 			!(

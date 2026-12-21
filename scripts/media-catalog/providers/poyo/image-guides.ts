@@ -21,6 +21,7 @@ export type GuidePage = {
 	readonly url: string;
 	readonly sha256?: string;
 	readonly roles?: Partial<PageConstraints>;
+	readonly following?: Readonly<Partial<Record<string, string>>>;
 	readonly constraints?: Partial<PageConstraints>;
 	readonly visibleHtml?: boolean;
 	readonly sections?: readonly { readonly sha256: string }[];

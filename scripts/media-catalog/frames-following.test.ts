@@ -10,6 +10,7 @@ import { cellVerdict } from "../../src/lib/server/providers/poyo/catalog/frames/
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { deriveRows, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
+import { frameSourcePages } from "./providers/poyo/frame-sources";
 import { frameRecordBinds } from "./providers/poyo/frames";
 import { composerRow, queueProjection } from "./queue";
 import { rowSchemas } from "./queue-build";
@@ -35,9 +36,7 @@ describe("each input-following record is bound where its quote stands", () => {
 		for (const record of inputFollowing) {
 			const { source } = record;
 			if (source.kind === "page") {
-				const page = pageReviews.pages.find((entry) => entry.url === source.url) as
-					| { sha256: string; following?: Record<string, string> }
-					| undefined;
+				const page = pinned.pages?.[source.url];
 				expect([record.model, page?.sha256]).toEqual([record.model, source.sha256]);
 				expect(page?.following?.[record.model]).toContain(source.quote);
 			} else if (source.kind !== "vendor") {
@@ -76,10 +75,11 @@ describe("each input-following record is bound where its quote stands", () => {
 			quote: source.quote.replaceAll(wan.auto as string, "the model picks a ratio"),
 		}));
 		expect(frameRecordBinds({ ...wan, autoSources: reworded }, false, rows, pages)).toBe(false);
-		// Each page a record cites is watched by drift through page-reviews.json.
-		const watched = new Set(Object.keys(pinned.pages ?? {}));
+		// Full-document host evidence is watched with the frame sources.
+		const watched = [...pageReviews.pages, ...frameSourcePages()];
 		for (const { source } of inputFollowing)
-			if (source.kind === "page") expect(watched.has(source.url)).toBe(true);
+			if (source.kind === "page")
+				expect(watched.find((page) => page.url === source.url)?.sha256).toBe(source.sha256);
 	});
 });
 

@@ -15,7 +15,7 @@ export const wan3Models =
 
 // On 2026-12-19, eight of eleven records across nine model sections were unchanged.
 // Runway clarified keyframe shape for three Seedance models and added sizes for 2.5.
-export const runway = (quote: string): StatedSource => ({
+export const runway = (quote: string) => ({
 	url: "https://docs.dev.runwayml.com/api.md",
 	accessedAt: "2026-12-19",
 	quote,

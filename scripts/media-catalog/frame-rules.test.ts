@@ -151,6 +151,7 @@ describe("frame narrowings", () => {
 			frameOverrides.map(({ model, field, operation }) => `${model} ${field} ${operation}`).sort(),
 		).toEqual([
 			"kling-3.0/standard multi_shots first-and-last-frame-to-video",
+			"kling-o3/standard multi_shots first-and-last-frame-to-video",
 			"seedance-2.5 aspect_ratio first-and-last-frame-to-video",
 			"seedance-2.5 aspect_ratio first-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-and-last-frame-to-video",

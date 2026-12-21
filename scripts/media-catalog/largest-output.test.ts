@@ -261,6 +261,7 @@ const unchangedVideo: Record<string, string> = {
 	// Seedance 2.0 Mini's reference mode already starts on 720p.
 	"hailuo-02 text-to-video": "no tier",
 	"kling-o3/pro text-to-video": "no tier",
+	"kling-o3/standard first-and-last-frame-to-video": "the model fixes its tier",
 	"kling-o3/standard text-to-video": "no tier",
 	"seedance-2-mini reference-to-video": "already on its largest offered tier",
 	"runway-gen-4.5 text-to-video": "no tier",
@@ -435,9 +436,9 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
 	test("only the listed video rows move to their new defaults", () => {
-		expect(video).toHaveLength(125);
+		expect(video).toHaveLength(126);
 		expect(Object.keys(changedVideo)).toHaveLength(51);
-		expect(Object.keys(unchangedVideo)).toHaveLength(74);
+		expect(Object.keys(unchangedVideo)).toHaveLength(75);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

@@ -9,6 +9,7 @@ import { museVideoManual } from "./muse";
 import { pixverseManual } from "./pixverse";
 import {
 	kling4Schemas,
+	klingO3,
 	magi2,
 	museVideo2,
 	pixverseV7,
@@ -50,7 +51,6 @@ const imageN = { template: "Image {n}", first: 1 } as const;
 const seedance2Order =
 	"You can reference images in the prompt by order, such as @Image1 or @Image2.";
 const klingOrder = "Reference images, referenced as @Image1, @Image2, and so on, in array order.";
-const klingO3 = "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225";
 const klingO3Four = "Reference image URLs for `reference-to-video`, up to 4 items.";
 const wan30 = "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b";
 

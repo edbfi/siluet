@@ -101,7 +101,13 @@ import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/sc
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { frameFields } from "../../src/lib/shared/video-studio/frame-geometry";
 import { klingReferences } from "../../src/lib/shared/video-studio/kling-references";
-import { kling30Pair, kling30PairTier } from "../../src/lib/shared/video-studio/kling30-pair";
+import {
+	kling30Pair,
+	kling30PairTier,
+	klingO3Pair,
+	klingO3PairTier,
+	klingStandardPairTier,
+} from "../../src/lib/shared/video-studio/kling30-pair";
 import {
 	klingTurboStart,
 	klingTurboStartTier,
@@ -139,7 +145,11 @@ import { hailuoInput, hailuoPage } from "./providers/poyo/hailuo";
 import { happyWanEvidence, happyWanRowReady } from "./providers/poyo/happywan";
 import { type GuidePage, guideBinds, referenceGuides } from "./providers/poyo/image-guides";
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
-import { kling30PairEvidence, kling30PairReady } from "./providers/poyo/kling30-pair";
+import {
+	kling30PairEvidence,
+	klingO3PairEvidence,
+	klingPairReady,
+} from "./providers/poyo/kling30-pair";
 import { klingTurboEvidence, klingTurboReady } from "./providers/poyo/kling30-turbo";
 import { kling45Evidence, kling45RowProblem } from "./providers/poyo/kling45";
 import {
@@ -748,7 +758,11 @@ export function queueRow(
 		!klingTurboReady(row, pages)
 	)
 		return "video guide needs review";
-	if (row.model === kling30Pair.model && operation === flf && !kling30PairReady(row, pages))
+	if (
+		operation === flf &&
+		(row.model === kling30Pair.model || row.model === klingO3Pair.model) &&
+		!klingPairReady(row, pages, followingRecord(row.model, operation, records?.following))
+	)
 		return "video guide needs review";
 	if (row.model === kling45Model) {
 		const problem = kling45RowProblem(row, operation, pages);
@@ -927,17 +941,24 @@ function buildQueueRow(
 		);
 		if (missing) return unqualifiedClass(missing);
 	}
+	if (
+		klingO3PairTier(key) &&
+		(!row.basis || row.basis !== priceFormFor(row.model, operation)?.basis)
+	)
+		return "Kling O3 Standard billing needs review";
 	const evidence = localized
 		? ideogramMaskEvidence
 		: klingTurboStartTier(key)
 			? klingTurboEvidence
-			: kling30PairTier(key)
-				? kling30PairEvidence
-				: hailuo
-					? [hailuoSpec, hailuoPage]
-					: row.model === kling45Model
-						? kling45Evidence(operation)
-						: (veo ?? videoGuideEvidence(row.model, operation));
+			: klingO3PairTier(key)
+				? klingO3PairEvidence
+				: kling30PairTier(key)
+					? kling30PairEvidence
+					: hailuo
+						? [hailuoSpec, hailuoPage]
+						: row.model === kling45Model
+							? kling45Evidence(operation)
+							: (veo ?? videoGuideEvidence(row.model, operation));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (
@@ -1135,7 +1156,10 @@ function buildQueueRow(
 			!["quality", "seed"].every((wire) => fields.some((field) => field.wire === wire)))
 	)
 		return "Ideogram mask evidence changed";
-	if (kling30PairTier(key) && (fixed.multi_shots !== false || Object.keys(fixed).length !== 1))
+	if (
+		klingStandardPairTier(key) &&
+		(fixed.multi_shots !== false || Object.keys(fixed).length !== 1)
+	)
 		return "video guide needs review";
 	// An Images admission offers `n` from its minimum to its documented maximum, starting on the
 	// minimum (spec S1, S9).

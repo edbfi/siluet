@@ -17,6 +17,10 @@ import {
 import { reviewedRules } from "../../../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import {
+	klingO3Following,
+	klingO3Manual,
+} from "../../../../src/lib/server/providers/poyo/catalog/video/kling30-pair";
+import {
 	klingTurboHost,
 	klingTurboManual,
 } from "../../../../src/lib/server/providers/poyo/catalog/video/kling30-turbo";
@@ -118,8 +122,18 @@ export type RowSources = {
 	/** Reviewed readings of a top-level construct on some operations (`x-server-validation`). */
 	readonly dispositions?: readonly ConstructDisposition[];
 };
-// Include the full-document C1 pins with the model pages at both admission checks.
-export const guidePages = [...pageReviews.pages, klingTurboManual, klingTurboHost];
+// Include the full-document frame pins with the model pages at both admission checks.
+export const guidePages = [
+	...pageReviews.pages,
+	klingTurboManual,
+	klingTurboHost,
+	klingO3Manual,
+	{
+		...klingO3Following.source,
+		following: { [klingO3Following.model]: klingO3Following.source.quote },
+	},
+];
+
 export const pinned: RowSources = {
 	models: openapi.models as RowSources["models"],
 	schemas: openapi.schemas as RowSources["schemas"],

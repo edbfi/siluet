@@ -19,16 +19,18 @@ test("Kling Turbo Standard uses its host’s frame rule only for an empty starti
 	expect(cellVerdict(model, { resolution: "720p" }, {}, mode).state).toBe("unknown");
 	expect(cellVerdict(model, { aspect_ratio: "1:1" }, {}, mode).state).toBe("unknown");
 });
-test("Kling 3 Standard paired frames use the fixed tier only for an empty cell", () => {
-	const mode = "first-and-last-frame-to-video";
-	const model = "kling-3.0/standard";
-	expect(cellVerdict(model, {}, {}, mode)).toMatchObject({
-		state: "offered",
-		basis: { kind: "following", shape: "3:8 and 8:3" },
-	});
-	expect(cellVerdict(model, { resolution: "720p" }, {}, mode).state).toBe("unknown");
-	expect(cellVerdict(model, { aspect_ratio: "1:1" }, {}, mode).state).toBe("unknown");
-});
+test.each(["kling-3.0/standard", "kling-o3/standard"])(
+	"%s paired frames use the fixed tier only for an empty cell",
+	(model) => {
+		const mode = "first-and-last-frame-to-video";
+		expect(cellVerdict(model, {}, {}, mode)).toMatchObject({
+			state: "offered",
+			basis: { kind: "following", shape: "3:8 and 8:3" },
+		});
+		expect(cellVerdict(model, { resolution: "720p" }, {}, mode).state).toBe("unknown");
+		expect(cellVerdict(model, { aspect_ratio: "1:1" }, {}, mode).state).toBe("unknown");
+	},
+);
 test("Hailuo 2.3 offers only the two exact text tiers without claiming a pixel size", () => {
 	for (const resolution of ["768p", "1080p"]) {
 		expect(cellVerdict("hailuo-2.3", { resolution })).toEqual({
@@ -392,8 +394,7 @@ describe("text rows without a ratio or tier field take their vendor's documented
 		});
 	});
 	test("Kling O3's pro and standard references stay frame-held; 4K's are held on Poyo.ai's own page alone", () => {
-		// Runway sizes only O3's text requests, and its image endpoint requires a starting image, so no
-		// source sizes a reference-only request at these IDs.
+		// Runway’s image endpoint requires a starting image and cannot size reference-only requests.
 		for (const model of ["kling-o3/pro", "kling-o3/standard"]) {
 			expect(explicitRatios.some((entry) => entry.model === model)).toBe(false);
 			for (const aspect_ratio of ["16:9", "9:16", "1:1"])

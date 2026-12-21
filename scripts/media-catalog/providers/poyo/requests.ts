@@ -18,7 +18,7 @@ import type { Json } from "../../derived-row";
 import { hailuoSchemaProblem } from "./hailuo";
 import { happyWanSchemaProblem } from "./happywan";
 import { kling4SchemaProblem } from "./kling4";
-import { kling30PairSchemaProblem } from "./kling30-pair";
+import { klingPairSchemaProblem } from "./kling30-pair";
 import { klingTurboSchemaProblem } from "./kling30-turbo";
 import { kling45SchemaProblem } from "./kling45";
 import { ideogramMaskSchemaProblem, localizedMediaProbe } from "./references";
@@ -140,7 +140,7 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 		perOperation.get(ideogramMaskEvidence.operation)?.push("Ideogram mask evidence changed");
 	if (klingTurboSchemaProblem(bound))
 		perOperation.get("first-frame-to-video")?.push("video guide needs review");
-	if (kling30PairSchemaProblem(bound)) perOperation.get(flf)?.push("video guide needs review");
+	if (klingPairSchemaProblem(bound)) perOperation.get(flf)?.push("video guide needs review");
 	if (hailuoSchemaProblem(bound))
 		perOperation.get("text-to-video")?.push("video guide needs review");
 	if (veoReferenceProblem(bound)) perOperation.get(r2v)?.push("Veo reference evidence changed");

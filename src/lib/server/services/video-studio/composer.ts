@@ -35,6 +35,7 @@ import {
 	localMp4AudioQualified,
 	localMp4Qualified,
 } from "#lib/server/services/file-edit/mp4-qualification.ts";
+import { klingO3Framing } from "#lib/server/services/queue/derived-video/review/poyo/frames.ts";
 import {
 	kling4ImageHint,
 	kling4ReferenceGuide,
@@ -82,6 +83,7 @@ import {
 } from "#lib/shared/media-staging/limits.ts";
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import { imageFrameHints } from "#lib/shared/video-studio/keyframes.ts";
+import { klingO3PairTier } from "#lib/shared/video-studio/kling30-pair.ts";
 import { klingTurboStartTier } from "#lib/shared/video-studio/kling30-turbo.ts";
 import {
 	frameUploadGuidance,
@@ -243,6 +245,7 @@ const hints = {
 		"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
 };
 function frameGuidance(row: VideoComposerRow) {
+	if (klingO3PairTier(row.key)) return { link: poyoFrameHint, note: klingO3Framing };
 	if (klingTurboStartTier(row.key)) return { link: poyoFrameHint, note: klingTurboFrameNote };
 	if (isMuseVideoStart(row.key))
 		return {

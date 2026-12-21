@@ -120,6 +120,10 @@ const klingTextRates = {
 	// Kling O3 Standard and Pro bill the same way, and Hailuo 02's text bills 768P by duration; all
 	// three queue on host documentation's frame sizes (2026-12-10).
 	"kling-o3/standard": { kind: "per-second-table", table: { false: "10", true: "13" } },
+	"kling-o3/standard:first-and-last-frame-to-video": {
+		kind: "per-second-table",
+		table: { false: "10", true: "13" },
+	},
 	"kling-o3/pro": { kind: "per-second-table", table: { false: "13", true: "16" } },
 	"hailuo-2.3": {
 		kind: "per-request-table",
@@ -1105,6 +1109,26 @@ describe("reviewed price forms", () => {
 		]);
 	});
 
+	test("Kling O3 Standard paired pricing requires the reviewed catalog entry", async () => {
+		const model = "kling-o3/standard";
+		const pair = { model, operation: "first-and-last-frame-to-video" } as const;
+		const entry = pinnedEntry(model);
+		for (const changed of [
+			{ ...entry, input_schema: { ...entry.input_schema, title: "Changed" } },
+			drifted(model, (b) => {
+				table(b, "sound_credits").true = 16;
+			}),
+		]) {
+			const { feed, basis } = await collect(
+				[changed],
+				[{ model, operation: "text-to-video" }, pair],
+			);
+			expect(feed.rates[model]).toBeDefined();
+			expect(feed.rates[keyOf(pair)]).toBeUndefined();
+			expect(basis.digests[keyOf(pair)]).toBeUndefined();
+		}
+	});
+
 	test("a changed translation price no longer matches the reviewed billing digest", async () => {
 		const row = queueRows.find(({ key }) => key.operation === "image-translation");
 		if (!row?.rateKey) throw new Error("Missing translator rate");
@@ -1389,7 +1413,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(153);
+		expect(formOperations).toHaveLength(154);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1460,8 +1484,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(186);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(183);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(187);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(184);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

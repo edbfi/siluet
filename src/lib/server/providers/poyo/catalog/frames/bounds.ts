@@ -1,4 +1,4 @@
-import { kling30Manual } from "../video/kling30-pair";
+import { kling30Manual, klingO3Manual } from "../video/kling30-pair";
 import { klingTurboPage } from "../video/kling30-turbo";
 import type { FrameBound, StatedSource } from "./evidence";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
@@ -30,12 +30,7 @@ const kling30 = (quote: string) => poyoDocsPage("kling-3-0", kling30Manual.sha25
 const kling30Ratios = kling30(
 	"**Aspect Ratios**: 1:1 (square), 16:9 (landscape), and 9:16 (portrait)",
 );
-const klingO3 = (quote: string) =>
-	poyoDocsPage(
-		"kling-o3",
-		"ad11aafcbc4ff9c9dc9b04a050836a315064bef614ec5b051c77ff88bef54e41",
-		quote,
-	);
+const klingO3 = (quote: string) => poyoDocsPage("kling-o3", klingO3Manual.sha256, quote);
 const kling30Turbo = (quote: string): StatedSource => ({
 	url: klingTurboPage.url,
 	accessedAt: "2026-12-08",

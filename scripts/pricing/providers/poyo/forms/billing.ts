@@ -35,7 +35,7 @@ export type PriceForm = {
 	readonly model: string;
 	/** The operation it prices. An omitted operation uses the model’s bare text key. */
 	readonly operation?: QueueOperation;
-	/** Requested-second and combined frame rates bind the reviewed billing and input schema together. */
+	/** When present, the reviewed billing and input schema must match this digest. */
 	readonly basis?: string;
 	readonly kind:
 		| "per-request"

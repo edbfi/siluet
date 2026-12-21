@@ -630,9 +630,12 @@ export function normalizeRates(
 		const rate = rateFor(model, (row) => derivedRate(row, operation), undefined, key);
 		if (rate.kind === "unavailable") continue;
 		const digest = entryDigest(plain.get(model) as Record<string, unknown>);
+		const reviewed = priceFormFor(model, operation)?.basis;
 		if (
-			(rate.kind === "per-second" || rate.kind === "per-second-frame-table") &&
-			priceFormFor(model, operation)?.basis !== digest
+			(reviewed !== undefined ||
+				rate.kind === "per-second" ||
+				rate.kind === "per-second-frame-table") &&
+			reviewed !== digest
 		) {
 			reportGap?.(key, "Its reviewed per-second billing or input schema changed.");
 			continue;

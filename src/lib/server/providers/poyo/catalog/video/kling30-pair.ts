@@ -1,5 +1,6 @@
-import { kling30Pair } from "../../../../../shared/video-studio/kling30-pair";
+import { kling30Pair, klingO3Pair } from "../../../../../shared/video-studio/kling30-pair";
 import type { InputFollowing } from "../frames/evidence";
+import { runway } from "../frames/sources";
 import { kling30 } from "./schemas";
 
 export const kling30Manual = {
@@ -21,5 +22,32 @@ export const kling30Following = {
 		field: "aspect_ratio",
 		sha256: kling30,
 		quote: "the output will use the aspect ratio of the first frame image",
+	},
+} satisfies InputFollowing;
+
+export const klingO3Manual = {
+	url: "https://docs.poyo.ai/api-manual/video-series/kling-o3.md",
+	sha256: "ad11aafcbc4ff9c9dc9b04a050836a315064bef614ec5b051c77ff88bef54e41",
+	quote: "In image mode they map to the main image and optional end frame",
+};
+export const klingO3Page = {
+	url: "https://poyo.ai/models/kling-o3-api/llms.txt",
+	sha256: "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6",
+	quote: "This field is ignored in `image-to-video`",
+};
+// The same keyframe sentence also appears under Pro. Bind it under the Standard
+// image heading and keep its area evidence separate from the text edge limit.
+export const klingO3Following = {
+	model: klingO3Pair.model,
+	operations: [klingO3Pair.operation],
+	source: {
+		kind: "page",
+		...runway(
+			[
+				"#### POST /v1/image_to_video - model `klingO3_standard`",
+				"When both keyframes are provided, output aspect ratio follows the first frame.",
+				"- `ratio` (string) - one of `1280:720`, `720:1280`, `960:960`. The resolution of the output video.",
+			].join("\n"),
+		),
 	},
 } satisfies InputFollowing;

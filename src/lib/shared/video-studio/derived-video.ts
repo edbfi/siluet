@@ -44,7 +44,7 @@ import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
-import { kling30PairTier } from "./kling30-pair";
+import { klingStandardPairTier } from "./kling30-pair";
 import { klingTurboStartTier } from "./kling30-turbo";
 import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
@@ -283,7 +283,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	const wan = isWan26Generation(row.key);
 	const checkUnicode =
 		wan ||
-		kling30PairTier(row.key) ||
+		klingStandardPairTier(row.key) ||
 		klingTurboStartTier(row.key) ||
 		isPoyoHailuoText(row.key) ||
 		isKling45(row.key) ||

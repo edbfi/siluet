@@ -22,7 +22,10 @@ import {
 	labelFrameLimits,
 } from "../../../../../shared/video-studio/frame-limits";
 import { frameAt, statedShape } from "../../../../../shared/video-studio/frame-shape";
-import { kling30Pair, kling30PairTier } from "../../../../../shared/video-studio/kling30-pair";
+import {
+	kling30Pair,
+	klingStandardPairTier,
+} from "../../../../../shared/video-studio/kling30-pair";
 import {
 	klingTurboStart,
 	klingTurboStartTier,
@@ -96,9 +99,8 @@ function followingVerdict(
 	stated: readonly StatedFrame[],
 ): CellVerdict {
 	const implicit =
-		operation === kling30Pair.operation ? kling30PairTier({ ...kling30Pair, model }) : null;
-	if (implicit && Object.keys(cell).length)
-		return unknown("Kling 3 Standard pairs take no frame settings");
+		operation === kling30Pair.operation ? klingStandardPairTier({ ...kling30Pair, model }) : null;
+	if (implicit && Object.keys(cell).length) return unknown("Standard pairs take no frame settings");
 	const tier =
 		implicit ??
 		(typeof cell.resolution === "string"

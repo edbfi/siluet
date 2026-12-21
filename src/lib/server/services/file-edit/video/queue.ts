@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { StagedMediaDescriptor } from "../../../../shared/media-staging/descriptor";
 import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
-import { kling30PairTier } from "../../../../shared/video-studio/kling30-pair";
+import { klingStandardPairTier } from "../../../../shared/video-studio/kling30-pair";
 import { klingTurboStartTier } from "../../../../shared/video-studio/kling30-turbo";
 import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../../shared/video-studio/muse-video";
@@ -218,7 +218,7 @@ export function createVideoFileQueue(
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		if (shapeTier(row, body.input, live) === "invalid") return invalid;
 		const recheckEvidence =
-			kling30PairTier(live.key) ||
+			klingStandardPairTier(live.key) ||
 			klingTurboStartTier(live.key) ||
 			isPixverseV7(live.key) ||
 			isKling45(live.key) ||
@@ -338,7 +338,7 @@ export function createVideoFileQueue(
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(row.d4),
 			},
-			kling30PairTier(live.key) || klingTurboStartTier(live.key)
+			klingStandardPairTier(live.key) || klingTurboStartTier(live.key)
 				? async () => current() && !reviewManualProblem(live.key, manualPins)
 				: isKling45(live.key) || isMuseVideoStart(live.key)
 					? async () => current()
