@@ -33,9 +33,11 @@ async function fixture(f: DeliveryFixture, active = false) {
 		f.db.use((db) =>
 			db.transaction((tx) => pairRetryOptions(tx, id, digest, at, readable, priorUnchanged)),
 		);
-	const act = (action: PairRetryAction) =>
+	const act = (action: PairRetryAction, intact?: (member: PairMember) => Promise<boolean>) =>
 		f.db.use((db) =>
-			db.transaction((tx) => authorizePairRetry(tx, action, controls.time, readable)),
+			db.transaction((tx) =>
+				authorizePairRetry(tx, action, controls.time, readable, undefined, intact),
+			),
 		);
 	return { id, controls, options, act, readable };
 }
@@ -50,7 +52,9 @@ test("a missing frame waits for the clip and then the job and provider cooldowns
 			sql`UPDATE gallery_pair_member SET hold='failed', outcome='failed', due=NULL,details='{"reason":"expired"}' WHERE position=1`,
 		);
 	});
-	expect(await options(controls.time - 1)).toMatchObject([{ delay: "clock" }]);
+	expect(await options(controls.time - 1)).toMatchObject([
+		{ delay: "clock", until: controls.time + 5000 },
+	]);
 	const [job] = await options();
 	expect(job.delay).toBe("cooldown");
 	expect(job.signature).toBeUndefined();
@@ -65,6 +69,12 @@ test("a missing frame waits for the clip and then the job and provider cooldowns
 	]);
 	expect((await options(until))[0]?.signature).toMatch(/^[a-f0-9]{64}$/);
 	expect(await options(controls.expiry)).toBeEmpty();
+	await f.db.use((db) =>
+		db.run(
+			sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil: until, reason: "not-returned" })} WHERE position=2`,
+		),
+	);
+	expect(await options(until - 1)).toBeEmpty();
 });
 
 test("actions belong to one file and session and are spent by even a cancelled read", async () => {
@@ -95,6 +105,21 @@ test("actions belong to one file and session and are spent by even a cancelled r
 	expect(await act(action)).toBeUndefined();
 	expect((await check())?.job.read_token).toBe(token);
 	expect(await check(reserved.until)).toBeUndefined();
+	await f.db.use(async (db) => {
+		await db.run(
+			sql`INSERT INTO provider_gate(provider,submit_after,query_after) VALUES('toapis',0,${at + 1}) ON CONFLICT(provider) DO UPDATE SET query_after=${at + 1}`,
+		);
+		expect(
+			await db.transaction((tx) => authorizePairRetry(tx, action, at, readable, reserved)),
+		).toBeUndefined();
+		expect(
+			await db.transaction((tx) =>
+				authorizePairRetry(tx, action, at, readable, { ...reserved, settling: true }),
+			),
+		).toBeDefined();
+	});
+	controls.time = at + 1;
+	expect((await check(controls.time))?.job.read_token).toBe(token);
 	expect((await options())[0]).toEqual({
 		position: 2,
 		reason: "not-returned",
@@ -126,7 +151,9 @@ test("actions belong to one file and session and are spent by even a cancelled r
 			db.transaction(async (tx) => {
 				await tx.run(sql`SAVEPOINT probe`);
 				await tx.run(change);
-				expect(await authorizePairRetry(tx, action, at, readable, reserved)).toBeUndefined();
+				expect(
+					await authorizePairRetry(tx, action, controls.time, readable, reserved),
+				).toBeUndefined();
 				await tx.run(sql`ROLLBACK TO probe`);
 				await tx.run(sql`RELEASE probe`);
 			}),
@@ -192,9 +219,11 @@ test("only the unchanged held damaged revision can be retried after cleanup", as
 	const [target] = await options(controls.time, intact);
 	expect(target).toMatchObject({ position: 2, reason: "damaged", signature: expect.any(String) });
 	const action = { id, digest, position: 2 as const, signature: target.signature ?? "" };
-	expect(await act(action)).toBeDefined();
-	await f.db.use((db) => db.run(sql`UPDATE gallery_original SET file_identity='2/3/4'`));
 	expect(await act(action)).toBeUndefined();
+	expect(await act(action, async () => false)).toBeUndefined();
+	expect(await act(action, intact)).toBeDefined();
+	await f.db.use((db) => db.run(sql`UPDATE gallery_original SET file_identity='2/3/4'`));
+	expect(await act(action, intact)).toBeUndefined();
 	await f.db.use(async (db) => {
 		await db.run(
 			sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil: controls.expiry, previousRevision: revision })} WHERE position=2`,

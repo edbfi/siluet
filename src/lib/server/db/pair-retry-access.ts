@@ -16,7 +16,7 @@ import { readAllowedAt } from "./status-cycle";
 
 type Position = 1 | 2;
 type Readable = (job: ImageJob, tx: InstallationTransaction) => Promise<boolean>;
-type Reserved = { token: string; until: number; prior: ImageJob };
+type Reserved = { token: string; until: number; prior: ImageJob; settling?: boolean };
 export type PairRetryAction = { id: string; digest: string; position: Position; signature: string };
 export type PairRetryOption = {
 	position: Position;
@@ -140,6 +140,7 @@ async function snapshot(
 			!Number.isSafeInteger(reserved.until) ||
 			now >= reserved.until ||
 			reserved.prior.id !== id ||
+			reserved.prior.created_at !== job.created_at ||
 			reserved.prior.video_observation_id === reserved.token)
 	)
 		return;
@@ -156,7 +157,8 @@ async function snapshot(
 		next < 0
 	)
 		return;
-	const until = reserved
+	// A new provider hold must prevent handoff, but cannot undo a reply already received.
+	const until = reserved?.settling
 		? next
 		: Math.max(next, await nextProviderStart(tx, "toapis", "query", now));
 	if (!Number.isSafeInteger(until)) return;
@@ -204,14 +206,17 @@ export async function pairRetryOptions(
 		if (!reason || now >= (member.cutoff ?? Infinity)) continue;
 		if (reason === "damaged" && !(await priorUnchanged?.(member))) continue;
 		const { position } = member;
-		if (now < current.last) options.push({ position, reason, delay: "clock", until: current.last });
-		else if (current.pending) options.push({ position, reason, delay: "pending" });
-		else if (now < current.until)
+		const end = Math.min(current.end, member.cutoff ?? Infinity);
+		const earliest = Math.max(current.last, current.until);
+		if (current.last >= end || (!current.reading && earliest >= end)) continue;
+		const until = earliest < Math.min(end, current.sessionEnd) ? earliest : undefined;
+		if (current.pending) options.push({ position, reason, delay: "pending" });
+		else if (now < earliest)
 			options.push({
 				position,
 				reason,
-				delay: current.reading ? "pending" : "cooldown",
-				until: current.until,
+				delay: now < current.last ? "clock" : current.reading ? "pending" : "cooldown",
+				until,
 			});
 		else options.push({ position, reason, signature: current.signature(position) });
 	}
@@ -224,6 +229,7 @@ export async function authorizePairRetry(
 	now: number,
 	readable: Readable,
 	reserved?: Reserved,
+	priorUnchanged?: (member: PairMember) => Promise<boolean>,
 ): Promise<PairRetryAuthorization | undefined> {
 	if (typeof signature !== "string" || signature.length !== 64) return;
 	const current = await snapshot(tx, id, digest, now, readable, reserved);
@@ -232,6 +238,8 @@ export async function authorizePairRetry(
 	const member = members.find((m) => m.position === position);
 	if (!member || !pairRetryReason(member) || !sameContract(signature, current.signature(position)))
 		return;
+	// Settlement still records billing and links. Admission rechecks the file independently.
+	if (member.original && !reserved?.settling && !(await priorUnchanged?.(member))) return;
 	const end = Math.min(current.end, current.sessionEnd, member.cutoff ?? Infinity);
 	if (now < end) return { job, members, checkedAt, end, position };
 }
