@@ -12,6 +12,7 @@ import {
 import {
 	activeSeedanceStamp,
 	checkBuildStamp,
+	invalidTrialNumber,
 	pairBindingPrefix,
 	pairMarker,
 	type SharedVersion,
@@ -83,6 +84,7 @@ export function sharedRoutingSql(stamp: string | null) {
 			: sql` OR CASE WHEN ${sharedProfile(6)} THEN
 				json_extract(image_job.contract,'$.candidateStamp') IS ${stamp}
 				AND instr(image_job.contract,char(92))=0
+				AND NOT regexp(${invalidTrialNumber.source},image_job.contract)
 				AND json(image_job.contract)=image_job.contract
 				AND NOT EXISTS (SELECT 1 FROM json_tree(
 					CASE WHEN json_valid(image_job.contract) THEN image_job.contract ELSE '{}' END)

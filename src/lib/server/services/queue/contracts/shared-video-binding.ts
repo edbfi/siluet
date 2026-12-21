@@ -9,6 +9,10 @@ export function checkBuildStamp(stamp: string | null) {
 	if (stamp !== null && !seedanceStamp(stamp)) throw new Error("Invalid Seedance build stamp.");
 }
 
+// The v6 envelope has only named fields and small unsigned integers. Reject
+// numeric keys and spellings the JS parser can reorder, round or normalize.
+export const invalidTrialNumber = /"[0-9]+":|([:,]|\[)(-|[0-9]{16}|[0-9]+[.eE])/;
+
 export const currentSharedVersion = 5;
 const versions = [6, currentSharedVersion, 4, 3, 2, 1] as const;
 export type SharedVersion = (typeof versions)[number];
@@ -72,6 +76,7 @@ export function sharedRouting(stamp: string | null) {
 				if (
 					candidateStamp !== stamp ||
 					JSON.stringify(parsed) !== job.contract ||
+					invalidTrialNumber.test(job.contract) ||
 					job.contract.includes("\\") ||
 					!job.contract.includes(`${key}:"${stamp}"`) ||
 					job.contract.indexOf(key) !== job.contract.lastIndexOf(key)
