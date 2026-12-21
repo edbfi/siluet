@@ -32,6 +32,8 @@ const windowMs = 60_000;
 
 export type InventoryOptions = {
 	read?: CheckFetch;
+	/** Wake pending offline Saves after a video listing becomes fresh. */
+	onVideoRefresh?: () => void;
 	/** The check time recorded in a snapshot. */
 	now?: () => number;
 	/** The monotonic clock of the rate limit. */
@@ -50,7 +52,12 @@ export function sameStaleListing(previous: ModelAccess, current: ModelAccess | n
 export function createInventory(
 	installation: Installation,
 	store: Pick<ReturnType<typeof providerStore>, "credential">,
-	{ read = fetch, now = Date.now, elapsed = () => performance.now() }: InventoryOptions = {},
+	{
+		read = fetch,
+		now = Date.now,
+		elapsed = () => performance.now(),
+		onVideoRefresh,
+	}: InventoryOptions = {},
 ) {
 	const list = readModelList(read);
 	// Check again and the automatic check share three requests a minute per origin and scope.
@@ -87,6 +94,7 @@ export function createInventory(
 				{ behavior: "immediate" },
 			),
 		);
+		if (written && scope === "video" && result.outcome === "succeeded") onVideoRefresh?.();
 		return written
 			? { outcome: "recorded", result: result.outcome, checkedAt }
 			: { outcome: "superseded" };

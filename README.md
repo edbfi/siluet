@@ -136,7 +136,7 @@ Start in a clean checkout with dependencies and Chromium installed. The fixture 
     mkdir "$root/$mode"
     bun tests/browser/prepare-capture-fixture-build.ts "$root/$mode" "$GITHUB_SHA" "$mode"
   done
-  bun run --bun test:browser tests/browser/pair-storage.spec.ts --project=chromium --workers=1 --retries=0 --forbid-only
+  bun run --bun test:browser tests/browser/pair-storage.spec.ts tests/browser/happywan-pair.spec.ts --project=chromium --workers=1 --retries=0 --forbid-only
   export SILUET_WIDE_SAVE=1 SILUET_WIDE_MIXED_TEST=1
   for spec in wide-save gallery-wide-mixed; do
     for title in ordinary landscape portrait; do

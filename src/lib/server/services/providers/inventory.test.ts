@@ -44,13 +44,14 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-function setup() {
+function setup(onVideoRefresh?: () => void) {
 	const store = providerStore(db);
 	const read: CheckFetch = async (url, init) => {
 		calls.push({ url, init });
 		return reply(url);
 	};
 	const inventory = createInventory(db, store, {
+		onVideoRefresh,
 		read,
 		now: () => now,
 		elapsed: () => elapsed,
@@ -335,18 +336,26 @@ test("a stale Review with no free check stays stale", async () => {
 });
 
 test("a video check leaves the credential and the image snapshot byte-identical", async () => {
-	const { store, inventory } = setup();
+	let wakes = 0;
+	const { store, inventory } = setup(() => wakes++);
 	await store.save("toapis", "fixture-key", now, true, 0, false, [seedream.model]);
 	await inventory.check("image");
+	expect(wakes).toBe(0);
 	const before = await db.use((conn) =>
 		Promise.all([
 			conn.get(sql`SELECT * FROM provider_credential WHERE provider='toapis'`),
 			conn.get(sql`SELECT * FROM provider_inventory WHERE scope='image'`),
 		]),
 	);
-	for (const response of [list(), new Response(null, { status: 500 }), list("seedance-2-5")]) {
+	for (const [response, expectedWakes] of [
+		[list(), 1],
+		[new Response(null, { status: 500 }), 1],
+		[list("seedance-2-5"), 2],
+	] as const) {
 		reply = async () => response;
-		await inventory.check("video");
+		const checked = await inventory.check("video");
+		expect(checked).toMatchObject({ outcome: "recorded" });
+		expect(wakes).toBe(expectedWakes);
 		expect(await store.credential("toapis", 1, "toapis-video")).toEqual({
 			key: "fixture-key",
 			revision: 1,

@@ -1,0 +1,305 @@
+import { mkdir, readdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
+import sharp from "sharp";
+import { deliveryRevision } from "../../src/lib/server/db/delivery-revision";
+import { firstPairWork } from "../../src/lib/server/db/pair-completion";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
+import { startStudio } from "./built-studio";
+import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-session";
+import { test } from "./studio-test";
+import { pairBuild } from "./wide-qualification";
+
+test.skip(!process.env.SILUET_PAIR_CANDIDATE, "Guarded HappyWan qualification only");
+
+const task = { object: "generation.task", model: "happywan", id: "pair_five" };
+const prompt = "Grass in the wind";
+const key = providerFixtureKeys.restricted;
+const shape = { width: 1920, height: 1080 };
+
+async function queue(page: Page, origin: string) {
+	await connectProvider(page, origin, "toapis", key);
+	await page.goto(`${origin}/settings/providers/toapis/models`);
+	const checking = page.waitForResponse("**/providers/inventory");
+	await page.getByRole("button", { name: "Check again: video models" }).click();
+	expect((await checking).ok()).toBe(true);
+	await page.goto(`${origin}/video`);
+	await page.getByLabel("Video model and provider").selectOption("toapis:happywan");
+	await page.getByRole("radio", { name: "Text to video", exact: true }).check();
+	const frame = page.getByRole("checkbox", { name: "Save last frame as JPEG", exact: true });
+	await expect(frame).not.toBeChecked();
+	await frame.check();
+	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+	await frame.uncheck();
+	const single = page.waitForResponse("**/video/review");
+	const reviewButton = page.getByRole("button", { name: "Review request" });
+	await reviewButton.click();
+	const ordinary = await single;
+	expect(ordinary.ok()).toBe(true);
+	expect(ordinary.request().postDataJSON().draft.options).not.toHaveProperty("return_last_frame");
+	await expect(reviewButton).toBeEnabled();
+	await frame.check();
+	const ready = page.waitForResponse("**/video/review");
+	await reviewButton.click();
+	const review = await ready;
+	const input = review.request().postDataJSON();
+	const reply = await review.json();
+	expect(input.draft.options.return_last_frame).toBe(true);
+	expect(reply.preview.return_last_frame).toBe(true);
+	const accepted = {
+		...input,
+		batch: { ...input.batch, terms: reply.batch.terms, acceptUploadCost: false },
+		token: reply.token,
+		acceptTerms: true,
+		acceptUnknown: true,
+	};
+	const submit = (data: unknown) =>
+		ownerRequest(page).post(`${origin}/video/queue`, { headers: { origin }, data });
+	for (const missing of [{ acceptTerms: false }, { acceptUnknown: false }]) {
+		const declined = await submit({ ...accepted, ...missing });
+		expect(declined.status()).toBe(400);
+		expect(await declined.json()).toEqual({ error: "invalid" });
+	}
+	const panel = page.getByRole("region", { name: "Review", exact: true });
+	await expect(panel).toContainText("last frame as a JPEG");
+	const button = page.getByRole("button", { name: "Queue 1 request" });
+	const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
+	const save = panel.getByRole("checkbox", {
+		name: /risk of a charge even if either file is missing/,
+	});
+	for (const box of [total, save]) {
+		await expect(box).not.toBeChecked();
+		await box.check();
+		await expect(button).toBeDisabled();
+		await box.uncheck();
+	}
+	await total.check();
+	await save.check();
+	const queued = page.waitForResponse("**/video/queue");
+	await button.click();
+	const result = await queued;
+	expect(result.request().postDataJSON()).toEqual(accepted);
+	const { jobId } = await result.json();
+	expect(jobId).toBeTruthy();
+	expect(await (await submit(accepted)).json()).toMatchObject({ jobId });
+	return jobId as string;
+}
+
+async function savedPair(archive: string, directory: string, id: string, digests: string[]) {
+	const { openInstallation, markerVersion }: typeof import("../../src/lib/server/db/installation") =
+		await import(resolve(archive, "src/lib/server/db/installation.ts"));
+	expect(markerVersion).toBe("p15");
+	const installation = await openInstallation(directory);
+	try {
+		return await installation.use(async (db) => {
+			expect(await db.all(sql`SELECT id FROM image_job`)).toEqual([{ id }]);
+			const work = await firstPairWork(db, id, Date.now(), "settle");
+			if (!work?.job.contract || !work.job.billing) throw Error("Missing signed, billed pair.");
+			const { job, members } = work;
+			expect(job.task_id).toBe(task.id);
+			expect(JSON.parse(work.job.billing)).toEqual({
+				status: "settled",
+				credits: "5",
+				usd: "0.025",
+			});
+			expect(JSON.parse(work.job.contract)).toMatchObject({
+				inputTags: [],
+				delivery: {
+					issuer: "shared-original",
+					version: 2,
+					kind: "video-and-last-frame",
+					rowDigest: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
+					settings: {
+						duration: 5,
+						ratio: "16:9",
+						resolution: "1080p",
+						audio: true,
+						watermark: false,
+						return_last_frame: true,
+					},
+					result: { count: 1, roles: ["video", "last-frame"] },
+				},
+			});
+			return Promise.all(
+				digests.map(async (digest, index) => {
+					const position = index + 1;
+					const member = members.find((m) => m.position === position);
+					if (!member?.writing_attempt) throw Error("Missing pair capture.");
+					const revision = deliveryRevision(job, member.writing_attempt, position, digest);
+					expect(member).toMatchObject({
+						revision,
+						digest,
+						classification: "verified",
+						available: 1,
+						attempt: null,
+						due: null,
+						hold: null,
+					});
+					expect((await fileIdentity(join(directory, `original-${revision}`))).sha256).toBe(digest);
+					return revision;
+				}),
+			);
+		});
+	} finally {
+		await installation.close();
+	}
+}
+
+test("HappyWan accepts one request and saves its clip and last frame on manual Refresh", async ({
+	page,
+}) => {
+	test.setTimeout(75_000);
+	const { pair: archive } = await pairBuild();
+	const home = await createOwnerDirectory("siluet-pair-");
+	const directory = join(home, "studio");
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	let provider: ReturnType<typeof startProviderFixtures> | undefined;
+	try {
+		await mkdir(directory, { mode: 0o700 });
+		const video = join(home, "five.mp4");
+		const clip = await writeTextFrameClip(
+			video,
+			{ ...shape, fps: 24, seconds: 5 },
+			{ interleave: true },
+		);
+		const image = await sharp({ create: { ...shape, channels: 3, background: "#a38791" } })
+			.jpeg()
+			.toBuffer();
+		const digests = [clip.sha256, Bun.SHA256.hash(image, "hex")];
+		const submissions: unknown[] = [];
+		let offline = false;
+		provider = startProviderFixtures(async (request, path) => {
+			if (offline) return new Response(null, { status: 503 });
+			if (path === "/toapis/video-models")
+				return Response.json({ success: true, object: "list", data: [{ id: "happywan" }] });
+			if (path === "/toapis/video-submit") {
+				submissions.push(await request.json());
+				return Response.json({ ...task, status: "queued" });
+			}
+			if (path === `/toapis/video-status/${task.id}`)
+				return Response.json({
+					...task,
+					status: "completed",
+					progress: 100,
+					billing: { status: "settled", credits: "5", cost_usd: "0.025" },
+					result: {
+						type: "video",
+						data: [
+							{
+								url: "https://93.184.216.34/result/video?task=pair_five",
+								last_frame_url: "https://93.184.216.34/result/image?task=pair_five",
+							},
+						],
+					},
+				});
+			if (path === "/media/video")
+				return new Response(Bun.file(video), { headers: { "Content-Type": "video/mp4" } });
+			if (path === "/media/image")
+				return new Response(image, { headers: { "Content-Type": "image/jpeg" } });
+			return null;
+		});
+		studio = await startStudio(directory, "0", false, provider.env, archive);
+		let { origin } = studio.origin;
+		const outbound: string[] = [];
+		await page.context().route(/^https?:/, (route) => {
+			const url = new URL(route.request().url());
+			if (url.origin === origin) return route.fallback();
+			outbound.push(url.hostname);
+			return route.abort();
+		});
+		const password = crypto.randomUUID();
+		await claimOwner(page, studio, password);
+		const id = await queue(page, origin);
+		await expect.poll(() => submissions.length).toBe(1);
+		expect(submissions).toEqual([
+			{
+				model: "happywan",
+				duration: 5,
+				resolution: "1080p",
+				ratio: "16:9",
+				audio: true,
+				watermark: false,
+				reference_task_type: "auto",
+				disable_nsfw: false,
+				output_format: "mp4",
+				return_last_frame: true,
+				prompt,
+			},
+		]);
+		await page.goto(`${origin}/jobs/${id}`);
+		const refresh = page.getByRole("button", { name: "Refresh status", exact: true });
+		await expect(refresh).toBeEnabled({ timeout: 15000 });
+		expect(provider.requests).toEqual([
+			{ path: "/toapis/models", method: "GET", key },
+			{ path: "/toapis/video-models", method: "GET", key },
+			{ path: "/toapis/video-submit", method: "POST", key: null },
+		]);
+		await refresh.press("Enter");
+		// Original GET is available during verification. The guarded HEAD checks publication.
+		const files = async () =>
+			(await readdir(directory)).filter((name) => /^original-[a-f0-9]{32}$/.test(name));
+		await expect.poll(async () => (await files()).length, { timeout: 15000 }).toBe(2);
+		const originals = async () => {
+			const names = await files();
+			expect(names).toHaveLength(2);
+			for (const name of names) {
+				const { sha256 } = await fileIdentity(join(directory, name));
+				const position = digests.indexOf(sha256) + 1;
+				expect(position).toBeGreaterThan(0);
+				const url = `${origin}/jobs/${id}/original/${position}/${name.slice("original-".length)}`;
+				const client = ownerRequest(page);
+				await expect
+					.poll(async () => (await client.head(url, { headers: { origin } })).status(), {
+						timeout: 15000,
+					})
+					.toBe(200);
+				const response = await client.get(url, { headers: { origin } });
+				expect(response.status()).toBe(200);
+				expect(Bun.SHA256.hash(await response.body(), "hex")).toBe(sha256);
+			}
+		};
+		await originals();
+		await page.goto("about:blank");
+		await studio.stop();
+		studio = undefined;
+		offline = true;
+		const calls = provider.requests.length;
+		const revisions = await savedPair(archive, directory, id, digests);
+		for (const retained of [true, false]) {
+			ownerRequest(page).reset();
+			studio = await startStudio(directory, "0", false, provider.env, archive);
+			origin = studio.origin.origin;
+			await signInOwner(page, origin, password);
+			const detail = `${origin}/jobs/${id}`;
+			expect((await page.goto(detail))?.status()).toBe(200);
+			await expect(page).toHaveURL(detail);
+			await expect(page.locator(`article#job-${id}`)).toBeVisible();
+			await originals();
+			if (retained) {
+				await page.goto(`${origin}/settings/providers/toapis`);
+				await page.getByRole("button", { name: "Remove key", exact: true }).press("Enter");
+				await expect(page.getByRole("status")).toHaveText("Key removed.");
+			} else await expect(refresh).toHaveCount(0);
+			await page.goto("about:blank");
+			await studio.stop();
+			studio = undefined;
+			expect(await savedPair(archive, directory, id, digests)).toEqual(revisions);
+			expect(provider.requests).toHaveLength(calls);
+		}
+		expect(provider.requests.slice(3).sort((a, b) => a.path.localeCompare(b.path))).toEqual(
+			["/media/image", "/media/video", `/toapis/video-status/${task.id}`].map((path) => ({
+				path,
+				method: "GET",
+				key: null,
+			})),
+		);
+		expect(outbound).toEqual([]);
+	} finally {
+		await studio?.stop();
+		await provider?.stop();
+		await rm(home, { recursive: true, force: true });
+	}
+});
