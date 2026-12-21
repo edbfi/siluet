@@ -10,16 +10,7 @@ import { createGallery } from "./gallery";
 import { pairMedia, savedMedia } from "./media-route";
 import { openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
-import { captured, clip, frame } from "./pair-verification.fixture";
-
-function galleryFor(
-	f: Awaited<ReturnType<typeof openDelivery>>,
-	h: Awaited<ReturnType<typeof captured>>["h"],
-) {
-	return createGallery(f.db, {
-		offlinePair: h.jobs.pairWorker && { ...h.jobs.pairWorker, now: () => h.controls.time },
-	});
-}
+import { captured, clip, frame, offlineGallery } from "./pair-verification.fixture";
 
 const origin = new URL("http://studio.test");
 const request = (options?: RequestInit) => new Request(origin, options);
@@ -31,7 +22,7 @@ test("both mismatched verified members play offline after restart while position
 	const [still] = await originalStorage(f.db).list(h.id);
 	const signal = new AbortController().signal;
 	const savedAt = h.controls.time;
-	const early = galleryFor(f, h);
+	const early = offlineGallery(f, h);
 	const verifiedFrame = {
 		position: 2,
 		status: "verified",
@@ -58,7 +49,7 @@ test("both mismatched verified members play offline after restart while position
 	await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
 	h.controls.time = h.controls.expiry;
 	await h.reopen();
-	const gallery = galleryFor(f, h);
+	const gallery = offlineGallery(f, h);
 	const detail = await gallery.pairDetail?.(h.id, signal);
 	if (!detail?.gallery) throw Error("Missing offline detail");
 	expect(detail.gallery.comparison).toBe("mismatch");
@@ -111,7 +102,7 @@ test("the fixture validates the request and separates playback from intact but u
 	);
 	await save(1);
 	await save(2);
-	const gallery = galleryFor(f, h);
+	const gallery = offlineGallery(f, h);
 	const [video] = await originalStorage(f.db).list(h.id);
 	const read = (req: Request) => pairMedia({ origin, gallery }, h.id, 1, video.revision, req);
 	await expect(read(request({ method: "POST" }))).rejects.toMatchObject({ status: 405 });
@@ -158,7 +149,7 @@ test("HEAD uses no image permit or payload and never repairs a restored frame. A
 	await save(2);
 	await finish(2);
 	const [row] = await originalStorage(f.db).list(h.id);
-	const gallery = galleryFor(f, h);
+	const gallery = offlineGallery(f, h);
 	const read = (options?: RequestInit) =>
 		pairMedia({ origin, gallery }, h.id, 2, row.revision, request(options));
 	const pause = new AbortController();
@@ -205,7 +196,7 @@ test("a paused range allows the frame to publish without invalidating the video"
 	await save(1);
 	await finish(1);
 	const [video] = await originalStorage(f.db).list(h.id);
-	const gallery = galleryFor(f, h);
+	const gallery = offlineGallery(f, h);
 	const res = await pairMedia(
 		{ origin, gallery },
 		h.id,
@@ -233,7 +224,7 @@ test.each([1, 2] as const)(
 		await save(position);
 		await finish(position);
 		const [row] = await originalStorage(f.db).list(h.id);
-		const gallery = galleryFor(f, h);
+		const gallery = offlineGallery(f, h);
 		const read = () =>
 			pairMedia(
 				{ origin, gallery },
@@ -274,7 +265,7 @@ test("a live sibling recovery defers recording missing and restored verified fil
 	await finish(2);
 	const [row] = await originalStorage(f.db).list(h.id);
 	await h.reopen();
-	const gallery = galleryFor(f, h);
+	const gallery = offlineGallery(f, h);
 	const read = () => pairMedia({ origin, gallery }, h.id, 2, row.revision, request());
 	h.controls.beforeReply = async () => {
 		h.controls.time += 30_000;
@@ -299,7 +290,7 @@ test.each(["file", "publication", "disabled", "contract", "removed", "sibling"] 
 		await save(1);
 		await finish(1);
 		const [video] = await originalStorage(f.db).list(h.id);
-		const gallery = galleryFor(f, h);
+		const gallery = offlineGallery(f, h);
 		const res = await pairMedia(
 			{ origin, gallery },
 			h.id,
@@ -339,7 +330,7 @@ test("withdrawal during close prevents HEAD and 416 from reporting the saved siz
 	await finish(1);
 	await finish(2);
 	const [video, still] = await originalStorage(f.db).list(h.id);
-	const gallery = galleryFor(f, h);
+	const gallery = offlineGallery(f, h);
 	const open = fs.open;
 	using _track = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
 		const file = await open(path, ...args);
@@ -374,7 +365,7 @@ test("paused requests never prefetch video and release their descriptors on requ
 	await save(2);
 	await finish(2);
 	const [video, still] = await originalStorage(f.db).list(h.id);
-	const gallery = galleryFor(f, h);
+	const gallery = offlineGallery(f, h);
 	const seek = (options?: RequestInit) =>
 		pairMedia({ origin, gallery }, h.id, 1, video.revision, request(options));
 	let reads = 0,
@@ -418,7 +409,7 @@ test("bad references, oversized publications and withdrawn access never open a f
 	await save(2);
 	await finish(2);
 	const [video, still] = await originalStorage(f.db).list(h.id);
-	const gallery = galleryFor(f, h);
+	const gallery = offlineGallery(f, h);
 	const seek = (options?: RequestInit) =>
 		pairMedia({ origin, gallery }, h.id, 1, video.revision, request(options));
 	const open = fs.open;

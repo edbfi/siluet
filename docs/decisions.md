@@ -753,6 +753,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Pair original delivery, 2026-12-21 (council).** [Offline delivery](SPEC-happywan-last-frame.md#capture-and-recovery) pins an explicit reference to an authenticated primary. Classification and sibling progress can change while a large file streams. Check the immutable identity at each release under the installation lock. Keep hashing and backpressure outside it so a replacement can take effect without serving bytes from two revisions.
 
+**Pair discovery, 2026-12-21 (council).** [Offline Gallery tiles](SPEC-happywan-last-frame.md#capture-and-recovery) authenticate at most 16 jobs at a time and share the scans for conflicting writers. Check the files outside the installation lock and authenticate again before listing. Show only unchanged publications. Opening a tile always fetches current detail.
+
 **Pair verified media, 2026-12-21 (council).** [Offline playback](SPEC-happywan-last-frame.md#capture-and-recovery) pins a verified publication. Ranges use the identity verified at Save so each seek can read only the requested bytes. Pin the saved dimensions, duration and time through JPEG handoff or the last MP4 chunk. A handed-off JPEG is a verified snapshot. A sibling may still be saving and a displaced file may still be retiring. Neither changes the verified primary.
 
 **Pair retirement, 2026-12-19 (council).** [Offline replacement](SPEC-happywan-last-frame.md#capture-and-recovery) keeps a durable retirement record until unlink and directory sync succeed. The candidate owns the logical charge through either promotion or rejection. Recover that position independently so cleanup cannot block a healthy sibling or reserve the same physical bytes twice.
