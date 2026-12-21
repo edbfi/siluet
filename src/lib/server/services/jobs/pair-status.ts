@@ -16,6 +16,12 @@ import {
 	recordPairStatus,
 	reservePairRead,
 } from "../../db/pair-status";
+import {
+	nextProviderStart,
+	recordProviderStart,
+	recordQueryHold,
+	retimeQueryStart,
+} from "../../db/provider-gate";
 import { isRuntimeInstallation } from "../../db/runtime-installation";
 import { policy } from "../../db/security-state";
 import { statusTimeoutMs } from "../../providers/image-job";
@@ -26,6 +32,7 @@ import { statusUpdate } from "./observation";
 import type { pairHandoffs } from "./pair-handoff";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
+import type { queryHolds } from "./query-holds";
 
 export async function unchangedPairPrior(installation: Installation, member: PairMember) {
 	const { original: revision, size, file_identity } = member;
@@ -46,6 +53,7 @@ export async function refreshOfflinePair(
 	enabled: () => boolean,
 	now: () => number,
 	random: () => number,
+	holdQuery: ReturnType<typeof queryHolds>,
 	access: { since: number; readable: (db: Pick<StudioDatabase, "get">) => Promise<boolean> },
 	committed?: ReturnType<typeof pairHandoffs>["committed"],
 	recovery?: {
@@ -97,48 +105,74 @@ export async function refreshOfflinePair(
 		const { snapshot } = reserved;
 		retry?.discard();
 		const reservation = { token, until: started + hold, prior: job };
-		return db.transaction(
-			async (tx) => {
-				const current = await currentPairRead(tx, job, token, started, snapshot);
-				const grant =
-					retry &&
-					(await authorizePairAction(
-						tx,
-						retry.action,
-						started,
-						(_, db) => access.readable(db),
-						reservation,
-						unchanged,
-					));
-				const readable = retry ? !!grant : await access.readable(tx);
-				const sent = now();
-				if (
-					current === null ||
-					!readable ||
-					!enabled() ||
-					!Number.isSafeInteger(sent) ||
-					sent < started ||
-					sent >= started + hold ||
-					(grant && sent >= grant.end) ||
-					!isFresh(current, sent) ||
-					(recovery &&
-						(!snapshot || !recoverablePair(job, snapshot, sent) || !recovery.take(snapshot)))
-				) {
-					await cancelPairRead(tx, job, token);
-					return;
-				}
-				return { sent, snapshot, reservation, reply: readOfflineHappyWanPair(id, respond) };
-			},
-			{ behavior: "immediate" },
-		);
+		const refused = new Error("Unsent pair read");
+		return db
+			.transaction(
+				async (tx) => {
+					const current = await currentPairRead(tx, job, token, started, snapshot);
+					const grant =
+						retry &&
+						(await authorizePairAction(
+							tx,
+							retry.action,
+							started,
+							(_, db) => access.readable(db),
+							reservation,
+							unchanged,
+						));
+					const readable = retry ? !!grant : await access.readable(tx);
+					const allowed = (time: number, floor: number) =>
+						current !== null &&
+						readable &&
+						enabled() &&
+						Number.isSafeInteger(time) &&
+						time >= floor &&
+						time < reservation.until &&
+						(!grant || time < grant.end) &&
+						isFresh(current, time) &&
+						(!recovery || (!!snapshot && recoverablePair(job, snapshot, time)));
+					const checked = now();
+					if (
+						!allowed(checked, started) ||
+						(await nextProviderStart(tx, "toapis", "query", checked)) > checked
+					)
+						throw refused;
+					const mark = now();
+					if (!allowed(mark, checked)) throw refused;
+					const row = await recordProviderStart(tx, "toapis", "query", mark);
+
+					// Do not count a delayed write in an earlier window. The gate can
+					// only open as time advances under the immediate transaction.
+					const inserted = now();
+					if (!allowed(inserted, mark)) throw refused;
+					let sent = inserted;
+					if (inserted > mark) {
+						await retimeQueryStart(tx, row, inserted);
+						sent = now();
+						if (!allowed(sent, inserted) || sent - inserted >= 1_000) throw refused;
+					}
+					if (recovery && (!snapshot || !recovery.take(snapshot))) throw refused;
+					return { sent, snapshot, reservation, reply: readOfflineHappyWanPair(id, respond) };
+				},
+				{ behavior: "immediate" },
+			)
+			.catch(async (error) => {
+				if (error !== refused) throw error;
+				// Roll back pruning with the tentative start, then release only our own token.
+				await cancelPairRead(db, job, token);
+			});
 	});
 	if (!request) return;
 	const observation = await request.reply;
 	const finished = now();
-	if (!Number.isSafeInteger(finished) || finished < request.sent) return;
+	const monotone = Number.isSafeInteger(finished) && finished >= request.sent;
+	const observed = monotone ? finished : request.sent;
 	const interval = readInterval(job, random);
+	const until = holdQuery("toapis", observation, observed, interval);
+	// The provider signal survives lost job authority and settlement rollback.
+	if (until > observed) await installation.use((db) => recordQueryHold(db, "toapis", until));
+	if (!monotone) return;
 	const { update } = statusUpdate(job, observation, finished, interval);
-	update.nextReadAt = Math.max(update.nextReadAt, observation.queryAfter ?? 0);
 	// Link storage has a private savepoint. Withdrawal of the whole
 	// fixture must also roll back status, both intents and their FIFO ranks.
 	const withdrawn = new Error("Pair status withdrawn");

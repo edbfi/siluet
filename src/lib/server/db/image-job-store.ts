@@ -45,7 +45,7 @@ import { type ResultObservation, resultLinkStore } from "./job-result-links";
 import { recordRefusal } from "./model-refusal";
 import { type PairDispatch, pairAllowed, pairReceipt, validPairTime } from "./pair-dispatch";
 import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
-import { nextProviderStart, recordProviderStart } from "./provider-gate";
+import { nextProviderStart, recordProviderStart, recordQueryHold } from "./provider-gate";
 import { availableReviewSignerIn, bindOriginalTask, reviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
 import {
@@ -834,10 +834,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			return commit(async (tx) => {
 				if (extension && !extensionEnabled(installation)) return;
 				// A provider hold applies even if this job lost its authority during the GET.
-				if (update.queryAfter > now)
-					await tx.run(
-						sql`UPDATE provider_gate SET query_after=MAX(query_after,${update.queryAfter}) WHERE provider=${provider}`,
-					);
+				if (update.queryAfter > now) await recordQueryHold(tx, provider, update.queryAfter);
 				if (
 					jobStatusClosed(job, extensionEnabled(installation)) ||
 					(production && !(await authenticStatus(tx, job))) ||

@@ -905,7 +905,9 @@ test.each([
 		if (!after) throw Error("Lost pair");
 		if (skipped) expect(after).toMatchObject({ read_token: null, next_read_at: now + 5000 });
 		expect(f.calls).toBeEmpty();
-		expect(await f.db.use((tx) => tx.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
+		expect(await f.db.use((tx) => tx.all(sql`SELECT provider,kind FROM provider_start`))).toEqual(
+			skipped ? [] : [{ provider: "toapis", kind: "query" }],
+		);
 		const links = await f.db.use((tx) =>
 			tx.all(sql`SELECT position,role FROM job_result_link ORDER BY position`),
 		);

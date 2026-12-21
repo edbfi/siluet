@@ -1,0 +1,23 @@
+import type { ProviderId } from "../../../shared/providers/connections";
+import { retryTime } from "../../db/provider-gate";
+import type { TaskObservation } from "../../providers/image-job";
+
+// One count per provider for the lifetime of this tracker. Only the deadline survives restart.
+export function queryHolds() {
+	const count: Record<ProviderId, number> = { poyo: 0, toapis: 0 };
+	return (
+		provider: ProviderId,
+		observation: TaskObservation,
+		finished: number,
+		interval: number,
+	) => {
+		const limited = observation.limited === true;
+		count[provider] = limited ? count[provider] + 1 : 0;
+		// Cap consecutive 429 backoff at one minute. Never cap a provider's Retry-After.
+		return Math.max(
+			observation.queryAfter ?? 0,
+			limited || observation.kind === "temporary" ? retryTime(observation.retryAfter, finished) : 0,
+			limited ? finished + Math.min(60_000, interval * 2 ** count[provider]) : 0,
+		);
+	};
+}

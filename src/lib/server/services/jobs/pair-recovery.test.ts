@@ -55,7 +55,9 @@ test.each([1, 2] as const)(
 		expect(got).toHaveLength(2);
 		expect(controls.reads).toBe(2);
 		expect(await positions(f)).toEqual(initial);
-		expect(await f.db.use((db) => db.all(sql`SELECT * FROM provider_start`))).toBeEmpty();
+		expect(
+			await f.db.use((db) => db.all(sql`SELECT provider,kind,started FROM provider_start`)),
+		).toEqual([{ provider: "toapis", kind: "query", started: observedAt }]);
 		await h.jobs.close();
 	},
 );
@@ -248,6 +250,37 @@ test.each(["expired at entry", "expired at handoff", "disabled at handoff"])(
 		await h.jobs.close();
 	},
 );
+
+test("withdrawal at the tentative query start leaves the recovery read available", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls, id } = h;
+	await h.refresh();
+	await h.reopen();
+	const reopenedAt = controls.time;
+	const starts = () =>
+		f.db.use((db) =>
+			db.all(sql`SELECT started FROM provider_start
+ WHERE provider='toapis' AND kind='query' AND started>=${reopenedAt}`),
+		);
+	controls.afterRead = (row) => {
+		// The start insert returns a numeric rowid. The reservation returns the job UUID.
+		if (row && typeof row === "object" && "id" in row && typeof row.id === "number")
+			controls.enabled = false;
+	};
+	await h.jobs.recoverPair?.(id);
+	expect(controls.enabled).toBe(false);
+	expect(controls.reads).toBe(1);
+	expect(await starts()).toBeEmpty();
+
+	controls.afterRead = () => {};
+	controls.enabled = true;
+	controls.time++;
+	await h.jobs.recoverPair?.(id);
+	expect(controls.reads).toBe(2);
+	expect(await starts()).toEqual([{ started: controls.time }]);
+	await h.jobs.close();
+});
 
 test("losing key access during recovery discards the reply without refunding the read", async () => {
 	await using f = await openDelivery();

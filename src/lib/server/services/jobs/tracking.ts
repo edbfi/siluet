@@ -30,7 +30,6 @@ import {
 	pairAgainOption,
 	pairRetryOptions,
 } from "../../db/pair-retry-access";
-import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { extensionEnabled } from "../../db/runtime-installation";
@@ -78,6 +77,7 @@ import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./pol
 import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
 import { held } from "./providers/status";
+import { queryHolds } from "./query-holds";
 import { originalLinkExpiresAt, originalRetryUntil, saveExpired } from "./result-window";
 import { isActive, jobSummaryState, recoverableSavePause } from "./state";
 
@@ -178,8 +178,6 @@ function ownsAttempt(job: ImageJob, attempt?: string): attempt is string {
 
 // A refused automatic Save read can try again after the query gate's span.
 const saveReadRetryMs = 1_000;
-// Bound consecutive provider-wide 429 backoff, but never cap Retry-After.
-const limitedBackoffMs = 60_000;
 
 export function createJobTracking(
 	installation: Installation,
@@ -212,8 +210,7 @@ export function createJobTracking(
 		if (!statusClosed(job)) polling.schedule(job);
 	}
 	const inFlight = new Map<string, Promise<Observed | "save-cancelled">>();
-	// Consecutive rate-limited reads per provider; the gate time itself is durable.
-	const limitedCount: Record<ProviderId, number> = { poyo: 0, toapis: 0 };
+	const holdQuery = queryHolds();
 	let start: Promise<void> | undefined;
 	let closed = false;
 	// close() ends every dispatch sleep at once. Each sender checks `closed` after waking.
@@ -327,6 +324,7 @@ export function createJobTracking(
 					() => !closed && offlinePair.enabled(),
 					pairTime,
 					random,
+					holdQuery,
 					{ since: time, readable: (db) => readablePair(job, db) },
 					handoffs?.committed,
 					eligible && handoffs ? { take: (snapshot) => handoffs.take(id, snapshot) } : undefined,
@@ -455,13 +453,7 @@ export function createJobTracking(
 		}
 		const finished = now();
 		const interval = readInterval(reserved, random);
-		const limited = observation.limited === true;
-		limitedCount[reserved.provider] = limited ? limitedCount[reserved.provider] + 1 : 0;
-		// Poyo.ai: "On rate limit (429) … wait 1s, 2s, 4s, 8s…"; ToAPIs: "use exponential backoff
-		// after 429 or 503". A 429 holds every read on its provider.
-		const limitedUntil = limited
-			? finished + Math.min(limitedBackoffMs, interval * 2 ** limitedCount[reserved.provider])
-			: 0;
+		const queryAfter = holdQuery(reserved.provider, observation, finished, interval);
 		const taskId = reserved.task_id ?? (lookup ? observation.taskId : null);
 		const expected = taskId && { provider: reserved.provider, model: reserved.model, taskId };
 		const billingOnly = !!expected && matchesBillingOnly(observation, expected);
@@ -548,13 +540,7 @@ export function createJobTracking(
 				lookup,
 				progress: observation.progress,
 				recoveredTask: lookup ? observation.taskId : undefined,
-				queryAfter: Math.max(
-					observation.queryAfter ?? 0,
-					limited || observation.kind === "temporary"
-						? retryTime(observation.retryAfter, finished)
-						: 0,
-					limitedUntil,
-				),
+				queryAfter,
 			},
 			reserved.provider === "toapis" &&
 				reserved.file_owner &&
@@ -958,6 +944,7 @@ export function createJobTracking(
 				enabled,
 				now,
 				random,
+				holdQuery,
 				{ since, readable: (db) => readablePair(job, db) },
 				handoffs.committed,
 				undefined,

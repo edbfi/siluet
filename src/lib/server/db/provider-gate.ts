@@ -32,6 +32,20 @@ export async function nextProviderStart(
 	return gate?.until ?? 0;
 }
 
+export async function retimeQueryStart(tx: InstallationTransaction, row: number, at: number) {
+	await tx.run(sql`UPDATE provider_start SET started=${at} WHERE rowid=${row} AND kind='query'`);
+}
+
+export async function recordQueryHold(
+	db: Pick<InstallationTransaction, "run">,
+	provider: ProviderId,
+	until: number,
+) {
+	await db.run(
+		sql`UPDATE provider_gate SET query_after=MAX(query_after,${until}) WHERE provider=${provider}`,
+	);
+}
+
 export async function submitCooldown(
 	tx: Pick<InstallationTransaction, "get">,
 	provider: ProviderId,

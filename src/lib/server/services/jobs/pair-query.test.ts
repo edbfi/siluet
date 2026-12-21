@@ -1,0 +1,125 @@
+import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import { imageJobStore } from "../../db/image-job-store";
+import { nextProviderStart } from "../../db/provider-gate";
+import { providerStore } from "../../db/provider-store";
+import { now, openDelivery } from "../gallery/original-delivery.fixture";
+import { setup } from "./pair-handoff.fixture";
+import { createJobTracking } from "./tracking";
+
+test("ordinary and paired reads share starts, 429 backoff and resets, separately from task delays", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	await h.jobs.close();
+	const store = imageJobStore(f.db);
+	for (const id of ["a", "b"]) {
+		await f.db.use((db) =>
+			db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline)
+				VALUES(${id},'binding','toapis',1,'{"status":"unknown","reason":"missing-feed","maxAttempts":1}','submitting',${now},'doubao-seedream-5-5',${now + 300000})`),
+		);
+		await store.beginDispatch(id, "toapis", now);
+		await store.recordSubmission(id, { kind: "accepted", taskId: id }, now, 0);
+	}
+	let time = now + 15000;
+	let limited = false;
+	const reads: string[] = [];
+	const throttle = () => new Response(null, { status: 429 });
+	const jobs = createJobTracking(f.db, providerStore(f.db), {
+		now: () => time,
+		random: () => 0,
+		scheduleRead: () => () => {},
+		fetch: async (url) => {
+			const id = url.slice(url.lastIndexOf("/") + 1);
+			reads.push(id);
+			return limited ? throttle() : Response.json({ id, status: "in_progress" });
+		},
+		offlinePair: {
+			enabled: () => true,
+			respond: () => {
+				throw Error("unexpected send");
+			},
+			status: async (id) => {
+				reads.push("pair");
+				return limited
+					? throttle()
+					: Response.json({ object: "generation.task", model: "happywan", id, status: "queued" });
+			},
+		},
+	});
+	const gate = () => f.db.use((db) => nextProviderStart(db, "toapis", "query", time));
+	try {
+		await jobs.resume();
+		await jobs.refresh("a");
+		await jobs.refresh(h.id, "status");
+		await jobs.refresh("b");
+		expect(reads).toEqual(["a", "pair"]);
+		expect(await gate()).toBe(time + 1000);
+		time += 1000;
+		limited = true;
+		await jobs.refresh("b");
+		expect(await gate()).toBe(time + 10000);
+		time += 10000;
+		await jobs.refresh(h.id, "status");
+		expect(await gate()).toBe(time + 20000);
+		expect((await store.get(h.id))?.next_read_at).toBe(time + 10000);
+		expect(await f.db.use((db) => nextProviderStart(db, "poyo", "query", time))).toBe(0);
+		time += 20000;
+		limited = false;
+		await jobs.refresh(h.id, "status");
+		limited = true;
+		await jobs.refresh("a");
+		expect(await gate()).toBe(time + 10000);
+		expect(reads).toEqual(["a", "pair", "b", "pair", "pair", "a"]);
+	} finally {
+		await jobs.close();
+	}
+});
+
+test.each(["key replaced", "clock reversed", "depleted bucket"])(
+	"a paired query hold survives restart with %s",
+	async (reason) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		await h.jobs.close();
+		const started = now + 15000;
+		let time = started;
+		const credentials = providerStore(f.db);
+		const jobs = createJobTracking(f.db, credentials, {
+			now: () => time,
+			random: () => 0,
+			offlinePair: {
+				enabled: () => true,
+				respond: () => {
+					throw Error("unexpected send");
+				},
+				status: async (id) => {
+					if (reason === "key replaced")
+						await credentials.save("toapis", "replacement", time, false, 1);
+					if (reason === "clock reversed") time--;
+					if (reason === "depleted bucket")
+						return Response.json(
+							{ object: "generation.task", model: "happywan", id, status: "queued" },
+							{
+								headers: {
+									"X-RateLimit-Category": "async_query",
+									"X-RateLimit-Remaining": "0",
+									"X-RateLimit-Reset": String((started + 90000) / 1000),
+								},
+							},
+						);
+					return new Response(null, { status: 429, headers: { "retry-after": "90" } });
+				},
+			},
+		});
+		try {
+			await jobs.resume();
+			await jobs.refresh(h.id, "status");
+		} finally {
+			await jobs.close();
+		}
+		await f.reopenInstallation();
+		expect(await f.db.use((db) => nextProviderStart(db, "toapis", "query", started))).toBe(
+			started + 90000,
+		);
+	},
+);
