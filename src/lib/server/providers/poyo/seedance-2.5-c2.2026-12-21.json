@@ -1,0 +1,12 @@
+{
+	"date": "2026-12-21",
+	"check": "seedance-2.5-c2.check.json",
+	"canonicalCheckSha256": "c3ad54de6e70b9125ea5d26732011df84a0ce96d19ca2614bc4459903d0097fa",
+	"drift": "Since December 19, Runware lowered four per-second rates for text and image to video at 1080p and video to video at 480p, 720p and 1080p. The dimensions table is unchanged.",
+	"host": {
+		"url": "https://runware.ai/docs/models/bytedance-seedance-2-5.md",
+		"sha256": "b755262a41be71675a2825b37620e04f638790564bad101efe13e116cad48fda"
+	},
+	"reason": "The reviewed dimensions table for bytedance:seedance@2.5 still lists 1920x1080 at 1080p (16:9). Replace only the host pin. The original Poyo.ai sample establishes the codec and colour.",
+	"admissionRowSha256": "dd6e84a8469bd29d4d135b9d03fb596bef839be707a47d3b51726e17fe3fe180"
+}
