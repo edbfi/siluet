@@ -87,7 +87,18 @@ if (mode === "h3-ordinary") {
 	const { seedanceProComposer }: typeof import("../fixtures/seedance-pro-composer") = await import(
 		join(root, "tests/fixtures/seedance-pro-composer.ts")
 	);
-	const { before, after } = seedanceProComposer();
+	const { before, after, evidence } = seedanceProComposer();
+	if (!wideSource) throw new Error("Missing Seedance Pro source stamp.");
+	// Issue local approvals only while this runtime still uses the guarded transport.
+	await replaceOnce(
+		"src/lib/server/services/owner/runtime.ts",
+		"{ inventory, prompts, drafts, issueSharedOriginals }",
+		`{ inventory, prompts, drafts, issueSharedOriginals,
+            seedanceTrial: () => !shutdown.signal.aborted &&
+                ["127.0.0.1", "::1"].includes(process.env.SILUET_SERVER_HOST ?? "") &&
+                Reflect.get(globalThis, Symbol.for("siluet.fixture.fetch")) === globalThis.fetch
+                    ? ${JSON.stringify({ stamp: wideSource, evidence })} : null }`,
+	);
 	await replaceOnce("src/lib/shared/media-catalog/poyo-video-queue.json", before, after);
 } else if (mode === "pair-candidate") {
 	await isolateStorage("pair");
