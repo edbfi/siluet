@@ -87,6 +87,7 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 			job.model === "muse-video" ||
 			job.model === "happyhorse-1.1" ||
 			job.model === "grok-video-1.5" ||
+			job.model === "kling-v3-omni" ||
 			isKling4Model(job.model)) &&
 		job.operation === "image-reference-to-video"
 	)

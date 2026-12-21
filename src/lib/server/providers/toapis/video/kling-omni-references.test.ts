@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { omniMarkerProblem } from "../../../../shared/media-catalog/toapis-kling-omni";
 import { estimateDerivedPrice } from "../../../../shared/pricing/derived-estimate";
 import {
 	buildToapisDerivedVideoBody,
@@ -173,6 +174,8 @@ test("Omni references preserve repeated positions, aliases and independent negat
 	])
 		expect(klingOmniReferenceBodyProblem({ ...body, ...patch }, valid.draft)).toBeTrue();
 	for (const edit of [
+		{ prompt: `${prompt}\ud800` },
+		{ options: { ...options, "metadata.negative_prompt": "blur\ud800" } },
 		{ references: [], prompt: "No images" },
 		{ references: [...references, url], prompt: `${prompt} {{image_8}}` },
 		{ references: [{ image_url: portrait }] },
@@ -228,4 +231,13 @@ test("Omni references reject malformed, absent or out-of-order markers through p
 			ok: false,
 			errors: { prompt: expect.any(String) },
 		});
+});
+
+test("Omni frame marker errors use the starting and ending frame labels", () => {
+	expect(omniMarkerProblem("pan", 1, true)).toBe("Insert the starting frame marker.");
+	expect(omniMarkerProblem("{{image_1}}", 2, true)).toBe(
+		"Insert the ending frame marker after the starting frame.",
+	);
+	expect(omniMarkerProblem("{{image_2}}", 2, true)).toBe("Mention the starting frame first.");
+	expect(omniMarkerProblem("{{image_3}}", 2, true)).toBe("No frame matches image_3.");
 });

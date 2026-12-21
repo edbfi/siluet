@@ -63,10 +63,16 @@ export function omniMarkerProblem(prompt: string, slots: number, frames: boolean
 		if (frames && slots === 1 && position === 2)
 			return "Remove the ending marker or add an ending frame.";
 		if (!Number.isSafeInteger(position)) return malformed;
-		if (position > slots) return `No image matches image_${position}.`;
-		if (position > seen + 1) return `Mention image_${seen + 1} first.`;
+		if (position > slots)
+			return frames ? `No frame matches image_${position}.` : `No image matches image_${position}.`;
+		if (position > seen + 1)
+			return frames ? "Mention the starting frame first." : `Mention image_${seen + 1} first.`;
 		seen = Math.max(seen, position);
 	}
 	if (brackets.includes(true)) return malformed;
-	return seen < slots ? `Insert the marker for image_${seen + 1}.` : null;
+	if (seen === slots) return null;
+	if (!frames) return `Insert the marker for image_${seen + 1}.`;
+	return seen
+		? "Insert the ending frame marker after the starting frame."
+		: "Insert the starting frame marker.";
 }

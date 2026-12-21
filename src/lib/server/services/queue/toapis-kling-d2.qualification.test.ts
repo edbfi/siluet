@@ -677,6 +677,13 @@ const fractionExcerpt = "123456789012345678901234.567";
 const frameSecret = "PrivateFrame99";
 const sensitivePair = frameRequest(v3, pair);
 sensitivePair.draft.frames[1] = last.replace("sig=z", `sig=${frameSecret}`);
+const echoedLink = `video_${frameSecret}`;
+const sensitiveReferences = referenceRequest(
+	omni,
+	modeStart,
+	[...omniReferences.draft.references.slice(0, 6), last.replace("sig=z", `sig=${frameSecret}`)],
+	omniReferences.draft.prompt,
+);
 const mainIds = echoedIds(echoedMain);
 const negativeIds = echoedIds(echoedNegative);
 
@@ -795,6 +802,14 @@ test.each([
 		echoedNegative,
 		() => acknowledged({ ...negativeIds, error: { code: "internal" } }),
 	],
+	["Omni reference negative text", omniReferences, echoedNegative, () => acknowledged(negativeIds)],
+	[
+		"Omni reference seven query",
+		sensitiveReferences,
+		echoedLink,
+		() => acknowledged(echoedIds(echoedLink)),
+		negativeMarker,
+	],
 	["an HTTP error", v3Text, echoedNegative, () => acknowledged(negativeIds, 400)],
 	[
 		"an overwritten id",
@@ -823,11 +838,12 @@ test.each([
 				: candidate === echoedMain || candidate === echoedNegative
 					? negativeMarker
 					: candidate;
+		const prompt = request.draft.operation === referenceMode ? request.draft.prompt : mainMarker;
 		const { id, click, jobs } = await queueOnce({
 			...request,
 			draft: {
 				...request.draft,
-				prompt: mainMarker,
+				prompt,
 				options:
 					request === v3Text && candidate === echoedMain
 						? request.draft.options
@@ -835,7 +851,7 @@ test.each([
 			},
 		});
 		const [before] = await jobs.list();
-		expect(posts[0].prompt).toBe(mainMarker);
+		expect(posts[0].prompt).toBe(prompt);
 		if (candidate !== echoedMain)
 			expect(posts[0].metadata).toMatchObject({ negative_prompt: negativeText });
 		await sentinel.expectNone([mainMarker, negativeMarker, candidate]);

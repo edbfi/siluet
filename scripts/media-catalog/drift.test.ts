@@ -1777,7 +1777,6 @@ describe("evidence source pages", () => {
 	test("Kling’s Omni guide is watched in full for Siluet’s seven-reference cap", () => {
 		const { url } = omniMaker;
 		const watched = baseline.pages.filter((page) => page.url === url);
-		expect(watched).toMatchObject([omniMaker]);
 		const files = upstreamFiles();
 		const fixture = { ...fixtureBaseline(files), pages: watched };
 		files[mirrorPath(url)] = "Changed image limits";

@@ -510,7 +510,9 @@ export async function createDerivedVideoQueue(
 						business,
 						objects: row.submitObjects,
 						...(isExtReference(row.key) && { referenceKey: row.key }),
-						...(isKlingNegativePrompt(row.key) && { checkTaskPrivacy: true }),
+						...((isKlingNegativePrompt(row.key) || isKlingOmniReference(row.key)) && {
+							checkTaskPrivacy: true,
+						}),
 						statuses: row.submitStatuses,
 					};
 		const ticket = prompts?.enter();

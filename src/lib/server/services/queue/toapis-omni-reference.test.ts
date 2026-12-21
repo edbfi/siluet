@@ -155,6 +155,8 @@ test("Omni Run again restores the two texts and choices without links only while
 	expect(saved.prompt).toBe(prompt);
 	const restored = videoPrefill(saved.draft, prompt);
 	expect(restored).toMatchObject({ derived: operationKey, draft: { prompt }, options });
+	expect(restored).not.toHaveProperty("references");
+	expect(restored.draft).not.toHaveProperty("references");
 	expect(JSON.stringify([saved, restored])).not.toContain("/path?");
 	const page = inventory.text.find((entry) => entry.model === model);
 	if (!page) throw Error(model);
