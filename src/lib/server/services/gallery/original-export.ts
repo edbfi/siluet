@@ -248,6 +248,7 @@ export function originalExports(
 			mode: ExportMode,
 			position?: SetPosition | CaptureRef,
 		) {
+			if (mode === "verified" && !offlinePair?.enabled()) return null;
 			const pinned = typeof position === "object" ? captureRef(id, position) : position;
 			if (typeof id !== "string" || (typeof position === "object" && !pinned)) return null;
 			const entry = runtimeEntry(installation);

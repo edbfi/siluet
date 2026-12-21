@@ -480,6 +480,15 @@ test("bad references, oversized publications and withdrawn access never open a f
 		}
 		h.controls.enabled = false;
 		await expect(seek()).rejects.toMatchObject({ status: 404 });
+		const entry = runtimeEntry(f.db);
+		entry.exporting = { settled: Promise.resolve() };
+		try {
+			expect(
+				await gallery.exportPairMedia?.(h.id, signal, { position: 1, revision: video.revision }),
+			).toBeNull();
+		} finally {
+			entry.exporting = undefined;
+		}
 		h.controls.enabled = true;
 		expect(_db).not.toHaveBeenCalled();
 	}

@@ -1686,7 +1686,9 @@ test("only the mounted pair video can answer its revision's playback requests", 
 	try {
 		let failures = 0;
 		const mount = (rev: string) => videoSource(video as never, src, 2, () => failures++, rev);
-		mount("b".repeat(32))();
+		const stop = mount("b".repeat(32));
+		expect(video.src).toBe("");
+		stop();
 		expect(failures).toBe(1);
 		cleanups.push(mount(revision));
 		expect(video.src).toBe(path);
