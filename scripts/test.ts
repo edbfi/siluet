@@ -278,8 +278,8 @@ export type Options = {
 
 /**
  * Runs the batches, `workers` at a time. `stop` forwards a signal, or SIGKILL when `force`, to
- * each running batch's process tree and starts nothing new. If spawning or logging a batch throws, the run stops the same way and
- * `done` rejects once every child has exited.
+ * each running batch's process tree and starts nothing new. If spawning or logging a batch
+ * throws, the run stops the same way and `done` rejects once every child has exited.
  */
 export function runBatches({ cwd, batches, workers, print = write, env = process.env }: Options) {
 	const scratch = mkdtempSync(join(tmpdir(), "siluet-test-"));
