@@ -911,12 +911,20 @@ test("a failed replacement rechecks the damaged prior before spending the last t
 	let frames = 0;
 	let prior = "";
 	let busy = false;
+	let checks = 0;
+	let images = 0;
 	const stat = fs.lstat;
 	using _defer = spyOn(fs, "lstat").mockImplementation((async (path, options) => {
-		if (busy && path === prior) throw Object.assign(Error("busy"), { code: "EBUSY" });
+		// Let inspection succeed, then make the fallback busy during the claim.
+		if (path === prior && (busy || ++checks === 2))
+			throw Object.assign(Error("busy"), { code: "EBUSY" });
 		return stat(path, options);
 	}) as typeof fs.lstat);
 	const worker = start(f, h, async (url) => {
+		if (url.pathname === "/image") {
+			images++;
+			return new Response(referencePng);
+		}
 		if (url.pathname !== "/frame") return success(url);
 		if (++frames === 1) return new Response(frame.subarray(0, -2));
 		if (frames === 2) {
@@ -929,6 +937,13 @@ test("a failed replacement rechecks the damaged prior before spending the last t
 	await worker.idle();
 	const [still] = (await originalStorage(f.db).list(h.id)).filter((r) => r.position === 2);
 	prior = still.path;
+	const id = await insert(f);
+	h.controls.time += 30000;
+	worker.deliver(id, handoff(id));
+	await worker.idle();
+	expect(images).toBe(1);
+	expect(frames).toBe(1);
+	expect((await members(f))[1]).toMatchObject({ outcome: "damaged", tries: 1, attempt: null });
 	h.controls.time += 30000;
 	worker.recheck();
 	await worker.idle();
