@@ -141,18 +141,14 @@ export async function refreshOfflinePair(
 					if (!allowed(mark, checked)) throw refused;
 					const row = await recordProviderStart(tx, "toapis", "query", mark);
 
-					// Do not count a delayed write in an earlier window. The gate can
-					// only open as time advances under the immediate transaction.
-					const inserted = now();
-					if (!allowed(inserted, mark)) throw refused;
-					let sent = inserted;
-					if (inserted > mark) {
-						await retimeQueryStart(tx, row, inserted);
-						sent = now();
-						if (!allowed(sent, inserted) || sent - inserted >= 1_000) throw refused;
-					}
-					if (recovery && (!snapshot || !recovery.take(snapshot))) throw refused;
-					return { sent, snapshot, reservation, reply: readOfflineHappyWanPair(id, respond) };
+					const sent = now();
+					if (!allowed(sent, mark) || (recovery && (!snapshot || !recovery.take(snapshot))))
+						throw refused;
+					const reply = readOfflineHappyWanPair(id, respond);
+					// The immediate transaction keeps other readers out until the start
+					// reflects the actual handoff. Never wait for the provider here.
+					if (sent > mark) await retimeQueryStart(tx, row, sent);
+					return { sent, snapshot, reservation, reply };
 				},
 				{ behavior: "immediate" },
 			)

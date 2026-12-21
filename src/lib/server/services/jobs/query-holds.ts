@@ -13,6 +13,8 @@ export function queryHolds() {
 	) => {
 		const limited = observation.limited === true;
 		count[provider] = limited ? count[provider] + 1 : 0;
+		// Poyo.ai recommends 1s, 2s, 4s, 8s after a 429. ToAPIs recommends
+		// exponential backoff after 429 or 503. See the sources in db/provider-gate.
 		// Cap consecutive 429 backoff at one minute. Never cap a provider's Retry-After.
 		return Math.max(
 			observation.queryAfter ?? 0,
