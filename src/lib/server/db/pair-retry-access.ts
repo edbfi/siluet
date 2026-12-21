@@ -1,3 +1,4 @@
+import { inventoryFreshMs } from "../../shared/providers/inventory";
 import { resultExpiresAt } from "../services/jobs/result-window";
 import { storedBilling } from "../services/jobs/settlement";
 import { recoverableSavePause } from "../services/jobs/state";
@@ -210,8 +211,9 @@ export async function pairRetryOptions(
 		const end = Math.min(current.end, member.cutoff ?? Infinity);
 		const earliest = Math.max(current.last, current.until);
 		if (current.last >= end || (!current.reading && earliest >= end)) continue;
-		const until = earliest < Math.min(end, current.sessionEnd) ? earliest : undefined;
-		const offer = { position, reason, expiresAt: Math.min(end, current.sessionEnd) };
+		const expiresAt = Math.min(end, current.sessionEnd, current.checkedAt + inventoryFreshMs);
+		const until = earliest < expiresAt ? earliest : undefined;
+		const offer = { position, reason, expiresAt };
 		if (current.pending) options.push({ ...offer, delay: "pending" });
 		else if (now < earliest)
 			options.push({

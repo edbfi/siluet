@@ -272,3 +272,23 @@ test("an authenticated observation and valid clocks are required even after the 
 	);
 	expect(await options()).toBeEmpty();
 });
+
+test("the detail offer expires when the video listing goes stale, even during cooldown", async () => {
+	await using f = await openDelivery();
+	const { controls, options } = await fixture(f);
+	const expires = controls.time + 10000;
+	await f.db.use((db) =>
+		db.run(sql`UPDATE provider_inventory SET checked_at=${expires - 86400000}`),
+	);
+	expect((await options(expires - 1))[0]).toMatchObject({
+		expiresAt: expires,
+		signature: expect.any(String),
+	});
+	expect(await options(expires)).toBeEmpty();
+	await f.db.use((db) =>
+		db.run(sql`UPDATE provider_inventory SET checked_at=${controls.time + 1000 - 86400000}`),
+	);
+	const [waiting] = await options();
+	expect(waiting.expiresAt).toBe(controls.time + 1000);
+	expect(waiting.until).toBeUndefined();
+});
