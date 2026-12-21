@@ -3,18 +3,18 @@ import type { PricedKey } from "../media-catalog/queue-row";
 import { hasKeys } from "../pricing/feed";
 import { isPoyoVideoModel } from "./poyo-video";
 
+const start = "first-frame-to-video";
+const model = "kling-3.0-turbo/standard";
 export const klingTurboStart = {
 	provider: "poyo",
 	route: "POST /api/generate/submit",
-	model: "kling-3.0-turbo/standard",
-	operation: "first-frame-to-video",
+	model,
+	operation: start,
 } as const;
 
 // Standard fixes the tier. It is never a request field.
 export const klingTurboStartTier = (key: PricedKey) =>
-	isPoyoVideoModel(key, klingTurboStart.model) && key.operation === klingTurboStart.operation
-		? "720p"
-		: null;
+	isPoyoVideoModel(key, model) && key.operation === start ? "720p" : null;
 
 // Review and pricing see a public URL or a staged image before upload.
 export function validKlingTurboStart(input: Readonly<Record<string, unknown>>) {

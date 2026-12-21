@@ -1,3 +1,5 @@
+import { isToapisVideoGeneration } from "./queue-row";
+
 /** Only these exact ToAPIs keys offer ordered images with optional reference audio. */
 export function isToapisHappyWanReference(key: {
 	provider?: unknown;
@@ -6,8 +8,7 @@ export function isToapisHappyWanReference(key: {
 	operation?: unknown;
 }) {
 	return (
-		key.provider === "toapis" &&
-		key.route === "POST /v1/videos/generations" &&
+		isToapisVideoGeneration(key) &&
 		(key.model === "happywan" || key.model === "happywan-prime") &&
 		key.operation === "multimodal-reference-to-video"
 	);

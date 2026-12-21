@@ -81,6 +81,13 @@ export type QueueOperation = ImageQueueOperation | VideoQueueOperation;
 export type ToapisImageRoute = "POST /v1/images/generations";
 export type ToapisVideoRoute = "POST /v1/videos/generations";
 
+/** Check the provider and route before a model's operation rules. */
+export function isToapisVideoGeneration<Key extends { provider?: unknown; route?: unknown }>(
+	key: Key | null | undefined,
+): key is Key & { provider: "toapis"; route: ToapisVideoRoute } {
+	return key?.provider === "toapis" && key.route === "POST /v1/videos/generations";
+}
+
 /** An exact operation key: provider, model ID, route and operation. */
 export type QueueKey<Op extends QueueOperation = QueueOperation> =
 	| {

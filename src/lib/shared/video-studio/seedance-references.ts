@@ -1,4 +1,5 @@
 import { parseReferenceUrl } from "../image-studio/references";
+import { isToapisVideoGeneration } from "../media-catalog/queue-row";
 import { seedanceMediaWires } from "../media-catalog/toapis-mini";
 
 /**
@@ -13,12 +14,7 @@ export type SeedanceSlotMedium = "image" | "video" | "audio";
 export function seedanceReferenceKind(
 	key: Readonly<Record<string, unknown>>,
 ): SeedanceReferenceKind | null {
-	if (
-		key.provider !== "toapis" ||
-		key.model !== "seedance-2-mini" ||
-		key.route !== "POST /v1/videos/generations"
-	)
-		return null;
+	if (!isToapisVideoGeneration(key) || key.model !== "seedance-2-mini") return null;
 	if (key.operation === "image-reference-to-video") return "image";
 	if (key.operation === "video-reference-to-video") return "video";
 	if (key.operation === "multimodal-reference-to-video") return "image-audio";

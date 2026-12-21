@@ -1,3 +1,5 @@
+import { isToapisVideoGeneration } from "./queue-row";
+
 type Key =
 	Partial<Record<"provider" | "route" | "model" | "operation", unknown>> | null | undefined;
 export const kling4ReferenceLimit = 10;
@@ -6,21 +8,19 @@ export function isKling4Model(model: unknown): model is "kling-4.0" | "kling-4.0
 	return model === "kling-4.0" || model === "kling-4.0-flash";
 }
 
-function isGeneration(key: Key) {
-	return key?.provider === "toapis" && key.route === "POST /v1/videos/generations";
-}
-
 export function isKlingFlashFrame(key: Key) {
 	return (
-		isGeneration(key) &&
-		key?.model === "kling-4.0-flash" &&
+		isToapisVideoGeneration(key) &&
+		key.model === "kling-4.0-flash" &&
 		key.operation === "first-frame-to-video"
 	);
 }
 
 export function isKling4Reference(key: Key) {
 	return (
-		isGeneration(key) && key?.operation === "image-reference-to-video" && isKling4Model(key.model)
+		isToapisVideoGeneration(key) &&
+		key.operation === "image-reference-to-video" &&
+		isKling4Model(key.model)
 	);
 }
 

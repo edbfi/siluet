@@ -1,3 +1,5 @@
+import { isToapisVideoGeneration } from "./queue-row";
+
 // ToAPIs G11b. v2.6 generates a 1080p clip for a pair or audio (14, 57, 116, 152).
 // v3 permits both roles in ordinary generation (82–107, 204). Turbo accepts only start (50–54).
 const start = "first-frame-to-video";
@@ -33,7 +35,7 @@ export function isKlingNegativePrompt(key: {
 	route?: string;
 	operation?: string;
 }) {
-	if (key.provider !== "toapis" || key.route !== klingFrameRoute) return false;
+	if (!isToapisVideoGeneration(key)) return false;
 	if (key.operation === "text-to-video")
 		return key.model === "kling-v2-6" || key.model === "kling-v3" || key.model === "kling-v3-omni";
 	return key.model !== "kling-3.0-turbo" && isLegacyKlingFrameJob(key);

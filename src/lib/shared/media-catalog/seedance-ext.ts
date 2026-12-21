@@ -1,11 +1,12 @@
+import { isToapisVideoGeneration } from "./queue-row";
+
 type Key = Partial<Record<"provider" | "model" | "route" | "operation", unknown>>;
 export function isExtModel(model: unknown) {
 	return model === "seedance-2-ext" || model === "seedance-2.5-ext";
 }
 export function isExtReference(key: Key | undefined | null) {
 	return (
-		key?.provider === "toapis" &&
-		key.route === "POST /v1/videos/generations" &&
+		isToapisVideoGeneration(key) &&
 		key.operation === "image-reference-to-video" &&
 		isExtModel(key.model)
 	);
