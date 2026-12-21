@@ -300,23 +300,23 @@ test("a Gallery dispute during Retry keeps billing and links but freezes both Sa
 });
 
 test("a disputed Retry records a new pause for a crossed task", async () => {
-	await using t = await missing();
-	const { f, h, controls, submit, options } = t;
-	const { id } = h;
-	const signature = (await options()).find((o) => o.position === 2)?.signature;
-	if (!signature) throw Error("Missing frame retry");
+	await using t = await heldFrame();
+	const { f, h } = t;
+	const { id, controls } = h;
 	controls.item = { ...pairFiles, task_id: "crossed" };
 	controls.beforeReply = async () => {
 		await f.db.use((db) =>
-			db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},0)`),
+			db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,save_attempt)
+   SELECT 'outside','fixture','poyo',1,'{}','completed','fixture',1,writing_attempt FROM gallery_original WHERE job_id=${id} AND position=2`),
 		);
 	};
-	expect(await submit(2, signature)).toBe(true);
+	expect(await t.submit()).toBe(true);
 	expect(
 		await f.db.use((db) =>
 			db.get(sql`SELECT read_token, pause_reason FROM image_job WHERE id=${id}`),
 		),
 	).toEqual({ read_token: null, pause_reason: "unknown-status" });
+	expect((await h.jobs.detail(id))?.job.canRefresh).toBe(false);
 });
 
 test.each(["in flight", "during commit"])(
