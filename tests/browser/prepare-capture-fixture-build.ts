@@ -1,5 +1,6 @@
 import { readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { seedanceStamp } from "../../src/lib/server/services/queue/contracts/seedance-generation-v6";
 import { captureTrial } from "./gallery-capture-fixture";
 import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture";
 
@@ -17,17 +18,53 @@ if (
 	wideSource = `${commit} ${tree} ${requestedMode}`;
 }
 
+// The checkout supplies the patchers and dependencies. A tree ID or another
+// commit with the same files cannot stand in for the checked-out commit.
+if (
+	requestedMode === "seedance-pro-candidate" &&
+	(resolve(import.meta.dir, "../..") !== process.cwd() ||
+		(await Bun.$`git rev-parse --verify HEAD`.text()).trim() !== commit ||
+		(await Bun.$`git status --porcelain`.text()).trim())
+)
+	throw new Error("Prepare Seedance Pro from the matching clean checkout.");
+
 // Only the global trial opts into capture for every profile.
 const { root, mode, replaceOnce, build } = await prepareOfflineFixture("Gallery capture");
+
+async function seedanceMarker() {
+	if (!seedanceStamp(wideSource)) throw new Error("Missing Seedance Pro source stamp.");
+	for (const file of [
+		"prepare-capture-fixture-build.ts",
+		"prepare-offline-fixture.ts",
+		"client-headroom.ts",
+		"gallery-capture-fixture.ts",
+	]) {
+		const source = await Bun.file(join(import.meta.dir, file)).bytes();
+		const archived = await Bun.file(join(root, "tests/browser", file)).bytes();
+		if (!Buffer.from(source).equals(archived)) throw new Error("Mismatched Seedance Pro builder.");
+	}
+	return `s15 ${wideSource}`;
+}
 
 // Isolate each candidate before setup, including recovery and restarts.
 async function isolateStorage(candidate: "pair" | "seedance") {
 	const pair = candidate === "pair";
 	const installation = "src/lib/server/db/installation.ts";
+	const version = pair ? "p15" : await seedanceMarker();
+	if (!pair) {
+		// ASCII version, newline and installation UUID. Refuse older markers before recovery.
+		const bytes = version.length + 37;
+		await replaceOnce(
+			installation,
+			"(info.size !== 36 && info.size !== 39 && info.size !== 40)",
+			`info.size !== ${bytes}`,
+		);
+		await replaceOnce(installation, "Buffer.alloc(40)", `Buffer.alloc(${bytes})`);
+	}
 	await replaceOnce(
 		installation,
 		'export const markerVersion = "v15";',
-		`export const markerVersion = "${pair ? "p15" : "s15"}";`,
+		`export const markerVersion = ${JSON.stringify(version)};`,
 	);
 	await replaceOnce(
 		installation,
@@ -83,12 +120,11 @@ if (mode === "h3-ordinary") {
 	// Keep production issuance unchanged under the offline transport guard.
 } else if (mode === "seedance-pro-candidate") {
 	await isolateStorage("seedance");
-	// Derive from the stamped archive, even when the invoking checkout differs.
+	// Derive the composer projection from the stamped archive.
 	const { seedanceProComposer }: typeof import("../fixtures/seedance-pro-composer") = await import(
 		join(root, "tests/fixtures/seedance-pro-composer.ts")
 	);
 	const { before, after, evidence } = seedanceProComposer();
-	if (!wideSource) throw new Error("Missing Seedance Pro source stamp.");
 	// Issue local approvals only while this runtime still uses the guarded transport.
 	await replaceOnce(
 		"src/lib/server/services/owner/runtime.ts",
