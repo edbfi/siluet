@@ -4,20 +4,29 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { now, openDelivery } from "../services/gallery/original-delivery.fixture";
 import { originalStorage } from "../services/gallery/original-storage";
-import { captured } from "../services/gallery/pair-verification.fixture";
+import { captured, clip } from "../services/gallery/pair-verification.fixture";
 import { insert } from "../services/gallery/seedream-save.fixture";
 import { galleryStorage } from "../services/gallery/storage";
 import { createHistoryReader } from "../services/jobs/history-reader";
+import { setup } from "../services/jobs/pair-handoff.fixture";
 import { capture } from "../services/queue/contracts/original-delivery";
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { completedPair } from "../services/queue/happywan-pair.fixture";
 import { pendingOriginalRemovals, removeOriginals } from "./gallery-original";
 import { galleryStagingStore, stagingWriters } from "./gallery-staging";
+import { deliveryIdentity } from "./job-delivery";
 import { historyState, overviewPage } from "./job-overview";
 import { stagePairIntent } from "./pair-intent.fixture";
 import { reopenedPairs } from "./pair-recovery";
 import { pairRemoval } from "./pair-removal";
-import { completedRemoval, pendingRemoval, removalReservations } from "./pair-removal-receipt";
+import {
+	completedRemoval,
+	completedRemovalSnapshot,
+	narrowCompletedRemoval,
+	pendingRemoval,
+	removalReservations,
+} from "./pair-removal-receipt";
+import { reviewSignerIn } from "./review-signature";
 import { runtimeEntry } from "./runtime-installation";
 import { originalWorkEnabled } from "./set-retry";
 
@@ -461,3 +470,119 @@ test("joint removal binds a retried file and a fileless writer through restart",
 	await change(4);
 	expect(await proof()).toBeUndefined();
 });
+
+test.each([1, 2])(
+	"removed v%d pairs can only shorten deadlines under the exact cleanup proof",
+	async (version) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { id } = h;
+		delete h.controls.item.last_frame_url;
+		await h.refresh();
+		expect(
+			await h.jobs.capturePair?.(await h.claim(1), {
+				resolve: async () => "93.184.216.34",
+				request: async () => new Response(clip),
+			}),
+		).toBe("saved");
+		await h.jobs.close();
+		await f.db.use((db) =>
+			db.transaction(async (tx) => {
+				if (version === 1) await tx.run(sql`UPDATE image_job SET expires_at=NULL WHERE id=${id}`);
+				else await stagePairIntent(tx, id, { 1: 2, 2: 1 });
+			}),
+		);
+		const storage = originalStorage(f.db);
+		const [video] = await storage.list(id);
+		await pairRemoval(f.db, () => true).fence(id, 1, video.revision, "remove-both", () => {});
+		const snapshot = () => f.db.use((db) => completedRemovalSnapshot(db, id));
+		expect(await snapshot()).toBeUndefined();
+		expect(await storage.jointRemoval(() => true).finish(id)).toBe("complete");
+		const prior = await snapshot();
+		if (!prior) throw Error("missing proof");
+		const { raw, end } = prior;
+		const until = h.controls.expiry;
+		expect(prior.members).toMatchObject([
+			{
+				position: 2,
+				generation: 1,
+				cause: "completion",
+				hold: "failed",
+				outcome: "missing",
+				reason: "not-returned",
+				retryUntil: end,
+			},
+			{
+				position: 1,
+				generation: version,
+				cause: version === 1 ? "completion" : "retry",
+				outcome: "captured",
+				retryUntil: until,
+			},
+		]);
+		const narrow = (
+			proof: string,
+			limits: { end?: number; frameUntil?: number; videoUntil?: number },
+		) =>
+			f.db.use((db) =>
+				db.transaction((tx) => narrowCompletedRemoval(tx, id, proof, limits), {
+					behavior: "immediate",
+				}),
+			);
+		expect(await narrow(raw, { end, frameUntil: end })).toEqual(prior);
+		await expect(narrow(raw, { end: end + 1 })).rejects.toThrow();
+		await expect(narrow(raw, { frameUntil: end + 1 })).rejects.toThrow();
+		await expect(narrow(raw, { videoUntil: until + 1 })).rejects.toThrow();
+		await expect(narrow(raw, { videoUntil: -1 })).rejects.toThrow();
+		const frame = await narrow(raw, { end, frameUntil: until - 2 });
+		expect(frame.job.expires_at).toBe(version === 1 ? null : until);
+		expect(frame.raw).not.toBe(raw);
+		await expect(narrow(raw, { end: until - 3 })).rejects.toThrow();
+		await f.db.use((db) =>
+			db.run(
+				version === 1
+					? sql`CREATE TRIGGER alter_history AFTER UPDATE OF details ON gallery_pair_member
+					BEGIN UPDATE gallery_pair_member SET tries=1 WHERE job_id=NEW.job_id AND position=2; END`
+					: sql`CREATE TRIGGER alter_history AFTER UPDATE OF save_outcome ON image_job
+					BEGIN UPDATE image_job SET updated_at=updated_at+1 WHERE id=NEW.id; END`,
+			),
+		);
+		await expect(narrow(frame.raw, { end: until - 1 })).rejects.toThrow();
+		expect(await snapshot()).toEqual(frame);
+		await f.db.use((db) => db.run(sql`DROP TRIGGER alter_history`));
+		const next = await narrow(frame.raw, { end: until - 1 });
+		expect(next.members.map((m) => m.retryUntil)).toEqual([until - 2, until - 1]);
+		const both = await narrow(next.raw, { end: until - 3 });
+		expect(both.job).toEqual({ ...prior.job, expires_at: until - 3, save_outcome: both.raw });
+		expect(both.members).toEqual(
+			prior.members.map((m) => ({
+				...m,
+				retryUntil: until - 3,
+				details: JSON.stringify({ retryUntil: until - 3, reason: m.reason }),
+			})),
+		);
+		const sign = await f.db.use(reviewSignerIn);
+		const seal = sign(
+			`pair-removed-v${version}`,
+			deliveryIdentity(prior.job),
+			{ type: "integer", value: String(until - 3) },
+			"removed",
+			both.members.map(({ position, hold, outcome, tries, details, generation, cause }) => ({
+				position,
+				hold,
+				outcome,
+				tries,
+				details,
+				...(version === 2 && { generation, cause }),
+			})),
+		);
+		expect(both.raw).toBe(JSON.stringify({ pairRemoved: version, seal }));
+		expect(await f.db.use((db) => completedRemoval(db, id))).toBe(both.raw);
+		const closed = await narrow(both.raw, { videoUntil: 0 });
+		expect(closed.members.map((m) => m.retryUntil)).toEqual([until - 3, 0]);
+		expect(closed.end).toBe(until - 3);
+		await expect(narrow(closed.raw, { videoUntil: 1 })).rejects.toThrow();
+		await f.db.use((db) => db.run(sql`UPDATE gallery_pair_member SET tries=1 WHERE job_id=${id}`));
+		await expect(narrow(closed.raw, { end: 0 })).rejects.toThrow();
+	},
+);
