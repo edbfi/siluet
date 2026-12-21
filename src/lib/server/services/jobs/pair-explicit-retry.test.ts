@@ -1,0 +1,258 @@
+import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import { lifetimeMs } from "../../db/access-store";
+import { claimOwner, revokeSession } from "../../db/owner-session.fixture";
+import { firstPairWork } from "../../db/pair-completion";
+import { providerStore } from "../../db/provider-store";
+import { createAutoSave } from "../gallery/auto-save";
+import { now, openDelivery } from "../gallery/original-delivery.fixture";
+import { originalStorage } from "../gallery/original-storage";
+import { captured, frame } from "../gallery/pair-verification.fixture";
+import { pairFiles } from "../queue/happywan-pair.fixture";
+import { setup } from "./pair-handoff.fixture";
+
+const digest = "a".repeat(64);
+async function missing() {
+	const f = await openDelivery();
+	await claimOwner(f.db, "owner", digest, now);
+	const h = await setup(f);
+	const { id, controls } = h;
+	controls.item = { url: pairFiles.url };
+	await h.refresh();
+	const clip = await h.claim(1);
+	await h.saves.settlePairStaged(clip, () => controls.time, "disk");
+	clip.releaseWriter();
+	controls.time += 15000;
+	controls.item = { ...pairFiles };
+	const { pairRetryOptions, retryPair } = h.jobs;
+	if (!pairRetryOptions || !retryPair) throw Error("Missing guarded actions");
+	const options = () => pairRetryOptions(id, digest);
+	const read = () => f.db.use((db) => firstPairWork(db, id, controls.time, "settle"));
+	const submit = async (position: 1 | 2, signature: string) =>
+		retryPair({ id, digest, position, signature }, new AbortController().signal);
+	return {
+		f,
+		h,
+		controls,
+		options,
+		submit,
+		read,
+		async [Symbol.asyncDispose]() {
+			await h.jobs.close();
+			await f[Symbol.asyncDispose]();
+		},
+	};
+}
+test.each([1, 2] as const)("one explicit action recovers only position %d", async (position) => {
+	await using t = await missing();
+	const { controls, options, submit, read, h } = t;
+	const signature = (await options()).find((o) => o.position === position)?.signature;
+	if (!signature) throw Error("Missing retry option");
+	expect(await submit(position === 1 ? 2 : 1, signature)).toBe(false);
+	const before = await read();
+	const sibling = before?.members.find((m) => m.position !== position);
+	expect(await Promise.all([submit(position, signature), submit(position, signature)])).toEqual([
+		true,
+		false,
+	]);
+	expect(controls.reads).toBe(2);
+	const current = await read();
+	expect(current?.members.find((m) => m.position !== position)).toEqual(sibling);
+	expect(current?.members.find((m) => m.position === position)).toMatchObject({
+		generation: 2,
+		tries: 0,
+		cause: "retry",
+		outcome: "pending",
+		due: controls.time,
+		bytes: 0,
+	});
+	expect(
+		(await h.saves.stagedPairs(controls.time, () => controls.time))?.[0]?.positions,
+	).toHaveLength(1);
+	controls.time += 15000;
+	expect(await submit(position, signature)).toBe(false);
+	expect(controls.reads).toBe(2);
+});
+test("signing out during an explicit read prevents admission", async () => {
+	await using t = await missing();
+	const signature = (await t.options())[0]?.signature;
+	if (!signature) throw Error("Missing retry option");
+	t.controls.beforeReply = async () => {
+		await revokeSession(t.f.db, digest);
+	};
+	expect(await t.submit(2, signature)).toBe(false);
+	expect(t.controls.reads).toBe(2);
+	expect((await t.read())?.members.every((m) => m.generation === 1 && m.rank === null)).toBe(true);
+});
+
+test("session expiry after reserving a Retry prevents the status request", async () => {
+	await using t = await missing();
+	const signature = (await t.options()).find((o) => o.position === 2)?.signature;
+	if (!signature) throw Error("Missing frame retry");
+	const end = t.controls.time + 1;
+	await t.f.db.use((db) =>
+		db.run(sql`UPDATE session SET created_at=${end - lifetimeMs} WHERE digest=${digest}`),
+	);
+	t.controls.afterRead = (row) => {
+		if (row && typeof row === "object" && "read_token" in row && row.read_token !== null)
+			t.controls.time = end;
+	};
+	expect(await t.submit(2, signature)).toBe(false);
+	expect(t.controls.time).toBe(end);
+	expect(t.controls.reads).toBe(1);
+});
+
+test("a reply that expires during admission still settles billing and shortens the frame deadline", async () => {
+	await using t = await missing();
+	const { controls, options, submit, read } = t;
+	const signature = (await options()).find((o) => o.position === 2)?.signature;
+	if (!signature) throw Error("Missing frame retry");
+	controls.item = { last_frame_url: pairFiles.last_frame_url };
+	controls.settled = true;
+	const initial = controls.time;
+	const expiry = initial + 1000;
+	controls.expiry = expiry;
+	controls.beforeReply = async () => {
+		// Read and enter the write transaction in time. Finish at expiry.
+		let ticks = 0;
+		Object.defineProperty(controls, "time", { get: () => (++ticks <= 2 ? initial : expiry) });
+	};
+	const previous = await read();
+	expect(await submit(2, signature)).toBe(true);
+	const after = await read();
+	expect(after?.job.billing).toContain('"settled"');
+	expect(after?.job.expires_at).toBe(previous?.job.expires_at);
+	expect(after?.members.find((m) => m.position === 2)).toMatchObject({
+		generation: 1,
+		rank: null,
+		hold: "failed",
+		cutoff: expiry,
+		outcome: "missing",
+	});
+	expect((await options()).some((o) => o.position === 2)).toBe(false);
+});
+
+async function heldFrame() {
+	const f = await openDelivery();
+	await claimOwner(f.db, "owner", digest, now);
+	const { h, save, finish } = await captured(f, undefined, frame.subarray(0, -2));
+	for (const position of [2, 1] as const) {
+		await save(position);
+		await finish(position);
+	}
+	const { id, controls, jobs } = h;
+	controls.time += 15000;
+	const options = await jobs.pairRetryOptions?.(id, digest);
+	expect(options).toMatchObject([{ position: 2, reason: "damaged" }]);
+	const signature = options?.[0]?.signature;
+	if (!signature) throw Error("Missing frame retry");
+	const [, prior] = await originalStorage(f.db).list(id);
+	return {
+		f,
+		h,
+		prior,
+		read: () => f.db.use((db) => firstPairWork(db, id, controls.time, "settle")),
+		submit: () =>
+			jobs.retryPair?.({ id, digest, position: 2, signature }, new AbortController().signal),
+		async [Symbol.asyncDispose]() {
+			await jobs.close();
+			await f[Symbol.asyncDispose]();
+		},
+	};
+}
+
+test("Retry preserves the damaged frame until the worker verifies its replacement", async () => {
+	await using t = await heldFrame();
+	const { f, h, prior } = t;
+	const { controls, jobs } = h;
+	const tracker = jobs.pairWorker;
+	if (!tracker) throw Error("Missing pair worker");
+	const video = (await t.read())?.members.find((m) => m.position === 1);
+	controls.item.last_frame_url = "https://cdn.example.net/replacement";
+	expect(await t.submit()).toBe(true);
+	expect((await t.read())?.members.find((m) => m.position === 2)).toMatchObject({
+		generation: 2,
+		cause: "retry",
+		tries: 0,
+		original: prior.revision,
+		classification: "damaged",
+		available: 1,
+	});
+	expect(await Bun.file(prior.path).exists()).toBe(true);
+	const transport = {
+		resolve: async () => "93.184.216.34",
+		request: async (url: URL) => {
+			f.calls.push(url.pathname);
+			return new Response(frame);
+		},
+	};
+	f.worker = createAutoSave(f.db, {
+		now: () => controls.time,
+		readForSave: async () => {
+			f.calls.push("status");
+			return { kind: "failed" };
+		},
+		readability: providerStore(f.db).jobReadability,
+		transport,
+		offlinePair: { tracker, transport },
+	});
+	f.worker.start();
+	await f.worker.idle();
+	expect(controls.reads).toBe(2);
+	expect(f.calls).toEqual(["/replacement"]);
+	const after = await t.read();
+	expect(after?.members.find((m) => m.position === 1)).toEqual(video);
+	expect(after?.members.find((m) => m.position === 2)).toMatchObject({
+		generation: 2,
+		classification: "verified",
+		outcome: "saved",
+		rank: null,
+		hold: null,
+	});
+	expect(await Bun.file(prior.path).exists()).toBe(false);
+});
+
+test("a changed damaged frame invalidates Retry before reserving a read", async () => {
+	await using t = await heldFrame();
+	const before = await t.read();
+	await Bun.write(t.prior.path, frame.subarray(2));
+	expect(await t.h.jobs.pairRetryOptions?.(t.h.id, digest)).toEqual([]);
+	expect(await t.submit()).toBe(false);
+	expect(t.h.controls.reads).toBe(1);
+	expect(await t.read()).toEqual(before);
+});
+
+test.each(["before", "after"])(
+	"a lost reply %s commit cannot replay the Retry after restart",
+	async (when) => {
+		await using t = await missing();
+		const { h, options, controls, submit, read } = t;
+		const signature = (await options()).find((o) => o.position === 2)?.signature;
+		if (!signature) throw Error("Missing frame retry");
+		let held: Awaited<ReturnType<typeof options>>[number] | undefined;
+		controls.beforeReply = async () => {
+			held = (await options()).find((o) => o.position === 2);
+			if (when === "before") controls.enabled = false;
+		};
+		const recorded = await submit(2, signature);
+		expect(recorded).toBe(when === "after");
+		expect(controls.reads).toBe(2);
+		expect(held).toMatchObject({ delay: "pending", until: expect.any(Number) });
+		controls.enabled = true;
+		controls.beforeReply = async () => {};
+		controls.time += 60000;
+		await h.reopen();
+		const retry = h.jobs.retryPair;
+		if (!retry) throw Error("Missing retry action");
+		expect(
+			await retry({ id: h.id, position: 2, digest, signature }, new AbortController().signal),
+		).toBeFalse();
+		expect(controls.reads).toBe(2);
+		expect((await read())?.members.find((m) => m.position === 2)?.generation).toBe(
+			when === "after" ? 2 : 1,
+		);
+		await h.jobs.recoverPair?.(h.id);
+		await h.jobs.recoverPair?.(h.id);
+		expect(controls.reads).toBe(when === "after" ? 3 : 2);
+	},
+);

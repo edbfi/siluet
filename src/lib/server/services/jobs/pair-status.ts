@@ -1,22 +1,37 @@
 import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
-import type { Installation, StudioDatabase } from "../../db/installation";
+import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { resultLinkStore } from "../../db/job-result-links";
+import { requireSession } from "../../db/owner-proofs";
+import type { PairMember } from "../../db/pair-completion";
 import { type RecoverySnapshot, recoverablePair } from "../../db/pair-recovery";
+import { authorizePairRetry, type PairRetryAction } from "../../db/pair-retry-access";
 import {
 	cancelPairRead,
 	currentPairRead,
 	recordPairStatus,
 	reservePairRead,
 } from "../../db/pair-status";
+import { isRuntimeInstallation } from "../../db/runtime-installation";
 import { statusTimeoutMs } from "../../providers/image-job";
 import { readOfflineHappyWanPair } from "../../providers/toapis/video";
+import { currentPairFile } from "../gallery/pair-detail";
 import { statusUpdate } from "./observation";
 import type { pairHandoffs } from "./pair-handoff";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
 
-// Fixture Refresh and explicit restart recovery only. Keep the reservation through handoff, but
+export async function unchangedPairPrior(installation: Installation, member: PairMember) {
+	const { original: revision, size, file_identity } = member;
+	if (!revision || !size || !file_identity || !isRuntimeInstallation(installation)) return false;
+	try {
+		return await currentPairFile(installation, { revision, size, file_identity });
+	} catch {
+		return false;
+	}
+}
+
+// Fixture Refresh, restart recovery and explicit Retry. Keep the reservation through handoff, but
 // release the database before waiting for a simulated response.
 export async function refreshOfflinePair(
 	installation: Installation,
@@ -30,9 +45,11 @@ export async function refreshOfflinePair(
 	recovery?: {
 		take: (snapshot: RecoverySnapshot) => boolean;
 	},
+	retry?: { action: PairRetryAction; discard: () => void; checked: () => void },
 ) {
 	const id = job.task_id;
 	if (!id || !enabled()) return;
+	const unchanged = (member: PairMember) => unchangedPairPrior(installation, member);
 	const token = crypto.randomUUID();
 	const cadence = pollCadence.toapis;
 	const hold = statusTimeoutMs + cadence.initial + cadence.jitter;
@@ -46,17 +63,48 @@ export async function refreshOfflinePair(
 		)
 			return;
 		const reserved = await db.transaction(
-			(tx) => reservePairRead(tx, job, token, started, hold, enabled, !!recovery),
+			async (tx) => {
+				if (retry) {
+					const prior = await authorizePairRetry(
+						tx,
+						retry.action,
+						started,
+						(_, db) => access.readable(db),
+						undefined,
+						unchanged,
+					);
+					if (
+						!prior ||
+						prior.job.pause_reason !== job.pause_reason ||
+						prior.job.save_outcome !== job.save_outcome ||
+						prior.job.next_read_at !== job.next_read_at
+					)
+						return;
+				}
+				return reservePairRead(tx, job, token, started, hold, enabled, !!recovery);
+			},
 			{
 				behavior: "immediate",
 			},
 		);
 		if (!reserved) return;
 		const { snapshot } = reserved;
+		retry?.discard();
+		const reservation = { token, until: started + hold, prior: job };
 		return db.transaction(
 			async (tx) => {
 				const current = await currentPairRead(tx, job, token, started, snapshot);
-				const readable = await access.readable(tx);
+				const grant =
+					retry &&
+					(await authorizePairRetry(
+						tx,
+						retry.action,
+						started,
+						(_, db) => access.readable(db),
+						reservation,
+						unchanged,
+					));
+				const readable = retry ? !!grant : await access.readable(tx);
 				const sent = now();
 				if (
 					current === null ||
@@ -65,6 +113,7 @@ export async function refreshOfflinePair(
 					!Number.isSafeInteger(sent) ||
 					sent < started ||
 					sent >= started + hold ||
+					(grant && sent >= grant.end) ||
 					!isFresh(current, sent) ||
 					(recovery &&
 						(!snapshot || !recoverablePair(job, snapshot, sent) || !recovery.take(snapshot)))
@@ -72,7 +121,7 @@ export async function refreshOfflinePair(
 					await cancelPairRead(tx, job, token);
 					return;
 				}
-				return { sent, snapshot, reply: readOfflineHappyWanPair(id, respond) };
+				return { sent, snapshot, reservation, reply: readOfflineHappyWanPair(id, respond) };
 			},
 			{ behavior: "immediate" },
 		);
@@ -101,28 +150,67 @@ export async function refreshOfflinePair(
 				async (tx) => {
 					const time = current();
 					if (time === Infinity) return;
-					const recorded = await recordPairStatus(
-						tx,
-						job,
-						token,
-						time,
-						update,
-						enabled,
-						observation,
-						finished,
-						links.recordPair,
-						request.snapshot && { snapshot: request.snapshot, sent: request.sent },
-					);
-					if (recorded && !(await access.readable(tx))) throw withdrawn;
-					const end = current();
-					if (end === Infinity || (recorded && !isFresh(recorded.checkedAt, end))) throw withdrawn;
-					return recorded;
+					const grant =
+						retry &&
+						(await authorizePairRetry(tx, retry.action, time, (_, db) => access.readable(db), {
+							...request.reservation,
+							settling: true,
+						}));
+					if (retry && !grant) return;
+					const expired = new Error("Pair retry expired during admission");
+					const record = async (target: InstallationTransaction, at: number) => {
+						const recorded = await recordPairStatus(
+							target,
+							job,
+							token,
+							at,
+							update,
+							enabled,
+							observation,
+							finished,
+							links.recordPair,
+							request.snapshot && { snapshot: request.snapshot, sent: request.sent },
+							grant,
+							unchanged,
+						);
+						if (recorded && !(await access.readable(target))) throw withdrawn;
+						if (grant && retry) {
+							const check = current();
+							if (check >= grant.end) throw withdrawn;
+							await requireSession(target, retry.action.digest, check);
+						}
+						const end = current();
+						if (
+							end === Infinity ||
+							(recorded && !isFresh(recorded.checkedAt, end)) ||
+							(grant && (end >= request.reservation.until || end >= grant.end))
+						)
+							throw withdrawn;
+						if (
+							grant &&
+							recorded?.completion?.armed?.some(
+								(a) => "cutoff" in a && typeof a.cutoff === "number" && end >= a.cutoff,
+							)
+						)
+							throw expired;
+						return recorded;
+					};
+					if (!grant) return record(tx, time);
+					// A shorter limit may pass during the write. Keep the authenticated
+					// status and expiry without starting a generation or taking a rank.
+					try {
+						return await tx.transaction((nested) => record(nested, time));
+					} catch (error) {
+						if (error !== expired) throw error;
+						return record(tx, latest);
+					}
 				},
 				{ behavior: "immediate" },
 			);
 			// Publish after commit and before a queued worker can inspect either rank.
 			if (result && committed)
 				committed({ ...result, previous: job, observedAt: finished, reply: observation, latest });
+			if (result) retry?.checked();
 			return result?.completion?.expiryChanged;
 		});
 	} catch (error) {

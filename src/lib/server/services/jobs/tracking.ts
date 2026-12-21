@@ -24,6 +24,7 @@ import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import type { reopenedPairs } from "../../db/pair-recovery";
+import { type PairRetryAction, pairRetryOptions } from "../../db/pair-retry-access";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
@@ -67,7 +68,7 @@ import { type Snapshot, summarizeSnapshot } from "./job-snapshot";
 import { awaitingPrivacyHold, pendingTaskChecks, protectSubmission } from "./live-submissions";
 import { retryEvidence, statusUpdate } from "./observation";
 import { pairHandoffs } from "./pair-handoff";
-import { refreshOfflinePair } from "./pair-status";
+import { refreshOfflinePair, unchangedPairPrior } from "./pair-status";
 import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./polling";
 import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
@@ -921,6 +922,52 @@ export function createJobTracking(
 		}
 	}
 
+	// Own the same per-job slot as Refresh and recovery. A stale click
+	// cannot join an earlier read and turn its result into a new transfer.
+	async function retryPair(
+		action: PairRetryAction,
+		signal: AbortSignal,
+		live: () => boolean = () => true,
+	) {
+		action = { ...action };
+		const { id } = action;
+		const key = `pair:${id}`;
+		const enabled = () => !!offlinePair?.enabled() && !closed && !signal.aborted && live();
+		if (!handoffs || !offlinePair?.status || !enabled() || inFlight.has(key)) return false;
+		const respond = offlinePair.status;
+		const since = now();
+		if (!Number.isSafeInteger(since) || since < 0) return false;
+		let checked = false;
+		const run = async () => {
+			const job = await store.get(id);
+			if (!job || !enabled() || since < (job.updated_at ?? job.submission_recorded_at ?? Infinity))
+				return null;
+			const changed = await refreshOfflinePair(
+				installation,
+				job,
+				respond,
+				enabled,
+				now,
+				random,
+				{ since, readable: (db) => readablePair(job, db) },
+				handoffs.committed,
+				undefined,
+				{
+					action,
+					discard: () => handoffs.discard(id),
+					checked: () => {
+						checked = true;
+					},
+				},
+			);
+			if (changed) onResultLinksChanged?.();
+			return null;
+		};
+		const operation = run().finally(() => inFlight.delete(key));
+		inFlight.set(key, operation);
+		await operation;
+		return checked;
+	}
 	const recoverPair = handoffs
 		? async (id: string, scan?: RecoveryScan) => {
 				if (handoffs.reopened.has(id) && handoffs.enabled())
@@ -938,6 +985,27 @@ export function createJobTracking(
 			return supervise(capture(claim, transport, stop, ...rest));
 		});
 	return {
+		retryPair: handoffs ? retryPair : undefined,
+		pairRetryOptions: handoffs
+			? async (id: string, digest: string) => {
+					if (closed || !handoffs.enabled()) return [];
+					const options = await installation.use((db) =>
+						db.transaction((tx) =>
+							pairRetryOptions(tx, id, digest, now(), readablePair, (member) =>
+								unchangedPairPrior(installation, member),
+							),
+						),
+					);
+					if (closed || !handoffs.enabled()) return [];
+					if (inFlight.has(`pair:${id}`)) {
+						for (const option of options) {
+							delete option.signature;
+							option.delay = "pending";
+						}
+					}
+					return options;
+				}
+			: undefined,
 		startPair: handoffs?.start,
 		capturePair,
 		recoverPair,

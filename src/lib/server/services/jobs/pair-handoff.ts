@@ -338,7 +338,9 @@ export function pairHandoffs(
 		}: {
 			row: ImageJob;
 			previous: ImageJob;
-			completion?: { armed: { position: 1 | 2; due: number; retry?: Retry }[] | undefined };
+			completion?: {
+				armed: { position: 1 | 2; due: number; retry?: Retry; cutoff?: number }[] | undefined;
+			};
 			observedAt: number;
 			reply: TaskObservation;
 			latest: number;
@@ -379,6 +381,7 @@ export function pairHandoffs(
 				observedAt,
 				expiresAt: Math.min(
 					expiresAt,
+					armed[0]?.cutoff ?? Infinity,
 					reply.kind === "observed" ? (reply.expiresAt ?? Infinity) : Infinity,
 				),
 				latest,
