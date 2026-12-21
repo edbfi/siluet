@@ -904,3 +904,62 @@ test("failed replacement cleanup keeps the charge and the original second backof
 	expect(controls.reads).toBe(2);
 	await h.jobs.close();
 });
+
+test("a failed replacement rechecks the damaged prior before spending the last try", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	let frames = 0;
+	let prior = "";
+	let busy = false;
+	let checks = 0;
+	let images = 0;
+	const stat = fs.lstat;
+	using _defer = spyOn(fs, "lstat").mockImplementation((async (path, options) => {
+		// Let inspection succeed, then make the fallback busy during the claim.
+		if (path === prior && (busy || ++checks === 2))
+			throw Object.assign(Error("busy"), { code: "EBUSY" });
+		return stat(path, options);
+	}) as typeof fs.lstat);
+	const worker = start(f, h, async (url) => {
+		if (url.pathname === "/image") {
+			images++;
+			return new Response(referencePng);
+		}
+		if (url.pathname !== "/frame") return success(url);
+		if (++frames === 1) return new Response(frame.subarray(0, -2));
+		if (frames === 2) {
+			await fs.rm(prior);
+			busy = true;
+		}
+		return new Response(null, { status: 503 });
+	});
+	await h.refresh();
+	await worker.idle();
+	const [still] = (await originalStorage(f.db).list(h.id)).filter((r) => r.position === 2);
+	prior = still.path;
+	const id = await insert(f);
+	h.controls.time += 30000;
+	worker.deliver(id, handoff(id));
+	await worker.idle();
+	expect(images).toBe(1);
+	expect(frames).toBe(1);
+	expect((await members(f))[1]).toMatchObject({ outcome: "damaged", tries: 1, attempt: null });
+	h.controls.time += 30000;
+	worker.recheck();
+	await worker.idle();
+	expect((await members(f))[1]).toMatchObject({
+		outcome: "damaged",
+		tries: 2,
+		due: h.controls.time + 120000,
+	});
+	busy = false;
+	h.controls.time += 30000;
+	worker.recheck();
+	await worker.idle();
+	expect((await members(f))[1]).toMatchObject({ outcome: "unavailable", tries: 2, due: null });
+	expect(
+		await f.db.use((db) => db.all(sql`SELECT * FROM gallery_staging WHERE job_id=${h.id}`)),
+	).toBeEmpty();
+	expect(frames).toBe(2);
+	await h.jobs.close();
+});

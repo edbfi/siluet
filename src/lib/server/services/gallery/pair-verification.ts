@@ -68,9 +68,15 @@ async function inspect(
 
 export async function reconcilePairFiles(installation: Installation, enabled: () => boolean) {
 	const records = pairOriginals(installation, enabled);
-	for (const row of await records.scan(false)) {
+	for (const row of await records.scan("original")) {
 		if (!enabled()) return [];
-		if (!row.member.retirement?.candidate) await inspect(installation, records, row);
+		if (row.member.retirement?.candidate) continue;
+		try {
+			await inspect(installation, records, row);
+		} catch (error) {
+			// The worker retries these inspections locally, even after the last try.
+			if (row.member.classification !== "damaged" || row.member.retirement) throw error;
+		}
 	}
 	return records.scan();
 }
@@ -163,6 +169,8 @@ export function pairVerification(
 	}
 	return {
 		pending: () => records.scan(),
+		priors: (includeHeld: boolean) => records.scan("prior", includeHeld),
+		inspect: (row: PairFile, signal: AbortSignal) => inspect(installation, records, row, signal),
 		finish: (row: PairFile, signal: AbortSignal) =>
 			row.position === 2
 				? verification.run(signal, () => classify(row, signal))

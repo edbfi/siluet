@@ -249,6 +249,7 @@ export function pairStaging(
 				limit: number;
 				canSchedule: CanSchedule;
 				refresh?: (time: number, slot: PairSlot) => boolean;
+				priorUnchanged?: () => Promise<boolean>;
 				reserveWriter: (token: string) => undefined | (() => void);
 			},
 		) {
@@ -305,6 +306,9 @@ export function pairStaging(
 							if (!member || !(await chargeStagedSave(tx, job.id, token, capture.bytes, position)))
 								throw withdrawn;
 							const charged = await candidate(tx, job.id, position, time, job, token);
+							// The fallback can disappear between the local inspection and admission.
+							if (previousRevision && options.priorUnchanged && !(await options.priorUnchanged()))
+								throw refresh;
 							const check = options.clock();
 							if (!Number.isSafeInteger(check) || check < time) throw withdrawn;
 							// A slot may open within the same clock tick. An older Save can
