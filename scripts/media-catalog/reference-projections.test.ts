@@ -47,6 +47,7 @@ const others = <Row extends { key: { model: string; operation: string } }>(rows:
 				key.operation === "first-frame-to-video" &&
 				[
 					"muse-video-2",
+					"hailuo-2.3",
 					"kling-2.1/standard",
 					"kling-3.0-turbo/standard",
 					"kling-o3/standard",

@@ -2362,12 +2362,16 @@ describe("frame source pages", () => {
 			"pages/dev.runwayml.com/learn/kling-o3-api.md",
 		);
 		expect(mirrorPath("https://kie.ai/kling/v2-1")).toBe("pages/kie.ai/kling/v2-1");
+		expect(mirrorPath("https://docs.leonardo.ai/v1.0/docs/hailuo-23.md")).toBe(
+			"pages/docs.leonardo.ai/v1.0/docs/hailuo-23.md",
+		);
 		expect(mirrorPath("https://kling.ai/document-api/api/video/2-6/text-to-video.md")).toBe(
 			"pages/kling.ai/document-api/api/video/2-6/text-to-video.md",
 		);
 		for (const url of [
 			"https://docs.byteplus.com/docs/en/modelark/model-pricing.md#seedance-1-0-pro-price-examples",
 			"https://kie.ai/kling/v2-2",
+			"https://docs.leonardo.ai/v1.0/docs/hailuo-23-fast.md",
 			"https://dev.runwayml.com/learn/kling-o3.md",
 			"https://www.kling.ai/document-api/api/video/2-6/text-to-video.md",
 			"https://docs.dev.runwayml.com/api.md?x=1",

@@ -66,6 +66,7 @@ export const singleOptionForms: readonly PriceForm[] = [
 export const durationTableForms: readonly PriceForm[] = [
 	{
 		model: "hailuo-2.3",
+		basis: "4df202c3a17a96b1e2de65ab9bb82eebb6d1e14afa0ee945605f51f16ef8fa24",
 		kind: "per-request-table",
 		rule: {
 			credits: null,

@@ -22,7 +22,7 @@ import { estimateDerivedPrice } from "./derived-estimate";
 import { pricingMaxAgeMs } from "./feed";
 import type { PricingFeeds } from "./feeds";
 import { decodePoyoBasis } from "./poyo-basis";
-import { decodePoyoPricingFeed, type PoyoPricingFeed } from "./poyo-feed";
+import { decodePoyoPricingFeed, type PoyoPricingFeed, type PriceTable } from "./poyo-feed";
 
 type Input = Readonly<Record<string, unknown>>;
 const billing = (model: string): unknown =>
@@ -379,7 +379,7 @@ function checkVideoRateBinding(
 	row: QueueRow,
 	input: Input,
 	rateKey: string,
-	table: Readonly<Record<string, string>>,
+	table: PriceTable,
 	kind: "per-second-table" | "per-request-table" = "per-second-table",
 ) {
 	for (const target of [
@@ -729,6 +729,89 @@ test("Hailuo 2.3 text quotes the three documented choices with either optimizer 
 			estimateDerivedPrice({ ...bundled, poyo }, row, { ...input, ...bad }, atBundle),
 		).toMatchObject({ status: "unknown", reason: "unsupported-input" });
 	}
+});
+
+test("Hailuo 2.3 quotes only the scalar start at 768p on its own reviewed table", () => {
+	const model = "hailuo-2.3";
+	const rateKey = `${model}:first-frame-to-video`;
+	const row = videoQueueRows.find((r) => r.rateKey === rateKey);
+	if (!row) throw new Error(rateKey);
+	const start = "https://example.com/start.png?q=1#view";
+	const input = {
+		prompt: "Move",
+		duration: 6,
+		prompt_optimizer: false,
+		resolution: "768p",
+		start_image_url: start,
+		enable_safety_checker: false,
+	};
+	for (const [duration, perRequest] of [
+		[6, "35"],
+		[10, "70"],
+	] as const) {
+		for (const prompt_optimizer of [false, true]) {
+			for (const start_image_url of [start, slotPlaceholder(1)]) {
+				const request = { ...input, duration, prompt_optimizer, start_image_url };
+				expect(estimateDerivedPrice(bundled, row, request, atBundle)).toMatchObject({
+					status: "known",
+					perRequest,
+					batch: perRequest,
+				});
+			}
+		}
+	}
+	for (const bad of [
+		{ resolution: "1080p" },
+		{ resolution: "1080p", duration: 10 },
+		{ duration: "6" },
+		{ duration: 8 },
+		{ prompt: "\ud800" },
+		{ prompt: "a".repeat(5001) },
+		{ prompt_optimizer: "false" },
+		{ enable_safety_checker: true },
+		{ start_image_url: undefined },
+		{ start_image_url: [start] },
+		{ start_image_url: slotPlaceholder(2) },
+		{ start_image_url: "file:///image.png" },
+		{ start_image_url: `${start}\ud800` },
+		{ end_image_url: start },
+		{ image_urls: [start] },
+		{ aspect_ratio: "16:9" },
+		{ callback_url: start },
+	])
+		expect(estimateDerivedPrice(bundled, row, { ...input, ...bad }, atBundle)).toMatchObject({
+			status: "unknown",
+			reason: "unsupported-input",
+		});
+	for (const bad of [
+		{ frames: undefined },
+		{ frames: row.frames?.map((frame) => ({ ...frame, index: 0 })) },
+		{ frames: row.frames?.map((frame) => ({ ...frame, wire: "image_urls" })) },
+		{ frames: row.frames?.map((frame) => ({ ...frame, role: "end" as const })) },
+		{ price: { dims: ["duration", "resolution"] } },
+	])
+		expect(estimateDerivedPrice(bundled, { ...row, ...bad }, input, atBundle)).toMatchObject({
+			status: "unknown",
+			reason: "rate-unavailable",
+		});
+	const table = { "768p": { "6": "35", "10": "70" }, "1080p": { "6": "60" } };
+	checkVideoRateBinding(row, input, rateKey, table, "per-request-table");
+	for (const changed of [
+		{ ...table, "768p": { "6": "36", "10": "70" } },
+		{ ...table, "1080p": { "6": "61" } },
+	]) {
+		const poyo = decodePoyoPricingFeed({
+			...bundledFeed,
+			rates: { ...bundledFeed.rates, [rateKey]: { kind: "per-request-table", table: changed } },
+		});
+		expect(poyo).toBeDefined();
+		expect(estimateDerivedPrice({ ...bundled, poyo }, row, input, atBundle).status).toBe("unknown");
+	}
+	const bare = {
+		poyo: { ...bundled.poyo, rates: { [model]: bundled.poyo.rates[model] } },
+		poyoBasis: { ...bundledBasis, digests: { [model]: row.basis } },
+	};
+	expect(estimateDerivedPrice(bare, row, input, atBundle).status).toBe("unknown");
 });
 
 const klingFrames = [

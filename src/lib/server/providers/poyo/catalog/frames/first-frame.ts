@@ -27,6 +27,7 @@ export type FirstFrameRecords = Readonly<Record<string, FirstFrameFraming>>;
 
 export const firstFrameFraming: FirstFrameRecords = {
 	"grok-imagine-video-1.5": { tiers: ["480p", "720p"], source: "xAI" },
+	"hailuo-2.3": { tiers: ["768p"], source: "Leonardo" },
 	"kling-4.5-preview": { tiers: ["480p"], source: "Poyo.ai", provider: true, kling45: true },
 	"kling-o3/standard": { tiers: ["720p"], source: "Runway" },
 	"kling-2.1/standard": { tiers: ["720p"], source: "Kie.ai" },
@@ -76,6 +77,9 @@ export function firstFrameShape(
 		? { ratio: 5 / 2, label: "2:5 and 5:2" }
 		: statedShape(tier);
 }
+
+export const hailuoFrameNote =
+	"Leonardo says Hailuo 2.3 follows the starting image’s aspect ratio. Use an image between 2:5 and 5:2, inclusive. With a 768 px short edge, either extreme reaches Gallery’s 1,920 px limit with no margin. Poyo.ai may deliver different dimensions. Its MP4 example does not guarantee the format.";
 
 export const kling21FrameNote =
 	"Kie.ai describes Kling 2.1 Standard as 720p and says the clip follows the starting frame’s shape. Poyo.ai may deliver a different result. Use a starting frame between 3:8 and 8:3, inclusive, for files and links. Kie.ai gives a 960 × 960 example for a square image. If the clip’s shorter side is 720 px, either extreme puts the longer side at Gallery’s 1,920 px limit. Even a fitting frame can produce a clip outside Gallery’s limits.";

@@ -7,7 +7,7 @@ import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import type { ImageJob } from "../../../db/image-job-store";
 
 type Key = Pick<ImageJob, "provider" | "model" | "operation"> & { route: string };
-type Limits = { start?: number; pair?: number; references?: number };
+type Limits = { start?: number; pair?: number; references?: number; scalarStart?: true };
 
 // Frozen at the v14 boundary. Never derive an earlier job's coverage or limits from the live picker.
 // Gemini Omni 1.2's duration rule caps the pair alone at 10 seconds.
@@ -22,9 +22,10 @@ const profiles: Readonly<Record<string, Limits>> = {
 	"grok-imagine-video-1.5": { start: 15, references: 15 },
 	"h3-max": { start: 15, pair: 15, references: 15 },
 	"h3-max-turbo": { start: 15, pair: 15 },
+	"hailuo-2.3": { start: 10, scalarStart: true },
 	"happy-horse": { start: 15, references: 15 },
 	"happy-horse-1.1": { start: 15, references: 15 },
-	"kling-2.1/standard": { start: 10 },
+	"kling-2.1/standard": { start: 10, scalarStart: true },
 	"kling-3.0/standard": { pair: 15 },
 	"kling-3.0-turbo/standard": { start: 15 },
 	"kling-4.0": { start: 30, pair: 30, references: 30 },
@@ -145,7 +146,7 @@ export function poyoWireMatches(
 		),
 	);
 	const expected: Record<string, unknown> = {};
-	if (key.model === "kling-2.1/standard") {
+	if (profiles[key.model].scalarStart) {
 		if (
 			urls.length !== 1 ||
 			extra.referenceVideo !== undefined ||

@@ -21,7 +21,7 @@ import { readMirror } from "./drift/mirror";
 import { comparePage } from "./drift/pages";
 import { type DriftResult, renderReport } from "./drift/report";
 import type { Baseline, Mirror, WatchedPage } from "./drift/sources";
-import { firstFrameSourcePages, klingFrameProblem } from "./first-frame-evidence";
+import { firstFrameQuoteProblem, firstFrameSourcePages } from "./first-frame-evidence";
 import { catalogDrift } from "./providers/poyo/catalog-drift";
 import { frameSourcePages } from "./providers/poyo/frame-sources";
 import { klingEvidenceProblem } from "./providers/poyo/kling4";
@@ -103,7 +103,7 @@ function pageFindings(page: WatchedPage, read: Mirror) {
 			subject: page.url,
 			detail: "Kling 4.0 evidence quote missing",
 		});
-	const frameProblem = klingFrameProblem(page.url, text);
+	const frameProblem = firstFrameQuoteProblem(page.url, text);
 	if (frameProblem)
 		findings.push({
 			source,

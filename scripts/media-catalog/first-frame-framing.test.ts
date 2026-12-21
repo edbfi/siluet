@@ -202,12 +202,58 @@ test("each C1 record binds both expanded schemas, tier domain, mode and absent r
 	expect(videoCells(row("seedance-1.0-pro"), operation).offered).toEqual([]);
 });
 
+test("Hailuo binds a scalar starting image and both published tiers while holding 1080p", () => {
+	const source = row("hailuo-2.3");
+	const record = firstFrameEvidence.find(({ model }) => model === source.model);
+	if (!record) throw new Error("Missing Hailuo starting image evidence");
+	const cells = videoCells(source, operation);
+	expect(cells.offered).toEqual([{ resolution: "768p" }]);
+	expect(cells.held.map(({ cell }) => cell)).toEqual([{ resolution: "1080p" }]);
+	const options = source.options.filter(({ field }) => field !== "resolution");
+	const slot = source.frames?.[operation]?.[0];
+	if (!slot) throw new Error("Missing Hailuo starting image slot");
+	for (const change of [
+		{ inputs: ["image_urls"] },
+		{ frames: { [operation]: [{ ...slot, index: 0 }] } },
+		{ options },
+		{
+			options: source.options.map((option) =>
+				option.field === "resolution" ? { ...option, domain: { values: ["768p"] } } : option,
+			),
+		},
+	])
+		expect(firstFrameEvidenceBinds({ ...source, ...change }, record)).toBe(false);
+	for (const pages of [["hailuoHost"], ["hailuoPage"]])
+		expect(firstFrameEvidenceBinds(source, { ...record, pages })).toBe(false);
+});
+
+test("Hailuo watches the whole Leonardo guide and rechecks the image mode on a repin", () => {
+	const baseline = committedBaseline();
+	const url = "https://docs.leonardo.ai/v1.0/docs/hailuo-23.md";
+	const watched = baseline.pages.filter((page) => page.url === url);
+	expect(watched).toEqual([
+		{
+			kind: "frame-source",
+			url,
+			sha256: "683c843215598fec7f6f1132b10129b88f667fef39198dfb5829a2f565b52fbf",
+			note: "C1 first frame: hailuo-2.3",
+		},
+	]);
+	const text = "# Hailuo 2.3\n\nText-to-video outputs are fixed to a 16:9 aspect ratio.";
+	const result = drift({ ...baseline, pages: [{ ...watched[0], sha256: sha256(text) }] }, (path) =>
+		path === mirrorPath(url) ? text : undefined,
+	);
+	expect(result.findings).toContainEqual(
+		expect.objectContaining({ subject: url, detail: "Hailuo 2.3 frame quote missing" }),
+	);
+});
+
 test("C1 watches the whole model and framing section through incidental HTML changes", () => {
 	// Wan 2.2 Fast shares its existing C1 digest with G7’s text-only output review.
 	const pages = committedBaseline().pages;
 	const watched = pages.filter(({ note }) => note.startsWith("C1 first frame:"));
-	expect(watched).toHaveLength(16);
-	expect(new Set(watched.map(({ url }) => url)).size).toBe(16);
+	expect(watched).toHaveLength(17);
+	expect(new Set(watched.map(({ url }) => url)).size).toBe(17);
 	expect(pages.filter(({ url }) => url === firstFramePages.wan22.url)).toMatchObject([
 		{ ...firstFramePages.wan22, kind: "poyo-model", verdict: { problems: [] } },
 	]);

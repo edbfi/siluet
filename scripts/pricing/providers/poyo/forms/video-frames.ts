@@ -58,6 +58,7 @@ const frameScoped: readonly [
 ][] = [
 	// The input-following frame rows without a ratio.
 	["h3-max-turbo", both],
+	["hailuo-2.3", first],
 	["pixverse-v6-max", first],
 	["kling-4.0", [...both, ...reference]],
 	["kling-4.0-flash", first],

@@ -241,6 +241,7 @@ const unchangedVideo: Record<string, string> = {
 	"ltx-2.5-pro text-to-video": "already at its highest tier that is not held",
 	"ltx-2.5-pro first-frame-to-video": "1080p is held or not offered",
 	"ltx-2.5-pro first-and-last-frame-to-video": "1080p is held or not offered",
+	"hailuo-2.3 first-frame-to-video": "1080p is held or not offered",
 	"kling-2.1/standard first-frame-to-video": "the model fixes its tier",
 	"kling-2.5-turbo-pro text-to-video": "no tier",
 	"kling-2.6 text-to-video": "no tier",
@@ -438,9 +439,9 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
 	test("only the listed video rows move to their new defaults", () => {
-		expect(video).toHaveLength(128);
+		expect(video).toHaveLength(129);
 		expect(Object.keys(changedVideo)).toHaveLength(51);
-		expect(Object.keys(unchangedVideo)).toHaveLength(77);
+		expect(Object.keys(unchangedVideo)).toHaveLength(78);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

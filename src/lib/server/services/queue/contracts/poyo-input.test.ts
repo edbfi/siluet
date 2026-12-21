@@ -43,22 +43,27 @@ test("only file preparation can use an upload placeholder as a starting frame", 
 	expect(resolveQueueVideo(request, derivedVideoRows, "review")).toBeNull();
 });
 
-test("Kling 2.1 binds one scalar start before and after the upload", () => {
-	const key = {
-		...klingReferenceKey,
-		model: "kling-2.1/standard",
-		operation: "first-frame-to-video",
-	} as const;
-	const url = "https://media.example.org/start";
-	for (const start of [slotPlaceholder(1), url]) {
-		const input = { start_image_url: start };
-		expect(poyoWireMatches(key, input, [start])).toBeTrue();
-		expect(poyoWireMatches(key, { image_urls: [start] }, [start])).toBeFalse();
-		expect(poyoWireMatches(key, { ...input, end_image_url: url }, [start])).toBeFalse();
-		expect(poyoWireMatches(key, input, [start, url])).toBeFalse();
-		expect(poyoWireMatches(key, input, ["https://media.example.org/other"])).toBeFalse();
-	}
-});
+test.each(["kling-2.1/standard", "hailuo-2.3"])(
+	"%s binds one scalar start before and after the upload",
+	(model) => {
+		const key = {
+			...klingReferenceKey,
+			model,
+			operation: "first-frame-to-video",
+		} as const;
+		expect(poyoInputSeconds(key)).toBe(10);
+		const url = "https://media.example.org/start";
+		for (const start of [slotPlaceholder(1), url]) {
+			const input = { start_image_url: start };
+			expect(poyoWireMatches(key, input, [start])).toBeTrue();
+			expect(poyoWireMatches(key, { start_image_url: [start] }, [start])).toBeFalse();
+			expect(poyoWireMatches(key, { image_urls: [start] }, [start])).toBeFalse();
+			expect(poyoWireMatches(key, { ...input, end_image_url: url }, [start])).toBeFalse();
+			expect(poyoWireMatches(key, input, [start, url])).toBeFalse();
+			expect(poyoWireMatches(key, input, ["https://media.example.org/other"])).toBeFalse();
+		}
+	},
+);
 
 test("the Kling proof covers the start, every reference and every grouped subject view", () => {
 	const key = klingReferenceKey;

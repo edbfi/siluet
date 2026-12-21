@@ -12,11 +12,13 @@ import {
 import { klingTurboStartTier } from "../../../../../../shared/video-studio/kling30-turbo";
 import { isMuseVideoStart } from "../../../../../../shared/video-studio/muse-video";
 import { museFrameLink, seedancePairNote } from "../../../../../../shared/video-studio/poyo-frames";
+import { isPoyoHailuoStart } from "../../../../../../shared/video-studio/poyo-hailuo";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
 import {
 	firstFrameBasis,
 	firstFrameFramingFor,
 	firstFrameShape,
+	hailuoFrameNote,
 	kling21FrameNote,
 	klingTurboFrameNote,
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
@@ -70,8 +72,20 @@ function endingFrameLink(fullLink: boolean) {
 	return `Siluet sends the ending frame link${destination} without opening it.`;
 }
 
-function klingStartStatement(note: string, start: string) {
-	return [note, start, galleryLimits, staysWithPoyo].join(" ");
+function startStatement({ key }: Pick<VideoQueueRow, "key">, start: string) {
+	const statement = (note: string) => [note, start, galleryLimits, staysWithPoyo].join(" ");
+	if (klingO3StartTier(key)) return statement(klingO3StartFraming);
+	if (kling21StartTier(key)) return statement(kling21FrameNote);
+	if (klingTurboStartTier(key)) return statement(klingTurboFrameNote);
+	if (isPoyoHailuoStart(key))
+		return [
+			hailuoFrameNote,
+			"1080p lacks a qualified starting-frame range.",
+			start,
+			galleryLimits,
+			"Poyo.ai may charge you even if Save fails.",
+		].join(" ");
+	return null;
 }
 
 function klingPairStatement(row: Pick<VideoQueueRow, "key">, start: string) {
@@ -89,9 +103,8 @@ function klingPairStatement(row: Pick<VideoQueueRow, "key">, start: string) {
 
 export function pendingFrameStatement(row: Pick<VideoQueueRow, "key">, endingLink: boolean) {
 	const pending = "Siluet will check the starting frame dimensions when preparation finishes.";
-	if (klingO3StartTier(row.key)) return klingStartStatement(klingO3StartFraming, pending);
-	if (kling21StartTier(row.key)) return klingStartStatement(kling21FrameNote, pending);
-	if (klingTurboStartTier(row.key)) return klingStartStatement(klingTurboFrameNote, pending);
+	const statement = startStatement(row, pending);
+	if (statement) return statement;
 	if (klingStandardPairTier(row.key))
 		return klingPairStatement(row, endingLink ? `${pending} ${endingFrameLink(true)}` : pending);
 	return endingLink ? `${pending} ${endingFrameLink(isVeoImage(row.key))}` : pending;
@@ -112,12 +125,8 @@ export function framingStatement(
 	frame?: CheckedFrame,
 ) {
 	if (!row.following || row.key.provider !== "poyo") return null;
-	if (klingO3StartTier(row.key))
-		return klingStartStatement(klingO3StartFraming, startingFrame(frame, true));
-	if (kling21StartTier(row.key))
-		return klingStartStatement(kling21FrameNote, startingFrame(frame, true));
-	if (klingTurboStartTier(row.key))
-		return klingStartStatement(klingTurboFrameNote, startingFrame(frame, true));
+	const statement = startStatement(row, startingFrame(frame, true));
+	if (statement) return statement;
 	if (klingStandardPairTier(row.key)) return klingPairStatement(row, startingFrame(frame, true));
 	const tier = typeof input?.resolution === "string" ? input.resolution : null;
 	const { model, operation } = row.key;

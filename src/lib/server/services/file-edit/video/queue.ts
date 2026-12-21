@@ -6,6 +6,7 @@ import { klingStandardFrameTier } from "../../../../shared/video-studio/kling-st
 import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
+import { isPoyoHailuoStart } from "../../../../shared/video-studio/poyo-hailuo";
 import { inventoryAccess } from "../../../db/inventory-store";
 import { availableReviewSignerIn } from "../../../db/review-signature";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
@@ -218,6 +219,7 @@ export function createVideoFileQueue(
 		if (shapeTier(row, body.input, live) === "invalid") return invalid;
 		const recheckEvidence =
 			klingStandardFrameTier(live.key) ||
+			isPoyoHailuoStart(live.key) ||
 			isPixverseV7(live.key) ||
 			isKling45(live.key) ||
 			isMuseVideoStart(live.key);
@@ -336,7 +338,7 @@ export function createVideoFileQueue(
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(row.d4),
 			},
-			klingStandardFrameTier(live.key)
+			klingStandardFrameTier(live.key) || isPoyoHailuoStart(live.key)
 				? async () => current() && !reviewManualProblem(live.key, manualPins)
 				: isKling45(live.key) || isMuseVideoStart(live.key)
 					? async () => current()

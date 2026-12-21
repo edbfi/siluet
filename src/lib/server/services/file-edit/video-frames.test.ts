@@ -244,6 +244,8 @@ const standardOptions = { duration: 3, sound: true };
 const kling45 = "kling-4.5-preview";
 const draft45 = { resolution: "480p", duration: 10 };
 const muse = "muse-video-2";
+const hailuo = "hailuo-2.3";
+const hailuoStart = { duration: 6, resolution: "768p", prompt_optimizer: false };
 
 describe("Review", () => {
 	test("H3 Max FLF binds typed frame slots and returns the files, a redacted preview, the upload disclosure and blockers", async () => {
@@ -620,6 +622,7 @@ describe("claim and dispatch", () => {
 		[kling45, "pending"],
 		[muse, "ready"],
 		[muse, "pending"],
+		[hailuo, "pending"],
 	])("%s signs a %s frame Review only while its approval is current", async (model, state) => {
 		let change: typeof override = (row) => row;
 		runtime = await open({
@@ -633,7 +636,7 @@ describe("claim and dispatch", () => {
 				? body(model, [frame, link], standardOptions)
 				: model === kling45
 					? body(model, [link, frame], draft45)
-					: body(model, [frame], { duration: 5 });
+					: body(model, [frame], model === hailuo ? hailuoStart : { duration: 5 });
 		const ask = () =>
 			runtime?.files.frames.review(
 				state === "pending"
@@ -647,6 +650,14 @@ describe("claim and dispatch", () => {
 		const reviewed = await ask();
 		expect(reviewed).toHaveProperty("token");
 		expect(reviewed).not.toHaveProperty("preview.input.aspect_ratio");
+		if (model === hailuo) {
+			expect(reviewed).toMatchObject({
+				wording: {
+					framing: expect.stringMatching(/Leonardo.*2:5.*5:2.*1,920.*preparation finishes.*charg/i),
+				},
+			});
+			expect(JSON.stringify(reviewed)).not.toContain("query and fragment");
+		}
 		if (model === standard || model === o3) {
 			const text = JSON.stringify(reviewed);
 			if (model === o3) {
@@ -676,16 +687,85 @@ describe("claim and dispatch", () => {
 		expect([uploads, posts]).toEqual([0, 0]);
 	});
 
-	test("Kling and Muse refuse local WebP frames before Review", async () => {
+	test("Kling, Hailuo and Muse refuse local WebP frames before Review", async () => {
 		runtime = await open();
 		const frame = await staged(750, 300);
 		const webp = { ...frame, mime: "image/webp", transform: "none" } as const;
 		for (const [model, options] of [
 			[kling45, draft45],
 			[muse, { duration: 5 }],
+			[hailuo, hailuoStart],
 		] as const)
 			expect(parseFileRequest(body(model, [webp], options), "review")).toBeNull();
 	});
+
+	test.each([
+		[6, true, "35", 750, 300, "image/png"],
+		[10, false, "70", 300, 750, "image/jpeg"],
+	] as const)(
+		"Hailuo 2.3 checks a local start and sends the receipt at %i seconds",
+		async (duration, prompt_optimizer, price, width, height, mime) => {
+			const model = hailuo;
+			const options = { resolution: "768p", duration, prompt_optimizer };
+			const manualPins = { ...currentManualPins };
+			const pin = duration === 6 ? "hailuo-2.3:first-frame-to-video" : model;
+			let withdraw = true;
+			runtime = await open({
+				manualPins,
+				feeds: pricedAt(now),
+				afterWrite: () => {
+					if (withdraw) manualPins[pin] = "stale";
+				},
+			});
+			const invalid = await staged(width === 750 ? 751 : width, height === 750 ? 751 : height, 2);
+			const refusal = await review(body(model, [invalid], options));
+			expect(refusal).toMatchObject({ error: "frame-shape", tier: "768p" });
+			expect(refusal.message).toMatch(/2:5.*5:2/);
+			expect(refusal.message).not.toMatch(/model requires|link/i);
+			const frame = await staged(width, height, 1, { mime });
+			const oversized = { ...frame, size: 10_000_001 };
+			expect(await review(body(model, [oversized], options))).toMatchObject({
+				error: "limit",
+				limit: 10_000_000,
+				position: 1,
+			});
+			const reviewed = await review(body(model, [frame], options));
+			expect(reviewed).toMatchObject({
+				quote: { status: "known", perRequest: price },
+				wording: { framing: expect.stringContaining([width, height].join(" × ")) },
+				preview: { input: { start_image_url: "[Starting frame upload]" } },
+			});
+			expect(JSON.stringify(reviewed.wording)).not.toContain("query and fragment");
+			expect((await queueFrames(model, [frame], options)).answer).toMatchObject({ error: "stale" });
+			expect([uploads, posts]).toEqual([0, 0]);
+			withdraw = false;
+			Object.assign(manualPins, currentManualPins);
+			const { answer, click } = await queueFrames(model, [frame], options);
+			expect(answer).toHaveProperty("jobId");
+			expect(await job(String(answer.jobId))).toMatchObject({
+				save_seconds: 10,
+				binding: expect.stringMatching(/^poyo2\./),
+			});
+			manualPins[model] = "stale";
+			expect<unknown>(await runtime.files.frames.submit(scope, parsed(click, "submit"))).toEqual(
+				answer,
+			);
+			expect(sent.uploads).toEqual([frame.digest]);
+			expect(sent.videos.map((body) => JSON.stringify(body))).toEqual([
+				JSON.stringify({
+					model,
+					input: {
+						prompt,
+						duration,
+						prompt_optimizer,
+						resolution: "768p",
+						start_image_url: "https://files.poyo.ai/frame-1.jpg",
+						enable_safety_checker: false,
+					},
+				}),
+			]);
+		},
+	);
 
 	test("Kling 2.1 checks G8 before putting a single uploaded URL in the scalar start", async () => {
 		const model = "kling-2.1/standard";

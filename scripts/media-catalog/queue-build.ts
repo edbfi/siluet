@@ -28,7 +28,7 @@ import {
 import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
-import { hailuoSpec } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
+import { hailuoHost, hailuoSpec } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
 import { isPoyoKling4 } from "../../src/lib/server/providers/poyo/catalog/video/kling4";
 import {
 	flf,
@@ -732,13 +732,15 @@ export function queueRow(
 ): BuiltQueueRow | string {
 	if (
 		row.model === hailuo23Model &&
-		operation === "text-to-video" &&
+		(operation === "text-to-video" || operation === "first-frame-to-video") &&
 		(row.route !== route ||
 			row.catalog !== hailuoInput ||
 			row.rest !== hailuoInput ||
 			row.spec !== hailuoSpec.path ||
 			row.d4.d4 !== "open-absent" ||
-			!pages.some((p) => p.url === hailuoPage.url && p.sha256 === hailuoPage.sha256))
+			!pages.some((p) => p.url === hailuoPage.url && p.sha256 === hailuoPage.sha256) ||
+			(operation === "first-frame-to-video" &&
+				!pages.some((p) => p.url === hailuoHost.url && p.sha256 === hailuoHost.sha256)))
 	)
 		return "video guide needs review";
 	if (operation === "first-frame-to-video" && !klingStartReady(row, pages))
@@ -923,6 +925,11 @@ function buildQueueRow(
 			: undefined;
 	if (veo && !veoImageReady(row, veo)) return "Veo image evidence changed";
 	const hailuo = row.model === hailuo23Model && operation === "text-to-video";
+	const hailuoEvidence = hailuo
+		? [hailuoSpec, hailuoPage]
+		: row.model === hailuo23Model && operation === "first-frame-to-video"
+			? [hailuoSpec, hailuoPage, hailuoHost]
+			: undefined;
 	const localized =
 		operation === ideogramMaskEvidence.operation
 			? localizedLinks(row, openapi.manifest.find(({ path }) => path === row.spec)?.sha256)
@@ -947,13 +954,12 @@ function buildQueueRow(
 		? ideogramMaskEvidence
 		: (klingStartEvidence(row.model, operation) ??
 			shot ??
-			(hailuo
-				? [hailuoSpec, hailuoPage]
-				: row.model === kling45Model
-					? kling45Evidence(operation)
-					: row.model === flashModel && operation === "text-to-video"
-						? flashTextEvidence
-						: (veo ?? videoGuideEvidence(row.model, operation))));
+			hailuoEvidence ??
+			(row.model === kling45Model
+				? kling45Evidence(operation)
+				: row.model === flashModel && operation === "text-to-video"
+					? flashTextEvidence
+					: (veo ?? videoGuideEvidence(row.model, operation))));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (
@@ -1262,7 +1268,8 @@ function buildQueueRow(
 	const combinations = (localized ? [] : (row.combinations ?? [])).filter((rule) =>
 		[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
 	);
-	if (hailuo) combinations.push({ when: { duration: 10 }, refuses: { resolution: ["1080p"] } });
+	if (hailuoEvidence)
+		combinations.push({ when: { duration: 10 }, refuses: { resolution: ["1080p"] } });
 	// A row starts on its largest eligible tier (G16), whose request must validate: an image row
 	// among its values, a video row with frame cells among those it offers.
 	if (largest && (!video || cells?.fields.length))

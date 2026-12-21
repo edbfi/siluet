@@ -168,12 +168,15 @@ export function cellVerdict(
 	}: FrameRecords = {},
 	operation = "text-to-video",
 ): CellVerdict {
-	// Poyo.ai chooses the shape for this text request. No ratio or dimensions are implied.
-	if (model === hailuo23Model && operation === "text-to-video")
-		return Object.keys(cell).length === 1 &&
-			(cell.resolution === "768p" || cell.resolution === "1080p")
-			? { state: "offered", basis: { kind: "tier" } }
-			: unknown("Hailuo 2.3 text requires a documented tier alone");
+	if (model === hailuo23Model) {
+		if (
+			Object.keys(cell).length !== 1 ||
+			(cell.resolution !== "768p" && cell.resolution !== "1080p")
+		)
+			return unknown("Hailuo 2.3 requires a documented tier alone");
+		// Poyo.ai chooses the text output shape. Image mode still needs a C1 shape bound.
+		if (operation === "text-to-video") return { state: "offered", basis: { kind: "tier" } };
+	}
 	// A case-only alias is the same cell (`1080P` is `1080p`), for a codec value too.
 	for (const codec of codecCells)
 		if (

@@ -48,7 +48,9 @@ import {
 import { isPixverseV7, validPixverseMode } from "../../../../shared/video-studio/pixverse";
 import {
 	hailuoPriceBinding,
-	isPoyoHailuoText,
+	isPoyoHailuo,
+	isPoyoHailuoStart,
+	validHailuoStart,
 	validHailuoText,
 } from "../../../../shared/video-studio/poyo-hailuo";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
@@ -176,15 +178,18 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 			!validKlingStandardShot(body.input, klingO3StartTier(live.key) ? 1 : 2))
 	)
 		return null;
-	if (
-		isPoyoHailuoText(live.key) &&
-		(!schemas.rest ||
+	if (isPoyoHailuo(live.key)) {
+		const validate = isPoyoHailuoStart(live.key) ? validHailuoStart : validHailuoText;
+		if (
+			!schemas.rest ||
 			!hailuoPriceBinding(row) ||
 			Object.keys(row.fixed ?? {}).length ||
-			row.contract !== videoQueueRowFor(live.key)?.contract ||
-			!validHailuoText(body.input))
-	)
-		return null;
+			!isDeepStrictEqual(row, videoQueueRowFor(live.key)) ||
+			!isDeepStrictEqual(schemas, queueSchemas(live.key)) ||
+			!validate(body.input)
+		)
+			return null;
+	}
 	if (
 		isKling45(live.key) &&
 		(!schemas.rest ||

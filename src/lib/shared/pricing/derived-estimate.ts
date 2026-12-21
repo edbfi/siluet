@@ -73,7 +73,9 @@ import { isPixverseV7, pixverseModel, validPixverseMode } from "../video-studio/
 import {
 	hailuo23Model,
 	hailuoPriceBinding,
-	isPoyoHailuoText,
+	isPoyoHailuo,
+	isPoyoHailuoStart,
+	validHailuoStart,
 	validHailuoText,
 } from "../video-studio/poyo-hailuo";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
@@ -497,8 +499,9 @@ export function estimateDerivedPrice(
 			return unknown("unsupported-input");
 	}
 	if (rowModel === hailuo23Model || rateModel === hailuo23Model) {
-		if (!isPoyoHailuoText(row.key) || !hailuoPriceBinding(row)) return unknown("rate-unavailable");
-		if (Object.keys(row.fixed ?? {}).length || !isPricingRecord(input) || !validHailuoText(input))
+		if (!hailuoPriceBinding(row)) return unknown("rate-unavailable");
+		const valid = isPoyoHailuoStart(row.key) ? validHailuoStart : validHailuoText;
+		if (Object.keys(row.fixed ?? {}).length || !isPricingRecord(input) || !valid(input))
 			return unknown("unsupported-input");
 	}
 	if (directGenerationRates(rowModel) || directGenerationRates(rateModel)) {
@@ -834,7 +837,20 @@ const videoPricing = {
 				return "rate-unavailable";
 			return requestCredits(rate, row, input, 1);
 		}
-		if (isPoyoHailuoText(row.key) && rate.kind !== "per-request-table") return "rate-unavailable";
+		if (isPoyoHailuo(row.key)) {
+			// Both forms bind the full table, including the 1080p cell held for starts.
+			if (
+				rate.kind !== "per-request-table" ||
+				!hasKeys(rate.table, ["768p", "1080p"]) ||
+				!hasKeys(rate.table["768p"], ["6", "10"]) ||
+				rate.table["768p"]["6"] !== "35" ||
+				rate.table["768p"]["10"] !== "70" ||
+				!hasKeys(rate.table["1080p"], ["6"]) ||
+				rate.table["1080p"]["6"] !== "60"
+			)
+				return "rate-unavailable";
+			return requestCredits(rate, row, input, 1);
+		}
 		const expected = directGenerationRates(row.key.model);
 		if (expected) {
 			const { price } = row;
