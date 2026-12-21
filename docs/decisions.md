@@ -567,6 +567,8 @@ The 2026-12-10 and 2026-12-11 ToAPIs guide pins say queries are free within the 
 
 `poll_deadline`'s CHECK accepts exactly 120 s or 300 s from the job's base, so either provider can use either value, and text that merely starts with a number is refused. A NULL deadline represents a job with no recorded polling window. Automatic reads stop and manual Refresh remains available. A later window, such as Long Image's "up to about 12 minutes", needs an approved schema change. On 2026-12-01 the owner moved Poyo.ai to 300 s too. The window is now the first span (G13e).
 
+**HappyWan pair submissions, 2026-12-21 (council).** The disposable [pair fixture](SPEC-happywan-last-frame.md#contract-and-result) previously checked the submission limit without consuming it. Share starts and cooldowns with ordinary ToAPIs sends in that installation so an uncertain POST or a throttle limits the next request. Keep production dispatch disabled for pairs.
+
 ### Status-check cycles (G13e)
 
 The owner directed on 2026-12-01: check for 5 minutes, take a short cooldown, then start the next 5-minute cycle, "respecting the API providers' APIs". Agreed with the council the same day.

@@ -16,6 +16,10 @@ Bind the boolean into drafts, Run again, Review, signed terms and the exact body
 
 Use the original key, listing and strict HappyWan status checks across all envelopes and items, including discarded items. Require `generation.task`, the exact model and a valid ID on acknowledgement and status. Check task and model echoes wherever supplied. Ignore provider-assigned business IDs. Duplicate fields or identity conflicts make acknowledgement uncertain or pause status before settlement and delivery. Keep one task billing record, which can remain unknown or pending or reflect a refund. Matching unusable results can settle billing. Never repeat the POST or look up a business ID.
 
+**Offline submission limits, 2026-12-21.** Reserve a ToAPIs submission start with the draft handoff. If the final check refuses the send, withdraw only that start and undo the draft handoff together. Once the simulated POST starts, count it even if the reply is lost. Keep the provider send lock through the bounded reply and cooldown write. Release the database connection while waiting.
+
+Apply the ordinary first-attempt cooldown to a confirmed submission throttle. Preserve any later provider hold even if the job can no longer accept a receipt. On an invalid or backward reply clock, calculate the hold from the last valid handoff time and refuse the receipt. With a valid receipt show the cooldown in Jobs for a new Review. Leave the outcome unknown and never retry automatically.
+
 Require one completed video result with exactly one raw item. On the result and item accept only video or output roles where present. Reject failures, extra files and ambiguous layouts before download. Never read a request field, nested message or second item as a frame. Ignore unsolicited frames on single-video contracts.
 
 | Media position | Jobs label | Primary in result.data[0] | Alternate for Jobs only |
