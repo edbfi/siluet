@@ -17,7 +17,7 @@ import { adherence, klingFrameComposers, klingNegative } from "./toapis/video/le
 import { magiComposers } from "./toapis/video/magi";
 import { grokReferenceLimit } from "./toapis-grok-frames";
 import { toapisImageLinks } from "./toapis-image-links";
-import { flashReferenceLimit } from "./toapis-kling-flash";
+import { kling4ReferenceLimit } from "./toapis-kling4";
 import {
 	miniImageAudioMax,
 	miniSeedLimits,
@@ -730,17 +730,20 @@ export const klingOmniFrames = (
 		}) as const satisfies VideoComposerRow,
 );
 
-export const klingFlashReferences = {
-	...kling4Flash,
-	key: { ...kling4Flash.key, operation: "image-reference-to-video" },
-	// Flash generation lines 33 and 59 assign image numbers in array order.
-	references: {
-		min: 1,
-		max: flashReferenceLimit,
-		order: { promised: true },
-		hint: { template: "@image_{n}", first: 1 },
-	},
-} as const satisfies VideoComposerRow;
+// Both Kling 4.0 generation guides (33, 59) assign image numbers in array order.
+export const kling4ReferenceRows = [kling4, kling4Flash].map(
+	(row) =>
+		({
+			...row,
+			key: { ...row.key, operation: "image-reference-to-video" },
+			references: {
+				min: 1,
+				max: kling4ReferenceLimit,
+				order: { promised: true },
+				hint: { template: "@image_{n}", first: 1 },
+			},
+		}) as const satisfies VideoComposerRow,
+);
 
 export const klingFlashFrame = {
 	key: { ...kling4Flash.key, operation: "first-frame-to-video" },
@@ -921,7 +924,7 @@ export const toapisVideoRows = [
 	grokReferences,
 	...extReferenceRows,
 	klingFlashFrame,
-	klingFlashReferences,
+	...kling4ReferenceRows,
 	...klingOmniFrames,
 	wan26Frame,
 ] as const;

@@ -1,4 +1,5 @@
 import { isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isKling4Model } from "#lib/shared/media-catalog/toapis-kling4.ts";
 import { isGeminiOmniModel } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoModel } from "../../../shared/media-catalog/hailuo";
 import { flashEditOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
@@ -303,7 +304,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 			const extReference = isExtModel(body.model) && "reference_images" in body;
 			if (extReference && (!business || !validExtBody(body, body.model)))
 				return { kind: "rejected", reason: "validation" };
-			const flashReference = body.model === "kling-4.0-flash" && "image_urls" in body;
+			const klingReference = isKling4Model(body.model) && "image_urls" in body;
 			const grokReference =
 				body.model === "grok-video-1.5" &&
 				body.video_generation_mode === "reference_images_to_video";
@@ -326,7 +327,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				!!issuer ||
 				wanMedia ||
 				omniFrame ||
-				flashReference ||
+				klingReference ||
 				(body.model === "kling-4.0-flash" && "image_with_roles" in body) ||
 				horseFrame ||
 				happyExtension ||
@@ -371,7 +372,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				response.body,
 				business,
 				payload.model,
-				happyExtension || extReference ? taskObject : objects,
+				happyExtension || extReference || klingReference ? taskObject : objects,
 			);
 			// Rule 3: a `task_id` beside `id` names the same task, here and on every status read.
 			// Rows with status criteria also reject an unlisted status or any `error` member.
@@ -401,7 +402,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 					? business === null && isViduFrameBody(body)
 					: body.model === "magi-2"
 						? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
-						: flashReference ||
+						: klingReference ||
 							extReference ||
 							omniFrame ||
 							"image_with_roles" in body ||
@@ -519,7 +520,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 					expectedModel === "grok-video-1.5" ||
 					expectedModel === "wan2.6" ||
 					expectedModel === "kling-v3-omni" ||
-					expectedModel === "kling-4.0-flash");
+					isKling4Model(expectedModel));
 			const hailuoFrame = strictMp4 === "allow-fallback" && isHailuoModel(expectedModel);
 			const singleClipFrame =
 				guarded ||

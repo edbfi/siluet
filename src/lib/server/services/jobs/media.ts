@@ -1,4 +1,5 @@
 import { isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isKling4Model } from "#lib/shared/media-catalog/toapis-kling4.ts";
 import {
 	capitalised,
 	type FrameSources,
@@ -86,7 +87,7 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 			job.model === "muse-video" ||
 			job.model === "happyhorse-1.1" ||
 			job.model === "grok-video-1.5" ||
-			job.model === "kling-4.0-flash") &&
+			isKling4Model(job.model)) &&
 		job.operation === "image-reference-to-video"
 	)
 		return "reference";

@@ -43,8 +43,8 @@ import {
 	isGrokReference,
 } from "../media-catalog/toapis-grok-frames";
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
-import { isKlingFlashMedia } from "../media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../media-catalog/toapis-kling-omni";
+import { isKling4Media } from "../media-catalog/toapis-kling4";
 import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
 import { isWan26Generation } from "../media-catalog/toapis-wan26";
@@ -508,7 +508,7 @@ export function estimateDerivedPrice(
 	if (
 		isHailuoFrame(row.key) ||
 		isGeminiOmniFrame(row.key) ||
-		isKlingFlashMedia(row.key) ||
+		isKling4Media(row.key) ||
 		isKlingOmniFrame(row.key) ||
 		isWan26Generation(row.key)
 	)

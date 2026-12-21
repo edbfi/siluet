@@ -1,10 +1,7 @@
 import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isGrokMedia, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
-import {
-	isKlingFlashMedia,
-	isKlingFlashReference,
-} from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
+import { isKling4Media, isKling4Reference } from "../../../shared/media-catalog/toapis-kling4";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
 import { kling30PairTier } from "../../../shared/video-studio/kling30-pair";
 import { isKling45 } from "../../../shared/video-studio/kling45";
@@ -254,7 +251,7 @@ export async function createDerivedVideoQueue(
 			isLegacyKlingFrame(row.key) ||
 			isWan26Frame(row.key) ||
 			isKlingOmniFrame(row.key) ||
-			isKlingFlashMedia(row.key) ||
+			isKling4Media(row.key) ||
 			(row.key.provider === "toapis" && isViduModel(row.key.model))
 				? null
 				: containerNoteProblem(row);
@@ -535,7 +532,7 @@ export async function createDerivedVideoQueue(
 						isWan26Generation(live.key) ||
 						isKlingNegativePrompt(live.key) ||
 						isKlingOmniFrame(live.key) ||
-						isKlingFlashMedia(live.key) ||
+						isKling4Media(live.key) ||
 						isHailuoFrame(live.key) ||
 						isPoyoHailuoText(live.key) ||
 						isHailuoText(live.key) ||
@@ -588,7 +585,7 @@ export async function createDerivedVideoQueue(
 													row.key,
 													isGrokReference(row.key) ||
 														isExtReference(row.key) ||
-														isKlingFlashReference(row.key)
+														isKling4Reference(row.key)
 														? references
 														: resolved.frames,
 													{ rowDigest: row.contract, revision: row.basis, referenceLimit },

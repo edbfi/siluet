@@ -6,13 +6,13 @@ import {
 	isGrokMedia,
 	isGrokReference,
 } from "../../../../shared/media-catalog/toapis-grok-frames";
-import {
-	flashLinkIdentity,
-	flashReferenceLimit,
-	isKlingFlashMedia,
-	isKlingFlashReference,
-} from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import {
+	isKling4Media,
+	isKling4Reference,
+	kling4LinkIdentity,
+	kling4ReferenceLimit,
+} from "../../../../shared/media-catalog/toapis-kling4";
 import { isWan26Frame } from "../../../../shared/media-catalog/toapis-wan26";
 import type { reviewSigner } from "../review-signature";
 
@@ -26,7 +26,7 @@ function orderedInputs(key: FrameKey) {
 		isGrokMedia(key) ||
 		isWan26Frame(key) ||
 		isKlingOmniFrame(key) ||
-		isKlingFlashMedia(key)
+		isKling4Media(key)
 	);
 }
 
@@ -35,7 +35,7 @@ export function requiresInputProof(key: FrameKey | undefined) {
 }
 
 function tagFor(sign: Sign, id: string, url: URL, key: FrameKey) {
-	if (isKlingFlashReference(key)) return sign("toapis-frame-input-v1", id, flashLinkIdentity(url));
+	if (isKling4Reference(key)) return sign("toapis-frame-input-v1", id, kling4LinkIdentity(url));
 	// Media requests include the signed query but never the fragment.
 	url.hash = "";
 	if (orderedInputs(key) && url.protocol === "http:") url.protocol = "https:";
@@ -66,7 +66,7 @@ function bind(sign: Sign, id: string, key: FrameKey, tags: readonly string[], is
 		key.model,
 		key.route,
 		key.operation,
-		isGrokReference(key) || isKlingFlashReference(key)
+		isGrokReference(key) || isKling4Reference(key)
 			? tags
 			: orderedInputs(key)
 				? roles.map((role, i) => [role, tags[i]])
@@ -109,14 +109,14 @@ export function distinctFrameOutput(
 	)
 		return;
 	const count =
-		ext || isGrokReference(key) || isKlingFlashReference(key)
+		ext || isGrokReference(key) || isKling4Reference(key)
 			? typeof referenceCount === "number" &&
 				referenceCount >= 1 &&
 				referenceCount <=
 					(ext
 						? Number(issued?.referenceLimit)
-						: isKlingFlashReference(key)
-							? flashReferenceLimit
+						: isKling4Reference(key)
+							? kling4ReferenceLimit
 							: grokReferenceLimit)
 				? referenceCount
 				: undefined

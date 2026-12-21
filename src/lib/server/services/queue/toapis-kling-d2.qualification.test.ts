@@ -5,7 +5,7 @@
 // acknowledgement and status reads are its own redacted paid-check responses, with the business ID
 // Queue assigned; only the result link is replaced by a fixture CDN link. Offline fixtures only.
 // The Flash starting frame uses the same D2 cases with a synthetic generation.task acknowledgement.
-// The text check’s video label exercises manual recovery only on this operation.
+// On both 4.0 models, the text check’s video label exercises manual recovery for media.
 // Omni uses the guide's paired example for D2. Rule 5 permits both labels on its frame keys.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
@@ -34,6 +34,7 @@ import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runt
 import { containerNoteBlocker } from "../../providers/toapis/container-notes";
 import { countNoteBlocker } from "../../providers/toapis/count-notes";
 import turboCheck from "../../providers/toapis/kling-3.0-turbo.check.json";
+import kling4Check from "../../providers/toapis/kling-4.0.check.json";
 import flashCheck from "../../providers/toapis/kling-4.0-flash.check.json";
 import v26Check from "../../providers/toapis/kling-v2-6.check.json";
 import v3Check from "../../providers/toapis/kling-v3.check.json";
@@ -49,6 +50,7 @@ import { loadRunAgain } from "../prompts/run-again";
 import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
 import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
+import { distinctFrameOutput } from "./contracts/frame-input";
 import {
 	createDerivedVideoQueue,
 	derivedVideoRows,
@@ -59,6 +61,7 @@ import {
 	unstatedCountDisclosure,
 } from "./derived-video/review/toapis/disclosures";
 import { klingModeNote, klingTurboAudioNote } from "./derived-video/review/toapis/model-pages";
+import { reviewSigner } from "./review-signature";
 import { reviewVideo, seedVideoAccess, settle } from "./toapis-video.fixture";
 
 const credential = "fixture-kling-key";
@@ -89,7 +92,8 @@ const checks = { [v3]: v3Check, [v26]: v26Check, [turbo]: turboCheck, [omni]: om
 type Model = keyof typeof checks;
 const models = Object.keys(checks) as Model[];
 const flash = "kling-4.0-flash";
-const recordings = { ...checks, [flash]: flashCheck };
+const kling4 = "kling-4.0";
+const recordings = { ...checks, [flash]: flashCheck, [kling4]: kling4Check };
 // Each composer's starting values (G16): pro or 1080p at 16:9, 5 s, audio and watermark off.
 const modeStart = {
 	duration: 5,
@@ -163,16 +167,29 @@ const links = [
 	...Array.from({ length: 9 }, (_, i) => `https://img.example.org/image?v=${i}`),
 	httpFirst.replace(".org/", ".org./"),
 ];
-const flashReferences = {
-	...flashBase,
-	operationKey: { ...flashBase.operationKey, operation: referenceMode },
-	draft: {
-		...flashBase.draft,
-		operation: referenceMode,
-		options: { duration: 20, aspect_ratio: "21:9", watermark: true },
-		references: links,
-	},
-};
+function referenceRequest(target: typeof flash | typeof kling4, options: Record<string, unknown>) {
+	const base = textRequest(target, options);
+	return {
+		...base,
+		operationKey: { ...base.operationKey, operation: referenceMode },
+		draft: { ...base.draft, operation: referenceMode, references: links },
+	};
+}
+const flashReferences = referenceRequest(flash, {
+	duration: 20,
+	aspect_ratio: "21:9",
+	watermark: true,
+});
+const kling4References = referenceRequest(kling4, {
+	duration: 30,
+	resolution: "1080p",
+	aspect_ratio: "9:16",
+	watermark: true,
+});
+const referenceCases = [
+	["Flash references", flashReferences],
+	["Kling 4.0 references", kling4References],
+] as const;
 
 const negativeWire = "metadata.negative_prompt";
 const negative = "Avoid violet streaks <<<image_9>>> https://example.net/hide?sig=negative";
@@ -200,7 +217,8 @@ const frameCases = [
 	["Omni frame pair", omniPair],
 ] as const;
 
-const mediaCases = [...frameCases, ["Flash references", flashReferences]] as const;
+const mediaCases = [...frameCases, ...referenceCases] as const;
+const sharedMediaCases = [...frameCases, referenceCases[0]] as const;
 
 const decimal = { "metadata.cfg_scale": 0.6789 };
 function withNegative<T extends Request>(request: T) {
@@ -280,7 +298,10 @@ beforeEach(async () => {
 	resolvedHosts = [];
 	model = v3;
 	business = "";
-	submit = () => (model === flash ? acknowledged({ object: "generation.task" }) : acknowledged());
+	submit = () =>
+		model === flash || model === kling4
+			? acknowledged({ object: "generation.task" })
+			: acknowledged();
 	status = () => recordedRead(0);
 	media = clip;
 	directory = await createOwnerDirectory();
@@ -1945,15 +1966,21 @@ for (const [label, original] of [
 		},
 	);
 
-test("Flash reviews the public reference limits and refuses other inputs before dispatch", async () => {
+test.each(referenceCases)("%s enforce media limits", async (_, request) => {
+	const standard = request.operationKey.model === kling4;
 	runtime = await open();
-	const { draft } = flashReferences;
-	const { click } = await review(runtime, flashReferences);
+	const { draft } = request;
+	const { click } = await review(runtime, request);
 	const edge = "https://images.example.org/".padEnd(2048, "a");
 	for (const aspect_ratio of ["16:9", "9:16", "1:1", "21:9"]) {
-		const options = { duration: 3, aspect_ratio, watermark: false };
+		const options = {
+			duration: 3,
+			...(standard && { resolution: "720p" }),
+			aspect_ratio,
+			watermark: false,
+		};
 		const valid = {
-			...flashReferences,
+			...request,
 			draft: { ...draft, options, prompt: "🎈".repeat(8000), references: [edge] },
 		};
 		const { reviewed } = await review(runtime, valid);
@@ -1984,20 +2011,23 @@ test("Flash reviews the public reference limits and refuses other inputs before 
 		})),
 		...[
 			{ duration: 2 },
-			{ duration: 21 },
+			{ duration: standard ? 31 : 21 },
 			{ duration: 3.5 },
 			{ aspect_ratio: undefined },
 			{ aspect_ratio: "auto" },
 			{ aspect_ratio: "adaptive" },
 			{ aspect_ratio: "4:3" },
 			{ audio: true },
-			{ resolution: "720p" },
+			{ resolution: standard ? "4k" : "720p" },
+			{ dynamic_range: "hdr" },
+			{ keep_original_sound: false },
+			{ video_urls: [last] },
 			{ metadata: { keep_original_sound: true } },
 			{ image_with_roles: [] },
 		].map((value) => ({ options: { ...draft.options, ...value } })),
 	]) {
 		const changed = { ...draft, ...change };
-		const parsed = parseDerivedVideoRequest({ ...flashReferences, draft: changed }, "review");
+		const parsed = parseDerivedVideoRequest({ ...request, draft: changed }, "review");
 		expect(parsed && (await runtime.queue.review("owner", parsed))).not.toHaveProperty("token");
 		const claim = parseDerivedVideoRequest({ ...click, draft: changed }, "submit");
 		if (claim) expect(await runtime.queue.submit("owner", claim)).toHaveProperty("error");
@@ -2005,14 +2035,14 @@ test("Flash reviews the public reference limits and refuses other inputs before 
 	expect(requests).toEqual([]);
 });
 
-test("Flash references restore options but no links and stale evidence restores only the prompt", async () => {
+test.each(referenceCases)("%s restore only current options", async (_, request) => {
 	sentinel = sentinelPrompts(db);
 	submit = () =>
 		Response.json(
 			{ error: { code: "invalid_private_assets", message: links.join(" ") } },
 			{ status: 400 },
 		);
-	const { jobs, id } = await queueOnce(flashReferences);
+	const { jobs, id } = await queueOnce(request);
 	expect((await jobs.list())[0]).toMatchObject({
 		state: "rejected",
 		message: expect.stringMatching(/reference image/i),
@@ -2022,23 +2052,26 @@ test("Flash references restore options but no links and stale evidence restores 
 		"video",
 		new URLSearchParams({ from: id }),
 	);
-	if (!saved || !("draft" in saved)) throw Error("Missing Flash reference prompt.");
+	if (!saved || !("draft" in saved)) throw Error("Missing reference prompt.");
 	expect(JSON.stringify(saved.draft)).not.toMatch(/example.org/);
 	const restored = videoPrefill(saved.draft, saved.prompt);
 	expect(restored).toMatchObject({
-		derived: flashReferences.operationKey,
+		derived: request.operationKey,
 		draft: { prompt },
-		options: flashReferences.draft.options,
+		options: request.draft.options,
 	});
 	expect(restored.draft).not.toHaveProperty("references");
-	const page = inventory.text.find((entry) => entry.model === flash);
-	if (!page) throw Error(flash);
+	const page = inventory.text.find((entry) => entry.model === request.operationKey.model);
+	if (!page) throw Error(request.operationKey.model);
 	const digest = page.sha256;
 	try {
 		page.sha256 = "0".repeat(64);
 		const held = videoPrefill(saved.draft, saved.prompt);
 		expect(held).not.toHaveProperty("derived");
-		expect(held).toMatchObject({ draft: { prompt }, message: expect.stringContaining("on hold") });
+		expect(held).toMatchObject({
+			draft: { prompt },
+			message: expect.stringContaining("on hold"),
+		});
 	} finally {
 		page.sha256 = digest;
 	}
@@ -2063,9 +2096,33 @@ test.each([undefined, 0, 9, 11])(
 	},
 );
 
-test("Flash signs every reference without sending frame roles or borrowing a price", async () => {
+test.each(referenceCases)("%s bind every link at unknown price", async (_, request) => {
+	const standard = request.operationKey.model === kling4;
 	runtime = await open();
-	const { reviewed, click } = await review(runtime, flashReferences);
+	const { reviewed, click } = await review(runtime, request);
+	if (standard) {
+		expect(reviewed.wording).toMatchObject({
+			samePath: expect.stringContaining(
+				"Kling 4.0 · Reference images · 9:16 · 30 seconds · 1080p SDR",
+			),
+			routing: expect.stringMatching(
+				/Seedance 2.5 Ext reference path.*Kling 4.0 references were not individually tested.*2026-12-09/,
+			),
+			evidence: {
+				date: "2026-12-09",
+				url: "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation",
+			},
+			framing: expect.stringContaining("@image_1"),
+			acceptance: unknownVideoPriceAcceptance,
+		});
+		expect(JSON.stringify(reviewed.wording)).not.toContain("Flash");
+		expect(
+			await runtime.queue.submit("owner", {
+				...click,
+				draft: { ...click.draft, options: { ...click.draft.options, resolution: "720p" } },
+			}),
+		).toEqual({ error: "invalid" });
+	}
 	expect(reviewed).toMatchObject({
 		quote: { status: "unknown" },
 		requiresConsent: true,
@@ -2104,15 +2161,14 @@ test("Flash signs every reference without sending frame roles or borrowing a pri
 		error: "invalid",
 	});
 	const claim = await runtime.queue.submit("owner", click);
-	if (!("jobId" in claim)) throw Error("Missing Flash reference claim.");
+	if (!("jobId" in claim)) throw Error("Missing reference claim.");
 	const expected = {
-		duration: 20,
-		aspect_ratio: "21:9",
-		watermark: true,
-		resolution: "720p",
+		...(standard
+			? { duration: 30, resolution: "1080p", aspect_ratio: "9:16", watermark: true }
+			: { duration: 20, aspect_ratio: "21:9", watermark: true, resolution: "720p" }),
 		dynamic_range: "sdr",
 		disable_nsfw: false,
-		model: flash,
+		model: standard ? kling4 : flash,
 		prompt,
 		image_urls: links,
 		client_business_id: `siluet-${claim.jobId}`,
@@ -2120,14 +2176,31 @@ test("Flash signs every reference without sending frame roles or borrowing a pri
 	expect(posts).toEqual([expected]);
 	expect(Object.keys(posts[0])).toEqual(Object.keys(expected));
 	const job = await imageJobStore(db).get(claim.jobId);
-	expect(job).toMatchObject({ task_id: taskId, save_seconds: 20 });
+	expect(job).toMatchObject({ task_id: taskId, save_seconds: standard ? 30 : 20 });
 	expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
 		references: 10,
 		submitObjects: ["generation.task"],
 		imageInput: { tags: links.map(() => expect.any(String)) },
 	});
 	expect(JSON.stringify(job)).not.toMatch(privateData);
-	expect(await completeFrame(runtime, claim.jobId)).toMatchObject({ library: "saved" });
+	if (!standard)
+		expect(await completeFrame(runtime, claim.jobId)).toMatchObject({ library: "saved" });
+	else {
+		const sign = await reviewSigner(db);
+		const { imageInput } = JSON.parse(job?.contract ?? "{}");
+		const verify = (key = request.operationKey, proof = imageInput) =>
+			distinctFrameOutput(sign, claim.jobId, key, proof, 10);
+		const distinct = verify();
+		expect(distinct?.(resultUrl)).toBe(true);
+		for (const url of links) expect(distinct?.(url)).toBe(false);
+		expect(distinct?.(upgraded)).toBe(false);
+		expect(distinct?.(`${upgraded}2`)).toBe(true);
+		expect(verify(flashReferences.operationKey)).toBeUndefined();
+		expect(verify({ ...request.operationKey, operation: "text-to-video" })).toBeUndefined();
+		expect(
+			verify(request.operationKey, { ...imageInput, tags: imageInput.tags.toReversed() }),
+		).toBeUndefined();
+	}
 });
 
 test("Flash starting frame signs the full link and settings, then saves one acknowledged task", async () => {
@@ -2348,7 +2421,9 @@ test.each(accessCases)(
 				withdraw = async () => {
 					withdraw = undefined;
 					await db.use((tx) =>
-						tx.run(sql`UPDATE provider_inventory SET models='["kling-4.0"]' WHERE scope='video'`),
+						tx.run(
+							sql`UPDATE provider_inventory SET models=${JSON.stringify([target === kling4 ? flash : kling4])} WHERE scope='video'`,
+						),
 					);
 				};
 			}
@@ -2375,7 +2450,7 @@ test.each(accessCases)(
 	},
 );
 
-for (const [label, request] of mediaCases)
+for (const [label, request] of sharedMediaCases)
 	test.each([
 		{ id: undefined },
 		{ task_id: "tsk_vid_other" },
@@ -2425,10 +2500,10 @@ test.each([
 );
 
 test.each(mediaCases)(
-	"%s needs manual lookup and attaches once by exact business ID after restart",
+	"%s · manual lookup attaches once by exact business ID after restart",
 	async (_, request) => {
-		// Flash cannot accept the recorded video label. Omni cannot accept it on an HTTP error.
-		submit = () => acknowledged({}, request.operationKey.model === flash ? 200 : 502);
+		// Kling 4.0 media cannot accept the recorded video label. Omni cannot accept it on an HTTP error.
+		submit = () => acknowledged({}, request.operationKey.model === omni ? 502 : 200);
 		const { id, click } = await queueOnce(request);
 		const { jobs, queue } = await restart();
 		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
@@ -2439,7 +2514,7 @@ test.each(mediaCases)(
 			{ client_business_id: undefined },
 			{ client_business_id: `${business}-other` },
 			{ object: "video" },
-			{ model: "kling-4.0" },
+			{ model: request.operationKey.model === kling4 ? flash : kling4 },
 			{ task_id: "tsk_vid_other" },
 			{ success: false },
 			{ status: "" },
@@ -2510,7 +2585,15 @@ async function completeFrame(api: Awaited<ReturnType<typeof open>>, id: string, 
 	await settle(api);
 	const jobs = await api.jobs.list();
 	expect(jobs).toMatchObject([
-		{ state: "completed", billing: model === omni ? omniBilling : flashBilling },
+		{
+			state: "completed",
+			billing:
+				model === omni
+					? omniBilling
+					: model === kling4
+						? { status: "settled", credits: "94.2", usd: "0.471" }
+						: flashBilling,
+		},
 	]);
 	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
 	expect(JSON.stringify([jobs, await imageJobStore(db).get(id), await linksFor(id)])).not.toMatch(
@@ -2519,7 +2602,7 @@ async function completeFrame(api: Awaited<ReturnType<typeof open>>, id: string, 
 	return jobs[0];
 }
 
-for (const [label, request] of mediaCases)
+for (const [label, request] of sharedMediaCases)
 	test.each([
 		["zero clips", [], null],
 		[
@@ -2552,6 +2635,7 @@ for (const [label, request] of mediaCases)
 for (const [label, request, echo] of [
 	["Flash starting frame", flashFrame, upgraded],
 	["Flash reference ten", flashReferences, upgraded],
+	["Kling 4.0 reference ten", kling4References, upgraded],
 	["Omni starting frame over HTTPS", omniPair, upgraded],
 	["Omni ending frame", omniPair, last],
 ] as const)

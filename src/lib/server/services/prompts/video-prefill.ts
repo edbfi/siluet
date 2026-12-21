@@ -17,11 +17,8 @@ import {
 } from "../../../shared/media-catalog/registry";
 import { isSeedance2Frame } from "../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
-import {
-	isKlingFlashFrame,
-	isKlingFlashReference,
-} from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
+import { isKling4Reference, isKlingFlashFrame } from "../../../shared/media-catalog/toapis-kling4";
 import {
 	geminiOmni11TextKey,
 	geminiOmniTextKey,
@@ -68,8 +65,8 @@ function videoHoldMessage(key: QueueKey) {
 		return `Wan 2.6 ${key.operation === "text-to-video" ? "text" : "image"} requests are on hold. Your prompt is filled in.`;
 	if (isExtReference(key))
 		return "Seedance Ext image references are on hold. Your prompt is filled in.";
-	if (isKlingFlashReference(key))
-		return "Kling 4.0 Flash image references are on hold. Your prompt is filled in.";
+	if (isKling4Reference(key))
+		return `Kling 4.0${key.model === "kling-4.0-flash" ? " Flash" : ""} image references are on hold. Your prompt is filled in.`;
 	if (isGrokReference(key))
 		return "Grok image reference requests are on hold. Your prompt is filled in.";
 	if (isGrokFrame(key)) return "Grok frame requests are on hold. Your prompt is filled in.";
