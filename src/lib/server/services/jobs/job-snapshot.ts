@@ -91,10 +91,9 @@ export async function summarizeSnapshot(
 	const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
 	// Only the guarded single-job detail can offer a manual status read.
 	const single = rows.length === 1 ? rows[0] : undefined;
+	const pair = single?.task_id && single.binding?.startsWith(pairBindingPrefix) && offlinePair?.();
 	const pairRefreshAt =
-		single?.binding?.startsWith(pairBindingPrefix) && offlinePair?.() && readable(single)
-			? await manualPairReadAt(db, single, now)
-			: undefined;
+		pair && readable(single) ? await manualPairReadAt(db, single, now) : undefined;
 	return rows.map((job) => {
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
@@ -115,7 +114,7 @@ export async function summarizeSnapshot(
 				statusClosed,
 				extensionClosed: jobActionsClosed(job, extensionTrial),
 				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
-				pairRefreshAt: pairRefreshAt !== undefined && offlinePair?.() ? pairRefreshAt : undefined,
+				pairRefreshAt: pair && offlinePair?.() ? (pairRefreshAt ?? null) : undefined,
 			},
 		);
 		if (!closed && entry?.preview) {

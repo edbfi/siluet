@@ -11,7 +11,11 @@ const previewReasons = new Map([
 	["dimensions", "Unsupported dimensions"],
 	["size", "File too large for preview"],
 ]);
-export function originalStatus({ available, classification, reason }: Original) {
+export function originalStatus({
+	available,
+	classification,
+	reason,
+}: Pick<Original, "available" | "classification" | "reason">) {
 	if (!available) return "File unavailable";
 	switch (classification) {
 		case "verified":

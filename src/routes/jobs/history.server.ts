@@ -278,7 +278,20 @@ export async function loadJobs({
 		if (before.has(job.id) || after.has(job.id)) retrying[job.id] = true;
 		const upload = job.state === "submitting" && studio.activity.uploadFor(job);
 		if (upload) uploads[job.id] = upload;
+		const pair =
+			job.id === params.jobId && job.video && job.state === "completed"
+				? await studio.gallery.pairDetail?.(job.id, request.signal)
+				: null;
+		if (pair)
+			page.polling ||= pair.jobs.some(
+				(member) =>
+					member.status === "queued" ||
+					member.status === "active" ||
+					member.status === "verifying" ||
+					(member.status === "damaged" && !!member.replacement),
+			);
 		details[job.id] = jobDetails(job, {
+			members: pair?.jobs,
 			now,
 			saving: studio.autoSave.progress(job.id) ?? undefined,
 			originals: byJob.get(job.id),

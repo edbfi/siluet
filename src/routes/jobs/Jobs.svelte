@@ -286,6 +286,7 @@ function submit(id: string, action: Action): SubmitFunction {
 	{#if data.views[id]}
 		{@const view = data.views[id]}
 		{@const saved = view.saved}
+		{@const originals = view.pairOriginals ?? view.originals}
 		{@const hasReport = data.reports?.includes(id)}
 
 		{@const upload =
@@ -377,12 +378,12 @@ function submit(id: string, action: Action): SubmitFunction {
 					{view.library}
 				</p>
 			{/if}
-			{#if view.originals}
+			{#if originals}
 				<JobOriginals
 					{id}
-					files={view.originals}
+					files={originals}
 					pending={!!pending[id]}
-					remove={submit(id, "remove")}
+					remove={view.originals && submit(id, "remove")}
 					{refreshHistory}
 				/>
 			{/if}

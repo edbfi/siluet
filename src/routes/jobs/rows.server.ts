@@ -269,6 +269,60 @@ function billing(job: Job, provider: string) {
 	return rows;
 }
 
+type PairJobs = NonNullable<
+	Awaited<ReturnType<NonNullable<App.Locals["studio"]["gallery"]["pairDetail"]>>>
+>["jobs"];
+
+function pairFiles(members: PairJobs, notes: string[]) {
+	const files: ReturnType<typeof originalFile>[] = [];
+	for (const member of members) {
+		const { position } = member;
+		const label = position === 1 ? "Video" : "Last frame";
+		if ("revision" in member) {
+			const result = originalStatus({
+				available: true,
+				classification: member.status === "verifying" ? "pending" : member.status,
+				reason: "reason" in member ? (member.reason ?? null) : null,
+			});
+			const replacement = member.status === "damaged" && member.replacement;
+			files.push({
+				position,
+				revision: member.revision,
+				kind: position === 1 ? "video" : "image",
+				size: member.size,
+				available: true,
+				status: join([
+					label,
+					result,
+					replacement &&
+						(replacement === "active" ? "Replacement in progress" : "Replacement queued"),
+				]),
+			});
+			continue;
+		}
+		if (member.status === "missing") {
+			notes.push(position === 2 ? "Last frame not returned." : "Video not returned.");
+			continue;
+		}
+		const message = {
+			queued: "Waiting to download",
+			active: "Downloading",
+			unavailable: "File missing",
+			changed: "Local file changed",
+			unchecked: "Could not check the local file",
+			failed:
+				member.status === "failed" && member.reason === "expired"
+					? "Download window expired"
+					: member.status === "failed" && member.reason === "disk"
+						? "Insufficient disk space"
+						: "Download failed",
+			"result-unsupported": "Unsupported provider result",
+		}[member.status];
+		notes.push(join([label, message]));
+	}
+	return files.length ? files : undefined;
+}
+
 function originalFile(file: Original) {
 	const { position, revision, kind, size, available } = file;
 	return { position, revision, kind, size, available, status: originalStatus(file) };
@@ -314,6 +368,7 @@ export function jobDetails(
 		saving,
 		originals = [],
 		links,
+		members,
 		layerCount,
 		detail,
 		retryRemoval,
@@ -322,6 +377,7 @@ export function jobDetails(
 		saving?: { saved: number; requested: number };
 		originals?: Original[];
 		links?: ResultMetadata[];
+		members?: PairJobs;
 		layerCount?: number;
 		detail: boolean;
 		retryRemoval: boolean;
@@ -351,7 +407,7 @@ export function jobDetails(
 	const closed = files[0].windowClosed;
 	const multiple = !!job.set || files.some((file) => file.position > 1);
 	// The only second position on an authorized video result is its last frame.
-	const pair = video && files.some((file) => file.position === 2);
+	const pair = !!members || (video && files.some((file) => file.position === 2));
 	if (pair && files.some((file) => file.role === "alternate" && file.state === "available"))
 		notes.push("Use an alternate link only if the primary link is missing or does not work.");
 	function localStatus(position: number) {
@@ -432,13 +488,17 @@ export function jobDetails(
 			]),
 		);
 	}
-	const library = retryRemoval
-		? "File removal incomplete"
-		: originals.length && job.library !== "saved"
-			? summary
-			: job.inputUnverified && job.library === "unsupported"
-				? "Not saved"
-				: libraryText(job, saving);
+	const library = members
+		? job.library === "expired"
+			? "Provider link expired"
+			: ""
+		: retryRemoval
+			? "File removal incomplete"
+			: originals.length && job.library !== "saved"
+				? summary
+				: job.inputUnverified && job.library === "unsupported"
+					? "Not saved"
+					: libraryText(job, saving);
 	if (job.previewRevision)
 		notes.push("Retry the preview from the saved original. No download is needed.");
 	else if (job.retryPreview)
@@ -531,7 +591,7 @@ export function jobDetails(
 			? `Attempt ${job.attempt}`
 			: join([modelDisplay.name, provider, jobSuffix(job.id)]),
 		state: stateText(job),
-		update: originals.length || retryRemoval ? library : jobUpdate(job),
+		update: members || originals.length || retryRemoval ? library : jobUpdate(job),
 		retryRemoval,
 		resultLinks,
 		library,
@@ -545,7 +605,8 @@ export function jobDetails(
 		setCounts:
 			job.set &&
 			`Requested ${job.set.requested} · delivered ${job.set.delivered} · ${captured ? "in Gallery" : "saved"} ${job.set.saved}`,
-		originals: detail && originals.length ? originals.map(originalFile) : undefined,
+		originals: detail && !members && originals.length ? originals.map(originalFile) : undefined,
+		pairOriginals: detail && members ? pairFiles(members, notes) : undefined,
 		billing: billing(job, provider),
 		notes,
 		meta: join([
