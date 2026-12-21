@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { happyWanClips } from "../../../../../tests/fixtures/video/happywan";
 import { locate, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { seedanceProClips } from "../../../../../tests/fixtures/video/seedance-pro";
 import { writeTextFrameBounds } from "../../../../../tests/fixtures/video/text-frame-mp4";
-import { happyWanPreviewTrial } from "./limits";
+import { happyWanPreviewTrial, seedanceProPreviewTrial } from "./limits";
 import { verifyVideoFile } from "./verify-video";
 
 test("HappyWan 45 s clips fit the ordinary 1080p profile at 24 fps and 64 MiB", async () => {
@@ -58,16 +59,19 @@ test("wide HappyWan previews leave ordinary 45 s Save limits in place", async ()
 	}
 });
 
-test("wide previews require the server trial object and reject HEVC", async () => {
+test.each([
+	{ name: "HappyWan", profile: happyWanPreviewTrial },
+	{ name: "Seedance Pro", profile: seedanceProPreviewTrial },
+])("$name previews require a frozen server profile and reject HEVC", async ({ profile }) => {
+	for (const part of [profile, profile.bounds, profile.displayed, profile.coded])
+		expect(Object.isFrozen(part)).toBe(true);
 	const path = join(
 		import.meta.dir,
-		"../../../../../tests/fixtures/video/text-frames/2206x946-24.mp4",
+		"../../../../../tests/fixtures/video/text-frames/2176x928-24.mp4",
 	);
-	await expect(verifyVideoFile(path, { ...happyWanPreviewTrial })).rejects.toThrow(
-		"preview trial profile",
-	);
+	await expect(verifyVideoFile(path, { ...profile })).rejects.toThrow("preview trial profile");
 	const hevc = join(import.meta.dir, "../../../../../tests/fixtures/video/c2-main10-bt709.mp4");
-	await expect(verifyVideoFile(hevc, happyWanPreviewTrial)).rejects.toThrow("hvc1 is not allowed");
+	await expect(verifyVideoFile(hevc, profile)).rejects.toThrow("hvc1 is not allowed");
 });
 
 test("HappyWan accepts 46 seconds without audio and refuses one millisecond more", async () => {
@@ -96,20 +100,31 @@ test("HappyWan accepts 46 seconds without audio and refuses one millisecond more
 	}
 });
 
+const happyWanSamples = { video: 2760, audio960: 2317, audio1024: 2174 };
+
 test.each([
-	{ name: "control", shape: happyWanClips.control, profile: 45 },
+	{ name: "HappyWan control", shape: happyWanClips.control, profile: 45, ...happyWanSamples },
 	{
-		name: "wide preview",
+		name: "HappyWan wide preview",
 		shape: { ...happyWanClips.control, width: 2206, height: 946 },
 		profile: happyWanPreviewTrial,
+		...happyWanSamples,
 	},
-])("HappyWan $name at and over each D6 limit", async ({ shape, profile }) => {
-	const directory = await mkdtemp(join(tmpdir(), "happywan-control-"));
+	{
+		name: "Seedance 1.0 Pro text preview",
+		shape: seedanceProClips.landscape,
+		profile: seedanceProPreviewTrial,
+		video: 660,
+		audio960: 567,
+		audio1024: 533,
+	},
+])("$name at and over each D6 limit", async ({ shape, profile, video, audio960, audio1024 }) => {
+	const directory = await mkdtemp(join(tmpdir(), "wide-avc-"));
 	const mib = 1024 * 1024;
 	try {
 		for (const [overrides, audioSamples] of [
-			[{}, 2317],
-			[{ frameLength: 1024 }, 2174],
+			[{}, audio960],
+			[{ frameLength: 1024 }, audio1024],
 		] as const) {
 			const path = join(directory, `${audioSamples}.mp4`);
 			await writeTextFrameBounds(path, shape, overrides);
@@ -119,9 +134,9 @@ test.each([
 			await expect(verifyVideoFile(path, profile)).resolves.toEqual({
 				width: shape.width,
 				height: shape.height,
-				duration: 46,
+				duration: shape.seconds,
 				tracks: [
-					{ type: "video", samples: 2760 },
+					{ type: "video", samples: video },
 					{ type: "audio", samples: audioSamples },
 				],
 			});
@@ -130,9 +145,9 @@ test.each([
 		for (const [bounds, detail] of [
 			[{ bytes: 64 * mib + 1 }, "file size"],
 			[{ moovBytes: 4 * mib + 1 }, "movie box over 4 MiB"],
-			[{ videoSamples: 2761 }, "sample count"],
-			[{ audioSamples: 2318 }, "sample count"],
-			[{ frameLength: 1024, audioSamples: 2175 }, "sample count"],
+			[{ videoSamples: video + 1 }, "sample count"],
+			[{ audioSamples: audio960 + 1 }, "sample count"],
+			[{ frameLength: 1024, audioSamples: audio1024 + 1 }, "sample count"],
 		] as const) {
 			await writeTextFrameBounds(over, shape, { bytes: 5 * mib, ...bounds });
 			await expect(verifyVideoFile(over, profile)).rejects.toThrow(detail);
@@ -141,11 +156,11 @@ test.each([
 		// Hold both sample counts fixed. The AAC edit and movie grow by one 1 ms movie tick.
 		await writeTextFrameBounds(
 			over,
-			{ ...shape, seconds: 46.001 },
+			{ ...shape, seconds: shape.seconds + 0.001 },
 			{
 				bytes: 5 * mib,
-				videoSamples: 2760,
-				audioSamples: 2317,
+				videoSamples: video,
+				audioSamples: audio960,
 			},
 		);
 		await expect(verifyVideoFile(over, profile)).rejects.toThrow("presented duration");

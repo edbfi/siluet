@@ -15,7 +15,12 @@ import { checkAvcConfig, readSps } from "./avc";
 import { scanAvcSample } from "./avc-samples";
 import { readSlice } from "./avc-slice";
 import { UnsupportedVideoError } from "./errors";
-import { happyWanPreviewTrial, saveProfile, type VideoProfile } from "./limits";
+import {
+	happyWanPreviewTrial,
+	saveProfile,
+	seedanceProPreviewTrial,
+	type VideoProfile,
+} from "./limits";
 import { parseMovie } from "./mp4";
 
 // Copied from tests/fixtures/video/h264-aac.mp4: High profile 96×64 and AAC-LC 48 kHz mono.
@@ -481,6 +486,44 @@ test("wide preview checks progressive coding and hidden padding on every SPS", (
 	// The offline coding restrictions must not change existing Save decisions.
 	for (const last of [over, { ...second, fields: true }])
 		expect(preview(1440, 1440, [first, last], saveProfile(45))).toMatchObject(first);
+});
+
+test("Seedance Pro accepts unlisted frames inside both limits and rejects oversized displays", () => {
+	const profile = seedanceProPreviewTrial;
+	const padded: Sps = { width: 2048, height: 1008, crop: [0, 0, 0, 4] };
+	expect(preview(2048, 1000, [padded], profile)).toMatchObject({ width: 2048, height: 1000 });
+	expect(() => preview(2048, 1000, [padded], saveProfile(10))).toThrow("picture size");
+
+	for (const [width, height] of [
+		[2177, 928],
+		[928, 2177],
+		[1423, 1468], // Nearest sample entry over the area cap (+4 pixels).
+		[2044, 1022], // Nearest even-sided display over the area cap (+8 pixels).
+	])
+		expect(() => preview(width, height, [{ width, height }], profile)).toThrow(
+			"Unsupported video: picture size.",
+		);
+});
+
+test("Seedance Pro checks every SPS against the progressive coded limits before cropping", () => {
+	const profile = seedanceProPreviewTrial;
+	const first = { width: 1680, height: 1216 };
+	const second = { ...first, id: 1 };
+	// 106 × 77 is the nearest grid over 8,160 macroblocks within 136 per edge (+2).
+	const padded: Sps = { ...second, width: 1696, height: 1232, crop: [4, 4, 4, 4] };
+	expect(preview(1680, 1216, [first, padded], happyWanPreviewTrial)).toMatchObject(first);
+	for (const [last, reason] of [
+		[padded, "SPS coded picture size"],
+		[{ ...second, fields: true }, "progressive"],
+		[{ ...second, crop: [0, 1, 0, 0] }, "SPS size differs"],
+	] satisfies [Sps, string][])
+		expect(() => preview(1680, 1216, [first, last], profile)).toThrow(reason);
+
+	// One hidden column or row, while both coded areas still fit.
+	const wide: Sps = { width: 2192, height: 928, crop: [0, 8, 0, 0] };
+	const tall: Sps = { width: 928, height: 2192, crop: [0, 0, 0, 8] };
+	expect(() => preview(2176, 928, [wide], profile)).toThrow("SPS coded picture size");
+	expect(() => preview(928, 2176, [tall], profile)).toThrow("SPS coded picture size");
 });
 
 test("an SPS colour description refuses what colr refuses", () => {

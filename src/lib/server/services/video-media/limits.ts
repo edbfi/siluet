@@ -105,8 +105,18 @@ export const happyWanPreviewTrial = Object.freeze({
 	coded: Object.freeze({ edge: 2208, area: 2208 * 960 }),
 });
 
+/** Offline qualification only for Seedance 1.0 Pro text at 1080p. */
+const seedanceProFrame = Object.freeze({ edge: 2176, area: 2_088_960 });
+export const seedanceProPreviewTrial = Object.freeze({
+	kind: "wide-avc-trial",
+	bounds: Object.freeze(saveBounds(10)),
+	displayed: seedanceProFrame,
+	coded: seedanceProFrame,
+});
+
 export type VideoProfile =
 	| typeof happyWanPreviewTrial
+	| typeof seedanceProPreviewTrial
 	| { kind: "save"; bounds: SaveBounds; frameAllowance?: FrameAllowance; c2Colour?: C2Colour }
 	| Mp4InputProfile;
 
