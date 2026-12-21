@@ -118,7 +118,7 @@ The text keys of all four queue, Omni Flash's container stated by its maker as a
 
 ### Localized Ideogram edits on Poyo.ai
 
-**Approved for offline implementation, 2026-12-20 (council).** Keep `localized-mask-image-edit` held until the [link-only path](decisions.md#docs-first) qualifies on `ideogram-v4.6-edit`, `POST /api/generate/submit`. Ordinary edits on 4.5 and 4.6 refuse `mask_url` and automatic context. Ordinary masks remain held.
+**Qualified with offline fixtures, 2026-12-21.** The [link-only path](decisions.md#docs-first) qualifies `localized-mask-image-edit` on `ideogram-v4.6-edit`, `POST /api/generate/submit`. Ordinary edits on 4.5 and 4.6 refuse `mask_url` and automatic context. Ordinary masks remain held.
 
 **Evidence.** Bind catalog revision `695a325`, the catalog and REST schemas in `catalog/image/ideogram.ts` (`6d63d0da`, `6aeb4e58`), OpenAPI `9ecb8979` and the [manual](https://docs.poyo.ai/api-manual/image-series/ideogram-v4-6-edit.md) (`486e5ffa`, 32–61, 68, 74, 95–113, 138–140). Check full digests during derivation and drift checks. Include mask roles and fallback in the reviewed evidence, row digest and signed Review. Check `reviewManualProblem` before Review and fresh claim. A missing or stale pin blocks new work. Changing the shared manual pin expires unused Reviews for ordinary 4.6 edits too. Keep existing claims replayable.
 
@@ -140,7 +140,7 @@ Sign the ordered links, roles, choices, disclosures and approvals. Treat the mas
 
 **Price and Save.** Give this operation its own collector entry. Wait for the next paired refresh to update bundled feeds. Require unknown-total consent without a matching fresh rate and basis. Never use ordinary edit rates. Multiply the count by the 2K rate at `very_low` or quote the 4K rate as a maximum at other qualities. Settlement refunds undelivered images. No separate mask or guide charge is documented. Submit once. Use D5 Save for one image and v2 ordered sets in delivery order for two to eight, with existing expiry and recovery.
 
-**Proof.** The mask is a [tier 2 input class](decisions.md#testing-by-contract-family) in the Poyo.ai image family. Reuse the family’s seven [D2 fixtures](decisions.md#verification-by-contract-family) and ordered delivery tests with the localized request. Check that a claimed request replays after restart without another submission. Verify Review, Queue, Save and offline reopen in one built journey. Check exact bodies with zero and three guides and counts of one and eight. Prove refusal before transfer on invalid roles, options, links, approvals or stale evidence. Verify role labels and media-free reuse. On admission replace the A item with a C item for local files and regenerate coverage.
+**Proof.** The mask is a [tier 2 input class](decisions.md#testing-by-contract-family) in the Poyo.ai image family. Reuse the family’s seven [D2 fixtures](decisions.md#verification-by-contract-family) and ordered delivery tests with the localized request. Check that a claimed request replays after restart without another submission. Verify Review, Queue, Save and offline reopen in one built journey. Check exact bodies with zero and three guides and counts of one and eight. Prove refusal before transfer on invalid roles, options, links, approvals or stale evidence. Verify role labels and media-free reuse. Count the remaining local mask input gap under C in the [inventory](catalog-engine-inventory.md).
 
 ## Deriving and validating rows
 

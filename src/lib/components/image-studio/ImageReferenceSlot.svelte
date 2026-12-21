@@ -285,7 +285,8 @@ function clearUrlFields() {
 				>
 					Move down
 				</button>
-			{/if}<button
+			{/if}
+			<button
 				class={referenceAction}
 				type="button"
 				disabled={preventRemoval}
