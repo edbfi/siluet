@@ -11,6 +11,7 @@ import type { OpenedImage } from "./image-response";
 import { originalExports } from "./original-export";
 import { originalStorage } from "./original-storage";
 import type { PairRead } from "./pair-delivery";
+import { pairDetail } from "./pair-detail";
 import { openPairMedia } from "./pair-media";
 import { posterRecordSize } from "./poster-storage";
 import { createSlots } from "./slots";
@@ -67,6 +68,9 @@ export function createGallery(
 	}
 
 	return {
+		pairDetail: offlinePair
+			? (id: string, signal: AbortSignal) => pairDetail(installation, offlinePair, id, signal)
+			: undefined,
 		openPairMedia: offlinePair
 			? (id: string, position: number, revision: string, head: boolean, signal: AbortSignal) =>
 					openPairMedia(

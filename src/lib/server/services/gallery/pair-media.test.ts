@@ -29,7 +29,21 @@ test("both mismatched verified members play offline after restart while position
 	await save(2);
 	await finish(2);
 	const [still] = await originalStorage(f.db).list(h.id);
+	const signal = new AbortController().signal;
+	const savedAt = h.controls.time;
 	const early = galleryFor(f, h);
+	const verifiedFrame = {
+		position: 2,
+		status: "verified",
+		revision: still.revision,
+		size: frame.length,
+	} as const;
+	const image = { ...verifiedFrame, mime: "image/jpeg", width: 16, height: 8, savedAt } as const;
+	const busy = { position: 1, status: "active" } as const;
+	expect(await early.pairDetail?.(h.id, signal)).toEqual({
+		jobs: [busy, verifiedFrame],
+		gallery: { members: [busy, image], comparison: "video-unavailable" },
+	});
 	const head = await pairMedia(
 		{ origin, gallery: early },
 		h.id,
@@ -45,13 +59,24 @@ test("both mismatched verified members play offline after restart while position
 	h.controls.time = h.controls.expiry;
 	await h.reopen();
 	const gallery = galleryFor(f, h);
-	for (const { position, revision } of await originalStorage(f.db).list(h.id)) {
+	const detail = await gallery.pairDetail?.(h.id, signal);
+	if (!detail?.gallery) throw Error("Missing offline detail");
+	expect(detail.gallery.comparison).toBe("mismatch");
+	expect(detail.gallery.members[1]).toEqual(image);
+	for (const member of detail.gallery.members) {
+		if (!("revision" in member)) throw Error("Missing verified reference");
+		const { position, revision } = member;
+		const job = detail.jobs[position - 1];
+		if (job.status !== "verified") throw Error("Missing original reference");
+		const original = await gallery.downloadCapture(h.id, job, signal);
 		const bytes = position === 1 ? clip : frame;
+		if (!original) throw Error("Missing capture");
+		expect(Buffer.from(await original.arrayBuffer())).toEqual(bytes);
 		const mime = position === 1 ? "video/mp4" : "image/jpeg";
 		for (const method of ["GET", "HEAD"]) {
 			const req = request({ method, headers: { "x-siluet-revision": revision } });
 			await expect(
-				savedMedia({ gallery, origin }, h.id, origin, req, position as 1 | 2),
+				savedMedia({ gallery, origin }, h.id, origin, req, position),
 			).rejects.toMatchObject({ status: 404 });
 			const res = await pairMedia({ gallery, origin }, h.id, position, revision, req);
 			expect(res.headers.get("content-type")).toBe(mime);
@@ -97,7 +122,27 @@ test("the fixture validates the request and separates playback from intact but u
 	await expect(read(request())).rejects.toMatchObject({ status: 404 });
 	await finish(1);
 	await finish(2);
-	for (const row of await originalStorage(f.db).list(h.id)) {
+	const [damaged, refused] = await originalStorage(f.db).list(h.id);
+	expect(await gallery.pairDetail?.(h.id, new AbortController().signal)).toEqual({
+		jobs: [
+			{
+				position: 1,
+				status: "damaged",
+				reason: "container",
+				revision: damaged.revision,
+				size: damaged.size,
+			},
+			{
+				position: 2,
+				status: "unsupported",
+				reason: "profile",
+				revision: refused.revision,
+				size: refused.size,
+			},
+		],
+		gallery: null,
+	});
+	for (const row of [damaged, refused]) {
 		await expect(
 			pairMedia({ origin, gallery }, h.id, row.position, row.revision, request()),
 		).rejects.toMatchObject({ status: 404 });

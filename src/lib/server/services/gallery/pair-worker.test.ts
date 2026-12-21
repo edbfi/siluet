@@ -875,6 +875,16 @@ test("failed replacement cleanup keeps the charge and the original second backof
 			bytes: capture.bytes,
 			retry: startTime + 150000,
 		});
+		const frameDetail = async (now: number) => {
+			const gallery = createGallery(f.db, {
+				offlinePair: h.jobs.pairWorker && { ...h.jobs.pairWorker, now: () => now },
+			});
+			return (await gallery.pairDetail?.(h.id, new AbortController().signal))?.jobs[1];
+		};
+		expect(await frameDetail(controls.time)).toMatchObject({
+			status: "damaged",
+			replacement: "queued",
+		});
 		expect(await f.db.use(stagingWriters)).toBeEmpty();
 		// Refresh shortens the shared deadline without replacing the private primary.
 		controls.item = {
@@ -884,6 +894,8 @@ test("failed replacement cleanup keeps the charge and the original second backof
 		controls.expiry = startTime + 160000;
 		await h.refresh();
 		await worker.idle();
+		expect(await frameDetail(controls.expiry - 1)).toHaveProperty("replacement", "queued");
+		expect(await frameDetail(controls.expiry)).not.toHaveProperty("replacement");
 		expect(blocked).toBe(1);
 	}
 	controls.time = startTime + 60000;
