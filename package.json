@@ -36,13 +36,13 @@
 		"@pandacss/vite": "2.7.0",
 		"@playwright/test": "1.66.1",
 		"@sveltejs/adapter-bun": "1.0.3",
-		"@sveltejs/kit": "3.5.2",
+		"@sveltejs/kit": "3.5.3",
 		"@sveltejs/vite-plugin-svelte": "7.3.3",
 		"@types/bun": "1.5.0",
-		"svelte": "5.61.0",
-		"svelte-check": "4.8.0",
+		"svelte": "5.63.0",
+		"svelte-check": "4.8.1",
 		"typescript": "6.0.3",
-		"vite": "8.4.2"
+		"vite": "8.4.4"
 	},
 	"dependencies": {
 		"@tursodatabase/database": "0.8.4",
