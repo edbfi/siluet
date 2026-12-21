@@ -120,9 +120,9 @@ The required checks are `ci-ok` and `pr-policy`. On PRs and manual **CI** runs, 
 Use `bun run --bun test:browser tests/browser/studio.spec.ts --project=chromium` for a specific journey. Run deferred Bun tests with `bun test --timeout 60000 .qualification.test.ts`. Use the `.qualification.test.ts` suffix for expensive fixtures and resource measurements.
 
 <details>
-<summary>Run the offline wide HappyWan Save and mixed export journeys on Linux</summary>
+<summary>Run the offline HappyWan storage, wide Save and mixed export checks on Linux</summary>
 
-Start in a clean checkout with dependencies and Chromium installed. Both fixture builds need the full commit and tree IDs, even locally. Run each title in a fresh process with a new invocation ID.
+Start in a clean checkout with dependencies and Chromium installed. The fixture builds need the full commit and tree IDs, even locally. Run each title in a fresh process with a new invocation ID.
 
 ```sh
 (
@@ -131,10 +131,12 @@ Start in a clean checkout with dependencies and Chromium installed. Both fixture
   trap 'rm -rf -- "$root"' EXIT
   export GITHUB_SHA=$(git rev-parse HEAD) SILUET_WIDE_TREE=$(git rev-parse 'HEAD^{tree}')
   export SILUET_WIDE_CONTROL="$root/shared-control" SILUET_WIDE_CANDIDATE="$root/shared-video"
-  for mode in shared-control shared-video; do
+  export SILUET_PAIR_CANDIDATE="$root/pair-candidate"
+  for mode in shared-control shared-video pair-candidate; do
     mkdir "$root/$mode"
     bun tests/browser/prepare-capture-fixture-build.ts "$root/$mode" "$GITHUB_SHA" "$mode"
   done
+  bun run --bun test:browser tests/browser/pair-storage.spec.ts --project=chromium --workers=1 --retries=0 --forbid-only
   export SILUET_WIDE_SAVE=1 SILUET_WIDE_MIXED_TEST=1
   for spec in wide-save gallery-wide-mixed; do
     for title in ordinary landscape portrait; do
