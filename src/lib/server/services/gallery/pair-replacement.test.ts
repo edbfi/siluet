@@ -1,0 +1,104 @@
+import { expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
+import { stagingWriters } from "../../db/gallery-staging";
+import { setup } from "../jobs/pair-handoff.fixture";
+import { jpeg } from "../media-cleanup/original.fixture";
+import { capture } from "../queue/contracts/original-delivery";
+import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
+import { originalStorage } from "./original-storage";
+import { pairVerification } from "./pair-verification";
+import { createSlots } from "./slots";
+
+const frame = await jpeg();
+const transport = (bytes: Buffer) => ({
+	resolve: async () => "93.184.216.34",
+	request: async () => new Response(new Uint8Array(bytes)),
+});
+const state = (f: DeliveryFixture) =>
+	f.db.use((db) =>
+		db.get(
+			sql`SELECT m.outcome,m.due,m.tries,m.hold,m.revision,m.attempt,json_extract(m.details,'$.retryUntil') AS cutoff,s.bytes,s.attempt AS charged FROM gallery_pair_member m LEFT JOIN gallery_staging s ON m.position=s.media_position AND s.job_id=m.job_id WHERE m.position=2`,
+		),
+	);
+
+async function replacement(f: DeliveryFixture) {
+	const h = await setup(f);
+	const { controls } = h;
+	await h.refresh();
+	expect(await h.jobs.capturePair?.(await h.claim(2), transport(frame.subarray(0, -2)))).toBe(
+		"saved",
+	);
+	const [prior] = await originalStorage(f.db).list(h.id);
+	const local = pairVerification(
+		f.db,
+		() => controls.enabled,
+		() => controls.time,
+		createSlots(1),
+	);
+	await local.finish((await local.pending())[0], new AbortController().signal);
+	await f.db.use(async (db) => {
+		await db.run(
+			sql`UPDATE gallery_pair_member SET due=${controls.time + 30000},hold=NULL,details=${JSON.stringify({ retryUntil: controls.expiry, previousRevision: prior.revision })} WHERE position=2`,
+		);
+		await db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES(${h.id},2)`);
+	});
+	await h.reopen();
+	await h.jobs.recoverPair?.(h.id);
+	controls.time += 15000;
+	const claim = () => h.claim(2, (n) => n === 2, prior.revision);
+	return { h, prior, claim };
+}
+
+test("a replacement binds the prior through claim, capture and release and leaves one exact logical charge", async () => {
+	await using f = await openDelivery();
+	const { h, prior, claim } = await replacement(f);
+	await expect(h.claim(2, (n) => n === 2)).rejects.toThrow("missing claim");
+	const writer = await claim();
+	expect(writer.previousRevision).toBe(prior.revision);
+	expect(await h.saves.releasePairStaged({ ...writer, previousRevision: "a".repeat(32) })).toBe(
+		false,
+	);
+	expect(await h.jobs.capturePair?.(writer, transport(frame))).toBe("saved");
+	expect(await h.saves.releasePairStaged(writer)).toBe(false);
+	expect(await state(f)).toMatchObject({
+		outcome: "damaged",
+		hold: null,
+		due: null,
+		attempt: null,
+		tries: 1,
+		bytes: capture.bytes,
+		charged: writer.token,
+		cutoff: h.controls.expiry,
+	});
+	expect(await f.db.use(stagingWriters)).toBeEmpty();
+	expect(
+		await f.db.use((db) =>
+			db.all(sql`SELECT revision FROM gallery_original WHERE job_id=${h.id} AND position=2`),
+		),
+	).toHaveLength(2);
+	await h.jobs.close();
+});
+
+test("interrupted replacement settles once before reconciling its missing prior, without losing the sibling", async () => {
+	await using f = await openDelivery();
+	const { h, prior, claim } = await replacement(f);
+	const writer = await claim();
+	await rm(prior.path);
+	await originalStorage(f.db).pendingPairs(() => true);
+	expect((await originalStorage(f.db).list(h.id))[0].available).toBe(1);
+	expect(await state(f)).toMatchObject({ attempt: writer.token });
+	expect(await h.reopen()).toBe(1);
+	expect(await state(f)).toMatchObject({
+		outcome: "unavailable",
+		tries: 2,
+		attempt: null,
+		due: null,
+		hold: null,
+		bytes: null,
+	});
+	await h.jobs.recoverPair?.(h.id);
+	const sibling = await h.claim(1);
+	expect(await h.saves.releasePairStaged(sibling)).toBe(true);
+	await h.jobs.close();
+});

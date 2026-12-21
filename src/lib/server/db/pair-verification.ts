@@ -71,7 +71,7 @@ export function pairOriginals(installation: Installation, enabled: () => boolean
 						const work = await local(tx, job_id);
 						if (!work) continue;
 						for (const member of work.members) {
-							if (pendingOnly && member.classification !== "pending") continue;
+							if (member.attempt || (pendingOnly && member.classification !== "pending")) continue;
 							const row = file(work, member);
 							if (row) rows.push(row);
 						}
@@ -100,6 +100,21 @@ export function pairOriginals(installation: Installation, enabled: () => boolean
 						const expected = { ...member };
 						if (change.kind === "restored") expected.file_identity = change.signature;
 						else if (change.kind === "missing") {
+							if (member.attempt) throw Error("Active replacement");
+							if (member.due !== null) {
+								expected.due = null;
+								if (!member.cleanup) {
+									if (
+										!(await tx.get(
+											sql`DELETE FROM gallery_staging WHERE position=${member.rank} AND job_id=${id} AND media_position=${position} AND attempt IS NULL AND bytes=0 RETURNING position`,
+										))
+									)
+										throw Error("Pair rank changed");
+									expected.rank = null;
+									expected.bytes = null;
+									expected.details = JSON.stringify({ retryUntil: member.cutoff });
+								}
+							}
 							Object.assign(expected, {
 								available: 0,
 								outcome: "unavailable",
@@ -140,9 +155,9 @@ export function pairOriginals(installation: Installation, enabled: () => boolean
 					WHERE revision=${revision} AND file_identity=${row.file_identity} AND available=1 AND candidate=0 RETURNING revision`);
 						const updated =
 							change.kind === "restored" ||
-							(await tx.get(sql`UPDATE gallery_pair_member SET outcome=${expected.outcome},hold=${expected.hold},tries=${expected.tries},
+							(await tx.get(sql`UPDATE gallery_pair_member SET details=${expected.details},due=${expected.due},outcome=${expected.outcome},hold=${expected.hold},tries=${expected.tries},
 					revision=${expected.revision},width=${expected.width},height=${expected.height},saved_at=${expected.saved_at},duration_ms=${expected.duration_ms}
-					WHERE job_id=${id} AND position=${position} AND generation=1 AND due IS NULL RETURNING position`));
+					WHERE job_id=${id} AND position=${position} AND generation=1 AND due IS ${member.due} AND attempt IS NULL RETURNING position`));
 						const after = await local(tx, id);
 						if (
 							!original ||

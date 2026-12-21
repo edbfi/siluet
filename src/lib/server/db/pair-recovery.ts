@@ -69,18 +69,21 @@ export async function recoverPending(
 		reply.kind === "observed" ? (reply.expiresAt ?? Infinity) : Infinity,
 	);
 	const armed: { position: 1 | 2; due: number }[] = [];
-	for (const { position, due, rank } of members) {
+	for (const { position, due, rank, original, cutoff } of members) {
 		if (due === null) continue;
 		const { outcome, hold, reason } =
 			reply.kind === "temporary"
 				? { outcome: "failed", hold: "failed", reason: "read" }
-				: pairOutcome(candidates?.[position - 1], end <= Math.max(now, due));
+				: pairOutcome(
+						candidates?.[position - 1],
+						Math.min(end, cutoff ?? Infinity) <= Math.max(now, due),
+					);
 		if (!hold) {
 			armed.push({ position, due });
 			continue;
 		}
 		const stopped =
-			await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${outcome},hold=${hold},details=${JSON.stringify({ reason })}
+			await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${original ? "damaged" : outcome},hold=${original ? "failed" : hold},details=${JSON.stringify(original ? { retryUntil: cutoff } : { reason })}
  WHERE job_id=${job.id} AND position=${position} AND generation=1 AND due=${due} AND attempt IS NULL RETURNING position`);
 		if (
 			!stopped ||

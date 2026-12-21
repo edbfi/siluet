@@ -20,6 +20,7 @@ type Settlement =
 			rank: number;
 			due: number;
 			tries: number;
+			previousRevision?: string;
 			reason?: "destination" | "disk" | "close";
 			cleanup: boolean;
 	  };
@@ -40,12 +41,23 @@ async function settle(
 	const { job, members } = work;
 	const end = resultExpiresAt(job);
 	if (end === null || (end === 0 && job.expires_at !== 0)) return [];
-	const expired = now >= end;
-	if (action === "expired" && !expired) return [];
+
 	if (typeof action !== "string" && !isDeepStrictEqual(action.identity, deliveryIdentity(job)))
 		return [];
 	const results: PairResult[] = [];
-	for (const { position, due, attempt, claimed_at, tries, rank, cleanup } of members) {
+	for (const {
+		position,
+		due,
+		attempt,
+		claimed_at,
+		tries,
+		rank,
+		cleanup,
+		original,
+		cutoff,
+	} of members) {
+		const expired = now >= Math.min(cutoff ?? Infinity, end);
+		if (action === "expired" && !expired) continue;
 		if (due === null || (action === "expired" ? attempt !== null : attempt === null)) continue;
 		if (
 			typeof action !== "string" &&
@@ -53,6 +65,7 @@ async function settle(
 				action.token !== attempt ||
 				action.claimedAt !== claimed_at ||
 				action.rank !== rank ||
+				action.previousRevision !== (original ?? undefined) ||
 				action.tries !== tries ||
 				action.due !== due)
 		)
@@ -62,14 +75,21 @@ async function settle(
 		const held = expired || spent >= saveTryLimit || disk || reason === "destination";
 		const next = held ? null : stop ? due : now + saveBackoff[tries];
 		if (next !== null && !Number.isSafeInteger(next)) throw Error("Invalid pair retry time");
-		const details = held
+		const details = original
 			? JSON.stringify({
-					reason: disk ? "disk" : expired ? "expired" : (reason ?? "download"),
+					retryUntil: cutoff,
+					...(!held || (typeof action !== "string" && action.cleanup) || cleanup
+						? { previousRevision: original }
+						: {}),
 				})
-			: null;
+			: held
+				? JSON.stringify({
+						reason: disk ? "disk" : expired ? "expired" : (reason ?? "download"),
+					})
+				: null;
 		const updated =
 			await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL,tries=${spent},due=${next},
-			outcome=${held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${details}
+			outcome=${original ? "damaged" : held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${details}
 			WHERE job_id=${id} AND position=${position} AND generation=1 AND attempt IS ${attempt} AND due=${due}
 			RETURNING position`);
 		if (!updated) throw Error("Pair attempt was not settled");
@@ -131,7 +151,17 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 		},
 		// Commit the outcome even if file cleanup still owns the staging charge.
 		async settlePairStaged(
-			{ job, position, token, claimedAt, generation, rank, due, tries }: PairWriter,
+			{
+				job,
+				position,
+				token,
+				claimedAt,
+				generation,
+				rank,
+				due,
+				tries,
+				previousRevision,
+			}: PairWriter,
 			clock: () => number,
 			reason?: "destination" | "disk" | "close",
 			cleanup = false,
@@ -144,6 +174,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 				(tx) =>
 					settle(tx, identity.id, clock(), {
 						identity,
+						previousRevision,
 						position,
 						token,
 						claimedAt,
@@ -169,9 +200,16 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 					for (const { job_id } of jobs) {
 						const work = await firstPairWork(tx, job_id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!work) continue;
-						for (const { position, cleanup, rank } of work.members)
+						for (const { position, cleanup, rank, original } of work.members)
 							if (cleanup && rank !== null)
-								charges.push({ job: work.job, position, token: cleanup, rank, generation: 1 });
+								charges.push({
+									job: work.job,
+									position,
+									token: cleanup,
+									rank,
+									generation: 1,
+									previousRevision: original ?? undefined,
+								});
 					}
 					return enabled() ? charges : [];
 				}),
@@ -183,9 +221,13 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 				job,
 				position,
 				token,
+				previousRevision,
 				rank,
 				generation,
-			}: Pick<PairWriter, "job" | "position" | "token" | "rank" | "generation">,
+			}: Pick<
+				PairWriter,
+				"job" | "position" | "token" | "rank" | "generation" | "previousRevision"
+			>,
 			state: "synced" | "shortage" = "synced",
 		) {
 			const identity = deliveryIdentity(job);
@@ -200,13 +242,17 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 					)
 						return false;
 					const member = work.members.find(
-						(m) => m.position === position && m.cleanup === token && m.rank === rank,
+						(m) =>
+							m.position === position &&
+							m.cleanup === token &&
+							m.rank === rank &&
+							(m.original ?? undefined) === previousRevision,
 					);
 					if (!member) return false;
 					if (
 						state === "shortage" &&
 						member.due !== null &&
-						!(await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome='failed',hold='failed',details='{"reason":"disk"}'
+						!(await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${previousRevision ? "damaged" : "failed"},hold='failed',details=${previousRevision ? member.details : '{"reason":"disk"}'}
 					WHERE job_id=${identity.id} AND position=${position} AND attempt IS NULL RETURNING position`))
 					)
 						throw Error("Pair shortage was not recorded");
@@ -216,7 +262,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 				}, true)) ?? false
 			);
 		},
-		// Startup only, after file reconciliation and before tracking or workers.
+		// Settle crashed writers before inspecting paired originals or starting tracking.
 		async recoverCrashedPairs(now: number) {
 			return (
 				(await write(async (tx) => {

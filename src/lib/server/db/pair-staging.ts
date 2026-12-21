@@ -18,6 +18,7 @@ export type PairReservation = {
 	job: ImageJob;
 	position: Position;
 	generation: number;
+	previousRevision?: string;
 };
 export type PairWriter = PairReservation & {
 	token: string;
@@ -27,7 +28,10 @@ export type PairWriter = PairReservation & {
 	rank: number;
 	releaseWriter: () => void;
 };
-export type PairSlot = Pick<PairWriter, "position" | "rank" | "due" | "tries" | "generation">;
+export type PairSlot = Pick<
+	PairWriter,
+	"previousRevision" | "position" | "rank" | "due" | "tries" | "generation"
+>;
 export type PairQueue = {
 	job: ImageJob;
 	end: number;
@@ -64,7 +68,8 @@ async function candidate(
 				!m.cleanup &&
 				m.attempt === attempt &&
 				m.due !== null &&
-				m.due <= time,
+				m.due <= time &&
+				(purpose === "commit" || time < (m.cutoff ?? Infinity)),
 		)
 	)
 		return;
@@ -135,7 +140,7 @@ export async function claimedPairWork(
 	time: number,
 	purpose: "retrieve" | "commit" = "retrieve",
 ) {
-	const { position, token, generation, claimedAt, due, rank, tries } = claim;
+	const { position, token, generation, claimedAt, due, rank, previousRevision, tries } = claim;
 	const job = { ...claim.job };
 	if (generation !== 1 || !token) return;
 	const work = await candidate(tx, job.id, position, time, job, token, purpose);
@@ -146,6 +151,7 @@ export async function claimedPairWork(
 				m.claimed_at === claimedAt &&
 				m.due === due &&
 				m.rank === rank &&
+				(m.original ?? undefined) === previousRevision &&
 				m.tries === tries,
 		)
 	)
@@ -154,10 +160,10 @@ export async function claimedPairWork(
 }
 
 // Use the member read under the claim fence. The shortlist may predate a retry or unblock.
-function pendingSlot(work: PairWork, position: Position): PairSlot | undefined {
-	const member = work.members.find((m) => m.position === position);
-	if (!member || member.rank === null || member.due === null) return;
-	return { position, rank: member.rank, due: member.due, tries: member.tries, generation: 1 };
+function pendingSlot(member: PairWork["members"][number]): PairSlot | undefined {
+	const { position, rank, due, tries, original } = member;
+	if (rank === null || due === null) return;
+	return { position, rank, due, tries, generation: 1, previousRevision: original ?? undefined };
 }
 
 export async function earlierPair(
@@ -176,7 +182,8 @@ export async function earlierPair(
 	for (const row of rows) {
 		const ready = await candidate(tx, row.job_id, row.media_position, time);
 		if (!ready) continue;
-		const slot = pendingSlot(ready, row.media_position);
+		const target = ready.members.find((m) => m.position === row.media_position);
+		const slot = target && pendingSlot(target);
 		if (slot && canSchedule(ready.job, slot)) return true;
 	}
 	return false;
@@ -215,16 +222,13 @@ export function pairStaging(
 						const end = resultExpiresAt(job);
 						if (end === null || (!end && job.expires_at !== 0)) continue;
 						const positions = [];
-						for (const { position, rank, tries, due, attempt, cleanup } of work.members) {
-							if (rank === null || due === null) continue;
-							positions.push({
-								position,
-								rank,
-								tries,
-								due,
-								generation: 1,
-								blocked: attempt !== null || cleanup !== null,
-							});
+						for (const member of work.members) {
+							const slot = pendingSlot(member);
+							if (slot)
+								positions.push({
+									...slot,
+									blocked: member.attempt !== null || member.cleanup !== null,
+								});
 						}
 						queue.push({
 							job,
@@ -247,7 +251,7 @@ export function pairStaging(
 				reserveWriter: (token: string) => undefined | (() => void);
 			},
 		) {
-			const { position, generation } = reservation;
+			const { position, generation, previousRevision } = reservation;
 			const job = { ...reservation.job };
 			if (!enabled?.() || generation !== 1 || (position !== 1 && position !== 2)) return;
 			const withdrawn = new Error("Pair reservation withdrawn");
@@ -261,8 +265,15 @@ export function pairStaging(
 							if (!Number.isSafeInteger(time)) return;
 							const ready = await candidate(tx, job.id, position, time, job);
 							if (!ready) return;
-							const slot = pendingSlot(ready, position);
-							if (!slot || !options.canSchedule(ready.job, slot)) return;
+							const target = ready.members.find((m) => m.position === position);
+							if (!target) return;
+							const slot = pendingSlot(target);
+							if (
+								!slot ||
+								slot.previousRevision !== previousRevision ||
+								!options.canSchedule(ready.job, slot)
+							)
+								return;
 							if (options.refresh?.(time, slot)) return "refresh" as const;
 							if (await earlier(tx, job.id, position, time, options.canSchedule))
 								return "refresh" as const;
@@ -306,7 +317,7 @@ export function pairStaging(
 								!charged ||
 								!onlyWriterChanged(ready, charged, position, token, time) ||
 								!isFresh(charged.checkedAt, end) ||
-								end >= (resultExpiresAt(ready.job) ?? 0)
+								end >= Math.min(target.cutoff ?? Infinity, resultExpiresAt(ready.job) ?? 0)
 							)
 								throw withdrawn;
 							// The caller owns the permit only after commit. It releases
@@ -340,6 +351,7 @@ export function pairStaging(
 			rank,
 			due,
 			tries,
+			previousRevision,
 		}: PairWriter) {
 			if (!enabled || generation !== 1 || !token || !Number.isSafeInteger(claimedAt)) return false;
 			const job = { ...issued };
@@ -352,7 +364,9 @@ export function pairStaging(
 							AND generation=${generation} AND cause='completion' AND due=${due} AND tries=${tries}
 							AND ${uncommittedPairToken(token)}
 							AND EXISTS (SELECT 1 FROM image_job WHERE ${sameDelivery(job)})
-							AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=${job.id} AND position=${position})
+							AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=${job.id} AND position=${position} AND candidate=1)
+							AND (SELECT revision FROM gallery_original WHERE job_id=${job.id} AND position=${position} AND candidate=0) IS ${previousRevision ?? null}
+							AND json_extract(details,'$.previousRevision') IS ${previousRevision ?? null}
 							AND EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position=${position} AND position=${rank} AND bytes=${capture.bytes} AND attempt=${token})`;
 						if (!(await tx.get(sql`SELECT 1 FROM gallery_pair_member ${owned}`))) return false;
 						const row = await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL
