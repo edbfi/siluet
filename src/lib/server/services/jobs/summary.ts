@@ -261,7 +261,17 @@ export function summarizeJob(
 	savedSet?: SetSummary,
 	setRevision?: string,
 	layerCount?: number,
-	{ statusClosed = false, extensionClosed = false, inputUnverified = false } = {},
+	{
+		statusClosed = false,
+		extensionClosed = false,
+		inputUnverified = false,
+		pairRefreshAt,
+	}: {
+		statusClosed?: boolean;
+		extensionClosed?: boolean;
+		inputUnverified?: boolean;
+		pairRefreshAt?: number;
+	} = {},
 ): JobSummary {
 	const workClosed = statusClosed || extensionClosed;
 	const canRefresh = job.task_id !== null && readable && !statusClosed;
@@ -308,7 +318,7 @@ export function summarizeJob(
 		note = null;
 	if (inputUnverified && (note === "unsupported-video-result" || note === "result-unavailable"))
 		note = null;
-	const message = jobMessage(
+	let message = jobMessage(
 		job,
 		media,
 		slots,
@@ -318,6 +328,13 @@ export function summarizeJob(
 		library === "saved" ? layerCount : undefined,
 		workClosed,
 	);
+	if (statusClosed && (job.task_id || lookupPending)) {
+		const guidance =
+			pairRefreshAt === undefined
+				? "Status checks and downloads from the provider are unavailable in this build."
+				: isActive(job) && "Use Refresh status to check this task manually.";
+		if (guidance) message = message ? `${message} ${guidance}` : guidance;
+	}
 	const cycle = trackingCycle(job, statusClosed && isActive(job) ? "held-contract" : note, now);
 	return {
 		id: job.id,
@@ -356,9 +373,10 @@ export function summarizeJob(
 		...(extensionClosed && { extensionClosed: true as const }),
 		...(inputUnverified && { inputUnverified: true as const }),
 		nextReadAt:
-			extensionClosed && statusClosed
+			pairRefreshAt ??
+			(extensionClosed && statusClosed
 				? null
-				: (job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null)),
+				: (job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null))),
 		submitAfter:
 			!extensionClosed &&
 			(job.skipped === "cooldown" || (video && job.throttle)) &&
@@ -367,12 +385,7 @@ export function summarizeJob(
 				? job.retry_at
 				: null,
 		...cycle,
-		message:
-			statusClosed && (job.task_id || lookupPending)
-				? [message, "Status checks and downloads from the provider are unavailable in this build."]
-						.filter(Boolean)
-						.join(" ")
-				: message,
+		message,
 		quote: JSON.parse(job.quote) as PriceEstimate,
 		billing:
 			displayedBilling(storedBilling(job)) ??
@@ -385,7 +398,7 @@ export function summarizeJob(
 				? null
 				: walletSummary(job),
 		expiresAt: resultExpiresAt(job),
-		canRefresh,
+		canRefresh: canRefresh || pairRefreshAt !== undefined,
 		canLookup: lookupPending && readable && !workClosed,
 		progress: job.video_progress ?? null,
 		video,

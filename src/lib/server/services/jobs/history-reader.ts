@@ -27,6 +27,7 @@ export function createHistoryReader(
 	db: Installation,
 	readability: () => Promise<Readable>,
 	now: () => number,
+	offlinePair?: () => boolean,
 ) {
 	async function read<T>(
 		work: (
@@ -95,7 +96,7 @@ export function createHistoryReader(
 		},
 		detail(id: string) {
 			return read(async (tx, readable, at, extensionTrial) => {
-				const [job] = await selectedJobs(tx, [id], readable, at, extensionTrial);
+				const [job] = await selectedJobs(tx, [id], readable, at, extensionTrial, offlinePair);
 				if (!job || job.batchId) return null;
 				return { job, draft: await memberNavigation(tx, id) };
 			});
