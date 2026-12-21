@@ -9,7 +9,7 @@ import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
 import { firstPairWork, type PairMember, pairAttempt } from "./pair-completion";
-import { isolatedPair, isolatedPairSql } from "./pair-isolation";
+import { initialPairSql, isolatedPair, isolatedPairSql } from "./pair-isolation";
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, pairRemovalState } from "./set-retry";
 
@@ -169,7 +169,8 @@ export async function issueRemoval(db: Reader, job: ImageJob, members: PairMembe
 // Only authenticated joint removal can leave a hold without blocking Refresh.
 export async function isolatedPairRead(db: Reader, id: string) {
 	const job = await db.get<Pick<ImageJob, "save_hold" | "save_outcome">>(
-		sql`SELECT save_hold,save_outcome FROM image_job WHERE id=${id} AND ${isolatedPairSql}`,
+		sql`SELECT save_hold,save_outcome FROM image_job WHERE id=${id} AND ${isolatedPairSql}
+ AND (save_outcome IS NOT NULL OR ${initialPairSql})`,
 	);
 	if (!job) return false;
 	if (job.save_hold === "removed")

@@ -73,7 +73,7 @@ export async function narrowPairIntent(
 	const next = members.map((m) => {
 		const cutoff = cutoffs[m.position];
 		if (cutoff === undefined) return m;
-		if (!Number.isSafeInteger(cutoff) || cutoff > (m.cutoff ?? end))
+		if (!Number.isSafeInteger(cutoff) || cutoff > Math.min(m.cutoff ?? Infinity, end))
 			throw Error("Invalid pair deadline");
 		return { ...m, cutoff };
 	});
@@ -87,7 +87,7 @@ export async function narrowPairIntent(
 	);
 	if (
 		!(await tx.get(sql`UPDATE image_job SET save_outcome=${raw} WHERE ${sameDelivery(job)}
-			AND expires_at IS ${expiresAt} AND save_outcome IS ${job.save_outcome} AND save_hold IS NULL
+			AND typeof(expires_at) IN ('null','integer') AND expires_at IS ${expiresAt} AND save_outcome IS ${job.save_outcome} AND save_hold IS NULL
 			AND ${sql.join(match, sql` AND `)} RETURNING id`))
 	)
 		throw Error("Pair deadlines changed");

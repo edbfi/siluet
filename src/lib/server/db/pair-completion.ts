@@ -14,6 +14,7 @@ import { isolatedPairSql } from "./pair-isolation";
 import { authenticRetirement, liveRetirementRetry, type Retirement } from "./pair-retirement";
 import { availableReviewSignerIn } from "./review-signature";
 import { saveBackoff } from "./save-retry";
+import { pairOutcomePresent } from "./set-retry";
 
 type Candidate = NonNullable<ReturnType<typeof observedHappyWanPair>>[number];
 
@@ -40,7 +41,7 @@ export function pairOutcome(candidate: Candidate | undefined, expired: boolean) 
 // flag on an already completed job is not permission to rebuild its members.
 export async function freshPairCompletion(tx: InstallationTransaction, job: ImageJob) {
 	if (job.completion_seen || !isActive(job)) return false;
-	return !!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${job.id} AND save_outcome IS NULL
+	return !!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${job.id} AND NOT ${pairOutcomePresent}
  AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=${job.id})
  AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position>0)`));
 }
@@ -254,11 +255,11 @@ export async function validatePairMembers(
 	if (!authenticPairIntent(sign, job, members)) return;
 	const [frame, video] = members;
 	if (
-		frame.original === null &&
-		video.original === null &&
 		frame.rank !== null &&
 		video.rank !== null &&
-		(frame.generation > 1 || video.generation > 1 || frame.rank >= video.rank)
+		(frame.generation > 1 ||
+			video.generation > 1 ||
+			(frame.original === null && video.original === null && frame.rank >= video.rank))
 	)
 		return;
 	const attempts = new Set<string>();

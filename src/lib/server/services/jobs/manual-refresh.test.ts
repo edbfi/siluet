@@ -88,8 +88,8 @@ test("manual Refresh is available only in the guarded detail for the signed, cur
 	}
 });
 
-test.each(["completion", "recovery"])(
-	"an ordinary reservation during %s preserves billing and links without changing Save",
+test.each(["completion", "recovery", "ordinary outcome"])(
+	"a Save conflict during %s preserves billing and links without changing Save",
 	async (mode) => {
 		await using f = await openDelivery();
 		const h = await setup(f);
@@ -112,7 +112,11 @@ test.each(["completion", "recovery"])(
 			controls.settled = true;
 			controls.beforeReply = async () => {
 				await f.db.use((db) =>
-					db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},0)`),
+					db.run(
+						mode === "ordinary outcome"
+							? sql`UPDATE image_job SET save_outcome='{"preview":true}' WHERE id=${id}`
+							: sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},0)`,
+					),
 				);
 			};
 			if (recovery) await h.jobs.recoverPair?.(id);

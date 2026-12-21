@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import { openDelivery } from "../services/gallery/original-delivery.fixture";
+import { originalStorage } from "../services/gallery/original-storage";
+import { captured } from "../services/gallery/pair-verification.fixture";
 import { setup } from "../services/jobs/pair-handoff.fixture";
 import { pairFiles } from "../services/queue/happywan-pair.fixture";
 import { imageStagingLimit } from "./gallery-staging";
 import { firstPairWork } from "./pair-completion";
+import { pairDelivery } from "./pair-delivery";
 import { stagePairIntent } from "./pair-intent.fixture";
 import { claimedPairWork } from "./pair-staging";
 
@@ -102,4 +106,52 @@ test("a later generation cannot spend its predecessor's startup read", async () 
 	expect(h.controls.reads).toBe(1);
 	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(false);
 	await h.jobs.close();
+});
+
+test("a recovery reply cannot shorten the deadline of a newer generation", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { id, controls } = h;
+	controls.item = { url: pairFiles.url };
+	await h.refresh();
+	const stage = (generation: number) =>
+		f.db.use((db) => db.transaction((tx) => stagePairIntent(tx, id, { 1: generation, 2: 1 })));
+	await stage(2);
+	await h.reopen();
+	const end = controls.expiry;
+	controls.expiry -= 60000;
+	controls.beforeReply = async () => {
+		await stage(3);
+	};
+	await h.jobs.recoverPair?.(id);
+	expect(controls.reads).toBe(2);
+	const current = await f.db.use((db) => firstPairWork(db, id, controls.time, "settle"));
+	expect(current?.members.find((m) => m.position === 1)?.generation).toBe(3);
+	expect(current?.job.expires_at).toBe(end);
+	await h.jobs.close();
+});
+test("an incomplete generation record pauses delivery and Refresh until recovery", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await captured(f);
+	await save(1);
+	await save(2);
+	await finish(1);
+	await finish(2);
+	const [video] = await originalStorage(f.db).list(h.id);
+	const delivery = await pairDelivery(f.db, h.id, 1, video.revision, () => true, "verified");
+	if (!delivery) throw Error("Missing verified video");
+	expect(await delivery.publish(false, async () => true)).toBeTrue();
+	await f.db.use(async (db) => {
+		await db.transaction((tx) => stagePairIntent(tx, h.id, { 1: 1, 2: 2 }));
+		await db.run(sql`UPDATE image_job SET save_outcome=NULL WHERE id=${h.id}`);
+	});
+	await h.refresh();
+	const chunk = await delivery.publish(false, async () => true);
+	const complete = await delivery.publish(true, async () => true);
+	await h.jobs.close();
+	expect({ chunk, complete, reads: h.controls.reads }).toEqual({
+		chunk: null,
+		complete: null,
+		reads: 1,
+	});
 });

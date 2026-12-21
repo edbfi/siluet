@@ -122,6 +122,7 @@ test("a narrower seal covers the written limits and refuses stale or extended st
 			for (const [end, cutoff] of [
 				[shared + 1, clip],
 				[shared, clip + 1],
+				[clip - 2, clip - 1],
 			]) {
 				await update(end, cutoff);
 				await expect(

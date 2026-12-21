@@ -5,7 +5,7 @@ import { happyWanPreviewTrial, videoByteLimit } from "../services/video-media/li
 import type { Installation } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import { firstPairWork } from "./pair-completion";
-import { isolatedPairSql } from "./pair-isolation";
+import { initialPairSql, isolatedPairSql } from "./pair-isolation";
 import { type PairFile, pairFile } from "./pair-verification";
 
 // Classification, staging and the sibling can progress during a long copy.
@@ -83,7 +83,7 @@ export async function pairDelivery(
 		isDeepStrictEqual(handle, pin(row)) && (!saved || isDeepStrictEqual(saved, publication(row)));
 	const { digest, size, file_identity, role, attempt, generation } = handle;
 	const current = sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
-		AND state='completed' AND completion_seen=1 AND save_hold IS NULL AND save_outcome IS NULL AND ${isolatedPairSql}
+		AND state='completed' AND completion_seen=1 AND save_hold IS NULL AND save_outcome IS NULL AND ${initialPairSql} AND ${isolatedPairSql}
 		AND EXISTS(SELECT 1 FROM gallery_pair_member m JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position
 			WHERE m.job_id=image_job.id AND m.position=${position} AND m.generation=${generation} AND m.cause=${handle.cause}
 			AND o.candidate=0 AND o.available=1 AND o.kind=${role} AND o.revision=${revision} AND o.writing_attempt=${attempt}

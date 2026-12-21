@@ -155,7 +155,9 @@ export async function recordPairStatus(
 	const first = completed && (await freshPairCompletion(tx, job));
 	// A sibling can publish or narrow its cutoff while the request is in flight.
 	const work =
-		isolated && completed && !first ? await firstPairWork(tx, job.id, now, "settle") : undefined;
+		isolated && completed && !first && (!recovery || snapshot)
+			? await firstPairWork(tx, job.id, now, "settle")
+			: undefined;
 	// A pair deliberately carries no single result URL.
 	let note: ImageJob["pause_reason"] =
 		update.note === "result-unavailable" || update.note === "unsupported-video-result"
