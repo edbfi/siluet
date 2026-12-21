@@ -42,7 +42,7 @@ async function lost(
 	);
 }
 
-async function inspect(
+export async function inspectPairFile(
 	installation: Installation,
 	records: Records,
 	row: PairFile,
@@ -72,7 +72,7 @@ export async function reconcilePairFiles(installation: Installation, enabled: ()
 		if (!enabled()) return [];
 		if (row.member.retirement?.candidate) continue;
 		try {
-			await inspect(installation, records, row);
+			await inspectPairFile(installation, records, row);
 		} catch (error) {
 			// The worker retries these inspections locally, even after the last try.
 			if (row.member.classification !== "damaged" || row.member.retirement) throw error;
@@ -162,7 +162,7 @@ export function pairVerification(
 		check();
 		const { prior } = await commit(row);
 		if (prior) {
-			const inspected = await inspect(installation, records, prior, signal);
+			const inspected = await inspectPairFile(installation, records, prior, signal);
 			const retry = await commit(inspected.fresh ?? row, inspected.unchanged);
 			if (retry.prior) throw Error("Pair fallback changed");
 		}
@@ -170,7 +170,8 @@ export function pairVerification(
 	return {
 		pending: () => records.scan(),
 		priors: (includeHeld: boolean) => records.scan("prior", includeHeld),
-		inspect: (row: PairFile, signal: AbortSignal) => inspect(installation, records, row, signal),
+		inspect: (row: PairFile, signal: AbortSignal) =>
+			inspectPairFile(installation, records, row, signal),
 		finish: (row: PairFile, signal: AbortSignal) =>
 			row.position === 2
 				? verification.run(signal, () => classify(row, signal))

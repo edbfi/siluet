@@ -946,6 +946,7 @@ export function createJobTracking(
 			handoffs && capturePair && recoverPair
 				? {
 						enabled: handoffs.enabled,
+						reading: (id: string) => inFlight.has(`pair:${id}`),
 						readable: readablePair,
 						bind: handoffs.bind,
 						available: handoffs.available,
