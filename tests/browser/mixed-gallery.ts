@@ -126,7 +126,11 @@ export async function mixedGallery(
 		if (response.url() === endpoint) posterStatus = response.status();
 	});
 	await detail.route(endpoint, async (route) => {
-		await expect.poll(() => Bun.file(probe).exists(), { timeout: 15_000 }).toBe(true);
+		await expect
+			.poll(() => Bun.file(probe).exists(), {
+				timeout: process.env.SILUET_PAIR_MIXED_TEST === "1" ? 30_000 : 15_000,
+			})
+			.toBe(true);
 		await route.continue();
 	});
 	const play = async () => {

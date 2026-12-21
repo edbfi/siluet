@@ -85,10 +85,12 @@ export async function pairMixedProvider(path: string, mode: "landscape" | "portr
 			expect(provider.requests.filter((r) => !r.path.startsWith("/media/"))).toEqual([
 				{ path: "/toapis/models", method: "GET", key },
 				{ path: "/toapis/video-models", method: "GET", key },
-				...videos.flatMap(({ task }) => [
-					{ path: "/toapis/video-submit", method: "POST", key: null },
-					{ path: `/toapis/video-status/${task}`, method: "GET", key: null },
-				]),
+				...videos.map(() => ({ path: "/toapis/video-submit", method: "POST", key: null })),
+				...videos.map(({ task }) => ({
+					path: `/toapis/video-status/${task}`,
+					method: "GET",
+					key: null,
+				})),
 			]);
 			expect(downloads.sort((a, b) => a.path.localeCompare(b.path))).toEqual(
 				[...images, ...videos].map(({ kind }) => ({

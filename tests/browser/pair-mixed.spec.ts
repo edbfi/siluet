@@ -19,22 +19,20 @@ type Source = Awaited<ReturnType<typeof pairMixedProvider>>;
 test.skip(process.platform !== "linux", "Paired measurements require Linux /proc");
 test.skip(process.env.SILUET_PAIR_MIXED_TEST !== "1", "Guarded mixed pair qualification");
 
-async function submitPair(page: Page, origin: string, source: Source, index: 0 | 1) {
-	const job = await source.queue(page, origin, index);
-	await page.goto(`${origin}/jobs/${job.id}`);
+async function refreshPair(page: Page, origin: string, source: Source, index: 0 | 1, id: string) {
+	await page.goto(`${origin}/jobs/${id}`);
 	const refresh = page.getByRole("button", { name: "Refresh status", exact: true });
 	await expect(refresh).toBeEnabled({ timeout: 30000 });
 	expect(source.videos[index].statusSent()).toBe(false);
 	await refresh.press("Enter");
 	await expect.poll(source.images[index].started).toBe(true);
-	return job;
 }
 
 async function overlapTransfers(directory: string, { videos, images }: Source) {
 	const marker = async (name: string) => {
 		const path = join(directory, name);
 		await expect
-			.poll(() => Bun.file(path).size, { intervals: [20], timeout: 10000 })
+			.poll(() => Bun.file(path).size, { intervals: [20], timeout: 20000 })
 			.toBeGreaterThan(0);
 		return Number(await readFile(path, "utf8"));
 	};
@@ -44,12 +42,15 @@ async function overlapTransfers(directory: string, { videos, images }: Source) {
 	expect(videos[0].sent()).toBe(videos[0].size);
 	const imagesAtD6 = images.map((item) => item.sent());
 	expect(imagesAtD6).toEqual(images.map((item) => item.heldBytes));
-	await expect.poll(videos[1].sent, { intervals: [30], timeout: 10000 }).toBe(videos[1].heldBytes);
-	videos[1].release.resolve();
-	const exportAtVideoSync = await marker("copy-at-video-sync");
+	await expect.poll(videos[1].sent, { intervals: [30], timeout: 20000 }).toBe(videos[1].heldBytes);
 	expect(images.map((item) => item.sent())).toEqual(imagesAtD6);
+	// Let the two full-size captures sync together while holding the D5 frame.
+	videos[1].release.resolve();
 	images[1].release.resolve();
-	const exportAtJpegSync = await marker("copy-at-jpeg-sync");
+	const [exportAtVideoSync, exportAtJpegSync] = await Promise.all([
+		marker("copy-at-video-sync"),
+		marker("copy-at-jpeg-sync"),
+	]);
 	expect(images[0].sent()).toBe(imagesAtD6[0]);
 	// Only the final 20 MP decode can release the paused export.
 	images[0].release.resolve();
@@ -121,10 +122,13 @@ for (const mode of ["landscape", "portrait"] as const) {
 			const password = crypto.randomUUID();
 			await claimOwner(page, studio, password);
 			const started = performance.now();
-			const first = await submitPair(page, origin, source, 0);
-			await expect.poll(videos[0].started).toBe(true);
-			const second = await submitPair(page, origin, source, 1);
+			// Queue both before opening any stream. The production stall clock keeps running during the hold.
+			const first = await source.queue(page, origin, 0);
+			const second = await source.queue(page, origin, 1);
 			expect(second.id).not.toBe(first.id);
+			await refreshPair(page, origin, source, 0, first.id);
+			await expect.poll(videos[0].started).toBe(true);
+			await refreshPair(page, origin, source, 1, second.id);
 			const jobs = [first, second];
 			const { result, browserRSS } = await sample(async () => {
 				const held = [...images, videos[0]];

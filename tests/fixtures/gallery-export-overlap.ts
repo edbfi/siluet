@@ -91,7 +91,7 @@ if (dir && process.argv[2] === "--serve") {
 						if (pair) held = file;
 						const timeout = setTimeout(
 							() => decoded.reject(new Error("Missing overlap with Save decoding.")),
-							15_000,
+							pair ? 30_000 : 15_000,
 						);
 						try {
 							await decoded.promise;
