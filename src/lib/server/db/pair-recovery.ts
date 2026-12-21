@@ -6,6 +6,7 @@ import { resultExpiresAt } from "../services/jobs/result-window";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { firstPairWork, pairOutcome } from "./pair-completion";
+import { narrowPairIntent } from "./pair-intent";
 import { saveTryLimit } from "./save-retry";
 
 // Take the list before this tracker can make any new completion visible.
@@ -14,17 +15,23 @@ import { saveTryLimit } from "./save-retry";
 // Reauthenticate both members at each write.
 export function reopenedPairs(installation: Installation) {
 	return installation.use((db) =>
-		db.all<{ job_id: string; position: 1 | 2; revision: string | null }>(sql`
-			SELECT m.job_id,m.position,CASE
+		db.all<{
+			job_id: string;
+			generation: number;
+			cause: "retry" | "completion";
+			position: 1 | 2;
+			revision: string | null;
+		}>(sql`
+			SELECT m.job_id,m.position,m.generation,m.cause,CASE
 				WHEN m.due IS NOT NULL THEN NULL
 				WHEN m.outcome='captured' THEN o.revision
 				WHEN m.hold IS NULL THEN c.revision
 				ELSE json_extract(m.details,'$.retirement.revision') END AS revision
 			FROM gallery_pair_member m
-			JOIN image_job j ON j.id=m.job_id AND j.save_hold IS NULL AND j.save_outcome IS NULL
+			JOIN image_job j ON j.id=m.job_id AND j.save_hold IS NULL AND (j.save_outcome IS NULL OR CASE WHEN json_valid(j.save_outcome) THEN json_extract(j.save_outcome,'$.pairIntent')=1 END)
 			LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0 AND o.available=1
 			LEFT JOIN gallery_original c ON c.job_id=m.job_id AND c.position=m.position AND c.candidate=1 AND c.available=1
-			WHERE m.attempt IS NULL AND m.cause='completion' AND m.generation=1 AND (
+			WHERE m.attempt IS NULL AND ((m.cause='completion' AND m.generation=1) OR (m.cause='retry' AND m.generation>1)) AND (
 				m.due IS NOT NULL
 				OR (m.outcome='captured' AND m.hold IS NULL AND m.tries < ${saveTryLimit - 1} AND o.classification='pending')
 				OR (m.outcome='damaged' AND o.classification='damaged' AND (
@@ -69,6 +76,9 @@ export async function recoverySnapshot(
 				isDeepStrictEqual(member, prior) ||
 				(prior?.outcome === "captured" &&
 					member.position === prior.position &&
+					member.generation === prior.generation &&
+					member.cause === prior.cause &&
+					member.cutoff === prior.cutoff &&
 					member.original === prior.original &&
 					member.available === 1 &&
 					member.due === null &&
@@ -97,9 +107,10 @@ export async function recoverPending(
 	const armed: {
 		position: 1 | 2;
 		due: number;
-		retry: { rank: number; tries: number; generation: 1; previousRevision?: string };
+		retry: { rank: number; tries: number; generation: number; previousRevision?: string };
 	}[] = [];
-	for (const { position, due, rank, original, cutoff, tries } of members) {
+	const cutoffs: Partial<Record<1 | 2, number>> = {};
+	for (const { position, generation, due, rank, original, cutoff, tries } of members) {
 		if (due === null || rank === null) continue;
 		const retryUntil = Math.min(end, cutoff ?? Infinity);
 		const { outcome, hold, reason } =
@@ -110,20 +121,22 @@ export async function recoverPending(
 			if (
 				retryUntil < (cutoff ?? resultExpiresAt(job) ?? Infinity) &&
 				!(await tx.get(
-					sql`UPDATE gallery_pair_member SET details=json_set(COALESCE(details,'{}'),'$.retryUntil',${retryUntil}) WHERE job_id=${job.id} AND position=${position} AND generation=1 AND due=${due} RETURNING position`,
+					sql`UPDATE gallery_pair_member SET details=json_set(COALESCE(details,'{}'),'$.retryUntil',${retryUntil}) WHERE job_id=${job.id} AND position=${position} AND generation=${generation} AND due=${due} RETURNING position`,
 				))
 			)
 				throw Error("Pair cutoff was not recorded");
+			if (retryUntil < (cutoff ?? resultExpiresAt(job) ?? Infinity)) cutoffs[position] = retryUntil;
 			armed.push({
 				position,
 				due,
-				retry: { rank, tries, generation: 1, previousRevision: original ?? undefined },
+				retry: { rank, tries, generation, previousRevision: original ?? undefined },
 			});
 			continue;
 		}
+		cutoffs[position] = retryUntil;
 		const stopped =
 			await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${original ? "damaged" : outcome},hold=${original ? "failed" : hold},details=${JSON.stringify({ retryUntil, reason: original ? undefined : reason })}
- WHERE job_id=${job.id} AND position=${position} AND generation=1 AND due=${due} AND attempt IS NULL RETURNING position`);
+ WHERE job_id=${job.id} AND position=${position} AND generation=${generation} AND due=${due} AND attempt IS NULL RETURNING position`);
 		if (
 			!stopped ||
 			!(await tx.get(sql`DELETE FROM gallery_staging WHERE position=${rank} AND job_id=${job.id}
@@ -131,5 +144,7 @@ export async function recoverPending(
 		)
 			throw Error("Pair recovery could not stop the missing position");
 	}
+	if (Object.keys(cutoffs).length)
+		job.save_outcome = await narrowPairIntent(tx, job, members, { cutoffs });
 	return armed;
 }

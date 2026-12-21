@@ -134,7 +134,7 @@ export async function settledPairBatch(db: Reader, ids: readonly string[], now: 
 		if (deleted && deleted.n > 2) continue;
 		const candidates = originals.filter((o) => o.job_id === job.id && o.candidate === 1);
 		const tombstones = new Set(deleted ? [deleted.first, deleted.last] : []);
-		const work = await validatePairMembers(db, job, pair, candidates, tombstones, owners);
+		const work = await validatePairMembers(db, job, pair, candidates, tombstones, sign, owners);
 		if (work) result.set(job.id, work);
 	}
 	return result;

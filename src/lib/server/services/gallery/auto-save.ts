@@ -1014,9 +1014,13 @@ export function createAutoSave(
 		);
 	}
 
-	const pairKey = (id: string, position: 1 | 2, generation = 1) =>
-		`pair/${id}/${generation}/${position}`;
-	const pairReview = (row: LocalPair) => `${pairKey(row.job_id, row.position)}/${row.revision}`;
+	// Keep one writer or classifier per position across generations. Only
+	// the same intent and revision inherit a verification deferral.
+	const pairKey = (id: string, position: 1 | 2) => `pair/${id}/${position}`;
+	const localGeneration = (row: LocalPair) =>
+		"retiring" in row ? row.retiring.retirement.generation : row.member.generation;
+	const pairReview = (row: LocalPair) =>
+		`${pairKey(row.job_id, row.position)}/${localGeneration(row)}/${row.revision}`;
 	let firstPriorScan = true;
 	const priorAfter = new Map<string, number>();
 	const inspectAfterRead = new Set<string>();
@@ -1059,7 +1063,7 @@ export function createAutoSave(
 	function beginPair(writer: PairWriter, stop: AbortController) {
 		if (!offlinePair) return;
 		const { token, job, position } = writer;
-		const key = pairKey(job.id, position, writer.generation);
+		const key = pairKey(job.id, position);
 		const transfer = `${job.id}/${stopKey(writer)}`;
 		captureStops.set(key, stop);
 		async function cleaned() {
@@ -1227,14 +1231,14 @@ export function createAutoSave(
 		// is dropped during that transition. Both tasks precede a recovery read.
 		const pendingPairs: LocalPair[] = (await localPairs?.pending()) ?? [];
 		if (pairs && paired) {
-			const retained = new Set(pendingPairs.map((row) => row.revision));
+			const retained = new Map(pendingPairs.map((row) => [row.revision, localGeneration(row)]));
 			for (const retiring of await production.originals.pendingPairRetirements(pairs.enabled)) {
 				const { job, retirement, cutoff } = retiring;
 				const { position, revision } = retirement;
 				if (retirement.retryDue !== undefined || retirement.classifiedAt !== undefined) {
 					const at = now();
 					if (scheduledRetirement(job, retiring, at)) {
-						retained.add(revision);
+						retained.set(revision, retirement.generation);
 						waiting.push(Math.min(cutoff ?? 0, resultExpiresAt(job) ?? 0));
 					} else if (!recovering.has(job.id) && (await saves.expirePairStaged(job.id, at))) {
 						// Cancellation changes the retirement identity. Reauthenticate
@@ -1456,7 +1460,12 @@ export function createAutoSave(
 			if (active.has(key) || cleaning.has(key) || !canRead(job)) return false;
 			const video = position ? position === 1 : isVideoJob(job);
 			if (member) {
-				if (!priorReady(member) || !pairs?.ready(job, member, pairClock(job.id))) return false;
+				if (
+					captureStops.has(key) ||
+					!priorReady(member) ||
+					!pairs?.ready(job, member, pairClock(job.id))
+				)
+					return false;
 			} else {
 				if (extensionDisabled(job) || (sharedClosed(job) && !staged.has(job.id))) return false;
 				if (video && !capturesFor(job.id)) return false;

@@ -8,7 +8,7 @@ import { deliveryRevision } from "./delivery-revision";
 import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
-import { type PairMember, pairAttempt } from "./pair-completion";
+import { firstPairWork, type PairMember, pairAttempt } from "./pair-completion";
 import { isolatedPair, isolatedPairSql } from "./pair-isolation";
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, pairRemovalState } from "./set-retry";
@@ -174,7 +174,11 @@ export async function isolatedPairRead(db: Reader, id: string) {
 	if (!job) return false;
 	if (job.save_hold === "removed")
 		return !!((await completedRemoval(db, id)) || (await pendingRemoval(db, id)));
-	return job.save_hold === null && job.save_outcome === null;
+	return (
+		job.save_hold === null &&
+		(job.save_outcome === null ||
+			!!(await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle")))
+	);
 }
 
 async function terminalPair(db: Reader, id: string) {

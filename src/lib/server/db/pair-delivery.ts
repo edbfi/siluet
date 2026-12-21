@@ -15,7 +15,8 @@ export function pin({ member, ...row }: PairFile) {
 		...row,
 		attempt: member.writing_attempt,
 		role: row.position === 1 ? "video" : "image",
-		generation: 1,
+		generation: member.generation,
+		cause: member.cause,
 	};
 }
 
@@ -84,7 +85,7 @@ export async function pairDelivery(
 	const current = sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
 		AND state='completed' AND completion_seen=1 AND save_hold IS NULL AND save_outcome IS NULL AND ${isolatedPairSql}
 		AND EXISTS(SELECT 1 FROM gallery_pair_member m JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position
-			WHERE m.job_id=image_job.id AND m.position=${position} AND m.generation=${generation} AND m.cause='completion'
+			WHERE m.job_id=image_job.id AND m.position=${position} AND m.generation=${generation} AND m.cause=${handle.cause}
 			AND o.candidate=0 AND o.available=1 AND o.kind=${role} AND o.revision=${revision} AND o.writing_attempt=${attempt}
 			AND o.digest=${digest} AND o.size=${size} AND o.file_identity=${file_identity}
 			${
@@ -113,12 +114,13 @@ export async function pairDelivery(
 		publish<T>(full: boolean, commit: () => Promise<T>) {
 			return installation.use(async (db) => {
 				if (!enabled()) return null;
-				if (full) {
+				// Reauthenticate both generations when a sibling starts a retry during playback.
+				if (full || job.save_outcome !== null || !(await db.get(current))) {
 					const work = await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle");
 					const member = work?.members.find((m) => m.position === position);
 					const row = member && work && pairFile(work, member);
 					if (!row || !matches(row)) return null;
-				} else if (!(await db.get(current))) return null;
+				}
 				return enabled() ? commit() : null;
 			});
 		},
