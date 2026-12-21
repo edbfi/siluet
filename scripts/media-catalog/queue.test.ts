@@ -5,6 +5,7 @@ import {
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
 import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
+import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { isKlingImageEdit, isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
@@ -1235,4 +1236,104 @@ test("a binding the request cannot honour, or a form of another operation, is a 
 		expect(rateKeyFor(form.model, form.operation ?? "text-to-image").split(":")[0]).toBe(
 			form.model,
 		);
+});
+
+test("localized Ideogram derives a public source, a mask and up to three guides, bound to the reviewed manual", () => {
+	const model = "ideogram-v4.6-edit";
+	const operation = "localized-mask-image-edit";
+	const derived = rows.find((r) => r.model === model) as DerivedRow;
+	expect(row(model, operation)).toBeUndefined();
+	const candidate = queueRow(derived, operation);
+	if (typeof candidate === "string") throw new Error(candidate);
+	const { contract: digest, ...contract } = candidate;
+	expect(contract).toEqual({
+		key: { provider: "poyo", model, route: "POST /api/generate/submit", operation },
+		prompt: { min: 1, max: 10000, documented: true },
+		count: 1,
+		fields: [
+			{
+				wire: "quality",
+				kind: "enum",
+				values: ["very_low", "low", "medium", "high"],
+				preselect: "medium",
+			},
+			{ wire: "seed", kind: "integer", min: 0, max: 2147483647, optional: true },
+			{
+				wire: "size",
+				kind: "enum",
+				values: ["auto"],
+				preselect: "auto",
+				billedTier: {
+					preset: "2K",
+					auto: { atMost: "4K", only: { field: "quality", values: ["very_low"], tier: "2K" } },
+					custom: { upTo: [[4194304, "2K"]], above: "4K", resolution: "ignored" },
+				},
+			},
+			{ wire: "n", kind: "integer", min: 1, max: 8, preselect: 1 },
+		],
+		fixed: { edit_precision: "high", context_window: "auto" },
+		combinations: [],
+		references: {
+			wire: "image_urls",
+			min: 2,
+			max: 2,
+			documentedMax: 2,
+			localMax: 0,
+			order: { caveat: true },
+		},
+		guides: {
+			wire: "reference_image_urls",
+			min: 0,
+			max: 3,
+			order: { caveat: true },
+			role: "Reference images guide the style or content",
+		},
+		d4: { d4: "closed-absent", closedBy: "both" },
+		formats: null,
+		rateKey: "ideogram-v4.6-edit:localized-mask-image-edit",
+		price: { dims: [{ tier: "size" }, "quality"], count: { refunded: true } },
+		basis: "0e07cb05c3039dff5c9cc29ecb29fe32cf1d0b033b522320af1c6da06d947248",
+		schemas: ideogramMaskEvidence.inputs,
+		gallery: true,
+	});
+	expect(digest).toBe(sha256(canonicalJson({ contract, evidence: ideogramMaskEvidence })));
+});
+
+test("localized Ideogram refuses a withdrawn role, source pin or D4 declaration", () => {
+	const operation = "localized-mask-image-edit";
+	const derived = rows.find((r) => r.model === "ideogram-v4.6-edit") as DerivedRow;
+	for (const changed of [
+		{ model: "ideogram-v4.5-edit" },
+		{ route: "POST /other" },
+		{ catalog: null },
+		{ rest: null },
+		{ spec: null },
+		{ d4: { d4: "declared" as const } },
+		{ guides: undefined },
+		...["size", "edit_precision", "context_window", "quality", "seed"].map((wire) => ({
+			options: derived.options.filter(({ field }) => field !== wire),
+		})),
+		{ references: undefined },
+		...derived.inputs.map((wire) => ({ inputs: derived.inputs.filter((input) => input !== wire) })),
+	])
+		expect(queueRow({ ...derived, ...changed }, operation)).toBe("Ideogram mask evidence changed");
+	expect(queueRow(derived, operation, { pages: [] })).toBe("Ideogram mask evidence changed");
+	const changed = pageReviews.pages.map((page) =>
+		page.url === ideogramMaskEvidence.manual.url ? { ...page, constraints: {} } : page,
+	);
+	expect(queueRow(derived, operation, { pages: changed })).toBe("Ideogram mask evidence changed");
+	const api = openapi.manifest.find(({ path }) => path === derived.spec);
+	if (!api) throw new Error("Missing Ideogram OpenAPI pin");
+	const original = api.sha256;
+	const revision = record.catalog.revision;
+	try {
+		api.sha256 = "0".repeat(64);
+		expect(queueRow(derived, operation)).toBe("Ideogram mask evidence changed");
+		api.sha256 = original;
+		record.catalog.revision = "0".repeat(40);
+		expect(queueRow(derived, operation)).toBe("Ideogram mask evidence changed");
+	} finally {
+		api.sha256 = original;
+		record.catalog.revision = revision;
+	}
 });

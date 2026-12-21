@@ -2491,10 +2491,10 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1510,
+		pending: 1507,
 		envelope: 268,
 		withoutPath: 809,
-		total: 2587,
+		total: 2584,
 	});
 	expect(result.tagBlocking).toBe(666);
 	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 122, D: 152, E: 0 });
@@ -2538,9 +2538,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 268,
-		pending: 1515,
+		pending: 1512,
 		withoutPath: 809,
-		total: 2592,
+		total: 2589,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4300,8 +4300,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Grok references add four verified options and one unknown prompt limit.
 	// Kling camera control moves five pending options to unknown.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
+	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	expect(report).toContain(
-		"3944 (Poyo.ai 2365, ToAPIs 1579); verified 380, contract-covered 1413, pending 1421, unsupported 0, unknown 730.",
+		"3941 (Poyo.ai 2362, ToAPIs 1579); verified 380, contract-covered 1413, pending 1418, unsupported 0, unknown 730.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

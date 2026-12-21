@@ -33,6 +33,21 @@ test("the server Review pins derive from the exact OpenAPI model IDs and watched
 	});
 });
 
+test("the localized edit manual applies only to the reviewed Ideogram key", () => {
+	const model = "ideogram-v4.6-edit";
+	const key = {
+		provider: "poyo",
+		model,
+		route: "POST /api/generate/submit",
+		operation: "localized-mask-image-edit",
+	} as const;
+	expect(reviewManualProblem(key)).toBeNull();
+	expect(reviewManualProblem(key, {})).toContain("Ideogram 4.6 Edit");
+	expect(reviewManualProblem(key, { [model]: "stale" })).toContain("Ideogram 4.6 Edit");
+	expect(reviewManualProblem({ ...key, model: "ideogram-v4.5-edit" }, {})).toBeNull();
+	expect(reviewManualProblem({ ...key, operation: "reference-image-edit" }, {})).toBeNull();
+});
+
 test("Kling 4.5 Preview needs the exact manual on every generation key", () => {
 	const model = "kling-4.5-preview";
 	for (const operation of [
