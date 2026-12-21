@@ -437,7 +437,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			errors.seconds =
 				"15 seconds allows at most 10 images. Choose another duration or remove images.";
 		const kling = isKling4Reference(row.key);
-		const publicLinks = kling || isKlingOmniReference(row.key) || isGrokReference(row.key);
+		const omni = isKlingOmniReference(row.key);
+		const publicLinks = kling || omni || isGrokReference(row.key);
 		const seen = new Set<string>();
 		for (const [index, link] of references.entries()) {
 			const problem = publicLinks
@@ -447,8 +448,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
 					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
-			else if (checkUnicode && !link.isWellFormed())
-				errors[referenceErrorKey(index + 1)] = "Enter a valid Unicode URL.";
+			else if (omni && !link.isWellFormed())
+				errors[referenceErrorKey(index + 1)] = "Enter valid Unicode text.";
 			else if (kling) {
 				const id = kling4LinkIdentity(new URL(link));
 				if (seen.has(id))
