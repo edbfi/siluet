@@ -261,6 +261,9 @@ test("a Gallery dispute during Retry keeps billing and links but freezes both Sa
 	await using t = await missing();
 	const { f, h, controls, submit, options } = t;
 	const { id } = h;
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET pause_reason='authorization' WHERE id=${id}`),
+	);
 	const signature = (await options()).find((o) => o.position === 2)?.signature;
 	if (!signature) throw Error("Missing frame retry");
 	const members = () =>
@@ -280,11 +283,12 @@ test("a Gallery dispute during Retry keeps billing and links but freezes both Sa
 	expect(
 		await f.db.use((db) =>
 			db.get(
-				sql`SELECT read_token, expires_at, save_outcome, json_extract(billing,'$.status') AS status FROM image_job WHERE id=${id}`,
+				sql`SELECT read_token, pause_reason, expires_at, save_outcome, json_extract(billing,'$.status') AS status FROM image_job WHERE id=${id}`,
 			),
 		),
 	).toEqual({
 		read_token: null,
+		pause_reason: null,
 		expires_at: previous?.job.expires_at,
 		save_outcome: previous?.job.save_outcome,
 		status: "settled",
@@ -293,6 +297,26 @@ test("a Gallery dispute during Retry keeps billing and links but freezes both Sa
 	expect(await members()).toEqual(before);
 	expect((await h.jobs.resultMetadata([id])).get(id)).toHaveLength(4);
 	expect(await options()).toEqual([]);
+});
+
+test("a disputed Retry records a new pause for a crossed task", async () => {
+	await using t = await missing();
+	const { f, h, controls, submit, options } = t;
+	const { id } = h;
+	const signature = (await options()).find((o) => o.position === 2)?.signature;
+	if (!signature) throw Error("Missing frame retry");
+	controls.item = { ...pairFiles, task_id: "crossed" };
+	controls.beforeReply = async () => {
+		await f.db.use((db) =>
+			db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},0)`),
+		);
+	};
+	expect(await submit(2, signature)).toBe(true);
+	expect(
+		await f.db.use((db) =>
+			db.get(sql`SELECT read_token, pause_reason FROM image_job WHERE id=${id}`),
+		),
+	).toEqual({ read_token: null, pause_reason: "unknown-status" });
 });
 
 test.each(["in flight", "during commit"])(

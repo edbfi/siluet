@@ -182,7 +182,7 @@ export async function recordPairStatus(
   AND pause_reason IS ${job.pause_reason} AND read_failures IS ${job.read_failures}`))
 		)
 			return;
-		note = job.pause_reason;
+		note = completed ? null : update.note;
 		retry = undefined;
 	} else if (retry && !isolated) return;
 	const decision = retry && pairRetryDecision(job, retry.position, reply, update);
