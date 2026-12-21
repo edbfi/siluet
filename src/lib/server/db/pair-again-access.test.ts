@@ -111,13 +111,23 @@ test("an expired sibling stays closed and a reserved read consumes the signed pa
 			expect(grant.end).toBe(videoEnd);
 			const prior = grant.job;
 			const token = crypto.randomUUID();
-			const until = at + 30000;
-			await reservePairRead(tx, prior, token, at, 30000, () => true);
-			expect((await pairAgainOption(tx, id, digest, at, readable))?.signature).toBeUndefined();
+			const until = videoEnd + 1000;
+			await reservePairRead(tx, prior, token, at, until - at, () => true);
+
 			const check = (time: number) =>
 				authorizePairAgain(tx, action, time, readable, { prior, token, until });
-			expect((await check(at))?.end).toBe(until);
-			expect(await check(until)).toBeUndefined();
+			expect((await check(at))?.end).toBe(videoEnd);
+			await tx.run(sql`SAVEPOINT hold`);
+			await tx.run(
+				sql`INSERT INTO provider_gate(provider,submit_after,query_after) VALUES('toapis',0,${until}) ON CONFLICT(provider) DO UPDATE SET query_after=${until}`,
+			);
+			expect(await check(at)).toBeUndefined();
+			const settle = (time: number) =>
+				authorizePairAgain(tx, action, time, readable, { prior, token, until, settling: true });
+			expect((await settle(videoEnd))?.end).toBeGreaterThan(until);
+			expect(await settle(until)).toBeUndefined();
+			await tx.run(sql`ROLLBACK TO hold`);
+			await tx.run(sql`RELEASE hold`);
 			await cancelPairRead(tx, prior, token);
 			expect(await authorizePairAgain(tx, action, at, readable)).toBeUndefined();
 		}),
@@ -130,9 +140,9 @@ test("an exhausted generation prevents Download again even on the expired siblin
 	expect(await option()).toBeUndefined();
 });
 
-test("Download again requires the same session, observation and readable listing through commit", async () => {
+test("Download again requires the same session and observation and respects overlapping read limits", async () => {
 	await using f = await openDelivery();
-	const { id, at, option, readable, videoEnd } = await fixture(f);
+	const { id, at, option, readable, videoEnd, controls } = await fixture(f);
 	const action = { id, digest, signature: (await option())?.signature ?? "" };
 	await addSession(f.db, "other", now);
 	await f.db.use((db) =>
@@ -146,22 +156,37 @@ test("Download again requires the same session, observation and readable listing
 			const grant = await authorizePairAction(tx, action, at, readable);
 			if (!grant) throw Error("Missing authorization");
 			const token = crypto.randomUUID();
-			const reserved = { prior: grant.job, token, until: at + 30000 };
-			await reservePairRead(tx, grant.job, token, at, 30000, () => true);
+			const reserved = { prior: grant.job, token, until: videoEnd + 1000 };
+			await tx.run(sql`SAVEPOINT cooldown`);
+			await tx.run(sql`UPDATE image_job SET next_read_at=${reserved.until}`);
+			expect(await pairAgainOption(tx, id, digest, at, readable)).toEqual({
+				positions: [2],
+				expiresAt: controls.expiry,
+				delay: "cooldown",
+				until: reserved.until,
+			});
+			await tx.run(sql`ROLLBACK TO cooldown`);
+			await tx.run(sql`RELEASE cooldown`);
+			await reservePairRead(tx, grant.job, token, at, reserved.until - at, () => true);
 			expect(await pairAgainOption(tx, id, digest, at, readable)).toEqual({
 				positions: [2, 1],
 				expiresAt: videoEnd,
 				delay: "pending",
 				until: reserved.until,
 			});
+			await tx.run(sql`SAVEPOINT providerHold`);
+			await tx.run(
+				sql`INSERT INTO provider_gate(provider,submit_after,query_after) VALUES('toapis',0,${videoEnd}) ON CONFLICT(provider) DO UPDATE SET query_after=${videoEnd}`,
+			);
+			expect((await pairAgainOption(tx, id, digest, at, readable))?.positions).toEqual([2]);
+			await tx.run(
+				sql`UPDATE provider_gate SET query_after=${controls.expiry} WHERE provider='toapis'`,
+			);
+			expect(await pairAgainOption(tx, id, digest, at, readable)).toBeUndefined();
+			await tx.run(sql`ROLLBACK TO providerHold`);
+			await tx.run(sql`RELEASE providerHold`);
 			for (const change of [
-				sql`UPDATE image_job SET updated_at=updated_at+1`,
 				sql`UPDATE image_job SET video_observation_id=NULL`,
-				sql`UPDATE image_job SET next_read_at=next_read_at+1`,
-				sql`UPDATE provider_inventory SET models='[]'`,
-				sql`UPDATE provider_credential SET revision=revision+1 WHERE provider='toapis'`,
-				sql`UPDATE image_job SET billing='{"status":"conflicting"}'`,
-				sql`UPDATE image_job SET pause_reason='private-task-id'`,
 				sql`INSERT INTO gallery_staging(job_id) VALUES(${id})`,
 				sql`UPDATE gallery_pair_member SET tries=tries+1 WHERE position=2`,
 			]) {

@@ -182,9 +182,10 @@ async function snapshot<T extends { job: ImageJob; members: unknown[]; pending?:
 	)
 		return;
 	// A new provider hold must prevent handoff, but cannot undo a reply already received.
-	const until = reserved?.settling
-		? next
-		: Math.max(next, await nextProviderStart(tx, "toapis", "query", now));
+	const providerStart = reserved?.settling
+		? 0
+		: await nextProviderStart(tx, "toapis", "query", now);
+	const until = Math.max(next, providerStart);
 	if (!Number.isSafeInteger(until)) return;
 	const reading = prior.read_token !== null && now < next;
 	const sign = await reviewSignerIn(tx);
@@ -207,21 +208,25 @@ async function snapshot<T extends { job: ImageJob; members: unknown[]; pending?:
 			prior.video_observation_id,
 			members,
 		);
+	const earliest = Math.max(last, until);
+	// A pending read can finish early. An independent provider hold still applies.
+	const reachable = (deadline: number) =>
+		last < deadline && providerStart < deadline && (reading || next < deadline);
 	const option = (
 		position: Position | "both",
 		cutoff: number,
 		refreshAt = cutoff,
 	): ReadOption | undefined => {
 		const deadline = Math.min(end, cutoff);
-		const earliest = Math.max(last, until);
-		if (last >= deadline || (!reading && earliest >= deadline)) return;
-		const expiresAt = Math.min(deadline, refreshAt, sessionEnd, checkedAt + inventoryFreshMs);
+		if (!reachable(deadline)) return;
+		const offerEnd = Math.min(deadline, sessionEnd, checkedAt + inventoryFreshMs);
+		const expiresAt = Math.min(offerEnd, refreshAt);
 		if (work.pending) return { expiresAt, delay: "pending" };
 		if (now < earliest)
 			return {
 				expiresAt,
 				delay: now < last ? "clock" : reading ? "pending" : "cooldown",
-				until: earliest < expiresAt ? earliest : undefined,
+				until: earliest < offerEnd ? earliest : undefined,
 			};
 		return { expiresAt, signature: signature(position) };
 	};
@@ -230,6 +235,7 @@ async function snapshot<T extends { job: ImageJob; members: unknown[]; pending?:
 		end,
 		sessionEnd,
 		checkedAt,
+		reachable,
 		option,
 		signature,
 		ready: !work.pending && now >= last && now >= until,
@@ -304,7 +310,9 @@ async function againSnapshot(
 	const { work: removal, checkedAt } = current;
 	// Both positions share the next generation, even when only one can still enter Save.
 	if (removal.members.some((m) => m.generation === Number.MAX_SAFE_INTEGER)) return;
-	const eligible = removal.members.filter((m) => m.reason !== "expired" && now < m.retryUntil);
+	const eligible = removal.members.filter(
+		(m) => m.reason !== "expired" && now < m.retryUntil && current.reachable(m.retryUntil),
+	);
 	const limits = eligible.map((m) => m.retryUntil);
 	const last = Math.max(...limits);
 	const offer = eligible.length ? current.option("both", last, Math.min(...limits)) : undefined;
