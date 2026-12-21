@@ -196,3 +196,24 @@ test("the last Download again cutoff can close in flight without losing billing"
 	expect(await t.option()).toBeUndefined();
 	expect(await t.read()).toBeUndefined();
 });
+
+test("an unsuccessful Download again closes a position expiring during the check", async () => {
+	await using f = await openDelivery();
+	await using t = await removed(f, now + 31000);
+	const { h, controls } = t;
+	const receipt = () => f.db.use((db) => completedRemovalSnapshot(db, h.id));
+	const before = await receipt();
+	controls.temporary = true;
+	let waiting: Awaited<ReturnType<typeof t.option>>;
+	controls.beforeReply = async () => {
+		waiting = await t.option();
+		controls.time = now + 31000;
+	};
+	expect(await t.submit()).toBe(true);
+	const current = await receipt();
+	expect(current?.members.map((m) => m.retryUntil)).toEqual([0, controls.expiry]);
+	expect(current?.job.save_hold).toBe("removed");
+	expect(current?.members.map((m) => m.reason)).toEqual(before?.members.map((m) => m.reason));
+	expect(waiting).toMatchObject({ delay: "pending", until: now + 45000 });
+	expect(waiting).not.toHaveProperty("signature", expect.any(String));
+});

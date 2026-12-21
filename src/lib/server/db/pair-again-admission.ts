@@ -22,6 +22,7 @@ export function pairAgainDecision(
 	const retry = pairRetryDecision(job, 2, reply, update);
 	return {
 		note: retry.note,
+		crossed: update.completedObservation && retry.limit === undefined,
 		pair: retry.pair,
 		clipEnd: retry.expiresAt,
 		limit: retry.limit,
@@ -51,6 +52,9 @@ export async function admitPairAgain(
 	)
 		throw Error("Pair download is no longer authorized");
 
+	// A failed check can only close positions by the local clock. A completion
+	// for another task is not an observation of this job at all.
+	if (decision.crossed) return { armed: [], recheckAt: undefined };
 	const end = Math.min(removal.end, decision.clipEnd ?? Infinity);
 	const next = members.map((member) => {
 		const { position } = member;

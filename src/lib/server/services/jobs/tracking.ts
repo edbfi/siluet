@@ -1002,14 +1002,10 @@ export function createJobTracking(
 						db.transaction((tx) => pairAgainOption(tx, id, digest, now(), readablePair)),
 					);
 					if (closed || !handoffs.enabled() || !option) return;
-					if (inFlight.has(`pair:${id}`))
-						return {
-							positions: option.positions,
-							expiresAt: option.expiresAt,
-							delay: "pending" as const,
-							signature: undefined,
-							until: undefined,
-						};
+					if (inFlight.has(`pair:${id}`)) {
+						delete option.signature;
+						option.delay = "pending";
+					}
 					return option;
 				}
 			: undefined,

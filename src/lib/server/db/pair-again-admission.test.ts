@@ -216,7 +216,7 @@ test("only an authenticated completion can clear a pause or narrow the v1 confir
 	const crossed = await check(await pairObservation(pairFiles, time, "other"));
 	expect(crossed.armed).toEqual([]);
 	expect(crossed.row).toMatchObject({ save_outcome: prior.raw, pause_reason: "authorization" });
-	expect(crossed.recheckAt).toBe(end - 1000);
+	expect(crossed.recheckAt).toBeUndefined();
 	const invalid = await check(await pairObservation(pairFiles, NaN));
 	expect(invalid.armed).toEqual([]);
 	expect(invalid.row).toMatchObject({ save_outcome: prior.raw, pause_reason: null });

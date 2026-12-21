@@ -195,7 +195,7 @@ export async function refreshOfflinePair(
 							throw withdrawn;
 						if (
 							grant &&
-							(end >= (recorded?.completion?.recheckAt ?? Infinity) ||
+							(end >= (recorded?.recheckAt ?? Infinity) ||
 								recorded?.completion?.armed?.some(
 									(a) => "cutoff" in a && typeof a.cutoff === "number" && end >= a.cutoff,
 								))

@@ -208,11 +208,12 @@ export async function recordPairStatus(
 		snapshot && (completed || reply.kind === "temporary")
 			? await recoverPending(tx, row, snapshot, reply, now)
 			: undefined;
-	if (!completed) return { checkedAt, row };
 	const readmitted =
 		again && retry && "removal" in retry
 			? await admitPairAgain(tx, retry.removal, row, again, now)
 			: undefined;
+	const recheckAt = readmitted?.recheckAt;
+	if (!completed) return { checkedAt, row, recheckAt };
 	const armed = readmitted
 		? readmitted.armed
 		: decision && retry && "position" in retry
@@ -221,5 +222,5 @@ export async function recordPairStatus(
 				? await recordPairIntents(tx, row, reply, now)
 				: recovered;
 	const expiryChanged = await recordLinks(tx, row, reply, observedAt, first);
-	return { checkedAt, row, completion: { armed, expiryChanged, recheckAt: readmitted?.recheckAt } };
+	return { checkedAt, row, recheckAt, completion: { armed, expiryChanged } };
 }
