@@ -22,6 +22,7 @@ import {
 	galleryProfile,
 	largeProfile,
 } from "../../src/lib/shared/gallery/limits";
+import { isPublicReferenceUrl } from "../../src/lib/shared/image-studio/file-edit";
 import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
@@ -1278,7 +1279,7 @@ describe("fixture rows", () => {
 			expect(clip.outputPending).toEqual({ "text-to-video": "no evidence of one output" });
 			expect(clip.counts).toBeUndefined();
 		});
-		test("closed-absent text-to-image and edits are evaluated; masks, sets, SVG and GIF are not", () => {
+		test("closed-absent text and edits are evaluated, but a fixture has no qualified mask mode", () => {
 			const closed = { ...declared, properties: { prompt }, additionalProperties: false };
 			const missing = "no evidence of one output";
 			expect(deriveRow(both, "fixture", entry(closed), none).outputPending).toEqual({
@@ -1487,8 +1488,8 @@ test("closed-absent image rows carry their own one-output evidence per operation
 	// "Number of output images" or a reviewed count note: n: 1 on each mode.
 	for (const model of ["ideogram-v4.5", "ideogram-v4.6"])
 		expect(row(model)?.counts).toEqual({ "text-to-image": 1 });
-	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
-		expect(row(model)?.counts).toEqual({ [edit]: 1 });
+	expect(row("ideogram-v4.5-edit")?.counts).toEqual({ [edit]: 1 });
+	expect(row("ideogram-v4.6-edit")?.counts).toEqual({ [edit]: 1, "localized-mask-image-edit": 1 });
 	expect(row("kling-4.0-image")?.counts).toEqual({ "text-to-image": 1, [edit]: 1 });
 	// "generates one image from a prompt" and "Generate one image, or …": generation only. Each
 	// edit is unknown with question 9.
@@ -2140,6 +2141,40 @@ describe("Ideogram's second-role references (G6b)", () => {
 	const derive = (sources: RowSources, catalog = entry) =>
 		deriveRow(ledgerRow, model, catalog, sources);
 
+	test("the localized minimal request checks a distinct source and mask in automatic context", () => {
+		const operation = "localized-mask-image-edit";
+		const checked = derive({
+			...pinned,
+			rules: [
+				...pinned.rules,
+				{
+					id: "localized-probe",
+					model,
+					operations: [operation],
+					source: "rest",
+					schemaSha256: pinned.models[model].input,
+					field: null,
+					constructs: [],
+					quoteAt: "mask_url",
+					quote: "Optional mask",
+					check: (_, body) =>
+						Array.isArray(body.image_urls) &&
+						body.image_urls.length === 1 &&
+						typeof body.mask_url === "string" &&
+						isPublicReferenceUrl(body.mask_url) &&
+						isPublicReferenceUrl(body.image_urls[0]) &&
+						body.mask_url !== body.image_urls[0] &&
+						body.edit_precision === "high" &&
+						body.context_window === "auto" &&
+						body.size === "auto"
+							? null
+							: "missing localized inputs",
+				},
+			],
+		});
+		expect(checked.operationPending).toBeUndefined();
+	});
+
 	test("localized edits alone require the reviewed mask roles, guide limit and large-mask fallback", () => {
 		const manual = pinned.pages?.[page];
 		if (!manual) throw new Error("Missing Ideogram edit manual");
@@ -2589,10 +2624,11 @@ describe("the shared engine pieces G6 lands", () => {
 		expect(offered("ideogram-v4.6-edit", "context_window", "reference-image-edit")).toEqual([
 			"none",
 		]);
-		expect(offered("ideogram-v4.6-edit", "context_window", "mask-image-edit")).toEqual([
-			"none",
-			"auto",
-		]);
+		expect(offered("ideogram-v4.6-edit", "context_window", "mask-image-edit")).toEqual(["none"]);
+		const localized = "localized-mask-image-edit";
+		expect(offered("ideogram-v4.6-edit", "context_window", localized)).toEqual(["auto"]);
+		expect(offered("ideogram-v4.6-edit", "edit_precision", localized)).toEqual(["high"]);
+		expect(offered("ideogram-v4.6-edit", "size", localized)).toEqual(["auto"]);
 	});
 	test("the gpt Flare and Sunburst auto pair carries the disputed form with both quotes", () => {
 		for (const model of [

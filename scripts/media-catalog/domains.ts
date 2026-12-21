@@ -13,6 +13,7 @@ import {
 	reviewedFieldExclusions,
 	reviewedOverrides,
 } from "../../src/lib/server/providers/poyo/catalog/overrides";
+import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import type { VerifiedTiers } from "../../src/lib/shared/media-catalog/largest-output";
 import { happyWanInputs, isPoyoHappyWan } from "../../src/lib/shared/media-catalog/poyo-happywan";
@@ -22,9 +23,21 @@ import pageReviews from "./sources/page-reviews.json";
 
 const pageDigests = new Map(pageReviews.pages.map((page) => [page.url, page.sha256]));
 
-// Only generation can narrow HappyWan’s duration union. The original source
-// domain remains visible to the held edit, extension and last-frame operations.
 export function operationOptions(row: DerivedRow, operation: string) {
+	// The mask forces automatic sizing. Listed sizes narrow through the value overrides.
+	if (
+		operation === ideogramMaskEvidence.operation &&
+		row.model === ideogramMaskEvidence.model &&
+		row.route === ideogramMaskEvidence.route &&
+		row.catalog === ideogramMaskEvidence.inputs.catalog &&
+		row.rest === ideogramMaskEvidence.inputs.rest
+	)
+		return row.options.map((option) => {
+			if (option.field !== "size") return option;
+			const { custom: _custom, ...automatic } = option;
+			return automatic;
+		});
+	// HappyWan narrows duration only for generation. Keep the union on held operations.
 	if (
 		!isPoyoHappyWan({ provider: "poyo", model: row.model, route: row.route, operation }) ||
 		row.catalog !== happyWanInputs.catalog ||

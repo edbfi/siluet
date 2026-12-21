@@ -1,3 +1,5 @@
+import type { PageConstraints } from "./row-sources";
+
 // The reference instructions and rates come from different sections of each guide.
 // A re-pin of one must not withdraw the other.
 const flux = "https://poyo.ai/models/flux-3-1-image";
@@ -18,6 +20,8 @@ export const pricingFaq = {
 export type GuidePage = {
 	readonly url: string;
 	readonly sha256?: string;
+	readonly roles?: Partial<PageConstraints>;
+	readonly constraints?: Partial<PageConstraints>;
 	readonly visibleHtml?: boolean;
 	readonly sections?: readonly { readonly sha256: string }[];
 };

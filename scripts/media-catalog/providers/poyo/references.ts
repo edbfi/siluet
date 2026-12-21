@@ -6,6 +6,7 @@ import {
 import { veoReferenceQuote } from "../../../../src/lib/server/providers/poyo/catalog/video/references";
 import { veoImageModels } from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
 import {
+	isLocalizedKey,
 	maxReferenceSlots,
 	referenceCap,
 } from "../../../../src/lib/shared/image-studio/references";
@@ -19,9 +20,10 @@ import {
 	hintToken,
 	referenceOperations,
 } from "../../../../src/lib/shared/video-studio/poyo-references";
-import type { Guides, References } from "../../derived-row";
+import type { DerivedRow, Guides, References } from "../../derived-row";
 import { sha256 } from "../../project";
 import record from "../../sources/sources.json";
+import type { GuidePage } from "./image-guides";
 import type { BoundSchemas } from "./row-schema";
 import type { RowSources } from "./row-sources";
 import { ownDeclaration, quoted } from "./schema-fields";
@@ -55,6 +57,29 @@ export const roleBinds = (
 		(pages[note.page.url]?.sha256 === note.page.sha256 &&
 			pages[note.page.url]?.roles?.[note.model]?.[note.wire] === note.page.quote));
 
+function maskPageBinds(page: Pick<GuidePage, "sha256" | "roles" | "constraints"> | undefined) {
+	const { manual, model, roles, constraints } = ideogramMaskEvidence;
+	return (
+		page?.sha256 === manual.sha256 &&
+		Object.entries(roles).every(([wire, quote]) => page.roles?.[model]?.[wire] === quote) &&
+		Object.entries(constraints).every(
+			([field, quote]) => page.constraints?.[model]?.[field] === quote,
+		)
+	);
+}
+
+export const maskManualBinds = (pages: readonly GuidePage[]) =>
+	maskPageBinds(pages.find(({ url }) => url === ideogramMaskEvidence.manual.url));
+
+function maskCatalogBinds(openapi: string | undefined) {
+	const pin = ideogramMaskEvidence;
+	return (
+		record.catalog.revision === pin.catalog.revision &&
+		record.catalog.upstreamSha256 === pin.catalog.sha256 &&
+		openapi === pin.specSha256
+	);
+}
+
 /** Localized edits share the ordinary edit's guide sentence, but need their own mask evidence. */
 export function ideogramMaskSchemaProblem({
 	model,
@@ -69,20 +94,62 @@ export function ideogramMaskSchemaProblem({
 	const page = sources.pages?.[pin.manual.url];
 	return (
 		row.route !== pin.route ||
-		record.catalog.revision !== pin.catalog.revision ||
-		record.catalog.upstreamSha256 !== pin.catalog.sha256 ||
 		evidence.catalog?.sha256 !== pin.inputs.catalog ||
 		api?.spec !== pin.spec ||
 		api.input !== pin.inputs.rest ||
 		!apiSchema ||
 		sha256(canonicalJson(apiSchema)) !== pin.inputs.rest ||
-		sources.manifest?.[pin.spec] !== pin.specSha256 ||
-		page?.sha256 !== pin.manual.sha256 ||
-		Object.entries(pin.roles).some(([wire, quote]) => page.roles?.[model]?.[wire] !== quote) ||
-		Object.entries(pin.constraints).some(
-			([field, quote]) => page.constraints?.[model]?.[field] !== quote,
-		)
+		!maskCatalogBinds(sources.manifest?.[pin.spec]) ||
+		!maskPageBinds(page)
 	);
+}
+
+export function fixedMaskSelector(
+	key: { provider: string; model: string; route: string; operation: string },
+	field: string,
+) {
+	return isLocalizedKey(key) && (field === "context_window" || field === "edit_precision");
+}
+
+/** Use public links in both schema probes. The upload placeholder is invalid in this mode. */
+export function localizedMediaProbe(guides = 0) {
+	const link = (position: number) => `https://images.example.org/${position}.png`;
+	return {
+		image_urls: [link(1)],
+		mask_url: link(2),
+		...(guides && {
+			reference_image_urls: Array.from({ length: guides }, (_, index) => link(index + 3)),
+		}),
+	};
+}
+
+/** The draft counts two required links, while image_urls still holds only the source. */
+export function localizedLinks(row: DerivedRow, openapi: string | undefined) {
+	const pin = ideogramMaskEvidence;
+	const { references, guides } = row;
+	if (
+		row.model !== pin.model ||
+		row.route !== pin.route ||
+		row.catalog !== pin.inputs.catalog ||
+		row.rest !== pin.inputs.rest ||
+		row.spec !== pin.spec ||
+		!maskCatalogBinds(openapi) ||
+		row.d4.d4 !== "closed-absent" ||
+		row.d4.closedBy !== "both" ||
+		!Object.keys(pin.roles).every((wire) => row.inputs.includes(wire)) ||
+		references?.wire !== "image_urls" ||
+		references.min !== 1 ||
+		references.max !== 1 ||
+		guides?.wire !== "reference_image_urls" ||
+		guides.min !== 0 ||
+		guides.max !== 4 ||
+		guides.role !== pin.roles.reference_image_urls
+	)
+		return;
+	return {
+		references: { ...references, min: 2, max: 2, documentedMax: 2, localMax: 0 },
+		guides: { ...guides, max: 3 },
+	};
 }
 
 /**

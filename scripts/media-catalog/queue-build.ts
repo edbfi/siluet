@@ -23,6 +23,7 @@ import {
 	translator,
 	translatorCatalogSchema,
 } from "../../src/lib/server/providers/poyo/catalog/image/translator";
+import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../src/lib/server/providers/poyo/catalog/video/dispositions";
 import { hailuoSpec } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
@@ -134,6 +135,12 @@ import { type GuidePage, guideBinds, referenceGuides } from "./providers/poyo/im
 import { kling4Evidence, kling4RowReady, klingEvidenceFor } from "./providers/poyo/kling4";
 import { kling30PairEvidence, kling30PairReady } from "./providers/poyo/kling30-pair";
 import { kling45Evidence, kling45RowProblem } from "./providers/poyo/kling45";
+import {
+	fixedMaskSelector,
+	localizedLinks,
+	localizedMediaProbe,
+	maskManualBinds,
+} from "./providers/poyo/references";
 import { veoEvidence, veoImageReady } from "./providers/poyo/veo";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-695a325.json";
@@ -357,6 +364,14 @@ export function queueField(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
+	// The size singleton stays visible to the billing rule. The other two selectors define the mode.
+	if (
+		fixedMaskSelector(
+			{ provider: "poyo", model: row.model, route: row.route, operation },
+			option.field,
+		)
+	)
+		return values.length === 1 ? { fixed: values[0] } : "Ideogram mask evidence changed";
 	// On a video row's frame operation (G8) or reference mode (G8b), a listed domain of one
 	// value is sent fixed, never offered; text-to-video and image rows keep it as their one-value field.
 	if (
@@ -732,6 +747,8 @@ export function queueRow(
 			return "video guide needs review";
 		return "reference guide needs review";
 	}
+	if (operation === ideogramMaskEvidence.operation && !maskManualBinds(pages))
+		return "Ideogram mask evidence changed";
 	const edit = operation === "reference-image-edit" && fluxOrMuseImage(row.model);
 	if (edit && !referenceGuides[edit].every((pin) => guideBinds(pages, pin)))
 		return "reference guide needs review";
@@ -884,13 +901,21 @@ function buildQueueRow(
 			: undefined;
 	if (veo && !veoImageReady(row, veo)) return "Veo image evidence changed";
 	const hailuo = row.model === hailuo23Model && operation === "text-to-video";
-	const evidence = kling30PairTier(key)
-		? kling30PairEvidence
-		: hailuo
-			? [hailuoSpec, hailuoPage]
-			: row.model === kling45Model
-				? kling45Evidence(operation)
-				: (veo ?? videoGuideEvidence(row.model, operation));
+	const localized =
+		operation === ideogramMaskEvidence.operation
+			? localizedLinks(row, openapi.manifest.find(({ path }) => path === row.spec)?.sha256)
+			: undefined;
+	if (operation === ideogramMaskEvidence.operation && !localized)
+		return "Ideogram mask evidence changed";
+	const evidence = localized
+		? ideogramMaskEvidence
+		: kling30PairTier(key)
+			? kling30PairEvidence
+			: hailuo
+				? [hailuoSpec, hailuoPage]
+				: row.model === kling45Model
+					? kling45Evidence(operation)
+					: (veo ?? videoGuideEvidence(row.model, operation));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (
@@ -985,7 +1010,7 @@ function buildQueueRow(
 	// documented maximum: "reference images" select image-to-image mode (`kling-4-0-image.md:49`).
 	const text = operation === "text-to-image" || operation === "text-to-video";
 	const slots = isFrameOperation(operation) ? row.frames?.[operation] : undefined;
-	const sentReferences = text || slots ? undefined : row.references;
+	const sentReferences = text || slots ? undefined : (localized?.references ?? row.references);
 	const family = fluxOrMuseImage(row.model);
 	if (
 		family &&
@@ -1010,7 +1035,7 @@ function buildQueueRow(
 				: sentReferences;
 	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
-	const guides = operation === "reference-image-edit" ? row.guides : undefined;
+	const guides = operation === "reference-image-edit" ? row.guides : localized?.guides;
 	const schemas = rowSchemas(row);
 	const prompt = row.options.find((option) => option.field === "prompt");
 	const translating = operation === translator.operation;
@@ -1071,6 +1096,23 @@ function buildQueueRow(
 		if ("fixed" in made) fixed[option.field] = made.fixed;
 		else fields.push(made);
 	}
+	if (
+		localized &&
+		(Object.keys(fixed).length !== 2 ||
+			fixed.context_window !== "auto" ||
+			fixed.edit_precision !== "high" ||
+			fields.length !== 3 ||
+			!fields.some(
+				(field) =>
+					field.wire === "size" &&
+					field.kind === "enum" &&
+					!field.custom &&
+					field.values?.length === 1 &&
+					field.values[0] === "auto",
+			) ||
+			!["quality", "seed"].every((wire) => fields.some((field) => field.wire === wire)))
+	)
+		return "Ideogram mask evidence changed";
 	if (kling30PairTier(key) && (fixed.multi_shots !== false || Object.keys(fixed).length !== 1))
 		return "video guide needs review";
 	// An Images admission offers `n` from its minimum to its documented maximum, starting on the
@@ -1132,6 +1174,20 @@ function buildQueueRow(
 			? images?.max
 			: Math.min(images.max, total - length);
 	const sentCounts = (length: number) => (images ? [images.min, most(length)] : [count]);
+	const referenceInputs = (length: number, extra: number) =>
+		localized
+			? localizedMediaProbe(extra)
+			: {
+					...(length &&
+						references && {
+							[references.wire]: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
+						}),
+					...(extra && {
+						reference_image_urls: Array.from({ length: extra }, (_, index) =>
+							slotPlaceholder(length + index + 1),
+						),
+					}),
+				};
 	const invalid = () => {
 		for (const length of references ? [references.min, references.max] : [0])
 			for (const extra of guideCounts)
@@ -1143,17 +1199,7 @@ function buildQueueRow(
 								fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
 							),
 							...fixed,
-							...(length &&
-								references && {
-									[references.wire]: Array.from({ length }, (_, index) =>
-										slotPlaceholder(index + 1),
-									),
-								}),
-							...(extra && {
-								reference_image_urls: Array.from({ length: extra }, (_, index) =>
-									slotPlaceholder(length + index + 1),
-								),
-							}),
+							...referenceInputs(length, extra),
 							// A frame operation's slots: array wires in index order, scalar wires alone.
 							...(slots &&
 								frameInput(
@@ -1175,7 +1221,7 @@ function buildQueueRow(
 	};
 	// The browser's combinations: only those whose every field the row offers.
 	const offered = new Set(fields.map((item) => item.wire));
-	const combinations = (row.combinations ?? []).filter((rule) =>
+	const combinations = (localized ? [] : (row.combinations ?? [])).filter((rule) =>
 		[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
 	);
 	if (hailuo) combinations.push({ when: { duration: 10 }, refuses: { resolution: ["1080p"] } });

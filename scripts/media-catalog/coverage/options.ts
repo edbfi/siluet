@@ -9,6 +9,7 @@ import {
 	undocumentedTierValues,
 } from "../derive";
 import { happyWanOption } from "../providers/poyo/happywan-coverage";
+import { fixedMaskSelector } from "../providers/poyo/references";
 import {
 	flashLevelDispute,
 	geminiQualityCoverage,
@@ -60,7 +61,11 @@ export function optionObligations(
 	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice. On
 	// a video row's frame operation (G8) or reference mode (G8b), so is any listed domain
 	// of one value.
-	if (option.kind === "boolean" && domain.values?.length === 1) return heldItems;
+	if (
+		domain.values?.length === 1 &&
+		(option.kind === "boolean" || fixedMaskSelector(key, option.field))
+	)
+		return heldItems;
 	if (
 		row.media === "video" &&
 		(isFrameOperation(key.operation) || key.operation === "reference-to-video") &&

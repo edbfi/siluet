@@ -7,7 +7,9 @@
 // `providers/toapis/image-sets.fixture.ts` and `sequential-sets.fixture.ts`).
 import type { QueueKey } from "./queue-row";
 
-type CountKey = QueueKey<"text-to-image" | "reference-image-edit" | "sequential-image-set">;
+type CountKey = QueueKey<
+	"text-to-image" | "reference-image-edit" | "sequential-image-set" | "localized-mask-image-edit"
+>;
 
 export type ImageCount = {
 	readonly key: CountKey;
@@ -44,7 +46,7 @@ const route = "POST /api/generate/submit" as const;
 const toapisRoute = "POST /v1/images/generations" as const;
 const text = "text-to-image";
 const edit = "reference-image-edit";
-type Operation = typeof text | typeof edit | "sequential-image-set";
+type Operation = CountKey["operation"];
 
 /** Wan 2.7 shares the same size presets across both S7 modes. */
 export const isWanImage = (key: QueueKey) =>
@@ -84,6 +86,7 @@ const buildImageCounts = (): readonly ImageCount[] => [
 	// `ideogram-v4-6.md:37` and `ideogram-v4-6-edit.md:60`: `n` is 1–8.
 	poyo("ideogram-v4.6", text, 8),
 	poyo("ideogram-v4.6-edit", edit, 8),
+	poyo("ideogram-v4.6-edit", "localized-mask-image-edit", 8),
 	// `gpt-4o-image.md:143–151` and `gpt-image-1.5.md:148–156`: `n` is the enum 1–4 on both models
 	// of each page. Their rates are fixed per request, so more than one image has no known price.
 	poyo("gpt-4o-image", text, 4),

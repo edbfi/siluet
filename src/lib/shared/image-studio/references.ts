@@ -469,3 +469,17 @@ export function parseReferenceUrl(value: string): RemoteReference | null {
 	if (!parsed || !isPublicHostname(parsed.hostname)) return null;
 	return { kind: "url", url, hostname: parsed.hostname };
 }
+
+export function isLocalizedKey(key: {
+	provider?: unknown;
+	model?: unknown;
+	route?: unknown;
+	operation?: unknown;
+}) {
+	return (
+		key.provider === "poyo" &&
+		key.model === "ideogram-v4.6-edit" &&
+		key.route === "POST /api/generate/submit" &&
+		key.operation === "localized-mask-image-edit"
+	);
+}

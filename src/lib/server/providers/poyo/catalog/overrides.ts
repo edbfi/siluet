@@ -1,3 +1,4 @@
+import { ideogram } from "./image/ideogram";
 import { elementQuote, klingSchema } from "./image/kling";
 import { videoExclusions, videoOverrides } from "./video/exclusions";
 
@@ -109,15 +110,29 @@ export const reviewedOverrides: readonly ReviewedOverride[] = [
 		excludes: ["auto"],
 		quote: "auto is only supported for image editing.",
 	},
-	// context_window auto needs a mask and edit_precision high: a mask edit (Phase 3).
-	{
+	// Only the localized operation edits the region around the mask.
+	...["reference-image-edit", "mask-image-edit"].map((operation) => ({
 		model: "ideogram-v4.6-edit",
-		operation: "reference-image-edit",
+		operation,
 		field: "context_window",
-		schemaSha256: "6d63d0daaccb6b15f7cd61d9fc5d89f972ebc5a27afe21d3ff86c236a2c898bf",
+		schemaSha256: ideogram["ideogram-v4.6-edit"].catalog,
 		excludes: ["auto"],
-		quote: "auto requires mask_url and edit_precision high",
-	},
+		quote: "auto requires mask_url and edit_precision high, edits only the region around the mask",
+	})),
+	...sharedOverrides(
+		"ideogram-v4.6-edit",
+		"localized-mask-image-edit",
+		ideogram["ideogram-v4.6-edit"].catalog,
+		[
+			["context_window", ["none"], "none edits the whole image"],
+			["edit_precision", ["regular"], "high uses precise editing and restores unchanged pixels"],
+			[
+				"size",
+				["1:1", "1:1 HD", "4:3", "3:4", "16:9", "9:16"],
+				"are only allowed for regular edits without mask_url",
+			],
+		],
+	),
 	// "When true, generate a coherent image series": that is sequential-image-set (Phase 3).
 	...(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
 		model: "kling-4.0-image",
@@ -166,6 +181,13 @@ export type ReviewedFieldExclusion = {
 export const proOnly = "Nano Banana Pro only.";
 export const officialOnly = "Nano Banana 2 Official only.";
 export const reviewedFieldExclusions: readonly ReviewedFieldExclusion[] = [
+	{
+		model: "ideogram-v4.6-edit",
+		operation: "localized-mask-image-edit",
+		field: "background",
+		schemaSha256: ideogram["ideogram-v4.6-edit"].catalog,
+		quote: "regular edits only",
+	},
 	{
 		model: "kling-4.0-image",
 		operation: "text-to-image",

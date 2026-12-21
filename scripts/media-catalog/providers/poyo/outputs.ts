@@ -3,6 +3,7 @@ import {
 	type OutputNote,
 	outputQuestions,
 } from "../../../../src/lib/server/providers/poyo/catalog/outputs";
+import { isLocalizedKey } from "../../../../src/lib/shared/image-studio/references";
 import { queueingD4 } from "../../../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../../../src/lib/shared/media-catalog/frame-roles";
 import type { StatedType } from "../../../../src/lib/shared/media-catalog/queue-row";
@@ -27,14 +28,15 @@ const queueing = new Set(queueingD4);
 /**
  * The operations whose output count derive evaluates: text-to-image, reference edits,
  * text-to-video (G7), the frame operations (G8) and reference-to-video (G8b) on a queueing D4 state
- * (closed-absent since G6), and background removal or translation in any D4 state. Mask edits, image sets,
+ * (closed-absent since G6), and background removal or translation in any D4 state. Ordinary masks, image sets,
  * SVG, GIF and the other video modes wait for their own slices.
  */
-function evaluatesOutput(operation: string, d4: string) {
+function evaluatesOutput(model: string, route: string | null, operation: string, d4: string) {
 	if (operation === "image-background-removal" || operation === "image-translation") return true;
 	return (
 		(operation === "text-to-image" ||
 			operation === "reference-image-edit" ||
+			isLocalizedKey({ provider: "poyo", model, route, operation }) ||
 			operation === "text-to-video" ||
 			operation === "reference-to-video" ||
 			isFrameOperation(operation)) &&
@@ -153,7 +155,10 @@ export function deriveOutputs(
 				? field.domain.values.includes(1)
 				: (field.domain.minimum ?? 1) <= 1 && (field.domain.maximum ?? 1) >= 1);
 		for (const operation of row.operations) {
-			if (!evaluatesOutput(operation, d4.d4) || releasedPairs.has(`${model} ${operation}`))
+			if (
+				!evaluatesOutput(model, row.route, operation, d4.d4) ||
+				releasedPairs.has(`${model} ${operation}`)
+			)
 				continue;
 			const key = `${model} ${operation}`;
 			const note = accepts ? undefined : noted(model, operation, sources, evidence);

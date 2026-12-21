@@ -5,6 +5,7 @@ import {
 	r2v,
 } from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
 import { retiredPoyoVideoPages } from "../../../../src/lib/server/providers/poyo/retired-video";
+import { isLocalizedKey } from "../../../../src/lib/shared/image-studio/references";
 import { isFrameOperation } from "../../../../src/lib/shared/media-catalog/frame-roles";
 import {
 	bindsTarget,
@@ -19,7 +20,7 @@ import { happyWanSchemaProblem } from "./happywan";
 import { kling4SchemaProblem } from "./kling4";
 import { kling30PairSchemaProblem } from "./kling30-pair";
 import { kling45SchemaProblem } from "./kling45";
-import { ideogramMaskSchemaProblem } from "./references";
+import { ideogramMaskSchemaProblem, localizedMediaProbe } from "./references";
 import type { BoundSchemas } from "./row-schema";
 import { constructNames, isSchema } from "./schema-fields";
 import { veoReferenceProblem, veoSchemaProblem } from "./veo";
@@ -166,7 +167,13 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 						return least === undefined ? [] : [[rule.field as string, least]];
 					}),
 			);
-			const attempts = minimalAttempts(operation, required, inputs, properties).map((fields) => {
+			// A localized edit must test its own required mask and context, even though
+			// the shared schemas also admit an ordinary edit with only the source.
+			const localized = isLocalizedKey({ provider: "poyo", model, route: row.route, operation });
+			const probes = localized
+				? [required]
+				: minimalAttempts(operation, required, inputs, properties);
+			const attempts = probes.map((fields) => {
 				const body = minimalBody([...new Set(fields)], properties);
 				// This reviewed branch requires a complete generation request even for the probe.
 				if (model === "kling-4.0" && klingGeneration.some((mode) => mode === operation)) {
@@ -185,6 +192,13 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 				}
 				for (const field of Object.keys(body))
 					if (Object.hasOwn(floors, field)) body[field] = floors[field];
+				if (localized)
+					Object.assign(body, {
+						...localizedMediaProbe(),
+						size: "auto",
+						context_window: "auto",
+						edit_precision: "high",
+					});
 				return validateBody(schemas, body, allRules, { model, operation, dispositions });
 			});
 			if (attempts.every((errors) => errors.length))
