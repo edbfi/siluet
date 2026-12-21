@@ -67,7 +67,7 @@ export function committedBaseline(): Baseline {
 			...rest,
 			...retired,
 			...toapis,
-			...frameSourcePages(),
+			...frameSourcePages(toapis),
 			...firstFrameSourcePages(rest, toapis),
 			...evidenceSourcePages(rest),
 		].map((page) => {

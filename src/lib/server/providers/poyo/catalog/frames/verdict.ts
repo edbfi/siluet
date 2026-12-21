@@ -65,6 +65,8 @@ export type FrameBasis =
 	| { readonly kind: "stated"; readonly sources: readonly FrameSource[] }
 	| {
 			readonly kind: "bound";
+			readonly edge: number;
+			readonly area: number;
 			readonly sources: readonly StatedSource[];
 			/** The host whose pages alone state the bound, as the bound names it. */
 			readonly host?: string;
@@ -255,6 +257,8 @@ export function cellVerdict(
 		const frame = { width: bound.edge, height: Math.floor(bound.area / bound.edge) };
 		const basis: FrameBasis = {
 			kind: "bound",
+			edge: bound.edge,
+			area: bound.area,
 			sources: bound.sources,
 			...(bound.host && { host: bound.host }),
 		};

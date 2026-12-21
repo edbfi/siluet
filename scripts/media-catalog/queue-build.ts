@@ -1,8 +1,10 @@
+import { flashModel } from "../../src/lib/server/providers/poyo/catalog/frames/flash-text";
 import {
 	klingElementEvidence,
 	klingSchema as klingImageSchema,
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
+import { flashGuidesMatch, flashTextEvidence } from "./providers/poyo/flash-text";
 import { seedance26 } from "./providers/poyo/seedance26";
 
 // One derived row's Queue row for one operation, or the first static Queue condition it fails.
@@ -764,6 +766,11 @@ export function queueRow(
 		!klingPairReady(row, pages, followingRecord(row.model, operation, records?.following))
 	)
 		return "video guide needs review";
+	if (row.model === flashModel && operation === "text-to-video") {
+		if (!row.catalog || !row.rest || !Object.hasOwn(apiSchemas, row.rest))
+			return "video guide needs review";
+		if (!flashGuidesMatch(pages)) records = { ...records, bounds: [] };
+	}
 	if (row.model === kling45Model) {
 		const problem = kling45RowProblem(row, operation, pages);
 		if (problem) return problem;
@@ -958,7 +965,9 @@ function buildQueueRow(
 						? [hailuoSpec, hailuoPage]
 						: row.model === kling45Model
 							? kling45Evidence(operation)
-							: (veo ?? videoGuideEvidence(row.model, operation));
+							: row.model === flashModel && operation === "text-to-video"
+								? flashTextEvidence
+								: (veo ?? videoGuideEvidence(row.model, operation));
 	const orderedSet = operation === klingSetKey.operation;
 	const klingEdit = isKlingImageEdit(key);
 	if (

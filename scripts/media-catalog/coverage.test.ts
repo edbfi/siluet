@@ -2502,11 +2502,11 @@ test("the catalog snapshot pins uncovered items and release blockers by kind", (
 	expect(uncovered(result.items)).toEqual({
 		pending: 1495,
 		envelope: 274,
-		withoutPath: 807,
-		total: 2576,
+		withoutPath: 805,
+		total: 2574,
 	});
-	expect(result.tagBlocking).toBe(667);
-	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 123, D: 153, E: 0 });
+	expect(result.tagBlocking).toBe(666);
+	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 122, D: 153, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2618,8 +2618,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 274,
 		pending: 1501,
-		withoutPath: 807,
-		total: 2582,
+		withoutPath: 805,
+		total: 2580,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4381,7 +4381,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	expect(report).toContain(
-		"3966 (Poyo.ai 2365, ToAPIs 1601); verified 388, contract-covered 1437, pending 1411, unsupported 0, unknown 730.",
+		"3964 (Poyo.ai 2363, ToAPIs 1601); verified 388, contract-covered 1437, pending 1411, unsupported 0, unknown 728.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

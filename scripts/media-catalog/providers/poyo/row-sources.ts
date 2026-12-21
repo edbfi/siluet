@@ -1,3 +1,4 @@
+import { flashGrid } from "../../../../src/lib/server/providers/poyo/catalog/frames/flash-text";
 import {
 	type OutputNote,
 	outputNotes,
@@ -125,6 +126,7 @@ export type RowSources = {
 // Include the full-document frame pins with the model pages at both admission checks.
 export const guidePages = [
 	...pageReviews.pages,
+	flashGrid,
 	klingTurboManual,
 	klingTurboHost,
 	klingO3Manual,

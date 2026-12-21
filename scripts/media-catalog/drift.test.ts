@@ -2014,10 +2014,15 @@ describe("frame source pages", () => {
 		(page) => page.kind === "frame-source" && !page.note.startsWith("C1 first frame:"),
 	);
 	test("each frame bound's page is watched once, at its digest or by its quotes", () => {
-		expect(pages.map(({ url }) => url)).toEqual(frameSourcePages().map(({ url }) => url));
+		const shared = committedBaseline().pages.filter((page) => page.kind === "toapis-guide");
+		expect(pages.map(({ url }) => url)).toEqual(frameSourcePages(shared).map(({ url }) => url));
 		expect(new Set(pages.map(({ url }) => url)).size).toBe(pages.length);
-		for (const { url } of frameBounds.flatMap(({ sources }) => sources))
-			expect(pages.map((page) => page.url)).toContain(url.split("#")[0]);
+		for (const { url, sha256 } of frameBounds.flatMap(({ sources }) => sources))
+			expect(
+				[...pages, ...shared]
+					.filter((page) => page.url === url.split("#")[0])
+					.map((page) => page.sha256),
+			).toStrictEqual([sha256]);
 		const quoted = pages.filter((page) => page.quoted).map(({ url }) => url);
 		// BytePlus and Alibaba Cloud render a per-request trace ID into each page.
 		expect(quoted).toEqual([

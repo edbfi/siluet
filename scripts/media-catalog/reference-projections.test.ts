@@ -148,19 +148,19 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// MAGI-2 and both Kling Turbo text contracts bind requested seconds (1d228333… before).
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"c0f09ca5098bb7614740b1639e88281cdaf4af0bced9ba4f366ad2aa031bccff",
+		"20e7a4fdf1126e8886da73ccab6fcefcebcfd4e7d008f4a34f898996c48e3ab0",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"1bf7010de6766449bff3079d6d4d44ee553b5394b1e6da5dfdd11de5f344d936",
+		"c946b8c5a3d9823cac5b5c8190f5c6e38c412e7b1d91e96acbf23213e741fbb4",
 	);
 	const hosted = ["hailuo-02", "kling-o3/pro", "kling-o3/standard"];
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"3fdacf06a06ee936dbcca7163beecb9d07de745cb143812325f4d0d025e3bd4a",
+		"0e9c9331dd4abf25ceae3f80c68fdae87fbb5dda43f2c3890174aeb295b2cefd",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
-		"e3d90c42c549c432f580ecebc35d236caefdfc5e2c485c14ae5b35b93c1f10c7",
+		"01fef942aba09740046a08c8d6ac9b8254d0f6d846ae5347c828a06733b03f51",
 	);
 	const lifted = [
 		"omni-flash",
@@ -171,10 +171,10 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"e289294726e91eeb0418aa0c3e555facfb6dc50ce9d6a76be59fcc900dba1c06",
+		"08889157518d665e974c1af1fcaff0e43c95d7bd02ccd6c994a538855ed54bde",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
-		"541091e2bf6e5f5301e7b2b297e1c2f5e6e87f59d3bb722bf24752e22f9aaa84",
+		"7d5db6611c4596e382b764448c1c3ec3e3f55cdf17675b6a7f50ff6667386104",
 	);
 });
 

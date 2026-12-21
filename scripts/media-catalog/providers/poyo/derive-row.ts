@@ -1,4 +1,5 @@
 import type { DerivedRow } from "../../derived-row";
+import { flashAutoBound } from "./flash-text";
 import { framesOf } from "./frames";
 import { deriveCombinations, deriveOptions } from "./options";
 import { deriveOutputs } from "./outputs";
@@ -43,6 +44,7 @@ export function deriveRow(
 		pending,
 		...(Object.keys(operationPending).length && { operationPending }),
 		...outputs,
+		...(flashAutoBound(schemas) && { flashTextAuto: true }),
 		inputs,
 		options,
 		...(combinations.length && { combinations }),

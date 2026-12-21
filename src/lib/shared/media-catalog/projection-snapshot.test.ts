@@ -40,10 +40,10 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"f9d9c41e94d797136943aeb2da5c1c5821113f725961ce9a4fa744ba1e24a533",
+		"938771f3857779d1577d37eaa9c9cfb7235d9bcf69137e0feea336c159276e83",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"eaa05cf013ece75fd371d85536512bcebb2ae1cde83f55592bcfb5f22b7833b1",
+		"795752db6ecab0e48c2f6c21a075520672b772740c3df19771a5dcbb3fd44757",
 	);
 	const added = [
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
@@ -91,9 +91,9 @@ test("the video composer rows keep today's values and property order", () => {
 	];
 	const kept = videoQueueRows.filter(({ key }) => !added.includes(`${key.model} ${key.operation}`));
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: kept })).toBe(
-		"63791ed119d414678677f2a1bccb16ff8551390dfee8cae7a089522f99aa9a85",
+		"2657a43434097abb8103196d4542dcbbd60d87c4def2d1a530d4599da366e3c9",
 	);
-	expect(order(kept)).toBe("261bb3703b3527ff0272cbbf0dd373014a6d1ebcd9d43bed2f3fc98c8db115cd");
+	expect(order(kept)).toBe("674f5738bf687e07d53894425b266b8761e2a1007827ad37f7c8942e4fc8a1a8");
 });
 
 test("the image queue rows keep today's values and property order", () => {
