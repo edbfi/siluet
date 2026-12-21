@@ -17,10 +17,10 @@ export const actions = {
 			position = form.get("position"),
 			signature = form.get("signature");
 		if (
-			[...form].length !== 3 ||
+			[...form].length !== (position === null ? 2 : 3) ||
 			!id ||
 			id !== params.jobId ||
-			(position !== "1" && position !== "2") ||
+			(position !== null && position !== "1" && position !== "2") ||
 			typeof signature !== "string" ||
 			!/^[a-f0-9]{64}$/.test(signature)
 		)
@@ -29,7 +29,9 @@ export const actions = {
 		try {
 			if (
 				await retryPair?.(
-					{ id, position: position === "1" ? 1 : 2, digest, signature },
+					position === null
+						? { id, digest, signature }
+						: { id, position: position === "1" ? 1 : 2, digest, signature },
 					request.signal,
 					bearer,
 				)
