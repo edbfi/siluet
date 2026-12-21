@@ -6,7 +6,13 @@ import { type PairClassification, type PairFile, pairOriginals } from "../../db/
 import { TruncatedVideoError, UnsupportedVideoError } from "../video-media/errors";
 import { happyWanPreviewTrial, videoByteLimit } from "../video-media/limits";
 import { readVideoFile } from "../video-media/verify-video";
-import { checkMember, fileIdentity, memberStat, sameIdentity } from "./file-integrity";
+import {
+	checkMember,
+	fileIdentity,
+	memberStat,
+	memberUnchanged,
+	sameIdentity,
+} from "./file-integrity";
 import { imageRefusal } from "./image-refusal";
 import type { createSlots } from "./slots";
 import { verifyPositionedImage } from "./verify-image";
@@ -22,8 +28,9 @@ async function lost(
 	path: string,
 	before: Stat,
 	signal?: AbortSignal,
+	fallback?: () => Promise<boolean>,
 ) {
-	await records.change(
+	return records.change(
 		row,
 		{ kind: "missing" },
 		async () => {
@@ -31,33 +38,41 @@ async function lost(
 			return before && after ? sameIdentity(before, after) : before === after;
 		},
 		signal,
+		fallback,
 	);
+}
+
+async function inspect(
+	installation: Installation,
+	records: Records,
+	row: PairFile,
+	signal?: AbortSignal,
+) {
+	const path = join(installation.directory, originalName(row.revision));
+	const stat = await memberStat(path);
+	if (stat?.isFile() && stat.size === BigInt(row.size) && fileIdentity(stat) === row.file_identity)
+		return { unchanged: () => memberUnchanged(path, stat) };
+	const checked = await checkMember(path, row, row.size, false, signal);
+	if (!checked) {
+		return { fresh: (await lost(records, row, path, stat, signal)).fresh };
+	}
+	const signature = fileIdentity(checked.identity);
+	const { fresh } = await records.change(
+		row,
+		{ kind: "restored", signature },
+		checked.unchanged,
+		signal,
+	);
+	return { fresh, unchanged: checked.unchanged };
 }
 
 export async function reconcilePairFiles(installation: Installation, enabled: () => boolean) {
 	const records = pairOriginals(installation, enabled);
-	const pending: PairFile[] = [];
 	for (const row of await records.scan(false)) {
 		if (!enabled()) return [];
-		const path = join(installation.directory, originalName(row.revision));
-		const stat = await memberStat(path);
-		if (
-			!stat?.isFile() ||
-			stat.size !== BigInt(row.size) ||
-			fileIdentity(stat) !== row.file_identity
-		) {
-			const checked = await checkMember(path, row, row.size, false);
-			if (!checked) {
-				await lost(records, row, path, stat);
-				continue;
-			}
-			const signature = fileIdentity(checked.identity);
-			await records.change(row, { kind: "restored", signature }, checked.unchanged);
-			row.member.file_identity = row.file_identity = signature;
-		}
-		if (row.member.classification === "pending") pending.push(row);
+		await inspect(installation, records, row);
 	}
-	return enabled() ? pending : [];
+	return records.scan();
 }
 
 export function pairVerification(
@@ -65,8 +80,9 @@ export function pairVerification(
 	enabled: () => boolean,
 	now: () => number,
 	verification: ReturnType<typeof createSlots>,
+	readable?: Parameters<typeof pairOriginals>[2],
 ) {
-	const records = pairOriginals(installation, enabled);
+	const records = pairOriginals(installation, enabled, readable);
 	async function classify(snapshot: PairFile, signal: AbortSignal) {
 		const check = () => {
 			signal.throwIfAborted();
@@ -110,27 +126,39 @@ export function pairVerification(
 				: undefined,
 		);
 		check();
-		if (!checked) return lost(records, row, path, stat, signal);
-		let result = checked.result;
-		if (oversize) result = { classification: "unsupported", reason: "size" };
-		else if (checked.bytes) {
-			try {
-				const { width, height } = await verifyPositionedImage(checked.bytes, "image/jpeg", false);
-				result = { classification: "verified", width, height };
-			} catch (error) {
-				// Sharp reports a local processing timeout before any libvips details.
-				if (error instanceof Error && /^timeout: \d+% complete\b/.test(error.message)) throw error;
-				result = imageRefusal(error, checked.bytes);
+		let result = checked?.result;
+		if (checked) {
+			if (oversize) result = { classification: "unsupported", reason: "size" };
+			else if (checked.bytes) {
+				try {
+					const { width, height } = await verifyPositionedImage(checked.bytes, "image/jpeg", false);
+					result = { classification: "verified", width, height };
+				} catch (error) {
+					// Sharp reports a local processing timeout before any libvips details.
+					if (error instanceof Error && /^timeout: \d+% complete\b/.test(error.message))
+						throw error;
+					result = imageRefusal(error, checked.bytes);
+				}
 			}
 		}
+		const commit = async (target: PairFile, fallback?: () => Promise<boolean>) => {
+			if (!checked) return lost(records, target, path, stat, signal, fallback);
+			if (!result) throw Error("Missing verification result");
+			return records.change(
+				target,
+				{ kind: "classify", result, signature: fileIdentity(checked.identity), now },
+				checked.unchanged,
+				signal,
+				fallback,
+			);
+		};
 		check();
-		if (!result) throw Error("Missing verification result");
-		await records.change(
-			row,
-			{ kind: "classify", result, signature: fileIdentity(checked.identity), savedAt: now() },
-			checked.unchanged,
-			signal,
-		);
+		const { prior } = await commit(row);
+		if (prior) {
+			const inspected = await inspect(installation, records, prior, signal);
+			const retry = await commit(inspected.fresh ?? row, inspected.unchanged);
+			if (retry.prior) throw Error("Pair fallback changed");
+		}
 	}
 	return {
 		pending: () => records.scan(),

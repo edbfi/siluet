@@ -174,7 +174,8 @@ export function createAutoSave(
 			? offlinePair.tracker
 			: undefined;
 	const saves = saveIntentStore(installation, pairs?.enabled);
-	const localPairs = pairs && pairVerification(installation, pairs.enabled, now, verification);
+	const localPairs =
+		pairs && pairVerification(installation, pairs.enabled, now, verification, pairs.readable);
 	const recovering = new Map<string, Promise<void>>();
 	const extensionDisabled = (job: ImageJob) =>
 		!extensionEnabled(installation) && isExtensionClaim(job);

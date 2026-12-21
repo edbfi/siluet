@@ -943,6 +943,7 @@ export function createJobTracking(
 			handoffs && capturePair && recoverPair
 				? {
 						enabled: handoffs.enabled,
+						readable: readablePair,
 						cleanupSnapshot: handoffs.cleanupSnapshot,
 						ready: handoffs.ready,
 						discard: handoffs.discard,

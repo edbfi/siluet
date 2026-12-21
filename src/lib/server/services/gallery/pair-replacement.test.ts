@@ -1,7 +1,13 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import { originalName } from "../../db/gallery-original";
 import { stagingWriters } from "../../db/gallery-staging";
+import { pairRetirements } from "../../db/pair-retirement";
+import { providerKeyFilename } from "../../db/provider-key";
+import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
 import { capture } from "../queue/contracts/original-delivery";
@@ -100,5 +106,87 @@ test("interrupted replacement settles once before reconciling its missing prior,
 	await h.jobs.recoverPair?.(h.id);
 	const sibling = await h.claim(1);
 	expect(await h.saves.releasePairStaged(sibling)).toBe(true);
+	await h.jobs.close();
+});
+
+test.each([
+	"promotion",
+	"lost prior",
+	"lost candidate",
+	"both lost",
+	"damaged survivor",
+	"lost key",
+	"unsupported",
+	"damaged",
+] as const)("replacement decision and charged retirement after %s", async (kind) => {
+	await using f = await openDelivery();
+	const { h, prior, claim } = await replacement(f);
+	const writer = await claim();
+	const bytes =
+		kind === "unsupported"
+			? await jpeg({ orientation: 6 })
+			: kind === "damaged" || kind === "damaged survivor"
+				? frame.subarray(0, -2)
+				: frame;
+	expect(await h.jobs.capturePair?.(writer, transport(bytes))).toBe("saved");
+	const local = pairVerification(
+		f.db,
+		() => true,
+		() => h.controls.time,
+		createSlots(1),
+		h.jobs.pairWorker?.readable,
+	);
+	const [row] = await local.pending();
+	expect(row?.member.candidate?.writing_attempt).toBe(writer.token);
+	const finish = () => local.finish(row, new AbortController().signal);
+	if (kind === "lost key") await rm(join(f.db.directory, providerKeyFilename));
+	if (kind === "lost prior") await providerStore(f.db).remove("toapis");
+	if (kind === "lost prior" || kind === "both lost" || kind === "damaged survivor")
+		await rm(prior.path);
+	if (kind === "lost candidate" || kind === "both lost")
+		await rm(join(f.db.directory, originalName(row.revision)));
+	if (kind === "promotion") {
+		await f.db.use((db) =>
+			db.run(
+				sql`CREATE TRIGGER stop_promote AFTER UPDATE OF candidate ON gallery_original BEGIN SELECT RAISE(ABORT,'rollback'); END`,
+			),
+		);
+		await expect(finish()).rejects.toThrow();
+		expect(await local.pending()).toEqual([row]);
+		await f.db.use((db) => db.run(sql`DROP TRIGGER stop_promote`));
+	}
+	{
+		using stats = kind === "promotion" ? spyOn(fs, "lstat") : undefined;
+		await finish();
+		if (stats) {
+			const inspected = stats.mock.calls.map(([path]) => path);
+			expect(inspected).toContain(join(f.db.directory, originalName(row.revision)));
+			expect(inspected).not.toContain(prior.path);
+		}
+	}
+	const saved = kind === "promotion" || kind === "lost prior";
+	const promoted = saved || kind === "damaged survivor";
+	const retired = pairRetirements(f.db, () => true);
+	expect((await retired.pending()).map((r) => r.retirement)).toMatchObject([
+		{
+			kind: promoted ? "promoted" : "rejected",
+			revision: promoted ? prior.revision : row.revision,
+			survivor: promoted ? row.revision : prior.revision,
+			token: writer.token,
+		},
+	]);
+	expect(await h.saves.pairCleanupCharges()).toBeEmpty();
+	expect(await f.db.use(stagingWriters)).toBeEmpty();
+	const outcome = {
+		outcome: saved ? "saved" : kind === "both lost" ? "unavailable" : "damaged",
+		hold: saved || kind === "both lost" ? null : "failed",
+		revision: saved ? row.revision : null,
+		tries: kind === "damaged" || kind === "damaged survivor" ? 2 : 1,
+		cutoff: h.controls.expiry,
+	};
+	expect(await state(f)).toMatchObject({ ...outcome, bytes: capture.bytes });
+	await h.reopen();
+	expect(await state(f)).toMatchObject({ ...outcome, bytes: null });
+	expect(await pairRetirements(f.db, () => true).pending()).toBeEmpty();
 	await h.jobs.close();
 });
