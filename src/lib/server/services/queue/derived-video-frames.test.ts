@@ -14,6 +14,7 @@ import {
 	retimeClip,
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { d4Disclosure } from "../../../shared/media-catalog/filtering";
 import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
 import type { VideoQueueOperation } from "../../../shared/media-catalog/queue-row";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
@@ -920,6 +921,113 @@ describe("C1 first-frame Review and Queue", () => {
 	beforeEach(() => {
 		operation = "first-frame-to-video";
 		now = Date.parse(feed.confirmedAt) + 60_000;
+	});
+
+	test.each([
+		[6, false, "35"],
+		[10, true, "70"],
+	] as const)(
+		"Hailuo 2.3 signs one public start at %i seconds",
+		async (duration, prompt_optimizer, price) => {
+			model = "hailuo-2.3";
+			const manualPins = { ...currentManualPins };
+			runtime = await open({ feeds: async () => current, manualPins });
+			const url = `${duration === 6 ? startUrl : startUrl.replace("https:", "http:")}#first`;
+			const options = { resolution: "768p", prompt_optimizer, duration };
+			const draft = { options, frames: [url] };
+			const reviewed = await review(draft);
+			if (!("token" in reviewed)) throw Error(JSON.stringify(reviewed));
+			expect(reviewed.quote).toMatchObject({ status: "known", perRequest: price });
+			expect(reviewed.wording.d4).toEqual([d4Disclosure("poyo")]);
+			expect(reviewed.wording.framing).toMatch(/Leonardo.*2:5.*5:2.*1,920.*charg/i);
+			expect(reviewed.wording.framing).toMatch(
+				/no margin.*different dimensions.*MP4.*1080p.*without opening.*Save fails/,
+			);
+			expect(reviewed.wording.output).toContain("query and fragment");
+			expect(reviewed.preview).toHaveProperty(
+				"input.start_image_url",
+				"[Starting frame URL hidden]",
+			);
+			expect(reviewed.wording.save).toContain("10 seconds");
+			expect(JSON.stringify(reviewed)).not.toContain("frame-secret-start");
+			const click = parseDerivedVideoRequest(
+				{ ...request(reviewed.token, draft), acceptUnknown: false },
+				"submit",
+			);
+			if (!click) throw Error("Missing Hailuo click");
+			for (const pin of ["hailuo-2.3:first-frame-to-video", "hailuo-2.3"] as const) {
+				manualPins[pin] = "stale";
+				expect(await review(draft)).not.toHaveProperty("token");
+				expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+				manualPins[pin] = currentManualPins[pin];
+			}
+			expect(posts).toBeEmpty();
+			const claimed = await runtime.queue.submit("owner", click);
+			expect(claimed).toHaveProperty("jobId");
+			const [job] = await imageJobStore(installation).list();
+			expect(job.save_seconds).toBe(10);
+			expect(job.binding).toMatch(/^poyo2\./);
+			expect(contractFrames(job.contract)).toEqual(["start"]);
+			expect(JSON.stringify(job)).not.toContain("frame-secret-start");
+			manualPins["hailuo-2.3:first-frame-to-video"] = "stale";
+			expect(await runtime.queue.submit("owner", click)).toEqual(claimed);
+			expect(postBytes).toEqual([
+				JSON.stringify({
+					model,
+					input: {
+						prompt,
+						duration,
+						prompt_optimizer,
+						resolution: "768p",
+						start_image_url: url,
+						enable_safety_checker: false,
+					},
+				}),
+			]);
+			expect(opened).toBeEmpty();
+		},
+	);
+
+	test("Hailuo refuses malformed starts, held choices and extra wires before a new claim", async () => {
+		model = "hailuo-2.3";
+		runtime = await open();
+		const options = { duration: 6, resolution: "768p", prompt_optimizer: false };
+		const reviewed = await review({ options });
+		if (!("token" in reviewed)) throw Error(JSON.stringify(reviewed));
+		expect(reviewed.requiresConsent).toBeTrue();
+		const submit = async (change: Draft, acceptUnknown = true) => {
+			const click = parseDerivedVideoRequest(
+				{ ...request(reviewed.token, change), acceptUnknown },
+				"submit",
+			);
+			if (click) expect(await runtime?.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		};
+		await submit({ options }, false);
+		await submit({ options, frames: [endUrl] });
+		for (const change of [
+			{ prompt: "\ud800" },
+			{ prompt: "🌊".repeat(5001) },
+			{ frames: [`${startUrl}\ud800`] },
+			{ frames: [startUrl, endUrl] },
+			{ frames: [[startUrl]] },
+			...[
+				{ duration: "6" },
+				{ resolution: "1080p" },
+				{ resolution: "1080p", duration: 10 },
+				{ prompt_optimizer: 1 },
+				{ aspect_ratio: "auto" },
+				{ match: true },
+				{ callback_url: endUrl },
+				{ image_urls: [startUrl] },
+				{ start_image_url: startUrl },
+				{ end_image_url: endUrl },
+			].map((extra) => ({ options: { ...options, ...extra } })),
+		]) {
+			const draft = { options, ...change };
+			expect(await review(draft)).not.toHaveProperty("token");
+			await submit(draft);
+		}
+		expect(posts).toBeEmpty();
 	});
 
 	test("Kling 2.1 signs one public starting frame and replays its scalar request after restart", async () => {

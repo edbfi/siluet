@@ -40,9 +40,6 @@ test("Hailuo 2.3 offers only the two exact text tiers without claiming a pixel s
 			state: "offered",
 			basis: { kind: "tier" },
 		});
-		expect(cellVerdict("hailuo-2.3", { resolution }, {}, "first-frame-to-video").state).toBe(
-			"unknown",
-		);
 	}
 	const invalid: Record<string, string>[] = [
 		{},
@@ -51,6 +48,29 @@ test("Hailuo 2.3 offers only the two exact text tiers without claiming a pixel s
 		{ resolution: "768p", aspect_ratio: "16:9" },
 	];
 	for (const cell of invalid) expect(cellVerdict("hailuo-2.3", cell).state).toBe("unknown");
+});
+
+test("Hailuo 2.3 uses Leonardo’s starting image rule only for explicit 768p", () => {
+	const mode = "first-frame-to-video";
+	const cell = { resolution: "768p" };
+	expect(cellVerdict("hailuo-2.3", cell, {}, mode)).toEqual({
+		state: "offered",
+		frame: { width: 1920, height: 768 },
+		basis: { kind: "first-frame", shape: "2:5 and 5:2", source: "Leonardo" },
+	});
+	const invalid: Record<string, string>[] = [
+		{},
+		{ resolution: "768P" },
+		{ resolution: "1080p" },
+		{ ...cell, ratio: "auto" },
+		{ ...cell, aspect_ratio: "1:1" },
+	];
+	for (const value of invalid)
+		expect(cellVerdict("hailuo-2.3", value, {}, mode).state).toBe("unknown");
+	expect(cellVerdict("hailuo-2.3", cell, {}, "first-and-last-frame-to-video").state).toBe(
+		"unknown",
+	);
+	expect(cellVerdict("hailuo-2.3", cell, { firstFrames: {} }, mode).state).toBe("unknown");
 });
 
 describe("label readings", () => {

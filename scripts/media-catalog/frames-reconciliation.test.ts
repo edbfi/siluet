@@ -36,6 +36,7 @@ const queueing = [
 	...both("gemini-omni-1.2-flash"),
 	...both("h3-max-turbo"),
 	`grok-imagine-video-1.5 ${ff}`,
+	`hailuo-2.3 ${ff}`,
 	`happy-horse ${ff}`,
 	`happy-horse-1.1 ${ff}`,
 	`kling-2.1/standard ${ff}`,
@@ -84,7 +85,6 @@ const reviewOnly = {
 	frameRange: [...both("seedance-2.6"), ...both("seedance-2.6-flash")],
 	noFrame: [
 		`grok-imagine ${ff}`,
-		`hailuo-2.3 ${ff}`,
 		`runway-gen-4.5 ${ff}`,
 		...both("hailuo-02"),
 		...both("kling-2.1/pro"),
@@ -123,8 +123,8 @@ describe("every Poyo.ai frame key by name", () => {
 		);
 		expect(frameKeys).toHaveLength(105);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(53);
-		expect(held).toHaveLength(44);
+		expect(queueing).toHaveLength(54);
+		expect(held).toHaveLength(43);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -134,7 +134,7 @@ describe("every Poyo.ai frame key by name", () => {
 			webm: 5,
 			noTier: 7,
 			frameRange: 4,
-			noFrame: 18,
+			noFrame: 17,
 			c1: 4,
 			noSave: 3,
 			number: 3,

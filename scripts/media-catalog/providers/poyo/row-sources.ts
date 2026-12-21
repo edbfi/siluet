@@ -17,6 +17,7 @@ import {
 } from "../../../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../../src/lib/server/providers/poyo/catalog/video/dispositions";
+import { hailuoHost } from "../../../../src/lib/server/providers/poyo/catalog/video/hailuo";
 import {
 	klingO3Following,
 	klingO3Manual,
@@ -128,6 +129,7 @@ export type RowSources = {
 const fullPages = [
 	...pageReviews.pages,
 	flashGrid,
+	hailuoHost,
 	klingTurboManual,
 	klingTurboHost,
 	klingO3Manual,

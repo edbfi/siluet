@@ -7,6 +7,7 @@ import {
 	firstFrameOperation,
 	firstFrameShape,
 } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
+import { hailuoHost } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
 import {
 	kling21Input,
 	kling21Manual,
@@ -29,9 +30,11 @@ import {
 	klingTurboStart,
 	klingTurboStartTier,
 } from "../../src/lib/shared/video-studio/kling30-turbo";
+import { hailuo23Model, isPoyoHailuoStart } from "../../src/lib/shared/video-studio/poyo-hailuo";
 import type { DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
 import type { QuotedSection, WatchedPage } from "./drift/sources";
+import { hailuoInput, hailuoPage } from "./providers/poyo/hailuo";
 import { klingTurboInput } from "./providers/poyo/kling-start";
 import pages from "./sources/first-frame-pages.json";
 import {
@@ -56,7 +59,9 @@ const kling45FrameQuotes = [
 	"`[start_frame]` or `[start_frame, end_frame]`",
 ];
 
-export function klingFrameProblem(url: string, text: string) {
+export function firstFrameQuoteProblem(url: string, text: string) {
+	if (url === hailuoHost.url && hailuoHost.quotes.some((quote) => !text.includes(quote)))
+		return "Hailuo 2.3 frame quote missing";
 	if (url === kling45Manual.url && kling45FrameQuotes.some((quote) => !text.includes(quote)))
 		return "Kling 4.5 Preview frame quote missing";
 	const standard = [kling21Page, kling21Manual].find((page) => page.url === url);
@@ -69,6 +74,8 @@ export function klingFrameProblem(url: string, text: string) {
 
 const reviewedPages: Readonly<Record<string, EvidencePage>> = {
 	...pages,
+	hailuoPage,
+	hailuoHost,
 	kling21Page,
 	kling21Manual,
 	klingTurboPage,
@@ -121,6 +128,18 @@ const kling45Frame = {
 	],
 } as const;
 export const firstFrameEvidence: readonly FrameEvidence[] = [
+	{
+		model: hailuo23Model,
+		catalog: hailuoInput,
+		tiers: ["768p", "1080p"],
+		support: ["768p"],
+		pages: ["hailuoPage", "hailuoHost"],
+		framing: [
+			"hailuoHost",
+			"`hailuo-2_3` or `hailuo-2_3-fast`",
+			"### Image-to-Video\n\nThe output video follows the aspect ratio of the input image used as the start frame.",
+		],
+	},
 	{
 		// Shared Poyo.ai and Runway API pins bind both O3 frame modes in kling30-pair.ts.
 		model: klingO3Start.model,
@@ -240,14 +259,26 @@ export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) 
 	const operation = record.operation ?? firstFrameOperation;
 	const framing = firstFrameFramingFor(model, operation);
 	const key = { provider: "poyo", route: "POST /api/generate/submit", model, operation } as const;
-	const scalarTier = kling21StartTier(key);
+	const kling21Tier = kling21StartTier(key);
+	const hailuo = isPoyoHailuoStart(key);
+	const scalar = !!kling21Tier || hailuo;
+	if (scalar) {
+		const slots = row.frames?.[operation];
+		if (
+			slots?.length !== 1 ||
+			slots[0]?.wire !== "start_image_url" ||
+			slots[0].role !== "start" ||
+			slots[0].index !== undefined
+		)
+			return false;
+	}
 	if (
 		row.model !== model ||
 		row.route !== "POST /api/generate/submit" ||
 		row.catalog !== catalog ||
 		row.rest !== rest ||
 		!row.operations.includes(operation) ||
-		!row.inputs.includes(scalarTier ? "start_image_url" : "image_urls") ||
+		!row.inputs.includes(scalar ? "start_image_url" : "image_urls") ||
 		!framing ||
 		support.length !== framing.tiers.length ||
 		!support.every((tier) => tiers.includes(tier) && firstFrameShape(framing, tier))
@@ -261,11 +292,13 @@ export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) 
 	)
 		return false;
 	const resolution = row.options.find(({ field }) => field === "resolution");
+	if (hailuo && (!record.pages.includes("hailuoPage") || record.framing?.[0] !== "hailuoHost"))
+		return false;
 	const start = klingO3StartTier(key);
-	const fixed = start ?? scalarTier ?? klingTurboStartTier(key);
+	const fixed = start ?? kling21Tier ?? klingTurboStartTier(key);
 	const guides = start
 		? ["klingO3Guide"]
-		: scalarTier
+		: kling21Tier
 			? ["kling21Page", "kling21Manual", "kling21Host"]
 			: ["klingTurboPage", "klingTurboManual", "klingTurboHost"];
 	if (fixed && (resolution || guides.some((page) => !record.pages.includes(page)))) return false;

@@ -147,7 +147,8 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 			perOperation.get(klingO3Start.operation)?.push("video guide needs review");
 	}
 	if (hailuoSchemaProblem(bound))
-		perOperation.get("text-to-video")?.push("video guide needs review");
+		for (const op of ["text-to-video", "first-frame-to-video"] as const)
+			perOperation.get(op)?.push("video guide needs review");
 	if (veoReferenceProblem(bound)) perOperation.get(r2v)?.push("Veo reference evidence changed");
 	if (veoSchemaProblem(bound))
 		for (const op of [flf, r2v]) perOperation.get(op)?.push("Veo image evidence changed");

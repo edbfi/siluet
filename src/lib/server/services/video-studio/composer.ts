@@ -1,6 +1,7 @@
 import {
 	firstFrameBasis,
 	firstFrameFraming,
+	hailuoFrameNote,
 	kling21FrameNote,
 	klingTurboFrameNote,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
@@ -95,6 +96,7 @@ import {
 	poyoFrameHint,
 	poyoFrameNote,
 } from "#lib/shared/video-studio/poyo-frames.ts";
+import { isPoyoHailuoStart } from "#lib/shared/video-studio/poyo-hailuo.ts";
 import { referenceHints } from "#lib/shared/video-studio/reference-hints.ts";
 import {
 	editAcceptance,
@@ -250,6 +252,7 @@ const hints = {
 		"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
 };
 function frameGuidance(row: VideoComposerRow) {
+	if (isPoyoHailuoStart(row.key)) return { link: poyoFrameHint, note: hailuoFrameNote };
 	if (klingO3StartTier(row.key)) return { link: poyoFrameHint, note: klingO3StartFraming };
 	if (klingO3PairTier(row.key)) return { link: poyoFrameHint, note: klingO3Framing };
 	if (kling21StartTier(row.key)) return { link: poyoFrameHint, note: kling21FrameNote };

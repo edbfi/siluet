@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { reviewManualProblem } from "../../src/lib/server/providers/poyo/review-manuals";
+import {
+	reviewManualProblem,
+	reviewManualTerms,
+} from "../../src/lib/server/providers/poyo/review-manuals";
 import { committedBaseline } from "./drift";
 import { renderReviewManuals, reviewManuals, reviewManualsPath } from "./review-manuals";
 
@@ -103,7 +106,7 @@ test("the four preserved evidence manuals stay outside the Review pin projection
 	).toEqual({});
 });
 
-test("Hailuo 2.3 text uses only its full OpenAPI pin, with no companion fallback", () => {
+test("Hailuo 2.3 binds the full OpenAPI pin for both modes and Leonardo only for starts", () => {
 	const model = "hailuo-2.3";
 	const key = {
 		provider: "poyo",
@@ -115,7 +118,19 @@ test("Hailuo 2.3 text uses only its full OpenAPI pin, with no companion fallback
 		path: "/api-manual/video-series/hailuo-2-3.json",
 		sha256: "5ffddd4eb3a6f092c3cd0ecb14a5965b07761cc87b587f6f10e30badc67b2892",
 	};
-	expect(reviewManuals([model], pages, [pin])).toEqual({ [model]: `openapi:sha256:${pin.sha256}` });
+	const start = { ...key, operation: "first-frame-to-video" } as const;
+	const host = "683c843215598fec7f6f1132b10129b88f667fef39198dfb5829a2f565b52fbf";
+	const pins = reviewManuals([model], pages, [pin]);
+	expect(reviewManualTerms(start, pins)).toEqual([`openapi:sha256:${pin.sha256}`, host]);
+	expect(reviewManualProblem(start, pins)).toBeNull();
+	for (const stale of [undefined, "changed"]) {
+		const missing: Record<string, string> = stale
+			? { ...pins, "hailuo-2.3:first-frame-to-video": stale }
+			: { [model]: pins[model] };
+		expect(reviewManualProblem(start, missing)).toContain("Hailuo");
+		expect(reviewManualProblem(key, missing)).toBeNull();
+	}
+	expect(reviewManualProblem(start, { ...pins, [model]: "stale" })).toContain("Hailuo");
 	expect(reviewManualProblem(key)).toBeNull();
 	expect(reviewManualProblem(key, reviewManuals([model], pages, []))).toContain("Hailuo");
 	expect(reviewManualProblem(key, { [model]: pin.sha256 })).toContain("Hailuo");

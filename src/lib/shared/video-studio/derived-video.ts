@@ -50,7 +50,7 @@ import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
-import { isPoyoHailuoText } from "./poyo-hailuo";
+import { isPoyoHailuo } from "./poyo-hailuo";
 import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
 import {
@@ -285,7 +285,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	const checkUnicode =
 		wan ||
 		klingStandardFrameTier(row.key) ||
-		isPoyoHailuoText(row.key) ||
+		isPoyoHailuo(row.key) ||
 		isKling45(row.key) ||
 		isMuseVideoStart(row.key);
 	if (checkUnicode && !prompt.isWellFormed()) errors.prompt = "Enter valid Unicode text.";

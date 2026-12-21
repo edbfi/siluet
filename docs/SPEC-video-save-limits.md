@@ -6,6 +6,7 @@ A **Save limit** is the longest qualified output for one provider, model, route 
 
 | Operation | Limit | Basis | Evidence (accessed 2026-11-24 unless stated) |
 | --- | --- | --- | --- |
+| Poyo.ai `hailuo-2.3` [first frames](SPEC-catalog-engine.md#poyoai-hailuo-23-first-frames) | 10 s | provider | [OpenAPI description](https://docs.poyo.ai/api-manual/video-series/hailuo-2-3.json) (2026-12-21) allows 6 or 10 seconds at 768p. Keep the one-second D6 allowance. |
 | ToAPIs `MiniMax-Hailuo-02` and `MiniMax-Hailuo-2.3` [text-to-video](SPEC-catalog-engine.md#g11a--toapis-hailuo-text-tiers) and [public frames](SPEC-catalog-engine.md#hailuo-public-frames-on-toapis) | 10 s | provider | Both resolution tables (2026-12-14) allow 10 s at 768P. Store the operation maximum even for 1080P, which accepts only 6 s. Test Save at 11 s and refusal at 11.001 s. |
 | ToAPIs `seedance-2-5` text-to-video, first-frame-to-video, first-and-last-frame-to-video | 30 s | provider | [generation](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation): "The official range is `4`–`30`; use `-1` to let the model choose the duration." |
 | ToAPIs `seedance-2` [text-to-video](SPEC-catalog-engine.md#seedance-2-standard-and-fast-text-on-toapis) | 15 s | provider | [Generation](https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md) (2026-12-09), lines 60–70. Ordinary D6 with one second for rounding. |

@@ -6,7 +6,7 @@ import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/t
 import { klingStandardFrameTier } from "../../../shared/video-studio/kling-standard";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
-import { isPoyoHailuoText } from "../../../shared/video-studio/poyo-hailuo";
+import { isPoyoHailuo } from "../../../shared/video-studio/poyo-hailuo";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
@@ -370,7 +370,8 @@ export async function createDerivedVideoQueue(
 				now(),
 			);
 			if (
-				(klingStandardFrameTier(row.key) && reviewManualProblem(row.key, manualPins)) ||
+				((klingStandardFrameTier(row.key) || isPoyoHailuo(row.key)) &&
+					reviewManualProblem(row.key, manualPins)) ||
 				((isDerivedSeedanceText(row.key) ||
 					isExtReference(row.key) ||
 					resolved.pair ||
@@ -378,7 +379,7 @@ export async function createDerivedVideoQueue(
 					isKlingNegativePrompt(row.key) ||
 					isKling45(row.key) ||
 					isMuseVideoStart(row.key) ||
-					isPoyoHailuoText(row.key)) &&
+					isPoyoHailuo(row.key)) &&
 					resolve(live, "review")?.row.contract !== row.contract)
 			)
 				return invalid;
@@ -534,7 +535,7 @@ export async function createDerivedVideoQueue(
 						isKlingOmniFrame(live.key) ||
 						isKling4Media(live.key) ||
 						isHailuoFrame(live.key) ||
-						isPoyoHailuoText(live.key) ||
+						isPoyoHailuo(live.key) ||
 						isHailuoText(live.key) ||
 						row.fields.some((field) => field.kind === "number") ||
 						isLegacyKlingFrame(live.key) ||
@@ -715,7 +716,7 @@ export async function createDerivedVideoQueue(
 						klingStandardFrameTier(row.key) ||
 						isKling45(row.key) ||
 						isMuseVideoStart(row.key) ||
-						isPoyoHailuoText(row.key)) && {
+						isPoyoHailuo(row.key)) && {
 						currentEvidence: () =>
 							!reviewManualProblem(row.key, manualPins) &&
 							resolve(live, "submit")?.row.contract === row.contract,

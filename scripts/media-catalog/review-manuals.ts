@@ -1,4 +1,4 @@
-import { hailuoSpec } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
+import { hailuoHost, hailuoSpec } from "../../src/lib/server/providers/poyo/catalog/video/hailuo";
 import { poyoVideoOperations } from "../../src/lib/shared/media-catalog/registry";
 import { hailuo23Model } from "../../src/lib/shared/video-studio/poyo-hailuo";
 import { committedBaseline, type WatchedPage } from "./drift";
@@ -23,7 +23,12 @@ export function reviewManuals(
 ) {
 	const pins = new Map<string, string>();
 	for (const { url, sha256 } of pages) {
-		if (!url.startsWith(`${docsOrigin}/api-manual/`) || !sha256 || heldManuals.has(url)) continue;
+		if (
+			(url !== hailuoHost.url && !url.startsWith(`${docsOrigin}/api-manual/`)) ||
+			!sha256 ||
+			heldManuals.has(url)
+		)
+			continue;
 		const prior = pins.get(url);
 		if (prior && prior !== sha256) throw new Error(`${url} has conflicting Review pins.`);
 		pins.set(url, sha256);
@@ -38,6 +43,8 @@ export function reviewManuals(
 			if (page || new Set(matches.map((pin) => pin.sha256)).size > 1)
 				throw new Error(`${spec} has conflicting Review pins.`);
 			if (matches[0]?.sha256) reviewed.push([id, `openapi:sha256:${matches[0].sha256}`]);
+			const host = pins.get(hailuoHost.url);
+			if (host) reviewed.push([`${id}:first-frame-to-video`, host]);
 			continue;
 		}
 		if (page) reviewed.push([id, page]);

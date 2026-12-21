@@ -1338,7 +1338,7 @@ test("Kling 4.0 holds only the affected modes when a starting rule or an OpenAPI
 	expect(typeof queueRow(text, "reference-to-video")).toBe("object");
 });
 
-test("Hailuo 2.3 text needs the OpenAPI tier limits and model page, independently of pricing", () => {
+test("Hailuo 2.3 needs the OpenAPI tier limits and model page, independently of pricing", () => {
 	const model = "hailuo-2.3";
 	const { spec, input } = pinned.models[model];
 	const op = "text-to-video";
@@ -1347,7 +1347,22 @@ test("Hailuo 2.3 text needs the OpenAPI tier limits and model page, independentl
 		price: { dims: ["resolution", "duration"] },
 		combinations: [{ when: { duration: 10 }, refuses: { resolution: ["1080p"] } }],
 	});
-	expect(typeof queueRow(row(model), "first-frame-to-video")).toBe("string");
+	const start = "first-frame-to-video";
+	const frame = queueRow(row(model), start);
+	expect(frame).toMatchObject({
+		following: true,
+		localFrames: true,
+		save: { seconds: 10 },
+		rateKey: "hailuo-2.3:first-frame-to-video",
+		combinations: [{ when: { duration: 10 }, refuses: { resolution: ["1080p"] } }],
+		price: { dims: ["resolution", "duration"] },
+		frames: [{ wire: "start_image_url", role: "start" }],
+	});
+	const withoutHost = guidePages.filter(
+		(page) => page.url !== "https://docs.leonardo.ai/v1.0/docs/hailuo-23.md",
+	);
+	expect(typeof queueRow(row(model), start, { pages: withoutHost })).toBe("string");
+	expect(typeof queueRow(row(model), op, { pages: withoutHost })).toBe("object");
 	const pages = { ...pinned.pages };
 	delete pages["https://poyo.ai/models/hailuo-2-3/llms.txt"];
 	for (const change of [
@@ -1361,7 +1376,8 @@ test("Hailuo 2.3 text needs the OpenAPI tier limits and model page, independentl
 			},
 		},
 	])
-		expect(typeof queueRow(derive(model, change), op)).toBe("string");
+		for (const mode of [op, start] as const)
+			expect(typeof queueRow(derive(model, change), mode)).toBe("string");
 });
 
 test.each([

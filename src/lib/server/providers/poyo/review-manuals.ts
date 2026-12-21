@@ -1,6 +1,6 @@
 import { isLocalizedKey } from "../../../shared/image-studio/references";
 import { isPoyoHappyWan } from "../../../shared/media-catalog/poyo-happywan";
-import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import type { PricedKey, QueueKey } from "../../../shared/media-catalog/queue-row";
 import { kling21StartTier } from "../../../shared/video-studio/kling21";
 import {
 	kling30PairTier,
@@ -11,9 +11,9 @@ import { klingTurboStartTier } from "../../../shared/video-studio/kling30-turbo"
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../shared/video-studio/pixverse";
-import { isPoyoHailuoText } from "../../../shared/video-studio/poyo-hailuo";
+import { isPoyoHailuo, isPoyoHailuoStart } from "../../../shared/video-studio/poyo-hailuo";
 import { ideogramMaskEvidence } from "./catalog/references";
-import { hailuoSpec } from "./catalog/video/hailuo";
+import { hailuoHost, hailuoSpec } from "./catalog/video/hailuo";
 import { happyWanManual } from "./catalog/video/happywan";
 import { isPoyoKling4, kling4Manual } from "./catalog/video/kling4";
 import { kling21Manual } from "./catalog/video/kling21";
@@ -29,10 +29,14 @@ export type ReviewManualPins = Readonly<Record<string, string>>;
 
 /** Manual evidence belongs to unused Review terms. Existing job contracts keep their row digest. */
 export function reviewManualTerms(
-	{ provider, model }: Pick<QueueKey, "provider" | "model">,
+	key: PricedKey | { readonly provider: "toapis"; readonly model: string },
 	pins: ReviewManualPins = projection,
-): readonly [string] | readonly [] {
-	return provider === "poyo" && Object.hasOwn(pins, model) ? [pins[model]] : [];
+): readonly string[] {
+	if (key.provider !== "poyo" || !Object.hasOwn(pins, key.model)) return [];
+	const host = `${key.model}:first-frame-to-video`;
+	return isPoyoHailuoStart(key) && Object.hasOwn(pins, host)
+		? [pins[key.model], pins[host]]
+		: [pins[key.model]];
 }
 
 export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
@@ -49,11 +53,14 @@ export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
 		return "Kling O3 Standard documentation changed. Review is required.";
 	if (kling30PairTier(key) && reviewManualTerms(key, pins)[0] !== kling30Manual.sha256)
 		return "Kling 3.0 Standard documentation changed. Review is required.";
-	if (
-		isPoyoHailuoText(key) &&
-		reviewManualTerms(key, pins)[0] !== `openapi:sha256:${hailuoSpec.sha256}`
-	)
-		return "Hailuo 2.3 documentation changed. Review is required.";
+	if (isPoyoHailuo(key)) {
+		const [spec, host] = reviewManualTerms(key, pins);
+		if (
+			spec !== `openapi:sha256:${hailuoSpec.sha256}` ||
+			(isPoyoHailuoStart(key) && host !== hailuoHost.sha256)
+		)
+			return "Hailuo 2.3 documentation changed. Review is required.";
+	}
 	if (isKling45(key) && reviewManualTerms(key, pins)[0] !== kling45Manual.sha256)
 		return "Kling 4.5 Preview documentation changed. Review is required.";
 	if (isPixverseV7(key) && reviewManualTerms(key, pins)[0] !== pixverseManual.sha256)
