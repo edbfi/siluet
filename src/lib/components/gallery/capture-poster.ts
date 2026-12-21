@@ -105,7 +105,12 @@ async function encodeFrame(canvas: HTMLCanvasElement, signal: AbortSignal) {
 }
 
 /** Observe the first presented picture. Only the detached decoder ever seeks. */
-export function capturePoster(player: HTMLVideoElement, src: string, revision: string) {
+export function capturePoster(
+	player: HTMLVideoElement,
+	src: string,
+	revision: string,
+	settled?: () => void,
+) {
 	const poster = videoPath(src, revision, "poster");
 	if (!poster) return;
 	const stop = new AbortController();
@@ -130,7 +135,8 @@ export function capturePoster(player: HTMLVideoElement, src: string, revision: s
 						signal,
 						siluetSession: session,
 					};
-					await fetch(poster, init);
+					const response = await fetch(poster, init);
+					if (response.status === 204 || response.status === 409) settled?.();
 				} finally {
 					clearTimeout(timer);
 				}

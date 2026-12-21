@@ -27,6 +27,7 @@ let {
 const revision = $derived(clip.revision);
 const size = $derived(clip.size);
 const hevc = $derived(clip.codec === "hevc-main10");
+let settledPoster: string | undefined;
 let opened = $state(false);
 // Reserve the verified frame only until the player reports its own display dimensions.
 let readyState = $state(0);
@@ -45,7 +46,13 @@ const attach: Attachment<HTMLVideoElement> = (video) => {
 	})(video);
 	const release = videoSource(video, src, size, unavailable, revision);
 	// A later poster acknowledgment must not restart playback.
-	const cancel = untrack(() => clip.poster) ? undefined : capturePoster(video, src, revision);
+	const current = revision;
+	const cancel =
+		settledPoster === current || untrack(() => clip.poster)
+			? undefined
+			: capturePoster(video, src, current, () => {
+					settledPoster = current;
+				});
 	return () => {
 		cancel?.();
 		detach?.();

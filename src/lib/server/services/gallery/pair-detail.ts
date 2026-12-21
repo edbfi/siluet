@@ -1,8 +1,9 @@
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { originalName } from "../../db/gallery-original";
 import type { StudioDatabase } from "../../db/installation";
 import { firstPairWork, scheduledRetirement } from "../../db/pair-completion";
-import { publication } from "../../db/pair-delivery";
+import { pin, publication } from "../../db/pair-delivery";
 import { type PairFile, pairFile } from "../../db/pair-verification";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { isSharedOriginal } from "../queue/review-signature";
@@ -118,6 +119,10 @@ function galleryMember({ job: { position, status }, file, preview }: Member, pos
 	};
 }
 
+export function pinnedPublication({ file, preview }: Member) {
+	return file && preview ? { ...pin(file), ...preview } : undefined;
+}
+
 function comparison(video: Member, frame: Member) {
 	if (!frame.preview) return {};
 	if (!video.preview) return { comparison: "video-unavailable" as const };
@@ -160,16 +165,12 @@ export async function pairDetail(
 		const frame = preparePairMember(work, 2, now);
 		if (video && frame) return { video, frame };
 	};
-	let poster: string | undefined;
+	let poster: ReturnType<typeof pinnedPublication>;
 	if (withPoster) {
-		const video = (await installation.use(observe))?.video;
-		if (!enabled()) return null;
-		if (
-			video?.preview &&
-			video.file &&
-			(await hasPairPoster(installation.directory, video.file.revision))
-		)
-			poster = video.file.revision;
+		const pair = await installation.use(observe);
+		if (!enabled() || !pair) return null;
+		const pinned = pinnedPublication(pair.video);
+		if (pinned && (await hasPairPoster(installation.directory, pinned.revision))) poster = pinned;
 	}
 	const result = await installation.use(async (db) => {
 		const pair = await observe(db);
@@ -200,7 +201,10 @@ export async function pairDetail(
 				video.preview || frame.preview
 					? {
 							members: [
-								galleryMember(video, !!poster && video.file?.revision === poster),
+								galleryMember(
+									video,
+									!!poster && isDeepStrictEqual(poster, pinnedPublication(video)),
+								),
 								galleryMember(frame),
 							] as const,
 							...comparison(video, frame),

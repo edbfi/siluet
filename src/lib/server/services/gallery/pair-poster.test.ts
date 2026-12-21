@@ -261,3 +261,28 @@ test("an equal-byte replacement cannot use the old revision or its copied poster
 	expect(await gallery().savePairPoster?.(h.id, revision, "image/jpeg", frame, signal)).toBe(false);
 	await h.jobs.close();
 });
+
+test("poster presence cannot transfer to a changed video publication during stat", async () => {
+	await using f = await openDelivery();
+	const { h, finish, path, gallery, post } = await setup(f);
+	await finish(1);
+	expect(await post()).toBe(true);
+	const detail = () => gallery().pairDetail?.(h.id, signal, true);
+	const initial = (await detail())?.gallery?.members[0];
+	if (!initial || !("savedAt" in initial)) throw Error("missing publication");
+	expect(initial).toMatchObject({ poster: true });
+	const stat = fs.lstat;
+	using _probe = spyOn(fs, "lstat").mockImplementation((async (name, options) => {
+		if (name === path)
+			await f.db.use((db) =>
+				db.run(
+					sql`UPDATE gallery_pair_member SET saved_at=saved_at-1 WHERE job_id=${h.id} AND position=1`,
+				),
+			);
+		return stat(name, options);
+	}) as typeof fs.lstat);
+	const next = (await detail())?.gallery?.members[0];
+	expect(next).toMatchObject({ savedAt: initial.savedAt - 1 });
+	expect(next).not.toHaveProperty("poster");
+	await h.jobs.close();
+});

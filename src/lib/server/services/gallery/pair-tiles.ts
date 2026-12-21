@@ -1,10 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { pairBatchLimit, pairTileBatch, pairTileIds } from "../../db/pair-batch";
-import { pin } from "../../db/pair-delivery";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import type { PairRead } from "./pair-delivery";
-import { currentPairFile, preparePairMember } from "./pair-detail";
-
+import { currentPairFile, pinnedPublication, preparePairMember } from "./pair-detail";
 import { hasPairPoster } from "./poster-storage";
 
 type Tile = {
@@ -20,9 +18,7 @@ function publications(work: Parameters<typeof preparePairMember>[0], now: number
 	const video = preparePairMember(work, 1, now);
 	const frame = preparePairMember(work, 2, now);
 	if (!video || !frame) return [];
-	return [video, frame].flatMap(({ file, preview }) =>
-		file && preview ? [{ ...pin(file), ...preview }] : [],
-	);
+	return [video, frame].map(pinnedPublication).filter((file) => file !== undefined);
 }
 
 // Each batch is a separate observation. Never hold the installation lock
