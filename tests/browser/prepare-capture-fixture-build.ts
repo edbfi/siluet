@@ -126,6 +126,42 @@ if (mode === "h3-ordinary") {
 		"const recovered = await gallery.recover(pairRecovery);",
 	);
 	await replaceOnce(runtime, "await jobs.resume();", "await jobs.resume(recovered?.pairs);");
+
+	const media = "src/lib/server/services/gallery/pair-media.ts";
+	await replaceOnce(
+		media,
+		"import { encodeThumbnail }",
+		`import { timePairThumbnail } from "../../../../../tests/fixtures/pair-thumbnail-timing";
+ import { encodeThumbnail }`,
+	);
+	await replaceOnce(
+		media,
+		"verification?: Slots,",
+		"verification?: Slots, encode = encodeThumbnail,",
+	);
+	await replaceOnce(media, "encodeThumbnail(original,", "encode(original,");
+	await replaceOnce(
+		media,
+		"const result = await thumbnails.run(",
+		`const timing = timePairThumbnail(id, revision, thumbnails, reads, verification);
+ const result = await timing.thumbnails.run(`,
+	);
+	await replaceOnce(
+		media,
+		"const bytes = await reads.run(",
+		"const bytes = await timing.reads.run(",
+	);
+	await replaceOnce(
+		media,
+		"frameBytes(source, signal, enabled, beforeBuffer, verification)",
+		"frameBytes(source, signal, enabled, beforeBuffer, timing.verification, timing.encode)",
+	);
+	await replaceOnce(
+		media,
+		"return result.bytes ?",
+		`if (result.bytes) timing.record?.(result.bytes.byteLength);
+ return result.bytes ?`,
+	);
 } else if (mode === "ordinary") {
 	// Keep global capture off. Disable only new production claims in this archive.
 	await replaceOnce(

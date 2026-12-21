@@ -63,6 +63,22 @@ export function wideCases(engine: string) {
 					),
 				)
 			: []),
+		...(engine === "chromium"
+			? extremes
+					.filter((clip) => clip.width > clip.height)
+					.map(
+						(clip) =>
+							({
+								file: "pair-save.spec.ts",
+								prefix: "GALLERY-PAIR-THUMBNAIL",
+								clip,
+								build: "pair-candidate",
+								mode: "landscape",
+								title: "HappyWan cold thumbnail from the maximum JPEG",
+								env: { SILUET_PAIR_SAVE: "1" },
+							}) as const,
+					)
+			: []),
 		...[null, ...extremes].map((clip) => {
 			const mode = clip ? orientation(clip) : "ordinary";
 			return {
@@ -210,7 +226,7 @@ export function checkWideJourney(
 	strictEqual(data.mode, journey.mode);
 	strictEqual(
 		data.build,
-		journey.prefix === "GALLERY-PAIR-SAVE"
+		journey.prefix === "GALLERY-PAIR-SAVE" || journey.prefix === "GALLERY-PAIR-THUMBNAIL"
 			? journey.build
 			: journey.mode === "ordinary"
 				? "shared-control"
@@ -226,13 +242,17 @@ export function checkWideJourney(
 		});
 	// Calibration only. These readings cannot set ceilings until both Linux
 	// jobs supply matching first-attempt evidence for council review.
-	if (journey.prefix === "GALLERY-PAIR-SAVE") {
+	if (journey.prefix === "GALLERY-PAIR-SAVE" || journey.prefix === "GALLERY-PAIR-THUMBNAIL") {
 		const paired = journey.build === "pair-candidate";
 		strictEqual(browserName, "chromium");
 		strictEqual(data.viewing, "frame presented");
 		strictEqual(data.posterStatus, 204);
 		strictEqual(data.statusTrigger, paired ? "manual-refresh" : "automatic");
-		deepStrictEqual(data.frame, paired ? pairJpegPins[journey.mode] : null);
+		const cold = journey.prefix === "GALLERY-PAIR-THUMBNAIL";
+		deepStrictEqual(
+			data.frame,
+			cold ? pairJpegPins.maximum : paired ? pairJpegPins[journey.mode] : null,
+		);
 		deepStrictEqual(data.calls, { submits: 1, status: 1, downloads: paired ? 2 : 1 });
 		ok(
 			positiveInteger(data.serverPeakBytes) &&
@@ -247,6 +267,21 @@ export function checkWideJourney(
 				positiveDuration(offlineElapsedMs),
 		);
 		ok(Math.abs(saveElapsedMs - statusWaitMs - publicationMs) < 0.001);
+		if (cold) {
+			const { thumbnailWaitMs, readWaitMs, verificationWaitMs, generationMs, webpBytes } =
+				data.thumbnail as Row;
+			ok(positiveInteger(webpBytes) && webpBytes <= 256 * 1024);
+			ok(
+				positiveDuration(generationMs) && generationMs * 3 <= 5000,
+				"Review the cold thumbnail margin with council before proceeding.",
+			);
+			let total = generationMs;
+			for (const wait of [thumbnailWaitMs, readWaitMs, verificationWaitMs]) {
+				ok(wait === 0 || positiveDuration(wait));
+				total += wait;
+			}
+			ok(total <= offlineElapsedMs);
+		}
 		return;
 	}
 	if (journey.prefix === "wide-mixed") {
