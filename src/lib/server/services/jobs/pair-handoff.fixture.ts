@@ -4,8 +4,8 @@ import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { saveIntentStore } from "../../db/save-intent";
 import { inClaim } from "../file-edit/in-claim.fixture";
+import { createGallery } from "../gallery/gallery";
 import { type DeliveryFixture, now } from "../gallery/original-delivery.fixture";
-import { originalStorage } from "../gallery/original-storage";
 import { completedPair, pairFiles } from "../queue/happywan-pair.fixture";
 import { createJobTracking } from "./tracking";
 
@@ -73,6 +73,7 @@ export async function setup(f: DeliveryFixture) {
 			},
 		);
 	let jobs = tracking();
+	await jobs.resume();
 	let saves = saveIntentStore(f.db, enabled);
 	return {
 		controls,
@@ -88,14 +89,16 @@ export async function setup(f: DeliveryFixture) {
 			await f.worker?.close();
 			f.worker = undefined;
 			await jobs.close();
-			await f.restart();
-			await originalStorage(f.db).recover(enabled);
+			await f.reopenInstallation();
 			controls.time += 15000;
-			saves = saveIntentStore(f.db, enabled);
-			const interrupted = await saves.recoverCrashedPairs(controls.time);
-			await originalStorage(f.db).pendingPairs(enabled);
 			jobs = tracking();
-			return interrupted;
+			const tracker = jobs.pairWorker;
+			const recovered = await createGallery(f.db).recover(
+				tracker && { enabled: tracker.enabled, now: clock },
+			);
+			saves = saveIntentStore(f.db, enabled);
+			await jobs.resume(recovered?.pairs);
+			return recovered?.interrupted;
 		},
 		async refresh() {
 			controls.time += 15000;

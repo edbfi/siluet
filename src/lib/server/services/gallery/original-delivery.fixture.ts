@@ -43,6 +43,7 @@ export async function openDelivery() {
 		interrupt: undefined as ((phase: string) => Promise<void>) | undefined,
 		complete,
 		restart,
+		reopenInstallation,
 		start,
 		async [Symbol.asyncDispose]() {
 			await fixture.worker?.close();
@@ -64,11 +65,14 @@ export async function openDelivery() {
 		if (!job) throw new Error("Missing job");
 		return { id, ...job };
 	}
-	async function restart() {
+	async function reopenInstallation() {
 		await fixture.worker?.close();
 		fixture.worker = undefined;
 		await db.close();
 		db = await openRuntimeInstallation(directory);
+	}
+	async function restart() {
+		await reopenInstallation();
 		await createGallery(db).recover();
 	}
 	function start(

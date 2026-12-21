@@ -23,6 +23,7 @@ import {
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
+import type { reopenedPairs } from "../../db/pair-recovery";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
@@ -248,8 +249,6 @@ export function createJobTracking(
 			)
 		: undefined;
 
-	const reopened = handoffs?.reopened;
-
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
 		const key = (await originalCredential(job))?.key;
@@ -298,7 +297,7 @@ export function createJobTracking(
 				!offlinePair.enabled()
 			)
 				return null;
-			const eligible = purpose === "pair-recovery" ? await reopened : undefined;
+			const eligible = purpose === "pair-recovery" ? handoffs?.reopened : undefined;
 			if (purpose === "pair-recovery" && !eligible?.has(id)) return null;
 			// A refused or unsent recovery keeps its clock floor until dispatch.
 			const pairTime = () => {
@@ -643,7 +642,7 @@ export function createJobTracking(
 				const save = typeof purpose === "object" ? purpose : undefined;
 				const job = await store.get(id);
 				if (job) schedule(job);
-				if (purpose === "pair-recovery" && (await reopened)?.has(id))
+				if (purpose === "pair-recovery" && handoffs?.reopened.has(id))
 					return "save-cancelled" as const;
 				if (!observed && save?.attempt !== undefined && job?.save_attempt !== save.attempt)
 					return "save-cancelled" as const;
@@ -922,9 +921,9 @@ export function createJobTracking(
 		}
 	}
 
-	const recoverPair = reopened
+	const recoverPair = handoffs
 		? async (id: string, scan?: RecoveryScan) => {
-				if ((await reopened).has(id) && !closed)
+				if (handoffs.reopened.has(id) && handoffs.enabled())
 					await readStatus(id, false, false, "pair-recovery", `pair:${id}`, scan);
 			}
 		: undefined;
@@ -957,7 +956,7 @@ export function createJobTracking(
 						clear: handoffs.clear,
 						capture: capturePair,
 						recover: recoverPair,
-						pendingRead: async (id: string) => !closed && !!(await reopened)?.has(id),
+						pendingRead: async (id: string) => handoffs.reopened.has(id) && handoffs.enabled(),
 					}
 				: undefined,
 		dispatchVideo: (...args: Parameters<typeof runners.dispatchVideo>) =>
@@ -1042,8 +1041,10 @@ export function createJobTracking(
 		dispatchBatch: (auth: BatchAuthorization) => supervise(dispatchAll(auth)),
 		batches: batches.list,
 
-		resume() {
+		resume(pairs?: Awaited<ReturnType<typeof reopenedPairs>>) {
 			start ??= (async () => {
+				handoffs?.resume(pairs);
+				if (closed) return;
 				await store.recover(now());
 				if (
 					pendingTaskChecks(installation.id).some((id) => awaitingPrivacyHold(installation.id, id))
@@ -1063,7 +1064,7 @@ export function createJobTracking(
 			shutdown.resolve();
 			polling.close();
 			cancelHoldRetry?.();
-			await Promise.allSettled([...dispatches, ...inFlight.values(), reopened]);
+			await Promise.allSettled([...dispatches, ...inFlight.values()]);
 			while (dispatches.size) await Promise.allSettled(dispatches);
 			return retryTaskHolds(installation, now());
 		},
