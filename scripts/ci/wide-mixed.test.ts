@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { pairJpegPins } from "../../tests/fixtures/video/pair-jpegs";
 import { browserRSS, common, invocation, metadata } from "../../tests/fixtures/video/wide-journey";
 import { wideClips, wideMixedPins } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
@@ -24,9 +25,8 @@ const fixture = {
 	},
 };
 const timing = { waitMs: 1.501, transferMs: 9 };
-for (const mode of ["ordinary", "landscape", "portrait"] as const) {
+function mixedSample(mode: keyof typeof wideMixedPins) {
 	const ordinary = mode === "ordinary";
-	const images = figures.production.images.map((image) => ({ ...image, ...timing }));
 	const videos = wideMixedPins[mode].map((sha256: string, i) => ({
 		sha256,
 		size: (ordinary || i === 0 ? 64 : 512) * mib,
@@ -34,23 +34,11 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 		unknownLength: true,
 		...timing,
 	}));
-	const [journey] = wideCases("firefox").filter(
-		(j) => j.prefix === "wide-mixed" && j.mode === mode,
-	);
-	const serverPeakBytes = wideCeilingsMiB[`mixed.${mode}.server`] * mib;
-	const offlinePeakBytes = wideCeilingsMiB[`mixed.${mode}.offline`] * mib;
-	const peakBytes = wideCeilingsMiB[`mixed.${mode}.browser`] * mib;
-	const sample = {
+	return {
 		...common,
-		browserName: "firefox",
-		browserRSS: { ...browserRSS, peakBytes },
 		decoder: { baseline: "probably", wide: "probably" },
-		journey: journey.title,
-		build: ordinary ? "shared-control" : "shared-video",
 		mode,
 		fixture: ordinary ? fixture : { ...fixture, ...wideClips[mode === "landscape" ? 1 : 2] },
-		calls: { submits: 4, status: 4, downloads: 4, balance: 9 },
-		images,
 		videos,
 		playback: presented,
 		viewing: ordinary ? [presented, presented] : [presented],
@@ -58,11 +46,8 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 		clipSha256: figures.clipSha256,
 		exportBytes: figures.exportBytes,
 		exportSha256: figures.exportSha256,
-		heldBytes: [10, 20, 30],
-		imagesAtD6: [10, 20],
 		exportAtD6: 20,
 		exportAtVerify: 20,
-		exportAtCapture: ordinary ? null : 20,
 		readAtPreview: 64 * 1024,
 		originalBytes: figures.exportBytes,
 		tileBytes: 256 * 1024,
@@ -72,6 +57,29 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 		mixedMs: 10,
 		offlineMs: 20,
 		unit: 1024,
+	};
+}
+
+for (const mode of ["ordinary", "landscape", "portrait"] as const) {
+	const ordinary = mode === "ordinary";
+	const images = figures.production.images.map((image) => ({ ...image, ...timing }));
+	const [journey] = wideCases("firefox").filter(
+		(j) => j.prefix === "wide-mixed" && j.mode === mode,
+	);
+	const serverPeakBytes = wideCeilingsMiB[`mixed.${mode}.server`] * mib;
+	const offlinePeakBytes = wideCeilingsMiB[`mixed.${mode}.offline`] * mib;
+	const peakBytes = wideCeilingsMiB[`mixed.${mode}.browser`] * mib;
+	const sample = {
+		...mixedSample(mode),
+		browserName: "firefox",
+		browserRSS: { ...browserRSS, peakBytes },
+		journey: journey.title,
+		build: ordinary ? "shared-control" : "shared-video",
+		calls: { submits: 4, status: 4, downloads: 4, balance: 9 },
+		images,
+		heldBytes: [10, 20, 30],
+		imagesAtD6: [10, 20],
+		exportAtCapture: ordinary ? null : 20,
 		serverPeakBytes,
 		offlinePeakBytes,
 	};
@@ -127,7 +135,7 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 			{ exportBytes: sample.exportBytes - 1 },
 			{ exportSha256: sample.clipSha256 },
 			{ heldBytes: [10, 20] },
-			{ heldBytes: [10, 20, videos[0].size] },
+			{ heldBytes: [10, 20, sample.videos[0].size] },
 			{ heldBytes: [0, 20, 30], imagesAtD6: [0, 20] },
 			{ imagesAtD6: [10, 21] },
 			{ exportAtD6: 0, exportAtVerify: 0, exportAtCapture: ordinary ? null : 0 },
@@ -162,5 +170,88 @@ for (const mode of ["ordinary", "landscape", "portrait"] as const) {
 		for (const field of ["mixedMs", "offlineMs", "exportMs", "serverPeakBytes", "offlinePeakBytes"])
 			for (const value of [0, 1.1, 2 ** 53, undefined])
 				expect(() => check({ [field]: value })).toThrow();
+	});
+}
+
+for (const browserName of ["chromium", "firefox", "webkit"]) {
+	test(`HappyWan mixed measures both pairs in each orientation on ${browserName}`, () => {
+		const journeys = wideCases(browserName).filter((j) => j.prefix === "GALLERY-PAIR-MIXED");
+		expect(journeys.map((j) => j.title).sort()).toEqual([
+			"HappyWan mixed landscape",
+			"HappyWan mixed portrait",
+		]);
+		for (const journey of journeys) {
+			const { mode } = journey;
+			expect(journey.file).toBe("pair-mixed.spec.ts");
+			expect(journey.env).toEqual({ SILUET_PAIR_MIXED_TEST: "1" });
+			expect(journey.title).toBe(`HappyWan mixed ${mode}`);
+			const image = { ...timing, unknownLength: true };
+			const images = [
+				{ ...image, size: 80 * mib, sha256: pairJpegPins.maximum.sha256, verified: true },
+				{ ...image, size: 512 * mib, sha256: pairJpegPins.capture.sha256, verified: false },
+			];
+			const heldBytes = [79 * mib, 511 * mib + 2, 63 * mib];
+			const sample = {
+				...mixedSample(mode),
+				browserName,
+				attempt: "1",
+				journey: journey.title,
+				build: "pair-candidate",
+				calls: { submits: 2, status: 2, downloads: 4 },
+				images,
+				heldBytes,
+				imagesAtD6: heldBytes.slice(0, 2),
+				exportAtVideoSync: 20,
+				exportAtJpegSync: 20,
+				// Calibration must accept readings above the previous mixed ceilings.
+				serverPeakBytes: 2000 * mib,
+				offlinePeakBytes: 2000 * mib,
+				browserRSS: { ...browserRSS, peakBytes: 5000 * mib },
+			};
+			const check = (patch: object = {}) =>
+				checkWideJourney(
+					{ ...sample, ...patch },
+					journey,
+					{ ...metadata, attempt: "1", browserName },
+					invocation,
+					new Set(),
+				);
+			check();
+			const refusal = {
+				decoder: { baseline: "", wide: "" },
+				playback: refused,
+				viewing: [refused],
+			};
+			if (browserName === "firefox") check(refusal);
+			else expect(() => check(refusal)).toThrow();
+			for (const patch of [
+				{ build: "shared-video" },
+				{ attempt: "2" },
+				{ calls: { ...sample.calls, submits: 4 } },
+				{ calls: { ...sample.calls, status: 4 } },
+				{ calls: { ...sample.calls, downloads: 3 } },
+				{ images: images.toReversed() },
+				{ images: [{ ...images[0], sha256: pairJpegPins[mode].sha256 }, images[1]] },
+				{ images: images.with(1, { ...images[1], unknownLength: false }) },
+				{ videos: sample.videos.with(1, { ...sample.videos[1], verified: true }) },
+				{ viewing: [presented, presented] },
+				{ imagesAtD6: [1, 2] },
+				{ exportAtD6: 21 },
+				{ exportAtVideoSync: 21 },
+				{ exportAtJpegSync: undefined },
+				{ exportAtVerify: 21 },
+				{ exportAtD6: 0, exportAtVideoSync: 0, exportAtJpegSync: 0, exportAtVerify: 0 },
+				{ mixedMs: 0 },
+				{ offlineMs: 0 },
+				{ serverPeakBytes: 0 },
+				{ offlinePeakBytes: 0 },
+				{ browserRSS: { ...browserRSS, peakBytes: 0 } },
+			])
+				expect(() => check(patch)).toThrow();
+			for (const [i, bytes] of heldBytes.entries()) {
+				const changed = heldBytes.with(i, bytes - 1);
+				expect(() => check({ heldBytes: changed, imagesAtD6: changed.slice(0, 2) })).toThrow();
+			}
+		}
 	});
 }

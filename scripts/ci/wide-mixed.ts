@@ -1,4 +1,5 @@
 import { deepStrictEqual, ok, partialDeepStrictEqual, strictEqual } from "node:assert";
+import { pairJpegPins } from "../../tests/fixtures/video/pair-jpegs";
 import { wideMixedPins } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
 import { positiveDuration, positiveInteger } from "./wide-numbers";
@@ -7,10 +8,14 @@ const mib = 2 ** 20;
 
 export function checkWideMixed(
 	data: Record<string, unknown>,
-	mode: keyof typeof wideMixedPins,
+	{
+		mode,
+		prefix,
+	}: { mode: keyof typeof wideMixedPins; prefix: "wide-mixed" | "GALLERY-PAIR-MIXED" },
 	playback: "frame presented" | "explicit refusal",
 ) {
 	const ordinary = mode === "ordinary";
+	const paired = prefix === "GALLERY-PAIR-MIXED";
 	const [first, second] = wideMixedPins[mode];
 	if (ordinary)
 		partialDeepStrictEqual(data.fixture, {
@@ -28,7 +33,12 @@ export function checkWideMixed(
 				audio: "AAC-LC, mono, 48 kHz, 960 PCM samples per access unit",
 			},
 		});
-	deepStrictEqual(data.calls, { submits: 4, status: 4, downloads: 4, balance: 9 });
+	deepStrictEqual(
+		data.calls,
+		paired
+			? { submits: 2, status: 2, downloads: 4 }
+			: { submits: 4, status: 4, downloads: 4, balance: 9 },
+	);
 	strictEqual(data.playback, playback);
 	deepStrictEqual(data.viewing, ordinary ? [playback, playback] : [playback]);
 
@@ -41,9 +51,16 @@ export function checkWideMixed(
 		"Invalid wide mixed timings.",
 	);
 
-	// Only the images, prior clip and export are shared with H3 Max.
+	const expectedImages = paired
+		? [pairJpegPins.maximum, pairJpegPins.capture].map(({ bytes, sha256 }, i) => ({
+				size: bytes,
+				sha256,
+				verified: i === 0,
+				unknownLength: true,
+			}))
+		: figures.production.images;
 	const expected = [
-		...figures.production.images,
+		...expectedImages,
 		{ size: 64 * mib, sha256: first, verified: true, unknownLength: true },
 		{ size: (ordinary ? 64 : 512) * mib, sha256: second, verified: ordinary, unknownLength: true },
 	];
@@ -76,7 +93,12 @@ export function checkWideMixed(
 		"Expected a partial export at D6.",
 	);
 	strictEqual(data.exportAtVerify, exportAtD6);
-	strictEqual(data.exportAtCapture, ordinary ? null : exportAtD6);
+	if (paired) {
+		// Each final chunk holds one MiB except the capture JPEG, whose SOI was sent first.
+		deepStrictEqual(heldBytes, [79 * mib, 511 * mib + 2, 63 * mib]);
+		strictEqual(data.exportAtVideoSync, exportAtD6);
+		strictEqual(data.exportAtJpegSync, exportAtD6);
+	} else strictEqual(data.exportAtCapture, ordinary ? null : exportAtD6);
 	strictEqual(data.clipBytes, figures.clipBytes);
 	strictEqual(data.clipSha256, figures.clipSha256);
 	strictEqual(data.exportBytes, figures.exportBytes);
