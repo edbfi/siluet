@@ -166,6 +166,13 @@ test("a failing batch fails the run with totals and a command that reproduces it
 	expect(await new Response(shell.stderr).text()).toContain("Ran 2 tests across 2 files.");
 });
 
+test("a file reached through a link is verified against Bun's real path", async () => {
+	const dir = fixture({ "real/a.test.ts": passing });
+	symlinkSync("real", join(dir, "link"));
+	const { results } = await run(dir, [["./link/a.test.ts"]]);
+	expect(results.map((r) => [r.status, r.tests, r.ran, r.problems])).toEqual([[0, 1, 1, []]]);
+});
+
 test("a listed file that doesn't run exactly once fails its batch", async () => {
 	const dir = fixture({ "a.test.ts": passing });
 	const { results, output } = await run(dir, [["./a.test.ts", "./gone.test.ts"]]);
@@ -199,6 +206,10 @@ test("the summary counts files the reports verified, not files listed", async ()
 	const over = [{ ...ran.results[0], peak: 768.2 * 1024 * 1024 }];
 	expect(runner.summarize(over, 1, 768, ran.print)).toBe(1);
 	expect(ran.output).toContain("Batch 1 peaked at 769 MiB, over SILUET_TEST_MAX_MB=768");
+	// Errors are neither passes nor failures.
+	const errored = [{ ...ran.results[0], tests: 3, failures: 1, errors: 1, skipped: 0 }];
+	expect(runner.summarize(errored, 1, undefined, ran.print)).toBe(1);
+	expect(ran.output).toContain("1 pass, 0 skip, 1 fail across");
 });
 
 test("a spawn or log failure stops the run, then waits for running batches before cleaning up", async () => {
@@ -230,10 +241,12 @@ test("a spawn or log failure stops the run, then waits for running batches befor
 	expect(left.filter((name) => name.startsWith("siluet-test-"))).toEqual([]);
 }, 30_000);
 
-test("forwards a termination signal to the running batch", async () => {
-	const pidFile = join(scratch, "slow.pid");
+/** A tree of one slow test under `main`, run in its own process; resolves once the test runs. */
+async function slowHarness(name: string, slow: string) {
+	const pidFile = join(scratch, `${name}.pid`);
 	const dir = fixture({
 		"src/slow.test.ts": `import { test } from "bun:test"; import { writeFileSync } from "node:fs";
+			${slow}
 			test("slow", async () => { writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); await Bun.sleep(30_000); }, 60_000);`,
 		"scripts/.keep": "",
 		"design/workspace/tests/.keep": "",
@@ -253,11 +266,77 @@ test("forwards a termination signal to the running batch", async () => {
 	for (let i = 0; i < 200 && !exited && !existsSync(pidFile); i++) await Bun.sleep(50);
 	expect(exited).toBe(false);
 	expect(existsSync(pidFile)).toBe(true);
-	const pid = Number(readFileSync(pidFile, "utf8"));
+	return { harness, pid: Number(readFileSync(pidFile, "utf8")) };
+}
+
+test("forwards a termination signal to the running batch", async () => {
+	const { harness, pid } = await slowHarness("slow", "");
 	harness.kill("SIGTERM");
 	expect(await harness.exited).toBe(143);
 	expect(() => process.kill(pid, 0)).toThrow();
 });
+
+// `bun run test` runs heavy.ts and this runner in one process group, so one Ctrl-C arrives twice:
+// from the terminal and forwarded by heavy.ts. Only a repeat 1.5 s later forces a kill.
+test("a signal repeated at once still lets the batch clean up", async () => {
+	const cleaned = join(scratch, "cleaned");
+	const { harness, pid } = await slowHarness(
+		"cleanup",
+		`process.on("SIGTERM", async () => { await Bun.sleep(300); writeFileSync(${JSON.stringify(cleaned)}, "done"); process.exit(143); });`,
+	);
+	harness.kill("SIGTERM");
+	await Bun.sleep(10);
+	harness.kill("SIGTERM");
+	expect(await harness.exited).toBe(143);
+	expect(readFileSync(cleaned, "utf8")).toBe("done");
+	expect(() => process.kill(pid, 0)).toThrow();
+});
+
+/** Whether `pid` is gone, polling up to 2 s while its new parent reaps it. */
+async function gone(pid: number) {
+	for (let i = 0; i < 40; i++) {
+		try {
+			process.kill(pid, 0);
+		} catch {
+			return true;
+		}
+		await Bun.sleep(50);
+	}
+	return false;
+}
+
+test.skipIf(!runner.sampled)(
+	"stopping a batch also stops the processes its tests started",
+	async () => {
+		const sleepFile = join(scratch, "sleep.pid");
+		const dir = fixture({
+			"spawns.test.ts": `import { test } from "bun:test"; import { writeFileSync } from "node:fs";
+			test("spawns", async () => {
+				const sleep = Bun.spawn(["sleep", "30"], { stdio: ["ignore", "ignore", "ignore"] });
+				writeFileSync(${JSON.stringify(sleepFile)}, String(sleep.pid));
+				await sleep.exited;
+			}, 60_000);`,
+		});
+		const { done, stop } = runner.runBatches({
+			cwd: dir,
+			batches: [["./spawns.test.ts"]],
+			workers: 1,
+			print: () => {},
+		});
+		for (let i = 0; i < 200 && !existsSync(sleepFile); i++) await Bun.sleep(50);
+		const sleep = Number(readFileSync(sleepFile, "utf8"));
+		try {
+			stop("SIGTERM");
+			expect((await done).stopped).toBe("SIGTERM");
+			expect(await gone(sleep)).toBe(true);
+		} finally {
+			try {
+				process.kill(sleep, "SIGKILL");
+			} catch {}
+		}
+	},
+	30_000,
+);
 
 test.skipIf(!runner.sampled)("the memory sampler sees Blob memory that RSS misses", async () => {
 	// One large chunk puts the Blob in a memfd: shared memory outside the process's RSS. VmHWM is
@@ -307,5 +386,13 @@ test("a run that discovers no test files fails", async () => {
 		"design/workspace/tests/.keep": "",
 		"tests/fixtures/.keep": "",
 	});
-	expect(await runner.main([], dir, { ...process.env, SILUET_TEST_WORKERS: "1" })).toBe(1);
+	let output = "";
+	const print = (text: string) => {
+		output += text;
+	};
+	const env = { ...process.env, SILUET_TEST_WORKERS: "1" };
+	expect(await runner.main([], dir, env, { print, warn: print })).toBe(1);
+	expect(output).toBe(
+		"No test files found under ./src, ./scripts, ./design/workspace/tests, ./tests/fixtures.\n",
+	);
 });

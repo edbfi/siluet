@@ -10,12 +10,13 @@ import {
 	readdirSync,
 	readFileSync,
 	readlinkSync,
+	realpathSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
 import { constants, tmpdir, totalmem } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { Subprocess } from "bun";
 
 export const roots = ["./src", "./scripts", "./design/workspace/tests", "./tests/fixtures"];
@@ -124,6 +125,25 @@ function childrenOf(pid: number) {
 	return children;
 }
 
+/**
+ * Signal a running batch's whole process tree on Linux, found as above, then the batch itself, so
+ * processes its tests started don't outlive it. The tree stays in the runner's process group, so a
+ * harness's group kill still reaches it. Elsewhere only the batch is signalled.
+ */
+function signalTree(child: Subprocess, signal: NodeJS.Signals) {
+	if (sampled && child.exitCode === null && child.signalCode === null) {
+		const stack = childrenOf(child.pid);
+		while (stack.length) {
+			const pid = stack.pop() as number;
+			stack.push(...childrenOf(pid));
+			try {
+				process.kill(pid, signal);
+			} catch {}
+		}
+	}
+	child.kill(signal);
+}
+
 /** Bytes in use by `pid` and its descendants, as described above. */
 export function treeBytes(pid: number) {
 	let resident = 0;
@@ -179,8 +199,12 @@ const decode = (text: string) =>
 		);
 	});
 
-/** Totals and per-file problems from Bun's flat JUnit report for one batch. */
-export function readReport(xml: string, files: string[]) {
+/**
+ * Totals and per-file problems from Bun's flat JUnit report for one batch. Bun reports a file
+ * reached through a link by its real path, so with `cwd` both the listed and the reported paths
+ * compare by real path relative to it; a path that doesn't resolve compares as written.
+ */
+export function readReport(xml: string, files: string[], cwd?: string) {
 	const top = xml.match(/<testsuites\b[^>]*>/)?.[0];
 	if (!top)
 		return { tests: 0, failures: 0, errors: 0, skipped: 0, ran: 0, problems: ["no JUnit report"] };
@@ -189,19 +213,40 @@ export function readReport(xml: string, files: string[]) {
 		const value = top.match(new RegExp(` ${name}="([^"]*)"`))?.[1];
 		return value === undefined ? undefined : /^\d+$/.test(value) ? Number(value) : Number.NaN;
 	};
-	const seen = new Map<string, number>();
-	for (const [, file] of xml.matchAll(/<testsuite\b[^>]* file="([^"]*)"/g)) {
-		const path = `./${decode(file).replace(/^\.\//, "")}`;
-		seen.set(path, (seen.get(path) ?? 0) + 1);
-	}
+	const root = cwd === undefined ? undefined : realpathSync(cwd);
+	const canonical = (file: string) => {
+		const path = `./${file.replace(/^\.\//, "")}`;
+		if (root === undefined) return path;
+		try {
+			return `./${relative(root, realpathSync(join(root, path)))}`;
+		} catch {
+			return path;
+		}
+	};
+	const tally = (paths: string[]) => {
+		const counts = new Map<string, number>();
+		for (const path of paths) counts.set(path, (counts.get(path) ?? 0) + 1);
+		return counts;
+	};
+	const seen = tally(
+		[...xml.matchAll(/<testsuite\b[^>]* file="([^"]*)"/g)].map(([, file]) =>
+			canonical(decode(file)),
+		),
+	);
+	// Two listed paths to one real file expect it twice.
+	const listed = files.map(canonical);
+	const expected = tally(listed);
 	let ran = 0;
-	const problems = files.flatMap((file) => {
-		const times = seen.get(file) ?? 0;
-		seen.delete(file);
-		if (times === 1) ran++;
-		return times === 1 ? [] : [`${file} ran ${times} times`];
+	const problems = files.flatMap((file, i) => {
+		const times = seen.get(listed[i]) ?? 0;
+		if (times === expected.get(listed[i])) {
+			ran++;
+			return [];
+		}
+		return [`${file} ran ${times} times`];
 	});
-	for (const [file, times] of seen) problems.push(`${file} ran ${times} times but wasn't listed`);
+	for (const [file, times] of seen)
+		if (!expected.has(file)) problems.push(`${file} ran ${times} times but wasn't listed`);
 	// Bun writes no `errors`; a report that does must have none.
 	const [tests, failures, errors = 0, skipped = 0] = ["tests", "failures", "errors", "skipped"].map(
 		attr,
@@ -232,8 +277,8 @@ export type Options = {
 };
 
 /**
- * Runs the batches, `workers` at a time. `stop` forwards a signal, or SIGKILL when `force`, and
- * starts nothing new. If spawning or logging a batch throws, the run stops the same way and
+ * Runs the batches, `workers` at a time. `stop` forwards a signal, or SIGKILL when `force`, to
+ * each running batch's process tree and starts nothing new. If spawning or logging a batch throws, the run stops the same way and
  * `done` rejects once every child has exited.
  */
 export function runBatches({ cwd, batches, workers, print = write, env = process.env }: Options) {
@@ -278,7 +323,7 @@ export function runBatches({ cwd, batches, workers, print = write, env = process
 		const maxRSS = child.resourceUsage()?.maxRSS ?? 0;
 		let report: ReturnType<typeof readReport>;
 		try {
-			report = readReport(readFileSync(`${base}.xml`, "utf8"), files);
+			report = readReport(readFileSync(`${base}.xml`, "utf8"), files, cwd);
 		} catch {
 			report = readReport("", files);
 		}
@@ -303,7 +348,7 @@ export function runBatches({ cwd, batches, workers, print = write, env = process
 	}
 
 	const kill = (signal: NodeJS.Signals) => {
-		for (const child of running.keys()) child.kill(signal);
+		for (const child of running.keys()) signalTree(child, signal);
 	};
 	const done = (async () => {
 		const results: Result[] = [];
@@ -334,8 +379,12 @@ export function runBatches({ cwd, batches, workers, print = write, env = process
 	return { done, stop };
 }
 
+type Sink = (text: string) => void;
 function write(text: string) {
 	process.stdout.write(text);
+}
+function writeError(text: string) {
+	process.stderr.write(text);
 }
 
 /** Rounded up, so a peak just over a limit never prints as the limit. */
@@ -354,11 +403,11 @@ export function summarize(
 		print(
 			`${String(r.index + 1).padEnd(Math.max(width, 5))}  ${String(r.files.length).padEnd(5)}  ${`${r.seconds.toFixed(1)} s`.padEnd(8)}  ${mib(r.peak)}\n`,
 		);
-	const sum = (key: "tests" | "failures" | "skipped") =>
+	const sum = (key: "tests" | "failures" | "errors" | "skipped") =>
 		results.reduce((total, r) => total + (r[key] || 0), 0);
 	const failed = results.filter((r) => r.status || r.problems.length || r.failures);
 	const ran = results.reduce((total, r) => total + r.ran, 0);
-	const pass = sum("tests") - sum("failures") - sum("skipped");
+	const pass = sum("tests") - sum("failures") - sum("errors") - sum("skipped");
 	print(
 		`\n${pass} pass, ${sum("skipped")} skip, ${sum("failures")} fail across ${ran} of ${expected} files in ${results.length} batches.\n`,
 	);
@@ -446,14 +495,27 @@ export function hasPaths(args: string[]) {
 /** Focused runs skip Playwright specs, which filters could otherwise match. */
 const browserSpecs = "tests/browser/**";
 
-export async function main(args: string[], cwd: string, env = process.env) {
+/** A repeat of the same signal this long after the first kills at once. */
+const escalateMs = 1500;
+
+export async function main(
+	args: string[],
+	cwd: string,
+	env = process.env,
+	{ print = write, warn = writeError }: { print?: Sink; warn?: Sink } = {},
+) {
 	const workers = count(env, "SILUET_TEST_WORKERS", defaultWorkers(), 64);
 	let stop: (signal: Stop, force: boolean) => void = () => {};
 	let stopped: Stop | undefined;
-	// A second identical signal kills at once.
+	let since = 0;
+	// `bun run test` runs heavy.ts and this script in one process group, so one Ctrl-C arrives
+	// twice: from the terminal and forwarded by heavy.ts. Only a later repeat kills at once.
 	const listeners = signals.map((signal) => {
 		const listener = () => {
+			const now = performance.now();
+			if (stopped === signal && now - since < escalateMs) return;
 			const force = stopped === signal;
+			if (stopped !== signal) since = now;
 			stopped = signal;
 			stop(signal, force);
 		};
@@ -468,7 +530,7 @@ export async function main(args: string[], cwd: string, env = process.env) {
 			command.push(...(hasPaths(args) ? [] : roots), ...args);
 			if (stopped) return status() as number;
 			const child = Bun.spawn(command, { cwd, env, stdio: ["inherit", "inherit", "inherit"] });
-			stop = (signal, force) => child.kill(force ? "SIGKILL" : signal);
+			stop = (signal, force) => signalTree(child, force ? "SIGKILL" : signal);
 			const exit = await child.exited;
 			return status() ?? exit;
 		}
@@ -477,18 +539,18 @@ export async function main(args: string[], cwd: string, env = process.env) {
 		const limit = env.SILUET_TEST_MAX_MB ? count(env, "SILUET_TEST_MAX_MB", 1, 1e6) : undefined;
 		const files = discover(cwd);
 		if (!files.length) {
-			process.stderr.write(`No test files found under ${roots.join(", ")}.\n`);
+			warn(`No test files found under ${roots.join(", ")}.\n`);
 			return 1;
 		}
 		const batches = chunk(files, size);
-		write(
+		print(
 			`Running ${files.length} test files in ${batches.length} batches of up to ${size}, ${workers} at a time.\n`,
 		);
 		if (stopped) return status() as number;
-		const run = runBatches({ cwd, batches, workers, env });
+		const run = runBatches({ cwd, batches, workers, print, env });
 		stop = run.stop;
 		const { results } = await run.done;
-		return status() ?? summarize(results, files.length, limit);
+		return status() ?? summarize(results, files.length, limit, print);
 	} finally {
 		for (const [signal, listener] of listeners) process.off(signal, listener);
 	}
