@@ -554,6 +554,7 @@ test.each([
 		if (typeof value !== "object" || !value) return;
 		if ("until" in value) {
 			if (rollback) time += 100;
+			if (mode === "lost") time += 900;
 			if (mode === "expired listing") time += 86_400_000;
 			if (mode === "fractional clock") time += 0.5;
 			if (mode === "gate rollback") time--;
@@ -712,6 +713,7 @@ test.each([
 		if (throttled) expect(summarizeJob(after, true, time).submitAfter).toBe(now + 30000);
 		const rows = await starts();
 		expect(rows).toHaveLength(prior.length + Number(!stopped));
+		if (mode === "lost") expect(rows[0]).toMatchObject({ started: now + 900 });
 		if (prior.length) expect(rows.slice(0, prior.length)).toEqual(prior);
 		if (tracked)
 			expect(

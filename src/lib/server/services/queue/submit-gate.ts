@@ -78,15 +78,22 @@ export function createSubmitGate(
 							return { blocked: "interrupted" } as const;
 						}
 						const start = await recordProviderStart(tx, provider, "submit", time);
-						return { send: true, draft, start } as const;
+						return { send: true, draft, start, time } as const;
 					},
 					{ behavior: "immediate" },
 				);
 				// Keep the connection through synchronous handoff, never through the reply.
 				if (reserved.blocked || !reservation.offlineHandoff) return reserved;
 				const time = now();
-				if (time < deadline && reservation.offlineHandoff.ready(time))
-					return { ...reserved, receipt: post() };
+				if (time < deadline && reservation.offlineHandoff.ready(time)) {
+					const receipt = post();
+					// Count from the actual send, even when the reservation took most
+					// of the window. Release the connection before awaiting the reply.
+					if (time > reserved.time)
+						await db.run(sql`UPDATE provider_start SET started=${time}
+							WHERE rowid=${reserved.start} AND provider=${provider} AND kind='submit'`);
+					return { ...reserved, receipt };
+				}
 				await db.transaction(
 					async (tx) => {
 						await tx.run(
