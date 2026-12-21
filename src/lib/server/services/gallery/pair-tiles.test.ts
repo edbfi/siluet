@@ -85,7 +85,8 @@ test("pair tiles follow the newest surviving publication, even after offline reo
 		expect(await list()).toEqual([tile(id, start + 2, 1, 2), frameTile]);
 		// One snapshot, then two reads per batch of at most 16 jobs.
 		expect(reads.mock.calls.length + gets.mock.calls.length).toBeLessThanOrEqual(1 + 4 * 10);
-		expect(stats).toHaveBeenCalledTimes(4);
+		// Four original files and one poster hint for the surviving video.
+		expect(stats).toHaveBeenCalledTimes(5);
 		expect(opens).not.toHaveBeenCalled();
 	}
 	expect(h.controls.reads).toBe(1);

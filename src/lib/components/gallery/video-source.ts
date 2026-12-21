@@ -5,6 +5,13 @@ import {
 } from "#lib/components/media/private-media.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
 
+/** Derive both targets from the same verified video identity. */
+export function videoPath(src: string, revision: string, target: "poster" | "playback") {
+	const match = /^(\/gallery\/[\w-]+)\/media(?:\/1\/([a-f0-9]{32}))?$/.exec(src);
+	if (!match || (match[2] ? match[2] !== revision : !/^[a-f0-9]{64}$/.test(revision))) return;
+	return `${match[1]}/${target}${match[2] ? `/1/${revision}` : ""}`;
+}
+
 /** Only this mounted, signed-in Gallery detail may answer its own player's requests. */
 export function videoSource(
 	video: HTMLVideoElement,
@@ -21,12 +28,11 @@ export function videoSource(
 		video.removeAttribute("src");
 		video.load();
 	}
-	const match = /^(\/gallery\/[\w-]+)\/media(?:\/1\/([a-f0-9]{32}))?$/.exec(src);
-	if (!match || (match[2] && match[2] !== revision)) {
+	const path = videoPath(src, revision, "playback");
+	if (!path) {
 		failed();
 		return reset;
 	}
-	const path = `${match[1]}/playback${match[2] ? `/1/${revision}` : ""}`;
 	if (!worker || !AbortSignal.any || !Promise.withResolvers) {
 		release = bounded();
 		return reset;
@@ -73,12 +79,12 @@ export function videoSource(
 		video.removeAttribute("src");
 		release = bounded();
 	}
-	function start() {
+	const start = () => {
 		clearTimeout(timer);
 		worker.addEventListener("message", respond, { signal });
 		video.addEventListener("error", fallback, { signal, capture: true });
 		video.src = path;
-	}
+	};
 	const timer = setTimeout(fallback, 2500);
 	if (worker.controller) start();
 	else {

@@ -44,11 +44,11 @@ afterAll(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-function requestEvent(route: string | null, path: string, method = "GET") {
+function requestEvent(route: string | null, path: string, method = "GET", body?: BodyInit) {
 	const url = new URL(path, origin);
 	return {
 		url,
-		request: new Request(url, { method, headers: { host: url.host } }),
+		request: new Request(url, { method, body, headers: { host: url.host } }),
 		route: { id: route },
 		locals: {},
 		params: {},
@@ -167,3 +167,17 @@ test.each(["/jobs/result-link", "/jobs/result-link/watch"])(
 		}
 	},
 );
+
+test("dynamic poster uploads require admission before reading the frame", async () => {
+	const event = requestEvent(
+		"/gallery/[jobId]/poster/[position]/[revision]",
+		"/gallery/job/poster/2/revision",
+		"POST",
+		new Uint8Array(512 * 1024 + 1),
+	);
+	event.request.headers.set("origin", origin);
+	const response = await hooks.handle({ event, resolve: async () => new Response("resolved") });
+	expect(response.status).toBe(401);
+	expect(event.request.bodyUsed).toBe(false);
+	expect(response.headers.get("cache-control")).toBe("private, no-store");
+});

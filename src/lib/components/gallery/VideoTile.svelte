@@ -6,7 +6,8 @@ let {
 	href,
 	poster,
 	events,
-}: { href: string; poster?: boolean; events?: Parameters<typeof privateSource>[3] } = $props();
+}: { href: string; poster?: boolean | string; events?: Parameters<typeof privateSource>[3] } =
+	$props();
 </script>
 
 {#if poster}
@@ -14,7 +15,12 @@ let {
 		alt=""
 		class={css({ gridArea: "1 / 1" })}
 		decoding="async"
-		{@attach privateSource(`${href}/poster`, "image/webp", "thumbnail", events)}
+		{@attach privateSource(
+			typeof poster === "string" ? poster : `${href}/poster`,
+			"image/webp",
+			"thumbnail",
+			events,
+		)}
 	>
 {/if}
 <span
