@@ -65,9 +65,9 @@ test("SQL and Jobs enable only matching production shared versions", async () =>
 	const id = sharedReviewId(now);
 	const digest = "a".repeat(64);
 	await f.db.use(async (tx) => {
-		for (const marker of [1, 2, 3, 4, 5, 6, null]) {
+		for (const marker of [1, 2, 3, 4, 5, 6, 7, null]) {
 			const binding = marker ? `original-shared-single-v${marker}:${digest}` : digest;
-			for (const version of [1, 2, 3, 4, 5, 6, null]) {
+			for (const version of [1, 2, 3, 4, 5, 6, 7, null]) {
 				const contract = JSON.stringify({
 					delivery: { version, issuer: "shared-original", kind: "single-video" },
 				});
@@ -76,7 +76,7 @@ test("SQL and Jobs enable only matching production shared versions", async () =>
 				const result = await tx.get(deliveryFlags({ id, binding, contract }));
 				expect(result).toEqual({
 					enabled: Number(live),
-					trial: Number(marker === 1 && version === 1),
+					trial: Number(marker === version && (version === 1 || version === 6)),
 				});
 				expect(sharedClosed({ id, binding, contract })).toBe(!live);
 			}
@@ -150,7 +150,7 @@ test("a pair outcome marker blocks ordinary work, shared work and offline trials
 	});
 	const ordinary = { id: crypto.randomUUID(), binding: digest, contract: null };
 	await f.db.use(async (tx) => {
-		for (const source of [ordinary, single(5), single(1)]) {
+		for (const source of [ordinary, single(5), single(1), single(6)]) {
 			for (const save_outcome of [
 				'{"pairIntent":1,"seal":"fixture"}',
 				String.raw`{"value":{"pairInte\u006Et":null},"value":{}}`,
@@ -435,7 +435,7 @@ test("a surviving member overrides both active and offline single-video profiles
 	await f.db.use(async (db) => {
 		const read = sql`SELECT ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial
 			FROM image_job WHERE id=${id}`;
-		for (const version of [1, 4]) {
+		for (const version of [1, 4, 6]) {
 			const binding = `original-shared-single-v${version}:${"a".repeat(64)}`;
 			const contract = JSON.stringify({
 				delivery: { version, issuer: "shared-original", kind: "single-video" },

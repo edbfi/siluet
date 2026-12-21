@@ -58,7 +58,11 @@ import { capture } from "../queue/contracts/original-delivery";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
 import { requiresSaveInputProof, videoInputGuard } from "../queue/contracts/poyo-input";
 import { extensionDistinctOutput, isExtensionClaim } from "../queue/contracts/seedance-extension";
-import { sharedClosed, sharedVersion } from "../queue/contracts/shared-video-binding";
+import {
+	offlineSharedVersion,
+	sharedClosed,
+	sharedVersion,
+} from "../queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../queue/contracts/shared-video-claim";
 import { contractPositionedSave } from "../queue/positioned-contract";
 import {
@@ -1324,7 +1328,7 @@ export function createAutoSave(
 			if (extensionDisabled(job) || active.has(job.id) || recovery.has(job.id)) continue;
 			// Leave authentic fixture work paused. A stripped claim must still
 			// reach the staging check that refuses it before reserving space.
-			if (isSharedOriginal(job.id) && sharedVersion(job.binding) === 1) {
+			if (isSharedOriginal(job.id) && offlineSharedVersion(sharedVersion(job.binding))) {
 				const sign = await installation.use(availableReviewSignerIn);
 				if (sign && validSharedClaim(job, sign, "replay")) continue;
 			}
