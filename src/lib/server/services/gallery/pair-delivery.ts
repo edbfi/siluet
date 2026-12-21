@@ -5,10 +5,53 @@ import { originalName } from "../../db/gallery-original";
 import type { Installation } from "../../db/installation";
 import { pairDelivery } from "../../db/pair-delivery";
 import { pairOriginals } from "../../db/pair-verification";
+import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { isSharedOriginal } from "../queue/review-signature";
 import type { CaptureRef } from "./captured-original";
 import { type FileIdentity, fileIdentity, memberStat } from "./file-integrity";
 import { inspectPairFile } from "./pair-verification";
+
+// Register before lookup or waiting for a buffer. All Gallery instances on
+// this installation see the same cancellation set.
+export function pairReader(
+	installation: RuntimeInstallation,
+	id: string,
+	request: AbortSignal,
+	paired = true,
+) {
+	const { closing, pairReaders } = runtimeEntry(installation);
+
+	const stop =
+		paired && typeof id === "string" && isSharedOriginal(id) ? new AbortController() : undefined;
+	const signal = AbortSignal.any(
+		stop ? [request, closing.signal, stop.signal] : [request, closing.signal],
+	);
+	if (stop) {
+		const readers = pairReaders.get(id) ?? new Set<AbortController>();
+		readers.add(stop);
+		pairReaders.set(id, readers);
+	}
+	function leave() {
+		if (!stop) return;
+		const readers = pairReaders.get(id);
+		if (readers?.delete(stop) && !readers.size) pairReaders.delete(id);
+	}
+	let handed = false;
+	return {
+		signal,
+		// Streaming responses own the registration until their body closes.
+		handoff(release?: () => void) {
+			handed = true;
+			return () => {
+				leave();
+				release?.();
+			};
+		},
+		[Symbol.dispose]() {
+			if (!handed) leave();
+		},
+	};
+}
 
 export type PairRead = {
 	reading: (id: string) => boolean;

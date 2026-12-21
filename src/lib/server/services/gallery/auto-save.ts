@@ -11,6 +11,7 @@ import {
 	galleryStagingStore,
 	imageStagingLimit,
 	type StagingCharge,
+	stagingWriters,
 } from "../../db/gallery-staging";
 import {
 	type ImageJob,
@@ -22,6 +23,7 @@ import {
 import { deliveryIdentity } from "../../db/job-delivery";
 import { blockWanRedirects } from "../../db/job-result-links";
 import { scheduledRetirement } from "../../db/pair-completion";
+import { pendingRemoval } from "../../db/pair-removal-receipt";
 import type { BoundRetirement } from "../../db/pair-retirement";
 import type { PairRetry } from "../../db/pair-retry";
 import type { PairSlot, PairWriter } from "../../db/pair-staging";
@@ -79,6 +81,7 @@ import {
 	downloadImage,
 	type Transport,
 } from "./download";
+import { stopKey } from "./original-storage";
 import { pairVerification } from "./pair-verification";
 import { classifyLayer, PositionedLinksExpired } from "./positioned-capture";
 import { savePositioned } from "./positioned-save";
@@ -1017,30 +1020,89 @@ export function createAutoSave(
 	let firstPriorScan = true;
 	const priorAfter = new Map<string, number>();
 	const inspectAfterRead = new Set<string>();
-	function beginPair(writer: PairWriter) {
+	const removals =
+		pairs && production.originals.jointRemoval(() => pairs.enabled() && !shutdown.signal.aborted);
+	async function finishRemovals(waiting: number[], time: number) {
+		if (!pairs?.enabled() || !removals) return;
+		for (const { id } of await removals.pending()) {
+			if (shutdown.signal.aborted || !pairs.enabled()) return;
+			if (entry.pairRemovals.has(id)) {
+				waiting.push(time + settleRetryDelay);
+				continue;
+			}
+			const key = `pair/${id}/remove`;
+			// The foreground action and startup each get the first attempt.
+			if (entry.pairRemovalFailures.delete(id)) verifyAfter.set(key, time + settleRetryDelay);
+			const retry = verifyAfter.get(key);
+			if (retry !== undefined && retry > time) {
+				waiting.push(retry);
+				continue;
+			}
+			verifyAfter.delete(key);
+			entry.pairRemovals.add(id);
+			try {
+				const result = await removals.finish(id).catch(() => "quarantined");
+				if (result === "quarantined") {
+					const next = now() + settleRetryDelay;
+					verifyAfter.set(key, next);
+					waiting.push(next);
+				}
+			} finally {
+				entry.pairRemovals.delete(id);
+			}
+		}
+	}
+
+	function beginPair(writer: PairWriter, stop: AbortController) {
 		if (!offlinePair) return;
 		const { token, job, position } = writer;
 		const key = pairKey(job.id, position, writer.generation);
-		const stop = new AbortController();
+		const transfer = `${job.id}/${stopKey(writer)}`;
 		captureStops.set(key, stop);
+		async function cleaned() {
+			if (entry.pairTransfers.get(transfer) !== stop) return;
+			// A fenced settlement can still have stopped and synced its own partial.
+			// Serialize this check with removal, including a claim not yet handed off.
+			await installation.use(async (db) => {
+				const intent = await pendingRemoval(db, job.id);
+				if (
+					!entry.closing.signal.aborted &&
+					intent?.charges.some((c) => c.kind === "transfer" && stopKey(c) === stopKey(writer))
+				) {
+					const stopped = entry.pairStops.get(job.id) ?? new Set<string>();
+					stopped.add(stopKey(writer));
+					entry.pairStops.set(job.id, stopped);
+				} else if ((await stagingWriters(db, "export", token)).length) {
+					// A refused release is not proof of cleanup. Keep the exact retry
+					// until the writer charge clears or a signed receipt takes it.
+					throw Error("Pair writer charge is still outstanding");
+				}
+			});
+			entry.pairTransfers.delete(transfer);
+			releaseWriter(token);
+			wake();
+		}
 		const signal = AbortSignal.any([shutdown.signal, stop.signal]);
 		const done = (async () => {
 			try {
-				await offlinePair.tracker.capture(writer, offlinePair.transport, signal);
+				await offlinePair.tracker.capture(writer, offlinePair.transport, signal, cleaned);
 			} catch (error) {
 				if (error instanceof CaptureCleanupFailed) {
 					recovery.keep(key, {
 						cleanup: async () => {
 							await error.retry();
-							releaseWriter(token);
+							await cleaned();
 						},
 					});
 				} else retryFill();
 			} finally {
-				if (writer.previousRevision) priorAfter.set(writer.previousRevision, 0);
-				if (!recovery.has(key)) releaseWriter(token);
-				active.delete(key);
 				captureStops.delete(key);
+				if (writer.previousRevision && !signal.aborted) priorAfter.set(writer.previousRevision, 0);
+				if (!recovery.has(key) && entry.pairTransfers.get(transfer) === stop) {
+					entry.pairTransfers.delete(transfer);
+					releaseWriter(token);
+				}
+				active.delete(key);
 				wake();
 			}
 		})();
@@ -1123,6 +1185,7 @@ export function createAutoSave(
 		// Use the same eligibility time for local work, downloads and the next
 		// wake. An expiry crossing these scans must still trigger publication.
 		const time = now();
+		await finishRemovals(waiting, time);
 		// A clock rollback hides the new rank until its classification time.
 		// Keep a wake even when this scan cannot see any runnable member.
 		if (time < pairRetryFloor) waiting.push(Math.max(time + 1000, pairRetryFloor));
@@ -1423,6 +1486,7 @@ export function createAutoSave(
 			}
 			if (pair) {
 				let handedOff = false;
+				const stop = new AbortController();
 				// Rollback releases the registration here. After commit beginPair
 				// owns it through asynchronous partial-file cleanup.
 				const admitted = await saves.claimPairStaged(
@@ -1446,9 +1510,14 @@ export function createAutoSave(
 							slot.tries !== pair.member.tries,
 						reserveWriter(token) {
 							if (shutdown.signal.aborted) return;
+							const transfer = `${job.id}/${stopKey({ ...pair.member, token })}`;
 							entry.captureWriters.add(token);
+							entry.pairTransfers.set(transfer, stop);
 							return () => {
-								if (!handedOff) releaseWriter(token);
+								if (!handedOff) {
+									entry.pairTransfers.delete(transfer);
+									releaseWriter(token);
+								}
 							};
 						},
 					},
@@ -1461,7 +1530,7 @@ export function createAutoSave(
 				if (admitted) {
 					if (position === 1) videoTaken = true;
 					handedOff = true;
-					beginPair(admitted);
+					beginPair(admitted, stop);
 				}
 				continue;
 			}
@@ -1706,6 +1775,7 @@ export function createAutoSave(
 		/** Remove committed its intent: cancel the positioned attempt and discard retained set members. */
 		async discard(id: string) {
 			pairs?.discard(id);
+			verifyAfter.delete(`pair/${id}/remove`);
 			if (pairs)
 				for (const position of [1, 2] as const) {
 					const key = pairKey(id, position);

@@ -1,9 +1,9 @@
 import { constants } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { galleryImageLimits } from "../../../shared/gallery/limits";
-import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
+import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { checkMember, memberStat } from "./file-integrity";
-import { type PairRead, pairSource } from "./pair-delivery";
+import { type PairRead, pairReader, pairSource } from "./pair-delivery";
 import type { createSlots } from "./slots";
 import type { VideoGuard } from "./video-response";
 
@@ -27,7 +27,8 @@ export async function openPairMedia(
 		!/^[a-f0-9]{32}$/.test(revision)
 	)
 		return null;
-	const signal = AbortSignal.any([request, runtimeEntry(installation).closing.signal]);
+	using reader = pairReader(installation, id, request);
+	const { signal } = reader;
 	const enabled = () => !signal.aborted && access.enabled();
 	signal.throwIfAborted();
 	const source = await pairSource(
@@ -82,7 +83,12 @@ export async function openPairMedia(
 			handed = true;
 			return {
 				kind: "image" as const,
-				image: { mime, size, bytes: checked.bytes, release },
+				image: {
+					mime,
+					size,
+					bytes: checked.bytes,
+					release: reader.handoff(release),
+				},
 				guard: { enabled, signal },
 			};
 		} finally {
@@ -113,6 +119,7 @@ export async function openPairMedia(
 		if (position === 2)
 			return { kind: "head" as const, image: { mime, size }, guard: { enabled, signal } };
 		const guard: VideoGuard = {
+			leave: reader.handoff(),
 			enabled,
 			signal,
 			async release(last, enqueue) {

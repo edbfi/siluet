@@ -13,6 +13,7 @@ import { originalStorage } from "./original-storage";
 import type { PairRead } from "./pair-delivery";
 import { pairDetail } from "./pair-detail";
 import { openPairMedia } from "./pair-media";
+import { jointRemoval } from "./pair-removal";
 import { pairTiles } from "./pair-tiles";
 import { posterRecordSize } from "./poster-storage";
 import { createSlots } from "./slots";
@@ -69,6 +70,10 @@ export function createGallery(
 	}
 
 	return {
+		removePair:
+			offlinePair && onRemovalCommitted
+				? jointRemoval(installation, offlinePair, onRemovalCommitted)
+				: undefined,
 		pairTiles: offlinePair
 			? (signal: AbortSignal) => pairTiles(installation, offlinePair, signal)
 			: undefined,

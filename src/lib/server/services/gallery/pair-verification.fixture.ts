@@ -15,8 +15,13 @@ const second = await fs.readFile(
 export const clip = retimeClip(second, 46);
 export const shortClip = retimeClip(second, 2007, 1000);
 export const frame = await jpeg();
-export function offlineGallery(f: DeliveryFixture, h: Awaited<ReturnType<typeof setup>>) {
+export function offlineGallery(
+	f: DeliveryFixture,
+	h: Awaited<ReturnType<typeof setup>>,
+	onRemovalCommitted?: (id: string) => Promise<void>,
+) {
 	return createGallery(f.db, {
+		onRemovalCommitted,
 		offlinePair: h.jobs.pairWorker && { ...h.jobs.pairWorker, now: () => h.controls.time },
 	});
 }

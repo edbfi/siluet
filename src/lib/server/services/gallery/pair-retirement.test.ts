@@ -14,6 +14,7 @@ import { capture } from "../queue/contracts/original-delivery";
 import { createAutoSave } from "./auto-save";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
+import { offlineGallery } from "./pair-verification.fixture";
 
 test("ordinary startup and replacement cleanup preserve an unbound pair tombstone, even after losing both markers", async () => {
 	await using f = await openDelivery();
@@ -393,3 +394,49 @@ test.each(["withdrawal", "shutdown"])(
 		await h.jobs.close();
 	},
 );
+
+test("joint removal during survivor inspection retires the candidate and suppresses recovery", async () => {
+	await using f = await openDelivery();
+	const { h, prior, path } = await retiredFrame(f, true);
+	await h.reopen();
+	const paused = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	const stat = fs.lstat;
+	let block = true;
+	using _block = spyOn(fs, "lstat").mockImplementation((async (name, options) => {
+		const result = await stat(name, options);
+		if (block && name === prior.path) {
+			block = false;
+			paused.resolve();
+			await resume.promise;
+		}
+		return result;
+	}) as typeof fs.lstat);
+	const { worker, requested } = startRetirement(f, h);
+	const gallery = offlineGallery(f, h, worker.discard);
+	try {
+		await paused.promise;
+		expect(
+			await gallery.removePair?.(
+				h.id,
+				2,
+				prior.revision,
+				"remove-both",
+				new AbortController().signal,
+			),
+		).toBe("complete");
+	} finally {
+		resume.resolve();
+	}
+	await worker.idle();
+	expect(await Bun.file(path).exists()).toBeFalse();
+	expect(await Bun.file(prior.path).exists()).toBeFalse();
+	expect(await charges(f)).toMatchObject([
+		{ bytes: null },
+		{ bytes: null, tries: 2, retiring: null },
+	]);
+	expect(requested).toBeEmpty();
+	expect(h.controls.reads).toBe(1);
+	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBeFalse();
+	await h.jobs.close();
+});

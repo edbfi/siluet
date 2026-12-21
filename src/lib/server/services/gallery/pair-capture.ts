@@ -8,7 +8,7 @@ import { isRuntimeInstallation, runtimeEntry } from "../../db/runtime-installati
 import { saveIntentStore } from "../../db/save-intent";
 import { resultExpiresAt } from "../jobs/result-window";
 import { capture } from "../queue/contracts/original-delivery";
-import { CaptureCleanupFailed, captureDiskFull, captureOriginal } from "./capture";
+import { CaptureCleanupFailed, captureDiskFull, captureOriginal, cleanupCapture } from "./capture";
 import { DeliveryPolicyError, DeliveryStopped, type Transport } from "./download";
 import { originalStorage } from "./original-storage";
 
@@ -35,7 +35,12 @@ export function pairCaptures(
 	const active = new Set<string>();
 	const saves = saveIntentStore(installation, enabled);
 	const originals = originalStorage(installation);
-	return async (claim: PairWriter, transport: Transport, shutdown?: AbortSignal) => {
+	return async (
+		claim: PairWriter,
+		transport: Transport,
+		shutdown?: AbortSignal,
+		cleaned?: () => Promise<void>,
+	) => {
 		const writer = { ...claim, job: { ...claim.job } };
 		const { job, position, token } = writer;
 		if (active.has(token)) return "fenced" as const;
@@ -105,58 +110,86 @@ export function pairCaptures(
 				return "saved" as const;
 			}
 		} catch (error) {
-			if (error instanceof CaptureCleanupFailed) {
-				release = false;
-				let disk = error.disk;
-				const reason = disk
-					? "disk"
-					: signal.aborted || !enabled() || !transferring
-						? "close"
-						: undefined;
-				settled = await saves.settlePairStaged(writer, now, reason, true);
-				// A backwards clock can prevent scheduling a retry. Retire only the writer.
-				if (!reason && settled.kind === "fenced")
-					settled = await saves.settlePairStaged(writer, now, "close", true);
-				const fenced = settled.kind === "fenced";
-				let pending: Promise<void> | undefined;
-				const retry = (): Promise<void> => (pending ??= reconcile());
-				const reconcile = async () => {
-					try {
-						await error.retry();
-						// SQLite can run out of space too. Persist a late hold before sync releases the charge.
-						if (disk && !error.disk) await saves.reconcilePairCleanup(writer, "shortage");
-						if (fenced) await saves.releasePairStaged(writer);
-						else await saves.reconcilePairCleanup(writer);
-					} catch (failure) {
-						if (captureDiskFull(failure)) {
-							disk = true;
-							await saves.reconcilePairCleanup(writer, "shortage").catch(() => {
-								// Keep the retry handle and try the hold again after deletion.
-							});
-						}
-						pending = undefined;
-						throw new CaptureCleanupFailed(retry, disk);
-					}
-				};
-				throw new CaptureCleanupFailed(retry, disk);
-			}
-			if (!transferring && !captureDiskFull(error)) throw error;
-			if (!signal.aborted && enabled() && !(error instanceof DeliveryStopped)) {
+			const partial = error instanceof CaptureCleanupFailed ? error : undefined;
+			const disk = captureDiskFull(error);
+			if (!partial && !transferring && !disk) throw error;
+			if (partial || (!signal.aborted && enabled() && !(error instanceof DeliveryStopped))) {
 				const reason =
-					error instanceof DeliveryPolicyError
-						? "destination"
-						: captureDiskFull(error)
-							? "disk"
+					partial && (signal.aborted || !enabled() || !transferring)
+						? "close"
+						: error instanceof DeliveryPolicyError
+							? "destination"
 							: undefined;
 				release = false;
-				settled = await saves.settlePairStaged(writer, now, reason);
+				let shortage = disk;
+				const settle = async (cleanup: boolean) => {
+					const result = await saves.settlePairStaged(
+						writer,
+						now,
+						shortage ? "disk" : reason,
+						cleanup,
+					);
+					return cleanup && !shortage && !reason && result.kind === "fenced"
+						? saves.settlePairStaged(writer, now, "close", true)
+						: result;
+				};
+				try {
+					settled = await settle(!!partial);
+				} catch (failure) {
+					if (!cleaned) throw failure;
+					shortage ||= captureDiskFull(failure);
+				}
+				if (partial || !settled) {
+					// Keep the writer registered through both file and database cleanup.
+					// Only a committed settlement can hand the primary back for retry.
+					const complete = finish;
+					if (!settled) finish = undefined;
+					let pending: Promise<void> | undefined;
+					const retry = (): Promise<void> => (pending ??= reconcile());
+					const reconcile = async () => {
+						try {
+							// Discard the partial even if the database ran out of space.
+							await partial?.retry();
+							if (!settled) {
+								settled = await settle(true);
+								complete?.(settled);
+							}
+							// A failed hold write must succeed before the charge can be released.
+							if (shortage) await saves.reconcilePairCleanup(writer, "shortage");
+							// A fenced settlement can leave the claim live.
+							// A lost settlement reply can instead leave only a cleanup charge.
+							if (settled.kind === "fenced") await saves.releasePairStaged(writer);
+							await saves.reconcilePairCleanup(writer);
+						} catch (failure) {
+							if (captureDiskFull(failure)) {
+								shortage = true;
+								if (settled)
+									await saves.reconcilePairCleanup(writer, "shortage").catch(() => {
+										// Keep the retry handle and try the hold again after deletion.
+									});
+							}
+							throw new CaptureCleanupFailed(retry, shortage);
+						} finally {
+							// The worker can still refuse a charge after a fenced release.
+							pending = undefined;
+						}
+					};
+					throw new CaptureCleanupFailed(retry, shortage);
+				}
 				if (settled.kind !== "fenced") return "failed" as const;
 				release = true;
 			}
 		} finally {
 			try {
 				writer.releaseWriter();
-				if (release) await saves.releasePairStaged(writer);
+				if (release) {
+					const stop = async () => {
+						await saves.releasePairStaged(writer);
+						await cleaned?.();
+					};
+					if (cleaned) await cleanupCapture(stop);
+					else await stop();
+				}
 			} finally {
 				active.delete(token);
 				finish?.(settled, release || settled ? undefined : revision);

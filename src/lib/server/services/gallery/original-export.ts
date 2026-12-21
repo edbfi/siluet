@@ -10,7 +10,7 @@ import { closeAfterFailure, diskFull, reserveDisk } from "../media-staging/disk-
 import { videoByteLimit } from "../video-media/limits";
 import { type CaptureRef, capturedSource, captureRef } from "./captured-original";
 import { checkMember, type FileIdentity, sameIdentity } from "./file-integrity";
-import type { PairRead } from "./pair-delivery";
+import { type PairRead, pairReader } from "./pair-delivery";
 import { createSlots } from "./slots";
 import { type galleryStorage, syncDirectory } from "./storage";
 
@@ -235,13 +235,18 @@ export function originalExports(
 			for (const file of await readdir(folder, { withFileTypes: true }))
 				if (file.isFile() && partial.test(file.name)) await unlink(join(folder, file.name));
 		},
-		exportOriginal(id: string, request: AbortSignal, position?: SetPosition | CaptureRef) {
+		async exportOriginal(id: string, request: AbortSignal, position?: SetPosition | CaptureRef) {
 			const pinned = typeof position === "object" ? captureRef(id, position) : position;
-			if (typeof id !== "string" || (typeof position === "object" && !pinned))
-				return Promise.resolve(null);
+			if (typeof id !== "string" || (typeof position === "object" && !pinned)) return null;
 			const entry = runtimeEntry(installation);
-			const signal = AbortSignal.any([request, entry.closing.signal]);
-			return slots.run(signal, async () => {
+			using reader = pairReader(
+				installation,
+				id,
+				request,
+				!!offlinePair && typeof pinned === "object",
+			);
+			const { signal } = reader;
+			return await slots.run(signal, async () => {
 				if (entry.exporting) throw new Error("An export is already in progress.");
 				const done = Promise.withResolvers<void>();
 				entry.exporting = { settled: done.promise };

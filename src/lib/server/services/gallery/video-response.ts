@@ -3,6 +3,7 @@ import type { FileHandle } from "node:fs/promises";
 import { byteRange } from "../../../shared/media/range";
 import { mediaHeaders } from "../../http/security-headers";
 export type VideoGuard = {
+	leave: () => void;
 	signal: AbortSignal;
 	enabled: () => boolean;
 	release: (last: boolean, enqueue: () => void) => Promise<void>;
@@ -24,7 +25,11 @@ export async function videoResponse(
 	});
 	if (request.method === "HEAD") {
 		headers.set("Content-Length", String(size));
-		await handle.close();
+		try {
+			await handle.close();
+		} finally {
+			guard?.leave();
+		}
 		guard?.signal.throwIfAborted();
 		return new Response(null, { headers });
 	}
@@ -32,7 +37,11 @@ export async function videoResponse(
 		? null
 		: byteRange(request.headers.get("range"), size);
 	if (range === "unsatisfiable") {
-		await handle.close();
+		try {
+			await handle.close();
+		} finally {
+			guard?.leave();
+		}
 		guard?.signal.throwIfAborted();
 		headers.set("Content-Range", `bytes */${size}`);
 		headers.set("Content-Length", "0");
@@ -50,6 +59,7 @@ export async function videoResponse(
 	let abort: () => void;
 	const close = () => {
 		guard?.signal.removeEventListener("abort", abort);
+		guard?.leave();
 		closed ??= handle.close();
 		return closed;
 	};
