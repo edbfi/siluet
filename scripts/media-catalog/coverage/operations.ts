@@ -149,11 +149,16 @@ export function operationCoverage(
 				: undefined;
 		const reasons = [
 			...(extension ? [extension.reason] : []),
-			// The whole ToAPIs model awaits qualification, so keep its hold out of the picker.
+			// These ToAPIs models stay outside the picker until qualified.
 			...(slice === "P3 · video extension" &&
 			key.provider === "toapis" &&
 			key.model === "muse-video-2"
 				? ["ToAPIs does not say whether the returned clip includes the source"]
+				: []),
+			...(slice === "P3 · video extension" &&
+			key.provider === "toapis" &&
+			key.model === "seedance-2-6"
+				? ["Seedance 2.6 needs separate evidence for adaptive output bounds, price and Save"]
 				: []),
 			...(missing
 				? ["no unique Queue registration"]

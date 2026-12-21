@@ -1,7 +1,7 @@
 import type { ReviewOnlyRow } from "../../../shared/media-catalog/picker-row";
 
-// See docs/SPEC-video-extension.md for the full admission rules. ToAPIs Muse Video 2
-// stays in scripts/media-catalog/coverage/operations.ts until it qualifies for the picker.
+// See docs/SPEC-video-extension.md for the full admission rules. ToAPIs Muse Video 2 and Seedance 2.6
+// stay in scripts/media-catalog/coverage/operations.ts until they qualify for the picker.
 const seedance =
 	"The total output must exceed the source, which can already reach ToAPIs’ 30-second limit";
 const happywan =
