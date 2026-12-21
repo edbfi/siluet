@@ -26,6 +26,8 @@ jobs:
       - name: Check sources, types and fast tests
         if: github.event_name != 'push'
         uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
+        # Fails a unit test batch that needs more memory than a small machine has.
+        env: { SILUET_TEST_MAX_MB: "768" }
         with: { extra-args: "--all-files --hook-stage manual" }
       - run: bun run --bun build
       - name: Check client headroom and built server
