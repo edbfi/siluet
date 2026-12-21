@@ -29,13 +29,15 @@ export type Snapshot = {
 	ahead?: ReadonlyMap<string, number>;
 };
 export type Readable = (job: JobCredentialScope) => boolean;
+type PairHistory = { enabled: () => boolean; detail?: true };
+
 export async function selectedJobs(
 	tx: Pick<InstallationTransaction, "all" | "get">,
 	ids: string[],
 	readable: Readable,
 	now: number,
 	extensionTrial = false,
-	offlinePair?: () => boolean,
+	pairs?: PairHistory,
 ) {
 	if (!ids.length) return [];
 	const jobs = await readJobHistory(tx, ids);
@@ -51,7 +53,7 @@ export async function selectedJobs(
 		readable,
 		now,
 		extensionTrial,
-		offlinePair,
+		pairs,
 	);
 }
 
@@ -63,7 +65,7 @@ export async function summarizeSnapshot(
 	readable: Readable,
 	now: number,
 	extensionTrial: boolean,
-	offlinePair?: () => boolean,
+	pairs?: PairHistory,
 ) {
 	if (!rows.length) return [];
 	const ids = rows.map((job) => job.id);
@@ -105,10 +107,21 @@ export async function summarizeSnapshot(
 	);
 	const sets = await savedSets(db, ids);
 	const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
-	// Only the guarded single-job detail can offer a manual status read.
-	const single = rows.length === 1 ? rows[0] : undefined;
-	const pair = single?.task_id && single.binding?.startsWith(pairBindingPrefix) && offlinePair?.();
-	const removed = pair && single.save_hold === "removed" && (await isolatedPairRead(db, single.id));
+	// Only authenticate removal receipts for selected paired jobs. A disputed
+	// receipt must not label a sibling, even when both share one history page.
+	const removed = new Set<string>();
+	if (pairs?.enabled()) {
+		for (const job of rows)
+			if (
+				job.save_hold === "removed" &&
+				job.binding?.startsWith(pairBindingPrefix) &&
+				(await isolatedPairRead(db, job.id))
+			)
+				removed.add(job.id);
+	}
+	// A one-row overview still cannot offer a manual status read.
+	const single = pairs?.detail && rows.length === 1 ? rows[0] : undefined;
+	const pair = single?.task_id && single.binding?.startsWith(pairBindingPrefix) && pairs?.enabled();
 	const pairRefreshAt =
 		pair && readable(single) ? await manualPairReadAt(db, single, now) : undefined;
 	return rows.map((job) => {
@@ -122,7 +135,7 @@ export async function summarizeSnapshot(
 		// Do not reconstruct a disputed set or Save action from the job's
 		// fallback report. The pair detail authenticates its own files.
 		const summary = summarizeJob(
-			entry || removed
+			entry || (removed.has(job.id) && pairs?.enabled())
 				? job
 				: { ...job, save_hold: null, save_due: null, save_attempt: null, save_outcome: null },
 			readable(job),
@@ -136,7 +149,7 @@ export async function summarizeSnapshot(
 				statusClosed,
 				extensionClosed: jobActionsClosed(job, extensionTrial),
 				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
-				pairRefreshAt: pair && offlinePair?.() ? (pairRefreshAt ?? null) : undefined,
+				pairRefreshAt: pair && pairs?.enabled() ? (pairRefreshAt ?? null) : undefined,
 			},
 		);
 		if (!closed && entry?.preview) {
