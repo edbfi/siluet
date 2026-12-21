@@ -4,10 +4,19 @@ import { sql } from "drizzle-orm";
 import { deriveRows } from "../../../../../scripts/media-catalog/derive";
 import { queueRow, rowSchemas, shippedRow } from "../../../../../scripts/media-catalog/queue-build";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { derivedWording } from "../../../shared/image-studio/catalog-review";
+import g7c from "../../../../../tests/fixtures/poyo-g7c.json";
+import { derivedWording, reviewGuidance } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
+import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
+import {
+	estimateCatalogPrice,
+	estimateDerivedPrice,
+} from "../../../shared/pricing/derived-estimate";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { reviewManualProblem } from "../../providers/poyo/review-manuals";
@@ -325,4 +334,83 @@ test("localized claims recheck evidence and approvals, then replay after restart
 		await db.close();
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+test("localized Review distinguishes the mask from the source and discloses whole-image fallback", () => {
+	const guidance = reviewGuidance(row);
+	expect(JSON.stringify(guidance.reference)).not.toMatch(/local |upload|JPEG|PNG/);
+	const wording = derivedWording(row, options, 2);
+	expect(wording.edit?.order).toContain("black");
+	expect(wording.edit?.order).toContain("white");
+	expect(wording.edit?.limit).toContain("whole image");
+	expect(wording.edit?.limit).toContain("alpha");
+	expect(wording.edit?.disclosure.join(" ")).toContain("full link");
+	expect(wording.priceNotes?.join(" ")).toContain("4,194,304");
+	expect(wording.samePath).toContain("2026-12-19");
+	expect(wording.gallery).toContain("20 megapixels");
+});
+
+test("localized estimates require the exact link mode and paired rate in Review and Queue", () => {
+	const feed = decodePoyoPricingFeed(g7c);
+	const rateKey = row.rateKey;
+	if (!feed || !rateKey) throw Error("Missing price inputs");
+	const now = Date.parse(feed.confirmedAt) + 1000;
+	const basis = {
+		revision: feed.revision,
+		feedSha256: "0".repeat(64),
+		digests: { [rateKey]: row.basis },
+	};
+	const rates = {
+		...feed.rates,
+		[rateKey]: {
+			kind: "per-request-table" as const,
+			table: { "2K": { very_low: "2" }, "4K": { medium: "7" } },
+		},
+	};
+	const feeds = { poyo: { ...feed, rates }, poyoBasis: basis };
+	const quote = (change: Record<string, unknown>, from: PricingFeeds = feeds, at = now) => {
+		const request = { ...input, ...change };
+		const price = estimateDerivedPrice(from, row, request, at);
+		expect(estimateCatalogPrice(from, row, request, at, imageCountFor(key))).toEqual(price);
+		return price;
+	};
+	expect(quote({})).toMatchObject({ status: "maximum", perRequest: "7" });
+	expect(quote({ prompt: "🌲".repeat(10000) })).toMatchObject({
+		status: "maximum",
+		perRequest: "7",
+	});
+	expect(quote({ n: 8, reference_image_urls: guides })).toMatchObject({
+		status: "maximum",
+		perRequest: "56",
+	});
+	expect(quote({ quality: "very_low" })).toMatchObject({ status: "known", perRequest: "2" });
+	expect(quote({ quality: "very_low", n: 8 })).toMatchObject({
+		status: "maximum",
+		perRequest: "16",
+	});
+	expect(quote({}, { poyo: feed, poyoBasis: basis })).toMatchObject({ status: "unknown" });
+	expect(quote({}, { ...feeds, poyoBasis: { ...basis, digests: {} } })).toMatchObject({
+		status: "unknown",
+	});
+	expect(quote({}, feeds, now + pricingMaxAgeMs)).toMatchObject({ status: "unknown" });
+	expect(estimateCatalogPrice(feeds, row, { ...input, n: 9 }, now, undefined).status).toBe(
+		"unknown",
+	);
+	for (const bad of [
+		{ seed: -1 },
+		{ seed: 2147483648 },
+		{ seed: 1.5 },
+		{ seed: undefined },
+		{ seed: "1" },
+		{ quality: "MEDIUM" },
+		{ n: 9 },
+		{ prompt: "" },
+		{ prompt: "🌲".repeat(10001) },
+		{ mask_url: undefined },
+		{ mask_url: source },
+		{ context_window: "none" },
+		{ edit_precision: "low" },
+		{ size: "1:1" },
+	])
+		expect(quote(bad)).toMatchObject({ status: "unknown" });
 });

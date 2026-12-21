@@ -1,4 +1,5 @@
 import type { DerivedWording, ReviewedRow } from "#lib/shared/image-studio/derived-review.ts";
+import { isLocalizedKey } from "#lib/shared/image-studio/references.ts";
 import type { ReviewOperation } from "#lib/shared/image-studio/review.ts";
 import type { ImageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import { reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
@@ -38,6 +39,16 @@ export function hasDisclosure(
 	}
 	const wording = terms.wording;
 	if (!wording) return false;
+	if (
+		isLocalizedKey(catalogRow.key) &&
+		(!bound?.edit ||
+			terms.editDisclosure !== undefined ||
+			terms.requiresAcknowledgement !== true ||
+			!terms.quote ||
+			terms.requiresConsent !== (terms.quote.status === "unknown") ||
+			JSON.stringify(wording) !== JSON.stringify(bound))
+	)
+		return false;
 	const search =
 		seedreamSearchWire in input.draft.options &&
 		input.draft.options[seedreamSearchWire] === "web_search";

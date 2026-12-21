@@ -172,3 +172,36 @@ test("2.5 Flash requires the signed safety choices even with a known price", () 
 	for (const wording of [omitted, { ...bound, safety: undefined }, { ...bound, d4: [] }])
 		expect(hasDisclosure(input, { ...terms, wording }, row, bound)).toBe(false);
 });
+
+test("localized Review refuses stale mask guidance, overwritten disclosures and missing approvals", () => {
+	const ordinary = queueRowFor({
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	});
+	if (!ordinary) throw Error("Missing ordinary Ideogram edit");
+	const row = {
+		...ordinary,
+		key: { ...ordinary.key, operation: "localized-mask-image-edit" as const },
+	};
+	const draft = createDerivedDraft(row, "Paint the gate");
+	const input = { draft, operationKey: row.key, count: 1, retryLimit: 0 };
+	const bound = derivedWording(row, draft.options, 2);
+	const terms: ReviewTerms = {
+		token: "review",
+		quote: { status: "unknown", reason: "rate-unavailable", maxAttempts: 1 },
+		requiresConsent: true,
+		requiresAcknowledgement: true,
+		wording: bound,
+	};
+	expect(hasDisclosure(input, terms, row, bound)).toBeTrue();
+	for (const stale of [
+		{ wording: derivedWording(ordinary, draft.options, 2) },
+		{ wording: { ...bound, priceNotes: [] } },
+		{ editDisclosure: ["Upload files"] },
+		{ requiresConsent: false },
+		{ requiresAcknowledgement: false },
+	])
+		expect(hasDisclosure(input, { ...terms, ...stale }, row, bound)).toBeFalse();
+});

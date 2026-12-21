@@ -35,8 +35,10 @@ import {
 	capitalised,
 	duplicateReferenceSlots,
 	elementLabel,
+	isLocalizedKey,
 	isWebpReferenceFile,
 	labelList,
+	maskSources,
 	repeatMessage,
 	type SeedreamReference,
 	stageableReferences,
@@ -134,14 +136,6 @@ const editSlots = () => {
 	];
 };
 const elementViews = $derived(elements?.length ? elements.map((g) => g.views.length) : undefined);
-const roleCounts = $derived(
-	composer.model === "derived" && (elementViews || composer.request.guides)
-		? {
-				references: composer.sources.length,
-				...(elementViews ? { elementViews } : { guides: composer.guideSources.length }),
-			}
-		: undefined,
-);
 const qwenWebp = () => !!derivedRow && isQwenWebpKey(derivedRow.key);
 // Siluet cleans each attached local file as soon as it is attached, in its own draft.
 const localCopies = new LocalCopies(
@@ -315,6 +309,16 @@ const derivedRow = $derived(
 	composer.model === "derived"
 		? queueRow(composer.provider, composer.request.model, composer.request.operation)
 		: null,
+);
+const roleCounts = $derived(
+	composer.model === "derived" && derivedRow && isLocalizedKey(derivedRow.key)
+		? maskSources(composer.guideSources.length)
+		: composer.model === "derived" && (elementViews || composer.request.guides)
+			? {
+					references: composer.sources.length,
+					...(elementViews ? { elementViews } : { guides: composer.guideSources.length }),
+				}
+			: undefined,
 );
 const stageGif = $derived(!!derivedRow && offersBriaGif(derivedRow.key));
 const derivedOffered = $derived.by(() => {
