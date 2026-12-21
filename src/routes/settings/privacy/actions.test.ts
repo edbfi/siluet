@@ -83,6 +83,18 @@ describe("Settings › Privacy server rules", () => {
 			enabled: true,
 			revision: 0,
 			offer: true,
+			metadata: {
+				cleaned: expect.stringContaining("cleaned private copy"),
+				original: expect.stringContaining("exactly as attached"),
+			},
+			promptCopy: {
+				confirm: "Turn off and delete",
+				warning: "Turning off Save prompts deletes every saved prompt from Siluet.",
+			},
+			messages: {
+				unconfirmed:
+					"Siluet could not confirm whether this setting was saved. Reload Settings to check.",
+			},
 			prompts: { enabled: true, revision: 0, count: 1, state: "available", remains: false },
 		});
 		const response = await GET(event({}) as never);
