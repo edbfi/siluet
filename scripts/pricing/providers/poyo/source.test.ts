@@ -1518,8 +1518,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(189);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(186);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(190);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(187);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

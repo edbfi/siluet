@@ -476,7 +476,7 @@ describe("the Poyo.ai price basis", () => {
 		expect(studio.poyoBasis).toEqual(decoded);
 	});
 
-	test("only localized Ideogram awaits a paired refresh among collected rates", async () => {
+	test("the bundle pairs each collected rate with its reviewed operation", async () => {
 		const at = Date.parse(poyoBundle.confirmedAt);
 		const studio = await loadStudioPricingFeeds(at, directory);
 		const digests: Readonly<Record<string, string>> = poyoBasisBundle.digests;
@@ -536,7 +536,9 @@ describe("the Poyo.ai price basis", () => {
 				...row.fixed,
 				...(row.count !== null && { n: row.count }),
 			};
-			const quote = estimateDerivedPrice(studio, row, input, at);
+			const request =
+				row.key.operation === "localized-mask-image-edit" ? ideogramMask.submit(1).input : input;
+			const quote = estimateDerivedPrice(studio, row, request, at);
 			return quote.status === "unknown" && quote.advertisedSecondRate ? "rate-only" : quote.status;
 		};
 		// Flare's reserve, Ideogram's auto tier and Layerize's image cap quote a maximum.
@@ -548,6 +550,7 @@ describe("the Poyo.ai price basis", () => {
 			"gpt-image-2.5-sunburst text-to-image",
 			"gpt-image-2.6-flare text-to-image",
 			"gpt-image-2.6-sunburst text-to-image",
+			"ideogram-v4.6-edit localized-mask-image-edit",
 			"ideogram-v4.6-edit reference-image-edit",
 			"seedream-5.5-layerize image-layer-decomposition",
 		]);
@@ -559,17 +562,12 @@ describe("the Poyo.ai price basis", () => {
 				row.rateKey,
 				isPoyoHappyWan(row.key) ? "rate-only" : row.rateKey === series ? "unknown" : "known",
 			]);
-		// The ordinary edit's bundled rate cannot price a localized edit.
+		// A row without a bundled rate needs an explicit disposition.
 		const unquoted = derived
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map((row) => row.rateKey);
-		expect(unquoted).toEqual(["ideogram-v4.6-edit:localized-mask-image-edit"]);
-		const localized = queueRowFor(ideogramMask.key);
-		if (!localized) throw new Error("Missing localized Ideogram row");
-		expect(estimateDerivedPrice(studio, localized, ideogramMask.submit(1).input, at).status).toBe(
-			"unknown",
-		);
+		expect(unquoted).toBeEmpty();
 	});
 
 	test("kling-4.0-image's 8K quotes the bundled table's cell on both operations, as the pinned billing states", async () => {
