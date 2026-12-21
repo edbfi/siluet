@@ -184,9 +184,10 @@ export async function issueRemoval(db: Reader, job: ImageJob, members: PairMembe
 
 // Only authenticated joint removal can leave a hold without blocking Refresh.
 export async function isolatedPairRead(db: Reader, id: string) {
-	const job = await db.get<Pick<ImageJob, "save_hold" | "save_outcome"> & { hasOriginal: number }>(
+	const job = await db.get<Pick<ImageJob, "save_hold" | "save_outcome"> & { hasStorage: number }>(
 		sql`SELECT save_hold,save_outcome,
-  EXISTS(SELECT 1 FROM gallery_original WHERE job_id=image_job.id) AS hasOriginal
+  (completion_seen=1 OR EXISTS(SELECT 1 FROM gallery_original WHERE job_id=image_job.id)
+   OR EXISTS(SELECT 1 FROM gallery_original_removal WHERE job_id=image_job.id)) AS hasStorage
   FROM image_job WHERE id=${id} AND ${isolatedPairSql}
   AND (save_outcome IS NOT NULL OR ${initialPairSql})`,
 	);
@@ -195,8 +196,9 @@ export async function isolatedPairRead(db: Reader, id: string) {
 		return !!((await completedRemoval(db, id)) || (await pendingRemoval(db, id)));
 	return (
 		job.save_hold === null &&
-		// First-completion originals can also have a disputed writing attempt.
-		((job.save_outcome === null && !job.hasOriginal) ||
+		// Authenticate fileless staging claims too. Before completion the status
+		// read can still recover billing, but cannot recreate existing members.
+		((job.save_outcome === null && !job.hasStorage) ||
 			!!(await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle")))
 	);
 }

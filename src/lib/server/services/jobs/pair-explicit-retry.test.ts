@@ -257,47 +257,50 @@ test.each(["before", "after"])(
 	},
 );
 
-test("a Gallery dispute during Retry keeps billing and links but freezes both Save intents", async () => {
-	await using t = await missing();
-	const { f, h, controls, submit, options } = t;
-	const { id } = h;
-	await f.db.use((db) =>
-		db.run(sql`UPDATE image_job SET pause_reason='authorization' WHERE id=${id}`),
-	);
-	const signature = (await options()).find((o) => o.position === 2)?.signature;
-	if (!signature) throw Error("Missing frame retry");
-	const members = () =>
-		f.db.use((db) =>
-			db.all(sql`SELECT * FROM gallery_pair_member WHERE job_id=${id} ORDER BY position`),
-		);
-	const before = await members();
-	const previous = await t.read();
-	controls.settled = true;
-	controls.expiry -= 60000;
-	controls.beforeReply = async () => {
+test.each([0, 2])(
+	"a Gallery dispute at slot %d during Retry keeps billing and links but freezes both Save intents",
+	async (slot) => {
+		await using t = await missing();
+		const { f, h, controls, submit, options } = t;
+		const { id } = h;
 		await f.db.use((db) =>
-			db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},0)`),
+			db.run(sql`UPDATE image_job SET pause_reason='authorization' WHERE id=${id}`),
 		);
-	};
-	const checked = await submit(2, signature);
-	expect(
-		await f.db.use((db) =>
-			db.get(
-				sql`SELECT read_token, pause_reason, expires_at, save_outcome, json_extract(billing,'$.status') AS status FROM image_job WHERE id=${id}`,
+		const signature = (await options()).find((o) => o.position === 2)?.signature;
+		if (!signature) throw Error("Missing frame retry");
+		const members = () =>
+			f.db.use((db) =>
+				db.all(sql`SELECT * FROM gallery_pair_member WHERE job_id=${id} ORDER BY position`),
+			);
+		const before = await members();
+		const previous = await t.read();
+		controls.settled = true;
+		controls.expiry -= 60000;
+		controls.beforeReply = async () => {
+			await f.db.use((db) =>
+				db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},${slot})`),
+			);
+		};
+		const checked = await submit(2, signature);
+		expect(
+			await f.db.use((db) =>
+				db.get(
+					sql`SELECT read_token, pause_reason, expires_at, save_outcome, json_extract(billing,'$.status') AS status FROM image_job WHERE id=${id}`,
+				),
 			),
-		),
-	).toEqual({
-		read_token: null,
-		pause_reason: null,
-		expires_at: previous?.job.expires_at,
-		save_outcome: previous?.job.save_outcome,
-		status: "settled",
-	});
-	expect(checked).toBe(true);
-	expect(await members()).toEqual(before);
-	expect((await h.jobs.resultMetadata([id])).get(id)).toHaveLength(4);
-	expect(await options()).toEqual([]);
-});
+		).toEqual({
+			read_token: null,
+			pause_reason: null,
+			expires_at: previous?.job.expires_at,
+			save_outcome: previous?.job.save_outcome,
+			status: "settled",
+		});
+		expect(checked).toBe(true);
+		expect(await members()).toEqual(before);
+		expect((await h.jobs.resultMetadata([id])).get(id)).toHaveLength(4);
+		expect(await options()).toEqual([]);
+	},
+);
 
 test("a disputed Retry records a new pause for a crossed task", async () => {
 	await using t = await heldFrame();
