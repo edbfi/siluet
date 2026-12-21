@@ -20,12 +20,12 @@ import { checkVideoDownload } from "./gallery-video-download";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { viewQueuedJob } from "./queued-job";
 import {
+	checkOfflinePlayback,
 	checkViewerFit,
 	framesShown,
 	loadSavedVideo,
 	noteShown,
 	playsH264,
-	seekThenPlay,
 	startPlayback,
 	watchNote,
 } from "./saved-video-playback";
@@ -97,7 +97,7 @@ async function queueSaveAndReopen(
 	await page.goto(origin + path);
 	const video = await loadSavedVideo(page);
 	await expect(video).toBeVisible();
-	await seekThenPlay(page, video);
+	await checkOfflinePlayback(page, video);
 	expect(await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body()).toEqual(
 		Buffer.from(studio.bytes),
 	);
