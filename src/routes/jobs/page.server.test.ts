@@ -1447,3 +1447,54 @@ test("Jobs drops an idle Retry at its own cutoff even without a result link", as
 	);
 	expect(page.historyDelay).toBe(10050);
 });
+
+test("Jobs chooses Download again after a Gallery reread and never adds a newer Retry to a removed row", async () => {
+	const id = "removed-pair";
+	let reads = 0;
+	let offer = true;
+	const studio = historyStudio({
+		detail: () => ({
+			job: {
+				...job(id),
+				provider: "toapis",
+				model: "happywan",
+				operation: "text-to-video",
+				video: true,
+				library: ++reads === 1 ? "saved" : "removed",
+			},
+		}),
+		pairAgainOption: async () => {
+			return offer
+				? { positions: [2], signature: "a".repeat(64), expiresAt: Date.now() + 10000 }
+				: undefined;
+		},
+		pairRetryOptions: async () => {
+			throw Error("Retry belongs to a later, active pair");
+		},
+	});
+	const request = jobsRequest();
+	const refresh = () =>
+		load({
+			locals: {
+				studio: {
+					...studio,
+					gallery: {
+						...studio.gallery,
+						get: async () => null,
+						pairDetail: async () => null,
+						pendingRemovals: async () => [],
+					},
+				},
+				session: { digest: "owner" },
+			},
+			params: { jobId: id },
+			request,
+			url: new URL(request.url),
+			depends() {},
+		} as never);
+	const first = await refresh();
+	offer = false;
+	const second = await refresh();
+	expect(first.views[id].notes).toContain("Download again · Only the last frame is still in time.");
+	expect(second.views[id].actions.some(({ action }) => action === "retryPair")).toBeFalse();
+});
