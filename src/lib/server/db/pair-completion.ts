@@ -105,11 +105,95 @@ export async function recordPairIntents(
 
 export const pairAttempt = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
+export type PairMember = {
+	position: 1 | 2;
+	due: number | null;
+	attempt: string | null;
+	claimed_at: number | null;
+	rank: number | null;
+	cleanup: string | null;
+	staging_token: string | null;
+	bytes: number | null;
+	retirement?: Retirement;
+	candidate?: OriginalRow;
+	cutoff: number | null;
+	tries: number;
+	original: string | null;
+	available: number | null;
+	writing_attempt: string | null;
+	digest: string | null;
+	details: string | null;
+	file_identity: string | null;
+	size: number | null;
+	reason: string | null;
+	outcome: string;
+	hold: string | null;
+	classification: string | null;
+	revision: string | null;
+	width: number | null;
+	height: number | null;
+	saved_at: number | null;
+	duration_ms: number | null;
+};
+export function pairJobs(target: SQL, settle: boolean) {
+	return sql`SELECT * FROM image_job WHERE ${target}
+		AND state='completed' AND completion_seen=1 AND ${settle ? sql`1` : unpausedSql} AND save_hold IS NULL
+		AND save_due IS NULL AND save_attempt IS NULL AND save_outcome IS NULL
+		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND position>2)
+		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position=0)`;
+}
+
 // Pair and staging attempts are unique within each table. Ordinary Save
 // and committed originals can still claim the same token across tables.
 export function uncommittedPairToken(token: string | SQL) {
 	return sql`NOT EXISTS (SELECT 1 FROM gallery_original WHERE writing_attempt=${token})
 		AND NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=${token})`;
+}
+
+export function pairMembers(
+	target: SQL,
+	submitted: number | SQL,
+	now: number,
+	batch?: { original: SQL; uncommitted: SQL },
+) {
+	const uncommitted = batch?.uncommitted ?? uncommittedPairToken(sql`s.attempt`);
+	// Only the staging row retains a stopped writer's token while cleanup is outstanding.
+	// An unrelated or malformed charge must never become cleanup authority.
+	const cleanup = sql`(m.attempt IS NULL AND s.bytes=${capture.bytes} AND s.position>0
+		AND s.attempt IS NOT NULL AND json_type(m.details,'$.retirement') IS NULL
+		AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=s.attempt)
+		AND ${uncommitted})`;
+	return sql`SELECT ${batch ? sql`m.job_id,` : sql.empty()} m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes,json_extract(m.details,'$.retryUntil') AS cutoff, CASE WHEN ${cleanup} THEN s.attempt END AS cleanup,m.hold,m.outcome,m.details,
+		m.revision,m.width,m.height,m.saved_at,m.duration_ms,o.revision AS original,o.available,o.writing_attempt,o.digest,o.file_identity,o.classification,o.size,o.reason
+		FROM gallery_pair_member m ${batch ? sql`JOIN image_job j ON j.id=m.job_id` : sql.empty()} LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
+		LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0
+		WHERE ${target} AND m.generation=1 AND m.cause='completion' AND (m.revision IS NULL OR (o.revision=m.revision AND o.available=1 AND o.classification='verified'))
+		AND (m.due IS NULL OR (m.due - CASE m.tries WHEN 0 THEN 0 WHEN 1 THEN ${saveBackoff[0]} WHEN 2 THEN ${saveBackoff[1]} END
+			BETWEEN ${submitted} AND ${now} AND
+			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR ${cleanup} OR
+			(m.claimed_at BETWEEN m.due AND ${now} AND m.attempt=s.attempt AND s.bytes=${capture.bytes} AND ${uncommitted}))))
+		AND ((o.revision IS NULL AND (
+			(m.due IS NOT NULL AND m.outcome='pending')
+			OR (m.due IS NULL AND (s.position IS NULL OR (m.outcome='failed' AND ${cleanup})) AND (
+				(m.outcome IN ('failed','missing') AND m.hold='failed')
+				OR (m.outcome='unsupported' AND m.hold='unsupported')))))
+			OR (o.size<=${capture.bytes} AND o.kind=CASE m.position WHEN 1 THEN 'video' ELSE 'image' END
+				AND o.reported_width IS NULL AND o.reported_height IS NULL AND o.report_mismatch=0
+				AND json_type(m.details,'$.retryUntil')='integer'
+				AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE attempt=o.writing_attempt AND position IS NOT s.position)
+				AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=o.writing_attempt)
+				AND ${
+					batch?.original ??
+					sql`NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=o.writing_attempt)
+				AND NOT EXISTS (SELECT 1 FROM gallery_original x WHERE x.writing_attempt=o.writing_attempt AND x.revision<>o.revision)`
+				}
+				AND ((o.available=0 AND m.due IS NULL AND m.hold IS NULL AND m.outcome='unavailable')
+					OR (o.available=1 AND (
+						(m.due IS NULL AND m.hold IS NULL AND ((o.classification='pending' AND m.outcome='captured')
+							OR (o.classification='verified' AND m.outcome='saved' AND m.revision=o.revision)
+							OR (o.classification='unsupported' AND m.outcome='unsupported')))
+						OR (o.classification='damaged' AND m.outcome='damaged' AND m.tries>0))))))
+		ORDER BY m.position DESC`;
 }
 
 // Inspect the whole first completion. A pending sibling may have its own
@@ -122,11 +206,7 @@ export async function firstPairWork(
 	purpose: "retrieve" | "settle" | "commit" = "retrieve",
 ) {
 	if (!Number.isSafeInteger(now)) return;
-	const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}
-		AND state='completed' AND completion_seen=1 AND ${purpose === "settle" ? sql`1` : unpausedSql} AND save_hold IS NULL
-		AND save_due IS NULL AND save_attempt IS NULL AND save_outcome IS NULL
-		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND position>2)
-		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position=0)`);
+	const job = await tx.get<ImageJob>(pairJobs(sql`id=${id}`, purpose === "settle"));
 	if (
 		!job?.task_id ||
 		job.submission_recorded_at === null ||
@@ -137,69 +217,28 @@ export async function firstPairWork(
 		return;
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign || !validPairClaim(job, sign)) return;
-	// Only the staging row retains a stopped writer's token while cleanup is outstanding.
-	// An unrelated or malformed charge must never become cleanup authority.
-	const cleanup = sql`(m.attempt IS NULL AND s.bytes=${capture.bytes} AND s.position>0
-		AND s.attempt IS NOT NULL AND json_type(m.details,'$.retirement') IS NULL
-		AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=s.attempt)
-		AND ${uncommittedPairToken(sql`s.attempt`)})`;
-	const members = await tx.all<{
-		position: 1 | 2;
-		due: number | null;
-		attempt: string | null;
-		claimed_at: number | null;
-		rank: number | null;
-		cleanup: string | null;
-		staging_token: string | null;
-		bytes: number | null;
-		retirement?: Retirement;
-		candidate?: OriginalRow;
-		cutoff: number | null;
-		tries: number;
-		original: string | null;
-		available: number | null;
-		writing_attempt: string | null;
-		digest: string | null;
-		details: string | null;
-		file_identity: string | null;
-		size: number | null;
-		reason: string | null;
-		outcome: string;
-		hold: string | null;
-		classification: string | null;
-		revision: string | null;
-		width: number | null;
-		height: number | null;
-		saved_at: number | null;
-		duration_ms: number | null;
-	}>(sql`SELECT m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes,json_extract(m.details,'$.retryUntil') AS cutoff, CASE WHEN ${cleanup} THEN s.attempt END AS cleanup,m.hold,m.outcome,m.details,
-		m.revision,m.width,m.height,m.saved_at,m.duration_ms,o.revision AS original,o.available,o.writing_attempt,o.digest,o.file_identity,o.classification,o.size,o.reason
-		FROM gallery_pair_member m LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
-		LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0
-		WHERE m.job_id=${id} AND m.generation=1 AND m.cause='completion' AND (m.revision IS NULL OR (o.revision=m.revision AND o.available=1 AND o.classification='verified'))
-		AND (m.due IS NULL OR (m.due - CASE m.tries WHEN 0 THEN 0 WHEN 1 THEN ${saveBackoff[0]} WHEN 2 THEN ${saveBackoff[1]} END
-			BETWEEN ${job.submission_recorded_at} AND ${now} AND
-			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR ${cleanup} OR
-			(m.claimed_at BETWEEN m.due AND ${now} AND m.attempt=s.attempt AND s.bytes=${capture.bytes} AND ${uncommittedPairToken(sql`s.attempt`)}))))
-		AND ((o.revision IS NULL AND (
-			(m.due IS NOT NULL AND m.outcome='pending')
-			OR (m.due IS NULL AND (s.position IS NULL OR (m.outcome='failed' AND ${cleanup})) AND (
-				(m.outcome IN ('failed','missing') AND m.hold='failed')
-				OR (m.outcome='unsupported' AND m.hold='unsupported')))))
-			OR (o.size<=${capture.bytes} AND o.kind=CASE m.position WHEN 1 THEN 'video' ELSE 'image' END
-				AND o.reported_width IS NULL AND o.reported_height IS NULL AND o.report_mismatch=0
-				AND json_type(m.details,'$.retryUntil')='integer'
-				AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE attempt=o.writing_attempt AND position IS NOT s.position)
-				AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=o.writing_attempt)
-				AND NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=o.writing_attempt)
-				AND NOT EXISTS (SELECT 1 FROM gallery_original x WHERE x.writing_attempt=o.writing_attempt AND x.revision<>o.revision)
-				AND ((o.available=0 AND m.due IS NULL AND m.hold IS NULL AND m.outcome='unavailable')
-					OR (o.available=1 AND (
-						(m.due IS NULL AND m.hold IS NULL AND ((o.classification='pending' AND m.outcome='captured')
-							OR (o.classification='verified' AND m.outcome='saved' AND m.revision=o.revision)
-							OR (o.classification='unsupported' AND m.outcome='unsupported')))
-						OR (o.classification='damaged' AND m.outcome='damaged' AND m.tries>0))))))
-		ORDER BY m.position DESC`);
+	const members = await tx.all<PairMember>(
+		pairMembers(sql`m.job_id=${id}`, job.submission_recorded_at, now),
+	);
+	if (members.length !== 2) return;
+	const candidates = await tx.all<OriginalRow>(
+		sql`SELECT * FROM gallery_original WHERE job_id=${id} AND candidate=1`,
+	);
+	const removed = await tx.all<{ revision: string }>(
+		sql`SELECT revision FROM gallery_original_removal WHERE job_id=${id}`,
+	);
+	const tombstones = new Set(removed.map((r) => r.revision));
+	return validatePairMembers(tx, job, members, candidates, tombstones);
+}
+
+export async function validatePairMembers(
+	tx: Pick<InstallationTransaction, "get">,
+	job: ImageJob,
+	members: PairMember[],
+	candidates: OriginalRow[],
+	tombstones: Set<string>,
+	owners?: { candidate: (token: string) => boolean; retirement: (r: Retirement) => boolean },
+) {
 	if (members.length !== 2) return;
 	const [frame, video] = members;
 	if (
@@ -210,15 +249,7 @@ export async function firstPairWork(
 		frame.rank >= video.rank
 	)
 		return;
-	const candidates = await tx.all<OriginalRow>(
-		sql`SELECT * FROM gallery_original WHERE job_id=${id} AND candidate=1`,
-	);
-	const removed = await tx.all<{ revision: string }>(
-		sql`SELECT revision FROM gallery_original_removal WHERE job_id=${id}`,
-	);
-	const tombstones = new Set(removed.map((r) => r.revision));
 	const attempts = new Set<string>();
-
 	for (const m of members) {
 		const details = m.details && JSON.parse(m.details);
 		const retiring = details?.retirement as Retirement | undefined;
@@ -247,7 +278,9 @@ export async function firstPairWork(
 				!/^\d+\/\d+\/\d+$/.test(candidate.file_identity) ||
 				candidate.revision !==
 					deliveryRevision(job, candidate.writing_attempt, m.position, candidate.digest) ||
-				(await tx.get(sql`SELECT 1 FROM gallery_pair_member WHERE attempt=${candidate.writing_attempt}
+				(owners
+					? !owners.candidate(candidate.writing_attempt)
+					: await tx.get(sql`SELECT 1 FROM gallery_pair_member WHERE attempt=${candidate.writing_attempt}
 					UNION ALL SELECT 1 FROM image_job WHERE save_attempt=${candidate.writing_attempt}
 					UNION ALL SELECT 1 FROM gallery_original WHERE writing_attempt=${candidate.writing_attempt} AND revision<>${candidate.revision} LIMIT 1`))
 			)
@@ -259,7 +292,7 @@ export async function firstPairWork(
 				!m.original ||
 				!tombstones.delete(retiring.revision) ||
 				attempts.has(retiring.attempt) ||
-				!(await authenticRetirement(tx, job, m, retiring))
+				!(await authenticRetirement(tx, job, m, retiring, owners?.retirement))
 			)
 				return;
 			attempts.add(retiring.attempt);
