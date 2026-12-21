@@ -1,7 +1,13 @@
 import { expect, jest, spyOn, test } from "bun:test";
 import { g13Bounds } from "../../../../../tests/fixtures/gallery-bounds";
 import { type GalleryProfile, largeProfile, standardProfile } from "../../../shared/gallery/limits";
-import { deliveryResponse, downloadImage, encodedLimit, imageDeadlines } from "./download";
+import {
+	deliveryResponse,
+	downloadImage,
+	EncodedImageTooLarge,
+	encodedLimit,
+	imageDeadlines,
+} from "./download";
 
 const source = "https://images.example.org/image?signature=private";
 const resolve = async () => "93.184.216.34";
@@ -165,9 +171,9 @@ test("the encoded limit is 80 MiB: exactly that much is read, one byte more fail
 	expect(encodedLimit).toBe(g13Bounds.bytes);
 	// The default profile refuses a declared byte past 80 MiB before reading any, and sizes the
 	// buffer for a declared 80 MiB: the read starts, and fails only because the body is short.
-	await expectFailedDownload(
+	await expect(
 		downloadImage(source, { resolve, request: async () => body(0, encodedLimit + 1) }),
-	);
+	).rejects.toBeInstanceOf(EncodedImageTooLarge);
 	const allocate = spyOn(Buffer, "allocUnsafe");
 	try {
 		await expectFailedDownload(

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { open, rm } from "node:fs/promises";
 import { connect } from "node:net";
 import { sql } from "drizzle-orm";
 import { providerStore } from "#lib/server/db/provider-store.ts";
@@ -10,6 +10,7 @@ import {
 } from "#lib/server/db/runtime-installation.ts";
 import { saveIntentStore } from "#lib/server/db/save-intent.ts";
 import { createGallery } from "#lib/server/services/gallery/gallery.ts";
+import { originalPath } from "#lib/server/services/gallery/reads/files.ts";
 import { galleryStorage } from "#lib/server/services/gallery/storage.ts";
 import { serverEnvPrefix, serverOptions } from "../../../../../scripts/server-options";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -77,10 +78,30 @@ async function savedImage(size: number) {
 	);
 	const token = crypto.randomUUID();
 	await saveIntentStore(installation).claim(jobId, token, Date.now());
-	const bytes = Buffer.alloc(size, 0x5a);
 	const info = { mime: "image/png", width: 1, height: 1 } as const;
-	expect(await galleryStorage(installation).publish(jobId, token, bytes, info)).toBe("saved");
-	return { jobId, digest: createHash("sha256").update(bytes).digest("hex") };
+	const placeholder = Buffer.alloc(1, 0x5a);
+	expect(await galleryStorage(installation).publish(jobId, token, placeholder, info)).toBe("saved");
+	// Rewrite the saved file in 1 MiB chunks and record its size and digest, so a body sized to
+	// the host's send buffer never needs one allocation of its whole size here.
+	const chunk = Buffer.alloc(MiB, 0x5a);
+	const hash = createHash("sha256");
+	const file = await open(originalPath(installation.directory, jobId), "w");
+	try {
+		for (let written = 0; written < size; ) {
+			const slice = chunk.subarray(0, Math.min(MiB, size - written));
+			await file.write(slice);
+			hash.update(slice);
+			written += slice.length;
+		}
+		await file.sync();
+	} finally {
+		await file.close();
+	}
+	const digest = hash.digest("hex");
+	await installation.use((db) =>
+		db.run(sql`UPDATE gallery_image SET size=${size}, digest=${digest} WHERE job_id=${jobId}`),
+	);
+	return { jobId, digest };
 }
 
 test("the Studio keeps Bun's own idle timeout", () => {
