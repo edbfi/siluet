@@ -5,7 +5,7 @@ test("Retry accepts only the displayed job, one position and an owner-bound acti
 	const calls: unknown[][] = [];
 	const signature = "a".repeat(64);
 	const fields = `id=pair&position=2&signature=${signature}`;
-	let result = true;
+	let result: boolean | Error = true;
 	function post(body = fields, bearer = true) {
 		const request = new Request("https://studio.test/jobs/pair?/retryPair", {
 			method: "POST",
@@ -15,6 +15,7 @@ test("Retry accepts only the displayed job, one position and an owner-bound acti
 		const studio = {
 			retryPair: async (...args: unknown[]) => {
 				calls.push(args);
+				if (result instanceof Error) throw result;
 				return result;
 			},
 		};
@@ -43,4 +44,12 @@ test("Retry accepts only the displayed job, one position and an owner-bound acti
 	]);
 	result = false;
 	expect(await post()).toMatchObject({ status: 409 });
+	result = new Error("private provider details");
+	expect(await post()).toMatchObject({
+		status: 503,
+		data: {
+			id: "pair",
+			message: "Could not confirm the download. Reload Jobs to check its status.",
+		},
+	});
 });
