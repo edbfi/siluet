@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { chromium, firefox, webkit } from "@playwright/test";
 import sharp from "sharp";
 import manifest from "../../package.json";
+import { writePairJpegs } from "../../tests/fixtures/video/pair-jpegs";
 import { checkWideJourney, wideCases, wideRecord } from "./wide-measurement";
 import { wideSource } from "./wide-source";
 import { checkWideVerifier } from "./wide-verifier";
@@ -41,7 +42,7 @@ async function run(browserName: "chromium" | "firefox" | "webkit") {
 	const journeys = wideCases(browserName);
 	strictEqual(
 		new Set(journeys.map(({ title }) => title)).size,
-		browserName === "chromium" ? 15 : 13,
+		browserName === "chromium" ? 19 : 13,
 	);
 	for (const journey of journeys) {
 		const invocation = crypto.randomUUID();
@@ -87,15 +88,21 @@ try {
 		.text();
 	console.log(log.trimEnd());
 	checkWideVerifier(log, source, invocation);
-	for (const mode of ["shared-control", "shared-video"]) {
+	for (const mode of ["shared-control", "shared-video", "pair-candidate"]) {
 		// Standalone runs also need the ordinary build normally supplied by qualify.sh.
 		if (mode === "shared-control" && process.env.SILUET_WIDE_CONTROL) continue;
 		const target = join(scratch, mode);
 		await mkdir(target);
 		await Bun.$`bun tests/browser/prepare-capture-fixture-build.ts ${target} ${commit} ${mode}`;
-		process.env[mode === "shared-control" ? "SILUET_WIDE_CONTROL" : "SILUET_WIDE_CANDIDATE"] =
-			target;
+		if (mode === "pair-candidate") process.env.SILUET_PAIR_CANDIDATE = target;
+		else
+			process.env[mode === "shared-control" ? "SILUET_WIDE_CONTROL" : "SILUET_WIDE_CANDIDATE"] =
+				target;
 	}
+	const frames = join(scratch, "frames");
+	await mkdir(frames);
+	await writePairJpegs(frames);
+	process.env.SILUET_PAIR_JPEGS = frames;
 	await run("chromium");
 	if (process.arch === "x64") {
 		await run("firefox");
