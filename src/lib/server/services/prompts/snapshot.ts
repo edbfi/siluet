@@ -82,9 +82,9 @@ const link = /^(?:https?|data|blob|file):/i;
 /**
  * A shipped operation's snapshot, from its reviewed wire body: every scalar it sends by wire name,
  * ToAPIs' `metadata` members as `metadata.<name>`. The wires its descriptor names in `freeText`
- * keep their text as written, links included. Seedream 5.5 keeps only its Standard mode from the optimization object. Other arrays and objects carry media and roles, and any
- * other value written as a URI is a media input, so neither is kept. No shipped body sends free
- * text beside its prompt or a scalar link today (snapshot.test.ts).
+ * keep their text as written, links included. Seedream 5.5 keeps only its Standard mode from
+ * the optimization object. Seedance 2.5 text keeps its search choice. Other arrays, objects
+ * and URIs carry media and roles, so the snapshot drops them (snapshot.test.ts).
  */
 export function bodySnapshot(
 	studio: PromptSnapshot["studio"],
@@ -115,6 +115,21 @@ export function bodySnapshot(
 			value.mode === "standard"
 		) {
 			add(name, value.mode);
+			continue;
+		}
+		if (studio === "video" && name === "tools") {
+			if (
+				!poyo &&
+				key.provider === "toapis" &&
+				key.model === "seedance-2-5" &&
+				key.operation === "text-to-video" &&
+				Array.isArray(value) &&
+				value.length === 1 &&
+				record(value[0]) &&
+				Object.keys(value[0]).length === 1 &&
+				value[0].type === "web_search"
+			)
+				add(name, value[0].type);
 			continue;
 		}
 		if (!poyo && name === "metadata" && record(value)) {

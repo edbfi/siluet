@@ -13,16 +13,6 @@ import {
 import { type CheckedFrame, count, type DerivedVideoWording } from "../common";
 import { toapisFraming, unknownTotalAcceptance, videoLimits } from "./disclosures";
 
-/** Seedance text generation guides checked on 2026-12-21. */
-export function seedanceSearchDisclosure(requested: boolean) {
-	return [
-		requested
-			? "Web search requested. ToAPIs may use your prompt for external queries. Recipients, retention, query count, citations and additional cost are unknown. Requesting search does not guarantee a search."
-			: "Web search omitted.",
-		"ToAPIs does not document the web search default. Siluet verified nested objects offline on MiniMax-Hailuo-02 using the schema read on 2026-12-14. Web search was not tested individually. Siluet checked the Seedance schema on 2026-12-21.",
-	];
-}
-
 export const seedanceMediaNotes = [
 	assetReviewDisclosure,
 	"ToAPIs offers an optional verified likeness group for media depicting real people. Siluet omits it, and portrait acceptance without it is unknown.",

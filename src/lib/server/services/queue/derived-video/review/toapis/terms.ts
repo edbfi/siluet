@@ -25,6 +25,7 @@ import { saveDisclosure } from "../../../../../../shared/video-studio/save-profi
 import { seedanceReferenceKind } from "../../../../../../shared/video-studio/seedance-references";
 import {
 	fallbackPriceDisclosure,
+	seedanceSearchDisclosure,
 	unknownVideoPriceAcceptance,
 } from "../../../../../../shared/video-studio/seedance-review";
 import type { CheckedFrame, DerivedVideoWording } from "../common";
@@ -48,7 +49,6 @@ import {
 	seedance2PageUrl,
 	seedance2Scalars,
 	seedanceMediaNotes,
-	seedanceSearchDisclosure,
 } from "./seedance-mini";
 import { viduFrameWording } from "./vidu";
 import { wan26FrameWording } from "./wan26";

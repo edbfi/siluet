@@ -45,6 +45,10 @@ test.each(editions)(
 			extension: { duration: 12, watermark: true, seed: 0 },
 			message: attachAgain,
 		});
+		draft.options.tools = "web_search";
+		const changed = videoPrefill(draft, prompt, false, extensionEvidence);
+		expect(changed).not.toHaveProperty("extension.tools");
+		expect(changed.message).toBe(`${optionsChanged} ${attachAgain}`);
 	},
 );
 

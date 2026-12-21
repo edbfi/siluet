@@ -38,6 +38,7 @@ test("local edits require a numbered video, and revalidate the sole filled URL",
 		{ operationKey: flashEditOperation.key, acceptUnknown: true },
 		{ acceptUnknown: true },
 		{ draft: { ...body.draft, duration: -1 } },
+		{ draft: { ...body.draft, tools: "web_search" } },
 		{ draft: { ...body.draft, frames: [slot, slot] } },
 		{ draft: { ...body.draft, frames: [{ ...slot, url: "https://cdn.example.com/source.mp4" }] } },
 	])

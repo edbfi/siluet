@@ -3,6 +3,7 @@ import {
 	videoVerifiedOperations,
 } from "../../../src/lib/shared/media-catalog/derived-verified";
 import { optionClass } from "../../../src/lib/shared/media-catalog/eligibility";
+import { seedanceOperation } from "../../../src/lib/shared/media-catalog/registry";
 import { q, sameKey } from "../assignment";
 import { type DerivedRow, excludedOn } from "../derive";
 import { operationOptions } from "../domains";
@@ -74,12 +75,14 @@ export function operationObligations(
 			// An edit verified for local WebP doesn't verify a new free-text field. Only
 			// the representative for that class verifies it; siblings inherit the contract.
 			const name = optionClass(option);
+			// Released Seedance has no derived representative. Its search tool inherits Hailuo's class.
 			const optionCoverage =
-				representative &&
-				(representative.classOptionsOnly ||
-					name === untestedClasses.freeText ||
-					option.field === "tools") &&
-				!representative.classes.includes(name)
+				(option.field === "tools" && sameKey(key, seedanceOperation.key)) ||
+				(representative &&
+					(representative.classOptionsOnly ||
+						name === untestedClasses.freeText ||
+						option.field === "tools") &&
+					!representative.classes.includes(name))
 					? "contract-covered"
 					: covered;
 			const made = optionObligations(key, row, option, choices, slice, optionCoverage).filter(

@@ -6,13 +6,21 @@ import {
 	queueEvidenceProblem,
 } from "../../../shared/media-catalog/filtering";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
-import { flashEditOperation, seedanceEditOperation } from "../../../shared/media-catalog/registry";
+import {
+	flashEditOperation,
+	seedanceEditOperation,
+	seedanceOperation,
+} from "../../../shared/media-catalog/registry";
 import { accessLine } from "../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../shared/providers/toapis-origin";
 import { frameReviewLabels, roleMedia } from "../../../shared/video-studio/keyframes";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { previewVideo, type VideoRequest } from "../../../shared/video-studio/request";
 import { saveAllowanceSeconds, saveLimitProblem } from "../../../shared/video-studio/save-profile";
+import {
+	seedanceSearchDisclosure,
+	unknownVideoPriceAcceptance,
+} from "../../../shared/video-studio/seedance-review";
 import {
 	editAcceptance,
 	flashSourceAcceptance,
@@ -33,6 +41,7 @@ import {
 	flashPricingReference,
 } from "../../providers/toapis/flash-edit";
 import type { SubmitObject, ToapisVideoBody } from "../../providers/toapis/video";
+import { seedance25TextEvidence } from "../../providers/toapis/video/seedance-25-text";
 import type { CaptureBudget } from "../gallery/capture";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
@@ -173,6 +182,14 @@ export async function createVideoQueue(
 			: issueH3Originals
 				? productionH3Contract(input)
 				: undefined;
+		const text = input.operation === seedanceOperation;
+		const search = text
+			? {
+					guides: seedance25TextEvidence(),
+					tools: "tools" in input.options ? input.options.tools : null,
+					acceptance: unknownVideoPriceAcceptance,
+				}
+			: null;
 		const selection = videoSelection(input.operation.key.operation, input.options);
 		const disclosures = original
 			? h3Disclosures(original.delivery.notice)
@@ -182,6 +199,7 @@ export async function createVideoQueue(
 					: []
 				: [
 						...(selection ? [selection] : []),
+						...(search ? seedanceSearchDisclosure(search.tools === "web_search") : []),
 						...input.disclosures,
 						...(allowance ? [h3WidescreenDisclosure] : []),
 					];
@@ -215,6 +233,9 @@ export async function createVideoQueue(
 			saveLimitProblem(input.operation),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
 			flash && flashEditBlocker(flash),
+			search &&
+				!search.guides &&
+				"Seedance 2.5 text requests are on hold until Siluet verifies the generation guide, pricing and status evidence.",
 		].filter((s): s is string => !!s);
 		// Poyo.ai binds the model's current manual pin. ToAPIs binds its access and operation evidence.
 		const digest =
@@ -243,6 +264,7 @@ export async function createVideoQueue(
 						blockers,
 						input.operation.save,
 						evidence.access.basis,
+						...(search ? [search] : []),
 						...(flash
 							? [
 									flash.page,
@@ -456,7 +478,14 @@ export async function createVideoQueue(
 							send,
 							proof,
 							key: context.saved.key,
-							quoteExpiry: termsNow.original && reviewPriceExpiry(termsNow.quote),
+							quoteExpiry:
+								termsNow.original || input.operation === seedanceOperation
+									? reviewPriceExpiry(termsNow.quote)
+									: undefined,
+							currentEvidence:
+								input.operation === seedanceOperation
+									? () => !!seedance25TextEvidence()
+									: undefined,
 							storage: prompts && (await readPromptStorageIn(tx)),
 							listedAt:
 								evidence.provider === "toapis"

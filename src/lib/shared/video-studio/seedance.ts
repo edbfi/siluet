@@ -1,4 +1,8 @@
-import { flashEditOperation, type SeedanceOperation } from "../media-catalog/registry";
+import {
+	flashEditOperation,
+	type SeedanceOperation,
+	seedanceOperation,
+} from "../media-catalog/registry";
 import { readFrames } from "./keyframes";
 // ToAPIs Seedance 2.5 generation guide, lines 54–64. Edits follow the source.
 export const seedanceDuration = { minimum: 4, maximum: 30 } as const;
@@ -48,7 +52,11 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 	const normalizedTier =
 		operation === flashEditOperation && typeof tier === "string" ? tier.toLowerCase() : tier;
 	const resolution = seedanceResolutions.find((value) => value === normalizedTier);
-	const controls: { seed?: number; watermark?: boolean } = {};
+	const controls: { seed?: number; watermark?: boolean; tools?: "web_search" } = {};
+	if ("tools" in d) {
+		if (operation !== seedanceOperation || d.tools !== "web_search") return null;
+		controls.tools = d.tools;
+	}
 	if (!edit) {
 		if ("seed" in d) {
 			if (!seedanceSeed(d.seed)) return null;
@@ -78,6 +86,7 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 	const parsed = media ? readFrames(operation.roles, "frames" in d && d.frames) : null;
 	if (!ratio || (parsed && "error" in parsed)) return null;
 	const frames = parsed?.frames ?? [];
+	const { tools, ...settings } = controls;
 	const options = {
 		video_operation: edit ? "edit" : "generate",
 		duration,
@@ -87,16 +96,16 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 		output_format: "mp4",
 		return_last_frame: false,
 		disable_nsfw: false,
-		...controls,
+		...settings,
 	} as const;
 	const model = operation.key.model;
 	const roles = frames.map(({ url, role }) => ({ url, role }));
-	// Media stays out of pricing options; text-to-video bytes are unchanged.
+	// Pricing sees the scalar choice. Only the text request serializes the tool array.
 	const body = edit
 		? { model, prompt, ...options, video_with_roles: roles }
 		: media
 			? { model, prompt, ...options, image_with_roles: roles }
-			: { model, prompt, ...options };
-	return { body, options, frames };
+			: { model, prompt, ...options, ...(tools && { tools: [{ type: tools }] }) };
+	return { body, options: { ...options, ...(tools && { tools }) }, frames };
 }
 export type SeedanceBody = NonNullable<ReturnType<typeof seedanceRequest>>["body"];

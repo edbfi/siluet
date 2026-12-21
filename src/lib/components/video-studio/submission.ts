@@ -22,7 +22,7 @@ type Released = {
 	draft: typeof videoDefaults;
 	frames: Record<FrameRole, string>;
 	usesMp4: boolean;
-	generation?: { seed?: number; watermark?: boolean };
+	generation?: { seed?: number; watermark?: boolean; tools?: "web_search" };
 	extension?: { duration: number | null; watermark: boolean; seed?: number };
 	acceptTerms: boolean;
 	acceptTransfer: boolean;

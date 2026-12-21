@@ -467,3 +467,55 @@ test("ToAPIs Seedance keeps its 4,000-byte envelope while H3 Max takes Poyo.ai's
 	expect(seedance("a".repeat(4001))).toBeNull();
 	expect(parseVideo({ ...raw, draft: { ...draft, prompt: "a".repeat(10_000) } })).not.toBeNull();
 });
+
+test("Seedance 2.5 admits only a scalar search choice on an otherwise text-only draft", () => {
+	const search = { tools: "web_search" };
+	const tool = { type: "web_search" };
+	const parse = (extra: object) =>
+		parseVideo({
+			...raw,
+			operationKey: seedanceOperation.key,
+			draft: { ...videoDefaults, prompt: "Lake", ...extra },
+		});
+	expect(parse(search)?.options).toMatchObject(search);
+	for (const tools of [
+		false,
+		null,
+		"",
+		"image_search",
+		tool,
+		JSON.stringify([tool]),
+		[tool],
+		[tool, tool],
+		[{ ...tool, extra: true }],
+	])
+		expect(parse({ tools })).toBeNull();
+	for (const alias of [
+		"metadata.tools",
+		"metadata",
+		"type",
+		"image_with_roles",
+		"audio_with_roles",
+		"video_with_roles",
+		"image_urls",
+		"frames",
+		"references",
+		"stage",
+	])
+		expect(parse({ ...search, [alias]: [tool] })).toBeNull();
+	for (const { key, roles, mode } of [...seedanceKeyframeOperations, seedanceEditOperation]) {
+		const draft = {
+			prompt: "Lake",
+			resolution: "720p",
+			generate_audio: false,
+			...(mode !== "edit" && { duration: 5 }),
+			frames: roles.map((role, i) => ({
+				role,
+				url: `https://example.com/${i}.${mode === "edit" ? "mp4" : "png"}`,
+			})),
+		};
+		const request = { ...raw, operationKey: key, draft };
+		expect(parseVideo(request)).toBeTruthy();
+		expect(parseVideo({ ...request, draft: { ...draft, ...search } })).toBeNull();
+	}
+});

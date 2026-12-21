@@ -58,7 +58,9 @@ test("only the four shipped Seedance 2.5 operations have typed options and retai
 			);
 		}
 		if (mode === "generate") {
-			expect(fields("tools")).toMatchObject([{ state: "pending", reason: "uses nested object" }]);
+			expect(fields("tools")).toMatchObject([
+				{ state: "contract-covered", values: '"web_search"', reason: "offered in full" },
+			]);
 			expect(fields("real_avatar_group_id")).toEqual([]);
 			const cells = fields("resolution × aspect_ratio");
 			const ratios = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
@@ -96,7 +98,10 @@ test("Seedance 2.5 offers reflect each mode and the explicit generation duration
 				seed: { minimum: -1, maximum: 4_294_967_295 },
 				watermark: { values: [false, true] },
 			}),
-			...(text && { aspect_ratio: { values: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] } }),
+			...(text && {
+				tools: { values: ["web_search"] },
+				aspect_ratio: { values: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] },
+			}),
 			...(edit && { video_with_roles: { minimum: 1, maximum: 1 } }),
 		});
 		if (edit) continue;

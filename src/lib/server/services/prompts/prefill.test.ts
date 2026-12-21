@@ -18,7 +18,7 @@ import {
 import inventory from "../../providers/toapis/video-rows-inventory.json";
 import { imagePrefill } from "./image-prefill";
 import { attachAgain, optionsChanged, sameModel } from "./restore-options";
-import { fieldSnapshot, type PromptDraft } from "./snapshot";
+import { bodySnapshot, fieldSnapshot, type PromptDraft } from "./snapshot";
 import { videoPrefill } from "./video-prefill";
 
 const prompt = "Picture a lighthouse in the rain";
@@ -572,4 +572,35 @@ test("Run again for localized edits restores settings without links or approvals
 	});
 	expect(composer).toMatchObject({ sources: [], guideSources: [] });
 	expect(message).toBe(attachAgain);
+});
+
+test("Run again restores only the exact Seedance 2.5 web search tool on its text operation", () => {
+	const key = { provider: "toapis", model: "seedance-2-5", operation: "text-to-video" };
+	const tool = { type: "web_search" };
+	const save = (tools: unknown, operation = key.operation) =>
+		bodySnapshot("video", { ...key, operation }, { model: key.model, prompt, tools }).draft;
+	const saved = save([tool]);
+	expect(saved.options).toStrictEqual({ tools: "web_search" });
+	expect(videoPrefill(saved, prompt)).toMatchObject({
+		generation: { tools: "web_search" },
+		message: "",
+	});
+	for (const tools of [
+		"web_search",
+		tool,
+		[tool, tool],
+		[{ ...tool, extra: true }],
+		[{ type: "other" }],
+		[],
+	])
+		expect(save(tools).options).toEqual({});
+	expect(save([tool], "first-frame-to-video").options).toEqual({});
+	for (const changed of [
+		{ ...saved, operation: "first-frame-to-video" },
+		{ ...saved, options: { tools: "other" } },
+	]) {
+		const restored = videoPrefill(changed, prompt);
+		expect(restored).not.toHaveProperty("generation.tools");
+		expect(restored.message).toContain(optionsChanged);
+	}
 });

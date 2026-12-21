@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import toapisBundle from "../../../../../pricing/v1/toapis.json";
@@ -9,6 +9,7 @@ import {
 	seedanceKeyframeOperations,
 	seedanceOperation,
 } from "../../../shared/media-catalog/registry";
+import { seedance25Page } from "../../../shared/media-catalog/toapis/seedance-2-5";
 import { inventoryFreshMs, skippedText, staleText } from "../../../shared/providers/inventory";
 import { keyframeDisclosures } from "../../../shared/video-studio/keyframes";
 import {
@@ -22,6 +23,7 @@ import { editAcceptance, editDisclosures } from "../../../shared/video-studio/so
 import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
+import { createToapisVideo } from "../../providers/toapis/video";
 import { createJobTracking } from "../jobs/tracking";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import { sentinelPrompts } from "../prompts/sentinel.fixture";
@@ -1403,3 +1405,173 @@ describe("stored prompts at the text-to-video seam (SPEC-stored-prompts)", () =>
 		}
 	});
 });
+
+test.each([false, true])(
+	"Seedance 2.5 search requested %p binds the choice and replays across restart",
+	async (requested) => {
+		const f = fixture();
+		await f.store.save("toapis", "video-only", now, false, 0);
+		await f.check();
+		const posts: string[] = [];
+		const provider = createToapisVideo(async (_url, init) => {
+			posts.push(String(init.body));
+			return Response.json({ object: "generation.task", model: "seedance-2-5", id: "fixture" });
+		});
+		const start = () =>
+			createVideoQueue(
+				db,
+				createVideoAccess(db, providerStore(db)),
+				async (_id, key, send) => {
+					if (send.provider !== "toapis") throw new Error("Missing ToAPIs target");
+					await provider.submit(key, send.body, send.business);
+				},
+				undefined,
+				() => now,
+			);
+		const queue = await start();
+		const parse = (search: boolean, resolution = "720p") => {
+			const value = parseVideo({
+				...raw,
+				draft: {
+					...raw.draft,
+					resolution,
+					seed: 0,
+					watermark: true,
+					...(search && { tools: "web_search" }),
+				},
+			});
+			if (!value) throw new Error("Missing Seedance text draft");
+			return value;
+		};
+		const input = parse(requested);
+		const review = await queue.review("owner", input);
+		const notes = review.disclosures.join(" ");
+		expect(notes).toContain(requested ? "Web search requested." : "Web search omitted.");
+		expect(notes).toContain("does not document the web search default");
+		expect(notes).toContain("MiniMax-Hailuo-02");
+		expect(notes).toContain("2026-12-14");
+		expect(notes).toContain("not tested individually");
+		expect(notes).toContain("Fallback");
+		expect(notes).toContain("30 seconds");
+		if (requested) {
+			expect(notes).toContain("external queries");
+			expect(notes).toContain("estimated token deposit");
+			expect(notes).toContain(
+				"Recipients, retention, query count, citations and additional cost are unknown",
+			);
+			expect(notes).toContain("does not guarantee");
+			expect(review.preview).toMatchObject({
+				prompt: "[Prompt hidden]",
+				tools: [{ type: "web_search" }],
+			});
+			expect(JSON.stringify(review)).not.toContain("Rotate");
+		} else expect(JSON.stringify(review.preview)).toContain("Rotate");
+		const lower = await queue.review("owner", parse(requested, "480p"));
+		for (const { quote } of [review, lower]) {
+			expect(quote.status).toBe("unknown");
+			if (requested) expect(quote).not.toHaveProperty("advertisedUnitRate");
+			else expect(quote).toHaveProperty("advertisedUnitRate");
+		}
+		const click = { ...input, token: review.token, acceptTerms: true };
+		const changed = { ...parse(!requested), token: review.token, acceptTerms: true };
+		expect(await queue.submit("owner", { ...click, acceptTerms: false })).toEqual({
+			error: "invalid",
+		});
+		expect(await queue.submit("owner", changed)).toEqual({ error: "invalid" });
+		expect(await queue.submit("owner", { ...click, disclosures: [] })).toMatchObject(
+			staleWithReview,
+		);
+		const pending = await queue.review("owner", input);
+		const claimed = await queue.submit("owner", click);
+		if (!("jobId" in claimed)) throw new Error("Expected a claim");
+		const job = await imageJobStore(db).get(claimed.jobId);
+		expect(job?.business_id).toMatch(/^siluet-/);
+		expect(job?.video_terms).toBe(JSON.stringify(review.disclosures));
+		expect(posts[0]).toBe(
+			JSON.stringify({
+				model: "seedance-2-5",
+				prompt: "Rotate https://private.test/?secret",
+				video_operation: "generate",
+				duration: 5,
+				aspect_ratio: "16:9",
+				resolution: "720p",
+				generate_audio: true,
+				output_format: "mp4",
+				return_last_frame: false,
+				disable_nsfw: false,
+				seed: 0,
+				watermark: true,
+				...(requested && { tools: [{ type: "web_search" }] }),
+				client_business_id: job?.business_id,
+			}),
+		);
+		await f.store.remove("toapis");
+		await db.close();
+		db = await openInstallation(directory);
+		const restarted = await start();
+		expect(await restarted.submit("owner", { ...click, token: pending.token })).toMatchObject(
+			staleWithReview,
+		);
+		expect(await restarted.submit("owner", click)).toEqual(claimed);
+		expect(await restarted.submit("owner", changed)).toEqual({ error: "invalid" });
+		expect(posts).toHaveLength(1);
+	},
+);
+
+test.each(["pricing", "insert"])(
+	"Seedance 2.5 checks the generation guide again after %s",
+	async (phase) => {
+		const f = fixture();
+		await f.store.save("toapis", "video-only", now, false, 0);
+		await f.check();
+		const page = seedance25Page.markdownSha256;
+		expect(page).toBe("93674d2be4334d7e899bb08970e8937b7ac562f9ab42bf4a1d39449fd2715a47");
+		let changed = false;
+		const posts: VideoTarget[] = [];
+		const queue = await createVideoQueue(
+			db,
+			f.access,
+			async (_id, _key, send) => {
+				posts.push(send);
+			},
+			async () => {
+				if (changed && phase === "pricing")
+					Object.assign(seedance25Page, { markdownSha256: "f".repeat(64) });
+				return {};
+			},
+			() => now,
+		);
+		const selected = parseVideo({ ...raw, draft: { ...raw.draft, tools: "web_search" } });
+		if (!selected) throw new Error("Missing Seedance web search");
+		const review = await queue.review("owner", selected);
+		expect(review.blockers).toEqual([]);
+		try {
+			changed = true;
+			const connection = await db.use(async (tx) => tx);
+			const transaction = connection.transaction.bind(connection);
+			using _claim = spyOn(connection, "transaction").mockImplementation((work, options) =>
+				transaction(async (tx) => {
+					const run = tx.run.bind(tx);
+					using _write = spyOn(tx, "run").mockImplementation((statement) => {
+						const result = run(statement);
+						if (phase === "insert")
+							Object.assign(seedance25Page, { markdownSha256: "f".repeat(64) });
+						return result;
+					});
+					return await work(tx);
+				}, options),
+			);
+			const stale = await queue.submit("owner", {
+				...selected,
+				token: review.token,
+				acceptTerms: true,
+			});
+			expect(stale).toMatchObject(staleWithReview);
+			if ("review" in stale) expect(stale.review.blockers.join(" ")).toContain("generation guide");
+			expect(posts).toHaveLength(0);
+			expect(await db.use((tx) => tx.all(sql`SELECT id FROM image_job`))).toBeEmpty();
+		} finally {
+			Object.assign(seedance25Page, { markdownSha256: page });
+		}
+	},
+);
