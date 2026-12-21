@@ -76,20 +76,6 @@ if (mode === "h3-ordinary") {
 		"if (!existing) await createPrivatePath(canonical, readAccounts);",
 		'if (canonical !== expected) throw new DirectoryPolicyError("Unexpected pair fixture path.");',
 	);
-	// Wait for verified local media before the test stops the studio. Original GET can
-	// succeed earlier. Keep this probe behind the same owner and exact revision checks.
-	const delivery = "src/lib/server/services/gallery/export-route.ts";
-	await replaceOnce(
-		delivery,
-		"import { checkMediaOrigin }",
-		"import { checkMediaOrigin, pairMedia }",
-	);
-	await replaceOnce(
-		delivery,
-		"const ref = { position: parsed, revision };",
-		`if (request.method === "HEAD") return pairMedia({gallery, origin}, jobId, parsed, revision, request);
- const ref = { position: parsed, revision };`,
-	);
 	const runtime = "src/lib/server/services/owner/runtime.ts";
 	await replaceOnce(
 		"src/routes/video/+page.server.ts",

@@ -1,5 +1,5 @@
-import { mkdir, readdir, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, realpath, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
@@ -18,6 +18,8 @@ test.skip(!process.env.SILUET_PAIR_CANDIDATE, "Guarded HappyWan qualification on
 const task = { object: "generation.task", model: "happywan", id: "pair_five" };
 const prompt = "Grass in the wind";
 const key = providerFixtureKeys.restricted;
+const alternateFrame = "https://cdn.example.net/alternate?sig=example%2B2#j2";
+const privateLink = /93\.184\.216\.34|example%2B2|#j2/;
 const shape = { width: 1920, height: 1080 };
 
 async function queue(page: Page, origin: string) {
@@ -191,6 +193,7 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 							{
 								url: "https://93.184.216.34/result/video?task=pair_five",
 								last_frame_url: "https://93.184.216.34/result/image?task=pair_five",
+								fallback_last_frame_url: alternateFrame,
 							},
 						],
 					},
@@ -204,6 +207,10 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 		studio = await startStudio(directory, "0", false, provider.env, archive);
 		let { origin } = studio.origin;
 		const outbound: string[] = [];
+		const disclosures: string[] = [];
+		page.on("request", (request) => {
+			if (request.url() === `${origin}/jobs/result-link`) disclosures.push(request.method());
+		});
 		await page.context().route(/^https?:/, (route) => {
 			const url = new URL(route.request().url());
 			if (url.origin === origin) return route.fallback();
@@ -238,32 +245,16 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 			{ path: "/toapis/video-submit", method: "POST", key: null },
 		]);
 		await refresh.press("Enter");
-		// Original GET is available during verification. The guarded HEAD checks publication.
-		const files = async () =>
-			(await readdir(directory)).filter((name) => /^original-[a-f0-9]{32}$/.test(name));
-		await expect.poll(async () => (await files()).length, { timeout: 15000 }).toBe(2);
-		const originals = async () => {
-			const names = await files();
-			expect(names).toHaveLength(2);
-			for (const name of names) {
-				const { sha256 } = await fileIdentity(join(directory, name));
-				const position = digests.indexOf(sha256) + 1;
-				expect(position).toBeGreaterThan(0);
-				const url = `${origin}/jobs/${id}/original/${position}/${name.slice("original-".length)}`;
-				const client = ownerRequest(page);
-				await expect
-					.poll(async () => (await client.head(url, { headers: { origin } })).status(), {
-						timeout: 15000,
-					})
-					.toBe(200);
-				const response = await client.get(url, { headers: { origin } });
-				expect(response.status()).toBe(200);
-				expect(Bun.SHA256.hash(await response.body(), "hex")).toBe(sha256);
-			}
-		};
-		await originals();
+		const files = page.getByRole("list", { name: "Original files" });
+		const labels = [
+			"File 1 · Video · Original saved · Verified",
+			"File 2 · Last frame · Original saved · Verified",
+		];
+		// Let local history updates show both verified files before stopping the worker.
+		await expect(files.locator("legend")).toHaveText(labels, { timeout: 15000 });
 		await page.goto("about:blank");
 		await studio.stop();
+		expect(studio.diagnostics()).not.toMatch(privateLink);
 		studio = undefined;
 		offline = true;
 		const calls = provider.requests.length;
@@ -277,14 +268,53 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 			expect((await page.goto(detail))?.status()).toBe(200);
 			await expect(page).toHaveURL(detail);
 			await expect(page.locator(`article#job-${id}`)).toBeVisible();
-			await originals();
+			await expect(files.locator("legend")).toHaveText(labels);
+			for (const [index, revision] of revisions.entries()) {
+				const url = `${origin}/jobs/${id}/original/${index + 1}/${revision}`;
+				const response = await ownerRequest(page).get(url, { headers: { origin } });
+				expect(response.status()).toBe(200);
+				expect(Bun.SHA256.hash(await response.body(), "hex")).toBe(digests[index]);
+			}
 			if (retained) {
 				await page.goto(`${origin}/settings/providers/toapis`);
 				await page.getByRole("button", { name: "Remove key", exact: true }).press("Enter");
 				await expect(page.getByRole("status")).toHaveText("Key removed.");
-			} else await expect(refresh).toHaveCount(0);
+			} else {
+				await expect(refresh).toHaveCount(0);
+				await expect(
+					page.getByText("Refresh status is unavailable for this task.", { exact: false }),
+				).toBeVisible();
+				await expect(page.getByText("Remove all originals", { exact: true })).toHaveCount(0);
+				await expect(
+					page.getByText(/Unverified or damaged files may be unsafe to open/),
+				).toBeVisible();
+				for (const [index, revision] of revisions.entries()) {
+					const file = files.getByRole("listitem").nth(index);
+					const exported = page.waitForResponse(
+						`${origin}/jobs/${id}/original/${index + 1}/${revision}`,
+					);
+					await file.getByRole("button", { name: "Export on this machine" }).press("Enter");
+					const response = await exported;
+					expect(response.request().method()).toBe("POST");
+					const { path } = await response.json();
+					expect(dirname(path)).toBe(join(await realpath(directory), "exports"));
+					expect(path.endsWith(".bin")).toBe(true);
+					await expect(file).toContainText(`Exported to ${path}`);
+					expect((await fileIdentity(path)).sha256).toBe(digests[index]);
+				}
+				const links = page.getByRole("list", { name: "Provider links" });
+				const alternate = links.getByRole("listitem").filter({ hasText: "Last frame · Alternate" });
+				await expect(alternate).toContainText("May expire sooner");
+				expect(await page.content()).not.toMatch(privateLink);
+				expect(disclosures).toEqual([]);
+				await alternate.getByRole("button", { name: "Show provider link" }).press("Enter");
+				await expect(alternate.getByText(alternateFrame, { exact: true })).toBeVisible();
+				// Read once, then confirm the same URL with the watch active.
+				expect(disclosures).toEqual(["POST", "POST"]);
+			}
 			await page.goto("about:blank");
 			await studio.stop();
+			expect(studio.diagnostics()).not.toMatch(privateLink);
 			studio = undefined;
 			expect(await savedPair(archive, directory, id, digests)).toEqual(revisions);
 			expect(provider.requests).toHaveLength(calls);
