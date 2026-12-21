@@ -6,16 +6,7 @@ import { setup } from "../jobs/pair-handoff.fixture";
 import { createGallery } from "./gallery";
 import { openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
-import { captured, clip } from "./pair-verification.fixture";
-
-function offlineGallery(
-	f: Awaited<ReturnType<typeof openDelivery>>,
-	h: Awaited<ReturnType<typeof setup>>,
-) {
-	return createGallery(f.db, {
-		offlinePair: h.jobs.pairWorker && { ...h.jobs.pairWorker, now: () => h.controls.time },
-	});
-}
+import { captured, clip, offlineGallery } from "./pair-verification.fixture";
 
 test("pair detail orders both positions while only video has a preview", async () => {
 	await using f = await openDelivery();

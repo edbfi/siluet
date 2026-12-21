@@ -138,3 +138,24 @@ export async function settledPairBatch(db: Reader, ids: readonly string[], now: 
 	}
 	return result;
 }
+
+export async function pairTileIds(db: Reader) {
+	const rows = await db.all<{ job_id: string }>(
+		sql`SELECT DISTINCT job_id FROM gallery_pair_member WHERE revision IS NOT NULL ORDER BY job_id DESC`,
+	);
+	return rows.map(({ job_id }) => job_id);
+}
+
+// An ordinary Gallery row, even one being removed, contradicts this pair.
+export async function pairTileBatch(db: Reader, ids: readonly string[], enabled: () => boolean) {
+	if (!enabled()) return null;
+	const result = await settledPairBatch(db, ids, Number.MAX_SAFE_INTEGER);
+	if (!enabled()) return null;
+	if (result.size) {
+		const collisions = await db.all<{ job_id: string }>(
+			sql`SELECT job_id FROM gallery_image WHERE job_id IN (${values([...result.keys()])})`,
+		);
+		for (const row of collisions) result.delete(row.job_id);
+	}
+	return result;
+}

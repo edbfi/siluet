@@ -9,7 +9,7 @@ import { type PairFile, pairFile } from "./pair-verification";
 
 // Classification, staging and the sibling can progress during a long copy.
 // Pin only the immutable delivery fields of the authenticated primary.
-function pin({ member, ...row }: PairFile) {
+export function pin({ member, ...row }: PairFile) {
 	return {
 		...row,
 		attempt: member.writing_attempt,

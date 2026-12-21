@@ -44,7 +44,7 @@ function reason<T extends string>(value: unknown, ...allowed: T[]) {
 
 // Validate both publications before looking at either path. A corrupt saved row
 // invalidates the observation. A missing file only affects its own position.
-function prepare(work: Work, position: Position, now: number): Member | null {
+export function preparePairMember(work: Work, position: Position, now: number): Member | null {
 	const m = work.members.find((member) => member.position === position);
 	if (!m) return null;
 	if (!m.original) {
@@ -139,8 +139,8 @@ export async function pairDetail(
 		const work = await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle");
 		if (!enabled() || !work) return null;
 		const now = access.now();
-		const video = prepare(work, 1, now);
-		const frame = prepare(work, 2, now);
+		const video = preparePairMember(work, 1, now);
+		const frame = preparePairMember(work, 2, now);
 		if (!video || !frame) return null;
 		for (const member of [video, frame]) {
 			const { file } = member;

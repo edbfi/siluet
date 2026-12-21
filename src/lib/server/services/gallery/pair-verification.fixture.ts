@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
+import { createGallery } from "./gallery";
 import type { DeliveryFixture } from "./original-delivery.fixture";
 import { pairVerification } from "./pair-verification";
 import { createSlots } from "./slots";
@@ -14,6 +15,12 @@ const second = await fs.readFile(
 export const clip = retimeClip(second, 46);
 export const shortClip = retimeClip(second, 2007, 1000);
 export const frame = await jpeg();
+export function offlineGallery(f: DeliveryFixture, h: Awaited<ReturnType<typeof setup>>) {
+	return createGallery(f.db, {
+		offlinePair: h.jobs.pairWorker && { ...h.jobs.pairWorker, now: () => h.controls.time },
+	});
+}
+
 export async function captured(f: DeliveryFixture, video = clip, still = frame) {
 	const h = await setup(f);
 	await h.refresh();
