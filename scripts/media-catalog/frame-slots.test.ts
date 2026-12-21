@@ -249,14 +249,13 @@ describe("queueRow refuses a frame operation before its references", () => {
 	const noField = [
 		["kling-2.1/pro", ff],
 		["kling-2.1/pro", flf],
-		["kling-2.1/standard", ff],
 		["kling-2.5-turbo-pro", ff],
 		["kling-2.5-turbo-pro", flf],
 		["kling-3.0/4K", ff],
 		["kling-3.0/4K", flf],
 	] as const;
 
-	test("the 7 keys with no frame field have one empty cell, unknown with question 11", () => {
+	test("the held keys with no frame field have one empty cell, unknown with question 11", () => {
 		for (const [model, operation] of noField) {
 			expect(frameCells(row(model), operation).fields).toEqual([]);
 			const { cells } = cellVerdicts(row(model), operation);

@@ -1,6 +1,7 @@
 import {
 	firstFrameBasis,
 	firstFrameFraming,
+	kling21FrameNote,
 	klingTurboFrameNote,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
 import { klingO3Framing } from "#lib/server/providers/poyo/catalog/video/kling30-pair.ts";
@@ -83,6 +84,7 @@ import {
 } from "#lib/shared/media-staging/limits.ts";
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import { imageFrameHints } from "#lib/shared/video-studio/keyframes.ts";
+import { kling21StartTier } from "#lib/shared/video-studio/kling21.ts";
 import { klingO3PairTier } from "#lib/shared/video-studio/kling30-pair.ts";
 import { klingTurboStartTier } from "#lib/shared/video-studio/kling30-turbo.ts";
 import {
@@ -246,6 +248,7 @@ const hints = {
 };
 function frameGuidance(row: VideoComposerRow) {
 	if (klingO3PairTier(row.key)) return { link: poyoFrameHint, note: klingO3Framing };
+	if (kling21StartTier(row.key)) return { link: poyoFrameHint, note: kling21FrameNote };
 	if (klingTurboStartTier(row.key)) return { link: poyoFrameHint, note: klingTurboFrameNote };
 	if (isMuseVideoStart(row.key))
 		return {

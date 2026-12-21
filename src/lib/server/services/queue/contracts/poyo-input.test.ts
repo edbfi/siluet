@@ -43,6 +43,23 @@ test("only file preparation can use an upload placeholder as a starting frame", 
 	expect(resolveQueueVideo(request, derivedVideoRows, "review")).toBeNull();
 });
 
+test("Kling 2.1 binds one scalar start before and after the upload", () => {
+	const key = {
+		...klingReferenceKey,
+		model: "kling-2.1/standard",
+		operation: "first-frame-to-video",
+	} as const;
+	const url = "https://media.example.org/start";
+	for (const start of [slotPlaceholder(1), url]) {
+		const input = { start_image_url: start };
+		expect(poyoWireMatches(key, input, [start])).toBeTrue();
+		expect(poyoWireMatches(key, { image_urls: [start] }, [start])).toBeFalse();
+		expect(poyoWireMatches(key, { ...input, end_image_url: url }, [start])).toBeFalse();
+		expect(poyoWireMatches(key, input, [start, url])).toBeFalse();
+		expect(poyoWireMatches(key, input, ["https://media.example.org/other"])).toBeFalse();
+	}
+});
+
 test("the Kling proof covers the start, every reference and every grouped subject view", () => {
 	const key = klingReferenceKey;
 	const urls = ["start", "scene", "side", "front"].map(

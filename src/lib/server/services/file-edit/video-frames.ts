@@ -33,8 +33,7 @@ import {
 	frameShapeRefusal,
 	frameTier,
 } from "../../../shared/video-studio/frame-shape";
-import { klingStandardPairTier } from "../../../shared/video-studio/kling30-pair";
-import { klingTurboStartTier } from "../../../shared/video-studio/kling30-turbo";
+import { klingStandardFrameTier } from "../../../shared/video-studio/kling-standard";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
@@ -324,12 +323,7 @@ export function shapeTier(
 	live: Pick<StagedVideoRequest, "slots">,
 ) {
 	if (!isKling45(row.key) && (!row.following || live.slots[0]?.kind !== "file")) return null;
-	return (
-		klingTurboStartTier(row.key) ??
-		klingStandardPairTier(row.key) ??
-		frameTier(input, row.fixed) ??
-		("invalid" as const)
-	);
+	return klingStandardFrameTier(row.key) ?? frameTier(input, row.fixed) ?? ("invalid" as const);
 }
 
 /** The starting frame's checked size, read from the stage mode of the handle it uses. */

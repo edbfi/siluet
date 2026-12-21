@@ -8,6 +8,19 @@ const wanPage: FormPage = {
 	lines: ["- 480p or 832x480 - 5s: 30 credits ($0.150) per video"],
 };
 
+const klingDurationTable = {
+	kind: "per-request-table",
+	rule: {
+		credits: null,
+		formula: "duration_credits[duration]",
+		input_credits: null,
+		output_credits: null,
+		type: "parameterized",
+		unit: "request",
+	},
+	prices: { field: "duration_credits", steps: [{ wire: "duration", keys: ["10", "5"] }] },
+} as const;
+
 export const singleOptionForms: readonly PriceForm[] = [
 	{
 		model: "veo3.1-lite",
@@ -39,17 +52,14 @@ export const singleOptionForms: readonly PriceForm[] = [
 		prices: { field: "duration_credits", steps: [{ wire: "duration", keys: ["10", "5"] }] },
 	},
 	{
+		model: "kling-2.1/standard",
+		operation: "first-frame-to-video",
+		basis: "aff9ca7c25b91dde3d5fbe356c5551b94bbe548f76b5367499076854f8b9f283",
+		...klingDurationTable,
+	},
+	{
 		model: "kling-2.5-turbo-pro",
-		kind: "per-request-table",
-		rule: {
-			credits: null,
-			formula: "duration_credits[duration]",
-			input_credits: null,
-			output_credits: null,
-			type: "parameterized",
-			unit: "request",
-		},
-		prices: { field: "duration_credits", steps: [{ wire: "duration", keys: ["10", "5"] }] },
+		...klingDurationTable,
 	},
 ];
 

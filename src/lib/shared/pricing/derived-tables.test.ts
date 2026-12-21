@@ -380,6 +380,7 @@ function checkVideoRateBinding(
 	input: Input,
 	rateKey: string,
 	table: Readonly<Record<string, string>>,
+	kind: "per-second-table" | "per-request-table" = "per-second-table",
 ) {
 	for (const target of [
 		...Object.keys(bundled.poyo.rates)
@@ -396,12 +397,12 @@ function checkVideoRateBinding(
 	])
 		expect(estimateDerivedPrice(bundled, target, input, atBundle).status).toBe("unknown");
 	for (const rate of [
-		{ kind: "per-request-table", table },
-		...Object.keys(table).map((tier) => ({
-			kind: "per-second-table",
-			table: { ...table, [tier]: "14.5" },
+		{ kind: kind === "per-second-table" ? "per-request-table" : "per-second-table", table },
+		...Object.keys(table).map((key) => ({
+			kind,
+			table: { ...table, [key]: "14.5" },
 		})),
-		{ kind: "per-second-table", table: { ...table, "4k": "10" } },
+		{ kind, table: { ...table, "4k": "10" } },
 	]) {
 		const poyo = decodePoyoPricingFeed({
 			...bundledFeed,
@@ -800,6 +801,53 @@ test.each(klingPairs)("%s quotes only the paired rate", (model, silent, audio, r
 			reason: "unsupported-input",
 		});
 	}
+});
+
+test("Kling 2.1 Standard prices a scalar start only at its reviewed per-request rates", () => {
+	const model = "kling-2.1/standard";
+	const rateKey = `${model}:first-frame-to-video`;
+	const row = videoQueueRows.find((r) => r.rateKey === rateKey);
+	if (!row) throw new Error(rateKey);
+	const input = {
+		prompt: "Move",
+		duration: 5,
+		start_image_url: slotPlaceholder(1),
+		enable_safety_checker: false,
+	};
+	expect(estimateDerivedPrice(bundled, row, input, atBundle)).toMatchObject({
+		status: "known",
+		perRequest: "30",
+	});
+	const ten = { ...input, duration: 10, start_image_url: "https://example.com/start.png" };
+	expect(estimateDerivedPrice(bundled, row, ten, atBundle)).toMatchObject({
+		status: "known",
+		perRequest: "60",
+	});
+	for (const bad of [
+		{ duration: "5" },
+		{ start_image_url: [slotPlaceholder(1)] },
+		{ end_image_url: slotPlaceholder(2) },
+	])
+		expect(estimateDerivedPrice(bundled, row, { ...input, ...bad }, atBundle)).toMatchObject({
+			status: "unknown",
+			reason: "unsupported-input",
+		});
+	checkVideoRateBinding(row, input, rateKey, { "5": "30", "10": "60" }, "per-request-table");
+	const bare = {
+		poyo: { ...bundled.poyo, rates: { [model]: bundled.poyo.rates[rateKey] } },
+		poyoBasis: { ...bundledBasis, digests: { [model]: row.basis } },
+	};
+	for (const target of [row, { ...row, rateKey: model }])
+		expect(estimateDerivedPrice(bare, target, input, atBundle).status).toBe("unknown");
+	for (const bad of [
+		{ frames: undefined },
+		{ frames: row.frames?.map((frame) => ({ ...frame, index: 0 })) },
+		{ price: { dims: ["prompt"] } },
+	])
+		expect(estimateDerivedPrice(bundled, { ...row, ...bad }, input, atBundle)).toMatchObject({
+			status: "unknown",
+			reason: "rate-unavailable",
+		});
 });
 
 test("Kling Turbo Standard requires the first-frame rate and one starting slot", () => {

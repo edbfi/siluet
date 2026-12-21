@@ -106,7 +106,11 @@ const kling4Rates = Object.fromEntries(
 // Kling 2.5 Turbo Pro and 2.6 queue their text once their model pages show one output. Their
 // pinned billing: `duration_credits` {"5": 42, "10": 84}, and `duration * sound_credits[sound]`
 // with {"false": 13, "true": 24}.
-const klingTextRates = {
+const klingAndHailuoRates = {
+	"kling-2.1/standard:first-frame-to-video": {
+		kind: "per-request-table",
+		table: { "5": "30", "10": "60" },
+	},
 	"kling-2.5-turbo-pro": { kind: "per-request-table", table: { "5": "42", "10": "84" } },
 	"kling-2.6": { kind: "per-second-table", table: { false: "13", true: "24" } },
 	// Kling 3.0 Standard and Pro bill as 2.6 does (2026-12-10): {"false": 27, "true": 39} and
@@ -907,7 +911,7 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		...formed,
 		...layerRate,
 		...klingSetRate,
-		...klingTextRates,
+		...klingAndHailuoRates,
 		...kling4Rates,
 		...secondRates,
 		...museVideoRates,
@@ -1126,6 +1130,28 @@ describe("reviewed price forms", () => {
 			expect(feed.rates[model]).toBeDefined();
 			expect(feed.rates[keyOf(pair)]).toBeUndefined();
 			expect(basis.digests[keyOf(pair)]).toBeUndefined();
+		}
+	});
+
+	test("Kling 2.1 Standard prices only the reviewed first-frame duration table", async () => {
+		const model = "kling-2.1/standard";
+		const start = { model, operation: "first-frame-to-video" } as const;
+		const entry = pinnedEntry(model);
+		const { feed, basis } = await collect([entry], [start, { model, operation: "text-to-video" }]);
+		expect<unknown>(feed.rates[keyOf(start)]).toEqual(
+			klingAndHailuoRates["kling-2.1/standard:first-frame-to-video"],
+		);
+		expect(feed.rates[model]).toBeUndefined();
+		expect(basis.digests[keyOf(start)]).toBe(entryDigest(model));
+		for (const changed of [
+			{ ...entry, input_schema: { ...entry.input_schema, title: "Changed" } },
+			drifted(model, (b) => {
+				table(b, "duration_credits")["10"] = 61;
+			}),
+		]) {
+			const collected = await collect([changed], [start]);
+			expect(collected.feed.rates[keyOf(start)]).toBeUndefined();
+			expect(collected.basis.digests[keyOf(start)]).toBeUndefined();
 		}
 	});
 
@@ -1413,7 +1439,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(154);
+		expect(formOperations).toHaveLength(155);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1424,7 +1450,7 @@ describe("reviewed price forms", () => {
 			...current(derivedRates(fixtureRates)),
 			...layerRate,
 			...klingSetRate,
-			...klingTextRates,
+			...klingAndHailuoRates,
 			...kling4Rates,
 			...secondRates,
 			...museVideoRates,
@@ -1484,8 +1510,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(187);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(184);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(188);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(185);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);

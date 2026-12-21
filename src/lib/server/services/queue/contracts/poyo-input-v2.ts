@@ -24,6 +24,7 @@ const profiles: Readonly<Record<string, Limits>> = {
 	"h3-max-turbo": { start: 15, pair: 15 },
 	"happy-horse": { start: 15, references: 15 },
 	"happy-horse-1.1": { start: 15, references: 15 },
+	"kling-2.1/standard": { start: 10 },
 	"kling-3.0/standard": { pair: 15 },
 	"kling-3.0-turbo/standard": { start: 15 },
 	"kling-4.0": { start: 30, pair: 30, references: 30 },
@@ -144,7 +145,16 @@ export function poyoWireMatches(
 		),
 	);
 	const expected: Record<string, unknown> = {};
-	if (extra.referenceVideo !== undefined) {
+	if (key.model === "kling-2.1/standard") {
+		if (
+			urls.length !== 1 ||
+			extra.referenceVideo !== undefined ||
+			extra.startImage !== undefined ||
+			extra.subjects !== undefined
+		)
+			return false;
+		expected.start_image_url = urls[0];
+	} else if (extra.referenceVideo !== undefined) {
 		if (!wanGuidance(key) || urls.length !== 1 || urls[0] !== extra.referenceVideo) return false;
 		expected.reference_video_urls = urls;
 	} else if (

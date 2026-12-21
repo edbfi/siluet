@@ -17,9 +17,9 @@ import { referenceOperations } from "../../../../src/lib/shared/video-studio/poy
 import type { Json } from "../../derived-row";
 import { hailuoSchemaProblem } from "./hailuo";
 import { happyWanSchemaProblem } from "./happywan";
+import { klingStartSchemaProblem } from "./kling-start";
 import { kling4SchemaProblem } from "./kling4";
 import { klingPairSchemaProblem } from "./kling30-pair";
-import { klingTurboSchemaProblem } from "./kling30-turbo";
 import { kling45SchemaProblem } from "./kling45";
 import { ideogramMaskSchemaProblem, localizedMediaProbe } from "./references";
 import type { BoundSchemas } from "./row-schema";
@@ -138,7 +138,7 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 		perOperation.get(r2v)?.push("Missing Kling image-subject rules");
 	if (ideogramMaskSchemaProblem(bound))
 		perOperation.get(ideogramMaskEvidence.operation)?.push("Ideogram mask evidence changed");
-	if (klingTurboSchemaProblem(bound))
+	if (klingStartSchemaProblem(bound))
 		perOperation.get("first-frame-to-video")?.push("video guide needs review");
 	if (klingPairSchemaProblem(bound)) perOperation.get(flf)?.push("video guide needs review");
 	if (hailuoSchemaProblem(bound))

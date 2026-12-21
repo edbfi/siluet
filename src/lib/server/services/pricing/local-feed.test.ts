@@ -522,6 +522,12 @@ describe("the Poyo.ai price basis", () => {
 						prompt: row.key.operation === "reference-to-video" ? "@image1 moves" : "A kite moves",
 					}),
 				...references,
+				...(row.key.model === "kling-2.1/standard" &&
+					row.key.operation === "first-frame-to-video" && {
+						prompt: "A kite moves",
+						start_image_url: slotPlaceholder(1),
+						enable_safety_checker: false,
+					}),
 				...("frames" in row &&
 					row.frames?.[0]?.wire === "image_urls" && {
 						image_urls: row.frames.map((_, i) => slotPlaceholder(i + 1)),

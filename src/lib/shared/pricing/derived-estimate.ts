@@ -51,6 +51,7 @@ import { isWan26Generation } from "../media-catalog/toapis-wan26";
 import { isViduFrame, viduMetadataOptions } from "../media-catalog/vidu-frames";
 import { validExtBody } from "../video-studio/ext-body";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
+import { kling21Start, kling21StartTier, validKling21Start } from "../video-studio/kling21";
 import {
 	kling30Pair,
 	kling30PairRate,
@@ -466,6 +467,23 @@ export function estimateDerivedPrice(
 			return unknown("unsupported-input");
 		return unknown(isPricingClock(nowMs) ? "unsupported-model" : "invalid-clock");
 	}
+	if (rowModel === kling21Start.model || rateModel === kling21Start.model) {
+		const { frames, price } = row;
+		if (
+			!kling21StartTier(row.key) ||
+			row.rateKey !== `${rowModel}:${mode}` ||
+			!hasKeys(price, ["dims"]) ||
+			!Array.isArray(price.dims) ||
+			price.dims.length !== 1 ||
+			price.dims[0] !== "duration" ||
+			frames?.length !== 1 ||
+			frames[0]?.role !== "start" ||
+			frames[0].wire !== "start_image_url" ||
+			frames[0].index !== undefined
+		)
+			return unknown("rate-unavailable");
+		if (!isPricingRecord(input) || !validKling21Start(input)) return unknown("unsupported-input");
+	}
 	if (
 		((rowModel === kling30Pair.model || rowModel === klingO3Pair.model) &&
 			(mode !== "text-to-video" || Object.hasOwn(input, "image_urls"))) ||
@@ -791,6 +809,16 @@ const advertisedRate = (
 
 const videoPricing = {
 	credits(rate: PoyoRate, row: PricedRow, input: Readonly<Record<string, unknown>>) {
+		if (kling21StartTier(row.key)) {
+			if (
+				rate.kind !== "per-request-table" ||
+				!hasKeys(rate.table, ["5", "10"]) ||
+				rate.table["5"] !== "30" ||
+				rate.table["10"] !== "60"
+			)
+				return "rate-unavailable";
+			return requestCredits(rate, row, input, 1);
+		}
 		if (klingStandardPairTier(row.key)) {
 			const o3 = row.key.model === klingO3Pair.model;
 			if (

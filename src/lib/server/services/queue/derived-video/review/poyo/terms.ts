@@ -46,6 +46,8 @@ const publicLinkNote =
 	"For each public link you provide, Queue sends the full URL to Poyo.ai, including its query and fragment.";
 
 function hasPublicLink(input?: Readonly<Record<string, unknown>>) {
+	if (typeof input?.start_image_url === "string" && input.start_image_url !== slotPlaceholder(1))
+		return true;
 	return [input?.image_urls, input?.reference_image_urls, input?.reference_video_urls].some(
 		(urls) => Array.isArray(urls) && urls.some((url, index) => url !== slotPlaceholder(index + 1)),
 	);

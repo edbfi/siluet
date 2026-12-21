@@ -10,6 +10,7 @@ import {
 	proFourteen,
 	proOnly,
 } from "./overrides";
+import { kling21Input } from "./video/kling21";
 import { flux3, hailuo02, kling30, veoOfficial } from "./video/schemas";
 
 /**
@@ -289,12 +290,11 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 			"text mode sends no end_image_url",
 		),
 	),
-	later(
-		"82119d2525581cc169f1f42706c599bd265cd40d8db492f5fcd3315b107473c3",
+	every(
+		kling21Input,
 		"properties/end_image_url",
 		"Only supported by kling-2.1/pro",
-		"question 11",
-		"Kling 2.1's frame keys are held with no documented frame size",
+		"Only Pro has a paired operation. Both first-frame operations omit the ending frame.",
 	),
 	...(
 		[
