@@ -735,6 +735,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Pair recovery order, 2026-12-21 (council).** [Offline Save](SPEC-happywan-last-frame.md#capture-and-recovery) consumes one recovery read at dispatch. Discovering a missing sibling file before the reply can invalidate the member snapshot and waste that read. Run ready local work first and serialize the read with local retries on that job alone.
 
+**Pair replacement, 2026-12-21 (council).** Follow the [single-original preservation rule](SPEC-gallery-originals.md) for [offline pairs](SPEC-happywan-last-frame.md#capture-and-recovery). Local classification needs no provider access. Displacing a retained copy is destructive, so require a verified replacement and the current readable credential. Unsupported bytes cannot establish an improvement. If the prior is lost, keeping the only surviving copy displaces nothing. Preserve its classification for warned export.
+
 **Pair retirement, 2026-12-19 (council).** [Offline replacement](SPEC-happywan-last-frame.md#capture-and-recovery) keeps a durable retirement record until unlink and directory sync succeed. The candidate owns the logical charge through either promotion or rejection. Recover that position independently so cleanup cannot block a healthy sibling or reserve the same physical bytes twice.
 
 ### Poyo.ai FLUX 3.1 and Muse Image 2
