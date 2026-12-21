@@ -11,7 +11,7 @@ function quotedAscii(text: string) {
 	return `"${pattern.join("")}"`;
 }
 function outcomeMarker(key: string) {
-	return new RegExp(`(?:^|[^\\\\])${quotedAscii(key)}[ \t\n\r]*:`);
+	return new RegExp(`(?:^|[^\\\\])${quotedAscii(key)}[ \\t\\n\\r]*:`);
 }
 export const pairRemovalMarker = outcomeMarker("pairRemoval");
 export const pairRemovedMarker = outcomeMarker("pairRemoved");
