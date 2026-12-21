@@ -10,6 +10,11 @@ function quotedAscii(text: string) {
 	});
 	return `"${pattern.join("")}"`;
 }
+function outcomeMarker(key: string) {
+	return new RegExp(`(?:^|[^\\\\])${quotedAscii(key)}[ \t\n\r]*:`);
+}
+export const pairRemovalMarker = outcomeMarker("pairRemoval");
+export const pairRemovedMarker = outcomeMarker("pairRemoved");
 export function contractMarker(field: string, value: string) {
 	return new RegExp(
 		`(?:^|[^\\\\])${quotedAscii(field)}[ \\t\\n\\r]*:[ \\t\\n\\r]*${quotedAscii(value)}`,

@@ -11,7 +11,7 @@ import { originalStorage } from "./original-storage";
 const positions = (f: DeliveryFixture) =>
 	f.db.use((db) =>
 		db.all(
-			sql`SELECT m.position,m.attempt,m.due,m.outcome,m.tries,s.attempt AS cleanup,s.bytes,json_extract(m.details,'$.reason') AS reason FROM gallery_pair_member m LEFT JOIN gallery_staging s ON m.job_id=s.job_id AND s.media_position=m.position ORDER BY m.position`,
+			sql`SELECT m.position,m.attempt,m.due,m.outcome,m.tries,s.attempt AS cleanup,s.bytes,json_extract(m.details,'$.retryUntil') AS cutoff,json_extract(m.details,'$.reason') AS reason FROM gallery_pair_member m LEFT JOIN gallery_staging s ON m.job_id=s.job_id AND s.media_position=m.position ORDER BY m.position`,
 		),
 	);
 
@@ -156,6 +156,10 @@ test.each(["restart", "retry"])(
 		await using f = await openDelivery();
 		const h = await setup(f);
 		await h.refresh();
+		await h.reopen();
+		h.controls.expiry -= 60000;
+		h.controls.item = { last_frame_url: h.controls.item.last_frame_url };
+		await h.jobs.recoverPair?.(h.id);
 		const { writer, failure } = await interrupted(h, "failed");
 		let next: CaptureCleanupFailed;
 		{
@@ -169,6 +173,7 @@ test.each(["restart", "retry"])(
 		expect((await positions(f))[1]).toMatchObject({
 			attempt: null,
 			reason: "disk",
+			cutoff: h.controls.expiry,
 			tries: 1,
 			cleanup: writer.token,
 			bytes: capture.bytes,
@@ -178,9 +183,11 @@ test.each(["restart", "retry"])(
 		expect((await positions(f))[1]).toMatchObject({
 			attempt: null,
 			reason: "disk",
+			cutoff: h.controls.expiry,
 			tries: 1,
 			bytes: null,
 		});
+		expect(await h.saves.stagedPairs(h.controls.time, () => h.controls.time)).toBeEmpty();
 		await h.jobs.close();
 	},
 );

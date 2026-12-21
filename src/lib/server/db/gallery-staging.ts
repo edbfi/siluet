@@ -96,26 +96,43 @@ export function reconcileStagingCharge(tx: InstallationTransaction, id: string, 
 }
 
 /** Retained files and already captured originals, including candidates recovered
- * before the worker's first scan, do not need another write allowance. */
-export async function stagingWriters(db: StudioDatabase) {
+ * before the worker's first scan, do not need another write allowance.
+ * At recovery a set or layer attempt may also own a later partial. */
+export async function stagingWriters(
+	db: StudioDatabase,
+	purpose: "export" | "recovery" = "export",
+) {
 	const rows = await db.all<{
 		job_id: string;
 		media_position: number;
 		attempt: string;
 		bytes: number;
 	}>(sql`SELECT s.job_id,s.media_position,s.attempt,s.bytes
-		FROM gallery_staging s WHERE s.attempt IS NOT NULL AND NOT EXISTS (
-			SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.writing_attempt=s.attempt
-		AND (s.media_position=0 OR s.media_position=o.position))`);
+		FROM gallery_staging s WHERE s.attempt IS NOT NULL AND (${purpose} = 'recovery' OR s.media_position<>0 OR NOT EXISTS (
+			SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.writing_attempt=s.attempt))`);
 	const writers = [];
 	for (const { job_id, media_position, attempt, bytes } of rows) {
 		if (media_position) {
 			const { firstPairWork } = await import("./pair-completion");
 			const work = await firstPairWork(db, job_id, Number.MAX_SAFE_INTEGER, "settle");
 			if (
-				work?.members.some((m) => m.position === media_position && m.retirement?.token === attempt)
+				work?.members.some(
+					(m) =>
+						m.position === media_position &&
+						(m.retirement?.token === attempt || m.candidate?.writing_attempt === attempt),
+				)
 			)
 				continue;
+			if (!work) {
+				const { pendingRemoval } = await import("./pair-removal-receipt");
+				const intent = await pendingRemoval(db, job_id);
+				if (
+					intent?.charges.some(
+						(c) => c.position === media_position && c.token === attempt && c.kind !== "transfer",
+					)
+				)
+					continue;
+			}
 		}
 		writers.push({ attempt, bytes });
 	}

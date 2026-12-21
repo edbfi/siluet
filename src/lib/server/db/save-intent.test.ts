@@ -272,7 +272,8 @@ test("pair writers count against ordinary capacity and survive ordinary reconcil
 		}),
 	);
 	expect(await staging.charged()).toEqual([]);
-	expect(await writers()).toEqual([pair[1]]);
+	// A matching candidate without an authenticated pair cannot release a writer allowance.
+	expect(await writers()).toEqual(pair);
 	await run(sql`UPDATE gallery_original SET position=1 WHERE writing_attempt=${frame}`);
 	expect(await writers()).toEqual(pair);
 	await run(sql`DELETE FROM gallery_original WHERE writing_attempt=${frame}`);
@@ -1176,7 +1177,16 @@ test("Download again still needs the legacy key for removed and missing files", 
 	);
 	expect(await store.remove("toapis", true, time)).toBe("job-warning");
 	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 2 });
-	await run(sql`UPDATE image_job SET expires_at=${time} WHERE id='removed'`);
+	for (const marker of ["pairRemoval", "pairRemoved"]) {
+		await run(
+			sql`UPDATE image_job SET save_outcome=${JSON.stringify({ [marker]: 1 })} WHERE id='removed'`,
+		);
+		expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 1 });
+		await run(sql`UPDATE image_job SET billing='{"status":"pending"}' WHERE id='removed'`);
+		expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 2 });
+		await run(sql`UPDATE image_job SET billing=NULL WHERE id='removed'`);
+	}
+	await run(sql`UPDATE image_job SET save_outcome=NULL,expires_at=${time} WHERE id='removed'`);
 	expect(
 		await store.save("toapis", "new-key", time, true, 1, false, ["doubao-seedream-5-5"], 2),
 	).toBe("job-warning");

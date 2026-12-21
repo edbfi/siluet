@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { poyoResultWindowMs, resultWindowMs } from "../services/jobs/result-window";
+import { pairRemovalMarker, pairRemovedMarker } from "../services/queue/contracts/contract-marker";
 import {
 	originalLayerPrefix,
 	originalSetPrefix,
@@ -42,7 +43,15 @@ export const pairMemberPresent = sql`EXISTS (SELECT 1 FROM gallery_pair_member W
 // Check raw fields before parsing. Duplicate JSON keys can otherwise hide a
 // pair marker from one of the two readers. Even one surviving member
 // rules out ordinary work if the binding and contract were both lost.
-export const pairMarkerPresent = sql`(coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1 OR CASE WHEN instr(image_job.contract,'video-and-last-frame') OR instr(image_job.contract,'\\u')
+const outcomePresent = (
+	key: string,
+	marker: RegExp,
+) => sql`(CASE WHEN instr(image_job.save_outcome,${key}) OR instr(image_job.save_outcome,'\\u')
+ THEN regexp(${marker.source},image_job.save_outcome) ELSE 0 END)`;
+export const pairRemovalPresent = outcomePresent("pairRemoval", pairRemovalMarker);
+const pairRemovedPresent = outcomePresent("pairRemoved", pairRemovedMarker);
+export const pairRemovalState = sql`(${pairRemovalPresent} OR ${pairRemovedPresent})`;
+export const pairMarkerPresent = sql`(${pairRemovalState} OR coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1 OR CASE WHEN instr(image_job.contract,'video-and-last-frame') OR instr(image_job.contract,'\\u')
 	THEN regexp(${pairMarker.source},image_job.contract) ELSE 0 END
 	OR ${pairMemberPresent})`;
 const misplaced = sql`(coalesce(instr(image_job.binding,${sharedBindingPrefix}),0)=1

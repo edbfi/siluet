@@ -1,5 +1,5 @@
 import { isSharedOriginal } from "../review-signature";
-import { contractMarker } from "./contract-marker";
+import { contractMarker, pairRemovalMarker, pairRemovedMarker } from "./contract-marker";
 
 export const currentSharedVersion = 5;
 const versions = [currentSharedVersion, 4, 3, 2, 1] as const;
@@ -34,7 +34,13 @@ export function sharedClosed(job: {
 	id: string;
 	binding?: string | null;
 	contract: string | null;
+	save_outcome?: string | null;
 }) {
+	if (
+		job.save_outcome &&
+		(pairRemovalMarker.test(job.save_outcome) || pairRemovedMarker.test(job.save_outcome))
+	)
+		return true;
 	if (job.contract && pairMarker.test(job.contract)) return true;
 	if (!isSharedOriginal(job.id))
 		return (

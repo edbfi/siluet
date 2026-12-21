@@ -1,0 +1,377 @@
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { openDelivery } from "../services/gallery/original-delivery.fixture";
+import { originalStorage } from "../services/gallery/original-storage";
+import { captured } from "../services/gallery/pair-verification.fixture";
+import { insert } from "../services/gallery/seedream-save.fixture";
+import { galleryStorage } from "../services/gallery/storage";
+import { capture } from "../services/queue/contracts/original-delivery";
+import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
+import { completedPair } from "../services/queue/happywan-pair.fixture";
+import { pendingOriginalRemovals, removeOriginals } from "./gallery-original";
+import { galleryStagingStore, stagingWriters } from "./gallery-staging";
+import { historyState, overviewPage } from "./job-overview";
+import { reopenedPairs } from "./pair-recovery";
+import { pairRemoval } from "./pair-removal";
+import { completedRemoval, pendingRemoval } from "./pair-removal-receipt";
+import { runtimeEntry } from "./runtime-installation";
+import { originalWorkEnabled } from "./set-retry";
+
+test("disabled startup preserves indexed files on a bare pair hold and ambiguous receipts after ownership damage", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await captured(f);
+	await save(1);
+	await save(2);
+	await finish(2);
+	await finish(1);
+	const id = h.id,
+		rows = await originalStorage(f.db).list(id);
+	const other = await insert(f, true);
+	await h.jobs.close();
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET save_hold='removed' WHERE id=${id}`));
+	// A stale ordinary tombstone must not unlink a live pair revision on retry or restart.
+	await f.db.use((db) =>
+		db.run(
+			sql`INSERT INTO gallery_original_removal(job_id,revision) VALUES (${other},${rows[0].revision})`,
+		),
+	);
+	await originalStorage(f.db).retryRetired(other);
+	await f.restart();
+	expect(await originalStorage(f.db).list(id)).toHaveLength(2);
+	expect(await Bun.file(rows[0].path).exists()).toBeTrue();
+	await f.db.use((db) => db.run(sql`DELETE FROM gallery_original_removal WHERE job_id=${other}`));
+	const receipt = String.raw`{"pairRemov\u0061l":{"files":${JSON.stringify(rows.map((r) => r.revision))}},"pairRemov\u0061l":null}`;
+	await f.db.use((db) =>
+		db.transaction(async (tx) => {
+			await removeOriginals(tx, id);
+			await tx.run(sql`DELETE FROM gallery_pair_member WHERE job_id=${id}`);
+			await tx.run(
+				sql`UPDATE image_job SET binding='lost',contract=NULL,save_outcome=${receipt} WHERE id=${id}`,
+			);
+			await tx.run(
+				sql`UPDATE gallery_original_removal SET job_id=${other} WHERE revision=${rows[1].revision}`,
+			);
+			expect(await pendingOriginalRemovals(tx, [id])).toEqual([]);
+			expect(
+				await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND ${originalWorkEnabled}`),
+			).toBeUndefined();
+		}),
+	);
+	expect(sharedClosed({ id: other, contract: null, save_outcome: receipt })).toBeTrue();
+	await f.restart();
+	expect(await Promise.all(rows.map((r) => Bun.file(r.path).exists()))).toEqual([true, true]);
+});
+
+test("losing a receipt and tombstone cannot turn a disputed original into an orphan", async () => {
+	await using f = await openDelivery();
+	const { h, save } = await captured(f);
+	await save(1);
+	const [file] = await originalStorage(f.db).list(h.id);
+	await h.jobs.close();
+	expect(
+		await pairRemoval(f.db, () => true).fence(h.id, 1, file.revision, "remove-both", () => {}),
+	).toBeTruthy();
+	await f.db.use((db) =>
+		db.run(sql`DELETE FROM gallery_original_removal WHERE revision=${file.revision}`),
+	);
+	for (const raw of [null, '{"pairRemoved":1,"seal":"invalid"}']) {
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET save_outcome=${raw} WHERE id=${h.id}`));
+		await f.restart();
+		expect(await Bun.file(file.path).exists()).toBeTrue();
+	}
+});
+
+test("a skipped sweep retains interrupted ordinary and paired charges until a synced restart", async () => {
+	await using f = await openDelivery();
+	const { h } = await captured(f);
+	const id = await insert(f);
+	const damaged = await insert(f, true);
+	const attempt = crypto.randomUUID();
+	await f.db.use(async (db) => {
+		await db.run(
+			sql`UPDATE gallery_staging SET attempt=${attempt},bytes=${capture.bytes} WHERE job_id=${id}`,
+		);
+		// A set can publish its first position before the next transfer stops.
+		await db.run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+            VALUES (${id},1,${"a".repeat(32)},${attempt},'image',5,'1/2/3',${"b".repeat(64)},'verified',1,0)`);
+		await db.run(
+			sql`UPDATE image_job SET save_hold='removed',save_outcome='{"pairRemoval":null}' WHERE id=${damaged}`,
+		);
+	});
+	const partial = join(f.db.directory, `capture-${crypto.randomUUID()}.part`);
+	await fs.writeFile(partial, "pending");
+	expect(await h.reopen()).toBe(0);
+	const [charge] = await galleryStagingStore(f.db).charged();
+	expect(await galleryStorage(f.db).reconcileImageStaging(charge, [], 0)).toBeFalse();
+	expect(await Bun.file(partial).exists()).toBeTrue();
+	const storage = galleryStorage(f.db);
+	await expect(storage.remove(id, undefined, "remove")).rejects.toThrow(
+		"Original removal still pending",
+	);
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET save_outcome=NULL WHERE id=${damaged}`));
+	expect(await storage.remove(id, undefined, "retry")).toBeTrue();
+	await h.jobs.close();
+	await f.restart();
+	expect(await galleryStorage(f.db).reconcileImageStaging(charge, [], 0)).toBeFalse();
+	expect(await h.reopen()).toBe(2);
+	expect(await Bun.file(partial).exists()).toBeFalse();
+	expect(await galleryStorage(f.db).reconcileImageStaging(charge, [], 0)).toBeTrue();
+	await h.jobs.close();
+});
+
+test("the joint fence validates both positions, retains exact writer charges and rolls back ignored writes", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await captured(f);
+	await save(2);
+	await finish(2);
+	const id = h.id;
+	const [frame] = await originalStorage(f.db).list(id);
+	const [writer] = await f.db.use(stagingWriters);
+	const other = await insert(f, true);
+	const removal = pairRemoval(f.db, () => true);
+	const fence = (revision = frame.revision) =>
+		removal.fence(id, 2, revision, "remove-both", () => {});
+	expect(await fence("f".repeat(32))).toBeFalsy();
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET save_attempt=${writer.attempt} WHERE id=${other}`),
+	);
+	expect(await fence()).toBeFalsy();
+	expect(await originalStorage(f.db).list(id)).toHaveLength(1);
+	await f.db.use(async (db) => {
+		await db.run(sql`UPDATE image_job SET save_attempt=NULL WHERE id=${other}`);
+		await db.run(
+			sql`CREATE TRIGGER skip BEFORE UPDATE ON gallery_pair_member BEGIN SELECT RAISE(IGNORE);END`,
+		);
+	});
+	await expect(fence()).rejects.toThrow();
+	expect(await originalStorage(f.db).list(id)).toHaveLength(1);
+	await f.db.use((db) => db.run(sql`DROP TRIGGER skip`));
+	let enabled = true;
+	await expect(
+		pairRemoval(f.db, () => enabled).fence(id, 2, frame.revision, "remove-both", () => {
+			enabled = false;
+		}),
+	).rejects.toThrow();
+	expect(await originalStorage(f.db).list(id)).toHaveLength(1);
+	expect(await fence()).toBeTruthy();
+	expect(await removal.fence(id, 2, frame.revision, "retry", () => {})).toBeTruthy();
+	expect(await removal.fence(id, 1, frame.revision, "retry", () => {})).toBeFalsy();
+	expect(await originalStorage(f.db).list(id)).toHaveLength(0);
+	expect(await f.db.use(stagingWriters)).toEqual([
+		{ attempt: writer.attempt, bytes: capture.bytes },
+	]);
+	expect(await f.db.use((db) => pendingOriginalRemovals(db, [id]))).toEqual([]);
+	expect((await reopenedPairs(f.db)).some((row) => row.job_id === id)).toBeFalse();
+	const attention = await f.db.use(async (db) =>
+		overviewPage(db, { filter: "attention" }, await historyState(db, () => true, h.controls.time)),
+	);
+	expect(attention.items.some((item) => item.id === id)).toBeFalse();
+	expect(
+		await removal.finish(
+			id,
+			() => false,
+			async () => {
+				throw Error("unexpected unlink");
+			},
+		),
+	).toBe("waiting");
+	expect(await Bun.file(frame.path).exists()).toBeTrue();
+	await h.jobs.close();
+	await f.restart();
+	expect(await Bun.file(frame.path).exists()).toBeTrue();
+	expect(await f.db.use(stagingWriters)).toEqual([writer]);
+
+	await f.db.use((db) => db.run(sql`DELETE FROM gallery_original_removal WHERE job_id=${id}`));
+	await f.restart();
+	expect(await Bun.file(frame.path).exists()).toBeTrue();
+	expect(
+		await pairRemoval(f.db, () => true).finish(
+			id,
+			() => true,
+			async () => {
+				throw Error("unexpected unlink");
+			},
+		),
+	).toBe("quarantined");
+});
+
+test("only a complete enabled sweep acknowledges an interrupted transfer through a later cleanup failure", async () => {
+	await using f = await openDelivery();
+	const { h, save } = await captured(f);
+	await save(1);
+	const [clip] = await originalStorage(f.db).list(h.id);
+	const fence = pairRemoval(f.db, () => true);
+	const earlier = h.controls.time - 1;
+	await f.db.use((db) =>
+		db.run(
+			sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil: earlier })} WHERE job_id=${h.id} AND position=1`,
+		),
+	);
+	const receipt = await fence.fence(h.id, 1, clip.revision, "remove-both", () => {});
+	expect(receipt?.members).toMatchObject([
+		{ position: 2, details: JSON.stringify({ retryUntil: h.controls.expiry }) },
+		{ position: 1, details: JSON.stringify({ retryUntil: earlier }) },
+	]);
+	const partial = join(f.db.directory, `capture-${crypto.randomUUID()}.part`);
+	const orphan = join(f.db.directory, `original-${"a".repeat(32)}`);
+	await fs.writeFile(partial, "unfinished");
+	await h.jobs.close();
+	await f.restart();
+	expect(await Bun.file(partial).exists()).toBeTrue();
+	await fs.writeFile(orphan, "linked");
+	const storage = originalStorage(f.db);
+	const stopped = runtimeEntry(f.db).pairStops;
+	expect(stopped.size).toBe(0);
+	await fs.rm(partial);
+	await fs.symlink(clip.path, partial);
+	await expect(storage.recover(() => true)).rejects.toThrow("reserved partial");
+	expect((await fs.lstat(partial)).isSymbolicLink()).toBeTrue();
+	expect(stopped.size).toBe(0);
+	await fs.unlink(partial);
+	await fs.writeFile(partial, "unfinished");
+	{
+		using _sync = spyOn(fs, "open").mockRejectedValueOnce(Error("busy"));
+		await expect(storage.recover(() => true)).rejects.toThrow("busy");
+	}
+	expect(await Bun.file(orphan).exists()).toBeFalse();
+	expect(await Bun.file(partial).exists()).toBeFalse();
+	expect(stopped.size).toBe(0);
+	{
+		using _unlink = spyOn(fs, "rm").mockRejectedValueOnce(Error("busy"));
+		await storage.recover(() => true);
+	}
+	expect(stopped.get(h.id)?.size).toBe(1);
+	expect(await f.db.use(stagingWriters)).toHaveLength(1);
+	const cleanup = storage.jointRemoval(() => true);
+	await f.db.use((db) =>
+		db.run(sql`CREATE TRIGGER ignore_proof BEFORE UPDATE OF save_outcome ON image_job
+		BEGIN SELECT RAISE(IGNORE); END`),
+	);
+	await expect(cleanup.finish(h.id)).rejects.toThrow();
+	expect(await f.db.use(stagingWriters)).toHaveLength(1);
+	await f.db.use((db) => db.run(sql`DROP TRIGGER ignore_proof`));
+	expect(await cleanup.finish(h.id)).toBe("complete");
+	expect(stopped.size).toBe(0);
+	expect(await f.db.use(stagingWriters)).toBeEmpty();
+	expect(await cleanup.pending()).toBeEmpty();
+	await fs.writeFile(orphan, "unreserved");
+	await f.restart();
+	expect(await Bun.file(orphan).exists()).toBeFalse();
+	expect(await f.db.use((db) => completedRemoval(db, h.id))).toBeTruthy();
+});
+
+test("joint cleanup binds the stored expiry even when the effective deadline is zero", async () => {
+	await using f = await openDelivery();
+	const { h, save } = await captured(f);
+	await save(1);
+	await save(2);
+	await h.jobs.close();
+	const { id } = h;
+	const storage = originalStorage(f.db);
+	const [clip] = await storage.list(id);
+	const removal = pairRemoval(f.db, () => true);
+	const cleanup = storage.jointRemoval(() => true);
+	// These distinct SQLite integers have the same JavaScript number.
+	const original = sql`UPDATE image_job SET expires_at=9223372036854775807 WHERE id=${id}`;
+	const changed = sql`UPDATE image_job SET expires_at=9223372036854775806 WHERE id=${id}`;
+	await f.db.use((db) => db.run(original));
+	const pending = await removal.fence(id, 1, clip.revision, "remove-both", () => {});
+	expect(pending?.members).toMatchObject(
+		[2, 1].map((position) => ({ position, details: '{"retryUntil":0}' })),
+	);
+	await f.db.use((db) => db.run(changed));
+	expect(await cleanup.finish(id)).toBe("quarantined");
+	expect(await Bun.file(clip.path).exists()).toBeTrue();
+	await f.db.use(async (db) => {
+		await db.run(original);
+		await db.run(sql`CREATE TRIGGER alter_member AFTER DELETE ON gallery_original_removal
+			BEGIN UPDATE gallery_pair_member SET tries=1 WHERE job_id=OLD.job_id AND position=2; END`);
+	});
+	await expect(cleanup.finish(id)).rejects.toThrow();
+	expect(await f.db.use((db) => pendingRemoval(db, id))).toEqual(pending);
+	await f.db.use((db) => db.run(sql`DROP TRIGGER alter_member`));
+	expect(await cleanup.finish(id)).toBe("complete");
+	const other = await completedPair(f.db);
+	await f.db.use(async (db) => {
+		const proof = await completedRemoval(db, id);
+		if (!proof) throw Error("missing completion");
+		await db.run(
+			sql`UPDATE image_job SET save_hold='removed',save_outcome=${proof},expires_at=9223372036854775807 WHERE id=${other.id}`,
+		);
+		await db.run(sql`INSERT INTO gallery_pair_member(job_id,position,generation,outcome,details)
+			SELECT ${other.id},position,generation,outcome,details FROM gallery_pair_member WHERE job_id=${id}`);
+		expect(await completedRemoval(db, other.id)).toBeUndefined();
+		await db.run(changed);
+		expect(await completedRemoval(db, id)).toBeUndefined();
+		await db.run(original);
+		expect(await completedRemoval(db, id)).toBe(proof);
+		await db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},2)`);
+		expect(await completedRemoval(db, id)).toBeUndefined();
+		await db.run(sql`DELETE FROM gallery_staging WHERE job_id=${id}`);
+		await db.run(
+			sql`INSERT INTO gallery_original_removal(job_id,revision) VALUES (${id},${clip.revision})`,
+		);
+		expect(await completedRemoval(db, id)).toBeUndefined();
+		await db.run(sql`DELETE FROM gallery_original_removal WHERE job_id=${id}`);
+		await db.run(sql`UPDATE gallery_pair_member SET tries=1 WHERE job_id=${id} AND position=2`);
+		expect(await completedRemoval(db, id)).toBeUndefined();
+		await db.run(sql`UPDATE gallery_pair_member SET tries=0 WHERE job_id=${id} AND position=2`);
+		expect(await completedRemoval(db, id)).toBe(proof);
+		await db.run(sql`UPDATE image_job SET save_outcome=NULL WHERE id=${id}`);
+		expect(await completedRemoval(db, id)).toBeUndefined();
+		expect(await pendingRemoval(db, id)).toBeUndefined();
+	});
+});
+
+test("joint cleanup refuses links and directories, then removes changed regular files after a billing refresh", async () => {
+	await using f = await openDelivery();
+	const { h, save } = await captured(f);
+	await save(1);
+	await save(2);
+	const storage = originalStorage(f.db);
+	const [clip, frame] = await storage.list(h.id);
+	const removal = pairRemoval(f.db, () => true);
+	const pending = await removal.fence(h.id, 1, clip.revision, "remove-both", () => {});
+	expect(pending).toBeTruthy();
+	h.controls.settled = true;
+	h.controls.expiry -= 60000;
+	await h.refresh();
+	expect(
+		await f.db.use((db) =>
+			db.get(
+				sql`SELECT json_extract(billing,'$.status') AS status FROM image_job WHERE id=${h.id}`,
+			),
+		),
+	).toEqual({ status: "settled" });
+	expect(await f.db.use((db) => pendingRemoval(db, h.id))).toEqual(pending);
+	const cleanup = storage.jointRemoval(() => true);
+	await f.db.use(async (db) => {
+		const receipt = await db.get<{ save_outcome: string }>(
+			sql`SELECT save_outcome FROM image_job WHERE id=${h.id}`,
+		);
+		if (!receipt) throw Error("missing receipt");
+		const tampered = JSON.parse(receipt.save_outcome);
+		tampered.pairRemoval.files[0].available = 0;
+		await db.run(
+			sql`UPDATE image_job SET save_outcome=${JSON.stringify(tampered)} WHERE id=${h.id}`,
+		);
+		expect(await pendingRemoval(db, h.id)).toBeUndefined();
+		await db.run(sql`UPDATE image_job SET save_outcome=${receipt.save_outcome} WHERE id=${h.id}`);
+	});
+	await fs.unlink(frame.path);
+	await fs.symlink(clip.path, frame.path);
+	await expect(cleanup.finish(h.id)).rejects.toThrow("reserved original");
+	expect((await fs.lstat(frame.path)).isSymbolicLink()).toBeTrue();
+	expect(await Bun.file(clip.path).exists()).toBeTrue();
+	await fs.unlink(frame.path);
+	await fs.mkdir(frame.path);
+	await expect(cleanup.finish(h.id)).rejects.toThrow("reserved original");
+	expect(await f.db.use((db) => pendingRemoval(db, h.id))).toEqual(pending);
+	await fs.rmdir(frame.path);
+	await fs.writeFile(frame.path, "changed");
+	expect(await cleanup.finish(h.id)).toBe("complete");
+	expect(await Bun.file(frame.path).exists()).toBeFalse();
+	expect(await Bun.file(clip.path).exists()).toBeFalse();
+});

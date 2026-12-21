@@ -61,8 +61,8 @@ export async function pairExpiry(
 	const earlier = Math.min(job.expires_at ?? Infinity, reply.expiresAt);
 	if (first || earlier === job.expires_at) return earlier;
 	if (
-		await tx.get(sql`SELECT 1 FROM gallery_pair_member
-		WHERE job_id=${job.id} AND generation=1 AND cause='completion' AND
+		await tx.get(sql`SELECT 1 FROM gallery_pair_member JOIN image_job ON image_job.id=job_id
+		WHERE image_job.save_hold IS NULL AND image_job.save_outcome IS NULL AND job_id=${job.id} AND generation=1 AND cause='completion' AND
 		hold IS NULL AND (due IS NOT NULL OR outcome='captured' OR (outcome='damaged' AND json_type(details,'$.previousRevision')='text'))`)
 	)
 		return earlier;

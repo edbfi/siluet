@@ -1,0 +1,154 @@
+import { sql } from "drizzle-orm";
+import { isSharedOriginal } from "../services/queue/review-signature";
+import type { Installation, InstallationTransaction } from "./installation";
+import { firstPairWork } from "./pair-completion";
+import { publication } from "./pair-delivery";
+import {
+	type Charge,
+	completedRemoval,
+	isolatedPair,
+	issueRemoval,
+	pendingReceipt,
+	pendingRemoval,
+} from "./pair-removal-receipt";
+import { pairFile } from "./pair-verification";
+import { pairRemovalPresent } from "./set-retry";
+
+export function pairRemoval(installation: Installation, enabled: () => boolean) {
+	const write = <T>(fn: (tx: InstallationTransaction) => Promise<T>) =>
+		installation.use((db) => db.transaction(fn, { behavior: "immediate" }));
+	function check(value: unknown) {
+		if (!value || !enabled()) throw Error("Pair removal did not commit");
+	}
+	return {
+		pending: () =>
+			installation.use((db) =>
+				db.all<{ id: string }>(
+					sql`SELECT id FROM image_job WHERE save_hold='removed' AND ${pairRemovalPresent}`,
+				),
+			),
+		fence(
+			id: string,
+			position: number,
+			revision: string,
+			mode: "remove-both" | "retry",
+			revoke: () => void,
+		) {
+			return write(async (tx) => {
+				if (
+					!enabled() ||
+					typeof id !== "string" ||
+					!isSharedOriginal(id) ||
+					(position !== 1 && position !== 2) ||
+					typeof revision !== "string" ||
+					!/^[a-f0-9]{32}$/.test(revision)
+				)
+					return;
+				if (mode === "retry") {
+					const intent = await pendingRemoval(tx, id);
+					if (
+						intent?.files.some(
+							(f) =>
+								f.role === "primary" &&
+								f.position === position &&
+								f.available === 1 &&
+								f.revision === revision,
+						) &&
+						enabled()
+					)
+						return intent;
+					return;
+				}
+				if (mode !== "remove-both") return;
+				const work = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+				if (!work || !(await isolatedPair(tx, id))) return;
+				const { members, job } = work;
+				if (
+					!members.some(
+						(m) => m.position === position && m.available === 1 && m.original === revision,
+					)
+				)
+					return;
+				for (const m of members) {
+					if (m.outcome === "saved") {
+						const row = pairFile(work, m);
+						if (!row || !publication(row)) return;
+					}
+				}
+				const issued = await issueRemoval(tx, job, members);
+				if (!issued || !enabled()) return;
+				const { intent, raw } = issued;
+				check(
+					await tx.get(
+						sql`UPDATE image_job SET save_hold='removed',read_token=NULL,save_outcome=${raw} WHERE id=${id} AND save_hold IS NULL AND save_outcome IS NULL RETURNING id`,
+					),
+				);
+				for (const m of intent.members) {
+					check(
+						await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL,due=NULL,details=${m.details},revision=NULL,width=NULL,height=NULL,duration_ms=NULL,saved_at=NULL
+ WHERE job_id=${id} AND position=${m.position} RETURNING position`),
+					);
+				}
+				for (const file of intent.files) {
+					if (file.role === "displaced") continue;
+					check(
+						await tx.get(
+							sql`INSERT INTO gallery_original_removal(job_id,revision) VALUES(${id},${file.revision}) RETURNING revision`,
+						),
+					);
+					check(
+						await tx.get(
+							sql`DELETE FROM gallery_original WHERE job_id=${id} AND revision=${file.revision} RETURNING revision`,
+						),
+					);
+				}
+				for (const m of members)
+					if (m.rank && m.bytes === 0)
+						check(
+							await tx.get(
+								sql`DELETE FROM gallery_staging WHERE job_id=${id} AND media_position=${m.position} AND position=${m.rank} AND attempt IS NULL AND bytes=0 RETURNING position`,
+							),
+						);
+				check((await pendingReceipt(tx, id))?.raw === raw);
+				revoke();
+				check(true);
+				return intent;
+			});
+		},
+		finish(
+			id: string,
+			stopped: (charge: Charge) => boolean,
+			unlinkAndSync: (revisions: string[]) => Promise<void>,
+		) {
+			return write(async (tx) => {
+				const pending = await pendingReceipt(tx, id);
+				if (!pending || !enabled()) return "quarantined" as const;
+				const { intent, raw, confirm } = pending;
+				if (intent.charges.some((c) => c.kind === "transfer" && !stopped(c)))
+					return "waiting" as const;
+				await unlinkAndSync(intent.files.map((f) => f.revision));
+				check(true);
+				for (const { revision } of intent.files)
+					check(
+						await tx.get(
+							sql`DELETE FROM gallery_original_removal WHERE job_id=${id} AND revision=${revision} RETURNING revision`,
+						),
+					);
+				for (const { position, rank, token } of intent.charges)
+					check(
+						await tx.get(
+							sql`DELETE FROM gallery_staging WHERE job_id=${id} AND media_position=${position} AND position=${rank} AND attempt=${token} RETURNING position`,
+						),
+					);
+				const proof = confirm();
+				check(
+					await tx.get(
+						sql`UPDATE image_job SET save_outcome=${proof} WHERE id=${id} AND save_hold='removed' AND save_outcome=${raw} RETURNING id`,
+					),
+				);
+				check((await completedRemoval(tx, id)) === proof);
+				return "complete" as const;
+			});
+		},
+	};
+}

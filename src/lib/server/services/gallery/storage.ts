@@ -10,6 +10,7 @@ import {
 	currentDelivery,
 	identifyCapture,
 	originalName,
+	pendingOriginalRemovals,
 	retiringOriginals,
 } from "../../db/gallery-original";
 import {
@@ -35,7 +36,11 @@ import { currentCredential, type ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction as Write } from "../../db/installation";
 import { sameDelivery } from "../../db/job-delivery";
 import { availableReviewSignerIn } from "../../db/review-signature";
-import { extensionEnabled } from "../../db/runtime-installation";
+import {
+	extensionEnabled,
+	isRuntimeInstallation,
+	runtimeEntry,
+} from "../../db/runtime-installation";
 import type { UnavailableFile } from "../../db/save-intent";
 import type { RecordEvent } from "../diagnostics/recorder";
 import { closeAfterFailure } from "../media-staging/disk-space";
@@ -324,6 +329,12 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 		/** Account for all a finished attempt's files before reducing its durable staging charge. */
 		reconcileImageStaging(charge: StagingCharge, retained: readonly string[], bytes: number) {
 			return locked(async (tx) => {
+				if (
+					charge.attempt &&
+					isRuntimeInstallation(installation) &&
+					runtimeEntry(installation).unsweptAttempts?.has(charge.attempt)
+				)
+					return false;
 				if (!(await canReconcileStaging(tx, charge))) return false;
 				const { job_id: id } = charge;
 				const preserved = new Set(retained);
@@ -541,6 +552,8 @@ export function galleryStorage(installation: Installation, record?: RecordEvent)
 			if (onRemovalCommitted) await onRemovalCommitted(id);
 			return locked(async (tx) => {
 				const removed = await finishOriginalRemoval(tx, id);
+				if ((await pendingOriginalRemovals(tx, [id])).length)
+					throw Error("Original removal still pending");
 				const row = await items.galleryRow(tx, id);
 				if (row?.state !== "deleting") return confirmation ? removed : true;
 				await finishRemoval(tx, row);

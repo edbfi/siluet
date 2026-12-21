@@ -13,7 +13,7 @@ const recovered = {
 };
 function positions(f: DeliveryFixture) {
 	return f.db.use((db) =>
-		db.all(sql`SELECT m.position,m.due,m.outcome,m.tries,s.position AS rank,s.attempt,s.bytes
+		db.all(sql`SELECT m.position,m.due,m.outcome,m.tries,json_extract(m.details,'$.retryUntil') AS cutoff,s.position AS rank,s.attempt,s.bytes
  FROM gallery_pair_member m LEFT JOIN gallery_staging s ON m.job_id=s.job_id AND s.media_position=m.position ORDER BY m.position`),
 	);
 }
@@ -68,6 +68,13 @@ test.each(["originally missing", "newly missing", "invalid", "unusable", "tempor
 		await h.refresh();
 		await h.reopen();
 		controls.temporary = mode === "temporary";
+		const cutoff = controls.expiry - 60000;
+		if (controls.temporary)
+			await f.db.use((db) =>
+				db.run(
+					sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil: cutoff })} WHERE position=2`,
+				),
+			);
 		controls.item =
 			mode === "originally missing"
 				? recovered
@@ -89,6 +96,8 @@ test.each(["originally missing", "newly missing", "invalid", "unusable", "tempor
 			);
 			expect(rows).toMatchObject([{ outcome: "pending" }, { outcome: "pending" }]);
 		} else if (mode === "temporary" || mode === "unusable") {
+			expect(rows[1]).toMatchObject({ cutoff: controls.temporary ? cutoff : controls.expiry });
+			expect(await h.saves.stagedPairs(controls.time, () => controls.time)).toBeEmpty();
 			expect(rows).toMatchObject(
 				[1, 2].map((position) => ({ position, rank: null, due: null, tries: 0 })),
 			);

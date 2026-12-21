@@ -48,7 +48,7 @@ const saved = sql`(g.state IS 'saved' OR (EXISTS(SELECT 1 FROM gallery_original 
 const missing = sql`(g.state='saved' AND g.set_attempt IS NOT NULL AND EXISTS(
  SELECT 1 FROM gallery_member p WHERE p.job_id=g.job_id AND p.set_attempt=g.set_attempt AND p.state<>'saved'))`;
 const retry = sql`EXISTS(SELECT 1 FROM gallery_missing_retry r WHERE r.job_id=image_job.id)`;
-const removing = sql`(image_job.save_hold='removed' AND image_job.id IN
+const removing = sql`(image_job.save_hold='removed' AND NOT ${pairMarkerPresent} AND image_job.id IN
  (SELECT job_id FROM gallery_original_removal))`;
 export async function historyState(
 	tx: Tx,

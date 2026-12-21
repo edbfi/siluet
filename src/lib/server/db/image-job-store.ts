@@ -54,6 +54,7 @@ import {
 	missingPositions,
 	originalSet,
 	originalWorkEnabled,
+	pairRemovalState,
 } from "./set-retry";
 import { type CycleSpan, cycleOpenSql, readAllowedAtSql } from "./status-cycle";
 import { legacyToapisSlot } from "./toapis-credential";
@@ -400,6 +401,7 @@ const jobsUsingCredential = (
 		(state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql} AND ${noPrivacyHold}) OR
 		(${legacySlot} AND (${unresolvedBilling}))
 	)) OR
+	(${legacySlot} AND ${pairRemovalState} AND ${unresolvedBilling}) OR
 	(${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)} AND (
 		(state='completed' AND NOT ${expiredSave(now)} AND ${noGalleryItemSql}
 			AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}
