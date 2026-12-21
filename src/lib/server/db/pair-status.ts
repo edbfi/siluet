@@ -3,7 +3,7 @@ import type { TaskObservation } from "../providers/image-job";
 import { pairCompletion } from "../providers/toapis/video/happywan-pair";
 import type { statusUpdate } from "../services/jobs/observation";
 import { validPairClaim } from "../services/queue/contracts/happywan-pair-claim";
-import { type ImageJob, isReadPaused } from "./image-job-store";
+import { cycleSpan, type ImageJob, isReadPaused } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import type { resultLinkStore } from "./job-result-links";
@@ -23,7 +23,7 @@ import type { PairAgainAuthorization, PairRetryAuthorization } from "./pair-retr
 import { admitPairRetry, pairRetryDecision } from "./pair-retry-admission";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
-import { readAllowedAt, readAllowedAtSql } from "./status-cycle";
+import { cycleAt, readAllowedAt, readAllowedAtSql } from "./status-cycle";
 
 // The signed task and the original listing must still agree at both writes.
 // No single-video status or Save permission is granted by this fixture.
@@ -73,6 +73,34 @@ function clockAllowsRead(now: number) {
 	return sql`(updated_at IS NULL OR (typeof(updated_at)='integer' AND updated_at BETWEEN 0 AND ${now}))`;
 }
 
+function automaticClose(job: ImageJob, now: number) {
+	const ack = job.submission_recorded_at;
+	const due = job.next_read_at;
+	if (
+		(job.state !== "waiting" && job.state !== "running") ||
+		(job.pause_reason !== null && job.pause_reason !== "temporary") ||
+		job.video_poll_deadline !== null ||
+		ack === null ||
+		!Number.isSafeInteger(ack) ||
+		ack < 0 ||
+		now < ack ||
+		due === null ||
+		!Number.isSafeInteger(due) ||
+		due < 0 ||
+		due > now ||
+		!Number.isSafeInteger(now)
+	)
+		return null;
+	// cycleSpan uses the signed video acknowledgement and rejects an unsafe retention end.
+	const span = cycleAt(cycleSpan(job), now);
+	return span?.open ? span.closesAt : null;
+}
+
+function automaticFields(job: ImageJob, due: number | null) {
+	return sql`pause_reason IS ${job.pause_reason} AND poll_deadline IS ${job.poll_deadline}
+		AND video_poll_deadline IS NULL AND next_read_at IS ${due}`;
+}
+
 export async function reservePairRead(
 	tx: InstallationTransaction,
 	job: ImageJob,
@@ -80,7 +108,7 @@ export async function reservePairRead(
 	now: number,
 	hold: number,
 	enabled: () => boolean,
-	recovery = false,
+	purpose: "manual" | "automatic" | "recovery" = "manual",
 ) {
 	if (
 		!token ||
@@ -89,6 +117,8 @@ export async function reservePairRead(
 		hold <= 0
 	)
 		return null;
+	const closesAt = purpose === "automatic" ? automaticClose(job, now) : undefined;
+	if (closesAt === null) return null;
 	const checkedAt = await readableListing(tx, job, now);
 	if (
 		checkedAt === null ||
@@ -96,14 +126,17 @@ export async function reservePairRead(
 		!enabled()
 	)
 		return null;
+	const recovery = purpose === "recovery";
 	const snapshot = recovery ? await recoverySnapshot(tx, job.id, now) : undefined;
 	if (recovery && !snapshot) return null;
 	// Even a cancelled read consumes the previous observation. Only its deadline is restored.
 	const row =
 		await tx.get(sql`UPDATE image_job SET read_token=${token}, video_observation_id=${token}, next_read_at=${now + hold}
-		WHERE ${matchesRead(job)} AND ${clockAllowsRead(now)} AND next_read_at IS ${job.next_read_at} AND (read_token IS NULL OR next_read_at IS NOT NULL)
+		WHERE ${matchesRead(job)} AND ${clockAllowsRead(now)}
+		AND ${closesAt === undefined ? sql`next_read_at IS ${job.next_read_at}` : automaticFields(job, job.next_read_at)}
+		AND (read_token IS NULL OR next_read_at IS NOT NULL)
 		AND ${readAllowedAtSql}<=${now} RETURNING id`);
-	return row ? { snapshot } : null;
+	return row ? { snapshot, closesAt, until: now + hold } : null;
 }
 
 // A second connection can change the task or key after the reservation commits.
@@ -112,15 +145,18 @@ export async function currentPairRead(
 	job: ImageJob,
 	token: string,
 	started: number,
-	recovery?: RecoverySnapshot,
+	reserved: NonNullable<Awaited<ReturnType<typeof reservePairRead>>>,
 ) {
 	if (
+		(reserved.closesAt !== undefined && automaticClose(job, started) !== reserved.closesAt) ||
 		!(await tx.get(
-			sql`SELECT 1 FROM image_job WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(started)}`,
+			sql`SELECT 1 FROM image_job WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(started)}
+				AND ${reserved.closesAt === undefined ? sql`1` : automaticFields(job, reserved.until)}`,
 		))
 	)
 		return null;
-	if (recovery && !(await recoverySnapshot(tx, job.id, started, recovery))) return null;
+	if (reserved.snapshot && !(await recoverySnapshot(tx, job.id, started, reserved.snapshot)))
+		return null;
 	return readableListing(tx, job, started);
 }
 
@@ -129,9 +165,11 @@ export function cancelPairRead(
 	db: Pick<InstallationTransaction, "run">,
 	job: ImageJob,
 	token: string,
+	until: number,
 ) {
-	return db.run(sql`UPDATE image_job SET read_token=NULL,next_read_at=${job.next_read_at}
-		WHERE ${matchesRead(job, token)}`);
+	return db.run(sql`UPDATE image_job SET read_token=NULL,
+		next_read_at=CASE WHEN next_read_at IS ${until} THEN ${job.next_read_at} ELSE next_read_at END
+		WHERE ${sameDelivery(job)} AND read_token=${token} AND video_observation_id=${token}`);
 }
 
 export async function recordPairStatus(
@@ -147,6 +185,7 @@ export async function recordPairStatus(
 	recovery?: { snapshot: RecoverySnapshot; sent: number },
 	retry?: PairAgainAuthorization | PairRetryAuthorization | { disputedUntil: number },
 	priorUnchanged?: (member: PairMember) => Promise<boolean>,
+	automaticUntil?: number,
 ) {
 	const checkedAt = await listed(tx, job, now);
 	if (checkedAt === null || !enabled()) return;
@@ -190,14 +229,22 @@ export async function recordPairStatus(
 	const decision =
 		retry && "position" in retry && pairRetryDecision(job, retry.position, reply, update);
 	if (decision) note = decision.note;
+	const activeExpiry =
+		(update.state === "waiting" || update.state === "running") &&
+		update.expiresAt !== null &&
+		Number.isSafeInteger(update.expiresAt) &&
+		update.expiresAt >= 0
+			? Math.min(job.expires_at ?? Infinity, update.expiresAt)
+			: job.expires_at;
 	const row =
 		await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state}, pause_reason=${note},
 		next_read_at=${update.nextReadAt}, read_token=NULL, read_failures=${update.failures},
 		billing=${update.billing && JSON.stringify(update.billing)},
 		completion_seen=MAX(completion_seen,${Number(completed)}),
-		expires_at=${again ? again.expiresAt : decision ? decision.expiresAt : isolated && completed ? pairExpiry(job, reply, first, now, work?.members) : job.expires_at},
+		expires_at=${again ? again.expiresAt : decision ? decision.expiresAt : isolated && completed ? pairExpiry(job, reply, first, now, work?.members) : activeExpiry},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
-		updated_at=${now} WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(now)} RETURNING *`);
+		updated_at=${now} WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(now)}
+		AND ${automaticUntil === undefined ? sql`1` : automaticFields(job, automaticUntil)} RETURNING *`);
 	if (!row) return;
 	if (work && row.expires_at !== work.job.expires_at)
 		row.save_outcome = await narrowPairIntent(tx, work.job, work.members, {
