@@ -5,7 +5,8 @@ import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import december14 from "./seedance-2.5-c2.2026-12-14.json";
 import december18 from "./seedance-2.5-c2.2026-12-18.json";
 import december19 from "./seedance-2.5-c2.2026-12-19.json";
-import reissue from "./seedance-2.5-c2.2026-12-21.json";
+import december21 from "./seedance-2.5-c2.2026-12-21.json";
+import reissue from "./seedance-2.5-c2.2026-12-21-examples.json";
 import { textFrameRoute } from "./text-frame-qualification";
 
 export const c2Key = {
@@ -40,6 +41,7 @@ export const c2Issuers: readonly C2Issuer[] = [
 	{ digest: december14.admissionRowSha256, profile: c2Profile },
 	{ digest: december18.admissionRowSha256, profile: c2Profile },
 	{ digest: december19.admissionRowSha256, profile: c2Profile },
+	{ digest: december21.admissionRowSha256, profile: c2Profile },
 	c2Admission,
 ];
 export type C2Qualification = {
