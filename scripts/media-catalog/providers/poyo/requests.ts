@@ -1,3 +1,4 @@
+import { ideogramMaskEvidence } from "../../../../src/lib/server/providers/poyo/catalog/references";
 import {
 	flf,
 	klingGeneration,
@@ -18,6 +19,7 @@ import { happyWanSchemaProblem } from "./happywan";
 import { kling4SchemaProblem } from "./kling4";
 import { kling30PairSchemaProblem } from "./kling30-pair";
 import { kling45SchemaProblem } from "./kling45";
+import { ideogramMaskSchemaProblem } from "./references";
 import type { BoundSchemas } from "./row-schema";
 import { constructNames, isSchema } from "./schema-fields";
 import { veoReferenceProblem, veoSchemaProblem } from "./veo";
@@ -132,6 +134,8 @@ export function requestProblems(bound: BoundSchemas, inputs: string[]) {
 	);
 	if (model === "kling-4.0" && uncoveredOn(r2v).some(({ field }) => field === "kling_elements"))
 		perOperation.get(r2v)?.push("Missing Kling image-subject rules");
+	if (ideogramMaskSchemaProblem(bound))
+		perOperation.get(ideogramMaskEvidence.operation)?.push("Ideogram mask evidence changed");
 	if (kling30PairSchemaProblem(bound)) perOperation.get(flf)?.push("video guide needs review");
 	if (hailuoSchemaProblem(bound))
 		perOperation.get("text-to-video")?.push("video guide needs review");

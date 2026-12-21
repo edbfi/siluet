@@ -7,8 +7,10 @@ import { renderReviewManuals, reviewManuals, reviewManualsPath } from "./review-
 const pages = committedBaseline().pages;
 const h3 = "https://docs.poyo.ai/api-manual/video-series/h3-max.md";
 const flux = "https://docs.poyo.ai/api-manual/image-series/flux-3-klein.md";
+const ideogram = "https://docs.poyo.ai/api-manual/image-series/ideogram-v4-6-edit.md";
 const retirement = "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md";
 const models = [
+	"ideogram-v4.6-edit",
 	"h3-max",
 	"h3-max-turbo",
 	"flux-3-klein",
@@ -21,6 +23,7 @@ const models = [
 test("the server Review pins derive from the exact OpenAPI model IDs and watched manuals", () => {
 	expect(readFileSync(reviewManualsPath, "utf8")).toBe(renderReviewManuals());
 	expect(reviewManuals(models, pages)).toEqual({
+		"ideogram-v4.6-edit": "486e5ffadcdac0b4340ceb57df23499519a653d64fbd06da8a2ede72fddbcd55",
 		"h3-max": "eeb89cf4bd940e772cd1f6286d34d9028eb5f79f88e47ccd905d2b3d4193b646",
 		"h3-max-turbo": "725226b2f29c0e567028c4ddf3d5c60500d98cc5650938bfa29fd5c87e6775df",
 		"flux-3-klein": "687add0f05de4fb6415b92dc477a7c9c2ec9b9674693648935609e9cfa0b14be",
@@ -54,6 +57,7 @@ test("re-pinning one manual changes only its own bindings and a retired-only man
 		);
 	expect(repin(h3)).toEqual({ ...prior, "h3-max": sha256 });
 	expect(repin(flux)).toEqual({ ...prior, "flux-3-klein": sha256, "flux-3-klein-edit": sha256 });
+	expect(repin(ideogram)).toEqual({ ...prior, "ideogram-v4.6-edit": sha256 });
 	expect(repin(retirement)).toEqual(prior);
 });
 

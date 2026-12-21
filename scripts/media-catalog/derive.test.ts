@@ -2131,6 +2131,54 @@ describe("references on edit rows", () => {
 describe("Ideogram's second-role references (G6b)", () => {
 	const row = (model: string) => rows.find((candidate) => candidate.model === model) as DerivedRow;
 	const page = "https://docs.poyo.ai/api-manual/image-series/ideogram-v4-6-edit.md";
+	const model = "ideogram-v4.6-edit";
+	const ledgerRow = ledger.providers.poyo.rows.find((candidate) => candidate.ids.includes(model));
+	const entry = catalogSource.entries.find(
+		(candidate) => candidate.model_id === model,
+	) as unknown as CatalogEntry;
+	if (!ledgerRow || !entry) throw new Error("Missing Ideogram edit evidence");
+	const derive = (sources: RowSources, catalog = entry) =>
+		deriveRow(ledgerRow, model, catalog, sources);
+
+	test("localized edits alone require the reviewed mask roles, guide limit and large-mask fallback", () => {
+		const manual = pinned.pages?.[page];
+		if (!manual) throw new Error("Missing Ideogram edit manual");
+		const { input, spec } = pinned.models[model];
+		const stale = (pin: string) => pin.slice(0, -1) + (pin.endsWith("0") ? "1" : "0");
+		const changed = { description: "changed" };
+		const held = { "localized-mask-image-edit": ["Ideogram mask evidence changed"] };
+		expect(derive(pinned).operationPending).toBeUndefined();
+		for (const updated of [
+			derive(pinned, { ...entry, input_schema: { ...entry.input_schema, ...changed } }),
+			derive({
+				...pinned,
+				schemas: { ...pinned.schemas, [input]: { ...pinned.schemas[input], ...changed } },
+			}),
+			derive({ ...pinned, manifest: { [spec]: stale(pinned.manifest?.[spec] ?? "") } }),
+			derive({ ...pinned, pages: {} }),
+			derive({ ...pinned, pages: { [page]: { ...manual, sha256: stale(manual.sha256) } } }),
+		])
+			expect(updated.operationPending).toEqual(held);
+		for (const [section, wire] of [
+			["roles", "image_urls"],
+			["roles", "mask_url"],
+			["roles", "reference_image_urls"],
+			["constraints", "reference_image_urls"],
+			["constraints", "context_window"],
+			["constraints", "edit_precision"],
+			["constraints", "size"],
+		] as const) {
+			const review = {
+				...manual,
+				[section]: { [model]: { ...manual[section]?.[model], [wire]: "changed" } },
+			};
+			const updated = derive({ ...pinned, pages: { [page]: review } });
+			expect(updated.operationPending).toEqual(held);
+			if (section !== "roles" || wire !== "reference_image_urls")
+				expect(updated.guides).toEqual(row(model).guides);
+		}
+	});
+
 	test("guides appear on both Ideogram edit IDs only, 0–4 with the order caveat", () => {
 		expect(rows.filter((candidate) => candidate.guides).map(({ model }) => model)).toEqual([
 			"ideogram-v4.5-edit",
@@ -2178,22 +2226,12 @@ describe("Ideogram's second-role references (G6b)", () => {
 		};
 		expect(staleBindings(rows, [], [], [], [], reworded, [note])).toEqual(named);
 		// Derived from that page, the row carries no guides.
-		const ledgerRow = ledger.providers.poyo.rows.find((candidate) =>
-			candidate.ids.includes("ideogram-v4.6-edit"),
-		) as Parameters<typeof deriveRow>[0];
-		const entry = catalogSource.entries.find(
-			(candidate) => candidate.model_id === "ideogram-v4.6-edit",
-		) as unknown as Parameters<typeof deriveRow>[2];
-		expect(deriveRow(ledgerRow, "ideogram-v4.6-edit", entry, pinned).guides).toBeDefined();
-		expect(
-			deriveRow(ledgerRow, "ideogram-v4.6-edit", entry, { ...pinned, pages: repinned }).guides,
-		).toBeUndefined();
-		expect(
-			deriveRow(ledgerRow, "ideogram-v4.6-edit", entry, { ...pinned, roleNotes: [] }).guides,
-		).toBeUndefined();
+		expect(derive(pinned).guides).toBeDefined();
+		expect(derive({ ...pinned, pages: repinned }).guides).toBeUndefined();
+		expect(derive({ ...pinned, roleNotes: [] }).guides).toBeUndefined();
 		// A note whose quote its field's description lacks fails derivation.
 		expect(() =>
-			deriveRow(ledgerRow, "ideogram-v4.6-edit", entry, {
+			derive({
 				...pinned,
 				roleNotes: reviewedRoleNotes.map((entry) =>
 					entry.model === "ideogram-v4.6-edit" ? { ...entry, quote: "Guides the style" } : entry,
