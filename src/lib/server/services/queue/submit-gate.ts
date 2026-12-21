@@ -89,9 +89,15 @@ export function createSubmitGate(
 					const receipt = post();
 					// Count from the actual send, even when the reservation took most
 					// of the window. Release the connection before awaiting the reply.
-					if (time > reserved.time)
-						await db.run(sql`UPDATE provider_start SET started=${time}
-							WHERE rowid=${reserved.start} AND provider=${provider} AND kind='submit'`);
+					if (time > reserved.time) {
+						try {
+							await db.run(sql`UPDATE provider_start SET started=${time}
+								WHERE rowid=${reserved.start} AND provider=${provider} AND kind='submit'`);
+						} catch {
+							// The committed reservation still counts. Keep the provider lock
+							// and settle this POST even if its timestamp could not move.
+						}
+					}
 					return { ...reserved, receipt };
 				}
 				await db.transaction(
