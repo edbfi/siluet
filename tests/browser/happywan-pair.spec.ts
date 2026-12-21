@@ -151,6 +151,46 @@ async function savedPair(archive: string, directory: string, id: string, digests
 	}
 }
 
+async function checkFrameCover(page: Page, origin: string, id: string) {
+	const path = `/gallery/${id}`;
+	const requests: string[] = [];
+	const observe = (request: { url(): string }) => {
+		const url = new URL(request.url());
+		if (url.pathname.startsWith(`${path}/`)) requests.push(url.pathname);
+	};
+	page.on("request", observe);
+	try {
+		const preview = page.waitForResponse((r) => r.url().startsWith(`${origin}${path}/thumbnail/`));
+		await page.goto(`${origin}/gallery`);
+		const tile = page.locator(`a[href="${path}"]`);
+		await expect(tile).toContainText("Last frame");
+		await expect(tile).not.toContainText("▶");
+		const image = tile.locator("img");
+		const response = await preview;
+		const revision = response.headers()["x-siluet-revision"];
+		expect(revision).toMatch(/^[a-f0-9]{32}$/);
+		const endpoint = `${path}/thumbnail/2/${revision}`;
+		expect(response.url()).toBe(origin + endpoint);
+		const wrong = `${origin}${path}/thumbnail/1/${revision}`;
+		expect((await page.request.get(wrong)).status()).toBe(401);
+		expect((await ownerRequest(page).get(wrong, { headers: { origin } })).status()).toBe(404);
+		expect(response.status()).toBe(200);
+		expect(response.headers()["content-type"]).toBe("image/webp");
+		await expect
+			.poll(() => image.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]))
+			.toEqual([640, 480]);
+		await image.evaluate((node) => (node.style.transform = "translateY(200vh)"));
+		await expect(image).not.toHaveAttribute("src", /.+/);
+		const retained = page.waitForResponse(origin + endpoint);
+		await image.evaluate((node) => (node.style.transform = ""));
+		expect((await retained).status()).toBe(204);
+		await expect(image).toHaveAttribute("src", /^blob:/);
+		expect(requests).toEqual([endpoint, endpoint]);
+	} finally {
+		page.off("request", observe);
+	}
+}
+
 async function checkPairGallery(
 	page: Page,
 	origin: string,
@@ -168,7 +208,7 @@ async function checkPairGallery(
 		if (!path.startsWith(`${galleryPath}/`)) return;
 		const request = response.request();
 		if (
-			/\/(thumbnail|poster)$/.test(path) ||
+			/\/(thumbnail|poster)(\/|$)/.test(path) ||
 			(path.includes("/media/") && request.method() === "POST")
 		)
 			unexpected.push(`${request.method()} ${path}`);
@@ -189,6 +229,7 @@ async function checkPairGallery(
 	const tile = page.locator(`a[href="${galleryPath}"]`);
 	await expect(tile).toHaveCount(1);
 	await expect(tile).toContainText("Video and last frame");
+	await expect(tile).toContainText("▶");
 	await expect(tile.locator("video,img")).toHaveCount(0);
 	await tile.click();
 	const player = await loadSavedVideo(page);
@@ -257,6 +298,7 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 	const { pair: archive } = await pairBuild();
 	const home = await createOwnerDirectory("siluet-pair-");
 	const directory = join(home, "studio");
+	const allowVideo = Promise.withResolvers<void>();
 	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
 	let provider: ReturnType<typeof startProviderFixtures> | undefined;
 	try {
@@ -298,12 +340,14 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 						],
 					},
 				});
-			if (path === "/media/video")
+			if (path === "/media/video") {
+				await allowVideo.promise;
 				return new Response(Bun.file(video), { headers: { "Content-Type": "video/mp4" } });
+			}
 			if (path === "/media/image")
 				return new Response(image, { headers: { "Content-Type": "image/jpeg" } });
 			return null;
-		});
+		}, 30);
 		studio = await startStudio(directory, "0", false, provider.env, archive);
 		let { origin } = studio.origin;
 		const outbound: string[] = [];
@@ -350,7 +394,11 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 			"File 1 · Video · Original saved · Verified",
 			"File 2 · Last frame · Original saved · Verified",
 		];
-		// Let local history updates show both verified files before stopping the worker.
+		// While the clip is still in flight, the frame is the only possible grid preview.
+		await expect(files.locator("legend")).toContainText([labels[1]], { timeout: 15000 });
+		await checkFrameCover(page, origin, id);
+		allowVideo.resolve();
+		await page.goto(`${origin}/jobs/${id}`);
 		await expect(files.locator("legend")).toHaveText(labels, { timeout: 15000 });
 		await page.goto("about:blank");
 		await studio.stop();
@@ -439,6 +487,7 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 		);
 		expect(outbound).toEqual([]);
 	} finally {
+		allowVideo.resolve();
 		await studio?.stop();
 		await provider?.stop();
 		await rm(home, { recursive: true, force: true });

@@ -14,7 +14,7 @@ import { originalExports } from "./original-export";
 import { originalStorage } from "./original-storage";
 import type { PairRead } from "./pair-delivery";
 import { pairDetail } from "./pair-detail";
-import { openPairMedia } from "./pair-media";
+import { openPairMedia, pairThumbnail } from "./pair-media";
 import { jointRemoval, pendingPairRemoval } from "./pair-removal";
 import { pairTiles } from "./pair-tiles";
 import { posterRecordSize } from "./poster-storage";
@@ -86,6 +86,9 @@ export function createGallery(
 			: undefined,
 		pairDetail: offlinePair
 			? (id: string, signal: AbortSignal) => pairDetail(installation, offlinePair, id, signal)
+			: undefined,
+		pairThumbnail: offlinePair
+			? pairThumbnail(installation, offlinePair, reads, thumbnails, verification, beforeBuffer)
 			: undefined,
 		openPairMedia: offlinePair
 			? (id: string, position: number, revision: string, head: boolean, signal: AbortSignal) =>

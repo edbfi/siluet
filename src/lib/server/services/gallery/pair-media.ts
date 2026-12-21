@@ -1,32 +1,129 @@
 import { constants } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
-import { galleryImageLimits } from "../../../shared/gallery/limits";
-import type { RuntimeInstallation } from "../../db/runtime-installation";
+import { galleryImageLimits, standardProfile } from "../../../shared/gallery/limits";
+import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { checkMember, memberStat } from "./file-integrity";
 import { type PairRead, pairReader, pairSource } from "./pair-delivery";
 import type { createSlots } from "./slots";
+import { encodeThumbnail } from "./thumbnail";
 import type { VideoGuard } from "./video-response";
+
+type Source = NonNullable<Awaited<ReturnType<typeof pairSource>>>;
+type Slots = ReturnType<typeof createSlots>;
+type BeforeBuffer = (signal: AbortSignal) => Promise<unknown> | undefined;
+
+function validRequest(id: string, revision: string, head: boolean, request: AbortSignal) {
+	return (
+		typeof id === "string" &&
+		typeof head === "boolean" &&
+		request instanceof AbortSignal &&
+		typeof revision === "string" &&
+		/^[a-f0-9]{32}$/.test(revision)
+	);
+}
+
+// The same verified JPEG supplies detail and the grid. Keep the publication
+// pinned through rendering, without holding the installation lock during decode.
+async function frameBytes(
+	source: Source,
+	signal: AbortSignal,
+	enabled: () => boolean,
+	beforeBuffer: BeforeBuffer,
+	verification?: Slots,
+) {
+	if (!enabled()) return null;
+	const checked = await checkMember(
+		source.path,
+		{ size: source.size, digest: source.digest, acceptIdentity: source.matches },
+		galleryImageLimits.bytes,
+		true,
+		signal,
+		undefined,
+		() => beforeBuffer(signal),
+	);
+	if (!enabled()) return null;
+	if (!checked?.bytes) return "mismatch";
+	const original = checked.bytes;
+	const bytes = verification
+		? await verification.run(signal, async () =>
+				enabled() ? encodeThumbnail(original, standardProfile) : null,
+			)
+		: original;
+	if (!bytes || !enabled()) return null;
+	return source.delivery.publish(true, async () => {
+		const stat = await memberStat(source.path);
+		if (!enabled()) return null;
+		return stat?.isFile() && source.matches(stat) ? bytes : ("mismatch" as const);
+	});
+}
+
+export function pairThumbnail(
+	installation: RuntimeInstallation,
+	access: PairRead,
+	reads: Slots,
+	thumbnails: Slots,
+	verification: Slots,
+	beforeBuffer: BeforeBuffer,
+) {
+	const { closing } = runtimeEntry(installation);
+	return async (
+		id: string,
+		revision: string,
+		head: boolean,
+		request: AbortSignal,
+		retained?: string | null,
+	): Promise<{ revision: string; bytes?: Uint8Array<ArrayBuffer> } | null> => {
+		if (!validRequest(id, revision, head, request) || (retained != null && retained !== revision))
+			return null;
+		using reader = pairReader(installation, id, request);
+		const { signal } = reader;
+		const enabled = () => !signal.aborted && access.enabled();
+		try {
+			if (!enabled()) return null;
+			const lookup = () =>
+				pairSource(installation, id, { position: 2, revision }, signal, access, "verified");
+			if (head || retained === revision) {
+				const source = await lookup();
+				if (!source || !enabled()) return null;
+				const opened = await openDescriptor(source, reader, enabled, true);
+				return opened && enabled() ? { revision } : null;
+			}
+			const result = await thumbnails.run(signal, async () => {
+				const source = await lookup();
+				if (!source) return null;
+				const bytes = await reads.run(signal, () =>
+					frameBytes(source, signal, enabled, beforeBuffer, verification),
+				);
+				return bytes === "mismatch" ? { recheck: source.recheck } : { bytes };
+			});
+			if (!result || !enabled()) return null;
+			// A mismatched source gets one fresh inspection outside both permits.
+			if (result.recheck) return await result.recheck();
+			return result.bytes ? { revision, bytes: result.bytes } : null;
+		} catch (error) {
+			// The joint removal fence withdraws the publication even for queued readers.
+			if (signal.aborted) return null;
+			throw error;
+		} finally {
+			request.throwIfAborted();
+			closing.signal.throwIfAborted();
+		}
+	};
+}
 
 // Fixture-only playback, separate from the inert original attachment.
 export async function openPairMedia(
 	installation: RuntimeInstallation,
-	reads: ReturnType<typeof createSlots>,
+	reads: Slots,
 	access: PairRead,
 	id: string,
 	position: number,
 	revision: string,
 	head: boolean,
 	request: AbortSignal,
-	beforeBuffer: (signal: AbortSignal) => Promise<unknown> | undefined,
+	beforeBuffer: BeforeBuffer,
 ) {
-	if (
-		typeof id !== "string" ||
-		typeof head !== "boolean" ||
-		!(request instanceof AbortSignal) ||
-		typeof revision !== "string" ||
-		!/^[a-f0-9]{32}$/.test(revision)
-	)
-		return null;
+	if (!validRequest(id, revision, head, request)) return null;
 	using reader = pairReader(installation, id, request);
 	const { signal } = reader;
 	const enabled = () => !signal.aborted && access.enabled();
@@ -41,73 +138,68 @@ export async function openPairMedia(
 	);
 	signal.throwIfAborted();
 	if (!source || !enabled()) return null;
+	if (position !== 2 || head) return await openDescriptor(source, reader, enabled, head);
+	const { delivery, size, recheck } = source;
+	let mismatch = false;
+	const mime = "image/jpeg" as const;
+	const release = await reads.take(signal);
+	let handed = false;
+	try {
+		const bytes = await frameBytes(source, signal, enabled, beforeBuffer);
+		if (bytes === "mismatch") {
+			mismatch = true;
+			return null;
+		}
+		if (!bytes || !enabled()) return null;
+		handed = true;
+		return {
+			kind: "image" as const,
+			image: {
+				mime,
+				size,
+				bytes,
+				release: reader.handoff(release),
+			},
+			guard: {
+				enabled,
+				signal,
+				async release(last: boolean, enqueue: () => void) {
+					const sent = await delivery.publish(last, async () => {
+						enqueue();
+						return true;
+					});
+					if (!sent) throw Error("Saved file unavailable.");
+				},
+			},
+		};
+	} finally {
+		if (!handed) release();
+		if (mismatch && enabled()) await recheck();
+		signal.throwIfAborted();
+	}
+}
+
+// Both HEAD and a retained thumbnail check the open descriptor and the current path.
+async function openDescriptor(
+	source: Source,
+	reader: ReturnType<typeof pairReader>,
+	enabled: () => boolean,
+	head: boolean,
+) {
+	const { signal } = reader;
 	const { delivery, path, size, digest, matches, recheck } = source;
 	let mismatch = false;
-	async function intact(file?: FileHandle) {
+	async function intact(file: FileHandle) {
 		if (!enabled()) return false;
-		const descriptor = file && (await file.stat({ bigint: true }));
+		const descriptor = await file.stat({ bigint: true });
 		const stat = await memberStat(path);
 		if (!enabled()) return false;
-		if (
-			!stat?.isFile() ||
-			!matches(stat) ||
-			(descriptor && (!descriptor.isFile() || !matches(descriptor)))
-		) {
+		if (!stat?.isFile() || !matches(stat) || !descriptor.isFile() || !matches(descriptor)) {
 			mismatch = true;
 			return false;
 		}
 		return true;
 	}
-	const mime = "image/jpeg" as const;
-	if (position === 2 && !head) {
-		const release = await reads.take(signal);
-		let handed = false;
-		try {
-			signal.throwIfAborted();
-			if (!enabled()) return null;
-			const checked = await checkMember(
-				path,
-				{ size, digest, acceptIdentity: matches },
-				galleryImageLimits.bytes,
-				true,
-				signal,
-				undefined,
-				() => beforeBuffer(signal),
-			);
-			if (!checked?.bytes) {
-				mismatch = true;
-				return null;
-			}
-			if (!(await delivery.publish(true, () => intact()))) return null;
-			if (!enabled()) return null;
-			handed = true;
-			return {
-				kind: "image" as const,
-				image: {
-					mime,
-					size,
-					bytes: checked.bytes,
-					release: reader.handoff(release),
-				},
-				guard: {
-					enabled,
-					signal,
-					async release(last: boolean, enqueue: () => void) {
-						const sent = await delivery.publish(last, async () => {
-							enqueue();
-							return true;
-						});
-						if (!sent) throw Error("Saved file unavailable.");
-					},
-				},
-			};
-		} finally {
-			if (!handed) release();
-			if (mismatch && enabled()) await recheck();
-			signal.throwIfAborted();
-		}
-	}
-
 	let file: FileHandle | undefined;
 	let handed = false;
 	try {
@@ -126,8 +218,12 @@ export async function openPairMedia(
 		}
 		const handle = file;
 		if (!(await delivery.publish(true, () => intact(handle))) || !enabled()) return null;
-		if (position === 2)
-			return { kind: "head" as const, image: { mime, size }, guard: { enabled, signal } };
+		if (delivery.handle.position === 2)
+			return {
+				kind: "head" as const,
+				image: { mime: "image/jpeg" as const, size },
+				guard: { enabled, signal },
+			};
 		const guard: VideoGuard = {
 			leave: reader.handoff(),
 			enabled,

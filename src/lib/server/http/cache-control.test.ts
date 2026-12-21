@@ -4,6 +4,7 @@ import { cacheControl } from "./cache-control";
 test("private media, staged copies, activity, Jobs and Studio page data are private, no-store", () => {
 	for (const route of [
 		"/gallery/[jobId]/media",
+		"/gallery/[jobId]/thumbnail/[position]/[revision]",
 		"/gallery/[jobId]/media/[position]/[revision]",
 		"/gallery/[jobId]/export",
 		"/gallery/[jobId]/export/[position]",
