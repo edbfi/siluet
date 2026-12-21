@@ -32,11 +32,12 @@ Open the setup URL printed in the terminal, paste the claim token, and choose a 
 
 - Data lives in `~/.local/share/siluet` (or `$XDG_DATA_HOME/siluet`). Set `SILUET_DATA_DIR` for a separate installation, and back up the whole directory while Siluet is stopped. Saved prompts are in its `prompts/` folder, which a backup can leave out. If Siluet reports the old development schema, keep that directory as a backup and set `SILUET_DATA_DIR` to a new empty directory.
 - Jobs keeps encrypted provider links to completed files, even if a local preview fails or you remove the local copy. Anyone with a link may be able to download the file until it expires. A host administrator and a whole-directory backup have access to both the database and its encryption key. Protect backups separately. Restore the installation as a unit while Siluet is stopped. An older backup can restore links that Jobs later withdrew. Deleting a link cannot erase database journals or backups or revoke access at the provider.
-- Image Studio and Video Studio share one Gallery. Video Studio creates clips from a prompt, optionally guided by public frame URLs, or edits a clip from a public video URL. Review shows the limits each clip must meet to save there.
-- Siluet removes metadata from every attached image before upload. Turn this off in Settings → Privacy.
+- Image Studio and Video Studio share one Gallery. Depending on the mode, Video Studio accepts public links, local images, WAV audio and MP4 clips. Review shows the limits each clip must meet for Gallery to save it.
+- By default, Siluet removes metadata from attached files before upload. Some details in embedded color profiles can remain. Turn cleaning off in **Settings → Privacy** to send the original files after local checks.
 - Queue the same draft again in the same tab to add a job to its batch. Review shows which uploads Siluet can reuse and which need to be sent. Each job needs your approval. If you choose **Queue when ready**, keep the tab open while the files finish preparing. Siluet asks again if the terms change.
-- Siluet saves each job's prompt and options on this computer. Turn this off in Settings → Privacy; turning it off deletes every saved prompt.
-- An authenticator is optional. Add one in Settings → Security.
+- **Save prompts** is on by default. In Jobs, **Run again** can restore saved prompts and options. Reattach any media. Turning off **Save prompts** in **Settings → Privacy** asks for confirmation and deletes saved prompts from Siluet. Copies in backups remain.
+- In **Settings**, connect API keys under **Providers**, add an optional authenticator under **Security** and choose a theme under **Appearance**.
+- **Settings → Diagnostics** lets you review a redacted report or clear local events. Siluet keeps events for up to 30 days within 16 MiB. Signing out keeps them.
 - Each browser keeps a sign-in key for this exact address and needs JavaScript. Sign in again if you change ports, use `[::1]` instead of `127.0.0.1`, or clear site data.
 - Locked out? Stop Siluet and run `bun run owner:recover`.
 - Refresh price estimates with `bun run pricing:refresh` (add `--provider toapis` for ToAPIs) before the expiry Review shows.
