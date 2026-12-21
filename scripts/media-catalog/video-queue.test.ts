@@ -62,6 +62,44 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 		{ ...pinned, ...changes },
 	);
 
+test("Seedance 2.6 text requires both schemas, the manual and the 720p grid", () => {
+	const model = "seedance-2.6";
+	const text = "text-to-video";
+	const source = row(model);
+	const { input, spec } = pinned.models[model];
+	const built = queueRow(source, text);
+	if (typeof built === "string") throw new Error(built);
+	expect(built.cells?.offered).toEqual(
+		["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"].map((aspect_ratio) => ({
+			aspect_ratio,
+			resolution: "720p",
+		})),
+	);
+	expect(built.cells?.held).toHaveLength(14);
+	const manual = "https://docs.poyo.ai/api-manual/video-series/seedance-2-6.md";
+	const grid = "https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md";
+	const remaining = { ...pinned.pages };
+	delete remaining[grid];
+	for (const result of [
+		queueRow({ ...source, catalog: "stale" }, text),
+		queueRow({ ...source, rest: "stale" }, text),
+		queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), text),
+		queueRow(
+			derive(model, {
+				schemas: { ...pinned.schemas, [input]: { ...pinned.schemas[input], title: "changed" } },
+			}),
+			text,
+		),
+		queueRow(derive(model, { pages: remaining }), text),
+		...[manual, grid].map((url) =>
+			queueRow(source, text, { pages: guidePages.filter((p) => p.url !== url) }),
+		),
+		queueRow(source, text, { records: { bounds: [] } }),
+		queueRow(source, text, { records: { stated: [] } }),
+	])
+		expect(typeof result).toBe("string");
+});
+
 test("Seedance 2.5 Flash text loses only Auto when its bound is unverified", () => {
 	const model = "seedance-2.5-flash";
 	const text = "text-to-video";
@@ -216,7 +254,7 @@ test("HappyWan cannot fall back to Adaptive when the fixed frame evidence change
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("62 model-page entries on 39 pages, plus four text notes from the HappyWan, Muse and PixVerse manuals", () => {
+	test("62 model-page entries on 39 pages, plus five text notes from the HappyWan, Muse, PixVerse and Seedance manuals", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
@@ -229,7 +267,7 @@ describe("one output per request: per-row model-page evidence", () => {
 		// Turbo, O3 and 4.0 pages add ten. Veo 3.1 Fast's and Quality's entries and notes left at their
 		// retirement (2026-12-10); the Veo 3.1 page binds Lite alone.
 		expect(entries).toHaveLength(62);
-		expect(notes).toHaveLength(52);
+		expect(notes).toHaveLength(53);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -329,6 +367,7 @@ describe("one output per request: per-row model-page evidence", () => {
 			"pixverse-v7",
 			"seedance-2.5",
 			"seedance-2.5-flash",
+			"seedance-2.6",
 		]) {
 			expect(row(model).d4.d4).toBe("closed-absent");
 			expect(row(model).counts?.["text-to-video"]).toBeNull();
@@ -380,6 +419,7 @@ describe("the video queue projection", () => {
 			"seedance-2-mini",
 			"seedance-2.5",
 			"seedance-2.5-flash",
+			"seedance-2.6",
 			"veo3.1-fast-official",
 			"veo3.1-lite",
 			"veo3.1-lite-official",
@@ -462,6 +502,7 @@ describe("the video queue projection", () => {
 			"pixverse-v7",
 			"seedance-2.5",
 			"seedance-2.5-flash",
+			"seedance-2.6",
 		]);
 		// From G8 closed-absent frame rows queue too, after the same acknowledgement, and from G8b
 		// closed-absent reference rows.
@@ -660,12 +701,12 @@ describe("the picker with the video composer (T7)", () => {
 	const picker = pickerRows(rows);
 	const reason = (model: string) => picker.find((entry) => entry.model === model)?.reason;
 	for (const model of ["seedance-2.6", "seedance-2.6-flash"])
-		test(`${model} keeps all four modes out of Queue pending output qualification`, () => {
+		test(`${model} keeps unqualified modes out of Queue`, () => {
 			const candidate = row(model);
 			expect(candidate.d4).toEqual({ d4: "closed-absent", closedBy: "both" });
 			expect(projection.pending.filter((p) => p.model === model)).toEqual(
 				[
-					"text-to-video",
+					...(model.endsWith("-flash") ? ["text-to-video"] : []),
 					"first-frame-to-video",
 					"first-and-last-frame-to-video",
 					"reference-to-video",
@@ -675,8 +716,13 @@ describe("the picker with the video composer (T7)", () => {
 					reason: "output evidence awaits qualification",
 				})),
 			);
-			expect(projection.rows.some((r) => r.key.model === model)).toBeFalse();
-			expect(reason(model)).toBe("Siluet has not verified how to save this model's result yet");
+			if (model.endsWith("-flash")) {
+				expect(projection.rows.some((r) => r.key.model === model)).toBeFalse();
+				expect(reason(model)).toBe("Siluet has not verified how to save this model's result yet");
+			} else
+				expect(
+					projection.rows.filter((r) => r.key.model === model).map((r) => r.key.operation),
+				).toEqual(["text-to-video"]);
 		});
 	test("each projected video row queues its text-to-video, and no video row reads an image reason", () => {
 		const projected = queueProjection(rows).rows;
@@ -759,16 +805,17 @@ describe("an example output Gallery cannot save holds the row", () => {
 		// Veo 3.1 Fast and Quality left the same day. The four WebM rows joined that day on their
 		// example-container reviews. Hailuo 02 and Kling O3 Standard and Pro joined on host
 		// documentation's frame sizes the same day.
-		expect(queued).toHaveLength(49);
+		expect(queued).toHaveLength(50);
 		const manualEvidence = new Map([
 			["muse-video-2", "H.264 MP4 video file"],
+			["seedance-2.6", "one 24 fps MP4 video file"],
 			["pixverse-v7", "A completed task returns one MP4 video file"],
 		]);
 		for (const entry of queued) {
 			const model = entry.key.model;
 			const quote = manualEvidence.get(model);
 			if (quote) {
-				const url = `https://docs.poyo.ai/api-manual/video-series/${model}.md`;
+				const url = `https://docs.poyo.ai/api-manual/video-series/${model.replaceAll(".", "-")}.md`;
 				expect(pinned.pages?.[url]?.outputs[model]["text-to-video"]).toContain(quote);
 				continue;
 			}

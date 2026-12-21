@@ -216,6 +216,115 @@ describe("the structural parse", () => {
 });
 
 describe("Review, claim and replay", () => {
+	const currentPricing = async (): Promise<PricingFeeds> => ({
+		poyo: decodePoyoPricingFeed(bundledFeed) ?? undefined,
+		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
+	});
+
+	test("Seedance 2.6 withdraws new approvals when the manual changes", async () => {
+		const model = "seedance-2.6";
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const original = await reviewOf(queue, model);
+		const stalePins: Record<string, string>[] = [{}, { [model]: "a".repeat(64) }];
+		for (const manualPins of stalePins) {
+			const changed = await studio(seen, { manualPins });
+			expect(await changed.queue.review("owner", reviewed(model))).toEqual({ error: "invalid" });
+			expect(
+				await changed.queue.submit("owner", click(model, original.token, { ack: true })),
+			).toMatchObject({ error: "stale" });
+		}
+		expect(seen.posts).toBe(0);
+	});
+
+	test("Seedance 2.6 signs Auto ceilings and requires D4 and charge acceptance before dispatch", async () => {
+		const model = "seedance-2.6";
+		now = Date.parse(bundledFeed.confirmedAt) + 1000;
+		const seen = calls();
+		let omitFraming = false;
+		const { queue } = await connected(seen, {
+			feeds: currentPricing,
+			wording: (row, input) => ({
+				...derivedVideoWording(row, input),
+				...(omitFraming && { framing: null }),
+			}),
+		});
+		const review = await reviewOf(queue, model);
+		expect(review).toMatchObject({
+			quote: { status: "known", perRequest: "202.4" },
+			requiresConsent: false,
+			requiresTerms: true,
+			acceptTerms: false,
+			requiresAcknowledgement: true,
+			wording: { d4: [d4Acknowledgement("both")] },
+			blockers: [],
+		});
+		expect(review.wording.framing).toContain("chooses the aspect ratio from the prompt");
+		expect(review.wording.framing).toContain(
+			"Siluet infers limits of 1,470 px per edge and 927,408 px from BytePlus’s Seedance 2.6 table.",
+		);
+		expect(review.wording.framing).not.toContain("×");
+		expect(review.wording.price).toContain("requested seconds");
+		expect(review.wording.price).toContain("output duration");
+		expect(review.wording.output).toContain("does not specify the codec at 720p");
+		expect(review.wording.output).toContain("charged for a clip Gallery cannot save");
+		expect(review.wording.save).toContain("30 seconds");
+		const tap = parseDerivedVideoRequest(
+			requestBody(model, { token: review.token, acknowledgeD4: true, acceptTerms: true }),
+			"submit",
+		);
+		if (!tap) throw new Error("Missing Seedance 2.6 submit");
+		expect(await queue.submit("owner", { ...tap, acknowledgeD4: false })).toEqual({
+			error: "invalid",
+		});
+		const noTerms = click(model, review.token, { ack: true, accept: false });
+		expect(await queue.submit("owner", noTerms)).toEqual({ error: "invalid" });
+		omitFraming = true;
+		expect(await queue.submit("owner", tap)).toMatchObject({ error: "stale" });
+		omitFraming = false;
+		expect(seen.posts).toBe(0);
+		expect(await queue.submit("owner", tap)).toHaveProperty("jobId");
+		const expected = {
+			model,
+			input: {
+				prompt,
+				aspect_ratio: "auto",
+				duration: 4,
+				generate_audio: true,
+				resolution: "720p",
+			},
+		};
+		expect(JSON.stringify(review.preview)).toBe(JSON.stringify(expected));
+		expect(JSON.stringify(seen.bodies)).toBe(JSON.stringify([expected]));
+	});
+
+	test("Seedance 2.6 signs BytePlus sizes and asks for unknown-price consent without a rate", async () => {
+		const model = "seedance-2.6";
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const start = reviewed(model);
+		for (const [aspect_ratio, size] of [
+			["21:9", "1470 × 630"],
+			["16:9", "1280 × 720"],
+			["4:3", "1112 × 834"],
+			["1:1", "960 × 960"],
+			["3:4", "834 × 1112"],
+			["9:16", "720 × 1280"],
+		]) {
+			const options = { ...start.draft.options, aspect_ratio, duration: 30, generate_audio: false };
+			const draft = { ...start.draft, options };
+			const review = await queue.review("owner", { ...start, draft });
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			expect(review.wording.framing).toContain(
+				`BytePlus lists ${size} pixels for this setting. Poyo.ai may return a different size.`,
+			);
+			expect(review.requiresConsent).toBe(true);
+			const tap = { ...click(model, review.token, { ack: true, accept: false }), draft };
+			expect(await queue.submit("owner", tap)).toEqual({ error: "invalid" });
+		}
+		expect(seen.posts).toBe(0);
+	});
+
 	test.each([
 		["480p", "992 px per edge and 428,544 px"],
 		["720p", "1,470 px per edge and 927,408 px"],
@@ -265,12 +374,7 @@ describe("Review, claim and replay", () => {
 		async (model, resolution, credits) => {
 			now = Date.parse(bundledFeed.confirmedAt) + 1000;
 			const seen = calls();
-			const { queue } = await connected(seen, {
-				feeds: async () => ({
-					poyo: decodePoyoPricingFeed(bundledFeed) ?? undefined,
-					poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
-				}),
-			});
+			const { queue } = await connected(seen, { feeds: currentPricing });
 			const start = reviewed(model);
 			expect(start.draft.options).toEqual({
 				resolution: "1080p",

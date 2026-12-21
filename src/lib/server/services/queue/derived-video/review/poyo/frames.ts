@@ -13,6 +13,7 @@ import { klingTurboStartTier } from "../../../../../../shared/video-studio/kling
 import { isMuseVideoStart } from "../../../../../../shared/video-studio/muse-video";
 import { museFrameLink, seedancePairNote } from "../../../../../../shared/video-studio/poyo-frames";
 import { isPoyoHailuoStart } from "../../../../../../shared/video-studio/poyo-hailuo";
+import { isSeedance26Text } from "../../../../../../shared/video-studio/seedance26";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
 import {
 	firstFrameBasis,
@@ -228,6 +229,11 @@ export function documentedFrame(
 					`Siluet uses the ${input?.resolution === "720p" ? "hd" : "fhd"} dimensions for Poyo.ai’s ${input?.resolution} tier.`,
 				);
 			details.push(...statedFrameDetails(verdict.frame, basis.sources));
+			if (isSeedance26Text(row.key)) details.push("Poyo.ai may return a different size.");
+		} else if (basis.kind === "bound" && isSeedance26Text(row.key)) {
+			details.push(
+				`The model chooses the aspect ratio from the prompt. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.6 table.`,
+			);
 		} else if (basis.kind === "bound" && row.key.model === flashModel && !frames) {
 			details.push(
 				`The model chooses the aspect ratio. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.5 table.`,

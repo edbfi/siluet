@@ -6,6 +6,7 @@ import {
 import { happyWanMaker } from "../video/happywan";
 import { pixverseManual } from "../video/pixverse";
 import type { StatedFrame, StatedSource } from "./evidence";
+import { standardFrames } from "./seedance26";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
 
 const bfl: StatedSource = {
@@ -40,6 +41,7 @@ export const museFrames = [
 
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
 export const statedFrames: readonly StatedFrame[] = [
+	...standardFrames,
 	// The manual gives a pixel size only for 2K widescreen.
 	{
 		models: ["pixverse-v7"],

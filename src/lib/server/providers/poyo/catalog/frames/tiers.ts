@@ -1,4 +1,5 @@
 import type { AutoNote, LabelNote } from "./evidence";
+import { standard26 } from "./seedance26";
 
 /** Text modes whose `auto` is 16:9, quoted from each row's `aspect_ratio` description. */
 export const textAutoNotes: readonly AutoNote[] = [
@@ -29,6 +30,7 @@ export const labelNotes: readonly LabelNote[] = [
 /** Cells whose documented codec D6 refuses, whatever their frame. */
 export const codecCells: readonly { model: string; field: string; values: readonly string[] }[] = [
 	{ model: "seedance-2.5", field: "resolution", values: ["1080p", "4k"] },
+	{ model: standard26, field: "resolution", values: ["1080p", "4k"] },
 	{ model: "seedance-2", field: "resolution", values: ["4k"] },
 	{ model: "kling-4.0", field: "dynamic_range", values: ["hdr"] },
 ];

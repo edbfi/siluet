@@ -157,6 +157,7 @@ const projected = [
 	"seedance-2-mini",
 	"seedance-2.5",
 	"seedance-2.5-flash",
+	"seedance-2.6",
 	"veo3.1-fast-official",
 	"veo3.1-lite",
 	"veo3.1-lite-official",

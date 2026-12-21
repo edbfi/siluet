@@ -129,6 +129,35 @@ export const videoInputModeForms: readonly PriceForm[] = [
 		seconds: "duration",
 	},
 	{
+		model: "seedance-2.6",
+		operation: "text-to-video",
+		basis: "b60a472e81c7ce8ef3cd20d6ea9a004cc2ea5c4568a1694be27b5df3726eb501",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "billed_seconds * credit_rules[resolution][video_input_mode]",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				billed_seconds:
+					"Output duration plus the reference video duration (each clip floored to whole seconds) when reference_video_urls is provided.",
+				resolution: "Defaults to 720p. Options: 720p, 1080p, 4k.",
+				video_input_mode:
+					"with_video when reference_video_urls is non-empty; otherwise without_video.",
+			},
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: {
+			field: "credit_rules",
+			steps: [
+				{ wire: "resolution", keys: ["720p", "1080p", "4k"] },
+				{ fixed: "without_video", keys: ["with_video", "without_video"] },
+			],
+		},
+		seconds: "duration",
+	},
+	{
 		model: "kling-4.0",
 		kind: "per-second-table",
 		rule: {

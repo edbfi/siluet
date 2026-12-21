@@ -39,6 +39,7 @@ import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
+import { isSeedance26Text } from "../../../../shared/video-studio/seedance26";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";
@@ -52,6 +53,7 @@ export function usesEstimateTerms(key: QueueKey) {
 		isMuseVideoGeneration(key) ||
 		isPoyoKling4(key) ||
 		isRequestedSecondKey(key) ||
+		isSeedance26Text(key) ||
 		sameQueueKey(grokStartKey, key)
 	);
 }

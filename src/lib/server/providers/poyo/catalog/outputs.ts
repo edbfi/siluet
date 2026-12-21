@@ -3,6 +3,7 @@ import {
 	poyoHappyWanModels,
 } from "../../../../shared/media-catalog/poyo-happywan";
 import type { StatedType } from "../../../../shared/media-catalog/queue-row";
+import { standard26, standardManual } from "./frames/seedance26";
 import { translator } from "./image/translator";
 import imageNotes from "./image-output-notes.json";
 import { happyWanManual } from "./video/happywan";
@@ -150,6 +151,12 @@ export const outputNotes: readonly OutputNote[] = [
 		),
 	),
 
+	{
+		model: standard26,
+		operation: "text-to-video",
+		source: { kind: "page", ...standardManual },
+		quote: "A completed task returns one 24 fps MP4 video file",
+	},
 	...["text-to-video", "first-frame-to-video", "reference-to-video"].map(
 		(operation): OutputNote => ({
 			model: "muse-video-2",

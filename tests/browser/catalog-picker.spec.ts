@@ -189,7 +189,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await start.fill("https://frames.example.test/start.png");
 		await end.fill("https://frames.example.test/end.png");
 		await page.getByLabel("Duration (seconds)").selectOption("7");
-		await picker.selectOption("seedance-2.6");
+		await picker.selectOption("seedance-2.6-flash");
 		await expect(start).toBeHidden();
 		await expect(page.getByRole("button", { name: /^(Queue|Review request)/ })).toHaveCount(0);
 		await picker.selectOption("seedance-2-5");
