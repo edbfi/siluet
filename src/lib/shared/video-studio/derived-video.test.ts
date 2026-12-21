@@ -4,6 +4,7 @@ import { toapisVideoQueueRowFor } from "../../server/providers/toapis/video-rows
 import type { QueueKey } from "../media-catalog/queue-row";
 import {
 	type VideoComposerRow,
+	videoComposerRows,
 	videoQueueRowFor,
 	videoQueueRows,
 } from "../media-catalog/video-queue";
@@ -21,6 +22,27 @@ import {
 	validateDerivedVideoDraft,
 	videoChangeAnnouncement,
 } from "./derived-video";
+import { offerLastFrame } from "./happywan-pair";
+
+test("only ToAPIs HappyWan text gains an optional last-frame checkbox without changing the catalog", () => {
+	const changed = videoComposerRows.filter((row) => offerLastFrame(row) !== row);
+	expect(changed.map((row) => row.key)).toEqual([
+		{
+			provider: "toapis",
+			model: "happywan",
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		},
+	]);
+	const [row] = changed;
+	if (!row) throw new Error("Missing HappyWan text row.");
+	const fields = [...row.fields];
+	expect(offerLastFrame(row).fields).toEqual([
+		...fields,
+		{ wire: "return_last_frame", kind: "boolean", optional: true },
+	]);
+	expect(row.fields).toEqual(fields);
+});
 
 const keyOf = (model: string): QueueKey<"text-to-video"> => ({
 	provider: "poyo",
