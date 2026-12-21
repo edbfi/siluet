@@ -67,6 +67,7 @@ export async function authenticRetirement(
 		details: string | null;
 	},
 	r: Retirement,
+	available?: (retirement: Retirement) => boolean,
 ) {
 	if (
 		!r ||
@@ -101,6 +102,7 @@ export async function authenticRetirement(
 			: r.kind !== "rejected" || r.token !== r.attempt || m.classification !== "damaged")
 	)
 		return false;
+	if (available) return available(r);
 	return !!(await tx.get(sql`SELECT 1 FROM gallery_original_removal WHERE job_id=${job.id} AND revision=${r.revision}
 		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE revision=${r.revision} OR writing_attempt=${r.attempt})
 		AND NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=${r.attempt})
