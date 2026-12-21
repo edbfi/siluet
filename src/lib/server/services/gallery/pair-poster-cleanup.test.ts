@@ -241,3 +241,47 @@ test("retirement retries after poster unlink and directory sync failures with th
 	expect(await survivor.exists()).toEqual([true, true]);
 	expect(await charges()).toBeEmpty();
 });
+test.each(["retirement", "removal"])(
+	"a surviving publication blocks %s of its claimed revision",
+	async (mode) => {
+		await using f = await openDelivery();
+		const state = mode === "retirement" ? await promoted(f) : await saved(f);
+		const { h, video } = state;
+		const revision = "old" in state ? state.revision : video.revision;
+		const files = "old" in state ? state.old : await poster(f, revision);
+		const path = "old" in state ? state.path : video.path;
+		if (mode === "removal")
+			expect(
+				await pairRemoval(f.db, () => true).fence(h.id, 1, revision, "remove-both", () => {}),
+			).toBeTruthy();
+		await f.db.use(async (db) => {
+			await db.run(
+				sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,task_id) SELECT 'outside',binding,provider,revision,quote,state,model,created_at,'another' FROM image_job WHERE id=${h.id}`,
+			);
+			await db.run(
+				sql`INSERT INTO gallery_pair_member(job_id,position,generation,revision,width,height,saved_at,duration_ms,outcome) VALUES('outside',1,1,${revision},1,1,1,1,'saved')`,
+			);
+			await db.run(sql`DELETE FROM image_job WHERE id='outside'`);
+		});
+		const storage = originalStorage(f.db);
+		if ("old" in state) await storage.recover(() => true);
+		else await storage.jointRemoval(() => true).finish(h.id);
+		expect(await files.exists()).toEqual([true, true]);
+		expect(await Bun.file(path).exists()).toBeTrue();
+		if ("old" in state) expect(await state.charges()).toHaveLength(1);
+	},
+);
+test("an unavailable video whose private record is missing cannot be ruled out as a poster owner", async () => {
+	await using f = await openDelivery();
+	const { video } = await saved(f);
+	const current = await poster(f, video.revision);
+	await f.db.use(async (db) => {
+		await db.run(
+			sql`UPDATE gallery_pair_member SET outcome='unavailable',revision=NULL,width=NULL,height=NULL,duration_ms=NULL,saved_at=NULL WHERE position=1`,
+		);
+		await db.run(sql`DELETE FROM gallery_original WHERE revision=${video.revision}`);
+	});
+	await originalStorage(f.db).recover(() => true);
+	expect(await current.exists()).toEqual([true, true]);
+	expect(await Bun.file(video.path).exists()).toBeTrue();
+});

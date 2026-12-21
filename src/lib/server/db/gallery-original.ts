@@ -425,7 +425,20 @@ export function originalRecords({ use }: Installation) {
 		pairRemovals: () =>
 			use(async (db) => {
 				const claims = await pairClaims(db);
-				if (!claims) return { reservations: undefined, paired: true };
+				// Local loss clears the publication. If the private record also vanished,
+				// we cannot identify its files during the orphan sweep. Authenticated
+				// removals above deliberately detached both originals.
+				if (
+					!claims ||
+					(await db.get(sql`SELECT 1 FROM gallery_pair_member m
+					WHERE m.revision IS NULL AND (m.outcome IN ('captured','damaged','unavailable','saved')
+						OR (m.outcome='unsupported' AND m.hold IS NULL))
+					AND NOT EXISTS (SELECT 1 FROM gallery_original o
+						WHERE o.job_id=m.job_id AND o.position=m.position AND o.candidate=0)
+					AND NOT EXISTS (SELECT 1 FROM image_job j WHERE j.id=m.job_id AND j.save_hold='removed')
+					LIMIT 1`))
+				)
+					return { reservations: undefined, paired: true };
 				const keep = claims.reserved;
 				// A transfer partial has a private name unrelated to its staging token.
 				const paired =

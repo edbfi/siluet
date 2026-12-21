@@ -110,7 +110,7 @@ export async function authenticRetirement(
 	return !!(await tx.get(sql`SELECT 1 FROM gallery_original_removal WHERE job_id=${job.id} AND revision=${r.revision}
 		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE revision=${r.revision} OR writing_attempt=${r.attempt})
 		AND NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=${r.attempt})
-		AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=${r.attempt})
+		AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=${r.attempt} OR revision=${r.revision})
 		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE attempt=${r.attempt} AND position<>${r.rank})`));
 }
 
