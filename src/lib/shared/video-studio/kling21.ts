@@ -4,17 +4,17 @@ import { hasKeys } from "../pricing/feed";
 import { isPoyoVideoModel } from "./poyo-video";
 import { documentedPrompt, type PromptLimit, promptEnvelope, promptProblem } from "./prompt-limit";
 
+const start = "first-frame-to-video";
+const model = "kling-2.1/standard";
 export const kling21Start = {
 	provider: "poyo",
 	route: "POST /api/generate/submit",
-	model: "kling-2.1/standard",
-	operation: "first-frame-to-video",
+	model,
+	operation: start,
 } as const;
 
 export const kling21StartTier = (key: PricedKey) =>
-	isPoyoVideoModel(key, kling21Start.model) && key.operation === kling21Start.operation
-		? "720p"
-		: null;
+	isPoyoVideoModel(key, model) && key.operation === start ? "720p" : null;
 
 function validText(value: unknown, limit: PromptLimit) {
 	return (

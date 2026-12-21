@@ -2,14 +2,14 @@ import {
 	seedanceAudioReferenceError,
 	seedanceReferenceProblem,
 } from "../video-studio/seedance-references";
+import { isToapisVideoGeneration } from "./queue-row";
 
 type WanKey =
 	Partial<Record<"provider" | "route" | "model" | "operation", unknown>> | null | undefined;
 
 export function isWan26Generation(key: WanKey) {
 	return (
-		key?.provider === "toapis" &&
-		key.route === "POST /v1/videos/generations" &&
+		isToapisVideoGeneration(key) &&
 		key.model === "wan2.6" &&
 		(key.operation === "first-frame-to-video" || key.operation === "text-to-video")
 	);

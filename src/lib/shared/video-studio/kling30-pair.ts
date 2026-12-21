@@ -12,17 +12,17 @@ export const kling30Pair = {
 	operation,
 } as const;
 
-export const klingO3Pair = { ...kling30Pair, model: "kling-o3/standard" } as const;
+const start = "first-frame-to-video";
+const o3 = "kling-o3/standard";
+export const klingO3Pair = { ...kling30Pair, model: o3 } as const;
 
-export const klingO3Start = { ...klingO3Pair, operation: "first-frame-to-video" } as const;
-export const klingO3StartRate = `${klingO3Start.model}:${klingO3Start.operation}`;
+export const klingO3Start = { ...klingO3Pair, operation: start } as const;
+export const klingO3StartRate = `${o3}:${start}`;
 export const klingO3StartTier = (key: PricedKey) =>
-	isPoyoVideoModel(key, klingO3Start.model) && key.operation === klingO3Start.operation
-		? "720p"
-		: null;
+	isPoyoVideoModel(key, o3) && key.operation === start ? "720p" : null;
 
 export const klingO3PairTier = (key: PricedKey) =>
-	isPoyoVideoModel(key, klingO3Pair.model) && key.operation === operation ? "720p" : null;
+	isPoyoVideoModel(key, o3) && key.operation === operation ? "720p" : null;
 
 // G8c: Standard fixes this approximate tier. Never send it as a resolution.
 export const kling30PairTier = (key: PricedKey) =>
@@ -31,7 +31,7 @@ export const kling30PairTier = (key: PricedKey) =>
 export const klingStandardPairTier = (key: PricedKey) =>
 	kling30PairTier(key) ?? klingO3PairTier(key);
 
-export const klingO3PairRate = `${klingO3Pair.model}:${operation}`;
+export const klingO3PairRate = `${o3}:${operation}`;
 export const kling30PairRate = `${model}:${operation}`;
 
 type ShotRow = Pick<QueueRow, "fixed" | "frames" | "rateKey" | "price"> & {
@@ -41,11 +41,7 @@ type ShotRow = Pick<QueueRow, "fixed" | "frames" | "rateKey" | "price"> & {
 export function klingStandardShotBinding(row: ShotRow) {
 	const single = klingO3StartTier(row.key);
 	if (!single && !klingStandardPairTier(row.key)) return false;
-	const rate = single
-		? klingO3StartRate
-		: row.key.model === klingO3Pair.model
-			? klingO3PairRate
-			: kling30PairRate;
+	const rate = single ? klingO3StartRate : row.key.model === o3 ? klingO3PairRate : kling30PairRate;
 	const { frames, price, fixed } = row;
 	return (
 		rate === row.rateKey &&
