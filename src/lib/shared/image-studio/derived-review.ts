@@ -72,6 +72,7 @@ import {
 import { editDisclosure } from "./edit-disclosure";
 import { isQwenWebpKey, localWebpClass } from "./local-webp";
 import { colorPreference, isRecraftRaster, parseColor } from "./recraft-colors";
+import { isLocalizedKey } from "./references";
 import { seedreamEligibilityNote } from "./seedream-options";
 
 export const poyoSchemaSentence = (revision: string, publishedAt: string) =>
@@ -287,6 +288,11 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 				? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
 				: undefined;
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	const localized = isLocalizedKey(row.key);
+	if (localized)
+		priceNotes.push(
+			"At very_low quality, Poyo.ai limits output to 4,194,304 pixels and may refuse larger sources. It lists no separate fee for the mask or guides.",
+		);
 	if (toapis && row.key.model === "muse-image-2")
 		priceNotes.push(
 			"ToAPIs charges per generated image with no extra fee for input images. Exact dimensions are unspecified. If the reply is lost, ToAPIs may still charge you and Siluet cannot track the task.",
@@ -357,27 +363,39 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		}),
 		...(colors && { colorPreference }),
 		...(row.references && {
-			reference: {
-				...referenceHelp(row, row.references),
-				// For translation, draftWording supplies the selected languages in place of input order.
-				order: translation
-					? ""
-					: museTags
-						? "Use @Image1 through @Image10 in the order shown. The tags are case-sensitive. Check them after moving or removing images. Siluet leaves your prompt unchanged."
-						: orderSentence(row.references, row.key.provider),
-				limit:
-					referenceLimitSentence(row.references, row.key.provider) +
-					(linked?.maxBytes
-						? ` For public links, use JPEG, PNG or WebP up to ${linked.maxBytes / 1_000_000} MB each. Siluet does not check linked images. Prepared local JPEG or PNG files can be up to ${referenceFileByteLimit("poyo", row.references) / 1_000_000} MB each.`
-						: "") +
-					(linked?.minSide
-						? ` Every image needs at least ${linked.minSide} pixels per side.`
-						: "") +
-					(row.references.elements
-						? " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Use up to 10 images and elements combined. Use up to 7 elements with 2–4 views each, frontal view first. Each ordinary image and each view uses one of 31 positions. Attach at most 10 local files in total. Poyo.ai uploads are publicly accessible and deleted after 72 hours."
-						: "") +
-					(translation ? ` ${translationInput}` : ""),
-			},
+			reference: localized
+				? {
+						intro:
+							"Use distinct public links for one source image, one mask and up to three guides.",
+						requirement: "Add a source image and a mask using distinct public links.",
+						sourceIntro: "Use a public link for the source and another for the mask.",
+						guideHelp: "Add up to three public image links to guide style or content.",
+						order:
+							"Match the mask to the source dimensions. Include both black for areas to change and white for areas to keep. Siluet cannot inspect linked pixels.",
+						limit:
+							"Poyo.ai keeps the source dimensions. With a large mask, Poyo.ai may edit the whole image. The cutoff and how grey or alpha values affect edits are unknown.",
+					}
+				: {
+						...referenceHelp(row, row.references),
+						// For translation, draftWording supplies the selected languages in place of input order.
+						order: translation
+							? ""
+							: museTags
+								? "Use @Image1 through @Image10 in the order shown. The tags are case-sensitive. Check them after moving or removing images. Siluet leaves your prompt unchanged."
+								: orderSentence(row.references, row.key.provider),
+						limit:
+							referenceLimitSentence(row.references, row.key.provider) +
+							(linked?.maxBytes
+								? ` For public links, use JPEG, PNG or WebP up to ${linked.maxBytes / 1_000_000} MB each. Siluet does not check linked images. Prepared local JPEG or PNG files can be up to ${referenceFileByteLimit("poyo", row.references) / 1_000_000} MB each.`
+								: "") +
+							(linked?.minSide
+								? ` Every image needs at least ${linked.minSide} pixels per side.`
+								: "") +
+							(row.references.elements
+								? " Use @Image1 and @Element1 in the prompt to identify a reference or a character or object. Check the tags after moving or removing images. Siluet leaves your prompt unchanged. Use up to 10 images and elements combined. Use up to 7 elements with 2–4 views each, frontal view first. Each ordinary image and each view uses one of 31 positions. Attach at most 10 local files in total. Poyo.ai uploads are publicly accessible and deleted after 72 hours."
+								: "") +
+							(translation ? ` ${translationInput}` : ""),
+					},
 		}),
 		gallery: gallerySentence(row) + delivery,
 		access: toapis ? toapisAccessNote + personGenerationNote : poyoAccessNote,
@@ -680,7 +698,11 @@ export function draftWording(
 		access: guidance.access,
 		...(guidance.reference && {
 			edit: {
-				disclosure: editDisclosure(row.key.provider),
+				disclosure: isLocalizedKey(row.key)
+					? [
+							"Poyo.ai receives each full link, including any query parameters. Keep the source, mask and guides reachable without cookies or extra headers.",
+						]
+					: editDisclosure(row.key.provider),
 				order:
 					row.key.operation === "image-translation"
 						? `Source language: ${languageLabel(options.source_language ?? "auto")}. Target language: ${options.target_language ? languageLabel(options.target_language) : "choose a language"}.`

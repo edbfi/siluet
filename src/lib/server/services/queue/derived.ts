@@ -15,6 +15,7 @@ import { layerOperation, poyoLayerModel } from "../../../shared/gallery/position
 import {
 	type DerivedDraft,
 	isThinkingField,
+	localizedInput,
 	maskLinkIdentity,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
@@ -402,37 +403,6 @@ function matchesSchema(source: RowSchemas["rest"], sha256: string) {
 		source.schema &&
 		createHash("sha256").update(canonicalJson(source.schema)).digest("hex") === sha256
 	);
-}
-
-/** The schemas allow omissions, other modes and data URIs. Check the link-only subset. */
-function localizedInput(input: Record<string, unknown>) {
-	const { image_urls: sources, mask_url: mask, reference_image_urls: guides, prompt } = input;
-	if (
-		!exactly(input, [
-			"prompt",
-			"size",
-			"quality",
-			"context_window",
-			"edit_precision",
-			"n",
-			"image_urls",
-			"mask_url",
-			...(Object.hasOwn(input, "seed") ? ["seed"] : []),
-			...(guides !== undefined ? ["reference_image_urls"] : []),
-		]) ||
-		input.size !== "auto" ||
-		input.context_window !== "auto" ||
-		input.edit_precision !== "high" ||
-		typeof prompt !== "string" ||
-		prompt !== prompt.trim() ||
-		!prompt.isWellFormed() ||
-		!Array.isArray(sources) ||
-		sources.length !== 1 ||
-		(guides !== undefined && (!Array.isArray(guides) || !guides.length || guides.length > 3))
-	)
-		return false;
-	const links = [sources[0], mask, ...(guides ?? [])].map(maskLinkIdentity);
-	return !links.includes(null) && new Set(links).size === links.length;
 }
 
 /** Check the exact provider request at Review and again after filling staged references. */

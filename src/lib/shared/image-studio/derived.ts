@@ -38,6 +38,7 @@ import {
 import { seedreamSearchWire } from "../media-catalog/seedream-search";
 import { nanoThinkingWire } from "../media-catalog/toapis-nano";
 import type { StageShape } from "../media-staging/descriptor";
+import { hasKeys } from "../pricing/feed";
 import { fileByteLimit, isPublicReferenceUrl } from "./file-edit";
 import { colorPreference, parseColor } from "./recraft-colors";
 import {
@@ -208,6 +209,50 @@ export function maskLinkIdentity(url: unknown) {
 	target.hash = "";
 	target.hostname = target.hostname.replace(/\.$/, "");
 	return target.href;
+}
+
+/** The schemas allow omissions, other modes and data URIs. Check the link-only subset. */
+export function localizedInput(input: Record<string, unknown>) {
+	const { image_urls: sources, mask_url: mask, reference_image_urls: guides, prompt } = input;
+	if (
+		!hasKeys(input, [
+			"prompt",
+			"size",
+			"quality",
+			"context_window",
+			"edit_precision",
+			"n",
+			"image_urls",
+			"mask_url",
+			...(Object.hasOwn(input, "seed") ? ["seed"] : []),
+			...(guides !== undefined ? ["reference_image_urls"] : []),
+		]) ||
+		input.size !== "auto" ||
+		input.context_window !== "auto" ||
+		input.edit_precision !== "high" ||
+		typeof input.quality !== "string" ||
+		!["very_low", "low", "medium", "high"].includes(input.quality) ||
+		typeof input.n !== "number" ||
+		!Number.isInteger(input.n) ||
+		input.n < 1 ||
+		input.n > 8 ||
+		(Object.hasOwn(input, "seed") &&
+			(typeof input.seed !== "number" ||
+				!Number.isInteger(input.seed) ||
+				input.seed < 0 ||
+				input.seed > 2147483647)) ||
+		typeof prompt !== "string" ||
+		!prompt ||
+		Array.from(prompt).length > 10000 ||
+		prompt !== prompt.trim() ||
+		!prompt.isWellFormed() ||
+		!Array.isArray(sources) ||
+		sources.length !== 1 ||
+		(guides !== undefined && (!Array.isArray(guides) || !guides.length || guides.length > 3))
+	)
+		return false;
+	const links = [sources[0], mask, ...(guides ?? [])].map(maskLinkIdentity);
+	return !links.includes(null) && new Set(links).size === links.length;
 }
 
 type Checked =

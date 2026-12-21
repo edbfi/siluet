@@ -24,7 +24,9 @@ import {
 	capitalised,
 	elementSources,
 	isGifReference,
+	isLocalizedKey,
 	localReferenceLimit,
+	maskSources,
 	referenceCap,
 	type SlotSources,
 	slotLabel,
@@ -152,9 +154,11 @@ const guides = $derived(("guides" in draft ? draft.guides : undefined) ?? []);
 const slots = $derived([...references, ...guides]);
 // Its role counts name each slot by role; without them every name is today's.
 const sources = $derived<SlotSources | undefined>(
-	catalogRow?.guides
-		? { references: references.length, guides: guides.length }
-		: elementSources(references.length, "elementViews" in draft ? draft.elementViews : undefined),
+	catalogRow && isLocalizedKey(catalogRow.key)
+		? maskSources(guides.length)
+		: catalogRow?.guides
+			? { references: references.length, guides: guides.length }
+			: elementSources(references.length, "elementViews" in draft ? draft.elementViews : undefined),
 );
 const nameOf = (position: number) => slotLabel(position, sources);
 // Every local file the draft holds, counted from the draft itself: the staged copies are empty
@@ -240,7 +244,8 @@ const unavailable = $derived.by(() => {
 	if (
 		isEdit &&
 		(references.length < referenceRange.min ||
-			(sources?.references ?? references.length) > referenceRange.max ||
+			(sources && "elementViews" in sources ? sources.references : references.length) >
+				referenceRange.max ||
 			// A file that cannot be staged, in either role, never reaches the URL-only route.
 			slots.some((reference) => reference.kind !== "url"))
 	) {

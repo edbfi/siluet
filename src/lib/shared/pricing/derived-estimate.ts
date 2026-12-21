@@ -10,6 +10,8 @@ import {
 	poyoLayerRate,
 	qualifiedLayerMembers,
 } from "../gallery/positioned-layers";
+import { localizedInput } from "../image-studio/derived";
+import { isLocalizedKey } from "../image-studio/references";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { isFlashFrame } from "../media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../media-catalog/gemini-omni";
@@ -918,6 +920,11 @@ function catalogPrice(
 		!Object.hasOwn(feed.rates, rateKey)
 	)
 		return unknown("rate-unavailable");
+	const localized = "ideogram-v4.6-edit:localized-mask-image-edit";
+	if (rateKey === localized || row.key.operation === "localized-mask-image-edit") {
+		if (rateKey !== localized || !isLocalizedKey(row.key)) return unknown("rate-unavailable");
+		if (!localizedInput(input)) return unknown("unsupported-input");
+	}
 	// The same model accepts localized edits. Ordinary rates never cover those requests.
 	if (
 		(rateKey === "ideogram-v4.5-edit:reference-image-edit" ||
