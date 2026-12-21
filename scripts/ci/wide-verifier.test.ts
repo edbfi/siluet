@@ -14,11 +14,34 @@ const source = {
 	job: "linux",
 };
 const invocation = crypto.randomUUID();
-const records = wideClips.map((clip, index) => {
+const records = [
+	...wideClips,
+	{
+		width: 2176,
+		height: 960,
+		seconds: 11,
+		fps: 60,
+		sha256: "d2e6221994fe58df4af40ef6a3069d59f4ebd0ccb65da7c98a543940e80bfdb5",
+	},
+	{
+		width: 960,
+		height: 2176,
+		seconds: 11,
+		fps: 60,
+		sha256: "d15cb20a593b99d3537c280d9c73081febb45ab75a276a97ddc1fa5f9bc4a0cf",
+	},
+	{
+		width: 1440,
+		height: 1440,
+		seconds: 11,
+		fps: 60,
+		sha256: "28b53faf9a1e79f4f0a5b63fa5b81c9a01bc660256decf01a871ebebc5c640ec",
+	},
+].map((clip, index) => {
 	const { width, height, seconds, sha256 } = clip;
-	const combined = seconds === 46;
-	const videoSamples = combined ? 2760 : 1080;
-	const audioSamples = combined ? 2317 : 2111;
+	const combined = seconds !== 45;
+	const videoSamples = seconds === 11 ? 660 : combined ? 2760 : 1080;
+	const audioSamples = seconds === 11 ? 567 : combined ? 2317 : 2111;
 	return {
 		...source,
 		build: "source",
@@ -26,7 +49,7 @@ const records = wideClips.map((clip, index) => {
 		runner: runner(),
 		pid: 100 + index,
 		scenario: "verifier",
-		profile: "wide-avc-trial",
+		profile: index < 8 ? "wide-avc-trial" : index === 10 ? "save-10" : "seedance-pro-avc-trial",
 		fixture: {
 			...clip,
 			bytes: 64 * mib,
@@ -34,6 +57,8 @@ const records = wideClips.map((clip, index) => {
 			videoSamples,
 			audioSamples,
 			encoding: {
+				video: "AVC Constrained Baseline Level 4.2, 8-bit 4:2:0",
+				colour: "Limited range, BT.709 matrix, unspecified primaries and transfer in SPS",
 				audio: `AAC-LC, mono, 48 kHz, ${combined ? 960 : 1024} PCM samples per access unit`,
 			},
 		},
@@ -57,9 +82,13 @@ function log(rows = records) {
 	return rows.map((row) => `GALLERY-WIDE ${JSON.stringify(row)}\n`).join("");
 }
 
-function changed(fields: Record<string, unknown>) {
+function changed(fields: Record<string, unknown>, index = 1) {
 	return () =>
-		checkWideVerifier(log(records.with(1, { ...records[1], ...fields })), source, invocation);
+		checkWideVerifier(
+			log(records.with(index, { ...records[index], ...fields })),
+			source,
+			invocation,
+		);
 }
 
 test("wide qualification needs one record per pinned clip and fresh verifier process", () => {
@@ -79,14 +108,17 @@ test("wide qualification binds every record to this checkout, runner and attempt
 	expect(changed({ build: "ordinary" })).toThrow();
 });
 
-test("wide qualification rejects incorrect verifier workloads and incomplete transfers", () => {
-	const { fixture, video, transfer } = records[1];
+test.each([1, 8])("maximum clip %i needs a complete verification and transfer", (index) => {
+	const { fixture, video, transfer, maxRSS } = records[index];
 	for (const fields of [
 		{ scenario: "automaticSave" },
 		{ profile: "production" },
 		{ fixture: { ...fixture, sha256: records[0].fixture.sha256 } },
 		{ fixture: { ...fixture, moovBytes: 4 * mib - 1 } },
-		{ fixture: { ...fixture, audioSamples: 2316 } },
+		{ fixture: { ...fixture, videoSamples: fixture.videoSamples - 1 } },
+		{ fixture: { ...fixture, audioSamples: fixture.audioSamples - 1 } },
+		{ fixture: { ...fixture, encoding: { ...fixture.encoding, video: "HEVC" } } },
+		{ fixture: { ...fixture, encoding: { ...fixture.encoding, colour: "HDR" } } },
 		{ fixture: { ...fixture, encoding: records[0].fixture.encoding } },
 		{ fixture: { ...fixture, fps: 24 } },
 		{ fixture: { ...fixture, bytes: 63 * mib } },
@@ -94,10 +126,11 @@ test("wide qualification rejects incorrect verifier workloads and incomplete tra
 		{ transfer: { ...transfer, digest: records[0].transfer.digest } },
 		{ transfer: { ...transfer, size: 63 * mib } },
 		{ video: { ...video, tracks: records[0].video.tracks } },
-		{ video: { ...video, width: video.height } },
-		{ video: { ...video, duration: 45 } },
+		{ video: { ...video, width: video.width + 1 } },
+		{ video: { ...video, duration: video.duration - 1 } },
+		{ maxRSS: { ...maxRSS, after: 128 * mib + 1 } },
 	])
-		expect(changed(fields)).toThrow();
+		expect(changed(fields, index)).toThrow();
 });
 
 test("wide qualification enforces positive stage timings and calibrated peaks through 128 MiB", () => {
@@ -119,4 +152,20 @@ test("wide qualification enforces positive stage timings and calibrated peaks th
 		source,
 		invocation,
 	);
+});
+
+test("Pro extremes and ordinary control each need their own profile and complete 11 s measurement", () => {
+	expect(() => checkWideVerifier(log(records.slice(0, 8)), source, invocation)).toThrow();
+	for (const index of [8, 9, 10]) {
+		const { fixture } = records[index];
+		const other = records[index === 10 ? 8 : 10];
+		for (const fields of [
+			{ profile: "wide-avc-trial" },
+			{ profile: other.profile },
+			{ pid: records[0].pid },
+			{ fixture: { ...fixture, seconds: 10 } },
+			{ video: other.video },
+		])
+			expect(changed(fields, index)).toThrow();
+	}
 });
