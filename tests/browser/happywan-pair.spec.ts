@@ -1,5 +1,5 @@
-import { mkdir, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, realpath, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
@@ -19,6 +19,7 @@ const task = { object: "generation.task", model: "happywan", id: "pair_five" };
 const prompt = "Grass in the wind";
 const key = providerFixtureKeys.restricted;
 const alternateFrame = "https://cdn.example.net/alternate?sig=example%2B2#j2";
+const privateLink = /93\.184\.216\.34|example%2B2|#j2/;
 const shape = { width: 1920, height: 1080 };
 
 async function queue(page: Page, origin: string) {
@@ -206,6 +207,10 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 		studio = await startStudio(directory, "0", false, provider.env, archive);
 		let { origin } = studio.origin;
 		const outbound: string[] = [];
+		const disclosures: string[] = [];
+		page.on("request", (request) => {
+			if (request.url() === `${origin}/jobs/result-link`) disclosures.push(request.method());
+		});
 		await page.context().route(/^https?:/, (route) => {
 			const url = new URL(route.request().url());
 			if (url.origin === origin) return route.fallback();
@@ -249,6 +254,7 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 		await expect(files.locator("legend")).toHaveText(labels, { timeout: 15000 });
 		await page.goto("about:blank");
 		await studio.stop();
+		expect(studio.diagnostics()).not.toMatch(privateLink);
 		studio = undefined;
 		offline = true;
 		const calls = provider.requests.length;
@@ -291,7 +297,7 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 					const response = await exported;
 					expect(response.request().method()).toBe("POST");
 					const { path } = await response.json();
-					expect(path.startsWith(`${join(directory, "exports")}/`)).toBe(true);
+					expect(dirname(path)).toBe(join(await realpath(directory), "exports"));
 					expect(path.endsWith(".bin")).toBe(true);
 					await expect(file).toContainText(`Exported to ${path}`);
 					expect((await fileIdentity(path)).sha256).toBe(digests[index]);
@@ -299,13 +305,16 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 				const links = page.getByRole("list", { name: "Provider links" });
 				const alternate = links.getByRole("listitem").filter({ hasText: "Last frame · Alternate" });
 				await expect(alternate).toContainText("May expire sooner");
-				expect(await page.content()).not.toContain("example%2B2");
+				expect(await page.content()).not.toMatch(privateLink);
+				expect(disclosures).toEqual([]);
 				await alternate.getByRole("button", { name: "Show provider link" }).press("Enter");
 				await expect(alternate.getByText(alternateFrame, { exact: true })).toBeVisible();
-				expect(studio.diagnostics()).not.toContain("example%2B2");
+				// Read once, then confirm the same URL with the watch active.
+				expect(disclosures).toEqual(["POST", "POST"]);
 			}
 			await page.goto("about:blank");
 			await studio.stop();
+			expect(studio.diagnostics()).not.toMatch(privateLink);
 			studio = undefined;
 			expect(await savedPair(archive, directory, id, digests)).toEqual(revisions);
 			expect(provider.requests).toHaveLength(calls);
