@@ -153,3 +153,17 @@ export function watchReviewExpiry(
 	refresh();
 	return { refresh, stop };
 }
+
+export function observeReviewExpiry(
+	expiresAt: number | undefined,
+	update: (nowMs: number) => void,
+) {
+	const watch = watchReviewExpiry(expiresAt, update);
+	window.addEventListener("focus", watch.refresh);
+	document.addEventListener("visibilitychange", watch.refresh);
+	return () => {
+		watch.stop();
+		window.removeEventListener("focus", watch.refresh);
+		document.removeEventListener("visibilitychange", watch.refresh);
+	};
+}

@@ -36,9 +36,9 @@ import type { ImageReviewData, ReviewOperation } from "#lib/shared/image-studio/
 import {
 	estimateDecodedImageReviewPrice,
 	maximumReviewAttempts,
+	observeReviewExpiry,
 	reviewBatchCounts,
 	reviewRetryLimits,
-	watchReviewExpiry,
 } from "#lib/shared/image-studio/review-price.ts";
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
 import type { ZImageDraft } from "#lib/shared/image-studio/z-image.ts";
@@ -712,7 +712,7 @@ $effect(() => {
 	const reviewed = terms;
 	const input = request;
 	const expiresAt = expiry;
-	const watch = watchReviewExpiry(expiresAt, (time) => {
+	return observeReviewExpiry(expiresAt, (time) => {
 		browserNow = time;
 		if (reviewed && input && expiresAt !== undefined && time >= expiresAt) {
 			composer.cancel(notes.expired);
@@ -723,13 +723,6 @@ $effect(() => {
 			};
 		}
 	});
-	window.addEventListener("focus", watch.refresh);
-	document.addEventListener("visibilitychange", watch.refresh);
-	return () => {
-		watch.stop();
-		window.removeEventListener("focus", watch.refresh);
-		document.removeEventListener("visibilitychange", watch.refresh);
-	};
 });
 </script>
 

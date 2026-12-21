@@ -51,7 +51,7 @@ import VideoReviewFacts from "#lib/components/video-studio/VideoReviewFacts.svel
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { fileUnavailableMessage, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
-import { reviewPriceExpiry, watchReviewExpiry } from "#lib/shared/image-studio/review-price.ts";
+import { observeReviewExpiry, reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
 import {
@@ -823,7 +823,7 @@ $effect(() => {
 		? Math.min(reviewed.deadline, quoteExpiry ?? Infinity)
 		: quoteExpiry;
 	if (!reviewed || expiresAt === undefined) return;
-	const watch = watchReviewExpiry(expiresAt, (time) => {
+	return observeReviewExpiry(expiresAt, (time) => {
 		if (time < expiresAt) return;
 		composer.cancel(queueNotes.expired);
 		reviewed = null;
@@ -833,13 +833,6 @@ $effect(() => {
 		// An interrupted Queue may already be claimed; its retry is the safe next step.
 		notice = attempt ? queueNotes.expiredRetry : queueNotes.expiredRates;
 	});
-	window.addEventListener("focus", watch.refresh);
-	document.addEventListener("visibilitychange", watch.refresh);
-	return () => {
-		watch.stop();
-		window.removeEventListener("focus", watch.refresh);
-		document.removeEventListener("visibilitychange", watch.refresh);
-	};
 });
 const newUploads = $derived.by(() => {
 	if (!reviewed?.batch) return reviewed?.uploads ?? 0;
@@ -1158,6 +1151,16 @@ const frame = css({
 	borderRadius: "6px",
 });
 </script>
+
+{#snippet batchPlan()}
+	<BatchPlan
+		{composer}
+		review={reviewed}
+		bind:accepted={acceptUploadCost}
+		disabled={pending}
+		files={localCopies.files}
+	/>
+{/snippet}
 <svelte:head><title>Video Studio · Siluet</title></svelte:head>
 <h1>Video Studio</h1>
 {#if prefillNotice || earlierQueue}
@@ -1575,13 +1578,7 @@ const frame = css({
 				{notice}
 			</p>
 			{#if !reviewed}
-				<BatchPlan
-					{composer}
-					review={reviewed}
-					bind:accepted={acceptUploadCost}
-					disabled={pending}
-					files={localCopies.files}
-				/>
+				{@render batchPlan()}
 			{/if}
 			<button
 				type="submit"
@@ -1682,13 +1679,7 @@ const frame = css({
 			{/if}
 			{#if reviewed}
 				{#if !flashBlocked}
-					<BatchPlan
-						{composer}
-						review={reviewed}
-						bind:accepted={acceptUploadCost}
-						disabled={pending}
-						files={localCopies.files}
-					/>
+					{@render batchPlan()}
 				{/if}
 				<div id="queue-terms">
 					{#each visibleBlockers as blocker (blocker)}
