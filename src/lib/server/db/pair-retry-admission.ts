@@ -65,12 +65,13 @@ export async function admitPairRetry(
 	if (limit === undefined) return [];
 	const member = members.find((m) => m.position === position);
 	const sign = await reviewSignerIn(tx);
+	const intent = authenticPairIntent(sign, job, members);
 	if (
 		!member?.details ||
 		!pairRetryReason(member) ||
 		members.some((m) => m.rank !== null || m.outcome === "captured") ||
 		(isReadPaused(job.pause_reason) && !recoverableSavePause(job.pause_reason)) ||
-		!authenticPairIntent(sign, job, members) ||
+		!intent ||
 		row.save_outcome !== job.save_outcome ||
 		row.expires_at !== decision.expiresAt ||
 		row.pause_reason !== decision.note
@@ -79,7 +80,10 @@ export async function admitPairRetry(
 	const end = Math.min(resultExpiresAt(row) ?? 0, member.cutoff ?? Infinity, limit ?? Infinity);
 	const write = async (db: InstallationTransaction, next: PairMember) => {
 		const expected = members.map((m) => (m.position === position ? next : m));
-		const raw = pairIntent(sign, row, expected);
+		// A shorter deadline alone cannot revive the file left out of Download again.
+		const admitted = next.generation !== member.generation;
+		const withheld = admitted && intent.withheld === position ? undefined : intent.withheld;
+		const raw = pairIntent(sign, row, expected, withheld);
 		if (
 			raw === undefined ||
 			!(await db.get(sql`UPDATE gallery_pair_member SET generation=${next.generation},cause=${next.cause},due=${next.due},

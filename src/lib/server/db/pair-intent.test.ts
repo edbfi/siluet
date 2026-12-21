@@ -145,3 +145,86 @@ test("a narrower seal covers the written limits and refuses stale or extended st
 		}),
 	);
 });
+
+test("only a signed joint Download again can restore two fileless ranks after generation one", async () => {
+	await using f = await openDelivery();
+	const job = await completedPair(f.db);
+	const reply = await pairObservation();
+	const { id } = job;
+	const both = { 1: "download-again", 2: "download-again" } as const;
+	await f.db.use((db) =>
+		db.transaction(async (tx) => {
+			await recordPairIntents(tx, job, reply, time);
+			const reads = async (valid: boolean) => {
+				const scalar = await firstPairWork(tx, id, time);
+				expect(!!scalar).toBe(valid);
+				expect((await settledPairBatch(tx, [id], time)).get(id)).toEqual(scalar);
+			};
+			await stagePairIntent(tx, id, { 1: 4, 2: 4 }, both);
+			await reads(true);
+			await tx.run(sql`UPDATE image_job SET save_outcome=NULL WHERE id=${id}`);
+			await reads(false);
+			await stagePairIntent(tx, id, { 1: 4, 2: 4 });
+			await reads(false);
+			await stagePairIntent(tx, id, { 1: 4, 2: 4 }, { 1: "download-again" });
+			await reads(false);
+			await stagePairIntent(tx, id, { 1: 4, 2: 4 }, { 2: "download-again" });
+			await reads(false);
+			await stagePairIntent(tx, id, { 1: 4, 2: 3 }, both);
+			await reads(false);
+			await stagePairIntent(tx, id, { 1: 4, 2: 4 }, both);
+			await tx.run(sql`UPDATE gallery_staging SET position=99 WHERE media_position=2`);
+			await reads(false);
+			await tx.run(sql`DELETE FROM gallery_staging WHERE media_position=2`);
+			await tx.run(
+				sql`UPDATE gallery_pair_member SET outcome='missing',hold='failed',due=NULL,details='{"reason":"not-returned"}' WHERE position=2`,
+			);
+			await stagePairIntent(tx, id, { 1: 4, 2: 3 }, { 1: "download-again" }, 2);
+			await reads(true);
+			const current = await firstPairWork(tx, id, time);
+			if (!current) throw Error("Missing partial admission");
+			const shorter = time + 30000;
+			await tx.run(sql`UPDATE image_job SET expires_at=${shorter} WHERE id=${id}`);
+			const raw = await narrowPairIntent(tx, current.job, current.members, { expiresAt: shorter });
+			if (!raw) throw Error("Missing partial seal");
+			await reads(true);
+			const { seal, withheld } = JSON.parse(raw);
+			expect(withheld).toBe(2);
+			for (const changed of [
+				{ pairIntent: 1, seal },
+				{ pairIntent: 2, withheld: 1, seal },
+				{ pairIntent: 2, seal },
+			]) {
+				await tx.run(
+					sql`UPDATE image_job SET save_outcome=${JSON.stringify(changed)} WHERE id=${id}`,
+				);
+				await reads(false);
+			}
+			await stagePairIntent(tx, id, { 1: 4, 2: 1 }, both);
+			await reads(false);
+		}),
+	);
+});
+
+test("the same Retry rank is stale before admission and valid after a fresh grant", async () => {
+	await using f = await openDelivery();
+	const job = await completedPair(f.db);
+	const { id } = job;
+	const reply = await pairObservation(pairFiles, time + 60000);
+	await f.db.use((db) =>
+		db.transaction(async (tx) => {
+			await recordPairIntents(tx, job, reply, time);
+			await tx.run(sql`DELETE FROM gallery_staging WHERE media_position=1`);
+			await tx.run(
+				sql`UPDATE gallery_pair_member SET outcome='failed',hold='failed',due=NULL,details='{"reason":"disk"}' WHERE position=1`,
+			);
+			const generations = { 1: 3, 2: 2 };
+			const causes = { 1: "download-again", 2: "retry" } as const;
+			await stagePairIntent(tx, id, generations, causes, 2);
+			expect(await firstPairWork(tx, id, time)).toBeUndefined();
+			expect((await settledPairBatch(tx, [id], time)).size).toBe(0);
+			await stagePairIntent(tx, id, generations, causes);
+			expect(await firstPairWork(tx, id, time)).toBeDefined();
+		}),
+	);
+});

@@ -118,7 +118,7 @@ export const pairAttempt = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]
 
 export type PairMember = {
 	generation: number;
-	cause: "completion" | "retry";
+	cause: "completion" | "retry" | "download-again";
 	position: 1 | 2;
 	due: number | null;
 	attempt: string | null;
@@ -252,13 +252,19 @@ export async function validatePairMembers(
 	sign: NonNullable<Awaited<ReturnType<typeof availableReviewSignerIn>>>,
 	owners?: { candidate: (token: string) => boolean; retirement: (r: Retirement) => boolean },
 ) {
-	if (!authenticPairIntent(sign, job, members)) return;
+	const intent = authenticPairIntent(sign, job, members);
+	if (!intent) return;
 	const [frame, video] = members;
+	if (
+		members.some((m) => m.position === intent.withheld && (m.rank !== null || m.original !== null))
+	)
+		return;
 	if (
 		frame.rank !== null &&
 		video.rank !== null &&
-		(frame.generation > 1 ||
-			video.generation > 1 ||
+		(frame.generation !== video.generation ||
+			frame.cause !== video.cause ||
+			frame.cause === "retry" ||
 			(frame.original === null && video.original === null && frame.rank >= video.rank))
 	)
 		return;
@@ -348,14 +354,14 @@ export function scheduledRetirement(
 	job: ImageJob,
 	member: Pick<
 		NonNullable<Awaited<ReturnType<typeof firstPairWork>>>["members"][number],
-		"tries" | "available" | "retirement" | "cutoff"
+		"tries" | "available" | "retirement" | "cutoff" | "cause"
 	>,
 	now: number,
 ) {
 	return (
 		member.available === 1 &&
 		!!member.retirement &&
-		(member.tries === 2 || (member.tries === 1 && member.retirement.generation > 1)) &&
+		(member.tries === 2 || (member.tries === 1 && member.cause === "retry")) &&
 		liveRetirementRetry(job, member.retirement, member.cutoff, now, member.tries)
 	);
 }

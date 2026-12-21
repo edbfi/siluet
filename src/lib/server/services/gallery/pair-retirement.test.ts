@@ -271,6 +271,50 @@ test("Retry on held damage rearms generation two after both timed retirements", 
 	await h.jobs.close();
 });
 
+test.each([1, 2] as const)(
+	"Download again can rearm a retirement only after the second try (%d spent)",
+	async (tries) => {
+		await using f = await openDelivery();
+		const { h, retirement, path } = await retiredFrame(f, true);
+		const { id, controls } = h;
+		const due = controls.time + (tries === 1 ? 30000 : 120000);
+		await f.db.use((db) =>
+			db.transaction(async (tx) => {
+				const details = JSON.stringify({
+					retryUntil: controls.expiry,
+					retirement: { ...retirement, generation: 4, retryDue: due },
+				});
+				await tx.run(
+					sql`UPDATE gallery_pair_member SET tries=${tries},details=${details} WHERE position=2`,
+				);
+				await stagePairIntent(tx, id, { 1: 4, 2: 4 }, { 1: "download-again", 2: "download-again" });
+			}),
+		);
+		await h.reopen();
+		const detail = await offlineGallery(f, h).pairDetail?.(id, new AbortController().signal);
+		if (detail?.jobs[1].status !== "damaged") throw Error("Missing damaged frame");
+		expect(detail.jobs[1].replacement).toBe(tries === 2 ? "queued" : undefined);
+		const rows = await reopenedPairs(f.db);
+		expect(rows.some((m) => m.position === 2)).toBe(tries === 2);
+		expect(rows.find((m) => m.position === 1)).toMatchObject({
+			generation: 4,
+			cause: "download-again",
+		});
+		const { worker } = startRetirement(f, h);
+		await worker.idle();
+		expect(controls.reads).toBe(2);
+		expect(await Bun.file(path).exists()).toBeFalse();
+		expect((await charges(f))[1]).toMatchObject({
+			generation: 4,
+			tries,
+			due: tries === 2 ? due : null,
+			hold: tries === 2 ? null : "failed",
+			retiring: null,
+		});
+		await h.jobs.close();
+	},
+);
+
 test("restart rearms at the pre-delete FIFO tail from the classification time before the single recovery read", async () => {
 	await using f = await openDelivery();
 	const { h, retirement } = await retiredFrame(f, true);
