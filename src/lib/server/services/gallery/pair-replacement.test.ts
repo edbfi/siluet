@@ -12,6 +12,7 @@ import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
 import { capture } from "../queue/contracts/original-delivery";
+import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
 import { pairVerification } from "./pair-verification";
@@ -228,5 +229,75 @@ test.each([
 	if (kind === "withdrawn key") expect(checks).toBe(2);
 	expect(await local.pending()).toEqual([row]);
 	expect(await pairRetirements(f.db, () => true).pending()).toBeEmpty();
+	await h.jobs.close();
+});
+
+test.each([true, false])(
+	"export pinned to damaged prior follows only its own revision through candidate retirement (promote %s)",
+	async (promote) => {
+		await using f = await openDelivery();
+		const { h, prior, claim } = await replacement(f);
+		const signal = new AbortController().signal;
+		const g = createGallery(f.db, {
+			offlinePair: h.jobs.pairWorker && { ...h.jobs.pairWorker, now: () => h.controls.time },
+		});
+		const ref = { position: 2, revision: prior.revision };
+		const local = pairVerification(
+			f.db,
+			() => true,
+			() => h.controls.time,
+			createSlots(1),
+			h.jobs.pairWorker?.readable,
+		);
+		const open = fs.open;
+		let candidate = "";
+		using _pause = spyOn(fs, "open").mockImplementation(async (path, ...args) => {
+			const file = await open(path, ...args);
+			if (args[0] === "wx" && String(path).includes("/exports/.siluet-")) {
+				const writer = await claim();
+				await h.jobs.capturePair?.(writer, transport(promote ? frame : frame.subarray(0, -2)));
+				const [row] = await local.pending();
+				candidate = row.revision;
+				expect(
+					await g.downloadCapture(h.id, { position: 2, revision: candidate }, signal),
+				).toBeNull();
+				await local.finish(row, signal);
+			}
+			return file;
+		});
+		const result = await g.exportOriginal(h.id, signal, ref);
+		expect(candidate).not.toBe("");
+		const retired = promote ? ref : { position: 2, revision: candidate };
+		expect(await g.downloadCapture(h.id, retired, signal)).toBeNull();
+		expect(await g.exportOriginal(h.id, signal, retired)).toBeNull();
+		if (promote) expect(result).toBeNull();
+		else {
+			if (!result) throw Error("Unchanged prior unavailable");
+			expect(await fs.readFile(result.path)).toEqual(frame.subarray(0, -2));
+		}
+		await h.jobs.close();
+	},
+);
+
+test("delivery defers loss while a replacement is active and withdraws its waiting rank after release", async () => {
+	await using f = await openDelivery();
+	const { h, prior, claim } = await replacement(f);
+	const signal = new AbortController().signal;
+	const g = createGallery(f.db, {
+		offlinePair: h.jobs.pairWorker && { ...h.jobs.pairWorker, now: () => h.controls.time },
+	});
+	const ref = { position: 2, revision: prior.revision };
+	const writer = await claim();
+	await rm(prior.path);
+	expect(await g.exportOriginal(h.id, signal, ref)).toBeNull();
+	expect(await state(f)).toMatchObject({ attempt: writer.token, outcome: "damaged" });
+	expect(await h.saves.releasePairStaged(writer)).toBe(true);
+	expect(await g.exportOriginal(h.id, signal, ref)).toBeNull();
+	expect(await state(f)).toMatchObject({
+		outcome: "unavailable",
+		bytes: null,
+		due: null,
+		hold: null,
+	});
 	await h.jobs.close();
 });
