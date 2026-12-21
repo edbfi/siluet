@@ -46,7 +46,7 @@ import {
 	videoQueuePath,
 } from "./queue";
 import { priceBinding, queueField } from "./queue-build";
-import { kling21Host } from "./sources/first-frame-pages.json";
+import { kling21Host, klingO3Guide } from "./sources/first-frame-pages.json";
 import catalogSource from "./sources/poyo-695a325.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
@@ -1365,43 +1365,42 @@ test("Hailuo 2.3 text needs the OpenAPI tier limits and model page, independentl
 });
 
 test.each([
-	["kling-3.0/standard", "kling-3.0/pro", "https://poyo.ai/models/kling-3-api/llms.txt"],
-	["kling-o3/standard", "kling-o3/pro", "https://docs.dev.runwayml.com/api.md"],
-] as const)(
-	"%s pairs use the model tier without a resolution or ratio setting",
-	(model, pro, source) => {
-		const op = "first-and-last-frame-to-video";
-		const paired = queueRow(row(model), op);
-		expect(paired).toMatchObject({
-			following: true,
-			localFrames: true,
-			fixed: { multi_shots: false },
-			save: { seconds: 15 },
-			price: { dims: ["sound"], seconds: "duration" },
-		});
-		expect(paired).not.toHaveProperty("cells");
-		expect(typeof queueRow(row(model), "first-frame-to-video")).toBe("string");
-		expect(typeof queueRow(row(pro), op)).toBe("string");
-		const pages = { ...pinned.pages };
+	["kling-3.0/standard", "kling-3.0/pro", "first-and-last-frame-to-video"],
+	["kling-o3/standard", "kling-o3/pro", "first-and-last-frame-to-video"],
+	["kling-o3/standard", "kling-o3/pro", "first-frame-to-video"],
+] as const)("%s offers its fixed tier while %s stays held for %s", (model, pro, op) => {
+	const frame = queueRow(row(model), op);
+	expect(frame).toMatchObject({
+		following: true,
+		localFrames: true,
+		fixed: { multi_shots: false },
+		save: { seconds: 15 },
+		price: { dims: ["sound"], seconds: "duration" },
+	});
+	expect(frame).not.toHaveProperty("cells");
+	expect(typeof queueRow(row(pro), op)).toBe("string");
+	const pages = { ...pinned.pages };
+	if (model === "kling-o3/standard") {
+		const source = "https://docs.dev.runwayml.com/api.md";
 		delete pages[source];
-		if (model === "kling-o3/standard") {
-			expect(typeof queueRow({ ...row(model), basis: "changed" }, op)).toBe("string");
-			expect(
-				typeof queueRow(row(model), op, {
-					pages: guidePages.map((page) =>
-						page.url === source ? { ...page, following: {} } : page,
-					),
-				}),
-			).toBe("string");
-		}
-		expect(typeof queueRow(derive(model, { pages }), op)).toBe("string");
-		const spec = pinned.models[model].spec;
+		expect(typeof queueRow({ ...row(model), basis: "changed" }, op)).toBe("string");
 		expect(
-			typeof queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), op),
+			typeof queueRow(row(model), op, {
+				pages: guidePages.map((page) => (page.url === source ? { ...page, following: {} } : page)),
+			}),
 		).toBe("string");
+	} else {
+		delete pages["https://poyo.ai/models/kling-3-api/llms.txt"];
+		expect(typeof queueRow(row(model), "first-frame-to-video")).toBe("string");
+	}
+	expect(typeof queueRow(derive(model, { pages }), op)).toBe("string");
+	const spec = pinned.models[model].spec;
+	expect(
+		typeof queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), op),
+	).toBe("string");
+	if (op === "first-and-last-frame-to-video")
 		expect(typeof queueRow(row(model), op, { records: { following: [] } })).toBe("string");
-	},
-);
+});
 
 test.each([
 	["kling-3.0-turbo", "kling-3-0-turbo", 15, { dims: [], seconds: "duration" }],
@@ -1463,5 +1462,35 @@ test("Kling 2.1 Standard requires one scalar start, its price basis and both Kie
 			page.url === kling21Host.url ? { ...page, sections: [section] } : page,
 		);
 		expect(queueRow(source, op, { pages })).toBe("video guide needs review");
+	}
+});
+
+test("Kling O3 Standard needs each Runway guide section only for a lone start", () => {
+	const source = row("kling-o3/standard");
+	const op = "first-frame-to-video";
+	expect(queueRow(source, op)).toMatchObject({
+		frames: [{ role: "start", wire: "image_urls", index: 0 }],
+		rateKey: "kling-o3/standard:first-frame-to-video",
+	});
+	const pair = source.frames?.["first-and-last-frame-to-video"];
+	if (!pair) throw new Error("Missing paired-frame slots");
+	expect(typeof queueRow({ ...source, frames: { [op]: pair } }, op)).toBe("string");
+	const { url, sections } = klingO3Guide;
+	expect(sections).toHaveLength(3);
+	const paired = queueRow(source, "first-and-last-frame-to-video");
+	const text = queueRow(source, "text-to-video");
+	for (const [index, section] of sections.entries()) {
+		const change = index === 1 ? { quotes: [] } : { sha256: "changed" };
+		const pages = guidePages.map((page) =>
+			page.url === url
+				? {
+						...page,
+						sections: sections.map((item) => (item === section ? { ...item, ...change } : item)),
+					}
+				: page,
+		);
+		expect(queueRow(source, op, { pages })).toBe("video guide needs review");
+		expect(queueRow(source, "first-and-last-frame-to-video", { pages })).toEqual(paired);
+		expect(queueRow(source, "text-to-video", { pages })).toEqual(text);
 	}
 });

@@ -33,7 +33,7 @@ import type {
 	ReviewedRule,
 	Schema,
 } from "../../../../src/lib/shared/media-catalog/schema";
-import { kling21Host } from "../../sources/first-frame-pages.json";
+import { kling21Host, klingO3Guide } from "../../sources/first-frame-pages.json";
 import pageReviews from "../../sources/page-reviews.json";
 import type catalog from "../../sources/poyo-695a325.json";
 import openapi from "../../sources/poyo-openapi-2026-12-19.json";
@@ -137,7 +137,7 @@ const fullPages = [
 	},
 ];
 
-export const guidePages = [...fullPages, kling21Host];
+export const guidePages = [...fullPages, kling21Host, klingO3Guide];
 
 export const pinned: RowSources = {
 	models: openapi.models as RowSources["models"],

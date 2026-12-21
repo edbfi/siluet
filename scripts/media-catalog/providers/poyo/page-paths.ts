@@ -21,6 +21,7 @@ const renderedModelPage = /^\/models\/[a-z0-9][a-z0-9-]*$/;
 
 // These hosts are reviewed for individual publications only.
 const exactPages = new Set([
+	"https://dev.runwayml.com/learn/kling-o3-api.md",
 	"https://kie.ai/kling/v2-1",
 	"https://docs.bfl.ml/flux_3/flux3_video.md",
 	"https://docs.bfl.ml/flux_3_1/flux31_video_overview.md",

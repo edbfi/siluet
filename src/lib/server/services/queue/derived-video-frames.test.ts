@@ -520,15 +520,22 @@ describe("the framing statement", () => {
 });
 
 describe("T5: the input-following rows without a ratio", () => {
-	test.each(["kling-3.0/standard", "kling-o3/standard"] as const)(
-		"%s binds paired URLs, tier risk and the manual until claim",
-		async (idModel) => {
+	test.each([
+		["kling-3.0/standard", "first-and-last-frame-to-video"],
+		["kling-o3/standard", "first-and-last-frame-to-video"],
+		["kling-o3/standard", "first-frame-to-video"],
+	] as const)(
+		"%s %s binds frame URLs, tier risk and the manual until claim",
+		async (idModel, mode) => {
 			model = idModel;
-			operation = "first-and-last-frame-to-video";
+			operation = mode;
 			const manualPins: Record<string, string> = { [model]: currentManualPins[idModel] };
 			runtime = await open({ manualPins });
 			const options = { duration: 3, sound: false };
-			const frames = [`${startUrl}#private`, endUrl];
+			const frames = [`${startUrl}#private`];
+			if (mode === "first-and-last-frame-to-video") frames.push(endUrl);
+			else
+				expect(await review({ options, frames: [...frames, endUrl] })).not.toHaveProperty("token");
 			const draft = { options, frames };
 			for (const invalid of [
 				{ ...options, resolution: "720p" },
@@ -541,6 +548,8 @@ describe("T5: the input-following rows without a ratio", () => {
 			expect(reviewed.wording.output).toContain("including its query and fragment");
 			if (model === "kling-o3/standard") {
 				expect(reviewed.wording.framing).toContain("Runway");
+				if (mode === "first-frame-to-video")
+					expect(reviewed.wording.framing).not.toContain("both frames");
 				expect(reviewed.wording.framing).toContain("Poyo.ai may deliver");
 			} else expect(reviewed.wording.framing).toContain("about 720p");
 			expect(reviewed.wording.framing).toContain("without opening");

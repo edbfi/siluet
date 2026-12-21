@@ -57,9 +57,11 @@ import {
 	kling30PairRate,
 	klingO3Pair,
 	klingO3PairRate,
-	klingStandardPairBinding,
+	klingO3StartRate,
+	klingO3StartTier,
 	klingStandardPairTier,
-	validKlingStandardPair,
+	klingStandardShotBinding,
+	validKlingStandardShot,
 } from "../video-studio/kling30-pair";
 import { isKling45, kling45Model, validKling45Mode } from "../video-studio/kling45";
 import {
@@ -487,10 +489,12 @@ export function estimateDerivedPrice(
 	if (
 		((rowModel === kling30Pair.model || rowModel === klingO3Pair.model) &&
 			(mode !== "text-to-video" || Object.hasOwn(input, "image_urls"))) ||
-		(row.rateKey !== null && [kling30PairRate, klingO3PairRate].includes(row.rateKey))
+		(row.rateKey !== null &&
+			[kling30PairRate, klingO3PairRate, klingO3StartRate].includes(row.rateKey))
 	) {
-		if (!klingStandardPairBinding(row)) return unknown("rate-unavailable");
-		if (!validKlingStandardPair(input)) return unknown("unsupported-input");
+		if (!klingStandardShotBinding(row)) return unknown("rate-unavailable");
+		if (!validKlingStandardShot(input, mode === "first-frame-to-video" ? 1 : 2))
+			return unknown("unsupported-input");
 	}
 	if (rowModel === hailuo23Model || rateModel === hailuo23Model) {
 		if (!isPoyoHailuoText(row.key) || !hailuoPriceBinding(row)) return unknown("rate-unavailable");
@@ -819,7 +823,7 @@ const videoPricing = {
 				return "rate-unavailable";
 			return requestCredits(rate, row, input, 1);
 		}
-		if (klingStandardPairTier(row.key)) {
+		if (klingStandardPairTier(row.key) || klingO3StartTier(row.key)) {
 			const o3 = row.key.model === klingO3Pair.model;
 			if (
 				rate.kind !== "per-second-table" ||

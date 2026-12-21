@@ -21,8 +21,10 @@ import { kling45Manual } from "../../src/lib/server/providers/poyo/catalog/video
 import {
 	kling4Schemas,
 	kling45Schemas,
+	klingO3,
 } from "../../src/lib/server/providers/poyo/catalog/video/schemas";
 import { kling21Start, kling21StartTier } from "../../src/lib/shared/video-studio/kling21";
+import { klingO3Start, klingO3StartTier } from "../../src/lib/shared/video-studio/kling30-pair";
 import {
 	klingTurboStart,
 	klingTurboStartTier,
@@ -119,6 +121,15 @@ const kling45Frame = {
 	],
 } as const;
 export const firstFrameEvidence: readonly FrameEvidence[] = [
+	{
+		// Shared Poyo.ai and Runway API pins bind both O3 frame modes in kling30-pair.ts.
+		model: klingO3Start.model,
+		catalog: klingO3,
+		tiers: ["720p"],
+		support: ["720p"],
+		pages: ["klingO3Guide"],
+		framing: ["klingO3Guide", "Kling O3 Standard", "The clip takes the first frame's shape."],
+	},
 	{
 		model: kling21Start.model,
 		catalog: kling21Input,
@@ -250,10 +261,13 @@ export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) 
 	)
 		return false;
 	const resolution = row.options.find(({ field }) => field === "resolution");
-	const fixed = scalarTier ?? klingTurboStartTier(key);
-	const guides = scalarTier
-		? ["kling21Page", "kling21Manual", "kling21Host"]
-		: ["klingTurboPage", "klingTurboManual", "klingTurboHost"];
+	const start = klingO3StartTier(key);
+	const fixed = start ?? scalarTier ?? klingTurboStartTier(key);
+	const guides = start
+		? ["klingO3Guide"]
+		: scalarTier
+			? ["kling21Page", "kling21Manual", "kling21Host"]
+			: ["klingTurboPage", "klingTurboManual", "klingTurboHost"];
 	if (fixed && (resolution || guides.some((page) => !record.pages.includes(page)))) return false;
 	const values = fixed ? [fixed] : resolution && narrowedDomain(row, resolution, operation).values;
 	const [page, name, rule] = record.framing ?? [];

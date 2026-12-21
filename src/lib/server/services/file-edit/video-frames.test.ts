@@ -748,19 +748,36 @@ describe("claim and dispatch", () => {
 		expect([uploads, posts]).toEqual([0, 0]);
 	});
 
-	test("Kling O3 Standard accepts a paired start wider than text and refuses one pixel over G8", async () => {
+	test("Kling O3 Standard applies G8 with or without an end and uploads a lone start once", async () => {
 		runtime = await open();
 		const wide = await staged(800, 300);
 		const over = await staged(801, 300, 2);
-		expect(await review(body(o3, [wide, over], standardOptions))).toMatchObject({
-			wording: { framing: expect.stringContaining("800 × 300") },
-		});
-		expect(await review(body(o3, [over, wide], standardOptions))).toMatchObject({
-			error: "frame-shape",
-			position: 1,
-			tier: "720p",
-		});
+		for (const end of [[], [over]]) {
+			expect(await review(body(o3, [wide, ...end], standardOptions))).toMatchObject({
+				wording: { framing: expect.stringContaining("800 × 300") },
+			});
+			expect(await review(body(o3, [over, ...end], standardOptions))).toMatchObject({
+				error: "frame-shape",
+				position: 1,
+				tier: "720p",
+			});
+		}
 		expect([uploads, posts]).toEqual([0, 0]);
+		expect((await queueFrames(o3, [wide], standardOptions)).answer).toHaveProperty("jobId");
+		expect(sent.uploads).toEqual([wide.digest]);
+		expect(sent.videos).toEqual([
+			{
+				model: o3,
+				input: {
+					prompt,
+					duration: 3,
+					sound: true,
+					multi_shots: false,
+					enable_safety_checker: false,
+					image_urls: ["https://files.poyo.ai/frame-1.jpg"],
+				},
+			},
+		]);
 	});
 
 	test("Kling 3 Standard checks only the local start and binds its implicit tier through upload", async () => {

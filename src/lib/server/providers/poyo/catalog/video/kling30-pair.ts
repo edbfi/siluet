@@ -52,5 +52,8 @@ export const klingO3Following = {
 	},
 } satisfies InputFollowing;
 
+export const klingO3StartFraming =
+	"Runway says the clip follows the starting frame’s shape. Siluet uses the 720p range based on Runway’s sizes for Kling O3 Standard. Poyo.ai may deliver a different shape. Use a starting frame between 3:8 and 8:3, inclusive, for files and links. With a 720 px short edge, either extreme leaves zero margin.";
+
 export const klingO3Framing =
 	"Runway says Kling O3 Standard follows the starting frame’s shape when both frames are supplied. Siluet uses the 720p range. Poyo.ai may deliver a different shape.";

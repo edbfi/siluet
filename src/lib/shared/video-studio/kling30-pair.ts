@@ -14,6 +14,13 @@ export const kling30Pair = {
 
 export const klingO3Pair = { ...kling30Pair, model: "kling-o3/standard" } as const;
 
+export const klingO3Start = { ...klingO3Pair, operation: "first-frame-to-video" } as const;
+export const klingO3StartRate = `${klingO3Start.model}:${klingO3Start.operation}`;
+export const klingO3StartTier = (key: PricedKey) =>
+	isPoyoVideoModel(key, klingO3Start.model) && key.operation === klingO3Start.operation
+		? "720p"
+		: null;
+
 export const klingO3PairTier = (key: PricedKey) =>
 	isPoyoVideoModel(key, klingO3Pair.model) && key.operation === operation ? "720p" : null;
 
@@ -27,13 +34,18 @@ export const klingStandardPairTier = (key: PricedKey) =>
 export const klingO3PairRate = `${klingO3Pair.model}:${operation}`;
 export const kling30PairRate = `${model}:${operation}`;
 
-type PairRow = Pick<QueueRow, "fixed" | "frames" | "rateKey" | "price"> & {
+type ShotRow = Pick<QueueRow, "fixed" | "frames" | "rateKey" | "price"> & {
 	readonly key: PricedKey;
 };
 
-export function klingStandardPairBinding(row: PairRow) {
-	if (!klingStandardPairTier(row.key)) return false;
-	const rate = row.key.model === klingO3Pair.model ? klingO3PairRate : kling30PairRate;
+export function klingStandardShotBinding(row: ShotRow) {
+	const single = klingO3StartTier(row.key);
+	if (!single && !klingStandardPairTier(row.key)) return false;
+	const rate = single
+		? klingO3StartRate
+		: row.key.model === klingO3Pair.model
+			? klingO3PairRate
+			: kling30PairRate;
 	const { frames, price, fixed } = row;
 	return (
 		rate === row.rateKey &&
@@ -44,14 +56,14 @@ export function klingStandardPairBinding(row: PairRow) {
 		price.dims[0] === "sound" &&
 		hasKeys(fixed, ["multi_shots"]) &&
 		fixed.multi_shots === false &&
-		frames?.length === 2 &&
+		frames?.length === (single ? 1 : 2) &&
 		frames[0]?.role === "start" &&
-		frames[1]?.role === "end"
+		(single ? frames[0].wire === "image_urls" && frames[0].index === 0 : frames[1]?.role === "end")
 	);
 }
 
 // Both public links and file-slot placeholders are estimated before dispatch.
-export function validKlingStandardPair(input: Readonly<Record<string, unknown>>) {
+export function validKlingStandardShot(input: Readonly<Record<string, unknown>>, count: 1 | 2) {
 	if (
 		!hasKeys(input, [
 			"prompt",
@@ -79,8 +91,8 @@ export function validKlingStandardPair(input: Readonly<Record<string, unknown>>)
 		input.multi_shots === false &&
 		input.enable_safety_checker === false &&
 		Array.isArray(urls) &&
-		urls.length === 2 &&
-		[0, 1].every(
+		urls.length === count &&
+		(count === 1 ? [0] : [0, 1]).every(
 			(i) =>
 				typeof urls[i] === "string" &&
 				urls[i].isWellFormed() &&

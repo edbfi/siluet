@@ -4,7 +4,10 @@ import {
 	kling21FrameNote,
 	klingTurboFrameNote,
 } from "#lib/server/providers/poyo/catalog/frames/first-frame.ts";
-import { klingO3Framing } from "#lib/server/providers/poyo/catalog/video/kling30-pair.ts";
+import {
+	klingO3Framing,
+	klingO3StartFraming,
+} from "#lib/server/providers/poyo/catalog/video/kling30-pair.ts";
 import { flashEditAdmission, flashEditBlocker } from "#lib/server/providers/toapis/flash-edit.ts";
 import {
 	flashFrameCandidates,
@@ -85,7 +88,7 @@ import {
 import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
 import { imageFrameHints } from "#lib/shared/video-studio/keyframes.ts";
 import { kling21StartTier } from "#lib/shared/video-studio/kling21.ts";
-import { klingO3PairTier } from "#lib/shared/video-studio/kling30-pair.ts";
+import { klingO3PairTier, klingO3StartTier } from "#lib/shared/video-studio/kling30-pair.ts";
 import { klingTurboStartTier } from "#lib/shared/video-studio/kling30-turbo.ts";
 import {
 	frameUploadGuidance,
@@ -247,6 +250,7 @@ const hints = {
 		"ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape.",
 };
 function frameGuidance(row: VideoComposerRow) {
+	if (klingO3StartTier(row.key)) return { link: poyoFrameHint, note: klingO3StartFraming };
 	if (klingO3PairTier(row.key)) return { link: poyoFrameHint, note: klingO3Framing };
 	if (kling21StartTier(row.key)) return { link: poyoFrameHint, note: kling21FrameNote };
 	if (klingTurboStartTier(row.key)) return { link: poyoFrameHint, note: klingTurboFrameNote };

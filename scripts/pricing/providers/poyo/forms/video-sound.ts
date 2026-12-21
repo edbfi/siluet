@@ -145,11 +145,11 @@ export const klingSoundForms: readonly PriceForm[] = [
 			},
 		},
 		// The O3 page mixes tiers. Bind Standard by its catalog billing and inputs.
-		{
+		...(["first-frame-to-video", "first-and-last-frame-to-video"] as const).map((operation) => ({
 			model: "kling-o3/standard",
-			operation: "first-and-last-frame-to-video" as const,
+			operation,
 			basis: "59c116148f10317b459fce1d3bf918f86b0f64364250c36e8ce45ab13fc29e92",
-		},
+		})),
 	].map(
 		(entry): PriceForm => ({
 			...entry,
