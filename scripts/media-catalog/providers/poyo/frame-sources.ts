@@ -89,7 +89,8 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 				to: "## Basic usage",
 				// The split tables retain the six fixed ratios and bit depths at each reviewed tier.
 				// The 2.5 table also lists adaptive, already covered by the ratio section below.
-				sha256: "dc15a4a309b4315abc5fba818ff97d27c33f86c2de3d0d4f6dc56de9344219da",
+				// Rechecked 2026-12-21. Only the offline inference row was added.
+				sha256: "8aab080ece664b13f63e9e5b4ff64d1631837f6a7aa12076ef42ccc7a6d1603a",
 			},
 			{
 				from: "#### Resolution and aspect ratio",
