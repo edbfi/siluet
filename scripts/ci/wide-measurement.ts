@@ -1,4 +1,5 @@
 import { deepStrictEqual, ok, partialDeepStrictEqual, strictEqual } from "node:assert";
+import { pairJpegPins } from "../../tests/fixtures/video/pair-jpegs";
 import { wideClips } from "../../tests/fixtures/video/wide-preview";
 import figures from "../gallery/h3-figures.json";
 import { checkWidePeak } from "./wide-memory";
@@ -46,6 +47,22 @@ export function wideCases(engine: string) {
 						}) as const,
 				)
 			: []),
+		...(engine === "chromium"
+			? extremes.flatMap((clip) =>
+					(["shared-video", "pair-candidate"] as const).map(
+						(build) =>
+							({
+								file: "pair-save.spec.ts",
+								prefix: "GALLERY-PAIR-SAVE",
+								clip,
+								build,
+								mode: orientation(clip),
+								title: `HappyWan Save ${build} ${orientation(clip)}`,
+								env: { SILUET_PAIR_SAVE: "1" },
+							}) as const,
+					),
+				)
+			: []),
 		...[null, ...extremes].map((clip) => {
 			const mode = clip ? orientation(clip) : "ordinary";
 			return {
@@ -91,7 +108,7 @@ export function wideRecord(report: Row, journey: Journey, engine: string): Row {
 		.map(({ text }) => text ?? "")
 		.join("")
 		.split("\n")
-		.filter((line) => /^(GALLERY-WIDE|wide-mixed)/.test(line));
+		.filter((line) => /^(GALLERY-WIDE|GALLERY-PAIR|wide-mixed)/.test(line));
 	strictEqual(lines.length, 1, "Expected one wide record.");
 	const prefix = `${journey.prefix} `;
 	ok(lines[0].startsWith(prefix));
@@ -191,7 +208,14 @@ export function checkWideJourney(
 		return checkStreams(data, journey.clip);
 	}
 	strictEqual(data.mode, journey.mode);
-	strictEqual(data.build, journey.mode === "ordinary" ? "shared-control" : "shared-video");
+	strictEqual(
+		data.build,
+		journey.prefix === "GALLERY-PAIR-SAVE"
+			? journey.build
+			: journey.mode === "ordinary"
+				? "shared-control"
+				: "shared-video",
+	);
 	if (journey.clip)
 		partialDeepStrictEqual(data.fixture, {
 			...journey.clip,
@@ -200,6 +224,29 @@ export function checkWideJourney(
 			videoSamples: 2760,
 			audioSamples: 2317,
 		});
+	// Calibration only. These readings cannot set ceilings until both Linux
+	// jobs supply matching first-attempt evidence for council review.
+	if (journey.prefix === "GALLERY-PAIR-SAVE") {
+		const paired = journey.build === "pair-candidate";
+		strictEqual(browserName, "chromium");
+		strictEqual(data.viewing, "frame presented");
+		deepStrictEqual(data.frame, paired ? pairJpegPins[journey.mode] : null);
+		deepStrictEqual(data.calls, { submits: 1, status: 1, downloads: paired ? 2 : 1 });
+		ok(
+			positiveInteger(data.serverPeakBytes) &&
+				positiveInteger(data.offlinePeakBytes) &&
+				positiveInteger(browserPeak(data.browserRSS)),
+		);
+		const { saveElapsedMs, statusWaitMs, publicationMs, offlineElapsedMs } = data;
+		ok(
+			positiveDuration(saveElapsedMs) &&
+				positiveDuration(statusWaitMs) &&
+				positiveDuration(publicationMs) &&
+				positiveDuration(offlineElapsedMs),
+		);
+		ok(Math.abs(saveElapsedMs - statusWaitMs - publicationMs) < 0.001);
+		return;
+	}
 	if (journey.prefix === "wide-mixed") {
 		checkWidePeak(`mixed.${journey.mode}.server`, data.serverPeakBytes);
 		checkWidePeak(`mixed.${journey.mode}.offline`, data.offlinePeakBytes);
