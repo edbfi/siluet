@@ -10,6 +10,7 @@ import type { resultLinkStore } from "./job-result-links";
 import {
 	firstPairWork,
 	freshPairCompletion,
+	type PairMember,
 	pairExpiry,
 	recordPairIntents,
 } from "./pair-completion";
@@ -17,6 +18,8 @@ import { pairListing } from "./pair-dispatch";
 import { narrowPairIntent } from "./pair-intent";
 import { type RecoverySnapshot, recoverPending, recoverySnapshot } from "./pair-recovery";
 import { isolatedPairRead } from "./pair-removal-receipt";
+import type { PairRetryAuthorization } from "./pair-retry-access";
+import { admitPairRetry, pairRetryDecision } from "./pair-retry-admission";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
 import { readAllowedAt, readAllowedAtSql } from "./status-cycle";
@@ -142,6 +145,8 @@ export async function recordPairStatus(
 	observedAt: number,
 	recordLinks: ReturnType<typeof resultLinkStore>["recordPair"],
 	recovery?: { snapshot: RecoverySnapshot; sent: number },
+	retry?: PairRetryAuthorization | { disputedUntil: number },
+	priorUnchanged?: (member: PairMember) => Promise<boolean>,
 ) {
 	const checkedAt = await listed(tx, job, now);
 	if (checkedAt === null || !enabled()) return;
@@ -155,7 +160,7 @@ export async function recordPairStatus(
 	const first = completed && (await freshPairCompletion(tx, job));
 	// A sibling can publish or narrow its cutoff while the request is in flight.
 	const work =
-		isolated && completed && !first && (!recovery || snapshot)
+		isolated && completed && !first && !retry && (!recovery || snapshot)
 			? await firstPairWork(tx, job.id, now, "settle")
 			: undefined;
 	// A pair deliberately carries no single result URL.
@@ -165,12 +170,29 @@ export async function recordPairStatus(
 			: update.note;
 	// Status Refresh can update the links and deadline but cannot resume Save.
 	if (completed && !first) note = isReadPaused(job.pause_reason) ? job.pause_reason : null;
+	if (retry && (first || recovery)) return;
+	if (retry && "disputedUntil" in retry) {
+		// A signed Retry was sent before a conflicting Gallery claim appeared.
+		// Only the exact outstanding read can settle, with no Save changes.
+		if (
+			isolated ||
+			now >= retry.disputedUntil ||
+			!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${matchesRead(job, token)}
+  AND next_read_at IS ${retry.disputedUntil} AND updated_at IS ${job.updated_at}
+  AND pause_reason IS ${job.pause_reason} AND read_failures IS ${job.read_failures}`))
+		)
+			return;
+		note = completed ? null : update.note;
+		retry = undefined;
+	} else if (retry && !isolated) return;
+	const decision = retry && pairRetryDecision(job, retry.position, reply, update);
+	if (decision) note = decision.note;
 	const row =
 		await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state}, pause_reason=${note},
 		next_read_at=${update.nextReadAt}, read_token=NULL, read_failures=${update.failures},
 		billing=${update.billing && JSON.stringify(update.billing)},
 		completion_seen=MAX(completion_seen,${Number(completed)}),
-		expires_at=${isolated && completed ? pairExpiry(job, reply, first, now, work?.members) : job.expires_at},
+		expires_at=${decision ? decision.expiresAt : isolated && completed ? pairExpiry(job, reply, first, now, work?.members) : job.expires_at},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(now)} RETURNING *`);
 	if (!row) return;
@@ -183,7 +205,12 @@ export async function recordPairStatus(
 			? await recoverPending(tx, row, snapshot, reply, now)
 			: undefined;
 	if (!completed) return { checkedAt, row };
-	const armed = isolated && first ? await recordPairIntents(tx, row, reply, now) : recovered;
+	const armed =
+		decision && retry
+			? await admitPairRetry(tx, retry, row, decision, now, priorUnchanged)
+			: isolated && first
+				? await recordPairIntents(tx, row, reply, now)
+				: recovered;
 	const expiryChanged = await recordLinks(tx, row, reply, observedAt, first);
 	return { checkedAt, row, completion: { armed, expiryChanged } };
 }
