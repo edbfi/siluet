@@ -596,6 +596,10 @@ A damaged image can have valid dimensions and headers. Gallery needs a complete 
 
 On 2026-11-26 the owner asked Gallery to support every output size the providers offer. The catalog engine raises the image dimension limits here, the 32 MiB encoded-image limit, the transfer deadline and the browser's private-media read limits ([browser key](SPEC-browser-key.md)) to fit the documented maximums, with budgets measured across provider transfer, verification and authenticated Gallery reads. D6's video limits rise the same way. An undocumented maximum stays unknown and keeps the current cap. Maximum-size fixtures must save, reopen and download in Gallery.
 
+### Seedance 1.0 Pro text trial
+
+**Offline proposal, 2026-12-21.** The [Pro text operation](SPEC-gallery-sizes.md#seedance-10-pro-text) sends no ratio. A single G14c frame cannot cover the four BytePlus examples. Use a separate signed single-video profile to preserve the 10-second limit and warned export. Its 11-second fixtures fit the existing wide AVC resource limits. Measure the new Save and playback paths against those ceilings. Keep the existing longer tests for unchanged concurrent streams and mixed export.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
