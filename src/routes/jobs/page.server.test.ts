@@ -1395,3 +1395,55 @@ test("Jobs keeps both pair outcomes but offers only the exact available original
 	hasFrame = true;
 	expect((await refresh()).views[id].saved).toBe("result");
 });
+
+test("Jobs drops an idle Retry at its own cutoff even without a result link", async () => {
+	const id = "clip";
+	const now = Date.now();
+	using _clock = spyOn(Date, "now").mockReturnValue(now);
+	const jobs = {
+		detail: () => ({
+			job: {
+				...job(id),
+				provider: "toapis",
+				model: "happywan",
+				operation: "text-to-video",
+				video: true,
+				taskId: "one",
+				expiresAt: now + 60000,
+			},
+		}),
+		resultMetadata: async () => new Map(),
+		pairRetryOptions: async (selected: string, digest: string) => {
+			expect([selected, digest]).toEqual([id, "owner"]);
+			return [
+				{ position: 2, reason: "not-returned", signature: "a".repeat(64), expiresAt: now + 10000 },
+			];
+		},
+	};
+	const studio = historyStudio(jobs);
+	const pairDetail = async () => ({
+		jobs: [
+			{ position: 1, status: "missing" },
+			{ position: 2, status: "missing" },
+		],
+		gallery: null,
+	});
+	const request = jobsRequest();
+	const page = await load({
+		locals: {
+			studio: { ...studio, gallery: { ...studio.gallery, pairDetail } },
+			session: { digest: "owner" },
+		},
+		params: { jobId: id },
+		request,
+		url: new URL(request.url),
+		depends() {},
+	} as never);
+	expect(page.views[id].actions).toContainEqual(
+		expect.objectContaining({ action: "retryPair", held: false, position: 2 }),
+	);
+	expect(page.views[id].notes).toContain(
+		"Retry last frame download · Check the existing task for a new link.",
+	);
+	expect(page.historyDelay).toBe(10050);
+});

@@ -194,7 +194,7 @@ async function readPage(studio: Studio, params: RequestEvent["params"], search: 
 }
 
 export async function loadJobs({
-	locals: { studio },
+	locals: { studio, session },
 	params = {},
 	url,
 	request,
@@ -273,6 +273,7 @@ export async function loadJobs({
 	const retrying: Record<string, true> = {};
 	const uploads: Record<string, UploadActivity> = {};
 	const now = Date.now();
+	let pairId: string | undefined;
 	const details: Record<string, ReturnType<typeof jobDetails>> = {};
 	for (const job of all) {
 		if (before.has(job.id) || after.has(job.id)) retrying[job.id] = true;
@@ -282,7 +283,8 @@ export async function loadJobs({
 			job.id === params.jobId && job.video && job.state === "completed"
 				? await studio.gallery.pairDetail?.(job.id, request.signal)
 				: null;
-		if (pair)
+		if (pair) {
+			pairId = job.id;
 			page.polling ||= pair.jobs.some(
 				(member) =>
 					member.status === "queued" ||
@@ -290,6 +292,7 @@ export async function loadJobs({
 					member.status === "verifying" ||
 					(member.status === "damaged" && !!member.replacement),
 			);
+		}
 		details[job.id] = jobDetails(job, {
 			members: pair?.jobs,
 			pairSaved: !!pair?.gallery,
@@ -321,6 +324,39 @@ export async function loadJobs({
 		previews: {},
 		studios: {} as Record<string, "image" | "video">,
 	}));
+	const retryOptions =
+		session && pairId ? await studio.jobs.pairRetryOptions?.(pairId, session.digest) : undefined;
+	const pairRetries = retryOptions?.map(({ position, signature, delay, until, reason }) => {
+		const next =
+			until && until <= 8640000000000000 ? ` Check again at ${new Date(until).toUTCString()}.` : "";
+		const why =
+			delay === "pending"
+				? "Wait for the current check or download to finish."
+				: delay === "clock"
+					? "The studio clock moved back."
+					: delay === "cooldown"
+						? "The next task check is on hold."
+						: "";
+		return {
+			position,
+			signature,
+			label: position === 1 ? "Retry video download" : "Retry last frame download",
+			note: [
+				{
+					disk: "Free disk space before retrying.",
+					read: "The last task check failed.",
+					destination: "The file could not be saved here.",
+					"invalid-link": "The provider returned an unusable link.",
+					"not-returned": "Check the existing task for a new link.",
+					download: "The download failed.",
+					damaged: "The damaged original stays available until a replacement is verified.",
+				}[reason],
+				why + next,
+			]
+				.filter(Boolean)
+				.join(" "),
+		};
+	});
 	const common = {
 		posters,
 		uploads,
@@ -336,6 +372,12 @@ export async function loadJobs({
 
 	const activityStates = new Map<string, string | null>();
 	let historyDelay = page.polling ? historyPollMs : Infinity;
+	for (const option of retryOptions ?? []) {
+		historyDelay = Math.min(historyDelay, Math.max(0, option.expiresAt - now) + 50);
+		if (option.delay === "pending") historyDelay = Math.min(historyDelay, historyPollMs);
+		if (option.until && option.until > now)
+			historyDelay = Math.min(historyDelay, option.until - now + 50);
+	}
 	if (page.checksResumeAt !== null)
 		historyDelay = Math.min(historyDelay, Math.max(0, page.checksResumeAt - now) + 50);
 	for (const { id, reason } of batches) {
@@ -353,6 +395,12 @@ export async function loadJobs({
 		for (const at of [job.nextReadAt, job.checksResumeAt, job.submitAfter])
 			if (at && at > now) historyDelay = Math.min(historyDelay, at - now + 50);
 		views[job.id] = jobView(job, details[job.id], now, !!retrying[job.id]);
+		if (job.id === pairId)
+			for (const { note, ...button } of pairRetries ?? []) {
+				const view = views[job.id];
+				view.actions.push({ ...button, action: "retryPair", held: !button.signature });
+				view.notes.push(`${button.label} · ${note}`);
+			}
 		for (const file of views[job.id].resultLinks ?? [])
 			if (file.state === "available")
 				historyDelay = Math.min(historyDelay, Math.max(0, file.deadline - now) + 50);

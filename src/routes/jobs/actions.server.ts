@@ -1,5 +1,4 @@
-import { error, fail, type RequestEvent } from "@sveltejs/kit";
-import type { Actions } from "./$types";
+import { type Actions, error, fail, type RequestEvent } from "@sveltejs/kit";
 
 function readId(form: FormData) {
 	const id = form.get("id");

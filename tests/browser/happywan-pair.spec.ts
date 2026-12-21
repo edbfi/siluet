@@ -322,6 +322,16 @@ async function checkPairGallery(
 test("HappyWan accepts one request and saves its clip and last frame on manual Refresh", async ({
 	page,
 }) => {
+	await savePair(page, "both");
+});
+
+test("Retry finds the missing frame once even when Jobs loses the action reply", async ({
+	page,
+}) => {
+	await savePair(page, "missing frame");
+});
+
+async function savePair(page: Page, initial: "both" | "missing frame") {
 	test.setTimeout(75_000);
 	const { pair: archive } = await pairBuild();
 	const home = await createOwnerDirectory("siluet-pair-");
@@ -343,6 +353,7 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 		const digests = [clip.sha256, Bun.SHA256.hash(image, "hex")];
 		const submissions: unknown[] = [];
 		let offline = false;
+		let checks = 0;
 		provider = startProviderFixtures(async (request, path) => {
 			if (offline) return new Response(null, { status: 503 });
 			if (path === "/toapis/video-models")
@@ -351,7 +362,8 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 				submissions.push(await request.json());
 				return Response.json({ ...task, status: "queued" });
 			}
-			if (path === `/toapis/video-status/${task.id}`)
+			if (path === `/toapis/video-status/${task.id}`) {
+				const missing = ++checks === 1 && initial === "missing frame";
 				return Response.json({
 					...task,
 					status: "completed",
@@ -362,12 +374,15 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 						data: [
 							{
 								url: "https://93.184.216.34/result/video?task=pair_five",
-								last_frame_url: "https://93.184.216.34/result/image?task=pair_five",
-								fallback_last_frame_url: alternateFrame,
+								last_frame_url: missing
+									? undefined
+									: "https://93.184.216.34/result/image?task=pair_five",
+								fallback_last_frame_url: missing ? undefined : alternateFrame,
 							},
 						],
 					},
 				});
+			}
 			if (path === "/media/video") {
 				await allowVideo.promise;
 				return new Response(Bun.file(video), { headers: { "Content-Type": "video/mp4" } });
@@ -422,6 +437,50 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 			"File 1 · Video · Original saved · Verified",
 			"File 2 · Last frame · Original saved · Verified",
 		];
+		if (initial === "missing frame") {
+			allowVideo.resolve();
+			await expect(files.locator("legend")).toContainText([labels[0]], { timeout: 15000 });
+			const retry = page.getByRole("button", { name: "Retry last frame download", exact: true });
+			await expect(retry).toBeEnabled({ timeout: 30000 });
+			await expect(
+				page.getByText("Check the existing task for a new link.", { exact: false }),
+			).toBeVisible();
+			await page.evaluate(() => {
+				location.hash = "files";
+			});
+			let posts = 0;
+			page.on("request", (request) => {
+				if (request.method() === "POST" && request.url().includes("retryPair")) posts++;
+			});
+			await page.evaluate(() => {
+				const original = window.fetch;
+				window.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+					const response = await original(input, init);
+					if (response.url.includes("retryPair")) {
+						await response.text();
+						throw new TypeError("Reply lost");
+					}
+					return response;
+				}, original);
+			});
+			const reload = page.waitForRequest(
+				(r) =>
+					r.method() === "GET" && r.isNavigationRequest() && r.url() === page.url().split("#")[0],
+			);
+			await retry.press("Enter");
+			await reload;
+			await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+			await expect(files.locator("legend")).toHaveText(labels, { timeout: 15000 });
+			await expect(retry).toHaveCount(0);
+			expect(posts).toBe(1);
+			expect(checks).toBe(2);
+			expect(submissions).toHaveLength(1);
+			expect(
+				provider.requests.filter((r) => r.path.startsWith("/media/")).map((r) => r.path),
+			).toEqual(["/media/video", "/media/image"]);
+			expect(outbound).toEqual([]);
+			return;
+		}
 		// While the clip is still in flight, the frame is the only possible grid preview.
 		await expect(files.locator("legend")).toContainText([labels[1]], { timeout: 15000 });
 		await checkFrameCover(page, origin, id);
@@ -520,4 +579,4 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 		await provider?.stop();
 		await rm(home, { recursive: true, force: true });
 	}
-});
+}

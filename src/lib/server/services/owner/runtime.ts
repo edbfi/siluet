@@ -420,6 +420,10 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			videoQueue,
 			derivedVideoQueue,
 			jobs,
+			retryPair: jobs.retryPair
+				? (action: Parameters<typeof jobs.retryPair>[0], signal: AbortSignal, bearer: string) =>
+						jobs.retryPair?.(action, signal, () => bearers.session(bearer) === action.digest)
+				: undefined,
 			discloseResultLink,
 			watchResultLink: createResultLinkWatch(
 				ownerInstallation,
