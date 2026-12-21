@@ -106,7 +106,7 @@ export async function reservePairRead(
 	return row ? { snapshot } : null;
 }
 
-// A second connection can change the task, key or gate after the reservation commits.
+// A second connection can change the task or key after the reservation commits.
 export async function currentPairRead(
 	tx: InstallationTransaction,
 	job: ImageJob,
@@ -115,7 +115,6 @@ export async function currentPairRead(
 	recovery?: RecoverySnapshot,
 ) {
 	if (
-		(await nextProviderStart(tx, "toapis", "query", started)) > started ||
 		!(await tx.get(
 			sql`SELECT 1 FROM image_job WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(started)}`,
 		))

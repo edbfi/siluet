@@ -131,14 +131,9 @@ export async function refreshOfflinePair(
 						(!grant || time < grant.end) &&
 						isFresh(current, time) &&
 						(!recovery || (!!snapshot && recoverablePair(job, snapshot, time)));
-					const checked = now();
-					if (
-						!allowed(checked, started) ||
-						(await nextProviderStart(tx, "toapis", "query", checked)) > checked
-					)
-						throw refused;
+					if ((await nextProviderStart(tx, "toapis", "query", started)) > started) throw refused;
 					const mark = now();
-					if (!allowed(mark, checked)) throw refused;
+					if (!allowed(mark, started)) throw refused;
 					const row = await recordProviderStart(tx, "toapis", "query", mark);
 
 					const sent = now();

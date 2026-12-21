@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { imageJobStore } from "../../db/image-job-store";
 import { nextProviderStart } from "../../db/provider-gate";
 import { providerStore } from "../../db/provider-store";
+import { inClaim } from "../file-edit/in-claim.fixture";
 import { now, openDelivery } from "../gallery/original-delivery.fixture";
 import { setup } from "./pair-handoff.fixture";
 import { createJobTracking } from "./tracking";
@@ -75,7 +76,7 @@ test("ordinary and paired reads share starts, 429 backoff and resets, separately
 	}
 });
 
-test.each(["key replaced", "clock reversed", "depleted bucket"])(
+test.each(["key replaced", "clock reversed", "depleted bucket", "failed retime"])(
 	"a paired query hold survives restart with %s",
 	async (reason) => {
 		await using f = await openDelivery();
@@ -84,7 +85,20 @@ test.each(["key replaced", "clock reversed", "depleted bucket"])(
 		const started = now + 15000;
 		let time = started;
 		const credentials = providerStore(f.db);
-		const jobs = createJobTracking(f.db, credentials, {
+		const failed = reason === "failed retime";
+		const delay = failed || reason === "clock reversed" ? 900 : 0;
+		if (failed)
+			await f.db.use((db) =>
+				db.run(
+					sql`CREATE TRIGGER no_retime BEFORE UPDATE OF started ON provider_start BEGIN SELECT RAISE(ABORT,'no'); END`,
+				),
+			);
+		// Delay the INSERT returning its numeric provider_start rowid.
+		const delayed = inClaim("get", (row) => {
+			if (row && typeof row === "object" && "id" in row && typeof row.id === "number")
+				time += delay;
+		})(f.db);
+		const jobs = createJobTracking(delayed, credentials, {
 			now: () => time,
 			random: () => 0,
 			offlinePair: {
@@ -103,7 +117,7 @@ test.each(["key replaced", "clock reversed", "depleted bucket"])(
 								headers: {
 									"X-RateLimit-Category": "async_query",
 									"X-RateLimit-Remaining": "0",
-									"X-RateLimit-Reset": String((started + 90000) / 1000),
+									"X-RateLimit-Reset": String((time + 90000) / 1000),
 								},
 							},
 						);
@@ -117,9 +131,14 @@ test.each(["key replaced", "clock reversed", "depleted bucket"])(
 		} finally {
 			await jobs.close();
 		}
+		if (failed) await f.db.use((db) => db.run(sql`DROP TRIGGER no_retime`));
 		await f.reopenInstallation();
-		expect(await f.db.use((db) => nextProviderStart(db, "toapis", "query", started))).toBe(
-			started + 90000,
+		const sent = started + delay;
+		expect(
+			await f.db.use((db) => db.get(sql`SELECT started FROM provider_start WHERE kind='query'`)),
+		).toEqual({ started: failed ? started : sent });
+		expect(await f.db.use((db) => nextProviderStart(db, "toapis", "query", sent))).toBe(
+			sent + 90000,
 		);
 	},
 );
