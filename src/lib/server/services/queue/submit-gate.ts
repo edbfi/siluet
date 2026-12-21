@@ -122,7 +122,7 @@ export function createSubmitGate(
 					),
 				);
 			}
-			return { result, retryAt } as const;
+			return { result, retryAt, finished } as const;
 		});
 	};
 }

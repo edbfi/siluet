@@ -559,6 +559,8 @@ If combined with [Seedream delivery by job](SPEC-gallery-originals.md#seedream-d
 
 **Disposable pair fixtures, 2026-12-21.** Earlier v15 cleanup can consume an unfinished pair removal or retirement and strand a staging charge. Keep the schema and give the [guarded test archive](SPEC-happywan-last-frame.md#capture-and-recovery) a distinct `p15` installation marker from first creation. The marker separates fixture and owner installations. The harness reopens each fixture with its original archive. Never migrate, relabel or use an owner directory. Production stays on `v15`.
 
+**HappyWan pair submissions, 2026-12-21 (council).** The disposable [pair fixture](SPEC-happywan-last-frame.md#contract-and-result) previously checked the submission limit without consuming it. Share starts and cooldowns with ordinary ToAPIs sends in that installation so an uncertain POST or a throttle limits the next request. Keep production dispatch disabled for pairs.
+
 ### Image polling window (G13c)
 
 Agreed with the council on 2026-12-01. The initial automatic tracking window was 300 s for ToAPIs and 120 s for Poyo.ai. 300 s is twice Kling Image 4.0's "one 8K image about 2.5 minutes", the same 2× the 600 s video window gives Poyo.ai's "Videos: 90-300 seconds". The decision relied on the ToAPIs guide then describing image queries across models and channels as free. Poyo.ai's documentation was silent, so its window stayed at 120 s pending the owner's decision.
@@ -566,8 +568,6 @@ Agreed with the council on 2026-12-01. The initial automatic tracking window was
 The 2026-12-10 and 2026-12-11 ToAPIs guide pins say queries are free within the spend tracking section for models that support the billing mode described there. Query billing outside that scope is undocumented. This narrows the evidence for G13c's original rationale. The evidence sits with `imagePollWindowMs` in `src/lib/server/db/poll-windows.ts`.
 
 `poll_deadline`'s CHECK accepts exactly 120 s or 300 s from the job's base, so either provider can use either value, and text that merely starts with a number is refused. A NULL deadline represents a job with no recorded polling window. Automatic reads stop and manual Refresh remains available. A later window, such as Long Image's "up to about 12 minutes", needs an approved schema change. On 2026-12-01 the owner moved Poyo.ai to 300 s too. The window is now the first span (G13e).
-
-**HappyWan pair submissions, 2026-12-21 (council).** The disposable [pair fixture](SPEC-happywan-last-frame.md#contract-and-result) previously checked the submission limit without consuming it. Share starts and cooldowns with ordinary ToAPIs sends in that installation so an uncertain POST or a throttle limits the next request. Keep production dispatch disabled for pairs.
 
 ### Status-check cycles (G13e)
 

@@ -881,7 +881,7 @@ export function createJobTracking(
 				job = await store.recordSubmission(
 					id,
 					result,
-					now(),
+					pair ? response.finished : now(),
 					pollCadence[provider].initial,
 					response.retryAt,
 					undefined,

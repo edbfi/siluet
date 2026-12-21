@@ -558,6 +558,7 @@ test.each([
 			if (mode === "fractional clock") time += 0.5;
 			if (mode === "gate rollback") time--;
 		}
+		// recordProviderStart returns just the numeric rowid as id.
 		if (
 			mode === "at handoff" &&
 			"id" in value &&
@@ -571,7 +572,8 @@ test.each([
 		}
 	})(f.db);
 	const jobs = createJobTracking(installation, store, {
-		now: () => time,
+		// Recover immediately after the bad sample. Settlement must use the reply clock.
+		now: () => (mode === "throttle rollback" && time === now + 99 ? time++ : time),
 		fetch: async () => {
 			f.calls.push("ordinary");
 			throw Error("Unexpected ordinary transport");
@@ -586,9 +588,12 @@ test.each([
 				sent.push(body);
 				if (rollback) time--;
 				if (mode === "accepted" || mode === "throttled") {
+					// Drain the handoff first. An unlocked send would then reach
+					// the database ahead of the second read.
+					await f.db.use((db) => db.get(sql`SELECT 1`));
 					waiting = true;
 					competitor = compete();
-					// Let an unlocked competitor enter while this reply is pending.
+					await Promise.resolve();
 					await f.db.use((db) => db.get(sql`SELECT 1`));
 					waiting = false;
 				}
