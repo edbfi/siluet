@@ -15,6 +15,7 @@ import { originalStorage } from "./original-storage";
 import type { PairRead } from "./pair-delivery";
 import { pairDetail } from "./pair-detail";
 import { openPairMedia, pairThumbnail } from "./pair-media";
+import { pairPosters } from "./pair-poster";
 import { jointRemoval, pendingPairRemoval } from "./pair-removal";
 import { pairTiles } from "./pair-tiles";
 import { posterRecordSize } from "./poster-storage";
@@ -44,6 +45,7 @@ export function createGallery(
 	const originals = originalStorage(installation);
 	const exports = originalExports(installation, storage, offlinePair);
 	const reads = createSlots(imageReads);
+	const posters = offlinePair && pairPosters(installation, offlinePair, verification);
 	const thumbnails = createSlots(1);
 	let largeCover: { request: AbortSignal; drain: EventTarget } | undefined;
 
@@ -85,8 +87,12 @@ export function createGallery(
 			? (signal: AbortSignal) => pairTiles(installation, offlinePair, signal)
 			: undefined,
 		pairDetail: offlinePair
-			? (id: string, signal: AbortSignal) => pairDetail(installation, offlinePair, id, signal)
+			? (id: string, signal: AbortSignal, withPoster = false) =>
+					pairDetail(installation, offlinePair, id, signal, withPoster)
 			: undefined,
+		pairPosterEnabled: () => !!offlinePair?.enabled(),
+		pairPoster: posters?.read,
+		savePairPoster: posters?.save,
 		pairThumbnail: offlinePair
 			? pairThumbnail(installation, offlinePair, reads, thumbnails, verification, beforeBuffer)
 			: undefined,

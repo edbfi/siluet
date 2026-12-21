@@ -1382,16 +1382,55 @@ test("cancelling while a chosen file streams aborts the writer and the response"
 	expect(cancelled).toBe(true);
 });
 
-test("paired playback never starts the ordinary poster decoder", () => {
-	const revision = "0123456789abcdef0123456789abcdef";
+const pairRevision = "0123456789abcdef0123456789abcdef";
+const ordinaryRevision = pairRevision.repeat(2);
+const pairVideo = `/gallery/job/media/1/${pairRevision}`;
+const ordinaryVideo = "/gallery/job/media";
+
+test.each([
+	[ordinaryVideo, ordinaryRevision],
+	[pairVideo, pairRevision],
+])("poster capture waits for a picture from %s and cancels on unmount", (src, revision) => {
+	let pending = false;
 	const player = {
+		requestVideoFrameCallback() {
+			pending = true;
+			return 0;
+		},
+		cancelVideoFrameCallback() {
+			pending = false;
+		},
+	};
+	const stop = capturePoster(player as never, src, revision);
+	expect(pending).toBe(true);
+	expect(calls).toHaveLength(0);
+	stop?.();
+	expect(pending).toBe(false);
+});
+
+test.each([
+	[ordinaryVideo, pairRevision],
+	[ordinaryVideo, ordinaryRevision.toUpperCase()],
+	["/jobs/job/media", ordinaryRevision],
+	["/gallery/job/media/1", pairRevision],
+	[pairVideo.replace("/1/", "/2/"), pairRevision],
+	[pairVideo, "a".repeat(32)],
+	[pairVideo.slice(0, -1), pairRevision.slice(0, -1)],
+	[`/gallery/job/media/1/${ordinaryRevision}`, ordinaryRevision],
+	[`${pairVideo}?download=1`, pairRevision],
+	[`${pairVideo}/media`, ordinaryRevision],
+])("invalid video %s at revision %s cannot start playback or capture", (src, revision) => {
+	let failed = false;
+	const player = {
+		src: "",
 		requestVideoFrameCallback() {
 			throw new Error("unexpected poster request");
 		},
 	};
-	expect(
-		capturePoster(player as never, `/gallery/job/media/1/${revision}`, revision),
-	).toBeUndefined();
+	expect(capturePoster(player as never, src, revision)).toBeUndefined();
+	videoSource(player as never, src, 2, () => (failed = true), revision);
+	expect(failed).toBe(true);
+	expect(player.src).toBe("");
 });
 
 const capture = "/jobs/job/original/8/0123456789abcdef0123456789abcdef";
@@ -1653,13 +1692,13 @@ test("the direct blob player resets its decoder after unmount revokes its source
 		},
 	};
 	const src = "/gallery/clip/media";
-	const stop = videoSource(video as never, src, 1, () => {}, "fixture-revision");
+	const stop = videoSource(video as never, src, 1, () => {}, ordinaryRevision);
 	await tick();
 	await deliver(src);
 	expect(video.src).toMatch(/^blob:/);
 	stop?.();
 	expect(resets).toEqual([""]);
-	expect(new Headers(calls[0].init.headers).get("x-siluet-revision")).toBe("fixture-revision");
+	expect(new Headers(calls[0].init.headers).get("x-siluet-revision")).toBe(ordinaryRevision);
 });
 
 test("only the mounted pair video can answer its revision's playback requests", async () => {

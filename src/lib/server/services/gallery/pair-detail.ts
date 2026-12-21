@@ -1,12 +1,15 @@
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { originalName } from "../../db/gallery-original";
+import type { StudioDatabase } from "../../db/installation";
 import { firstPairWork, scheduledRetirement } from "../../db/pair-completion";
-import { publication } from "../../db/pair-delivery";
+import { pin, publication } from "../../db/pair-delivery";
 import { type PairFile, pairFile } from "../../db/pair-verification";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { isSharedOriginal } from "../queue/review-signature";
 import { fileIdentity, memberStat } from "./file-integrity";
 import type { PairRead } from "./pair-delivery";
+import { hasPairPoster } from "./poster-storage";
 
 type Work = NonNullable<Awaited<ReturnType<typeof firstPairWork>>>;
 type Position = PairFile["position"];
@@ -95,7 +98,7 @@ export function preparePairMember(work: Work, position: Position, now: number): 
 	}
 }
 
-function galleryMember({ job: { position, status }, file, preview }: Member) {
+function galleryMember({ job: { position, status }, file, preview }: Member, poster = false) {
 	if (status !== "verified" || !preview || !file) return { position, status };
 	const { width, height, saved_at, duration_ms } = preview;
 	return {
@@ -108,8 +111,16 @@ function galleryMember({ job: { position, status }, file, preview }: Member) {
 		savedAt: saved_at,
 		...(duration_ms === null
 			? { mime: "image/jpeg" as const }
-			: { mime: "video/mp4" as const, durationMs: duration_ms }),
+			: {
+					mime: "video/mp4" as const,
+					durationMs: duration_ms,
+					...(poster ? { poster: true as const } : {}),
+				}),
 	};
+}
+
+export function pinnedPublication({ file, preview }: Member) {
+	return file && preview ? { ...pin(file), ...preview } : undefined;
 }
 
 function comparison(video: Member, frame: Member) {
@@ -136,6 +147,7 @@ export async function pairDetail(
 	access: PairRead,
 	id: string,
 	request: AbortSignal,
+	withPoster = false,
 ) {
 	if (!(request instanceof AbortSignal)) return null;
 	const signal = AbortSignal.any([request, runtimeEntry(installation).closing.signal]);
@@ -144,14 +156,26 @@ export async function pairDetail(
 		return access.enabled();
 	};
 	if (!enabled() || typeof id !== "string" || !isSharedOriginal(id)) return null;
-	const result = await installation.use(async (db) => {
-		if (!enabled()) return null;
+	const observe = async (db: StudioDatabase) => {
+		if (!enabled()) return;
 		const work = await firstPairWork(db, id, Number.MAX_SAFE_INTEGER, "settle");
-		if (!enabled() || !work) return null;
+		if (!enabled() || !work) return;
 		const now = access.now();
 		const video = preparePairMember(work, 1, now);
 		const frame = preparePairMember(work, 2, now);
-		if (!video || !frame) return null;
+		if (video && frame) return { video, frame };
+	};
+	let poster: ReturnType<typeof pinnedPublication>;
+	if (withPoster) {
+		const pair = await installation.use(observe);
+		if (!enabled() || !pair) return null;
+		const pinned = pinnedPublication(pair.video);
+		if (pinned && (await hasPairPoster(installation.directory, pinned.revision))) poster = pinned;
+	}
+	const result = await installation.use(async (db) => {
+		const pair = await observe(db);
+		if (!pair) return null;
+		const { video, frame } = pair;
 		for (const member of [video, frame]) {
 			const { file } = member;
 			if (!file) continue;
@@ -176,7 +200,13 @@ export async function pairDetail(
 			gallery:
 				video.preview || frame.preview
 					? {
-							members: [galleryMember(video), galleryMember(frame)] as const,
+							members: [
+								galleryMember(
+									video,
+									!!poster && isDeepStrictEqual(poster, pinnedPublication(video)),
+								),
+								galleryMember(frame),
+							] as const,
 							...comparison(video, frame),
 						}
 					: null,

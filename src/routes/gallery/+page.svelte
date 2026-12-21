@@ -47,7 +47,12 @@ const cell = css({ gridArea: "1 / 1" });
 							{#if "positions" in image
 								? image.positions.includes(1)
 								: image.available && image.mime === "video/mp4"}
-								<VideoTile {href} poster={"poster" in image && image.poster} />
+								<VideoTile
+									{href}
+									poster={"positions" in image
+										? image.posterRevision && `${href}/poster/1/${image.posterRevision}`
+										: image.poster}
+								/>
 							{:else if source && !unavailable[source]}
 								<img
 									class={cell}

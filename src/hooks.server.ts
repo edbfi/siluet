@@ -84,14 +84,15 @@ const admit: Handle = async ({ event, resolve }) => {
 	if (moved) return moved;
 	const guarded = { route: route.id, isDataRequest: event.isDataRequest, headers: request.headers };
 	if (foreignRead(guarded, studio.origin.origin)) return deny(403);
-	// Qualified staging routes enforce their own limits. Keep 512 KiB elsewhere,
-	// for declared and streamed bodies.
-	const staging =
+	// Upload handlers bound staging writes themselves. Pair poster uploads apply
+	// the ordinary 512 KiB limit after checking access and the target role.
+	const boundedByHandler =
 		request.method === "POST" &&
-		(route.id === "/image/files/[draft]" ||
+		(route.id === "/gallery/[jobId]/poster/[position]/[revision]" ||
+			route.id === "/image/files/[draft]" ||
 			(localMp4Qualified && route.id === "/video/files/[draft]/video") ||
 			route.id === "/video/files/[draft]/audio");
-	const bounded = staging ? request : await ordinaryRequest(request);
+	const bounded = boundedByHandler ? request : await ordinaryRequest(request);
 	if (!bounded) return new Response(null, { status: 413, headers });
 	const boundedEvent = bounded === request ? event : { ...event, request: bounded };
 	event.setHeaders(headers);

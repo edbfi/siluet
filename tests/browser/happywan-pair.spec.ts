@@ -201,13 +201,26 @@ async function checkPairGallery(
 ) {
 	const galleryPath = `/gallery/${id}`;
 	const item = `${origin}${galleryPath}`;
+	const poster = `${galleryPath}/poster/1/${revisions[0]}`;
+	const posted: number[] = [];
 	const unexpected: string[] = [];
+	page.on("request", (request) => {
+		const path = new URL(request.url()).pathname;
+		// A range request from the player can reach Playwright after Back.
+		// Attribute it to the document that initiated it.
+		const source = request.headers().referer || page.url();
+		if (new URL(source).pathname === "/gallery" && path.startsWith(`${galleryPath}/media/`))
+			unexpected.push(`Grid read ${path}`);
+	});
+	const fetched: number[] = [];
 	const rangeSizes: number[] = [];
 	page.on("response", (response) => {
 		const path = new URL(response.url()).pathname;
 		if (!path.startsWith(`${galleryPath}/`)) return;
 		const request = response.request();
-		if (
+		if (path === poster && request.method() === "POST") posted.push(response.status());
+		else if (path === poster && request.method() === "GET") fetched.push(response.status());
+		else if (
 			/\/(thumbnail|poster)(\/|$)/.test(path) ||
 			(path.includes("/media/") && request.method() === "POST")
 		)
@@ -231,11 +244,14 @@ async function checkPairGallery(
 	await expect(tile).toContainText("Video and last frame");
 	await expect(tile).toContainText("▶");
 	await expect(tile.locator("video,img")).toHaveCount(0);
+	expect([posted, fetched]).toEqual([[], []]);
 	await tile.click();
 	const player = await loadSavedVideo(page);
 	await expect(player).toHaveAttribute("src", `${galleryPath}/playback/1/${revisions[0]}`);
-	if (await playsH264(player)) {
+	const playable = await playsH264(player);
+	if (playable) {
 		await playAfterSeek(player, 1);
+		await expect.poll(() => posted, { timeout: 15000 }).toEqual([204]);
 		expect(rangeSizes.length).toBeGreaterThan(0);
 		expect(rangeSizes.every((n) => n > 0 && n <= 1024 * 1024)).toBe(true);
 	} else {
@@ -243,6 +259,17 @@ async function checkPairGallery(
 			page.getByText("This browser can't play this video.", { exact: false }),
 		).toBeVisible();
 	}
+	await page.getByRole("link", { name: "Back to Gallery" }).click();
+	await expect(tile).toContainText("▶");
+	await expect(tile.locator("video")).toHaveCount(0);
+	if (playable) {
+		await expect
+			.poll(() => tile.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
+			.toBeGreaterThan(0);
+		expect(fetched).toEqual([200]);
+	} else await expect(tile.locator("img")).toHaveCount(0);
+	await tile.click();
+	if (playable) await playAfterSeek(await loadSavedVideo(page), 1);
 	const copies: string[] = [];
 	const actions = (name: string) => page.getByRole("region", { name, exact: true });
 	for (const [i, revision] of revisions.entries()) {
@@ -266,6 +293,7 @@ async function checkPairGallery(
 		expect((await fileIdentity(path)).sha256).toBe(digests[i]);
 		copies.push(path);
 	}
+	expect(posted).toEqual(playable ? [204] : []);
 	expect(unexpected).toEqual([]);
 	const remove = (name: string) =>
 		actions(name).getByRole("link", { name: "Remove both from Gallery" });

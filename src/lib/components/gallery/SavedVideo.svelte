@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import type { Attachment } from "svelte/attachments";
 import { capturePoster } from "./capture-poster";
 import { meta, viewer } from "./gallery-styles";
@@ -25,8 +26,8 @@ let {
 // Updating a sibling can replace the clip object while playback stays on the same revision.
 const revision = $derived(clip.revision);
 const size = $derived(clip.size);
-const poster = $derived(clip.poster);
 const hevc = $derived(clip.codec === "hevc-main10");
+let settledPoster: string | undefined;
 let opened = $state(false);
 // Reserve the verified frame only until the player reports its own display dimensions.
 let readyState = $state(0);
@@ -44,7 +45,14 @@ const attach: Attachment<HTMLVideoElement> = (video) => {
 		issue = value;
 	})(video);
 	const release = videoSource(video, src, size, unavailable, revision);
-	const cancel = poster ? undefined : capturePoster(video, src, revision);
+	// A later poster acknowledgment must not restart playback.
+	const current = revision;
+	const cancel =
+		settledPoster === current || untrack(() => clip.poster)
+			? undefined
+			: capturePoster(video, src, current, () => {
+					settledPoster = current;
+				});
 	return () => {
 		cancel?.();
 		detach?.();

@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { pairBatchLimit, pairTileBatch, pairTileIds } from "../../db/pair-batch";
-import { pin } from "../../db/pair-delivery";
 import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import type { PairRead } from "./pair-delivery";
-import { currentPairFile, preparePairMember } from "./pair-detail";
+import { currentPairFile, pinnedPublication, preparePairMember } from "./pair-detail";
+import { hasPairPoster } from "./poster-storage";
 
 type Tile = {
 	kind: "video-and-last-frame";
@@ -11,15 +11,14 @@ type Tile = {
 	savedAt: number;
 	positions: (1 | 2)[];
 	frameRevision?: string;
+	posterRevision?: string;
 };
 
 function publications(work: Parameters<typeof preparePairMember>[0], now: number) {
 	const video = preparePairMember(work, 1, now);
 	const frame = preparePairMember(work, 2, now);
 	if (!video || !frame) return [];
-	return [video, frame].flatMap(({ file, preview }) =>
-		file && preview ? [{ ...pin(file), ...preview }] : [],
-	);
+	return [video, frame].map(pinnedPublication).filter((file) => file !== undefined);
 }
 
 // Each batch is a separate observation. Never hold the installation lock
@@ -43,6 +42,7 @@ export async function pairTiles(
 	for (let i = 0; i < ids.length; i += pairBatchLimit) {
 		const before = await read(ids.slice(i, i + pairBatchLimit));
 		if (!enabled() || !before) return null;
+		const posters = new Set<string>();
 		const present = new Map<string, ReturnType<typeof publications>>();
 		for (const [id, work] of before) {
 			const rows = [];
@@ -50,10 +50,14 @@ export async function pairTiles(
 				if (!enabled()) return null;
 				const presentFile = await currentPairFile(installation, file).catch(() => false);
 				if (!enabled()) return null;
-				if (presentFile) rows.push(file);
+				if (!presentFile) continue;
+				if (file.position === 1 && (await hasPairPoster(installation.directory, file.revision)))
+					posters.add(file.revision);
+				rows.push(file);
 			}
 			if (rows.length) present.set(id, rows);
 		}
+		if (!enabled()) return null;
 		if (!present.size) continue;
 		const after = await read([...present.keys()]);
 		if (!enabled() || !after) return null;
@@ -68,7 +72,11 @@ export async function pairTiles(
 					jobId,
 					savedAt: Math.max(...current.map((row) => row.saved_at)),
 					positions: current.map((row) => row.position),
-					...(current[0].position === 2 ? { frameRevision: current[0].revision } : {}),
+					...(current[0].position === 2
+						? { frameRevision: current[0].revision }
+						: posters.has(current[0].revision)
+							? { posterRevision: current[0].revision }
+							: {}),
 				});
 		}
 	}

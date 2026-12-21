@@ -2,6 +2,7 @@ import { revisionHeader } from "#lib/components/media/private-media.ts";
 import type { SessionInit } from "#lib/shared/owner/authenticated-fetch.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
 import { css } from "#styled-system/css";
+import { videoPath } from "./video-source";
 
 let pending = Promise.resolve();
 
@@ -104,9 +105,14 @@ async function encodeFrame(canvas: HTMLCanvasElement, signal: AbortSignal) {
 }
 
 /** Observe the first presented picture. Only the detached decoder ever seeks. */
-export function capturePoster(player: HTMLVideoElement, src: string, revision: string) {
-	// Revision-bound pair members have no ordinary poster endpoint.
-	if (!src.endsWith("/media")) return;
+export function capturePoster(
+	player: HTMLVideoElement,
+	src: string,
+	revision: string,
+	settled?: () => void,
+) {
+	const poster = videoPath(src, revision, "poster");
+	if (!poster) return;
 	const stop = new AbortController();
 	const session = sessionClient().bound()?.sessionId;
 	const capture = () => {
@@ -129,7 +135,8 @@ export function capturePoster(player: HTMLVideoElement, src: string, revision: s
 						signal,
 						siluetSession: session,
 					};
-					await fetch(src.replace(/media$/, "poster"), init);
+					const response = await fetch(poster, init);
+					if (response.status === 204 || response.status === 409) settled?.();
 				} finally {
 					clearTimeout(timer);
 				}

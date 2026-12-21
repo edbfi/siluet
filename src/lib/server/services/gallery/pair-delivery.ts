@@ -105,7 +105,13 @@ export async function pairSource(
 	};
 	const matches = (identity: FileIdentity) =>
 		enabled() && fileIdentity(identity) === file_identity && identity.size === BigInt(size);
+	// Metadata-only handoffs never trigger a read or repair of the original.
+	const current = () => {
+		const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+		return !!stat?.isFile() && matches(stat);
+	};
 	return {
+		current,
 		delivery,
 		matches,
 		path,
@@ -121,9 +127,8 @@ export async function pairSource(
 		unavailable: recheck,
 		async publish<T>(commit: () => Promise<T>, full = false) {
 			const result = await delivery.publish(full, async () => {
-				const stat = full
-					? lstatSync(path, { bigint: true, throwIfNoEntry: false })
-					: await memberStat(path);
+				if (full) return current() ? commit() : null;
+				const stat = await memberStat(path);
 				if (!stat?.isFile() || !matches(stat)) return null;
 				return commit();
 			});
