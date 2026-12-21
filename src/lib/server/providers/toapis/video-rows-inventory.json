@@ -65,7 +65,7 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/grok-imagine-1.0-video/generation",
 			"accessed": "2026-12-09",
 			"sha256": "0f83d6c87a5a60fd9f5320583a44ab0081615d09a2dae47c594493ad0a423b11",
-			"disposition": "correlation",
+			"disposition": "availability",
 			"firstMissing": "availability: absent from the public catalog"
 		},
 		{
@@ -210,7 +210,7 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
 			"accessed": "2026-12-09",
 			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
-			"disposition": "output-count",
+			"disposition": "availability",
 			"firstMissing": "availability: absent from the page's response model list and the public catalog"
 		},
 		{
