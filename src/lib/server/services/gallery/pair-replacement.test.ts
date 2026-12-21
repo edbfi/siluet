@@ -139,6 +139,7 @@ test.each([
 	const [row] = await local.pending();
 	expect(row?.member.candidate?.writing_attempt).toBe(writer.token);
 	const finish = () => local.finish(row, new AbortController().signal);
+	if (kind === "damaged") await fs.utimes(prior.path, new Date(1), new Date(1));
 	if (kind === "lost key") await rm(join(f.db.directory, providerKeyFilename));
 	if (kind === "lost prior") await providerStore(f.db).remove("toapis");
 	if (kind === "lost prior" || kind === "both lost" || kind === "damaged survivor")
@@ -164,6 +165,11 @@ test.each([
 			expect(inspected).not.toContain(prior.path);
 		}
 	}
+	if (kind === "damaged") {
+		const [restored] = await originalStorage(f.db).list(h.id);
+		expect(restored.revision).toBe(prior.revision);
+		expect(restored.file_identity).not.toBe(prior.file_identity);
+	}
 	const saved = kind === "promotion" || kind === "lost prior";
 	const promoted = saved || kind === "damaged survivor";
 	const retired = pairRetirements(f.db, () => true);
@@ -187,6 +193,30 @@ test.each([
 	expect(await state(f)).toMatchObject({ ...outcome, bytes: capture.bytes });
 	await h.reopen();
 	expect(await state(f)).toMatchObject({ ...outcome, bytes: null });
+	expect(await pairRetirements(f.db, () => true).pending()).toBeEmpty();
+	await h.jobs.close();
+});
+
+test.each([
+	["missing checker", "Missing pair replacement authority check"],
+	["withdrawn key", "Pair availability was not recorded"],
+	["invalid clock", "Invalid local Save time"],
+] as const)("promotion rolls back on %s", async (kind, error) => {
+	await using f = await openDelivery();
+	const { h, claim } = await replacement(f);
+	expect(await h.jobs.capturePair?.(await claim(), transport(frame))).toBe("saved");
+	let checks = 0;
+	const local = pairVerification(
+		f.db,
+		() => true,
+		() => (kind === "invalid clock" ? NaN : h.controls.time),
+		createSlots(1),
+		kind === "missing checker" ? undefined : async () => kind !== "withdrawn key" || ++checks === 1,
+	);
+	const [row] = await local.pending();
+	await expect(local.finish(row, new AbortController().signal)).rejects.toThrow(error);
+	if (kind === "withdrawn key") expect(checks).toBe(2);
+	expect(await local.pending()).toEqual([row]);
 	expect(await pairRetirements(f.db, () => true).pending()).toBeEmpty();
 	await h.jobs.close();
 });
