@@ -232,6 +232,8 @@ Apply the unexcluded-mode rule separately to the four frame keys. The examples u
 
 **Approved for implementation, 2026-12-15 (council).** Use [HappyWan Standard image and audio references](SPEC-catalog-engine.md#happywan-standard-image-and-audio-references) for both Poyo.ai video input classes. The same operation already saves a single MP4 and the manual allows images with audio in reference mode. Offer its full image range and one audio link. A second unmeasured clip could exceed the shared 45-second audio limit even if each link meets its individual limit. Keep further combinations pending.
 
+**HappyWan closing link, 2026-12-21 (council).** The [separate closing link](SPEC-catalog-engine.md#happywan-separate-closing-link) changes how Poyo.ai receives the same two public frames. Require the exact documented pair in both schemas. Keep the original array as the default so existing signed requests retain their meaning. This supplies no evidence for standalone closing frames or extra outputs.
+
 ### ToAPIs text-to-video admission
 
 **Delegated by the owner and approved by the agent, 2026-12-08.** Rules for ToAPIs text-to-video pages, as the [G11a admission review](SPEC-catalog-engine.md#video-save-limits) applies them:

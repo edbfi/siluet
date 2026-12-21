@@ -8,9 +8,25 @@ import {
 	happyWanOperations,
 	poyoHappyWanModels,
 } from "../../../shared/media-catalog/poyo-happywan";
+import { wanMediaAddress } from "../../../shared/media-catalog/toapis-wan26";
 import { validateDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { imageJobStore } from "../../db/image-job-store";
+import { providerStore } from "../../db/provider-store";
+import { reviewSignerIn } from "../../db/review-signature";
 import { happyWanGenerationMatches } from "../../providers/poyo/catalog/video/happywan";
-import { derivedVideoRows, parseDerivedVideoRequest, resolveDerivedVideo } from "./derived-video";
+import { now, openDelivery } from "../gallery/original-delivery.fixture";
+import { createVideoAccess } from "../providers/video-access";
+import { generationV5 } from "./contracts/happywan-generation-v5";
+import { sharedDistinctOutput } from "./contracts/shared-video-claim";
+import { sharedVideoReview } from "./contracts/shared-video-review";
+import { videoDispatchCheck } from "./contracts/video-dispatch";
+import {
+	createDerivedVideoQueue,
+	derivedVideoRows,
+	parseDerivedVideoRequest,
+	resolveDerivedVideo,
+	resolveQueueVideo,
+} from "./derived-video";
 import { derivedVideoWording } from "./derived-video/review";
 
 for (const model of poyoHappyWanModels)
@@ -18,6 +34,10 @@ for (const model of poyoHappyWanModels)
 		test(`Poyo.ai ${model} ${operation} limits prompts, media and every output cell against both schemas`, () => {
 			const { row, operationKey, frames, references, draft, raw, request, expected } =
 				happyWanRequest(model, operation);
+			if (frames?.length !== 2)
+				expect(
+					parseDerivedVideoRequest({ ...raw, draft: { ...draft, separateClosingLink: true } }),
+				).toBeNull();
 			if (references)
 				expect(
 					parseDerivedVideoRequest(
@@ -270,3 +290,175 @@ test("Mixed HappyWan binds the independent maxima, ordered roles and narrower se
 	])
 		expect(happyWanGenerationMatches(row, schemas, { ...input, ...change }, draft)).toBe(false);
 });
+
+const pair = "first-and-last-frame-to-video";
+for (const model of poyoHappyWanModels)
+	test(`${model} preserves the original paired request and accepts one separate closing link`, () => {
+		const { raw, draft, operationKey, row } = happyWanRequest(model, pair);
+		const [start, end] = happyLinks;
+		const schemas = derivedVideoRows.schemas(operationKey);
+		if (!schemas?.rest) throw Error("Missing HappyWan schemas");
+		for (const separate of [false, true]) {
+			const request = parseDerivedVideoRequest({
+				...raw,
+				draft: { ...draft, ...(separate && { separateClosingLink: true }) },
+			});
+			if (!request) throw Error("Missing paired request");
+			const resolved = resolveQueueVideo(request, derivedVideoRows);
+			if (resolved?.provider !== "poyo") throw Error("Missing paired body");
+			expect(JSON.stringify(resolved.body)).toBe(
+				JSON.stringify({
+					model,
+					input: {
+						aspect_ratio: "16:9",
+						duration: 45,
+						generate_audio: false,
+						resolution: "1080p",
+						image_urls: separate ? [start] : [start, end],
+						...(separate && { last_frame_url: end }),
+						output_format: "mp4",
+						reference_task_type: "auto",
+						return_last_frame: false,
+					},
+				}),
+			);
+			expect(sharedVideoReview(resolved)).toMatchObject({
+				version: 5,
+				rowDigest: generationV5.rows.poyo[model][pair],
+				frames: 2,
+			});
+			if (!separate) {
+				expect(request.draft).not.toHaveProperty("separateClosingLink");
+				continue;
+			}
+			const normalized = { ...request.draft, frames: happyLinks };
+			const matches = (input: Record<string, unknown>) =>
+				happyWanGenerationMatches(row, schemas, input, normalized);
+			expect(matches(resolved.body.input)).toBe(true);
+			const repeated = { ...request.draft, frames: [start, start] };
+			expect(resolveDerivedVideo({ ...request, draft: repeated })?.body.input).toMatchObject({
+				image_urls: [start],
+				last_frame_url: start,
+			});
+			for (const change of [
+				{ image_urls: [start, end] },
+				{ image_urls: [] },
+				{ last_frame_url: start },
+				{ last_frame_url: undefined },
+			])
+				expect(matches({ ...resolved.body.input, ...change })).toBe(false);
+			for (const side of ["catalog", "rest"] as const) {
+				const altered = structuredClone(schemas);
+				const schema = altered[side]?.schema as {
+					properties: { last_frame_url: { format: string } };
+				};
+				expect(schema.properties.last_frame_url).toMatchObject({ type: "string", format: "uri" });
+				schema.properties.last_frame_url.format = "text";
+				expect(
+					resolveDerivedVideo(request, { ...derivedVideoRows, schemas: () => altered }),
+				).toBeNull();
+			}
+		}
+	});
+
+test("Only a true selector on a complete HappyWan frame pair can split the links", () => {
+	const { draft, raw } = happyWanRequest("happywan", pair);
+	const split = { ...draft, separateClosingLink: true };
+	for (const operationKey of [
+		{ ...raw.operationKey, provider: "toapis", route: "POST /v1/videos/generations" },
+		{ ...raw.operationKey, model: "h3-max-turbo" },
+		{ ...raw.operationKey, route: "POST /other" },
+	])
+		expect(
+			parseDerivedVideoRequest({
+				...raw,
+				operationKey,
+				draft: { ...split, model: operationKey.model },
+			}),
+		).toBeNull();
+	for (const separateClosingLink of [false, null, undefined, 1, "true", [], {}])
+		expect(
+			parseDerivedVideoRequest({ ...raw, draft: { ...draft, separateClosingLink } }),
+		).toBeNull();
+	for (const change of [
+		{ frames: [happyLinks[1]] },
+		{ frames: ["", happyLinks[1]] },
+		{ frames: [happyLinks[0], { kind: "file", stage: { handle: "private" } }] },
+		{ references: happyLinks },
+		{ last_frame_url: happyLinks[1] },
+		{ image_urls: happyLinks },
+	]) {
+		const request = parseDerivedVideoRequest({ ...raw, draft: { ...split, ...change } });
+		expect(request && resolveDerivedVideo(request)).toBeNull();
+	}
+});
+
+for (const separate of [false, true])
+	test(`Standard signs and replays both frames with links ${separate ? "separate" : "together"}`, async () => {
+		await using f = await openDelivery();
+		const jobs = imageJobStore(f.db);
+		const queue = await createDerivedVideoQueue(
+			f.db,
+			createVideoAccess(f.db, providerStore(f.db)),
+			async (id, key, target, proof) => {
+				f.calls.push("dispatch");
+				const check = videoDispatchCheck(id, key, target, now, undefined, proof);
+				await jobs.beginDispatch(id, "poyo", now, check);
+				const accepted = { kind: "accepted", taskId: "shared-task" } as const;
+				await jobs.recordSubmission(id, accepted, now, 0, undefined, undefined, check);
+			},
+			{
+				now: () => now,
+				feeds: async () => ({}),
+			},
+		);
+		const { raw, draft } = happyWanRequest("happywan", pair);
+		const split = { ...draft, separateClosingLink: true as const };
+		const request = parseDerivedVideoRequest({ ...raw, draft: separate ? split : draft });
+		if (!request) throw Error("Missing frame pair");
+		const review = await queue.review("owner", request);
+		if (!("token" in review) || !("input" in review.preview)) throw Error("Missing paired Review");
+		expect(JSON.stringify(review.wording)).toContain(
+			separate
+				? "Poyo.ai receives the closing link separately."
+				: "Poyo.ai receives both links together.",
+		);
+		expect(review.wording.framing).toContain(
+			"This choice changes only how the closing link is sent.",
+		);
+		const start = "[Starting frame URL hidden]";
+		const end = "[Ending frame URL hidden]";
+		expect(review.preview.input.image_urls).toEqual(separate ? [start] : [start, end]);
+		if (separate) expect(review.preview.input.last_frame_url).toBe(end);
+		else expect(review.preview.input).not.toHaveProperty("last_frame_url");
+		expect(JSON.stringify(review)).not.toMatch(/secret-link|one\.jpg|image\.jpg/);
+		const click = { ...request, token: review.token, acceptUnknown: true, acknowledgeD4: true };
+		for (const changed of [
+			separate ? draft : split,
+			...happyLinks.map((link, index) => ({
+				...request.draft,
+				frames: happyLinks.with(index, link.replace("secret-link", "other")),
+			})),
+		])
+			expect(await queue.submit("owner", { ...click, draft: changed })).toEqual({
+				error: "invalid",
+			});
+		expect(f.calls).toBeEmpty();
+		const jobId = review.token.split(".")[0];
+		expect(await queue.submit("owner", click)).toEqual({ jobId });
+		const job = await jobs.get(jobId);
+		if (!job?.contract) throw Error("Missing paired claim");
+		const sign = await f.db.use(reviewSignerIn);
+		const tags = happyLinks.map((link) =>
+			sign("shared-single-video-input-v1", jobId, wanMediaAddress(new URL(link))),
+		);
+		const claim = JSON.parse(job.contract);
+		expect(claim.inputTags).toEqual(tags);
+		const contract = JSON.stringify({ ...claim, inputTags: tags.toReversed() });
+		expect(sharedDistinctOutput({ ...job, contract }, sign)).toBeUndefined();
+		const distinct = sharedDistinctOutput(job, sign);
+		for (const link of happyLinks) expect(distinct?.(link.split("#")[0])).toBe(false);
+		expect(distinct?.("https://example.org/output.mp4")).toBe(true);
+		expect(await queue.submit("owner", click)).toEqual({ jobId });
+		expect(f.calls).toEqual(["dispatch"]);
+	});

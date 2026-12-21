@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { canonicalJson } from "../../../../shared/media-catalog/canonical";
 import { happyWanDimensions, happyWanFrame } from "../../../../shared/media-catalog/happywan";
+import { isPoyoHappyWanPair } from "../../../../shared/media-catalog/poyo-happywan";
 import { videoQueueRevision } from "../../../../shared/media-catalog/video-queue";
 import { fitsLabelFrame } from "../../../../shared/video-studio/frame-limits";
 import { happyWanManual, happyWanStatus } from "../../../providers/poyo/catalog/video/happywan";
@@ -71,7 +72,10 @@ function mediaInput(resolved: ResolvedVideo) {
 		fields.prompt = input.prompt;
 	}
 	if (frames.length) {
-		if (poyo) fields.image_urls = frames;
+		if (poyo && isPoyoHappyWanPair(row.key) && "last_frame_url" in input) {
+			fields.image_urls = [frames[0]];
+			fields.last_frame_url = frames[1];
+		} else if (poyo) fields.image_urls = frames;
 		else
 			fields.image_with_roles = frames.map((url, i) => ({
 				url,
@@ -174,6 +178,11 @@ export function originalWording(
 					profile.frames &&
 					"Siluet infers that Alibaba’s fixed ratios apply to this Poyo.ai frame request. The frame examples use adaptive.",
 				profile.frames && "Siluet sends linked frames without opening them.",
+				isPoyoHappyWanPair(row.key) &&
+					("last_frame_url" in input
+						? "Poyo.ai receives the closing link separately."
+						: "Poyo.ai receives both links together."),
+				isPoyoHappyWanPair(row.key) && "This choice changes only how the closing link is sent.",
 			]
 				.filter(Boolean)
 				.join(" ")

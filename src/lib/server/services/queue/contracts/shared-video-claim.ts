@@ -100,6 +100,9 @@ function inputTags(sign: Sign, id: string, target: VideoTarget) {
 		target.provider === "poyo"
 			? [
 					target.body.input.image_urls,
+					target.body.input.last_frame_url === undefined
+						? undefined
+						: [target.body.input.last_frame_url],
 					target.body.input.reference_image_urls,
 					target.body.input.reference_audio_urls,
 				]
