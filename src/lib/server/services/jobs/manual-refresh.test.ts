@@ -63,6 +63,7 @@ test("manual Refresh is available only in the guarded detail for the signed, cur
 		});
 		await f.db.use((db) => db.run(sql`UPDATE provider_inventory SET models='[]'`));
 		await closed();
+		expect((await summary()).message).toContain("Refresh status is unavailable for this task.");
 		await f.db.use((db) => db.run(sql`UPDATE provider_inventory SET models='["happywan"]'`));
 		expect((await summary()).canRefresh).toBe(true);
 		await f.db.use((db) =>

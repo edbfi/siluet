@@ -1330,3 +1330,58 @@ test("the last frame and its alternate keep their own label when the primary is 
 		"Use an alternate link only if the primary link is missing or does not work.",
 	);
 });
+
+test("Jobs keeps both pair outcomes but offers only the exact available original", async () => {
+	const id = "clip";
+	const jobs = {
+		detail: () => ({
+			job: {
+				...job(id),
+				provider: "toapis",
+				model: "happywan",
+				operation: "text-to-video",
+				video: true,
+				taskId: "one",
+			},
+		}),
+		resultMetadata: async () => new Map(),
+	};
+	const studio = historyStudio(jobs);
+	const request = jobsRequest();
+	const revision = "a".repeat(32);
+	const pairDetail = async (selected: string, signal: AbortSignal) => {
+		expect(selected).toBe(id);
+		expect(signal).toBe(request.signal);
+		return {
+			jobs: [
+				{
+					position: 1,
+					status: "damaged",
+					replacement: "active",
+					revision,
+					size: 123,
+					reason: "container",
+				},
+				{ position: 2, status: "missing" },
+			],
+			gallery: null,
+		};
+	};
+	const page = await load({
+		locals: { studio: { ...studio, gallery: { ...studio.gallery, pairDetail } } },
+		params: { jobId: id },
+		request,
+		url: new URL(request.url),
+		depends() {},
+	} as never);
+	expect(page.historyDelay).toBe(2000);
+	const view = page.views[id];
+	expect(view.originals).toBeUndefined();
+	expect(view.pairOriginals).toMatchObject([
+		{ position: 1, kind: "video", size: 123, revision, available: true },
+	]);
+	expect(view.pairOriginals?.[0].status).toContain("Damaged");
+	expect(view.pairOriginals?.[0].status).toContain("Replacement in progress");
+	expect(view.notes).toContain("Last frame not returned.");
+	expect(view.actions.map((a) => a.action)).not.toContain("remove");
+});

@@ -15,7 +15,7 @@ let {
 	id: string;
 	files: NonNullable<PageProps["data"]["views"][string]["originals"]>;
 	pending: boolean;
-	remove: SubmitFunction;
+	remove?: SubmitFunction;
 	refreshHistory: () => void;
 } = $props();
 // The chosen file can need attention even after its source revision is replaced.
@@ -50,16 +50,18 @@ let checkChosenFile = $state<Record<number, boolean>>({});
 		</li>
 	{/each}
 </ul>
-<details>
-	<summary>Remove all originals</summary>
-	<p class={styles.note}>
-		This deletes every original and preview for this job and stops saving. The job and any provider
-		links remain. You may not be able to download the files again.
-	</p>
-	<form method="POST" action="?/remove" use:enhance={remove}>
-		<input type="hidden" name="id" value={id}>
-		<button class={styles.button} disabled={pending} type="submit" name="confirm" value="remove">
-			Remove all files for this job
-		</button>
-	</form>
-</details>
+{#if remove}
+	<details>
+		<summary>Remove all originals</summary>
+		<p class={styles.note}>
+			This deletes every original and preview for this job and stops saving. The job and any
+			provider links remain. You may not be able to download the files again.
+		</p>
+		<form method="POST" action="?/remove" use:enhance={remove}>
+			<input type="hidden" name="id" value={id}>
+			<button class={styles.button} disabled={pending} type="submit" name="confirm" value="remove">
+				Remove all files for this job
+			</button>
+		</form>
+	</details>
+{/if}

@@ -270,7 +270,8 @@ export function summarizeJob(
 		statusClosed?: boolean;
 		extensionClosed?: boolean;
 		inputUnverified?: boolean;
-		pairRefreshAt?: number;
+		// A guarded task without permission to refresh has no date. Other builds omit this field.
+		pairRefreshAt?: number | null;
 	} = {},
 ): JobSummary {
 	const workClosed = statusClosed || extensionClosed;
@@ -332,7 +333,9 @@ export function summarizeJob(
 		const guidance =
 			pairRefreshAt === undefined
 				? "Status checks and downloads from the provider are unavailable in this build."
-				: isActive(job) && "Use Refresh status to check this task manually.";
+				: pairRefreshAt === null
+					? "Refresh status is unavailable for this task."
+					: isActive(job) && "Use Refresh status to check this task manually.";
 		if (guidance) message = message ? `${message} ${guidance}` : guidance;
 	}
 	const cycle = trackingCycle(job, statusClosed && isActive(job) ? "held-contract" : note, now);
@@ -398,7 +401,7 @@ export function summarizeJob(
 				? null
 				: walletSummary(job),
 		expiresAt: resultExpiresAt(job),
-		canRefresh: canRefresh || pairRefreshAt !== undefined,
+		canRefresh: canRefresh || typeof pairRefreshAt === "number",
 		canLookup: lookupPending && readable && !workClosed,
 		progress: job.video_progress ?? null,
 		video,
