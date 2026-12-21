@@ -598,7 +598,7 @@ On 2026-11-26 the owner asked Gallery to support every output size the providers
 
 ### Seedance 1.0 Pro text trial
 
-**Offline proposal, 2026-12-21.** The [Pro text operation](SPEC-gallery-sizes.md#seedance-10-pro-text) sends no ratio. A single G14c frame cannot cover the four BytePlus examples. Use a separate signed single-video profile to preserve the 10-second limit and warned export. Its 11-second fixtures fit the existing wide AVC resource limits. Measure the new Save and playback paths against those ceilings. Keep the existing longer tests for unchanged concurrent streams and mixed export.
+**Offline proposal, 2026-12-21.** The [Pro text operation](SPEC-gallery-sizes.md#seedance-10-pro-text) sends no ratio. A single G14c frame cannot cover the four BytePlus examples. Use a separate signed single-video profile to preserve the 10-second limit and warned export. Its 11-second fixtures fit the existing wide AVC frame limits. Compare Save and playback memory with the existing ceilings. Keep the existing longer tests for unchanged concurrent streams and mixed export.
 
 ### Wide video measurements
 
