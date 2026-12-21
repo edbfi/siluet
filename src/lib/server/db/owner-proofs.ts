@@ -8,13 +8,16 @@ import type { OwnerTransaction } from "./installation";
 import type { Factor, Policy } from "./security-state";
 import { deleteOwnerSessions } from "./session-retirement";
 
+export async function sessionDeadline(tx: OwnerTransaction, digest: string, now: number) {
+	const session = await tx.get<{ expires: number }>(
+		sql`SELECT MIN(last_activity+${idleMs},created_at+${lifetimeMs}) AS expires FROM session
+		WHERE digest=${digest} AND owner_id=1 AND last_activity>${now - idleMs} AND last_activity<=${now} AND created_at>${now - lifetimeMs} AND created_at<=${now}`,
+	);
+	if (!session) throw staleProof();
+	return session.expires;
+}
 export async function requireSession(tx: OwnerTransaction, digest: string, now: number) {
-	if (
-		!(await tx.get(
-			sql`SELECT 1 FROM session WHERE digest=${digest} AND owner_id=1 AND last_activity>${now - idleMs} AND last_activity<=${now} AND created_at>${now - lifetimeMs} AND created_at<=${now}`,
-		))
-	)
-		throw staleProof();
+	await sessionDeadline(tx, digest, now);
 }
 /** First commit wins: a key that already has a live session is refused another. */
 export async function requireNoLiveSession(tx: OwnerTransaction, key: string, now: number) {
