@@ -1,6 +1,6 @@
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { join } from "node:path";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { expect } from "@playwright/test";
 
@@ -10,14 +10,15 @@ export async function startStudio(
 	collide = false,
 	env: Record<string, string> = {},
 	buildRoot = process.cwd(),
+	cwd = process.cwd(),
 ) {
 	const processHandle = fork(
-		collide ? "tests/browser/occupied-port.ts" : join(buildRoot, "scripts/start.ts"),
+		collide ? resolve("tests/browser/occupied-port.ts") : resolve(buildRoot, "scripts/start.ts"),
 		[],
 		{
 			execPath: process.execPath,
-			execArgv: ["--preload", join(process.cwd(), "tests/browser/launcher-control.ts")],
-			cwd: process.cwd(),
+			execArgv: ["--preload", resolve("tests/browser/launcher-control.ts")],
+			cwd,
 			env: { ...process.env, ...env, SILUET_DATA_DIR: directory, SILUET_SERVER_PORT: port },
 			stdio: ["ignore", "pipe", "pipe", "ipc"],
 		},

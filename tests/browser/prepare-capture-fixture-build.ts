@@ -125,14 +125,38 @@ if (mode === "h3-ordinary") {
 		join(root, "tests/fixtures/seedance-pro-composer.ts")
 	);
 	const { before, after, evidence } = seedanceProComposer();
-	// Issue local approvals only while this runtime still uses the guarded transport.
+	// The launcher and server resolve the relative preload from their working directory.
+	const register = 'Reflect.set(globalThis, Symbol.for("siluet.fixture.fetch"), globalThis.fetch);';
 	await replaceOnce(
-		"src/lib/server/services/owner/runtime.ts",
+		"tests/fixtures/provider-fetch.ts",
+		register,
+		`${register}
+ Object.defineProperty(globalThis, Symbol.for("siluet.fixture.seedance"), {
+   value: Object.freeze(Object.assign(Object.create(null), {
+     stamp: ${JSON.stringify(wideSource)}, fetch: globalThis.fetch
+   }))
+ });`,
+	);
+	await replaceOnce(
+		"src/hooks.server.ts",
+		"requireSupportedPlatform();",
+		`const { bindSeedancePreload } = await import("../tests/fixtures/seedance-preload");
+ if (!bindSeedancePreload(${JSON.stringify(wideSource)}))
+    throw new Error("${offlineRefusal} Load the matching Seedance Pro preload.");
+ requireSupportedPlatform();`,
+	);
+	const runtime = "src/lib/server/services/owner/runtime.ts";
+	await replaceOnce(
+		runtime,
+		"import type { EventEmitter }",
+		`import { seedancePreloadReady } from "../../../../../tests/fixtures/seedance-preload";
+ import type { EventEmitter }`,
+	);
+	await replaceOnce(
+		runtime,
 		"{ inventory, prompts, drafts, issueSharedOriginals }",
 		`{ inventory, prompts, drafts, issueSharedOriginals,
-            seedanceTrial: () => !shutdown.signal.aborted &&
-                ["127.0.0.1", "::1"].includes(process.env.SILUET_SERVER_HOST ?? "") &&
-                Reflect.get(globalThis, Symbol.for("siluet.fixture.fetch")) === globalThis.fetch
+            seedanceTrial: () => !shutdown.signal.aborted && seedancePreloadReady()
                     ? ${JSON.stringify({ stamp: wideSource, evidence })} : null }`,
 	);
 	await replaceOnce("src/lib/shared/media-catalog/poyo-video-queue.json", before, after);

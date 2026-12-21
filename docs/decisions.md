@@ -608,6 +608,8 @@ On 2026-11-26 the owner asked Gallery to support every output size the providers
 
 **Pro restart isolation, 2026-12-21 (council).** A different build could release a crashed replacement’s space reservation before the original build resumes. Append the claim’s commit, tree and mode to `s15`. Require the matching clean checkout when preparing the archive. Reject other stamps and plain `s15` before opening either database, including during recovery. Recreate disposable fixtures from older builds.
 
+**Pro fixture identity, 2026-12-21 (council).** Bun resolves the preload before the server changes directories. Start both processes in the archive and require its stamped fixture before opening storage. Check the original fetch function again at Review and claim. This catches accidental mix-ups. It cannot protect against arbitrary code in the server. Keep dispatch disabled pending separate checks for provider requests, DNS and media transfers.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
