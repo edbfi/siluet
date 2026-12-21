@@ -80,6 +80,7 @@ import {
 } from "../video-studio/poyo-hailuo";
 import { promptEnvelope, promptProblem } from "../video-studio/prompt-limit";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
+import { isSeedance26Text, seedance26Model } from "../video-studio/seedance26";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, QuotedImages } from "./estimate";
@@ -98,8 +99,7 @@ import {
 	poyoTierKey,
 	priceTableLevels,
 } from "./poyo-feed";
-
-import { isSeedance26Text, requestedSecondCredits, seedance26Model } from "./requested-second";
+import { requestedSecondCredits } from "./requested-second";
 import { estimateToapis, estimateToapisImage } from "./toapis-estimate";
 import { type ToapisPricingFeed, toapisModelRates } from "./toapis-feed";
 

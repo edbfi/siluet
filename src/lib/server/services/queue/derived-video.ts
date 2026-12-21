@@ -10,6 +10,7 @@ import { klingStandardFrameTier } from "../../../shared/video-studio/kling-stand
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
 import { isPoyoHailuo } from "../../../shared/video-studio/poyo-hailuo";
+import { isSeedance26Text } from "../../../shared/video-studio/seedance26";
 import { DraftContractChanged } from "../../db/draft-batch";
 import type { SeedanceProTextEvidence } from "../../providers/poyo/seedance-pro-text";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
@@ -411,7 +412,7 @@ export async function createDerivedVideoQueue(
 				now(),
 			);
 			if (
-				((klingStandardFrameTier(row.key) || isPoyoHailuo(row.key)) &&
+				((klingStandardFrameTier(row.key) || isSeedance26Text(row.key) || isPoyoHailuo(row.key)) &&
 					reviewManualProblem(row.key, manualPins)) ||
 				((isDerivedSeedanceText(row.key) ||
 					isExtReference(row.key) ||
@@ -422,6 +423,7 @@ export async function createDerivedVideoQueue(
 					isKlingNegativePrompt(row.key) ||
 					isKling45(row.key) ||
 					isMuseVideoStart(row.key) ||
+					isSeedance26Text(row.key) ||
 					isPoyoHailuo(row.key)) &&
 					!stillCurrent(live, "review", resolved))
 			)
@@ -794,6 +796,7 @@ export async function createDerivedVideoQueue(
 						klingStandardFrameTier(row.key) ||
 						isKling45(row.key) ||
 						isMuseVideoStart(row.key) ||
+						isSeedance26Text(row.key) ||
 						isPoyoHailuo(row.key)) && {
 						currentEvidence: () =>
 							!reviewManualProblem(row.key, manualPins) && stillCurrent(live, "submit", resolved),

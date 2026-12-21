@@ -2,7 +2,6 @@ import { slotPlaceholder } from "../../../../../../shared/image-studio/file-edit
 import { isFrameOperation } from "../../../../../../shared/media-catalog/frame-roles";
 import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
-import { isSeedance26Text } from "../../../../../../shared/pricing/requested-second";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
 import { kling21StartTier } from "../../../../../../shared/video-studio/kling21";
 import {
@@ -14,6 +13,7 @@ import { klingTurboStartTier } from "../../../../../../shared/video-studio/kling
 import { isMuseVideoStart } from "../../../../../../shared/video-studio/muse-video";
 import { museFrameLink, seedancePairNote } from "../../../../../../shared/video-studio/poyo-frames";
 import { isPoyoHailuoStart } from "../../../../../../shared/video-studio/poyo-hailuo";
+import { isSeedance26Text } from "../../../../../../shared/video-studio/seedance26";
 import type { FrameSource } from "../../../../../providers/poyo/catalog/frames/evidence";
 import {
 	firstFrameBasis,

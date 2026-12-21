@@ -1,7 +1,8 @@
+import { seedance26Model as standard26 } from "../../../../../shared/video-studio/seedance26";
 import type { FrameBound, StatedFrame } from "./evidence";
 import { flashGrid } from "./flash-text";
 
-export const standard26 = "seedance-2.6";
+export { standard26 };
 export const standardManual = {
 	url: "https://docs.poyo.ai/api-manual/video-series/seedance-2-6.md",
 	sha256: "13bca728aa44f1c5dfb2ccc7e72d4aaad631d0efe2ef13d928fcee6aa4242c7b",

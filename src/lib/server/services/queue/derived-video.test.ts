@@ -221,6 +221,22 @@ describe("Review, claim and replay", () => {
 		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
 	});
 
+	test("Seedance 2.6 withdraws new approvals when the manual changes", async () => {
+		const model = "seedance-2.6";
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const original = await reviewOf(queue, model);
+		const stalePins: Record<string, string>[] = [{}, { [model]: "a".repeat(64) }];
+		for (const manualPins of stalePins) {
+			const changed = await studio(seen, { manualPins });
+			expect(await changed.queue.review("owner", reviewed(model))).toEqual({ error: "invalid" });
+			expect(
+				await changed.queue.submit("owner", click(model, original.token, { ack: true })),
+			).toMatchObject({ error: "stale" });
+		}
+		expect(seen.posts).toBe(0);
+	});
+
 	test("Seedance 2.6 signs Auto ceilings and requires D4 and charge acceptance before dispatch", async () => {
 		const model = "seedance-2.6";
 		now = Date.parse(bundledFeed.confirmedAt) + 1000;

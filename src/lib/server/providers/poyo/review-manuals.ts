@@ -12,6 +12,8 @@ import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../shared/video-studio/pixverse";
 import { isPoyoHailuo, isPoyoHailuoStart } from "../../../shared/video-studio/poyo-hailuo";
+import { isSeedance26Text } from "../../../shared/video-studio/seedance26";
+import { standardManual } from "./catalog/frames/seedance26";
 import { ideogramMaskEvidence } from "./catalog/references";
 import { hailuoHost, hailuoSpec } from "./catalog/video/hailuo";
 import { happyWanManual } from "./catalog/video/happywan";
@@ -40,6 +42,8 @@ export function reviewManualTerms(
 }
 
 export function reviewManualProblem(key: QueueKey, pins?: ReviewManualPins) {
+	if (isSeedance26Text(key) && reviewManualTerms(key, pins)[0] !== standardManual.sha256)
+		return "Seedance 2.6 documentation changed. Review is required.";
 	if (isLocalizedKey(key) && reviewManualTerms(key, pins)[0] !== ideogramMaskEvidence.manual.sha256)
 		return "Ideogram 4.6 Edit documentation changed. Review is required.";
 	if (kling21StartTier(key) && reviewManualTerms(key, pins)[0] !== kling21Manual.sha256)

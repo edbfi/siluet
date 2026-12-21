@@ -15,7 +15,6 @@ import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
 } from "../../../../../../shared/media-catalog/video-queue";
-import { isSeedance26Text } from "../../../../../../shared/pricing/requested-second";
 import {
 	klingCounts,
 	klingReferences,
@@ -24,6 +23,7 @@ import { isKling45 } from "../../../../../../shared/video-studio/kling45";
 import { isPixverseV7 } from "../../../../../../shared/video-studio/pixverse";
 import { saveDisclosure } from "../../../../../../shared/video-studio/save-profile";
 import { unknownVideoPriceAcceptance } from "../../../../../../shared/video-studio/seedance-review";
+import { isSeedance26Text } from "../../../../../../shared/video-studio/seedance26";
 import { wanGuidance, wanGuidanceModel } from "../../../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../../../providers/poyo/catalog/video/kling4";
 import { isVeoImage } from "../../../../../providers/poyo/catalog/video/schemas";

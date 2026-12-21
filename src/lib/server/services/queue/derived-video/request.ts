@@ -28,10 +28,7 @@ import {
 } from "../../../../shared/media-catalog/toapis-mini";
 import { isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
-import {
-	isRequestedSecondKey,
-	isSeedance26Text,
-} from "../../../../shared/pricing/requested-second";
+import { isRequestedSecondKey } from "../../../../shared/pricing/requested-second";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import {
 	klingDraftKeys,
@@ -42,6 +39,7 @@ import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
+import { isSeedance26Text } from "../../../../shared/video-studio/seedance26";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import { isPoyoKling4 } from "../../../providers/poyo/catalog/video/kling4";
 import { parseAcknowledgement } from "../acknowledgement";

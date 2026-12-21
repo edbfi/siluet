@@ -57,6 +57,7 @@ import {
 	validHailuoText,
 } from "../../../../shared/video-studio/poyo-hailuo";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
+import { isSeedance26Text } from "../../../../shared/video-studio/seedance26";
 import {
 	type C2Qualification,
 	c2BodyMatches,
@@ -182,6 +183,14 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 			row.contract !== videoQueueRowFor(live.key)?.contract ||
 			!klingStandardShotBinding(row) ||
 			!validKlingStandardShot(body.input, klingO3StartTier(live.key) ? 1 : 2))
+	)
+		return null;
+	if (
+		isSeedance26Text(live.key) &&
+		(!schemas.rest ||
+			Object.keys(row.fixed ?? {}).length ||
+			!isDeepStrictEqual(row, videoQueueRowFor(live.key)) ||
+			!isDeepStrictEqual(schemas, queueSchemas(live.key)))
 	)
 		return null;
 	if (isPoyoHailuo(live.key)) {
