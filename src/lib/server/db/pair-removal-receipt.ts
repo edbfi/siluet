@@ -9,6 +9,7 @@ import type { ImageJob } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
 import { firstPairWork, type PairMember, pairAttempt } from "./pair-completion";
+import { validPairGeneration } from "./pair-intent";
 import { initialPairSql, isolatedPair, isolatedPairSql } from "./pair-isolation";
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, pairRemovalState } from "./set-retry";
@@ -35,7 +36,7 @@ export async function removalReservations(db: Reader) {
 type Position = 1 | 2;
 type File = {
 	position: Position;
-	generation: 1;
+	generation: number;
 	role: "primary" | "candidate" | "displaced";
 	available: number | null;
 	revision: string;
@@ -44,7 +45,7 @@ type File = {
 };
 export type Charge = {
 	position: Position;
-	generation: 1;
+	generation: number;
 	rank: number;
 	token: string;
 	kind: "transfer" | "candidate" | "retirement";
@@ -54,8 +55,9 @@ function terminalDetails(retryUntil: number, cause: unknown) {
 	return JSON.stringify({ retryUntil, reason });
 }
 function terminal(
-	{ position, hold, outcome, tries, details, reason, cutoff }: PairMember,
+	{ position, hold, outcome, tries, details, reason, cutoff, generation, cause }: PairMember,
 	end: number,
+	advanced: boolean,
 ) {
 	const prior = details && JSON.parse(details);
 	const deadline = prior?.retryUntil;
@@ -71,10 +73,11 @@ function terminal(
 		outcome,
 		tries,
 		details: terminalDetails(retryUntil, reason ?? prior?.reason),
+		...(advanced && { generation, cause }),
 	};
 }
 type Terminal = ReturnType<typeof terminal>;
-function removalIntent(members: PairMember[], end: number) {
+function removalIntent(members: PairMember[], end: number, advanced: boolean) {
 	const files: File[] = [];
 	const charges: Charge[] = [];
 	for (const m of members) {
@@ -88,7 +91,7 @@ function removalIntent(members: PairMember[], end: number) {
 			rank,
 			staging_token: token,
 		} = m;
-		const identity = { position, generation: 1 as const };
+		const identity = { position, generation: m.generation };
 		if (original && attempt && digest)
 			files.push({
 				...identity,
@@ -124,12 +127,16 @@ function removalIntent(members: PairMember[], end: number) {
 				kind: candidate ? "candidate" : retirement ? "retirement" : "transfer",
 			});
 	}
-	return { members: members.map((m) => terminal(m, end)), files, charges };
+	return { members: members.map((m) => terminal(m, end, advanced)), files, charges };
 }
 type Intent = ReturnType<typeof removalIntent>;
-// Two malformed values can close the same window. Bind the stored type and
-// value before conversion to a JS number or string can lose information.
-async function evidence(db: Reader, job: ImageJob) {
+type Generation = Pick<PairMember, "generation" | "cause">;
+async function evidence(db: Reader, job: ImageJob, rows: Generation[]) {
+	if (!rows.every(({ generation, cause }) => validPairGeneration(generation, cause))) return;
+	// Use the member rows to select the signing purpose, never the incoming envelope.
+	const advanced = rows.some((m) => m.generation > 1);
+	// Two malformed values can close the same window. Bind the stored type and
+	// value before conversion to a JS number or string can lose information.
 	const expiry = await db.get<{
 		type: string;
 		value: string | null;
@@ -146,24 +153,33 @@ async function evidence(db: Reader, job: ImageJob) {
 	const identity = deliveryIdentity(job);
 	return {
 		end,
+		advanced,
 		receipt: (pairRemoval: Intent) =>
 			JSON.stringify({
 				pairRemoval,
-				seal: sign("pair-removal-v1", identity, expiry, pairRemoval),
+				seal: sign(advanced ? "pair-removal-v2" : "pair-removal-v1", identity, expiry, pairRemoval),
 			}),
 		proof: (members: Terminal[]) =>
 			JSON.stringify({
-				pairRemoved: 1,
-				seal: sign("pair-removed-v1", identity, expiry, "removed", members),
+				pairRemoved: advanced ? 2 : 1,
+				seal: sign(
+					advanced ? "pair-removed-v2" : "pair-removed-v1",
+					identity,
+					expiry,
+					"removed",
+					members,
+				),
 			}),
 	};
 }
 
 export async function issueRemoval(db: Reader, job: ImageJob, members: PairMember[]) {
-	const context = await evidence(db, job);
+	const context = await evidence(db, job, members);
 	if (!context) return;
-	const intent = removalIntent(members, context.end);
-	return { intent, raw: context.receipt(intent) };
+	const intent = removalIntent(members, context.end, context.advanced);
+	const raw = context.receipt(intent);
+	if (Buffer.byteLength(raw) > limit) return;
+	return { intent, raw };
 }
 
 // Only authenticated joint removal can leave a hold without blocking Refresh.
@@ -187,18 +203,21 @@ async function terminalPair(db: Reader, id: string) {
 		sql`SELECT * FROM image_job WHERE id=${id} AND save_hold='removed' AND state='completed' AND completion_seen=1 AND save_attempt IS NULL AND save_due IS NULL AND save_outcome IS NOT NULL`,
 	);
 	const raw = job?.save_outcome;
-	if (!job || typeof raw !== "string" || raw.length > limit) return;
-	const context = await evidence(db, job);
+	if (!job || typeof raw !== "string" || Buffer.byteLength(raw) > limit) return;
 	if (
-		!context ||
 		!(await isolatedPair(db, id)) ||
 		(await db.get(sql`SELECT 1 FROM gallery_original WHERE job_id=${id}`))
 	)
 		return;
-	const members =
-		await db.all<Terminal>(sql`SELECT position,hold,outcome,tries,details FROM gallery_pair_member WHERE job_id=${id} AND generation=1 AND cause='completion'
+	const rows = await db.all<
+		Terminal & Generation
+	>(sql`SELECT position,hold,outcome,tries,details,generation,cause FROM gallery_pair_member WHERE job_id=${id}
  AND due IS NULL AND attempt IS NULL AND claimed_at IS NULL AND revision IS NULL AND width IS NULL AND height IS NULL AND saved_at IS NULL AND duration_ms IS NULL ORDER BY position DESC`);
-	if (members.length !== 2 || members[0].position !== 2 || members[1].position !== 1) return;
+	if (rows.length !== 2 || rows[0].position !== 2 || rows[1].position !== 1) return;
+	const context = await evidence(db, job, rows);
+	if (!context) return;
+	// Keep the original confirmation byte-identical for two completion members.
+	const members = context.advanced ? rows : rows.map(({ generation, cause, ...member }) => member);
 	for (const { details } of members) {
 		if (!details || details.length > limit) return;
 		try {
