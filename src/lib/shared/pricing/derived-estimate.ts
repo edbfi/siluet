@@ -53,10 +53,12 @@ import { validExtBody } from "../video-studio/ext-body";
 import { type FrameRole, frameUrlProblem, readFrames } from "../video-studio/keyframes";
 import {
 	kling30Pair,
-	kling30PairBinding,
 	kling30PairRate,
-	kling30PairTier,
-	validKling30Pair,
+	klingO3Pair,
+	klingO3PairRate,
+	klingStandardPairBinding,
+	klingStandardPairTier,
+	validKlingStandardPair,
 } from "../video-studio/kling30-pair";
 import { isKling45, kling45Model, validKling45Mode } from "../video-studio/kling45";
 import {
@@ -465,11 +467,12 @@ export function estimateDerivedPrice(
 		return unknown(isPricingClock(nowMs) ? "unsupported-model" : "invalid-clock");
 	}
 	if (
-		(rowModel === kling30Pair.model && mode !== "text-to-video") ||
-		kling30PairRate === row.rateKey
+		((rowModel === kling30Pair.model || rowModel === klingO3Pair.model) &&
+			(mode !== "text-to-video" || Object.hasOwn(input, "image_urls"))) ||
+		(row.rateKey !== null && [kling30PairRate, klingO3PairRate].includes(row.rateKey))
 	) {
-		if (!kling30PairTier(row.key) || !kling30PairBinding(row)) return unknown("rate-unavailable");
-		if (!validKling30Pair(input)) return unknown("unsupported-input");
+		if (!klingStandardPairBinding(row)) return unknown("rate-unavailable");
+		if (!validKlingStandardPair(input)) return unknown("unsupported-input");
 	}
 	if (rowModel === hailuo23Model || rateModel === hailuo23Model) {
 		if (!isPoyoHailuoText(row.key) || !hailuoPriceBinding(row)) return unknown("rate-unavailable");
@@ -788,12 +791,13 @@ const advertisedRate = (
 
 const videoPricing = {
 	credits(rate: PoyoRate, row: PricedRow, input: Readonly<Record<string, unknown>>) {
-		if (kling30PairTier(row.key)) {
+		if (klingStandardPairTier(row.key)) {
+			const o3 = row.key.model === klingO3Pair.model;
 			if (
 				rate.kind !== "per-second-table" ||
 				!hasKeys(rate.table, ["true", "false"]) ||
-				rate.table.false !== "27" ||
-				rate.table.true !== "39"
+				rate.table.false !== (o3 ? "10" : "27") ||
+				rate.table.true !== (o3 ? "13" : "39")
 			)
 				return "rate-unavailable";
 			return requestCredits(rate, row, input, 1);

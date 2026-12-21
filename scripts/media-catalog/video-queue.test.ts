@@ -1327,29 +1327,44 @@ test("Hailuo 2.3 text needs the OpenAPI tier limits and model page, independentl
 		expect(typeof queueRow(derive(model, change), op)).toBe("string");
 });
 
-test("Kling 3 Standard pairs use the model tier without a resolution or ratio setting", () => {
-	const model = "kling-3.0/standard",
-		op = "first-and-last-frame-to-video";
-	const paired = queueRow(row(model), op);
-	expect(paired).toMatchObject({
-		following: true,
-		localFrames: true,
-		fixed: { multi_shots: false },
-		save: { seconds: 15 },
-		price: { dims: ["sound"], seconds: "duration" },
-	});
-	expect(paired).not.toHaveProperty("cells");
-	expect(typeof queueRow(row(model), "first-frame-to-video")).toBe("string");
-	expect(typeof queueRow(row("kling-3.0/pro"), op)).toBe("string");
-	const pages = { ...pinned.pages };
-	delete pages["https://poyo.ai/models/kling-3-api/llms.txt"];
-	expect(typeof queueRow(derive(model, { pages }), op)).toBe("string");
-	const spec = pinned.models[model].spec;
-	expect(
-		typeof queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), op),
-	).toBe("string");
-	expect(typeof queueRow(row(model), op, { records: { following: [] } })).toBe("string");
-});
+test.each([
+	["kling-3.0/standard", "kling-3.0/pro", "https://poyo.ai/models/kling-3-api/llms.txt"],
+	["kling-o3/standard", "kling-o3/pro", "https://docs.dev.runwayml.com/api.md"],
+] as const)(
+	"%s pairs use the model tier without a resolution or ratio setting",
+	(model, pro, source) => {
+		const op = "first-and-last-frame-to-video";
+		const paired = queueRow(row(model), op);
+		expect(paired).toMatchObject({
+			following: true,
+			localFrames: true,
+			fixed: { multi_shots: false },
+			save: { seconds: 15 },
+			price: { dims: ["sound"], seconds: "duration" },
+		});
+		expect(paired).not.toHaveProperty("cells");
+		expect(typeof queueRow(row(model), "first-frame-to-video")).toBe("string");
+		expect(typeof queueRow(row(pro), op)).toBe("string");
+		const pages = { ...pinned.pages };
+		delete pages[source];
+		if (model === "kling-o3/standard") {
+			expect(typeof queueRow({ ...row(model), basis: "changed" }, op)).toBe("string");
+			expect(
+				typeof queueRow(row(model), op, {
+					pages: guidePages.map((page) =>
+						page.url === source ? { ...page, following: {} } : page,
+					),
+				}),
+			).toBe("string");
+		}
+		expect(typeof queueRow(derive(model, { pages }), op)).toBe("string");
+		const spec = pinned.models[model].spec;
+		expect(
+			typeof queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), op),
+		).toBe("string");
+		expect(typeof queueRow(row(model), op, { records: { following: [] } })).toBe("string");
+	},
+);
 
 test("Kling Turbo Standard uses one starting frame at a fixed tier with all three guides", () => {
 	const model = "kling-3.0-turbo/standard",

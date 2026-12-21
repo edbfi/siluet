@@ -30,9 +30,9 @@ import {
 } from "../../../../shared/video-studio/derived-video";
 import { validExtBody } from "../../../../shared/video-studio/ext-body";
 import {
-	kling30PairBinding,
-	kling30PairTier,
-	validKling30Pair,
+	klingStandardPairBinding,
+	klingStandardPairTier,
+	validKlingStandardPair,
 } from "../../../../shared/video-studio/kling30-pair";
 import {
 	klingTurboStartTier,
@@ -159,14 +159,14 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	)
 		return null;
 	if (
-		kling30PairTier(live.key) &&
+		klingStandardPairTier(live.key) &&
 		(!schemas.rest ||
 			!row.following ||
 			row.cells ||
 			row.save?.seconds !== 15 ||
 			row.contract !== videoQueueRowFor(live.key)?.contract ||
-			!kling30PairBinding(row) ||
-			!validKling30Pair(body.input))
+			!klingStandardPairBinding(row) ||
+			!validKlingStandardPair(body.input))
 	)
 		return null;
 	if (

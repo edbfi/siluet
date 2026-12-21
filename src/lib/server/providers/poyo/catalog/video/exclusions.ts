@@ -11,6 +11,7 @@ import {
 	kling45Schemas,
 	klingFlash,
 	klingGeneration,
+	klingO3,
 	magi2,
 	museVideo2,
 	pixverse,
@@ -39,7 +40,6 @@ const exclusion = (
 	quote,
 	...(quoteAt !== undefined && { quoteAt }),
 });
-const klingO3 = "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225";
 const kling304k = "a50b59b2c7d464410d00be018c298ba92633582664c23e524d0e4a1b2e209d17";
 
 const kling45 = kling45Schemas.catalog;
@@ -455,6 +455,14 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		schemaSha256: kling30,
 		excludes: [true],
 		quote: "When false, use prompt string.",
+	},
+	{
+		model: "kling-o3/standard",
+		operation: flf,
+		field: "multi_shots",
+		schemaSha256: klingO3,
+		excludes: [true],
+		quote: "When true, use `multi_prompt` instead of `prompt`.",
 	},
 	// Text-to-video sends the prompt; multi-shot is its own operation.
 	...(

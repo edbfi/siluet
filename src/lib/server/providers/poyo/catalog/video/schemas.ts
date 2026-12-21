@@ -52,6 +52,7 @@ export const gemini12 = {
 	catalog: "ec6dba75339d50f46a6866a147b4125f41c0286d2ab5434e93f7fa317193c897",
 	rest: "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba",
 };
+export const klingO3 = "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225";
 export const kling30 = "f852ca467199b1b66f484e41a65210bbddae2722ccbe1db856fae81557652a0f";
 
 export const kling45Schemas = {

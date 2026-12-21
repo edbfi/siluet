@@ -3,7 +3,7 @@ import { isGrokMedia, isGrokReference } from "../../../shared/media-catalog/toap
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
 import { isKling4Media, isKling4Reference } from "../../../shared/media-catalog/toapis-kling4";
 import { isWan26Frame, isWan26Generation } from "../../../shared/media-catalog/toapis-wan26";
-import { kling30PairTier } from "../../../shared/video-studio/kling30-pair";
+import { klingStandardPairTier } from "../../../shared/video-studio/kling30-pair";
 import { klingTurboStartTier } from "../../../shared/video-studio/kling30-turbo";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
@@ -371,12 +371,12 @@ export async function createDerivedVideoQueue(
 				now(),
 			);
 			if (
-				((kling30PairTier(row.key) || klingTurboStartTier(row.key)) &&
+				((klingStandardPairTier(row.key) || klingTurboStartTier(row.key)) &&
 					reviewManualProblem(row.key, manualPins)) ||
 				((isDerivedSeedanceText(row.key) ||
 					isExtReference(row.key) ||
 					resolved.pair ||
-					kling30PairTier(row.key) ||
+					klingStandardPairTier(row.key) ||
 					klingTurboStartTier(row.key) ||
 					isKlingNegativePrompt(row.key) ||
 					isKling45(row.key) ||
@@ -715,7 +715,7 @@ export async function createDerivedVideoQueue(
 					...((isDerivedSeedanceText(row.key) ||
 						isExtReference(row.key) ||
 						resolved.pair ||
-						kling30PairTier(row.key) ||
+						klingStandardPairTier(row.key) ||
 						klingTurboStartTier(row.key) ||
 						isKling45(row.key) ||
 						isMuseVideoStart(row.key) ||

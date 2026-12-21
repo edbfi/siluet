@@ -730,8 +730,11 @@ test("Hailuo 2.3 text quotes the three documented choices with either optimizer 
 	}
 });
 
-test("Kling 3 Standard paired frames never borrow the text rate or accept other modes", () => {
-	const model = "kling-3.0/standard";
+const klingPairs = [
+	["kling-3.0/standard", "405", "585", "27"],
+	["kling-o3/standard", "150", "195", "10"],
+] as const;
+test.each(klingPairs)("%s quotes only the paired rate", (model, silent, audio, rate) => {
 	const row = videoQueueRows.find(
 		({ key }) => key.model === model && key.operation === "first-and-last-frame-to-video",
 	);
@@ -747,7 +750,11 @@ test("Kling 3 Standard paired frames never borrow the text rate or accept other 
 	};
 	expect(estimateDerivedPrice(bundled, row, input, atBundle)).toMatchObject({
 		status: "known",
-		perRequest: "405",
+		perRequest: silent,
+	});
+	expect(estimateDerivedPrice(bundled, row, { ...input, sound: true }, atBundle)).toMatchObject({
+		status: "known",
+		perRequest: audio,
 	});
 	const poyo = decodePoyoPricingFeed({
 		...bundledFeed,
@@ -755,7 +762,7 @@ test("Kling 3 Standard paired frames never borrow the text rate or accept other 
 			...bundledFeed.rates,
 			[`${model}:first-and-last-frame-to-video`]: {
 				kind: "per-second-table",
-				table: { false: "27", true: "40" },
+				table: { false: rate, true: "40" },
 			},
 		},
 	});
@@ -763,6 +770,11 @@ test("Kling 3 Standard paired frames never borrow the text rate or accept other 
 	expect(
 		estimateDerivedPrice({ ...bundled, poyo }, row, { ...input, sound: true }, atBundle),
 	).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
+	const text = videoQueueRows.find(
+		({ key }) => key.model === model && key.operation === "text-to-video",
+	);
+	if (!text) throw new Error(model);
+	expect(estimateDerivedPrice(bundled, text, input, atBundle).status).toBe("unknown");
 	for (const bad of [
 		{ rateKey: model },
 		{ fixed: { multi_shots: true } },

@@ -239,6 +239,7 @@ const scratchFiles = async () => (runtime ? readdir(runtime.stages.directory) : 
 const tokenTerms = (answer: Record<string, unknown>) => String(answer.token).split(".")[2];
 
 const standard = "kling-3.0/standard";
+const o3 = "kling-o3/standard";
 const standardOptions = { duration: 3, sound: true };
 const kling45 = "kling-4.5-preview";
 const draft45 = { resolution: "480p", duration: 10 };
@@ -614,6 +615,7 @@ describe("claim and dispatch", () => {
 	test.each([
 		[standard, "ready"],
 		[standard, "pending"],
+		[o3, "pending"],
 		[kling45, "ready"],
 		[kling45, "pending"],
 		[muse, "ready"],
@@ -627,7 +629,7 @@ describe("claim and dispatch", () => {
 		});
 		const frame = await staged(300, 750);
 		const request =
-			model === standard
+			model === standard || model === o3
 				? body(model, [frame, link], standardOptions)
 				: model === kling45
 					? body(model, [link, frame], draft45)
@@ -645,8 +647,14 @@ describe("claim and dispatch", () => {
 		const reviewed = await ask();
 		expect(reviewed).toHaveProperty("token");
 		expect(reviewed).not.toHaveProperty("preview.input.aspect_ratio");
-		if (model === standard) {
+		if (model === standard || model === o3) {
 			const text = JSON.stringify(reviewed);
+			if (model === o3) {
+				expect(text).toContain("Runway");
+				expect(text).toContain("Poyo.ai may deliver");
+				expect(text).toContain("1,920 px per edge and 2,073,600 px");
+				expect(text).not.toContain("1,280 px per edge");
+			}
 			expect(text).toContain("3:8 and 8:3");
 			expect(text).toContain("still charged");
 			expect(text).toContain(state === "pending" ? "when preparation finishes" : "300 × 750");
@@ -706,6 +714,21 @@ describe("claim and dispatch", () => {
 			expect(refusal.message).not.toMatch(/model requires|link/i);
 		}
 		expect((await queueFrames(model, [wide], options)).answer).toMatchObject({ error: "stale" });
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("Kling O3 Standard accepts a paired start wider than text and refuses one pixel over G8", async () => {
+		runtime = await open();
+		const wide = await staged(800, 300);
+		const over = await staged(801, 300, 2);
+		expect(await review(body(o3, [wide, over], standardOptions))).toMatchObject({
+			wording: { framing: expect.stringContaining("800 × 300") },
+		});
+		expect(await review(body(o3, [over, wide], standardOptions))).toMatchObject({
+			error: "frame-shape",
+			position: 1,
+			tier: "720p",
+		});
 		expect([uploads, posts]).toEqual([0, 0]);
 	});
 

@@ -12,16 +12,31 @@ export const kling30Pair = {
 	operation,
 } as const;
 
+export const klingO3Pair = { ...kling30Pair, model: "kling-o3/standard" } as const;
+
+export const klingO3PairTier = (key: PricedKey) =>
+	isPoyoVideoModel(key, klingO3Pair.model) && key.operation === operation ? "720p" : null;
+
 // G8c: Standard fixes this approximate tier. Never send it as a resolution.
 export const kling30PairTier = (key: PricedKey) =>
 	isPoyoVideoModel(key, model) && key.operation === operation ? "720p" : null;
 
+export const klingStandardPairTier = (key: PricedKey) =>
+	kling30PairTier(key) ?? klingO3PairTier(key);
+
+export const klingO3PairRate = `${klingO3Pair.model}:${operation}`;
 export const kling30PairRate = `${model}:${operation}`;
 
-export function kling30PairBinding(row: Pick<QueueRow, "fixed" | "frames" | "rateKey" | "price">) {
+type PairRow = Pick<QueueRow, "fixed" | "frames" | "rateKey" | "price"> & {
+	readonly key: PricedKey;
+};
+
+export function klingStandardPairBinding(row: PairRow) {
+	if (!klingStandardPairTier(row.key)) return false;
+	const rate = row.key.model === klingO3Pair.model ? klingO3PairRate : kling30PairRate;
 	const { frames, price, fixed } = row;
 	return (
-		kling30PairRate === row.rateKey &&
+		rate === row.rateKey &&
 		hasKeys(price, ["dims", "seconds"]) &&
 		price.seconds === "duration" &&
 		Array.isArray(price.dims) &&
@@ -36,7 +51,7 @@ export function kling30PairBinding(row: Pick<QueueRow, "fixed" | "frames" | "rat
 }
 
 // Both public links and file-slot placeholders are estimated before dispatch.
-export function validKling30Pair(input: Readonly<Record<string, unknown>>) {
+export function validKlingStandardPair(input: Readonly<Record<string, unknown>>) {
 	if (
 		!hasKeys(input, [
 			"prompt",

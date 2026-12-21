@@ -33,7 +33,7 @@ import {
 	frameShapeRefusal,
 	frameTier,
 } from "../../../shared/video-studio/frame-shape";
-import { kling30PairTier } from "../../../shared/video-studio/kling30-pair";
+import { klingStandardPairTier } from "../../../shared/video-studio/kling30-pair";
 import { klingTurboStartTier } from "../../../shared/video-studio/kling30-turbo";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
@@ -326,7 +326,7 @@ export function shapeTier(
 	if (!isKling45(row.key) && (!row.following || live.slots[0]?.kind !== "file")) return null;
 	return (
 		klingTurboStartTier(row.key) ??
-		kling30PairTier(row.key) ??
+		klingStandardPairTier(row.key) ??
 		frameTier(input, row.fixed) ??
 		("invalid" as const)
 	);

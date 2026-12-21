@@ -43,6 +43,7 @@ const queueing = [
 	...both("kling-4.0"),
 	...both("kling-4.5-preview"),
 	`kling-4.0-flash ${ff}`,
+	`kling-o3/standard ${flf}`,
 	...both("ltx-2.5-fast"),
 	...both("ltx-2.5-pro"),
 	`muse-video-2 ${ff}`,
@@ -92,7 +93,7 @@ const reviewOnly = {
 		`kling-3.0-turbo/pro ${ff}`,
 		...both("kling-o3/4K"),
 		...both("kling-o3/pro"),
-		...both("kling-o3/standard"),
+		`kling-o3/standard ${ff}`,
 		// Added at 31c3c39.
 		...both("magi-2"),
 	],
@@ -123,8 +124,8 @@ describe("every Poyo.ai frame key by name", () => {
 		);
 		expect(frameKeys).toHaveLength(105);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(50);
-		expect(held).toHaveLength(47);
+		expect(queueing).toHaveLength(51);
+		expect(held).toHaveLength(46);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -134,7 +135,7 @@ describe("every Poyo.ai frame key by name", () => {
 			webm: 5,
 			noTier: 7,
 			frameRange: 4,
-			noFrame: 21,
+			noFrame: 20,
 			c1: 4,
 			noSave: 3,
 			number: 3,

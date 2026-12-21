@@ -87,7 +87,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// Quality's first and last frames left at theirs (2026-12-10).
 		const projected = queueProjection(rows).rows;
 		const framed = projected.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(52);
+		expect(framed).toHaveLength(53);
 		expect(projected.filter(({ localFrames }) => localFrames)).toEqual(
 			framed.filter((row) => !["happywan", "happywan-prime"].includes(row.key.model)),
 		);

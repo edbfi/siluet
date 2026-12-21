@@ -520,49 +520,55 @@ describe("the framing statement", () => {
 });
 
 describe("T5: the input-following rows without a ratio", () => {
-	test("Kling 3 Standard binds paired URLs, tier risk and the manual until claim", async () => {
-		model = "kling-3.0/standard";
-		operation = "first-and-last-frame-to-video";
-		const manualPins: Record<string, string> = { [model]: currentManualPins["kling-3.0/standard"] };
-		runtime = await open({ manualPins });
-		const options = { duration: 3, sound: false };
-		const frames = [`${startUrl}#private`, endUrl];
-		const draft = { options, frames };
-		for (const invalid of [
-			{ ...options, resolution: "720p" },
-			{ ...options, aspect_ratio: "1:1" },
-			{ ...options, multi_shots: true },
-		])
-			expect(await review({ options: invalid })).not.toHaveProperty("token");
-		const { id, reviewed, click } = await queueOnce(draft);
-		expect(reviewed.requiresAcknowledgement).toBeFalse();
-		expect(reviewed.wording.output).toContain("including its query and fragment");
-		expect(reviewed.wording.framing).toContain("about 720p");
-		expect(reviewed.wording.framing).toContain("without opening");
-		expect(reviewed.wording.framing).toContain("still charged");
-		expect(JSON.stringify(reviewed)).not.toContain("#private");
-		const [stored] = await imageJobStore(installation).list();
-		expect(stored.save_seconds).toBe(15);
-		expect(stored.binding).toMatch(/^poyo2\./);
-		expect(JSON.stringify(stored)).not.toContain("#private");
-		delete manualPins[model];
-		expect(await review(draft)).not.toHaveProperty("token");
-		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
-		expect(posts).toEqual([
-			{
-				model,
-				input: {
-					prompt,
-					duration: 3,
-					sound: false,
-					multi_shots: false,
-					enable_safety_checker: false,
-					image_urls: frames,
+	test.each(["kling-3.0/standard", "kling-o3/standard"] as const)(
+		"%s binds paired URLs, tier risk and the manual until claim",
+		async (idModel) => {
+			model = idModel;
+			operation = "first-and-last-frame-to-video";
+			const manualPins: Record<string, string> = { [model]: currentManualPins[idModel] };
+			runtime = await open({ manualPins });
+			const options = { duration: 3, sound: false };
+			const frames = [`${startUrl}#private`, endUrl];
+			const draft = { options, frames };
+			for (const invalid of [
+				{ ...options, resolution: "720p" },
+				{ ...options, aspect_ratio: "1:1" },
+				{ ...options, multi_shots: true },
+			])
+				expect(await review({ options: invalid })).not.toHaveProperty("token");
+			const { id, reviewed, click } = await queueOnce(draft);
+			expect(reviewed.requiresAcknowledgement).toBeFalse();
+			expect(reviewed.wording.output).toContain("including its query and fragment");
+			if (model === "kling-o3/standard") {
+				expect(reviewed.wording.framing).toContain("Runway");
+				expect(reviewed.wording.framing).toContain("Poyo.ai may deliver");
+			} else expect(reviewed.wording.framing).toContain("about 720p");
+			expect(reviewed.wording.framing).toContain("without opening");
+			expect(reviewed.wording.framing).toContain("still charged");
+			expect(JSON.stringify(reviewed)).not.toContain("#private");
+			const [stored] = await imageJobStore(installation).list();
+			expect(stored.save_seconds).toBe(15);
+			expect(stored.binding).toMatch(/^poyo2\./);
+			expect(JSON.stringify(stored)).not.toContain("#private");
+			delete manualPins[model];
+			expect(await review(draft)).not.toHaveProperty("token");
+			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+			expect(posts).toEqual([
+				{
+					model,
+					input: {
+						prompt,
+						duration: 3,
+						sound: false,
+						multi_shots: false,
+						enable_safety_checker: false,
+						image_urls: frames,
+					},
 				},
-			},
-		]);
-		expect(opened).toEqual([]);
-	});
+			]);
+			expect(opened).toEqual([]);
+		},
+	);
 
 	const rowFor = (model: string, op: VideoQueueOperation) => {
 		const found = videoQueueRowFor({ ...keyOf(op), model });
