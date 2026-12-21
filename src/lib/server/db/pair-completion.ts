@@ -204,7 +204,7 @@ export function pairMembers(
 						(m.due IS NULL AND m.hold IS NULL AND ((o.classification='pending' AND m.outcome='captured')
 							OR (o.classification='verified' AND m.outcome='saved' AND m.revision=o.revision)
 							OR (o.classification='unsupported' AND m.outcome='unsupported')))
-						OR (o.classification='damaged' AND m.outcome='damaged' AND m.tries>0))))))
+						OR (o.classification='damaged' AND m.outcome='damaged' AND (m.tries>0 OR m.cause='retry')))))))
 		ORDER BY m.position DESC`;
 }
 
@@ -353,9 +353,9 @@ export function scheduledRetirement(
 	now: number,
 ) {
 	return (
-		member.tries === 2 &&
 		member.available === 1 &&
 		!!member.retirement &&
-		liveRetirementRetry(job, member.retirement, member.cutoff, now)
+		(member.tries === 2 || (member.tries === 1 && member.retirement.generation > 1)) &&
+		liveRetirementRetry(job, member.retirement, member.cutoff, now, member.tries)
 	);
 }

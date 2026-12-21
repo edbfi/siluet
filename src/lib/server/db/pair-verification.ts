@@ -232,13 +232,13 @@ export function pairOriginals(
 							replacement &&
 							!promote &&
 							member.available &&
-							member.tries === 1 &&
+							member.tries < 2 &&
 							classifiedAt !== undefined
 								? await damageRetry(
 										tx,
 										retry,
 										work.job,
-										{ ...member, tries: 2 },
+										{ ...member, tries: member.tries + 1 },
 										revision,
 										classifiedAt,
 									)
