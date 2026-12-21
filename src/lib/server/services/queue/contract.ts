@@ -79,7 +79,7 @@ import {
 	seedanceReferenceKind,
 } from "../../../shared/video-studio/seedance-references";
 import { wanGuidance } from "../../../shared/video-studio/wan-guidance";
-import { contractSources } from "../../db/file-positions";
+import { contractSources, localizedSources } from "../../db/file-positions";
 import { textFrameIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
 	type TextFrameIssuer,
@@ -132,9 +132,8 @@ export function derivedImageOutput(request: ImageTemplate): {
 
 /**
  * The contract for one image claim. A shipped operation has no projection row, so its row
- * digest is null; a derived row binds its queue row's contract digest. An edit with a second-role
- * input also stores its ordered role counts last (G6b), so Jobs names each slot by role; every
- * other contract stays as it was.
+ * digest is null; a derived row binds its queue row's contract digest. Persist ordered role counts
+ * so Jobs can name the slots, including the total for link-only mask and element layouts.
  */
 export function imageJobTerms(
 	operationKey: OperationKey,
@@ -144,6 +143,11 @@ export function imageJobTerms(
 	images = 1,
 	total?: number,
 ) {
+	const localized =
+		operationKey.operation === "localized-mask-image-edit" || (sources && "masks" in sources);
+	const mask = localized && localizedSources(operationKey, sources, total);
+	if (localized && (!mask || sentFormat !== undefined))
+		throw new Error("Mask positions do not match the reviewed edit.");
 	const elements = sources && "elementViews" in sources ? sources : undefined;
 	if (
 		elements &&
@@ -175,15 +179,17 @@ export function imageJobTerms(
 					: "none",
 		},
 		formats: { sent: sentFormat ?? null, expected },
-		...(elements
-			? {
-					references: total,
-					sources: { references: elements.references, elementViews: elements.elementViews },
-				}
-			: sources &&
-				"guides" in sources && {
-					sources: { references: sources.references, guides: sources.guides },
-				}),
+		...(mask
+			? { references: total, sources: mask }
+			: elements
+				? {
+						references: total,
+						sources: { references: elements.references, elementViews: elements.elementViews },
+					}
+				: sources &&
+					"guides" in sources && {
+						sources: { references: sources.references, guides: sources.guides },
+					}),
 		...(save && { save }),
 	};
 }
@@ -761,7 +767,12 @@ type StoredContract = {
 	wanInputs?: { v?: unknown; audio?: unknown };
 	container?: unknown;
 };
-type JobOperation = { model: string; operation: string | null; file_references?: number | null };
+type JobOperation = {
+	model: string;
+	operation: string | null;
+	file_references?: number | null;
+	file_phase?: string | null;
+};
 
 type SetKey = { provider?: string; model?: string; route?: string; operation?: string | null };
 
@@ -1036,6 +1047,7 @@ export function contractReader(
 	const configured = contractsFor(provider);
 	// Measured extensions need the installation seal and the durable model handoff.
 	if (!configured || job?.operation === "video-extension") return "held";
+	const localized = job?.operation === "localized-mask-image-edit";
 	// The Kling series is a set at every count; other operations are sets from N = 2.
 	const orderedSet = media === "image" && isKlingSet({ provider, ...job });
 	const toapisImage = provider === "toapis" && media === "image";
@@ -1046,6 +1058,7 @@ export function contractReader(
 			job &&
 			isToapisHappyWanReferenceJob({ provider, model: job.model, operation: job.operation })) ||
 			orderedSet ||
+			localized ||
 			(toapisImage && isToapisMuseImage(job?.model)) ||
 			(media === "video" &&
 				(standardJob ||
@@ -1057,7 +1070,9 @@ export function contractReader(
 		const parsed = JSON.parse(contract) as StoredContract;
 		if (parsed.v !== 1 || parsed.operationKey?.operation === "video-extension") return "held";
 		if (
-			(parsed.sources && "elementViews" in parsed.sources) ||
+			localized ||
+			parsed.operationKey?.operation === "localized-mask-image-edit" ||
+			(parsed.sources && ("masks" in parsed.sources || "elementViews" in parsed.sources)) ||
 			(media === "image" && parsed.references !== undefined)
 		) {
 			const roles = contractSources(contract, job?.file_references ?? null);
@@ -1066,9 +1081,12 @@ export function contractReader(
 				provider !== "poyo" ||
 				job?.model !== parsed.operationKey?.model ||
 				job?.operation !== parsed.operationKey?.operation ||
-				(orderedSet && (parsed.formats?.sent !== null || parsed.formats.expected !== null)) ||
+				((orderedSet || localized) &&
+					(parsed.formats?.sent !== null || parsed.formats.expected !== null)) ||
 				!roles ||
-				!("elementViews" in roles)
+				(localized
+					? !("masks" in roles) || job.file_references != null || job.file_phase != null
+					: !("elementViews" in roles))
 			)
 				return "held";
 		}

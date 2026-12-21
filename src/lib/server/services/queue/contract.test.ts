@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { klingReferenceKey } from "../../../shared/video-studio/kling-references";
-import { contractSources } from "../../db/file-positions";
+import { contractSources, validFilePositions } from "../../db/file-positions";
 import { historicalSeedanceIssuers } from "../../providers/poyo/text-frame-calibrations";
 import {
 	contractFrameAllowance,
@@ -745,3 +745,76 @@ for (const model of ["happywan", "happywan-prime"])
 				}
 			}
 	});
+
+const localized = { ...key("localized-mask-image-edit"), model: "ideogram-v4.6-edit" };
+
+test("localized claims keep only the ordered role counts and total across single and set saves", () => {
+	for (const [guides, count] of [
+		[0, 1],
+		[3, 8],
+	]) {
+		const sources = { references: 1, masks: 1, guides } as const;
+		const total = 2 + guides;
+		const stored = imageJobContract(localized, "a".repeat(64), undefined, sources, count, total);
+		expect(JSON.parse(stored)).toMatchObject({ references: total, sources });
+		expect(contractSources(stored, null)).toEqual(sources);
+		expect(contractSources(stored, total - 1)).toBeUndefined();
+		expect(contractReader(stored, "image", "poyo", localized)).toBe("current");
+		expect(
+			validFilePositions({ ...localized, provider: "poyo", contract: stored }, total, 1),
+		).toBeFalse();
+		expect(contractSetSave(stored)?.count).toBe(count === 1 ? undefined : count);
+	}
+});
+
+test("localized roles cannot be moved to another operation or replaced by another layout", () => {
+	const sources = { references: 1, masks: 1, guides: 1 } as const;
+	const digest = "a".repeat(64);
+	const good = imageJobContract(localized, digest, undefined, sources, 1, 3);
+	const read = (contract: string | null) => contractReader(contract, "image", "poyo", localized);
+	const corrupt = (change: object) => {
+		const contract = JSON.stringify({ ...JSON.parse(good), ...change });
+		expect(contractSources(contract, null)).toBeUndefined();
+		expect(read(contract)).toBe("held");
+	};
+	for (const bad of [
+		undefined,
+		{ references: 1, guides: 2 },
+		{ references: 1, elementViews: [2] },
+		{ ...sources, masks: 0 },
+		{ ...sources, references: 2 },
+		{ ...sources, guides: 4 },
+		{ ...sources, guides: 0.5 },
+		{ ...sources, mask_url: "https://example.org/secret" },
+	]) {
+		expect(() => imageJobContract(localized, digest, undefined, bad, 1, 3)).toThrow();
+		corrupt({ sources: bad });
+	}
+	for (const change of [
+		{ provider: "toapis" },
+		{ route: "POST /wrong" },
+		{ operation: "reference-image-edit" },
+		{ model: "ideogram-v4.5-edit" },
+	]) {
+		const other = { ...localized, ...change };
+		expect(() => imageJobContract(other, digest, undefined, sources, 1, 3)).toThrow();
+		corrupt({ operationKey: other });
+		if (!("route" in change))
+			expect(contractReader(good, "image", other.provider, other)).toBe("held");
+	}
+	expect(() => imageJobContract(localized, digest, undefined, sources, 1, 2)).toThrow();
+	expect(() => imageJobContract(localized, digest, "png", sources, 1, 3)).toThrow();
+	corrupt({ references: 6, sources: { ...sources, guides: 4 } });
+	corrupt({ references: 3, sources: { references: 2, masks: 0, guides: 1 } });
+	corrupt({ references: 2 });
+	corrupt({ references: undefined });
+	expect(read(null)).toBe("held");
+	expect(contractReader(good, "image", "poyo", { ...localized, file_references: 3 })).toBe("held");
+	expect(
+		contractReader(good, "image", "poyo", {
+			...localized,
+			file_phase: "waiting",
+			file_references: null,
+		}),
+	).toBe("held");
+});

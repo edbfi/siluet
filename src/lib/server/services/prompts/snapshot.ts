@@ -63,6 +63,8 @@ export function fieldSnapshot(
 	const options: Record<string, Scalar> = {};
 	const text: Record<string, string> = {};
 	for (const { wire, kind } of fields) {
+		// A localized edit sends its mask as a scalar link. It is never a prompt setting.
+		if (wire === "mask_url") continue;
 		const value = values[wire];
 		if (!Object.hasOwn(values, wire) || !scalar(value)) continue;
 		if (kind === "free-text") {

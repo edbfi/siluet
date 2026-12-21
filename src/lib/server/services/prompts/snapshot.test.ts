@@ -46,6 +46,28 @@ test("a derived row keeps its declared options by wire name, free text apart, an
 	});
 });
 
+test("localized media stay out of Run again even if a field is misdeclared as scalar", () => {
+	const key = {
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		operation: "localized-mask-image-edit",
+	};
+	const links = {
+		image_urls: ["https://example.org/source"],
+		mask_url: "https://example.org/mask",
+		reference_image_urls: ["https://example.org/guide"],
+	};
+	const input = { prompt: "Edit the gate", ...links, quality: "high" };
+	for (const kind of ["enum", "free-text"]) {
+		const { draft } = fieldSnapshot("image", key, { input }, input, [
+			{ wire: "quality", kind: "enum" },
+			{ wire: "mask_url", kind },
+		]);
+		expect(draft.options).toEqual({ quality: "high" });
+		expect(draft.text).toEqual({});
+	}
+});
+
 test("an operation without a prompt stores NULL", () => {
 	expect(
 		fieldSnapshot("image", key, { model: "bria", input: { image_urls: [] } }, {}, []).prompt,

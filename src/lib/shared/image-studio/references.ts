@@ -44,17 +44,30 @@ export function uploadLimitMessageFor(provider: "poyo" | "toapis", replace: numb
 		: uploadLimitMessage(replace);
 }
 
-/**
- * The ordered count of each role's references on an edit with a second-role input: the source
- * images in `image_urls`, then the guides (Ideogram's `reference_image_urls`). Positions run over
- * both, 1…references for the sources, then the guides.
- */
+/** Ideogram positions run across the source images, a localized edit's mask, then the guides. */
 type GuidedSources = { readonly references: number; readonly guides: number };
+export type MaskSources = { readonly references: 1; readonly masks: 1; readonly guides: number };
+export const maskSources = (guides: number): MaskSources => ({ references: 1, masks: 1, guides });
+
+export function isLocalizedKey(key: {
+	provider?: unknown;
+	model?: unknown;
+	route?: unknown;
+	operation?: unknown;
+}) {
+	return (
+		key.provider === "poyo" &&
+		key.model === "ideogram-v4.6-edit" &&
+		key.route === "POST /api/generate/submit" &&
+		key.operation === "localized-mask-image-edit"
+	);
+}
+
 export type ElementSources = {
 	readonly references: number;
 	readonly elementViews: readonly number[];
 };
-export type SlotSources = GuidedSources | ElementSources;
+export type SlotSources = GuidedSources | MaskSources | ElementSources;
 
 /** The last slots are grouped views. The remaining prefix is the ordinary image list. */
 export function elementSources(total: number, views: unknown): ElementSources | undefined {
@@ -114,21 +127,25 @@ function validFrames(value: unknown) {
 /** The most guides a second-role input documents (Ideogram: "Up to four reference images"). */
 export const maxGuides = 4;
 
-const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const count = (value: unknown): value is number =>
+	typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
-/** A well-formed `SlotSources`, or undefined for anything else. Never throws. */
-export function validSources(value: unknown): GuidedSources | undefined {
+/** Read the counts for a guided edit, including a localized edit's mandatory mask. */
+export function validSources(value: unknown): GuidedSources | MaskSources | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const { references, guides } = value as Record<string, unknown>;
 	if (!count(references) || !count(guides)) return undefined;
-	if ((references as number) < 1 || (guides as number) > maxGuides) return undefined;
-	return { references: references as number, guides: guides as number };
+	if ("masks" in value)
+		return references === 1 && value.masks === 1 && guides <= 3 && Object.keys(value).length === 3
+			? maskSources(guides)
+			: undefined;
+	if (references < 1 || guides > maxGuides) return undefined;
+	return { references, guides };
 }
 
 /**
- * One slot's lowercase name: "source image" and "reference image k" by role with `sources`, or
- * `${unsourced} ${position}` without it, with a malformed value or outside it, as every site
- * reads today ("reference 3", or "reference image 3" in the composer).
+ * One slot's lowercase name by role. Fall back to the position for missing or malformed
+ * roles, or a position beyond the recorded layout.
  */
 export function slotLabel(position: number, sources?: unknown, unsourced = "reference") {
 	const label = elementLabel(position, sources);
@@ -140,6 +157,10 @@ export function slotLabel(position: number, sources?: unknown, unsourced = "refe
 	if (!roles || !Number.isSafeInteger(position) || position < 1) return `${unsourced} ${position}`;
 	if (position <= roles.references)
 		return roles.references === 1 ? "source image" : `source image ${position}`;
+	if ("masks" in roles) {
+		if (position === 2) return "mask";
+		return position <= 2 + roles.guides ? `guide ${position - 2}` : `${unsourced} ${position}`;
+	}
 	if (position <= roles.references + roles.guides)
 		return `reference image ${position - roles.references}`;
 	return `${unsourced} ${position}`;
@@ -160,7 +181,7 @@ export function labelList(
 ) {
 	const roles = validSources(sources);
 	const sorted = [...positions].sort((a, b) => a - b);
-	if (sorted.length && elementLabel(sorted[0], sources))
+	if (sorted.length && (elementLabel(sorted[0], sources) || (roles && "masks" in roles)))
 		return joined(sorted.map((p) => slotLabel(p, sources, unsourced)));
 	const plain = () =>
 		sorted.length === 1 ? `${unsourced} ${sorted[0]}` : `${unsourced}s ${joined(sorted)}`;
@@ -210,9 +231,9 @@ export function labelList(
 /** The text with its first character uppercased, for a label at the start of a sentence. */
 export const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Whether a slot's name takes "the" inside a sentence: the source image or a frame. */
+/** Whether a slot's name takes "the" inside a sentence. */
 export const takesArticle = (label: string) =>
-	label.startsWith("source image") || /^(starting|ending) frame/.test(label);
+	label === "mask" || label.startsWith("source image") || /^(starting|ending) frame/.test(label);
 
 /** A slot's name inside a sentence: "the source image" or "the ending frame", else as `slotLabel` gives it. */
 export const labelInSentence = (position: number, sources?: unknown, unsourced = "reference") => {
@@ -468,18 +489,4 @@ export function parseReferenceUrl(value: string): RemoteReference | null {
 	const parsed = URL.parse(url);
 	if (!parsed || !isPublicHostname(parsed.hostname)) return null;
 	return { kind: "url", url, hostname: parsed.hostname };
-}
-
-export function isLocalizedKey(key: {
-	provider?: unknown;
-	model?: unknown;
-	route?: unknown;
-	operation?: unknown;
-}) {
-	return (
-		key.provider === "poyo" &&
-		key.model === "ideogram-v4.6-edit" &&
-		key.route === "POST /api/generate/submit" &&
-		key.operation === "localized-mask-image-edit"
-	);
 }
