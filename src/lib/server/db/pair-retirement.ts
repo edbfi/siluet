@@ -70,11 +70,19 @@ export async function authenticRetirement(
 	r: Retirement,
 	available?: (retirement: Retirement) => boolean,
 ) {
+	if (!r) return false;
+	// A malformed delay cannot schedule work or block local cleanup. Strip
+	// each timing key once so duplicate keys still fail the identity check.
+	if (m.details !== JSON.stringify({ retryUntil: m.cutoff, retirement: r })) {
+		const stripped = await tx.get<{ details: string }>(sql`SELECT json_remove(${m.details},
+			'$.retirement.retryDue','$.retirement.classifiedAt') AS details`);
+		const { classifiedAt: _at, retryDue: _due, ...identity } = r;
+		if (stripped?.details !== JSON.stringify({ retryUntil: m.cutoff, retirement: identity }))
+			return false;
+		delete r.classifiedAt;
+		delete r.retryDue;
+	}
 	if (
-		!r ||
-		// The writer serializes this envelope. Reject duplicate keys that SQLite
-		// and the cleanup reader could interpret differently.
-		m.details !== JSON.stringify({ retryUntil: m.cutoff, retirement: r }) ||
 		Object.keys(r).filter((k) => k !== "candidate" && k !== "classifiedAt" && k !== "retryDue")
 			.length !== 10 ||
 		(r.candidate !== undefined &&
