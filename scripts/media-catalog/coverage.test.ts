@@ -5,6 +5,7 @@ import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/o
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
 import { klingOperationEvidence } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
+import { extensionHolds } from "../../src/lib/server/services/video-studio/extension-holds";
 import { localGifClass } from "../../src/lib/shared/image-studio/bria-gif";
 import { localWebpClass } from "../../src/lib/shared/image-studio/local-webp";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
@@ -17,7 +18,6 @@ import {
 import { geminiOutput } from "../../src/lib/shared/media-catalog/gemini-output";
 import { geminiSafety } from "../../src/lib/shared/media-catalog/gemini-safety";
 import { geminiThinking } from "../../src/lib/shared/media-catalog/gemini-thinking";
-import { queuedVideoChoices, reviewOnlyVideoRows } from "../../src/lib/shared/media-catalog/picker";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import {
@@ -5180,7 +5180,7 @@ describe("G11a admission review", () => {
 		).toMatchObject({ state: "verified", values: "1–9" });
 	});
 
-	test("ToAPIs Seedance 2.6 keeps all six operations pending and outside the picker", () => {
+	test("ToAPIs keeps all six Seedance 2.6 operations pending and both new extensions outside the picker", () => {
 		const model = "seedance-2-6";
 		const operations = [
 			"text-to-video",
@@ -5197,11 +5197,10 @@ describe("G11a admission review", () => {
 			expect(tagKinds(model, operation)).toEqual(["A"]);
 		}
 		expect(toapisVideoRows.some(({ key }) => key.model === model)).toBe(false);
-		expect(
-			[...queuedVideoChoices, ...reviewOnlyVideoRows].some(
-				(row) => row.provider === "toapis" && row.model === model,
-			),
-		).toBe(false);
+		for (const held of [model, "muse-video-2"])
+			expect(extensionHolds.some((row) => row.provider === "toapis" && row.model === held)).toBe(
+				false,
+			);
 	});
 
 	test("ToAPIs still holds the earlier Muse Image and both Muse Video IDs", () => {
