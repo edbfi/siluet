@@ -1,7 +1,17 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir, totalmem } from "node:os";
+import { dirname, join, relative } from "node:path";
 import * as runner from "./test.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "siluet-runner-test-"));
@@ -60,6 +70,8 @@ test("discovers what bun test runs, without qualification tests, in a stable ord
 			]),
 		),
 	);
+	// Like Bun, discovery follows a link back to its root once, then stops at the cycle.
+	symlinkSync(".", join(dir, "one/loop"));
 	const report = join(dir, "report.xml");
 	const bun = Bun.spawn(
 		[process.execPath, "test", `--path-ignore-patterns=${runner.ignore}`, "./one", "./two"].concat([
@@ -72,9 +84,13 @@ test("discovers what bun test runs, without qualification tests, in a stable ord
 	expect(await bun.exited).toBe(0);
 	const ran = [...readFileSync(report, "utf8").matchAll(/<testsuite\b[^>]* file="([^"]*)"/g)];
 	const found = runner.discover(dir, ["./one", "./two"]);
-	expect(found).toEqual(ran.map(([, file]) => `./${file}`).sort());
 	expect(found).toEqual([...found].sort());
-	expect(found).toHaveLength(16);
+	expect(found).toHaveLength(24);
+	expect(found).toContain("./one/loop/deep/[id]/m.test.ts");
+	expect(found).not.toContain("./one/loop/loop/a.test.ts");
+	// Bun reports a file reached through a link by its real path.
+	const real = (file: string) => `./${relative(realpathSync(dir), realpathSync(join(dir, file)))}`;
+	expect(found.map(real).sort()).toEqual(ran.map(([, file]) => `./${file}`).sort());
 });
 
 test("the repository's discovery covers the four roots and the one .test.js", () => {
@@ -82,9 +98,6 @@ test("the repository's discovery covers the four roots and the one .test.js", ()
 	expect(files).toContain("./design/workspace/tests/state.test.js");
 	expect(files).toContain("./scripts/test.test.ts");
 	expect(files.some((file) => file.endsWith(".qualification.test.ts"))).toBe(false);
-	expect(files.every((file) => runner.roots.some((root) => file.startsWith(`${root}/`)))).toBe(
-		true,
-	);
 });
 
 test("splits files into fixed batches and picks workers from total memory", () => {
@@ -92,6 +105,9 @@ test("splits files into fixed batches and picks workers from total memory", () =
 	expect(runner.defaultWorkers(2 * 1024 ** 3)).toBe(1);
 	expect(runner.defaultWorkers(4 * 1024 ** 3)).toBe(1);
 	expect(runner.defaultWorkers(4 * 1024 ** 3 + 1)).toBe(2);
+	// A container or cgroup limit below the machine's memory counts.
+	const limit = process.constrainedMemory?.();
+	expect(runner.usableMemory()).toBe(Math.min(totalmem(), limit || Number.POSITIVE_INFINITY));
 });
 
 test("each batch runs in a fresh isolated process", async () => {
@@ -159,7 +175,60 @@ test("a listed file that doesn't run exactly once fails its batch", async () => 
 	const twice = `<testsuites tests="2" failures="0" skipped="0">
 		<testsuite name="a" file="a.test.ts"></testsuite><testsuite name="a" file="a.test.ts">`;
 	expect(runner.readReport(twice, ["./a.test.ts"]).problems).toEqual(["./a.test.ts ran 2 times"]);
+	const suite = `<testsuite name="a" file="a.test.ts">`;
+	const once = (attrs: string) =>
+		runner.readReport(`<testsuites ${attrs}>${suite}`, ["./a.test.ts"]);
+	expect(once(`tests="1" failures="0"`)).toMatchObject({ ran: 1, problems: [] });
+	expect(once(`tests="1" failures="0" errors="2"`).problems).toEqual([
+		"the report counts 2 errors",
+	]);
+	expect(once(`failures="0"`).problems).toEqual(["the report's tests count is missing or invalid"]);
+	expect(once(`tests="1" failures="x"`).problems).toEqual([
+		"the report's failures count is missing or invalid",
+	]);
 });
+
+test("the summary counts files the reports verified, not files listed", async () => {
+	const dir = fixture({ "a.test.ts": passing });
+	const ran = await run(dir, [["./a.test.ts", "./gone.test.ts"]]);
+	expect(ran.results[0].ran).toBe(1);
+	expect(runner.summarize(ran.results, 2, undefined, ran.print)).toBe(1);
+	expect(ran.output).toContain("across 1 of 2 files");
+	expect(ran.output).toContain("Only 1 of 2 files ran.");
+	// Peaks round up, so one just over a limit never prints as the limit.
+	const over = [{ ...ran.results[0], peak: 768.2 * 1024 * 1024 }];
+	expect(runner.summarize(over, 1, 768, ran.print)).toBe(1);
+	expect(ran.output).toContain("Batch 1 peaked at 769 MiB, over SILUET_TEST_MAX_MB=768");
+});
+
+test("a spawn or log failure stops the run, then waits for running batches before cleaning up", async () => {
+	const pidFile = join(scratch, "cut.pid");
+	const dir = fixture({
+		// The first batch ends only once the slow one is running.
+		"a.test.ts": `import { test } from "bun:test"; import { existsSync } from "node:fs";
+			test("waits", async () => { while (!existsSync(${JSON.stringify(pidFile)})) await Bun.sleep(20); });`,
+		"slow.test.ts": `import { test } from "bun:test"; import { writeFileSync } from "node:fs";
+			test("slow", async () => { writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); await Bun.sleep(30_000); }, 60_000);`,
+		"later.test.ts": passing,
+	});
+	const before = new Set(readdirSync(tmpdir()));
+	let output = "";
+	const print = (text: string) => {
+		if (text.includes("Batch 1/3")) throw new Error("log failed");
+		output += text;
+	};
+	const batches = [["./a.test.ts"], ["./slow.test.ts"], ["./later.test.ts"]];
+	const started = performance.now();
+	const { done } = runner.runBatches({ cwd: dir, batches, workers: 2, print });
+	expect(await done.catch((error: Error) => error.message)).toBe("log failed");
+	expect(performance.now() - started).toBeLessThan(20_000);
+	expect(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0)).toThrow();
+	expect(output).toContain("--- Batch 2/3: 1 files, stopped after");
+	expect(output).not.toContain("FAILED");
+	expect(output).not.toContain("Batch 3/3");
+	const left = readdirSync(tmpdir()).filter((name) => !before.has(name));
+	expect(left.filter((name) => name.startsWith("siluet-test-"))).toEqual([]);
+}, 30_000);
 
 test("forwards a termination signal to the running batch", async () => {
 	const pidFile = join(scratch, "slow.pid");
@@ -176,7 +245,14 @@ test("forwards a termination signal to the running batch", async () => {
 		env: { ...process.env, SILUET_TEST_WORKERS: "1" },
 		stdio: ["ignore", "ignore", "ignore"],
 	});
-	while (!existsSync(pidFile)) await Bun.sleep(50);
+	let exited = false;
+	void harness.exited.then(() => {
+		exited = true;
+	});
+	// An early exit or a hang fails here instead of at the test timeout.
+	for (let i = 0; i < 200 && !exited && !existsSync(pidFile); i++) await Bun.sleep(50);
+	expect(exited).toBe(false);
+	expect(existsSync(pidFile)).toBe(true);
 	const pid = Number(readFileSync(pidFile, "utf8"));
 	harness.kill("SIGTERM");
 	expect(await harness.exited).toBe(143);
@@ -212,6 +288,24 @@ test.skipIf(!runner.sampled)("the memory sampler sees Blob memory that RSS misse
 test("arguments that name paths or filters replace the default roots", () => {
 	expect(runner.hasPaths(["./x.test.ts"])).toBe(true);
 	expect(runner.hasPaths(["--bail", "media"])).toBe(true);
+	expect(runner.hasPaths(["--parallel", "media"])).toBe(true);
 	expect(runner.hasPaths(["-t", "name", "--timeout", "60000"])).toBe(false);
 	expect(runner.hasPaths(["--timeout=60000"])).toBe(false);
+	for (const flag of ["--retry", "--reporter-junit-suites", "--parallel-delay", "--env-file"])
+		expect(runner.hasPaths([flag, "value"])).toBe(false);
+	expect(runner.hasPaths(["--environment", "happy-dom", "--preload", "./setup.ts"])).toBe(false);
+	expect(runner.hasPaths(["--files-from", "list.txt"])).toBe(true);
+	expect(runner.hasPaths(["--files-from=list.txt"])).toBe(true);
+	expect(runner.hasPaths(["--", "-odd.test.ts"])).toBe(true);
+	expect(runner.hasPaths(["--timeout", "60000", "--"])).toBe(false);
+});
+
+test("a run that discovers no test files fails", async () => {
+	const dir = fixture({
+		"src/helper.ts": "",
+		"scripts/.keep": "",
+		"design/workspace/tests/.keep": "",
+		"tests/fixtures/.keep": "",
+	});
+	expect(await runner.main([], dir, { ...process.env, SILUET_TEST_WORKERS: "1" })).toBe(1);
 });

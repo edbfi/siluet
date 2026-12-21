@@ -25,29 +25,38 @@ const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 type Stop = (typeof signals)[number];
 
 // Bun's own discovery: these names in any case, skipping node_modules and dot directories, and
-// following symlinks except broken ones.
+// following symlinks except broken ones. Like Bun, it stops at a directory already open on the
+// way down from the root, so a symlink cycle is walked at most once.
 const testName = /[._](test|spec)\.([jt]sx?|[cm][jt]s)$/i;
 const ignored = new Bun.Glob(ignore);
 
 /** Test files under `roots`, relative to `cwd` with a `./` prefix, in a stable order. */
 export function discover(cwd: string, from = roots) {
 	const files: string[] = [];
-	const walk = (dir: string) => {
+	const walk = (dir: string, open: Set<string>) => {
 		for (const entry of readdirSync(join(cwd, dir), { withFileTypes: true })) {
 			const path = `${dir}/${entry.name}`;
-			let isDir = entry.isDirectory();
-			if (entry.isSymbolicLink())
-				try {
-					isDir = statSync(join(cwd, path)).isDirectory();
-				} catch {
-					continue;
-				}
-			if (isDir) {
-				if (entry.name !== "node_modules" && !entry.name.startsWith(".")) walk(path);
-			} else if (testName.test(entry.name) && !ignored.match(path.slice(2))) files.push(path);
+			if (!entry.isDirectory() && !entry.isSymbolicLink()) {
+				if (testName.test(entry.name) && !ignored.match(path.slice(2))) files.push(path);
+				continue;
+			}
+			let stat: ReturnType<typeof statSync>;
+			try {
+				stat = statSync(join(cwd, path));
+			} catch {
+				continue;
+			}
+			if (!stat.isDirectory()) {
+				if (testName.test(entry.name) && !ignored.match(path.slice(2))) files.push(path);
+				continue;
+			}
+			const id = `${stat.dev}:${stat.ino}`;
+			if (entry.name === "node_modules" || entry.name.startsWith(".") || open.has(id)) continue;
+			walk(path, new Set(open).add(id));
 		}
 	};
-	for (const root of from) walk(root);
+	// Bun doesn't count the root itself, so a link back to it is followed once.
+	for (const root of from) walk(root, new Set());
 	return files.sort();
 }
 
@@ -57,8 +66,11 @@ export function chunk<T>(items: T[], size: number) {
 	return batches;
 }
 
-/** One batch at a time up to 4 GiB of RAM, else two. */
-export const defaultWorkers = (bytes = totalmem()) => (bytes <= 4 * 1024 * MiB ? 1 : 2);
+/** Memory this process may use: the machine's, or a lower container or cgroup limit. */
+export const usableMemory = () =>
+	Math.min(totalmem(), process.constrainedMemory?.() || Number.POSITIVE_INFINITY);
+/** One batch at a time up to 4 GiB of usable memory, else two. */
+export const defaultWorkers = (bytes = usableMemory()) => (bytes <= 4 * 1024 * MiB ? 1 : 2);
 
 function count(env: NodeJS.ProcessEnv, name: string, fallback: number, max: number) {
 	const value = Number(env[name] || fallback);
@@ -72,17 +84,20 @@ const quote = (arg: string) =>
 /** A command that reruns exactly these files. */
 export const reproduce = (files: string[]) => ["bun test --isolate", ...files.map(quote)].join(" ");
 
-// Memory sampling (Linux). A batch's footprint is the sum over its process tree of private and
-// file-backed resident pages, plus shared memory: the larger of mapped shmem (RssShmem) and memfd
-// files the tree holds open. Bun keeps large Blobs in unmapped memfds, which RSS and
-// `resourceUsage().maxRSS` never see. Attribution is per tree, so other processes on the machine
-// and parallel batches don't skew it, unlike a /proc/meminfo delta.
+// Memory sampling (Linux). The peak is a sampled estimate, not an exact high-water mark. A
+// batch's footprint is the sum over its process tree, found through each thread's `children`
+// file, of private and file-backed resident pages, plus shared memory: the larger of mapped shmem
+// (RssShmem) and memfd files the tree holds open. Bun keeps large Blobs in unmapped memfds, which
+// RSS and `resourceUsage().maxRSS` never see. Attribution is per tree, so other processes on the
+// machine and parallel batches don't skew it, unlike a /proc/meminfo delta.
 //
 // Limits: samples every 250 ms, so the peak also takes the child's maxRSS for short spikes. On
 // Linux that maxRSS includes this runner's own RSS at spawn, which is small. Shared file pages
-// count once per process. Tmpfs files, memfds the tree no longer holds open and page cache that
-// a cgroup would charge are not counted. Elsewhere (macOS) only the child's maxRSS is available.
-export const sampled = process.platform === "linux" && exists("/proc/self/status");
+// count once per process. Tmpfs files, memfds the tree no longer holds open, a child that
+// reparents away from the tree and page cache that a cgroup would charge are not counted.
+// Elsewhere (macOS) only the child's maxRSS is available.
+export const sampled =
+	process.platform === "linux" && exists(`/proc/self/task/${process.pid}/children`);
 export const method = sampled
 	? "process tree RSS plus memfd shared memory, sampled every 250 ms"
 	: "the child's maxRSS only; Blob shared memory isn't counted on this platform";
@@ -96,28 +111,28 @@ function exists(path: string) {
 	}
 }
 
-function childrenByParent() {
-	const children = new Map<number, number[]>();
-	for (const name of readdirSync("/proc")) {
-		if (!/^\d+$/.test(name)) continue;
-		try {
-			const stat = readFileSync(`/proc/${name}/stat`, "utf8");
-			const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-			children.set(parent, [...(children.get(parent) ?? []), Number(name)]);
-		} catch {}
-	}
+/** Direct children of `pid`, across all its threads. */
+function childrenOf(pid: number) {
+	const children: number[] = [];
+	try {
+		for (const task of readdirSync(`/proc/${pid}/task`))
+			try {
+				for (const child of readFileSync(`/proc/${pid}/task/${task}/children`, "utf8").split(" "))
+					if (child.trim()) children.push(Number(child));
+			} catch {}
+	} catch {}
 	return children;
 }
 
 /** Bytes in use by `pid` and its descendants, as described above. */
-export function treeBytes(pid: number, children = childrenByParent()) {
+export function treeBytes(pid: number) {
 	let resident = 0;
 	let mapped = 0;
 	const memfds = new Map<string, number>();
 	const stack = [pid];
 	while (stack.length) {
 		const current = stack.pop() as number;
-		stack.push(...(children.get(current) ?? []));
+		stack.push(...childrenOf(current));
 		try {
 			const status = readFileSync(`/proc/${current}/status`, "utf8");
 			const kb = (field: string) =>
@@ -147,7 +162,10 @@ export type Result = {
 	maxRSS: number;
 	tests: number;
 	failures: number;
+	errors: number;
 	skipped: number;
+	/** Listed files the report shows ran exactly once. */
+	ran: number;
 	/** Files that did not run exactly once, or why the run couldn't be checked. */
 	problems: string[];
 };
@@ -163,25 +181,46 @@ const decode = (text: string) =>
 
 /** Totals and per-file problems from Bun's flat JUnit report for one batch. */
 export function readReport(xml: string, files: string[]) {
-	const attr = (tag: string, name: string) =>
-		Number(tag.match(new RegExp(` ${name}="(\\d+)"`))?.[1]);
 	const top = xml.match(/<testsuites\b[^>]*>/)?.[0];
-	if (!top) return { tests: 0, failures: 0, skipped: 0, problems: ["no JUnit report"] };
+	if (!top)
+		return { tests: 0, failures: 0, errors: 0, skipped: 0, ran: 0, problems: ["no JUnit report"] };
+	/** A count on the report, `undefined` when absent and NaN when malformed. */
+	const attr = (name: string) => {
+		const value = top.match(new RegExp(` ${name}="([^"]*)"`))?.[1];
+		return value === undefined ? undefined : /^\d+$/.test(value) ? Number(value) : Number.NaN;
+	};
 	const seen = new Map<string, number>();
 	for (const [, file] of xml.matchAll(/<testsuite\b[^>]* file="([^"]*)"/g)) {
 		const path = `./${decode(file).replace(/^\.\//, "")}`;
 		seen.set(path, (seen.get(path) ?? 0) + 1);
 	}
+	let ran = 0;
 	const problems = files.flatMap((file) => {
 		const times = seen.get(file) ?? 0;
 		seen.delete(file);
+		if (times === 1) ran++;
 		return times === 1 ? [] : [`${file} ran ${times} times`];
 	});
 	for (const [file, times] of seen) problems.push(`${file} ran ${times} times but wasn't listed`);
-	const [tests, failures, skipped] = ["tests", "failures", "skipped"].map((name) =>
-		attr(top, name),
+	// Bun writes no `errors`; a report that does must have none.
+	const [tests, failures, errors = 0, skipped = 0] = ["tests", "failures", "errors", "skipped"].map(
+		attr,
 	);
-	return { tests, failures, skipped, problems };
+	const counts = { tests, failures, errors, skipped };
+	for (const [name, value] of Object.entries(counts))
+		if (!Number.isSafeInteger(value))
+			problems.push(`the report's ${name} count is missing or invalid`);
+	if ((errors as number) > 0) problems.push(`the report counts ${errors} errors`);
+	const count = (value: number | undefined) =>
+		Number.isSafeInteger(value) ? (value as number) : 0;
+	return {
+		tests: count(tests),
+		failures: count(failures),
+		errors: count(errors),
+		skipped: count(skipped),
+		ran,
+		problems,
+	};
 }
 
 export type Options = {
@@ -192,17 +231,21 @@ export type Options = {
 	env?: NodeJS.ProcessEnv;
 };
 
-/** Runs the batches, `workers` at a time. `stop` forwards a signal and starts nothing new. */
+/**
+ * Runs the batches, `workers` at a time. `stop` forwards a signal, or SIGKILL when `force`, and
+ * starts nothing new. If spawning or logging a batch throws, the run stops the same way and
+ * `done` rejects once every child has exited.
+ */
 export function runBatches({ cwd, batches, workers, print = write, env = process.env }: Options) {
 	const scratch = mkdtempSync(join(tmpdir(), "siluet-test-"));
 	const running = new Map<Subprocess, { peak: number }>();
 	const color = process.stdout.isTTY && !env.NO_COLOR ? { FORCE_COLOR: "1" } : {};
 	let stopped: Stop | undefined;
+	let failure: { error: unknown } | undefined;
+	const cut = () => stopped !== undefined || failure !== undefined;
 	const timer = setInterval(() => {
-		if (!sampled || !running.size) return;
-		const children = childrenByParent();
-		for (const [child, usage] of running)
-			usage.peak = Math.max(usage.peak, treeBytes(child.pid, children));
+		if (!sampled) return;
+		for (const [child, usage] of running) usage.peak = Math.max(usage.peak, treeBytes(child.pid));
 	}, 250);
 
 	async function run(index: number): Promise<Result> {
@@ -211,23 +254,26 @@ export function runBatches({ cwd, batches, workers, print = write, env = process
 		writeFileSync(`${base}.txt`, `${files.join("\n")}\n`);
 		const log = openSync(`${base}.log`, "w");
 		const started = performance.now();
-		const child = Bun.spawn(
-			[
-				process.execPath,
-				"test",
-				"--isolate",
-				`--files-from=${base}.txt`,
-				"--reporter=junit",
-				`--reporter-outfile=${base}.xml`,
-				"--reporter-junit-suites=flat",
-			],
-			{ cwd, env: { ...env, ...color }, stdio: ["ignore", log, log] },
-		);
-		closeSync(log);
 		const usage = { peak: 0 };
-		running.set(child, usage);
-		const status = await child.exited;
-		running.delete(child);
+		let child: Subprocess;
+		try {
+			child = Bun.spawn(
+				[
+					process.execPath,
+					"test",
+					"--isolate",
+					`--files-from=${base}.txt`,
+					"--reporter=junit",
+					`--reporter-outfile=${base}.xml`,
+					"--reporter-junit-suites=flat",
+				],
+				{ cwd, env: { ...env, ...color }, stdio: ["ignore", log, log] },
+			);
+			running.set(child, usage);
+		} finally {
+			closeSync(log);
+		}
+		const status = await child.exited.finally(() => running.delete(child));
 		const seconds = (performance.now() - started) / 1000;
 		const maxRSS = child.resourceUsage()?.maxRSS ?? 0;
 		let report: ReturnType<typeof readReport>;
@@ -238,9 +284,15 @@ export function runBatches({ cwd, batches, workers, print = write, env = process
 		}
 		const result = { index, files, status, seconds, peak: Math.max(usage.peak, maxRSS), maxRSS };
 		const done = { ...result, ...report };
+		const header = `\n--- Batch ${index + 1}/${batches.length}: ${files.length} files`;
+		// A batch the run cut short failed because it was stopped; its output would only mislead.
+		if (cut()) {
+			print(`${header}, stopped after ${seconds.toFixed(1)} s\n`);
+			return done;
+		}
 		const ok = !status && !report.problems.length && !report.failures;
 		print(
-			`\n--- Batch ${index + 1}/${batches.length}: ${files.length} files, ${ok ? "passed" : "FAILED"} in ${seconds.toFixed(1)} s, peak ${mb(done.peak)}\n`,
+			`${header}, ${ok ? "passed" : "FAILED"} in ${seconds.toFixed(1)} s, peak ${mib(done.peak)}\n`,
 		);
 		print(readFileSync(`${base}.log`, "utf8"));
 		if (!ok) {
@@ -250,23 +302,34 @@ export function runBatches({ cwd, batches, workers, print = write, env = process
 		return done;
 	}
 
+	const kill = (signal: NodeJS.Signals) => {
+		for (const child of running.keys()) child.kill(signal);
+	};
 	const done = (async () => {
 		const results: Result[] = [];
 		let next = 0;
 		const lane = async () => {
-			while (!stopped && next < batches.length) results.push(await run(next++));
+			while (!cut() && next < batches.length)
+				try {
+					results.push(await run(next++));
+				} catch (error) {
+					failure ??= { error };
+					kill("SIGTERM");
+				}
 		};
 		try {
 			await Promise.all(Array.from({ length: Math.min(workers, batches.length) }, lane));
 		} finally {
 			clearInterval(timer);
+			await Promise.all([...running.keys()].map((child) => child.exited));
 			rmSync(scratch, { recursive: true, force: true });
 		}
+		if (failure) throw failure.error;
 		return { results: results.sort((a, b) => a.index - b.index), stopped };
 	})();
-	const stop = (signal: Stop) => {
+	const stop = (signal: Stop, force = false) => {
 		stopped = signal;
-		for (const child of running.keys()) child.kill(signal);
+		kill(force ? "SIGKILL" : signal);
 	};
 	return { done, stop };
 }
@@ -275,7 +338,8 @@ function write(text: string) {
 	process.stdout.write(text);
 }
 
-const mb = (bytes: number) => `${Math.round(bytes / MiB)} MB`;
+/** Rounded up, so a peak just over a limit never prints as the limit. */
+const mib = (bytes: number) => `${Math.ceil(bytes / MiB)} MiB`;
 
 /** The summary table, totals and guard. Returns the exit status. */
 export function summarize(
@@ -288,12 +352,12 @@ export function summarize(
 	print("\nBatch  Files  Time      Peak\n");
 	for (const r of results)
 		print(
-			`${String(r.index + 1).padEnd(Math.max(width, 5))}  ${String(r.files.length).padEnd(5)}  ${`${r.seconds.toFixed(1)} s`.padEnd(8)}  ${mb(r.peak)}\n`,
+			`${String(r.index + 1).padEnd(Math.max(width, 5))}  ${String(r.files.length).padEnd(5)}  ${`${r.seconds.toFixed(1)} s`.padEnd(8)}  ${mib(r.peak)}\n`,
 		);
 	const sum = (key: "tests" | "failures" | "skipped") =>
 		results.reduce((total, r) => total + (r[key] || 0), 0);
 	const failed = results.filter((r) => r.status || r.problems.length || r.failures);
-	const ran = results.reduce((total, r) => total + r.files.length, 0);
+	const ran = results.reduce((total, r) => total + r.ran, 0);
 	const pass = sum("tests") - sum("failures") - sum("skipped");
 	print(
 		`\n${pass} pass, ${sum("skipped")} skip, ${sum("failures")} fail across ${ran} of ${expected} files in ${results.length} batches.\n`,
@@ -306,65 +370,128 @@ export function summarize(
 		for (const r of results.filter((r) => r.peak > limit * MiB)) {
 			status = 1;
 			print(
-				`Batch ${r.index + 1} peaked at ${mb(r.peak)}, over SILUET_TEST_MAX_MB=${limit}:\n  ${reproduce(r.files)}\n`,
+				`Batch ${r.index + 1} peaked at ${mib(r.peak)}, over SILUET_TEST_MAX_MB=${limit}:\n  ${reproduce(r.files)}\n`,
 			);
 		}
 	return status;
 }
 
 // Flags whose value may follow as a separate argument; any other bare argument is a path or filter.
+// Checked against `bun test` 1.5.0: `--parallel`, `--bail`, `--isolate`, `--changed`, `--globals`
+// and `-c`/`--config` take a value only after `=`, so a bare argument after them is a filter.
 const valued = new Set([
 	"-t",
 	"--test-name-pattern",
 	"--timeout",
 	"--rerun-each",
+	"--retry",
 	"--seed",
-	"-r",
-	"--preload",
-	"--reporter",
-	"--reporter-outfile",
 	"--coverage-reporter",
 	"--coverage-dir",
+	"--reporter",
+	"--reporter-outfile",
+	"--reporter-junit-suites",
+	"--max-concurrency",
 	"--path-ignore-patterns",
+	"--parallel-delay",
+	"--files-from",
 	"--shard",
 	"--timings",
-	"--files-from",
-	"--max-concurrency",
+	"--environment",
+	"-r",
+	"--preload",
+	"--require",
+	"--import",
+	"--env-file",
+	"--cwd",
+	"--conditions",
+	"-d",
+	"--define",
+	"-l",
+	"--loader",
+	"--drop",
+	"--feature",
+	"--tsconfig-override",
+	"--main-fields",
+	"--extension-order",
+	"--jsx-factory",
+	"--jsx-fragment",
+	"--jsx-import-source",
+	"--jsx-runtime",
+	"--console-depth",
+	"--unhandled-rejections",
+	"--title",
+	"--user-agent",
+	"--dns-result-order",
+	"--max-http-header-size",
+	"--fetch-preconnect",
+	"--install",
+	"--port",
+	"--disable-warning",
+	"--redirect-warnings",
 ]);
-export const hasPaths = (args: string[]) =>
-	args.some((arg, i) => !arg.startsWith("-") && !valued.has(args[i - 1]));
+/** Whether `args` choose the files, so the default roots must not be added. */
+export function hasPaths(args: string[]) {
+	const end = args.indexOf("--");
+	if (end >= 0 && end < args.length - 1) return true;
+	const flags = end < 0 ? args : args.slice(0, end);
+	return flags.some(
+		(arg, i) =>
+			arg === "--files-from" ||
+			arg.startsWith("--files-from=") ||
+			(!arg.startsWith("-") && !valued.has(flags[i - 1])),
+	);
+}
+
+/** Focused runs skip Playwright specs, which filters could otherwise match. */
+const browserSpecs = "tests/browser/**";
 
 export async function main(args: string[], cwd: string, env = process.env) {
 	const workers = count(env, "SILUET_TEST_WORKERS", defaultWorkers(), 64);
-	let stop: (signal: Stop) => void = () => {};
+	let stop: (signal: Stop, force: boolean) => void = () => {};
 	let stopped: Stop | undefined;
-	for (const signal of signals)
-		process.on(signal, () => {
+	// A second identical signal kills at once.
+	const listeners = signals.map((signal) => {
+		const listener = () => {
+			const force = stopped === signal;
 			stopped = signal;
-			stop(signal);
-		});
+			stop(signal, force);
+		};
+		process.on(signal, listener);
+		return [signal, listener] as const;
+	});
+	const status = () => (stopped ? 128 + constants.signals[stopped] : undefined);
+	try {
+		if (args.length) {
+			const command = [process.execPath, "test", `--parallel=${workers}`];
+			command.push(`--path-ignore-patterns=${ignore}`, `--path-ignore-patterns=${browserSpecs}`);
+			command.push(...(hasPaths(args) ? [] : roots), ...args);
+			if (stopped) return status() as number;
+			const child = Bun.spawn(command, { cwd, env, stdio: ["inherit", "inherit", "inherit"] });
+			stop = (signal, force) => child.kill(force ? "SIGKILL" : signal);
+			const exit = await child.exited;
+			return status() ?? exit;
+		}
 
-	if (args.length) {
-		const command = [process.execPath, "test", `--parallel=${workers}`];
-		command.push(`--path-ignore-patterns=${ignore}`, ...(hasPaths(args) ? [] : roots), ...args);
-		const child = Bun.spawn(command, { cwd, env, stdio: ["inherit", "inherit", "inherit"] });
-		stop = (signal) => child.kill(signal);
-		const status = await child.exited;
-		return stopped ? 128 + constants.signals[stopped] : status;
+		const size = count(env, "SILUET_TEST_BATCH", 16, 10_000);
+		const limit = env.SILUET_TEST_MAX_MB ? count(env, "SILUET_TEST_MAX_MB", 1, 1e6) : undefined;
+		const files = discover(cwd);
+		if (!files.length) {
+			process.stderr.write(`No test files found under ${roots.join(", ")}.\n`);
+			return 1;
+		}
+		const batches = chunk(files, size);
+		write(
+			`Running ${files.length} test files in ${batches.length} batches of up to ${size}, ${workers} at a time.\n`,
+		);
+		if (stopped) return status() as number;
+		const run = runBatches({ cwd, batches, workers, env });
+		stop = run.stop;
+		const { results } = await run.done;
+		return status() ?? summarize(results, files.length, limit);
+	} finally {
+		for (const [signal, listener] of listeners) process.off(signal, listener);
 	}
-
-	const size = count(env, "SILUET_TEST_BATCH", 16, 10_000);
-	const limit = env.SILUET_TEST_MAX_MB ? count(env, "SILUET_TEST_MAX_MB", 1, 1e6) : undefined;
-	const files = discover(cwd);
-	const batches = chunk(files, size);
-	write(
-		`Running ${files.length} test files in ${batches.length} batches of up to ${size}, ${workers} at a time.\n`,
-	);
-	const run = runBatches({ cwd, batches, workers, env });
-	stop = run.stop;
-	const { results } = await run.done;
-	if (stopped) return 128 + constants.signals[stopped];
-	return summarize(results, files.length, limit);
 }
 
 if (import.meta.main) process.exit(await main(Bun.argv.slice(2), join(import.meta.dir, "..")));
