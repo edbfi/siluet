@@ -743,6 +743,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Pair retirement retry, 2026-12-21 (council).** A second complete response can also be damaged. Preserve the last D9 try through [offline retirement](SPEC-happywan-last-frame.md#capture-and-recovery) without spending a second read or releasing the disk charge early. Keep a lost prior’s surviving candidate as local recovery. Keeping it forfeits the third automatic try because the retry belonged to the lost prior. Further attempts require explicit Retry.
 
+**Pair original delivery, 2026-12-21 (council).** [Offline delivery](SPEC-happywan-last-frame.md#capture-and-recovery) pins an explicit reference to an authenticated primary. Classification and sibling progress can change while a large file streams. Check the immutable identity at each release under the installation lock. Keep hashing and backpressure outside it so a replacement can take effect without serving bytes from two revisions.
+
 **Pair retirement, 2026-12-19 (council).** [Offline replacement](SPEC-happywan-last-frame.md#capture-and-recovery) keeps a durable retirement record until unlink and directory sync succeed. The candidate owns the logical charge through either promotion or rejection. Recover that position independently so cleanup cannot block a healthy sibling or reserve the same physical bytes twice.
 
 ### Poyo.ai FLUX 3.1 and Muse Image 2

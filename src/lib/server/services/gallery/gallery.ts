@@ -10,6 +10,7 @@ import { type CaptureRef, downloadCapture } from "./captured-original";
 import type { OpenedImage } from "./image-response";
 import { originalExports } from "./original-export";
 import { originalStorage } from "./original-storage";
+import type { PairRead } from "./pair-delivery";
 import { posterRecordSize } from "./poster-storage";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
@@ -25,8 +26,10 @@ export function createGallery(
 		record,
 		verification = createSlots(1),
 		onRemovalCommitted,
+		offlinePair,
 	}: {
 		record?: RecordEvent;
+		offlinePair?: PairRead;
 		verification?: ReturnType<typeof createSlots>;
 		onRemovalCommitted?: (id: string) => Promise<void>;
 	} = {},
@@ -71,7 +74,7 @@ export function createGallery(
 			storage.remove(id, onRemovalCommitted, confirmation),
 		exportOriginal: exports.exportOriginal,
 		downloadCapture: (id: string, ref: CaptureRef, signal: AbortSignal) =>
-			downloadCapture(installation, reads, id, ref, signal),
+			downloadCapture(installation, reads, id, ref, signal, offlinePair),
 		openVideo: storage.openVideo,
 		poster: storage.poster,
 		async savePoster(

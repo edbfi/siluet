@@ -31,7 +31,7 @@ type Change =
 // nor access to the original credential determines whether bytes are intact.
 const local = (tx: InstallationTransaction, id: string) =>
 	firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
-function file(work: Work, member: Member, replacement = false): PairFile | undefined {
+export function pairFile(work: Work, member: Member, replacement = false): PairFile | undefined {
 	const { position, original, file_identity, size, digest, available } = member;
 	if (replacement) {
 		const candidate = member.candidate;
@@ -118,7 +118,7 @@ async function replace(
 type Readable = (job: ImageJob, tx: InstallationTransaction) => Promise<boolean>;
 export function pairOriginals(
 	installation: Installation,
-	enabled: () => boolean,
+	enabled: (job?: ImageJob) => boolean,
 	readable?: Readable,
 	retry?: PairRetry,
 ) {
@@ -126,10 +126,10 @@ export function pairOriginals(
 		const work = await local(tx, row.job_id);
 		const target = work?.members.find((m) => m.position === row.position);
 		if (
-			!enabled() ||
 			!work ||
+			!enabled(work.job) ||
 			!target ||
-			!isDeepStrictEqual(file(work, target, row.revision !== row.member.original), row)
+			!isDeepStrictEqual(pairFile(work, target, row.revision !== row.member.original), row)
 		)
 			throw Error("Stale pair original");
 		return { work, target };
@@ -173,7 +173,7 @@ export function pairOriginals(
 								(pendingOnly && !member.candidate && member.classification !== "pending")
 							)
 								continue;
-							const row = file(work, member, pendingOnly && !!member.candidate);
+							const row = pairFile(work, member, pendingOnly && !!member.candidate);
 							if (row) rows.push(row);
 						}
 					}
@@ -218,7 +218,7 @@ export function pairOriginals(
 								(change.result.classification === "verified" && (await authorized())));
 						// Inspect a prior only if it would survive. Retry the decision with its identity pinned.
 						if (replacement && member.available && !promote && !fallback) {
-							const prior = file(work, target);
+							const prior = pairFile(work, target);
 							if (!prior) throw Error("Missing pair fallback");
 							return { prior, bind: undefined };
 						}
@@ -372,7 +372,7 @@ export function pairOriginals(
 						}
 						return {
 							bind: attempt?.bind,
-							...(expected.candidate && { fresh: file(after, expected, true) }),
+							...(expected.candidate && { fresh: pairFile(after, expected, true) }),
 						};
 					},
 					{ behavior: "immediate" },

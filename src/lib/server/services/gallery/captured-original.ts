@@ -6,19 +6,36 @@ import { mediaHeaders } from "../../http/security-headers";
 import { checkMember, fileIdentity, memberStat } from "./file-integrity";
 import { imageIdleMs } from "./image-response";
 import { originalStorage } from "./original-storage";
+import { type PairRead, pairSource } from "./pair-delivery";
 import type { createSlots } from "./slots";
 
 export type CaptureRef = { position: number; revision: string };
+
+function captureRef(id: string, ref: CaptureRef) {
+	if (typeof id !== "string" || !ref || typeof ref !== "object") return;
+	const { position, revision } = ref;
+	if (
+		!Number.isSafeInteger(position) ||
+		position < 1 ||
+		typeof revision !== "string" ||
+		!/^[a-f0-9]{32}$/.test(revision)
+	)
+		return;
+	return { position, revision };
+}
 
 export async function capturedSource(
 	installation: RuntimeInstallation,
 	id: string,
 	ref: CaptureRef,
 	signal: AbortSignal,
+	offlinePair?: PairRead,
 ) {
+	signal.throwIfAborted();
 	const storage = originalStorage(installation);
 	const recheck = () => storage.get(id, ref.position, signal, ref.revision);
 	const row = await recheck();
+	if (!row && offlinePair) return pairSource(installation, id, ref, signal, offlinePair);
 	if (!row?.available) return null;
 	return {
 		...row,
@@ -54,11 +71,14 @@ export async function downloadCapture(
 	id: string,
 	ref: CaptureRef,
 	request: AbortSignal,
+	offlinePair?: PairRead,
 ) {
+	const pinned = captureRef(id, ref);
+	if (!pinned) return null;
 	const signal = AbortSignal.any([request, runtimeEntry(installation).closing.signal]);
 	const release = await reads.take(signal);
 	try {
-		const source = await capturedSource(installation, id, ref, signal);
+		const source = await capturedSource(installation, id, pinned, signal, offlinePair);
 		signal.throwIfAborted();
 		if (!source) {
 			release();
@@ -87,6 +107,7 @@ function attachment(
 	const failure = new Error("Saved file unavailable.");
 	let timer: ReturnType<typeof setTimeout>;
 	let stop: () => void;
+	let last: Uint8Array | undefined;
 	const stream = new TransformStream<Uint8Array, Uint8Array>({
 		start(controller) {
 			stop = () => controller.error(failure);
@@ -100,7 +121,7 @@ function attachment(
 				signal.throwIfAborted();
 				controller.enqueue(chunk);
 				return true;
-			});
+			}, chunk === last);
 			if (!current) throw failure;
 			timer = setTimeout(stop, imageIdleMs);
 		},
@@ -115,9 +136,13 @@ function attachment(
 				await source.unavailable();
 				throw failure;
 			}
-			if (fileIdentity(intact.identity) !== source.file_identity) throw failure;
+			if (fileIdentity(intact.identity) !== source.file_identity) {
+				if ("pair" in source) await source.recheck();
+				throw failure;
+			}
+			if ("pair" in source && !(await source.publish(async () => true, true))) throw failure;
 			let remaining = source.size;
-			let last: Uint8Array | undefined;
+
 			const checked = await checkMember(source.path, source, source.size, false, signal, {
 				matches: (stat) => fileIdentity(stat) === source.file_identity,
 				async write(chunk) {
