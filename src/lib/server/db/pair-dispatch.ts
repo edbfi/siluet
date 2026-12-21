@@ -55,7 +55,7 @@ export async function pairAllowed(
 // A started body can finish after the snapshot ages. Still require
 // the original revision, successful snapshot and exact listed model.
 export async function pairListing(
-	tx: InstallationTransaction,
+	tx: Pick<InstallationTransaction, "get">,
 	job: ImageJob,
 	now: number,
 	purpose: "retrieve" | "commit" = "retrieve",

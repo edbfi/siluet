@@ -1069,7 +1069,7 @@ export function createJobTracking(
 			return retryTaskHolds(installation, now());
 		},
 
-		...createHistoryReader(installation, credentials.jobReadability, now),
+		...createHistoryReader(installation, credentials.jobReadability, now, handoffs?.enabled),
 		list: async () => summarize(await store.snapshot()),
 		hasPromptClaim: store.hasPromptClaim,
 		async runAgainTarget(studio: "image" | "video", id: string, slot?: number) {

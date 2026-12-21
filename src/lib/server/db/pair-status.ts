@@ -12,14 +12,31 @@ import { pairListing } from "./pair-dispatch";
 import { type RecoverySnapshot, recoverPending, recoverySnapshot } from "./pair-recovery";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
-import { readAllowedAtSql } from "./status-cycle";
+import { readAllowedAt, readAllowedAtSql } from "./status-cycle";
 
 // The signed task and the original listing must still agree at both writes.
 // No single-video status or Save permission is granted by this fixture.
-async function listed(tx: InstallationTransaction, job: ImageJob, now: number) {
+async function listed(tx: Pick<InstallationTransaction, "get">, job: ImageJob, now: number) {
 	const signer = await availableReviewSignerIn(tx);
 	if (!job.task_id || !signer || !validPairClaim(job, signer)) return null;
 	return pairListing(tx, job, now);
+}
+
+// Detail may show the next manual read time. Only reservePairRead can claim a read.
+export async function manualPairReadAt(
+	db: Pick<InstallationTransaction, "get">,
+	job: ImageJob,
+	now: number,
+) {
+	if (
+		job.pause_reason === "private-task-id" ||
+		!Number.isSafeInteger(now) ||
+		job.submission_recorded_at === null ||
+		now < job.submission_recorded_at ||
+		(await listed(db, job, now)) === null
+	)
+		return;
+	return Math.max(readAllowedAt(job), await nextProviderStart(db, "toapis", "query", now));
 }
 
 function unchanged(job: ImageJob) {

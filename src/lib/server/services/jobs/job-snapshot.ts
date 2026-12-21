@@ -12,11 +12,12 @@ import {
 } from "../../db/image-job-store";
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { verifyingJob } from "../../db/job-overview";
+import { manualPairReadAt } from "../../db/pair-status";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { previewRevisionSql } from "../../db/save-intent";
 import { requiresSaveInputProof, videoInputGuard } from "../queue/contracts/poyo-input";
 import { isExtensionClaim } from "../queue/contracts/seedance-extension";
-import { sharedClosed } from "../queue/contracts/shared-video-binding";
+import { pairBindingPrefix, sharedClosed } from "../queue/contracts/shared-video-binding";
 import { savedSets } from "./set-summary";
 import { type GalleryState, summarizeJob } from "./summary";
 
@@ -32,6 +33,7 @@ export async function selectedJobs(
 	readable: Readable,
 	now: number,
 	extensionTrial = false,
+	offlinePair?: () => boolean,
 ) {
 	if (!ids.length) return [];
 	const jobs = await readJobHistory(tx, ids);
@@ -47,6 +49,7 @@ export async function selectedJobs(
 		readable,
 		now,
 		extensionTrial,
+		offlinePair,
 	);
 }
 
@@ -58,6 +61,7 @@ export async function summarizeSnapshot(
 	readable: Readable,
 	now: number,
 	extensionTrial: boolean,
+	offlinePair?: () => boolean,
 ) {
 	if (!rows.length) return [];
 	const ids = rows.map((job) => job.id);
@@ -85,6 +89,12 @@ export async function summarizeSnapshot(
 	const gallery = new Map(entries.map((row) => [row.job_id, row]));
 	const sets = await savedSets(db, ids);
 	const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
+	// Only the guarded single-job detail can offer a manual status read.
+	const single = rows.length === 1 ? rows[0] : undefined;
+	const pairRefreshAt =
+		single?.binding?.startsWith(pairBindingPrefix) && offlinePair?.() && readable(single)
+			? await manualPairReadAt(db, single, now)
+			: undefined;
 	return rows.map((job) => {
 		const set = sets.get(job.id);
 		const entry = gallery.get(job.id);
@@ -105,6 +115,7 @@ export async function summarizeSnapshot(
 				statusClosed,
 				extensionClosed: jobActionsClosed(job, extensionTrial),
 				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
+				pairRefreshAt: pairRefreshAt !== undefined && offlinePair?.() ? pairRefreshAt : undefined,
 			},
 		);
 		if (!closed && entry?.preview) {

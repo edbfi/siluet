@@ -18,7 +18,7 @@ const longestWindow = Math.max(
 );
 
 export async function nextProviderStart(
-	tx: InstallationTransaction,
+	tx: Pick<InstallationTransaction, "get">,
 	provider: ProviderId,
 	kind: "submit" | "query",
 	now: number,
