@@ -36,7 +36,7 @@ if (mode === "h3-ordinary") {
 } else if (mode === "shared-video") {
 	// Keep production issuance unchanged under the offline transport guard.
 } else if (mode === "pair-candidate") {
-	// Keep pair work disabled. Isolate the archive before it can create any storage.
+	// Only this guarded archive can issue pairs. Isolate its storage before setup.
 	const installation = "src/lib/server/db/installation.ts";
 	await replaceOnce(
 		installation,
@@ -76,6 +76,56 @@ if (mode === "h3-ordinary") {
 		"if (!existing) await createPrivatePath(canonical, readAccounts);",
 		'if (canonical !== expected) throw new DirectoryPolicyError("Unexpected pair fixture path.");',
 	);
+	const runtime = "src/lib/server/services/owner/runtime.ts";
+	await replaceOnce(
+		"src/routes/video/+page.server.ts",
+		"const offlinePair = false;",
+		"const offlinePair = true;",
+	);
+	await replaceOnce(
+		runtime,
+		"import type { EventEmitter }",
+		`import { happyWanPairCallbacks, happyWanPairMedia } from "../../../../../tests/fixtures/happywan-pair-callbacks";
+ import type { EventEmitter }`,
+	);
+	await replaceOnce(
+		runtime,
+		"const inventory = createInventory(installation, store);",
+		"const inventory = createInventory(installation, store, {onVideoRefresh: (): void => autoSave.recheck()});",
+	);
+	await replaceOnce(
+		runtime,
+		"const jobs = createJobTracking(installation, store, {",
+		`const enabled = () => !shutdown.signal.aborted && Reflect.get(globalThis, Symbol.for("siluet.fixture.fetch")) === globalThis.fetch;
+ const jobs = createJobTracking(installation, store, {
+ offlinePair: { ...happyWanPairCallbacks, enabled, wake: (): void => autoSave.recheck() },`,
+	);
+	await replaceOnce(
+		runtime,
+		"const autoSave = createAutoSave(installation, {",
+		`const tracker = jobs.pairWorker;
+ if (!tracker || !enabled()) throw new Error("Missing guarded pair worker.");
+ const pairRecovery = {enabled, now: Date.now, reading: tracker.reading};
+ const autoSave = createAutoSave(installation, {
+ offlinePair: {tracker, transport: happyWanPairMedia},`,
+	);
+	await replaceOnce(
+		runtime,
+		"{ inventory, prompts, drafts, issueSharedOriginals }",
+		"{ inventory, prompts, drafts, issueSharedOriginals, offlinePair: enabled }",
+	);
+	await replaceOnce(
+		runtime,
+		"onRemovalCommitted: autoSave.discard,",
+		`onRemovalCommitted: autoSave.discard,
+ offlinePair: pairRecovery,`,
+	);
+	await replaceOnce(
+		runtime,
+		"await gallery.recover();",
+		"const recovered = await gallery.recover(pairRecovery);",
+	);
+	await replaceOnce(runtime, "await jobs.resume();", "await jobs.resume(recovered?.pairs);");
 } else if (mode === "ordinary") {
 	// Keep global capture off. Disable only new production claims in this archive.
 	await replaceOnce(
