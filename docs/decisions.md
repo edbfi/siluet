@@ -216,6 +216,10 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 **Approved for implementation, 2026-12-15 (council).** Qualify [a starting frame and image subjects beside references](SPEC-catalog-engine.md#poyoai-kling-40-starting-frame-and-subjects-with-references) together on Poyo.ai Kling 4.0. Both use the same reference mode, explicit ratio, no-video rate and ordinary Save profile. Keep the first increment within ten public links including subject views. This bounds the new combinations separately from larger requests and leaves every omission counted under D11.
 
+### Seedance 2.6 text on Poyo.ai
+
+**2026-12-21 (council).** [Standard text](SPEC-catalog-engine.md#seedance-26-text-on-poyoai) needs no media. Read the [manual’s](https://docs.poyo.ai/api-manual/video-series/seedance-2-6.md) either-or wording (83, 375–379) as separating frame and reference modes. The text mode, required fields and example (41–54, 127–147) agree. Use BytePlus’s 2.6 sizes because Poyo.ai gives ratios alone. The widest frame is 21:9 and the largest area comes from 4:3 and 3:4. Both fit D6 at 720p. As with 2.5 Flash, qualify Auto by inference. Re-bundle the paired text rate at the pinned revision and publish it after merge.
+
 ### Seedance 2.5 Flash text Auto on Poyo.ai
 
 **2026-12-21.** Apply [vendor frame evidence](#docs-first) to [Flash text Auto](SPEC-catalog-engine.md#video-save-limits). Poyo.ai says the model chooses the ratio without media. BytePlus identifies the choice by prompt and lists the available dimensions. Both guides also require automatic framing for image mode, consistent with Poyo.ai’s `auto` corresponding to BytePlus’s `adaptive`. Use the BytePlus 2.5 series column as an inferred ceiling. The widest 720p frame and the largest area come from different ratios. Do not predict a single frame size or transfer the rule to other editions or media inputs.
