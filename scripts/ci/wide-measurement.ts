@@ -41,6 +41,7 @@ export function wideCases(engine: string) {
 							file: "wide-save.spec.ts",
 							prefix: "GALLERY-WIDE-SAVE",
 							clip,
+							build: "shared-video",
 							mode: orientation(clip),
 							title: `Wide automatic Save ${orientation(clip)}`,
 							env: { SILUET_WIDE_SAVE: "1" },
@@ -85,9 +86,22 @@ export function wideCases(engine: string) {
 				file: "gallery-wide-mixed.spec.ts",
 				prefix: "wide-mixed",
 				clip,
+				build: clip ? "shared-video" : "shared-control",
 				mode,
 				title: `Wide mixed ${mode}`,
 				env: { SILUET_WIDE_MIXED_TEST: "1" },
+			} as const;
+		}),
+		...extremes.map((clip) => {
+			const mode = orientation(clip);
+			return {
+				file: "pair-mixed.spec.ts",
+				prefix: "GALLERY-PAIR-MIXED",
+				clip,
+				build: "pair-candidate",
+				mode,
+				title: `HappyWan mixed ${mode}`,
+				env: { SILUET_PAIR_MIXED_TEST: "1" },
 			} as const;
 		}),
 	];
@@ -224,14 +238,7 @@ export function checkWideJourney(
 		return checkStreams(data, journey.clip);
 	}
 	strictEqual(data.mode, journey.mode);
-	strictEqual(
-		data.build,
-		journey.prefix === "GALLERY-PAIR-SAVE" || journey.prefix === "GALLERY-PAIR-THUMBNAIL"
-			? journey.build
-			: journey.mode === "ordinary"
-				? "shared-control"
-				: "shared-video",
-	);
+	strictEqual(data.build, journey.build);
 	if (journey.clip)
 		partialDeepStrictEqual(data.fixture, {
 			...journey.clip,
@@ -242,7 +249,18 @@ export function checkWideJourney(
 		});
 	// Calibration only. These readings cannot set ceilings until both Linux
 	// jobs supply matching first-attempt evidence for council review.
-	if (journey.prefix === "GALLERY-PAIR-SAVE" || journey.prefix === "GALLERY-PAIR-THUMBNAIL") {
+	if (
+		journey.prefix === "GALLERY-PAIR-SAVE" ||
+		journey.prefix === "GALLERY-PAIR-THUMBNAIL" ||
+		journey.prefix === "GALLERY-PAIR-MIXED"
+	) {
+		ok(
+			positiveInteger(data.serverPeakBytes) &&
+				positiveInteger(data.offlinePeakBytes) &&
+				positiveInteger(browserPeak(data.browserRSS)),
+		);
+		if (journey.prefix === "GALLERY-PAIR-MIXED")
+			return checkWideMixed(data, journey, playback(data, browserName));
 		const paired = journey.build === "pair-candidate";
 		strictEqual(browserName, "chromium");
 		strictEqual(data.viewing, "frame presented");
@@ -254,11 +272,6 @@ export function checkWideJourney(
 			cold ? pairJpegPins.maximum : paired ? pairJpegPins[journey.mode] : null,
 		);
 		deepStrictEqual(data.calls, { submits: 1, status: 1, downloads: paired ? 2 : 1 });
-		ok(
-			positiveInteger(data.serverPeakBytes) &&
-				positiveInteger(data.offlinePeakBytes) &&
-				positiveInteger(browserPeak(data.browserRSS)),
-		);
 		const { saveElapsedMs, statusWaitMs, publicationMs, offlineElapsedMs } = data;
 		ok(
 			positiveDuration(saveElapsedMs) &&
@@ -289,7 +302,7 @@ export function checkWideJourney(
 		checkWidePeak(`mixed.${journey.mode}.server`, data.serverPeakBytes);
 		checkWidePeak(`mixed.${journey.mode}.offline`, data.offlinePeakBytes);
 		checkWidePeak(`mixed.${journey.mode}.browser`, browserPeak(data.browserRSS));
-		return checkWideMixed(data, journey.mode, playback(data, browserName));
+		return checkWideMixed(data, journey, playback(data, browserName));
 	}
 	checkWidePeak(`save.${journey.mode}.server`, data.serverPeakBytes);
 	strictEqual(browserName, "chromium");

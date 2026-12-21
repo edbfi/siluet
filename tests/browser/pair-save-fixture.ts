@@ -23,11 +23,26 @@ const key = providerFixtureKeys.restricted;
 const task = { object: "generation.task", model: "happywan", id: "pair_wide" };
 const status = `/toapis/video-status/${task.id}`;
 
+export function completedSave(id: string, paired: boolean) {
+	const base = "https://93.184.216.34/result";
+	const result = {
+		url: `${base}/video?task=${id}`,
+		...(paired && { last_frame_url: `${base}/image?task=${id}` }),
+	};
+	return Response.json({
+		...task,
+		id,
+		status: "completed",
+		progress: 100,
+		billing: { status: "settled", credits: "5", cost_usd: "0.025" },
+		result: { type: "video", data: [result] },
+	});
+}
+
 export function saveProvider(video: Bun.BunFile, image: Bun.BunFile | null) {
 	const submissions: unknown[] = [];
 	let offline = false;
 	let statusAt = 0;
-	const base = "https://93.184.216.34/result";
 	const fixture = startProviderFixtures(async (request, path) => {
 		if (offline) return new Response(null, { status: 503 });
 		if (path === "/toapis/video-models")
@@ -37,18 +52,8 @@ export function saveProvider(video: Bun.BunFile, image: Bun.BunFile | null) {
 			return Response.json({ ...task, status: "queued" });
 		}
 		if (path === status) {
-			const result = {
-				url: `${base}/video?task=${task.id}`,
-				...(image && { last_frame_url: `${base}/image?task=${task.id}` }),
-			};
 			statusAt = performance.now();
-			return Response.json({
-				...task,
-				status: "completed",
-				progress: 100,
-				billing: { status: "settled", credits: "5", cost_usd: "0.025" },
-				result: { type: "video", data: [result] },
-			});
+			return completedSave(task.id, !!image);
 		}
 		if (path === "/media/video")
 			return new Response(video, { headers: { "Content-Type": "video/mp4" } });
@@ -81,19 +86,7 @@ export function saveProvider(video: Bun.BunFile, image: Bun.BunFile | null) {
 	};
 }
 
-export async function queueSave(
-	page: Page,
-	origin: string,
-	mode: "landscape" | "portrait",
-	paired: boolean,
-) {
-	await connectProvider(page, origin, "toapis", key);
-	const post = async (path: string, data: unknown) => {
-		const response = await ownerRequest(page).post(origin + path, { data, headers: { origin } });
-		expect(response.status()).toBe(200);
-		return response.json();
-	};
-	await post("/providers/inventory", { scope: "video" });
+export function saveRequest(mode: "landscape" | "portrait", paired: boolean) {
 	const options = {
 		duration: 45,
 		resolution: "1080p",
@@ -110,6 +103,26 @@ export async function queueSave(
 		output_format: "mp4",
 		return_last_frame: paired,
 	};
+	return { options, settings, prompt };
+}
+
+export async function queueSave(
+	page: Page,
+	origin: string,
+	mode: "landscape" | "portrait",
+	paired: boolean,
+	connection: "connect" | "reuse" = "connect",
+) {
+	const post = async (path: string, data: unknown) => {
+		const response = await ownerRequest(page).post(origin + path, { data, headers: { origin } });
+		expect(response.status()).toBe(200);
+		return response.json();
+	};
+	if (connection === "connect") {
+		await connectProvider(page, origin, "toapis", key);
+		await post("/providers/inventory", { scope: "video" });
+	}
+	const { options, settings } = saveRequest(mode, paired);
 	const input = {
 		batch: { composer: crypto.randomUUID(), revision: 0, attachments: [] },
 		operationKey,
@@ -136,6 +149,35 @@ export async function queueSave(
 	return { id, settings, queuedAt };
 }
 
+export function checkSaveClaim(
+	job: ImageJob,
+	{ id, settings }: Pick<Awaited<ReturnType<typeof queueSave>>, "id" | "settings">,
+	taskId: string,
+) {
+	const paired = settings.return_last_frame;
+	expect(job).toMatchObject({
+		id,
+		state: "completed",
+		save_seconds: 45,
+		task_id: taskId,
+		batch_id: null,
+	});
+	expect(JSON.parse(job.billing ?? "null")).toEqual({
+		status: "settled",
+		credits: "5",
+		usd: "0.025",
+	});
+	expect(JSON.parse(job.contract ?? "null").delivery).toMatchObject({
+		issuer: "shared-original",
+		version: paired ? 2 : 5,
+		kind: paired ? "video-and-last-frame" : "single-video",
+		rowDigest: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
+		operationKey,
+		settings,
+		result: { count: 1, roles: paired ? ["video", "last-frame"] : ["video"] },
+	});
+}
+
 export type SavedFile = { bytes: number; sha256: string };
 export async function checkSave(
 	archive: string,
@@ -153,28 +195,8 @@ export async function checkSave(
 		const jobs = await installation.use((tx) => tx.all<ImageJob>(sql`SELECT * FROM image_job`));
 		expect(jobs).toHaveLength(1);
 		const [job] = jobs;
-		expect(job).toMatchObject({
-			id,
-			state: "completed",
-			save_seconds: 45,
-			task_id: task.id,
-			batch_id: null,
-		});
-		expect(JSON.parse(job.billing ?? "null")).toEqual({
-			status: "settled",
-			credits: "5",
-			usd: "0.025",
-		});
+		checkSaveClaim(job, { id, settings }, task.id);
 		expect(paired ? validPairClaim(job, sign) : validSharedClaim(job, sign)).toBe(true);
-		expect(JSON.parse(job.contract ?? "null").delivery).toMatchObject({
-			issuer: "shared-original",
-			version: paired ? 2 : 5,
-			kind: paired ? "video-and-last-frame" : "single-video",
-			rowDigest: "480052c037709447560088a4f6ba9ba2b2d993748009a61ad9f201b5a27d7fe1",
-			operationKey,
-			settings,
-			result: { count: 1, roles: paired ? ["video", "last-frame"] : ["video"] },
-		});
 		const originals = await installation.use((tx) =>
 			tx.all<{ writing_attempt: string }>(
 				sql`SELECT * FROM gallery_original WHERE job_id=${id} ORDER BY position`,
