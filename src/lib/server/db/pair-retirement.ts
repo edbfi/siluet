@@ -222,7 +222,9 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 								sql`DELETE FROM gallery_original_removal WHERE job_id=${id} AND revision=${r.revision} RETURNING revision`,
 							);
 							if (!removed) throw Error("Missing pair removal");
-							if (keep && m.writing_attempt && m.digest) {
+							if (keep) {
+								if (!m.writing_attempt || !m.digest)
+									throw Error("Missing displaced original identity");
 								const replacement: Retirement = {
 									kind: "promoted",
 									position: r.position,
@@ -236,9 +238,9 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 									token: r.token,
 								};
 								await tx.run(sql`INSERT INTO gallery_original_removal VALUES(${id},${r.survivor})`);
-								await tx.run(sql`UPDATE gallery_original SET revision=${r.revision},writing_attempt=${r.attempt},size=${keep.size},file_identity=${inspected.candidate},digest=${r.digest},reason=${keep.reason}
-                            WHERE revision=${r.survivor} AND available=1 AND classification='damaged'`);
-								await tx.run(sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil: m.cutoff, retirement: replacement })}
+								await tx.run(sql`UPDATE gallery_original SET available=1,revision=${r.revision},writing_attempt=${r.attempt},size=${keep.size},file_identity=${inspected.candidate},digest=${r.digest},reason=${keep.reason}
+                            WHERE revision=${r.survivor} AND available=${m.available} AND classification='damaged'`);
+								await tx.run(sql`UPDATE gallery_pair_member SET outcome='damaged',hold='failed',details=${JSON.stringify({ retryUntil: m.cutoff, retirement: replacement })}
                             WHERE job_id=${id} AND position=${r.position} AND generation=1 AND details=${m.details}`);
 							} else {
 								if (

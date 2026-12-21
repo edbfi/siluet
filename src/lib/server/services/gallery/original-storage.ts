@@ -76,16 +76,16 @@ export function originalStorage(installation: Installation) {
 	) {
 		if (!r.candidate) return;
 		// A later file at a lost revision cannot restore its publication.
-		if (!available) return { unchanged: async () => true };
+		// Still authenticate the rejected candidate before discarding the only remaining copy.
 		const path = pathOf(r.survivor);
-		const stat = await memberStat(path);
+		const stat = available ? await memberStat(path) : null;
 		if (
 			stat?.isFile() &&
 			BigInt(survivor.size) === stat.size &&
 			fileIdentity(stat) === survivor.file_identity
 		)
 			return { survivor: survivor.file_identity, unchanged: () => memberUnchanged(path, stat) };
-		const checked = await checkMember(path, survivor, survivor.size, false, signal);
+		const checked = available && (await checkMember(path, survivor, survivor.size, false, signal));
 		if (checked) return { survivor: fileIdentity(checked.identity), unchanged: checked.unchanged };
 		// Pin absence or invalid bytes too. A restored candidate may now be
 		// the only intact copy and must be inspected again before removal.
@@ -101,7 +101,7 @@ export function originalStorage(installation: Installation) {
 		return {
 			candidate: candidate ? fileIdentity(candidate.identity) : undefined,
 			unchanged: async (removed: boolean) => {
-				const after = await memberStat(path);
+				const after = available ? await memberStat(path) : null;
 				if (stat && after ? !sameIdentity(stat, after) : stat !== after) return false;
 				if (removed) return !(await memberStat(candidatePath));
 				if (candidate) return candidate.unchanged();

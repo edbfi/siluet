@@ -289,7 +289,7 @@ test.each(["live", "invalid delay"])(
 	},
 );
 
-test.each(["lost prior", "changed prior", "both lost", "after unlink"])(
+test.each(["lost prior", "recorded loss", "changed prior", "both lost", "after unlink"])(
 	"a timed retirement rechecks the survivor at restart and through directory sync (%s)",
 	async (kind) => {
 		await using f = await openDelivery();
@@ -298,6 +298,14 @@ test.each(["lost prior", "changed prior", "both lost", "after unlink"])(
 		if (kind === "changed prior") await writeFile(prior.path, "bad");
 		else if (kind !== "after unlink") await remove(prior.path);
 		if (kind === "both lost") await remove(path);
+		if (kind === "recorded loss") {
+			await f.db.use(async (db) => {
+				await db.run(sql`UPDATE gallery_original SET available=0 WHERE position=2`);
+				await db.run(
+					sql`UPDATE gallery_pair_member SET outcome='unavailable',hold=NULL WHERE position=2`,
+				);
+			});
+		}
 		await h.reopen();
 		using _remove = spyOn(fs, "rm").mockImplementation(async (p, options) => {
 			await remove(p, options);
@@ -310,7 +318,7 @@ test.each(["lost prior", "changed prior", "both lost", "after unlink"])(
 			worker.recheck();
 			await worker.idle();
 		}
-		const retained = kind === "lost prior" || kind === "changed prior";
+		const retained = kind === "lost prior" || kind === "recorded loss" || kind === "changed prior";
 		expect((await charges(f))[1]).toMatchObject({
 			bytes: null,
 			retiring: null,
@@ -330,6 +338,58 @@ test.each(["lost prior", "changed prior", "both lost", "after unlink"])(
 				db.get(sql`SELECT due,hold FROM gallery_pair_member WHERE position=2`),
 			),
 		).toEqual({ due: null, hold: retained ? "failed" : null });
+		await h.jobs.close();
+	},
+);
+
+test.each(["withdrawal", "shutdown"])(
+	"retirement loses authority after unlink (%s)",
+	async (kind) => {
+		await using f = await openDelivery();
+		const { h, path, retirement } = await retiredFrame(f, true);
+		const storage = originalStorage(f.db);
+		const [row] = await storage.pendingPairRetirements(() => true);
+		const stop = new AbortController();
+		const remove = fs.rm;
+		let readable = true;
+		const checks: boolean[] = [];
+		using _remove = spyOn(fs, "rm").mockImplementation(async (p, options) => {
+			await remove(p, options);
+			if (p !== path) return;
+			readable = false;
+			if (kind === "shutdown") stop.abort();
+		});
+		const release = storage.retirePair(
+			row,
+			() => true,
+			{
+				now: () => h.controls.time,
+				readable: async () => {
+					checks.push(readable);
+					return readable;
+				},
+				available: async () => true,
+				bind: () => {
+					throw Error("Unexpected retry");
+				},
+			},
+			stop.signal,
+		);
+		if (kind === "shutdown") await expect(release).rejects.toThrow();
+		else await release;
+		expect(readable).toBe(false);
+		const aborted = kind === "shutdown";
+		expect(checks).toEqual(aborted ? [true] : [true, false]);
+		expect((await charges(f))[1]).toMatchObject({
+			retiring: aborted ? retirement.revision : null,
+			bytes: aborted ? capture.bytes : null,
+			tries: 2,
+		});
+		expect(
+			await f.db.use((db) =>
+				db.get(sql`SELECT due,hold FROM gallery_pair_member WHERE position=2`),
+			),
+		).toEqual({ due: null, hold: "failed" });
 		await h.jobs.close();
 	},
 );
