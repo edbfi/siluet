@@ -1350,6 +1350,7 @@ test("Jobs keeps both pair outcomes but offers only the exact available original
 	const studio = historyStudio(jobs);
 	const request = jobsRequest();
 	const revision = "a".repeat(32);
+	let hasFrame = false;
 	const pairDetail = async (selected: string, signal: AbortSignal) => {
 		expect(selected).toBe(id);
 		expect(signal).toBe(request.signal);
@@ -1363,18 +1364,22 @@ test("Jobs keeps both pair outcomes but offers only the exact available original
 					size: 123,
 					reason: "container",
 				},
-				{ position: 2, status: "missing" },
+				hasFrame
+					? { position: 2, status: "verified", revision, size: 45 }
+					: { position: 2, status: "missing" },
 			],
-			gallery: null,
+			gallery: hasFrame ? { comparison: "video-unavailable" } : null,
 		};
 	};
-	const page = await load({
-		locals: { studio: { ...studio, gallery: { ...studio.gallery, pairDetail } } },
-		params: { jobId: id },
-		request,
-		url: new URL(request.url),
-		depends() {},
-	} as never);
+	const refresh = () =>
+		load({
+			locals: { studio: { ...studio, gallery: { ...studio.gallery, pairDetail } } },
+			params: { jobId: id },
+			request,
+			url: new URL(request.url),
+			depends() {},
+		} as never);
+	const page = await refresh();
 	expect(page.historyDelay).toBe(2000);
 	const view = page.views[id];
 	expect(view.originals).toBeUndefined();
@@ -1386,4 +1391,7 @@ test("Jobs keeps both pair outcomes but offers only the exact available original
 	expect(view.notes).toContain("Last frame not returned.");
 	expect(view.library).toBe("Provider link expired");
 	expect(view.update.text).toBe(view.library);
+	expect(view.saved).toBeNull();
+	hasFrame = true;
+	expect((await refresh()).views[id].saved).toBe("result");
 });

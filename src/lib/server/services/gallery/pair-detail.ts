@@ -120,6 +120,16 @@ function comparison(video: Member, frame: Member) {
 	return { comparison: equal ? ("equal" as const) : ("mismatch" as const) };
 }
 
+export async function currentPairFile(
+	installation: RuntimeInstallation,
+	file: Pick<PairFile, "revision" | "size" | "file_identity">,
+) {
+	const stat = await memberStat(join(installation.directory, originalName(file.revision)));
+	return (
+		!!stat?.isFile() && stat.size === BigInt(file.size) && fileIdentity(stat) === file.file_identity
+	);
+}
+
 // A read-only fixture snapshot. Byte delivery authenticates every reference again.
 export async function pairDetail(
 	installation: RuntimeInstallation,
@@ -146,10 +156,9 @@ export async function pairDetail(
 			const { file } = member;
 			if (!file) continue;
 			if (!enabled()) return null;
-			const path = join(installation.directory, originalName(file.revision));
-			let stat: Awaited<ReturnType<typeof memberStat>>;
+			let current: boolean;
 			try {
-				stat = await memberStat(path);
+				current = await currentPairFile(installation, file);
 			} catch {
 				if (!enabled()) return null;
 				member.job = { position: file.position, status: "unchecked" };
@@ -157,11 +166,7 @@ export async function pairDetail(
 				continue;
 			}
 			if (!enabled()) return null;
-			if (
-				!stat?.isFile() ||
-				stat.size !== BigInt(file.size) ||
-				fileIdentity(stat) !== file.file_identity
-			) {
+			if (!current) {
 				member.job = { position: file.position, status: "changed" };
 				member.preview = undefined;
 			}

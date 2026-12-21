@@ -30,15 +30,23 @@ const cell = css({ gridArea: "1 / 1" });
 <!-- The tab's read cap, which browser journeys read from the built page (D5). -->
 <section class={page} aria-labelledby="gallery-title" data-read-cap={readCap}>
 	<h1 id="gallery-title">Gallery</h1>
+	{#if data.pending}
+		<p role="status">Removal of both files is pending.</p>
+	{/if}
 	{#if data.images.length}
 		<ul class={grid} aria-label="Saved media">
 			{#each data.images as image (image.jobId)}
 				{@const href = `/gallery/${encodeURIComponent(image.jobId)}`}
-				{@const kind = image.mime === "video/mp4" ? "video" : "image"}
 				<li class={tile}>
 					<a class={card} {href}>
 						<div class={preview}>
-							{#if image.available && image.mime === "video/mp4"}
+							{#if "positions" in image}
+								{#if image.positions.includes(1)}
+									<VideoTile {href} />
+								{:else}
+									<span>JPEG</span>
+								{/if}
+							{:else if image.available && image.mime === "video/mp4"}
 								<VideoTile {href} poster={image.poster} />
 							{:else if image.available && !unavailable[image.jobId]}
 								<img
@@ -61,25 +69,40 @@ const cell = css({ gridArea: "1 / 1" });
 							{/if}
 						</div>
 						<div class={caption}>
-							<strong
-								>{image.layerCount !== undefined
-									? "Image decomposition"
-									: image.members
-										? setWords(image.series).title
-										: image.mime === "video/mp4"
+							{#if "positions" in image}
+								<strong>
+									{image.positions.length === 2
+										? "Video and last frame"
+										: image.positions[0] === 1
 											? "Video"
-											: "Image"}
-								{shortJobId(image.jobId)}</strong
-							>
-							{#if image.layerCount !== undefined}
-								<span class={badge}>{layerCountText(image.layerCount)}</span>
-							{:else if image.set}
-								<span class={badge}>{setBadge(image.set)}</span>
+											: "Last frame"}
+									{shortJobId(image.jobId)}
+								</strong>
+							{:else}
+								<strong
+									>{image.layerCount !== undefined
+										? "Image decomposition"
+										: image.members
+											? setWords(image.series).title
+											: image.mime === "video/mp4"
+												? "Video"
+												: "Image"}
+									{shortJobId(image.jobId)}</strong
+								>
+								{#if image.layerCount !== undefined}
+									<span class={badge}>{layerCountText(image.layerCount)}</span>
+								{:else if image.set}
+									<span class={badge}>{setBadge(image.set)}</span>
+								{/if}
+								<SavedImageDetails {...image} />
 							{/if}
-							<SavedImageDetails {...image} />
 						</div>
 					</a>
-					{#if image.available && !image.members && image.layerCount === undefined}
+					{#if "available" in image &&
+						image.available &&
+						!image.members &&
+						image.layerCount === undefined}
+						{@const kind = image.mime === "video/mp4" ? "video" : "image"}
 						<!-- A sibling of the card link: a download of the authenticated original file. -->
 						<PrivateDownload
 							src={`${href}/media`}

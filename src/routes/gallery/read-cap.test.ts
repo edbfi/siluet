@@ -42,3 +42,65 @@ test("a saved item's root renders the read cap", async () => {
 	const { body } = render(Item, { props: { data: { image } } as never });
 	expect(root(body)).toContain(`data-read-cap="${readCap}"`);
 });
+
+test("the grid interleaves verified pair tiles without giving disputed IDs a link", async () => {
+	const { load } = await import("./+page.server");
+	const { default: Gallery } = await import("./+page.svelte");
+	const request = new Request("https://studio.test/gallery");
+	const image = {
+		jobId: "ordinary",
+		savedAt: 2,
+		mime: "image/png",
+		width: 1,
+		height: 1,
+		size: 8,
+		available: true,
+	};
+	const list = async () => [image, { ...image, jobId: "conflict", savedAt: 1 }];
+	const pair = (jobId: string, savedAt: number, ...positions: number[]) => ({
+		jobId,
+		savedAt,
+		kind: "video-and-last-frame",
+		positions,
+	});
+	const pairTiles = async (signal: AbortSignal) => {
+		expect(signal).toBe(request.signal);
+		return [
+			pair("conflict", 4, 1),
+			pair("both", 3, 1, 2),
+			pair("Z-frame", 2, 2),
+			pair("clip", 1, 1),
+		];
+	};
+	const data = await load({
+		locals: { studio: { gallery: { list, pairTiles, pendingPairRemoval: async () => true } } },
+		request,
+		url: new URL(request.url),
+	} as never);
+	const { body } = render(Gallery, { props: { data } as never });
+	expect(body.match(/href="\/gallery\/[^"]+"/g)).toEqual([
+		'href="/gallery/both"',
+		'href="/gallery/Z-frame"',
+		'href="/gallery/ordinary"',
+		'href="/gallery/ordinary/media?download=1"',
+		'href="/gallery/clip"',
+	]);
+	expect(body).toContain("Video and last frame");
+	expect(body).toContain("Last frame");
+	expect(body.match(/▶/g)).toHaveLength(2);
+	expect(body.match(/<img\b/g)).toHaveLength(1);
+	expect(body).toContain("Removal of both files is pending.");
+	const forged = new Request("https://studio.test/gallery?removal=pending");
+	const disabled = await load({
+		locals: {
+			studio: {
+				gallery: { list, pairTiles: async () => [], pendingPairRemoval: async () => false },
+			},
+		},
+		request: forged,
+		url: new URL(forged.url),
+	} as never);
+	expect(render(Gallery, { props: { data: disabled } as never }).body).not.toContain(
+		"Removal of both files is pending.",
+	);
+});

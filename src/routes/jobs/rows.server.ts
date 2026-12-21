@@ -369,6 +369,7 @@ export function jobDetails(
 		originals = [],
 		links,
 		members,
+		pairSaved,
 		layerCount,
 		detail,
 		retryRemoval,
@@ -378,6 +379,7 @@ export function jobDetails(
 		originals?: Original[];
 		links?: ResultMetadata[];
 		members?: PairJobs;
+		pairSaved?: boolean;
 		layerCount?: number;
 		detail: boolean;
 		retryRemoval: boolean;
@@ -606,6 +608,17 @@ export function jobDetails(
 			job.set &&
 			`Requested ${job.set.requested} · delivered ${job.set.delivered} · ${captured ? "in Gallery" : "saved"} ${job.set.saved}`,
 		originals: detail && !members && originals.length ? originals.map(originalFile) : undefined,
+		saved: members
+			? pairSaved
+				? "result"
+				: null
+			: job.library === "saved"
+				? video
+					? "video"
+					: job.set
+						? "images"
+						: "image"
+				: null,
 		pairOriginals: detail && members ? pairFiles(members, notes) : undefined,
 		billing: billing(job, provider),
 		notes,
@@ -630,7 +643,7 @@ export function jobView(
 	now: number,
 	retrying: boolean,
 ) {
-	const { batchId, file, video } = job;
+	const { batchId, file } = job;
 	const inputLines = inputs ? [inputs] : [];
 	if (job.progress != null) inputLines.push(`${job.progress}% complete`);
 	return {
@@ -643,7 +656,6 @@ export function jobView(
 		file,
 		provider: job.provider,
 		filePhase: job.extensionClosed && job.filePhase === "waiting" ? undefined : job.filePhase,
-		saved: job.library === "saved" ? (video ? "video" : job.set ? "images" : "image") : null,
 		update: announcementUpdate(job, { update, captured, published }),
 		actions: jobActions(job, readCooldown(job, now) !== null, retryRemoval, retrying),
 		inputLines,

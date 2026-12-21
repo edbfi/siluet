@@ -292,6 +292,7 @@ export async function loadJobs({
 			);
 		details[job.id] = jobDetails(job, {
 			members: pair?.jobs,
+			pairSaved: !!pair?.gallery,
 			now,
 			saving: studio.autoSave.progress(job.id) ?? undefined,
 			originals: byJob.get(job.id),

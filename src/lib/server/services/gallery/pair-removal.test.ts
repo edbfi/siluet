@@ -147,7 +147,18 @@ test("a prior status Refresh cannot shorten a removed capture's deadline and all
 	).toEqual({ save_hold: "removed", expires_at: expiry, read_token: null });
 	expect(await f.db.use((db) => pendingRemoval(db, id))).toBeTruthy();
 	await providerStore(f.db).remove("toapis");
+	expect(await gallery.pendingPairRemoval?.(signal)).toBeTrue();
+	controls.enabled = false;
+	expect(await gallery.pendingPairRemoval?.(signal)).toBeFalse();
+	controls.enabled = true;
+	await f.db.use((db) => db.run(sql`INSERT INTO gallery_staging(job_id) VALUES (${id})`));
+	expect(await gallery.pendingPairRemoval?.(signal)).toBeFalse();
+	await f.db.use((db) =>
+		db.run(sql`DELETE FROM gallery_staging WHERE job_id=${id} AND media_position=0`),
+	);
+	expect(await gallery.removeGalleryPair?.(id, 2, frame.revision, "retry", signal)).toBe("refused");
 	expect(await gallery.removePair?.(id, 2, frame.revision, "retry", signal)).toBe("complete");
+	expect(await gallery.pendingPairRemoval?.(signal)).toBeFalse();
 	const proof = await f.db.use((db) => completedRemoval(db, id));
 	expect(proof).toBeTruthy();
 	expect(await h.reopen()).toBe(0);
@@ -195,5 +206,25 @@ test("aborting joint cleanup after one unlink leaves its receipt for a matching 
 	expect(await f.db.use((db) => pendingRemoval(db, id))).toBeTruthy();
 	expect(await gallery.removePair?.(id, 2, frame.revision, "retry", signal)).toBe("complete");
 	expect(h.controls.reads).toBe(1);
+	await h.jobs.close();
+});
+
+test("Gallery removal requires the selected publication, even when its sibling qualifies", async () => {
+	await using f = await openDelivery();
+	const { h, save, finish } = await captured(f);
+	await save(1);
+	await save(2);
+	await finish(1);
+	const [video, frame] = await originalStorage(f.db).list(h.id);
+	const gallery = offlineGallery(f, h, async (id) => h.jobs.pairWorker?.discard(id));
+	const remove = (file: typeof video) =>
+		gallery.removeGalleryPair?.(h.id, file.position, file.revision, "remove-both", signal);
+	expect(await remove(frame)).toBe("refused");
+	await finish(2);
+	await fs.rm(video.path);
+	expect(await remove(video)).toBe("refused");
+	expect(await Bun.file(frame.path).exists()).toBeTrue();
+	expect(await remove(frame)).toBe("complete");
+	expect(await Bun.file(frame.path).exists()).toBeFalse();
 	await h.jobs.close();
 });
