@@ -8,7 +8,7 @@ import {
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { wanStatusProfile } from "../services/queue/contracts/wan-input";
 import type { ImageJob } from "./image-job-store";
-import { originalWorkEnabled, pairMemberPresent } from "./set-retry";
+import { originalWorkEnabled, pairStoragePresent } from "./set-retry";
 
 // A damaged delivery binding can resemble an extension. An acknowledged Wan
 // job has an independent status profile, and never needs an upload handoff.
@@ -55,7 +55,7 @@ export const wanStatus = sql`coalesce(CASE WHEN image_job.provider='toapis' AND 
 		AND json_extract(image_job.video_terms,'$.wanStatus.revision') IS image_job.revision
 		AND json_extract(image_job.video_terms,'$.wanStatus.operation') IS image_job.operation
 		AND json_type(image_job.video_terms,'$.wanStatus.audio') IN ('true','false')
-		AND NOT ${pairMemberPresent}
+		AND NOT ${pairStoragePresent}
 	ELSE 0 END,0)`;
 
 export const jobWorkEnabled = (enabled: boolean) =>

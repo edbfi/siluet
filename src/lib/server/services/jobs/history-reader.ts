@@ -42,6 +42,7 @@ export function createHistoryReader(
 		// full read, including the streaming decimal aggregate.
 		return db.use((c) => work(c, readable, now(), extensionEnabled(db)));
 	}
+	const pairs = offlinePair && { enabled: offlinePair };
 	const results = resultLinkStore(db, now, offlinePair);
 	return {
 		resultMetadata(ids: readonly string[]) {
@@ -57,6 +58,7 @@ export function createHistoryReader(
 					readable,
 					at,
 					extensionTrial,
+					pairs,
 				);
 				const anchors = new Map(jobs.map((job) => [job.id, job]));
 				const items = [];
@@ -66,7 +68,7 @@ export function createHistoryReader(
 					const base = { id, started, ...totals, thumbnails: await thumbnails(tx, group) };
 					if (type === "dispatch") {
 						const { batch, ids } = await dispatchRows(tx, id);
-						const attempts = await selectedJobs(tx, ids, readable, at, extensionTrial);
+						const attempts = await selectedJobs(tx, ids, readable, at, extensionTrial, pairs);
 						items.push({
 							...base,
 							type,
@@ -96,7 +98,14 @@ export function createHistoryReader(
 		},
 		detail(id: string) {
 			return read(async (tx, readable, at, extensionTrial) => {
-				const [job] = await selectedJobs(tx, [id], readable, at, extensionTrial, offlinePair);
+				const [job] = await selectedJobs(
+					tx,
+					[id],
+					readable,
+					at,
+					extensionTrial,
+					pairs && { ...pairs, detail: true },
+				);
 				if (!job || job.batchId) return null;
 				return { job, draft: await memberNavigation(tx, id) };
 			});
@@ -117,6 +126,7 @@ export function createHistoryReader(
 					readable,
 					at,
 					extensionTrial,
+					pairs,
 				);
 				const byId = new Map(jobs.map((job) => [job.id, job]));
 				const members = page.map(({ job_id, position }) => {

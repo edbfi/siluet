@@ -26,7 +26,7 @@ import { type AddressHistory, type Entry, rememberAddress } from "./job-result-h
 import { PairObservationCancelled, pairRecorder, permitsPair } from "./job-result-pair";
 import { availableReviewSignerIn } from "./review-signature";
 import { extensionEnabled } from "./runtime-installation";
-import { pairMemberPresent } from "./set-retry";
+import { pairStoragePresent } from "./set-retry";
 import { statusCycle } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
 import {
@@ -268,7 +268,7 @@ async function authorized(
 				: sql`1`;
 	return Boolean(
 		await tx.get(sql`SELECT 1 FROM image_job WHERE ${sameDelivery(job)}
-		AND state='completed' ${pair ? sql`` : sql`AND NOT ${pairMemberPresent}`} AND expires_at IS ${job.expires_at}
+		AND state='completed' ${pair ? sql`` : sql`AND NOT ${pairStoragePresent}`} AND expires_at IS ${job.expires_at}
 		AND created_at=${job.created_at} AND submission_recorded_at IS ${job.submission_recorded_at}
 		AND EXISTS (SELECT 1 FROM provider_credential WHERE provider=${job.provider}
 		AND revision=${job.revision} AND ciphertext IS NOT NULL AND ${credential})`),
@@ -832,12 +832,12 @@ export function resultLinkStore(
 		gaps?: ResultMetadata[],
 		clock = now,
 	) {
-		const job = await db.get<ResultJob & { pair_member: number }>(
-			sql`SELECT *, ${pairMemberPresent} AS pair_member FROM image_job WHERE id=${id} AND state='completed'`,
+		const job = await db.get<ResultJob & { pair_storage: number }>(
+			sql`SELECT *, ${pairStoragePresent} AS pair_storage FROM image_job WHERE id=${id} AND state='completed'`,
 		);
 		if (!job?.task_id) return [];
 		const pair = sharedClosed(job);
-		if (pair ? !(await permitsPair(db, job, offlinePair)) : job.pair_member) return [];
+		if (pair ? !(await permitsPair(db, job, offlinePair)) : job.pair_storage) return [];
 		const extension = isExtensionClaim(job);
 		const extensionOutput = extension
 			? await authorizedExtensionOutput(db, job, "disclose", extensionEnabled(installation))

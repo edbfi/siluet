@@ -10,6 +10,7 @@ import type { resultLinkStore } from "./job-result-links";
 import { freshPairCompletion, pairExpiry, recordPairIntents } from "./pair-completion";
 import { pairListing } from "./pair-dispatch";
 import { type RecoverySnapshot, recoverPending, recoverySnapshot } from "./pair-recovery";
+import { isolatedPairRead } from "./pair-removal-receipt";
 import { nextProviderStart } from "./provider-gate";
 import { availableReviewSignerIn } from "./review-signature";
 import { readAllowedAt, readAllowedAtSql } from "./status-cycle";
@@ -22,9 +23,17 @@ async function listed(tx: Pick<InstallationTransaction, "get">, job: ImageJob, n
 	return pairListing(tx, job, now);
 }
 
+async function readableListing(
+	db: Pick<InstallationTransaction, "get" | "all">,
+	job: ImageJob,
+	now: number,
+) {
+	return (await isolatedPairRead(db, job.id)) ? listed(db, job, now) : null;
+}
+
 // Detail may show the next manual read time. Only reservePairRead can claim a read.
 export async function manualPairReadAt(
-	db: Pick<InstallationTransaction, "get">,
+	db: Pick<InstallationTransaction, "get" | "all">,
 	job: ImageJob,
 	now: number,
 ) {
@@ -33,7 +42,7 @@ export async function manualPairReadAt(
 		!Number.isSafeInteger(now) ||
 		job.submission_recorded_at === null ||
 		now < job.submission_recorded_at ||
-		(await listed(db, job, now)) === null
+		(await readableListing(db, job, now)) === null
 	)
 		return;
 	return Math.max(readAllowedAt(job), await nextProviderStart(db, "toapis", "query", now));
@@ -53,7 +62,7 @@ export async function reservePairRead(
 	enabled: () => boolean,
 	recovery = false,
 ) {
-	const checkedAt = await listed(tx, job, now);
+	const checkedAt = await readableListing(tx, job, now);
 	if (
 		checkedAt === null ||
 		(await nextProviderStart(tx, "toapis", "query", now)) > now ||
@@ -83,7 +92,7 @@ export async function currentPairRead(
 	)
 		return null;
 	if (recovery && !(await recoverySnapshot(tx, job.id, started, recovery))) return null;
-	return listed(tx, job, started);
+	return readableListing(tx, job, started);
 }
 
 // No handoff occurred. Release only this reservation, never a later reader's.
@@ -112,10 +121,11 @@ export async function recordPairStatus(
 	if (checkedAt === null || !enabled()) return;
 	const completed = update.completedObservation && update.state === "completed";
 	if (completed && (!job.task_id || !pairCompletion(reply, job.task_id))) return;
-	// A sweep can expire Save during a read. Record authenticated billing
-	// even if the snapshot can no longer authorize a transfer.
+	// After handoff, a Gallery conflict freezes Save. The authenticated status
+	// still owns billing and its independent Jobs link window.
+	const isolated = await isolatedPairRead(tx, job.id);
 	const snapshot =
-		recovery && (await recoverySnapshot(tx, job.id, recovery.sent, recovery.snapshot));
+		isolated && recovery && (await recoverySnapshot(tx, job.id, recovery.sent, recovery.snapshot));
 	const first = completed && (await freshPairCompletion(tx, job));
 	// A pair deliberately carries no single result URL.
 	let note: ImageJob["pause_reason"] =
@@ -129,7 +139,7 @@ export async function recordPairStatus(
 		next_read_at=${update.nextReadAt}, read_token=NULL, read_failures=${update.failures},
 		billing=${update.billing && JSON.stringify(update.billing)},
 		completion_seen=MAX(completion_seen,${Number(completed)}),
-		expires_at=${completed ? await pairExpiry(tx, job, reply, first, now) : job.expires_at},
+		expires_at=${isolated && completed ? await pairExpiry(tx, job, reply, first, now) : job.expires_at},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)} RETURNING *`);
 	if (!row) return;
@@ -138,7 +148,7 @@ export async function recordPairStatus(
 			? await recoverPending(tx, row, snapshot, reply, now)
 			: undefined;
 	if (!completed) return { checkedAt, row };
-	const armed = first ? await recordPairIntents(tx, row, reply, now) : recovered;
+	const armed = isolated && first ? await recordPairIntents(tx, row, reply, now) : recovered;
 	const expiryChanged = await recordLinks(tx, row, reply, observedAt, first);
 	return { checkedAt, row, completion: { armed, expiryChanged } };
 }

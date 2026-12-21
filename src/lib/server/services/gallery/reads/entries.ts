@@ -116,13 +116,16 @@ export function galleryEntries(
 			const rows = await use(items.galleryList);
 			const entries = [];
 			for (const row of rows) entries.push(await entry(row));
-			return entries;
+			if (!entries.length) return entries;
+			const visible = await use(items.visibleGalleryIds);
+			return entries.filter((item) => visible.has(item.jobId));
 		},
 		async get(id: string, view: "detail" | "tile" = "detail") {
 			const row = await use((db) => items.galleryWithJob(db, id));
-			return row && row.state !== "deleting"
-				? entry(row, view === "detail" || row.mime !== "video/mp4")
-				: null;
+			if (!row || row.state === "deleting") return null;
+			const detail = await entry(row, view === "detail" || row.mime !== "video/mp4");
+			const current = await use((db) => items.galleryMedia(db, id));
+			return current && current.state !== "deleting" ? detail : null;
 		},
 		/** Whether a job is the Kling series, whose downloads keep their panel names. */
 		async series(id: string) {

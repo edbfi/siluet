@@ -1,5 +1,6 @@
 import type { SetMime, SetPosition } from "../../../../shared/gallery/image-set";
 import * as items from "../../../db/gallery-items";
+import { ordinaryOwner } from "../../../db/gallery-ownership";
 import { type PositionedHeader, positionedHeader } from "../../../db/gallery-positioned";
 import type { gallerySetStore } from "../../../db/gallery-set";
 import type { Installation } from "../../../db/installation";
@@ -11,6 +12,7 @@ import {
 	readPositionedText,
 } from "../positioned-storage";
 import { posterRevision } from "../poster-storage";
+import type { VideoGuard } from "../video-response";
 import { isSeries } from "./entries";
 import { checkedImage, checkedVideo, hash, originalPath, savedImageStat } from "./files";
 import type { verifiedSetReader } from "./sets";
@@ -23,11 +25,25 @@ export function galleryReads(
 	const { checkedSet } = verified;
 	const { directory, use } = installation;
 	const liveUpdate = items.liveUpdate(installation);
+	const current = (row: items.PositionedRow) => use((db) => items.currentPublication(db, row));
+
+	// Serialize the ownership check and enqueue, never the file read or a paused stream.
+	function guard(id: string, signal: AbortSignal): VideoGuard {
+		return {
+			signal,
+			enabled: () => !signal.aborted,
+			release: (_last, enqueue) =>
+				use(async (db) => {
+					if (!(await ordinaryOwner(db, id))) throw Error("Saved file unavailable.");
+					enqueue();
+				}),
+		};
+	}
 
 	// Only the row lookup holds the installation connection; the file is opened, read and
 	// hashed outside it, as a video is.
 	async function imageRow(id: string) {
-		const row = await use((db) => items.galleryWithPosition(db, id));
+		const row = await use((db) => items.galleryMedia(db, id));
 		return row?.state === "saved" && row.mime !== "video/mp4" ? row : null;
 	}
 	async function checkedPositioned(
@@ -88,7 +104,7 @@ export function galleryReads(
 				},
 				publish: (identity: FileIdentity, commit: () => Promise<string>) =>
 					use(async (db) => {
-						const current = await items.currentExport(db, row);
+						const current = await items.currentPublication(db, row);
 						if (!current) return null;
 						const path = await commit();
 						if (row.set_attempt && position !== undefined) {
@@ -106,7 +122,7 @@ export function galleryReads(
 			const attempt = row.set_attempt ?? row.positioned_attempt;
 			if (attempt) return { revision: hash(JSON.stringify([id, attempt])), multiple: true };
 			const stat = await savedImageStat(directory, liveUpdate, row);
-			if (!stat) return null;
+			if (!stat || !(await current(row))) return null;
 			return {
 				revision: hash(JSON.stringify([id, row.saved_at, row.digest, fileIdentity(stat)])),
 				multiple: false,
@@ -118,12 +134,22 @@ export function galleryReads(
 			revision: string | null = null,
 			signal?: AbortSignal,
 		) {
-			const row = await use((db) => items.galleryRow(db, id));
-			return row?.state === "saved" &&
-				row.mime === "video/mp4" &&
-				(revision === null || revision === posterRevision(row))
-				? checkedVideo(directory, liveUpdate, row, metadataOnly, signal)
-				: null;
+			const row = await use((db) => items.galleryMedia(db, id));
+			if (
+				row?.state !== "saved" ||
+				row.mime !== "video/mp4" ||
+				(revision !== null && revision !== posterRevision(row))
+			)
+				return null;
+			const video = await checkedVideo(directory, liveUpdate, row, metadataOnly, signal);
+			if (!video) return null;
+			let keep = false;
+			try {
+				keep = Boolean(await current(row));
+				return keep ? { ...video, ...(signal && { guard: guard(id, signal) }) } : null;
+			} finally {
+				if (!keep) await video.handle.close();
+			}
 		},
 		/**
 		 * A saved image's bytes after its digest check, or null once it is unavailable. An abort of
@@ -138,7 +164,9 @@ export function galleryReads(
 			const row = await imageRow(id);
 			if (row?.set_attempt) {
 				const result = await checkedSet(row, position, "read", signal, beforeBuffer);
-				return result?.bytes ? { mime: result.mime, bytes: result.bytes } : null;
+				return result?.bytes
+					? { mime: result.mime, bytes: result.bytes, ...(signal && { guard: guard(id, signal) }) }
+					: null;
 			}
 			const positioned = row?.positioned_attempt && (await use((db) => positionedHeader(db, id)));
 			if (row && positioned) {
@@ -151,12 +179,19 @@ export function galleryReads(
 					beforeBuffer,
 				);
 				return result?.bytes
-					? { mime: result.mime, bytes: result.bytes, positioned: true as const }
+					? {
+							mime: result.mime,
+							bytes: result.bytes,
+							positioned: true as const,
+							...(signal && { guard: guard(id, signal) }),
+						}
 					: null;
 			}
 			if (position !== undefined) return null;
 			const bytes = row && (await checkedImage(directory, liveUpdate, row, signal, beforeBuffer));
-			return row && bytes ? { mime: row.mime as SetMime, bytes } : null;
+			return row && bytes && (await current(row))
+				? { mime: row.mime as SetMime, bytes, ...(signal && { guard: guard(id, signal) }) }
+				: null;
 		},
 		/** A saved image's type and size. For an image set, check the member without retaining bytes. */
 		async headImage(
@@ -179,7 +214,7 @@ export function galleryReads(
 				return result && { mime: result.mime, size: result.size, positioned: true as const };
 			}
 			if (position !== undefined) return null;
-			if (await savedImageStat(directory, liveUpdate, row))
+			if ((await savedImageStat(directory, liveUpdate, row)) && (await current(row)))
 				return { mime: row.mime as SetMime, size: row.size };
 			return null;
 		},

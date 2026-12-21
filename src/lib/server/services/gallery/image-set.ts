@@ -10,9 +10,9 @@ import {
 } from "../../../shared/gallery/image-set";
 import { namedProfile } from "../../../shared/gallery/limits";
 import { identifyCapture } from "../../db/gallery-original";
+import { ordinaryOwner } from "../../db/gallery-ownership";
 import {
 	fileKey,
-	gallerySetStore,
 	referencedFiles,
 	type SavedMember,
 	type SetManifest,
@@ -64,13 +64,22 @@ export async function unlinkUnreferenced(
 ) {
 	if (!files.length) return;
 	// With unavailable storage, leave final files for startup's indexed sweep.
-	const referenced = await gallerySetStore(installation)
-		.referencedFiles(id)
-		.catch(() => null);
-	if (!referenced) return;
-	for (const file of files)
-		if (!referenced.has(fileKey(file.writingAttempt, file.position)))
-			await rm(memberPath(installation.directory, id, file), { force: true }).catch(() => {});
+	await installation
+		.use((db) =>
+			db.transaction(
+				async (tx) => {
+					if (!(await ordinaryOwner(tx, id))) return;
+					const referenced = await referencedFiles(tx, id);
+					for (const file of files)
+						if (!referenced.has(fileKey(file.writingAttempt, file.position)))
+							await rm(memberPath(installation.directory, id, file), { force: true }).catch(
+								() => {},
+							);
+				},
+				{ behavior: "immediate" },
+			),
+		)
+		.catch(() => {});
 }
 
 /**

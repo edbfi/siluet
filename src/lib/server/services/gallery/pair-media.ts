@@ -89,7 +89,17 @@ export async function openPairMedia(
 					bytes: checked.bytes,
 					release: reader.handoff(release),
 				},
-				guard: { enabled, signal },
+				guard: {
+					enabled,
+					signal,
+					async release(last: boolean, enqueue: () => void) {
+						const sent = await delivery.publish(last, async () => {
+							enqueue();
+							return true;
+						});
+						if (!sent) throw Error("Saved file unavailable.");
+					},
+				},
 			};
 		} finally {
 			if (!handed) release();

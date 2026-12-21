@@ -3,19 +3,20 @@ import type { FileHandle } from "node:fs/promises";
 import { byteRange } from "../../../shared/media/range";
 import { mediaHeaders } from "../../http/security-headers";
 export type VideoGuard = {
-	leave: () => void;
+	leave?: () => void;
 	signal: AbortSignal;
 	enabled: () => boolean;
 	release: (last: boolean, enqueue: () => void) => Promise<void>;
-	reinspect: (mismatch: boolean) => Promise<void>;
+	reinspect?: (mismatch: boolean) => Promise<void>;
 };
 export async function videoResponse(
 	request: Request,
 	url: URL,
-	{ handle, size, digest }: { handle: FileHandle; size: number; digest: string },
+	video: { handle: FileHandle; size: number; digest: string; guard?: VideoGuard },
 	filename: string,
-	guard?: VideoGuard,
+	guard = video.guard,
 ) {
+	const { handle, size, digest } = video;
 	const download = url.searchParams.get("download") === "1";
 	const headers = new Headers({
 		"Content-Type": "video/mp4",
@@ -28,7 +29,7 @@ export async function videoResponse(
 		try {
 			await handle.close();
 		} finally {
-			guard?.leave();
+			guard?.leave?.();
 		}
 		guard?.signal.throwIfAborted();
 		return new Response(null, { headers });
@@ -40,7 +41,7 @@ export async function videoResponse(
 		try {
 			await handle.close();
 		} finally {
-			guard?.leave();
+			guard?.leave?.();
 		}
 		guard?.signal.throwIfAborted();
 		headers.set("Content-Range", `bytes */${size}`);
@@ -59,7 +60,7 @@ export async function videoResponse(
 	let abort: () => void;
 	const close = () => {
 		guard?.signal.removeEventListener("abort", abort);
-		guard?.leave();
+		guard?.leave?.();
 		closed ??= handle.close();
 		return closed;
 	};
@@ -104,7 +105,7 @@ export async function videoResponse(
 					if (last) await close();
 				} catch {
 					await close().catch(() => {});
-					await guard?.reinspect(mismatch);
+					await guard?.reinspect?.(mismatch);
 					controller.error(new Error("Saved file unavailable."));
 				}
 			},

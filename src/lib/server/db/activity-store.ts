@@ -4,6 +4,7 @@ import type { ProviderId } from "../../shared/providers/connections";
 import { extensionWorkEnabled, jobWorkEnabled, wanStatus } from "./extension-trial";
 import type { FilePhase } from "./file-attempt";
 import { uploadLine } from "./file-line-position";
+import { ordinaryGallery } from "./gallery-ownership";
 import {
 	currentCredential,
 	type JobCredentialScope,
@@ -272,14 +273,16 @@ export async function activityRows(
 			SELECT image_job.id, image_job.provider, image_job.model,
 				image_job.operation, image_job.batch_id, image_job.slot, image_job.attempt,
 				CASE WHEN image_job.state='unknown' THEN 'uncertain'
-					WHEN image_job.state<>'completed' OR image_job.save_hold IS NOT NULL THEN 'failed'
+					WHEN image_job.state<>'completed' OR (image_job.save_hold IS NOT NULL AND NOT ${pairMarkerPresent}) THEN 'failed'
 					ELSE 'completed' END AS phase,
-				CASE WHEN image_job.state='completed' THEN
+				CASE WHEN image_job.state='completed' AND NOT ${pairMarkerPresent} THEN
 					CASE image_job.save_hold WHEN 'failed' THEN 'download-failed' ELSE image_job.save_hold END
 				END AS save_failure,
 				image_job.phase_changed_at AS time
 			FROM image_job INDEXED BY image_job_phase_changed
-			WHERE image_job.phase_changed_at>${cutoff} AND ${ended} AND (NOT ${pairMarkerPresent} OR ${wanStatus})
+			WHERE image_job.phase_changed_at>${cutoff} AND CASE WHEN ${pairMarkerPresent}
+				THEN ${wanStatus} AND image_job.state IN ('failed','rejected','unknown','completed')
+				ELSE ${ended} END
 			UNION ALL
 			SELECT batch.id, batch.provider, batch.model, NULL, batch.id, NULL, NULL, 'stopped', NULL, batch.closed_at
 			FROM image_batch AS batch INDEXED BY image_batch_recent
@@ -294,6 +297,7 @@ export async function activityRows(
 			CASE WHEN g.state='saved' THEN 'saved' ELSE endings.phase END AS phase
 		FROM endings LEFT JOIN draft_member m ON m.job_id=endings.id LEFT JOIN gallery_image AS g
 			ON endings.phase='completed' AND g.job_id=endings.id AND g.state='saved'
+			AND ${ordinaryGallery(sql`endings.id`)}
 		ORDER BY endings.time DESC, endings.id`);
 		// Settlement can precede a member's handoff or follow its stop. Follow
 		// assignments from the two indexed sets, never scan settled copies.

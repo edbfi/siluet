@@ -9,6 +9,7 @@ import { deliveryRevision } from "./delivery-revision";
 import type { OriginalRow } from "./gallery-original";
 import { type ImageJob, unpausedSql } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
+import { isolatedPairSql } from "./pair-isolation";
 import { authenticRetirement, liveRetirementRetry, type Retirement } from "./pair-retirement";
 import { availableReviewSignerIn } from "./review-signature";
 import { saveBackoff } from "./save-retry";
@@ -39,7 +40,7 @@ export function pairOutcome(candidate: Candidate | undefined, expired: boolean) 
 export async function freshPairCompletion(tx: InstallationTransaction, job: ImageJob) {
 	if (job.completion_seen || !isActive(job)) return false;
 	return !(await tx.get(sql`SELECT 1 FROM gallery_pair_member WHERE job_id=${job.id}
-		UNION ALL SELECT 1 FROM gallery_staging WHERE job_id=${job.id} LIMIT 1`));
+		UNION ALL SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position>0 LIMIT 1`));
 }
 
 // First completion bounds both files, even if only the frame is available.
@@ -138,9 +139,7 @@ export type PairMember = {
 export function pairJobs(target: SQL, settle: boolean) {
 	return sql`SELECT * FROM image_job WHERE ${target}
 		AND state='completed' AND completion_seen=1 AND ${settle ? sql`1` : unpausedSql} AND save_hold IS NULL
-		AND save_due IS NULL AND save_attempt IS NULL AND save_outcome IS NULL
-		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=image_job.id AND position>2)
-		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=image_job.id AND media_position=0)`;
+		AND save_outcome IS NULL AND ${isolatedPairSql}`;
 }
 
 // Pair and staging attempts are unique within each table. Ordinary Save

@@ -206,9 +206,9 @@ test("ordinary staging uses its own FIFO rank even with earlier media positions"
 	const staging = galleryStagingStore(installation);
 	for (const id of ["older", "later"])
 		await insert(id, "completed", sql`UPDATE image_job SET save_due=${now} WHERE id=${id}`);
-	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('later',2)`);
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('pair',2)`);
 	await staging.enqueue("older");
-	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('later',1)`);
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('pair',1)`);
 	expect(await staging.queued(["later"])).toEqual([
 		{ job_id: "older", position: 2, bytes: 0, attempt: null },
 		{ job_id: "later", position: 4, bytes: 0, attempt: null },
@@ -236,7 +236,7 @@ test("pair writers count against ordinary capacity and survive ordinary reconcil
 	await insert("job", "completed", sql`UPDATE image_job SET save_due=${now}`);
 	const frame = crypto.randomUUID();
 	await run(sql`INSERT INTO gallery_staging(job_id,media_position,bytes,attempt)
-		VALUES ('job',2,5,${frame}),('job',1,6,'clip')`);
+		VALUES ('pair',2,5,${frame}),('pair',1,6,'clip')`);
 	await staging.enqueue("job");
 	const claim = (limit: number) =>
 		saveIntentStore(installation).claimStaged("job", "single", {
@@ -260,12 +260,12 @@ test("pair writers count against ordinary capacity and survive ordinary reconcil
 	expect(await staging.charged()).toEqual([ordinary]);
 	await run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,
 		file_identity,digest,classification,available,candidate)
-		VALUES ('job',2,${"a".repeat(32)},${frame},'image',5,'1/2/3',${"b".repeat(64)},'pending',1,1)`);
+		VALUES ('pair',2,${"a".repeat(32)},${frame},'image',5,'1/2/3',${"b".repeat(64)},'pending',1,1)`);
 	expect(await staging.reconcilable()).toEqual([ordinary]);
 	await installation.use((db) =>
 		db.transaction(async (tx) => {
 			expect(
-				await canReconcileStaging(tx, { job_id: "job", position: 1, ...pair[0] }),
+				await canReconcileStaging(tx, { job_id: "pair", position: 1, ...pair[0] }),
 			).toBeUndefined();
 			expect(await canReconcileStaging(tx, ordinary)).toBeTruthy();
 			await reconcileStagingCharge(tx, "job", 0);
@@ -296,7 +296,7 @@ test("a missing retry can reference only ordinary staging", async () => {
 			run(sql`INSERT INTO gallery_staging(job_id,media_position)
 			VALUES ('set',${position})`),
 		).rejects.toMatchObject({ cause: { message: expect.stringContaining("CHECK") } });
-	await galleryStagingStore(installation).enqueue("set");
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('set',0)`);
 	await run(retry);
 	await expect(run(sql`DELETE FROM gallery_staging WHERE media_position=0`)).rejects.toMatchObject(
 		foreignKey,
@@ -1192,4 +1192,66 @@ test("Download again still needs the legacy key for removed and missing files", 
 	).toBe("job-warning");
 	expect(await store.toapisConnection()).toEqual({ revision: 1, legacyJobs: 1 });
 	expect(await saveIntentStore(installation).retry("lost", time, async () => true)).toBe(true);
+});
+
+test("ordinary recovery preserves disputed claims, missing retries and zero-byte reservations", async () => {
+	const saves = saveIntentStore(installation);
+	const staging = galleryStagingStore(installation);
+	await insert(
+		"claim",
+		"completed",
+		sql`UPDATE image_job SET save_attempt='old',save_claimed_at=${now}`,
+	);
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES
+		('claim',1),('retry',2),('retry',0),('zero',1),('zero',0),('ordinary',0)`);
+	await run(sql`INSERT INTO gallery_missing_retry(job_id,revision,due)
+		VALUES ('retry','stale',0),('ordinary','stale',0)`);
+	await saves.recoverCrashed(now);
+	await saves.clearAbandoned([]);
+	await saves.release("claim", "old");
+	await saves.expire("claim", "old", now);
+	await saves.deferMissing("claim", "old", "stale", now, now);
+	expect(await saves.missingRequests(now)).toEqual([]);
+	await saves.cancelMissing("retry", "stale");
+	await staging.prune();
+	await staging.queued(["claim"]);
+	expect(await row("claim")).toMatchObject({ save_attempt: "old", save_tries: 0 });
+	expect(
+		await installation.use((db) => db.all(sql`SELECT job_id FROM gallery_missing_retry`)),
+	).toEqual([{ job_id: "retry" }]);
+	expect((await staging.charges()).map((c) => c.job_id)).toEqual(["retry", "zero"]);
+});
+
+test("orphaned pair staging protects originals and pending removals without a parent job", async () => {
+	const originals = originalRecords(installation);
+	const retired = "c".repeat(32);
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('lost',1)`);
+	await run(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,
+		file_identity,digest,classification,available,candidate)
+		VALUES ('lost',2,${"a".repeat(32)},${crypto.randomUUID()},'image',5,'1/2/3',${"b".repeat(64)},'pending',0,0)`);
+	await run(sql`INSERT INTO gallery_original_removal(job_id,revision) VALUES ('lost',${retired})`);
+	let unlinked = false;
+	await originals.finishRemoval(retired, async () => {
+		unlinked = true;
+	});
+	expect(await originals.recover()).toMatchObject([{ job_id: "lost", ordinary: 0 }]);
+	expect(unlinked).toBeFalse();
+	expect((await originals.pairRemovals()).reservations?.has(retired)).toBeTrue();
+});
+
+test("pair staging added after a scan blocks reconciliation without releasing the charge", async () => {
+	const staging = galleryStagingStore(installation);
+	await insert("job", "completed");
+	await run(sql`INSERT INTO gallery_staging(job_id,attempt,bytes) VALUES ('job','old',10)`);
+	const [charge] = await staging.reconcilable();
+	expect(charge).toMatchObject({ job_id: "job", bytes: 10 });
+	await run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES ('job',1)`);
+	expect(await staging.reconcilable()).toEqual([]);
+	await installation.use((db) =>
+		db.transaction(async (tx) => {
+			expect(await canReconcileStaging(tx, charge)).toBeUndefined();
+			await reconcileStagingCharge(tx, "job", 0);
+		}),
+	);
+	expect(await staging.charged()).toEqual([charge]);
 });

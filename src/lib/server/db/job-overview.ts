@@ -43,6 +43,7 @@ export const verifyingJob = (
 ) => sql`(image_job.state='completed' AND image_job.save_hold IS NULL
  AND ((image_job.save_due IS NULL AND ${verifyingOriginal(sql`image_job.id`)})
  OR (${localSetWork(now, credential)})))`;
+const galleryJoin = sql`LEFT JOIN gallery_image g ON g.job_id=image_job.id AND NOT ${pairMarkerPresent}`;
 const saved = sql`(g.state IS 'saved' OR (EXISTS(SELECT 1 FROM gallery_original o
   WHERE o.job_id=image_job.id AND o.candidate=0 AND o.available=1) AND NOT ${pairMarkerPresent}))`;
 const missing = sql`(g.state='saved' AND g.set_attempt IS NOT NULL AND EXISTS(
@@ -96,11 +97,11 @@ function matches(
 			return sql`(image_job.state IN ('failed','unknown','rejected') OR ${removing}
   OR (image_job.state='submitting' AND NOT ${workEnabled})
   OR (${paused} AND (image_job.state IN ('waiting','running')
-   OR (image_job.state='completed' AND NOT ${saved} AND image_job.save_hold IS NULL
+   OR (image_job.state='completed' AND NOT ${pairMarkerPresent} AND NOT ${saved} AND image_job.save_hold IS NULL
     AND NOT ${verifying} AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
   OR (image_job.state='completed' AND (g.state='unavailable' OR ${missing}
-   OR image_job.save_hold IN ('webm','unsupported','failed')
-   OR (${expiredSave(now)} AND NOT ${saved} AND image_job.save_hold IS NULL AND NOT ${verifying}))))`;
+   OR (image_job.save_hold IN ('webm','unsupported','failed') AND NOT ${pairMarkerPresent})
+   OR (${expiredSave(now)} AND NOT ${pairMarkerPresent} AND NOT ${saved} AND image_job.save_hold IS NULL AND NOT ${verifying}))))`;
 	}
 }
 
@@ -121,7 +122,7 @@ function dispatchFilter(filter: MemberFilter, state: HistoryState) {
 				? sql`(${matches(filter, state)} OR (${latest} AND ${retryable})
  OR (b.closed_reason IS NULL AND image_job.state IN ('waiting','running') AND NOT ${state.paused}))`
 				: matches(filter, state);
-	return sql`(EXISTS(SELECT 1 FROM image_job INDEXED BY image_attempt LEFT JOIN gallery_image g ON g.job_id=image_job.id
+	return sql`(EXISTS(SELECT 1 FROM image_job INDEXED BY image_attempt ${galleryJoin}
   WHERE image_job.batch_id=b.id AND ${attempt})
   ${
 		filter === "saved"
@@ -132,10 +133,7 @@ function dispatchFilter(filter: MemberFilter, state: HistoryState) {
 }
 
 function groupFilters(filter: MemberFilter, state: HistoryState) {
-	const member =
-		filter === "active"
-			? sql`image_job`
-			: sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
+	const member = filter === "active" ? sql`image_job` : sql`image_job ${galleryJoin}`;
 	const match = matches(filter, state);
 	return {
 		job: sql`EXISTS (SELECT 1 FROM ${member} WHERE image_job.id=d.id AND ${match})`,
@@ -150,7 +148,11 @@ function groupFilters(filter: MemberFilter, state: HistoryState) {
 function nextRefresh(type: HistoryGroup["type"], now: number) {
 	const manual = Number.MAX_SAFE_INTEGER;
 	// Unlink can finish after the job update, without another job or manifest write.
-	const next = sql`CASE WHEN ${removing} THEN 0
+	// Keep an orphan reservation due until it clears. Member changes
+	// already invalidate the anchor through the layout's triggers.
+	const next = sql`CASE WHEN ${removing} OR EXISTS(SELECT 1 FROM gallery_staging
+ WHERE job_id=image_job.id AND media_position>0 AND NOT EXISTS
+ (SELECT 1 FROM gallery_pair_member WHERE job_id=image_job.id)) THEN 0
 		WHEN image_job.state='submitting' AND ${extensionMarker} THEN ${manual}
 		WHEN image_job.state IN ('waiting','running')
 			THEN COALESCE(${cycleBoundarySql(pollDeadlineSql, now)},${manual})
@@ -159,7 +161,7 @@ function nextRefresh(type: HistoryGroup["type"], now: number) {
 			OR (${saveEnd} IS NOT NULL AND (NOT ${saved} OR (${originalSet} AND ${retry}))))
 			THEN CASE WHEN ${saveEnd}>${now} THEN ${saveEnd} ELSE ${manual} END
 		WHEN ${sharedOriginal} AND ${verifyingOriginal(sql`image_job.id`)} THEN ${manual} END`;
-	const from = sql`image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id`;
+	const from = sql`image_job ${galleryJoin}`;
 	if (type === "draft")
 		return sql`(SELECT MIN(${next}) FROM draft_member m CROSS JOIN ${from}
 			WHERE m.batch_id=d.id AND image_job.id=m.job_id)`;
@@ -172,11 +174,25 @@ function nextRefresh(type: HistoryGroup["type"], now: number) {
 const previous = new WeakMap<Tx, Pick<HistoryState, "now" | "access" | "extensionTrial">>();
 async function refreshFilters(tx: Tx, state: HistoryState) {
 	const last = previous.get(tx);
-	// An earlier fixture build could cache a locally verifying group as
-	// permanently active. Recheck only undated active entries on first use.
-	if (!last)
+	// Earlier builds could retain disputed Save state indefinitely in
+	// any filter. Use the partial indexes once on reopen.
+	if (!last) {
 		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_active
-			SET refresh=0 WHERE active=1 AND refresh IS NULL`);
+ SET refresh=0 WHERE active=1 AND refresh IS NULL`);
+		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_saved
+ SET refresh=0 WHERE saved=1 AND refresh IS NULL`);
+		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_attention
+ SET refresh=0 WHERE attention=1 AND refresh IS NULL`);
+	}
+	// Layout v15 has no trigger for staging. Invalidate only the owning groups
+	// from the live staging queue, including drafts and dispatches.
+	const orphaned = await tx.all<{ job_id: string }>(sql`SELECT s.job_id FROM gallery_staging s
+ WHERE s.media_position>0 AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=s.job_id)`);
+	if (orphaned.length)
+		await tx.run(sql`UPDATE draft_overview SET refresh=0 WHERE refresh IS NOT 0 AND id IN (
+ SELECT COALESCE((SELECT batch_id FROM draft_member WHERE job_id=s.value),
+ (SELECT batch_id FROM image_job WHERE id=s.value),s.value)
+ FROM json_each(${JSON.stringify(orphaned.map((row) => row.job_id))}) s)`);
 	const { now, access, extensionTrial } = state;
 	const due =
 		last?.access === access && last.extensionTrial === extensionTrial && last.now <= now
@@ -302,11 +318,12 @@ export function memberAmounts(
  WHEN ${saving} THEN 'saving'
  WHEN ${saved} THEN 'saved'
  WHEN ${verifying} THEN 'saving'
+ WHEN image_job.state='completed' AND ${pairMarkerPresent} THEN 'completed'
  WHEN image_job.state='completed' THEN CASE WHEN image_job.save_hold IN ('failed','unsupported','webm') OR g.state='unavailable'
  OR (image_job.save_hold IS NULL AND ${expiredSave(now)}) THEN 'failed'
  WHEN image_job.save_due IS NOT NULL THEN 'paused' ELSE 'completed' END
  WHEN ${paused} THEN 'paused' ELSE 'tracking' END AS phase
- FROM ${from} LEFT JOIN gallery_image g ON g.job_id=image_job.id
+ FROM ${from} ${galleryJoin}
  WHERE ${where} ORDER BY image_job.task_id,position`);
 	return tx.$client.iterate(query.sql, ...query.params);
 }
@@ -326,5 +343,6 @@ export function thumbnails(tx: Tx, group: HistoryGroup) {
 		jobId: string;
 		mime: SetMime | "video/mp4";
 	}>(sql`SELECT g.job_id AS jobId,g.mime FROM ${from}
- CROSS JOIN gallery_image g WHERE ${where} AND g.job_id=image_job.id AND g.state='saved' ORDER BY ${position} LIMIT 4`);
+ CROSS JOIN gallery_image g WHERE ${where} AND g.job_id=image_job.id AND g.state='saved' AND NOT ${pairMarkerPresent}
+ ORDER BY ${position} LIMIT 4`);
 }

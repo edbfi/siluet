@@ -54,6 +54,7 @@ import {
 	missingPositions,
 	originalSet,
 	originalWorkEnabled,
+	pairMarkerPresent,
 	pairRemovalState,
 } from "./set-retry";
 import { type CycleSpan, cycleOpenSql, readAllowedAtSql } from "./status-cycle";
@@ -87,8 +88,8 @@ export const unpausedSql = sql`(image_job.pause_reason IS NULL OR image_job.paus
 // authorize the old writer or charge it a failed attempt.
 const revokeSave = (
 	when: SQL | number,
-) => sql`save_attempt=CASE WHEN ${when} THEN NULL ELSE save_attempt END,
-	save_claimed_at=CASE WHEN ${when} THEN NULL ELSE save_claimed_at END`;
+) => sql`save_attempt=CASE WHEN ${when} AND NOT ${pairMarkerPresent} THEN NULL ELSE save_attempt END,
+	save_claimed_at=CASE WHEN ${when} AND NOT ${pairMarkerPresent} THEN NULL ELSE save_claimed_at END`;
 const revokeExtensionSave = revokeSave(extensionMarker);
 
 export type ImageJob = {
@@ -936,11 +937,13 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				const previous = await tx.get<
 					Pick<ImageJob, "state" | "save_due" | "pause_reason" | "completion_seen"> & {
 						sameResult: number;
+						disputed: number;
 						stoppedSet: number;
 						cancelMissing: number;
 					}
 				>(
 					sql`SELECT state, save_due, pause_reason, completion_seen,
+						${pairMarkerPresent} AS disputed,
 						${update.result ? sql`(${sameStatusJob(job)} AND ${currentCredential})` : sql`0`} AS sameResult, ${stopSet} AS stoppedSet, ${cancelMissing} AS cancelMissing FROM image_job WHERE id=${id}`,
 				);
 				// Leave staging charged until the paused writer exits.
@@ -960,9 +963,14 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							THEN ${JSON.stringify({ retryUntil: update.originalLinkDeadline })}`
 						: sql.empty();
 				// Waiting and running are both tracking; Save's hold is its own ending.
+				const saveEnded = previous?.disputed ? sql`0` : sql`((${unsupported}) OR ${failedHold})`;
 				const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
-					AND ${update.state} IN ('waiting','running'))) OR ${unsupported} OR ${failedHold})`;
-				const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
+					AND ${update.state} IN ('waiting','running'))) OR ${saveEnded})`;
+				// A Wan status profile can outlive a damaged binding. Its status
+				// and billing remain independent of any disputed Save.
+				const saveChanges = previous?.disputed
+					? sql.empty()
+					: sql`expires_at=${expiresAt},
 				save_due=CASE WHEN ${first} THEN CASE WHEN ${update.saveHold} IS NULL THEN ${now} END
 					WHEN (${failedResume}) OR (${unsupported}) THEN NULL ELSE save_due END,
 				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${failedHold} THEN 'failed'
@@ -970,7 +978,9 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 					ELSE save_hold END,
 				${revokeSave(cancelTransfer)},
 				save_outcome=CASE WHEN ${previous?.stoppedSet ?? 0} THEN json_set(save_outcome,'$.stop',json('true'))
-					${imageOutcome} ${cutoff} ELSE save_outcome END,
+					${imageOutcome} ${cutoff} ELSE save_outcome END,`;
+				const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
+				${saveChanges}
 				${recoveredContract} task_id=COALESCE(task_id,${update.recoveredTask ?? null}),
 				file_phase=CASE WHEN file_phase='edit-unknown' AND ${update.recoveredTask ?? null} IS NOT NULL THEN 'edit-recorded' ELSE file_phase END,
 				submission_recorded_at=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now} ELSE submission_recorded_at END,
@@ -982,7 +992,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				completion_seen=MAX(completion_seen,${Number(update.completedObservation)}),
 				${retry} pause_reason=${update.note}, billing=${update.billing && JSON.stringify(update.billing)},
 				transient_failure=COALESCE(${update.transientFailure},transient_failure),failure_reason=COALESCE(${update.failureReason}, failure_reason),
-				expires_at=${expiresAt}, updated_at=${now},
+				updated_at=${now},
 				phase_changed_at=CASE WHEN ${phaseChange} THEN ${now} ELSE phase_changed_at END,
 				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND NOT ${uncertainUpload} AND state IN ('waiting','running')
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END,
@@ -1004,6 +1014,7 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 				if (armed && (production || !isVideoJob(saved))) await enqueueImageSave(tx, id);
 				// An earlier completion's intent is still waiting for the worker.
 				const pending =
+					!previous.disputed &&
 					!armed &&
 					previous.state === "completed" &&
 					saved.state === "completed" &&
@@ -1025,7 +1036,13 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 						expiresAt: job.expires_at,
 					});
 				}
-				return { job: saved, armed, pending, resumed, stoppedSet: Boolean(previous.stoppedSet) };
+				return {
+					job: saved,
+					armed,
+					pending,
+					resumed,
+					stoppedSet: !previous.disputed && Boolean(previous.stoppedSet),
+				};
 			});
 		},
 

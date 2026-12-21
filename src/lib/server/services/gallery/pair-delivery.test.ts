@@ -4,10 +4,11 @@ import { sql } from "drizzle-orm";
 import { providerStore } from "../../db/provider-store";
 import { setup } from "../jobs/pair-handoff.fixture";
 import { jpeg } from "../media-cleanup/original.fixture";
-import type { CaptureRef } from "./captured-original";
+import { type CaptureRef, capturedSource } from "./captured-original";
 import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
+import { pairSource } from "./pair-delivery";
 import { pairVerification } from "./pair-verification";
 import { createSlots } from "./slots";
 
@@ -89,6 +90,31 @@ test("only explicit guarded capture references deliver a private pair member", a
 	expect(Buffer.from(await read(body))).toEqual(frame);
 	await f.db.use((db) => db.run(sql`UPDATE image_job SET contract=NULL WHERE id=${h.id}`));
 	expect(await g.downloadCapture(h.id, ref, signal)).toBeNull();
+	await h.jobs.close();
+});
+
+test("an ordinary Gallery collision withdraws pair detail, attachments and open publications", async () => {
+	await using f = await openDelivery();
+	const { h, gallery, ref, finish } = await captured(f);
+	await finish();
+	if (!h.jobs.pairWorker) throw Error("missing pair access");
+	const access = { ...h.jobs.pairWorker, now: () => h.controls.time };
+	const original = () => capturedSource(f.db, h.id, ref, signal, access);
+	const saved = () => pairSource(f.db, h.id, ref, signal, access, "verified");
+	const attachment = await original();
+	const preview = await saved();
+	if (!attachment || !("pair" in attachment) || !preview) throw Error("missing pair sources");
+	await f.db.use((db) =>
+		db.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
+			VALUES(${h.id},'deleting','image/jpeg',1,1,1,'x',1)`),
+	);
+	for (const source of [attachment, preview]) {
+		expect(await source.publish(async () => true)).toBeNull();
+		expect(await source.publish(async () => true, true)).toBeNull();
+	}
+	expect(await original()).toBeNull();
+	expect(await saved()).toBeNull();
+	expect(await gallery().pairDetail?.(h.id, signal)).toBeNull();
 	await h.jobs.close();
 });
 

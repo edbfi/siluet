@@ -1,8 +1,16 @@
 import { mediaHeaders } from "../../http/security-headers";
+import type { VideoGuard } from "./video-response";
+
+type ImageGuard = {
+	signal: AbortSignal;
+	enabled: () => boolean;
+	release?: VideoGuard["release"];
+};
 
 /** A saved image read into memory under one of the route's read permits. */
 export type OpenedImage = {
 	positioned?: true;
+	guard?: ImageGuard;
 	mime: "image/png" | "image/jpeg" | "image/webp";
 	size: number;
 	/** The verified bytes; null once the response finished with them. */
@@ -44,12 +52,7 @@ export function imageHead(image: Pick<OpenedImage, "mime" | "size">, url: URL, f
  * pull release the permit and drop the buffer. A default stream, not a byte stream, which would
  * transfer the shared buffer away.
  */
-export function imageResponse(
-	image: OpenedImage,
-	url: URL,
-	filename: string,
-	guard?: { signal: AbortSignal; enabled: () => boolean },
-) {
+export function imageResponse(image: OpenedImage, url: URL, filename: string, guard = image.guard) {
 	let offset = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let abort: () => void;
@@ -82,7 +85,7 @@ export function imageResponse(
 				}
 				arm(controller);
 			},
-			pull(controller) {
+			async pull(controller) {
 				const bytes = image.bytes;
 				if (!bytes || offset >= bytes.length) {
 					controller.close();
@@ -90,13 +93,23 @@ export function imageResponse(
 					return;
 				}
 				const end = Math.min(offset + sliceBytes, bytes.length);
-				if (guard && (guard.signal.aborted || !guard.enabled())) return abort();
-				controller.enqueue(bytes.subarray(offset, end));
-				offset = end;
-				if (guard && offset === bytes.length) {
-					controller.close();
-					finish();
-				} else arm(controller);
+				const last = end === bytes.length;
+				const enqueue = () => {
+					if (finished) return;
+					if (guard && (guard.signal.aborted || !guard.enabled())) return abort();
+					controller.enqueue(bytes.subarray(offset, end));
+					offset = end;
+					if (guard && last) {
+						controller.close();
+						finish();
+					} else arm(controller);
+				};
+				if (!guard?.release) return enqueue();
+				try {
+					await guard.release(last, enqueue);
+				} catch {
+					abort();
+				}
 			},
 			cancel: finish,
 		},

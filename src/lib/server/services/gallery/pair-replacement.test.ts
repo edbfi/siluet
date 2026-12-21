@@ -203,6 +203,23 @@ test.each([
 	const saved = kind === "promotion" || kind === "lost prior";
 	const promoted = saved || kind === "damaged survivor";
 	const retired = pairRetirements(f.db, () => true);
+	if (kind === "promotion") {
+		const [pending] = await retired.pending();
+		await f.db.use((db) =>
+			db.run(
+				sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at) VALUES(${h.id},'deleting','image/jpeg',1,1,1,'x',1)`,
+			),
+		);
+		expect(await retired.pending()).toBeEmpty();
+		let unlinked = false;
+		await expect(
+			retired.finish(pending, async () => {
+				unlinked = true;
+			}),
+		).rejects.toThrow("Stale pair retirement");
+		expect(unlinked).toBeFalse();
+		await f.db.use((db) => db.run(sql`DELETE FROM gallery_image WHERE job_id=${h.id}`));
+	}
 	expect((await retired.pending()).map((r) => r.retirement)).toMatchObject([
 		{
 			kind: promoted ? "promoted" : "rejected",
