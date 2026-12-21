@@ -6,9 +6,11 @@ import { seedanceProTextEvidence } from "../../../../../scripts/media-catalog/pr
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { fileAttemptStore } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
+import type { Installation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { reviewSignerIn } from "../../db/review-signature";
 import { createDraftBatches } from "../file-edit/draft-batches";
+import { inClaim } from "../file-edit/in-claim.fixture";
 import type { DraftTerms } from "../file-edit/numbered-copies";
 import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
 import { createJobTracking } from "../jobs/tracking";
@@ -40,10 +42,10 @@ function request(duration = 5, resolution = "1080p") {
 	return live;
 }
 
-function queue(f: DeliveryFixture, options: DerivedVideoOptions = {}) {
+function queue(f: DeliveryFixture, options: DerivedVideoOptions = {}, db: Installation = f.db) {
 	return createDerivedVideoQueue(
-		f.db,
-		createVideoAccess(f.db, providerStore(f.db)),
+		db,
+		createVideoAccess(db, providerStore(db)),
 		async () => {
 			f.calls.push("dispatch");
 		},
@@ -268,12 +270,17 @@ test("trial withdrawal or changed evidence cannot leave a claim", async () => {
 	expect(await withdrawing.submit("owner", { ...live, token: review.token })).toMatchObject({
 		error: "stale",
 	});
-	// Withdraw only at the final evidence check, after resolution and transactional recheck.
-	let reads = 0;
-	const changed = await queue(f, { seedanceTrial: () => (++reads < 3 ? trial : null) });
+	// Withdraw after the transaction has read back the inserted trial.
+	const id = review.token.split(".")[0];
+	let inserted = false;
+	const db = inClaim("get", (row) => {
+		if (row && typeof row === "object" && "id" in row && row.id === id) inserted = true;
+	})(f.db);
+	const changed = await queue(f, { seedanceTrial: () => (inserted ? null : trial) }, db);
 	expect(await changed.submit("owner", { ...live, token: review.token })).toMatchObject({
 		error: "stale",
 	});
+	expect(inserted).toBeTrue();
 	expect(await imageJobStore(f.db).list()).toBeEmpty();
 	expect(f.calls).toBeEmpty();
 });

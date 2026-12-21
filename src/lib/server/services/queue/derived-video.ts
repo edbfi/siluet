@@ -782,6 +782,8 @@ export async function createDerivedVideoQueue(
 						throw new DraftContractChanged();
 				}
 				return {
+					// Draft finalization needs the key field. Local trials get no credential
+					// or dispatch proof and skip the send callback below.
 					key: resolved.trial ? "" : context.saved.key,
 					proof: issued?.proof,
 					...((isDerivedSeedanceText(row.key) ||
