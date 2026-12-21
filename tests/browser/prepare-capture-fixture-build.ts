@@ -5,7 +5,11 @@ import { offlineRefusal, prepareOfflineFixture } from "./prepare-offline-fixture
 
 const [commit, requestedMode] = Bun.argv.slice(3);
 let wideSource: string | undefined;
-if (requestedMode === "shared-control" || requestedMode === "shared-video") {
+if (
+	requestedMode === "shared-control" ||
+	requestedMode === "shared-video" ||
+	requestedMode === "pair-candidate"
+) {
 	if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Pass the full wide source commit.");
 	const object = process.env.GITHUB_ACTIONS === "true" ? `${commit}^{commit}` : commit;
 	const tree = (await Bun.$`git rev-parse --verify ${`${object}^{tree}`}`.text()).trim();
@@ -31,6 +35,47 @@ if (mode === "h3-ordinary") {
 	);
 } else if (mode === "shared-video") {
 	// Keep production issuance unchanged under the offline transport guard.
+} else if (mode === "pair-candidate") {
+	// Keep pair work disabled. Isolate the archive before it can create any storage.
+	const installation = "src/lib/server/db/installation.ts";
+	await replaceOnce(
+		installation,
+		'export const markerVersion = "v15";',
+		'export const markerVersion = "p15";',
+	);
+	await replaceOnce(
+		installation,
+		"const fresh = inspected === null;",
+		`const fresh = inspected === null;
+		if (fresh && (await readdir(directory)).length) throw storageError();`,
+	);
+	await replaceOnce(
+		"src/lib/server/services/owner/data-directory.ts",
+		"const home = process.env.XDG_DATA_HOME;",
+		`if (!process.env.SILUET_DATA_DIR) throw new Error("Pair fixtures require SILUET_DATA_DIR.");
+		const home = process.env.XDG_DATA_HOME;`,
+	);
+	const policy = "src/lib/server/db/private-directory.ts";
+	await replaceOnce(
+		policy,
+		"import { lstat,",
+		`import { pairDirectory, pairRoot } from "../../../../tests/fixtures/pair-directory";
+		import { lstat,`,
+	);
+	await replaceOnce(
+		policy,
+		"requireOutsideCheckout(checkout, directory);",
+		`requireOutsideCheckout(checkout, directory);
+		if (!isAbsolute(pairRoot)) throw new DirectoryPolicyError("Use an absolute temporary directory.");
+		const root = await resolveStablePath(pairRoot, readAccounts);
+		await requireStableFolder(root, await lstat(root), readAccounts);
+		const expected = await pairDirectory(directory, root);`,
+	);
+	await replaceOnce(
+		policy,
+		"if (!existing) await createPrivatePath(canonical, readAccounts);",
+		'if (canonical !== expected) throw new DirectoryPolicyError("Unexpected pair fixture path.");',
+	);
 } else if (mode === "ordinary") {
 	// Keep global capture off. Disable only new production claims in this archive.
 	await replaceOnce(

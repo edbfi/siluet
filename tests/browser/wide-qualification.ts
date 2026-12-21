@@ -24,7 +24,19 @@ export async function ordinaryBuild() {
 	return stampedBuild(root, "shared-control");
 }
 
-async function stampedBuild(root: string, mode: "shared-video" | "shared-control") {
+/** The single and pair must be separate, preloaded builds from the same source. */
+export async function pairBuild() {
+	const { SILUET_WIDE_CANDIDATE: single, SILUET_PAIR_CANDIDATE: pair } = process.env;
+	if (!single || !pair || (await realpath(single)) === (await realpath(pair)))
+		throw new Error("Expected distinct guarded HappyWan builds.");
+	await stampedBuild(single, "shared-video");
+	return { single, pair: await stampedBuild(pair, "pair-candidate") };
+}
+
+async function stampedBuild(
+	root: string,
+	mode: "shared-video" | "shared-control" | "pair-candidate",
+) {
 	const stamp = await readFile(join(root, "wide-source"), "utf8");
 	const { commit, tree } = wideSource();
 	if (stamp !== `${commit} ${tree} ${mode}`) throw new Error("Wrong wide fixture build.");
