@@ -125,6 +125,108 @@ describe("submit outcomes", () => {
 	});
 });
 
+// https://poyo.ai/models/seedance-1-pro/llms.txt shows one video. The example
+// MP4 does not guarantee a container or codec for original capture.
+describe("Seedance 1.0 Pro text original", () => {
+	const identity = { provider: "poyo", taskId: task, model: "seedance-1.0-pro" } as const;
+	const source = "https://media.example.org/input";
+	const clip = { file_type: "video", file_url: "https://media.example.org/clip.mov" };
+	const data = { task_id: task, status: "finished", files: [clip], credits_amount: 43 };
+	const original = {
+		kind: "seedance-pro-text-original",
+		model: identity.model,
+		distinctOutput: (candidate: unknown) => candidate !== source,
+	} as const;
+	const read = (wire: unknown) =>
+		readPoyoStatus(reply(wire), "fixture", task, "video", original, identity.model);
+	const finished = (files: unknown) => read({ code: 200, data: { ...data, files } });
+
+	test("refuses a crossed media kind or sealed model before reading", async () => {
+		let calls = 0;
+		const fetch = async () => {
+			calls++;
+			return Response.json({ code: 200, data });
+		};
+		for (const [media, model] of [
+			["image", identity.model],
+			["video", "happywan"],
+		] as const)
+			expect(await readPoyoStatus(fetch, "fixture", task, media, original, model)).toMatchObject({
+				kind: "paused",
+				reason: "unknown-status",
+			});
+		expect(calls).toBe(0);
+	});
+
+	test("keeps a single video for capture and Jobs regardless of preview format", async () => {
+		for (const file of [
+			clip,
+			{ ...clip, file_name: "clip.mov", format: "mov", content_type: "video/quicktime" },
+		]) {
+			const observation = await finished([file]);
+			expect(observation).toMatchObject({ state: "completed", resultUrl: clip.file_url });
+			expect(observation).not.toHaveProperty("unsupportedVideoResult");
+			expect(observedResultLinks(observation, identity)).toEqual([
+				{ position: 1, role: "primary", state: "available", url: clip.file_url },
+			]);
+		}
+	});
+
+	test("a missing file or URL leaves the download retryable", async () => {
+		for (const files of [undefined, [], [{ file_type: "video" }]]) {
+			const observation = await finished(files);
+			expect(observation).toMatchObject({ state: "completed", resultUrl: null });
+			expect(observation).not.toHaveProperty("unsupportedVideoResult");
+			const links = observedResultLinks(observation, identity) ?? [];
+			expect(links.filter((link) => link.state === "available")).toBeEmpty();
+		}
+	});
+
+	test("pauses before billing on ambiguous JSON, conflicting identity or errors", async () => {
+		for (const wire of [
+			{ code: 200, task_id: "other", data },
+			{ code: 200, data: { ...data, model: "seedance-1.0-pro-fast" } },
+			{ code: 200, data: { ...data, files: [clip, { ...clip, model_id: "other" }] } },
+			{ code: 200, error_message: "failed", data },
+			{ code: 200, data: { ...data, success: false } },
+			JSON.stringify({ code: 200, data }).replace(
+				'"file_type":',
+				'"file_type":"image","file_type":',
+			),
+		])
+			expect(await read(wire)).toEqual({
+				kind: "paused",
+				reason: "unknown-status",
+				retryAfter: null,
+			});
+	});
+
+	test("settles extra files, conflicting roles, failed files and echoes without a usable link", async () => {
+		for (const files of [
+			[clip, null],
+			[clip, clip],
+			[{ file_url: clip.file_url }],
+			[{ ...clip, file_type: "image" }],
+			[{ ...clip, role: "input" }],
+			[{ ...clip, label: "last_frame" }],
+			[{ ...clip, status: "failed" }],
+			[{ ...clip, error_message: "failed" }],
+			[{ ...clip, file_url: source }],
+		]) {
+			const observation = await finished(files);
+			expect(observation).toMatchObject({
+				state: "completed",
+				billing: { status: "reported", credits: "43" },
+				unsupportedVideoResult: true,
+				resultUrl: null,
+			});
+			expect(matchesBillingOnly(observation, identity)).toBe(true);
+			const links = observedResultLinks(observation, identity) ?? [];
+			expect(links.filter((link) => link.state === "available")).toBeEmpty();
+		}
+	});
+});
+
 describe("status", () => {
 	test("guarded video withholds input echoes and rejected files from both Save and Jobs", async () => {
 		const identity = { provider: "poyo", taskId: task, model: "pixverse-v7" } as const;

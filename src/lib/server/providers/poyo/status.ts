@@ -155,6 +155,12 @@ export type PoyoMp4 =
 			distinctOutput: (url: unknown) => boolean;
 	  };
 
+type SeedanceProTextOriginal = {
+	kind: "seedance-pro-text-original";
+	model: "seedance-1.0-pro";
+	distinctOutput: (url: unknown) => boolean;
+};
+
 export function consistentPoyoTask(
 	body: Record<string, unknown>,
 	taskId: string,
@@ -175,10 +181,14 @@ export async function readPoyoStatus(
 	key: string,
 	taskId: string,
 	media: PoyoMedia,
-	mp4?: PoyoMp4,
+	video?: PoyoMp4 | SeedanceProTextOriginal,
 	sealedModel?: string,
 ): Promise<TaskObservation> {
 	if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
+	const strictVideo = typeof video === "object";
+	const seedance = strictVideo && video.kind === "seedance-pro-text-original";
+	if (seedance && (media !== "video" || (sealedModel !== undefined && sealedModel !== video.model)))
+		return { kind: "paused", reason: "unknown-status", retryAfter: null };
 	const layers = typeof media === "object" && media.kind === "positioned-layers" ? media : null;
 	const response = await requestImageJson(
 		read,
@@ -204,11 +214,10 @@ export async function readPoyoStatus(
 			? media
 			: null;
 	const h3 = single?.kind === "h3-original";
-	const strictVideo = typeof mp4 === "object";
-	const guarded = strictVideo && mp4.kind === "guarded-video";
-	const strictHappyWan = strictVideo && mp4.kind !== "guarded-video";
-	const mp4Model = strictVideo ? mp4.model : mp4;
-	const strictModel = h3 ? single.model : strictVideo ? mp4.model : undefined;
+	const guarded = strictVideo && video.kind === "guarded-video";
+	const strictResult = strictVideo && !guarded;
+	const videoModel = strictVideo ? video.model : video;
+	const strictModel = h3 ? single.model : strictVideo ? video.model : undefined;
 	// Duplicates confined to the discarded files leave a usable status and charge.
 	const discardFiles =
 		guarded &&
@@ -239,7 +248,7 @@ export async function readPoyoStatus(
 	const { data } = body;
 
 	const sealed = single?.model ?? sealedModel;
-	const expectedModel = layers ? poyoLayerModel : (sealed ?? mp4Model);
+	const expectedModel = layers ? poyoLayerModel : (sealed ?? videoModel);
 	const modelMatches =
 		(expectedModel === undefined || matchesModel(data, expectedModel)) &&
 		(sealed === undefined || matchesModel(body, sealed));
@@ -249,9 +258,9 @@ export async function readPoyoStatus(
 	const state = taskMatches && modelMatches ? states.get(data.status) : undefined;
 	if (
 		!state ||
-		(strictHappyWan &&
+		(strictResult &&
 			state !== "failed" &&
-			(!clearOfErrors(body, strictHappyWan) || !clearOfErrors(data, strictHappyWan)))
+			(!clearOfErrors(body, true) || !clearOfErrors(data, true)))
 	)
 		return { kind: "paused", reason: "unknown-status", retryAfter };
 	const credits = poyoAmount(data.credits_amount);
@@ -264,19 +273,25 @@ export async function readPoyoStatus(
 		"entry" in output &&
 		typeof output.url === "string" &&
 		URL.canParse(output.url) &&
-		!mp4.distinctOutput?.(output.url);
+		!video.distinctOutput?.(output.url);
 	const rejectedOutput =
-		strictVideo && outputs.length === 1 && (echoed || conflictingOutput(output));
+		strictVideo &&
+		outputs.length === 1 &&
+		(echoed ||
+			(seedance && output && "entry" in output
+				? !clearOfErrors(output.entry, true)
+				: conflictingOutput(output)));
 	const withhold =
 		guarded &&
-		(!mp4.distinctOutput || discardFiles || conflictingResult(body) || conflictingResult(data));
-	// Ordinary Poyo Jobs links remain available after a local container refusal.
-	// Keep the stricter MP4 declarations specific to the existing measured profiles.
+		(!video.distinctOutput || discardFiles || conflictingResult(body) || conflictingResult(data));
+	// Only HappyWan and C2 check optional MP4 declarations. Seedance Pro
+	// keeps an unsupported container for export after capture.
+	const mp4Model = guarded || seedance ? undefined : videoModel;
 	const heldVideo =
 		(media === "video" || h3) &&
 		completed &&
-		(unsupportedVideo(data.files, guarded ? undefined : mp4Model) || rejectedOutput || withhold);
-	const rejected = guarded ? heldVideo : strictHappyWan && rejectedOutput;
+		(unsupportedVideo(data.files, mp4Model) || rejectedOutput || withhold);
+	const rejected = guarded || seedance ? heldVideo : strictResult && rejectedOutput;
 	const observation: TaskObservation = {
 		kind: "observed",
 		state,
