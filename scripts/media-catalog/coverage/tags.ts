@@ -104,7 +104,9 @@ export function itemKind(
 			.split(", ")
 			.map(constructClass)
 			.filter((name) => !qualifies(name));
-		return missing.length ? { kind: "B", classes: missing } : { kind: "C" };
+		if (missing.length) return { kind: "B", classes: missing };
+		// Once qualified, apply the usual Save bound check to undocumented domains below.
+		if (item.question !== 11) return { kind: "C" };
 	}
 	if (item.reason === mediaReferences)
 		return untested(

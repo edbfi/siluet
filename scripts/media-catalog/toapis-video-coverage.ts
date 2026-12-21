@@ -974,9 +974,17 @@ function klingOptions(
 					{
 						field: "metadata.camera_control",
 						kind: "construct",
-						domain: { values: ["type", "config"] },
+						// ToAPIs Kling v2.6 (891de742, lines 138–140) and v3 (ab1fdbf9,
+						// lines 176–178) name object keys, not values. Even v2.6's six
+						// movement names have no documented ranges.
+						domain: {},
 						default: unresolved("optional camera control may be omitted"),
-						gap: { state: "pending", reason: "uses nested object" },
+						gap: {
+							state: "unknown",
+							question: 11,
+							reason:
+								"uses nested object in metadata.camera_control with no documented camera type or configuration values",
+						},
 					} satisfies DerivedOption,
 				]
 			: []),
