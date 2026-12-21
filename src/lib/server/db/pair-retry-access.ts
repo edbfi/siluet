@@ -10,6 +10,7 @@ import { deliveryIdentity } from "./job-delivery";
 import { sessionDeadline } from "./owner-proofs";
 import { firstPairWork, type PairMember, pairAttempt } from "./pair-completion";
 import { pairListing } from "./pair-dispatch";
+import { completedRemovalSnapshot } from "./pair-removal-receipt";
 import { nextProviderStart } from "./provider-gate";
 import { reviewSignerIn } from "./review-signature";
 import { policy } from "./security-state";
@@ -18,9 +19,15 @@ import { readAllowedAt } from "./status-cycle";
 type Position = 1 | 2;
 type Readable = (job: ImageJob, tx: InstallationTransaction) => Promise<boolean>;
 type Reserved = { token: string; until: number; prior: ImageJob; settling?: boolean };
-export type PairRetryAction = { id: string; digest: string; position: Position; signature: string };
-export type PairRetryOption = {
+export type PairAgainAction = { id: string; digest: string; signature: string };
+export type PairRetryAction = PairAgainAction & { position: Position };
+type ReadOption = {
 	expiresAt: number;
+	delay?: "clock" | "cooldown" | "pending";
+	until?: number;
+	signature?: string;
+};
+export type PairRetryOption = ReadOption & {
 	position: Position;
 	reason:
 		| "not-returned"
@@ -30,9 +37,13 @@ export type PairRetryOption = {
 		| "disk"
 		| "destination"
 		| "damaged";
-	delay?: "clock" | "cooldown" | "pending";
-	until?: number;
-	signature?: string;
+};
+export type PairAgainOption = ReadOption & { positions: Position[] };
+export type PairAgainAuthorization = {
+	job: ImageJob;
+	removal: NonNullable<Awaited<ReturnType<typeof completedRemovalSnapshot>>>;
+	checkedAt: number;
+	end: number;
 };
 export type PairRetryAuthorization = {
 	job: ImageJob;
@@ -90,15 +101,26 @@ function undisputed(job: ImageJob) {
 	}
 }
 
+async function retryWork(tx: InstallationTransaction, id: string) {
+	const work = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+	if (!work) return;
+	const pending = work.members.some(
+		(m) =>
+			m.rank !== null || m.due !== null || m.outcome === "captured" || m.candidate || m.retirement,
+	);
+	return { ...work, pending };
+}
+
 // Verify the current pair in the caller's transaction. On send and commit the
 // three read fields belong to our reservation. All other fields must still
 // match the signed detail page, including both members and the raw intent.
-async function snapshot(
+async function snapshot<T extends { job: ImageJob; members: unknown[]; pending?: boolean }>(
 	tx: InstallationTransaction,
 	id: string,
 	digest: string,
 	now: number,
 	readable: Readable,
+	load: (tx: InstallationTransaction, id: string) => Promise<T | undefined>,
 	reserved?: Reserved,
 ) {
 	if (
@@ -118,7 +140,7 @@ async function snapshot(
 		if (error instanceof AccessError) return;
 		throw error;
 	}
-	const work = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+	const work = await load(tx, id);
 	if (!work) return;
 	const { job, members } = work;
 	const end = resultExpiresAt(job) ?? 0;
@@ -160,19 +182,16 @@ async function snapshot(
 	)
 		return;
 	// A new provider hold must prevent handoff, but cannot undo a reply already received.
-	const until = reserved?.settling
-		? next
-		: Math.max(next, await nextProviderStart(tx, "toapis", "query", now));
+	const providerStart = reserved?.settling
+		? 0
+		: await nextProviderStart(tx, "toapis", "query", now);
+	const until = Math.max(next, providerStart);
 	if (!Number.isSafeInteger(until)) return;
 	const reading = prior.read_token !== null && now < next;
-	const pending = members.some(
-		(m) =>
-			m.rank !== null || m.due !== null || m.outcome === "captured" || m.candidate || m.retirement,
-	);
 	const sign = await reviewSignerIn(tx);
-	const signature = (position: Position) =>
+	const signature = (position: Position | "both") =>
 		sign(
-			"happywan-pair-retry-v1",
+			position === "both" ? "happywan-pair-again-v1" : "happywan-pair-retry-v1",
 			1,
 			digest,
 			position,
@@ -189,7 +208,38 @@ async function snapshot(
 			prior.video_observation_id,
 			members,
 		);
-	return { job, members, end, sessionEnd, checkedAt, last, until, reading, pending, signature };
+	const earliest = Math.max(last, until);
+	// A pending read can finish early. An independent provider hold still applies.
+	const reachable = (deadline: number) =>
+		last < deadline && providerStart < deadline && (reading || next < deadline);
+	const option = (
+		position: Position | "both",
+		cutoff: number,
+		refreshAt = cutoff,
+	): ReadOption | undefined => {
+		const deadline = Math.min(end, cutoff);
+		if (!reachable(deadline)) return;
+		const offerEnd = Math.min(deadline, sessionEnd, checkedAt + inventoryFreshMs);
+		const expiresAt = Math.min(offerEnd, refreshAt);
+		if (work.pending) return { expiresAt, delay: "pending" };
+		if (now < earliest)
+			return {
+				expiresAt,
+				delay: now < last ? "clock" : reading ? "pending" : "cooldown",
+				until: earliest < offerEnd ? earliest : undefined,
+			};
+		return { expiresAt, signature: signature(position) };
+	};
+	return {
+		work,
+		end,
+		sessionEnd,
+		checkedAt,
+		reachable,
+		option,
+		signature,
+		ready: !work.pending && now >= last && now >= until,
+	};
 }
 
 export async function pairRetryOptions(
@@ -200,28 +250,16 @@ export async function pairRetryOptions(
 	readable: Readable,
 	priorUnchanged?: (member: PairMember) => Promise<boolean>,
 ) {
-	const current = await snapshot(tx, id, digest, now, readable);
+	const current = await snapshot(tx, id, digest, now, readable, retryWork);
 	const options: PairRetryOption[] = [];
 	if (!current) return options;
-	for (const member of current.members) {
+	for (const member of current.work.members) {
 		const reason = pairRetryReason(member);
 		if (!reason || now >= (member.cutoff ?? Infinity)) continue;
 		if (reason === "damaged" && !(await priorUnchanged?.(member))) continue;
 		const { position } = member;
-		const end = Math.min(current.end, member.cutoff ?? Infinity);
-		const earliest = Math.max(current.last, current.until);
-		if (current.last >= end || (!current.reading && earliest >= end)) continue;
-		const expiresAt = Math.min(end, current.sessionEnd, current.checkedAt + inventoryFreshMs);
-		const until = earliest < expiresAt ? earliest : undefined;
-		const offer = { position, reason, expiresAt };
-		if (current.pending) options.push({ ...offer, delay: "pending" });
-		else if (now < earliest)
-			options.push({
-				...offer,
-				delay: now < current.last ? "clock" : current.reading ? "pending" : "cooldown",
-				until,
-			});
-		else options.push({ ...offer, signature: current.signature(position) });
+		const offer = current.option(position, member.cutoff ?? Infinity);
+		if (offer) options.push({ position, reason, ...offer });
 	}
 	return options;
 }
@@ -235,9 +273,12 @@ export async function authorizePairRetry(
 	priorUnchanged?: (member: PairMember) => Promise<boolean>,
 ): Promise<PairRetryAuthorization | undefined> {
 	if (typeof signature !== "string" || signature.length !== 64) return;
-	const current = await snapshot(tx, id, digest, now, readable, reserved);
-	if (!current || current.pending || now < current.last || now < current.until) return;
-	const { job, members, checkedAt } = current;
+	const current = await snapshot(tx, id, digest, now, readable, retryWork, reserved);
+	if (!current?.ready) return;
+	const {
+		work: { job, members },
+		checkedAt,
+	} = current;
 	const member = members.find((m) => m.position === position);
 	if (!member || !pairRetryReason(member) || !sameContract(signature, current.signature(position)))
 		return;
@@ -254,4 +295,74 @@ export async function authorizePairRetry(
 			end: reserved?.settling ? current.sessionEnd : end,
 			position,
 		};
+}
+
+async function againSnapshot(
+	tx: InstallationTransaction,
+	id: string,
+	digest: string,
+	now: number,
+	readable: Readable,
+	reserved?: Reserved,
+) {
+	const current = await snapshot(tx, id, digest, now, readable, completedRemovalSnapshot, reserved);
+	if (!current) return;
+	const { work: removal, checkedAt } = current;
+	// Both positions share the next generation, even when only one can still enter Save.
+	if (removal.members.some((m) => m.generation === Number.MAX_SAFE_INTEGER)) return;
+	const eligible = removal.members.filter(
+		(m) => m.reason !== "expired" && now < m.retryUntil && current.reachable(m.retryUntil),
+	);
+	const limits = eligible.map((m) => m.retryUntil);
+	const last = Math.max(...limits);
+	const offer = eligible.length ? current.option("both", last, Math.min(...limits)) : undefined;
+	const end = Math.min(current.end, current.sessionEnd, reserved?.until ?? Infinity, last);
+	return {
+		grant:
+			current.ready && (reserved?.settling || now < end)
+				? {
+						job: removal.job,
+						removal,
+						checkedAt,
+						end: reserved?.settling ? current.sessionEnd : end,
+					}
+				: undefined,
+		signature: current.signature("both"),
+		option: offer && { positions: eligible.map((m) => m.position), ...offer },
+	};
+}
+
+export async function pairAgainOption(
+	tx: InstallationTransaction,
+	id: string,
+	digest: string,
+	now: number,
+	readable: Readable,
+): Promise<PairAgainOption | undefined> {
+	return (await againSnapshot(tx, id, digest, now, readable))?.option;
+}
+
+export async function authorizePairAgain(
+	tx: InstallationTransaction,
+	{ id, digest, signature }: PairAgainAction,
+	now: number,
+	readable: Readable,
+	reserved?: Reserved,
+): Promise<PairAgainAuthorization | undefined> {
+	if (typeof signature !== "string" || signature.length !== 64) return;
+	const current = await againSnapshot(tx, id, digest, now, readable, reserved);
+	if (current?.grant && sameContract(signature, current.signature)) return current.grant;
+}
+
+export function authorizePairAction(
+	tx: InstallationTransaction,
+	action: PairAgainAction | PairRetryAction,
+	now: number,
+	readable: Readable,
+	reserved?: Reserved,
+	priorUnchanged?: (member: PairMember) => Promise<boolean>,
+) {
+	return "position" in action
+		? authorizePairRetry(tx, action, now, readable, reserved, priorUnchanged)
+		: authorizePairAgain(tx, action, now, readable, reserved);
 }

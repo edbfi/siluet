@@ -159,13 +159,13 @@ async function evidence(db: Reader, job: ImageJob, rows: Generation[]) {
 				pairRemoval,
 				seal: sign(advanced ? "pair-removal-v2" : "pair-removal-v1", identity, expiry, pairRemoval),
 			}),
-		proof: (members: Terminal[]) =>
+		proof: (members: Terminal[], nextEnd = end) =>
 			JSON.stringify({
 				pairRemoved: advanced ? 2 : 1,
 				seal: sign(
 					advanced ? "pair-removed-v2" : "pair-removed-v1",
 					identity,
-					expiry,
+					nextEnd === end ? expiry : { type: "integer", value: String(nextEnd) },
 					"removed",
 					members,
 				),
@@ -223,10 +223,12 @@ async function terminalPair(db: Reader, id: string) {
 	if (!context) return;
 	// Keep the original confirmation byte-identical for two completion members.
 	const members = context.advanced ? rows : rows.map(({ generation, cause, ...member }) => member);
-	for (const { details } of members) {
+	const history = [];
+	for (const row of rows) {
+		const { details } = row;
 		if (!details || details.length > limit) return;
 		try {
-			const { retryUntil, reason } = JSON.parse(details);
+			const { retryUntil, reason }: { retryUntil: number; reason?: string } = JSON.parse(details);
 			if (
 				!Number.isSafeInteger(retryUntil) ||
 				retryUntil < 0 ||
@@ -234,15 +236,16 @@ async function terminalPair(db: Reader, id: string) {
 				details !== terminalDetails(retryUntil, reason)
 			)
 				return;
+			history.push({ ...row, retryUntil, reason });
 		} catch {
 			return;
 		}
 	}
-	return { job, raw, context, members };
+	return { job, raw, context, members, history };
 }
 
 // The proof authenticates the final rows only. It carries no filenames.
-export async function completedRemoval(db: Reader, id: string) {
+async function verifiedRemoval(db: Reader, id: string) {
 	const pair = await terminalPair(db, id);
 	if (
 		!pair ||
@@ -251,7 +254,80 @@ export async function completedRemoval(db: Reader, id: string) {
 		UNION ALL SELECT 1 FROM gallery_staging WHERE job_id=${id} LIMIT 1`))
 	)
 		return;
-	return pair.raw;
+	const { job, raw, context, members, history } = pair;
+	return { context, members, snapshot: { job, raw, end: context.end, members: history } };
+}
+
+export async function completedRemovalSnapshot(db: Reader, id: string) {
+	return (await verifiedRemoval(db, id))?.snapshot;
+}
+
+export async function completedRemoval(db: Reader, id: string) {
+	return (await completedRemovalSnapshot(db, id))?.raw;
+}
+
+// Use inside the observation transaction when neither position enters Save.
+// Derive the new proof from the authenticated rows before any writes.
+export async function narrowCompletedRemoval(
+	tx: InstallationTransaction,
+	id: string,
+	raw: string,
+	limits: { end?: number; frameUntil?: number; videoUntil?: number },
+) {
+	const pair = await verifiedRemoval(tx, id);
+	if (!pair || pair.snapshot.raw !== raw) throw Error("Pair removal changed");
+	const { context, members, snapshot } = pair;
+	const [frame, video] = snapshot.members;
+	const {
+		end = context.end,
+		frameUntil = frame.retryUntil,
+		videoUntil = video.retryUntil,
+	} = limits;
+	if (
+		!Number.isSafeInteger(end) ||
+		end < 0 ||
+		end > context.end ||
+		!Number.isSafeInteger(frameUntil) ||
+		frameUntil < 0 ||
+		frameUntil > frame.retryUntil ||
+		!Number.isSafeInteger(videoUntil) ||
+		videoUntil < 0 ||
+		videoUntil > video.retryUntil
+	)
+		throw Error("Invalid removal deadline");
+	if (end === context.end && frameUntil === frame.retryUntil && videoUntil === video.retryUntil)
+		return snapshot;
+
+	const next = [
+		{ ...members[0], details: terminalDetails(Math.min(end, frameUntil), frame.reason) },
+		{ ...members[1], details: terminalDetails(Math.min(end, videoUntil), video.reason) },
+	];
+	const proof = context.proof(next, end);
+	for (const [i, member] of next.entries()) {
+		if (member.details === members[i].details) continue;
+		if (
+			!(await tx.get(sql`UPDATE gallery_pair_member SET details=${member.details}
+			WHERE job_id=${id} AND position=${member.position} AND details=${members[i].details} RETURNING position`))
+		)
+			throw Error("Removed member changed");
+	}
+	const expiry = end < context.end ? sql`expires_at=${end},` : sql.empty();
+	if (
+		!(await tx.get(sql`UPDATE image_job SET ${expiry} save_outcome=${proof}
+		WHERE id=${id} AND save_hold='removed' AND save_outcome=${raw} AND expires_at IS ${snapshot.job.expires_at} RETURNING id`))
+	)
+		throw Error("Pair removal changed");
+	const changed = await completedRemovalSnapshot(tx, id);
+	if (
+		!changed ||
+		!isDeepStrictEqual(changed.job, {
+			...snapshot.job,
+			expires_at: end < context.end ? end : snapshot.job.expires_at,
+			save_outcome: proof,
+		})
+	)
+		throw Error("Removal deadlines changed");
+	return changed;
 }
 
 export async function pendingRemoval(db: Reader, id: string) {
