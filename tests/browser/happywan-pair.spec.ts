@@ -238,47 +238,57 @@ test("HappyWan accepts one request and saves its clip and last frame on manual R
 			{ path: "/toapis/video-submit", method: "POST", key: null },
 		]);
 		await refresh.press("Enter");
-		// A filename can appear before the transaction commits. Wait for Jobs
-		// to serve both authenticated originals before withdrawing the key.
+		// Original GET is available during verification. The guarded HEAD checks publication.
 		const files = async () =>
 			(await readdir(directory)).filter((name) => /^original-[a-f0-9]{32}$/.test(name));
 		await expect.poll(async () => (await files()).length, { timeout: 15000 }).toBe(2);
-		for (const name of await files()) {
-			const { sha256 } = await fileIdentity(join(directory, name));
-			const position = digests.indexOf(sha256) + 1;
-			expect(position).toBeGreaterThan(0);
-			const url = `${origin}/jobs/${id}/original/${position}/${name.slice("original-".length)}`;
-			await expect
-				.poll(
-					async () => {
-						const response = await ownerRequest(page).get(url, { headers: { origin } });
-						return response.ok() ? Bun.SHA256.hash(await response.body(), "hex") : null;
-					},
-					{ timeout: 15000 },
-				)
-				.toBe(sha256);
-		}
-		await page.goto(`${origin}/settings/providers/toapis`);
-		await page.getByRole("button", { name: "Remove key", exact: true }).press("Enter");
-		await expect(page.getByRole("status")).toHaveText("Key removed.");
+		const originals = async () => {
+			const names = await files();
+			expect(names).toHaveLength(2);
+			for (const name of names) {
+				const { sha256 } = await fileIdentity(join(directory, name));
+				const position = digests.indexOf(sha256) + 1;
+				expect(position).toBeGreaterThan(0);
+				const url = `${origin}/jobs/${id}/original/${position}/${name.slice("original-".length)}`;
+				const client = ownerRequest(page);
+				await expect
+					.poll(async () => (await client.head(url, { headers: { origin } })).status(), {
+						timeout: 15000,
+					})
+					.toBe(200);
+				const response = await client.get(url, { headers: { origin } });
+				expect(response.status()).toBe(200);
+				expect(Bun.SHA256.hash(await response.body(), "hex")).toBe(sha256);
+			}
+		};
+		await originals();
 		await page.goto("about:blank");
 		await studio.stop();
 		studio = undefined;
 		offline = true;
 		const calls = provider.requests.length;
 		const revisions = await savedPair(archive, directory, id, digests);
-		ownerRequest(page).reset();
-		studio = await startStudio(directory, "0", false, provider.env, archive);
-		origin = studio.origin.origin;
-		await signInOwner(page, origin, password);
-		await page.goto(`${origin}/jobs/${id}`);
-		await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-		await expect(refresh).toHaveCount(0);
-		await page.goto("about:blank");
-		await studio.stop();
-		studio = undefined;
-		expect(await savedPair(archive, directory, id, digests)).toEqual(revisions);
-		expect(provider.requests).toHaveLength(calls);
+		for (const retained of [true, false]) {
+			ownerRequest(page).reset();
+			studio = await startStudio(directory, "0", false, provider.env, archive);
+			origin = studio.origin.origin;
+			await signInOwner(page, origin, password);
+			const detail = `${origin}/jobs/${id}`;
+			expect((await page.goto(detail))?.status()).toBe(200);
+			await expect(page).toHaveURL(detail);
+			await expect(page.locator(`article#job-${id}`)).toBeVisible();
+			await originals();
+			if (retained) {
+				await page.goto(`${origin}/settings/providers/toapis`);
+				await page.getByRole("button", { name: "Remove key", exact: true }).press("Enter");
+				await expect(page.getByRole("status")).toHaveText("Key removed.");
+			} else await expect(refresh).toHaveCount(0);
+			await page.goto("about:blank");
+			await studio.stop();
+			studio = undefined;
+			expect(await savedPair(archive, directory, id, digests)).toEqual(revisions);
+			expect(provider.requests).toHaveLength(calls);
+		}
 		expect(provider.requests.slice(3).sort((a, b) => a.path.localeCompare(b.path))).toEqual(
 			["/media/image", "/media/video", `/toapis/video-status/${task.id}`].map((path) => ({
 				path,
