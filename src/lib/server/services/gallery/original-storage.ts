@@ -9,10 +9,17 @@ import {
 } from "../../db/gallery-original";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { commitPairCapture, type PairCapture } from "../../db/pair-capture";
-import { pairRetirements } from "../../db/pair-retirement";
+import { type BoundRetirement, pairRetirements } from "../../db/pair-retirement";
+import type { PairRetry } from "../../db/pair-retry";
 import { pairSettlement } from "../../db/pair-settlement";
 import { captureDiskFull, type captureOriginal, cleanupCapture } from "./capture";
-import { checkMember, fileIdentity, memberStat } from "./file-integrity";
+import {
+	checkMember,
+	fileIdentity,
+	memberStat,
+	memberUnchanged,
+	sameIdentity,
+} from "./file-integrity";
 import { reconcilePairFiles } from "./pair-verification";
 import { type Publication, syncDirectory } from "./storage";
 
@@ -57,7 +64,70 @@ export function originalStorage(installation: Installation) {
 		await syncDirectory(directory);
 		await records.finishRemoval(revision);
 	}
+	async function unlinkAndSync(revision: string) {
+		await rm(pathOf(revision), { force: true });
+		await syncDirectory(directory);
+	}
+	// Hash only changed survivors. A timed rejection can be the last copy
+	// left after a restart. Confirm its digest before reversing the removal.
+	async function inspectRetirement(
+		{ retirement: r, survivor, available }: BoundRetirement,
+		signal?: AbortSignal,
+	) {
+		if (!r.candidate) return;
+		// A later file at a lost revision cannot restore its publication.
+		// Still authenticate the rejected candidate before discarding the only remaining copy.
+		const path = pathOf(r.survivor);
+		const stat = available ? await memberStat(path) : null;
+		if (
+			stat?.isFile() &&
+			BigInt(survivor.size) === stat.size &&
+			fileIdentity(stat) === survivor.file_identity
+		)
+			return { survivor: survivor.file_identity, unchanged: () => memberUnchanged(path, stat) };
+		const checked = available && (await checkMember(path, survivor, survivor.size, false, signal));
+		if (checked) return { survivor: fileIdentity(checked.identity), unchanged: checked.unchanged };
+		// Pin absence or invalid bytes too. A restored candidate may now be
+		// the only intact copy and must be inspected again before removal.
+		const candidatePath = pathOf(r.revision);
+		const before = await memberStat(candidatePath);
+		const candidate = await checkMember(
+			candidatePath,
+			{ size: r.candidate.size, digest: r.digest },
+			r.candidate.size,
+			false,
+			signal,
+		);
+		return {
+			candidate: candidate ? fileIdentity(candidate.identity) : undefined,
+			unchanged: async (removed: boolean) => {
+				const after = available ? await memberStat(path) : null;
+				if (stat && after ? !sameIdentity(stat, after) : stat !== after) return false;
+				if (removed) return !(await memberStat(candidatePath));
+				if (candidate) return candidate.unchanged();
+				const current = await memberStat(candidatePath);
+				return before && current ? sameIdentity(before, current) : before === current;
+			},
+		};
+	}
 	return {
+		pendingPairRetirements: (enabled: () => boolean) =>
+			pairRetirements(installation, enabled).pending(),
+		async retirePair(
+			row: BoundRetirement,
+			enabled: () => boolean,
+			retry: PairRetry,
+			signal: AbortSignal,
+		) {
+			const inspection = await inspectRetirement(row, signal);
+			await pairRetirements(installation, enabled).finish(
+				row,
+				unlinkAndSync,
+				inspection,
+				retry,
+				signal,
+			);
+		},
 		async get(jobId: string, position: number, signal?: AbortSignal, revision?: string) {
 			const row = await records.get(jobId, position);
 			if (!row || (revision !== undefined && row.revision !== revision)) return null;
@@ -185,14 +255,10 @@ export function originalStorage(installation: Installation) {
 			if (offlinePair) {
 				const retirements = pairRetirements(installation, offlinePair);
 				for (const row of await retirements.pending()) {
-					await retirements
-						.finish(row, async (revision) => {
-							await rm(pathOf(revision), { force: true });
-							await syncDirectory(directory);
-						})
-						.catch(() => {
-							/* The durable charge remains for a later pass. */
-						});
+					if (row.retirement.candidate) continue;
+					await retirements.finish(row, unlinkAndSync).catch(() => {
+						/* The durable charge remains for a later pass. */
+					});
 				}
 			}
 			const keep = new Set<string>();

@@ -23,6 +23,7 @@ export async function damageRetry(
 	member: { position: 1 | 2; tries: number; cutoff: number | null },
 	revision: string,
 	classifiedAt: number,
+	previousRevision = revision,
 ) {
 	const { position, tries, cutoff } = member;
 	if (
@@ -71,7 +72,7 @@ export async function damageRetry(
 					due,
 					tries,
 					generation: 1,
-					previousRevision: revision,
+					previousRevision,
 				},
 				latest,
 			),

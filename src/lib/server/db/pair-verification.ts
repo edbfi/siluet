@@ -211,7 +211,45 @@ export function pairOriginals(
 							if (!prior) throw Error("Missing pair fallback");
 							return { prior, bind: undefined };
 						}
+						// The candidate still owns a physical charge. Qualify its retry now,
+						// but defer granting a runnable rank until retirement commits.
+						const classifiedAt =
+							change.kind === "classify" && change.result.classification === "damaged"
+								? change.now()
+								: undefined;
+						const timed =
+							replacement &&
+							!promote &&
+							member.available &&
+							member.tries === 1 &&
+							classifiedAt !== undefined
+								? await damageRetry(
+										tx,
+										retry,
+										work.job,
+										{ ...member, tries: 2 },
+										revision,
+										classifiedAt,
+									)
+								: undefined;
 						if (replacement) await replace(tx, expected, change, promote);
+						if (
+							timed &&
+							expected.retirement &&
+							member.candidate &&
+							change.kind === "classify" &&
+							change.result.classification === "damaged"
+						) {
+							Object.assign(expected.retirement, {
+								classifiedAt,
+								retryDue: timed.due,
+								candidate: { size: member.candidate.size, reason: change.result.reason },
+							});
+							expected.details = JSON.stringify({
+								retryUntil: member.cutoff,
+								retirement: expected.retirement,
+							});
+						}
 						if (!replacement || promote) {
 							if (change.kind === "restored") expected.file_identity = change.signature;
 							else if (change.kind === "missing") {
@@ -268,10 +306,8 @@ export function pairOriginals(
 							}
 						}
 						const attempt =
-							!replacement &&
-							change.kind === "classify" &&
-							change.result.classification === "damaged"
-								? await damageRetry(tx, retry, work.job, expected, revision, change.now())
+							!replacement && classifiedAt !== undefined
+								? await damageRetry(tx, retry, work.job, expected, revision, classifiedAt)
 								: undefined;
 						if (attempt) {
 							const { rank, due } = attempt;
@@ -315,10 +351,12 @@ export function pairOriginals(
 						)
 							throw Error("Pair availability was not recorded");
 						await check();
-						if (attempt) {
-							const valid = await attempt.valid();
+						const grant = attempt ?? timed;
+						if (grant) {
+							const valid = await grant.valid();
 							if (!enabled()) throw Error("Pair verification stopped");
 							if (!valid) throw withdrawn;
+							await check();
 							signal?.throwIfAborted();
 						}
 						return {

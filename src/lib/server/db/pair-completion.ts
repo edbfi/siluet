@@ -9,7 +9,7 @@ import { deliveryRevision } from "./delivery-revision";
 import type { OriginalRow } from "./gallery-original";
 import { type ImageJob, unpausedSql } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
-import { authenticRetirement, type Retirement } from "./pair-retirement";
+import { authenticRetirement, liveRetirementRetry, type Retirement } from "./pair-retirement";
 import { availableReviewSignerIn } from "./review-signature";
 import { saveBackoff } from "./save-retry";
 
@@ -45,7 +45,13 @@ export async function freshPairCompletion(tx: InstallationTransaction, job: Imag
 // First completion bounds both files, even if only the frame is available.
 // Later Refresh can shorten the Save deadline only with a supported clip.
 // This never changes the separate authenticated Jobs link window.
-export function pairExpiry(job: ImageJob, reply: TaskObservation, first: boolean) {
+export async function pairExpiry(
+	tx: InstallationTransaction,
+	job: ImageJob,
+	reply: TaskObservation,
+	first: boolean,
+	now: number,
+) {
 	if (!job.task_id || reply.kind !== "observed" || reply.expiresAt === null) return job.expires_at;
 	const clip = observedHappyWanPair(reply, job.task_id)?.[0];
 	if (!first && clip?.state !== "available") return job.expires_at;
@@ -53,11 +59,17 @@ export function pairExpiry(job: ImageJob, reply: TaskObservation, first: boolean
 	if (job.expires_at !== null && (!Number.isSafeInteger(job.expires_at) || job.expires_at < 0))
 		return job.expires_at;
 	const earlier = Math.min(job.expires_at ?? Infinity, reply.expiresAt);
-	return first
-		? earlier
-		: sql`CASE WHEN EXISTS (SELECT 1 FROM gallery_pair_member
-		WHERE job_id=image_job.id AND generation=1 AND cause='completion' AND
-		hold IS NULL AND (due IS NOT NULL OR outcome='captured' OR (outcome='damaged' AND json_type(details,'$.previousRevision')='text'))) THEN ${earlier} ELSE expires_at END`;
+	if (first || earlier === job.expires_at) return earlier;
+	if (
+		await tx.get(sql`SELECT 1 FROM gallery_pair_member
+		WHERE job_id=${job.id} AND generation=1 AND cause='completion' AND
+		hold IS NULL AND (due IS NOT NULL OR outcome='captured' OR (outcome='damaged' AND json_type(details,'$.previousRevision')='text'))`)
+	)
+		return earlier;
+	// A terminal hold cannot shorten Save. Only an authenticated retirement
+	// with a viable third try still has a deadline to enforce.
+	const work = await firstPairWork(tx, job.id, now, "settle");
+	return work?.members.some((m) => scheduledRetirement(job, m, now)) ? earlier : job.expires_at;
 }
 
 // Called inside the authenticated status transaction. Jobs may retain
@@ -283,4 +295,20 @@ export async function firstPairWork(
 	}
 	if (tombstones.size) return;
 	return { job, members };
+}
+
+export function scheduledRetirement(
+	job: ImageJob,
+	member: Pick<
+		NonNullable<Awaited<ReturnType<typeof firstPairWork>>>["members"][number],
+		"tries" | "available" | "retirement" | "cutoff"
+	>,
+	now: number,
+) {
+	return (
+		member.tries === 2 &&
+		member.available === 1 &&
+		!!member.retirement &&
+		liveRetirementRetry(job, member.retirement, member.cutoff, now)
+	);
 }

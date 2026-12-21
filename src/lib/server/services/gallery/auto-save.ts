@@ -21,6 +21,9 @@ import {
 } from "../../db/image-job-store";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { blockWanRedirects } from "../../db/job-result-links";
+import { scheduledRetirement } from "../../db/pair-completion";
+import type { BoundRetirement } from "../../db/pair-retirement";
+import type { PairRetry } from "../../db/pair-retry";
 import type { PairSlot, PairWriter } from "../../db/pair-staging";
 import type { PairFile } from "../../db/pair-verification";
 import { availableReviewSignerIn } from "../../db/review-signature";
@@ -36,6 +39,7 @@ import {
 	originalLinkExpiresAt,
 	originalLinkLifetimeMs,
 	originalRetryUntil,
+	resultExpiresAt,
 	saveExpiresAt,
 } from "../jobs/result-window";
 import type { createJobTracking, ResultDelivery, SaveRead } from "../jobs/tracking";
@@ -133,6 +137,9 @@ function refusal(error: unknown): SaveHold | null {
 	return null;
 }
 
+type LocalPair =
+	PairFile | { job_id: string; position: 1 | 2; revision: string; retiring: BoundRetirement };
+
 /** A database write that records an attempt's outcome failed; it never counts as a try. */
 class SettleFailure extends Error {}
 const settling = <T>(write: Promise<T>) =>
@@ -175,17 +182,18 @@ export function createAutoSave(
 			: undefined;
 	const saves = saveIntentStore(installation, pairs?.enabled);
 	let pairRetryFloor = 0;
+	const pairRetry: PairRetry | undefined = pairs && {
+		now,
+		readable: pairs.readable,
+		available: pairs.available,
+		bind(id, revision, slot, floor) {
+			pairs.bind(id, revision, slot, floor);
+			pairRetryFloor = Math.max(pairRetryFloor, floor);
+		},
+	};
 	const localPairs =
 		pairs &&
-		pairVerification(installation, pairs.enabled, now, verification, pairs.readable, {
-			now,
-			readable: pairs.readable,
-			available: pairs.available,
-			bind(id, revision, slot, floor) {
-				pairs.bind(id, revision, slot, floor);
-				pairRetryFloor = Math.max(pairRetryFloor, floor);
-			},
-		});
+		pairVerification(installation, pairs.enabled, now, verification, pairs.readable, pairRetry);
 	const recovering = new Map<string, Promise<void>>();
 	const extensionDisabled = (job: ImageJob) =>
 		!extensionEnabled(installation) && isExtensionClaim(job);
@@ -879,7 +887,7 @@ export function createAutoSave(
 	// live on disk and never occupy the two image or one video transfer slots.
 	async function verifyNext(
 		waiting: number[],
-		pendingPairs: PairFile[],
+		pendingPairs: LocalPair[],
 		pendingSets: ImageJob[],
 		pendingRows: Awaited<ReturnType<(typeof production)["pending"]>>,
 	) {
@@ -910,7 +918,7 @@ export function createAutoSave(
 				},
 			);
 		}
-		if (localPairs)
+		if (localPairs && pairs && pairRetry)
 			for (const row of pendingPairs) {
 				const key = pairKey(row.job_id, row.position);
 				const revision = pairReview(row);
@@ -919,9 +927,11 @@ export function createAutoSave(
 				const stop = new AbortController();
 				captureStops.set(key, stop);
 				const signal = AbortSignal.any([shutdown.signal, stop.signal]);
-				classifying = localPairs
-					.finish(row, signal)
-					.then(() => pairs?.complete(row.job_id, row.position, row.revision))
+				const task =
+					"retiring" in row
+						? production.originals.retirePair(row.retiring, pairs.enabled, pairRetry, signal)
+						: localPairs.finish(row, signal);
+				classifying = task
 					.catch(() => {
 						if (!signal.aborted) verifyAfter.set(revision, now() + settleRetryDelay);
 					})
@@ -1003,7 +1013,7 @@ export function createAutoSave(
 
 	const pairKey = (id: string, position: 1 | 2, generation = 1) =>
 		`pair/${id}/${generation}/${position}`;
-	const pairReview = (row: PairFile) => `${pairKey(row.job_id, row.position)}/${row.revision}`;
+	const pairReview = (row: LocalPair) => `${pairKey(row.job_id, row.position)}/${row.revision}`;
 	function beginPair(writer: PairWriter) {
 		if (!offlinePair) return;
 		const { token, job, position } = writer;
@@ -1089,10 +1099,33 @@ export function createAutoSave(
 		for (const row of pendingRows) if (row.candidate) entry.captureWriters.add(row.writing_attempt);
 		const prune = pairs?.cleanupSnapshot();
 		const paired = pairs && (await scanPairs(time));
-		const pendingPairs = (await localPairs?.pending()) ?? [];
 		if (paired?.length && Number.isSafeInteger(time))
 			pairRetryFloor = Math.max(pairRetryFloor, time);
-		if (paired) prune?.(paired, time, pendingPairs);
+		// A classifier may have replaced a pending revision with a retirement.
+		// Scan retirements second so neither the primary nor the startup entry
+		// is dropped during that transition. Both tasks precede a recovery read.
+		const pendingPairs: LocalPair[] = (await localPairs?.pending()) ?? [];
+		if (pairs && paired) {
+			const retained = new Set(pendingPairs.map((row) => row.revision));
+			for (const retiring of await production.originals.pendingPairRetirements(pairs.enabled)) {
+				const { job, retirement, cutoff } = retiring;
+				const { position, revision } = retirement;
+				if (retirement.retryDue !== undefined || retirement.classifiedAt !== undefined) {
+					const at = now();
+					if (scheduledRetirement(job, retiring, at)) {
+						retained.add(revision);
+						waiting.push(Math.min(cutoff ?? 0, resultExpiresAt(job) ?? 0));
+					} else if (!recovering.has(job.id) && (await saves.expirePairStaged(job.id, at))) {
+						// Cancellation changes the retirement identity. Reauthenticate
+						// before local cleanup, even during a filesystem backoff.
+						again = true;
+						return;
+					}
+				}
+				pendingPairs.push({ job_id: job.id, position, revision, retiring });
+			}
+			prune?.(paired, time, retained);
+		}
 		const reopened = new Set<string>();
 		if (pairs && paired)
 			for (const { job } of paired) if (await pairs.pendingRead(job.id)) reopened.add(job.id);
@@ -1209,6 +1242,7 @@ export function createAutoSave(
 			for (const { job, end, positions: all, readAfter } of paired) {
 				if (shutdown.signal.aborted) return;
 				if (time >= end) {
+					if (recovering.has(job.id)) continue;
 					await saves.expirePairStaged(job.id, time);
 					pairs.discard(job.id);
 					continue;
@@ -1241,8 +1275,8 @@ export function createAutoSave(
 						continue;
 					if (readAfter > time) waiting.push(readAfter);
 					else if (!shutdown.signal.aborted) {
-						// No network wait in fill. Only this job's classification
-						// must wait for the recovery snapshot to be consumed.
+						// No network wait in fill. Pause this job's local work
+						// until the recovery snapshot is consumed.
 						let shouldWake = false;
 						const read = pairs
 							.recover(job.id, { time, onRollback: retryFill })
@@ -1258,7 +1292,11 @@ export function createAutoSave(
 									pendingPairs.some(
 										(row) =>
 											row.job_id === job.id &&
-											(verifyAfter.get(pairReview(row)) ?? Infinity) <= now(),
+											((verifyAfter.get(pairReview(row)) ?? Infinity) <= now() ||
+												("retiring" in row &&
+													(row.retiring.retirement.retryDue !== undefined ||
+														row.retiring.retirement.classifiedAt !== undefined) &&
+													!scheduledRetirement(row.retiring.job, row.retiring, now()))),
 									);
 							})
 							.catch(retryFill)

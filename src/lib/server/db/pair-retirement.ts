@@ -1,11 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
+import { resultExpiresAt } from "../services/jobs/result-window";
 import { capture } from "../services/queue/contracts/original-delivery";
 import { deliveryRevision } from "./delivery-revision";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
-import { firstPairWork } from "./pair-completion";
+import { firstPairWork, scheduledRetirement } from "./pair-completion";
+import { damageRetry, type PairRetry } from "./pair-retry";
+import { saveBackoff } from "./save-retry";
 
 export type Retirement = {
 	kind: "promoted" | "rejected";
@@ -18,7 +21,34 @@ export type Retirement = {
 	survivor: string;
 	rank: number;
 	token: string;
+	candidate?: { size: number; reason: "decode" | "container" };
+	classifiedAt?: number;
+	retryDue?: number;
 };
+
+export function liveRetirementRetry(
+	job: ImageJob,
+	retirement: Retirement,
+	cutoff: number | null,
+	now: number,
+) {
+	const { classifiedAt, retryDue } = retirement;
+	const end = Math.min(cutoff ?? 0, resultExpiresAt(job) ?? 0);
+	return (
+		retirement.kind === "rejected" &&
+		!!retirement.candidate &&
+		classifiedAt !== undefined &&
+		retryDue !== undefined &&
+		Number.isSafeInteger(now) &&
+		Number.isSafeInteger(classifiedAt) &&
+		Number.isSafeInteger(retryDue) &&
+		Number.isSafeInteger(end) &&
+		classifiedAt >= (job.submission_recorded_at ?? Infinity) &&
+		classifiedAt <= now &&
+		retryDue === classifiedAt + saveBackoff[1] &&
+		Math.max(now, retryDue) < end
+	);
+}
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 // Validate both the displaced revision and the survivor. Only the candidate's
@@ -40,7 +70,16 @@ export async function authenticRetirement(
 ) {
 	if (
 		!r ||
-		Object.keys(r).length !== 10 ||
+		Object.keys(r).filter((k) => k !== "candidate" && k !== "classifiedAt" && k !== "retryDue")
+			.length !== 10 ||
+		(r.candidate !== undefined &&
+			(!r.candidate ||
+				r.kind !== "rejected" ||
+				Object.keys(r.candidate).length !== 2 ||
+				!Number.isSafeInteger(r.candidate.size) ||
+				r.candidate.size < 1 ||
+				r.candidate.size > capture.bytes ||
+				!(r.candidate.reason === "decode" || r.candidate.reason === "container"))) ||
 		typeof r.attempt !== "string" ||
 		typeof r.digest !== "string" ||
 		r.generation !== 1 ||
@@ -69,7 +108,19 @@ export async function authenticRetirement(
 		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE attempt=${r.attempt} AND position<>${r.rank})`));
 }
 
-type BoundRetirement = { job: ImageJob; retirement: Retirement };
+export type BoundRetirement = {
+	job: ImageJob;
+	retirement: Retirement;
+	cutoff: number | null;
+	tries: number;
+	available: number | null;
+	survivor: { size: number; digest: string; file_identity: string };
+};
+type Inspection = {
+	survivor?: string;
+	candidate?: string;
+	unchanged: (removed: boolean) => Promise<boolean>;
+};
 export function pairRetirements(installation: Installation, enabled: () => boolean) {
 	return {
 		async pending() {
@@ -83,53 +134,164 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 					for (const { job_id } of jobs) {
 						const work = await firstPairWork(tx, job_id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!work) continue;
-						for (const { retirement } of work.members)
-							if (retirement) rows.push({ job: work.job, retirement });
+						for (const {
+							retirement,
+							cutoff,
+							tries,
+							available,
+							size,
+							digest,
+							file_identity,
+						} of work.members)
+							if (retirement && size && digest && file_identity)
+								rows.push({
+									job: work.job,
+									retirement,
+									cutoff,
+									tries,
+									available,
+									survivor: { size, digest, file_identity },
+								});
 					}
 					return enabled() ? rows : [];
 				}),
 			);
 		},
-		async finish(expected: BoundRetirement, unlinkAndSync: (revision: string) => Promise<void>) {
-			const { job, retirement: r } = structuredClone(expected);
-			if (!enabled()) return;
+		async finish(
+			expected: BoundRetirement,
+			unlinkAndSync: (revision: string) => Promise<void>,
+			inspected?: Inspection,
+			retry?: PairRetry,
+			signal?: AbortSignal,
+		) {
+			const { job, retirement: r, survivor } = structuredClone(expected);
 			const id = job.id;
-			return installation.use((db) =>
-				db.transaction(
-					async (tx) => {
-						const work = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
-						const member = work?.members.find((m) => m.position === r.position);
-						if (
-							!enabled() ||
-							!work ||
-							!member?.details ||
-							!member.retirement ||
-							!isDeepStrictEqual(member.retirement, r) ||
-							!isDeepStrictEqual(deliveryIdentity(job), deliveryIdentity(work.job))
-						)
-							return;
-						await unlinkAndSync(member.retirement.revision);
-						const tombstone = await tx.get(
-							sql`DELETE FROM gallery_original_removal WHERE job_id=${id} AND revision=${r.revision} RETURNING revision`,
-						);
-						const charge = await tx.get(
-							sql`DELETE FROM gallery_staging WHERE job_id=${id} AND media_position=${r.position} AND position=${r.rank} AND attempt=${r.token} AND bytes=${capture.bytes} RETURNING position`,
-						);
-						const updated = await tx.get(
-							sql`UPDATE gallery_pair_member SET details=json_remove(details,'$.retirement') WHERE job_id=${id} AND position=${r.position} AND generation=1 AND details=${member.details} RETURNING position`,
-						);
-						if (
-							!tombstone ||
-							!charge ||
-							!updated ||
-							!(await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle")) ||
-							!enabled()
-						)
-							throw Error("Pair retirement did not commit");
-					},
-					{ behavior: "immediate" },
-				),
-			);
+			const withdrawn = new Error("Retirement retry withdrawn");
+			let unlinked = false;
+			const check = async () => {
+				signal?.throwIfAborted();
+				if (!enabled() || (inspected && !(await inspected.unchanged(unlinked))) || !enabled())
+					throw Error("Pair retirement changed");
+				signal?.throwIfAborted();
+			};
+			const settle = (access?: PairRetry) =>
+				installation.use(async (db) => {
+					const bind = await db.transaction(
+						async (tx) => {
+							const work = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+							const m = work?.members.find((m) => m.position === r.position);
+							if (
+								!work ||
+								!m?.details ||
+								!isDeepStrictEqual(m.retirement, r) ||
+								!isDeepStrictEqual(deliveryIdentity(job), deliveryIdentity(work.job)) ||
+								m.available !== expected.available ||
+								m.file_identity !== survivor.file_identity ||
+								m.digest !== survivor.digest ||
+								m.size !== survivor.size ||
+								!!r.candidate !== !!inspected
+							)
+								throw Error("Stale pair retirement");
+							await check();
+							const lost = inspected && !inspected.survivor;
+							const attempt =
+								access &&
+								!lost &&
+								r.classifiedAt !== undefined &&
+								scheduledRetirement(work.job, m, access.now())
+									? await damageRetry(
+											tx,
+											access,
+											work.job,
+											m,
+											r.revision,
+											r.classifiedAt,
+											r.survivor,
+										)
+									: undefined;
+							// If the prior disappeared, reverse the retirement. Keep the candidate
+							// charged until the next pass syncs removal of the displaced prior.
+							const keep = lost && inspected.candidate && r.candidate;
+							if (!keep) {
+								await check();
+								await unlinkAndSync(r.revision);
+								unlinked = true;
+								await check();
+							}
+							const removed = await tx.get(
+								sql`DELETE FROM gallery_original_removal WHERE job_id=${id} AND revision=${r.revision} RETURNING revision`,
+							);
+							if (!removed) throw Error("Missing pair removal");
+							if (keep) {
+								if (!m.writing_attempt || !m.digest)
+									throw Error("Missing displaced original identity");
+								const replacement: Retirement = {
+									kind: "promoted",
+									position: r.position,
+									generation: 1,
+									role: r.role,
+									revision: r.survivor,
+									attempt: m.writing_attempt,
+									digest: m.digest,
+									survivor: r.revision,
+									rank: r.rank,
+									token: r.token,
+								};
+								await tx.run(sql`INSERT INTO gallery_original_removal VALUES(${id},${r.survivor})`);
+								await tx.run(sql`UPDATE gallery_original SET available=1,revision=${r.revision},writing_attempt=${r.attempt},size=${keep.size},file_identity=${inspected.candidate},digest=${r.digest},reason=${keep.reason}
+                            WHERE revision=${r.survivor} AND available=${m.available} AND classification='damaged'`);
+								await tx.run(sql`UPDATE gallery_pair_member SET outcome='damaged',hold='failed',details=${JSON.stringify({ retryUntil: m.cutoff, retirement: replacement })}
+                            WHERE job_id=${id} AND position=${r.position} AND generation=1 AND details=${m.details}`);
+							} else {
+								if (
+									!(await tx.get(
+										sql`DELETE FROM gallery_staging WHERE job_id=${id} AND media_position=${r.position} AND position=${r.rank} AND attempt=${r.token} AND bytes=${capture.bytes} RETURNING position`,
+									))
+								)
+									throw Error("Pair charge changed");
+								if (inspected)
+									await tx.run(
+										sql`UPDATE gallery_original SET available=${lost ? 0 : 1},file_identity=${inspected.survivor ?? m.file_identity} WHERE revision=${r.survivor}`,
+									);
+								if (attempt)
+									await tx.run(
+										sql`INSERT INTO gallery_staging(position,job_id,media_position) VALUES(${attempt.rank},${id},${r.position})`,
+									);
+								const details = attempt
+									? sql`json_object('retryUntil',${m.cutoff},'previousRevision',${r.survivor})`
+									: sql`json_remove(details,'$.retirement')`;
+								if (
+									!(await tx.get(sql`UPDATE gallery_pair_member SET details=${details},due=${attempt?.due ?? null},hold=${lost || attempt ? null : m.hold},outcome=${lost ? "unavailable" : m.outcome}
+                        WHERE job_id=${id} AND position=${r.position} AND generation=1 AND details=${m.details} RETURNING position`))
+								)
+									throw Error("Pair retirement changed");
+							}
+							const after = await firstPairWork(tx, id, Number.MAX_SAFE_INTEGER, "settle");
+							const settled = after?.members.find((x) => x.position === r.position);
+							if (
+								!after ||
+								!settled ||
+								!isDeepStrictEqual(deliveryIdentity(after.job), deliveryIdentity(job)) ||
+								settled.original !== (keep ? r.revision : r.survivor) ||
+								settled.rank !== (keep ? r.rank : (attempt?.rank ?? null)) ||
+								settled.due !== (attempt?.due ?? null) ||
+								settled.tries !== m.tries
+							)
+								throw Error("Pair retirement did not commit");
+							if (attempt && !(await attempt.valid())) throw withdrawn;
+							await check();
+							return attempt?.bind;
+						},
+						{ behavior: "immediate" },
+					);
+					bind?.();
+				});
+			try {
+				await settle(retry);
+			} catch (error) {
+				if (error !== withdrawn) throw error;
+				await settle();
+			}
 		},
 	};
 }

@@ -112,7 +112,7 @@ export async function recordPairStatus(
 		next_read_at=${update.nextReadAt}, read_token=NULL, read_failures=${update.failures},
 		billing=${update.billing && JSON.stringify(update.billing)},
 		completion_seen=MAX(completion_seen,${Number(completed)}),
-		expires_at=${completed ? pairExpiry(job, reply, first) : job.expires_at},
+		expires_at=${completed ? await pairExpiry(tx, job, reply, first, now) : job.expires_at},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)} RETURNING *`);
 	if (!row) return;
