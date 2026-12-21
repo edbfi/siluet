@@ -46,6 +46,17 @@ test("shared delivery rejects a stale snapshot after a change to the agreement o
 	});
 });
 
+function deliveryFlags({
+	id,
+	binding = null,
+	contract,
+	save_outcome = null,
+}: Parameters<typeof sharedClosed>[0]) {
+	return sql`WITH image_job(id,binding,contract,save_outcome) AS
+		(VALUES (${id},${binding},${contract},${save_outcome}))
+		SELECT ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial FROM image_job`;
+}
+
 test("SQL and Jobs enable only matching production shared versions", async () => {
 	await using f = await openDelivery();
 	const id = sharedReviewId(now);
@@ -59,9 +70,7 @@ test("SQL and Jobs enable only matching production shared versions", async () =>
 				});
 				const live =
 					marker === version && (version === 2 || version === 3 || version === 4 || version === 5);
-				const result = await tx.get(sql`WITH image_job(id,binding,contract) AS
-					(VALUES (${id},${binding},${contract}))
-					SELECT ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial FROM image_job`);
+				const result = await tx.get(deliveryFlags({ id, binding, contract }));
 				expect(result).toEqual({
 					enabled: Number(live),
 					trial: Number(marker === 1 && version === 1),
@@ -99,9 +108,7 @@ test("shared markers cannot reopen ordinary work under another UUID", async () =
 						version === 7
 							? prefix === "single" && binding === signed && contract === profile
 							: binding === digest && contract === null;
-					const result = await tx.get(sql`WITH image_job(id,binding,contract) AS
-					(VALUES (${changed},${binding},${contract}))
-					SELECT ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial FROM image_job`);
+					const result = await tx.get(deliveryFlags({ id: changed, binding, contract }));
 					expect(result).toEqual({ enabled: Number(enabled), trial: 0 });
 					expect(sharedClosed({ id: changed, binding, contract })).toBe(!enabled);
 				}
@@ -121,14 +128,38 @@ test("an escaped pair marker cannot hide behind a repeated single-video kind", a
 		[pair, single],
 	]) {
 		const contract = `{"delivery":{"version":4,"issuer":"shared-original",${kinds.join(",")}}}`;
-		const result = await f.db.use((tx) =>
-			tx.get(sql`WITH image_job(id,binding,contract) AS
-					(VALUES (${id},${binding},${contract}))
-					SELECT ${originalWorkEnabled} AS enabled FROM image_job`),
-		);
-		expect(result).toEqual({ enabled: 0 });
+		const result = await f.db.use((tx) => tx.get(deliveryFlags({ id, binding, contract })));
+		expect(result).toEqual({ enabled: 0, trial: 0 });
 		expect(sharedClosed({ id, binding, contract })).toBeTrue();
 	}
+});
+
+test("a pair removal marker blocks ordinary work, shared work and offline trials", async () => {
+	await using f = await openDelivery();
+	const id = sharedReviewId(now);
+	const digest = "a".repeat(64);
+	const single = (version: number) => ({
+		id,
+		binding: `original-shared-single-v${version}:${digest}`,
+		contract: JSON.stringify({
+			delivery: { version, issuer: "shared-original", kind: "single-video" },
+		}),
+	});
+	const ordinary = { id: crypto.randomUUID(), binding: digest, contract: null };
+	await f.db.use(async (tx) => {
+		for (const source of [ordinary, single(5), single(1)]) {
+			for (const save_outcome of [
+				'{"pairRemoval":null}',
+				String.raw`{"pairRemov\u0061l":null}`,
+				'{"pairRemoved":1}',
+				String.raw`{"pairRemov\u0065d":1}`,
+			]) {
+				const job = { ...source, save_outcome };
+				expect(await tx.get(deliveryFlags(job))).toEqual({ enabled: 0, trial: 0 });
+				expect(sharedClosed(job)).toBeTrue();
+			}
+		}
+	});
 });
 
 test("a surviving shared binding prevents dispatch, task attachment and read reservations", async () => {

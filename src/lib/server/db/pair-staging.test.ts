@@ -350,7 +350,7 @@ test("clean release rolls back a change to the sibling's valid due time", async 
 	expect(await members(f)).toEqual(before);
 });
 
-test("failed charge release rolls back the member change and a committed capture keeps its charge", async () => {
+test("failed charge release rolls back the member change and a conflicting capture keeps its writer allowance", async () => {
 	await using f = await openDelivery();
 	const { claim, saves, job } = await queue(f);
 	const frame = await claim(2);
@@ -373,7 +373,7 @@ test("failed charge release rolls back the member change and a committed capture
 	expect(await saves.releasePairStaged(frame)).toBe(false);
 	expect(await saves.settlePairStaged(frame, () => now + 15000)).toEqual({ kind: "fenced" });
 	expect(await saves.recoverCrashedPairs(now + 15000)).toBe(0);
-	expect(await f.db.use(stagingWriters)).toBeEmpty();
+	expect(await f.db.use(stagingWriters)).toEqual([{ attempt: frame.token, bytes: capture.bytes }]);
 	expect(
 		await f.db.use((db) => db.get(sql`SELECT bytes FROM gallery_staging WHERE media_position=2`)),
 	).toEqual({ bytes: capture.bytes });

@@ -5,6 +5,7 @@ import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
 import { firstPairWork, scheduledRetirement } from "./pair-completion";
 import type { PairWriter } from "./pair-staging";
+import { isRuntimeInstallation, runtimeEntry } from "./runtime-installation";
 import { saveBackoff, saveTryLimit } from "./save-retry";
 
 export type PairResult =
@@ -269,13 +270,22 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 							(m.original ?? undefined) === previousRevision,
 					);
 					if (!member) return false;
-					if (
-						state === "shortage" &&
-						member.due !== null &&
-						!(await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${previousRevision ? "damaged" : "failed"},hold='failed',details=${previousRevision ? member.details : '{"reason":"disk"}'}
+					if (state === "shortage" && member.due !== null) {
+						const details = previousRevision
+							? member.details
+							: JSON.stringify({
+									retryUntil:
+										member.cutoff === null
+											? undefined
+											: Math.min(member.cutoff, resultExpiresAt(work.job) ?? 0),
+									reason: "disk",
+								});
+						if (
+							!(await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${previousRevision ? "damaged" : "failed"},hold='failed',details=${details}
 					WHERE job_id=${identity.id} AND position=${position} AND attempt IS NULL RETURNING position`))
-					)
-						throw Error("Pair shortage was not recorded");
+						)
+							throw Error("Pair shortage was not recorded");
+					}
 					if (state === "synced")
 						await release(tx, identity.id, position, rank, token, member.due === null);
 					return true;
@@ -284,6 +294,8 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 		},
 		// Settle crashed writers before inspecting paired originals or starting tracking.
 		async recoverCrashedPairs(now: number) {
+			if (isRuntimeInstallation(installation) && runtimeEntry(installation).unsweptAttempts?.size)
+				return 0;
 			return (
 				(await write(async (tx) => {
 					const jobs = await tx.all<{ job_id: string }>(

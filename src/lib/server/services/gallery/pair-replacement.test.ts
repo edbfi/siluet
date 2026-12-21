@@ -6,6 +6,8 @@ import { sql } from "drizzle-orm";
 import { originalName } from "../../db/gallery-original";
 import { stagingWriters } from "../../db/gallery-staging";
 import { reopenedPairs } from "../../db/pair-recovery";
+import { pairRemoval } from "../../db/pair-removal";
+import { completedRemoval, pendingRemoval } from "../../db/pair-removal-receipt";
 import { pairRetirements } from "../../db/pair-retirement";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
@@ -57,6 +59,23 @@ async function replacement(f: DeliveryFixture) {
 	const claim = () => h.claim(2, (n) => n === 2, prior.revision);
 	return { h, prior, claim };
 }
+
+test("a recovery without the replacement frame keeps the shorter deadline on the damaged prior", async () => {
+	await using f = await openDelivery();
+	const { h } = await replacement(f);
+	await h.reopen();
+	h.controls.expiry -= 60000;
+	h.controls.item = { url: h.controls.item.url };
+	await h.jobs.recoverPair?.(h.id);
+	expect(await state(f)).toMatchObject({
+		outcome: "damaged",
+		hold: "failed",
+		due: null,
+		bytes: null,
+		cutoff: h.controls.expiry,
+	});
+	await h.jobs.close();
+});
 
 test("a replacement binds the prior through claim, capture and release and leaves one exact logical charge", async () => {
 	await using f = await openDelivery();
@@ -322,3 +341,52 @@ test("delivery defers loss while a replacement is active and withdraws its waiti
 	});
 	await h.jobs.close();
 });
+
+test.each(["candidate", "promoted", "rejected"] as const)(
+	"joint removal adopts the %s charge without a second disk reservation",
+	async (kind) => {
+		await using f = await openDelivery();
+		const { h, prior, claim } = await replacement(f);
+		const writer = await claim();
+		expect(await h.jobs.capturePair?.(writer, transport(frame))).toBe("saved");
+		const local = pairVerification(
+			f.db,
+			() => true,
+			() => h.controls.time,
+			createSlots(1),
+			h.jobs.pairWorker?.readable,
+		);
+		const [row] = await local.pending();
+		if (kind === "rejected") await providerStore(f.db).remove("toapis");
+		if (kind !== "candidate") await local.finish(row, new AbortController().signal);
+		const removal = pairRemoval(f.db, () => true);
+		const fence = (revision: string) => removal.fence(h.id, 2, revision, "remove-both", () => {});
+		const selected = kind === "promoted" ? row.revision : prior.revision;
+		expect(await fence(selected === row.revision ? prior.revision : row.revision)).toBeFalsy();
+		expect(await fence(selected)).toBeTruthy();
+		expect(await f.db.use(stagingWriters)).toBeEmpty();
+		const charge = async () =>
+			f.db.use((db) =>
+				db.all(sql`SELECT media_position,bytes,attempt FROM gallery_staging WHERE job_id=${h.id}`),
+			);
+		const held = [{ media_position: 2, attempt: writer.token, bytes: capture.bytes }];
+		expect(await charge()).toEqual(held);
+		const store = originalStorage(f.db).jointRemoval(() => true);
+		if (kind === "candidate") {
+			using _unlink = spyOn(fs, "rm").mockRejectedValueOnce(Error("busy"));
+			await expect(store.finish(h.id)).rejects.toThrow("busy");
+			expect(await charge()).toEqual(held);
+			using _sync = spyOn(fs, "open").mockRejectedValueOnce(Error("sync"));
+			await expect(store.finish(h.id)).rejects.toThrow("sync");
+			expect(await charge()).toEqual(held);
+		}
+		expect(await f.db.use((db) => pendingRemoval(db, h.id))).toBeTruthy();
+		expect(await store.finish(h.id)).toBe("complete");
+		expect(await Bun.file(prior.path).exists()).toBeFalse();
+		expect(await Bun.file(join(f.db.directory, originalName(row.revision))).exists()).toBeFalse();
+		expect(await f.db.use((db) => completedRemoval(db, h.id))).toBeTruthy();
+		expect(await charge()).toBeEmpty();
+		expect(await removal.fence(h.id, 2, selected, "retry", () => {})).toBeFalsy();
+		await h.jobs.close();
+	},
+);

@@ -9,6 +9,7 @@ import { capture } from "../services/queue/contracts/original-delivery";
 import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { removalReservations } from "./pair-removal-receipt";
 import { availableReviewSignerIn } from "./review-signature";
 import { pairMarkerPresent, saveEnd, singleSaveEnabled } from "./set-retry";
 
@@ -105,8 +106,10 @@ export async function pendingOriginalRemovals(
 	ids: readonly string[],
 ) {
 	if (!ids.length) return [];
-	const rows = await db.all<{ id: string }>(sql`SELECT DISTINCT j.id FROM gallery_original_removal r
-		JOIN image_job j ON j.id=r.job_id WHERE j.save_hold='removed' AND j.id IN (${sql.join(
+	const rows = await db.all<{
+		id: string;
+	}>(sql`SELECT DISTINCT image_job.id FROM gallery_original_removal r
+		JOIN image_job ON image_job.id=r.job_id WHERE image_job.save_hold='removed' AND NOT ${pairMarkerPresent} AND image_job.id IN (${sql.join(
 			ids.map((id) => sql`${id}`),
 			sql`,`,
 		)})`);
@@ -136,14 +139,30 @@ export async function removeOriginals(tx: InstallationTransaction, id: string, r
 
 // A pair tombstone may still own a charged position. Generic cleanup
 // cannot unlink it or discard the record even when the trial is disabled.
+const unownedRevision = sql`NOT EXISTS (SELECT 1 FROM gallery_original WHERE revision=gallery_original_removal.revision)`;
 const ordinaryRemoval = sql`NOT EXISTS (SELECT 1 FROM image_job WHERE image_job.id=gallery_original_removal.job_id AND ${pairMarkerPresent})`;
 
 /** The caller must retire the files before this transaction commits. */
-export function retiringOriginals(tx: InstallationTransaction, id?: string) {
-	return tx.all<{ job_id: string; revision: string }>(
-		sql`DELETE FROM gallery_original_removal WHERE ${ordinaryRemoval}
-			${id === undefined ? sql.empty() : sql`AND job_id=${id}`} RETURNING job_id,revision`,
-	);
+export async function retiringOriginals(tx: InstallationTransaction, id?: string) {
+	const candidates = await tx.all<{
+		job_id: string;
+		revision: string;
+	}>(sql`SELECT job_id,revision FROM gallery_original_removal WHERE ${ordinaryRemoval}
+			${id === undefined ? sql.empty() : sql`AND job_id=${id}`}`);
+	if (!candidates.length) return [];
+	const reserved = await removalReservations(tx);
+	if (!reserved) return [];
+	const rows = [];
+	for (const row of candidates) {
+		if (
+			!reserved.has(row.revision) &&
+			(await tx.get(
+				sql`DELETE FROM gallery_original_removal WHERE job_id=${row.job_id} AND revision=${row.revision} AND ${unownedRevision} RETURNING revision`,
+			))
+		)
+			rows.push(row);
+	}
+	return rows;
 }
 
 const singleWithoutPreview = sql`NOT ${pairMarkerPresent}
@@ -351,18 +370,46 @@ export function originalRecords({ use }: Installation) {
 				db.all<{ revision: string }>(sql`SELECT r.revision FROM gallery_original_removal r
 					JOIN image_job ON image_job.id=r.job_id WHERE r.job_id=${id} AND image_job.save_hold IS NOT 'removed' AND NOT ${pairMarkerPresent}`),
 			),
-		finishRemoval: (revision: string) =>
-			use((db) =>
-				db.run(
-					sql`DELETE FROM gallery_original_removal WHERE revision=${revision} AND ${ordinaryRemoval}`,
-				),
-			),
 		pairRemovals: () =>
-			use((db) =>
-				db.all<{ revision: string }>(
-					sql`SELECT revision FROM gallery_original_removal WHERE NOT ${ordinaryRemoval}`,
-				),
-			),
+			use(async (db) => {
+				const keep = await removalReservations(db);
+				if (!keep) return { reservations: undefined, paired: true };
+				// A transfer partial has a private name unrelated to its staging token.
+				const paired =
+					keep.size > 0 ||
+					!!(await db.get(
+						sql`SELECT 1 FROM gallery_staging WHERE media_position>0 AND attempt IS NOT NULL LIMIT 1`,
+					));
+				for (const { revision } of await db.all<{ revision: string }>(
+					sql`SELECT revision FROM gallery_original_removal`,
+				))
+					keep.add(revision);
+				return { reservations: keep, paired };
+			}),
+		discard(revision: string, unlink: () => Promise<void>) {
+			return use(async (db) => {
+				if (
+					await db.get(
+						sql`SELECT 1 FROM gallery_original WHERE revision=${revision} UNION ALL SELECT 1 FROM gallery_original_removal WHERE revision=${revision}`,
+					)
+				)
+					return;
+				const reserved = await removalReservations(db);
+				if (!reserved) throw Error("Uncertain revision ownership");
+				if (!reserved.has(revision)) await unlink();
+			});
+		},
+		finishRemoval(revision: string, unlink?: () => Promise<void>) {
+			return write(async (tx) => {
+				if ((await removalReservations(tx))?.has(revision) !== false) return;
+				if (
+					await tx.get(
+						sql`DELETE FROM gallery_original_removal WHERE revision=${revision} AND ${ordinaryRemoval} AND ${unownedRevision} RETURNING revision`,
+					)
+				)
+					await unlink?.();
+			});
+		},
 		recover: () =>
 			write(async (tx) => {
 				await tx.run(sql`DELETE FROM gallery_original WHERE NOT EXISTS (

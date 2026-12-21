@@ -17,6 +17,10 @@ type Entry = {
 	pendingDisk: bigint;
 	/** Image Save attempts reserving physical space directly, including sets and layers. */
 	readonly captureWriters: Set<string>;
+	/** Existing writers whose private partials could not be swept at startup. */
+	unsweptAttempts?: Set<string>;
+	/** Exact stopped transfers awaiting authenticated joint cleanup. */
+	readonly pairStops: Map<string, Set<string>>;
 	/** Only the all-capture fixture has no legacy video writer. */
 	captureOnly?: boolean;
 	exportWriters?: {
@@ -91,6 +95,7 @@ export async function openRuntimeInstallation(
 		sourceSweeps: [],
 		pendingDisk: 0n,
 		captureWriters: new Set(),
+		pairStops: new Map(),
 	};
 	active.set(identity, entry);
 	try {
@@ -103,6 +108,7 @@ export async function openRuntimeInstallation(
 				closing ??= (async () => {
 					try {
 						entry.closing.abort();
+						entry.pairStops.clear();
 						await Promise.all(entry.sourceReceives);
 						await entry.exporting?.settled;
 						// Even the last cancelled receive can leave a source charged after unlink retries.

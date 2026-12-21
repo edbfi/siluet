@@ -21,6 +21,7 @@ export function reopenedPairs(installation: Installation) {
 				WHEN m.hold IS NULL THEN c.revision
 				ELSE json_extract(m.details,'$.retirement.revision') END AS revision
 			FROM gallery_pair_member m
+			JOIN image_job j ON j.id=m.job_id AND j.save_hold IS NULL AND j.save_outcome IS NULL
 			LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0 AND o.available=1
 			LEFT JOIN gallery_original c ON c.job_id=m.job_id AND c.position=m.position AND c.candidate=1 AND c.available=1
 			WHERE m.attempt IS NULL AND m.cause='completion' AND m.generation=1 AND (
@@ -100,15 +101,12 @@ export async function recoverPending(
 	}[] = [];
 	for (const { position, due, rank, original, cutoff, tries } of members) {
 		if (due === null || rank === null) continue;
+		const retryUntil = Math.min(end, cutoff ?? Infinity);
 		const { outcome, hold, reason } =
 			reply.kind === "temporary"
 				? { outcome: "failed", hold: "failed", reason: "read" }
-				: pairOutcome(
-						candidates?.[position - 1],
-						Math.min(end, cutoff ?? Infinity) <= Math.max(now, due),
-					);
+				: pairOutcome(candidates?.[position - 1], retryUntil <= Math.max(now, due));
 		if (!hold) {
-			const retryUntil = Math.min(end, cutoff ?? Infinity);
 			if (
 				retryUntil < (cutoff ?? resultExpiresAt(job) ?? Infinity) &&
 				!(await tx.get(
@@ -124,7 +122,7 @@ export async function recoverPending(
 			continue;
 		}
 		const stopped =
-			await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${original ? "damaged" : outcome},hold=${original ? "failed" : hold},details=${JSON.stringify(original ? { retryUntil: cutoff } : { reason })}
+			await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${original ? "damaged" : outcome},hold=${original ? "failed" : hold},details=${JSON.stringify({ retryUntil, reason: original ? undefined : reason })}
  WHERE job_id=${job.id} AND position=${position} AND generation=1 AND due=${due} AND attempt IS NULL RETURNING position`);
 		if (
 			!stopped ||

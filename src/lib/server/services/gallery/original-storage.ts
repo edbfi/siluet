@@ -7,11 +7,15 @@ import {
 	originalName,
 	originalRecords,
 } from "../../db/gallery-original";
+import { stagingWriters } from "../../db/gallery-staging";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { commitPairCapture, type PairCapture } from "../../db/pair-capture";
+import { pairRemoval } from "../../db/pair-removal";
+import type { Charge } from "../../db/pair-removal-receipt";
 import { type BoundRetirement, pairRetirements } from "../../db/pair-retirement";
 import type { PairRetry } from "../../db/pair-retry";
 import { pairSettlement } from "../../db/pair-settlement";
+import { isRuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { captureDiskFull, type captureOriginal, cleanupCapture } from "./capture";
 import {
 	checkMember,
@@ -23,6 +27,12 @@ import {
 import { reconcilePairFiles } from "./pair-verification";
 import { type Publication, syncDirectory } from "./storage";
 
+export const stopKey = ({
+	generation,
+	position,
+	token,
+}: Pick<Charge, "position" | "token"> & { generation: number }) =>
+	`${generation}/${position}/${token}`;
 type Captured = Awaited<ReturnType<typeof captureOriginal>>;
 const attempt =
 	/^capture-([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\.part$/;
@@ -59,10 +69,44 @@ export function originalStorage(installation: Installation) {
 		await records.missing(row);
 		return { ...row, available: 0 };
 	}
+	function jointRemoval(enabled: () => boolean, swept = false) {
+		const entry = isRuntimeInstallation(installation) ? runtimeEntry(installation) : undefined;
+		const live = () => !!entry && !entry.closing.signal.aborted && enabled();
+		const removal = pairRemoval(installation, live);
+		return {
+			pending: removal.pending,
+			async finish(id: string) {
+				const result = await removal.finish(
+					id,
+					(charge) => {
+						const key = stopKey(charge);
+						if (swept && entry && live()) {
+							const stopped = entry.pairStops.get(id) ?? new Set<string>();
+							stopped.add(key);
+							entry.pairStops.set(id, stopped);
+						}
+						return entry?.pairStops.get(id)?.has(key) === true;
+					},
+					async (revisions) => {
+						for (const revision of revisions) {
+							if (!live()) throw Error("Pair cleanup stopped");
+							const path = pathOf(revision);
+							const stat = await memberStat(path);
+							if (stat && !stat.isFile()) throw Error("Unexpected entry at a reserved original");
+							if (!live()) throw Error("Pair cleanup stopped");
+							if (stat) await rm(path, { force: true });
+						}
+						if (!live()) throw Error("Pair cleanup stopped");
+						await syncDirectory(directory);
+					},
+				);
+				if (result === "complete") entry?.pairStops.delete(id);
+				return result;
+			},
+		};
+	}
 	async function retire(revision: string) {
-		await rm(pathOf(revision), { force: true });
-		await syncDirectory(directory);
-		await records.finishRemoval(revision);
+		await records.finishRemoval(revision, () => unlinkAndSync(revision));
 	}
 	async function unlinkAndSync(revision: string) {
 		await rm(pathOf(revision), { force: true });
@@ -177,7 +221,7 @@ export function originalStorage(installation: Installation) {
 			const discardRevision = async () => {
 				if (!linked) return;
 				// A lost commit reply can leave the revision owned by the database.
-				if (!(await records.find(revision))) await rm(path, { force: true });
+				await records.discard(revision, () => rm(path, { force: true }));
 				linked = false;
 			};
 			const discard = async () => {
@@ -248,11 +292,18 @@ export function originalStorage(installation: Installation) {
 		async retryRetired(jobId: string) {
 			for (const { revision } of await records.retiredReplacements(jobId)) await retire(revision);
 		},
+		jointRemoval: (enabled: () => boolean) => jointRemoval(enabled),
 		/** Startup only, before transfers start. Never submit or request a new delivery. */
-		async recover(offlinePair?: () => boolean) {
-			const settlement = offlinePair && pairSettlement(installation, offlinePair);
+		async recover(permit?: () => boolean) {
+			const closing = isRuntimeInstallation(installation)
+				? runtimeEntry(installation).closing.signal
+				: undefined;
+			const offlinePair = permit && (() => !closing?.aborted && permit());
+			const enabled = offlinePair?.() === true;
+			const settlement =
+				enabled && offlinePair ? pairSettlement(installation, offlinePair) : undefined;
 			const charges = (await settlement?.pairCleanupCharges()) ?? [];
-			if (offlinePair) {
+			if (enabled && offlinePair) {
 				const retirements = pairRetirements(installation, offlinePair);
 				for (const row of await retirements.pending()) {
 					if (row.retirement.candidate) continue;
@@ -262,7 +313,19 @@ export function originalStorage(installation: Installation) {
 				}
 			}
 			const keep = new Set<string>();
-			for (const { revision } of await records.pairRemovals()) keep.add(originalName(revision));
+			const { reservations, paired } = await records.pairRemovals();
+			const attempts = new Set(
+				(await installation.use((db) => stagingWriters(db, "recovery"))).map((w) => w.attempt),
+			);
+			const runtime = isRuntimeInstallation(installation) ? runtimeEntry(installation) : undefined;
+			// A partial has a random name. Until the sweep syncs, its charge could
+			// belong to any interrupted attempt, including an ordinary capture.
+			if (runtime) runtime.unsweptAttempts = attempts;
+			let skipped = !reservations;
+			const removals =
+				enabled && offlinePair ? jointRemoval(offlinePair, !!reservations) : undefined;
+			const jobs = (await removals?.pending()) ?? [];
+			for (const revision of reservations ?? []) keep.add(originalName(revision));
 			for (const row of await records.recover()) {
 				const checked = row.ordinary ? await inspect(row) : row;
 				if (row.ordinary && !checked.available && checked.candidate) continue;
@@ -270,14 +333,37 @@ export function originalStorage(installation: Installation) {
 			}
 			let removed = false;
 			for (const entry of await readdir(directory, { withFileTypes: true })) {
+				if (closing?.aborted || (enabled && !offlinePair?.())) return;
+				if (attempt.test(entry.name) && paired) {
+					if (!enabled || !reservations) {
+						skipped = true;
+						continue;
+					}
+					if (!entry.isFile()) throw Error("Unexpected entry at a reserved partial");
+				}
 				if (!entry.isFile() && !entry.isSymbolicLink()) continue;
-				if (attempt.test(entry.name) || (original.test(entry.name) && !keep.has(entry.name))) {
+				if (
+					attempt.test(entry.name) ||
+					(reservations && original.test(entry.name) && !keep.has(entry.name))
+				) {
 					await rm(join(directory, entry.name), { force: true });
 					removed = true;
 				}
 			}
-			if (removed || charges.length) await syncDirectory(directory);
-			for (const charge of charges) await settlement?.reconcilePairCleanup(charge);
+			if (closing?.aborted || (enabled && !offlinePair?.())) return;
+			if (removed || charges.length || jobs.length || attempts.size) await syncDirectory(directory);
+			if (runtime && !skipped && !closing?.aborted && (!enabled || offlinePair?.()))
+				runtime.unsweptAttempts = undefined;
+			if (!offlinePair?.()) return;
+			// A damaged receipt blocks the orphan sweep and new transfer acknowledgements,
+			// but other jobs can still authenticate and retire their exact files.
+			for (const { id } of jobs)
+				await removals?.finish(id).catch(() => {
+					/* Replay with the same receipt and stop evidence. */
+				});
+
+			if (reservations)
+				for (const charge of charges) await settlement?.reconcilePairCleanup(charge);
 		},
 	};
 }
