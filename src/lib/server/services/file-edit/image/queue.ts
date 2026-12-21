@@ -187,7 +187,7 @@ export function createImageFileQueue(
 			lookup,
 			replay,
 			termsNow: (revision, feeds, setting, modes, access) => {
-				// Recheck format and optional thinking evidence inside the claim, after pricing and before upload.
+				// Recheck format, thinking and safety evidence inside the claim, after pricing and before upload.
 				const current =
 					live.key.provider === "toapis" && geminiOutputModels.some((id) => id === live.key.model)
 						? resolveImage(live, rows, contracts, wording, manualPins)

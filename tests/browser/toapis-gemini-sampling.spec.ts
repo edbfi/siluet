@@ -20,6 +20,9 @@ function controls(page: Page) {
 	const consent = review.getByLabel("I accept the unknown cost of this request.");
 	return {
 		picker: page.getByLabel("Model", { exact: true }),
+		safety: page.locator("summary").filter({ hasText: "Safety settings" }),
+		threshold: page.getByLabel("Hate speech threshold (optional)", { exact: true }),
+		method: page.getByLabel("Hate speech method (optional)", { exact: true }),
 		level: page.getByLabel("Thinking level (optional)", { exact: true }),
 		budget: page.getByLabel("Thinking budget (optional)", { exact: true }),
 		thinking: review.locator("[data-studio-thinking]"),
@@ -53,6 +56,9 @@ test("Gemini Official sampling, thinking and JPEG quality reach Queue, then Save
 			await page.goto(`${origin}/image`);
 			const {
 				picker,
+				safety,
+				threshold,
+				method,
 				level,
 				budget,
 				thinking,
@@ -68,6 +74,7 @@ test("Gemini Official sampling, thinking and JPEG quality reach Queue, then Save
 			} = controls(page);
 			const expectedType = review.locator("[data-studio-expected-type]");
 			await picker.selectOption("toapis:gemini-3.1-flash-image-preview");
+			await expect(safety).toHaveCount(0);
 			await expect(temperature).toHaveCount(0);
 			await expect(topP).toHaveCount(0);
 			await expect(format).toHaveCount(0);
@@ -77,6 +84,8 @@ test("Gemini Official sampling, thinking and JPEG quality reach Queue, then Save
 				await picker.selectOption(`toapis:${id}`);
 				for (const mode of ["reference-image-edit", "text-to-image"]) {
 					await page.getByLabel("Operation", { exact: true }).selectOption(mode);
+					await expect(safety).toBeVisible();
+					await expect(threshold).toBeHidden();
 					await expect(format.locator("option")).toHaveText(["PNG", "JPEG", "WebP"]);
 					await expect(format).toHaveValue("image/png");
 					await expect(quality).toHaveCount(0);
@@ -116,6 +125,25 @@ test("Gemini Official sampling, thinking and JPEG quality reach Queue, then Save
 				"aria-selected",
 				"false",
 			);
+			await expect(review).toContainText("No safety settings sent.");
+			await safety.press("Enter");
+			await safety.press("Tab");
+			await expect(threshold).toBeFocused();
+			await expect(method).toHaveCount(0);
+			await threshold.selectOption("BLOCK_ONLY_HIGH");
+			await method.selectOption("SEVERITY");
+			await approve();
+			await expect(review).toContainText("Hate speech — BLOCK_ONLY_HIGH, method SEVERITY.");
+			await threshold.selectOption("");
+			await expect(method).toHaveCount(0);
+			await expect(status).toHaveText("Hate speech method cleared.");
+			await expect(consent).toHaveCount(0);
+			await expect(queue).toBeDisabled();
+			await threshold.selectOption("BLOCK_LOW_AND_ABOVE");
+			await expect(method).toHaveValue("");
+			await method.selectOption("PROBABILITY");
+			await safety.press("Space");
+			await expect(method).toBeHidden();
 			await expect(thinking).toBeVisible();
 			await expect(thinking).toHaveText(defaultThinking);
 			await level.selectOption("HIGH");
@@ -212,6 +240,8 @@ test("Gemini Official sampling, thinking and JPEG quality reach Queue, then Save
 			await expect(review).toContainText("ToAPIs acceptance is unverified.");
 			await expect(thinking).toBeVisible();
 			await expect(thinking).toHaveText("Legacy thinking budget set to 0 tokens.");
+			await expect(review).toContainText("Hate speech — BLOCK_LOW_AND_ABOVE, method PROBABILITY.");
+			await expect(review).toContainText("Civic integrity — provider default.");
 			await queue.click();
 			await viewQueuedJob(page);
 			const saved = page.getByRole("link", { name: "Open saved image" });
@@ -232,6 +262,13 @@ test("Gemini Official sampling, thinking and JPEG quality reach Queue, then Save
 							{ mimeType: "image/jpeg", compressionQuality: 0 },
 						).wire.metadata,
 						thinkingConfig: { thinkingBudget: 0 },
+						safetySettings: [
+							{
+								category: "HARM_CATEGORY_HATE_SPEECH",
+								threshold: "BLOCK_LOW_AND_ABOVE",
+								method: "PROBABILITY",
+							},
+						],
 					},
 				},
 			]);
@@ -263,6 +300,9 @@ test("Run again restores Gemini thinking, sampling and JPEG quality, and respect
 		async ({ origin, fixtures }) => {
 			const {
 				picker,
+				safety,
+				threshold,
+				method,
 				level,
 				budget,
 				thinking,
@@ -286,9 +326,16 @@ test("Run again restores Gemini thinking, sampling and JPEG quality, and respect
 			await format.selectOption("image/jpeg");
 			await quality.fill("0");
 			await budget.fill("0");
+			await safety.click();
+			await threshold.selectOption("BLOCK_ONLY_HIGH");
+			await method.selectOption("SEVERITY");
 			await submit();
 			const again = page.getByRole("link", { name: "Run again", exact: true });
 			await again.click();
+			await safety.click();
+			await expect(threshold).toHaveValue("BLOCK_ONLY_HIGH");
+			await expect(method).toHaveValue("SEVERITY");
+			await threshold.selectOption("");
 			await expect(temperature).toHaveValue("0");
 			await expect(topP).toHaveValue("0.9876");
 			await expect(format).toHaveValue("image/jpeg");
@@ -305,6 +352,7 @@ test("Run again restores Gemini thinking, sampling and JPEG quality, and respect
 			await expect(level).toHaveValue("");
 			await expect(thinking).toHaveText(defaultThinking);
 			expect(fixtures.submissions[1]).not.toHaveProperty("metadata.thinkingConfig");
+			expect(fixtures.submissions[1]).not.toHaveProperty("metadata.safetySettings");
 			expect(fixtures.submissions[1]).toHaveProperty("metadata.imageOutputOptions", {
 				mimeType: "image/jpeg",
 			});

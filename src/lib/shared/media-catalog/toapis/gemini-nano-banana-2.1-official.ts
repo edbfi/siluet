@@ -1,5 +1,6 @@
 import type { AdmittedPage } from "./descriptor";
 import { jpegOnly, outputFields } from "./gemini-output";
+import { safetyFields } from "./gemini-safety";
 import { thinkingSettings } from "./gemini-thinking";
 
 const thinking = thinkingSettings("gemini-nano-banana-2.1-official");
@@ -132,18 +133,7 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 			},
 			optional: true,
 		},
-		{
-			wire: "metadata.safetySettings",
-			kind: "construct",
-			quote: {
-				line: 138,
-				quote: "Safety settings array for content safety filtering",
-			},
-			gap: {
-				state: "pending",
-				reason: "uses nested object",
-			},
-		},
+		...safetyFields(136),
 		{
 			wire: "metadata.maxOutputTokens",
 			kind: "integer",

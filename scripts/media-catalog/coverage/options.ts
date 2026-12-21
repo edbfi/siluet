@@ -12,6 +12,7 @@ import { happyWanOption } from "../providers/poyo/happywan-coverage";
 import {
 	flashLevelDispute,
 	geminiQualityCoverage,
+	geminiSafetyGap,
 	geminiThinkingGap,
 } from "../providers/toapis/coverage";
 import { toapisTextLimit } from "../providers/toapis/text-coverage";
@@ -253,7 +254,9 @@ export function optionObligations(
 			: domain;
 		const listed = range(remaining);
 		const gap =
-			(key.provider === "toapis" ? geminiThinkingGap(option, choice) : undefined) ??
+			(key.provider === "toapis"
+				? (geminiSafetyGap(option, offered) ?? geminiThinkingGap(option, choice))
+				: undefined) ??
 			offerGap(
 				remaining,
 				choice,

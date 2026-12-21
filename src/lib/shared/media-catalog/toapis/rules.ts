@@ -10,6 +10,7 @@ import type { ReviewedRule } from "../schema";
 import { nanoStandardModel, nanoThinkingLevels, nanoThinkingWire } from "../toapis-nano";
 import { toapisAdmittedPages } from "./descriptors";
 import { outputPage, validOutputOptions } from "./gemini-output";
+import { geminiSafetyRules } from "./gemini-safety";
 import { thinkingPage, validThinking } from "./gemini-thinking";
 import { seedreamSearchRule } from "./seedream-5.0";
 
@@ -215,6 +216,7 @@ const fieldRules = toapisAdmittedPages.flatMap((page) =>
 
 export const toapisRules: readonly ReviewedRule[] = [
 	...fieldRules,
+	...geminiSafetyRules.values(),
 	seedreamSearchRule,
 	...sequentialRules,
 ];

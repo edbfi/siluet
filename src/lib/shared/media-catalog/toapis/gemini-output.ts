@@ -31,14 +31,15 @@ export function jpegOnly(line: number): PageCombination[] {
 	}));
 }
 
-// G10. Revalidate each exact guide before allowing changes to either nested field.
-const evidence = new Map([
+// G10. Revalidate each exact guide before allowing changes to the nested format or safety settings.
+export const geminiGuidePins = new Map([
 	[
 		"gemini-2.5-flash-image-official",
 		{
 			digest: "d45eb6eab3249276a07d6a6d694d88b5ab545dc10c1c195d4838851dc6452254",
 			page: "gemini-2.5-flash-official",
 			line: 130,
+			safetyLine: 136,
 		},
 	],
 	[
@@ -47,6 +48,7 @@ const evidence = new Map([
 			digest: "0135fb6feaa60c4b1724d98299e374d95836c2d8033a467d17d511b55485097e",
 			page: "gemini-3-pro-image-official",
 			line: 156,
+			safetyLine: 180,
 		},
 	],
 	[
@@ -55,6 +57,7 @@ const evidence = new Map([
 			digest: "6de977fb52a139f8413f60f2a7365569a934edbffb8590c4670990129cc8f10e",
 			page: "gemini-3.1-flash-official",
 			line: 153,
+			safetyLine: 179,
 		},
 	],
 	[
@@ -63,6 +66,7 @@ const evidence = new Map([
 			digest: "0c3ea44e12d130484c9970d174178580fc6354153af44f074d663b47a3b0657f",
 			page: "gemini-nano-banana-2.1-official",
 			line: 176,
+			safetyLine: 136,
 		},
 	],
 ]);
@@ -70,7 +74,7 @@ const evidence = new Map([
 export function outputPage(model: string, operation: string, digest: string) {
 	return (
 		(operation === "text-to-image" || operation === "reference-image-edit") &&
-		evidence.get(model)?.digest === digest
+		geminiGuidePins.get(model)?.digest === digest
 	);
 }
 
@@ -80,7 +84,7 @@ export function checkOutputFields(
 	operation: string,
 	fields: DescriptorField[],
 ) {
-	const pin = evidence.get(model);
+	const pin = geminiGuidePins.get(model);
 	const output = fields.filter(
 		({ wire }) => wire === geminiOutput.mime || wire === geminiOutput.quality,
 	);

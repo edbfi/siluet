@@ -1,5 +1,9 @@
 import { qualifiedClasses } from "../../../../src/lib/shared/media-catalog/eligibility";
 import { geminiOutput } from "../../../../src/lib/shared/media-catalog/gemini-output";
+import {
+	geminiSafety,
+	geminiThresholds,
+} from "../../../../src/lib/shared/media-catalog/gemini-safety";
 import { geminiThinking } from "../../../../src/lib/shared/media-catalog/gemini-thinking";
 import { manyReferencesClass } from "../../../../src/lib/shared/media-catalog/review-evidence";
 import { gemini31FlashOfficialPage } from "../../../../src/lib/shared/media-catalog/toapis/gemini-3.1-flash-official";
@@ -26,6 +30,33 @@ export function flashLevelDispute(key: Key, field: string) {
 		reason: "the guide lists LOW and MEDIUM but names only MINIMAL and HIGH for Flash",
 		evidence: `${page.url}.md (sha256 ${page.markdownSha256}) line ${source.line}, reviewed ${page.accessed}: "${source.quote}"`,
 	} as const;
+}
+
+// A method is reachable only if at least one supported threshold can reveal it.
+export function geminiSafetyGap(
+	{ field, domain }: DerivedOption,
+	offered: Record<string, Offered> | undefined,
+) {
+	const category = geminiSafety.find(
+		({ threshold, method }) => field === threshold || field === method,
+	);
+	if (!category) return;
+	const choice = offered?.[field];
+	if (
+		choice &&
+		(!("values" in choice) ||
+			choice.custom ||
+			choice.values.some((value) => typeof value !== "string" || !domain.values?.includes(value)))
+	)
+		return "composer offers unsupported category settings";
+	if (field !== category.method) return;
+	const threshold = offered?.[category.threshold];
+	if (
+		!threshold ||
+		!("values" in threshold) ||
+		!geminiThresholds.some((value) => threshold.values.includes(value))
+	)
+		return "a method requires a threshold for the same category";
 }
 
 // A wider control can offer a disputed level or a budget outside the integer contract.

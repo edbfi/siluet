@@ -1,4 +1,5 @@
 import { geminiOutput } from "../media-catalog/gemini-output";
+import { geminiSafety } from "../media-catalog/gemini-safety";
 import { geminiThinking } from "../media-catalog/gemini-thinking";
 import { imagesField } from "../media-catalog/image-counts";
 import { promptOptimizationWire } from "../media-catalog/prompt-optimization";
@@ -38,7 +39,20 @@ export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft
 				}),
 			};
 		else if (wire === geminiOutput.quality) continue;
-		else if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = draft.options[wire];
+		else if (wire.startsWith("metadata.safetySettings.")) {
+			// A validated pair always has a threshold. Emit once, in guide order.
+			metadata.safetySettings ??= geminiSafety.flatMap(({ category, threshold, method }) =>
+				Object.hasOwn(draft.options, threshold)
+					? [
+							{
+								category,
+								threshold: draft.options[threshold],
+								...(Object.hasOwn(draft.options, method) && { method: draft.options[method] }),
+							},
+						]
+					: [],
+			);
+		} else if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = draft.options[wire];
 		else top[wire] = draft.options[wire];
 	}
 	if (row.key.operation === "sequential-image-set") {

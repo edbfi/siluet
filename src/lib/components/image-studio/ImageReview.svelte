@@ -884,6 +884,9 @@ $effect(() => {
 			{:else if wording?.promptNote}
 				{@render fact("Prompt limit", wording.promptNote)}
 			{/if}
+			{#if wording?.safety}
+				{@render fact("Safety settings", wording.safety)}
+			{/if}
 			{#if wording?.thinking}
 				<div class={styles.fact}>
 					<dt class={styles.term}>Reasoning</dt>

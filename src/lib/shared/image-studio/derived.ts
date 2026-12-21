@@ -16,6 +16,7 @@ import {
 } from "../media-catalog/custom-size";
 import { scalarError } from "../media-catalog/field-error";
 import { geminiOutput } from "../media-catalog/gemini-output";
+import { geminiSafety } from "../media-catalog/gemini-safety";
 import { geminiThinking } from "../media-catalog/gemini-thinking";
 import { type ImageCountRule, imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
@@ -107,6 +108,12 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
 const labels: Readonly<Record<string, string>> = {
+	...Object.fromEntries(
+		geminiSafety.flatMap(({ threshold, method, label }) => [
+			[threshold, `${label.toLowerCase()} threshold`],
+			[method, `${label.toLowerCase()} method`],
+		]),
+	),
 	[geminiOutput.mime]: "output format",
 	[geminiOutput.quality]: "JPEG quality",
 	[geminiThinking.level]: "thinking level",
@@ -415,6 +422,15 @@ export function checkImageFields(
 		if (error) errors[field.wire] = error;
 		else chosen[field.wire] = value as Json;
 	}
+	// Combinations cannot match an absent field. Mark both so Run again resets the pair together.
+	for (const { threshold, method, label } of geminiSafety) {
+		if (!Object.hasOwn(options, method)) continue;
+		if (!chosen[threshold] || errors[method]) {
+			errors[threshold] =
+				`Choose a valid threshold and optional method for ${label.toLowerCase()}.`;
+			errors[method] = errors[threshold];
+		}
+	}
 	// A non-optional field may be missing only where the complete draft leaves it out by mode: a
 	// combination that applies refuses it outright. A custom size still being typed counts as
 	// custom here, so its own error is the draft's only one (G10a D15, final revision 1).
@@ -532,6 +548,13 @@ export function chooseOption(
 	if (value === undefined) delete next[wire];
 	else next[wire] = value;
 	const changes: ResetChange[] = [];
+	if (value === undefined) {
+		const method = geminiSafety.find(({ threshold }) => threshold === wire)?.method;
+		if (method && next[method] !== undefined) {
+			changes.push({ wire: method, from: next[method], because: { wire, value } });
+			delete next[method];
+		}
+	}
 	const changed = [wire];
 	// A non-optional field that a refusal left out before this choice, or that its cascade leaves out.
 	const removed = new Set(
@@ -797,8 +820,9 @@ export function isThinkingField(wire: string) {
  * "Model default", never "undefined".
  */
 export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
-	if (wire === geminiOutput.quality) return "JPEG quality cleared.";
 	const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
+	if (wire === geminiOutput.quality || geminiSafety.some(({ method }) => method === wire))
+		return `${label} cleared.`;
 	if (isThinkingField(wire)) return `${label} cleared. Siluet sends only one thinking setting.`;
 	const value = because.value === undefined ? "Model default" : String(because.value);
 	const offered = `this model does not offer it with a ${value} ${fieldLabel(because.wire)}`;

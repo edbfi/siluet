@@ -10,7 +10,7 @@ import {
 	invalidThinking,
 	samplingRepresentative,
 	samplingRequest,
-	withdrawThinkingRule,
+	withdrawGeminiRule,
 } from "../../../../../tests/fixtures/gemini-sampling";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
@@ -626,7 +626,7 @@ describe("derived file edits", () => {
 
 	for (const model of geminiOutputModels)
 		test.each(geminiRecordings(model))(
-			`${model} binds output, sampling and thinking %j before uploading mixed references`,
+			`${model} binds output, sampling, thinking and safety settings %j before uploading mixed references`,
 			async ({ selection, output, thinking, priorDefault }) => {
 				// Check refusal, replay and redaction once per edit key.
 				const checkBinding = output.compressionQuality === 83;
@@ -638,9 +638,15 @@ describe("derived file edits", () => {
 					await h.listModels(2, [model]);
 					const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
 					const expected = samplingRequest(model, selection, output, thinking);
+					const threshold = "metadata.safetySettings.HARM_CATEGORY_HARASSMENT.threshold";
+					const method = "metadata.safetySettings.HARM_CATEGORY_HARASSMENT.method";
+					const safety: Record<string, string> = checkBinding
+						? { [threshold]: "BLOCK_ONLY_HIGH", [method]: "PROBABILITY" }
+						: {};
+					const selected = { ...expected.options, ...safety };
 					const request = (
 						review?: Reviewed,
-						options: Record<string, number | string> = expected.options,
+						options: Record<string, number | string> = selected,
 					) => {
 						const raw = body(
 							row,
@@ -662,34 +668,54 @@ describe("derived file edits", () => {
 							output,
 							thinking === "HIGH" ? 0 : "HIGH",
 						);
-						expect(await h.api.submit(h.scope, request(review, changedChoice.options))).toEqual({
+						expect(
+							await h.api.submit(h.scope, request(review, { ...changedChoice.options, ...safety })),
+						).toEqual({
 							error: "invalid",
 						});
-						let withdrawn = false;
-						const changed = await h.queue({
-							loadFeeds: async () => {
-								withdrawn = true;
-								return {};
-							},
-							rows: withdrawThinkingRule(derivedRows, () => withdrawn && thinking === undefined),
-							wording: (...args) => {
-								const wording = derivedWording(...args);
-								return withdrawn && thinking !== undefined
-									? { ...wording, thinking: undefined }
-									: wording;
-							},
-						});
-						try {
-							expect(await changed.submit(h.scope, submit)).toEqual({ error: "stale" });
-							expect(withdrawn).toBeTrue();
-							expect(await imageJobStore(h.db).list()).toEqual([]);
-							expect(h.uploads).toEqual([]);
-							expect(h.posts).toEqual([]);
-						} finally {
-							await changed.close();
+						const fields =
+							model === samplingRepresentative && priorDefault
+								? (["thinkingConfig", "safetySettings"] as const)
+								: (["thinkingConfig"] as const);
+						for (const field of fields) {
+							let withdrawn = false;
+							const changed = await h.queue({
+								loadFeeds: async () => {
+									withdrawn = true;
+									return {};
+								},
+								rows: withdrawGeminiRule(
+									derivedRows,
+									() => withdrawn && thinking === undefined,
+									field,
+								),
+								wording: (...args) => {
+									const wording = derivedWording(...args);
+									return withdrawn && thinking !== undefined
+										? { ...wording, thinking: undefined }
+										: wording;
+								},
+							});
+							try {
+								expect(await changed.submit(h.scope, submit)).toEqual({ error: "stale" });
+								expect(withdrawn).toBeTrue();
+								expect(await imageJobStore(h.db).list()).toEqual([]);
+								expect(h.uploads).toEqual([]);
+								expect(h.posts).toEqual([]);
+							} finally {
+								await changed.close();
+							}
 						}
 					}
 					if (checkBinding) {
+						for (const change of [
+							expected.options,
+							{ ...selected, [threshold]: "BLOCK_NONE" },
+							{ ...selected, [method]: "SEVERITY" },
+						])
+							expect(await h.api.submit(h.scope, request(review, change))).toEqual({
+								error: "invalid",
+							});
 						expect(await h.api.submit(h.scope, { ...submit, acceptUnknown: false })).toEqual({
 							error: "invalid",
 						});
@@ -713,7 +739,7 @@ describe("derived file edits", () => {
 						expect(
 							await h.api.submit(
 								h.scope,
-								request(review, { ...expected.options, [geminiOutput.quality]: 0 }),
+								request(review, { ...selected, [geminiOutput.quality]: 0 }),
 							),
 						).toEqual({ error: "invalid" });
 						if ("temperature" in selection)
@@ -721,7 +747,7 @@ describe("derived file edits", () => {
 								expect(
 									await h.api.submit(
 										h.scope,
-										request(review, { ...expected.options, "metadata.temperature": value }),
+										request(review, { ...selected, "metadata.temperature": value }),
 									),
 								).toEqual({ error: "invalid" });
 						// The draft and schema still fit, but the guide no longer matches the pin.
@@ -779,7 +805,18 @@ describe("derived file edits", () => {
 						n: 1,
 						disable_nsfw: false,
 						image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
-						...expected.wire,
+						metadata: {
+							...expected.wire.metadata,
+							...(checkBinding && {
+								safetySettings: [
+									{
+										category: "HARM_CATEGORY_HARASSMENT",
+										threshold: "BLOCK_ONLY_HIGH",
+										method: "PROBABILITY",
+									},
+								],
+							}),
+						},
 					};
 					expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([sent]);
 					if (priorDefault) expect(JSON.stringify(h.posts[0].body)).toBe(JSON.stringify(sent));
@@ -791,43 +828,58 @@ describe("derived file edits", () => {
 				}
 			},
 		);
-	test("Flash replays an edit claimed before thinking controls and rejects unused approval", async () => {
-		const row = beforeThinking(toapisQueueRows([gemini31FlashOfficialPage])[1]);
-		const schemas = toapisSchemas(row, gemini31FlashOfficialPage);
-		const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
-		expect(contract).toBe("f30db99457a79dde6bb21c4f3b1200a8f2941e7cc0abcdeedfd3de2c3d405bce");
-		const h = await harness();
-		const previous = await h.queue({
-			rows: {
-				row: () => imageQueueRowFor([row], row.key),
-				schemas: () => schemas,
-			},
-			contracts: () => contract,
-		});
-		try {
-			const model = samplingRepresentative;
-			await h.listModels(2, [model]);
-			const slots = [remote, await h.staged(1, h.scope.draft, { width: 512, height: 512 })];
-			const current = toapis(model);
-			const review = await previous.review(h.scope, parse(body(current, slots)));
-			if (!("token" in review)) throw new Error("Missing prior Flash Review");
-			const submit = click(current, slots, review);
-			expect(await h.api.submit(h.scope, submit)).toEqual({ error: "stale" });
-			expect(await imageJobStore(h.db).list()).toEqual([]);
-			expect(h.uploads).toEqual([]);
-			expect(h.posts).toEqual([]);
-			const claim = await previous.submit(h.scope, submit);
-			if (!("jobId" in claim)) throw new Error("Missing prior Flash claim");
-			await h.settled(claim.jobId);
-			expect(await h.api.submit(h.scope, submit)).toEqual(claim);
-			expect(h.uploads).toEqual([1]);
-			expect(h.posts).toHaveLength(1);
-			expect(h.posts[0].body).not.toHaveProperty("metadata.thinkingConfig");
-		} finally {
-			await previous.close();
-			await h.close();
-		}
-	});
+	test.each([
+		["thinking", "f30db99457a79dde6bb21c4f3b1200a8f2941e7cc0abcdeedfd3de2c3d405bce"],
+		["safety", "5ba550c0545c97b6fdbcf102120cae478168f2e1d0fe7860906ea670989fbf5d"],
+	])(
+		"Flash replays an edit claimed before %s controls and rejects unused approval",
+		async (upgrade, digest) => {
+			const current = toapisQueueRows([gemini31FlashOfficialPage])[1];
+			const previousRow = upgrade === "thinking" ? beforeThinking(current) : current;
+			const row = {
+				...previousRow,
+				fields: previousRow.fields.filter(
+					({ wire }) => !wire.startsWith("metadata.safetySettings."),
+				),
+			};
+			const schemas = toapisSchemas(row, gemini31FlashOfficialPage);
+			const contract = createHash("sha256").update(canonicalJson({ row, schemas })).digest("hex");
+			expect(contract).toBe(digest);
+			const h = await harness();
+			const previous = await h.queue({
+				// Bind the old contract while validating the unchanged omission with current safety evidence.
+				rows: {
+					row: () => imageQueueRowFor([previousRow], row.key),
+					schemas: () => toapisSchemas(previousRow, gemini31FlashOfficialPage),
+				},
+				contracts: () => contract,
+			});
+			try {
+				const model = samplingRepresentative;
+				await h.listModels(2, [model]);
+				const slots = [remote, await h.staged(1, h.scope.draft, { width: 512, height: 512 })];
+				const current = toapis(model);
+				const review = await previous.review(h.scope, parse(body(current, slots)));
+				if (!("token" in review)) throw new Error("Missing prior Flash Review");
+				const submit = click(current, slots, review);
+				expect(await h.api.submit(h.scope, submit)).toEqual({ error: "stale" });
+				expect(await imageJobStore(h.db).list()).toEqual([]);
+				expect(h.uploads).toEqual([]);
+				expect(h.posts).toEqual([]);
+				const claim = await previous.submit(h.scope, submit);
+				if (!("jobId" in claim)) throw new Error("Missing prior Flash claim");
+				await h.settled(claim.jobId);
+				expect(await h.api.submit(h.scope, submit)).toEqual(claim);
+				expect(h.uploads).toEqual([1]);
+				expect(h.posts).toHaveLength(1);
+				expect(h.posts[0].body).not.toHaveProperty("metadata.thinkingConfig");
+				expect(h.posts[0].body).not.toHaveProperty("metadata.safetySettings");
+			} finally {
+				await previous.close();
+				await h.close();
+			}
+		},
+	);
 
 	const seedreamCases = [
 		["doubao-seedream-5-0", "reference-image-edit", "3K"],

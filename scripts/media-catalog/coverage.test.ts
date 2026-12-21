@@ -14,6 +14,7 @@ import {
 	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { geminiOutput } from "../../src/lib/shared/media-catalog/gemini-output";
+import { geminiSafety } from "../../src/lib/shared/media-catalog/gemini-safety";
 import { geminiThinking } from "../../src/lib/shared/media-catalog/gemini-thinking";
 import { queuedVideoChoices, reviewOnlyVideoRows } from "../../src/lib/shared/media-catalog/picker";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
@@ -2490,13 +2491,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1520,
+		pending: 1512,
 		envelope: 268,
 		withoutPath: 809,
-		total: 2597,
+		total: 2589,
 	});
-	expect(result.tagBlocking).toBe(674);
-	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 130, D: 152, E: 0 });
+	expect(result.tagBlocking).toBe(668);
+	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 124, D: 152, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2537,9 +2538,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 268,
-		pending: 1525,
+		pending: 1517,
 		withoutPath: 809,
-		total: 2602,
+		total: 2594,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3001,7 +3002,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				.map(({ family }) => family),
 		).toEqual([]);
 	});
-	test("only Gemini 3.1 Flash Official text verifies sampling, leaving safety pending", () => {
+	test("only Gemini 3.1 Flash Official text verifies sampling", () => {
 		for (const model of samplingModels) {
 			for (const wire of ["metadata.temperature", "metadata.topP"])
 				expect(ofToapis(model, wire).map(({ operation, state }) => [operation, state])).toEqual([
@@ -3012,9 +3013,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				const items = result.items.filter(
 					(item) => item.provider === "toapis" && item.model === model && item.operation === op,
 				);
-				expect(items.filter((item) => item.state === "pending").map((item) => item.option)).toEqual(
-					["metadata.safetySettings"],
-				);
+				expect(items.filter((item) => item.state === "pending")).toEqual([]);
 				expect(items.find((item) => item.option === "size")?.state).toBe("contract-covered");
 				expect(
 					result.tag
@@ -3023,7 +3022,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 								key?.provider === "toapis" && key.model === model && key.operation === op,
 						)
 						.map(({ kind }) => kind),
-				).toEqual(["C"]);
+				).toEqual([]);
 			}
 		}
 	});
@@ -3048,11 +3047,6 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				paths.map((path) => ({ ...path, values: "0–24576" })),
 			);
 		}
-		expect(
-			ofToapis("gemini-nano-banana-2.1-official", "metadata.safetySettings").map(
-				(item) => item.state,
-			),
-		).toEqual(["pending", "pending"]);
 		for (const model of [
 			"gemini-2.5-flash-image-official",
 			"gemini-nano-banana-3",
@@ -3108,6 +3102,29 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		}
 	});
 
+	test("Gemini Official replaces eight held arrays with ten verified and seventy contract-covered choices", () => {
+		for (const model of geminiOutputModels) {
+			expect(ofToapis(model, "metadata.safetySettings")).toEqual([]);
+			for (const { threshold, method } of geminiSafety) {
+				for (const wire of [threshold, method])
+					expect(ofToapis(model, wire).map(({ operation, state }) => [operation, state])).toEqual([
+						["text-to-image", model === samplingRepresentative ? "verified" : "contract-covered"],
+						["reference-image-edit", "contract-covered"],
+					]);
+			}
+		}
+		const nano = "gemini-nano-banana-2.1-official";
+		expect(ofToapis(nano, "previous_task_id").map((item) => item.state)).toEqual([
+			"pending",
+			"pending",
+		]);
+		expect(
+			result.tag.filter(
+				({ kind, key }) => kind === "C" && key?.provider === "toapis" && key.model === nano,
+			),
+		).toHaveLength(2);
+	});
+
 	// Change the same control on verified text and contract-covered edits.
 	function geminiStatesAfterChange(wire: string, choice: Offered | undefined) {
 		const replace = (entries: typeof verifiedOptions) =>
@@ -3134,6 +3151,22 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				)
 				.map((item) => item.state);
 	}
+
+	test("missing and partial category controls lose coverage on both paths", () => {
+		const { threshold, method } = geminiSafety[0];
+		for (const wire of [threshold, method]) {
+			for (const choice of [
+				undefined,
+				{ values: [wire === threshold ? "OFF" : "SEVERITY"] },
+				{ values: ["SEVERITY", "PROBABILITY", "OTHER"] },
+			]) {
+				const states = geminiStatesAfterChange(wire, choice);
+				expect(states(wire)).toEqual(["pending", "pending"]);
+				if (wire === threshold && !choice) expect(states(method)).toEqual(["pending", "pending"]);
+				if (wire === method) expect(states(threshold)).toEqual(["verified", "contract-covered"]);
+			}
+		}
+	});
 
 	test("withdrawing one Flash reasoning control leaves its sibling and the dispute intact", () => {
 		const { level, budget } = geminiThinking;
@@ -3242,16 +3275,10 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				.map(({ key }) => [key?.model, key?.operation].join(" "));
 		const previous = new Set(incomplete(earlier));
 		const newlyCounted = incomplete(result).filter((name) => !previous.has(name));
-		expect(newlyCounted.sort()).toEqual(
-			[
-				...["reference-image-edit", "sequential-image-set"].map((op) => `${representative} ${op}`),
-				...[
-					"gemini-2.5-flash-image-official",
-					"gemini-3-pro-image-official",
-					"gemini-3.1-flash-image-official",
-				].flatMap((model) => ordinary.map((op) => `${model} ${op}`)),
-			].sort(),
-		);
+		expect(newlyCounted.sort()).toEqual([
+			`${representative} reference-image-edit`,
+			`${representative} sequential-image-set`,
+		]);
 		const contract = contractOptions(rows).map((entry) => {
 			if (
 				entry.key.provider !== "toapis" ||
@@ -3834,7 +3861,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Five Seedance keys still omit the documented web search tool.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(69);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(63);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4290,7 +4317,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Kling camera control moves five pending options to unknown.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3872 (Poyo.ai 2365, ToAPIs 1507); verified 370, contract-covered 1341, pending 1431, unsupported 0, unknown 730.",
+		"3944 (Poyo.ai 2365, ToAPIs 1579); verified 380, contract-covered 1411, pending 1423, unsupported 0, unknown 730.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

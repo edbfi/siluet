@@ -32,6 +32,31 @@ const candidates = (field: QueueField): Json[] =>
 const valid = (row: ComposerRow, options: Record<string, Json>) =>
 	validateDerivedDraft(row, { ...createDerivedDraft(row, prompt), options });
 
+test("a Gemini method belongs to one category and clears with its threshold", () => {
+	const row = toapisRow("gemini-3.1-flash-image-official");
+	const threshold = "metadata.safetySettings.HARM_CATEGORY_HATE_SPEECH.threshold";
+	const method = "metadata.safetySettings.HARM_CATEGORY_HATE_SPEECH.method";
+	const other = {
+		...createDerivedDraft(row, prompt).options,
+		"metadata.safetySettings.HARM_CATEGORY_HARASSMENT.threshold": "OFF",
+		"metadata.safetySettings.HARM_CATEGORY_HARASSMENT.method": "PROBABILITY",
+	};
+	const chosen = { ...other, [threshold]: "BLOCK_NONE", [method]: "SEVERITY" };
+	expect(valid(row, chosen).ok).toBe(true);
+	expect(valid(row, { ...other, [method]: "SEVERITY" }).ok).toBe(false);
+	expect(chooseOption(row, chosen, threshold, "OFF").options).toEqual({
+		...chosen,
+		[threshold]: "OFF",
+	});
+	const cleared = chooseOption(row, chosen, threshold, undefined);
+	expect(cleared.options).toStrictEqual(other);
+	expect(cleared.changes.map(resetAnnouncement)).toEqual(["Hate speech method cleared."]);
+	expect(chooseOption(row, cleared.options, threshold, "OFF").options).toEqual({
+		...other,
+		[threshold]: "OFF",
+	});
+});
+
 test("leaving JPEG clears even zero or unfinished quality and returning starts blank", () => {
 	const row = toapisRow("gemini-3.1-flash-image-official");
 	const start = createDerivedDraft(row, prompt).options;
