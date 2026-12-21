@@ -688,7 +688,10 @@ export async function exportOnMachine(src: string, signal: AbortSignal) {
 		signal,
 		siluetSession: currentSession(),
 	};
-	const response = await fetch(src.replace(/\/media(\/\d+)?$/, "/export$1"), init);
+	const response = await fetch(
+		src.replace(/\/media(\/(?:[12]\/[a-f0-9]{32}|\d+))?$/, "/export$1"),
+		init,
+	);
 	if (response.status === 404 || response.status === 410) throw new MissingFile();
 	if (response.status === 501) return "No copy exported. The exports folder must allow hard links.";
 	if (response.status === 507) return "Free space on the Siluet machine and retry.";

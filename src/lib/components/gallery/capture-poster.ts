@@ -105,6 +105,8 @@ async function encodeFrame(canvas: HTMLCanvasElement, signal: AbortSignal) {
 
 /** Observe the first presented picture. Only the detached decoder ever seeks. */
 export function capturePoster(player: HTMLVideoElement, src: string, revision: string) {
+	// Revision-bound pair members have no ordinary poster endpoint.
+	if (!src.endsWith("/media")) return;
 	const stop = new AbortController();
 	const session = sessionClient().bound()?.sessionId;
 	const capture = () => {

@@ -21,6 +21,12 @@ export function videoSource(
 		video.removeAttribute("src");
 		video.load();
 	}
+	const match = /^(\/gallery\/[\w-]+)\/media(?:\/1\/([a-f0-9]{32}))?$/.exec(src);
+	if (!match || (match[2] && match[2] !== revision)) {
+		failed();
+		return reset;
+	}
+	const path = `${match[1]}/playback${match[2] ? `/1/${revision}` : ""}`;
 	if (!worker || !AbortSignal.any || !Promise.withResolvers) {
 		release = bounded();
 		return reset;
@@ -32,7 +38,6 @@ export function videoSource(
 	const session = client.bound()?.sessionId;
 	const stale = () =>
 		client.leaving || client.remountKey !== generation || client.bound()?.sessionId !== session;
-	const path = src.replace(/\/media$/, "/playback");
 	let requested = false;
 
 	async function respond({ source, data, ports }: MessageEvent) {

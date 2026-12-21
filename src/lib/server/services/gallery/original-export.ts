@@ -10,7 +10,7 @@ import { closeAfterFailure, diskFull, reserveDisk } from "../media-staging/disk-
 import { videoByteLimit } from "../video-media/limits";
 import { type CaptureRef, capturedSource, captureRef } from "./captured-original";
 import { checkMember, type FileIdentity, sameIdentity } from "./file-integrity";
-import { type PairRead, pairReader } from "./pair-delivery";
+import { type PairRead, pairReader, pairSource } from "./pair-delivery";
 import { createSlots } from "./slots";
 import { type galleryStorage, syncDirectory } from "./storage";
 
@@ -18,16 +18,22 @@ export class ExportLinkRefused extends Error {}
 
 const partial =
 	/^\.siluet-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.part$/;
+type ExportMode = "original" | "verified";
 async function exportSource(
 	installation: RuntimeInstallation,
 	storage: ReturnType<typeof galleryStorage>,
 	id: string,
 	signal: AbortSignal,
+	mode: ExportMode,
 	position?: SetPosition | CaptureRef,
 	offlinePair?: PairRead,
 ) {
 	if (typeof position === "object") {
-		const source = await capturedSource(installation, id, position, signal, offlinePair);
+		const source =
+			mode === "verified"
+				? offlinePair &&
+					(await pairSource(installation, id, position, signal, offlinePair, "verified"))
+				: await capturedSource(installation, id, position, signal, offlinePair);
 		return (
 			source && {
 				...source,
@@ -37,6 +43,7 @@ async function exportSource(
 			}
 		);
 	}
+	if (mode === "verified") return null;
 	const source = await storage.exportSource(id, signal, position);
 	if (!source) return null;
 	return {
@@ -235,7 +242,12 @@ export function originalExports(
 			for (const file of await readdir(folder, { withFileTypes: true }))
 				if (file.isFile() && partial.test(file.name)) await unlink(join(folder, file.name));
 		},
-		async exportOriginal(id: string, request: AbortSignal, position?: SetPosition | CaptureRef) {
+		async exportFile(
+			id: string,
+			request: AbortSignal,
+			mode: ExportMode,
+			position?: SetPosition | CaptureRef,
+		) {
 			const pinned = typeof position === "object" ? captureRef(id, position) : position;
 			if (typeof id !== "string" || (typeof position === "object" && !pinned)) return null;
 			const entry = runtimeEntry(installation);
@@ -251,7 +263,15 @@ export function originalExports(
 				const done = Promise.withResolvers<void>();
 				entry.exporting = { settled: done.promise };
 				try {
-					const source = await exportSource(installation, storage, id, signal, pinned, offlinePair);
+					const source = await exportSource(
+						installation,
+						storage,
+						id,
+						signal,
+						mode,
+						pinned,
+						offlinePair,
+					);
 					signal.throwIfAborted();
 					if (!source) return null;
 					await mkdir(folder, { mode: 0o700, recursive: true });

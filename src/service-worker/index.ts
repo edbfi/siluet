@@ -18,7 +18,7 @@ worker.addEventListener("fetch", (event) => {
 	if (
 		url.origin !== worker.location.origin ||
 		url.search ||
-		!/^\/gallery\/[\w-]+\/playback$/.test(url.pathname)
+		!/^\/gallery\/[\w-]+\/playback(?:\/1\/[a-f0-9]{32})?$/.test(url.pathname)
 	)
 		return;
 	event.respondWith(play(clientId, url.pathname, request));
