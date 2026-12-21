@@ -447,6 +447,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
 					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
+			else if (checkUnicode && !link.isWellFormed())
+				errors[referenceErrorKey(index + 1)] = "Enter a valid Unicode URL.";
 			else if (kling) {
 				const id = kling4LinkIdentity(new URL(link));
 				if (seen.has(id))

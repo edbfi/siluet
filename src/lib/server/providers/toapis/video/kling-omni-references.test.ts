@@ -175,6 +175,7 @@ test("Omni references preserve repeated positions, aliases and independent negat
 		expect(klingOmniReferenceBodyProblem({ ...body, ...patch }, valid.draft)).toBeTrue();
 	for (const edit of [
 		{ prompt: `${prompt}\ud800` },
+		{ references: [...references.slice(0, 6), `${portrait}?sig=\ud800`] },
 		{ options: { ...options, "metadata.negative_prompt": "blur\ud800" } },
 		{ references: [], prompt: "No images" },
 		{ references: [...references, url], prompt: `${prompt} {{image_8}}` },
