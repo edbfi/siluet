@@ -16,7 +16,12 @@ import { veoParameters } from "./veo";
  * heading of the Markdown page. Each tier's frames must be exactly those quoted,
  * so a frame appended to a list is drift as much as one removed or changed.
  */
-const seedanceProSection = { from: "#### Seedance\\-1.0\\-pro ", to: "####" };
+// Whitespace is folded. Include the start of the next paragraph so "pro Fast"
+// and other longer headings cannot supply the evidence for Pro.
+const seedanceProSection = {
+	from: "#### Seedance\\-1.0\\-pro To get more estimated prices,",
+	to: "####",
+};
 
 const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "sections">>> = {
 	[happyWanMaker.api]: { sections: happyWan.api.sections },

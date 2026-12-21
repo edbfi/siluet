@@ -2300,8 +2300,9 @@ describe("frame source pages", () => {
 				}),
 			].join("\n");
 			// The fast model's rows repeat Seedance-1.0-pro's; only the heading's own section counts.
-			const page = `#### Seedance\\-1.0\\-pro\n\n|Resolution |Ratio |Long side × short side (px) |\n${table}\n\n#### Seedance\\-1.0\\-pro\\-fast\n\n${table}\n`;
+			const page = `#### Seedance\\-1.0\\-pro\n\nTo get more estimated prices,\n\n|Resolution |Ratio |Long side × short side (px) |\n${table}\n\n#### Seedance\\-1.0\\-pro\\-fast\n\n${table}\n`;
 			expect(findings(url, page)).toEqual([]);
+			expect(findings(url, page.replace("pro\n", "pro Fast\n"))).not.toEqual([]);
 			// Removing either duration still leaves the same distinct sizes in this tier.
 			for (const seconds of [5, 10]) {
 				const row = table
@@ -2309,7 +2310,7 @@ describe("frame source pages", () => {
 					.find((line) => line.includes("2176×928") && line.includes(`<br>${seconds}<br>`));
 				if (!row) throw Error("Missing Pro row");
 				expect(findings(url, page.replace(row, ""))).toContainEqual(
-					"section changed: #### Seedance\\-1.0\\-pro  › |1080p |",
+					"section changed: #### Seedance\\-1.0\\-pro To get more estimated prices, › |1080p |",
 				);
 			}
 			const appended = page.replace("|2176×928 |", "|2176×928 |\n||21:9 |2560×1088 |");

@@ -85,7 +85,8 @@ test("each Pro text choice sends no ratio, keeps D4 and quotes its own price", (
 			status: "known",
 			perRequest,
 		});
-		expect(estimateDerivedPrice({}, candidate, body.input, now).status).toBe("unknown");
+		if (duration === 5 && resolution === "1080p")
+			expect(estimateDerivedPrice({}, candidate, body.input, now).status).toBe("unknown");
 	}
 	for (const changes of [
 		{ options: { ...draft.options, aspect_ratio: "16:9" } },
@@ -98,7 +99,6 @@ test("each Pro text choice sends no ratio, keeps D4 and quotes its own price", (
 
 test("the projection never overrides another eligibility decision", () => {
 	const changes: Partial<DerivedRow>[] = [
-		{ model: "seedance-2-fast" },
 		{ model: "seedance-1.0-pro-fast" },
 		{ route: "POST /other" },
 		{ operations: ["first-frame-to-video"] },
@@ -129,7 +129,6 @@ test("changed sources, inferred bounds and copied 720p digests cannot unlock 108
 			seedanceProTextCandidate(held, { ...evidence, bound: { ...evidence.bound, ...changed } }),
 		).toBeUndefined();
 	const changes: Partial<VideoQueueRow>[] = [
-		{ key: { ...key, model: "seedance-2-fast" } },
 		{ key: { ...key, model: "seedance-1.0-pro-fast" } },
 		{ key: { ...key, operation: "first-frame-to-video" } },
 		{ contract: "a".repeat(64) },

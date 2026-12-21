@@ -33,6 +33,6 @@ export function seedanceProTextCandidate(
 	const contract = createHash("sha256")
 		.update(canonicalJson({ held, evidence, fields, cells }))
 		.digest("hex");
-	if (contract !== "fa7dd08fee639a81d8a5aa49eea9212fb3253366a93f8c83b5587103e3b18759") return;
+	if (contract !== "0b2fe43b94c9bde841f3c36b1bfdd84ef5c0536fc0fb9543ef9db11676f362ff") return;
 	return { ...held, fields, cells, contract };
 }
