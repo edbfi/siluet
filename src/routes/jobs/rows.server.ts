@@ -329,7 +329,9 @@ function originalFile(file: Original) {
 }
 
 type JobButton = {
-	action: "download" | "lookup" | "missing" | "preview" | "refresh" | "remove";
+	position?: 1 | 2;
+	signature?: string;
+	action: "retryPair" | "download" | "lookup" | "missing" | "preview" | "refresh" | "remove";
 	label: string;
 	held?: boolean;
 	revision?: string;

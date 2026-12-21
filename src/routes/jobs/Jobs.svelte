@@ -160,14 +160,19 @@ function submit(id: string, action: Action): SubmitFunction {
 			return;
 		}
 		pending[id] = action;
-		return async ({ update }) => {
+		return async ({ update, result, action: target }) => {
 			try {
+				if (action === "retryPair" && result.type === "error") {
+					// The check may have committed. Read the current job without replaying the POST.
+					if (location.pathname === target.pathname) location.replace(location.href);
+					return;
+				}
 				await update({ navigate: false, refreshAll: true });
 			} finally {
 				delete pending[id];
 			}
 			// The download button is gone once the job is armed; keep keyboard focus on its status.
-			if (action === "download" || action === "preview") {
+			if (action === "download" || action === "retryPair" || action === "preview") {
 				await tick();
 				document.getElementById(`job-${id}-library`)?.focus();
 			} else if (action === "leave" || action === "remove") {
@@ -181,10 +186,21 @@ function submit(id: string, action: Action): SubmitFunction {
 
 <svelte:head><title>{data.selected ? "Jobs" : data.title} · Siluet</title></svelte:head>
 
-{#snippet jobAction(id: string, action: Action, label: string, held = false, revision?: string)}
+{#snippet jobAction(
+	id: string,
+	action: Action,
+	label: string,
+	held = false,
+	revision?: string,
+	position?: number,
+	signature?: string,
+)}
 	<form method="POST" action={`?/${action}`} use:enhance={submit(id, action)}>
 		<input type="hidden" name="id" value={id}>
-		{#if revision}
+		{#if position}
+			<input type="hidden" name="position" value={position}>
+			<input type="hidden" name="signature" value={signature}>
+		{:else if revision}
 			<input type="hidden" name="revision" value={revision}>
 		{/if}
 		<button
@@ -413,7 +429,7 @@ function submit(id: string, action: Action): SubmitFunction {
 							<p class={styles.note}>Retrying the missing images.</p>
 						{/if}
 					{/if}
-					{#each view.actions as button (button.action)}
+					{#each view.actions as button (button.position ?? button.action)}
 						{@render jobAction(
 							id,
 							button.action,
@@ -422,6 +438,8 @@ function submit(id: string, action: Action): SubmitFunction {
 								: button.label,
 							button.held,
 							button.revision,
+							button.position,
+							button.signature,
 						)}
 					{/each}
 					{#if view.review}
