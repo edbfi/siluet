@@ -41,6 +41,10 @@ Apply SPEC-job-result-links to each slot. A partial Refresh cannot erase retaine
 
 Update the consecutive 429 count and record any provider hold before settling the job, even if access was withdrawn. On an invalid or backward reply clock, base the hold on the handoff time and discard the job update. Keep provider limits separate from the task delay. The shared consecutive 429 count resets on restart. The latest hold persists.
 
+**Automatic status in direct tests, 2026-12-21.** Keep pair timers off in every build. Apply [G13e](decisions.md#status-check-cycles-g13e) to a signed waiting or running pair from acknowledgement, with an explicit due time and no pause other than a temporary failure whose delay has passed. Keep the earliest valid task expiry from active replies, including Refresh. It can shorten Save and the Jobs link window on completion.
+
+Reserve and send in the same open span. Check the pause, deadlines, expiry and observation again at handoff and settlement. On local refusal release only the matching reservation and preserve a changed due time. Accept an authenticated reply after the span closes. Cap only its ordinary delay at the original close. Leave Refresh, recovery and signed download actions independent.
+
 Use [layout v15](decisions.md#pair-storage-on-layout-v15). Update marker, constraints, fingerprint, startup, recovery and documentation together. Refuse earlier directories before database open or recovery lock. Preserve them as backups. Use one job with two independently keyed Gallery members. Persist attempt, due time, tries, outcome, hold and revision per position. Keep the existing single-file and set layouts separate.
 
 **Fixture isolation, 2026-12-21.** First isolate storage with pair work disabled. Build the disposable pair archive beside the guarded `shared-video` control. Verify both source stamps against the same commit, tree and respective modes. Keep the loopback and preload guard first on server startup. Keep production unchanged.
