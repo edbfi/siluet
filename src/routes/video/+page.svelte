@@ -80,6 +80,7 @@ import {
 	releasedVideoOperations,
 	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
+import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isKlingOmniFrame } from "#lib/shared/media-catalog/toapis-kling-omni.ts";
 import { isWan26Generation } from "#lib/shared/media-catalog/toapis-wan26.ts";
 import {
@@ -971,6 +972,7 @@ async function act(
 					!slots.length &&
 					!!derivedRow &&
 					(isToapisHappyWanReference(derivedRow.key) ||
+						isExtReference(derivedRow.key) ||
 						(derivedRow.key.provider === "toapis" &&
 							derivedRow.key.operation === "text-to-video" &&
 							derivedRow.fields.some(({ wire }) => wire === "tools")))
