@@ -388,6 +388,11 @@ test("Wan status can survive a foreign binding, but cannot override membership",
 	expect(await store.reserveRead(id, "read", () => now, 5000, false)).toBeUndefined();
 	await f.db.use(async (db) => {
 		await db.run(sql`DELETE FROM gallery_pair_member WHERE job_id=${id}`);
+		await db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},2)`);
+	});
+	expect(await mayRead()).toBeFalse();
+	await f.db.use(async (db) => {
+		await db.run(sql`DELETE FROM gallery_staging WHERE job_id=${id}`);
 		await db.run(
 			sql`UPDATE image_job SET binding='original-shared-pair-v1:damaged' WHERE id=${id}`,
 		);
@@ -447,5 +452,8 @@ test("paired staging invalidates a cached Save and hides failed set details and 
 		const [job] = await selectedJobs(db, [id], () => true, now);
 		expect(job).toMatchObject({ library: "none", retryable: false, canRefresh: false });
 		expect(job.set).toBeUndefined();
+		const [amount] = await Array.fromAsync(memberAmounts(db, { type: "job", id }, state));
+		expect(amount?.phase).toBe("completed");
+		expect((await overviewPage(db, { filter: "attention" }, state)).total).toBe(0);
 	});
 });

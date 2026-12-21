@@ -2,11 +2,12 @@ import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import { openDelivery } from "../services/gallery/original-delivery.fixture";
+import { now, openDelivery } from "../services/gallery/original-delivery.fixture";
 import { originalStorage } from "../services/gallery/original-storage";
 import { captured } from "../services/gallery/pair-verification.fixture";
 import { insert } from "../services/gallery/seedream-save.fixture";
 import { galleryStorage } from "../services/gallery/storage";
+import { selectedJobs } from "../services/jobs/job-snapshot";
 import { capture } from "../services/queue/contracts/original-delivery";
 import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
 import { completedPair } from "../services/queue/happywan-pair.fixture";
@@ -278,10 +279,18 @@ test("joint cleanup binds the stored expiry even when the effective deadline is 
 	const changed = sql`UPDATE image_job SET expires_at=9223372036854775806 WHERE id=${id}`;
 	await f.db.use((db) => db.run(original));
 	const pending = await removal.fence(id, 1, clip.revision, "remove-both", () => {});
+	const enabled = () => true;
+	const label = () =>
+		f.db.use(async (db) => {
+			const [job] = await selectedJobs(db, [id], enabled, now, false, enabled);
+			return job.library;
+		});
+	expect(await label()).toBe("removed");
 	expect(pending?.members).toMatchObject(
 		[2, 1].map((position) => ({ position, details: '{"retryUntil":0}' })),
 	);
 	await f.db.use((db) => db.run(changed));
+	expect(await label()).not.toBe("removed");
 	expect(await cleanup.finish(id)).toBe("quarantined");
 	expect(await Bun.file(clip.path).exists()).toBeTrue();
 	await f.db.use(async (db) => {
@@ -293,6 +302,7 @@ test("joint cleanup binds the stored expiry even when the effective deadline is 
 	expect(await f.db.use((db) => pendingRemoval(db, id))).toEqual(pending);
 	await f.db.use((db) => db.run(sql`DROP TRIGGER alter_member`));
 	expect(await cleanup.finish(id)).toBe("complete");
+	expect(await label()).toBe("removed");
 	const other = await completedPair(f.db);
 	await f.db.use(async (db) => {
 		const proof = await completedRemoval(db, id);

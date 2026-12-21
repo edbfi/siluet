@@ -13,6 +13,7 @@ import {
 } from "../../db/image-job-store";
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { verifyingJob } from "../../db/job-overview";
+import { isolatedPairRead } from "../../db/pair-removal-receipt";
 import { manualPairReadAt } from "../../db/pair-status";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { previewRevisionSql } from "../../db/save-intent";
@@ -90,7 +91,7 @@ export async function summarizeSnapshot(
  WHERE ${ordinaryGallery(selectedId)}`);
 	const gallery = new Map(entries.map((row) => [row.job_id, row]));
 	// A foreign marker can close Gallery without closing independent Wan
-	// status reads. A surviving member still blocks those reads.
+	// status reads. Surviving members and paired staging block those reads.
 	const disputedWan = rows
 		.filter((job) => !gallery.has(job.id) && job.model === "wan2.6")
 		.map((job) => job.id);
@@ -107,6 +108,7 @@ export async function summarizeSnapshot(
 	// Only the guarded single-job detail can offer a manual status read.
 	const single = rows.length === 1 ? rows[0] : undefined;
 	const pair = single?.task_id && single.binding?.startsWith(pairBindingPrefix) && offlinePair?.();
+	const removed = pair && single.save_hold === "removed" && (await isolatedPairRead(db, single.id));
 	const pairRefreshAt =
 		pair && readable(single) ? await manualPairReadAt(db, single, now) : undefined;
 	return rows.map((job) => {
@@ -120,7 +122,7 @@ export async function summarizeSnapshot(
 		// Do not reconstruct a disputed set or Save action from the job's
 		// fallback report. The pair detail authenticates its own files.
 		const summary = summarizeJob(
-			entry
+			entry || removed
 				? job
 				: { ...job, save_hold: null, save_due: null, save_attempt: null, save_outcome: null },
 			readable(job),

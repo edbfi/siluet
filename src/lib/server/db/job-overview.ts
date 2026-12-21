@@ -97,10 +97,10 @@ function matches(
 			return sql`(image_job.state IN ('failed','unknown','rejected') OR ${removing}
   OR (image_job.state='submitting' AND NOT ${workEnabled})
   OR (${paused} AND (image_job.state IN ('waiting','running')
-   OR (image_job.state='completed' AND NOT ${saved} AND image_job.save_hold IS NULL
+   OR (image_job.state='completed' AND NOT ${pairMarkerPresent} AND NOT ${saved} AND image_job.save_hold IS NULL
     AND NOT ${verifying} AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
   OR (image_job.state='completed' AND (g.state='unavailable' OR ${missing}
-   OR image_job.save_hold IN ('webm','unsupported','failed')
+   OR (image_job.save_hold IN ('webm','unsupported','failed') AND NOT ${pairMarkerPresent})
    OR (${expiredSave(now)} AND NOT ${saved} AND image_job.save_hold IS NULL AND NOT ${verifying}))))`;
 	}
 }
@@ -316,6 +316,7 @@ export function memberAmounts(
  WHEN ${saving} THEN 'saving'
  WHEN ${saved} THEN 'saved'
  WHEN ${verifying} THEN 'saving'
+ WHEN image_job.state='completed' AND ${pairMarkerPresent} THEN 'completed'
  WHEN image_job.state='completed' THEN CASE WHEN image_job.save_hold IN ('failed','unsupported','webm') OR g.state='unavailable'
  OR (image_job.save_hold IS NULL AND ${expiredSave(now)}) THEN 'failed'
  WHEN image_job.save_due IS NOT NULL THEN 'paused' ELSE 'completed' END
