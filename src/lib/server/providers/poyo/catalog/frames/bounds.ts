@@ -1,4 +1,5 @@
 import { kling30Manual } from "../video/kling30-pair";
+import { klingTurboPage } from "../video/kling30-turbo";
 import type { FrameBound, StatedSource } from "./evidence";
 import { klingO34K, poyoDocsPage, runway } from "./sources";
 
@@ -36,10 +37,10 @@ const klingO3 = (quote: string) =>
 		quote,
 	);
 const kling30Turbo = (quote: string): StatedSource => ({
-	url: "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
+	url: klingTurboPage.url,
 	accessedAt: "2026-12-08",
 	quote,
-	sha256: "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe",
+	sha256: klingTurboPage.sha256,
 });
 const kling30TurboSources = [
 	kling30Turbo("Standard (720p) and Pro (1080p) models available."),

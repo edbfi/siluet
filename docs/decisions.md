@@ -216,6 +216,10 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 **Approved for implementation, 2026-12-15 (council).** Qualify [a starting frame and image subjects beside references](SPEC-catalog-engine.md#poyoai-kling-40-starting-frame-and-subjects-with-references) together on Poyo.ai Kling 4.0. Both use the same reference mode, explicit ratio, no-video rate and ordinary Save profile. Keep the first increment within ten public links including subject views. This bounds the new combinations separately from larger requests and leaves every omission counted under D11.
 
+### Kling 3.0 Turbo Standard first frames on Poyo.ai
+
+**2026-12-21.** For [this Standard key](SPEC-catalog-engine.md#poyoai-kling-30-turbo-standard-first-frames), use Poyo.ai’s fixed 720p tier and explicit field rules over the contradictory example. ToAPIs describes first-frame following for the same Kling 3.0 Turbo model at 720p. Poyo.ai supplies the mapping to Standard. Use the host’s image range as a conservative local limit. Keep the Poyo.ai contract, pricing and delivery evidence independent. Never infer a tier for another key.
+
 ### Kling 3.0 Standard paired frames on Poyo.ai
 
 **Approved 2026-12-19 (council). Implemented 2026-12-20.** Amend G8c for [this paired-frame key](SPEC-catalog-engine.md#poyoai-kling-30-standard-paired-frames) alone. The Standard ID fixes an approximate 720p tier and Poyo.ai explicitly gives the starting frame precedence over the requested ratio. This supports G8’s inclusive 3:8 to 8:3 admission range without sending a tier. The range is Siluet’s local check. Delivery dimensions and rounding remain unknown, so disclose charge risk at Review. Use the consistent single-shot field rules over the mixed example. Keep the existing text contract and the holds on other Kling frame operations.

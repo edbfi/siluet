@@ -7,14 +7,24 @@ import {
 	firstFrameOperation,
 	firstFrameShape,
 } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
+import {
+	klingTurboHost,
+	klingTurboManual,
+	klingTurboPage,
+} from "../../src/lib/server/providers/poyo/catalog/video/kling30-turbo";
 import { kling45Manual } from "../../src/lib/server/providers/poyo/catalog/video/kling45";
 import {
 	kling4Schemas,
 	kling45Schemas,
 } from "../../src/lib/server/providers/poyo/catalog/video/schemas";
+import {
+	klingTurboStart,
+	klingTurboStartTier,
+} from "../../src/lib/shared/video-studio/kling30-turbo";
 import type { DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
 import type { QuotedSection, WatchedPage } from "./drift/sources";
+import { klingTurboInput } from "./providers/poyo/kling30-turbo";
 import pages from "./sources/first-frame-pages.json";
 import {
 	klingAPI,
@@ -38,12 +48,19 @@ const kling45FrameQuotes = [
 	"`[start_frame]` or `[start_frame, end_frame]`",
 ];
 
-export function kling45FrameProblem(url: string, text: string) {
-	return url === kling45Manual.url && kling45FrameQuotes.some((quote) => !text.includes(quote));
+export function klingFrameProblem(url: string, text: string) {
+	if (url === kling45Manual.url && kling45FrameQuotes.some((quote) => !text.includes(quote)))
+		return "Kling 4.5 Preview frame quote missing";
+	const guide = [klingTurboPage, klingTurboHost, klingTurboManual].find((page) => page.url === url);
+	if (guide?.quotes.some((quote) => !text.includes(quote)))
+		return "Kling 3.0 Turbo frame quote missing";
 }
 
 const reviewedPages: Readonly<Record<string, EvidencePage>> = {
 	...pages,
+	klingTurboPage,
+	klingTurboManual,
+	klingTurboHost,
 	kling45Manual: { ...kling45Manual, quotes: kling45FrameQuotes },
 	klingFrames,
 	klingModel,
@@ -91,6 +108,18 @@ const kling45Frame = {
 	],
 } as const;
 export const firstFrameEvidence: readonly FrameEvidence[] = [
+	{
+		model: klingTurboStart.model,
+		catalog: klingTurboInput,
+		tiers: ["720p"],
+		support: ["720p"],
+		pages: ["klingTurboPage", "klingTurboManual", "klingTurboHost"],
+		framing: [
+			"klingTurboHost",
+			"Video generation model name, fixed as `kling-3.0-turbo`.",
+			"image-to-video, which follows the first frame",
+		],
+	},
 	kling45Frame,
 	{
 		...kling45Frame,
@@ -200,7 +229,15 @@ export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) 
 	)
 		return false;
 	const resolution = row.options.find(({ field }) => field === "resolution");
-	const values = resolution && narrowedDomain(row, resolution, operation).values;
+	const fixed = klingTurboStartTier({ ...klingTurboStart, model, operation });
+	if (
+		fixed &&
+		(resolution ||
+			!record.pages.includes("klingTurboPage") ||
+			!record.pages.includes("klingTurboManual"))
+	)
+		return false;
+	const values = fixed ? [fixed] : resolution && narrowedDomain(row, resolution, operation).values;
 	const [page, name, rule] = record.framing ?? [];
 	const follows =
 		page &&
@@ -235,9 +272,14 @@ export function firstFrameEvidenceProblems(rows: readonly DerivedRow[]) {
 }
 
 /** Whole documentation sections, or a full stable Markdown digest on the model pages. */
-export function firstFrameSourcePages(watched: readonly WatchedPage[]): WatchedPage[] {
+export function firstFrameSourcePages(
+	watched: readonly WatchedPage[],
+	hostPages: readonly WatchedPage[],
+): WatchedPage[] {
 	return Object.entries(reviewedPages).flatMap(([id, page]) => {
-		const existing = watched.find(({ url }) => url === page.url);
+		// Share Turbo's full guide with the host's watch. Other host watches can cover separate sections.
+		const watches = page === klingTurboHost ? hostPages : watched;
+		const existing = watches.find(({ url }) => url === page.url);
 		if (existing) {
 			if (!page.sha256 || page.sections || page.sha256 !== existing.sha256)
 				throw new Error(`C1 evidence for ${page.url} disagrees with its existing watch.`);

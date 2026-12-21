@@ -36,7 +36,7 @@ test("the picker projection states each repeated reason and operation list once"
 	// cover their text alone. Seedance 2.5's role notes remove the last unquoted-role reason.
 	// All eleven Midjourney IDs share one new Phase 3 reason.
 	// Both HappyWan editions leave the shared duration hold.
-	expect(file.tables?.reason).toHaveLength(30);
+	expect(file.tables?.reason).toHaveLength(31);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));

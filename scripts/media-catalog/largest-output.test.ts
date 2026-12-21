@@ -246,6 +246,7 @@ const unchangedVideo: Record<string, string> = {
 	// Kling 3.0's and 3.0 Turbo's text rows queue on their model pages (2026-12-10) with no tier
 	// field, and MAGI-2's offers only 1080p.
 	"kling-3.0-turbo/pro text-to-video": "no tier",
+	"kling-3.0-turbo/standard first-frame-to-video": "the model fixes its tier",
 	"kling-3.0-turbo/standard text-to-video": "no tier",
 	"kling-3.0/pro text-to-video": "no tier",
 	"kling-3.0/standard first-and-last-frame-to-video": "the model fixes its tier",
@@ -434,9 +435,9 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
 	test("only the listed video rows move to their new defaults", () => {
-		expect(video).toHaveLength(124);
+		expect(video).toHaveLength(125);
 		expect(Object.keys(changedVideo)).toHaveLength(51);
-		expect(Object.keys(unchangedVideo)).toHaveLength(73);
+		expect(Object.keys(unchangedVideo)).toHaveLength(74);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

@@ -9,6 +9,7 @@ import pinned from "../../../../scripts/media-catalog/sources/poyo-695a325.json"
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import { videoQueueRows } from "../../server/providers/poyo/video-queue";
 import { createDerivedDraft, validateDerivedDraft } from "../image-studio/derived";
+import { slotPlaceholder } from "../image-studio/file-edit";
 import { buildPoyoDerivedTemplate } from "../image-studio/poyo-derived";
 import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { QueueField, QueueRow } from "../media-catalog/queue-row";
@@ -787,4 +788,47 @@ test("Kling 3 Standard paired frames never borrow the text rate or accept other 
 			reason: "unsupported-input",
 		});
 	}
+});
+
+test("Kling Turbo Standard requires the first-frame rate and one starting slot", () => {
+	const model = "kling-3.0-turbo/standard";
+	const rateKey = `${model}:first-frame-to-video`;
+	const row = videoQueueRows.find((r) => r.rateKey === rateKey);
+	if (!row) throw new Error(rateKey);
+	const input = {
+		prompt: "Move",
+		duration: 5,
+		enable_safety_checker: false,
+		image_urls: [slotPlaceholder(1)],
+	};
+	expect(estimateDerivedPrice(bundled, row, input, atBundle)).toMatchObject({
+		status: "known",
+		perRequest: "85",
+	});
+	for (const bad of [
+		{ rateKey: model },
+		{ frames: undefined },
+		{ frames: row.frames?.map((frame) => ({ ...frame, role: "end" as const })) },
+		{ key: { ...row.key, operation: "text-to-video" as const } },
+	])
+		expect(estimateDerivedPrice(bundled, { ...row, ...bad }, input, atBundle).status).toBe(
+			"unknown",
+		);
+	for (const bad of [
+		{ image_urls: [] },
+		{ image_urls: [slotPlaceholder(2)] },
+		{ image_urls: [slotPlaceholder(1), slotPlaceholder(2)] },
+		{ aspect_ratio: "1:1" },
+		{ enable_safety_checker: true },
+	])
+		expect(estimateDerivedPrice(bundled, row, { ...input, ...bad }, atBundle)).toMatchObject({
+			status: "unknown",
+			reason: "unsupported-input",
+		});
+	const poyo = decodePoyoPricingFeed({
+		...bundledFeed,
+		rates: { ...bundledFeed.rates, [rateKey]: { kind: "per-second", credits: "22" } },
+	});
+	expect(poyo).toBeDefined();
+	expect(estimateDerivedPrice({ ...bundled, poyo }, row, input, atBundle).status).toBe("unknown");
 });

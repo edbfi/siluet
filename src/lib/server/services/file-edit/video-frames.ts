@@ -34,6 +34,7 @@ import {
 	frameTier,
 } from "../../../shared/video-studio/frame-shape";
 import { kling30PairTier } from "../../../shared/video-studio/kling30-pair";
+import { klingTurboStartTier } from "../../../shared/video-studio/kling30-turbo";
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
@@ -323,7 +324,12 @@ export function shapeTier(
 	live: Pick<StagedVideoRequest, "slots">,
 ) {
 	if (!isKling45(row.key) && (!row.following || live.slots[0]?.kind !== "file")) return null;
-	return kling30PairTier(row.key) ?? frameTier(input, row.fixed) ?? ("invalid" as const);
+	return (
+		klingTurboStartTier(row.key) ??
+		kling30PairTier(row.key) ??
+		frameTier(input, row.fixed) ??
+		("invalid" as const)
+	);
 }
 
 /** The starting frame's checked size, read from the stage mode of the handle it uses. */
@@ -382,9 +388,10 @@ export function frameShapeAnswer(
 		return { error: "frame-shape", position, width, height, tier, message } as const;
 	}
 	if (frameShapeFits(tier, width, height, shape)) return null;
+	const framing = firstFrameFramingFor(model, operation);
 	const message =
-		shape && firstFrameFramingFor(model, operation)?.kling4
-			? `At ${tier} Siluet accepts a starting frame between ${shape[1]}:${shape[0]} and ${shape[0]}:${shape[1]}. Kling recommends this range. Crop your ${width} × ${height} frame (${frameRatio(width, height)}) to fit.`
+		shape && (framing?.kling4 || framing?.klingTurbo)
+			? `At ${tier} Siluet accepts a starting frame between ${shape[1]}:${shape[0]} and ${shape[0]}:${shape[1]}.${framing.kling4 ? " Kling recommends this range." : ""} Crop your ${width} × ${height} frame (${frameRatio(width, height)}) to fit.`
 			: frameShapeRefusal(tier, width, height, offeredTiers(row), shape);
 	return { error: "frame-shape", position: 1, width, height, tier, message } as const;
 }

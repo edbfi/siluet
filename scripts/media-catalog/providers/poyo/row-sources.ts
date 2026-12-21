@@ -16,6 +16,10 @@ import {
 } from "../../../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../../src/lib/server/providers/poyo/catalog/video/dispositions";
+import {
+	klingTurboHost,
+	klingTurboManual,
+} from "../../../../src/lib/server/providers/poyo/catalog/video/kling30-turbo";
 import { poyoLayerEvidence } from "../../../../src/lib/server/providers/poyo/layer-evidence";
 import { frameRoleNotes } from "../../../../src/lib/shared/media-catalog/frame-role-notes";
 import type { FrameRoleNote } from "../../../../src/lib/shared/media-catalog/frame-roles";
@@ -114,6 +118,8 @@ export type RowSources = {
 	/** Reviewed readings of a top-level construct on some operations (`x-server-validation`). */
 	readonly dispositions?: readonly ConstructDisposition[];
 };
+// Include the full-document C1 pins with the model pages at both admission checks.
+export const guidePages = [...pageReviews.pages, klingTurboManual, klingTurboHost];
 export const pinned: RowSources = {
 	models: openapi.models as RowSources["models"],
 	schemas: openapi.schemas as RowSources["schemas"],
@@ -124,7 +130,7 @@ export const pinned: RowSources = {
 	// A page watched by its quoted sections has no digest, so no evidence binds it.
 	pages: Object.fromEntries(
 		// Translator shares the status guide watched for Layerize.
-		[...pageReviews.pages, poyoLayerEvidence.status].flatMap(({ sha256, ...page }) => {
+		[...guidePages, poyoLayerEvidence.status].flatMap(({ sha256, ...page }) => {
 			if (sha256 === undefined) return [];
 			return [
 				[

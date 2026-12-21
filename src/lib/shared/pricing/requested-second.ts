@@ -1,10 +1,12 @@
 import type { PricedKey } from "../media-catalog/queue-row";
+import { klingTurboStartTier, validKlingTurboStart } from "../video-studio/kling30-turbo";
 import { creditUnits } from "./decimal";
 import type { PricedRow } from "./derived-estimate";
 import { hasKeys } from "./feed";
 import { isRequestedSecondRate, type PoyoRate } from "./poyo-feed";
 
 export function isRequestedSecondKey(key: PricedKey) {
+	if (klingTurboStartTier(key)) return true;
 	return (
 		key.provider === "poyo" &&
 		key.route === "POST /api/generate/submit" &&
@@ -13,22 +15,34 @@ export function isRequestedSecondKey(key: PricedKey) {
 	);
 }
 
-/** Only reviewed text requests bill the sent duration at a single flat rate. */
+/** Each reviewed operation bills the sent duration at its own flat rate. */
 export function requestedSecondCredits(
 	rate: PoyoRate,
-	{ price, key, rateKey, fields }: PricedRow,
+	{ price, key, rateKey, fields, frames }: PricedRow,
 	input: Readonly<Record<string, unknown>>,
 ) {
 	if (!isRequestedSecondKey(key)) return;
+	const start = key.operation === "first-frame-to-video";
 	if (
 		!isRequestedSecondRate(rate) ||
-		rateKey !== key.model ||
+		rateKey !== (start ? `${key.model}:${key.operation}` : key.model) ||
 		!hasKeys(price, ["dims", "seconds"]) ||
 		!Array.isArray(price.dims) ||
 		price.dims.length !== 0 ||
 		price.seconds !== "duration"
 	)
 		return "rate-unavailable";
+	if (start) {
+		if (
+			rate.credits !== "17" ||
+			frames?.length !== 1 ||
+			frames[0]?.role !== "start" ||
+			frames[0].wire !== "image_urls" ||
+			frames[0].index !== 0
+		)
+			return "rate-unavailable";
+		if (!validKlingTurboStart(input)) return "unsupported-input";
+	}
 	const seconds = input.duration;
 	const field = fields.find((f) => f.wire === "duration");
 	if (
@@ -39,12 +53,13 @@ export function requestedSecondCredits(
 		field.max === undefined ||
 		seconds < field.min ||
 		seconds > field.max ||
-		Object.keys(input).some(
-			(wire) =>
-				wire !== "prompt" &&
-				!(wire === "enable_safety_checker" && key.model !== "magi-2" && input[wire] === false) &&
-				!fields.some((f) => f.wire === wire),
-		)
+		(!start &&
+			Object.keys(input).some(
+				(wire) =>
+					wire !== "prompt" &&
+					!(wire === "enable_safety_checker" && key.model !== "magi-2" && input[wire] === false) &&
+					!fields.some((f) => f.wire === wire),
+			))
 	)
 		return "unsupported-input";
 	return { credits: creditUnits(rate.credits) * BigInt(seconds), maximum: false };

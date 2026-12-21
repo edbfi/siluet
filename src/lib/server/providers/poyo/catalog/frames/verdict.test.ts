@@ -9,6 +9,16 @@ import { statedFrames } from "./stated-frames";
 import { codecReason, labelNotes, textAutoNotes } from "./tiers";
 import { cellVerdict } from "./verdict";
 
+test("Kling Turbo Standard uses its host’s frame rule only for an empty starting cell", () => {
+	const model = "kling-3.0-turbo/standard";
+	const mode = "first-frame-to-video";
+	expect(cellVerdict(model, {}, {}, mode)).toMatchObject({
+		state: "offered",
+		basis: { kind: "first-frame", shape: "2:5 and 5:2", source: "ToAPIs" },
+	});
+	expect(cellVerdict(model, { resolution: "720p" }, {}, mode).state).toBe("unknown");
+	expect(cellVerdict(model, { aspect_ratio: "1:1" }, {}, mode).state).toBe("unknown");
+});
 test("Kling 3 Standard paired frames use the fixed tier only for an empty cell", () => {
 	const mode = "first-and-last-frame-to-video";
 	const model = "kling-3.0/standard";
