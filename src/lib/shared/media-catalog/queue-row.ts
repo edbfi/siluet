@@ -26,6 +26,7 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type ImageQueueOperation =
 	| "text-to-image"
 	| "reference-image-edit"
+	| "localized-mask-image-edit"
 	| "image-background-removal"
 	| "image-translation"
 	| "sequential-image-set"
