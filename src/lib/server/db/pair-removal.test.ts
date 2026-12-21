@@ -14,9 +14,10 @@ import { completedPair } from "../services/queue/happywan-pair.fixture";
 import { pendingOriginalRemovals, removeOriginals } from "./gallery-original";
 import { galleryStagingStore, stagingWriters } from "./gallery-staging";
 import { historyState, overviewPage } from "./job-overview";
+import { stagePairIntent } from "./pair-intent.fixture";
 import { reopenedPairs } from "./pair-recovery";
 import { pairRemoval } from "./pair-removal";
-import { completedRemoval, pendingRemoval } from "./pair-removal-receipt";
+import { completedRemoval, pendingRemoval, removalReservations } from "./pair-removal-receipt";
 import { runtimeEntry } from "./runtime-installation";
 import { originalWorkEnabled } from "./set-retry";
 
@@ -395,4 +396,68 @@ test("joint cleanup refuses links and directories, then removes changed regular 
 	expect(await cleanup.finish(h.id)).toBe("complete");
 	expect(await Bun.file(frame.path).exists()).toBeFalse();
 	expect(await Bun.file(clip.path).exists()).toBeFalse();
+});
+
+test("joint removal binds a retried file and a fileless writer through restart", async () => {
+	await using f = await openDelivery();
+	const { h, save } = await captured(f);
+	await save(1);
+	await h.jobs.close();
+	const { id } = h;
+	const [clip] = await originalStorage(f.db).list(id);
+	const earlier = JSON.stringify({ retryUntil: h.controls.expiry - 1 });
+	await f.db.use((db) =>
+		db.transaction(
+			async (tx) => {
+				await tx.run(
+					sql`UPDATE gallery_pair_member SET details=${earlier} WHERE job_id=${id} AND position=2`,
+				);
+				await stagePairIntent(tx, id, { 1: 2, 2: 3 });
+			},
+			{ behavior: "immediate" },
+		),
+	);
+	const intent = await pairRemoval(f.db, () => true).fence(
+		id,
+		1,
+		clip.revision,
+		"remove-both",
+		() => {},
+	);
+	expect(intent).toMatchObject({
+		members: [
+			{ position: 2, generation: 3, cause: "retry", details: earlier },
+			{ position: 1, generation: 2, cause: "retry" },
+		],
+		files: [{ position: 1, generation: 2, revision: clip.revision }],
+		charges: [{ position: 2, generation: 3, kind: "transfer" }],
+	});
+	expect(await f.db.use(removalReservations)).toEqual(new Set([clip.revision]));
+	const [writer] = await f.db.use(stagingWriters);
+	runtimeEntry(f.db).pairStops.set(id, new Set([`1/2/${writer.attempt}`]));
+	expect(
+		await originalStorage(f.db)
+			.jointRemoval(() => true)
+			.finish(id),
+	).toBe("waiting");
+	await f.restart();
+	const change = (generation: number) =>
+		f.db.use((db) =>
+			db.run(
+				sql`UPDATE gallery_pair_member SET generation=${generation} WHERE job_id=${id} AND position=2`,
+			),
+		);
+	await change(4);
+	const storage = originalStorage(f.db);
+	expect(await storage.jointRemoval(() => true).finish(id)).toBe("quarantined");
+	expect(await Bun.file(clip.path).exists()).toBeTrue();
+	await change(3);
+	await storage.recover(() => true);
+	expect(await Bun.file(clip.path).exists()).toBeFalse();
+	expect(await f.db.use(stagingWriters)).toBeEmpty();
+	await f.restart();
+	const proof = () => f.db.use((db) => completedRemoval(db, id));
+	expect(await proof()).toMatch(/^\{"pairRemoved":2,"seal":"[a-f0-9]{64}"\}$/);
+	await change(4);
+	expect(await proof()).toBeUndefined();
 });

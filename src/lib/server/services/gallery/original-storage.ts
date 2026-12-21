@@ -32,8 +32,7 @@ export const stopKey = ({
 	generation,
 	position,
 	token,
-}: Pick<Charge, "position" | "token"> & { generation: number }) =>
-	`${generation}/${position}/${token}`;
+}: Pick<Charge, "position" | "token" | "generation">) => `${generation}/${position}/${token}`;
 type Captured = Awaited<ReturnType<typeof captureOriginal>>;
 const attempt =
 	/^capture-([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\.part$/;

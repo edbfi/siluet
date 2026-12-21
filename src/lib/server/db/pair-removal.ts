@@ -91,13 +91,13 @@ export function pairRemoval(installation: Installation, enabled: () => boolean) 
 				const { intent, raw } = issued;
 				check(
 					await tx.get(
-						sql`UPDATE image_job SET save_hold='removed',read_token=NULL,save_outcome=${raw} WHERE id=${id} AND save_hold IS NULL AND save_outcome IS NULL RETURNING id`,
+						sql`UPDATE image_job SET save_hold='removed',read_token=NULL,save_outcome=${raw} WHERE id=${id} AND save_hold IS NULL AND save_outcome IS ${job.save_outcome} RETURNING id`,
 					),
 				);
-				for (const m of intent.members) {
+				for (const [index, m] of intent.members.entries()) {
 					check(
 						await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL,due=NULL,details=${m.details},revision=NULL,width=NULL,height=NULL,duration_ms=NULL,saved_at=NULL
- WHERE job_id=${id} AND position=${m.position} RETURNING position`),
+ WHERE job_id=${id} AND position=${m.position} AND details IS ${members[index].details} RETURNING position`),
 					);
 				}
 				for (const file of intent.files) {
