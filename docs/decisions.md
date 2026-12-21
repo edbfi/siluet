@@ -622,6 +622,8 @@ Accept only exact URL strings. Copy and validate the request before calling the 
 
 **Pro fixture media, 2026-12-21 (council).** The preload maps several links to one video. In the disposable Pro archive, refuse DNS and allow automatic Save to request only the designated fixture URL. Check the downloader’s pinned options before rebuilding an anonymous GET for loopback. Check shutdown and transfer cancellation before and after the request. Cancel the body on refusal, including a redirect back to the same URL. This covers ordinary 720p Save. Keep trial dispatch off until each handoff checks the stamp, claim, credential and shutdown.
 
+**Pro claim permissions, 2026-12-21 (council).** A [Pro trial](SPEC-gallery-sizes.md) can replay its job ID across builds. Test the other uses with an exact build stamp. Require a sealed task for delivery and status. Only a wallet check can also use a recorded provider rejection. A local interruption cannot authorize that read. Limit receipts to pending submissions and verify dispatch separately against the approved request and key. Keep the active stamp unset and trial proofs withheld until the store binds the rejection and skip fields and each request checks access at handoff.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.

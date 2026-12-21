@@ -15,7 +15,11 @@ import type { DraftTerms } from "../file-edit/numbered-copies";
 import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
-import { sharedDispatchProof, validSharedClaim } from "./contracts/shared-video-claim";
+import {
+	sharedClaims,
+	sharedDispatchProof,
+	validSharedClaim,
+} from "./contracts/shared-video-claim";
 import { videoDispatchCheck } from "./contracts/video-dispatch";
 import {
 	createDerivedVideoQueue,
@@ -344,4 +348,92 @@ test("a changed trial row rolls back before the draft is admitted", async () => 
 	if (!("token" in other && "batch" in other)) throw Error("Missing changed build Review");
 	expect((other.batch as { terms: DraftTerms }).terms.batch).not.toBe(terms.batch);
 	expect(f.calls).toBeEmpty();
+});
+
+test("a matching Pro stamp grants only the requested use of the signed claim", async () => {
+	await using f = await openDelivery();
+	const sign = await f.db.use(reviewSignerIn);
+	const q = await queue(f, { seedanceTrial: () => trial });
+	const live = request();
+	const review = await q.review("owner", live);
+	if (!("token" in review)) throw Error("Missing trial Review");
+	const id = review.token.split(".")[0];
+	expect(await q.submit("owner", { ...live, token: review.token })).toEqual({ jobId: id });
+	const job = await imageJobStore(f.db).get(id);
+	if (!job?.contract) throw Error("Missing trial");
+	const stored = JSON.parse(job.contract);
+	const time = job.created_at + 1;
+	const pending = {
+		...job,
+		state: "submitting" as const,
+		submission_recorded_at: null,
+		skipped: null,
+	};
+	const rejected = {
+		...job,
+		skipped: null,
+		rejection: "quota" as const,
+		submission_recorded_at: time,
+	};
+	const taskSeal = sign("shared-single-video-task-v1", stored.seal, "saved-task", time);
+	const accepted = {
+		...pending,
+		state: "waiting" as const,
+		task_id: "saved-task",
+		submission_recorded_at: time,
+		contract: JSON.stringify({ ...stored, taskSeal }),
+	};
+	const target = {
+		provider: "poyo",
+		body: {
+			model,
+			input: { prompt: "harbour", duration: 5, resolution: "1080p", enable_safety_checker: false },
+		},
+	} as const;
+	const proof = (key: string) => sharedDispatchProof(sign, id, stored.seal, key, target);
+	const dispatch = { key: "fixture-key", target, proof: proof("fixture-key") };
+	for (const stamp of [null, trial.stamp.replace("a", "c"), trial.stamp]) {
+		const verify = sharedClaims(stamp);
+		const match = stamp === trial.stamp;
+		for (const [row, task, wallet, receipt] of [
+			[pending, false, false, true],
+			[accepted, true, true, false],
+			[rejected, false, true, false],
+			[job, false, false, false],
+			[{ ...pending, state: "unknown" }, false, false, false],
+		] as const) {
+			expect(verify(row, sign, "replay")).toBeTrue();
+			expect(verify(row, sign)).toBe(match && task);
+			expect(verify(row, sign, "wallet")).toBe(match && wallet);
+			expect(verify(row, sign, "receipt")).toBe(match && receipt);
+			expect(verify(row, sign, dispatch)).toBe(match && receipt);
+		}
+	}
+	const verify = sharedClaims(trial.stamp);
+	for (const change of [
+		{ rejection: null },
+		{ rejection: "media-input" as const },
+		{ skipped: "interrupted" as const },
+		{ submission_recorded_at: null },
+		{ submission_recorded_at: time - 2 },
+		{ submission_recorded_at: time + 0.5 },
+	])
+		expect(verify({ ...rejected, ...change }, sign, "wallet")).toBeFalse();
+	for (const change of [
+		{ task_id: "changed" },
+		{ submission_recorded_at: time + 1 },
+		{ rejection: "validation" as const },
+		{ skipped: "interrupted" as const },
+	]) {
+		expect(verify({ ...accepted, ...change }, sign)).toBeFalse();
+	}
+	expect(verify({ ...pending, submission_recorded_at: time }, sign, "receipt")).toBeFalse();
+	for (const change of [
+		{ key: "", proof: proof("") },
+		{ key: "other" },
+		{ proof: "wrong" },
+		{ target: { ...target, body: { model, input: { ...target.body.input, prompt: "changed" } } } },
+	]) {
+		expect(verify(pending, sign, { ...dispatch, ...change })).toBeFalse();
+	}
 });
