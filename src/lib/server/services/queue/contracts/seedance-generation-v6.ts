@@ -96,3 +96,19 @@ export function matchesSeedanceGeneration(
 			isDeepStrictEqual(profile, seedanceProfile(10)))
 	);
 }
+
+// Freeze the provider envelope independently of future adapter changes.
+export const seedanceEnvelope = Object.freeze({
+	v: 1,
+	operationKey: seedanceGenerationV6.operationKey,
+	revision: seedanceGenerationV6.poyoRevision,
+	rowDigest: seedanceGenerationV6.rowDigest,
+	adapter: "poyo-video-v1",
+	statusRoute: "GET /api/generate/status/{task_id}",
+	result: Object.freeze({ envelope: "poyo-video-v1", responseModel: "none" }),
+});
+export function seedanceStamp(value: unknown): value is string {
+	return (
+		typeof value === "string" && /^[0-9a-f]{40} [0-9a-f]{40} seedance-pro-candidate$/.test(value)
+	);
+}

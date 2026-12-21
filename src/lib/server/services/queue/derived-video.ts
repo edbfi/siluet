@@ -10,18 +10,22 @@ import { klingStandardFrameTier } from "../../../shared/video-studio/kling-stand
 import { isKling45 } from "../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
 import { isPoyoHailuo } from "../../../shared/video-studio/poyo-hailuo";
+import { DraftContractChanged } from "../../db/draft-batch";
+import type { SeedanceProTextEvidence } from "../../providers/poyo/seedance-pro-text";
 import { frameInputProof, requiresInputProof } from "./contracts/frame-input";
 import { issuePairClaim, pairBinding, validPairClaim } from "./contracts/happywan-pair-claim";
 import { hasPoyoVideoClick, isPoyoInput, poyoAccepted, poyoBinding } from "./contracts/poyo-input";
-import { seedanceGenerationV6 } from "./contracts/seedance-generation-v6";
+import { seedanceGenerationV6, seedanceStamp } from "./contracts/seedance-generation-v6";
 import {
 	matchesSharedBinding,
 	sharedSingleBinding,
+	sharedSinglePrefix,
 	sharedVersion,
 } from "./contracts/shared-video-binding";
 import { originalWording, sharedVideoReview } from "./contracts/shared-video-review";
 import { wanAccepted, wanBinding, wanDelivery, wanTerms } from "./contracts/wan-input";
 import { pairWording, resolveHappyWanPair } from "./derived-video/happywan-pair";
+import { resolveSeedanceTrial, seedanceTrialWording } from "./derived-video/seedance-trial";
 // Queue requests for derived video rows (catalog engine spec, "Claims and
 // replay"). Review resolves the row in the current video projection. A submit is parsed
 // structurally and never looks the row up: its signature is checked first, then a claimed Review
@@ -141,6 +145,8 @@ export type DerivedVideoOptions = {
 	readonly issueSharedOriginals?: boolean;
 	/** Injected only by the offline pair fixture. Never inferred from a draft. */
 	readonly offlinePair?: () => boolean;
+	/** Qualification fixture only. No runtime caller supplies this authority. */
+	readonly seedanceTrial?: () => { stamp: string; evidence: SeedanceProTextEvidence } | null;
 	readonly rows?: DerivedVideoRows;
 	readonly manualPins?: ReviewManualPins;
 	readonly frameIssuers?: readonly TextFrameIssuer[];
@@ -165,6 +171,7 @@ export async function createDerivedVideoQueue(
 		rows = derivedVideoRows,
 		issueSharedOriginals = true,
 		offlinePair,
+		seedanceTrial,
 		manualPins,
 		frameIssuers = textFrameIssuers,
 		wording = derivedVideoWording,
@@ -178,18 +185,39 @@ export async function createDerivedVideoQueue(
 	const sign = await reviewSigner(installation);
 	const pairRequested = (live: DerivedVideoRequest) =>
 		isHappyWanKey(live.key) && Object.hasOwn(live.draft.options, "return_last_frame");
-	type Qualified = ResolvedVideo & { pair?: NonNullable<ReturnType<typeof resolveHappyWanPair>> };
+	const proRequested = (live: DerivedVideoRequest) =>
+		sameQueueKey(live.key, seedanceGenerationV6.operationKey) &&
+		live.draft.options.resolution === "1080p";
+	type Qualified = ResolvedVideo & {
+		trial?: NonNullable<ReturnType<typeof resolveSeedanceTrial>>["trial"];
+		stamp?: string;
+		pair?: NonNullable<ReturnType<typeof resolveHappyWanPair>>;
+	};
 	function resolve(live: DerivedVideoRequest, phase: "review" | "submit"): Qualified | null {
+		if (proRequested(live)) {
+			const gate = issueSharedOriginals ? seedanceTrial?.() : null;
+			if (!gate?.evidence || !seedanceStamp(gate.stamp)) return null;
+			const candidate = resolveSeedanceTrial(live, rows, gate.evidence, phase);
+			return candidate ? { ...candidate, stamp: gate.stamp } : null;
+		}
 		if (!pairRequested(live)) return resolveQueueVideo(live, rows, phase);
 		const pair = issueSharedOriginals && offlinePair?.() && resolveHappyWanPair(live, rows);
 		return pair ? { ...pair.resolved, pair } : null;
 	}
+	function stillCurrent(
+		live: DerivedVideoRequest,
+		phase: "review" | "submit",
+		previous: Qualified,
+	) {
+		const next = resolve(live, phase);
+		return !!next && next.row.contract === previous.row.contract && next.stamp === previous.stamp;
+	}
 	const members = createQueueDrafts(installation, sign, drafts, now);
-	const draft = ({ row, body }: ResolvedVideo, credentialRevision: number) => ({
+	const draft = ({ row, body, stamp }: Qualified, credentialRevision: number) => ({
 		...row.key,
 		body,
 		credentialRevision,
-		contract: row.contract,
+		contract: stamp ? JSON.stringify([row.contract, stamp]) : row.contract,
 	});
 	const invalid = { error: "invalid" } as const;
 	/** Shutdown has stopped admission; nothing was claimed or sent. */
@@ -235,19 +263,23 @@ export async function createDerivedVideoQueue(
 			evidence.provider === "toapis"
 				? accessLine(evidence.access, row.key.model, evidence.skipped)
 				: null;
-		const shared = resolved.pair
-			? resolved.pair.profile
-			: isHappyWanKey(row.key) || isPoyoHappyWan(row.key)
-				? sharedVideoReview(resolved, issueSharedOriginals)
-				: undefined;
+		const shared =
+			resolved.trial ??
+			(resolved.pair
+				? resolved.pair.profile
+				: isHappyWanKey(row.key) || isPoyoHappyWan(row.key)
+					? sharedVideoReview(resolved, issueSharedOriginals)
+					: undefined);
 		const written = wording(row, input);
 		const { bound, jobWording, allowance, frameCell, frameProblem, scope } = reviewWording(
 			resolved,
-			resolved.pair
-				? pairWording(written, resolved.pair)
-				: shared?.kind === "single-video"
-					? originalWording(written, shared, resolved)
-					: written,
+			shared?.kind === "single-video" && shared.version === 6
+				? seedanceTrialWording(written, shared)
+				: resolved.pair
+					? pairWording(written, resolved.pair)
+					: shared?.kind === "single-video"
+						? originalWording(written, shared, resolved)
+						: written,
 			line?.text,
 			frameIssuers,
 		);
@@ -335,6 +367,7 @@ export async function createDerivedVideoQueue(
 						resolved.pair ? "shared-pair-terms-v1" : "shared-single-video-terms-v1",
 						ordinaryDigest,
 						shared,
+						...(resolved.trial ? [resolved.stamp] : []),
 					)
 				: ordinaryDigest;
 		return {
@@ -383,13 +416,14 @@ export async function createDerivedVideoQueue(
 				((isDerivedSeedanceText(row.key) ||
 					isExtReference(row.key) ||
 					isKlingOmniReference(row.key) ||
+					resolved.trial ||
 					resolved.pair ||
 					klingStandardFrameTier(row.key) ||
 					isKlingNegativePrompt(row.key) ||
 					isKling45(row.key) ||
 					isMuseVideoStart(row.key) ||
 					isPoyoHailuo(row.key)) &&
-					resolve(live, "review")?.row.contract !== row.contract)
+					!stillCurrent(live, "review", resolved))
 			)
 				return invalid;
 			const { shared, line, blockers, bound, digest, quote, requiresConsent, estimateTerms } =
@@ -420,9 +454,7 @@ export async function createDerivedVideoQueue(
 	async function submit(owner: string, input: DerivedVideoRequest, editor?: Editor) {
 		const live = structuredClone(input);
 		const wan = isWan26Generation(live.key);
-		const proTrial =
-			sameQueueKey(live.key, seedanceGenerationV6.operationKey) &&
-			live.draft.options.resolution === "1080p";
+		const proTrial = proRequested(live);
 		const match =
 			typeof live.token === "string" &&
 			(tokenFormat.exec(live.token) ??
@@ -480,8 +512,10 @@ export async function createDerivedVideoQueue(
 			return row && replay(row, db);
 		});
 		if (prior) return prior;
-		// A shared Seedance token can only reopen an existing offline job.
-		if (proTrial && shared) return stale;
+		if (proTrial) {
+			if (!shared) return stale;
+			if (live.acknowledgeD4) return invalid;
+		}
 		const resolved = resolve(live, "submit");
 		if (!resolved) return stale;
 		const { row, body, references, provider, options } = resolved;
@@ -537,7 +571,8 @@ export async function createDerivedVideoQueue(
 				// A re-pin, withdrawal or removal during the asynchronous checks also stales
 				// all settings on these keys. Claimed replay has already returned.
 				if (
-					(protectedInput ||
+					(resolved.trial ||
+						protectedInput ||
 						sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isFlashFrame(live.key) ||
@@ -562,7 +597,7 @@ export async function createDerivedVideoQueue(
 						(live.key.provider === "toapis" && isViduModel(live.key.model)) ||
 						isHappyHorseFrame(live.key) ||
 						isHappyHorseReference(live.key)) &&
-					resolve(live, "submit")?.row.contract !== row.contract
+					!stillCurrent(live, "submit", resolved)
 				)
 					return stale;
 				const current = terms(resolved, evidence, pricing);
@@ -662,7 +697,9 @@ export async function createDerivedVideoQueue(
 				const claimBinding = shared
 					? resolved.pair
 						? pairBinding(binding)
-						: sharedSingleBinding(binding)
+						: resolved.trial
+							? sharedSinglePrefix(6) + binding
+							: sharedSingleBinding(binding)
 					: wan
 						? wanBinding(
 								sign,
@@ -713,7 +750,7 @@ export async function createDerivedVideoQueue(
 						);
 						if (!pair) return invalid;
 						issued = pair;
-					} else
+					} else {
 						issued = issueSharedClaim(
 							liveSigner,
 							agreement,
@@ -721,24 +758,45 @@ export async function createDerivedVideoQueue(
 							current.shared,
 							target,
 							context.saved.key,
+							resolved.stamp,
 						);
+						if (!issued) return invalid;
+					}
 				}
 				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${claimBinding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${quote},${accepted_unknown},'submitting',${time},${time + videoClaimWindowMs},${video_terms},${business},${save},${issued?.contract ?? contract})`);
+				if (resolved.trial) {
+					// A draft member must be submitting until finishDraftSend records the interruption.
+					// Without a member, settle in this transaction so a restart never implies a possible send.
+					if (!drafts) await skipImageSend(tx, id, "interrupted", time, null);
+					const stored = await tx.get<ImageJob & { dispatch_started_at: number | null }>(existing);
+					if (
+						!stored ||
+						stored.state !== (drafts ? "submitting" : "rejected") ||
+						stored.skipped !== (drafts ? null : "interrupted") ||
+						stored.submission_recorded_at !== (drafts ? null : time) ||
+						stored.task_id !== null ||
+						stored.dispatch_started_at !== null ||
+						!validSharedClaim(stored, liveSigner, "replay")
+					)
+						throw new DraftContractChanged();
+				}
 				return {
-					key: context.saved.key,
+					// Draft finalization needs the key field. Local trials get no credential
+					// or dispatch proof and skip the send callback below.
+					key: resolved.trial ? "" : context.saved.key,
 					proof: issued?.proof,
 					...((isDerivedSeedanceText(row.key) ||
 						isExtReference(row.key) ||
 						isKlingOmniReference(row.key) ||
+						resolved.trial ||
 						resolved.pair ||
 						klingStandardFrameTier(row.key) ||
 						isKling45(row.key) ||
 						isMuseVideoStart(row.key) ||
 						isPoyoHailuo(row.key)) && {
 						currentEvidence: () =>
-							!reviewManualProblem(row.key, manualPins) &&
-							resolve(live, "submit")?.row.contract === row.contract,
+							!reviewManualProblem(row.key, manualPins) && stillCurrent(live, "submit", resolved),
 					}),
 					storage: prompts && (await readPromptStorageIn(tx)),
 					quoteExpiry: reviewPriceExpiry(current.quote),
@@ -771,6 +829,7 @@ export async function createDerivedVideoQueue(
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.
 		await members.dispatch(id, async () => {
+			if (resolved.trial) return;
 			if (resolved.pair && !offlinePair?.()) {
 				await installation.use((db) =>
 					db.transaction((tx) => skipImageSend(tx, id, "interrupted", now(), null), {

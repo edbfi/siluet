@@ -10,13 +10,19 @@ import { generationV2 } from "./happywan-generation-v2";
 import { generationV3 } from "./happywan-generation-v3";
 import { generationV4 } from "./happywan-generation-v4";
 import { generationV5 } from "./happywan-generation-v5";
-import { matchesSeedanceGeneration, seedanceGenerationV6 } from "./seedance-generation-v6";
+import {
+	matchesSeedanceGeneration,
+	seedanceEnvelope,
+	type seedanceProfile,
+	seedanceStamp,
+} from "./seedance-generation-v6";
 import { offlineSharedVersion, sharedVersion } from "./shared-video-binding";
 import type { sharedVideoReview } from "./shared-video-review";
 import type { Signer } from "./single-claim";
 
 type Sign = Awaited<ReturnType<Signer>>;
-type Profile = NonNullable<ReturnType<typeof sharedVideoReview>>;
+type Profile =
+	NonNullable<ReturnType<typeof sharedVideoReview>> | ReturnType<typeof seedanceProfile>;
 export type SharedAgreement = Pick<
 	ImageJob,
 	| "id"
@@ -130,9 +136,30 @@ export function issueSharedClaim(
 	profile: Profile,
 	target: VideoTarget,
 	key: string,
+	candidateStamp?: string,
 ) {
+	const base = JSON.parse(envelope);
+	if (profile.version === 6) {
+		if (
+			!seedanceStamp(candidateStamp) ||
+			!isDeepStrictEqual(base, seedanceEnvelope) ||
+			!matchesSeedanceGeneration(profile, job) ||
+			target.provider !== "poyo" ||
+			typeof target.body.input.prompt !== "string" ||
+			!target.body.input.prompt.trim() ||
+			!isDeepStrictEqual(target, {
+				provider: "poyo",
+				body: {
+					model: job.model,
+					input: { prompt: target.body.input.prompt.trim(), ...profile.settings },
+				},
+			})
+		)
+			return null;
+	} else if (candidateStamp !== undefined) return null;
 	const contract = {
-		...JSON.parse(envelope),
+		...base,
+		...(profile.version === 6 && { candidateStamp }),
 		delivery: profile,
 		inputTags: inputTags(sign, job.id, target),
 		targetDigest: sign("shared-single-video-target-v1", job.id, target),
@@ -140,7 +167,7 @@ export function issueSharedClaim(
 	const seal = sealSharedJob(sign, job, contract, "shared-single-video-claim-v1");
 	return {
 		contract: JSON.stringify({ ...contract, seal }),
-		proof: sharedDispatchProof(sign, job.id, seal, key, target),
+		proof: profile.version === 6 ? undefined : sharedDispatchProof(sign, job.id, seal, key, target),
 	};
 }
 
@@ -151,7 +178,7 @@ const readers = {
 		3: { "single-video": generationV3, set: null, layer: null },
 		4: { "single-video": generationV4, set: null, layer: null },
 		5: { "single-video": generationV5, set: null, layer: null },
-		6: { "single-video": seedanceGenerationV6, set: null, layer: null },
+		6: { "single-video": seedanceEnvelope, set: null, layer: null },
 	},
 } as const;
 
@@ -184,7 +211,15 @@ export function validSharedClaim(
 		const single = readers["shared-original"];
 		if (version === 6) {
 			if (
-				stored.revision !== single[6]["single-video"].poyoRevision ||
+				!seedanceStamp(stored.candidateStamp) ||
+				(job.state === "submitting" && recorded !== null) ||
+				!isDeepStrictEqual(stored, {
+					...single[6]["single-video"],
+					candidateStamp: stored.candidateStamp,
+					delivery: profile,
+					inputTags: [],
+					targetDigest: stored.targetDigest,
+				}) ||
 				typeof stored.targetDigest !== "string" ||
 				!/^[0-9a-f]{64}$/.test(stored.targetDigest) ||
 				!matchesSeedanceGeneration(profile, job)
