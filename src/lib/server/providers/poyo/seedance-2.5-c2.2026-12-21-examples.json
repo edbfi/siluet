@@ -1,0 +1,12 @@
+{
+	"date": "2026-12-21",
+	"check": "seedance-2.5-c2.check.json",
+	"canonicalCheckSha256": "c3ad54de6e70b9125ea5d26732011df84a0ce96d19ca2614bc4459903d0097fa",
+	"drift": "After the December 21 rate update, Runware lowered the example costs for video-edit ($1.78 to $1.66), first-frame ($3.67 to $3.43) and video-extend ($4.37 to $4.08). The dimensions table is unchanged.",
+	"host": {
+		"url": "https://runware.ai/docs/models/bytedance-seedance-2-5.md",
+		"sha256": "4de9ea1d670dbf76b92ba3b893098ec0670aa33a3da6453db945a18505f0761b"
+	},
+	"reason": "The reviewed dimensions table for bytedance:seedance@2.5 still lists 1920x1080 at 1080p (16:9). Replace only the host pin. The original Poyo.ai sample establishes the codec and colour.",
+	"admissionRowSha256": "70b4f9af7724a188611a4650bdd28db62d03dd788f6cb3f4907d511c6b40b6fa"
+}

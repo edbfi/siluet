@@ -152,7 +152,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// Seedance 2.5 Flash text offers Auto at both tiers (c0f09ca5… and 1bf7010d… before).
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"881e2d28395c4a9e19285511ef59ca0533e1a908ee499e6d6b63338eadc6322c",
+		"818c4985c91ad9a2c31d3377f9ec9e7b5200f21d6c2180b24bb5303dff0419ec",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
 		"c946b8c5a3d9823cac5b5c8190f5c6e38c412e7b1d91e96acbf23213e741fbb4",
@@ -161,7 +161,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"0c89c816e60490dfd4ff8d95c9f657711b3d142a2dc342c405eaf3d2dcda55ac",
+		"35ca275d94c833e437d5a10fdd4e5cf9b5960bd777d0e032077578a1d6a31574",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
 		"01fef942aba09740046a08c8d6ac9b8254d0f6d846ae5347c828a06733b03f51",
@@ -175,7 +175,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"a8eb0bd74c9ddcafa04e5461b78dda96fd6dad31e4b1aa6e6e7bc9041debfb14",
+		"a74e5800df10ce44b9206bd2da6c46f6d818a7d00d8462600a3cc002f442e535",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
 		"7d5db6611c4596e382b764448c1c3ec3e3f55cdf17675b6a7f50ff6667386104",

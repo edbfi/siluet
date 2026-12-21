@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type C2Qualification, c2Admission } from "./c2-qualification";
 import { poyoLayerEvidence } from "./layer-evidence";
-import reissue from "./seedance-2.5-c2.2026-12-21.json";
+import reissue from "./seedance-2.5-c2.2026-12-21-examples.json";
 import { textFrameEvidence } from "./text-frame-evidence";
 
 // Drift watches the full Runware Markdown used by the current issuance.
