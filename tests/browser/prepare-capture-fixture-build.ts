@@ -150,12 +150,15 @@ if (mode === "h3-ordinary") {
 		runtime,
 		"import type { EventEmitter }",
 		`import { seedancePreloadReady } from "../../../../../tests/fixtures/seedance-preload";
+ import { seedanceMedia } from "../../../../../tests/fixtures/seedance-media";
  import { seedanceRequest } from "../../../../../tests/fixtures/seedance-request";
  import type { EventEmitter }`,
 	);
 	await replaceOnce(runtime, "checkPoyoConnection()", "checkPoyoConnection(seedanceRequest)");
 	const tracking = "const jobs = createJobTracking(installation, store, {";
 	await replaceOnce(runtime, tracking, `${tracking} fetch: seedanceRequest,`);
+	const save = "const autoSave = createAutoSave(installation, {";
+	await replaceOnce(runtime, save, `${save} transport: seedanceMedia(shutdown.signal),`);
 	await replaceOnce(
 		runtime,
 		"{ inventory, prompts, drafts, issueSharedOriginals }",
