@@ -4574,11 +4574,16 @@ describe("G11a admission review", () => {
 		);
 	});
 
-	test("Seedance 1.0 Fast is held on availability while Quality still lacks a status route", () => {
-		const fast = "doubao-seedance-1-0-pro-fast";
-		for (const operation of ["text-to-video", "first-frame-to-video", "image-reference-to-video"]) {
-			expect(keyItem(fast, operation)?.reason).toContain("first missing fact: availability:");
-			expect(tagKinds(fast, operation)).toEqual(["A"]);
+	test("a missing model listing holds every mode on the route", () => {
+		for (const [model, operations] of [
+			["doubao-seedance-1-0-pro-fast", ["first-frame-to-video", "image-reference-to-video"]],
+			["grok-imagine-1.0-video", ["image-to-video"]],
+			["MiniMax-H3-Max-Turbo", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+		] as const) {
+			for (const operation of ["text-to-video", ...operations]) {
+				expect(keyItem(model, operation)?.reason).toContain("first missing fact: availability:");
+				expect(tagKinds(model, operation)).toEqual(["A"]);
+			}
 		}
 		expect(keyItem("doubao-seedance-1-0-pro-quality", "text-to-video")?.reason).toContain(
 			"first missing fact: status route:",
