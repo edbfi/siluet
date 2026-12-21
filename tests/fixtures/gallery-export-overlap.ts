@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, fstatSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import sharp from "sharp";
 
@@ -6,14 +7,21 @@ const dir = process.env.SILUET_DATA_DIR;
 if (dir && process.argv[2] === "--serve") {
 	const folder = `${dir}/exports`;
 	const probe = `${dir}/copy-at-verify`;
+	const pair = process.env.SILUET_PAIR_MIXED === "1";
+	let held: fs.FileHandle | undefined;
 	const observe = (target = probe) => {
 		if (!existsSync(folder) || existsSync(target)) return;
+		if (pair) {
+			// Bind all four observations to the descriptor paused at its first write.
+			if (held) writeFileSync(target, String(fstatSync(held.fd).size));
+			return;
+		}
 		const part = readdirSync(folder).find((name) => name.endsWith(".part"));
 		if (!part) return;
 		const info = statSync(`${folder}/${part}`, { throwIfNoEntry: false });
 		if (info) writeFileSync(target, String(info.size));
 	};
-	if (process.env.SILUET_SEEDREAM_OVERLAP) {
+	if (pair || process.env.SILUET_SEEDREAM_OVERLAP) {
 		// Pause just the first export after one real write. Capture must also sync and
 		// reopen its original before decoding, which can outlast an unpaced export.
 		const decoded = Promise.withResolvers<void>();
@@ -31,17 +39,21 @@ if (dir && process.argv[2] === "--serve") {
 				const file = await real.open(...args);
 				const path = String(args[0]);
 				if (
-					process.env.SILUET_WIDE_MIXED &&
+					(pair || process.env.SILUET_WIDE_MIXED) &&
 					path.startsWith(`${dir}/capture-`) &&
 					path.endsWith(".part") &&
 					args[1] === "wx"
 				) {
-					// The 512 MiB image remains one chunk short through this probe.
 					const sync = file.sync.bind(file);
 					file.sync = async () => {
 						await sync();
-						if ((await file.stat()).size === 512 * 1024 * 1024)
-							observe(`${dir}/copy-at-capture-sync`);
+						if ((await file.stat()).size !== 512 * 1024 * 1024) return;
+						// Wide keeps the image one chunk short. Both pair captures sync
+						// during export, so identify each by its own file signature.
+						if (!pair) return observe(`${dir}/copy-at-capture-sync`);
+						const prefix = Buffer.from(await Bun.file(path).slice(0, 8).arrayBuffer());
+						if (prefix.readUInt32BE() === 0xffd8fffe) observe(`${dir}/copy-at-jpeg-sync`);
+						else if (prefix.toString("latin1", 4) === "ftyp") observe(`${dir}/copy-at-video-sync`);
 					};
 				}
 				if (header && path.startsWith(`${dir}/`) && !existsSync(videoProbe)) {
@@ -75,6 +87,8 @@ if (dir && process.argv[2] === "--serve") {
 					file.writeFile = async (...data) => {
 						await write(...data);
 						file.writeFile = write;
+						if (held) return;
+						if (pair) held = file;
 						const timeout = setTimeout(
 							() => decoded.reject(new Error("Missing overlap with Save decoding.")),
 							15_000,
@@ -82,6 +96,7 @@ if (dir && process.argv[2] === "--serve") {
 						try {
 							await decoded.promise;
 						} finally {
+							held = undefined;
 							clearTimeout(timeout);
 						}
 					};
@@ -97,6 +112,15 @@ if (dir && process.argv[2] === "--serve") {
 				const result = Reflect.apply(target, image, args);
 				if (image.options.formatOut !== "raw" || !(result instanceof Promise)) return result;
 				return result.then((pixels: Buffer) => {
+					if (
+						pair &&
+						(!held ||
+							!Buffer.isBuffer(pixels) ||
+							pixels.length !== 20_000_000 ||
+							createHash("sha256").update(pixels).digest("hex") !==
+								process.env.SILUET_PAIR_CHANNEL_SHA256)
+					)
+						return pixels;
 					observe();
 					decoded.resolve();
 					return pixels;

@@ -5,6 +5,7 @@ import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider
 type Delivery = {
 	task: string;
 	kind: "video" | "image";
+	imageType?: "image/png" | "image/jpeg";
 	route: "ordinary" | "guarded" | "production";
 	prompt: string;
 	post: object;
@@ -60,7 +61,7 @@ export function heldTransfer({ parts, ...delivery }: Delivery) {
 					controller.enqueue(part);
 				},
 			});
-			const type = delivery.kind === "image" ? "image/png" : "video/mp4";
+			const type = delivery.kind === "image" ? (delivery.imageType ?? "image/png") : "video/mp4";
 			return new Response(body, { headers: { "content-type": type } });
 		},
 	};
