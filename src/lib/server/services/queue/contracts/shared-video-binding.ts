@@ -2,8 +2,12 @@ import { isSharedOriginal } from "../review-signature";
 import { contractMarker, hasPairOutcome } from "./contract-marker";
 
 export const currentSharedVersion = 5;
-const versions = [currentSharedVersion, 4, 3, 2, 1] as const;
+const versions = [6, currentSharedVersion, 4, 3, 2, 1] as const;
 export type SharedVersion = (typeof versions)[number];
+
+export function offlineSharedVersion(version: SharedVersion | undefined) {
+	return version === 1 || version === 6;
+}
 
 export const sharedSinglePrefix = (version: SharedVersion) => `original-shared-single-v${version}:`;
 export const sharedSingleBinding = (digest: string) =>
@@ -45,7 +49,7 @@ export function sharedClosed(job: {
 				(sharedIssuerMarker.test(job.contract) || sharedSingleMarker.test(job.contract)))
 		);
 	const version = sharedVersion(job.binding);
-	if (!version || version === 1 || !job.contract) return true;
+	if (!version || offlineSharedVersion(version) || !job.contract) return true;
 	try {
 		const { delivery } = JSON.parse(job.contract);
 		return (

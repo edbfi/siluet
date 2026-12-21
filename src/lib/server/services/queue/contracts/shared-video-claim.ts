@@ -10,7 +10,8 @@ import { generationV2 } from "./happywan-generation-v2";
 import { generationV3 } from "./happywan-generation-v3";
 import { generationV4 } from "./happywan-generation-v4";
 import { generationV5 } from "./happywan-generation-v5";
-import { sharedVersion } from "./shared-video-binding";
+import { matchesSeedanceGeneration, seedanceGenerationV6 } from "./seedance-generation-v6";
+import { offlineSharedVersion, sharedVersion } from "./shared-video-binding";
 import type { sharedVideoReview } from "./shared-video-review";
 import type { Signer } from "./single-claim";
 
@@ -32,7 +33,7 @@ export type SharedAgreement = Pick<
 	| "business_id"
 >;
 
-export function sharedJobShape(job: ImageJob) {
+export function sharedJobShape(job: ImageJob, seconds: 45 | 10 = 45) {
 	return !(
 		job.batch_id !== null ||
 		job.slot !== null ||
@@ -48,7 +49,7 @@ export function sharedJobShape(job: ImageJob) {
 		job.uncertain_until !== null ||
 		job.retry_state !== null ||
 		job.transient_failure !== null ||
-		job.save_seconds !== 45 ||
+		job.save_seconds !== seconds ||
 		!job.video_terms ||
 		!Number.isSafeInteger(job.created_at) ||
 		job.created_at < 0 ||
@@ -150,6 +151,7 @@ const readers = {
 		3: { "single-video": generationV3, set: null, layer: null },
 		4: { "single-video": generationV4, set: null, layer: null },
 		5: { "single-video": generationV5, set: null, layer: null },
+		6: { "single-video": seedanceGenerationV6, set: null, layer: null },
 	},
 } as const;
 
@@ -164,10 +166,10 @@ export function validSharedClaim(
 	if (
 		!isSharedOriginal(id) ||
 		!version ||
-		(version === 1 && dispatch !== "replay") ||
+		(offlineSharedVersion(version) && dispatch !== "replay") ||
 		!contract ||
 		hasPairOutcome(job.save_outcome) ||
-		!sharedJobShape(job)
+		!sharedJobShape(job, version === 6 ? 10 : 45)
 	)
 		return false;
 	try {
@@ -179,12 +181,22 @@ export function validSharedClaim(
 			profile.kind !== "single-video"
 		)
 			return false;
-		const pins = readers["shared-original"][version]["single-video"];
-		const revision =
-			job.provider === "poyo" ? pins.poyoRevision : pins.providerEvidence.toapis.guide;
+		const single = readers["shared-original"];
+		if (version === 6) {
+			if (
+				stored.revision !== single[6]["single-video"].poyoRevision ||
+				typeof stored.targetDigest !== "string" ||
+				!/^[0-9a-f]{64}$/.test(stored.targetDigest) ||
+				!matchesSeedanceGeneration(profile, job)
+			)
+				return false;
+		} else {
+			const pins = single[version]["single-video"];
+			const revision =
+				job.provider === "poyo" ? pins.poyoRevision : pins.providerEvidence.toapis.guide;
+			if (stored.revision !== revision || !matchesGeneration(profile, job, pins)) return false;
+		}
 		if (
-			stored.revision !== revision ||
-			!matchesGeneration(profile, job, pins) ||
 			!isDeepStrictEqual(profile.operationKey, stored.operationKey) ||
 			stored.rowDigest !== profile.rowDigest ||
 			stored.v !== 1 ||

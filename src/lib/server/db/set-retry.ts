@@ -75,7 +75,7 @@ export const originalWorkEnabled = sql`(CASE WHEN ${pairMarkerPresent} THEN 0 WH
 
 // Only known offline trials can be excluded from possible wallet activity.
 // A damaged production marker must not silently clear an uncertain charge.
-export const offlineTrial = sql`(${sharedOriginal} AND ${sharedProfile(1)} AND NOT ${pairMarkerPresent})`;
+export const offlineTrial = sql`(${sharedOriginal} AND (${sharedProfile(1)} OR ${sharedProfile(6)}) AND NOT ${pairMarkerPresent})`;
 
 /** A contract beyond the SQL JSON depth limit can still carry a delivery marker.
  * GLOB and json_valid read only the prefix before an embedded NUL. */
