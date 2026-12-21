@@ -46,6 +46,10 @@ const pixverseRates = {
 	"pixverse-v7:first-frame-to-video": pixverseRate,
 	"pixverse-v7:reference-to-video": pixverseRate,
 };
+const seedance26Rate = {
+	kind: "per-second-table",
+	table: { "720p": "50.6", "1080p": "124.5", "4k": "202.2" },
+};
 const museVideoRate = { kind: "per-second-table", table: { "720p": "14.4" } };
 const museVideoRates = {
 	"muse-video-2": museVideoRate,
@@ -914,6 +918,7 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 		...klingAndHailuoRates,
 		...kling4Rates,
 		...secondRates,
+		"seedance-2.6": seedance26Rate,
 		...museVideoRates,
 		...kling45Rates,
 		...pixverseRates,
@@ -1469,7 +1474,7 @@ describe("reviewed price forms", () => {
 		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
 		// their retirement the same day. Host documentation's frame sizes add six that day: Kling O3
 		// Standard's and Pro's and Hailuo 02's text, and three Seedance reference forms.
-		expect(formOperations).toHaveLength(157);
+		expect(formOperations).toHaveLength(158);
 		expect(new Set(formKeys).size).toBe(formOperations.length);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
@@ -1483,6 +1488,7 @@ describe("reviewed price forms", () => {
 			...klingAndHailuoRates,
 			...kling4Rates,
 			...secondRates,
+			"seedance-2.6": seedance26Rate,
 			...museVideoRates,
 			...kling45Rates,
 			...pixverseRates,
@@ -1540,8 +1546,8 @@ describe("reviewed price forms", () => {
 		// Kling O3 Standard's and Pro's and Hailuo 02's text rates, and Seedance 2.0's, 2.0 Mini's and
 		// 2.5's reference rates, were added at c7d4ccd when host documentation's frame sizes queued
 		// them (2026-12-10); Poyo.ai's model pages agree with all six.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(191);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(188);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(192);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(189);
 		expect(Object.keys(bundledFeed.rates).filter((key) => key.startsWith("nano-banana-3"))).toEqual(
 			[],
 		);
@@ -1686,6 +1692,28 @@ describe("reviewed price forms", () => {
 			}
 		},
 	);
+
+	test("Seedance 2.6 binds the complete billing block and input schema for Standard text only", async () => {
+		const model = "seedance-2.6";
+		const entry = pinnedEntry(model);
+		const text = [{ model, operation: "text-to-video" }] as const;
+		const { feed, basis } = await collect([entry], text);
+		expect(derivedRates(feed.rates)).toEqual({ [model]: seedance26Rate });
+		expect(basis.digests).toEqual({ [model]: entryDigest(model) });
+		expect(priceFormFor(model, "first-frame-to-video")).toBeUndefined();
+		expect(priceFormFor(model, "reference-to-video")).toBeUndefined();
+		expect(priceFormFor("seedance-2.6-flash", "text-to-video")).toBeUndefined();
+		for (const changed of [
+			{ ...entry, input_schema: { ...entry.input_schema, required: ["prompt"] } },
+			drifted(model, (billing) => {
+				parameters(billing).billed_seconds = "output duration";
+			}),
+		]) {
+			const drift = await collect([changed], text);
+			expect(drift.feed.rates[model]).toBeUndefined();
+			expect(drift.basis.digests[model]).toBeUndefined();
+		}
+	});
 
 	test("Kling 4.0 pricing binds the held HDR and video rules on all four operations", async () => {
 		const model = "kling-4.0";

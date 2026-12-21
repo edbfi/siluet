@@ -95,6 +95,26 @@ test("each row starts on an offered cell or a documented omission and sends its 
 	}
 });
 
+test("Seedance 2.6 text accepts up to 30 whole seconds at 720p without media or safety fields", () => {
+	const row = serverRowOf("seedance-2.6");
+	const draft = createDerivedVideoDraft(row, "🌲".repeat(1000));
+	const options = { ...draft.options, duration: 30, generate_audio: false };
+	expect(validateDerivedVideoDraft(row, { ...draft, options }).ok).toBeTrue();
+	for (const change of [
+		{ prompt: `${draft.prompt}x` },
+		{ frames: [] },
+		{ references: [] },
+		...[
+			{ resolution: "1080p" },
+			{ resolution: "4k" },
+			{ enable_safety_checker: false },
+			{ reference_video_urls: [] },
+			...[-1, 3, 4.5, 31].map((duration) => ({ duration })),
+		].map((fields) => ({ options: { ...options, ...fields } })),
+	])
+		expect(validateDerivedVideoDraft(row, { ...draft, ...change }).ok).toBeFalse();
+});
+
 test("the composer and server both reject options from another video row", () => {
 	const row = rowOf("veo3.1-lite");
 	const draft = createDerivedVideoDraft(row, "A kite over dunes");

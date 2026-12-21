@@ -5,7 +5,7 @@ import {
 	klingSeriesInference,
 } from "../../src/lib/server/providers/poyo/catalog/image/kling";
 import { flashGuidesMatch, flashTextEvidence } from "./providers/poyo/flash-text";
-import { seedance26 } from "./providers/poyo/seedance26";
+import { seedance26, standardTextEvidence, standardTextReady } from "./providers/poyo/seedance26";
 
 // One derived row's Queue row for one operation, or the first static Queue condition it fails.
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
@@ -755,6 +755,12 @@ export function queueRow(
 		)
 	)
 		return "video guide needs review";
+	if (
+		row.model === "seedance-2.6" &&
+		operation === "text-to-video" &&
+		(row.route !== route || !standardTextReady(row, pages, records))
+	)
+		return "video guide needs review";
 	if (row.model === flashModel && operation === "text-to-video") {
 		if (!row.catalog || (row.rest && !Object.hasOwn(apiSchemas, row.rest)))
 			return "video guide needs review";
@@ -955,6 +961,9 @@ function buildQueueRow(
 		: (klingStartEvidence(row.model, operation) ??
 			shot ??
 			hailuoEvidence ??
+			(row.model === "seedance-2.6" && operation === "text-to-video"
+				? standardTextEvidence
+				: undefined) ??
 			(row.model === kling45Model
 				? kling45Evidence(operation)
 				: row.model === flashModel && operation === "text-to-video"

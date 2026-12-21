@@ -28,7 +28,10 @@ import {
 } from "../../../../shared/media-catalog/toapis-mini";
 import { isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import { poyoRateKey } from "../../../../shared/pricing/poyo-feed";
-import { isRequestedSecondKey } from "../../../../shared/pricing/requested-second";
+import {
+	isRequestedSecondKey,
+	isSeedance26Text,
+} from "../../../../shared/pricing/requested-second";
 import type { DerivedVideoDraft } from "../../../../shared/video-studio/derived-video";
 import {
 	klingDraftKeys,
@@ -52,6 +55,7 @@ export function usesEstimateTerms(key: QueueKey) {
 		isMuseVideoGeneration(key) ||
 		isPoyoKling4(key) ||
 		isRequestedSecondKey(key) ||
+		isSeedance26Text(key) ||
 		sameQueueKey(grokStartKey, key)
 	);
 }

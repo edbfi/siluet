@@ -273,6 +273,7 @@ const unchangedVideo: Record<string, string> = {
 	"seedance-2-mini first-frame-to-video": "1080p is held or not offered",
 	"seedance-2-mini first-and-last-frame-to-video": "1080p is held or not offered",
 	"seedance-2.5-flash text-to-video": "already at its highest tier that is not held",
+	"seedance-2.6 text-to-video": "720p is the largest tier with supported output",
 	"seedance-2.5-flash first-frame-to-video": "1080p is held or not offered",
 	"seedance-2.5-flash first-and-last-frame-to-video": "1080p is held or not offered",
 	"wan2.2-text-to-video-fast text-to-video": "already on its largest offered tier",
@@ -439,9 +440,9 @@ describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Veo 3.1 Fast's and Quality's text rows, which moved from 720p to 1080p, and their first and last
 	// frames, which stayed, left at theirs (2026-12-10).
 	test("only the listed video rows move to their new defaults", () => {
-		expect(video).toHaveLength(129);
+		expect(video).toHaveLength(130);
 		expect(Object.keys(changedVideo)).toHaveLength(51);
-		expect(Object.keys(unchangedVideo)).toHaveLength(78);
+		expect(Object.keys(unchangedVideo)).toHaveLength(79);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

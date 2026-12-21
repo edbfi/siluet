@@ -11,7 +11,7 @@ import { releasedOperations } from "../../../../src/lib/shared/media-catalog/reg
 import type { DerivedOption } from "../../derived-row";
 import type { BoundSchemas } from "./row-schema";
 import { billingText, type RowEvidence, type RowSources } from "./row-sources";
-import { seedance26 } from "./seedance26";
+import { seedance26, standardTextBound } from "./seedance26";
 
 /** A Poyo.ai site model page, whose example response counts only under its checked conditions. */
 const isModelPage = (url: string) =>
@@ -136,10 +136,8 @@ function pageCondition(model: string, operation: string, sources: RowSources) {
 	return null;
 }
 
-export function deriveOutputs(
-	{ row, model, d4, sources, evidence, api }: BoundSchemas,
-	options: readonly DerivedOption[],
-) {
+export function deriveOutputs(schemas: BoundSchemas, options: readonly DerivedOption[]) {
+	const { row, model, d4, sources, evidence, api } = schemas;
 	// One output per request (spec), per operation: `n: 1` where a documented count field accepts
 	// 1, or a note that the mode returns one output. Each evaluated operation without either takes
 	// its own reason, so an edit without evidence never holds back the row's text-to-image.
@@ -172,6 +170,14 @@ export function deriveOutputs(
 					))
 			) {
 				outputPending[operation] = "translation API contract needs review";
+				continue;
+			}
+			if (
+				model === "seedance-2.6" &&
+				operation === "text-to-video" &&
+				!standardTextBound(schemas)
+			) {
+				outputPending[operation] = "video guide needs review";
 				continue;
 			}
 			if (note?.expected) expected[operation] = note.expected;

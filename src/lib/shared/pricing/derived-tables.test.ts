@@ -634,6 +634,39 @@ test.each(["text-to-video", "first-frame-to-video", "reference-to-video"])(
 	},
 );
 
+test("Seedance 2.6 quotes only Standard 720p text at the requested duration, with or without audio", () => {
+	const model = "seedance-2.6";
+	const row = videoRow(model);
+	const draft = createDerivedVideoDraft(row, "A lighthouse at dusk");
+	const { input } = buildDerivedVideoBody(row, draft);
+	expect(input).toMatchObject({ duration: 4, resolution: "720p", generate_audio: true });
+	const quote = (changes: Input) =>
+		estimateDerivedPrice(bundled, row, { ...input, ...changes }, atBundle);
+	expect(quote({})).toMatchObject({ status: "known", perRequest: "202.4" });
+	expect(quote({ duration: 30, generate_audio: false, aspect_ratio: "21:9" })).toMatchObject({
+		status: "known",
+		perRequest: "1518",
+	});
+	for (const bad of [
+		{ resolution: "1080p" },
+		{ resolution: "4k" },
+		{ duration: 3 },
+		{ duration: 31 },
+		{ duration: 4.5 },
+		{ prompt: "" },
+		{ prompt: "é".repeat(2001) },
+		{ aspect_ratio: "3:2" },
+		{ generate_audio: "false" },
+		{ image_urls: [] },
+		{ reference_image_urls: [] },
+		{ reference_video_urls: ["https://example.com/clip.mp4"] },
+		{ reference_audio_urls: [] },
+		{ enable_safety_checker: false },
+	])
+		expect(quote(bad).status).toBe("unknown");
+	checkVideoRateBinding(row, input, model, { "720p": "50.6", "1080p": "124.5", "4k": "202.2" });
+});
+
 test("G16's video and frame defaults quote from the bundled feed", () => {
 	const credits = (model: string, operation = "text-to-video") => {
 		const row = videoQueueRows.find(

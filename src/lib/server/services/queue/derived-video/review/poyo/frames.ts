@@ -2,6 +2,7 @@ import { slotPlaceholder } from "../../../../../../shared/image-studio/file-edit
 import { isFrameOperation } from "../../../../../../shared/media-catalog/frame-roles";
 import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { isSeedance26Text } from "../../../../../../shared/pricing/requested-second";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
 import { kling21StartTier } from "../../../../../../shared/video-studio/kling21";
 import {
@@ -228,6 +229,11 @@ export function documentedFrame(
 					`Siluet uses the ${input?.resolution === "720p" ? "hd" : "fhd"} dimensions for Poyo.ai’s ${input?.resolution} tier.`,
 				);
 			details.push(...statedFrameDetails(verdict.frame, basis.sources));
+			if (isSeedance26Text(row.key)) details.push("Poyo.ai may return a different size.");
+		} else if (basis.kind === "bound" && isSeedance26Text(row.key)) {
+			details.push(
+				`The model chooses the aspect ratio from the prompt. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.6 table.`,
+			);
 		} else if (basis.kind === "bound" && row.key.model === flashModel && !frames) {
 			details.push(
 				`The model chooses the aspect ratio. Siluet infers limits of ${ceiling(basis)} from BytePlus’s Seedance 2.5 table.`,

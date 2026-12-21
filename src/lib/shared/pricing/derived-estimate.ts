@@ -78,6 +78,7 @@ import {
 	validHailuoStart,
 	validHailuoText,
 } from "../video-studio/poyo-hailuo";
+import { promptEnvelope, promptProblem } from "../video-studio/prompt-limit";
 import { seedanceReferenceProblem } from "../video-studio/seedance-references";
 import { wanGuidance } from "../video-studio/wan-guidance";
 import { creditUnits, formatCredits } from "./decimal";
@@ -98,7 +99,7 @@ import {
 	priceTableLevels,
 } from "./poyo-feed";
 
-import { requestedSecondCredits } from "./requested-second";
+import { isSeedance26Text, requestedSecondCredits, seedance26Model } from "./requested-second";
 import { estimateToapis, estimateToapisImage } from "./toapis-estimate";
 import { type ToapisPricingFeed, toapisModelRates } from "./toapis-feed";
 
@@ -430,6 +431,19 @@ function miniAudioSources(images: unknown, audio: unknown) {
 	return kinds;
 }
 
+// A reference video changes both the rate and the number of billed seconds.
+function validSeedance26Text(input: Readonly<Record<string, unknown>>) {
+	return (
+		hasKeys(input, ["prompt", "duration", "resolution", "aspect_ratio", "generate_audio"]) &&
+		typeof input.prompt === "string" &&
+		input.prompt.trim() !== "" &&
+		!promptProblem(promptEnvelope, input.prompt) &&
+		typeof input.generate_audio === "boolean" &&
+		typeof input.aspect_ratio === "string" &&
+		["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"].includes(input.aspect_ratio)
+	);
+}
+
 // The same model IDs can bill source video or an inherited draft duration in
 // other modes. Direct generation uses only the requested seconds at these rates.
 function directGenerationRates(model: string | undefined) {
@@ -438,6 +452,8 @@ function directGenerationRates(model: string | undefined) {
 			return { "480p": "8.8", "1080p": "35.4" };
 		case pixverseModel:
 			return { "480p": "5.76", "720p": "11.36", "1080p": "22.72", "2k": "42.72" };
+		case seedance26Model:
+			return { "720p": "50.6", "1080p": "124.5", "4k": "202.2" };
 		case museVideoModel:
 			return { "720p": "14.4" };
 	}
@@ -508,7 +524,12 @@ export function estimateDerivedPrice(
 		const expected = mode === "text-to-video" ? rowModel : `${rowModel}:${mode}`;
 		if (
 			row.rateKey !== expected ||
-			!(isKling45(row.key) || isPixverseV7(row.key) || isMuseVideoGeneration(row.key))
+			!(
+				isKling45(row.key) ||
+				isPixverseV7(row.key) ||
+				isMuseVideoGeneration(row.key) ||
+				isSeedance26Text(row.key)
+			)
 		)
 			return unknown("rate-unavailable");
 		if (!isPricingRecord(input)) return unknown("unsupported-input");
@@ -518,8 +539,12 @@ export function estimateDerivedPrice(
 			if (!validPixverseMode(row.key, input)) return unknown("unsupported-input");
 		} else {
 			const { duration, resolution } = input;
+			const validMode =
+				rowModel === seedance26Model
+					? validSeedance26Text(input)
+					: validMuseVideoMode(row.key, input);
 			if (
-				!validMuseVideoMode(row.key, input) ||
+				!validMode ||
 				resolution !== "720p" ||
 				typeof duration !== "number" ||
 				!Number.isInteger(duration) ||

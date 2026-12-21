@@ -1,9 +1,16 @@
 import type { PricedKey } from "../media-catalog/queue-row";
 import { klingTurboStartTier, validKlingTurboStart } from "../video-studio/kling30-turbo";
+import { isPoyoVideoModel } from "../video-studio/poyo-video";
 import { creditUnits } from "./decimal";
 import type { PricedRow } from "./derived-estimate";
 import { hasKeys } from "./feed";
 import { isRequestedSecondRate, type PoyoRate } from "./poyo-feed";
+
+export const seedance26Model = "seedance-2.6";
+
+export function isSeedance26Text(key: PricedKey) {
+	return key.operation === "text-to-video" && isPoyoVideoModel(key, seedance26Model);
+}
 
 export function isRequestedSecondKey(key: PricedKey) {
 	if (klingTurboStartTier(key)) return true;

@@ -40,12 +40,13 @@ test("the video composer rows keep today's values and property order", () => {
 	// Only the eight HappyWan rows gain three wide 1080p and three Adaptive choices.
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"a420cc0fe9174a7900fae94a5724165713e5855096e33486dc2cc120856fd512",
+		"4d51f1dc1f99ae5297c137882ef9a3955e3b2bd859cab252f634d088eaaae144",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"2179801b58abdb834824161a0865e6623a85346f85a3d0cdf62bdcedb1fea007",
+		"62d199877de3c9d1b7f974beee5bf4fbc007959bb48c8cff1d9a9cd82d17399d",
 	);
 	const added = [
+		"seedance-2.6 text-to-video",
 		...["happywan", "happywan-prime", "kling-4.0"].flatMap((model) =>
 			[
 				"text-to-video",
@@ -168,17 +169,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// ecfa180 adds eleven Review-only Midjourney rows. Wan 2.2 Fast and all four Flux 3.1 IDs join Queue.
 	// M7 adds Layerize to Queue, followed by G5 image translation, eight HappyWan operations and four Kling 4.0 modes.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"637578a3f22c7270dcd92c04278b500ad4a1a46785ef64e33f02c2e19c896653",
+		"c4c1b605f6ba8ef8230978f350791d0c6501d8fb904fd7c43b31a55acbd6afff",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"5ad064b18994d1ce4b15431920dad6ac57068db73f9d7e7f8fed7bb8c7ed4d92",
+		"b51a1a5bfa4bb970d96dfc54a1398b01b5d2a3ada117641567b3921569a0a9dd",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"930faf3e4d15d754e8b2c039855f54f19bfbcbaf53497c124c15a4968b434aab",
+		"5894da09abf30b8aebbde947eaebfde960830e917154510aae77b6ed4ac68b68",
 	);
-	expect(order(rows)).toBe("fb790019fa0023aa1f483571dba614a7be70b2b4039b2014143086dffdf60fc8");
+	expect(order(rows)).toBe("acc2d6a62f52e7358a80fdb4584bbc506d8941ee9f7774433e9d7fd973379c38");
 });

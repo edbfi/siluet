@@ -15,6 +15,7 @@ import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
 } from "../../../../../../shared/media-catalog/video-queue";
+import { isSeedance26Text } from "../../../../../../shared/pricing/requested-second";
 import {
 	klingCounts,
 	klingReferences,
@@ -75,6 +76,8 @@ function verifiedSentence(row: VideoQueueRow) {
 }
 
 function billingNote(row: VideoQueueRow, happy: boolean, guidance: boolean) {
+	if (isSeedance26Text(row.key))
+		return "Estimates use requested seconds. Poyo.ai bills the output duration.";
 	if (sameQueueKey(grokStartKey, row.key))
 		return "Poyo.ai bills one starting image plus each second of the final output. There is no guaranteed maximum. A request rejected under xAI’s terms may still be charged without a refund.";
 	if (happy)
@@ -127,6 +130,8 @@ export function poyoWording(
 		output: [
 			videoOutputSentence,
 			row.outputNote,
+			isSeedance26Text(row.key) &&
+				"Poyo.ai does not specify the codec at 720p. You may still be charged for a clip Gallery cannot save.",
 			isPoyoInput(row.key) && !isPixverseV7(row.key) && hasPublicLink(input) && publicLinkNote,
 			isPoyoInput(row.key) &&
 				`Siluet blocks result links that match a submitted ${protectedMedia ? "media" : "image"} or upload address. It cannot identify copies at other addresses.`,
