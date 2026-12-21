@@ -1,9 +1,9 @@
 import { isSeedance2Text } from "#lib/shared/media-catalog/seedance-2-frames.ts";
 import { extReferenceLimit, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import {
-	flashReferenceLimit,
-	isKlingFlashReference,
-} from "#lib/shared/media-catalog/toapis-kling-flash.ts";
+	isKling4Reference,
+	kling4ReferenceLimit,
+} from "#lib/shared/media-catalog/toapis-kling4.ts";
 import { referenceCap } from "../../../../shared/image-studio/references";
 import { isFrameOperation } from "../../../../shared/media-catalog/frame-roles";
 import { grokStartKey } from "../../../../shared/media-catalog/grok-frame";
@@ -143,7 +143,7 @@ export function parseDerivedVideoRequest(
 			isMuseKey(key) ||
 			isHappyHorseReference(key) ||
 			isGrokReference(key) ||
-			isKlingFlashReference(key));
+			isKling4Reference(key));
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
@@ -193,8 +193,8 @@ export function parseDerivedVideoRequest(
 	const maxReferences =
 		plain(key) && isExtReference(key)
 			? extReferenceLimit(key.model)
-			: plain(key) && isKlingFlashReference(key)
-				? flashReferenceLimit
+			: plain(key) && isKling4Reference(key)
+				? kling4ReferenceLimit
 				: plain(key) && isGrokReference(key)
 					? grokReferenceLimit
 					: happyLinks

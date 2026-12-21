@@ -13,9 +13,9 @@ import { type frameInputProof, requiresInputProof } from "./contracts/frame-inpu
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
 import {
-	flashReferenceLimit,
-	isKlingFlashReference,
-} from "#lib/shared/media-catalog/toapis-kling-flash.ts";
+	isKling4Reference,
+	kling4ReferenceLimit,
+} from "#lib/shared/media-catalog/toapis-kling4.ts";
 import {
 	orderedSetSave,
 	readSetSave,
@@ -624,8 +624,8 @@ export function contractReferenceMedia(contract: string | null, job?: VideoJobId
 			return { references: stored.references, referenceAudio: false };
 		}
 		const kind = key && seedanceReferenceKind(key);
-		const max = isKlingFlashReference(key)
-			? flashReferenceLimit
+		const max = isKling4Reference(key)
+			? kling4ReferenceLimit
 			: isGrokReference(key)
 				? grokReferenceLimit
 				: kind === "video"
@@ -924,7 +924,7 @@ function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredCon
 			contract.submitObjects.length === 1 &&
 			contract.submitObjects[0] === "generation.task"
 		);
-	if (isGrokReference(key) || isKlingFlashReference(key)) return true;
+	if (isGrokReference(key) || isKling4Reference(key)) return true;
 	if (kind === "video") return isReferenceCount(count, miniVideoReferenceLimits.max);
 	if (
 		kind === "image" ||

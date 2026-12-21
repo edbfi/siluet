@@ -511,11 +511,19 @@ test("the tag-blocking count matches the ledger", () => {
 			),
 		),
 		["kling-3.0-turbo", "first-frame-to-video", "resolution", '"1080p"', "G11b"],
-		// Rule 7 holds Kling 4.0's HDR, its 1080p at 21:9 and its 4k at each of four ratios.
-		["kling-4.0", "text-to-video", "dynamic_range", '"hdr"', "G11a"],
-		...['"1080p" × "21:9"', '"4k" × "16:9"', '"4k" × "9:16"', '"4k" × "1:1"', '"4k" × "21:9"'].map(
-			(values) => ["kling-4.0", "text-to-video", "resolution × aspect_ratio", values, "G11a"],
-		),
+		...[
+			["text-to-video", "G11a"],
+			["image-reference-to-video", "G11c"],
+		].flatMap(([operation, slice]) => [
+			["kling-4.0", operation, "dynamic_range", '"hdr"', slice],
+			...[
+				'"1080p" × "21:9"',
+				'"4k" × "16:9"',
+				'"4k" × "9:16"',
+				'"4k" × "1:1"',
+				'"4k" × "21:9"',
+			].map((values) => ["kling-4.0", operation, "resolution × aspect_ratio", values, slice]),
+		]),
 		["kling-v2-6", "first-frame-to-video", "mode", '"pro"', "G11b"],
 		...kling4k("kling-v3", "text-to-video"),
 		...frameOperations.flatMap((operation) =>
@@ -1339,7 +1347,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(355);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(354);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2490,13 +2498,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1495,
-		envelope: 268,
+		pending: 1497,
+		envelope: 274,
 		withoutPath: 809,
-		total: 2572,
+		total: 2580,
 	});
-	expect(result.tagBlocking).toBe(664);
-	expect(result.blocking).toEqual({ A: 390, B: 0, "B-local": 0, C: 122, D: 152, E: 0 });
+	expect(result.tagBlocking).toBe(665);
+	expect(result.blocking).toEqual({ A: 389, B: 0, "B-local": 0, C: 123, D: 153, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2606,10 +2614,10 @@ test("the release count increases when either G6b registration is removed", () =
 test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 268,
-		pending: 1501,
+		envelope: 274,
+		pending: 1503,
 		withoutPath: 809,
-		total: 2578,
+		total: 2586,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3916,7 +3924,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Five Seedance keys still omit the documented web search tool.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(62);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(63);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4306,7 +4314,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 76, contract-covered 289, pending 355, unsupported 20, unknown 79.",
+		"Keys: verified 76, contract-covered 290, pending 354, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4371,7 +4379,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	expect(report).toContain(
-		"3952 (Poyo.ai 2366, ToAPIs 1586); verified 388, contract-covered 1426, pending 1408, unsupported 0, unknown 730.",
+		"3967 (Poyo.ai 2366, ToAPIs 1601); verified 388, contract-covered 1432, pending 1417, unsupported 0, unknown 730.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4931,6 +4939,15 @@ describe("G11a admission review", () => {
 				),
 			).toMatchObject({ state, slice: "G11b", values: "up to 2500 characters" });
 		}
+	});
+
+	test("Kling 4.0 covers public image references and keeps framing and output holds", () => {
+		const model = "kling-4.0";
+		const refs = "image-reference-to-video";
+		expect(keyItem(model, refs)).toMatchObject({ state: "contract-covered", slice: "G11c" });
+		expect(tagKinds(model, refs)).toEqual(["C", "D"]);
+		for (const reference of ["video-reference-to-video", "image-and-video-reference-to-video"])
+			expect(tagKinds(model, reference)).toEqual(["A"]);
 	});
 
 	test("Kling 4.0 Flash opens public references beside the starting frame and retains automatic framing holds", () => {
@@ -5604,9 +5621,9 @@ describe("G11a admission review", () => {
 		expect(keyItem("grok-video-1.5", "image-reference-to-video", staleResult)?.reason).toContain(
 			"G11c: Queue waits for a review",
 		);
-		for (const model of ["seedance-2-ext", "seedance-2.5-ext"])
+		for (const model of ["seedance-2-ext", "seedance-2.5-ext", "kling-4.0", "kling-4.0-flash"])
 			expect(tagKinds(model, "image-reference-to-video", staleResult)).toEqual(["A"]);
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 81);
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 82);
 	});
 
 	test("only a row that fixes the last frame offers it", () => {

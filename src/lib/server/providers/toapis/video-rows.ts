@@ -18,12 +18,12 @@ import {
 } from "../../../shared/media-catalog/queue-row";
 import { isSeedance2Frame, isSeedance2Text } from "../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../shared/media-catalog/toapis-grok-frames";
-import {
-	isKlingFlashFrame,
-	isKlingFlashMedia,
-	isKlingFlashReference,
-} from "../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../shared/media-catalog/toapis-kling-omni";
+import {
+	isKling4Media,
+	isKling4Reference,
+	isKlingFlashFrame,
+} from "../../../shared/media-catalog/toapis-kling4";
 import {
 	miniImageAudioKey,
 	toapisBaseVideoRows,
@@ -52,13 +52,13 @@ import {
 	happyWanEvidenceProblem,
 } from "./video/happywan";
 import { klingContracts } from "./video/kling";
-import {
-	klingFlashFrameCandidate,
-	klingFlashMediaEvidenceProblem,
-	klingFlashReferenceCandidate,
-} from "./video/kling-flash-frame";
 import { klingFrameDescriptorFor, klingFrameEvidenceProblem } from "./video/kling-frames";
 import { klingOmniFrameCandidates, klingOmniFrameEvidenceProblem } from "./video/kling-omni-frames";
+import {
+	kling4MediaEvidenceProblem,
+	kling4ReferenceCandidates,
+	klingFlashFrameCandidate,
+} from "./video/kling4-media";
 import { magiDescriptorFor, magiEvidenceProblem } from "./video/magi";
 import {
 	h3Contracts,
@@ -148,7 +148,8 @@ export function toapisVideoDescriptorFor(key: QueueKey): VideoQueueRow | undefin
 	if (isKlingOmniFrame(key))
 		return klingOmniFrameCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isWan26Frame(key)) return wan26FrameCandidate;
-	if (isKlingFlashReference(key)) return klingFlashReferenceCandidate;
+	if (isKling4Reference(key))
+		return kling4ReferenceCandidates.find((row) => sameQueueKey(row.key, key));
 	if (isKlingFlashFrame(key)) return klingFlashFrameCandidate;
 	if (isExtReference(key)) return extDescriptorFor(key);
 	if (isGrokReference(key)) return grokReferenceCandidate;
@@ -192,7 +193,7 @@ export function videoEvidenceProblem(row: VideoQueueRow) {
 	}
 	if (isKlingOmniFrame(row.key)) return klingOmniFrameEvidenceProblem(row);
 	if (isWan26Generation(row.key)) return wan26EvidenceProblem(row);
-	if (isKlingFlashMedia(row.key)) return klingFlashMediaEvidenceProblem(row);
+	if (isKling4Media(row.key)) return kling4MediaEvidenceProblem(row);
 	if (isExtReference(row.key)) return extEvidenceProblem(row);
 	if (isGrokReference(row.key)) return grokReferenceEvidenceProblem(row);
 	if (isGrokFrame(row.key)) return grokFrameEvidenceProblem(row);

@@ -4,9 +4,12 @@ import {
 	grokReferenceCandidate,
 } from "#lib/server/providers/toapis/video/grok.ts";
 import { hailuoFrameCandidates } from "#lib/server/providers/toapis/video/hailuo.ts";
-import { klingFlashFrameCandidate } from "#lib/server/providers/toapis/video/kling-flash-frame.ts";
 import { klingFrameCandidates } from "#lib/server/providers/toapis/video/kling-frames.ts";
 import { klingOmniFrameCandidates } from "#lib/server/providers/toapis/video/kling-omni-frames.ts";
+import {
+	kling4ReferenceCandidates,
+	klingFlashFrameCandidate,
+} from "#lib/server/providers/toapis/video/kling4-media.ts";
 import { magiCandidates } from "#lib/server/providers/toapis/video/magi.ts";
 import { h3FrameCandidates } from "#lib/server/providers/toapis/video/minimax-h3.ts";
 import { seedance2FrameCandidates } from "#lib/server/providers/toapis/video/seedance-2-frames.ts";
@@ -684,6 +687,7 @@ test.each([
 	["Hailuo", hailuoFrameCandidates, "first-and-last-frame-to-video"],
 	["Kling v3 Omni", klingOmniFrameCandidates, "first-and-last-frame-to-video"],
 	["Kling 4.0 Flash", [klingFlashFrameCandidate], "first-frame-to-video"],
+	["Kling 4.0 references", kling4ReferenceCandidates, "image-reference-to-video"],
 	["Grok frames", grokMediaCandidates, "first-and-last-frame-to-video"],
 	["Grok references", grokMediaCandidates, "image-reference-to-video"],
 ] as const)(

@@ -6,7 +6,6 @@ import {
 	grokFrames,
 	grokReferences,
 	klingFlashFrame,
-	klingFlashReferences,
 	klingOmniFrames,
 	toapisVideoRows,
 	wan26TextKey,
@@ -1277,7 +1276,7 @@ test("Omni sends the guide’s ordered image list with explicit settings and no 
 		expect(text(invalid, "").ok, invalid).toBe(false);
 });
 
-describe("the rule 7 Kling 4.0 text rows", () => {
+describe("Kling 4.0 text and media rows", () => {
 	const text = (model: string) => {
 		const row = toapisVideoQueueRowFor({
 			provider: "toapis",
@@ -1323,8 +1322,54 @@ describe("the rule 7 Kling 4.0 text rows", () => {
 		},
 	);
 
+	test("Kling 4.0 references use the seven explicit SDR cells with a strict submission and unknown price", () => {
+		const model = "kling-4.0";
+		const row = toapisVideoQueueRowFor({
+			...text(model).key,
+			operation: "image-reference-to-video",
+		});
+		if (!row) throw Error("Missing Kling 4.0 references");
+		const draft = createDerivedVideoDraft(row, "Use @image_1");
+		expect(draft.references).toEqual([""]);
+		expect(draft.options).toEqual({
+			duration: 5,
+			resolution: "1080p",
+			aspect_ratio: "16:9",
+			watermark: false,
+		});
+		expect(row.references).toMatchObject({ wire: "image_urls", min: 1, max: 10, localMax: 0 });
+		expect(row.submitObjects).toEqual(["generation.task"]);
+		expect(row.rateKey).toBeNull();
+		expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin(model) });
+		expect(row.save?.seconds).toBe(30);
+		const url = "http://example.org/still.jpg?version=1#first";
+		for (const resolution of ["720p", "1080p", "4k"])
+			for (const aspect_ratio of ["16:9", "9:16", "1:1", "21:9", "auto", "adaptive"]) {
+				const options = { duration: 3, resolution, aspect_ratio, watermark: false };
+				const request = { ...draft, options, references: [url] };
+				const offered =
+					!["auto", "adaptive"].includes(aspect_ratio) &&
+					resolution !== "4k" &&
+					!(resolution === "1080p" && aspect_ratio === "21:9");
+				expect(validateDerivedVideoDraft(row, request).ok).toBe(offered);
+				if (!offered) continue;
+				const body = buildToapisDerivedVideoBody(row, request);
+				expect<unknown>(body).toEqual({
+					model,
+					prompt: "Use @image_1",
+					...options,
+					dynamic_range: "sdr",
+					disable_nsfw: false,
+					image_urls: [url],
+				});
+			}
+	});
+
 	test("Flash references use the explicit ratio and an array even for one image, without a text rate", () => {
-		const row = toapisVideoQueueRowFor(klingFlashReferences.key);
+		const row = toapisVideoQueueRowFor({
+			...text("kling-4.0-flash").key,
+			operation: "image-reference-to-video",
+		});
 		if (!row) throw Error("Missing Flash references");
 		const draft = createDerivedVideoDraft(row, "Use @image_1");
 		expect(draft.references).toEqual([""]);

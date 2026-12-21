@@ -35,7 +35,8 @@ import {
 	localMp4Qualified,
 } from "#lib/server/services/file-edit/mp4-qualification.ts";
 import {
-	flashReferenceGuide,
+	kling4ImageHint,
+	kling4ReferenceGuide,
 	klingFrameHints,
 } from "#lib/server/services/queue/derived-video/review/toapis/kling.ts";
 import { magiFrameNote } from "#lib/server/services/queue/derived-video/review/toapis/magi.ts";
@@ -101,14 +102,14 @@ import {
 	grokReferenceEvidenceProblem,
 } from "../../providers/toapis/video/grok";
 import {
-	klingFlashFrameCandidate,
-	klingFlashMediaEvidenceProblem,
-	klingFlashReferenceCandidate,
-} from "../../providers/toapis/video/kling-flash-frame";
-import {
 	klingOmniFrameCandidates,
 	klingOmniFrameEvidenceProblem,
 } from "../../providers/toapis/video/kling-omni-frames";
+import {
+	kling4MediaEvidenceProblem,
+	kling4ReferenceCandidates,
+	klingFlashFrameCandidate,
+} from "../../providers/toapis/video/kling4-media";
 import {
 	extDescriptorFor,
 	extEvidenceProblem,
@@ -376,8 +377,8 @@ export function prepareVideoComposer(
 		),
 		...sourceHolds(klingOmniFrameCandidates, klingOmniFrameEvidenceProblem),
 		...sourceHolds(
-			[klingFlashFrameCandidate, klingFlashReferenceCandidate],
-			klingFlashMediaEvidenceProblem,
+			[klingFlashFrameCandidate, ...kling4ReferenceCandidates],
+			kling4MediaEvidenceProblem,
 		),
 		...sourceHolds(klingFrameCandidates, klingFrameEvidenceProblem),
 		...sourceHolds(
@@ -499,10 +500,9 @@ export function prepareVideoComposer(
 			wanAudio: wan26Hints.audio,
 			imageReferences: Object.fromEntries<{ link: string; guide?: string }>([
 				["grok-video-1.5", { link: hints.grok.link }],
-				[
-					"kling-4.0-flash",
-					{ link: hints.kling["kling-4.0-flash"].link, guide: flashReferenceGuide },
-				],
+				...kling4ReferenceCandidates.map(
+					({ key }) => [key.model, { link: kling4ImageHint, guide: kling4ReferenceGuide }] as const,
+				),
 				...extReferenceRows.map(
 					({ key }) =>
 						[

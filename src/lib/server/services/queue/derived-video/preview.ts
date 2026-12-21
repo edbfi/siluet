@@ -16,12 +16,12 @@ import {
 	isSeedance2Text,
 } from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
-import {
-	isKlingFlashFrame,
-	isKlingFlashMedia,
-	isKlingFlashReference,
-} from "../../../../shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import {
+	isKling4Media,
+	isKling4Reference,
+	isKlingFlashFrame,
+} from "../../../../shared/media-catalog/toapis-kling4";
 import { isWan26Frame, isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import type { VideoQueueRow } from "../../../../shared/media-catalog/video-queue";
 import { isViduFrame } from "../../../../shared/media-catalog/vidu-frames";
@@ -126,7 +126,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isWan26Generation(row.key) ||
 								isKlingNegativePrompt(row.key) ||
 								isKlingOmniFrame(row.key) ||
-								isKlingFlashMedia(row.key) ||
+								isKling4Media(row.key) ||
 								isLegacyKlingFrame(row.key) ||
 								isGeminiOmniFrame(row.key) ||
 								isHappyHorseFrame(row.key) ||
@@ -171,7 +171,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...("image_urls" in body &&
 							body.image_urls && {
 								image_urls: body.image_urls.map((_, i) =>
-									isKlingFlashReference(row.key)
+									isKling4Reference(row.key)
 										? hiddenReference(i + 1)
 										: isMagiKey(row.key)
 											? "[Starting frame URL hidden]"

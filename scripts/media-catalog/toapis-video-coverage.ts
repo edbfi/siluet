@@ -12,9 +12,9 @@ import {
 import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/video/hailuo";
 import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
-import { klingFlashMediaEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-flash-frame";
 import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-frames";
 import { klingOmniFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-omni-frames";
+import { kling4MediaEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling4-media";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
 import { videoNumberProblem } from "../../src/lib/server/providers/toapis/video/numbers";
@@ -60,13 +60,13 @@ import {
 	isGrokFrame,
 	isGrokReference,
 } from "../../src/lib/shared/media-catalog/toapis-grok-frames";
-import {
-	flashReferenceLimit,
-	isKlingFlashFrame,
-	isKlingFlashMedia,
-	isKlingFlashReference,
-} from "../../src/lib/shared/media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame } from "../../src/lib/shared/media-catalog/toapis-kling-omni";
+import {
+	isKling4Media,
+	isKling4Reference,
+	isKlingFlashFrame,
+	kling4ReferenceLimit,
+} from "../../src/lib/shared/media-catalog/toapis-kling4";
 import { seedanceMediaWires } from "../../src/lib/shared/media-catalog/toapis-mini";
 import {
 	miniDocumentedFields,
@@ -101,7 +101,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	hailuoEvidenceProblem(row, statusGuide) ??
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
-	(isKlingFlashMedia(row.key) ? klingFlashMediaEvidenceProblem(row, statusGuide) : null) ??
+	(isKling4Media(row.key) ? kling4MediaEvidenceProblem(row, statusGuide) : null) ??
 	(isKlingOmniFrame(row.key) ? klingOmniFrameEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	viduEvidenceProblem(row, statusGuide) ??
@@ -1221,8 +1221,13 @@ function documentedMediaOptions(key: VideoQueueRow["key"]) {
 			...admittedOptions[key.model],
 			roleCount("reference_images", extReferenceLimit(key.model)),
 		];
-	if (isKlingFlashReference(key))
-		return [...admittedOptions[key.model], roleCount("image_urls", flashReferenceLimit)];
+	if (isKling4Reference(key))
+		return [
+			...admittedOptions[key.model].map((option) =>
+				option.held ? { ...option, held: { ...option.held, slice: "G11c" } } : option,
+			),
+			roleCount("image_urls", kling4ReferenceLimit),
+		];
 	if (isGrokReference(key)) return grokOptions(true);
 	if (isFlashFrame(key)) return flashFrameOptions();
 	// Wan 2.6 generation 45–195, 244–254. Image mode uses a tier and optional ratio.

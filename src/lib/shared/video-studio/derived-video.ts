@@ -33,12 +33,12 @@ import type {
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import { isExtReference } from "../media-catalog/seedance-ext";
 import { isGrokFrame, isGrokReference } from "../media-catalog/toapis-grok-frames";
-import {
-	flashLinkIdentity,
-	isKlingFlashFrame,
-	isKlingFlashReference,
-} from "../media-catalog/toapis-kling-flash";
 import { isKlingOmniFrame, omniMarkerProblem } from "../media-catalog/toapis-kling-omni";
+import {
+	isKling4Reference,
+	isKlingFlashFrame,
+	kling4LinkIdentity,
+} from "../media-catalog/toapis-kling4";
 import { isWan26Frame, isWan26Generation, wanAudioProblem } from "../media-catalog/toapis-wan26";
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
@@ -422,8 +422,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 		if (isExtReference(row.key) && chosen.seconds === 15 && references.length > 10)
 			errors.seconds =
 				"15 seconds allows at most 10 images. Choose another duration or remove images.";
-		const flash = isKlingFlashReference(row.key);
-		const publicLinks = flash || isGrokReference(row.key);
+		const kling = isKling4Reference(row.key);
+		const publicLinks = kling || isGrokReference(row.key);
 		const seen = new Set<string>();
 		for (const [index, link] of references.entries()) {
 			const problem = publicLinks
@@ -433,8 +433,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
 					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
-			else if (flash) {
-				const id = flashLinkIdentity(new URL(link));
+			else if (kling) {
+				const id = kling4LinkIdentity(new URL(link));
 				if (seen.has(id))
 					errors[referenceErrorKey(index + 1)] = "Use a different link for each image.";
 				seen.add(id);
@@ -574,7 +574,7 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 									url: frames[i],
 								})),
 							}),
-		...(isKlingFlashReference(row.key) && { image_urls: references }),
+		...(isKling4Reference(row.key) && { image_urls: references }),
 		...((isExtReference(row.key) ||
 			isGrokReference(row.key) ||
 			isHappyHorseReference(row.key) ||
