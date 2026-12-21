@@ -9,6 +9,7 @@ type Body = ({ input: Fields } | ({ input?: never } & Fields)) & Record<string, 
 /**
  * Name each hosted upload by role when known, by position for multiple uploads, or as
  * "[hosted upload URL]" for a single upload. Keep masks hidden even before staging.
+ * Hosted positions start at 1. A mask takes the slot after source images and before guides.
  */
 export function hostedPreview<T extends Body>(
 	body: T | undefined,
