@@ -37,35 +37,33 @@ const cell = css({ gridArea: "1 / 1" });
 		<ul class={grid} aria-label="Saved media">
 			{#each data.images as image (image.jobId)}
 				{@const href = `/gallery/${encodeURIComponent(image.jobId)}`}
+				{@const source =
+					"positions" in image
+						? image.frameRevision && `${href}/thumbnail/2/${image.frameRevision}`
+						: image.available && `${href}/thumbnail`}
 				<li class={tile}>
 					<a class={card} {href}>
 						<div class={preview}>
-							{#if "positions" in image}
-								{#if image.positions.includes(1)}
-									<VideoTile {href} />
-								{:else}
-									<span>JPEG</span>
-								{/if}
-							{:else if image.available && image.mime === "video/mp4"}
-								<VideoTile {href} poster={image.poster} />
-							{:else if image.available && !unavailable[image.jobId]}
+							{#if "positions" in image
+								? image.positions.includes(1)
+								: image.available && image.mime === "video/mp4"}
+								<VideoTile {href} poster={"poster" in image && image.poster} />
+							{:else if source && !unavailable[source]}
 								<img
 									class={cell}
 									alt=""
 									decoding="async"
-									{@attach privateSource(`${href}/thumbnail`, "image/webp", "thumbnail", {
+									{@attach privateSource(source, "image/webp", "thumbnail", {
 										failed: (missing) =>
-											(unavailable[image.jobId] = missing
-												? "File unavailable"
-												: "Preview unavailable"),
-										deferred: (value) => (deferred[image.jobId] = value),
+											(unavailable[source] = missing ? "File unavailable" : "Preview unavailable"),
+										deferred: (value) => (deferred[source] = value),
 									})}
 								>
-								{#if deferred[image.jobId]}
+								{#if deferred[source]}
 									<span class={cell}>Focus or hover to preview</span>
 								{/if}
 							{:else}
-								<span>{image.available ? unavailable[image.jobId] : "File unavailable"}</span>
+								<span>{source ? unavailable[source] : "File unavailable"}</span>
 							{/if}
 						</div>
 						<div class={caption}>

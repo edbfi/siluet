@@ -68,7 +68,7 @@ test("the grid interleaves verified pair tiles without giving disputed IDs a lin
 		return [
 			pair("conflict", 4, 1),
 			pair("both", 3, 1, 2),
-			pair("Z-frame", 2, 2),
+			{ ...pair("Z-frame", 2, 2), frameRevision: "a".repeat(32) },
 			pair("clip", 1, 1),
 		];
 	};
@@ -88,7 +88,7 @@ test("the grid interleaves verified pair tiles without giving disputed IDs a lin
 	expect(body).toContain("Video and last frame");
 	expect(body).toContain("Last frame");
 	expect(body.match(/▶/g)).toHaveLength(2);
-	expect(body.match(/<img\b/g)).toHaveLength(1);
+	expect(body.match(/<img\b/g)).toHaveLength(2);
 	expect(body).toContain("Removal of both files is pending.");
 	const forged = new Request("https://studio.test/gallery?removal=pending");
 	const disabled = await load({

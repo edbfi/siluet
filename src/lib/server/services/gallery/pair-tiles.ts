@@ -5,7 +5,13 @@ import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-install
 import type { PairRead } from "./pair-delivery";
 import { currentPairFile, preparePairMember } from "./pair-detail";
 
-type Tile = { kind: "video-and-last-frame"; jobId: string; savedAt: number; positions: (1 | 2)[] };
+type Tile = {
+	kind: "video-and-last-frame";
+	jobId: string;
+	savedAt: number;
+	positions: (1 | 2)[];
+	frameRevision?: string;
+};
 
 function publications(work: Parameters<typeof preparePairMember>[0], now: number) {
 	const video = preparePairMember(work, 1, now);
@@ -62,6 +68,7 @@ export async function pairTiles(
 					jobId,
 					savedAt: Math.max(...current.map((row) => row.saved_at)),
 					positions: current.map((row) => row.position),
+					...(current[0].position === 2 ? { frameRevision: current[0].revision } : {}),
 				});
 		}
 	}

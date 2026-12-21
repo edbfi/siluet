@@ -1,6 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { layerFileName, mediaFileName } from "../../../shared/gallery/file-name";
 import type { SetPosition } from "../../../shared/gallery/image-set";
+import { mediaHeaders } from "../../http/security-headers";
 import type { createGallery } from "./gallery";
 import { imageHead, imageResponse } from "./image-response";
 import { videoResponse } from "./video-response";
@@ -96,4 +97,38 @@ export async function pairMedia(
 		case "image":
 			return imageResponse(opened.image, url, filename, opened.guard);
 	}
+}
+
+export async function thumbnailResponse(
+	{ gallery, origin }: { gallery: ReturnType<typeof createGallery>; origin: URL },
+	id: string,
+	request: Request,
+	frame?: string,
+) {
+	checkMediaOrigin(origin, request);
+	const retained = request.headers.get("x-siluet-revision");
+	const head = request.method === "HEAD";
+	if (frame !== undefined) {
+		if (new URL(request.url).origin !== origin.origin)
+			error(403, "Open the saved media from Gallery.");
+		if (retained !== null && retained !== frame) error(404, "The saved image is unavailable.");
+	}
+	const read =
+		frame === undefined
+			? gallery.thumbnail(id, request.signal, retained)
+			: gallery.pairThumbnail?.(id, frame, head, request.signal, retained);
+	const result = await read?.catch(() => error(503, "Preview unavailable."));
+	if (!result) error(404, "The saved image is unavailable.");
+	const { revision, bytes } = result;
+	const headers = { ...mediaHeaders("image"), "x-siluet-revision": revision };
+	if (frame !== undefined && head)
+		return new Response(null, { headers: { ...headers, "Content-Type": "image/webp" } });
+	if (!bytes) return new Response(null, { status: 204, headers });
+	return new Response(bytes, {
+		headers: {
+			...headers,
+			"Content-Type": "image/webp",
+			"Content-Length": String(bytes.length),
+		},
+	});
 }

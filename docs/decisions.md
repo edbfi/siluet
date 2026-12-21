@@ -543,6 +543,8 @@ If combined with [Seedream delivery by job](SPEC-gallery-originals.md#seedream-d
 
 **2026-12-19 (council).** [Offline HappyWan qualification](SPEC-happywan-last-frame.md#capture-and-recovery) needs two independent Save attempts under one job. Layout v15 adds per-position members and staging while keeping prompt schema v2. Earlier layouts assume one staging row per job. Refuse v1–14 before opening any database or taking the recovery lock. Siluet never migrates or relabels a directory. The owner chooses when to start a fresh one. First retrieve needed results in the earlier build, record unfinished jobs and reconcile outstanding charges. Keep the earlier build and directory for access to their jobs. Backups cannot extend provider deadlines.
 
+**Pair covers, 2026-12-21.** Bind [offline posters](SPEC-happywan-last-frame.md#capture-and-recovery) to the video revision so equal-byte replacements cannot share one. Separate names keep ordinary and disabled recovery from pruning pair files. A lost video may still have a signed ownership claim, so keep its poster private until removal. JPEG thumbnails stay in memory.
+
 **Disposable pair fixtures, 2026-12-21.** Earlier v15 cleanup can consume an unfinished pair removal or retirement and strand a staging charge. Keep the schema and give the [guarded test archive](SPEC-happywan-last-frame.md#capture-and-recovery) a distinct `p15` installation marker from first creation. The marker separates fixture and owner installations. The harness reopens each fixture with its original archive. Never migrate, relabel or use an owner directory. Production stays on `v15`.
 
 ### Image polling window (G13c)

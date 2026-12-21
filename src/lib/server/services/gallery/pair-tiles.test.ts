@@ -26,7 +26,9 @@ test("pair tiles follow the newest surviving publication, even after offline reo
 	await first.save(1);
 	await first.save(2);
 	await first.finish(2);
-	expect(await list()).toEqual([tile(h.id, start, 2)]);
+	const [, frame] = await originalStorage(f.db).list(h.id);
+	const frameTile = { ...tile(h.id, start, 2), frameRevision: frame.revision };
+	expect(await list()).toEqual([frameTile]);
 	h.controls.time += 2;
 	await first.finish(1);
 	await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory WHERE provider='toapis'`));
@@ -72,7 +74,7 @@ test("pair tiles follow the newest surviving publication, even after offline reo
 	const [video] = await originalStorage(f.db).list(h.id);
 	await fs.writeFile(`${video.path}.copy`, clip);
 	await fs.rename(`${video.path}.copy`, video.path);
-	expect(await list()).toEqual([tile(id, start + 2, 1, 2), tile(h.id, start, 2)]);
+	expect(await list()).toEqual([tile(id, start + 2, 1, 2), frameTile]);
 	await fs.rm(video.path);
 	const db = await f.db.use(async (db) => db);
 	{
@@ -80,7 +82,7 @@ test("pair tiles follow the newest surviving publication, even after offline reo
 		using gets = spyOn(db, "get");
 		using stats = spyOn(fs, "lstat");
 		using opens = spyOn(fs, "open");
-		expect(await list()).toEqual([tile(id, start + 2, 1, 2), tile(h.id, start, 2)]);
+		expect(await list()).toEqual([tile(id, start + 2, 1, 2), frameTile]);
 		// One snapshot, then two reads per batch of at most 16 jobs.
 		expect(reads.mock.calls.length + gets.mock.calls.length).toBeLessThanOrEqual(1 + 4 * 10);
 		expect(stats).toHaveBeenCalledTimes(4);
@@ -110,11 +112,14 @@ test("pair tiles recheck each publication and both members after unlocked file c
 		return result;
 	};
 	expect(await duringStat(() => finish(2))).toEqual([video]);
+	const [, frame] = await originalStorage(f.db).list(h.id);
 	{
 		using probe = spyOn(fs, "lstat").mockRejectedValueOnce(
 			Object.assign(Error("busy"), { code: "EBUSY" }),
 		);
-		expect(await list(signal)).toEqual([tile(h.id, h.controls.time, 2)]);
+		expect(await list(signal)).toEqual([
+			{ ...tile(h.id, h.controls.time, 2), frameRevision: frame.revision },
+		]);
 		expect(probe).toHaveBeenCalledTimes(2);
 	}
 	expect(await list(signal)).toEqual([tile(h.id, h.controls.time, 1, 2)]);

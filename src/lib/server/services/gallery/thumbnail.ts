@@ -15,13 +15,13 @@ export async function encodePoster(bytes: Buffer, mime: string) {
 	return encode(bytes, true);
 }
 
-export async function encodeThumbnail(bytes: Buffer) {
-	return encode(bytes, false);
+export async function encodeThumbnail(bytes: Buffer, profile = largeProfile) {
+	return encode(bytes, false, profile);
 }
-async function encode(bytes: Buffer, poster: boolean) {
+async function encode(bytes: Buffer, poster: boolean, profile = largeProfile) {
 	const input = sharp(bytes, {
 		failOn: "warning",
-		limitInputPixels: poster ? 640 * 480 : largeProfile.pngPixels,
+		limitInputPixels: poster ? 640 * 480 : profile.pngPixels,
 	});
 	const metadata = await input.metadata();
 	if (poster && (metadata.width > 640 || metadata.height > 480 || (metadata.pages ?? 1) !== 1))
@@ -38,7 +38,7 @@ async function encode(bytes: Buffer, poster: boolean) {
 			withoutEnlargement: true,
 		})
 		.webp({ quality: 86, smartSubsample: true })
-		.timeout({ seconds: largeProfile.verifySeconds })
+		.timeout({ seconds: profile.verifySeconds })
 		.toBuffer();
 	if (output.length > thumbnailByteLimit) throw new Error("Preview unavailable.");
 	return output;
