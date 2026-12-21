@@ -604,6 +604,8 @@ On 2026-11-26 the owner asked Gallery to support every output size the providers
 
 **Offline proposal, 2026-12-21.** The [Pro text operation](SPEC-gallery-sizes.md#seedance-10-pro-text) sends no ratio. A single G14c frame cannot cover the four BytePlus examples. Use a separate signed single-video profile to preserve the 10-second limit and warned export. Its 11-second fixtures fit the existing wide AVC frame limits. Compare Save and playback memory with the existing ceilings. Keep the existing longer tests for unchanged concurrent streams and mixed export.
 
+**Disposable Pro fixtures, 2026-12-21 (council).** Give the Seedance archive its own `s15` installation marker so neither the ordinary studio nor the HappyWan archive can recover or clean up trial jobs. Apply the [pair storage rules](SPEC-happywan-last-frame.md#capture-and-recovery) with `siluet-seedance-XXXXXX/studio`. Keep `v15` and `p15` unchanged.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.
