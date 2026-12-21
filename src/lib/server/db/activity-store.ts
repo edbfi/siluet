@@ -273,14 +273,16 @@ export async function activityRows(
 			SELECT image_job.id, image_job.provider, image_job.model,
 				image_job.operation, image_job.batch_id, image_job.slot, image_job.attempt,
 				CASE WHEN image_job.state='unknown' THEN 'uncertain'
-					WHEN image_job.state<>'completed' OR image_job.save_hold IS NOT NULL THEN 'failed'
+					WHEN image_job.state<>'completed' OR (image_job.save_hold IS NOT NULL AND NOT ${pairMarkerPresent}) THEN 'failed'
 					ELSE 'completed' END AS phase,
-				CASE WHEN image_job.state='completed' THEN
+				CASE WHEN image_job.state='completed' AND NOT ${pairMarkerPresent} THEN
 					CASE image_job.save_hold WHEN 'failed' THEN 'download-failed' ELSE image_job.save_hold END
 				END AS save_failure,
 				image_job.phase_changed_at AS time
 			FROM image_job INDEXED BY image_job_phase_changed
-			WHERE image_job.phase_changed_at>${cutoff} AND ${ended} AND (NOT ${pairMarkerPresent} OR ${wanStatus})
+			WHERE image_job.phase_changed_at>${cutoff} AND CASE WHEN ${pairMarkerPresent}
+				THEN ${wanStatus} AND image_job.state IN ('failed','rejected','unknown','completed')
+				ELSE ${ended} END
 			UNION ALL
 			SELECT batch.id, batch.provider, batch.model, NULL, batch.id, NULL, NULL, 'stopped', NULL, batch.closed_at
 			FROM image_batch AS batch INDEXED BY image_batch_recent

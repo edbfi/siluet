@@ -101,7 +101,7 @@ function matches(
     AND NOT ${verifying} AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL))))
   OR (image_job.state='completed' AND (g.state='unavailable' OR ${missing}
    OR (image_job.save_hold IN ('webm','unsupported','failed') AND NOT ${pairMarkerPresent})
-   OR (${expiredSave(now)} AND NOT ${saved} AND image_job.save_hold IS NULL AND NOT ${verifying}))))`;
+   OR (${expiredSave(now)} AND NOT ${pairMarkerPresent} AND NOT ${saved} AND image_job.save_hold IS NULL AND NOT ${verifying}))))`;
 	}
 }
 
@@ -174,13 +174,15 @@ function nextRefresh(type: HistoryGroup["type"], now: number) {
 const previous = new WeakMap<Tx, Pick<HistoryState, "now" | "access" | "extensionTrial">>();
 async function refreshFilters(tx: Tx, state: HistoryState) {
 	const last = previous.get(tx);
-	// Earlier builds could cache a verifying group as active or a disputed
-	// file as saved indefinitely. Use the partial indexes once on reopen.
+	// Earlier builds could retain disputed Save state indefinitely in
+	// any filter. Use the partial indexes once on reopen.
 	if (!last) {
 		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_active
  SET refresh=0 WHERE active=1 AND refresh IS NULL`);
 		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_saved
  SET refresh=0 WHERE saved=1 AND refresh IS NULL`);
+		await tx.run(sql`UPDATE draft_overview INDEXED BY draft_overview_attention
+ SET refresh=0 WHERE attention=1 AND refresh IS NULL`);
 	}
 	// Layout v15 has no trigger for staging. Invalidate only the owning groups
 	// from the live staging queue, including drafts and dispatches.

@@ -963,8 +963,9 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 							THEN ${JSON.stringify({ retryUntil: update.originalLinkDeadline })}`
 						: sql.empty();
 				// Waiting and running are both tracking; Save's hold is its own ending.
+				const saveEnded = previous?.disputed ? sql`0` : sql`((${unsupported}) OR ${failedHold})`;
 				const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
-					AND ${update.state} IN ('waiting','running'))) OR ${unsupported} OR ${failedHold})`;
+					AND ${update.state} IN ('waiting','running'))) OR ${saveEnded})`;
 				// A Wan status profile can outlive a damaged binding. Its status
 				// and billing remain independent of any disputed Save.
 				const saveChanges = previous?.disputed

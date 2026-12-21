@@ -394,13 +394,19 @@ test("Wan status can survive a foreign binding, but cannot override membership",
 	await f.db.use(async (db) => {
 		await db.run(sql`DELETE FROM gallery_staging WHERE job_id=${id}`);
 		await db.run(
-			sql`UPDATE image_job SET binding='original-shared-pair-v1:damaged' WHERE id=${id}`,
+			sql`UPDATE image_job SET binding='original-shared-pair-v1:damaged',save_hold='failed' WHERE id=${id}`,
 		);
 		await db.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
 			VALUES (${id},'saved','image/png',1,1,1,'private',${now})`);
 	});
+	await f.db.use(async (db) => {
+		// Earlier builds could persist an undated Save failure in Attention.
+		await db.run(sql`UPDATE draft_overview SET attention=1, refresh=NULL WHERE id=${id}`);
+		const state = await historyState(db, () => true, now);
+		expect((await overviewPage(db, { filter: "attention" }, state)).total).toBe(0);
+	});
 	const activity = await activityRows(f.db, now, 60000, 1, async () => () => true);
-	expect(activity.recent).toMatchObject([{ id, phase: "completed" }]);
+	expect(activity.recent).toMatchObject([{ id, phase: "completed", save_failure: null }]);
 	expect(await mayRead()).toBeTrue();
 	expect(await store.reserveRead(id, "read", () => now, 5000, false)).toMatchObject({ id });
 });
@@ -440,6 +446,8 @@ test("paired staging invalidates a cached Save and hides failed set details and 
 		await db.run(sql`DELETE FROM gallery_staging WHERE job_id=${id}`);
 		expect(await count()).toBe(1);
 		await db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},2)`);
+		await db.run(sql`UPDATE image_job SET expires_at=${now - 1} WHERE id=${id}`);
+		expect((await overviewPage(db, { filter: "attention" }, state)).total).toBe(0);
 		const report = JSON.stringify({
 			requested: 2,
 			delivered: 1,
@@ -447,7 +455,7 @@ test("paired staging invalidates a cached Save and hides failed set details and 
 			members: [{ position: 1, state: "unavailable", reason: "missing" }],
 		});
 		await db.run(
-			sql`UPDATE image_job SET save_hold='failed',save_outcome=${report} WHERE id=${id}`,
+			sql`UPDATE image_job SET expires_at=NULL,save_hold='failed',save_outcome=${report} WHERE id=${id}`,
 		);
 		const [job] = await selectedJobs(db, [id], () => true, now);
 		expect(job).toMatchObject({ library: "none", retryable: false, canRefresh: false });
