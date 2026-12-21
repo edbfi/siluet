@@ -13,7 +13,7 @@ import { saveBackoff } from "./save-retry";
 export type Retirement = {
 	kind: "promoted" | "rejected";
 	position: 1 | 2;
-	generation: 1;
+	generation: number;
 	role: "video" | "image";
 	revision: string;
 	attempt: string;
@@ -57,6 +57,7 @@ export async function authenticRetirement(
 	tx: Pick<InstallationTransaction, "get">,
 	job: ImageJob,
 	m: {
+		generation: number;
 		position: 1 | 2;
 		rank: number | null;
 		staging_token: string | null;
@@ -95,7 +96,7 @@ export async function authenticRetirement(
 				!(r.candidate.reason === "decode" || r.candidate.reason === "container"))) ||
 		typeof r.attempt !== "string" ||
 		typeof r.digest !== "string" ||
-		r.generation !== 1 ||
+		r.generation !== m.generation ||
 		r.position !== m.position ||
 		r.role !== (m.position === 1 ? "video" : "image") ||
 		r.rank !== m.rank ||
@@ -242,7 +243,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 								const replacement: Retirement = {
 									kind: "promoted",
 									position: r.position,
-									generation: 1,
+									generation: r.generation,
 									role: r.role,
 									revision: r.survivor,
 									attempt: m.writing_attempt,
@@ -255,7 +256,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 								await tx.run(sql`UPDATE gallery_original SET available=1,revision=${r.revision},writing_attempt=${r.attempt},size=${keep.size},file_identity=${inspected.candidate},digest=${r.digest},reason=${keep.reason}
                             WHERE revision=${r.survivor} AND available=${m.available} AND classification='damaged'`);
 								await tx.run(sql`UPDATE gallery_pair_member SET outcome='damaged',hold='failed',details=${JSON.stringify({ retryUntil: m.cutoff, retirement: replacement })}
-                            WHERE job_id=${id} AND position=${r.position} AND generation=1 AND details=${m.details}`);
+                            WHERE job_id=${id} AND position=${r.position} AND generation=${r.generation} AND details=${m.details}`);
 							} else {
 								if (
 									!(await tx.get(
@@ -276,7 +277,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 									: sql`json_remove(details,'$.retirement')`;
 								if (
 									!(await tx.get(sql`UPDATE gallery_pair_member SET details=${details},due=${attempt?.due ?? null},hold=${lost || attempt ? null : m.hold},outcome=${lost ? "unavailable" : m.outcome}
-                        WHERE job_id=${id} AND position=${r.position} AND generation=1 AND details=${m.details} RETURNING position`))
+                        WHERE job_id=${id} AND position=${r.position} AND generation=${r.generation} AND details=${m.details} RETURNING position`))
 								)
 									throw Error("Pair retirement changed");
 							}

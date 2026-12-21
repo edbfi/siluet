@@ -10,7 +10,13 @@ import { saveBackoff, saveTryLimit } from "./save-retry";
 export type PairRetry = {
 	now: () => number;
 	readable: (job: ImageJob, tx: InstallationTransaction) => Promise<boolean>;
-	available: (job: ImageJob, position: 1 | 2, revision: string, time: number) => Promise<boolean>;
+	available: (
+		job: ImageJob,
+		position: 1 | 2,
+		revision: string,
+		time: number,
+		generation: number,
+	) => Promise<boolean>;
 	bind: (id: string, revision: string, slot: PairSlot, floor: number) => void;
 };
 
@@ -20,7 +26,7 @@ export async function damageRetry(
 	tx: InstallationTransaction,
 	access: PairRetry | undefined,
 	job: ImageJob,
-	member: { position: 1 | 2; tries: number; cutoff: number | null },
+	member: { generation: number; position: 1 | 2; tries: number; cutoff: number | null },
 	revision: string,
 	classifiedAt: number,
 	previousRevision = revision,
@@ -50,7 +56,7 @@ export async function damageRetry(
 			latest >= time &&
 			latest < end &&
 			isFresh(grant.checkedAt, latest) &&
-			(await access.available(work.job, position, revision, latest))
+			(await access.available(work.job, position, revision, latest, member.generation))
 		);
 	};
 	if (!(await valid())) return;
@@ -71,7 +77,7 @@ export async function damageRetry(
 					rank: row.tail,
 					due,
 					tries,
-					generation: 1,
+					generation: member.generation,
 					previousRevision,
 				},
 				latest,

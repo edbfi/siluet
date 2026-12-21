@@ -9,10 +9,12 @@ import { deliveryRevision } from "./delivery-revision";
 import type { OriginalRow } from "./gallery-original";
 import { type ImageJob, unpausedSql } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
+import { authenticPairIntent } from "./pair-intent";
 import { isolatedPairSql } from "./pair-isolation";
 import { authenticRetirement, liveRetirementRetry, type Retirement } from "./pair-retirement";
 import { availableReviewSignerIn } from "./review-signature";
 import { saveBackoff } from "./save-retry";
+import { pairOutcomePresent } from "./set-retry";
 
 type Candidate = NonNullable<ReturnType<typeof observedHappyWanPair>>[number];
 
@@ -39,38 +41,46 @@ export function pairOutcome(candidate: Candidate | undefined, expired: boolean) 
 // flag on an already completed job is not permission to rebuild its members.
 export async function freshPairCompletion(tx: InstallationTransaction, job: ImageJob) {
 	if (job.completion_seen || !isActive(job)) return false;
-	return !(await tx.get(sql`SELECT 1 FROM gallery_pair_member WHERE job_id=${job.id}
-		UNION ALL SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position>0 LIMIT 1`));
+	return !!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${job.id} AND NOT ${pairOutcomePresent}
+ AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=${job.id})
+ AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position>0)`));
 }
 
 // First completion bounds both files, even if only the frame is available.
 // Later Refresh can shorten the Save deadline only with a supported clip.
 // This never changes the separate authenticated Jobs link window.
-export async function pairExpiry(
-	tx: InstallationTransaction,
+export function pairExpiry(
 	job: ImageJob,
 	reply: TaskObservation,
 	first: boolean,
 	now: number,
+	members?: readonly PairMember[],
 ) {
-	if (!job.task_id || reply.kind !== "observed" || reply.expiresAt === null) return job.expires_at;
+	if (
+		!job.task_id ||
+		reply.kind !== "observed" ||
+		reply.expiresAt === null ||
+		!Number.isSafeInteger(reply.expiresAt) ||
+		reply.expiresAt < 0
+	)
+		return job.expires_at;
 	const clip = observedHappyWanPair(reply, job.task_id)?.[0];
-	if (!first && clip?.state !== "available") return job.expires_at;
-	// A later provider timestamp cannot restore trust in a damaged stored deadline.
+	if (
+		!first &&
+		(clip?.state !== "available" ||
+			!members?.some(
+				(m) =>
+					scheduledRetirement(job, m, now) ||
+					(m.hold === null &&
+						(m.due !== null ||
+							m.outcome === "captured" ||
+							(m.outcome === "damaged" && m.candidate))),
+			))
+	)
+		return job.expires_at;
 	if (job.expires_at !== null && (!Number.isSafeInteger(job.expires_at) || job.expires_at < 0))
 		return job.expires_at;
-	const earlier = Math.min(job.expires_at ?? Infinity, reply.expiresAt);
-	if (first || earlier === job.expires_at) return earlier;
-	if (
-		await tx.get(sql`SELECT 1 FROM gallery_pair_member JOIN image_job ON image_job.id=job_id
-		WHERE image_job.save_hold IS NULL AND image_job.save_outcome IS NULL AND job_id=${job.id} AND generation=1 AND cause='completion' AND
-		hold IS NULL AND (due IS NOT NULL OR outcome='captured' OR (outcome='damaged' AND json_type(details,'$.previousRevision')='text'))`)
-	)
-		return earlier;
-	// A terminal hold cannot shorten Save. Only an authenticated retirement
-	// with a viable third try still has a deadline to enforce.
-	const work = await firstPairWork(tx, job.id, now, "settle");
-	return work?.members.some((m) => scheduledRetirement(job, m, now)) ? earlier : job.expires_at;
+	return Math.min(job.expires_at ?? Infinity, reply.expiresAt);
 }
 
 // Called inside the authenticated status transaction. Jobs may retain
@@ -107,6 +117,8 @@ export async function recordPairIntents(
 export const pairAttempt = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 export type PairMember = {
+	generation: number;
+	cause: "completion" | "retry";
 	position: 1 | 2;
 	due: number | null;
 	attempt: string | null;
@@ -139,7 +151,8 @@ export type PairMember = {
 export function pairJobs(target: SQL, settle: boolean) {
 	return sql`SELECT * FROM image_job WHERE ${target}
 		AND state='completed' AND completion_seen=1 AND ${settle ? sql`1` : unpausedSql} AND save_hold IS NULL
-		AND save_outcome IS NULL AND ${isolatedPairSql}`;
+		AND (save_outcome IS NULL OR (typeof(save_outcome)='text' AND length(CAST(save_outcome AS BLOB))<=128
+ AND typeof(expires_at) IN ('null','integer'))) AND ${isolatedPairSql}`;
 }
 
 // Pair and staging attempts are unique within each table. Ordinary Save
@@ -162,11 +175,11 @@ export function pairMembers(
 		AND s.attempt IS NOT NULL AND json_type(m.details,'$.retirement') IS NULL
 		AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=s.attempt)
 		AND ${uncommitted})`;
-	return sql`SELECT ${batch ? sql`m.job_id,` : sql.empty()} m.position,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes,json_extract(m.details,'$.retryUntil') AS cutoff, CASE WHEN ${cleanup} THEN s.attempt END AS cleanup,m.hold,m.outcome,m.details,
+	return sql`SELECT ${batch ? sql`m.job_id,` : sql.empty()} m.position,m.generation,m.cause,m.due,m.attempt,m.claimed_at,m.tries,s.position AS rank,s.attempt AS staging_token,s.bytes,json_extract(m.details,'$.retryUntil') AS cutoff, CASE WHEN ${cleanup} THEN s.attempt END AS cleanup,m.hold,m.outcome,m.details,
 		m.revision,m.width,m.height,m.saved_at,m.duration_ms,o.revision AS original,o.available,o.writing_attempt,o.digest,o.file_identity,o.classification,o.size,o.reason
 		FROM gallery_pair_member m ${batch ? sql`JOIN image_job j ON j.id=m.job_id` : sql.empty()} LEFT JOIN gallery_staging s ON s.job_id=m.job_id AND s.media_position=m.position
 		LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0
-		WHERE ${target} AND m.generation=1 AND m.cause='completion' AND (m.revision IS NULL OR (o.revision=m.revision AND o.available=1 AND o.classification='verified'))
+		WHERE ${target} AND (m.revision IS NULL OR (o.revision=m.revision AND o.available=1 AND o.classification='verified'))
 		AND (m.due IS NULL OR (m.due - CASE m.tries WHEN 0 THEN 0 WHEN 1 THEN ${saveBackoff[0]} WHEN 2 THEN ${saveBackoff[1]} END
 			BETWEEN ${submitted} AND ${now} AND
 			((m.attempt IS NULL AND s.attempt IS NULL AND s.bytes=0) OR ${cleanup} OR
@@ -195,7 +208,7 @@ export function pairMembers(
 		ORDER BY m.position DESC`;
 }
 
-// Inspect the whole first completion. A pending sibling may have its own
+// Inspect both current generations. A pending sibling may have its own
 // writer, but its rank and charge must agree with the member's attempt.
 // Settlement can inspect paused work. A started transfer can finish after expiry.
 export async function firstPairWork(
@@ -227,7 +240,7 @@ export async function firstPairWork(
 		sql`SELECT revision FROM gallery_original_removal WHERE job_id=${id}`,
 	);
 	const tombstones = new Set(removed.map((r) => r.revision));
-	return validatePairMembers(tx, job, members, candidates, tombstones);
+	return validatePairMembers(tx, job, members, candidates, tombstones, sign);
 }
 
 export async function validatePairMembers(
@@ -236,21 +249,23 @@ export async function validatePairMembers(
 	members: PairMember[],
 	candidates: OriginalRow[],
 	tombstones: Set<string>,
+	sign: NonNullable<Awaited<ReturnType<typeof availableReviewSignerIn>>>,
 	owners?: { candidate: (token: string) => boolean; retirement: (r: Retirement) => boolean },
 ) {
-	if (members.length !== 2) return;
+	if (!authenticPairIntent(sign, job, members)) return;
 	const [frame, video] = members;
 	if (
-		frame.original === null &&
-		video.original === null &&
 		frame.rank !== null &&
 		video.rank !== null &&
-		frame.rank >= video.rank
+		(frame.generation > 1 ||
+			video.generation > 1 ||
+			(frame.original === null && video.original === null && frame.rank >= video.rank))
 	)
 		return;
 	const attempts = new Set<string>();
 	for (const m of members) {
 		const details = m.details && JSON.parse(m.details);
+		if ((details?.retryUntil ?? null) !== m.cutoff) return;
 		const retiring = details?.retirement as Retirement | undefined;
 		const candidate = candidates.find((c) => c.position === m.position);
 		if (candidate) {

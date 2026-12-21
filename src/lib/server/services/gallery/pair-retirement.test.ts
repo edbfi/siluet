@@ -277,7 +277,13 @@ test.each(["live", "invalid delay"])(
 			f.db.use((db) => db.get(sql`SELECT expires_at FROM image_job WHERE id=${id}`));
 		if (mode === "live") {
 			expect(await reopenedPairs(f.db)).toEqual([
-				{ job_id: id, position: 2, revision: retirement.revision },
+				{
+					job_id: id,
+					position: 2,
+					generation: 1,
+					cause: "completion",
+					revision: retirement.revision,
+				},
 			]);
 			controls.expiry = due + 1000;
 			await h.refresh();

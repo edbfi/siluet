@@ -7,8 +7,14 @@ import { type ImageJob, isReadPaused } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
 import type { resultLinkStore } from "./job-result-links";
-import { freshPairCompletion, pairExpiry, recordPairIntents } from "./pair-completion";
+import {
+	firstPairWork,
+	freshPairCompletion,
+	pairExpiry,
+	recordPairIntents,
+} from "./pair-completion";
 import { pairListing } from "./pair-dispatch";
+import { narrowPairIntent } from "./pair-intent";
 import { type RecoverySnapshot, recoverPending, recoverySnapshot } from "./pair-recovery";
 import { isolatedPairRead } from "./pair-removal-receipt";
 import { nextProviderStart } from "./provider-gate";
@@ -147,6 +153,11 @@ export async function recordPairStatus(
 	const snapshot =
 		isolated && recovery && (await recoverySnapshot(tx, job.id, recovery.sent, recovery.snapshot));
 	const first = completed && (await freshPairCompletion(tx, job));
+	// A sibling can publish or narrow its cutoff while the request is in flight.
+	const work =
+		isolated && completed && !first && (!recovery || snapshot)
+			? await firstPairWork(tx, job.id, now, "settle")
+			: undefined;
 	// A pair deliberately carries no single result URL.
 	let note: ImageJob["pause_reason"] =
 		update.note === "result-unavailable" || update.note === "unsupported-video-result"
@@ -159,10 +170,14 @@ export async function recordPairStatus(
 		next_read_at=${update.nextReadAt}, read_token=NULL, read_failures=${update.failures},
 		billing=${update.billing && JSON.stringify(update.billing)},
 		completion_seen=MAX(completion_seen,${Number(completed)}),
-		expires_at=${isolated && completed ? await pairExpiry(tx, job, reply, first, now) : job.expires_at},
+		expires_at=${isolated && completed ? pairExpiry(job, reply, first, now, work?.members) : job.expires_at},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(now)} RETURNING *`);
 	if (!row) return;
+	if (work && row.expires_at !== work.job.expires_at)
+		row.save_outcome = await narrowPairIntent(tx, work.job, work.members, {
+			expiresAt: row.expires_at,
+		});
 	const recovered =
 		snapshot && (completed || reply.kind === "temporary")
 			? await recoverPending(tx, row, snapshot, reply, now)

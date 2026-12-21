@@ -4,6 +4,7 @@ import { resultExpiresAt } from "../services/jobs/result-window";
 import type { Installation, InstallationTransaction } from "./installation";
 import { deliveryIdentity } from "./job-delivery";
 import { firstPairWork, scheduledRetirement } from "./pair-completion";
+import { narrowPairIntent } from "./pair-intent";
 import type { PairWriter } from "./pair-staging";
 import { isRuntimeInstallation, runtimeEntry } from "./runtime-installation";
 import { saveBackoff, saveTryLimit } from "./save-retry";
@@ -16,6 +17,7 @@ type Settlement =
 	| {
 			identity: ReturnType<typeof deliveryIdentity>;
 			position: 1 | 2;
+			generation: number;
 			token: string;
 			claimedAt: number;
 			rank: number;
@@ -46,9 +48,11 @@ async function settle(
 	if (typeof action !== "string" && !isDeepStrictEqual(action.identity, deliveryIdentity(job)))
 		return [];
 	const results: PairResult[] = [];
+	const cutoffs: Partial<Record<1 | 2, number>> = {};
 	for (const member of members) {
 		const {
 			position,
+			generation,
 			retirement,
 			due,
 			attempt,
@@ -68,7 +72,7 @@ async function settle(
 			// Keep the displaced file and its charge bound until authenticated cleanup.
 			if (
 				!(await tx.get(sql`UPDATE gallery_pair_member SET details=json_remove(details,'$.retirement.retryDue','$.retirement.classifiedAt')
-				WHERE job_id=${id} AND position=${position} AND generation=1 AND details=${member.details} RETURNING position`))
+				WHERE job_id=${id} AND position=${position} AND generation=${generation} AND details=${member.details} RETURNING position`))
 			)
 				throw Error("Pair retry expiry failed");
 			results.push({ kind: "held" });
@@ -80,6 +84,7 @@ async function settle(
 		if (
 			typeof action !== "string" &&
 			(action.position !== position ||
+				action.generation !== generation ||
 				action.token !== attempt ||
 				action.claimedAt !== claimed_at ||
 				action.rank !== rank ||
@@ -93,9 +98,11 @@ async function settle(
 		const held = expired || spent >= saveTryLimit || disk || reason === "destination";
 		const next = held ? null : stop ? due : now + saveBackoff[tries];
 		if (next !== null && !Number.isSafeInteger(next)) throw Error("Invalid pair retry time");
+		const retryUntil = Math.min(cutoff ?? Infinity, end);
+		if (original && retryUntil !== cutoff) cutoffs[position] = retryUntil;
 		const details = original
 			? JSON.stringify({
-					retryUntil: Math.min(cutoff ?? Infinity, end),
+					retryUntil,
 					...(!held || (typeof action !== "string" && action.cleanup) || cleanup
 						? { previousRevision: original }
 						: {}),
@@ -111,7 +118,7 @@ async function settle(
 		const updated =
 			await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL,tries=${spent},due=${next},
 			outcome=${original ? "damaged" : held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${details}
-			WHERE job_id=${id} AND position=${position} AND generation=1 AND attempt IS ${attempt} AND due=${due}
+			WHERE job_id=${id} AND position=${position} AND generation=${generation} AND attempt IS ${attempt} AND due=${due}
 			RETURNING position`);
 		if (!updated) throw Error("Pair attempt was not settled");
 		if (!cleanup && !(typeof action !== "string" && action.cleanup))
@@ -124,6 +131,7 @@ async function settle(
 					: { kind: "deferred", due: next, tries: spent },
 		);
 	}
+	if (Object.keys(cutoffs).length) await narrowPairIntent(tx, job, members, { cutoffs });
 	return results;
 }
 
@@ -187,7 +195,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 			reason?: "destination" | "disk" | "close",
 			cleanup = false,
 		): Promise<PairResult> {
-			if (generation !== 1 || !token) return { kind: "fenced" };
+			if (!token) return { kind: "fenced" };
 			const identity = deliveryIdentity(job);
 			// A sibling can claim or defer while this writer waits for the connection.
 			// Validate the pair and start backoff at the same transaction time.
@@ -195,6 +203,7 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 				(tx) =>
 					settle(tx, identity.id, clock(), {
 						identity,
+						generation,
 						previousRevision,
 						position,
 						token,
@@ -221,14 +230,14 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 					for (const { job_id } of jobs) {
 						const work = await firstPairWork(tx, job_id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!work) continue;
-						for (const { position, cleanup, rank, original } of work.members)
+						for (const { position, generation, cleanup, rank, original } of work.members)
 							if (cleanup && rank !== null)
 								charges.push({
 									job: work.job,
 									position,
 									token: cleanup,
 									rank,
-									generation: 1,
+									generation,
 									previousRevision: original ?? undefined,
 								});
 					}
@@ -255,36 +264,37 @@ export function pairSettlement(installation: Installation, enabled: (() => boole
 			return (
 				(await write(async (tx) => {
 					const work = await firstPairWork(tx, identity.id, Number.MAX_SAFE_INTEGER, "settle");
-					if (
-						generation !== 1 ||
-						!token ||
-						!work ||
-						!isDeepStrictEqual(identity, deliveryIdentity(work.job))
-					)
+					if (!token || !work || !isDeepStrictEqual(identity, deliveryIdentity(work.job)))
 						return false;
 					const member = work.members.find(
 						(m) =>
 							m.position === position &&
+							m.generation === generation &&
 							m.cleanup === token &&
 							m.rank === rank &&
 							(m.original ?? undefined) === previousRevision,
 					);
 					if (!member) return false;
 					if (state === "shortage" && member.due !== null) {
+						const cutoff =
+							member.cutoff === null
+								? undefined
+								: Math.min(member.cutoff, resultExpiresAt(work.job) ?? 0);
 						const details = previousRevision
 							? member.details
 							: JSON.stringify({
-									retryUntil:
-										member.cutoff === null
-											? undefined
-											: Math.min(member.cutoff, resultExpiresAt(work.job) ?? 0),
+									retryUntil: cutoff,
 									reason: "disk",
 								});
 						if (
 							!(await tx.get(sql`UPDATE gallery_pair_member SET due=NULL,outcome=${previousRevision ? "damaged" : "failed"},hold='failed',details=${details}
-					WHERE job_id=${identity.id} AND position=${position} AND attempt IS NULL RETURNING position`))
+					WHERE job_id=${identity.id} AND position=${position} AND generation=${generation} AND attempt IS NULL RETURNING position`))
 						)
 							throw Error("Pair shortage was not recorded");
+						if (!previousRevision && cutoff !== undefined && cutoff !== member.cutoff)
+							await narrowPairIntent(tx, work.job, work.members, {
+								cutoffs: { [position]: cutoff },
+							});
 					}
 					if (state === "synced")
 						await release(tx, identity.id, position, rank, token, member.due === null);

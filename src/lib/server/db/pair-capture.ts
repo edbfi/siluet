@@ -5,6 +5,7 @@ import { deliveryRevision } from "./delivery-revision";
 import type { Identity } from "./gallery-original";
 import type { Installation, InstallationTransaction } from "./installation";
 import { firstPairWork } from "./pair-completion";
+import { narrowPairIntent } from "./pair-intent";
 import { claimedPairWork, type PairWriter, pairAuthority } from "./pair-staging";
 
 export type PairCapture = {
@@ -44,29 +45,35 @@ export async function commitPairCapture(
 						!Number.isSafeInteger(current())
 					)
 						return false;
+					const cutoff = work.members.find((m) => m.position === position)?.cutoff;
 					const retryUntil = Math.min(
 						expiresAt,
 						resultExpiresAt(work.job) ?? 0,
-						work.members.find((m) => m.position === position)?.cutoff ?? Infinity,
+						cutoff ?? Infinity,
 					);
 					const original =
 						await tx.get(sql`INSERT INTO gallery_original(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
 				VALUES(${id},${position},${file.revision},${token},${position === 1 ? "video" : "image"},${file.size},${file.file_identity},${file.digest},'pending',1,${Number(!!previousRevision)}) RETURNING revision`);
 					const member =
 						await tx.get(sql`UPDATE gallery_pair_member SET outcome=${previousRevision ? "damaged" : "captured"},due=NULL,attempt=NULL,claimed_at=NULL,details=${JSON.stringify({ retryUntil, previousRevision })}
-				WHERE job_id=${id} AND position=${position} AND generation=1 AND attempt=${token} AND claimed_at=${writer.claimedAt} AND tries=${tries} AND due=${due} RETURNING position`);
+				WHERE job_id=${id} AND position=${position} AND generation=${writer.generation} AND attempt=${token} AND claimed_at=${writer.claimedAt} AND tries=${tries} AND due=${due} RETURNING position`);
 					const charge =
 						previousRevision ||
 						(await tx.get(
 							sql`DELETE FROM gallery_staging WHERE position=${rank} AND job_id=${id} AND media_position=${position} AND attempt=${token} AND bytes=${capture.bytes} RETURNING position`,
 						));
 					if (!original || !member || !charge) throw Error("Pair capture did not commit");
+					if (retryUntil !== cutoff)
+						await narrowPairIntent(tx, work.job, work.members, {
+							cutoffs: { [position]: retryUntil },
+						});
 					const time = current();
 					const finished = await firstPairWork(tx, id, time, "commit");
 					if (
 						!finished?.members.some(
 							(m) =>
 								m.position === position &&
+								m.generation === writer.generation &&
 								(previousRevision ? m.candidate?.revision : m.original) === file.revision &&
 								m.available === 1 &&
 								m.tries === tries,
