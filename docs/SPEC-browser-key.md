@@ -60,6 +60,8 @@ Responses apply effects only if `remountKey` is unchanged since sent. Otherwise 
 
 **Saved video playback.** After Load video, a same-origin service worker serves `/gallery/<id>/playback` under `media-src 'self'`. The worker script loads under `script-src 'self'`. Only the requesting tab may fetch the saved revision. Each window uses one display read and at most 1 MiB. Require a matching 206 range, length and MIME type. Release the read and its byte reservation when the window is ready for the worker. Never cache the windows. If the bridge is unavailable before the first request, use the bounded video blob.
 
+**Guarded pair playback, 2026-12-21.** For [HappyWan pairs](SPEC-happywan-last-frame.md#capture-and-recovery), the virtual path ends in `/playback/1/<revision>`. Require the mounted tab and its exact path, including the 32 lowercase hexadecimal revision. Reject an invalid source before assigning a URL to the player. Keep playback mounted when only the last frame changes. Read only the corresponding `/media/1/<revision>` path. The shared worker can recognize the path in any build. Only the guarded server can supply the media. The same read limits and session rules apply.
+
 **Legacy cookies.** Documents expire this installation's legacy cookies at their paths (`siluet_<id>`, `siluet_signout_<port>`, `siluet_security_<port>` at `/`; `siluet_<id>_pending[_<hex64>]` at `/sign-in`; `siluet_<id>_setup_<hex64>_<hex64>` at `/settings/security`) without reading them. Fresh sessions are bound to a browser key. Only sign-in proofs carry a public key. An existing browser key rotates at its next sign-in.
 
 **Out of scope.** A process taking Siluet's origin while stopped; code running as the owner.
