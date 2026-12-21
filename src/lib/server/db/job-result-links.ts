@@ -974,7 +974,12 @@ export function resultLinkStore(
 				(item.pairAt === undefined || (valid(at) && at >= item.pairAt && offlinePair?.())) &&
 				at < item.metadata.deadline &&
 				!wanDisclosureHeld(installation, id)
-				? { ...item.metadata, url: item.url, ...(item.redirects && { watch: true as const }) }
+				? {
+						...item.metadata,
+						url: item.url,
+						...(item.redirects && { watch: true as const }),
+						...(item.pairAt !== undefined && { pairAt: at }),
+					}
 				: null;
 		},
 		async drainWanExclusions() {

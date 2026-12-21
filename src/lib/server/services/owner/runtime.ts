@@ -381,7 +381,11 @@ async function openOwner(dev: boolean, captureLimits?: CaptureBudget) {
 			lifecycle.once("siluet:stopping", () => shutdown.abort());
 			lifecycle.emit("siluet:ready", ready, close);
 		}
-		const discloseResultLink = createResultLinkDisclosure(ownerInstallation, bearers);
+		const discloseResultLink = createResultLinkDisclosure(
+			ownerInstallation,
+			bearers,
+			jobs.pairWorker?.enabled,
+		);
 		const browserSessions = createBrowserSessions({
 			access,
 			challenges: createChallenges(),

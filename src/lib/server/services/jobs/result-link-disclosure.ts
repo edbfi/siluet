@@ -8,8 +8,12 @@ import type { Bearers } from "../owner/bearers";
 
 type Selection = Pick<ResultLink, "position" | "role"> & { id: string };
 
-export function createResultLinkDisclosure(installation: Installation, bearers: Bearers) {
-	const links = resultLinkStore(installation);
+export function createResultLinkDisclosure(
+	installation: Installation,
+	bearers: Bearers,
+	offlinePair?: () => boolean,
+) {
+	const links = resultLinkStore(installation, Date.now, offlinePair);
 	return async (digest: string, bearer: string, { id, position, role }: Selection) => {
 		// Sign-out, rotation and link replacement serialize with this read. Never
 		// substitute a new session for the one that admitted the request.
@@ -24,6 +28,12 @@ export function createResultLinkDisclosure(installation: Installation, bearers: 
 		if (bearers.session(bearer) !== digest) throw staleProof();
 		// Save can observe a redirect during the last session read or commit.
 		if (!link || (link.watch && wanDisclosureHeld(installation, id))) return null;
+		// Keep the fixture guard and the pair's validated clock through handoff.
+		if (link.pairAt !== undefined) {
+			const at = Date.now();
+			if (!offlinePair?.() || !Number.isSafeInteger(at) || at < link.pairAt || at >= link.deadline)
+				return null;
+		}
 		return {
 			revision: link.revision,
 			...(link.watch && { watch: true }),

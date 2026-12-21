@@ -42,7 +42,7 @@ export function createHistoryReader(
 		// full read, including the streaming decimal aggregate.
 		return db.use((c) => work(c, readable, now(), extensionEnabled(db)));
 	}
-	const results = resultLinkStore(db, now);
+	const results = resultLinkStore(db, now, offlinePair);
 	return {
 		resultMetadata(ids: readonly string[]) {
 			return db.use((tx) => results.metadata(tx, ids));
