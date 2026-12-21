@@ -224,6 +224,8 @@ test.each(["poyo", "toapis"] as const)(
 		if (!issued?.contract) throw Error("Missing shared contract");
 		expect(issued.binding).toStartWith("original-shared-single-v5:");
 		const sign = await f.db.use(reviewSignerIn);
+		const mixedIntent = { ...issued, save_outcome: '{"pairIntent":null}' };
+		expect(validSharedClaim(mixedIntent, sign, "replay")).toBeFalse();
 		const previous = ([2, 3, 4] as const).map((v) => reseal(issued, sign, v, true));
 		for (const job of previous) {
 			expect(validSharedClaim(job, sign)).toBe(true);

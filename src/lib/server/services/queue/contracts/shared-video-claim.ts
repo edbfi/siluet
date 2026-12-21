@@ -4,6 +4,7 @@ import type { ImageJob } from "../../../db/image-job-store";
 import { isTaskId } from "../../../providers/image-job";
 import { isSharedOriginal, sameContract } from "../review-signature";
 import type { VideoTarget } from "../video";
+import { hasPairOutcome } from "./contract-marker";
 import { generationV1, matchesGeneration } from "./happywan-generation-v1";
 import { generationV2 } from "./happywan-generation-v2";
 import { generationV3 } from "./happywan-generation-v3";
@@ -165,6 +166,7 @@ export function validSharedClaim(
 		!version ||
 		(version === 1 && dispatch !== "replay") ||
 		!contract ||
+		hasPairOutcome(job.save_outcome) ||
 		!sharedJobShape(job)
 	)
 		return false;

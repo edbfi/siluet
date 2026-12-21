@@ -24,6 +24,7 @@ import {
 import { type CycleEnd, endOf, nextCheckAt, readsInSpan } from "../../db/status-cycle";
 import type { TaskBilling } from "../../providers/image-job";
 import { contractSetSave } from "../queue/contract";
+import { hasPairOutcome } from "../queue/contracts/contract-marker";
 import { type FileSlotSummary, jobMedia } from "./media";
 import { jobMessage } from "./message";
 import { linksExpireAt, resultExpiresAt, saveExpired } from "./result-window";
@@ -233,7 +234,7 @@ function trackingCycle(
 /** Expose the member report and disk warning independently. Local verification
  * can still be active after the transfer claim has ended. Keep its token private. */
 function saveReport(job: ImageJob) {
-	if (!job.save_outcome) return;
+	if (!job.save_outcome || hasPairOutcome(job.save_outcome)) return;
 	try {
 		const parsed = JSON.parse(job.save_outcome) as SetSummary & {
 			reason?: unknown;

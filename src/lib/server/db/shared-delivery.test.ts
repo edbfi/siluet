@@ -137,7 +137,7 @@ test("an escaped pair marker cannot hide behind a repeated single-video kind", a
 	}
 });
 
-test("a pair removal marker blocks ordinary work, shared work and offline trials", async () => {
+test("a pair outcome marker blocks ordinary work, shared work and offline trials", async () => {
 	await using f = await openDelivery();
 	const id = sharedReviewId(now);
 	const digest = "a".repeat(64);
@@ -152,6 +152,8 @@ test("a pair removal marker blocks ordinary work, shared work and offline trials
 	await f.db.use(async (tx) => {
 		for (const source of [ordinary, single(5), single(1)]) {
 			for (const save_outcome of [
+				'{"pairIntent":1,"seal":"fixture"}',
+				String.raw`{"value":{"pairInte\u006Et":null},"value":{}}`,
 				'{"pairRemoval":null}',
 				String.raw`{"pairRemov\u0061l":null}`,
 				'{"pairRemoved":1}',
@@ -313,6 +315,22 @@ test("ordinary Retry and Download again cannot clear a pair hold after both mark
 	);
 	expect(await saves.pendingSaves(now)).toBeEmpty();
 	expect(await saves.claim(id, "save", now)).toBeUndefined();
+});
+
+test("a surviving pair intent with a mixed Save report cannot offer ordinary actions or details", async () => {
+	await using f = await openDelivery();
+	const id = await completedPair(f.db, "binding");
+	const outcome = '{"pairIntent":null,"reason":"disk","preview":true,"members":[{"position":1}]}';
+	await f.db.use(async (db) => {
+		await db.run(
+			sql`UPDATE image_job SET binding='stripped',save_hold='failed',save_outcome=${outcome} WHERE id=${id}`,
+		);
+		const [job] = await selectedJobs(db, [id], () => true, now);
+		expect(job).toMatchObject({ state: "completed", canRefresh: false, retryable: false });
+		expect(job?.set).toBeUndefined();
+		expect(job?.diskFull).toBeUndefined();
+		expect(job?.retryPreview).toBeUndefined();
+	});
 });
 
 test("a surviving member hides disputed Gallery results from Jobs without hiding the task", async () => {

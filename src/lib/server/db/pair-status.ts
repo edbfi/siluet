@@ -42,15 +42,25 @@ export async function manualPairReadAt(
 		!Number.isSafeInteger(now) ||
 		job.submission_recorded_at === null ||
 		now < job.submission_recorded_at ||
+		(job.updated_at !== null &&
+			(!Number.isSafeInteger(job.updated_at) || job.updated_at < 0 || job.updated_at > now)) ||
+		(job.read_token !== null && job.next_read_at === null) ||
 		(await readableListing(db, job, now)) === null
 	)
 		return;
 	return Math.max(readAllowedAt(job), await nextProviderStart(db, "toapis", "query", now));
 }
 
-function unchanged(job: ImageJob) {
+function matchesRead(job: ImageJob, reservation?: string) {
 	return sql`${sameDelivery(job)} AND state=${job.state} AND pause_reason IS NOT 'private-task-id'
-		AND completion_seen=${job.completion_seen} AND billing IS ${job.billing} AND expires_at IS ${job.expires_at}`;
+		AND completion_seen=${job.completion_seen} AND billing IS ${job.billing} AND expires_at IS ${job.expires_at}
+		AND read_token IS ${reservation ?? job.read_token}
+		AND video_observation_id IS ${reservation ?? job.video_observation_id}`;
+}
+
+function clockAllowsRead(now: number) {
+	if (!Number.isSafeInteger(now) || now < 0) return sql`0`;
+	return sql`(updated_at IS NULL OR (typeof(updated_at)='integer' AND updated_at BETWEEN 0 AND ${now}))`;
 }
 
 export async function reservePairRead(
@@ -62,6 +72,13 @@ export async function reservePairRead(
 	enabled: () => boolean,
 	recovery = false,
 ) {
+	if (
+		!token ||
+		token === job.video_observation_id ||
+		!Number.isSafeInteger(now + hold) ||
+		hold <= 0
+	)
+		return null;
 	const checkedAt = await readableListing(tx, job, now);
 	if (
 		checkedAt === null ||
@@ -71,9 +88,10 @@ export async function reservePairRead(
 		return null;
 	const snapshot = recovery ? await recoverySnapshot(tx, job.id, now) : undefined;
 	if (recovery && !snapshot) return null;
-	// Cancellation may restore only the deadline this reservation replaced.
-	const row = await tx.get(sql`UPDATE image_job SET read_token=${token}, next_read_at=${now + hold}
-		WHERE ${unchanged(job)} AND next_read_at IS ${job.next_read_at} AND read_token IS ${job.read_token}
+	// Even a cancelled read consumes the previous observation. Only its deadline is restored.
+	const row =
+		await tx.get(sql`UPDATE image_job SET read_token=${token}, video_observation_id=${token}, next_read_at=${now + hold}
+		WHERE ${matchesRead(job)} AND ${clockAllowsRead(now)} AND next_read_at IS ${job.next_read_at} AND (read_token IS NULL OR next_read_at IS NOT NULL)
 		AND ${readAllowedAtSql}<=${now} RETURNING id`);
 	return row ? { snapshot } : null;
 }
@@ -88,7 +106,9 @@ export async function currentPairRead(
 ) {
 	if (
 		(await nextProviderStart(tx, "toapis", "query", started)) > started ||
-		!(await tx.get(sql`SELECT 1 FROM image_job WHERE read_token=${token} AND ${unchanged(job)}`))
+		!(await tx.get(
+			sql`SELECT 1 FROM image_job WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(started)}`,
+		))
 	)
 		return null;
 	if (recovery && !(await recoverySnapshot(tx, job.id, started, recovery))) return null;
@@ -102,7 +122,7 @@ export function cancelPairRead(
 	token: string,
 ) {
 	return db.run(sql`UPDATE image_job SET read_token=NULL,next_read_at=${job.next_read_at}
-		WHERE read_token=${token} AND ${unchanged(job)}`);
+		WHERE ${matchesRead(job, token)}`);
 }
 
 export async function recordPairStatus(
@@ -141,7 +161,7 @@ export async function recordPairStatus(
 		completion_seen=MAX(completion_seen,${Number(completed)}),
 		expires_at=${isolated && completed ? await pairExpiry(tx, job, reply, first, now) : job.expires_at},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
-		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)} RETURNING *`);
+		updated_at=${now} WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(now)} RETURNING *`);
 	if (!row) return;
 	const recovered =
 		snapshot && (completed || reply.kind === "temporary")
