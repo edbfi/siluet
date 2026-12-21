@@ -1351,9 +1351,13 @@ async function completeAfterRestart(
 	return job;
 }
 
-async function expectHeld(id: string, result: Record<string, unknown> | (() => Response)) {
+async function expectHeld(
+	id: string,
+	result: Record<string, unknown> | (() => Response),
+	library: "unsupported" | "none" = "unsupported",
+) {
 	expect(await completeAfterRestart(id, result)).toMatchObject({
-		library: "unsupported",
+		library,
 		retryable: false,
 	});
 	expect(await linksFor(id)).toEqual([]);
@@ -1660,17 +1664,25 @@ test.each([true, false])(
 );
 
 test.each([
-	"original-damaged",
-	"extension-mp4-v1:damaged",
-	"original-shared-pair-v1:damaged",
-	"original-shared-single-v4:damaged",
-])("foreign binding %s cannot suppress Wan status or authorize delivery", async (binding) => {
-	const { jobId } = await claim(textAudio);
-	await db.use((tx) => tx.run(sql`UPDATE image_job SET binding=${binding} WHERE id=${jobId}`));
-	await expectHeld(jobId, videoResult);
-	const activity = await activityRows(db, now, 60000, 1, async () => () => true);
-	expect(activity.recent.map((row) => row.id)).toEqual([jobId]);
-});
+	["original-damaged", "unsupported"],
+	["extension-mp4-v1:damaged", "unsupported"],
+	// A disputed pair also withholds the ordinary Save summary.
+	["original-shared-pair-v1:damaged", "none"],
+	["original-shared-single-v4:damaged", "unsupported"],
+] as const)(
+	"foreign binding %s cannot suppress Wan status or authorize delivery",
+	async (binding, library) => {
+		const { jobId } = await claim(textAudio);
+		await db.use((tx) => tx.run(sql`UPDATE image_job SET binding=${binding} WHERE id=${jobId}`));
+		await expectHeld(jobId, videoResult, library);
+		expect(await imageJobStore(db).get(jobId)).toMatchObject({
+			save_due: null,
+			save_hold: library === "none" ? null : "unsupported",
+		});
+		const activity = await activityRows(db, now, 60000, 1, async () => () => true);
+		expect(activity.recent.map((row) => row.id)).toEqual([jobId]);
+	},
+);
 
 test.each([
 	["missing", textAudio, null],
