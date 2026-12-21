@@ -163,6 +163,7 @@ function seedanceChoices({
 	}
 	if (mode !== "generate") return { key, offered };
 	offered.aspect_ratio = { values: videoRatios };
+	offered.tools = { values: ["web_search"] };
 	return {
 		key,
 		offered,

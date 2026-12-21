@@ -49,6 +49,7 @@ import {
 } from "../../providers/toapis/video/extension-evidence";
 import { usesH3Evidence } from "../../providers/toapis/video/minimax-h3";
 import { isDerivedSeedanceText } from "../../providers/toapis/video/seedance-2-text";
+import { seedance25TextEvidence } from "../../providers/toapis/video/seedance-25-text";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { localExtensionQualified } from "../file-edit/mp4-qualification";
 import {
@@ -126,6 +127,7 @@ export function videoPrefill(
 		const duration = extensionDuration(options.duration) ? options.duration : undefined;
 		const seed = seedanceSeed(options.seed) ? options.seed : undefined;
 		const changed =
+			options.tools !== undefined ||
 			!resolution ||
 			audio === undefined ||
 			watermark === undefined ||
@@ -168,6 +170,10 @@ export function videoPrefill(
 		const { options } = saved;
 		const descriptor = "descriptor" in shipped ? shipped.descriptor : null;
 		const generation = !descriptor && shipped.mode !== "edit";
+		const tools =
+			shipped === seedanceOperation && options.tools === "web_search" && seedance25TextEvidence()
+				? options.tools
+				: undefined;
 		const seed = generation && seedanceSeed(options.seed) ? options.seed : undefined;
 		const watermark =
 			generation && typeof options.watermark === "boolean" ? options.watermark : undefined;
@@ -196,10 +202,13 @@ export function videoPrefill(
 		return {
 			model: shipped.key,
 			...(generation &&
-				(seed !== undefined || watermark !== undefined) && { generation: { seed, watermark } }),
+				(seed !== undefined || watermark !== undefined || tools !== undefined) && {
+					generation: { seed, watermark, ...(tools && { tools }) },
+				}),
 			draft,
 			message: prefillMessage(
-				(generation && (options.seed !== seed || options.watermark !== watermark)) ||
+				options.tools !== tools ||
+					(generation && (options.seed !== seed || options.watermark !== watermark)) ||
 					(options.resolution !== undefined && options.resolution !== draft.resolution) ||
 					(!media &&
 						options.aspect_ratio !== undefined &&

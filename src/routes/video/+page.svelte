@@ -197,6 +197,7 @@ const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const currentModel = $derived(derivedRow?.key.model ?? operation.key.model);
 let requestedTotal = $state<number | null | undefined>();
 let watermark = $state(false);
+let webSearch = $state("");
 // Keep the original text so a fraction cannot round to a valid integer.
 let seedText = $state("");
 const seed = $derived(/^-?\d+$/.test(seedText) ? Number(seedText) : undefined);
@@ -567,6 +568,7 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 			saved?.extension ?? (saved && "generation" in saved ? saved.generation : undefined);
 		seedText = controls?.seed?.toString() ?? "";
 		watermark = controls?.watermark ?? false;
+		webSearch = saved && "generation" in saved ? (saved.generation?.tools ?? "") : "";
 		if (attempt) earlierQueue = checkEarlierJob;
 		attempt = null;
 		clearReview();
@@ -679,6 +681,7 @@ const composer = studioComposer(
 			// Measuring a new source can choose the minimum without cancelling Review when ready.
 			...(extending ? [purpose === "review" ? requestedTotal : totals?.selected] : []),
 			...(extending || generatingSeedance ? [seedText, watermark] : []),
+			webSearch,
 			heldReview?.model,
 			draft,
 			options,
@@ -723,6 +726,7 @@ const selectedOperation = $derived(
 function chooseOperation(value: string) {
 	if (pending) return;
 	if (value !== composerOperation) {
+		webSearch = "";
 		sourceFile = null;
 		if (extending || value === extensionOperation) {
 			seedText = "";
@@ -766,6 +770,7 @@ function chooseOperation(value: string) {
 	edit();
 }
 function switchModel(id: string) {
+	webSearch = "";
 	if (extending) {
 		seedText = "";
 		watermark = false;
@@ -929,7 +934,14 @@ async function act(
 						acceptTerms,
 						acceptTransfer,
 						generation: generatingSeedance
-							? { seed, watermark: watermark || undefined }
+							? {
+									seed,
+									watermark: watermark || undefined,
+									tools:
+										operation.mode === "generate" && webSearch === "web_search"
+											? webSearch
+											: undefined,
+								}
 							: undefined,
 						extension: extending
 							? {
@@ -1504,6 +1516,14 @@ const frame = css({
 						<label
 							><input type="checkbox" bind:checked={draft.generate_audio}> Generate audio</label
 						>
+						{#if generatingSeedance && operation.mode === "generate"}
+							<label class={requestField}
+								>Web search<select class={requestControl} bind:value={webSearch}>
+									<option value="">Model default</option>
+									<option value="web_search">Request web search</option>
+								</select></label
+							>
+						{/if}
 						{#if extending || generatingSeedance}
 							<label><input type="checkbox" bind:checked={watermark}> Watermark</label>
 							<label class={requestField}

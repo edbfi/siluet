@@ -2490,10 +2490,10 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1496,
+		pending: 1495,
 		envelope: 268,
 		withoutPath: 809,
-		total: 2573,
+		total: 2572,
 	});
 	expect(result.tagBlocking).toBe(664);
 	expect(result.blocking).toEqual({ A: 390, B: 0, "B-local": 0, C: 122, D: 152, E: 0 });
@@ -2607,9 +2607,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 268,
-		pending: 1502,
+		pending: 1501,
 		withoutPath: 809,
-		total: 2579,
+		total: 2578,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4371,7 +4371,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	expect(report).toContain(
-		"3952 (Poyo.ai 2366, ToAPIs 1586); verified 388, contract-covered 1425, pending 1409, unsupported 0, unknown 730.",
+		"3952 (Poyo.ai 2366, ToAPIs 1586); verified 388, contract-covered 1426, pending 1408, unsupported 0, unknown 730.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5886,15 +5886,18 @@ test("Hailuo loses each missing or narrowed switch independently of the 512P hol
 	}
 });
 
-test("Seedance web search inherits Hailuo's nested object coverage on the four derived text keys", () => {
-	const models = ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5-flash"];
+test("Seedance web search inherits Hailuo's nested object coverage on all five text keys", () => {
+	const models = [
+		"seedance-2",
+		"seedance-2-fast",
+		"seedance-2-mini",
+		"seedance-2-5-flash",
+		"seedance-2-5",
+	];
 	const tools = result.items.filter(
 		(item) => item.provider === "toapis" && item.option === "tools",
 	);
 	expect(tools).toHaveLength(5);
-	expect(tools.filter((item) => item.state === "pending")).toMatchObject([
-		{ model: "seedance-2-5", operation: "text-to-video" },
-	]);
 	expect(optionClass({ field: "tools", kind: "enum", domain: {} })).toBe("nested object");
 	expect(
 		derivedVerifiedOperations.find((entry) => entry.profile === "toapis-hailuo-text"),

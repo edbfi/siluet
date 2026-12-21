@@ -102,11 +102,18 @@ export function parseVideo(value: unknown) {
 		disclosures.unshift(
 			`Seed ${seed}. ToAPIs gives no repeatability guarantee.${seed === -1 ? " The guide does not say whether -1 has a special meaning." : ""}`,
 		);
-	// Keep earlier 4–10 second Reviews replayable with their original terms.
-	if (request.options.duration > 10)
+	const long = request.options.duration > 10;
+	if (long || request.options.tools) {
+		const length = long
+			? `${request.options.duration} seconds selected. Longer videos can cost more. `
+			: "";
+		const billing = request.options.tools
+			? " No web search rate is published. Check provider billing for the final charge."
+			: "";
 		disclosures.unshift(
-			`${request.options.duration} seconds selected. Longer videos can cost more. ToAPIs reserves an estimated token deposit at submission and settles on actual token usage.`,
+			`${length}ToAPIs reserves an estimated token deposit at submission and settles on actual token usage.${billing}`,
 		);
+	}
 	return {
 		...terms,
 		...(flash && { acceptUnknown: "acceptUnknown" in value && value.acceptUnknown === true }),
@@ -130,7 +137,10 @@ export function previewVideo({
 		media.map(({ role }, i) => ({ url: labels[i], role }));
 	return {
 		...body,
-		prompt: operation === flashEditOperation ? "[Prompt hidden]" : redactPrompt(body.prompt),
+		prompt:
+			operation === flashEditOperation || "tools" in body
+				? "[Prompt hidden]"
+				: redactPrompt(body.prompt),
 		...("image_with_roles" in body && { image_with_roles: masked(body.image_with_roles) }),
 		...("video_with_roles" in body && { video_with_roles: masked(body.video_with_roles) }),
 		client_business_id: "[Siluet assigns a correlation ID at Queue]",

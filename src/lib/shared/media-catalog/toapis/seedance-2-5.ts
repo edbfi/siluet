@@ -65,10 +65,10 @@ export function seedance25Fields(
 			},
 			{
 				wire: "tools",
-				kind: "construct",
+				kind: "enum",
+				optional: true,
 				values: ["web_search"],
 				quote: { line: 122, quote: "Web search is for text-to-video requests" },
-				gap: { state: "pending", reason: "uses nested object" },
 			},
 		);
 	else
