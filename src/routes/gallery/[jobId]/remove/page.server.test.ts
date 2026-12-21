@@ -10,7 +10,6 @@ test("Gallery removal requires one matching verified selection and fresh confirm
 	const selected = { position: 2, revision, status: "verified" };
 	let result = "refused";
 	const gallery = {
-		get: async () => null,
 		pairDetail: async () => ({
 			gallery: { members: [{ position: 1, status: "missing" }, selected] },
 		}),
@@ -26,7 +25,13 @@ test("Gallery removal requires one matching verified selection and fresh confirm
 	function event(fields = body, search = query) {
 		const url = new URL(`https://studio.test/gallery/pair/remove?${search}`);
 		const request = new Request(url, { method: "POST", body: new URLSearchParams(fields) });
-		return { locals: { studio: { gallery } }, params: { jobId: "pair" }, url, request } as never;
+		return {
+			parent: async () => ({ pair: { members: [selected] } }),
+			locals: { studio: { gallery } },
+			params: { jobId: "pair" },
+			url,
+			request,
+		} as never;
 	}
 	expect(await load(event())).toMatchObject({ selected });
 	for (const search of [
@@ -68,4 +73,26 @@ test("Gallery removal requires one matching verified selection and fresh confirm
 		status: 303,
 		location: "/gallery",
 	});
+});
+
+test("unrelated query fields leave ordinary Gallery removal on the layout image", async () => {
+	const calls: string[] = [];
+	const url = new URL("https://studio.test/gallery/photo/remove?from=history");
+	const gallery = {
+		pairDetail: async () => null,
+		remove: async (id: string) => {
+			calls.push(id);
+			return true;
+		},
+	};
+	const event = {
+		url,
+		request: new Request(url, { method: "POST", body: new URLSearchParams({ confirm: "remove" }) }),
+		params: { jobId: "photo" },
+		locals: { studio: { gallery } },
+		parent: async () => ({ image: { mime: "image/jpeg" } }),
+	} as never;
+	expect(await load(event)).toMatchObject({ jobId: "photo", kind: "Image" });
+	await expect(actions.default(event)).rejects.toMatchObject({ status: 303, location: "/gallery" });
+	expect(calls).toEqual(["photo"]);
 });

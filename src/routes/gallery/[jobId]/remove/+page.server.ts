@@ -3,6 +3,10 @@ import { parsePairReference } from "#lib/server/services/gallery/media-route.ts"
 import { removalWords, setWords } from "#lib/shared/gallery/image-set.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
+function pairQuery(url: URL) {
+	return url.searchParams.has("position") || url.searchParams.has("revision");
+}
+
 function selection(url: URL) {
 	const query = url.searchParams;
 	if (query.size !== 2) return null;
@@ -14,7 +18,7 @@ function selection(url: URL) {
 
 export const load: PageServerLoad = async ({ locals, params, url, request, parent }) => {
 	const { gallery, autoSave } = locals.studio;
-	if (url.search) {
+	if (pairQuery(url)) {
 		const ref = selection(url);
 		const pair = ref && (await gallery.pairDetail?.(params.jobId, request.signal));
 		const selected = pair?.gallery?.members.find((m) => m.position === ref?.position);
@@ -28,8 +32,6 @@ export const load: PageServerLoad = async ({ locals, params, url, request, paren
 				"This removes the video and last frame, including any replacements saved before you confirm, and stops both saves. The job, available provider links and exported copies remain.",
 		};
 	}
-	if (gallery.pairDetail && !(await gallery.get(params.jobId)))
-		error(404, "Select a file in Gallery.");
 	const { image, captured } = await parent();
 	if (!image) error(404, "This item is no longer in Gallery.");
 	const layers = image.layerCount !== undefined;
@@ -64,7 +66,7 @@ export const actions = {
 		const confirm = fields.get("confirm");
 		const count = Array.from(fields).length;
 		const { gallery } = locals.studio;
-		if (url.search || confirm === "remove-both") {
+		if (pairQuery(url) || confirm === "remove-both") {
 			const ref = selection(url);
 			if (
 				!ref ||
