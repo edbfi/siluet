@@ -224,6 +224,10 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 **2026-12-21.** Use the [host evidence rule](#owner-decisions-2026-12-10) for [O3 Standard with two frames](SPEC-catalog-engine.md#poyoai-kling-o3-standard-paired-frames). Poyo.ai defines the roles and ignores the ratio. Runway names the same Standard model, describes first-frame following specifically for two keyframes and lists three sizes of 921,600 pixels. Use G8’s 720p range for the pair. Keep the 1,280 px edge for text only. The actual shape and rounding on Poyo.ai remain uncertain. Keep its request, pricing and delivery evidence separate. This does not qualify a starting frame alone or a reference request.
 
+### Kling 2.1 Standard first frames on Poyo.ai
+
+**2026-12-21.** Apply the [named host rule](#owner-decisions-2026-12-10) to [Kling 2.1 Standard](SPEC-catalog-engine.md#poyoai-kling-21-standard-first-frames). Poyo.ai defines the starting frame and leaves output size unstated. Kie.ai names the same edition, describes first-frame following and reports Kuaishou’s Standard tier as 720p. Its 960 × 960 example fits the 921,600-pixel area reading. Use the ordinary G8 range, which also fits a 720 px short edge with zero margin at the extremes. Neither source gives this model Turbo’s narrower range. Keep request fields, prices and delivery evidence specific to Poyo.ai.
+
 ### Kling 3.0 Turbo Standard first frames on Poyo.ai
 
 **2026-12-21.** For [this Standard key](SPEC-catalog-engine.md#poyoai-kling-30-turbo-standard-first-frames), use Poyo.ai’s fixed 720p tier and explicit field rules over the contradictory example. ToAPIs describes first-frame following for the same Kling 3.0 Turbo model at 720p. Poyo.ai supplies the mapping to Standard. Use the host’s image range as a conservative local limit. Keep the Poyo.ai contract, pricing and delivery evidence independent. Never infer a tier for another key.
