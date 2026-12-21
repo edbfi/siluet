@@ -2490,13 +2490,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1525,
+		pending: 1520,
 		envelope: 268,
-		withoutPath: 804,
+		withoutPath: 809,
 		total: 2597,
 	});
-	expect(result.tagBlocking).toBe(679);
-	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 135, D: 152, E: 0 });
+	expect(result.tagBlocking).toBe(674);
+	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 130, D: 152, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2537,8 +2537,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 268,
-		pending: 1530,
-		withoutPath: 804,
+		pending: 1525,
+		withoutPath: 809,
 		total: 2602,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -3830,11 +3830,11 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Seedream qualifies nested objects and adds Global (+14). Wan free text exposes Kling v2.6 and v3 (+2).
 		// Gemini Omni Flash keeps every explicit duration and lists omission as gap 3 (−1).
 		// Hailuo 02 keeps the refused 512P at 6 s setting (+1). The Flash edit holds public links (+1).
-		// Five legacy Kling operations still omit camera control. Omni text now offers negative prompt.
-		// Nested objects keep four Gemini Omni and six Vidu Q3 keys.
+		// Five legacy Kling keys omit camera control with no documented values (question 11).
+		// Five Seedance keys still omit the documented web search tool.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(74);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(69);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -4287,9 +4287,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Hailuo adds five verified paired options, twelve single-frame options and one held cell.
 	// HappyHorse adds five verified starting-frame options.
 	// Grok references add four verified options and one unknown prompt limit.
+	// Kling camera control moves five pending options to unknown.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3872 (Poyo.ai 2365, ToAPIs 1507); verified 370, contract-covered 1341, pending 1436, unsupported 0, unknown 725.",
+		"3872 (Poyo.ai 2365, ToAPIs 1507); verified 370, contract-covered 1341, pending 1431, unsupported 0, unknown 730.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -4792,15 +4793,20 @@ describe("G11a admission review", () => {
 				},
 			);
 			if (model !== "kling-v3-omni") {
-				expect(
-					result.items.find(
-						(item) => sameKey(item, key) && item.option === "metadata.camera_control",
-					),
-				).toMatchObject({
-					state: "pending",
-					reason: "uses nested object",
+				const camera = result.items.find(
+					(item) => sameKey(item, key) && item.option === "metadata.camera_control",
+				);
+				if (!camera) throw new Error("Missing Kling camera control");
+				expect(camera).toMatchObject({
+					state: "unknown",
+					question: 11,
+					reason: expect.stringContaining("no documented camera type or configuration values"),
 				});
-				expect(tagKinds(model, operation)).toContain("C");
+				expect(itemKind(camera, undefined, () => false)).toEqual({
+					kind: "B",
+					classes: ["nested object"],
+				});
+				expect(tagKinds(model, operation)).not.toContain("C");
 			}
 		},
 	);
@@ -4885,9 +4891,7 @@ describe("G11a admission review", () => {
 			const held = model === "kling-v2-6" && operation === "first-and-last-frame-to-video";
 			expect(files).toBe("Held");
 			expect(links).toBe(held ? "pending" : "Queue");
-			expect(tagKinds(model, operation)).toEqual(
-				held ? ["A"] : model === "kling-3.0-turbo" ? ["D"] : ["C", "D"],
-			);
+			expect(tagKinds(model, operation)).toEqual(held ? ["A"] : ["D"]);
 		}
 	});
 
@@ -5788,16 +5792,16 @@ test("Hailuo loses each missing or narrowed switch independently of the 512P hol
 	}
 });
 
-test("aggregate video nested object holds leave ten options pending on ten keys", () => {
+test("aggregate video nested object holds leave five options pending on five keys", () => {
 	const pending = result.items.filter(
 		(item) =>
 			item.provider === "toapis" &&
 			item.route === "POST /v1/videos/generations" &&
 			item.reason === "uses nested object",
 	);
-	expect(pending).toHaveLength(10);
+	expect(pending).toHaveLength(5);
 	const keys = new Set(pending.map((item) => `${item.model} ${item.operation}`));
-	expect(keys.size).toBe(10);
+	expect(keys.size).toBe(5);
 	expect(pending.every((item) => item.state === "pending")).toBe(true);
 	for (const name of keys)
 		expect(
