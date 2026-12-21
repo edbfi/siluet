@@ -42,6 +42,9 @@ export async function manualPairReadAt(
 		!Number.isSafeInteger(now) ||
 		job.submission_recorded_at === null ||
 		now < job.submission_recorded_at ||
+		(job.updated_at !== null &&
+			(!Number.isSafeInteger(job.updated_at) || job.updated_at < 0 || job.updated_at > now)) ||
+		(job.read_token !== null && job.next_read_at === null) ||
 		(await readableListing(db, job, now)) === null
 	)
 		return;
