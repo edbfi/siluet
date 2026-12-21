@@ -357,10 +357,11 @@ export function originalStorage(installation: Installation) {
 			if (!offlinePair?.()) return;
 			// A damaged receipt blocks the orphan sweep and new transfer acknowledgements,
 			// but other jobs can still authenticate and retire their exact files.
-			for (const { id } of jobs)
-				await removals?.finish(id).catch(() => {
-					/* Replay with the same receipt and stop evidence. */
-				});
+			for (const { id } of jobs) {
+				if (!offlinePair()) return;
+				const result = await removals?.finish(id).catch(() => "quarantined");
+				if (result === "quarantined" && offlinePair()) runtime?.pairRemovalFailures.add(id);
+			}
 
 			if (reservations)
 				for (const charge of charges) await settlement?.reconcilePairCleanup(charge);

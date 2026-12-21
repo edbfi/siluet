@@ -1,12 +1,12 @@
 import { originalFileName } from "../../../shared/gallery/file-name";
 import { deliverCurrent } from "../../db/gallery-delivery";
 import { originalRecords } from "../../db/gallery-original";
-import { type RuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
+import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { mediaHeaders } from "../../http/security-headers";
 import { checkMember, fileIdentity, memberStat } from "./file-integrity";
 import { imageIdleMs } from "./image-response";
 import { originalStorage } from "./original-storage";
-import { type PairRead, pairSource } from "./pair-delivery";
+import { type PairRead, pairReader, pairSource } from "./pair-delivery";
 import type { createSlots } from "./slots";
 
 export type CaptureRef = { position: number; revision: string };
@@ -75,8 +75,9 @@ export async function downloadCapture(
 ) {
 	const pinned = captureRef(id, ref);
 	if (!pinned) return null;
-	const signal = AbortSignal.any([request, runtimeEntry(installation).closing.signal]);
-	const release = await reads.take(signal);
+	using reader = pairReader(installation, id, request, !!offlinePair);
+	const { signal } = reader;
+	let release = await reads.take(signal);
 	try {
 		const source = await capturedSource(installation, id, pinned, signal, offlinePair);
 		signal.throwIfAborted();
@@ -84,6 +85,7 @@ export async function downloadCapture(
 			release();
 			return null;
 		}
+		release = reader.handoff(release);
 		const body = attachment(source, signal, release);
 		return new Response(body, {
 			headers: {

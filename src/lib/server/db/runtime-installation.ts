@@ -19,6 +19,13 @@ type Entry = {
 	readonly captureWriters: Set<string>;
 	/** Existing writers whose private partials could not be swept at startup. */
 	unsweptAttempts?: Set<string>;
+	/** Local readers and writers span Gallery instances and claim handoff. */
+	readonly pairTransfers: Map<string, AbortController>;
+	readonly pairReaders: Map<string, Set<AbortController>>;
+	/** Serialize foreground removal and worker cleanup across Gallery instances. */
+	readonly pairRemovals: Set<string>;
+	/** Failed foreground or startup removals awaiting the worker retry delay. */
+	readonly pairRemovalFailures: Set<string>;
 	/** Exact stopped transfers awaiting authenticated joint cleanup. */
 	readonly pairStops: Map<string, Set<string>>;
 	/** Only the all-capture fixture has no legacy video writer. */
@@ -96,6 +103,10 @@ export async function openRuntimeInstallation(
 		pendingDisk: 0n,
 		captureWriters: new Set(),
 		pairStops: new Map(),
+		pairRemovals: new Set(),
+		pairRemovalFailures: new Set(),
+		pairTransfers: new Map(),
+		pairReaders: new Map(),
 	};
 	active.set(identity, entry);
 	try {
@@ -109,6 +120,10 @@ export async function openRuntimeInstallation(
 					try {
 						entry.closing.abort();
 						entry.pairStops.clear();
+						entry.pairRemovals.clear();
+						entry.pairRemovalFailures.clear();
+						entry.pairTransfers.clear();
+						entry.pairReaders.clear();
 						await Promise.all(entry.sourceReceives);
 						await entry.exporting?.settled;
 						// Even the last cancelled receive can leave a source charged after unlink retries.

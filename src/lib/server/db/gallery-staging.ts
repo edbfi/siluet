@@ -101,6 +101,7 @@ export function reconcileStagingCharge(tx: InstallationTransaction, id: string, 
 export async function stagingWriters(
 	db: StudioDatabase,
 	purpose: "export" | "recovery" = "export",
+	token?: string,
 ) {
 	const rows = await db.all<{
 		job_id: string;
@@ -108,7 +109,8 @@ export async function stagingWriters(
 		attempt: string;
 		bytes: number;
 	}>(sql`SELECT s.job_id,s.media_position,s.attempt,s.bytes
-		FROM gallery_staging s WHERE s.attempt IS NOT NULL AND (${purpose} = 'recovery' OR s.media_position<>0 OR NOT EXISTS (
+		FROM gallery_staging s WHERE ${token === undefined ? sql`s.attempt IS NOT NULL` : sql`s.attempt=${token}`}
+		AND (${purpose} = 'recovery' OR s.media_position<>0 OR NOT EXISTS (
 			SELECT 1 FROM gallery_original o WHERE o.job_id=s.job_id AND o.writing_attempt=s.attempt))`);
 	const writers = [];
 	for (const { job_id, media_position, attempt, bytes } of rows) {

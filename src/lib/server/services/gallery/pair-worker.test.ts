@@ -16,6 +16,7 @@ import type { Transport } from "./download";
 import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
 import { originalStorage } from "./original-storage";
+import { offlineGallery } from "./pair-verification.fixture";
 import { pausedExport } from "./paused-export.fixture";
 import { handoff, insert, productionSave } from "./seedream-save.fixture";
 import { videoTicket } from "./single-delivery.fixture";
@@ -973,5 +974,282 @@ test("a failed replacement rechecks the damaged prior before spending the last t
 		await f.db.use((db) => db.all(sql`SELECT * FROM gallery_staging WHERE job_id=${h.id}`)),
 	).toBeEmpty();
 	expect(frames).toBe(2);
+	await h.jobs.close();
+});
+
+test.each([
+	["before handoff", "ready", 0],
+	["streaming", "ready", 0],
+	["partial cleanup", "ready", 1],
+	["partial cleanup", "busy", 1],
+	["partial cleanup", "busy before clock rollback", 0],
+	["failed transfer", "busy", 1],
+	["withdrawal", "busy", 0],
+] as const)(
+	"joint removal preserves charges through %s when settlement is %s",
+	async (phase, settlement, tries) => {
+		const rollback = settlement !== "ready";
+		await using f = await openDelivery();
+		const h = await setup(f);
+		await h.refresh();
+		expect(await h.jobs.capturePair?.(await h.claim(2), transport)).toBe("saved");
+		const [saved] = await originalStorage(f.db).list(h.id);
+		if (rollback)
+			await f.db.use((db) =>
+				db.run(sql`CREATE TRIGGER stop_settlement BEFORE UPDATE OF attempt ON gallery_pair_member
+				WHEN OLD.position=1 AND OLD.attempt IS NOT NULL AND NEW.attempt IS NULL
+				BEGIN SELECT RAISE(ABORT,'busy'); END`),
+			);
+		const pause = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const use = f.db.use;
+		const remove = fs.rm;
+		let blocked = phase === "partial cleanup";
+		using _hold = spyOn(f.db, "use").mockImplementation(async (work) => {
+			const result = await use(work);
+			if (
+				phase === "before handoff" &&
+				result &&
+				typeof result === "object" &&
+				"releaseWriter" in result
+			) {
+				pause.resolve();
+				await resume.promise;
+			}
+			return result;
+		});
+		using _rm = spyOn(fs, "rm").mockImplementation(async (p, opts) => {
+			if (blocked && String(p).endsWith(".part")) throw Error("busy");
+			return remove(p, opts);
+		});
+		const calls: string[] = [];
+		const worker = start(f, h, async (url) => {
+			calls.push(url.pathname);
+			if (phase === "withdrawal") h.controls.enabled = false;
+			if (phase === "streaming") {
+				pause.resolve();
+				await resume.promise;
+			}
+			return new Response(new Uint8Array([0]), { headers: { "content-length": "2" } });
+		});
+		const gallery = offlineGallery(f, h, worker.discard);
+		try {
+			if (phase === "partial cleanup" || rollback) await worker.idle();
+			else await pause.promise;
+			const held = await f.db.use(stagingWriters);
+			expect(held).toEqual([{ attempt: expect.any(String), bytes: capture.bytes }]);
+			if (rollback) {
+				// Let cleanup win the race with Remove. No receipt existed at writer stop.
+				h.controls.enabled = true;
+				blocked = false;
+				if (settlement === "busy before clock rollback") {
+					h.controls.time--;
+					worker.recheck();
+					await worker.idle();
+					expect(await f.db.use(stagingWriters)).toEqual(held);
+					expect(runtimeEntry(f.db).pairTransfers.size).toBe(1);
+					h.controls.time++;
+				}
+				await f.db.use((db) => db.run(sql`DROP TRIGGER stop_settlement`));
+				if (settlement === "busy before clock rollback") {
+					// A mismatched claim refuses release without throwing. Keep the writer registered.
+					const shift = (ms: number) =>
+						f.db.use((db) =>
+							db.run(
+								sql`UPDATE gallery_pair_member SET claimed_at=claimed_at+${ms} WHERE attempt=${held[0].attempt}`,
+							),
+						);
+					await shift(1);
+					worker.recheck();
+					await worker.idle();
+					expect(await f.db.use(stagingWriters)).toEqual(held);
+					expect(runtimeEntry(f.db).pairTransfers.size).toBe(1);
+					await shift(-1);
+				}
+				worker.recheck();
+				await worker.idle();
+				expect(await f.db.use(stagingWriters)).toBeEmpty();
+			}
+			expect(
+				await gallery.removePair?.(
+					h.id,
+					2,
+					saved.revision,
+					"remove-both",
+					new AbortController().signal,
+				),
+			).toBe(rollback ? "complete" : "pending");
+			if (!rollback) {
+				expect(await f.db.use(stagingWriters)).toEqual(held);
+				expect(await Bun.file(saved.path).exists()).toBeTrue();
+			}
+		} finally {
+			blocked = false;
+			resume.resolve();
+		}
+		worker.recheck();
+		await worker.idle();
+		expect(await f.db.use(stagingWriters)).toBeEmpty();
+		expect(await Bun.file(saved.path).exists()).toBeFalse();
+		expect(runtimeEntry(f.db).pairStops.size).toBe(0);
+		expect(runtimeEntry(f.db).pairTransfers.size).toBe(0);
+		await worker.close();
+		f.worker = undefined;
+		expect(calls).toEqual(phase === "before handoff" ? [] : ["/clip"]);
+		expect(await members(f)).toMatchObject([
+			{ tries, due: null, attempt: null },
+			{ tries: 0, due: null, attempt: null },
+		]);
+		expect(h.controls.reads).toBe(1);
+		await h.jobs.close();
+	},
+);
+
+test.each(["verification", "recovery"] as const)(
+	"removing a complete private frame fences a late %s reply",
+	async (phase) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		await h.refresh();
+		expect(await h.jobs.capturePair?.(await h.claim(2), transport)).toBe("saved");
+		const [saved] = await originalStorage(f.db).list(h.id);
+		const started = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const slots = createSlots(1);
+		const run = slots.run;
+		using _block = spyOn(slots, "run").mockImplementation(async (signal, work) => {
+			if (phase === "verification") {
+				started.resolve();
+				await resume.promise;
+			}
+			return run(signal, work);
+		});
+		if (phase === "verification")
+			expect(await h.jobs.capturePair?.(await h.claim(1), transport)).toBe("saved");
+		if (phase === "recovery") {
+			await h.reopen();
+			h.controls.beforeReply = async () => {
+				started.resolve();
+				await resume.promise;
+			};
+		}
+		const requests: string[] = [];
+		const worker = start(
+			f,
+			h,
+			async (url) => {
+				requests.push(url.pathname);
+				return success(url);
+			},
+			undefined,
+			slots,
+		);
+		const gallery = offlineGallery(f, h, worker.discard);
+		try {
+			await started.promise;
+			expect(
+				await gallery.removePair?.(
+					h.id,
+					2,
+					saved.revision,
+					"remove-both",
+					new AbortController().signal,
+				),
+			).toBe("complete");
+		} finally {
+			resume.resolve();
+		}
+		await worker.idle();
+		expect(await originalStorage(f.db).list(h.id)).toBeEmpty();
+		expect(await f.db.use(stagingWriters)).toBeEmpty();
+		expect(requests).toEqual([]);
+		expect(h.controls.reads).toBe(phase === "verification" ? 1 : 2);
+		expect((await members(f))[1]).toMatchObject({
+			outcome: phase === "verification" ? "captured" : "saved",
+			due: null,
+			tries: 0,
+		});
+		await h.jobs.close();
+	},
+);
+
+test("a failed joint unlink waits for the worker retry delay while unrelated saves continue", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	await h.refresh();
+	const calls: string[] = [];
+	const worker = start(f, h, async (url) => {
+		calls.push(url.pathname);
+		return url.pathname === "/image" ? new Response(referencePng) : success(url);
+	});
+	await worker.idle();
+	const [video] = await originalStorage(f.db).list(h.id);
+	const gallery = offlineGallery(f, h, async (id) => {
+		await worker.discard(id);
+		await worker.idle();
+	});
+	const rm = fs.rm;
+	let blocked = 0;
+	const use = f.db.use;
+	let scanned = false;
+	let competing: string | undefined;
+	using _intercept = spyOn(f.db, "use").mockImplementation(async (work) => {
+		const result = await use(work);
+		if (
+			!scanned &&
+			result &&
+			typeof result === "object" &&
+			"charges" in result &&
+			"files" in result
+		) {
+			// Run a competing scan and retry between receipt commit and foreground unlink.
+			scanned = true;
+			worker.recheck();
+			await worker.idle();
+			competing = await gallery.removePair?.(
+				h.id,
+				1,
+				video.revision,
+				"retry",
+				new AbortController().signal,
+			);
+		}
+		return result;
+	});
+
+	{
+		using _busy = spyOn(fs, "rm").mockImplementation(async (p, opts) => {
+			if (String(p).startsWith(`${f.db.directory}/original-`)) {
+				blocked++;
+				throw Error("busy");
+			}
+			return rm(p, opts);
+		});
+		expect(
+			await gallery.removePair?.(
+				h.id,
+				1,
+				video.revision,
+				"remove-both",
+				new AbortController().signal,
+			),
+		).toBe("pending");
+		await worker.idle();
+		const other = await insert(f);
+		worker.deliver(other, handoff(other));
+		await worker.idle();
+		expect(competing).toBe("refused");
+		expect(blocked).toBe(1);
+		expect(calls.toSorted()).toEqual(["/clip", "/frame", "/image"]);
+		expect((await originalStorage(f.db).list(other))[0]).toMatchObject({
+			available: 1,
+			classification: "verified",
+		});
+		expect(f.calls).toBeEmpty();
+	}
+	h.controls.time += 30000;
+	worker.recheck();
+	await worker.idle();
+	expect(await Bun.file(video.path).exists()).toBeFalse();
 	await h.jobs.close();
 });
