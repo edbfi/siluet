@@ -15,6 +15,7 @@ import { createAutoSave } from "./auto-save";
 import type { Transport } from "./download";
 import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
+import { originalStorage } from "./original-storage";
 import { pausedExport } from "./paused-export.fixture";
 import { handoff, insert, productionSave } from "./seedream-save.fixture";
 import { videoTicket } from "./single-delivery.fixture";
@@ -756,37 +757,54 @@ test.each([false, true])(
 			{ outcome: "saved", tries: 1, due: null },
 		]);
 		expect(controls.reads).toBe(restart ? 3 : 2);
+		expect(controls.timers.size).toBe(0);
 		await h.jobs.close();
 	},
 );
 
-test("late withdrawal of a damage retry records the local finding without granting a read", async () => {
-	await using f = await openDelivery();
-	const h = await setup(f);
-	h.controls.item = { last_frame_url: "https://cdn.example.net/frame" };
-	await h.refresh();
-	expect(
-		await h.jobs.capturePair?.(await h.claim(2), {
-			...transport,
-			request: async () => new Response(frame.subarray(0, -2)),
-		}),
-	).toBe("saved");
-	await h.reopen();
-	const tracker = h.jobs.pairWorker;
-	if (!tracker) throw Error("missing tracker");
-	using source = spyOn(tracker, "available")
-		.mockResolvedValueOnce(true)
-		.mockResolvedValueOnce(false);
-	await start(f, h, transport.request).idle();
-	expect(source).toHaveBeenCalledTimes(2);
-	expect((await members(f))[1]).toMatchObject({ outcome: "damaged", tries: 1, due: null });
-	expect(await tracker.pendingRead(h.id)).toBe(false);
-	expect(h.controls.reads).toBe(1);
-	expect(
-		await f.db.use((db) => db.all(sql`SELECT * FROM gallery_staging WHERE job_id=${h.id}`)),
-	).toBeEmpty();
-	await h.jobs.close();
-});
+test.each(["late withdrawal", "exhausted", "due at cutoff"])(
+	"damage stays held and drops its startup source without a read (%s)",
+	async (reason) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		h.controls.item = { last_frame_url: "https://cdn.example.net/frame" };
+		if (reason === "due at cutoff") h.controls.expiry = h.controls.time + 60000;
+		await h.refresh();
+		const claim = await h.claim(2);
+		expect(
+			await h.jobs.capturePair?.(claim, {
+				...transport,
+				request: async () => new Response(frame.subarray(0, -2)),
+			}),
+		).toBe("saved");
+		const exhausted = reason === "exhausted";
+		if (exhausted)
+			await f.db.use((db) => db.run(sql`UPDATE gallery_pair_member SET tries=2 WHERE position=2`));
+		const [{ revision }] = await originalStorage(f.db).list(h.id);
+		await h.reopen();
+		const tracker = h.jobs.pairWorker;
+		if (!tracker) throw Error("missing tracker");
+		const available = () => tracker.available(claim.job, 2, revision, h.controls.time);
+		expect(await available()).toBe(!exhausted);
+		using source = spyOn(tracker, "available");
+		if (reason === "late withdrawal")
+			source.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		await start(f, h, transport.request).idle();
+		expect(source).toHaveBeenCalledTimes(reason === "late withdrawal" ? 2 : 0);
+		expect(await available()).toBeFalse();
+		expect((await members(f))[1]).toMatchObject({
+			outcome: "damaged",
+			tries: exhausted ? 3 : 1,
+			due: null,
+		});
+		expect(await tracker.pendingRead(h.id)).toBe(false);
+		expect(h.controls.reads).toBe(1);
+		expect(
+			await f.db.use((db) => db.all(sql`SELECT * FROM gallery_staging WHERE job_id=${h.id}`)),
+		).toBeEmpty();
+		await h.jobs.close();
+	},
+);
 
 test("reopened retry only spends a read for the committed rank", async () => {
 	await using f = await openDelivery();

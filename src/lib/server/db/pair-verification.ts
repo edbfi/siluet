@@ -334,8 +334,8 @@ export function pairOriginals(
 				return fresh;
 			});
 			return recorded.catch((error) => {
-				// Lost retrieval authority rolls back the rank. Reauthenticate the
-				// same bytes and record the local finding without another transfer.
+				// Withdrawal rolls back the rank. Omit retry on the second pass
+				// so reauthentication can only record the local finding.
 				if (error !== withdrawn) throw error;
 				return pairOriginals(installation, enabled, readable).change(
 					row,
