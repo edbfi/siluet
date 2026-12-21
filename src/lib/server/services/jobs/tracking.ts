@@ -29,7 +29,7 @@ import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import { extensionEnabled } from "../../db/runtime-installation";
 import { originalWorkEnabled } from "../../db/set-retry";
-import { cycleAt } from "../../db/status-cycle";
+import { cycleAt, readAllowedAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
 import {
 	type PositionedEntry,
@@ -311,8 +311,7 @@ export function createJobTracking(
 				return time;
 			};
 			const time = pairTime();
-			if (!Number.isSafeInteger(time) || (job.next_read_at ?? job.created_at + 5000) > time)
-				return null;
+			if (!Number.isSafeInteger(time) || readAllowedAt(job) > time) return null;
 			if (await readablePair(job)) {
 				const expiryChanged = await refreshOfflinePair(
 					installation,
@@ -335,7 +334,7 @@ export function createJobTracking(
 			purpose === "pair-recovery" ||
 			statusClosed(job) ||
 			(lookup ? !canLookupSubmission(job) : !hasModelHandoff(job) || !job.task_id) ||
-			(job.next_read_at ?? job.created_at + 5000) > now()
+			readAllowedAt(job) > now()
 		)
 			return null;
 		if (automatic && (!autoTrack(job) || ended(job))) return null;

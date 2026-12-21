@@ -994,6 +994,13 @@ export function createAutoSave(
 		active.set(key, { video: position === 1, token, done, missing: false, transfer: true });
 	}
 
+	async function scanPairs(time: number, id?: string) {
+		const queue = await saves.stagedPairs(time, now, id);
+		// A clock rollback can invalidate the scan before it has armed a wake.
+		if (!queue && pairs?.enabled()) retryFill();
+		return queue;
+	}
+
 	async function fill() {
 		// Keep claims that are settling a failed capture as well as running transfers.
 		const tokens = [...active.values()].map((entry) => entry.token);
@@ -1059,7 +1066,7 @@ export function createAutoSave(
 		const manual = await saves.missingRequests(time);
 		if (shutdown.signal.aborted) return;
 		const prune = pairs?.cleanupSnapshot();
-		const paired = pairs && (await saves.stagedPairs(time, now));
+		const paired = pairs && (await scanPairs(time));
 		if (paired) prune?.(paired, time);
 		const canRead =
 			readable ?? (due.length || manual.length || paired?.length ? await readability() : nothing);
@@ -1155,11 +1162,7 @@ export function createAutoSave(
 								const spent = !(await pairs.pendingRead(job.id));
 								// Measure the rolling gate at the scan time. It may have
 								// reopened between refusing the read and this check.
-								if (
-									spent ||
-									((await saves.stagedPairs(time, now, job.id))?.[0]?.readAfter ?? 0) > time
-								)
-									wake();
+								if (spent || ((await scanPairs(time, job.id))?.[0]?.readAfter ?? 0) > time) wake();
 							})
 							.catch(retryFill)
 							.finally(() => recovering.delete(job.id));

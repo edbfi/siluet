@@ -10,6 +10,7 @@ import { sameDelivery } from "./job-delivery";
 import { firstPairWork, uncommittedPairToken } from "./pair-completion";
 import { pairListing } from "./pair-dispatch";
 import { nextProviderStart } from "./provider-gate";
+import { readAllowedAt } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
 
 type Position = 1 | 2;
@@ -229,7 +230,7 @@ export function pairStaging(
 							job,
 							end,
 							positions,
-							readAfter: Math.max(gate, job.next_read_at ?? job.created_at + 5000),
+							readAfter: Math.max(gate, readAllowedAt(job)),
 						});
 					}
 					return enabled() ? queue : undefined;
