@@ -123,7 +123,7 @@ export function kling4MediaEvidenceProblem(row: VideoQueueRow, statusGuide?: str
 	if (
 		inventory.text.find((entry) => entry.model === model)?.accessed !== row.page?.accessed ||
 		frameEvidenceChanged(row, evidence, expected, statusGuide) ||
-		(frame && (statedShape("720p")?.ratio ?? 0) < 2.5)
+		(!standard && (statedShape("720p")?.ratio ?? 0) < 2.5)
 	)
 		return frame
 			? "Kling 4.0 Flash starting frames require current evidence."

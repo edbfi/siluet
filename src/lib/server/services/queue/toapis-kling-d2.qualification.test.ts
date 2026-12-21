@@ -2450,11 +2450,11 @@ test.each(accessCases)(
 	},
 );
 
-for (const [label, request] of sharedMediaCases)
+for (const [label, request] of mediaCases)
 	test.each([
 		{ id: undefined },
 		{ task_id: "tsk_vid_other" },
-		{ model: "kling-4.0" },
+		{ model: request.operationKey.model === kling4 ? flash : kling4 },
 		{ client_business_id: "siluet-other" },
 		{ status: "unknown" },
 		{ status: null },

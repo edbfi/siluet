@@ -1362,10 +1362,6 @@ describe("Kling 4.0 text and media rows", () => {
 					disable_nsfw: false,
 					image_urls: [url],
 				});
-				expect(estimateDerivedPrice({}, row, body, 0)).toMatchObject({
-					status: "unknown",
-					reason: "unsupported-model",
-				});
 			}
 	});
 

@@ -69,7 +69,7 @@ export function klingFrameWording(
 		samePath: omni
 			? `Kling v3 Omni · ${operation === "first-frame-to-video" ? "Starting frame" : "Starting and ending frames"}${duration} · ${input?.mode} (${input?.mode === "std" ? "720p" : "1080p"}) · ${input?.aspect_ratio}. Audio is ${input?.audio ? "on" : "off"}. ToAPIs bills enabled audio at the Sound rate. Audio off does not guarantee silence. ToAPIs gives no watermark default. Siluet infers the negative prompt belongs in metadata from its position in the guide.`
 			: kling4
-				? `Kling 4.0${flash ? " Flash" : ""} · ${refs ? `Reference images · ${input?.aspect_ratio}` : "Starting frame"}${duration} · ${flash ? "720p" : input?.resolution} SDR. ToAPIs accepts 3–${row.save?.seconds} seconds and gives no watermark default. There is no audio control. The text check returned an audio track. Silence is not guaranteed.`
+				? `Kling 4.0${flash ? " Flash" : ""} · ${refs ? `Reference images · ${input?.aspect_ratio}` : "Starting frame"}${duration} · ${flash ? "720p" : input?.resolution} SDR. ToAPIs accepts 3–${flash ? 20 : 30} seconds and gives no watermark default. There is no audio control. The text check returned an audio track. Silence is not guaranteed.`
 				: `${model} · ${operation}${duration}.${tier} ${sound}`,
 		evidence: row.page && { url: admitted.page, date: row.page.accessed, title: admitted.title },
 		routing: omni
