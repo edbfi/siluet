@@ -721,3 +721,93 @@ for (const [model, rate] of [
 			[model, "doubao-seedream-5-5"],
 		);
 	});
+
+test("Ideogram localized edit sends only reviewed links and reopens its saved image offline", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(15_000);
+	await withEditStudio(
+		page,
+		"poyo",
+		"completed",
+		async ({ origin, fixtures, restart, newSession, assertPrivate }) => {
+			await page.goto(`${origin}/image`);
+			await page.setViewportSize({ width: 320, height: 760 });
+			await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
+			const operation = page.getByLabel("Operation", { exact: true });
+			for (let i = 1; i <= 4; i++)
+				await useUrl(guideGroup(page), `reference image ${i}`, link(i + 3));
+			const localized = operation.getByRole("option", { name: "Localized mask edit" });
+			await expect(localized).toBeDisabled();
+			await page
+				.getByRole("button", { name: "Clear attachments and switch to localized mask edit" })
+				.click();
+			await expect(operation).toHaveValue("localized-mask-image-edit");
+			await expect(page.getByText("Add a public image URL.", { exact: true })).toBeVisible();
+			await expect(operation).toBeFocused();
+			await expect(page.locator('input[type="file"]')).toHaveCount(0);
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			const pair = page.getByRole("group", { name: "Source image and mask", exact: true });
+			await useUrl(pair, "source image", link(1));
+			await useUrl(pair, "mask", link(2));
+			await expect(
+				page.getByText("Reference URL hidden in preview.", { exact: true }),
+			).toBeVisible();
+			await expect(pair.getByRole("button", { name: "Remove source image" })).toBeDisabled();
+			await expect(pair.getByRole("button", { name: /^Move/ })).toHaveCount(0);
+			const guides = page.getByRole("group", { name: "Guides, up to 3 (optional)", exact: true });
+			await useUrl(guides, "guide 1", link(3));
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).click();
+			await expect(review).toContainText("whole image");
+			await expect(review).toContainText("Localized mask edits were verified offline");
+			await expect(review).not.toContainText("before upload");
+			await expect(review).toContainText("Guide 1");
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+				320,
+			);
+			await expect(review).toContainText("full link");
+			await expect(review).not.toContainText("?sig=");
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+			await expect(queue).toBeDisabled();
+			await review.getByRole("checkbox", { name: /unknown cost of this request/ }).check();
+			await queue.click();
+			await viewQueuedJob(page);
+			const job = page.getByRole("article").first();
+			const open = job.getByRole("link", { name: "Open saved image" });
+			await expect(open).toBeVisible({ timeout: 30_000 });
+			await expect(job).toContainText("Mask");
+			await expect(job).toContainText("Guide 1");
+			expect(fixtures.uploads).toHaveLength(0);
+			expect(fixtures.submissions).toEqual([
+				{
+					model: "ideogram-v4.6-edit",
+					input: {
+						prompt,
+						quality: "medium",
+						n: 1,
+						size: "auto",
+						edit_precision: "high",
+						context_window: "auto",
+						image_urls: [link(1)],
+						mask_url: link(2),
+						reference_image_urls: [link(3)],
+					},
+				},
+			]);
+			const gallery = await open.getAttribute("href");
+			await assertPrivate();
+			await reopenOffline(
+				page,
+				origin,
+				gallery ?? "",
+				restart,
+				newSession,
+				() => fixtures.requests.length,
+			);
+			expect(fixtures.submissions).toHaveLength(1);
+		},
+	);
+});

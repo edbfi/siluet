@@ -22,7 +22,11 @@ import {
 	type ReviewGuidance,
 	refusedValues,
 } from "#lib/shared/image-studio/derived-review.ts";
-import { maxInputPositions, type SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import {
+	isLocalizedKey,
+	maxInputPositions,
+	type SeedreamReference,
+} from "#lib/shared/image-studio/references.ts";
 import { refusedBy } from "#lib/shared/media-catalog/combination.ts";
 import {
 	canonicalSize,
@@ -196,10 +200,20 @@ const hint = $derived(
 const providerName = $derived(providerNames[row.key.provider]);
 const references = $derived(row.references);
 const guides = $derived(row.guides);
+const localized = $derived(isLocalizedKey(row.key));
+const fullGuides = $derived(
+	guideSources.length > 3 && operations.includes("localized-mask-image-edit"),
+);
 const kling = $derived(references?.elements);
 // On a row with guides, each slot is named by its role: "Source image", "Reference image k".
 const sourceLabel = (index: number) =>
-	references && references.max > 1 ? `Source image ${index + 1}` : "Source image";
+	localized
+		? index
+			? "Mask"
+			: "Source image"
+		: references && references.max > 1
+			? `Source image ${index + 1}`
+			: "Source image";
 const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
 let selectionStatus = $state("");
 // What a choice changed elsewhere: a field it refuses moves to its first allowed value. The page
@@ -368,6 +382,8 @@ function change(index: number, by?: number) {
 	labelOf?: (i: number) => string,
 )}
 	<ImageReferenceSlots
+		linksOnly={localized}
+		guidesAttached={localized && !!guideSources.length}
 		{id}
 		{group}
 		provider={row.key.provider}
@@ -408,9 +424,24 @@ function change(index: number, by?: number) {
 			label="Operation"
 			id={operationId}
 			value={row.key.operation}
-			choices={operations.map((value) => ({ value, label: operationNames[value] }))}
+			choices={operations.map((value) => ({
+				value,
+				label: operationNames[value],
+				disabled: fullGuides && value === "localized-mask-image-edit",
+			}))}
 			onchange={onOperation}
 		/>
+		{#if fullGuides}
+			<button
+				type="button"
+				class={referenceAction}
+				onclick={() => onOperation("localized-mask-image-edit")}
+			>
+				Clear attachments and switch to localized mask edit
+			</button>
+		{:else if guides && operations.length > 1 && (sources.length || guideSources.length)}
+			<p class={requestHelp}>Changing operation clears attached images and links.</p>
+		{/if}
 	{:else}
 		<div class={requestField}>
 			<span class={requestLabel}>Operation</span>
@@ -429,9 +460,16 @@ function change(index: number, by?: number) {
 	{@const group = guided ? "source" : "reference"}
 	{@const helpId = `${id}-${group}-help`}
 	<fieldset class={requestFieldset} aria-describedby={helpId}>
-		<legend class={requestLegend}>{guided ? "Source image" : "Reference images"}</legend>
+		<legend class={requestLegend}>
+			{localized ? "Source image and mask" : guided ? "Source image" : "Reference images"}
+		</legend>
 		<p class={requestHelp} id={helpId}>
-			{guided ? help.sourceIntro : help.intro} that Siluet {preparation} before upload.
+			{#if localized}
+				{help.sourceIntro} {help.order} {help.limit} Remove guides before the mask and the mask
+				before the source.
+			{:else}
+				{guided ? help.sourceIntro : help.intro} that Siluet {preparation} before upload.
+			{/if}
 			{#if !guided}
 				{help.webp ?? ""} {help.limit} {help.order}
 				{#if kling}
@@ -504,9 +542,11 @@ function change(index: number, by?: number) {
 			Add element
 		</button>
 	{/if}
-	{#if guides && referenceDraft.guides}
+	{#if guides && referenceDraft.guides && (!localized || sources.length === 2)}
 		<fieldset class={requestFieldset} aria-describedby={`${id}-guide-help`}>
-			<legend class={requestLegend}>Reference images, up to {guides.max} (optional)</legend>
+			<legend class={requestLegend}>
+				{localized ? "Guides" : "Reference images"}, up to {guides.max} (optional)
+			</legend>
 			<p class={requestHelp} id={`${id}-guide-help`}>
 				{help.guideHelp}
 			</p>
@@ -519,6 +559,7 @@ function change(index: number, by?: number) {
 				"guide",
 				referenceDraft.guides,
 				referenceDraft.slots.length,
+				localized ? (index) => `Guide ${index + 1}` : undefined,
 			)}
 		</fieldset>
 	{/if}

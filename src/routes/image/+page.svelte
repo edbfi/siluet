@@ -41,6 +41,7 @@ import {
 	maskSources,
 	repeatMessage,
 	type SeedreamReference,
+	slotLabel,
 	stageableReferences,
 } from "#lib/shared/image-studio/references.ts";
 import { createImageReview } from "#lib/shared/image-studio/review.ts";
@@ -204,6 +205,7 @@ const queueRow = (provider: PickerProvider, model: string, ...operations: ImageQ
 const derivedOperations: readonly ImageQueueOperation[] = [
 	"text-to-image",
 	"reference-image-edit",
+	"localized-mask-image-edit",
 	"image-background-removal",
 	"image-translation",
 	"sequential-image-set",
@@ -310,8 +312,9 @@ const derivedRow = $derived(
 		? queueRow(composer.provider, composer.request.model, composer.request.operation)
 		: null,
 );
+const linksOnly = $derived(!!derivedRow && isLocalizedKey(derivedRow.key));
 const roleCounts = $derived(
-	composer.model === "derived" && derivedRow && isLocalizedKey(derivedRow.key)
+	composer.model === "derived" && linksOnly
 		? maskSources(composer.guideSources.length)
 		: composer.model === "derived" && (elementViews || composer.request.guides)
 			? {
@@ -451,6 +454,11 @@ const preview = $derived.by(() => {
 			reference: editSources()?.[previewIndex],
 			name: elementLabel(previewIndex + 1, roleCounts),
 		};
+	if (linksOnly)
+		return {
+			reference: editSources()?.[previewIndex],
+			name: capitalised(slotLabel(previewIndex + 1, roleCounts)),
+		};
 	const offset = composer.references.slots.length;
 	return previewIndex < offset
 		? { reference: composer.sources[previewIndex], name: "Source image" }
@@ -479,6 +487,7 @@ $effect(() => {
 	{@const reviewCatalog = catalog}
 	<ImageComposer
 		bind:this={shell}
+		{linksOnly}
 		{stageGif}
 		modelId={reviewOnly ? pickerToken(reviewOnly) : composerModel}
 		family={reviewOnly

@@ -247,7 +247,7 @@ test("the tag-blocking count matches the ledger", () => {
 	// Vidu Q3 Pro text verifies the optional metadata controls.
 	// Seedance 2.5 Flash, Seedance 2 Standard, Hailuo 02 and Grok 1.5 verify paired public frames.
 	// Gemini Omni 1.1 Official verifies one public starting image. Grok 1.5 verifies image references.
-	expect(shipped).toHaveLength(75);
+	expect(shipped).toHaveLength(76);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1338,7 +1338,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(357);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(356);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2027,14 +2027,12 @@ test("the operations table sorts labels by code unit", () => {
 });
 
 test("a count passes through its option's gap and its row's pending reasons first", () => {
-	// Images offers Ideogram 4.6's whole documented count on both queued keys (spec S1).
+	// Images offers Ideogram 4.6's whole documented count.
 	expect(itemsOf("ideogram-v4.6", "n", "text-to-image")).toEqual([
 		["2–8", "contract-covered", undefined],
 	]);
-	// The edit is G6b's verified representative, so its offered options are verified.
-	expect(itemsOf("ideogram-v4.6-edit", "n", "reference-image-edit")).toEqual([
-		["2–8", "verified", undefined],
-	]);
+	for (const operation of ["reference-image-edit", "localized-mask-image-edit"])
+		expect(itemsOf("ideogram-v4.6-edit", "n", operation)).toEqual([["2–8", "verified", undefined]]);
 	const reasons = (model: string, operation?: string) =>
 		result.items
 			.filter(
@@ -2491,14 +2489,84 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1507,
+		pending: 1502,
 		envelope: 268,
 		withoutPath: 809,
-		total: 2584,
+		total: 2579,
 	});
 	expect(result.tagBlocking).toBe(666);
-	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 122, D: 152, E: 0 });
+	expect(result.blocking).toEqual({ A: 391, B: 0, "B-local": 0, C: 123, D: 152, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
+});
+
+test("localized Ideogram verifies public links and leaves local files as its only blocker", () => {
+	const key = {
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		route: "POST /api/generate/submit",
+		operation: "localized-mask-image-edit",
+	} as const;
+	const profile = derivedVerifiedOperations.find((entry) => sameKey(entry.key, key));
+	expect(profile?.classes).toEqual(["mask"]);
+	expect(qualifiedClasses()).toContain("mask");
+	expect(qualifiedClasses(undefined, "toapis")).not.toContain("mask");
+	const items = result.items.filter((item) => sameKey(item, key));
+	expect(items.filter(({ state }) => state === "verified").map(({ option }) => option)).toEqual([
+		undefined,
+		"n",
+		"prompt",
+		"quality",
+		"seed",
+		"size",
+		"image_urls",
+		"mask_url",
+		"reference_image_urls",
+	]);
+	const local = items.filter(({ state }) => state === "pending");
+	expect(local).toMatchObject([{ option: "mask_url", values: "local files" }]);
+	expect(result.tag.filter((item) => item.key && sameKey(item.key, key))).toMatchObject([
+		{ kind: "C", reason: local[0].reason },
+	]);
+	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
+		expect(
+			result.tag.find(
+				(item) => item.key?.model === model && item.key.operation === "mask-image-edit",
+			)?.kind,
+		).toBe("A");
+	const withdrawn = coverage({
+		rows,
+		qualified: qualifiedClasses().filter((name) => name !== "mask"),
+	});
+	expect(withdrawn.tag.filter((item) => item.kind === "B")).toMatchObject([
+		{ family: "Poyo.ai image", class: "mask", key },
+	]);
+});
+
+test("localized coverage withdraws on missing evidence and detects omitted controls", () => {
+	const operation = "localized-mask-image-edit";
+	const changed = rows.map((row) =>
+		row.model === "ideogram-v4.6-edit" ? { ...row, guides: undefined } : row,
+	);
+	const held = coverage({ rows: changed });
+	expect(held.tag.filter((item) => item.key?.operation === operation)).toMatchObject([
+		{ kind: "A", reason: expect.stringContaining("Ideogram mask evidence changed") },
+	]);
+	expect(
+		held.items.filter((item) => item.operation === operation && item.state === "verified"),
+	).toEqual([]);
+	const reduced = coverage({
+		rows,
+		offered: verifiedOptions.map((entry) =>
+			entry.key.operation === operation
+				? { ...entry, offered: { size: entry.offered.size } }
+				: entry,
+		),
+	});
+	expect(
+		reduced.items
+			.filter((item) => item.operation === operation && item.state === "pending")
+			.map(({ option }) => option),
+	).toEqual(["n", "prompt", "quality", "seed", "mask_url"]);
 });
 
 test("the release count increases when either G6b registration is removed", () => {
@@ -2538,9 +2606,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 268,
-		pending: 1512,
+		pending: 1508,
 		withoutPath: 809,
-		total: 2589,
+		total: 2585,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -4237,7 +4305,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 75, contract-covered 288, pending 357, unsupported 20, unknown 79.",
+		"Keys: verified 76, contract-covered 288, pending 356, unsupported 20, unknown 79.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4302,7 +4370,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	expect(report).toContain(
-		"3941 (Poyo.ai 2362, ToAPIs 1579); verified 380, contract-covered 1413, pending 1418, unsupported 0, unknown 730.",
+		"3945 (Poyo.ai 2366, ToAPIs 1579); verified 388, contract-covered 1413, pending 1414, unsupported 0, unknown 730.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

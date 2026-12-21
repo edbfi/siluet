@@ -1,15 +1,12 @@
 import { expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
-import { deriveRows } from "../../../../../scripts/media-catalog/derive";
-import { queueRow, rowSchemas, shippedRow } from "../../../../../scripts/media-catalog/queue-build";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import g7c from "../../../../../tests/fixtures/poyo-g7c.json";
 import { derivedWording, reviewGuidance } from "../../../shared/image-studio/catalog-review";
 import { createDerivedDraft, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
-import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import {
 	estimateCatalogPrice,
 	estimateDerivedPrice,
@@ -19,10 +16,14 @@ import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
+import { ideogramMask } from "../../providers/poyo/ideogram-set.fixture";
+import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { reviewManualProblem } from "../../providers/poyo/review-manuals";
 import currentPins from "../../providers/poyo/review-manuals.json";
 import { resolveImage } from "../file-edit/image/resolution";
 import {
+	derivedImageContract,
+	derivedRows,
 	parseDerivedRequest,
 	recheckImageEvidence,
 	resolveDerived,
@@ -30,54 +31,18 @@ import {
 } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
-const key = {
-	provider: "poyo",
-	model: "ideogram-v4.6-edit",
-	route: "POST /api/generate/submit",
-	operation: "localized-mask-image-edit",
-} as const;
-const source = "https://media.example.org/photo.jpg?sig=x%2By&v=1&v=2#view";
-const mask = "https://media.example.org/mask.png";
-const guides = [
-	"https://guide.example.org/c",
-	"https://guide.example.org/a",
-	"https://guide.example.org/b",
-];
-const link = (url: string) => ({ kind: "url", url }) as const;
-const options = { quality: "medium", size: "auto", n: 1 };
-const draft = {
-	model: key.model,
-	operation: key.operation,
-	prompt: "Paint the gate",
-	options,
-	references: [link(source), link(mask)],
-};
+const { key, source, mask, guides, link, draft } = ideogramMask;
+const { input } = ideogramMask.submit(1);
+const { options } = draft;
 const body = { operationKey: key, draft, count: 1, retryLimit: 0, acceptUnknown: false };
-const input = {
-	prompt: "Paint the gate",
-	quality: "medium",
-	size: "auto",
-	context_window: "auto",
-	edit_precision: "high",
-	image_urls: [source],
-	mask_url: mask,
-	n: 1,
-};
 const wire = {
 	method: "POST",
 	url: "https://api.poyo.ai/api/generate/submit",
 	body: { model: key.model, input },
 } as const;
-const model = deriveRows().find((row) => row.model === key.model);
-if (!model) throw new Error("Missing Ideogram inputs");
-const schemas = rowSchemas(model);
-
-const built = queueRow(model, key.operation);
-if (typeof built === "string") throw new Error(built);
-// Exercise the offline candidate without adding it to the public queue projection.
-const row = shippedRow(built) as ImageQueueRow;
-const rows = { row: () => row, schemas: () => schemas };
-const contracts = () => built.contract;
+const row = derivedRows.row(key);
+const schemas = queueSchemas(key);
+if (!row || !schemas) throw new Error("Missing localized Ideogram Queue row or schemas");
 
 test("localized shape accepts only the 4.6 key and distinct public links even before a claim lookup", () => {
 	expect(parseDerivedRequest(body, "submit")?.draft).toEqual(draft);
@@ -109,8 +74,8 @@ test("the file resolver refuses a localized request even if all its draft links 
 	expect(
 		resolveImage(
 			{ ...live, version: 3, slots: draft.references, files: [], input: key },
-			rows,
-			contracts,
+			derivedRows,
+			derivedImageContract,
 			derivedWording,
 		),
 	).toBeNull();
@@ -118,17 +83,17 @@ test("the file resolver refuses a localized request even if all its draft links 
 
 test("localized drafts separate the source, mask and optional ordered guides in the exact request", () => {
 	expect(createDerivedDraft(row).options).toEqual(options);
-	expect(resolveDerived({ key, draft }, rows, contracts)).toMatchObject({
+	expect(resolveDerived({ key, draft })).toMatchObject({
 		sources: { references: 1, masks: 1, guides: 0 },
 	});
-	expect(resolveDerived({ key, draft }, rows, contracts)?.request).toEqual(wire);
+	expect(resolveDerived({ key, draft })?.request).toEqual(wire);
 	const edited = {
 		...draft,
 		prompt: "  Paint the gate  ",
 		guides: guides.map(link),
 		options: { ...options, quality: "very_low", seed: 0, n: 8 },
 	};
-	const resolved = resolveDerived({ key, draft: edited }, rows, contracts);
+	const resolved = resolveDerived({ key, draft: edited });
 	expect(resolved?.sources).toEqual({ references: 1, masks: 1, guides: 3 });
 	expect(resolved?.request?.body).toEqual({
 		model: key.model,
@@ -136,12 +101,29 @@ test("localized drafts separate the source, mask and optional ordered guides in 
 	});
 	for (const quality of ["low", "high"])
 		expect(
-			resolveDerived(
-				{ key, draft: { ...draft, options: { ...options, quality, seed: 2147483647 } } },
-				rows,
-				contracts,
-			),
+			resolveDerived({
+				key,
+				draft: { ...draft, options: { ...options, quality, seed: 2147483647 } },
+			}),
 		).not.toBeNull();
+});
+
+test("the guide count is independent of the number of requested images", () => {
+	for (const n of [1, 8]) {
+		// The inverse combinations are covered by the exact request checks above.
+		const withGuides = n === 1;
+		const live = parseDerivedRequest({
+			...body,
+			draft: {
+				...draft,
+				options: { ...options, n },
+				guides: withGuides ? guides.map(link) : [],
+			},
+		});
+		expect(JSON.stringify(live?.request?.body)).toBe(
+			JSON.stringify(ideogramMask.submit(n, withGuides)),
+		);
+	}
 });
 
 test("localized drafts refuse nonpublic links, staged files and mode changes", () => {
@@ -243,7 +225,7 @@ test("the localized row requires the reviewed manual at Review and at claim", ()
 	const invalidPins: Record<string, string>[] = [{}, { [key.model]: "0".repeat(64) }];
 	for (const pins of invalidPins) {
 		expect(reviewManualProblem(key, pins)).toBeTruthy();
-		expect(resolveDerived({ key, draft }, rows, contracts, pins)).toBeNull();
+		expect(resolveDerived({ key, draft }, derivedRows, derivedImageContract, pins)).toBeNull();
 	}
 });
 
@@ -270,7 +252,7 @@ test("localized claims recheck evidence and approvals, then replay after restart
 				Date.now,
 				undefined,
 				undefined,
-				{ rows, contracts, manualPins },
+				{ manualPins },
 			);
 		const api = await open();
 		const live = parseDerivedRequest(
@@ -288,12 +270,16 @@ test("localized claims recheck evidence and approvals, then replay after restart
 		expect(await api.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 			error: "invalid",
 		});
-		expect(
-			await api.submit("owner", {
-				...click,
-				draft: { ...live.draft, references: [link(mask), link(source)] },
-			}),
-		).toEqual({ error: "invalid" });
+		for (const change of [
+			{ references: [link(mask), link(source)] },
+			{ references: [link(source), link("https://media.example.org/other-mask.png")] },
+			{ guides: guides.toReversed().map(link) },
+			{ options: { ...live.draft.options, size: "1:1" } },
+		]) {
+			expect(await api.submit("owner", { ...click, draft: { ...live.draft, ...change } })).toEqual({
+				error: "invalid",
+			});
+		}
 		withdraw = true;
 		expect(await api.submit("owner", click)).toMatchObject({ error: "stale" });
 		expect(await api.review("owner", live)).toEqual({ error: "invalid" });
@@ -309,7 +295,7 @@ test("localized claims recheck evidence and approvals, then replay after restart
 		expect(sent).toEqual([
 			{
 				...wire,
-				body: { model: key.model, input: { ...input, reference_image_urls: guides, n: 8 } },
+				body: ideogramMask.submit(8),
 			},
 		]);
 		await db.close();
@@ -353,6 +339,7 @@ test("localized Review distinguishes the mask from the source and discloses whol
 test("localized estimates require the exact link mode and paired rate in Review and Queue", () => {
 	const feed = decodePoyoPricingFeed(g7c);
 	const rateKey = row.rateKey;
+	expect(rateKey).toBe("ideogram-v4.6-edit:localized-mask-image-edit");
 	if (!feed || !rateKey) throw Error("Missing price inputs");
 	const now = Date.parse(feed.confirmedAt) + 1000;
 	const basis = {
@@ -364,7 +351,7 @@ test("localized estimates require the exact link mode and paired rate in Review 
 		...feed.rates,
 		[rateKey]: {
 			kind: "per-request-table" as const,
-			table: { "2K": { very_low: "2" }, "4K": { medium: "7" } },
+			table: { "2K": { very_low: "2" }, "4K": { low: "5", medium: "7", high: "11" } },
 		},
 	};
 	const feeds = { poyo: { ...feed, rates }, poyoBasis: basis };
@@ -374,7 +361,9 @@ test("localized estimates require the exact link mode and paired rate in Review 
 		expect(estimateCatalogPrice(from, row, request, at, imageCountFor(key))).toEqual(price);
 		return price;
 	};
+	expect(quote({ quality: "low" })).toMatchObject({ status: "maximum", perRequest: "5" });
 	expect(quote({})).toMatchObject({ status: "maximum", perRequest: "7" });
+	expect(quote({ quality: "high" })).toMatchObject({ status: "maximum", perRequest: "11" });
 	expect(quote({ prompt: "🌲".repeat(10000) })).toMatchObject({
 		status: "maximum",
 		perRequest: "7",

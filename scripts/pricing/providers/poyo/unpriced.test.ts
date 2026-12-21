@@ -106,13 +106,13 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// Image Translator adds one fixed price per request.
 	// HappyWan Standard and Prime add eight output rates.
 	// Kling 4.0 adds four generation rates.
-	expect(queued.length).toBe(199);
+	expect(queued.length).toBe(200);
 	expect(derivedOperations).toHaveLength(queued.length);
 	expect(collected(poyoLayerRow)).toBe(true);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(182);
+	expect(queued.filter(collected)).toHaveLength(183);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(17);
 });
 
@@ -128,6 +128,7 @@ test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4
 		"gpt-image-2.5-sunburst text-to-image",
 		"gpt-image-2.6-flare text-to-image",
 		"gpt-image-2.6-sunburst text-to-image",
+		"ideogram-v4.6-edit localized-mask-image-edit",
 		"ideogram-v4.6-edit reference-image-edit",
 	]);
 });

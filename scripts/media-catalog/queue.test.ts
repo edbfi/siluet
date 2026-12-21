@@ -10,6 +10,7 @@ import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules
 import { isKlingImageEdit, isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { qualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { imageCountFor, imagesField } from "../../src/lib/shared/media-catalog/image-counts";
 import {
 	expandQueueRows,
@@ -266,6 +267,7 @@ test("the text-to-image queue matches the reviewed models and filtering states",
 		"image-background-removal",
 		"text-to-image",
 		edit,
+		"localized-mask-image-edit",
 		"sequential-image-set",
 		"image-translation",
 	]);
@@ -358,7 +360,7 @@ test("each image row's contract digest stays on the server, in image-contracts.j
 	);
 	for (const built of projection.rows)
 		expect(digests[`${built.key.model} ${built.key.operation}`]).toBe(built.contract);
-	expect(projection.rows).toHaveLength(74);
+	expect(projection.rows).toHaveLength(75);
 });
 
 test("flux-dev projects both keys with their own contract digests", () => {
@@ -528,6 +530,7 @@ test("each Images row offers its documented minimum to its maximum, and both end
 		"seedream-5.0-lite-edit reference-image-edit": 15,
 		"ideogram-v4.6 text-to-image": 8,
 		"ideogram-v4.6-edit reference-image-edit": 8,
+		"ideogram-v4.6-edit localized-mask-image-edit": 8,
 		"kling-4.0-image text-to-image": 9,
 		"kling-4.0-image reference-image-edit": 9,
 		"kling-4.0-image sequential-image-set": 10,
@@ -743,7 +746,9 @@ test("each row carries its prompt limits, formats, combinations, rate key and co
 										klingSeriesInference,
 										seriesEdit: row(entry.key.model, edit)?.contract,
 									}
-								: rest,
+								: entry.key.operation === "localized-mask-image-edit"
+									? { contract: rest, evidence: ideogramMaskEvidence }
+									: rest,
 				),
 			),
 		);
@@ -795,9 +800,14 @@ test("each row's preselected body validates against both of its pinned schemas",
 							field.wire === "target_language" ? "ja" : field.preselect,
 						]),
 				),
-				...(count && {
-					image_urls: Array.from({ length: count }, (_, i) => slotPlaceholder(i + 1)),
-				}),
+				...(entry.key.operation === "localized-mask-image-edit"
+					? {
+							image_urls: ["https://media.example/source.png"],
+							mask_url: "https://media.example/mask.png",
+						}
+					: count && {
+							image_urls: Array.from({ length: count }, (_, i) => slotPlaceholder(i + 1)),
+						}),
 				...entry.fixed,
 				...(entry.count === 1 && { n: 1 }),
 				// A closed-absent row omits the D4 field, as queue-build.ts does (R3.5).
@@ -1051,7 +1061,11 @@ test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit
 	// A row without a fixed value carries no `fixed`, so G5's contract digests are unchanged.
 	expect(built("mai-image-2.7").fixed).toBeUndefined();
 	for (const entry of projection.rows)
-		if (entry.key.model !== "kling-4.0-image") expect(entry.fixed).toBeUndefined();
+		if (
+			entry.key.model !== "kling-4.0-image" &&
+			entry.key.operation !== "localized-mask-image-edit"
+		)
+			expect(entry.fixed).toBeUndefined();
 	// The series always asks for a series (S9).
 	expect(
 		projection.rows.find((entry) => entry.key.operation === "sequential-image-set")?.fixed,
@@ -1081,6 +1095,7 @@ test("each image table row binds its own operation's form, and no other image ro
 		"gpt-image-2-edit reference-image-edit": { dims: ["quality", "resolution"] },
 		// Their formula multiplies by `n`, and their `n` text refunds undelivered images.
 		"ideogram-v4.6 text-to-image": { dims: sized, count: { refunded: true } },
+		"ideogram-v4.6-edit localized-mask-image-edit": { dims: sized, count: { refunded: true } },
 		"ideogram-v4.6-edit reference-image-edit": {
 			dims: sized,
 			count: { refunded: true },
@@ -1157,6 +1172,7 @@ test("a billed tier comes from the size field's form, on exactly the rows whose 
 			"gpt-image-2.6-flare text-to-image",
 			"gpt-image-2.6-sunburst text-to-image",
 			"ideogram-v4.6 text-to-image",
+			"ideogram-v4.6-edit localized-mask-image-edit",
 			"ideogram-v4.6-edit reference-image-edit",
 			"minimax-h3-image text-to-image",
 			"minimax-h3-image reference-image-edit",
@@ -1241,10 +1257,8 @@ test("a binding the request cannot honour, or a form of another operation, is a 
 test("localized Ideogram derives a public source, a mask and up to three guides, bound to the reviewed manual", () => {
 	const model = "ideogram-v4.6-edit";
 	const operation = "localized-mask-image-edit";
-	const derived = rows.find((r) => r.model === model) as DerivedRow;
-	expect(row(model, operation)).toBeUndefined();
-	const candidate = queueRow(derived, operation);
-	if (typeof candidate === "string") throw new Error(candidate);
+	const candidate = row(model, operation);
+	if (!candidate) throw new Error("Missing localized Ideogram projection");
 	const { contract: digest, ...contract } = candidate;
 	expect(contract).toEqual({
 		key: { provider: "poyo", model, route: "POST /api/generate/submit", operation },
@@ -1297,6 +1311,24 @@ test("localized Ideogram derives a public source, a mask and up to three guides,
 		gallery: true,
 	});
 	expect(digest).toBe(sha256(canonicalJson({ contract, evidence: ideogramMaskEvidence })));
+});
+
+test("only localized 4.6 can queue a mask and requires each qualified input class", () => {
+	const operation = "localized-mask-image-edit";
+	const derived = rows.find((r) => r.model === "ideogram-v4.6-edit") as DerivedRow;
+	expect(
+		projection.rows.filter(({ key }) => key.operation.includes("mask")).map(({ key }) => key),
+	).toEqual([
+		{ provider: "poyo", model: derived.model, route: "POST /api/generate/submit", operation },
+	]);
+	for (const missing of ["mask", "second-role reference", "more than one output"]) {
+		const classes = qualifiedClasses().filter((name) => name !== missing);
+		expect(queueRow(derived, operation, { classes })).toBe(`class not yet qualified: ${missing}`);
+	}
+	const [held] = pickerRows([
+		{ ...derived, inputs: derived.inputs.filter((wire) => wire !== "mask_url") },
+	]);
+	expect(held.queue).toEqual([edit]);
 });
 
 test("localized Ideogram refuses a withdrawn role, source pin or D4 declaration", () => {

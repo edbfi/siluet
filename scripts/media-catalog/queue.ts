@@ -39,12 +39,12 @@ import record from "./sources/sources.json";
 export { imagePromptEnvelope, queueRow } from "./queue-build";
 
 /**
- * The operations the projection offers: text-to-image (G4), reference edits (G5), background
- * removal (G6), text-to-video (G7) and the frame operations (G8).
+ * The operations the projection offers. Ordinary mask edits remain held.
  */
 const operations = [
 	"text-to-image",
 	"reference-image-edit",
+	"localized-mask-image-edit",
 	"image-background-removal",
 	"image-translation",
 	"sequential-image-set",

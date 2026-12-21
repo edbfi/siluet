@@ -2,6 +2,8 @@
 export const manyReferencesClass = "more than 10 references";
 /** The input class G6b qualifies on ideogram-v4.6-edit: `reference_image_urls` as guides. */
 export const secondRoleClass = "second-role reference";
+/** A public mask link beside the source image on a localized edit. */
+export const maskClass = "mask";
 
 /** Shown on every derived Poyo.ai Review (spec, condition 5). */
 export const poyoAccessNote =

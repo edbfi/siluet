@@ -536,3 +536,40 @@ test("Run again keeps Seedance zero and false and resets only an invalid seed", 
 			"Some options changed back to their defaults. Attach the files or links again. Siluet doesn't keep them.",
 	});
 });
+
+test("Run again for localized edits restores settings without links or approvals", () => {
+	const key = {
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		operation: "localized-mask-image-edit",
+	} as const;
+	const row = queueRowFor({ ...key, route: "POST /api/generate/submit" });
+	if (!row) throw Error("Missing localized edit");
+	const options = { quality: "high", seed: 15, n: 3, size: "auto" };
+	const input = {
+		prompt,
+		...options,
+		image_urls: ["https://example.org/source"],
+		mask_url: "https://example.org/mask",
+		reference_image_urls: ["https://example.org/guide"],
+	};
+	const { draft } = fieldSnapshot(
+		"image",
+		key,
+		{ input },
+		{ ...input, acceptUnknown: true },
+		row.fields,
+	);
+	expect(draft).toStrictEqual({ v: 1, ...key, options, text: {} });
+	const { composer, message } = imagePrefill(draft, prompt, "poyo");
+	expect(composer.request).toStrictEqual({
+		model: key.model,
+		operation: key.operation,
+		prompt,
+		options,
+		references: [],
+		guides: [],
+	});
+	expect(composer).toMatchObject({ sources: [], guideSources: [] });
+	expect(message).toBe(attachAgain);
+});

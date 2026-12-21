@@ -20,6 +20,8 @@ import {
 let {
 	provider,
 	gif = false,
+	linksOnly = false,
+	guidesAttached = false,
 	id,
 	references = $bindable(),
 	referenceDraft = $bindable(),
@@ -37,6 +39,8 @@ let {
 	/** Null before a provider is connected: only a local JPEG or PNG can be prepared. */
 	provider: SeedreamProvider | null;
 	gif?: boolean;
+	linksOnly?: boolean;
+	guidesAttached?: boolean;
 	/** The fields' own ID: each slot's file input is `${id}-${group}-${key}`, described by `${id}-${group}-help`. */
 	id: string;
 	/** The group's references as chosen: public URLs and attached files, in order. */
@@ -61,6 +65,7 @@ let {
 	labelOf?: (index: number) => string;
 } = $props();
 
+const fixed = $derived(linksOnly && group === "source");
 const fileId = (key: number) => `${id}-${group}-${key}`;
 const groupSlots = $derived(slots ?? referenceDraft.slots);
 // Keep the spare form mounted at the combined limit so an unapplied URL
@@ -142,6 +147,9 @@ async function show(index: number) {
 	<ImageReferenceSlot
 		{provider}
 		{gif}
+		{linksOnly}
+		{fixed}
+		preventRemoval={fixed && (guidesAttached || index < references.length - 1)}
 		{index}
 		hidden={index >= visibleCount}
 		label={labelOf(index)}

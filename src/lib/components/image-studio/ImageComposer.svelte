@@ -38,6 +38,7 @@ let {
 	reference,
 	previewIndex,
 	previewName,
+	linksOnly = false,
 	stageGif = false,
 }: {
 	/** The selected shipped model's ID, or a derived row's `provider:model` token. */
@@ -58,6 +59,7 @@ let {
 	previewIndex: number;
 	/** The previewed slot's name by role, on an edit whose composer names them. */
 	previewName?: string;
+	linksOnly?: boolean;
 	stageGif?: boolean;
 } = $props();
 // Each provider's derived rows form their own groups, Poyo.ai's first; a provider's Queue group
@@ -177,7 +179,7 @@ export function focusPreview() {
 			<div class={setAside} hidden={reviewOnly}>
 				<ImageReferencePreview
 					bind:this={preview}
-					urlOnly={modelId === zImageModel.id}
+					urlOnly={linksOnly || modelId === zImageModel.id}
 					{operation}
 					index={previewIndex}
 					name={previewName}

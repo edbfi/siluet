@@ -15,6 +15,7 @@ import { nanoThinkingWire } from "./toapis-nano";
 
 export {
 	manyReferencesClass,
+	maskClass,
 	poyoAccessNote,
 	secondRoleClass,
 	toapisAccessNote,
@@ -24,6 +25,7 @@ export {
 export const imageOperations: ReadonlySet<string> = new Set([
 	"text-to-image",
 	"reference-image-edit",
+	"localized-mask-image-edit",
 	"image-background-removal",
 	"image-translation",
 ]);

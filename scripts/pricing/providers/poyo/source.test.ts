@@ -941,6 +941,8 @@ test("rates each operation whose billing fits a kind exactly and binds the row's
 			resolutions: { "480p": "6", "720p": "12" },
 		},
 		...g7cRates,
+		"ideogram-v4.6-edit:localized-mask-image-edit":
+			g7cRates["ideogram-v4.6-edit:reference-image-edit"],
 		...g8Rates,
 		...c1Rates,
 	});

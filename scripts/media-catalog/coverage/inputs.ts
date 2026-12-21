@@ -1,8 +1,10 @@
 import { isKlingImageEdit, isKlingSet } from "../../../src/lib/shared/gallery/kling-image-set";
-import { referenceCap } from "../../../src/lib/shared/image-studio/references";
+import { isLocalizedKey, referenceCap } from "../../../src/lib/shared/image-studio/references";
 import {
 	manyReferencesClass,
+	maskClass,
 	secondRoleClass,
+	unqualifiedClass,
 } from "../../../src/lib/shared/media-catalog/eligibility";
 import { klingReferences } from "../../../src/lib/shared/video-studio/kling-references";
 import type { Key } from "../assignment";
@@ -29,6 +31,32 @@ export function inputObligations(
 	const policy = policyFor(key.provider, policies);
 	const qualified = classes ?? policy.imageClasses([row]);
 	const items: CoverageItem[] = [];
+	if (isLocalizedKey(key)) {
+		const base = { ...key, slice };
+		const link = (option: string, values: string, inputClass?: string): CoverageItem => {
+			const missing = inputClass && !qualified.includes(inputClass) ? inputClass : undefined;
+			return {
+				...base,
+				option,
+				values,
+				state: missing ? "pending" : (covered ?? "pending"),
+				reason: missing ? unqualifiedClass(missing) : covered ? "public links" : slice,
+			};
+		};
+		return [
+			link("image_urls", "1 source"),
+			link("mask_url", "1 mask", maskClass),
+			link("reference_image_urls", "0–3 guides", secondRoleClass),
+			{
+				...base,
+				option: "mask_url",
+				values: "local files",
+				state: "pending",
+				reason:
+					"Localized edits require public links for all roles until mask formats and EXIF rotation are known.",
+			},
+		];
+	}
 	const actionField = poyoActionFields(key, slice);
 	if (actionField) {
 		return row.inputs
