@@ -40,9 +40,9 @@ export function pairOutcome(candidate: Candidate | undefined, expired: boolean) 
 // flag on an already completed job is not permission to rebuild its members.
 export async function freshPairCompletion(tx: InstallationTransaction, job: ImageJob) {
 	if (job.completion_seen || !isActive(job)) return false;
-	return !!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${job.id} AND save_hold IS NULL AND save_outcome IS NULL AND ${isolatedPairSql}
+	return !!(await tx.get(sql`SELECT 1 FROM image_job WHERE id=${job.id} AND save_outcome IS NULL
  AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE job_id=${job.id})
- AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${job.id})`));
+ AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE job_id=${job.id} AND media_position>0)`));
 }
 
 // First completion bounds both files, even if only the frame is available.
