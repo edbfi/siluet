@@ -72,6 +72,7 @@ import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { hailuoEvidenceProblem } from "../../providers/toapis/video/hailuo";
 import { usesH3Evidence } from "../../providers/toapis/video/minimax-h3";
 import { videoNumberProblem } from "../../providers/toapis/video/numbers";
+import { isDerivedSeedanceText } from "../../providers/toapis/video/seedance-2-text";
 import { videoEvidenceProblem } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { PromptClaims } from "../prompts/claims";
@@ -307,7 +308,8 @@ export async function createDerivedVideoQueue(
 					)
 				: (isToapisHappyWanReference(row.key) ||
 							isExtReference(row.key) ||
-							isSeedance2Text(row.key)) &&
+							isSeedance2Text(row.key) ||
+							(resolved.provider === "toapis" && resolved.body.tools)) &&
 						!line?.queues
 					? null
 					: sign(
@@ -372,7 +374,7 @@ export async function createDerivedVideoQueue(
 			);
 			if (
 				(kling30PairTier(row.key) && reviewManualProblem(row.key, manualPins)) ||
-				((isSeedance2Text(row.key) ||
+				((isDerivedSeedanceText(row.key) ||
 					isExtReference(row.key) ||
 					resolved.pair ||
 					kling30PairTier(row.key) ||
@@ -521,7 +523,7 @@ export async function createDerivedVideoQueue(
 						sameQueueKey(live.key, c2Key) ||
 						isHappyWanKey(live.key) ||
 						isFlashFrame(live.key) ||
-						isSeedance2Text(live.key) ||
+						isDerivedSeedanceText(live.key) ||
 						isSeedance2Frame(live.key) ||
 						isPoyoHappyWan(live.key) ||
 						isVeoImage(live.key) ||
@@ -710,7 +712,7 @@ export async function createDerivedVideoQueue(
 				return {
 					key: context.saved.key,
 					proof: issued?.proof,
-					...((isSeedance2Text(row.key) ||
+					...((isDerivedSeedanceText(row.key) ||
 						isExtReference(row.key) ||
 						resolved.pair ||
 						kling30PairTier(row.key) ||

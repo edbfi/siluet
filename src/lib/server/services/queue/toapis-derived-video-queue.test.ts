@@ -14,6 +14,7 @@ import {
 	parseDerivedVideoRequest,
 	resolveQueueVideo,
 } from "./derived-video";
+import { derivedVideoWording } from "./derived-video/review";
 import { reviewSigner } from "./review-signature";
 import type { VideoTarget } from "./video";
 
@@ -273,4 +274,65 @@ test("the Mini video reference parser admits one to three ordered URL slots on i
 			draft: { ...draft, references: videoReferences },
 		}),
 	).toBeNull();
+});
+
+test("Mini web search requires the signed disclosure, current guide and fresh inventory", async () => {
+	await listModel();
+	const sent: VideoTarget[] = [];
+	const rows = { ...derivedVideoRows };
+	let withdraw = false;
+	const queue = await service(sent, {
+		rows,
+		feeds: async () => {
+			if (withdraw) rows.row = () => undefined;
+			return {};
+		},
+	});
+	const live = parse();
+	live.draft.options.tools = "web_search";
+	const offered = await queue.review("owner", live);
+	if (!("token" in offered)) throw Error("Missing search Review");
+	const click = { ...live, token: offered.token, acceptUnknown: true };
+	const changed = await service(sent, {
+		wording: (row, input) => {
+			const wording = derivedVideoWording(row, input);
+			return {
+				...wording,
+				scalarOptions: wording.scalarOptions?.filter((line) => !line.includes("external queries")),
+			};
+		},
+	});
+	expect(await changed.submit("owner", click)).toMatchObject({
+		error: "stale",
+		review: { acceptUnknown: false },
+	});
+	withdraw = true;
+	expect(await queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	rows.row = derivedVideoRows.row;
+	expect(await queue.review("owner", live)).toEqual({ error: "invalid" });
+	withdraw = false;
+	rows.row = derivedVideoRows.row;
+	await db.use((c) => c.run(sql`UPDATE provider_inventory SET models='[]' WHERE scope='video'`));
+	expect(await queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(sent).toEqual([]);
+});
+
+test("Mini web search never authorizes a frame or reference submission", async () => {
+	await listModel();
+	const sent: VideoTarget[] = [];
+	const queue = await service(sent);
+	const url = "https://example.org/still.jpg";
+	for (const [operation, media] of [
+		["first-frame-to-video", { frames: [url] }],
+		["image-reference-to-video", { references: [url] }],
+	] as const) {
+		const input = parseDerivedVideoRequest({
+			...request,
+			operationKey: { ...key, operation },
+			draft: { ...draft, operation, ...media, options: { ...draft.options, tools: "web_search" } },
+		});
+		if (!input) throw Error("Expected scalar options to reach Queue validation.");
+		expect(await queue.review("owner", input)).toEqual({ error: "invalid" });
+	}
+	expect(sent).toEqual([]);
 });

@@ -1306,9 +1306,10 @@ test.each([
 test("Mini binds only the signed scalar choices and terms to unclaimed Review", async () => {
 	runtime = await open();
 	const unset = await reviewOnce(runtime);
-	expect(unset.review.wording.scalarOptions).toEqual([
+	expect(unset.review.wording.scalarOptions?.slice(0, 3)).toEqual([
 		"Seed unset.",
 		"Watermark unset. ToAPIs leaves Mini's watermark default unspecified.",
+		"Web search omitted.",
 	]);
 	expect(unset.review.preview).not.toHaveProperty("seed");
 	expect(unset.review.preview).not.toHaveProperty("watermark");

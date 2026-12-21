@@ -280,7 +280,9 @@ const choice = css({
 						>
 							{#if field.optional}
 								<option value={unset}>
-									Leave unset{!toggle && field.omitted ? ` (${field.omitted})` : ""}
+									{wire === "tools" ? "Model default" : "Leave unset"}{!toggle && field.omitted
+										? ` (${field.omitted})`
+										: ""}
 								</option>
 							{/if}
 							{#each values as value (String(value))}

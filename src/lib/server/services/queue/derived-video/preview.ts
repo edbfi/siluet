@@ -116,6 +116,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 						...body,
 						...(body.prompt !== undefined && {
 							prompt:
+								body.tools ||
 								isExtReference(row.key) ||
 								isGrokMedia(row.key) ||
 								isSeedance2Text(row.key) ||
