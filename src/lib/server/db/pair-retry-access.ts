@@ -123,7 +123,7 @@ async function snapshot(
 	if (
 		!Number.isSafeInteger(sessionEnd) ||
 		now >= sessionEnd ||
-		now >= end ||
+		(!reserved?.settling && now >= end) ||
 		!undisputed(job) ||
 		(isReadPaused(job.pause_reason) && !recoverableSavePause(job.pause_reason)) ||
 		!job.video_observation_id ||
@@ -241,5 +241,14 @@ export async function authorizePairRetry(
 	// Settlement still records billing and links. Admission rechecks the file independently.
 	if (member.original && !reserved?.settling && !(await priorUnchanged?.(member))) return;
 	const end = Math.min(current.end, current.sessionEnd, member.cutoff ?? Infinity);
-	if (now < end) return { job, members, checkedAt, end, position };
+	// Once sent, the owner session still bounds settlement. Save admission
+	// independently observes the original and returned file cutoffs.
+	if (reserved?.settling || now < end)
+		return {
+			job,
+			members,
+			checkedAt,
+			end: reserved?.settling ? current.sessionEnd : end,
+			position,
+		};
 }

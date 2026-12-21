@@ -145,7 +145,7 @@ export async function recordPairStatus(
 	observedAt: number,
 	recordLinks: ReturnType<typeof resultLinkStore>["recordPair"],
 	recovery?: { snapshot: RecoverySnapshot; sent: number },
-	retry?: PairRetryAuthorization,
+	retry?: PairRetryAuthorization | { disputedUntil: number },
 	priorUnchanged?: (member: PairMember) => Promise<boolean>,
 ) {
 	const checkedAt = await listed(tx, job, now);
@@ -170,7 +170,21 @@ export async function recordPairStatus(
 			: update.note;
 	// Status Refresh can update the links and deadline but cannot resume Save.
 	if (completed && !first) note = isReadPaused(job.pause_reason) ? job.pause_reason : null;
-	if (retry && (!isolated || first || recovery)) return;
+	if (retry && (first || recovery)) return;
+	if (retry && "disputedUntil" in retry) {
+		// A signed Retry was sent before a conflicting Gallery claim appeared.
+		// Only the exact outstanding read can settle, with no Save changes.
+		if (
+			isolated ||
+			now >= retry.disputedUntil ||
+			!(await tx.get(sql`SELECT 1 FROM image_job WHERE ${matchesRead(job, token)}
+  AND next_read_at IS ${retry.disputedUntil} AND updated_at IS ${job.updated_at}
+  AND pause_reason IS ${job.pause_reason} AND read_failures IS ${job.read_failures}`))
+		)
+			return;
+		note = job.pause_reason;
+		retry = undefined;
+	} else if (retry && !isolated) return;
 	const decision = retry && pairRetryDecision(job, retry.position, reply, update);
 	if (decision) note = decision.note;
 	const row =

@@ -2,7 +2,7 @@ import { isFresh } from "../../../shared/providers/inventory";
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { resultLinkStore } from "../../db/job-result-links";
-import { requireSession } from "../../db/owner-proofs";
+import { sessionDeadline } from "../../db/owner-proofs";
 import type { PairMember } from "../../db/pair-completion";
 import { type RecoverySnapshot, recoverablePair } from "../../db/pair-recovery";
 import { authorizePairRetry, type PairRetryAction } from "../../db/pair-retry-access";
@@ -13,9 +13,11 @@ import {
 	reservePairRead,
 } from "../../db/pair-status";
 import { isRuntimeInstallation } from "../../db/runtime-installation";
+import { policy } from "../../db/security-state";
 import { statusTimeoutMs } from "../../providers/image-job";
 import { readOfflineHappyWanPair } from "../../providers/toapis/video";
 import { currentPairFile } from "../gallery/pair-detail";
+import { AccessError } from "../owner/access-error";
 import { statusUpdate } from "./observation";
 import type { pairHandoffs } from "./pair-handoff";
 import { readInterval } from "./polling";
@@ -156,7 +158,13 @@ export async function refreshOfflinePair(
 							...request.reservation,
 							settling: true,
 						}));
-					if (retry && !grant) return;
+					let sessionEnd = grant?.end;
+					if (retry && !grant) {
+						if (time >= request.reservation.until) return;
+						await policy(tx);
+						sessionEnd = await sessionDeadline(tx, retry.action.digest, time);
+						if (!Number.isSafeInteger(sessionEnd)) return;
+					}
 					const expired = new Error("Pair retry expired during admission");
 					const record = async (target: InstallationTransaction, at: number) => {
 						const recorded = await recordPairStatus(
@@ -170,20 +178,15 @@ export async function refreshOfflinePair(
 							finished,
 							links.recordPair,
 							request.snapshot && { snapshot: request.snapshot, sent: request.sent },
-							grant,
+							grant ?? (retry ? { disputedUntil: request.reservation.until } : undefined),
 							unchanged,
 						);
 						if (recorded && !(await access.readable(target))) throw withdrawn;
-						if (grant && retry) {
-							const check = current();
-							if (check >= grant.end) throw withdrawn;
-							await requireSession(target, retry.action.digest, check);
-						}
 						const end = current();
 						if (
 							end === Infinity ||
 							(recorded && !isFresh(recorded.checkedAt, end)) ||
-							(grant && (end >= request.reservation.until || end >= grant.end))
+							(sessionEnd !== undefined && (end >= request.reservation.until || end >= sessionEnd))
 						)
 							throw withdrawn;
 						if (
@@ -214,6 +217,6 @@ export async function refreshOfflinePair(
 			return result?.completion?.expiryChanged;
 		});
 	} catch (error) {
-		if (error !== withdrawn) throw error;
+		if (error !== withdrawn && !(error instanceof AccessError)) throw error;
 	}
 }

@@ -256,3 +256,97 @@ test.each(["before", "after"])(
 		expect(controls.reads).toBe(when === "after" ? 3 : 2);
 	},
 );
+
+test("a Gallery dispute during Retry keeps billing and links but freezes both Save intents", async () => {
+	await using t = await missing();
+	const { f, h, controls, submit, options } = t;
+	const { id } = h;
+	const signature = (await options()).find((o) => o.position === 2)?.signature;
+	if (!signature) throw Error("Missing frame retry");
+	const members = () =>
+		f.db.use((db) =>
+			db.all(sql`SELECT * FROM gallery_pair_member WHERE job_id=${id} ORDER BY position`),
+		);
+	const before = await members();
+	const previous = await t.read();
+	controls.settled = true;
+	controls.expiry -= 60000;
+	controls.beforeReply = async () => {
+		await f.db.use((db) =>
+			db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},0)`),
+		);
+	};
+	const checked = await submit(2, signature);
+	expect(
+		await f.db.use((db) =>
+			db.get(
+				sql`SELECT read_token, expires_at, save_outcome, json_extract(billing,'$.status') AS status FROM image_job WHERE id=${id}`,
+			),
+		),
+	).toEqual({
+		read_token: null,
+		expires_at: previous?.job.expires_at,
+		save_outcome: previous?.job.save_outcome,
+		status: "settled",
+	});
+	expect(checked).toBe(true);
+	expect(await members()).toEqual(before);
+	expect((await h.jobs.resultMetadata([id])).get(id)).toHaveLength(4);
+	expect(await options()).toEqual([]);
+});
+
+test.each(["in flight", "during commit"])(
+	"stored Save expiry %s stops admission without dropping the status",
+	async (when) => {
+		await using t = await missing();
+		const { controls, submit, options, read } = t;
+		const end = controls.expiry;
+		controls.time = end - 1;
+		const signature = (await options()).find((o) => o.position === 2)?.signature;
+		if (!signature) throw Error("Missing frame retry");
+		controls.settled = true;
+		controls.expiry += 60000;
+		controls.beforeReply = async () => {
+			if (when === "in flight") controls.time = end;
+			else {
+				let ticks = 0;
+				Object.defineProperty(controls, "time", { get: () => (++ticks <= 2 ? end - 1 : end) });
+			}
+		};
+		const checked = await submit(2, signature);
+		const after = await read();
+		expect(after?.job.billing).toContain('"settled"');
+		expect(checked).toBe(true);
+		expect(after?.job.read_token).toBeNull();
+		expect(after?.job.expires_at).toBe(end);
+		expect(after?.members.every((m) => m.generation === 1 && m.rank === null)).toBe(true);
+	},
+);
+
+test("a stale Retry cannot consume a concurrent manual Refresh", async () => {
+	await using t = await missing();
+	await Promise.all([t.submit(2, "0".repeat(64)), t.h.jobs.refresh(t.h.id, "status")]);
+	expect(t.controls.reads).toBe(2);
+	expect((await t.read())?.members.every((m) => m.generation === 1)).toBe(true);
+});
+
+test("a damaged frame changed during Retry prevents replacement without losing billing or links", async () => {
+	await using t = await heldFrame();
+	const { controls, id, jobs } = t.h;
+	controls.settled = true;
+	controls.expiry -= 60000;
+	controls.beforeReply = async () => {
+		await Bun.write(t.prior.path, frame.subarray(2));
+	};
+	expect(await t.submit()).toBe(true);
+	const current = await t.read();
+	expect(current?.job.billing).toContain('"settled"');
+	expect(current?.members.find((m) => m.position === 2)).toMatchObject({
+		hold: "failed",
+		generation: 1,
+		rank: null,
+		original: t.prior.revision,
+		cutoff: controls.expiry,
+	});
+	expect((await jobs.resultMetadata([id])).get(id)).toHaveLength(4);
+});

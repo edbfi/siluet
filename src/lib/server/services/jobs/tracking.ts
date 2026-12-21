@@ -938,14 +938,18 @@ export function createJobTracking(
 		const since = now();
 		if (!Number.isSafeInteger(since) || since < 0) return false;
 		let checked = false;
+		let sent = false;
 		const run = async () => {
 			const job = await store.get(id);
 			if (!job || !enabled() || since < (job.updated_at ?? job.submission_recorded_at ?? Infinity))
-				return null;
+				return "save-cancelled" as const;
 			const changed = await refreshOfflinePair(
 				installation,
 				job,
-				respond,
+				(task) => {
+					sent = true;
+					return respond(task);
+				},
 				enabled,
 				now,
 				random,
@@ -961,7 +965,7 @@ export function createJobTracking(
 				},
 			);
 			if (changed) onResultLinksChanged?.();
-			return null;
+			return sent ? null : ("save-cancelled" as const);
 		};
 		const operation = run().finally(() => inFlight.delete(key));
 		inFlight.set(key, operation);
