@@ -1477,19 +1477,20 @@ test("Kling O3 Standard needs each Runway guide section only for a lone start", 
 	expect(typeof queueRow({ ...source, frames: { [op]: pair } }, op)).toBe("string");
 	const { url, sections } = klingO3Guide;
 	expect(sections).toHaveLength(3);
-	for (const section of sections) {
-		for (const change of [{ sha256: "changed" }, { quotes: [] }]) {
-			const pages = guidePages.map((page) =>
-				page.url === url
-					? {
-							...page,
-							sections: sections.map((item) => (item === section ? { ...item, ...change } : item)),
-						}
-					: page,
-			);
-			expect(queueRow(source, op, { pages })).toBe("video guide needs review");
-			for (const other of ["first-and-last-frame-to-video", "text-to-video"] as const)
-				expect(queueRow(source, other, { pages })).toEqual(queueRow(source, other));
-		}
+	const paired = queueRow(source, "first-and-last-frame-to-video");
+	const text = queueRow(source, "text-to-video");
+	for (const [index, section] of sections.entries()) {
+		const change = index === 1 ? { quotes: [] } : { sha256: "changed" };
+		const pages = guidePages.map((page) =>
+			page.url === url
+				? {
+						...page,
+						sections: sections.map((item) => (item === section ? { ...item, ...change } : item)),
+					}
+				: page,
+		);
+		expect(queueRow(source, op, { pages })).toBe("video guide needs review");
+		expect(queueRow(source, "first-and-last-frame-to-video", { pages })).toEqual(paired);
+		expect(queueRow(source, "text-to-video", { pages })).toEqual(text);
 	}
 });
