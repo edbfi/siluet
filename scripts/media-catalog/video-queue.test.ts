@@ -70,8 +70,11 @@ test("Seedance 2.5 Flash text loses only Auto when its bound is unverified", () 
 	const maker = "https://docs.byteplus.com/docs/en/modelark/create-video-generation-task-api.md";
 	const pages = { ...pinned.pages };
 	delete pages[maker];
+	const models = { ...pinned.models };
+	delete models[model];
 	for (const result of [
 		queueRow({ ...source, catalog: "stale" }, text),
+		queueRow(derive(model, { models }), text),
 		queueRow(derive(model, { schemas: { ...pinned.schemas, [input]: changed } }), text),
 		queueRow(derive(model, { pages }), text),
 		...[

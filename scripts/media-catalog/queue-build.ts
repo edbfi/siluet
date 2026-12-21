@@ -767,7 +767,7 @@ export function queueRow(
 	)
 		return "video guide needs review";
 	if (row.model === flashModel && operation === "text-to-video") {
-		if (!row.catalog || !row.rest || !Object.hasOwn(apiSchemas, row.rest))
+		if (!row.catalog || (row.rest && !Object.hasOwn(apiSchemas, row.rest)))
 			return "video guide needs review";
 		if (!flashGuidesMatch(pages)) records = { ...records, bounds: [] };
 	}

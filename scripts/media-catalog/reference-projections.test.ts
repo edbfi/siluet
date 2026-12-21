@@ -146,6 +146,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// Only MAGI-2 gains 4:3 and 3:4 in this text and frame projection.
 	// The Runware re-pin changes only the Seedance 2.5 server contract.
 	// MAGI-2 and both Kling Turbo text contracts bind requested seconds (1d228333… before).
+	// Seedance 2.5 Flash text offers Auto at both tiers (c0f09ca5… and 1bf7010d… before).
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
 		"20e7a4fdf1126e8886da73ccab6fcefcebcfd4e7d008f4a34f898996c48e3ab0",
