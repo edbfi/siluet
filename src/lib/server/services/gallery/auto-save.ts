@@ -22,6 +22,7 @@ import {
 import { deliveryIdentity } from "../../db/job-delivery";
 import { blockWanRedirects } from "../../db/job-result-links";
 import type { PairSlot, PairWriter } from "../../db/pair-staging";
+import type { PairFile } from "../../db/pair-verification";
 import { availableReviewSignerIn } from "../../db/review-signature";
 import {
 	extensionEnabled,
@@ -74,6 +75,7 @@ import {
 	downloadImage,
 	type Transport,
 } from "./download";
+import { pairVerification } from "./pair-verification";
 import { classifyLayer, PositionedLinksExpired } from "./positioned-capture";
 import { savePositioned } from "./positioned-save";
 import { setCaptureSlots, setCaptures } from "./set-capture";
@@ -171,8 +173,9 @@ export function createAutoSave(
 		typeof offlinePair.transport.resolve === "function"
 			? offlinePair.tracker
 			: undefined;
-	const recovering = new Map<string, Promise<void>>();
 	const saves = saveIntentStore(installation, pairs?.enabled);
+	const localPairs = pairs && pairVerification(installation, pairs.enabled, now, verification);
+	const recovering = new Map<string, Promise<void>>();
 	const extensionDisabled = (job: ImageJob) =>
 		!extensionEnabled(installation) && isExtensionClaim(job);
 	const readC2 =
@@ -865,6 +868,7 @@ export function createAutoSave(
 	// live on disk and never occupy the two image or one video transfer slots.
 	async function verifyNext(
 		waiting: number[],
+		pendingPairs: PairFile[],
 		pendingSets: ImageJob[],
 		pendingRows: Awaited<ReturnType<(typeof production)["pending"]>>,
 	) {
@@ -895,6 +899,27 @@ export function createAutoSave(
 				},
 			);
 		}
+		if (localPairs)
+			for (const row of pendingPairs) {
+				const key = pairKey(row.job_id, row.position);
+				const revision = pairReview(row);
+				if (active.has(key) || recovering.has(row.job_id)) continue;
+				verifyAfter.delete(revision);
+				const stop = new AbortController();
+				captureStops.set(key, stop);
+				const signal = AbortSignal.any([shutdown.signal, stop.signal]);
+				classifying = localPairs
+					.finish(row, signal)
+					.catch(() => {
+						if (!signal.aborted) verifyAfter.set(revision, now() + settleRetryDelay);
+					})
+					.finally(() => {
+						captureStops.delete(key);
+						classifying = undefined;
+						wake();
+					});
+				return;
+			}
 		if (capturedSets)
 			for (const job of pendingSets) {
 				if (extensionDisabled(job) || !ready(job.id)) continue;
@@ -964,11 +989,13 @@ export function createAutoSave(
 		);
 	}
 
-	const pairKey = (id: string, position: 1 | 2) => `pair/${id}/${position}`;
+	const pairKey = (id: string, position: 1 | 2, generation = 1) =>
+		`pair/${id}/${generation}/${position}`;
+	const pairReview = (row: PairFile) => `${pairKey(row.job_id, row.position)}/${row.revision}`;
 	function beginPair(writer: PairWriter) {
 		if (!offlinePair) return;
 		const { token, job, position } = writer;
-		const key = pairKey(job.id, position);
+		const key = pairKey(job.id, position, writer.generation);
 		const stop = new AbortController();
 		captureStops.set(key, stop);
 		const signal = AbortSignal.any([shutdown.signal, stop.signal]);
@@ -1034,7 +1061,23 @@ export function createAutoSave(
 		const pendingRows = await production.pending();
 		// After restart a candidate is already on disk. Export must not reserve it again.
 		for (const row of pendingRows) if (row.candidate) entry.captureWriters.add(row.writing_attempt);
-		await verifyNext(waiting, pendingSets, pendingRows);
+		const prune = pairs?.cleanupSnapshot();
+		const paired = pairs && (await scanPairs(time));
+		if (paired) prune?.(paired, time);
+		const pendingPairs = (await localPairs?.pending()) ?? [];
+		const reopened = new Set<string>();
+		if (pairs && paired)
+			for (const { job } of paired) if (await pairs.pendingRead(job.id)) reopened.add(job.id);
+		pendingPairs.sort((a, b) => Number(reopened.has(b.job_id)) - Number(reopened.has(a.job_id)));
+		// Use a single eligibility time for both classification and recovery.
+		// A deferred local revision does not block the sibling's read.
+		const readyPairs = pendingPairs.filter((row) => {
+			const retry = verifyAfter.get(pairReview(row));
+			if (retry === undefined || retry <= time) return true;
+			waiting.push(retry);
+			return false;
+		});
+		await verifyNext(waiting, readyPairs, pendingSets, pendingRows);
 		for (const charge of await staging.reconcilable()) {
 			if (shutdown.signal.aborted) return;
 			if (!cleaning.has(charge.job_id) && (await reconcile(charge, now(), waiting)))
@@ -1065,9 +1108,6 @@ export function createAutoSave(
 		const due = await saves.pendingSaves(time);
 		const manual = await saves.missingRequests(time);
 		if (shutdown.signal.aborted) return;
-		const prune = pairs?.cleanupSnapshot();
-		const paired = pairs && (await scanPairs(time));
-		if (paired) prune?.(paired, time);
 		const canRead =
 			readable ?? (due.length || manual.length || paired?.length ? await readability() : nothing);
 		if (shutdown.signal.aborted) return;
@@ -1151,10 +1191,17 @@ export function createAutoSave(
 				// Only the tracker knows whether this job was pending at startup.
 				// A recovery read covers both positions, including any in backoff.
 				if (!positions.some((m) => pairs.ready(job, m, now()))) {
-					if (recovering.has(job.id) || !(await pairs.pendingRead(job.id))) continue;
+					if (
+						!reopened.has(job.id) ||
+						recovering.has(job.id) ||
+						readyPairs.some((row) => row.job_id === job.id)
+					)
+						continue;
 					if (readAfter > time) waiting.push(readAfter);
 					else if (!shutdown.signal.aborted) {
-						// A slow status reply must not stall unrelated Save admissions.
+						// No network wait in fill. Only this job's classification
+						// must wait for the recovery snapshot to be consumed.
+						let shouldWake = false;
 						const read = pairs
 							.recover(job.id)
 							.then(async () => {
@@ -1162,10 +1209,20 @@ export function createAutoSave(
 								const spent = !(await pairs.pendingRead(job.id));
 								// Measure the rolling gate at the scan time. It may have
 								// reopened between refusing the read and this check.
-								if (spent || ((await scanPairs(time, job.id))?.[0]?.readAfter ?? 0) > time) wake();
+								shouldWake =
+									spent ||
+									((await scanPairs(time, job.id))?.[0]?.readAfter ?? 0) > time ||
+									pendingPairs.some(
+										(row) =>
+											row.job_id === job.id &&
+											(verifyAfter.get(pairReview(row)) ?? Infinity) <= now(),
+									);
 							})
 							.catch(retryFill)
-							.finally(() => recovering.delete(job.id));
+							.finally(() => {
+								recovering.delete(job.id);
+								if (shouldWake) wake();
+							});
 						recovering.set(job.id, read);
 					}
 					continue;
@@ -1501,7 +1558,13 @@ export function createAutoSave(
 		/** Remove committed its intent: cancel the positioned attempt and discard retained set members. */
 		async discard(id: string) {
 			pairs?.discard(id);
-			for (const position of [1, 2] as const) captureStops.get(pairKey(id, position))?.abort();
+			if (pairs)
+				for (const position of [1, 2] as const) {
+					const key = pairKey(id, position);
+					captureStops.get(key)?.abort();
+					for (const revision of verifyAfter.keys())
+						if (revision.startsWith(`${key}/`)) verifyAfter.delete(revision);
+				}
 			captureStops.get(id)?.abort();
 			verifyAfter.delete(id);
 			deliveries.delete(id);

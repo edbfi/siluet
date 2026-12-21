@@ -53,6 +53,8 @@ If a stopped writer cannot finish cleanup, settle just its member and keep its e
 
 On reopen check every available original, including saved files. A rehashed identical replacement can update file identity. Confirmed loss or changed bytes clear the publication and hold and leave that position unavailable. Never revive it from a later file at the same path. Retry a transient inspection locally without spending a download try.
 
+After cleanup and crash settlement, snapshot the jobs with pending transfers for recovery reads. Check unclassified captures separately. Use the shared classifier and image permit. For each reopened job finish all ready local classifications before reserving its recovery read. If local inspection is deferred, a pending sibling may use that read. Wait for the reply before retrying local inspection on the same job. Other jobs can transfer and verify throughout. A fully captured pair needs no read.
+
 A pair removal record keeps its private filename reserved through generic Gallery startup, even when the offline fixture is disabled. Only authenticated pair cleanup may retire that filename and release its charge.
 
 A replacement keeps its full staging charge until the displaced file is retired. Bind the retirement to the position, generation, role, rank, surviving revision, displaced digest and writing attempt, and candidate token. Verify both revisions and every removal record before unlinking. Always sync the directory before releasing the exact charge and marker together. Retry incomplete cleanup without a download try. Already written bytes need no duplicate disk reservation.
