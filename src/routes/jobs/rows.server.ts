@@ -488,13 +488,17 @@ export function jobDetails(
 			]),
 		);
 	}
-	const library = retryRemoval
-		? "File removal incomplete"
-		: originals.length && job.library !== "saved"
-			? summary
-			: job.inputUnverified && job.library === "unsupported"
-				? "Not saved"
-				: libraryText(job, saving);
+	const library = members
+		? job.library === "expired"
+			? "Provider link expired"
+			: ""
+		: retryRemoval
+			? "File removal incomplete"
+			: originals.length && job.library !== "saved"
+				? summary
+				: job.inputUnverified && job.library === "unsupported"
+					? "Not saved"
+					: libraryText(job, saving);
 	if (job.previewRevision)
 		notes.push("Retry the preview from the saved original. No download is needed.");
 	else if (job.retryPreview)
@@ -587,7 +591,7 @@ export function jobDetails(
 			? `Attempt ${job.attempt}`
 			: join([modelDisplay.name, provider, jobSuffix(job.id)]),
 		state: stateText(job),
-		update: originals.length || retryRemoval ? library : jobUpdate(job),
+		update: members || originals.length || retryRemoval ? library : jobUpdate(job),
 		retryRemoval,
 		resultLinks,
 		library,

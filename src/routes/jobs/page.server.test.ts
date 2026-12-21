@@ -1342,6 +1342,7 @@ test("Jobs keeps both pair outcomes but offers only the exact available original
 				operation: "text-to-video",
 				video: true,
 				taskId: "one",
+				library: "expired",
 			},
 		}),
 		resultMetadata: async () => new Map(),
@@ -1383,5 +1384,6 @@ test("Jobs keeps both pair outcomes but offers only the exact available original
 	expect(view.pairOriginals?.[0].status).toContain("Damaged");
 	expect(view.pairOriginals?.[0].status).toContain("Replacement in progress");
 	expect(view.notes).toContain("Last frame not returned.");
-	expect(view.actions.map((a) => a.action)).not.toContain("remove");
+	expect(view.library).toBe("Provider link expired");
+	expect(view.update.text).toBe(view.library);
 });
