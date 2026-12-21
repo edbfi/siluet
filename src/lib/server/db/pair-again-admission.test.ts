@@ -104,6 +104,7 @@ test("a first JPEG and the video enter one generation above both histories, fram
 		await pairObservation(pairFiles, now + 31 * 86400000),
 	);
 	expect(row).toMatchObject({ save_hold: null, pause_reason: null, expires_at: null });
+	expect(JSON.parse(row.save_outcome ?? "{}").pairIntent).toBe(1);
 	expect(await snapshot()).toBeUndefined();
 	expect(recheckAt).toBe(end - 1000);
 	expect(armed).toEqual([
@@ -152,7 +153,8 @@ test.each([true, false])(
 test("a first frame advances past the expired video's generation without restoring it", async () => {
 	await using f = await openDelivery();
 	const { check } = await removed(f, { generation: 4, videoUntil: time });
-	const { members, armed, recheckAt } = await check(await pairObservation(pairFiles));
+	const { members, armed, recheckAt, row } = await check(await pairObservation(pairFiles));
+	expect(JSON.parse(row.save_outcome ?? "{}")).toMatchObject({ pairIntent: 2, withheld: 1 });
 	expect(armed).toMatchObject([{ position: 2, retry: { generation: 5, cause: "download-again" } }]);
 	expect(recheckAt).toBe(end - 1000);
 	expect(members?.[1]).toMatchObject({
@@ -169,7 +171,8 @@ test("a first frame advances past the expired video's generation without restori
 test("a missing unarmed frame still determines the first recheck", async () => {
 	await using f = await openDelivery();
 	const { check } = await removed(f, { generation: 3 });
-	const { members, recheckAt } = await check(await pairObservation({ url: pairFiles.url }));
+	const { members, recheckAt, row } = await check(await pairObservation({ url: pairFiles.url }));
+	expect(JSON.parse(row.save_outcome ?? "{}")).toMatchObject({ pairIntent: 2, withheld: 2 });
 	expect(recheckAt).toBe(end - 1000);
 	expect(members?.[0]).toMatchObject({
 		generation: 2,

@@ -130,7 +130,13 @@ export async function admitPairAgain(
 			throw Error("Removed member changed");
 	}
 	const expiresAt = end < removal.end ? end : job.expires_at;
-	const intent = pairIntent(await reviewSignerIn(tx), { ...row, expires_at: expiresAt }, next);
+	const withheld = next.find((member) => member.rank === null)?.position;
+	const intent = pairIntent(
+		await reviewSignerIn(tx),
+		{ ...row, expires_at: expiresAt },
+		next,
+		withheld,
+	);
 	if (
 		!intent ||
 		!(await tx.get(sql`UPDATE image_job SET save_hold=NULL,save_outcome=${intent},expires_at=${expiresAt}
