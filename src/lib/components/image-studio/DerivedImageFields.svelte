@@ -63,6 +63,7 @@ import {
 import ImageCount from "./ImageCount.svelte";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
+import ImageSelect from "./ImageSelect.svelte";
 import { reserveIdentity } from "./reference-slots.ts";
 
 let {
@@ -108,9 +109,9 @@ let {
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
-let operationSelect: HTMLSelectElement | undefined = $state();
+const operationId = `${id}-operation`;
 onMount(() => {
-	if (focusOperation) operationSelect?.focus();
+	if (focusOperation) document.getElementById(operationId)?.focus();
 });
 /** Match removes its own button, so focus moves to the shape field it set (WCAG 2.4.3). */
 async function useMatch() {
@@ -170,6 +171,25 @@ function valueLabel(field: QueueField, value: unknown) {
 	}
 	return text;
 }
+
+function enumChoices(field: QueueField) {
+	const choices = (field.values ?? []).map((value) => ({
+		value: String(value),
+		label: valueLabel(field, value),
+		disabled: refusedBy(refused[field.wire], value),
+	}));
+	if (field.optional) choices.unshift({ value: "", label: "Model default", disabled: false });
+	else if (field.wire === "target_language")
+		choices.unshift({ value: "", label: "Choose a target language", disabled: true });
+	if (field.custom || field.ratio)
+		choices.push({
+			value: "custom",
+			label: field.custom ? "Custom WIDTHxHEIGHT" : "Custom W:H",
+			disabled: !!field.custom && customRefused(field),
+		});
+	return choices;
+}
+
 const hint = $derived(
 	`${row.prompt.min.toLocaleString("en-US")}–${derivedPromptLimit(row, sources.length).toLocaleString("en-US")} characters`,
 );
@@ -339,71 +359,6 @@ function change(index: number, by?: number) {
 	selectionStatus = "Element numbers changed. Check the tags in your prompt.";
 }
 </script>
-{#snippet enumField(field: QueueField, grouped = false)}
-	<div class={[requestField, requestLabel]}>
-		<label for={`${id}-${field.wire}`}
-			>{nanoStandard && field.wire === "metadata.grounding"
-				? "Search"
-				: sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label
-		>
-		<select
-			class={requestControl}
-			id={`${id}-${field.wire}`}
-			value={(field.custom || field.ratio) &&
-			!isListed(field) &&
-			draft.options[field.wire] !== undefined
-				? "custom"
-				: String(draft.options[field.wire] ?? "")}
-			aria-invalid={!!errors[field.wire]}
-			aria-describedby={grouped
-				? `${id}-safety-help`
-				: field.optional
-					? `${id}-${field.wire}-help`
-					: undefined}
-			onchange={(event) =>
-				event.currentTarget.value === "custom"
-					? chooseCustom(field)
-					: choose(field, event.currentTarget.value)}
-		>
-			{#if field.optional}
-				<option value="">Model default</option>
-			{:else if field.wire === "target_language"}
-				<option value="" disabled>Choose a target language</option>
-			{/if}
-			{#each field.values ?? [] as value (String(value))}
-				<option value={String(value)} disabled={refusedBy(refused[field.wire], value)}>
-					{valueLabel(field, value)}
-				</option>
-			{/each}
-			{#if field.custom}
-				<option value="custom" disabled={customRefused(field)}>Custom WIDTHxHEIGHT</option>
-			{:else if field.ratio}
-				<option value="custom">Custom W:H</option>
-			{/if}
-		</select>
-		{#if field.custom || field.ratio}
-			<label class={requestLabel} for={`${id}-${field.wire}-custom`}>
-				Custom {fieldLabel(field.wire)} ({field.ratio ? "W:H" : "WIDTHxHEIGHT"})
-			</label>
-			<input
-				class={requestControl}
-				id={`${id}-${field.wire}-custom`}
-				inputmode="text"
-				autocomplete="off"
-				placeholder={field.ratio ? "7:5" : "2048x1536"}
-				disabled={customRefused(field)}
-				value={isListed(field) ? "" : String(draft.options[field.wire] ?? "")}
-				aria-invalid={!!errors[field.wire]}
-				oninput={(event) => enterSize(field, event.currentTarget.value)}
-			>
-		{/if}
-		{#if errors[field.wire]}
-			<p class={requestError} role="status">{errors[field.wire]}</p>
-		{:else if field.optional && !grouped}
-			<p class={requestHelp} id={`${id}-${field.wire}-help`}>{guidance.help[field.wire]}</p>
-		{/if}
-	</div>
-{/snippet}
 {#snippet slots(
 	items: SeedreamReference[],
 	max: number,
@@ -449,20 +404,13 @@ function change(index: number, by?: number) {
 		{/if}
 	</div>
 	{#if operations.length > 1}
-		<div class={[requestField, requestLabel]}>
-			<label for={`${id}-operation`}>Operation</label>
-			<select
-				bind:this={operationSelect}
-				class={requestControl}
-				id={`${id}-operation`}
-				value={row.key.operation}
-				onchange={(event) => onOperation(event.currentTarget.value as ImageQueueOperation)}
-			>
-				{#each operations as operation (operation)}
-					<option value={operation}>{operationNames[operation]}</option>
-				{/each}
-			</select>
-		</div>
+		<ImageSelect
+			label="Operation"
+			id={operationId}
+			value={row.key.operation}
+			choices={operations.map((value) => ({ value, label: operationNames[value] }))}
+			onchange={onOperation}
+		/>
 	{:else}
 		<div class={requestField}>
 			<span class={requestLabel}>Operation</span>
@@ -593,89 +541,139 @@ function change(index: number, by?: number) {
 		</p>
 	{/if}
 {/if}
-{#if row.fields.length}
-	<div class={requestFields} data-derived-fields>
-		{#each visibleFields as field (field.wire)}
-			{@const leftOut = leftOutLine(row, draft.options, field.wire)}
-			{#if leftOut}
-				<div class={requestField}>
-					<span class={requestLabel}>{sentence(fieldLabel(field.wire))}</span>
-					<p class={requestHelp}>{leftOut}</p>
-				</div>
-			{:else if field.kind === "enum"}
-				{@render enumField(field)}
-			{:else if field === images || field.wire === "max_images"}
-				<ImageCount
-					id={`${id}-${field.wire}`}
-					{field}
-					{imagesTotal}
-					value={String(draft.options[field.wire] ?? "")}
-					error={errors[field.wire]}
-					onValueChange={(details) => chooseImages(field.wire, details)}
-				/>
-			{:else if field.kind === "boolean"}
-				<label
-					class={[
-						requestLabel,
-						css({ display: "flex", alignItems: "center", gap: "0.5rem", minHeight: "44px" }),
-					]}
-					><input
-						class={css({ accentColor: "accent" })}
-						type="checkbox"
-						checked={draft.options[field.wire] === true}
-						disabled={refusedBy(refused[field.wire], draft.options[field.wire] !== true)}
-						aria-invalid={!!errors[field.wire]}
-						onchange={(event) => apply(field, event.currentTarget.checked)}
-					>
-					{sentence(fieldLabel(field.wire))}</label
+{#snippet optionFields(fields: readonly QueueField[], grouped = false)}
+	{#each fields as field (field.wire)}
+		{@const wire = field.wire}
+		{@const fieldId = `${id}-${wire}`}
+		{@const helpId = `${fieldId}-help`}
+		{@const label = sentence(fieldLabel(wire))}
+		{@const current = draft.options[wire]}
+		{@const text = String(current ?? "")}
+		{@const error = errors[wire]}
+		{@const rejected = refused[wire]}
+		{@const leftOut = !grouped && leftOutLine(row, draft.options, wire)}
+		{#if leftOut}
+			<div class={requestField}>
+				<span class={requestLabel}>{label}</span>
+				<p class={requestHelp}>{leftOut}</p>
+			</div>
+		{:else if field === images || (wire === "max_images" && field.kind !== "enum")}
+			<ImageCount
+				id={fieldId}
+				{field}
+				{imagesTotal}
+				value={text}
+				{error}
+				onValueChange={(details) => chooseImages(wire, details)}
+			/>
+		{:else if field.kind === "boolean"}
+			<label
+				class={[
+					requestLabel,
+					css({ display: "flex", alignItems: "center", gap: "0.5rem", minHeight: "44px" }),
+				]}
+				><input
+					class={css({ accentColor: "accent" })}
+					type="checkbox"
+					checked={current === true}
+					disabled={refusedBy(rejected, current !== true)}
+					aria-invalid={!!error}
+					onchange={(event) => apply(field, event.currentTarget.checked)}
 				>
-				{#if errors[field.wire]}
-					<p class={requestError} role="status">{errors[field.wire]}</p>
-				{/if}
-			{:else}
-				{@const fieldId = `${id}-${field.wire}`}
-				{@const error = errors[field.wire]}
-				{@const isText = field.kind === "free-text" || field.kind === "color"}
-				<div class={[requestField, requestLabel, isText && css({ gridColumn: "1 / -1" })]}>
-					<label for={fieldId}
-						>{sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label
+				{label}</label
+			>
+			{#if error}
+				<p class={requestError} role="status">{error}</p>
+			{/if}
+		{:else}
+			{@const isText = field.kind === "free-text" || field.kind === "color"}
+			<div class={[requestField, requestLabel, isText && css({ gridColumn: "1 / -1" })]}>
+				<label for={fieldId}
+					>{field.kind === "enum" && nanoStandard && wire === "metadata.grounding"
+						? "Search"
+						: label}{field.optional ? " (optional)" : ""}</label
+				>
+				{#if field.kind === "enum"}
+					<select
+						class={requestControl}
+						id={fieldId}
+						value={(field.custom || field.ratio) && !isListed(field) && current !== undefined
+							? "custom"
+							: text}
+						aria-invalid={!!error}
+						aria-describedby={error
+							? helpId
+							: grouped
+								? `${id}-safety-help`
+								: field.optional
+									? helpId
+									: undefined}
+						onchange={(event) =>
+							event.currentTarget.value === "custom"
+								? chooseCustom(field)
+								: choose(field, event.currentTarget.value)}
 					>
-					{#if isText}
-						<textarea
-							class={requestControl}
-							id={fieldId}
-							rows="2"
-							autocomplete="off"
-							value={String(draft.options[field.wire] ?? "")}
-							aria-invalid={!!error}
-							aria-describedby={`${fieldId}-help`}
-							oninput={(event) => enter(field, event.currentTarget.value)}
-						></textarea>
-					{:else}
+						{#each enumChoices(field) as choice (choice.value)}
+							<option value={choice.value} disabled={choice.disabled}>{choice.label}</option>
+						{/each}
+					</select>
+					{#if field.custom || field.ratio}
+						<label class={requestLabel} for={`${fieldId}-custom`}>
+							Custom {fieldLabel(wire)} ({field.ratio ? "W:H" : "WIDTHxHEIGHT"})
+						</label>
 						<input
 							class={requestControl}
-							id={fieldId}
-							inputmode={field.kind === "number" ? "decimal" : "numeric"}
-							aria-describedby={field.optional || error ? `${fieldId}-help` : undefined}
+							id={`${fieldId}-custom`}
+							inputmode="text"
 							autocomplete="off"
-							disabled={refusedBy(refused[field.wire], 0)}
-							value={decimalText[field.wire] ?? String(draft.options[field.wire] ?? "")}
+							placeholder={field.ratio ? "7:5" : "2048x1536"}
+							disabled={customRefused(field)}
+							value={isListed(field) ? "" : text}
 							aria-invalid={!!error}
-							oninput={(event) => enter(field, event.currentTarget.value)}
+							aria-describedby={error ? helpId : undefined}
+							oninput={(event) => enterSize(field, event.currentTarget.value)}
 						>
 					{/if}
-					{#if error || field.optional || isText}
-						<p
-							id={`${fieldId}-help`}
-							class={error ? requestError : requestHelp}
-							role={error ? "status" : undefined}
-						>
-							{error ?? guidance.help[field.wire]}
-						</p>
-					{/if}
-				</div>
-			{/if}
-		{/each}
+				{:else if isText}
+					<textarea
+						class={requestControl}
+						id={fieldId}
+						rows="2"
+						autocomplete="off"
+						value={text}
+						aria-invalid={!!error}
+						aria-describedby={helpId}
+						oninput={(event) => enter(field, event.currentTarget.value)}
+					></textarea>
+				{:else}
+					<input
+						class={requestControl}
+						id={fieldId}
+						inputmode={field.kind === "number" ? "decimal" : "numeric"}
+						aria-describedby={field.optional || error ? helpId : undefined}
+						autocomplete="off"
+						disabled={refusedBy(rejected, 0)}
+						value={decimalText[wire] ?? text}
+						aria-invalid={!!error}
+						oninput={(event) => enter(field, event.currentTarget.value)}
+					>
+				{/if}
+				{#if error || (field.optional && !grouped) || isText}
+					<p
+						id={helpId}
+						class={error ? requestError : requestHelp}
+						role={error ? "status" : undefined}
+					>
+						{error ?? guidance.help[wire]}
+					</p>
+				{/if}
+			</div>
+		{/if}
+	{/each}
+{/snippet}
+{#if row.fields.length}
+	<div class={requestFields} data-derived-fields>
+		{@render optionFields(visibleFields)}
 	</div>
 	{#if safetyFields.length}
 		<details class={css({ minWidth: 0, borderTop: "1px solid {colors.line}" })}>
@@ -698,9 +696,7 @@ function change(index: number, by?: number) {
 					Choose a threshold to set a method. Model default leaves a setting out. ToAPIs does not
 					document the defaults.
 				</p>
-				{#each safetyFields as field (field.wire)}
-					{@render enumField(field, true)}
-				{/each}
+				{@render optionFields(safetyFields, true)}
 			</div>
 		</details>
 	{/if}
