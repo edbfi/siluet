@@ -13,13 +13,13 @@ export const alibabaWan3 = (page: "guide" | "api-reference", quote: string): Sta
 export const wan3Models =
 	"wan3.0-video / wan3.0-video-prime are All-in-One models that cover all of the following task types without switching model names.";
 
-// On 2026-12-19, eight of eleven records across nine model sections were unchanged.
-// Runway clarified keyframe shape for three Seedance models and added sizes for 2.5.
+// On 2026-12-21 all twelve frame records still matched, including Kling O3
+// Standard's paired keyframes. Changes began in the Muse Video 2 section.
 export const runway = (quote: string) => ({
 	url: "https://docs.dev.runwayml.com/api.md",
-	accessedAt: "2026-12-19",
+	accessedAt: "2026-12-21",
 	quote,
-	sha256: "e25cd1daca0ce4962136f4b292e1a607a0ebdc5bdca0387f9670aa57161cd74a",
+	sha256: "85589ea78437f585fa9008598c13234b6fa379d47f7b8739c9b09a2f7cbd0f5f",
 });
 
 /** A Poyo.ai docs page re-read 2026-12-11 at its digest. */
