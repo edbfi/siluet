@@ -38,14 +38,15 @@ import {
 import { seedreamSearchWire } from "../media-catalog/seedream-search";
 import { nanoThinkingWire } from "../media-catalog/toapis-nano";
 import type { StageShape } from "../media-staging/descriptor";
-import { fileByteLimit, isFilePlaceholderHost } from "./file-edit";
+import { fileByteLimit, isPublicReferenceUrl } from "./file-edit";
 import { colorPreference, parseColor } from "./recraft-colors";
 import {
 	capitalised,
 	type ElementSources,
 	elementSources,
+	isLocalizedKey,
 	localReferenceLimit,
-	parseReferenceUrl,
+	maskSources,
 	publicReferenceUrlError,
 	repeatMessage,
 	slotLabel,
@@ -199,6 +200,16 @@ export function withImages<Options extends Readonly<Record<string, unknown>>>(
 		: options;
 }
 
+/** Compare normalized destinations without rewriting a signed link in the request. */
+export function maskLinkIdentity(url: unknown) {
+	if (typeof url !== "string" || !/^https?:\/\//.test(url) || !isPublicReferenceUrl(url))
+		return null;
+	const target = new URL(url);
+	target.hash = "";
+	target.hostname = target.hostname.replace(/\.$/, "");
+	return target.href;
+}
+
 type Checked =
 	| { ok: true; references: DerivedReference[]; guides?: DerivedReference[] }
 	| { ok: false; errors: Errors };
@@ -216,15 +227,18 @@ function referencesOf(
 ): Checked {
 	const range = row.references as NonNullable<ComposerRow["references"]>;
 	const guides = row.guides;
-	const count = guides
-		? range.min === 1 && range.max === 1
-			? "Add the source image."
-			: `Add ${range.min}–${range.max} source images.`
-		: range.min === range.max
-			? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
-			: range.min === 0
-				? `Add at most ${range.max} reference images.`
-				: `Add ${range.min}–${range.max} reference images.`;
+	const localized = isLocalizedKey(row.key);
+	const count = localized
+		? "Add the source image and mask."
+		: guides
+			? range.min === 1 && range.max === 1
+				? "Add the source image."
+				: `Add ${range.min}–${range.max} source images.`
+			: range.min === range.max
+				? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
+				: range.min === 0
+					? `Add at most ${range.max} reference images.`
+					: `Add ${range.min}–${range.max} reference images.`;
 	if (
 		!Array.isArray(value) ||
 		value.length < range.min ||
@@ -249,8 +263,9 @@ function referencesOf(
 				references: uploadLimitMessageFor(row.key.provider, files - localLimit, localLimit),
 			},
 		};
-	const sources =
-		elements ?? (guides ? { references: value.length, guides: extras.length } : undefined);
+	const sources = localized
+		? maskSources(extras.length)
+		: (elements ?? (guides ? { references: value.length, guides: extras.length } : undefined));
 	const group = (position: number) => (position > value.length ? "guides" : "references");
 	const checked: DerivedReference[] = [];
 	const seen = new Map<string, number>();
@@ -262,7 +277,7 @@ function referencesOf(
 			errors: { [group(position)]: `${label}. ${publicReferenceUrlError}` },
 		};
 		if (!plain(reference)) return invalid;
-		if (reference.kind === "file" && Object.keys(reference).length === 1) {
+		if (!localized && reference.kind === "file" && Object.keys(reference).length === 1) {
 			checked.push({ kind: "file" });
 			continue;
 		}
@@ -272,16 +287,26 @@ function referencesOf(
 			typeof reference.url !== "string"
 		)
 			return invalid;
-		const parsed = parseReferenceUrl(reference.url);
-		if (!parsed || isFilePlaceholderHost(parsed.hostname)) return invalid;
-		const first = seen.get(parsed.url);
+		const url = reference.url.trim();
+		const identity = localized ? maskLinkIdentity(reference.url) : isPublicReferenceUrl(url) && url;
+		if (!identity) {
+			if (localized && isPublicReferenceUrl(reference.url))
+				return {
+					ok: false,
+					errors: {
+						[group(position)]: `${label}. Start the link with lowercase http:// or https://.`,
+					},
+				};
+			return invalid;
+		}
+		const first = seen.get(identity);
 		if (first !== undefined)
 			return {
 				ok: false,
 				errors: { [group(position)]: repeatMessage(first, position, sources, "reference image") },
 			};
-		seen.set(parsed.url, position);
-		checked.push({ kind: "url", url: parsed.url });
+		seen.set(identity, position);
+		checked.push({ kind: "url", url });
 	}
 	return {
 		ok: true,

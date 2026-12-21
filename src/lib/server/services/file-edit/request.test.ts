@@ -447,3 +447,31 @@ test("only the exact Bria background-removal key accepts a staged WebP", () => {
 	).toBeNull();
 	expect(parseFileRequest(body([webp]))).toBeNull();
 });
+
+test("localized Ideogram edits refuse staged files in every role before Review or Queue", () => {
+	const operationKey = {
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		route: "POST /api/generate/submit",
+		operation: "localized-mask-image-edit",
+	};
+	const links = ["source", "mask", "guide"].map((role) => url(`https://media.example.org/${role}`));
+	for (const position of [0, 1, 2]) {
+		const slots = links.map((link, index) => (index === position ? file() : link));
+		const draft = {
+			model: operationKey.model,
+			operation: operationKey.operation,
+			prompt: "Paint the gate",
+			options: { quality: "medium", size: "auto", n: 1 },
+			references: slots.slice(0, 2),
+			guides: slots.slice(2),
+		};
+		for (const action of ["review", "submit"] as const)
+			expect(
+				parseFileRequest(
+					{ operationKey, draft, count: 1, retryLimit: 0, acceptUnknown: false },
+					action,
+				),
+			).toBeNull();
+	}
+});

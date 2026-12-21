@@ -239,7 +239,7 @@ function parseDerivedFile(
 			// than Poyo.ai uploads in one request still parse and answer `uploads`.
 			Array.isArray(references) && Array.isArray(guides) && references.length >= 1,
 	);
-	if (!shape) return null;
+	if (!shape || shape.key.operation === "localized-mask-image-edit") return null;
 	// Guides follow the references in one position space: slots, files and repeats are global.
 	const own = (shape.draft.references ?? []) as unknown[];
 	const guides = shape.draft.guides as unknown[] | undefined;
