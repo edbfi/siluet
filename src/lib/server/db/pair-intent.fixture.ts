@@ -11,6 +11,7 @@ export async function stagePairIntent(
 	id: string,
 	generation: Record<1 | 2, number>,
 	causes: Partial<Record<1 | 2, PairMember["cause"]>> = {},
+	withheld?: 1 | 2,
 ) {
 	const job = await tx.get<ImageJob>(sql`SELECT * FROM image_job WHERE id=${id}`);
 	if (!job) throw Error("Missing job");
@@ -30,9 +31,17 @@ export async function stagePairIntent(
 		job.expires_at === null
 			? { type: "null", value: null }
 			: { type: "integer", value: String(job.expires_at) };
-	const raw = JSON.stringify({
-		pairIntent: 1,
-		seal: sign("pair-intent-v1", deliveryIdentity(job), expiry, tuples),
-	});
+	const raw = JSON.stringify(
+		withheld
+			? {
+					pairIntent: 2,
+					withheld,
+					seal: sign("pair-intent-v2", deliveryIdentity(job), expiry, tuples, withheld),
+				}
+			: {
+					pairIntent: 1,
+					seal: sign("pair-intent-v1", deliveryIdentity(job), expiry, tuples),
+				},
+	);
 	await tx.run(sql`UPDATE image_job SET save_outcome=${raw} WHERE id=${id}`);
 }

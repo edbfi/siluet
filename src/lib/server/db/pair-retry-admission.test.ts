@@ -12,6 +12,7 @@ import { deliveryRevision } from "./delivery-revision";
 import type { ImageJob } from "./image-job-store";
 import { firstPairWork, type PairMember, recordPairIntents } from "./pair-completion";
 import { stagePairIntent } from "./pair-intent.fixture";
+import { reopenedPairs } from "./pair-recovery";
 import { admitPairRetry, pairRetryDecision } from "./pair-retry-admission";
 
 const time = now + 15000;
@@ -355,4 +356,56 @@ test("the final representable generation cannot roll over", async () => {
 		rank: null,
 		hold: "failed",
 	});
+});
+
+test("a withheld frame survives a shorter deadline, video Retry and disabled restart until fresh admission", async () => {
+	await using f = await openDelivery();
+	const id = await stopped(f);
+	await f.db.use((db) =>
+		db.transaction((tx) =>
+			stagePairIntent(tx, id, { 1: 3, 2: 2 }, { 1: "download-again", 2: "retry" }, 2),
+		),
+	);
+	const shorter = await check(f, id, 2, await pairObservation({}, end - 5000));
+	expect(shorter.armed).toEqual([]);
+	expect(JSON.parse(shorter.row.save_outcome ?? "{}")).toMatchObject({
+		pairIntent: 2,
+		withheld: 2,
+	});
+	const video = await check(f, id, 1, await pairObservation(pairFiles, end - 3000));
+	expect(video.target).toMatchObject({ generation: 4, cause: "retry", outcome: "pending" });
+	expect(JSON.parse(video.row.save_outcome ?? "{}")).toMatchObject({ pairIntent: 2, withheld: 2 });
+	await f.restart();
+	expect(await reopenedPairs(f.db)).toMatchObject([{ job_id: id, position: 1, generation: 4 }]);
+	await f.db.use((db) =>
+		db.transaction(async (tx) => {
+			const work = await firstPairWork(tx, id, time, "settle");
+			expect(work?.job.save_outcome).toBe(video.row.save_outcome);
+			await tx.run(sql`DELETE FROM gallery_staging WHERE job_id=${id}`);
+			await tx.run(
+				sql`UPDATE gallery_pair_member SET outcome='failed',hold='failed',due=NULL,details=json_set(details,'$.reason','disk') WHERE position=1 AND job_id=${id}`,
+			);
+		}),
+	);
+	const frame = await check(f, id, 2, await pairObservation(pairFiles));
+	expect(frame.target).toMatchObject({
+		generation: 3,
+		cause: "retry",
+		outcome: "pending",
+		cutoff: end - 5000,
+	});
+	expect(JSON.parse(frame.row.save_outcome ?? "{}").pairIntent).toBe(1);
+});
+
+test("a held original from before removal cannot reappear under a withheld position", async () => {
+	await using f = await openDelivery();
+	const { id } = await damaged(f);
+	await f.db.use((db) =>
+		db.transaction(async (tx) => {
+			await stagePairIntent(tx, id, { 1: 2, 2: 3 }, { 2: "download-again" }, 1);
+			expect(await firstPairWork(tx, id, time, "settle")).toBeUndefined();
+			await stagePairIntent(tx, id, { 1: 2, 2: 3 }, { 2: "download-again" });
+			expect(await firstPairWork(tx, id, time, "settle")).toBeDefined();
+		}),
+	);
 });

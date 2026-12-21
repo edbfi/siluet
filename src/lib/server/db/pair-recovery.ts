@@ -28,7 +28,7 @@ export function reopenedPairs(installation: Installation) {
 				WHEN m.hold IS NULL THEN c.revision
 				ELSE json_extract(m.details,'$.retirement.revision') END AS revision
 			FROM gallery_pair_member m
-			JOIN image_job j ON j.id=m.job_id AND j.save_hold IS NULL AND (j.save_outcome IS NULL OR CASE WHEN json_valid(j.save_outcome) THEN json_extract(j.save_outcome,'$.pairIntent')=1 END)
+			JOIN image_job j ON j.id=m.job_id AND j.save_hold IS NULL AND (j.save_outcome IS NULL OR CASE WHEN json_valid(j.save_outcome) THEN json_extract(j.save_outcome,'$.pairIntent') IN (1,2) END)
 			LEFT JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position AND o.candidate=0 AND o.available=1
 			LEFT JOIN gallery_original c ON c.job_id=m.job_id AND c.position=m.position AND c.candidate=1 AND c.available=1
 			WHERE m.attempt IS NULL AND ((m.cause='completion' AND m.generation=1) OR (m.cause IN ('retry','download-again') AND m.generation>1)) AND (

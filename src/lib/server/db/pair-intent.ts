@@ -22,7 +22,12 @@ const limit = (n: number | null) => n === null || (Number.isSafeInteger(n) && n 
 
 // The initial completion has no marker. Once either member advances, bind
 // both roles and their independent limits, including a fileless sibling.
-export function pairIntent(sign: Sign, job: ImageJob, members: readonly Member[]) {
+export function pairIntent(
+	sign: Sign,
+	job: ImageJob,
+	members: readonly Member[],
+	withheld?: 1 | 2,
+) {
 	if (
 		members.length !== 2 ||
 		members[0].position !== 2 ||
@@ -30,6 +35,13 @@ export function pairIntent(sign: Sign, job: ImageJob, members: readonly Member[]
 		!members.every((m) => validPairGeneration(m.generation, m.cause) && limit(m.cutoff))
 	)
 		return;
+	if (withheld !== undefined) {
+		const [frame, video] = members;
+		if (
+			withheld === 1 ? video.generation >= frame.generation : frame.generation >= video.generation
+		)
+			return;
+	}
 	if (members.every((m) => m.generation === 1)) return null;
 	if (!limit(job.expires_at)) return;
 	const expiry =
@@ -37,6 +49,12 @@ export function pairIntent(sign: Sign, job: ImageJob, members: readonly Member[]
 			? { type: "null", value: null }
 			: { type: "integer", value: String(job.expires_at) };
 	const tuples = members.map((m) => [m.position, m.generation, m.cause, m.cutoff]);
+	if (withheld !== undefined)
+		return JSON.stringify({
+			pairIntent: 2,
+			withheld,
+			seal: sign("pair-intent-v2", deliveryIdentity(job), expiry, tuples, withheld),
+		});
 	return JSON.stringify({
 		pairIntent: 1,
 		seal: sign("pair-intent-v1", deliveryIdentity(job), expiry, tuples),
@@ -44,12 +62,18 @@ export function pairIntent(sign: Sign, job: ImageJob, members: readonly Member[]
 }
 
 export function authenticPairIntent(sign: Sign, job: ImageJob, members: readonly Member[]) {
-	const expected = pairIntent(sign, job, members);
-	return expected === null
-		? job.save_outcome === null
-		: expected !== undefined &&
-				typeof job.save_outcome === "string" &&
-				sameContract(job.save_outcome, expected);
+	if (job.save_outcome === null)
+		return pairIntent(sign, job, members) === null ? { withheld: undefined } : undefined;
+	if (typeof job.save_outcome !== "string") return;
+	let position: unknown;
+	try {
+		position = JSON.parse(job.save_outcome)?.withheld;
+	} catch {
+		return;
+	}
+	if (position !== undefined && position !== 1 && position !== 2) return;
+	const expected = pairIntent(sign, job, members, position);
+	if (expected && sameContract(job.save_outcome, expected)) return { withheld: position };
 }
 
 // Call in the same transaction after writing the new deadlines. Sign only
@@ -65,12 +89,10 @@ export async function narrowPairIntent(
 ) {
 	if (job.save_outcome === null && members.every((m) => m.generation === 1)) return null;
 	const sign = await reviewSignerIn(tx);
+	const intent = authenticPairIntent(sign, job, members);
 	const changed = { ...job, expires_at: expiresAt };
 	const end = resultExpiresAt(changed) ?? 0;
-	if (
-		!authenticPairIntent(sign, job, members) ||
-		(expiresAt ?? Infinity) > (job.expires_at ?? Infinity)
-	)
+	if (!intent || (expiresAt ?? Infinity) > (job.expires_at ?? Infinity))
 		throw Error("Pair intent changed");
 	const next = members.map((m) => {
 		const cutoff = cutoffs[m.position];
@@ -79,7 +101,7 @@ export async function narrowPairIntent(
 			throw Error("Invalid pair deadline");
 		return { ...m, cutoff };
 	});
-	const raw = pairIntent(sign, changed, next);
+	const raw = pairIntent(sign, changed, next, intent.withheld);
 	if (!raw) throw Error("Invalid pair intent");
 	const match = next.map(
 		(m) =>
