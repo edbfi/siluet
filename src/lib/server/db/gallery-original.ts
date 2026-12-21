@@ -10,6 +10,7 @@ import { ordinaryGallery } from "./gallery-ownership";
 import { currentCredential, type ImageJob, videoJobSql } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
+import { pairBatchLimit, settledPairBatch } from "./pair-batch";
 import { firstPairWork } from "./pair-completion";
 import { removalReservations } from "./pair-removal-receipt";
 import { availableReviewSignerIn } from "./review-signature";
@@ -425,20 +426,20 @@ export function originalRecords({ use }: Installation) {
 		pairRemovals: () =>
 			use(async (db) => {
 				const claims = await pairClaims(db);
-				// Local loss clears the publication. If the private record also vanished,
-				// we cannot identify its files during the orphan sweep. Authenticated
-				// removals above deliberately detached both originals.
-				if (
-					!claims ||
-					(await db.get(sql`SELECT 1 FROM gallery_pair_member m
-					WHERE m.revision IS NULL AND (m.outcome IN ('captured','damaged','unavailable','saved')
-						OR (m.outcome='unsupported' AND m.hold IS NULL))
-					AND NOT EXISTS (SELECT 1 FROM gallery_original o
-						WHERE o.job_id=m.job_id AND o.position=m.position AND o.candidate=0)
-					AND NOT EXISTS (SELECT 1 FROM image_job j WHERE j.id=m.job_id AND j.save_hold='removed')
-					LIMIT 1`))
-				)
-					return { reservations: undefined, paired: true };
+				if (!claims) return { reservations: undefined, paired: true };
+				// Without a publication, only the authenticated private record can
+				// identify these files. Joint removal deliberately detached them.
+				const unpublished = await db.all<{
+					job_id: string;
+				}>(sql`SELECT DISTINCT m.job_id FROM gallery_pair_member m
+                    WHERE m.revision IS NULL AND (m.outcome IN ('captured','damaged','unavailable','saved')
+                        OR (m.outcome='unsupported' AND m.hold IS NULL))
+                    AND NOT EXISTS (SELECT 1 FROM image_job j WHERE j.id=m.job_id AND j.save_hold='removed')`);
+				for (let i = 0; i < unpublished.length; i += pairBatchLimit) {
+					const ids = unpublished.slice(i, i + pairBatchLimit).map((m) => m.job_id);
+					const work = await settledPairBatch(db, ids, Number.MAX_SAFE_INTEGER);
+					if (work.size !== ids.length) return { reservations: undefined, paired: true };
+				}
 				const keep = claims.reserved;
 				// A transfer partial has a private name unrelated to its staging token.
 				const paired =

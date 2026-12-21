@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { deliveryRevision } from "../../db/delivery-revision";
 import { originalName } from "../../db/gallery-original";
 import { imageJobStore } from "../../db/image-job-store";
+import { settledPairBatch } from "../../db/pair-batch";
 import { pairRemoval } from "../../db/pair-removal";
 import { pendingRemoval } from "../../db/pair-removal-receipt";
 import { capture } from "../queue/contracts/original-delivery";
@@ -250,6 +251,11 @@ test.each(["retirement", "removal"])(
 		const revision = "old" in state ? state.revision : video.revision;
 		const files = "old" in state ? state.old : await poster(f, revision);
 		const path = "old" in state ? state.path : video.path;
+		const listed = () =>
+			f.db.use(async (db) =>
+				(await settledPairBatch(db, [h.id], Number.MAX_SAFE_INTEGER)).has(h.id),
+			);
+		if (mode === "retirement") expect(await listed()).toBeTrue();
 		if (mode === "removal")
 			expect(
 				await pairRemoval(f.db, () => true).fence(h.id, 1, revision, "remove-both", () => {}),
@@ -264,24 +270,33 @@ test.each(["retirement", "removal"])(
 			await db.run(sql`DELETE FROM image_job WHERE id='outside'`);
 		});
 		const storage = originalStorage(f.db);
-		if ("old" in state) await storage.recover(() => true);
-		else await storage.jointRemoval(() => true).finish(h.id);
+		if ("old" in state) {
+			expect(await listed()).toBeFalse();
+			await storage.recover(() => true);
+		} else await storage.jointRemoval(() => true).finish(h.id);
 		expect(await files.exists()).toEqual([true, true]);
 		expect(await Bun.file(path).exists()).toBeTrue();
 		if ("old" in state) expect(await state.charges()).toHaveLength(1);
 	},
 );
-test("an unavailable video whose private record is missing cannot be ruled out as a poster owner", async () => {
-	await using f = await openDelivery();
-	const { video } = await saved(f);
-	const current = await poster(f, video.revision);
-	await f.db.use(async (db) => {
-		await db.run(
-			sql`UPDATE gallery_pair_member SET outcome='unavailable',revision=NULL,width=NULL,height=NULL,duration_ms=NULL,saved_at=NULL WHERE position=1`,
-		);
-		await db.run(sql`DELETE FROM gallery_original WHERE revision=${video.revision}`);
-	});
-	await originalStorage(f.db).recover(() => true);
-	expect(await current.exists()).toEqual([true, true]);
-	expect(await Bun.file(video.path).exists()).toBeTrue();
-});
+test.each(["missing", "mismatched"])(
+	"an unavailable video with a %s private record may still own its poster",
+	async (mode) => {
+		await using f = await openDelivery();
+		const { video } = await saved(f);
+		const current = await poster(f, video.revision);
+		await f.db.use(async (db) => {
+			await db.run(
+				sql`UPDATE gallery_pair_member SET outcome='unavailable',revision=NULL,width=NULL,height=NULL,duration_ms=NULL,saved_at=NULL WHERE position=1`,
+			);
+			await db.run(
+				mode === "mismatched"
+					? sql`UPDATE gallery_original SET available=0,revision=${"f".repeat(32)} WHERE position=1`
+					: sql`DELETE FROM gallery_original WHERE revision=${video.revision}`,
+			);
+		});
+		await originalStorage(f.db).recover(() => true);
+		expect(await current.exists()).toEqual([true, true]);
+		expect(await Bun.file(video.path).exists()).toBeTrue();
+	},
+);
