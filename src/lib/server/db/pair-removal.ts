@@ -130,7 +130,7 @@ export function pairRemoval(installation: Installation, enabled: () => boolean) 
 		finish(
 			id: string,
 			stopped: (charge: Charge) => boolean,
-			unlinkAndSync: (revisions: string[]) => Promise<void>,
+			unlinkAndSync: (files: { position: 1 | 2; revision: string }[]) => Promise<void>,
 		) {
 			return write(async (tx) => {
 				const pending = await pendingReceipt(tx, id);
@@ -138,7 +138,7 @@ export function pairRemoval(installation: Installation, enabled: () => boolean) 
 				const { intent, raw, confirm } = pending;
 				if (intent.charges.some((c) => c.kind === "transfer" && !stopped(c)))
 					return "waiting" as const;
-				await unlinkAndSync(intent.files.map((f) => f.revision));
+				await unlinkAndSync(intent.files);
 				check(true);
 				for (const { revision } of intent.files)
 					check(

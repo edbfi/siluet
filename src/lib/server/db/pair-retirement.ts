@@ -65,12 +65,24 @@ export async function authenticRetirement(
 		writing_attempt: string | null;
 		classification: string | null;
 		details: string | null;
+		cutoff: number | null;
 	},
 	r: Retirement,
 	available?: (retirement: Retirement) => boolean,
 ) {
+	if (!r) return false;
+	// A malformed delay cannot schedule work or block local cleanup. Strip
+	// each timing key once so duplicate keys still fail the identity check.
+	if (m.details !== JSON.stringify({ retryUntil: m.cutoff, retirement: r })) {
+		const stripped = await tx.get<{ details: string }>(sql`SELECT json_remove(${m.details},
+			'$.retirement.retryDue','$.retirement.classifiedAt') AS details`);
+		const { classifiedAt: _at, retryDue: _due, ...identity } = r;
+		if (stripped?.details !== JSON.stringify({ retryUntil: m.cutoff, retirement: identity }))
+			return false;
+		delete r.classifiedAt;
+		delete r.retryDue;
+	}
 	if (
-		!r ||
 		Object.keys(r).filter((k) => k !== "candidate" && k !== "classifiedAt" && k !== "retryDue")
 			.length !== 10 ||
 		(r.candidate !== undefined &&
@@ -106,7 +118,7 @@ export async function authenticRetirement(
 	return !!(await tx.get(sql`SELECT 1 FROM gallery_original_removal WHERE job_id=${job.id} AND revision=${r.revision}
 		AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE revision=${r.revision} OR writing_attempt=${r.attempt})
 		AND NOT EXISTS (SELECT 1 FROM image_job WHERE save_attempt=${r.attempt})
-		AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=${r.attempt})
+		AND NOT EXISTS (SELECT 1 FROM gallery_pair_member WHERE attempt=${r.attempt} OR revision=${r.revision})
 		AND NOT EXISTS (SELECT 1 FROM gallery_staging WHERE attempt=${r.attempt} AND position<>${r.rank})`));
 }
 
@@ -161,7 +173,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 		},
 		async finish(
 			expected: BoundRetirement,
-			unlinkAndSync: (revision: string) => Promise<void>,
+			unlinkAndSync: (file: Pick<Retirement, "position" | "revision">) => Promise<void>,
 			inspected?: Inspection,
 			retry?: PairRetry,
 			signal?: AbortSignal,
@@ -216,7 +228,7 @@ export function pairRetirements(installation: Installation, enabled: () => boole
 							const keep = lost && inspected.candidate && r.candidate;
 							if (!keep) {
 								await check();
-								await unlinkAndSync(r.revision);
+								await unlinkAndSync({ position: r.position, revision: r.revision });
 								unlinked = true;
 								await check();
 							}

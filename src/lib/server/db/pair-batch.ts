@@ -75,7 +75,8 @@ async function ownership(db: Reader, ids: readonly string[], originals: Original
 	);
 	const ranks = new Map(staged.map((row) => [row.attempt, row.position]));
 	const live = await db.all<{ revision: string }>(
-		sql`SELECT revision FROM gallery_original WHERE revision IN (${values([...revisions])})`,
+		sql`SELECT revision FROM gallery_original WHERE revision IN (${values([...revisions])})
+		UNION SELECT revision FROM gallery_pair_member WHERE revision IN (${values([...revisions])})`,
 	);
 	const uncommitted = (token: string) => !ordinary.has(token) && !writers.has(token);
 	const sole = (token: string) => !claimed.has(token) && writers.get(token) === 1;

@@ -256,7 +256,8 @@ export async function pendingReceipt(db: Reader, id: string) {
 			tokens.has(file.attempt) ||
 			!/^[a-f0-9]{64}$/.test(file.digest) ||
 			deliveryRevision(job, file.attempt, file.position, file.digest) !== file.revision ||
-			(await db.get(sql`SELECT 1 FROM gallery_original WHERE revision=${file.revision}`))
+			(await db.get(sql`SELECT 1 FROM gallery_original WHERE revision=${file.revision}
+				UNION ALL SELECT 1 FROM gallery_pair_member WHERE revision=${file.revision} LIMIT 1`))
 		)
 			return;
 		tokens.add(file.attempt);
