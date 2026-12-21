@@ -5,7 +5,7 @@ import { isPoyoVideoModel } from "./poyo-video";
 
 export const hailuo23Model = "hailuo-2.3";
 
-export function isPoyoHailuoText(key: PricedKey) {
+function isPoyoHailuoText(key: PricedKey) {
 	return isPoyoVideoModel(key, hailuo23Model) && key.operation === "text-to-video";
 }
 
