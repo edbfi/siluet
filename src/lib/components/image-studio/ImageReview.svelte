@@ -822,15 +822,17 @@ $effect(() => {
 			{/if}
 			{@render fact(
 				"Operation",
-				positioned
-					? "Decompose image"
-					: seriesKey?.operation === "sequential-image-set"
-						? "Image series"
-						: seriesKey?.operation === "image-translation"
-							? "Translate image"
-							: isEdit
-								? "Reference-guided image edit"
-								: "Text to image",
+				seriesKey && isLocalizedKey(seriesKey)
+					? "Localized mask edit"
+					: positioned
+						? "Decompose image"
+						: seriesKey?.operation === "sequential-image-set"
+							? "Image series"
+							: seriesKey?.operation === "image-translation"
+								? "Translate image"
+								: isEdit
+									? "Reference-guided image edit"
+									: "Text to image",
 			)}
 			<div class={styles.fact}>
 				<dt class={styles.term}>{isEdit ? "Reference images" : "Media on submission"}</dt>

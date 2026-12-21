@@ -22,6 +22,47 @@ export const ideogramSubmit = (n: number) => ({
 	input: { prompt: ideogramPrompt, quality: "medium", size: "auto", n },
 });
 
+// Link-only edits use the localized roles and fixed options in catalog/references.ts
+// (ideogramMaskEvidence). Guide order deliberately differs from lexical order.
+const key = {
+	provider: "poyo",
+	model: "ideogram-v4.6-edit",
+	route: "POST /api/generate/submit",
+	operation: "localized-mask-image-edit",
+} as const;
+const source = "https://media.example.org/photo.jpg?sig=x%2By&v=1&v=2#view";
+const mask = "https://media.example.org/mask.png";
+const guides = [
+	"https://guide.example.org/c",
+	"https://guide.example.org/a",
+	"https://guide.example.org/b",
+];
+const link = (url: string) => ({ kind: "url", url }) as const;
+const options = { quality: "medium", size: "auto", n: 1 };
+const draft = {
+	model: key.model,
+	operation: key.operation,
+	prompt: "Paint the gate",
+	options,
+	references: [link(source), link(mask)],
+};
+const submit = (n: number, withGuides = n !== 1) => ({
+	model: "ideogram-v4.6-edit",
+	input: {
+		prompt: "Paint the gate",
+		quality: "medium",
+		size: "auto",
+		context_window: "auto",
+		edit_precision: "high",
+		image_urls: [source],
+		mask_url: mask,
+		...(withGuides && { reference_image_urls: guides }),
+		n,
+	},
+});
+
+export const ideogramMask = { key, source, mask, guides, link, draft, submit };
+
 // Deliberately reverse lexical path order: delivery order is the array order.
 export const ideogramPaths = [
 	"/result/ideogram-set/c.png",

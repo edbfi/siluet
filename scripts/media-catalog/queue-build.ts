@@ -65,8 +65,10 @@ import {
 import {
 	customSizeClass,
 	manyReferencesClass,
+	maskClass,
 	optionClass,
 	qualifiedClasses,
+	secondRoleClass,
 	unqualifiedClass,
 	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
@@ -706,7 +708,7 @@ type QueueRowOptions = {
 /**
  * The Queue row for one operation of a derived row, or the first static condition it fails. The
  * operation's own output evidence decides it, never another operation's. D4 is not checked here:
- * the projection admits only queueing states. `classes` are the video family's qualified classes;
+ * the projection admits only queueing states. `classes` are the media family's qualified classes;
  * tests pass their own to stand in for a registration, and build without `largest` to show what
  * G16's largest-output start changes.
  */
@@ -716,7 +718,7 @@ export function queueRow(
 	{
 		records,
 		pages = pageReviews.pages,
-		classes = videoQualifiedClasses(),
+		classes = row.media === "video" ? videoQualifiedClasses() : qualifiedClasses(),
 		largest = true,
 		seedanceDigests = seedanceFrameIssuanceDigests,
 		textFrameIssuers = g14cTextFrameIssuers,
@@ -907,6 +909,12 @@ function buildQueueRow(
 			: undefined;
 	if (operation === ideogramMaskEvidence.operation && !localized)
 		return "Ideogram mask evidence changed";
+	if (localized) {
+		const missing = [maskClass, secondRoleClass, multipleOutputsClass].find(
+			(name) => !classes.includes(name),
+		);
+		if (missing) return unqualifiedClass(missing);
+	}
 	const evidence = localized
 		? ideogramMaskEvidence
 		: kling30PairTier(key)
@@ -1087,7 +1095,7 @@ function buildQueueRow(
 				? videoClass(option, row, operation)
 				: optionClass({ ...option, domain: narrowedDomain(row, option, operation) }),
 		)
-		.find((name) => !(video ? classes : qualifiedClasses()).includes(name));
+		.find((name) => !classes.includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
 	for (const option of configurable) {

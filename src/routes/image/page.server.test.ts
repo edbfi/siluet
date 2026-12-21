@@ -185,7 +185,13 @@ test("packed reference guidance keeps file formats, optional ranges and guide ro
 			expect(note).toBeUndefined();
 			continue;
 		}
-		if (guides) {
+		if (key.operation === "localized-mask-image-edit") {
+			expect(note?.intro).toContain("one source image, one mask and up to three guides");
+			expect(note?.sourceIntro).toContain("public link");
+			expect(note?.guideHelp).toContain("public image links");
+			expect(note?.limit).toContain("whole image");
+			expect(JSON.stringify(note)).not.toMatch(/local file|upload|cleans/i);
+		} else if (guides) {
 			expect(note?.intro).toStartWith("Queue supports");
 			expect(note?.sourceIntro).toBe(
 				"Queue edits one source image: a public image URL or a local JPEG or PNG file",

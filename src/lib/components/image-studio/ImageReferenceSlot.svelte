@@ -36,6 +36,9 @@ const referenceDetail = css({ color: "muted", fontSize: "0.82rem" });
 let {
 	provider,
 	gif = false,
+	linksOnly,
+	fixed,
+	preventRemoval,
 	index,
 	hidden,
 	label,
@@ -56,6 +59,9 @@ let {
 	/** Null before a provider is connected: only a local JPEG or PNG can be prepared. */
 	provider: SeedreamProvider | null;
 	gif?: boolean;
+	linksOnly: boolean;
+	fixed: boolean;
+	preventRemoval: boolean;
 	index: number;
 	hidden: boolean;
 	/** The slot's visible name: "Reference image 2", or by role ("Source image", "Reference image 1"). */
@@ -81,7 +87,6 @@ let {
 } = $props();
 
 const id = $props.id();
-let fileInput: HTMLInputElement;
 let urlField: HTMLInputElement;
 let urlDisclosure: HTMLDetailsElement;
 let url = $state("");
@@ -97,9 +102,13 @@ const cleaning = $derived(
 );
 const failed = $derived(!!error || !!(!pending && cleaning?.failed));
 
+function focusAttachment() {
+	document.getElementById(fileId)?.focus({ preventScroll: true });
+}
+
 function tryAgain() {
 	// The button leaves as cleaning starts. Keep focus on the attach control.
-	fileInput.focus({ preventScroll: true });
+	focusAttachment();
 	cleaning?.retry();
 }
 
@@ -148,7 +157,7 @@ async function chooseUrl() {
 	if (!onSelect(reference, candidateName, replacementIdentity)) return;
 	clearUrlFields();
 	await tick();
-	fileInput?.focus({ preventScroll: true });
+	focusAttachment();
 }
 
 function clearUrlFields() {
@@ -178,61 +187,64 @@ function clearUrlFields() {
 	style:display={hidden ? "none" : undefined}
 	class={[slot, index > 0 && css({ borderTop: "1px solid {colors.line}" })]}
 >
-	<label class={requestLabel} for={fileId}>{label}</label>
-	<div
-		class={[
-			"group",
-			css({
-				position: "relative",
-				display: "flex",
-				alignItems: "center",
-				minHeight: "44px",
-				gap: "0.65rem",
-				padding: "0.25rem",
-				border: "1px dashed {colors.border}",
-				borderRadius: "8px",
-				fontSize: "0.85rem",
-				"&:has(:focus-visible)": {
-					outline: "3px solid {colors.accent}",
-					outlineOffset: "3px",
-				},
-			}),
-		]}
-	>
-		<span
-			class={css({
-				flex: "none",
-				borderRadius: "5px",
-				background: "canvas",
-				padding: "0.35rem 0.6rem",
-				color: "ink",
-				fontWeight: 650,
-				_groupHover: { color: "accent" },
-			})}
-			aria-hidden="true"
+	{#if linksOnly}
+		<span class={requestLabel}>{label}</span>
+	{:else}
+		<label class={requestLabel} for={fileId}>{label}</label>
+		<div
+			class={[
+				"group",
+				css({
+					position: "relative",
+					display: "flex",
+					alignItems: "center",
+					minHeight: "44px",
+					gap: "0.65rem",
+					padding: "0.25rem",
+					border: "1px dashed {colors.border}",
+					borderRadius: "8px",
+					fontSize: "0.85rem",
+					"&:has(:focus-visible)": {
+						outline: "3px solid {colors.accent}",
+						outlineOffset: "3px",
+					},
+				}),
+			]}
 		>
-			{reference?.kind === "file" ? "Replace file" : "Choose file"}
-		</span>
-		{#if reference?.kind === "file"}
-			<span class={fileName} id={`${id}-name`}>{reference.file.name}</span>
-		{/if}
-		<input
-			class={css({
-				position: "absolute",
-				inset: 0,
-				width: "100%",
-				height: "100%",
-				opacity: 0,
-				cursor: "pointer",
-			})}
-			bind:this={fileInput}
-			id={fileId}
-			type="file"
-			accept={referenceFileAccept(provider, gif)}
-			aria-describedby={`${helpId} ${id}-status${reference?.kind === "file" ? ` ${id}-name` : ""}`}
-			onchange={chooseFile}
-		>
-	</div>
+			<span
+				class={css({
+					flex: "none",
+					borderRadius: "5px",
+					background: "canvas",
+					padding: "0.35rem 0.6rem",
+					color: "ink",
+					fontWeight: 650,
+					_groupHover: { color: "accent" },
+				})}
+				aria-hidden="true"
+			>
+				{reference?.kind === "file" ? "Replace file" : "Choose file"}
+			</span>
+			{#if reference?.kind === "file"}
+				<span class={fileName} id={`${id}-name`}>{reference.file.name}</span>
+			{/if}
+			<input
+				class={css({
+					position: "absolute",
+					inset: 0,
+					width: "100%",
+					height: "100%",
+					opacity: 0,
+					cursor: "pointer",
+				})}
+				id={fileId}
+				type="file"
+				accept={referenceFileAccept(provider, gif)}
+				aria-describedby={`${helpId} ${id}-status${reference?.kind === "file" ? ` ${id}-name` : ""}`}
+				onchange={chooseFile}
+			>
+		</div>
+	{/if}
 	{#if reference}
 		{#if reference.kind === "url"}
 			<p class={[fileName, referenceDetail]}>
@@ -252,29 +264,32 @@ function clearUrlFields() {
 					Preview
 				</button>
 			{/if}
+			{#if !fixed}
+				<button
+					class={referenceAction}
+					type="button"
+					id={`${fileId}-up`}
+					disabled={index === 0}
+					onclick={() => onMove(-1)}
+					aria-label={`Move up ${label.toLowerCase()}`}
+				>
+					Move up
+				</button>
+				<button
+					class={referenceAction}
+					type="button"
+					id={`${fileId}-down`}
+					disabled={!canMoveDown}
+					onclick={() => onMove(1)}
+					aria-label={`Move down ${label.toLowerCase()}`}
+				>
+					Move down
+				</button>
+			{/if}
 			<button
 				class={referenceAction}
 				type="button"
-				id={`${fileId}-up`}
-				disabled={index === 0}
-				onclick={() => onMove(-1)}
-				aria-label={`Move up ${label.toLowerCase()}`}
-			>
-				Move up
-			</button>
-			<button
-				class={referenceAction}
-				type="button"
-				id={`${fileId}-down`}
-				disabled={!canMoveDown}
-				onclick={() => onMove(1)}
-				aria-label={`Move down ${label.toLowerCase()}`}
-			>
-				Move down
-			</button>
-			<button
-				class={referenceAction}
-				type="button"
+				disabled={preventRemoval}
 				onclick={onRemove}
 				aria-label={`Remove ${label.toLowerCase()}`}
 			>
@@ -291,6 +306,9 @@ function clearUrlFields() {
 		}}
 	>
 		<summary
+			id={linksOnly ? fileId : undefined}
+			aria-label={linksOnly ? `Use a URL for ${label.toLowerCase()}` : undefined}
+			aria-describedby={linksOnly ? helpId : undefined}
 			class={css({
 				minHeight: "44px",
 				width: "fit-content",

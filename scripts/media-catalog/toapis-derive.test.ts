@@ -43,7 +43,7 @@ import {
 } from "./toapis-derive";
 
 test("the composer reads ToAPIs page rows between generated Poyo rows and Layerize", () => {
-	expect(poyoQueueRows).toHaveLength(74);
+	expect(poyoQueueRows).toHaveLength(75);
 	expect(composerRows).toEqual([...poyoQueueRows, ...displayRows(toapisQueueRows()), poyoLayerRow]);
 });
 

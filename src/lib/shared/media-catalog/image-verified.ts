@@ -9,6 +9,7 @@ import { localGifClass } from "../image-studio/bria-gif";
 import { briaWebpKey, localWebpClass, qwenWebpKey } from "../image-studio/local-webp";
 import { qwenNegativePromptKey } from "../image-studio/qwen-negative-prompt";
 import type { QueueKey } from "./queue-row";
+import { maskClass } from "./review-evidence";
 
 type ImageReviewRepresentative = {
 	readonly key: QueueKey;
@@ -152,6 +153,16 @@ export const imageRepresentatives = {
 			operation: "reference-image-edit",
 		},
 		classes: ["second-role reference"],
+	},
+	ideogramLocalized: {
+		key: {
+			provider: "poyo",
+			model: "ideogram-v4.6-edit",
+			route: "POST /api/generate/submit",
+			operation: "localized-mask-image-edit",
+		},
+		classes: [maskClass],
+		recordingFixture: true,
 	},
 } as const satisfies Record<string, ImageReviewRepresentative>;
 

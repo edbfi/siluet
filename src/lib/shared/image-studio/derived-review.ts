@@ -113,6 +113,8 @@ function toapisSamePath(row: GuidanceRow) {
 function verifiedSentence(row: GuidanceRow, schemaSentence: string, localGif: boolean) {
 	const verified = imageReviewRepresentatives.find(({ key }) => sameQueueKey(key, row.key));
 	if (!verified) return null;
+	if (isLocalizedKey(row.key))
+		return `Localized mask edits were verified offline using Poyo.ai recording fixtures. ${schemaSentence}`;
 	// Keep existing signed wording for other inputs to the same operation.
 	const classes = verified.classes.filter((name) =>
 		localGif ? name === localGifClass : name !== localGifClass,

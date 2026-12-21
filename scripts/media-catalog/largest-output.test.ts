@@ -119,6 +119,7 @@ const unchangedImage: Record<string, string> = {
 	"ideogram-v4.5-edit reference-image-edit": "larger only through Custom",
 	"ideogram-v4.6 text-to-image": "larger only through Custom",
 	"ideogram-v4.6-edit reference-image-edit": "larger only through Custom",
+	"ideogram-v4.6-edit localized-mask-image-edit": "automatic size only",
 };
 
 /** The video rows whose start G16 moves (plan §1). */
@@ -286,9 +287,9 @@ const imageBefore = before.rows.filter(isImage);
 
 describe("G16 T3: image rows start on their largest verifiable tier", () => {
 	test("only the listed image defaults change and each moves to the expected value", () => {
-		expect(image).toHaveLength(74);
+		expect(image).toHaveLength(75);
 		expect(Object.keys(changedImage)).toHaveLength(51);
-		expect(Object.keys(unchangedImage)).toHaveLength(23);
+		expect(Object.keys(unchangedImage)).toHaveLength(24);
 		for (const row of image) {
 			const was = imageBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

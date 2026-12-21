@@ -25,6 +25,7 @@ import { estimatePrice } from "../../../shared/pricing/estimate";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
+import { ideogramMask } from "../../providers/poyo/ideogram-set.fixture";
 import { videoQueueRows } from "../../providers/poyo/video-queue";
 import {
 	loadLocalPoyoPricing,
@@ -475,7 +476,7 @@ describe("the Poyo.ai price basis", () => {
 		expect(studio.poyoBasis).toEqual(decoded);
 	});
 
-	test("the bundled pair covers every derived row without a named disposition", async () => {
+	test("only localized Ideogram awaits a paired refresh among collected rates", async () => {
 		const at = Date.parse(poyoBundle.confirmedAt);
 		const studio = await loadStudioPricingFeeds(at, directory);
 		const digests: Readonly<Record<string, string>> = poyoBasisBundle.digests;
@@ -549,13 +550,17 @@ describe("the Poyo.ai price basis", () => {
 				row.rateKey,
 				isPoyoHappyWan(row.key) ? "rate-only" : row.rateKey === series ? "unknown" : "known",
 			]);
-		// The rest stay unknown with a named disposition (unpriced.ts). The bundle at 30fb3ca
-		// carries G8's frame rates and G8b's reference rates, so no other row waits for a publish.
+		// The ordinary edit's bundled rate cannot price a localized edit.
 		const unquoted = derived
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
-			.map(({ key }) => `${key.model} ${key.operation}`);
-		expect(unquoted).toEqual([]);
+			.map((row) => row.rateKey);
+		expect(unquoted).toEqual(["ideogram-v4.6-edit:localized-mask-image-edit"]);
+		const localized = queueRowFor(ideogramMask.key);
+		if (!localized) throw new Error("Missing localized Ideogram row");
+		expect(estimateDerivedPrice(studio, localized, ideogramMask.submit(1).input, at).status).toBe(
+			"unknown",
+		);
 	});
 
 	test("kling-4.0-image's 8K quotes the bundled table's cell on both operations, as the pinned billing states", async () => {

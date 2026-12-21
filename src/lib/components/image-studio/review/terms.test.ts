@@ -181,10 +181,8 @@ test("localized Review refuses stale mask guidance, overwritten disclosures and 
 		operation: "reference-image-edit",
 	});
 	if (!ordinary) throw Error("Missing ordinary Ideogram edit");
-	const row = {
-		...ordinary,
-		key: { ...ordinary.key, operation: "localized-mask-image-edit" as const },
-	};
+	const row = queueRowFor({ ...ordinary.key, operation: "localized-mask-image-edit" });
+	if (!row) throw Error("Missing localized Ideogram edit");
 	const draft = createDerivedDraft(row, "Paint the gate");
 	const input = { draft, operationKey: row.key, count: 1, retryLimit: 0 };
 	const bound = derivedWording(row, draft.options, 2);

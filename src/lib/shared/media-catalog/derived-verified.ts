@@ -101,6 +101,10 @@ const imageVerification = {
 		profile: "ideogram-v4.6-edit-references",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
+	ideogramLocalized: {
+		profile: "ideogram-v4.6-edit-localized",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
 } satisfies Record<
 	keyof typeof imageRepresentatives,
 	Omit<DerivedVerifiedOperation, "key" | "classes">

@@ -105,7 +105,7 @@ test("the image composer's and Review's helpers never write to a row", () => {
 		),
 	);
 	expect(rows).toStrictEqual([...queueRows]);
-	expect(rows).toHaveLength(74);
+	expect(rows).toHaveLength(75);
 	const links = (count = 0) =>
 		Array.from({ length: count }, (_, index) => ({
 			kind: "url" as const,

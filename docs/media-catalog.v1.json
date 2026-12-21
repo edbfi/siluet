@@ -373,6 +373,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, one upload per local file, zero retries",
 			"optionCoverage": "partial"
 		},
+		"ideogram-v4.6-edit-localized": {
+			"addedSinceBaseline": true,
+			"review": "One public source link, a matching black and white mask link and up to three guide links. Review automatic sizing, high precision, automatic context, quality, optional seed and one to eight outputs. Acknowledge provider-fixed filtering and accept any unknown price.",
+			"queue": "One localized edit with a balance-checked Poyo key, no uploads or submission retries and Gallery Save in delivery order.",
+			"optionCoverage": "partial"
+		},
 		"kling-4.0-reference-images": {
 			"addedSinceBaseline": true,
 			"review": "Offline fixtures cover a starting frame and ordered image subjects beside public image references. Up to ten links including all views, explicit ratio and SDR. Larger combinations, subjects alone and video subjects remain pending.",
@@ -1076,7 +1082,8 @@
 					"contract": "documented",
 					"sources": ["ideogram-v4-6-edit"],
 					"support": {
-						"reference-image-edit": "ideogram-v4.6-edit-references"
+						"reference-image-edit": "ideogram-v4.6-edit-references",
+						"localized-mask-image-edit": "ideogram-v4.6-edit-localized"
 					},
 					"catalogCategory": "image",
 					"d4": "closed-absent",

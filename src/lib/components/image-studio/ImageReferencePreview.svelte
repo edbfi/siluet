@@ -46,9 +46,7 @@ let label = $derived(
 	operation === "generate"
 		? "Sample preview"
 		: reference
-			? urlOnly
-				? "Reference image"
-				: (name ?? `Reference image ${index + 1}`)
+			? (name ?? (urlOnly ? "Reference image" : `Reference image ${index + 1}`))
 			: "Source preview",
 );
 let title = $derived(

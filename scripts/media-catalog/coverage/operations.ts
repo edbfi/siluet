@@ -1,11 +1,13 @@
 import type { KlingOperationEvidence } from "../../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { extensionHolds } from "../../../src/lib/server/services/video-studio/extension-holds";
+import { isLocalizedKey } from "../../../src/lib/shared/image-studio/references";
 import type { PageEvidence } from "../../../src/lib/shared/media-catalog/page-evidence";
 import { toapisVideoRows } from "../../../src/lib/shared/media-catalog/toapis-video-rows";
 import { assignment, type Key, q, sameKey } from "../assignment";
 import type { DerivedRow } from "../derive";
 import { countingBlockers, firstHold, holds } from "../holds";
 import { klingVerdictItem } from "../providers/toapis/kling-coverage";
+import { queueRow } from "../queue-build";
 import { heldTextFact } from "../toapis-video-coverage";
 import type { VerifiedOptions } from "../verified";
 import type { CoverageItem } from "./items";
@@ -79,7 +81,13 @@ export function operationCoverage(
 ) {
 	// An ambiguous registration can remove a descriptor while its composer and ledger entry remain.
 	const missing = !row && toapisVideoRows.some(({ key }) => sameKey(key, expanded));
-	const blocked = missing || row?.countHeld;
+	// A localized edit can lose its mask evidence independently of the ordinary edit.
+	const localized = isLocalizedKey(expanded)
+		? row
+			? queueRow(row, "localized-mask-image-edit")
+			: "missing localized edit row"
+		: undefined;
+	const blocked = missing || row?.countHeld || typeof localized === "string";
 	const key = blocked ? { ...expanded, verified: false } : expanded;
 	const slice = assignment(key, row?.d4.d4);
 	const page = retiredPageFor(key, pages);
@@ -108,6 +116,8 @@ export function operationCoverage(
 		);
 	let item: CoverageItem;
 	if (verdict) item = verdict;
+	else if (typeof localized === "string")
+		item = { ...key, slice, state: "pending", reason: localized };
 	else if (withoutPath)
 		item = {
 			...key,
