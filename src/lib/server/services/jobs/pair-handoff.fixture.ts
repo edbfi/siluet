@@ -112,7 +112,7 @@ export async function setup(f: DeliveryFixture) {
 			const job = await imageJobStore(f.db).get(id);
 			if (!job) throw Error("missing job");
 			const claim = await saves.claimPairStaged(
-				{ job, position, previousRevision, generation: 1 },
+				{ job, position, previousRevision, generation: 1, cause: "completion" },
 				{
 					clock,
 					limit: imageStagingLimit,

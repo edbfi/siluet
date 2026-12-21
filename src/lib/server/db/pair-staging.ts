@@ -7,8 +7,9 @@ import { chargeStagedSave, imageStagingLimit, roomForStagedSave } from "./galler
 import { currentCredential, type ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
 import { sameDelivery } from "./job-delivery";
-import { firstPairWork, uncommittedPairToken } from "./pair-completion";
+import { firstPairWork, type PairMember, uncommittedPairToken } from "./pair-completion";
 import { pairListing } from "./pair-dispatch";
+import { validPairGeneration } from "./pair-intent";
 import { nextProviderStart } from "./provider-gate";
 import { readAllowedAt } from "./status-cycle";
 import { toapisCredentialPrefix } from "./toapis-credential";
@@ -18,6 +19,7 @@ export type PairReservation = {
 	job: ImageJob;
 	position: Position;
 	generation: number;
+	cause: PairMember["cause"];
 	previousRevision?: string;
 };
 export type PairWriter = PairReservation & {
@@ -30,7 +32,7 @@ export type PairWriter = PairReservation & {
 };
 export type PairSlot = Pick<
 	PairWriter,
-	"previousRevision" | "position" | "rank" | "due" | "tries" | "generation"
+	"previousRevision" | "position" | "rank" | "due" | "tries" | "generation" | "cause"
 >;
 export type PairQueue = {
 	job: ImageJob;
@@ -132,7 +134,7 @@ export async function pairAuthority(
 	if (checkedAt !== null) return { job, checkedAt, members: work.members };
 }
 
-// A cached primary belongs to the exact generation and its
+// A cached primary belongs to the exact intent and its
 // currently charged writer. Recheck both ranks even after admission.
 export async function claimedPairWork(
 	tx: InstallationTransaction,
@@ -140,7 +142,8 @@ export async function claimedPairWork(
 	time: number,
 	purpose: "retrieve" | "commit" = "retrieve",
 ) {
-	const { position, token, generation, claimedAt, due, rank, previousRevision, tries } = claim;
+	const { position, token, generation, cause, claimedAt, due, rank, previousRevision, tries } =
+		claim;
 	const job = { ...claim.job };
 	if (!token) return;
 	const work = await candidate(tx, job.id, position, time, job, token, purpose);
@@ -149,6 +152,7 @@ export async function claimedPairWork(
 			(m) =>
 				m.position === position &&
 				m.generation === generation &&
+				m.cause === cause &&
 				m.claimed_at === claimedAt &&
 				m.due === due &&
 				m.rank === rank &&
@@ -162,9 +166,9 @@ export async function claimedPairWork(
 
 // Use the member read under the claim fence. The shortlist may predate a retry or unblock.
 export function pendingSlot(member: PairWork["members"][number]): PairSlot | undefined {
-	const { position, rank, due, tries, generation, original } = member;
+	const { position, rank, due, tries, generation, cause, original } = member;
 	if (rank === null || due === null) return;
-	return { position, rank, due, tries, generation, previousRevision: original ?? undefined };
+	return { position, rank, due, tries, generation, cause, previousRevision: original ?? undefined };
 }
 
 export async function earlierPair(
@@ -254,7 +258,7 @@ export function pairStaging(
 				reserveWriter: (token: string) => undefined | (() => void);
 			},
 		) {
-			const { position, generation, previousRevision } = reservation;
+			const { position, generation, cause, previousRevision } = reservation;
 			const job = { ...reservation.job };
 			if (!enabled?.() || (position !== 1 && position !== 2)) return;
 			const withdrawn = new Error("Pair reservation withdrawn");
@@ -269,7 +273,7 @@ export function pairStaging(
 							const ready = await candidate(tx, job.id, position, time, job);
 							if (!ready) return;
 							const target = ready.members.find((m) => m.position === position);
-							if (!target || target.generation !== generation) return;
+							if (!target || target.generation !== generation || target.cause !== cause) return;
 							const slot = pendingSlot(target);
 							if (
 								!slot ||
@@ -302,7 +306,7 @@ export function pairStaging(
 							if (!release) return "capacity" as const;
 							const member =
 								await tx.get(sql`UPDATE gallery_pair_member SET attempt=${token},claimed_at=${time}
-						WHERE job_id=${job.id} AND position=${position} AND generation=${generation} AND cause=${target.cause}
+						WHERE job_id=${job.id} AND position=${position} AND generation=${generation} AND cause=${cause}
 									AND attempt IS NULL RETURNING position`);
 							if (!member || !(await chargeStagedSave(tx, job.id, token, capture.bytes, position)))
 								throw withdrawn;
@@ -353,6 +357,7 @@ export function pairStaging(
 			claimedAt,
 			position,
 			generation,
+			cause,
 			token,
 			rank,
 			due,
@@ -361,7 +366,7 @@ export function pairStaging(
 		}: PairWriter) {
 			if (
 				!enabled ||
-				!Number.isSafeInteger(generation) ||
+				!validPairGeneration(generation, cause) ||
 				!token ||
 				!Number.isSafeInteger(claimedAt)
 			)
@@ -373,7 +378,7 @@ export function pairStaging(
 						const before = await firstPairWork(tx, job.id, Number.MAX_SAFE_INTEGER, "settle");
 						if (!before) return false;
 						const owned = sql`WHERE job_id=${job.id} AND position=${position} AND attempt=${token} AND claimed_at=${claimedAt}
-							AND generation=${generation} AND due=${due} AND tries=${tries}
+							AND generation=${generation} AND cause=${cause} AND due=${due} AND tries=${tries}
 							AND ${uncommittedPairToken(token)}
 							AND EXISTS (SELECT 1 FROM image_job WHERE ${sameDelivery(job)})
 							AND NOT EXISTS (SELECT 1 FROM gallery_original WHERE job_id=${job.id} AND position=${position} AND candidate=1)

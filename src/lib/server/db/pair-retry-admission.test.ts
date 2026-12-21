@@ -103,7 +103,7 @@ test("a first JPEG starts one new generation at the tail and narrows only the fr
 			position: 2,
 			due: time,
 			cutoff: end - 5000,
-			retry: { rank: 82, tries: 0, generation: 2, previousRevision: undefined },
+			retry: { cause: "retry", rank: 82, tries: 0, generation: 2, previousRevision: undefined },
 		},
 	]);
 	expect(row).toMatchObject({ pause_reason: null, expires_at: end });
@@ -134,7 +134,7 @@ test("a video Retry resets its spent tries but retains an earlier limit across a
 			position: 1,
 			due: time,
 			cutoff: end - 1000,
-			retry: { rank: 1, tries: 0, generation: 3, previousRevision: undefined },
+			retry: { cause: "retry", rank: 1, tries: 0, generation: 3, previousRevision: undefined },
 		},
 	]);
 	expect(row.expires_at).toBe(end);
@@ -257,7 +257,7 @@ test("admission keeps the damaged original bound to a fresh generation", async (
 			position: 1,
 			due: time,
 			cutoff: end - 5000,
-			retry: { rank: 1, tries: 0, generation: 3, previousRevision: revision },
+			retry: { cause: "retry", rank: 1, tries: 0, generation: 3, previousRevision: revision },
 		},
 	]);
 	expect(target).toMatchObject({

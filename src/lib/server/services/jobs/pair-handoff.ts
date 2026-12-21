@@ -21,22 +21,22 @@ import type { scheduleReadTimer } from "./polling";
 import { resultExpiresAt } from "./result-window";
 
 type Source = { url: string; observedAt: number; expiresAt: number };
-type Retry = Pick<PairWriter, "tries" | "rank" | "generation" | "previousRevision">;
+type Retry = Omit<PairSlot, "position" | "due">;
 type Reopened = Awaited<ReturnType<typeof reopenedPairs>>[number] & { slot?: PairSlot };
 type Pending = {
 	cancel?: () => void;
 	job: ImageJob;
 	latest: number;
 	observedAt: number;
-	expiresAt: number;
 	reserve: (position: 1 | 2, url: string) => boolean;
 	urls: Map<
 		1 | 2,
 		{
 			url: string;
+			cutoff: number;
 			due: number;
 			active?: boolean;
-			captured?: { revision: string; generation: number };
+			captured?: { revision: string; generation: number; cause: PairSlot["cause"] };
 			retry?: Retry;
 			oneShot?: boolean;
 		}
@@ -104,21 +104,33 @@ export function pairHandoffs(
 		eligible.clear();
 		startup.clear();
 	}
-	function arm(entry: Pending, deadline = entry.expiresAt) {
+	// Keep both destinations reserved for the observation while either
+	// primary remains live. Only the next cutoff needs a timer.
+	function arm(entry: Pending, sharedEnd = Infinity) {
 		const id = entry.job.id;
-		if (pending.get(id) !== entry || deadline > entry.expiresAt) return;
-		entry.expiresAt = deadline;
-		const delay = deadline - now();
+		if (pending.get(id) !== entry) return;
+		const time = now();
+		entry.latest = Math.max(entry.latest, time);
+		let next = Infinity;
+		for (const [position, source] of entry.urls) {
+			source.cutoff = Math.min(source.cutoff, sharedEnd);
+			if (!Number.isSafeInteger(source.cutoff) || source.cutoff <= entry.latest)
+				entry.urls.delete(position);
+			else next = Math.min(next, source.cutoff);
+		}
+		const delay = next - time;
 		if (!Number.isSafeInteger(delay) || delay <= 0) return discard(id);
 		entry.cancel?.();
 		entry.cancel = schedule(async () => arm(entry), delay);
 	}
-	function current(entry: Pending, time: number) {
+	function current(entry: Pending, position: 1 | 2, time: number) {
 		if (!Number.isSafeInteger(time) || time < entry.latest || pending.get(entry.job.id) !== entry)
 			return false;
+		const source = entry.urls.get(position);
+		if (!source) return false;
 		entry.latest = time;
-		if (time < entry.expiresAt) return enabled();
-		discard(entry.job.id);
+		if (time < source.cutoff) return enabled();
+		arm(entry);
 		return false;
 	}
 	function notify(id: string) {
@@ -146,7 +158,8 @@ export function pairHandoffs(
 			}
 			const jobs = new Map(queue.map((item) => [item.job.id, item]));
 			for (const { entry, position, source } of existing) {
-				if (entry.urls.get(position) !== source || source.active || !current(entry, time)) continue;
+				if (entry.urls.get(position) !== source || source.active || !current(entry, position, time))
+					continue;
 				const work = jobs.get(entry.job.id);
 				const member = work?.positions.find((m) => m.position === position);
 				if (
@@ -156,7 +169,7 @@ export function pairHandoffs(
 				)
 					continue;
 				entry.urls.delete(position);
-				if (!entry.urls.size) discard(entry.job.id);
+				arm(entry);
 			}
 		};
 	}
@@ -168,7 +181,7 @@ export function pairHandoffs(
 			!source ||
 			source.active ||
 			source.captured ||
-			!current(entry, time) ||
+			!current(entry, member.position, time) ||
 			!isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
 		)
 			return false;
@@ -176,12 +189,13 @@ export function pairHandoffs(
 		return (
 			source.due === member.due &&
 			(!retry
-				? member.generation === 1 && !member.previousRevision
+				? member.generation === 1 && member.cause === "completion" && !member.previousRevision
 				: (worker || source.oneShot === true) &&
 					retry.previousRevision === member.previousRevision &&
 					retry.tries === member.tries &&
 					retry.rank === member.rank &&
-					retry.generation === member.generation)
+					retry.generation === member.generation &&
+					retry.cause === member.cause)
 		);
 	}
 	// Consume a primary once, immediately before starting its writer. Never
@@ -204,23 +218,25 @@ export function pairHandoffs(
 		if (!entry || !cached || !enabled() || !ready(job, snapshot, now(), worker)) return;
 		const writer = await installation.use(async (db) => {
 			const time = now();
-			if (!current(entry, time)) return;
+			if (!current(entry, position, time)) return;
 			const work = await db.transaction((tx) =>
 				claimedPairWork(tx, { ...snapshot, job: entry.job }, time),
 			);
 			// A failed check can also outlast the cached address.
 			const allowed = work && (await readable(entry.job, db));
-			if (work) arm(entry, resultExpiresAt(work.job) ?? 0);
-			const cutoff = Math.min(
-				entry.expiresAt,
-				work?.members.find((m) => m.position === position)?.cutoff ?? Infinity,
-			);
+			if (work) {
+				for (const member of work.members) {
+					const source = entry.urls.get(member.position);
+					if (source && member.cutoff !== null)
+						source.cutoff = Math.min(source.cutoff, member.cutoff);
+				}
+				arm(entry, resultExpiresAt(work.job) ?? 0);
+			}
 			const end = now();
 			if (
 				!ready(job, snapshot, end, worker) ||
 				!work ||
 				!allowed ||
-				end >= cutoff ||
 				entry.urls.get(position) !== cached ||
 				!isFresh(work.checkedAt, end)
 			)
@@ -233,35 +249,38 @@ export function pairHandoffs(
 				if (
 					revision &&
 					snapshot.tries + 1 < saveTryLimit &&
-					current(entry, Math.max(entry.latest, floor))
+					current(entry, position, Math.max(entry.latest, floor))
 				) {
 					entry.urls.set(position, {
 						url: cached.url,
+						cutoff: cached.cutoff,
 						due: cached.due,
-						captured: { revision, generation: snapshot.generation },
+						captured: { revision, generation: snapshot.generation, cause: snapshot.cause },
 					});
 					return;
 				}
-				if (result?.kind === "deferred" && current(entry, now())) {
+				if (result?.kind === "deferred" && current(entry, position, now())) {
 					entry.urls.set(position, {
 						url: cached.url,
+						cutoff: cached.cutoff,
 						due: result.due,
 						retry: {
 							previousRevision: snapshot.previousRevision,
 							rank: snapshot.rank,
 							generation: snapshot.generation,
+							cause: snapshot.cause,
 							tries: result.tries,
 						},
 					});
 					return;
 				}
 				entry.urls.delete(position);
-				if (!entry.urls.size && pending.get(id) === entry) discard(id);
+				arm(entry);
 			};
 			if (!worker) finish();
 			return {
 				started: begin(
-					{ url: cached.url, observedAt: entry.observedAt, expiresAt: cutoff },
+					{ url: cached.url, observedAt: entry.observedAt, expiresAt: cached.cutoff },
 					(url) => entry.reserve(position, url),
 					end,
 					finish,
@@ -279,28 +298,35 @@ export function pairHandoffs(
 			position: 1 | 2,
 			revision: string,
 			time: number,
-			generation = 1,
+			generation: number,
+			cause: PairSlot["cause"],
 		) {
 			if (!enabled()) return false;
 			// Recovery reserves and consumes this snapshot in one installation.use.
 			// A Refresh or a crashed reader's token cannot spend it.
 			const row = startup.get(job.id)?.get(position);
-			if (row?.revision === revision && row.generation === generation)
+			if (row?.revision === revision && row.generation === generation && row.cause === cause)
 				return time >= (eligible.get(job.id) ?? 0);
 			const entry = pending.get(job.id);
 			const captured = entry?.urls.get(position)?.captured;
 			return (
 				!!entry &&
-				current(entry, time) &&
+				current(entry, position, time) &&
 				captured?.revision === revision &&
 				captured.generation === generation &&
+				captured.cause === cause &&
 				isDeepStrictEqual(deliveryIdentity(entry.job), deliveryIdentity(job))
 			);
 		},
 		bind(id: string, revision: string, slot: PairSlot, floor: number) {
 			const entry = pending.get(id);
 			const row = startup.get(id)?.get(slot.position);
-			if (enabled() && row?.revision === revision && row.generation === slot.generation) {
+			if (
+				enabled() &&
+				row?.revision === revision &&
+				row.generation === slot.generation &&
+				row.cause === slot.cause
+			) {
 				row.revision = null;
 				row.slot = slot;
 				eligible.set(id, Math.max(eligible.get(id) ?? 0, floor));
@@ -313,10 +339,16 @@ export function pairHandoffs(
 				enabled() &&
 				entry &&
 				source?.captured?.revision === revision &&
-				source.captured.generation === slot.generation
+				source.captured.generation === slot.generation &&
+				source.captured.cause === slot.cause
 			) {
 				entry.latest = Math.max(entry.latest, floor);
-				entry.urls.set(slot.position, { url: source.url, due: slot.due, retry: slot });
+				entry.urls.set(slot.position, {
+					url: source.url,
+					cutoff: source.cutoff,
+					due: slot.due,
+					retry: slot,
+				});
 			}
 		},
 		clear,
@@ -352,8 +384,8 @@ export function pairHandoffs(
 			const expiresAt = resultExpiresAt(job) ?? 0;
 			const prior = pending.get(job.id);
 			if (prior) {
-				if (expiresAt < prior.expiresAt) arm(prior, expiresAt);
-				current(prior, latest);
+				prior.latest = Math.max(prior.latest, latest);
+				arm(prior, expiresAt);
 			}
 			if (!completion) return;
 			const { armed } = completion;
@@ -369,21 +401,23 @@ export function pairHandoffs(
 			const reserve = job.task_id && pairDestinations(reply, job.task_id);
 			if (!reserve || !candidates || prior || latest >= expiresAt) return;
 			const urls: Pending["urls"] = new Map();
-			for (const { position, due, retry } of armed) {
+			const observedEnd = reply.kind === "observed" ? (reply.expiresAt ?? Infinity) : Infinity;
+			for (const { position, due, retry, cutoff } of armed) {
 				const primary = candidates[position - 1];
 				if (primary.state === "available")
-					urls.set(position, { url: primary.url, due, retry, oneShot: !retry?.previousRevision });
+					urls.set(position, {
+						url: primary.url,
+						cutoff: Math.min(expiresAt, observedEnd, cutoff ?? Infinity),
+						due,
+						retry,
+						oneShot: !retry?.previousRevision,
+					});
 			}
 			if (!urls.size) return;
 			const entry: Pending = {
 				reserve,
 				job,
 				observedAt,
-				expiresAt: Math.min(
-					expiresAt,
-					armed[0]?.cutoff ?? Infinity,
-					reply.kind === "observed" ? (reply.expiresAt ?? Infinity) : Infinity,
-				),
 				latest,
 				urls,
 			};

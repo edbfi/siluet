@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import { stagePairIntent } from "../../db/pair-intent.fixture";
 import { providerKeyFilename } from "../../db/provider-key";
 import { createGallery } from "../gallery/gallery";
 import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
@@ -429,3 +430,47 @@ test("reopening a lone frame due after its retained cutoff spends no recovery re
 	expect(controls.reads).toBe(2);
 	await h.jobs.close();
 });
+
+test.each([1, 2] as const)(
+	"one restart read restores both Download again sources until position %d reaches its own cutoff",
+	async (first) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { id, controls } = h;
+		await h.refresh();
+		const cutoff = controls.time + 60000;
+		await f.db.use((db) =>
+			db.transaction(async (tx) => {
+				await tx.run(sql`UPDATE gallery_pair_member SET details=json_object('retryUntil',
+					CASE position WHEN ${first} THEN ${cutoff} ELSE ${controls.expiry} END) WHERE job_id=${id}`);
+				await stagePairIntent(tx, id, { 1: 4, 2: 4 }, { 1: "download-again", 2: "download-again" });
+			}),
+		);
+		await h.reopen();
+		controls.expiry -= 60000;
+		const worker = h.jobs.pairWorker;
+		if (!worker) throw Error("Missing pair worker");
+		await h.jobs.recoverPair?.(id);
+		expect(controls.wakes).toEqual([id, id]);
+		const pair = (await h.saves.stagedPairs(controls.time, () => controls.time))?.[0];
+		if (!pair) throw Error("Missing recovered pair");
+		expect(pair.positions).toHaveLength(2);
+		for (const slot of pair.positions) {
+			expect(slot).toMatchObject({
+				generation: 4,
+				cause: "download-again",
+				end: slot.position === first ? cutoff : controls.expiry,
+			});
+			expect(worker.ready(pair.job, slot, cutoff - 1)).toBe(true);
+			expect(worker.ready(pair.job, { ...slot, cause: "retry" }, cutoff - 1)).toBe(false);
+		}
+		// Check the deadline without firing the timer first.
+		controls.time = cutoff;
+		for (const slot of pair.positions)
+			expect(worker.ready(pair.job, slot, cutoff)).toBe(slot.position !== first);
+		expect([...controls.timers.values()]).toEqual([controls.expiry]);
+		await h.jobs.recoverPair?.(id);
+		expect(controls.reads).toBe(2);
+		await h.jobs.close();
+	},
+);

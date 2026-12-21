@@ -130,7 +130,10 @@ export async function admitPairRetry(
 					details: JSON.stringify({ retryUntil: end, previousRevision }),
 				});
 				if (previousRevision && !(await priorUnchanged?.(member))) throw changed;
-				return { raw, retry: { rank, tries: 0, generation, previousRevision } };
+				return {
+					raw,
+					retry: { rank, tries: 0, generation, cause: "retry" as const, previousRevision },
+				};
 			});
 			if (admitted) {
 				row.save_outcome = admitted.raw;

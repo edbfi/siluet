@@ -5,7 +5,9 @@ import { originalStorage } from "../services/gallery/original-storage";
 import { captured } from "../services/gallery/pair-verification.fixture";
 import { setup } from "../services/jobs/pair-handoff.fixture";
 import { pairFiles } from "../services/queue/happywan-pair.fixture";
+import { deliveryRevision } from "./delivery-revision";
 import { imageStagingLimit } from "./gallery-staging";
+import { commitPairCapture } from "./pair-capture";
 import { firstPairWork } from "./pair-completion";
 import { pairDelivery } from "./pair-delivery";
 import { stagePairIntent } from "./pair-intent.fixture";
@@ -34,7 +36,7 @@ test.each([1, 2] as const)(
 		const claim = async () => {
 			const [{ job }] = await queue();
 			const writer = await h.saves.claimPairStaged(
-				{ job, position, generation: 2 },
+				{ job, position, generation: 2, cause: "retry" },
 				{
 					clock: () => controls.time,
 					limit: imageStagingLimit,
@@ -48,6 +50,21 @@ test.each([1, 2] as const)(
 		expect((await queue())[0]?.positions).toMatchObject([{ position, generation: 2 }]);
 		await expect(h.claim(position)).rejects.toThrow("missing claim");
 		const first = await claim();
+		const digest = "b".repeat(64);
+		const revision = deliveryRevision(first.job, first.token, position, digest);
+		expect(
+			await commitPairCapture(
+				f.db,
+				{
+					writer: { ...first, cause: "download-again" },
+					current: () => controls.time,
+					readable: async () => true,
+					expiresAt: controls.expiry,
+				},
+				{ revision, digest, size: 10, file_identity: "1/2/3" },
+				async () => true,
+			),
+		).toBeFalse();
 		const stale = { ...first, generation: 1 };
 		expect(
 			await f.db.use((db) => db.transaction((tx) => claimedPairWork(tx, stale, controls.time))),
@@ -79,6 +96,7 @@ test.each([1, 2] as const)(
 		const work = await f.db.use((db) => firstPairWork(db, id, controls.time, "settle"));
 		expect(work?.members.find((m) => m.position === position)).toMatchObject({
 			outcome: "captured",
+			cause: "retry",
 			cutoff: controls.expiry,
 			generation: 2,
 		});

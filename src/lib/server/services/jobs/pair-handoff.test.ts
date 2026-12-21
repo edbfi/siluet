@@ -254,3 +254,58 @@ test("an idle expiry scheduler sweeps the pair at a shorter frame-only Refresh d
 		await expiry.close();
 	}
 });
+
+test.each([1, 2] as const)(
+	"recovery expires only position %d and keeps its primary reserved across deferral",
+	async (first) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls, id } = h;
+		await h.refresh();
+		await h.reopen();
+		const cutoff = controls.time + 60000;
+		await f.db.use((db) =>
+			db.run(
+				sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil: cutoff })} WHERE position=${first}`,
+			),
+		);
+		await h.jobs.recoverPair?.(id);
+		expect([...controls.timers.values()]).toEqual([cutoff]);
+		const early = await h.claim(first, (slot) => slot === first);
+		const sibling = await h.claim(first === 1 ? 2 : 1);
+		const worker = h.jobs.pairWorker;
+		if (!worker) throw Error("Missing pair worker");
+		expect(worker.ready(early.job, early, controls.time)).toBe(true);
+		expect(worker.ready(early.job, { ...early, cause: "retry" }, controls.time)).toBe(false);
+		expect(
+			await worker.capture(early, {
+				resolve: async () => "93.184.216.34",
+				request: async () => new Response(null, { status: 503 }),
+			}),
+		).toBe("failed");
+		const queue = (await h.saves.stagedPairs(controls.time, () => controls.time))?.[0];
+		if (!queue) throw Error("Missing deferred pair");
+		const retry = queue.positions.find((slot) => slot.position === first);
+		if (!retry) throw Error("Missing deferred slot");
+		expect(worker.ready(queue.job, retry, controls.time)).toBe(true);
+		controls.time = cutoff;
+		for (const run of [...controls.timers.keys()]) await run();
+		expect([...controls.timers.values()]).toEqual([controls.expiry]);
+		expect(worker.ready(queue.job, retry, controls.time)).toBe(false);
+		expect(worker.ready(sibling.job, sibling, cutoff - 1)).toBe(false);
+		expect(worker.ready(sibling.job, sibling, controls.time)).toBe(true);
+		const requests: string[] = [];
+		expect(
+			await worker.capture(sibling, {
+				resolve: async () => "93.184.216.34",
+				request: async (url) => {
+					requests.push(url.pathname);
+					return Response.redirect(first === 1 ? pairFiles.url : pairFiles.last_frame_url);
+				},
+			}),
+		).toBe("failed");
+		expect(requests).toEqual([first === 1 ? "/frame" : "/clip"]);
+		expect(controls.timers.size).toBe(0);
+		await h.jobs.close();
+	},
+);
