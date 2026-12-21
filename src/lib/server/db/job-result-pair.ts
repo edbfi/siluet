@@ -89,7 +89,12 @@ export function pairRecorder(
 						job,
 						origin: toapisOrigin,
 						observedAt,
-						expiresAt: reply.expiresAt,
+						// Include earlier active observations only when opening the window.
+						// A later Save refresh might fail Jobs position checks.
+						expiresAt:
+							firstCompletion && job.expires_at !== null
+								? Math.min(job.expires_at, reply.expiresAt ?? Infinity)
+								: reply.expiresAt,
 						firstCompletion,
 						links,
 						gaps,

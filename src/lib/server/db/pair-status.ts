@@ -148,7 +148,6 @@ export async function currentPairRead(
 	reserved: NonNullable<Awaited<ReturnType<typeof reservePairRead>>>,
 ) {
 	if (
-		(reserved.closesAt !== undefined && automaticClose(job, started) !== reserved.closesAt) ||
 		!(await tx.get(
 			sql`SELECT 1 FROM image_job WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(started)}
 				AND ${reserved.closesAt === undefined ? sql`1` : automaticFields(job, reserved.until)}`,
@@ -229,19 +228,17 @@ export async function recordPairStatus(
 	const decision =
 		retry && "position" in retry && pairRetryDecision(job, retry.position, reply, update);
 	if (decision) note = decision.note;
-	const activeExpiry =
-		(update.state === "waiting" || update.state === "running") &&
-		update.expiresAt !== null &&
-		Number.isSafeInteger(update.expiresAt) &&
-		update.expiresAt >= 0
-			? Math.min(job.expires_at ?? Infinity, update.expiresAt)
+	const active = update.state === "waiting" || update.state === "running";
+	const expiry =
+		isolated && (active || completed)
+			? pairExpiry(job, reply, active || first, now, work?.members)
 			: job.expires_at;
 	const row =
 		await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state}, pause_reason=${note},
 		next_read_at=${update.nextReadAt}, read_token=NULL, read_failures=${update.failures},
 		billing=${update.billing && JSON.stringify(update.billing)},
 		completion_seen=MAX(completion_seen,${Number(completed)}),
-		expires_at=${again ? again.expiresAt : decision ? decision.expiresAt : isolated && completed ? pairExpiry(job, reply, first, now, work?.members) : activeExpiry},
+		expires_at=${again ? again.expiresAt : decision ? decision.expiresAt : expiry},
 		phase_changed_at=CASE WHEN state<>${update.state} THEN ${now} ELSE phase_changed_at END,
 		updated_at=${now} WHERE ${matchesRead(job, token)} AND ${clockAllowsRead(now)}
 		AND ${automaticUntil === undefined ? sql`1` : automaticFields(job, automaticUntil)} RETURNING *`);

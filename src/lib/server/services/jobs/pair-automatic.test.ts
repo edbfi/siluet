@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { imageJobStore } from "../../db/image-job-store";
+import { resultLinkStore } from "../../db/job-result-links";
 import { nextProviderStart } from "../../db/provider-gate";
 import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
 import { pairFiles } from "../queue/happywan-pair.fixture";
@@ -191,6 +192,19 @@ test("an earlier active Refresh expiry limits later automatic reads and the comp
 	await read(undefined, true);
 	expect(await job()).toMatchObject({ state: "completed", expires_at: end });
 	expect(c.armed.flat()).toEqual([]);
+	const { id } = await job();
+	const links = resultLinkStore(
+		f.db,
+		() => c.time,
+		() => true,
+	);
+	expect(
+		await f.db.use((db) =>
+			db.transaction((tx) => links.disclose(tx, id, { position: 1, role: "primary" }), {
+				behavior: "immediate",
+			}),
+		),
+	).toBeNull();
 });
 
 test("an automatic completion hands both positions to Save once", async () => {
@@ -210,4 +224,27 @@ test("an automatic completion hands both positions to Save once", async () => {
 	await read();
 	expect(c.reads).toBe(1);
 	expect(c.armed).toEqual([[2, 1]]);
+});
+
+test.each(["disputed", "malformed"])("an active Refresh preserves a %s expiry", async (mode) => {
+	await using f = await openDelivery();
+	const { controls: c, job, read } = await automatic(f);
+	const prior = mode === "disputed" ? acknowledged + 60000 : acknowledged + 60000.5;
+	await f.db.use((db) => db.run(sql`UPDATE image_job SET expires_at=${prior}`));
+	c.reply = async (id) => {
+		if (mode === "disputed")
+			await f.db.use((db) =>
+				db.run(sql`INSERT INTO gallery_staging(job_id,media_position) SELECT id,0 FROM image_job`),
+			);
+		return Response.json({
+			id,
+			model: "happywan",
+			object: "generation.task",
+			status: "in_progress",
+			expires_at: (acknowledged + 30000) / 1000,
+		});
+	};
+	await read(undefined, true);
+	expect(c.reads).toBe(1);
+	expect(await job()).toMatchObject({ state: "running", expires_at: prior });
 });
