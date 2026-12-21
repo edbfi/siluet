@@ -737,6 +737,8 @@ The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot
 
 **Pair replacement, 2026-12-21 (council).** Follow the [single-original preservation rule](SPEC-gallery-originals.md) for [offline pairs](SPEC-happywan-last-frame.md#capture-and-recovery). Local classification needs no provider access. Displacing a retained copy is destructive, so require a verified replacement and the current readable credential. Unsupported bytes cannot establish an improvement. If the prior is lost, keeping the only surviving copy displaces nothing. Preserve its classification for warned export.
 
+**Pair damage retry, 2026-12-21 (council).** A complete response can contain a truncated file. Amend pair verification for [offline first captures](SPEC-happywan-last-frame.md#capture-and-recovery) so a restart before classification preserves the remaining D9 tries. Record unclassified revisions separately to keep healthy pairs offline. Only a committed retry can use the job’s one unspent recovery read. Local loss still grants no retry.
+
 **Pair retirement, 2026-12-19 (council).** [Offline replacement](SPEC-happywan-last-frame.md#capture-and-recovery) keeps a durable retirement record until unlink and directory sync succeed. The candidate owns the logical charge through either promotion or rejection. Recover that position independently so cleanup cannot block a healthy sibling or reserve the same physical bytes twice.
 
 ### Poyo.ai FLUX 3.1 and Muse Image 2

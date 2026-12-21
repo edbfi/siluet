@@ -23,7 +23,6 @@ import {
 import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
-import { reopenedPairs } from "../../db/pair-recovery";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
@@ -136,6 +135,7 @@ type TrackingDependencies = {
 	onResultLinksChanged?: () => void;
 	commitUnreadable?: StatusCommit;
 };
+type RecoveryScan = { time: number; onRollback: () => void };
 type ReadPurpose = "status" | "retry" | "pair-recovery" | { attempt?: string };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
 type Observed = { delivery: ResultDelivery | null; job: ImageJob; statusOnly: boolean } | null;
@@ -248,9 +248,7 @@ export function createJobTracking(
 			)
 		: undefined;
 
-	const reopened = handoffs
-		? reopenedPairs(installation).catch(() => new Map<string, number>())
-		: undefined;
+	const reopened = handoffs?.reopened;
 
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
@@ -281,6 +279,7 @@ export function createJobTracking(
 		automatic: boolean,
 		lookup: boolean,
 		purpose?: ReadPurpose,
+		scan?: RecoveryScan,
 	): Promise<Observed> {
 		const save = typeof purpose === "object" ? purpose : undefined;
 		const job = await store.get(id);
@@ -306,7 +305,10 @@ export function createJobTracking(
 				const time = now();
 				const floor = eligible?.get(id);
 				if (!eligible || floor === undefined) return time;
-				if (!Number.isSafeInteger(time) || time < floor) return NaN;
+				if (!Number.isSafeInteger(time) || time < Math.max(floor, scan?.time ?? 0)) {
+					scan?.onRollback();
+					return NaN;
+				}
 				eligible.set(id, time);
 				return time;
 			};
@@ -322,7 +324,7 @@ export function createJobTracking(
 					random,
 					{ since: time, readable: (db) => readablePair(job, db) },
 					handoffs?.committed,
-					eligible ? { take: () => eligible.delete(id) } : undefined,
+					eligible && handoffs ? { take: (snapshot) => handoffs.take(id, snapshot) } : undefined,
 				);
 				if (expiryChanged) onResultLinksChanged?.();
 			}
@@ -631,10 +633,11 @@ export function createJobTracking(
 		lookup: boolean,
 		purpose?: ReadPurpose,
 		key = id,
+		scan?: RecoveryScan,
 	) {
 		const active = inFlight.get(key);
 		if (active) return active;
-		const operation = observe(id, automatic, lookup, purpose)
+		const operation = observe(id, automatic, lookup, purpose, scan)
 			.then(async (observed) => {
 				// A scheduled settlement poll may have joined this read and consumed its timer.
 				const save = typeof purpose === "object" ? purpose : undefined;
@@ -920,9 +923,9 @@ export function createJobTracking(
 	}
 
 	const recoverPair = reopened
-		? async (id: string) => {
+		? async (id: string, scan?: RecoveryScan) => {
 				if ((await reopened).has(id) && !closed)
-					await readStatus(id, false, false, "pair-recovery", `pair:${id}`);
+					await readStatus(id, false, false, "pair-recovery", `pair:${id}`, scan);
 			}
 		: undefined;
 	const capture = handoffs?.capture;
@@ -944,7 +947,11 @@ export function createJobTracking(
 				? {
 						enabled: handoffs.enabled,
 						readable: readablePair,
+						bind: handoffs.bind,
+						complete: handoffs.complete,
+						available: handoffs.available,
 						cleanupSnapshot: handoffs.cleanupSnapshot,
+						clockFloor: handoffs.clockFloor,
 						ready: handoffs.ready,
 						discard: handoffs.discard,
 						clear: handoffs.clear,

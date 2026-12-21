@@ -174,8 +174,18 @@ export function createAutoSave(
 			? offlinePair.tracker
 			: undefined;
 	const saves = saveIntentStore(installation, pairs?.enabled);
+	let pairRetryFloor = 0;
 	const localPairs =
-		pairs && pairVerification(installation, pairs.enabled, now, verification, pairs.readable);
+		pairs &&
+		pairVerification(installation, pairs.enabled, now, verification, pairs.readable, {
+			now,
+			readable: pairs.readable,
+			available: pairs.available,
+			bind(id, revision, slot, floor) {
+				pairs.bind(id, revision, slot, floor);
+				pairRetryFloor = Math.max(pairRetryFloor, floor);
+			},
+		});
 	const recovering = new Map<string, Promise<void>>();
 	const extensionDisabled = (job: ImageJob) =>
 		!extensionEnabled(installation) && isExtensionClaim(job);
@@ -911,6 +921,7 @@ export function createAutoSave(
 				const signal = AbortSignal.any([shutdown.signal, stop.signal]);
 				classifying = localPairs
 					.finish(row, signal)
+					.then(() => pairs?.complete(row.job_id, row.position, row.revision))
 					.catch(() => {
 						if (!signal.aborted) verifyAfter.set(revision, now() + settleRetryDelay);
 					})
@@ -1050,6 +1061,20 @@ export function createAutoSave(
 		// Use the same eligibility time for local work, downloads and the next
 		// wake. An expiry crossing these scans must still trigger publication.
 		const time = now();
+		// A clock rollback hides the new rank until its classification time.
+		// Keep a wake even when this scan cannot see any runnable member.
+		if (time < pairRetryFloor) waiting.push(Math.max(time + 1000, pairRetryFloor));
+		// Keep this floor after a good scan too. The clock may roll back
+		// before the due timer fires or during a later reservation.
+		const pairClock = (id: string) => {
+			const at = now();
+			// A Refresh can also advance the source clock while a shortlisted
+			// writer waits for the claim transaction.
+			if (!Number.isSafeInteger(at) || at < Math.max(pairRetryFloor, pairs?.clockFloor(id) ?? 0))
+				retryFill();
+			else pairRetryFloor = at;
+			return at;
+		};
 		// Read released work before its originals so a concurrent release cannot
 		// cause us to finish a set with a snapshot missing its last positions.
 		const pendingSets =
@@ -1064,8 +1089,10 @@ export function createAutoSave(
 		for (const row of pendingRows) if (row.candidate) entry.captureWriters.add(row.writing_attempt);
 		const prune = pairs?.cleanupSnapshot();
 		const paired = pairs && (await scanPairs(time));
-		if (paired) prune?.(paired, time);
 		const pendingPairs = (await localPairs?.pending()) ?? [];
+		if (paired?.length && Number.isSafeInteger(time))
+			pairRetryFloor = Math.max(pairRetryFloor, time);
+		if (paired) prune?.(paired, time, pendingPairs);
 		const reopened = new Set<string>();
 		if (pairs && paired)
 			for (const { job } of paired) if (await pairs.pendingRead(job.id)) reopened.add(job.id);
@@ -1193,12 +1220,19 @@ export function createAutoSave(
 					(await saves.expirePairStaged(job.id, time))
 				)
 					again = true;
-				for (const member of positions) waiting.push(member.end);
+				for (const member of positions) {
+					waiting.push(member.end);
+					// A refused recovery may leave this damage retry without a source.
+					if (member.previousRevision && member.due > time) waiting.push(member.due);
+				}
 				if (!positions.some((m) => !m.blocked) || !canRead(job) || isReadPaused(job.pause_reason))
 					continue;
 				// Only the tracker knows whether this job was pending at startup.
 				// A recovery read covers both positions, including any in backoff.
-				if (!positions.some((m) => pairs.ready(job, m, now()))) {
+				if (!positions.some((m) => pairs.ready(job, m, time))) {
+					// A concurrent Refresh can advance the source clock outside this scan.
+					const floor = pairs.clockFloor(job.id);
+					if (time < floor) waiting.push(Math.max(time + 1000, floor));
 					if (
 						!reopened.has(job.id) ||
 						recovering.has(job.id) ||
@@ -1211,7 +1245,7 @@ export function createAutoSave(
 						// must wait for the recovery snapshot to be consumed.
 						let shouldWake = false;
 						const read = pairs
-							.recover(job.id)
+							.recover(job.id, { time, onRollback: retryFill })
 							.then(async () => {
 								// A refused read may have raced a new provider or per-job cooldown.
 								const spent = !(await pairs.pendingRead(job.id));
@@ -1237,7 +1271,7 @@ export function createAutoSave(
 					continue;
 				}
 				for (const member of positions) {
-					if (member.blocked || !pairs.ready(job, member, now())) continue;
+					if (member.blocked || !pairs.ready(job, member, time)) continue;
 					if (member.due > time) {
 						nextEligibility = Math.min(nextEligibility, member.due);
 						continue;
@@ -1259,7 +1293,7 @@ export function createAutoSave(
 			if (active.has(key) || cleaning.has(key) || !canRead(job)) return false;
 			const video = position ? position === 1 : isVideoJob(job);
 			if (member) {
-				if (!pairs?.ready(job, member, now())) return false;
+				if (!pairs?.ready(job, member, pairClock(job.id))) return false;
 			} else {
 				if (extensionDisabled(job) || (sharedClosed(job) && !staged.has(job.id))) return false;
 				if (video && !capturesFor(job.id)) return false;
@@ -1302,7 +1336,7 @@ export function createAutoSave(
 						generation: pair.member.generation,
 					},
 					{
-						clock: now,
+						clock: () => pairClock(job.id),
 						limit: stagingLimit,
 						canSchedule,
 						refresh: (at, slot) =>

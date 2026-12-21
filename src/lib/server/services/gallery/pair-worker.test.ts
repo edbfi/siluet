@@ -15,6 +15,7 @@ import { createAutoSave } from "./auto-save";
 import type { Transport } from "./download";
 import { createGallery } from "./gallery";
 import { type DeliveryFixture, openDelivery } from "./original-delivery.fixture";
+import { originalStorage } from "./original-storage";
 import { pausedExport } from "./paused-export.fixture";
 import { handoff, insert, productionSave } from "./seedream-save.fixture";
 import { videoTicket } from "./single-delivery.fixture";
@@ -697,5 +698,142 @@ test("a recovered frame retains its shorter cutoff through deferral and a refuse
 		{ outcome: "missing" },
 		{ outcome: "failed", due: null, tries: 1, reason: "expired" },
 	]);
+	await h.jobs.close();
+});
+
+test.each([false, true])(
+	"a damaged frame can recover only its committed rank and the original source or an unspent read (restart %s)",
+	async (restart) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls } = h;
+		await h.refresh();
+		const requests: string[] = [];
+		const request = async (url: URL) => {
+			requests.push(url.pathname);
+			if (url.pathname === "/frame" && requests.filter((p) => p === "/frame").length === 1)
+				return new Response(frame.subarray(0, -2));
+			return success(url);
+		};
+		if (restart) {
+			for (const p of [2, 1] as const)
+				expect(await h.jobs.capturePair?.(await h.claim(p), { ...transport, request })).toBe(
+					"saved",
+				);
+			await h.reopen();
+		}
+		const tracker = h.jobs.pairWorker;
+		if (!tracker) throw Error("missing tracker");
+		const bind = tracker.bind;
+		// Move the clock back between the final transaction check and publication.
+		using binding = spyOn(tracker, "bind").mockImplementationOnce((...args) => {
+			controls.time--;
+			try {
+				bind(...args);
+			} finally {
+				controls.time++;
+			}
+		});
+		const worker = start(f, h, request);
+		const first = controls.time;
+		await worker.idle();
+		expect(binding).toHaveBeenCalledTimes(1);
+		expect((await members(f))[1]).toMatchObject({
+			outcome: "damaged",
+			tries: 1,
+			due: first + 30000,
+		});
+		controls.item = {
+			url: "https://cdn.example.net/new-clip",
+			last_frame_url: "https://cdn.example.net/new-frame",
+		};
+		await h.refresh();
+		controls.time = first + 30000;
+		worker.recheck();
+		await worker.idle();
+		expect(requests.sort()).toEqual(["/clip", "/frame", "/frame"]);
+		expect(await members(f)).toMatchObject([
+			{ outcome: "saved" },
+			{ outcome: "saved", tries: 1, due: null },
+		]);
+		expect(controls.reads).toBe(restart ? 3 : 2);
+		expect(controls.timers.size).toBe(0);
+		await h.jobs.close();
+	},
+);
+
+test.each(["late withdrawal", "exhausted", "due at cutoff"])(
+	"damage stays held and drops its startup source without a read (%s)",
+	async (reason) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		h.controls.item = { last_frame_url: "https://cdn.example.net/frame" };
+		if (reason === "due at cutoff") h.controls.expiry = h.controls.time + 60000;
+		await h.refresh();
+		const claim = await h.claim(2);
+		expect(
+			await h.jobs.capturePair?.(claim, {
+				...transport,
+				request: async () => new Response(frame.subarray(0, -2)),
+			}),
+		).toBe("saved");
+		const exhausted = reason === "exhausted";
+		if (exhausted)
+			await f.db.use((db) => db.run(sql`UPDATE gallery_pair_member SET tries=2 WHERE position=2`));
+		const [{ revision }] = await originalStorage(f.db).list(h.id);
+		await h.reopen();
+		const tracker = h.jobs.pairWorker;
+		if (!tracker) throw Error("missing tracker");
+		const available = () => tracker.available(claim.job, 2, revision, h.controls.time);
+		expect(await available()).toBe(!exhausted);
+		using source = spyOn(tracker, "available");
+		if (reason === "late withdrawal")
+			source.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		await start(f, h, transport.request).idle();
+		expect(source).toHaveBeenCalledTimes(reason === "late withdrawal" ? 2 : 0);
+		expect(await available()).toBeFalse();
+		expect((await members(f))[1]).toMatchObject({
+			outcome: "damaged",
+			tries: exhausted ? 3 : 1,
+			due: null,
+		});
+		expect(await tracker.pendingRead(h.id)).toBe(false);
+		expect(h.controls.reads).toBe(1);
+		expect(
+			await f.db.use((db) => db.all(sql`SELECT * FROM gallery_staging WHERE job_id=${h.id}`)),
+		).toBeEmpty();
+		await h.jobs.close();
+	},
+);
+
+test("reopened retry only spends a read for the committed rank", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls } = h;
+	controls.item = { last_frame_url: "https://cdn.example.net/frame" };
+	await h.refresh();
+	expect(
+		await h.jobs.capturePair?.(await h.claim(2), {
+			...transport,
+			request: async () => new Response(frame.subarray(0, -2)),
+		}),
+	).toBe("saved");
+	await h.reopen();
+	const tracker = h.jobs.pairWorker;
+	if (!tracker) throw Error("missing tracker");
+	const original = tracker.recover;
+	using recover = spyOn(tracker, "recover").mockImplementationOnce(async (...args) => {
+		await f.db.use((db) =>
+			db.get(
+				sql`UPDATE gallery_staging SET position=position+100 WHERE media_position=2 RETURNING position`,
+			),
+		);
+		return original(...args);
+	});
+	const worker = start(f, h, transport.request);
+	await worker.idle();
+	expect(recover).toHaveBeenCalled();
+	expect(await tracker.pendingRead(h.id)).toBeFalse();
+	expect(controls.reads).toBe(1);
 	await h.jobs.close();
 });
