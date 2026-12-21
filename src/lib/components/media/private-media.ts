@@ -25,13 +25,41 @@ const maxReads = 4;
  * Gallery pages render it as `data-read-cap`.
  */
 export const readCap = 594 * MiB;
-const largestKind = Math.max(...Object.values(mediaLimits));
 /**
  * Shown files keep one read: downloads take at most three, and pin at most the cap less the
  * largest kind (337 MiB), so the largest shown file still fits.
  */
 const maxDownloadReads = maxReads - 1;
-export const downloadCap = readCap - largestKind;
+const tabLimits = (kinds: Record<MediaKind, number>, cap: number) => ({
+	kinds,
+	readCap: cap,
+	downloadCap: cap - Math.max(...Object.values(kinds)),
+});
+const production = tabLimits(mediaLimits, readCap);
+export const downloadCap = production.downloadCap;
+/** The limits the tab enforces: `production` outside tests. */
+let limits = production;
+/**
+ * Tests only: divide every byte limit by `divisor`, a positive integer that must divide each, so
+ * the cap and share arithmetic runs on small blobs in the production ratios. Returns a function
+ * that restores the limits in force before the call.
+ */
+export function scaleLimitsForTests(divisor: number) {
+	if (!Number.isSafeInteger(divisor) || divisor < 1)
+		throw new RangeError("Media limit scale must be a positive integer.");
+	const scale = (bytes: number) => {
+		if (!Number.isSafeInteger(bytes / divisor)) throw new RangeError("Uneven media limit scale.");
+		return bytes / divisor;
+	};
+	const kinds = Object.fromEntries(
+		Object.entries(mediaLimits).map(([kind, bytes]) => [kind, scale(bytes)]),
+	) as Record<MediaKind, number>;
+	const previous = limits;
+	limits = tabLimits(kinds, scale(readCap));
+	return () => {
+		limits = previous;
+	};
+}
 /** A download link outlives its click long enough for the browser to start saving. */
 const downloadMs = 60000;
 
@@ -109,7 +137,7 @@ function admit() {
 		if (turn) {
 			const shown = turn.src && shownBlob(turn.src);
 			const need = shown ? shown.size : turn.share.bytes;
-			const fits = (shown && downloads.includes(shown)) || pinned() + need <= downloadCap;
+			const fits = (shown && downloads.includes(shown)) || pinned() + need <= limits.downloadCap;
 			// A shown file goes first unless no download is reading, so neither can starve.
 			const read =
 				reads < maxReads &&
@@ -189,8 +217,8 @@ function makeRoom(size: number, keep: Holder | null) {
 		);
 	const evictable = new Set(others.flatMap((h) => (h.blob ? [h.blob] : [])));
 	const freeable = [...evictable].reduce((sum, blob) => sum + blob.size, 0);
-	if (held() - freeable + size > readCap) return;
-	while (held() + size > readCap && others.length) others.shift()?.evict();
+	if (held() - freeable + size > limits.readCap) return;
+	while (held() + size > limits.readCap && others.length) others.shift()?.evict();
 }
 /** Reads waiting for other reads or download links to release their bytes. */
 const roomWaiters = new Set<() => void>();
@@ -222,7 +250,7 @@ async function reserve(size: number, keep: Holder | null, signal: AbortSignal) {
 	for (;;) {
 		signal.throwIfAborted();
 		makeRoom(size, keep);
-		if (held() + size <= readCap) {
+		if (held() + size <= limits.readCap) {
 			reserved += size;
 			return;
 		}
@@ -248,7 +276,7 @@ type Share = {
 	segment?: { revision: string; request: string; range: string; length: number };
 };
 function shareOf(kind: MediaKind, size: number | undefined, stream: boolean): Share {
-	const limit = mediaLimits[kind];
+	const limit = limits.kinds[kind];
 	if (size === undefined || !Number.isSafeInteger(size) || size < 0 || (!stream && size > limit))
 		return { bytes: limit };
 	return { bytes: kind === "image" ? Math.min(size, limit) : limit, saved: size };
@@ -302,7 +330,7 @@ async function read(
 		const body = response.body;
 		const cancel = () => body.cancel().catch(() => {});
 		const type = response.headers.get("content-type");
-		const limit = mediaLimits[kind];
+		const limit = limits.kinds[kind];
 		const declared = declaredLength(response.headers);
 		if (
 			(!file && declared > limit) ||
