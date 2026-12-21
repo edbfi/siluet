@@ -17,6 +17,112 @@ import { expectVideoOutput } from "./video-output";
 const audio = "https://sound.example.net/guide.mp3?sig=secret-link#track";
 const first = "https://images.example.com/one.jpg?q=secret-link#one";
 const other = "http://media.example.org/image.jpg?q=secret-link#two";
+
+test("Poyo HappyWan changes how the closing link is sent and requires a fresh Review", async ({
+	page,
+}) => {
+	const directory = await createOwnerDirectory();
+	const sent: unknown[] = [];
+	const submit = poyoVideoProvider(new Uint8Array(), sent);
+	const fixture = startProviderFixtures(async (request, path) =>
+		path === `/poyo/status/${task}`
+			? Response.json({ code: 200, data: { task_id: task, status: "failed" } })
+			: submit(request, path),
+	);
+	const env = { ...fixture.env, XDG_CACHE_HOME: await bundledPricingHome() };
+	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		server = await startStudio(directory, "0", false, env);
+		const { origin } = server.origin;
+		await claimOwner(page, server, crypto.randomUUID());
+		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+		await page.goto(`${origin}/video`);
+		const model = page.getByLabel("Video model and provider");
+		const pair = page.getByRole("radio", { name: "First and last frame" });
+		const separate = page.getByRole("checkbox", { name: "Send the closing link separately" });
+		await model.selectOption("happywan-prime");
+		await pair.check();
+		await separate.check();
+		await model.selectOption("happywan");
+		await expect(separate).toHaveCount(0);
+		await pair.check();
+		await expect(separate).not.toBeChecked();
+		const prompt = "Follow the boat to shore";
+		const editor = page.getByRole("textbox", { name: "Prompt", exact: true });
+		await editor.fill(prompt);
+		await page.getByRole("textbox", { name: "Starting frame" }).fill(first);
+		await page.getByRole("textbox", { name: "Ending frame" }).fill(other);
+		const request = page.getByRole("button", { name: "Review request" });
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		const safety = review.getByRole("checkbox", { name: /no enable_safety_checker field/ });
+		const price = review.getByRole("checkbox", {
+			name: "I accept the unknown price and Gallery Save limitations.",
+		});
+		const preview = review.locator("pre");
+		await request.press("Enter");
+		await expect(review.getByText("Poyo.ai receives both links together.")).toBeVisible();
+		await expect(preview).toBeHidden();
+		await safety.check();
+		await price.check();
+		await expect(queue).toBeEnabled();
+		await separate.check();
+		await expect(queue).toHaveCount(0);
+		const reviewing = page.waitForResponse(`${origin}/video/review`);
+		await request.press("Enter");
+		expect(await (await reviewing).text()).not.toContain("secret-link");
+		await expect(review.getByText("Poyo.ai receives the closing link separately.")).toBeVisible();
+		await expect(preview).toBeHidden();
+		await review.getByText("Outgoing request").click();
+		expect(JSON.parse(await preview.innerText())).toMatchObject({
+			input: {
+				image_urls: ["[Starting frame URL hidden]"],
+				last_frame_url: "[Ending frame URL hidden]",
+			},
+		});
+		await expect(safety).not.toBeChecked();
+		await expect(price).not.toBeChecked();
+		await safety.check();
+		await price.check();
+		const queued = page.waitForResponse(`${origin}/video/queue`);
+		await queue.press("Enter");
+		expect((await queued).ok()).toBe(true);
+		await expect
+			.poll(() => sent)
+			.toEqual([
+				{
+					model: "happywan",
+					input: {
+						prompt,
+						duration: 5,
+						resolution: "1080p",
+						aspect_ratio: "16:9",
+						generate_audio: true,
+						return_last_frame: false,
+						output_format: "mp4",
+						image_urls: [first],
+						last_frame_url: other,
+						reference_task_type: "auto",
+					},
+				},
+			]);
+		await viewQueuedJob(page);
+		await expect(page.getByRole("article")).toContainText("Job failed", { timeout: 25_000 });
+		await page.getByRole("link", { name: "Run again", exact: true }).press("Enter");
+		await expect(pair).toBeChecked();
+		await expect(editor).toHaveValue(prompt);
+		await expect(separate).not.toBeChecked();
+		await expect(page.getByRole("textbox", { name: "Starting frame" })).toHaveValue("");
+		await expect(page.getByRole("textbox", { name: "Ending frame" })).toHaveValue("");
+		await expect(request).toBeDisabled();
+	} finally {
+		await server?.stop();
+		await fixture.stop();
+		for (const path of [directory, env.XDG_CACHE_HOME])
+			await rm(path, { recursive: true, force: true });
+	}
+});
+
 for (const mode of ["text", "references"])
 	test(`Poyo HappyWan ${mode} signs both disclosures and reopens one saved MP4 offline`, async ({
 		page,

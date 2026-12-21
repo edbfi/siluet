@@ -7,23 +7,24 @@ export const happyWanOperations = [
 
 export const poyoHappyWanModels = ["happywan", "happywan-prime"] as const;
 
-export function isPoyoHappyWan({
-	provider,
-	model,
-	route,
-	operation,
-}: {
-	provider: string;
-	model: string;
-	route?: string | null;
-	operation?: string;
-}) {
+type CandidateKey = {
+	provider?: unknown;
+	model?: unknown;
+	route?: unknown;
+	operation?: unknown;
+};
+
+export function isPoyoHappyWan({ provider, model, route, operation }: CandidateKey) {
 	return (
 		provider === "poyo" &&
 		route === "POST /api/generate/submit" &&
 		poyoHappyWanModels.some((id) => id === model) &&
 		happyWanOperations.some((mode) => mode === operation)
 	);
+}
+
+export function isPoyoHappyWanPair(key: CandidateKey) {
+	return key.operation === "first-and-last-frame-to-video" && isPoyoHappyWan(key);
 }
 
 // The two editions share both input schemas and one manual. Each operation still
@@ -34,12 +35,7 @@ export const happyWanInputs = {
 };
 
 export const happyWanImageLimit = 50;
-export function isHappyWanReference(key: {
-	provider?: unknown;
-	route?: unknown;
-	model?: unknown;
-	operation?: unknown;
-}) {
+export function isHappyWanReference(key: CandidateKey) {
 	return (
 		key.provider === "poyo" &&
 		key.route === "POST /api/generate/submit" &&

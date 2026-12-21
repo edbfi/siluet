@@ -13,6 +13,7 @@ import { isMuseKey } from "../../../../shared/media-catalog/muse";
 import {
 	happyWanImageLimit,
 	isHappyWanReference,
+	isPoyoHappyWanPair,
 } from "../../../../shared/media-catalog/poyo-happywan";
 import {
 	type QueueKey,
@@ -172,7 +173,15 @@ export function parseDerivedVideoRequest(
 		)
 	)
 		return null;
-	const mediaKeys = framed ? frameDraftKeys : referenced ? referenceDraftKeys : draftKeys;
+	const separate =
+		plain(key) && isPoyoHappyWanPair(key) && plain(draft) && draft.separateClosingLink === true;
+	const mediaKeys = separate
+		? [...frameDraftKeys, "separateClosingLink"]
+		: framed
+			? frameDraftKeys
+			: referenced
+				? referenceDraftKeys
+				: draftKeys;
 	const maxReferences =
 		plain(key) && isExtReference(key)
 			? extReferenceLimit(key.model)

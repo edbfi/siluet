@@ -5,6 +5,7 @@ import {
 	happyWanImageLimit,
 	happyWanInputs,
 	isHappyWanReference,
+	isPoyoHappyWanPair,
 } from "../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../shared/media-catalog/queue-row";
 import type { RowSchemas } from "../../../../../shared/media-catalog/schema";
@@ -61,7 +62,20 @@ function mediaMatches(
 ) {
 	const images = input.reference_image_urls;
 	const audio = input.reference_audio_urls;
-	if ("reference_video_urls" in input || "last_frame_url" in input) return false;
+	if ("reference_video_urls" in input) return false;
+	if (draft.separateClosingLink) {
+		return (
+			isPoyoHappyWanPair(row.key) &&
+			draft.frames?.length === 2 &&
+			!("reference_image_urls" in input) &&
+			!("reference_audio_urls" in input) &&
+			Array.isArray(input.image_urls) &&
+			input.image_urls.length === 1 &&
+			input.image_urls[0] === draft.frames[0] &&
+			input.last_frame_url === draft.frames[1]
+		);
+	}
+	if ("last_frame_url" in input) return false;
 	if (!row.references) return images === undefined && audio === undefined;
 	const standard = isHappyWanReference(row.key);
 

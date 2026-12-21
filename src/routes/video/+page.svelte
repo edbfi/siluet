@@ -61,7 +61,10 @@ import {
 	reviewOnlyGroups,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker-row.ts";
-import { isHappyWanReference } from "#lib/shared/media-catalog/poyo-happywan.ts";
+import {
+	isHappyWanReference,
+	isPoyoHappyWanPair,
+} from "#lib/shared/media-catalog/poyo-happywan.ts";
 import {
 	type QueueKey,
 	sameQueueKey,
@@ -150,6 +153,7 @@ let derivedOptions = $state<Record<string, string | number | boolean>>(
 let ratioSource = $state<RatioSource>("default");
 // A derived frame row's public frame URLs by role, in this page's memory only (G8).
 let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
+let separateClosingLink = $state(false);
 // One reference group per operation. Mini's videos use either links or files throughout.
 let referenceType = $state("image");
 let referenceVideo = $state("");
@@ -595,6 +599,7 @@ function resetDerivedMedia() {
 		? Array.from({ length: derivedRow.references.min }, () => "")
 		: [];
 	derivedFrames = { start: "", end: "" };
+	separateClosingLink = false;
 	derivedFrameFiles = { start: null, end: null };
 }
 /**
@@ -685,6 +690,7 @@ const composer = studioComposer(
 			chosen,
 			frames,
 			derivedFrames,
+			separateClosingLink,
 			derivedReferences,
 			audioCount,
 			referenceType,
@@ -910,6 +916,7 @@ async function act(
 						options: derivedOptions,
 						ratioChosen: provisional ? ratioSource === "chosen" : undefined,
 						frames: derivedFrames,
+						separateClosingLink,
 						frameFiles,
 						references: derivedReferences,
 						audioCount,
@@ -1288,6 +1295,12 @@ const frame = css({
 								local={!!derivedRow.localFrames}
 								limitNote={derivedRow.localFrames ? localFrameLimit : ""}
 							/>
+							{#if isPoyoHappyWanPair(derivedRow.key)}
+								<label class={requestLabel}>
+									<input type="checkbox" bind:checked={separateClosingLink} onchange={edit}>
+									Send the closing link separately
+								</label>
+							{/if}
 						{/if}
 						{#if canAttachVideos}
 							<label class={requestLabel}>

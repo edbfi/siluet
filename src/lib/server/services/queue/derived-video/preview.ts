@@ -57,6 +57,7 @@ export function redacted(
 				index === slot.index ? hidden : value,
 			);
 	}
+	if ("last_frame_url" in input) input.last_frame_url = "[Ending frame URL hidden]";
 	if (Array.isArray(input.reference_audio_urls))
 		input.reference_audio_urls = ["[Reference audio 1 URL hidden]"];
 	if (Array.isArray(input.reference_video_urls))

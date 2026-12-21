@@ -23,7 +23,7 @@ import {
 } from "../media-catalog/largest-output";
 import { isKlingNegativePrompt } from "../media-catalog/legacy-kling-frames";
 import { isMagiKey } from "../media-catalog/magi";
-import { isHappyWanReference } from "../media-catalog/poyo-happywan";
+import { isHappyWanReference, isPoyoHappyWanPair } from "../media-catalog/poyo-happywan";
 import type {
 	QueueField,
 	VideoComposerRow,
@@ -76,6 +76,7 @@ export type DerivedVideoDraft = KlingImages & {
 	options: Record<string, Value>;
 	/** A frame row's public frame URLs, in its slots' role order (G8). */
 	frames?: string[];
+	separateClosingLink?: true;
 	/** A reference row's public media URLs, in the order sent (G8b, G11c). */
 	references?: string[];
 	/** Mini internal group boundary, derived from the explicit audio links. One sound is implicit. */
@@ -187,7 +188,15 @@ export function validateDerivedVideoDraft(
 			!Number.isInteger(value.audioCount))
 	)
 		return { ok: false, errors: { references: seedanceImageAudioCountError } };
-	const mediaKeys = row.frames ? frameDraftKeys : row.references ? referenceDraftKeys : draftKeys;
+	const separate =
+		row.frames && isPoyoHappyWanPair(row.key) && plain(value) && value.separateClosingLink === true;
+	const mediaKeys = separate
+		? [...frameDraftKeys, "separateClosingLink"]
+		: row.frames
+			? frameDraftKeys
+			: row.references
+				? referenceDraftKeys
+				: draftKeys;
 	const keys = grouped
 		? [...referenceDraftKeys, "audioCount"]
 		: guidance
@@ -233,6 +242,7 @@ export function validateDerivedVideoDraft(
 			prompt,
 			options: chosen,
 			...(frames && { frames }),
+			...(separate && { separateClosingLink: true as const }),
 			...(references && { references }),
 			...(grouped && { audioCount: draft.audioCount }),
 			...extra,
@@ -447,7 +457,10 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 			// A blank optional prompt is left out (G8).
 			...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
 			...options,
-			...(row.frames && frameInput(row.frames, draft.frames ?? [])),
+			...(row.frames &&
+				(draft.separateClosingLink && isPoyoHappyWanPair(row.key) && draft.frames?.length === 2
+					? { image_urls: [draft.frames[0]], last_frame_url: draft.frames[1] }
+					: frameInput(row.frames, draft.frames ?? []))),
 			// A reference row's links, in order, on its reference wire (G8b).
 			...(draft.referenceVideo !== undefined
 				? { reference_video_urls: [draft.referenceVideo] }

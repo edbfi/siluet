@@ -34,6 +34,7 @@ type Derived = {
 	options: DerivedVideoDraft["options"];
 	ratioChosen?: boolean;
 	frames: Record<string, string>;
+	separateClosingLink?: boolean;
 	frameFiles: readonly (File | null)[];
 	references: readonly string[];
 	referenceFiles: readonly (File | null)[];
@@ -90,6 +91,7 @@ export function videoBody(
 				prompt,
 				options,
 				...(row.frames && {
+					...(selection.separateClosingLink && { separateClosingLink: true }),
 					frames: row.frames.map(({ role }, index) =>
 						frameFiles[index] ? stageSlot(index) : (frames[role] ?? ""),
 					),
