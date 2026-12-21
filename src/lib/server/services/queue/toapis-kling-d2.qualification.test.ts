@@ -6,7 +6,7 @@
 // Queue assigned; only the result link is replaced by a fixture CDN link. Offline fixtures only.
 // The Flash starting frame uses the same D2 cases with a synthetic generation.task acknowledgement.
 // On both 4.0 models, the text check’s video label exercises manual recovery for media.
-// Omni uses the guide's paired example for D2. Rule 5 permits both labels on its frame keys.
+// Omni uses the guide's paired example for D2. Rule 5 permits both labels on frames and references.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { inspect } from "node:util";
@@ -50,7 +50,8 @@ import { loadRunAgain } from "../prompts/run-again";
 import { type SentinelPrompts, sentinelPrompts } from "../prompts/sentinel.fixture";
 import { videoPrefill } from "../prompts/video-prefill";
 import { createVideoAccess } from "../providers/video-access";
-import { distinctFrameOutput } from "./contracts/frame-input";
+import { contractReferences } from "./contract";
+import { distinctFrameOutput, frameInputProof } from "./contracts/frame-input";
 import {
 	createDerivedVideoQueue,
 	derivedVideoRows,
@@ -167,12 +168,22 @@ const links = [
 	...Array.from({ length: 9 }, (_, i) => `https://img.example.org/image?v=${i}`),
 	httpFirst.replace(".org/", ".org./"),
 ];
-function referenceRequest(target: typeof flash | typeof kling4, options: Record<string, unknown>) {
+function referenceRequest(
+	target: typeof flash | typeof kling4 | typeof omni,
+	options: Record<string, unknown>,
+	references = links,
+	text?: string,
+) {
 	const base = textRequest(target, options);
 	return {
 		...base,
 		operationKey: { ...base.operationKey, operation: referenceMode },
-		draft: { ...base.draft, operation: referenceMode, references: links },
+		draft: {
+			...base.draft,
+			operation: referenceMode,
+			references,
+			prompt: text ?? base.draft.prompt,
+		},
 	};
 }
 const flashReferences = referenceRequest(flash, {
@@ -217,8 +228,15 @@ const frameCases = [
 	["Omni frame pair", omniPair],
 ] as const;
 
-const mediaCases = [...frameCases, ...referenceCases] as const;
-const sharedMediaCases = [...frameCases, referenceCases[0]] as const;
+const omniReferences = referenceRequest(
+	omni,
+	modeStart,
+	[...links.slice(0, 5), links[0], httpFirst],
+	"Combine {{image_1}} {{image_2}} {{image_3}} {{image_4}} {{image_5}} {{image_6}} {{image_7}}",
+);
+const omniReferenceCase = ["Omni references", omniReferences] as const;
+const mediaCases = [...frameCases, ...referenceCases, omniReferenceCase] as const;
+const sharedMediaCases = [...frameCases, referenceCases[0], omniReferenceCase] as const;
 
 const decimal = { "metadata.cfg_scale": 0.6789 };
 function withNegative<T extends Request>(request: T) {
@@ -2077,6 +2095,48 @@ test.each(referenceCases)("%s restore only current options", async (_, request) 
 	}
 });
 
+test("Omni references authenticate repeated positions and stop at seven", async () => {
+	const sign = await reviewSigner(db);
+	const {
+		operationKey,
+		draft: { references },
+	} = omniReferences;
+	const id = crypto.randomUUID();
+	const proof = frameInputProof(sign, id, operationKey, references);
+	const distinct = distinctFrameOutput(sign, id, operationKey, proof, 7);
+	expect(distinct?.(resultUrl)).toBe(true);
+	for (const url of references) expect(distinct?.(url)).toBe(false);
+	expect(distinctFrameOutput(sign, id, operationKey, proof, 6)).toBeUndefined();
+
+	const excess = frameInputProof(sign, id, operationKey, [...references, last]);
+	expect(distinctFrameOutput(sign, id, operationKey, excess, 8)).toBeUndefined();
+	expect(contractReferences(JSON.stringify({ operationKey, references: 8 }))).toBeUndefined();
+});
+
+test.each(["video", "generation.task"])(
+	"Omni references accept %s under rule 5 and replay locally after restart",
+	async (object) => {
+		submit = () => acknowledged({ object });
+		const { id, click } = await queueOnce(omniReferences);
+		const { queue } = await restart();
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		const job = await imageJobStore(db).get(id);
+		expect(job).toMatchObject({ task_id: taskId, business_id: `siluet-${id}`, save_seconds: 15 });
+		const sign = await reviewSigner(db);
+		const tags = [...links.slice(0, 5), links[0], upgraded].map((link) =>
+			sign("toapis-frame-input-v1", id, link),
+		);
+		expect(contractReferences(job?.contract ?? null)).toBe(7);
+		expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
+			operationKey: omniReferences.operationKey,
+			submitObjects: expect.arrayContaining(["video", "generation.task"]),
+			container: "checked",
+			imageInput: { tags },
+		});
+		expect(requests).toEqual([`POST ${endpoint}`]);
+	},
+);
+
 test.each([undefined, 0, 9, 11])(
 	"Flash reference count %p preserves billing but cannot authorize delivery",
 	async (count) => {
@@ -2569,7 +2629,7 @@ const disclose = (id: string, role: "primary" | "alternate" = "primary") =>
 async function damageTag(id: string, damage: "invalid" | "missing" | "reversed") {
 	const contract = JSON.parse((await imageJobStore(db).get(id))?.contract ?? "{}");
 	const tags: string[] = contract.imageInput.tags;
-	expect(tags).toHaveLength(model === omni ? 2 : (contract.references ?? 1));
+	expect(tags).toHaveLength(contract.references ?? contract.frames.length);
 	if (damage === "reversed") tags.reverse();
 	else if (damage === "missing") tags.pop();
 	else tags[0] = "0".repeat(64);
@@ -2612,7 +2672,7 @@ for (const [label, request] of sharedMediaCases)
 		],
 		["a missing tag", [{ url: resultUrl }], "missing"],
 		["an invalid tag", [{ url: resultUrl }], "invalid"],
-		...(request === omniPair || request === flashReferences
+		...("references" in request.draft || request.draft.frames.length > 1
 			? [["reordered tags", [{ url: resultUrl }], "reversed"] as const]
 			: []),
 	] as const)(
@@ -2638,6 +2698,7 @@ for (const [label, request, echo] of [
 	["Kling 4.0 reference ten", kling4References, upgraded],
 	["Omni starting frame over HTTPS", omniPair, upgraded],
 	["Omni ending frame", omniPair, last],
+	["Omni reference seven", omniReferences, upgraded],
 ] as const)
 	test.each(["primary", "fallback", "redirect"])(
 		`${label} as %s stops before DNS after restart`,

@@ -2,7 +2,7 @@ import { fieldLabel } from "../../../../shared/image-studio/derived";
 import { redactPrompt } from "../../../../shared/image-studio/review";
 import { isHailuoFrame, isHailuoText } from "../../../../shared/media-catalog/hailuo";
 import { isKlingNegativePrompt } from "../../../../shared/media-catalog/legacy-kling-frames";
-import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import { isKlingOmniMedia } from "../../../../shared/media-catalog/toapis-kling-omni";
 import { isWan26Generation } from "../../../../shared/media-catalog/toapis-wan26";
 import { frameValueLabel } from "../../../../shared/video-studio/derived-video";
 import type { c2Profile } from "../../../providers/poyo/c2-qualification";
@@ -109,7 +109,7 @@ export function reviewWording(
 	const prompt = (wan26 || kling) && resolved.provider === "toapis" && resolved.body.prompt;
 	const template = wan26 && resolved.options["metadata.template"];
 	const negative =
-		(wan26 || kling || isKlingOmniFrame(row.key)) && resolved.options["metadata.negative_prompt"];
+		(wan26 || kling || isKlingOmniMedia(row.key)) && resolved.options["metadata.negative_prompt"];
 	const settings = row.fields.filter(
 		(field) =>
 			field.kind === "number" ||

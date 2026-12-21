@@ -317,7 +317,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				body.model === "wan2.6" &&
 				("image_urls" in body ||
 					(isRecord(body.metadata) && typeof body.metadata.audio_url === "string"));
-			const omniFrame =
+			const omniMedia =
 				body.model === "kling-v3-omni" &&
 				isRecord(body.metadata) &&
 				Array.isArray(body.metadata.image_list);
@@ -326,7 +326,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 				pair ||
 				!!issuer ||
 				wanMedia ||
-				omniFrame ||
+				omniMedia ||
 				klingReference ||
 				(body.model === "kling-4.0-flash" && "image_with_roles" in body) ||
 				horseFrame ||
@@ -404,7 +404,7 @@ function videoTransport(read: CheckFetch, pair: boolean) {
 						? body.video_generation_mode === "first_frame_image_to_video" && "image_urls" in body
 						: klingReference ||
 							extReference ||
-							omniFrame ||
+							omniMedia ||
 							"image_with_roles" in body ||
 							"video_with_roles" in body ||
 							(hailuoFrame &&

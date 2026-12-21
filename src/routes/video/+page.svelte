@@ -81,7 +81,7 @@ import {
 	seedanceEditOperation,
 } from "#lib/shared/media-catalog/registry.ts";
 import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
-import { isKlingOmniFrame } from "#lib/shared/media-catalog/toapis-kling-omni.ts";
+import { isKlingOmniMedia } from "#lib/shared/media-catalog/toapis-kling-omni.ts";
 import { isWan26Generation } from "#lib/shared/media-catalog/toapis-wan26.ts";
 import {
 	expandToapisVideoComposerRows,
@@ -1242,15 +1242,17 @@ const frame = css({
 						aria-invalid={!!promptError && !!draft.prompt}
 					></textarea></label
 				>
-				{#if derivedRow?.frames && isKlingOmniFrame(derivedRow.key)}
+				{#if derivedRow && isKlingOmniMedia(derivedRow.key)}
 					<div class={style.actions}>
-						{#each derivedRow.frames as { role }, i (role)}
+						{#each derivedRow.frames ?? derivedReferences as _, i (i)}
 							<button
 								type="button"
 								class={studioButton({ appearance: "secondary" })}
 								onclick={() => insertFrameMarker(i + 1)}
 							>
-								Insert {role === "start" ? "starting" : "ending"} frame marker
+								Insert
+								{derivedRow.frames ? (i ? "ending frame" : "starting frame") : `image ${i + 1}`}
+								marker
 							</button>
 						{/each}
 					</div>

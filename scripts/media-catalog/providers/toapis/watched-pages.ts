@@ -89,6 +89,13 @@ export function toapisWatchedPages() {
 			...extensionFramingGuide,
 			note: "Measured Seedance 2.5 and Flash extension source and adaptive framing",
 		},
+		// 2026-12-21, lines 145–149 and 186. Only the local limit draws on Kling.
+		{
+			kind: "evidence-source",
+			url: "https://kling.ai/document-api/api/video/3-0-omni/video-omni/create-omni-video.md",
+			sha256: "8d31cf2f06a96c24971bdfe082fa0e0eec6545f779adc61eb7c81f78bc5ab928",
+			note: "Siluet’s seven-image limit for Kling v3 Omni references on ToAPIs",
+		},
 		{
 			kind: "toapis-guide",
 			...klingGuideSources["kling-v2-6"],

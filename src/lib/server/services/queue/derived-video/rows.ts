@@ -15,7 +15,10 @@ import {
 	isSeedance2Text,
 } from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokReference } from "../../../../shared/media-catalog/toapis-grok-frames";
-import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import {
+	isKlingOmniFrame,
+	isKlingOmniReference,
+} from "../../../../shared/media-catalog/toapis-kling-omni";
 import {
 	isKling4Reference,
 	isKlingFlashFrame,
@@ -79,7 +82,10 @@ import {
 import { happyHorseFrameBodyProblem } from "../../../providers/toapis/video/happyhorse";
 import { happyWanReferenceBodyProblem } from "../../../providers/toapis/video/happywan";
 import { klingFrameBodyProblem } from "../../../providers/toapis/video/kling-frames";
-import { klingOmniFrameBodyProblem } from "../../../providers/toapis/video/kling-omni-frames";
+import {
+	klingOmniFrameBodyProblem,
+	klingOmniReferenceBodyProblem,
+} from "../../../providers/toapis/video/kling-omni-frames";
 import {
 	kling4ReferenceBodyProblem,
 	klingFlashFrameBodyProblem,
@@ -295,6 +301,8 @@ export function resolveQueueVideo(
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
 	if (isKlingOmniFrame(row.key) && klingOmniFrameBodyProblem(body, validated.draft)) return null;
+	if (isKlingOmniReference(row.key) && klingOmniReferenceBodyProblem(body, validated.draft))
+		return null;
 	if (isWan26Frame(row.key) && wan26FrameBodyProblem(body, validated.draft)) return null;
 	if (isKling4Reference(row.key) && kling4ReferenceBodyProblem(row, body, validated.draft))
 		return null;

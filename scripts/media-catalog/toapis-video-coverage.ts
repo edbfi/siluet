@@ -13,7 +13,7 @@ import { hailuoEvidenceProblem } from "../../src/lib/server/providers/toapis/vid
 import { happyHorseEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happyhorse";
 import { happyWanEvidenceProblem } from "../../src/lib/server/providers/toapis/video/happywan";
 import { klingFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-frames";
-import { klingOmniFrameEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-omni-frames";
+import { klingOmniMediaEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling-omni-frames";
 import { kling4MediaEvidenceProblem } from "../../src/lib/server/providers/toapis/video/kling4-media";
 import { magiEvidenceProblem } from "../../src/lib/server/providers/toapis/video/magi";
 import { h3EvidenceProblem } from "../../src/lib/server/providers/toapis/video/minimax-h3";
@@ -60,7 +60,11 @@ import {
 	isGrokFrame,
 	isGrokReference,
 } from "../../src/lib/shared/media-catalog/toapis-grok-frames";
-import { isKlingOmniFrame } from "../../src/lib/shared/media-catalog/toapis-kling-omni";
+import {
+	isKlingOmniFrame,
+	isKlingOmniMedia,
+	isKlingOmniReference,
+} from "../../src/lib/shared/media-catalog/toapis-kling-omni";
 import {
 	isKling4Media,
 	isKling4Reference,
@@ -102,7 +106,7 @@ const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStat
 	h3EvidenceProblem(row, statusGuide) ??
 	videoNumberProblem(row) ??
 	(isKling4Media(row.key) ? kling4MediaEvidenceProblem(row, statusGuide) : null) ??
-	(isKlingOmniFrame(row.key) ? klingOmniFrameEvidenceProblem(row, statusGuide) : null) ??
+	(isKlingOmniMedia(row.key) ? klingOmniMediaEvidenceProblem(row, statusGuide) : null) ??
 	(isLegacyKlingFrame(row.key) ? klingFrameEvidenceProblem(row, statusGuide) : null) ??
 	viduEvidenceProblem(row, statusGuide) ??
 	(isWan26Generation(row.key) ? wan26EvidenceProblem(row, statusGuide) : null) ??
@@ -1221,6 +1225,8 @@ function documentedMediaOptions(key: VideoQueueRow["key"]) {
 			...admittedOptions[key.model],
 			roleCount("reference_images", extReferenceLimit(key.model)),
 		];
+	if (isKlingOmniReference(key))
+		return [...admittedOptions[key.model], roleCount("metadata.image_list", null)];
 	if (isKling4Reference(key))
 		return [
 			...admittedOptions[key.model].map((option) =>

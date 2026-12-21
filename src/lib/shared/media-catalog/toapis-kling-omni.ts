@@ -1,16 +1,33 @@
-export function isKlingOmniFrame(
-	key: Partial<Record<"provider" | "route" | "model" | "operation", unknown>> | null | undefined,
-) {
+type Key =
+	Partial<Record<"provider" | "route" | "model" | "operation", unknown>> | null | undefined;
+export const klingOmniReferenceLimit = 7;
+
+function isOmni(key: Key) {
 	return (
 		key?.provider === "toapis" &&
 		key.route === "POST /v1/videos/generations" &&
-		key.model === "kling-v3-omni" &&
-		(key.operation === "first-frame-to-video" || key.operation === "first-and-last-frame-to-video")
+		key.model === "kling-v3-omni"
 	);
 }
 
+export function isKlingOmniFrame(key: Key) {
+	return (
+		isOmni(key) &&
+		(key?.operation === "first-frame-to-video" ||
+			key?.operation === "first-and-last-frame-to-video")
+	);
+}
+
+export function isKlingOmniReference(key: Key) {
+	return isOmni(key) && key?.operation === "image-reference-to-video";
+}
+
+export function isKlingOmniMedia(key: Key) {
+	return isKlingOmniFrame(key) || isKlingOmniReference(key);
+}
+
 // ToAPIs normalizes these aliases. Validate first mentions without rewriting the prompt.
-export function omniMarkerProblem(prompt: string, paired: boolean) {
+export function omniMarkerProblem(prompt: string, slots: number, frames: boolean) {
 	// Split out exact markers first so brackets around prose can enclose a marker too.
 	const parts = prompt.split(
 		/(<<<image_[1-9]\d*>>>|\{\{image_[1-9]\d*\}\}|\[\[image_[1-9]\d*\]\]|\$\{image_[1-9]\d*\})/,
@@ -42,16 +59,14 @@ export function omniMarkerProblem(prompt: string, paired: boolean) {
 			}
 			continue;
 		}
-		const marker = part.match(/image_\d+/)?.[0];
-		if (marker !== "image_1" && marker !== "image_2") return `No frame matches ${marker}.`;
-		if (marker === "image_2") {
-			if (!paired) return "Remove the ending marker or add an ending frame.";
-			if (!seen) return "Mention the starting frame first.";
-			seen = 2;
-		} else if (!seen) seen = 1;
+		const position = Number(part.match(/image_(\d+)/)?.[1]);
+		if (frames && slots === 1 && position === 2)
+			return "Remove the ending marker or add an ending frame.";
+		if (!Number.isSafeInteger(position)) return malformed;
+		if (position > slots) return `No image matches image_${position}.`;
+		if (position > seen + 1) return `Mention image_${seen + 1} first.`;
+		seen = Math.max(seen, position);
 	}
 	if (brackets.includes(true)) return malformed;
-	if (!seen) return "Insert the starting frame marker.";
-	if (paired && seen < 2) return "Insert the ending frame marker after the starting frame.";
-	return null;
+	return seen < slots ? `Insert the marker for image_${seen + 1}.` : null;
 }

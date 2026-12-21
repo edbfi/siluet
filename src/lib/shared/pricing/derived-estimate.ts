@@ -43,7 +43,7 @@ import {
 	isGrokReference,
 } from "../media-catalog/toapis-grok-frames";
 import { toapisImageLinks } from "../media-catalog/toapis-image-links";
-import { isKlingOmniFrame } from "../media-catalog/toapis-kling-omni";
+import { isKlingOmniMedia } from "../media-catalog/toapis-kling-omni";
 import { isKling4Media } from "../media-catalog/toapis-kling4";
 import { miniVideoReferenceLimits, seedanceMediaWires } from "../media-catalog/toapis-mini";
 import { nanoStandardModel, nanoStandardOperation } from "../media-catalog/toapis-nano";
@@ -537,7 +537,7 @@ export function estimateDerivedPrice(
 		isHailuoFrame(row.key) ||
 		isGeminiOmniFrame(row.key) ||
 		isKling4Media(row.key) ||
-		isKlingOmniFrame(row.key) ||
+		isKlingOmniMedia(row.key) ||
 		isWan26Generation(row.key)
 	)
 		return unknown("unsupported-model");

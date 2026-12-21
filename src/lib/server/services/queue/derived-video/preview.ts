@@ -16,7 +16,10 @@ import {
 	isSeedance2Text,
 } from "../../../../shared/media-catalog/seedance-2-frames";
 import { isGrokFrame, isGrokMedia } from "../../../../shared/media-catalog/toapis-grok-frames";
-import { isKlingOmniFrame } from "../../../../shared/media-catalog/toapis-kling-omni";
+import {
+	isKlingOmniFrame,
+	isKlingOmniMedia,
+} from "../../../../shared/media-catalog/toapis-kling-omni";
 import {
 	isKling4Media,
 	isKling4Reference,
@@ -128,7 +131,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 								isH3Frame(row.key) ||
 								isWan26Generation(row.key) ||
 								isKlingNegativePrompt(row.key) ||
-								isKlingOmniFrame(row.key) ||
+								isKlingOmniMedia(row.key) ||
 								isKling4Media(row.key) ||
 								isLegacyKlingFrame(row.key) ||
 								isGeminiOmniFrame(row.key) ||
@@ -150,10 +153,11 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 									template: "[Effect template hidden]",
 								}),
 								...(body.metadata.image_list && {
-									image_list: body.metadata.image_list.map(({ type }, i) => ({
-										type,
-										image_url: frameLabels[i],
-									})),
+									image_list: body.metadata.image_list.map((image, i) =>
+										"type" in image
+											? { type: image.type, image_url: frameLabels[i] }
+											: { image_url: hiddenReference(i + 1) },
+									),
 								}),
 								...(body.metadata.last_frame_image !== undefined && {
 									last_frame_image: frameLabels[1],
@@ -162,7 +166,7 @@ export function videoPreview(resolved: ResolvedVideo, hasReferenceVideo: boolean
 									negative_prompt:
 										isWan26Generation(row.key) ||
 										isKlingNegativePrompt(row.key) ||
-										isKlingOmniFrame(row.key)
+										isKlingOmniMedia(row.key)
 											? "[Negative prompt hidden]"
 											: redactPrompt(body.metadata.negative_prompt),
 								}),

@@ -16,7 +16,7 @@ import {
 	isSeedance2Frame,
 	isSeedance2Text,
 } from "../../../../../../shared/media-catalog/seedance-2-frames";
-import { isKlingOmniFrame } from "../../../../../../shared/media-catalog/toapis-kling-omni";
+import { isKlingOmniMedia } from "../../../../../../shared/media-catalog/toapis-kling-omni";
 import { isKling4Media } from "../../../../../../shared/media-catalog/toapis-kling4";
 import { miniTextKey } from "../../../../../../shared/media-catalog/toapis-mini";
 import { isWan26Frame } from "../../../../../../shared/media-catalog/toapis-wan26";
@@ -38,7 +38,7 @@ import {
 } from "./disclosures";
 import { happyHorseWording } from "./happyhorse";
 import { happyWanWording } from "./happywan";
-import { klingFrameWording } from "./kling";
+import { klingMediaWording } from "./kling";
 import { magiWording } from "./magi";
 import { h3FrameWording } from "./minimax-h3";
 import { admittedText } from "./model-pages";
@@ -198,8 +198,8 @@ function operationWording(
 	}
 	if (isWan26Frame(row.key)) return wan26FrameWording(row, input);
 	if (isH3Frame(row.key)) return h3FrameWording(row, input);
-	if (isKlingOmniFrame(row.key) || isKling4Media(row.key) || isLegacyKlingFrame(row.key))
-		return klingFrameWording(row, input);
+	if (isKlingOmniMedia(row.key) || isKling4Media(row.key) || isLegacyKlingFrame(row.key))
+		return klingMediaWording(row, input);
 	if (isViduFrame(row.key)) return viduFrameWording(row, input);
 	if (isHappyHorseReference(row.key) || isHappyHorseFrame(row.key))
 		return happyHorseWording(row, input);

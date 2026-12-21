@@ -45,6 +45,7 @@ import {
 	kling4ImageHint,
 	kling4ReferenceGuide,
 	klingFrameHints,
+	klingOmniReferenceHints,
 } from "#lib/server/services/queue/derived-video/review/toapis/kling.ts";
 import { magiFrameNote } from "#lib/server/services/queue/derived-video/review/toapis/magi.ts";
 import { extensionHolds } from "#lib/server/services/video-studio/extension-holds.ts";
@@ -114,7 +115,8 @@ import {
 } from "../../providers/toapis/video/grok";
 import {
 	klingOmniFrameCandidates,
-	klingOmniFrameEvidenceProblem,
+	klingOmniMediaEvidenceProblem,
+	klingOmniReferenceCandidate,
 } from "../../providers/toapis/video/kling-omni-frames";
 import {
 	kling4MediaEvidenceProblem,
@@ -391,7 +393,10 @@ export function prepareVideoComposer(
 			h3FrameCandidates.filter(({ key }) => key.model !== "MiniMax-H3-Max"),
 			h3FrameEvidenceProblem,
 		),
-		...sourceHolds(klingOmniFrameCandidates, klingOmniFrameEvidenceProblem),
+		...sourceHolds(
+			[...klingOmniFrameCandidates, klingOmniReferenceCandidate],
+			klingOmniMediaEvidenceProblem,
+		),
 		...sourceHolds(
 			[klingFlashFrameCandidate, ...kling4ReferenceCandidates],
 			kling4MediaEvidenceProblem,
@@ -516,6 +521,7 @@ export function prepareVideoComposer(
 			wanAudio: wan26Hints.audio,
 			imageReferences: Object.fromEntries<{ link: string; guide?: string }>([
 				["grok-video-1.5", { link: hints.grok.link }],
+				[klingOmniReferenceCandidate.key.model, klingOmniReferenceHints],
 				...kling4ReferenceCandidates.map(
 					({ key }) => [key.model, { link: kling4ImageHint, guide: kling4ReferenceGuide }] as const,
 				),
