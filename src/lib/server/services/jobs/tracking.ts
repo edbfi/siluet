@@ -24,7 +24,12 @@ import type { Installation, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import type { reopenedPairs } from "../../db/pair-recovery";
-import { type PairRetryAction, pairRetryOptions } from "../../db/pair-retry-access";
+import {
+	type PairAgainAction,
+	type PairRetryAction,
+	pairAgainOption,
+	pairRetryOptions,
+} from "../../db/pair-retry-access";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { availableReviewSignerIn } from "../../db/review-signature";
@@ -925,7 +930,7 @@ export function createJobTracking(
 	// Own the same per-job slot as Refresh and recovery. A stale click
 	// cannot join an earlier read and turn its result into a new transfer.
 	async function retryPair(
-		action: PairRetryAction,
+		action: PairRetryAction | PairAgainAction,
 		signal: AbortSignal,
 		live: () => boolean = () => true,
 	) {
@@ -990,6 +995,20 @@ export function createJobTracking(
 		});
 	return {
 		retryPair: handoffs ? retryPair : undefined,
+		pairAgainOption: handoffs
+			? async (id: string, digest: string) => {
+					if (closed || !handoffs.enabled()) return;
+					const option = await installation.use((db) =>
+						db.transaction((tx) => pairAgainOption(tx, id, digest, now(), readablePair)),
+					);
+					if (closed || !handoffs.enabled() || !option) return;
+					if (inFlight.has(`pair:${id}`)) {
+						delete option.signature;
+						option.delay = "pending";
+					}
+					return option;
+				}
+			: undefined,
 		pairRetryOptions: handoffs
 			? async (id: string, digest: string) => {
 					if (closed || !handoffs.enabled()) return [];

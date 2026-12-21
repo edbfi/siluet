@@ -44,6 +44,8 @@ export function pairRetryDecision(
 		note: null,
 		expiresAt,
 		limit: valid ? limit : null,
+		pair: pair || undefined,
+		disputed: update.billing?.status === "conflicting",
 		available:
 			!!pair &&
 			pair[position - 1].state === "available" &&

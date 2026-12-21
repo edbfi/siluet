@@ -5,7 +5,11 @@ import { resultLinkStore } from "../../db/job-result-links";
 import { sessionDeadline } from "../../db/owner-proofs";
 import type { PairMember } from "../../db/pair-completion";
 import { type RecoverySnapshot, recoverablePair } from "../../db/pair-recovery";
-import { authorizePairRetry, type PairRetryAction } from "../../db/pair-retry-access";
+import {
+	authorizePairAction,
+	type PairAgainAction,
+	type PairRetryAction,
+} from "../../db/pair-retry-access";
 import {
 	cancelPairRead,
 	currentPairRead,
@@ -33,7 +37,7 @@ export async function unchangedPairPrior(installation: Installation, member: Pai
 	}
 }
 
-// Fixture Refresh, restart recovery and explicit Retry. Keep the reservation through handoff, but
+// Fixture Refresh, restart recovery and explicit downloads. Keep the reservation through handoff, but
 // release the database before waiting for a simulated response.
 export async function refreshOfflinePair(
 	installation: Installation,
@@ -47,7 +51,7 @@ export async function refreshOfflinePair(
 	recovery?: {
 		take: (snapshot: RecoverySnapshot) => boolean;
 	},
-	retry?: { action: PairRetryAction; discard: () => void; checked: () => void },
+	retry?: { action: PairRetryAction | PairAgainAction; discard: () => void; checked: () => void },
 ) {
 	const id = job.task_id;
 	if (!id || !enabled()) return;
@@ -67,7 +71,7 @@ export async function refreshOfflinePair(
 		const reserved = await db.transaction(
 			async (tx) => {
 				if (retry) {
-					const prior = await authorizePairRetry(
+					const prior = await authorizePairAction(
 						tx,
 						retry.action,
 						started,
@@ -98,7 +102,7 @@ export async function refreshOfflinePair(
 				const current = await currentPairRead(tx, job, token, started, snapshot);
 				const grant =
 					retry &&
-					(await authorizePairRetry(
+					(await authorizePairAction(
 						tx,
 						retry.action,
 						started,
@@ -154,7 +158,7 @@ export async function refreshOfflinePair(
 					if (time === Infinity) return;
 					const grant =
 						retry &&
-						(await authorizePairRetry(tx, retry.action, time, (_, db) => access.readable(db), {
+						(await authorizePairAction(tx, retry.action, time, (_, db) => access.readable(db), {
 							...request.reservation,
 							settling: true,
 						}));
@@ -191,21 +195,24 @@ export async function refreshOfflinePair(
 							throw withdrawn;
 						if (
 							grant &&
-							recorded?.completion?.armed?.some(
-								(a) => "cutoff" in a && typeof a.cutoff === "number" && end >= a.cutoff,
-							)
+							(end >= (recorded?.recheckAt ?? Infinity) ||
+								recorded?.completion?.armed?.some(
+									(a) => "cutoff" in a && typeof a.cutoff === "number" && end >= a.cutoff,
+								))
 						)
 							throw expired;
 						return recorded;
 					};
 					if (!grant) return record(tx, time);
-					// A shorter limit may pass during the write. Keep the authenticated
-					// status and expiry without starting a generation or taking a rank.
-					try {
-						return await tx.transaction((nested) => record(nested, time));
-					} catch (error) {
-						if (error !== expired) throw error;
-						return record(tx, latest);
+					// Each position may cross a shorter deadline once, including a
+					// missing sibling that would have been eligible for a later Retry.
+					for (let pass = 0; ; pass++) {
+						try {
+							return await tx.transaction((nested) => record(nested, latest));
+						} catch (error) {
+							if (error !== expired) throw error;
+							if (pass === 2) throw withdrawn;
+						}
 					}
 				},
 				{ behavior: "immediate" },
