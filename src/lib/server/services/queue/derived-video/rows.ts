@@ -29,6 +29,7 @@ import {
 	validateDerivedVideoDraft,
 } from "../../../../shared/video-studio/derived-video";
 import { validExtBody } from "../../../../shared/video-studio/ext-body";
+import { kling21StartTier, validKling21Start } from "../../../../shared/video-studio/kling21";
 import {
 	klingStandardPairBinding,
 	klingStandardPairTier,
@@ -151,11 +152,16 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 			!poyoWireMatches(row.key, body.input, inputUrls, validated.draft))
 	)
 		return null;
+	const validateStart = kling21StartTier(live.key)
+		? validKling21Start
+		: klingTurboStartTier(live.key)
+			? validKlingTurboStart
+			: null;
 	if (
-		klingTurboStartTier(live.key) &&
+		validateStart &&
 		(!schemas.rest ||
 			!isDeepStrictEqual(row, videoQueueRowFor(live.key)) ||
-			!validKlingTurboStart(body.input))
+			!validateStart(body.input))
 	)
 		return null;
 	if (

@@ -687,6 +687,37 @@ describe("claim and dispatch", () => {
 			expect(parseFileRequest(body(model, [webp], options), "review")).toBeNull();
 	});
 
+	test("Kling 2.1 checks G8 before putting a single uploaded URL in the scalar start", async () => {
+		const model = "kling-2.1/standard";
+		runtime = await open({ feeds: pricedAt(now) });
+		const options = { duration: 10 };
+		const frame = await staged(800, 300);
+		expect(await review(body(model, [await staged(801, 300, 2)], options))).toMatchObject({
+			error: "frame-shape",
+			tier: "720p",
+		});
+		const reviewed = await review(body(model, [frame], options));
+		expect(reviewed).toMatchObject({
+			quote: { status: "known", perRequest: "60" },
+			wording: { framing: expect.stringContaining("800 × 300") },
+		});
+		expect(JSON.stringify(reviewed.wording)).not.toContain("query and fragment");
+		expect([uploads, posts]).toEqual([0, 0]);
+		expect((await queueFrames(model, [frame], options)).answer).toHaveProperty("jobId");
+		expect(sent.uploads).toEqual([frame.digest]);
+		expect(sent.videos.map((body) => JSON.stringify(body))).toEqual([
+			JSON.stringify({
+				model,
+				input: {
+					prompt,
+					duration: 10,
+					start_image_url: "https://files.poyo.ai/frame-1.jpg",
+					enable_safety_checker: false,
+				},
+			}),
+		]);
+	});
+
 	test("Turbo Standard applies Siluet’s 720p range before upload and checks the manual again at claim", async () => {
 		const model = "kling-3.0-turbo/standard";
 		const manualPins: Record<string, string> = { [model]: currentManualPins[model] };

@@ -386,11 +386,20 @@ describe("status", () => {
 
 test("a file_format_error on a body with frames is a media rejection; a text body keeps validation", async () => {
 	const fetch = reply(error(400, "file_format_error"), 400);
-	const framed = { ...body, input: { ...body.input, image_urls: ["https://files.poyo.ai/a.jpg"] } };
-	expect(await createPoyoVideo(fetch).submit("fixture", framed)).toEqual({
-		kind: "rejected",
-		reason: "media-input",
-	});
+	const frame = "https://files.poyo.ai/a.jpg";
+	const framed = { ...body, input: { ...body.input, image_urls: [frame] } };
+	const scalar = {
+		model: "kling-2.1/standard",
+		input: {
+			prompt: body.input.prompt,
+			duration: 5,
+			start_image_url: frame,
+			enable_safety_checker: false,
+		},
+	};
+	const rejected = { kind: "rejected", reason: "media-input" } as const;
+	expect(await createPoyoVideo(fetch).submit("fixture", framed)).toEqual(rejected);
+	expect(await createPoyoVideo(fetch).submit("fixture", scalar)).toEqual(rejected);
 	expect(await createPoyoVideo(fetch).submit("fixture", body)).toEqual({
 		kind: "rejected",
 		reason: "validation",

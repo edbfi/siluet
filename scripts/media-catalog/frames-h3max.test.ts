@@ -87,7 +87,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// Quality's first and last frames left at theirs (2026-12-10).
 		const projected = queueProjection(rows).rows;
 		const framed = projected.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(53);
+		expect(framed).toHaveLength(54);
 		expect(projected.filter(({ localFrames }) => localFrames)).toEqual(
 			framed.filter((row) => !["happywan", "happywan-prime"].includes(row.key.model)),
 		);
@@ -163,12 +163,11 @@ describe("the frame hold covers G8's keys", () => {
 		expect(codecReason).toBe("D6 codec: 10-bit HEVC or HDR");
 	});
 
-	test("the 7 keys with no frame field are unknown with question 11 in coverage, through the frame hold", () => {
+	test("the held keys with no frame field are unknown with question 11 in coverage, through the frame hold", () => {
 		const { items } = coverage({ rows });
 		for (const [model, operation] of [
 			["kling-2.1/pro", ff],
 			["kling-2.1/pro", flf],
-			["kling-2.1/standard", ff],
 			["kling-2.5-turbo-pro", ff],
 			["kling-2.5-turbo-pro", flf],
 			["kling-3.0/4K", ff],

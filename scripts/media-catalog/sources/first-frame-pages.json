@@ -1,4 +1,22 @@
 {
+	"kling21Host": {
+		"visibleHtml": true,
+		"url": "https://kie.ai/kling/v2-1",
+		"sections": [
+			{
+				"from": "Kling 2.1 API Parameters on Kie.ai",
+				"to": "Kling 2.1 Standard vs Pro vs Master",
+				"sha256": "ce77f9e96d547ee3b091e5b4ed7748435ce9c523e4307134d359c350b54f8f45",
+				"quotes": ["kling/v2-1-standard", "Follows the start image", "960×960 from a square image"]
+			},
+			{
+				"from": "What resolution does Kling 2.1 output?",
+				"to": "Does Kling 2.1 generate sound?",
+				"sha256": "e6dd98499a7046e940f4c78727f5f0df3ef8290be0af4b901908db032df4788d",
+				"quotes": ["Kuaishou describes a Standard (720p) mode"]
+			}
+		]
+	},
 	"grokManual": {
 		"url": "https://docs.poyo.ai/api-manual/video-series/grok-imagine-video-1-5.md",
 		"sha256": "20964cea04faa55e045ba2542ebdab7ef9fe127cf64057d820db15b7ae278d81"

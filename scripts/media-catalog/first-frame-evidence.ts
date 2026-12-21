@@ -8,6 +8,11 @@ import {
 	firstFrameShape,
 } from "../../src/lib/server/providers/poyo/catalog/frames/first-frame";
 import {
+	kling21Input,
+	kling21Manual,
+	kling21Page,
+} from "../../src/lib/server/providers/poyo/catalog/video/kling21";
+import {
 	klingTurboHost,
 	klingTurboManual,
 	klingTurboPage,
@@ -17,6 +22,7 @@ import {
 	kling4Schemas,
 	kling45Schemas,
 } from "../../src/lib/server/providers/poyo/catalog/video/schemas";
+import { kling21Start, kling21StartTier } from "../../src/lib/shared/video-studio/kling21";
 import {
 	klingTurboStart,
 	klingTurboStartTier,
@@ -24,7 +30,7 @@ import {
 import type { DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
 import type { QuotedSection, WatchedPage } from "./drift/sources";
-import { klingTurboInput } from "./providers/poyo/kling30-turbo";
+import { klingTurboInput } from "./providers/poyo/kling-start";
 import pages from "./sources/first-frame-pages.json";
 import {
 	klingAPI,
@@ -51,6 +57,9 @@ const kling45FrameQuotes = [
 export function klingFrameProblem(url: string, text: string) {
 	if (url === kling45Manual.url && kling45FrameQuotes.some((quote) => !text.includes(quote)))
 		return "Kling 4.5 Preview frame quote missing";
+	const standard = [kling21Page, kling21Manual].find((page) => page.url === url);
+	if (standard?.quotes.some((quote) => !text.includes(quote)))
+		return "Kling 2.1 frame quote missing";
 	const guide = [klingTurboPage, klingTurboHost, klingTurboManual].find((page) => page.url === url);
 	if (guide?.quotes.some((quote) => !text.includes(quote)))
 		return "Kling 3.0 Turbo frame quote missing";
@@ -58,6 +67,8 @@ export function klingFrameProblem(url: string, text: string) {
 
 const reviewedPages: Readonly<Record<string, EvidencePage>> = {
 	...pages,
+	kling21Page,
+	kling21Manual,
 	klingTurboPage,
 	klingTurboManual,
 	klingTurboHost,
@@ -108,6 +119,14 @@ const kling45Frame = {
 	],
 } as const;
 export const firstFrameEvidence: readonly FrameEvidence[] = [
+	{
+		model: kling21Start.model,
+		catalog: kling21Input,
+		tiers: ["720p"],
+		support: ["720p"],
+		pages: ["kling21Page", "kling21Manual", "kling21Host"],
+		framing: ["kling21Host", "kling/v2-1-standard", "Follows the start image"],
+	},
 	{
 		model: klingTurboStart.model,
 		catalog: klingTurboInput,
@@ -209,13 +228,15 @@ export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) 
 	const { model, catalog, rest = catalog, tiers, support } = record;
 	const operation = record.operation ?? firstFrameOperation;
 	const framing = firstFrameFramingFor(model, operation);
+	const key = { provider: "poyo", route: "POST /api/generate/submit", model, operation } as const;
+	const scalarTier = kling21StartTier(key);
 	if (
 		row.model !== model ||
 		row.route !== "POST /api/generate/submit" ||
 		row.catalog !== catalog ||
 		row.rest !== rest ||
 		!row.operations.includes(operation) ||
-		!row.inputs.includes("image_urls") ||
+		!row.inputs.includes(scalarTier ? "start_image_url" : "image_urls") ||
 		!framing ||
 		support.length !== framing.tiers.length ||
 		!support.every((tier) => tiers.includes(tier) && firstFrameShape(framing, tier))
@@ -229,14 +250,11 @@ export function firstFrameEvidenceBinds(row: DerivedRow, record: FrameEvidence) 
 	)
 		return false;
 	const resolution = row.options.find(({ field }) => field === "resolution");
-	const fixed = klingTurboStartTier({ ...klingTurboStart, model, operation });
-	if (
-		fixed &&
-		(resolution ||
-			!record.pages.includes("klingTurboPage") ||
-			!record.pages.includes("klingTurboManual"))
-	)
-		return false;
+	const fixed = scalarTier ?? klingTurboStartTier(key);
+	const guides = scalarTier
+		? ["kling21Page", "kling21Manual", "kling21Host"]
+		: ["klingTurboPage", "klingTurboManual", "klingTurboHost"];
+	if (fixed && (resolution || guides.some((page) => !record.pages.includes(page)))) return false;
 	const values = fixed ? [fixed] : resolution && narrowedDomain(row, resolution, operation).values;
 	const [page, name, rule] = record.framing ?? [];
 	const follows =

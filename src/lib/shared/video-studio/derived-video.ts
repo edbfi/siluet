@@ -44,8 +44,8 @@ import { isViduFrame } from "../media-catalog/vidu-frames";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
-import { klingStandardPairTier } from "./kling30-pair";
-import { klingTurboStartTier } from "./kling30-turbo";
+import { klingStandardFrameTier } from "./kling-standard";
+import { kling21StartTier } from "./kling21";
 import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
@@ -281,10 +281,10 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	} else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
 		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const wan = isWan26Generation(row.key);
+	const scalarStart = kling21StartTier(row.key);
 	const checkUnicode =
 		wan ||
-		klingStandardPairTier(row.key) ||
-		klingTurboStartTier(row.key) ||
+		klingStandardFrameTier(row.key) ||
 		isPoyoHailuoText(row.key) ||
 		isKling45(row.key) ||
 		isMuseVideoStart(row.key);
@@ -294,7 +294,9 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 		const value = options[field.wire];
 		const given =
 			typeof value === "string" &&
-			(field.wire === "metadata.negative_prompt" || (field.wire === "metadata.template" && wan))
+			((scalarStart && field.wire === "negative_prompt") ||
+				field.wire === "metadata.negative_prompt" ||
+				(field.wire === "metadata.template" && wan))
 				? value.trim()
 				: value;
 		// A cleared text field is omitted. ToAPIs numbers and switches still reject an empty string.
@@ -312,7 +314,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			field.kind === "free-text" &&
 			typeof given === "string" &&
 			!given.isWellFormed() &&
-			(wan || isKlingNegativePrompt(row.key))
+			(scalarStart || wan || isKlingNegativePrompt(row.key))
 		) {
 			errors[field.wire] = "Enter valid Unicode text.";
 			continue;

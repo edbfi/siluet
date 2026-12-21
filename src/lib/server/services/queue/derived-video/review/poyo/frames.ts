@@ -3,6 +3,7 @@ import { isFrameOperation } from "../../../../../../shared/media-catalog/frame-r
 import { isPoyoHappyWan } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
 import { type Frame, labelFrameLimits } from "../../../../../../shared/video-studio/frame-limits";
+import { kling21StartTier } from "../../../../../../shared/video-studio/kling21";
 import {
 	klingO3PairTier,
 	klingStandardPairTier,
@@ -15,6 +16,7 @@ import {
 	firstFrameBasis,
 	firstFrameFramingFor,
 	firstFrameShape,
+	kling21FrameNote,
 	klingTurboFrameNote,
 } from "../../../../../providers/poyo/catalog/frames/first-frame";
 import { flashModel } from "../../../../../providers/poyo/catalog/frames/flash-text";
@@ -64,8 +66,8 @@ function endingFrameLink(fullLink: boolean) {
 	return `Siluet sends the ending frame link${destination} without opening it.`;
 }
 
-function turboStatement(start: string) {
-	return [klingTurboFrameNote, start, galleryLimits, staysWithPoyo].join(" ");
+function klingStartStatement(note: string, start: string) {
+	return [note, start, galleryLimits, staysWithPoyo].join(" ");
 }
 
 function klingPairStatement(row: Pick<VideoQueueRow, "key">, start: string) {
@@ -83,7 +85,8 @@ function klingPairStatement(row: Pick<VideoQueueRow, "key">, start: string) {
 
 export function pendingFrameStatement(row: Pick<VideoQueueRow, "key">, endingLink: boolean) {
 	const pending = "Siluet will check the starting frame dimensions when preparation finishes.";
-	if (klingTurboStartTier(row.key)) return turboStatement(pending);
+	if (kling21StartTier(row.key)) return klingStartStatement(kling21FrameNote, pending);
+	if (klingTurboStartTier(row.key)) return klingStartStatement(klingTurboFrameNote, pending);
 	if (klingStandardPairTier(row.key))
 		return klingPairStatement(row, endingLink ? `${pending} ${endingFrameLink(true)}` : pending);
 	return endingLink ? `${pending} ${endingFrameLink(isVeoImage(row.key))}` : pending;
@@ -104,7 +107,10 @@ export function framingStatement(
 	frame?: CheckedFrame,
 ) {
 	if (!row.following || row.key.provider !== "poyo") return null;
-	if (klingTurboStartTier(row.key)) return turboStatement(startingFrame(frame, true));
+	if (kling21StartTier(row.key))
+		return klingStartStatement(kling21FrameNote, startingFrame(frame, true));
+	if (klingTurboStartTier(row.key))
+		return klingStartStatement(klingTurboFrameNote, startingFrame(frame, true));
 	if (klingStandardPairTier(row.key)) return klingPairStatement(row, startingFrame(frame, true));
 	const tier = typeof input?.resolution === "string" ? input.resolution : null;
 	const { model, operation } = row.key;

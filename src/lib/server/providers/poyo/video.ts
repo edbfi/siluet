@@ -109,11 +109,14 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 			const reason = reasons.get(`${value.code}:${value.error.type}`);
 			// A body with frames could not be read as images (G8c): the frames are at fault, and so are a
 			// reference body's references (G8b).
-			const media = [
-				body.input.image_urls,
-				body.input.reference_image_urls,
-				body.input.reference_video_urls,
-			].some((value) => Array.isArray(value) && value.length > 0);
+			const start = body.input.start_image_url;
+			const media =
+				(typeof start === "string" && start.length > 0) ||
+				[
+					body.input.image_urls,
+					body.input.reference_image_urls,
+					body.input.reference_video_urls,
+				].some((value) => Array.isArray(value) && value.length > 0);
 			if (media && value.code === 400 && value.error.type === "file_format_error")
 				return { kind: "rejected", reason: "media-input" };
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };

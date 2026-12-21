@@ -33,6 +33,7 @@ import type {
 	ReviewedRule,
 	Schema,
 } from "../../../../src/lib/shared/media-catalog/schema";
+import { kling21Host } from "../../sources/first-frame-pages.json";
 import pageReviews from "../../sources/page-reviews.json";
 import type catalog from "../../sources/poyo-695a325.json";
 import openapi from "../../sources/poyo-openapi-2026-12-19.json";
@@ -124,7 +125,7 @@ export type RowSources = {
 	readonly dispositions?: readonly ConstructDisposition[];
 };
 // Include the full-document frame pins with the model pages at both admission checks.
-export const guidePages = [
+const fullPages = [
 	...pageReviews.pages,
 	flashGrid,
 	klingTurboManual,
@@ -136,6 +137,8 @@ export const guidePages = [
 	},
 ];
 
+export const guidePages = [...fullPages, kling21Host];
+
 export const pinned: RowSources = {
 	models: openapi.models as RowSources["models"],
 	schemas: openapi.schemas as RowSources["schemas"],
@@ -146,7 +149,7 @@ export const pinned: RowSources = {
 	// A page watched by its quoted sections has no digest, so no evidence binds it.
 	pages: Object.fromEntries(
 		// Translator shares the status guide watched for Layerize.
-		[...guidePages, poyoLayerEvidence.status].flatMap(({ sha256, ...page }) => {
+		[...fullPages, poyoLayerEvidence.status].flatMap(({ sha256, ...page }) => {
 			if (sha256 === undefined) return [];
 			return [
 				[

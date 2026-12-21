@@ -637,7 +637,7 @@ export function normalizeRates(
 				rate.kind === "per-second-frame-table") &&
 			reviewed !== digest
 		) {
-			reportGap?.(key, "Its reviewed per-second billing or input schema changed.");
+			reportGap?.(key, "Its reviewed billing or input schema changed.");
 			continue;
 		}
 		rates[key] = rate;

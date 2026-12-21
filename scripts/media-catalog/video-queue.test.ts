@@ -46,6 +46,7 @@ import {
 	videoQueuePath,
 } from "./queue";
 import { priceBinding, queueField } from "./queue-build";
+import { kling21Host } from "./sources/first-frame-pages.json";
 import catalogSource from "./sources/poyo-695a325.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
@@ -1402,32 +1403,65 @@ test.each([
 	},
 );
 
-test("Kling Turbo Standard uses one starting frame at a fixed tier with all three guides", () => {
-	const model = "kling-3.0-turbo/standard",
-		op = "first-frame-to-video";
-	const start = queueRow(row(model), op);
-	expect(start).toMatchObject({
-		following: true,
-		localFrames: true,
-		save: { seconds: 15 },
-		price: { dims: [], seconds: "duration" },
-	});
-	expect(start).not.toHaveProperty("cells");
-	expect(typeof queueRow(row("kling-3.0-turbo/pro"), op)).toBe("string");
-	for (const url of [
-		"https://poyo.ai/models/kling-3-0-turbo/llms.txt",
-		"https://docs.poyo.ai/api-manual/video-series/kling-3-0-turbo.md",
-		"https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation.md",
-	]) {
-		const pages = { ...pinned.pages };
-		pages[url] = { ...pages[url], sha256: "changed" };
-		expect(typeof queueRow(derive(model, { pages }), op)).toBe("string");
+test.each([
+	["kling-3.0-turbo", "kling-3-0-turbo", 15, { dims: [], seconds: "duration" }],
+	["kling-2.1", "kling-2-1", 10, { dims: ["duration"] }],
+] as const)(
+	"%s Standard queues one starting frame with its reviewed guides",
+	(id, slug, seconds, price) => {
+		const model = `${id}/standard`,
+			op = "first-frame-to-video";
+		const source = row(model);
+		const start = queueRow(source, op);
+		expect(start).toMatchObject({
+			following: true,
+			localFrames: true,
+			save: { seconds },
+			price,
+		});
+		expect(start).not.toHaveProperty("cells");
+		expect(typeof queueRow(row(`${id}/pro`), op)).toBe("string");
+		for (const url of [
+			`https://poyo.ai/models/${slug}/llms.txt`,
+			`https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
+			...(id === "kling-3.0-turbo"
+				? ["https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation.md"]
+				: []),
+		]) {
+			const pages = { ...pinned.pages };
+			pages[url] = { ...pages[url], sha256: "changed" };
+			expect(typeof queueRow(derive(model, { pages }), op)).toBe("string");
+			expect(
+				typeof queueRow(source, op, { pages: guidePages.filter((page) => page.url !== url) }),
+			).toBe("string");
+		}
+		const { spec } = pinned.models[model];
 		expect(
-			typeof queueRow(row(model), op, { pages: guidePages.filter((page) => page.url !== url) }),
+			typeof queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), op),
 		).toBe("string");
+	},
+);
+
+test("Kling 2.1 Standard requires one scalar start, its price basis and both Kie.ai sections", () => {
+	const source = row("kling-2.1/standard"),
+		op = "first-frame-to-video";
+	expect(queueRow(source, op)).toMatchObject({
+		frames: [{ role: "start", wire: "start_image_url" }],
+	});
+	expect(typeof queueRow({ ...source, basis: "changed" }, op)).toBe("string");
+	const slot = source.frames?.[op]?.[0];
+	if (!slot) throw new Error("Missing scalar start");
+	for (const replacement of [
+		{ ...slot, index: 0 },
+		{ ...slot, wire: "image_urls" },
+		{ ...slot, role: "end" },
+	] as const)
+		expect(typeof queueRow({ ...source, frames: { [op]: [replacement] } }, op)).toBe("string");
+	expect(kling21Host.sections).toHaveLength(2);
+	for (const section of kling21Host.sections) {
+		const pages = guidePages.map((page) =>
+			page.url === kling21Host.url ? { ...page, sections: [section] } : page,
+		);
+		expect(queueRow(source, op, { pages })).toBe("video guide needs review");
 	}
-	const { spec } = pinned.models[model];
-	expect(
-		typeof queueRow(derive(model, { manifest: { ...pinned.manifest, [spec]: "changed" } }), op),
-	).toBe("string");
 });

@@ -913,6 +913,79 @@ describe("C1 first-frame Review and Queue", () => {
 		now = Date.parse(feed.confirmedAt) + 60_000;
 	});
 
+	test("Kling 2.1 signs one public starting frame and replays its scalar request after restart", async () => {
+		model = "kling-2.1/standard";
+		let priced = false;
+		const manualPins: Record<string, string> = { [model]: currentManualPins["kling-2.1/standard"] };
+		runtime = await open({ feeds: async () => (priced ? current : {}), manualPins });
+		const draft = {
+			options: { duration: 5, negative_prompt: `  haze ${startUrl}  ` },
+			frames: [startUrl],
+		};
+		const missing = await review(draft);
+		if (!("token" in missing)) throw Error("Missing unpriced Review");
+		expect(missing.requiresConsent).toBeTrue();
+		const refused = parseDerivedVideoRequest(
+			{ ...request(missing.token, draft), acceptUnknown: false },
+			"submit",
+		);
+		if (!refused) throw Error("Missing unpriced click");
+		expect(await runtime.queue.submit("owner", refused)).toEqual({ error: "invalid" });
+		priced = true;
+		const reviewed = await review(draft);
+		if (!("token" in reviewed)) throw Error(JSON.stringify(reviewed));
+		expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "30" });
+		expect(reviewed.wording.framing).toContain("Kie.ai");
+		expect(reviewed.wording.framing).toContain("without opening");
+		expect(reviewed.wording.output).toContain("query and fragment");
+		expect(JSON.stringify(reviewed)).not.toContain("frame-secret-start");
+		const click = parseDerivedVideoRequest(
+			{ ...request(reviewed.token, draft), acceptUnknown: false },
+			"submit",
+		);
+		if (!click) throw Error("Missing scalar click");
+		for (const bad of [
+			{ frames: [startUrl, endUrl] },
+			...["image_urls", "end_image_url"].map((wire) => ({
+				options: { ...draft.options, [wire]: endUrl },
+			})),
+		]) {
+			const changed = { ...draft, ...bad };
+			expect(await review(changed)).not.toHaveProperty("token");
+			expect(
+				await runtime.queue.submit("owner", { ...click, draft: { ...click.draft, ...bad } }),
+			).not.toHaveProperty("jobId");
+		}
+		const pin = manualPins[model];
+		delete manualPins[model];
+		expect(await runtime.queue.submit("owner", click)).not.toHaveProperty("jobId");
+		expect(posts).toBeEmpty();
+		manualPins[model] = pin;
+		const claimed = await runtime.queue.submit("owner", click);
+		expect(claimed).toHaveProperty("jobId");
+		const [stored] = await imageJobStore(installation).list();
+		expect(stored.save_seconds).toBe(10);
+		expect(stored.binding).toMatch(/^poyo2\./);
+		expect(contractFrames(stored.contract)).toEqual(["start"]);
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open();
+		expect(await runtime.queue.submit("owner", click)).toEqual(claimed);
+		expect(postBytes).toEqual([
+			JSON.stringify({
+				model,
+				input: {
+					prompt,
+					duration: 5,
+					negative_prompt: `haze ${startUrl}`,
+					start_image_url: startUrl,
+					enable_safety_checker: false,
+				},
+			}),
+		]);
+	});
+
 	test("Turbo Standard signs the first-frame risk, estimate and 15-second Save limit", async () => {
 		model = "kling-3.0-turbo/standard";
 		const manualPins: Record<string, string> = {

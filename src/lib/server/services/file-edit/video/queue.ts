@@ -2,8 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { StagedMediaDescriptor } from "../../../../shared/media-staging/descriptor";
 import { type InventoryKey, modelAccessAt } from "../../../../shared/providers/inventory";
 import { toapisOrigin } from "../../../../shared/providers/toapis-origin";
-import { klingStandardPairTier } from "../../../../shared/video-studio/kling30-pair";
-import { klingTurboStartTier } from "../../../../shared/video-studio/kling30-turbo";
+import { klingStandardFrameTier } from "../../../../shared/video-studio/kling-standard";
 import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoStart } from "../../../../shared/video-studio/muse-video";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
@@ -218,8 +217,7 @@ export function createVideoFileQueue(
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		if (shapeTier(row, body.input, live) === "invalid") return invalid;
 		const recheckEvidence =
-			klingStandardPairTier(live.key) ||
-			klingTurboStartTier(live.key) ||
+			klingStandardFrameTier(live.key) ||
 			isPixverseV7(live.key) ||
 			isKling45(live.key) ||
 			isMuseVideoStart(live.key);
@@ -338,7 +336,7 @@ export function createVideoFileQueue(
 				acceptUnknown: false,
 				requiresAcknowledgement: requiresAcknowledgement(row.d4),
 			},
-			klingStandardPairTier(live.key) || klingTurboStartTier(live.key)
+			klingStandardFrameTier(live.key)
 				? async () => current() && !reviewManualProblem(live.key, manualPins)
 				: isKling45(live.key) || isMuseVideoStart(live.key)
 					? async () => current()

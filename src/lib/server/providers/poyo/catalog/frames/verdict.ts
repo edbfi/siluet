@@ -22,14 +22,11 @@ import {
 	labelFrameLimits,
 } from "../../../../../shared/video-studio/frame-limits";
 import { frameAt, statedShape } from "../../../../../shared/video-studio/frame-shape";
+import { klingStandardFrameTier } from "../../../../../shared/video-studio/kling-standard";
 import {
 	kling30Pair,
 	klingStandardPairTier,
 } from "../../../../../shared/video-studio/kling30-pair";
-import {
-	klingTurboStart,
-	klingTurboStartTier,
-} from "../../../../../shared/video-studio/kling30-turbo";
 import { hailuo23Model } from "../../../../../shared/video-studio/poyo-hailuo";
 import { referenceOperations } from "../../../../../shared/video-studio/poyo-references";
 import { frameBounds } from "./bounds";
@@ -187,7 +184,12 @@ export function cellVerdict(
 	if (isFrameOperation(operation)) {
 		const first = firstFrameFramingFor(model, operation, firstFrames);
 		if (first) {
-			const fixed = klingTurboStartTier({ ...klingTurboStart, model, operation });
+			const fixed = klingStandardFrameTier({
+				provider: "poyo",
+				route: "POST /api/generate/submit",
+				model,
+				operation,
+			});
 			if (fixed && Object.keys(cell).length)
 				return unknown("Standard fixes the frame tier without a resolution or ratio field");
 			const tier = fixed ?? String(cell.resolution ?? "no tier");
