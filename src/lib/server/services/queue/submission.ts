@@ -5,7 +5,6 @@ import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { reviewPriceExpiry } from "../../../shared/image-studio/review-price";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
-import { geminiOutputModels } from "../../../shared/media-catalog/gemini-output";
 import type { ImageQueueRow, ReadQueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
@@ -57,6 +56,7 @@ import {
 	derivedImageContract,
 	derivedRows,
 	type ImageContracts,
+	recheckImageEvidence,
 	resolveDerived,
 } from "./derived";
 import { createQueueDrafts, type Editor, type QueueDrafts } from "./draft-queue";
@@ -352,15 +352,13 @@ export async function createSubmissionQueue(
 				if (listingUnavailable(access)) return stale;
 				const until = await nextProviderStart(tx, live.key.provider, "submit", time);
 				if (listingUnavailable(access)) return stale;
-				// Rebuild the signed Gemini disclosures after pricing, including omitted settings.
-				const gemini =
-					live.key.provider === "toapis" && geminiOutputModels.some((id) => id === live.key.model);
-				const latest = gemini ? resolveDerived(live, rows, contracts, manualPins) : resolved;
+				const recheck = recheckImageEvidence(live.key);
+				const latest = recheck ? resolveDerived(live, rows, contracts, manualPins) : resolved;
 				if (!latest || latest.row.contract !== row.contract) return stale;
 				const reviewed = derivedTerms(
 					{ ...live, row: latest.row },
 					latest.request,
-					gemini ? reviewWording(latest.row, live) : bound,
+					recheck ? reviewWording(latest.row, live) : bound,
 					feeds,
 					saved.revision,
 					time,

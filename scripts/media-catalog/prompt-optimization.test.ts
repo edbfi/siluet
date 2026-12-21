@@ -58,7 +58,8 @@ for (const row of rows)
 		expect(omitted.body.metadata).not.toHaveProperty("optimize_prompt_options");
 		const supplied = build({ [wire]: "standard" });
 		const setting = { mode: "standard" };
-		if (key.model === "doubao-seedream-5-0" && key.operation === "text-to-image") {
+		if (key.model === "doubao-seedream-5-0") {
+			const series = key.operation === "sequential-image-set";
 			expect(omitted.body.metadata).not.toHaveProperty("tools");
 			const tools = [{ type: "web_search" }];
 			for (const standard of [false, true]) {
@@ -67,12 +68,17 @@ for (const row of rows)
 					model: "doubao-seedream-5-0",
 					prompt: "A lantern in a meadow",
 					size: "1:1",
-					n: 1,
+					n: series ? 2 : 1,
+					...(row.references && { image_urls: [ref.url] }),
 					disable_nsfw: false,
 					metadata: {
 						resolution: "3K",
 						output_format: "png",
 						tools,
+						...(series && {
+							sequential_image_generation: "auto",
+							sequential_image_generation_options: { max_images: 2 },
+						}),
 						...(standard && { optimize_prompt_options: setting }),
 						watermark: false,
 					},
@@ -149,10 +155,12 @@ for (const row of rows)
 			expect(validateBody(schemas.metadata, metadata, toapisRules, target)).not.toEqual([]);
 	});
 
-test("only Seedream 5.0 text offers web search, in the verified nested object class", () => {
+test("only the three Seedream 5.0 operations offer web search, in the verified nested object class", () => {
 	const offered = toapisQueueRows().filter((row) => row.fields.some(({ wire }) => wire === search));
 	expect(offered.map(({ key }) => [key.model, key.operation])).toEqual([
 		["doubao-seedream-5-0", "text-to-image"],
+		["doubao-seedream-5-0", "reference-image-edit"],
+		["doubao-seedream-5-0", "sequential-image-set"],
 	]);
 	expect(offered[0].fields.find(({ wire }) => wire === search)).toEqual({
 		wire: search,
@@ -234,7 +242,7 @@ test("Seedream search needs a single web_search object and the exact text reques
 	expect(validDerivedBody(other, schemas, request)).toBeFalse();
 });
 
-test("both search choices require the text rule and matching evidence", () => {
+test("Seedream text requires matching search evidence even when search is omitted", () => {
 	const [row] = toapisQueueRows([seedream50Page]);
 	const schemas = toapisSchemas(row, seedream50Page);
 	const prior = "d18e46bb8782f56e10e99a7bcff4c22a4b8c0d4213e20c3d606b64a8ebb99b07";
@@ -257,5 +265,44 @@ test("both search choices require the text rule and matching evidence", () => {
 			{ top: stale(schemas.top, prior), metadata: stale(withdrawn.metadata, prior) },
 		])
 			expect(validDerivedBody(row.key, changed, request)).toBeFalse();
+	}
+});
+
+test("Seedream requires the operation shape and tool schema even when search is omitted", () => {
+	const [text, edit, series] = toapisQueueRows([seedream50Page]);
+	const urls = Array.from({ length: 14 }, (_, i) => `https://images.example.com/${i}.png`);
+	for (const row of [edit, series]) {
+		const schemas = toapisSchemas(row, seedream50Page);
+		const loose = structuredClone(schemas);
+		const props = loose.metadata.catalog.schema.properties as Record<string, unknown>;
+		props.tools = { ...(props.tools as object), maxItems: 2 };
+		const set = row === series;
+		for (const search of [true, false]) {
+			const { tools, ...plain } = searchRequest.body.metadata;
+			const request = (n: number, count?: number) => ({
+				...searchRequest,
+				body: {
+					...searchRequest.body,
+					n,
+					...(count !== undefined && { image_urls: urls.slice(0, count) }),
+					metadata: {
+						...plain,
+						...(search && { tools }),
+						...(set && {
+							sequential_image_generation: "auto",
+							sequential_image_generation_options: { max_images: n },
+						}),
+					},
+				},
+			});
+			const valid = set ? request(2, 13) : request(1, 14);
+			expect(validDerivedBody(row.key, schemas, valid)).toBeTrue();
+			expect(validDerivedBody(row.key, loose, valid)).toBeFalse();
+			expect(validDerivedBody(row.key, schemas, request(set ? 2 : 1, 0))).toBeFalse();
+			expect(validDerivedBody(row.key, schemas, set ? request(3, 13) : request(1))).toBeFalse();
+			if (set) expect(validDerivedBody(row.key, schemas, request(15))).toBeTrue();
+			for (const other of [text, edit, series])
+				if (other !== row) expect(validDerivedBody(other.key, schemas, valid)).toBeFalse();
+		}
 	}
 });

@@ -2,7 +2,6 @@ import { timingSafeEqual } from "node:crypto";
 import { derivedWording } from "../../../../shared/image-studio/catalog-review";
 import { fileDisclosure } from "../../../../shared/image-studio/file-edit";
 import { queueEvidenceProblem } from "../../../../shared/media-catalog/filtering";
-import { geminiOutputModels } from "../../../../shared/media-catalog/gemini-output";
 import {
 	accessLine,
 	type InventoryKey,
@@ -18,6 +17,7 @@ import {
 	derivedImageContract,
 	derivedRows,
 	type ImageContracts,
+	recheckImageEvidence,
 } from "../../queue/derived";
 import { parseReviewToken } from "../acceptance";
 import { acceptedFileBinding, derivedFileBinding, r1bReviewSignature } from "../accepted-binding";
@@ -187,11 +187,9 @@ export function createImageFileQueue(
 			lookup,
 			replay,
 			termsNow: (revision, feeds, setting, modes, access) => {
-				// Recheck format, thinking and safety evidence inside the claim, after pricing and before upload.
-				const current =
-					live.key.provider === "toapis" && geminiOutputModels.some((id) => id === live.key.model)
-						? resolveImage(live, rows, contracts, wording, manualPins)
-						: resolved;
+				const current = recheckImageEvidence(live.key)
+					? resolveImage(live, rows, contracts, wording, manualPins)
+					: resolved;
 				if (!current || current === "blocked" || current.row.contract !== resolved.row.contract)
 					return null;
 				return derivedTerms(live, current, revision, feeds, setting, modes, access);

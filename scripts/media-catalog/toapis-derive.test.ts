@@ -793,11 +793,8 @@ describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T
 			});
 			// The builder sends the mode by operation, so the browser row carries no fixed value.
 			expect(row.fixed).toBeUndefined();
-			// Search is text-only. The set retains the other settings and controls its count.
 			const text = rowOf(model, "text-to-image");
-			expect(row.fields.filter((field) => field.wire !== "n")).toEqual(
-				text.fields.filter((field) => field.wire !== "metadata.tools"),
-			);
+			expect(row.fields.filter((field) => field.wire !== "n")).toEqual([...text.fields]);
 			expect(text.count).toBe(1);
 			expect(text.fields.some((field) => field.wire === "n")).toBe(false);
 			expect(rowOf(model, "reference-image-edit").fields.some((field) => field.wire === "n")).toBe(

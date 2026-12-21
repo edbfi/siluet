@@ -39,7 +39,7 @@ export function hasDisclosure(
 	const wording = terms.wording;
 	if (!wording) return false;
 	const search =
-		input.draft.operation === "text-to-image" &&
+		seedreamSearchWire in input.draft.options &&
 		input.draft.options[seedreamSearchWire] === "web_search";
 	if (
 		wording.output?.mime !== bound?.output?.mime ||

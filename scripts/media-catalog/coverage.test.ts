@@ -2491,13 +2491,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1512,
+		pending: 1510,
 		envelope: 268,
 		withoutPath: 809,
-		total: 2589,
+		total: 2587,
 	});
-	expect(result.tagBlocking).toBe(668);
-	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 124, D: 152, E: 0 });
+	expect(result.tagBlocking).toBe(666);
+	expect(result.blocking).toEqual({ A: 392, B: 0, "B-local": 0, C: 122, D: 152, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2538,9 +2538,9 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 268,
-		pending: 1517,
+		pending: 1515,
 		withoutPath: 809,
-		total: 2594,
+		total: 2592,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3235,25 +3235,19 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 				(name) => name !== "nested object",
 			),
 		});
-	test("Seedream 5.0 text verifies both nested options and its siblings keep the search gap", () => {
+	test("Seedream 5.0 covers both nested options for text, edits and sets", () => {
 		const wire = "metadata.optimize_prompt_options";
 		const representative = "doubao-seedream-5-0";
 		const ordinary = ["text-to-image", "reference-image-edit"];
 		const withSet = [...ordinary, "sequential-image-set"];
-		expect(
-			ofToapis(representative, "metadata.tools").map(({ operation, state }) => [operation, state]),
-		).toEqual([
-			["text-to-image", "verified"],
-			["reference-image-edit", "pending"],
-			["sequential-image-set", "pending"],
-		]);
-		expect(
-			ofToapis(representative, wire).map(({ operation, state }) => [operation, state]),
-		).toEqual([
-			["text-to-image", "verified"],
-			["reference-image-edit", "contract-covered"],
-			["sequential-image-set", "contract-covered"],
-		]);
+		for (const field of [wire, "metadata.tools"])
+			expect(
+				ofToapis(representative, field).map(({ operation, state }) => [operation, state]),
+			).toEqual([
+				["text-to-image", "verified"],
+				["reference-image-edit", "contract-covered"],
+				["sequential-image-set", "contract-covered"],
+			]);
 		for (const model of ["doubao-seedream-5-0-pro", "doubao-seedream-5-0-pro-global"]) {
 			expect(ofToapis(model, wire).map(({ operation, state }) => [operation, state])).toEqual(
 				ordinary.map((operation) => [operation, "contract-covered"]),
@@ -3267,39 +3261,31 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		expect(ofToapis(representative, "metadata.watermark").map((item) => item.state)).toEqual(
 			withSet.map(() => "contract-covered"),
 		);
-		const earlier = beforeNested();
-		expect(earlier.blocking.B).toBe(result.blocking.B + 1);
+		// No uncovered Seedream tools remain to become a class blocker.
+		expect(beforeNested().blocking.B).toBe(result.blocking.B);
 		const incomplete = (report: typeof result) =>
 			report.tag
 				.filter((item) => item.kind === "C" && item.family === "ToAPIs image")
 				.map(({ key }) => [key?.model, key?.operation].join(" "));
-		const previous = new Set(incomplete(earlier));
-		const newlyCounted = incomplete(result).filter((name) => !previous.has(name));
-		expect(newlyCounted.sort()).toEqual([
-			`${representative} reference-image-edit`,
-			`${representative} sequential-image-set`,
-		]);
-		const contract = contractOptions(rows).map((entry) => {
-			if (
-				entry.key.provider !== "toapis" ||
-				entry.key.model !== representative ||
-				entry.key.operation !== "reference-image-edit"
-			)
-				return entry;
-			const { [wire]: _removed, ...offered } = entry.offered;
-			return { ...entry, offered };
-		});
-		// Isolate prompt optimization. A missing tools object already counts this edit under C.
-		const contracts = [...toapis, ...toapisVideoCoverageRows()].map((row) =>
-			row.model === representative && row.operations.includes("reference-image-edit")
-				? { ...row, options: row.options.filter(({ field }) => field !== "metadata.tools") }
-				: row,
-		);
-		const complete = coverage({ rows, toapis: contracts });
-		expect(incomplete(complete)).not.toContain(`${representative} reference-image-edit`);
-		const withdrawn = coverage({ rows, toapis: contracts, contract });
-		expect(withdrawn.blocking.C).toBe(complete.blocking.C + 1);
-		expect(incomplete(withdrawn)).toContain(`${representative} reference-image-edit`);
+		for (const operation of ["reference-image-edit", "sequential-image-set"]) {
+			const name = `${representative} ${operation}`;
+			expect(incomplete(result)).not.toContain(name);
+			for (const field of [wire, "metadata.tools"]) {
+				const contract = contractOptions(rows).map((entry) => {
+					if (
+						entry.key.provider !== "toapis" ||
+						entry.key.model !== representative ||
+						entry.key.operation !== operation
+					)
+						return entry;
+					const { [field]: _removed, ...offered } = entry.offered;
+					return { ...entry, offered };
+				});
+				const withdrawn = coverage({ rows, contract });
+				expect(withdrawn.blocking.C).toBe(result.blocking.C + 1);
+				expect(incomplete(withdrawn)).toContain(name);
+			}
+		}
 	});
 
 	test("only offered Official instructions retain the unknown limit, with continuation still pending", () => {
@@ -3861,7 +3847,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 		// Five Seedance keys still omit the documented web search tool.
 		// Flash, Standard and Fast omit likeness groups and Auto on both frame keys.
 		// Wan 2.6 text still holds tier and ratio. Image mode has no remaining C.
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(63);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(61);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3966,9 +3952,7 @@ describe("the six kinds of tag-blocking items (docs-first rule)", () => {
 					state: !held && operation === "text-to-image" ? "verified" : state,
 				});
 				if (held) expect(items[0]?.reason).toContain("availability is unconfirmed");
-				expect(kindsOf(model, operation, result, "toapis")).toEqual(
-					held ? ["A"] : operation === "text-to-image" ? [] : ["C"],
-				);
+				expect(kindsOf(model, operation, result, "toapis")).toEqual(held ? ["A"] : []);
 				const counts = items.filter(({ option }) => option === "n");
 				if (operation === "sequential-image-set") {
 					expect(counts).toMatchObject([{ values: "2–15", state }]);
@@ -4317,7 +4301,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Kling camera control moves five pending options to unknown.
 	// Gemini Omni image operations add five verified, four contract-covered, four pending and three unknown options.
 	expect(report).toContain(
-		"3944 (Poyo.ai 2365, ToAPIs 1579); verified 380, contract-covered 1411, pending 1423, unsupported 0, unknown 730.",
+		"3944 (Poyo.ai 2365, ToAPIs 1579); verified 380, contract-covered 1413, pending 1421, unsupported 0, unknown 730.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

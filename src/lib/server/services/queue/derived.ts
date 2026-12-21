@@ -52,7 +52,10 @@ import {
 import { samplingPage } from "../../../shared/media-catalog/toapis/gemini-sampling";
 import { thinkingPage } from "../../../shared/media-catalog/toapis/gemini-thinking";
 import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
-import { seedreamSearchRule } from "../../../shared/media-catalog/toapis/seedream-5.0";
+import {
+	seedreamSearchRule,
+	seedreamSearchSchema,
+} from "../../../shared/media-catalog/toapis/seedream-5.0";
 import { nanoStandardOperation } from "../../../shared/media-catalog/toapis-nano";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { fluxOrMuseImage } from "../../providers/poyo/catalog/image/flux-muse";
@@ -290,6 +293,14 @@ export function parseDerivedRequest(
 	return { ...live, row, request, options };
 }
 
+/** These signed disclosures depend on the nested rules even when the fields are omitted. */
+export function recheckImageEvidence(key: QueueKey) {
+	return (
+		key.provider === "toapis" &&
+		(key.model === seedreamSearchRule.model || geminiOutputModels.some((id) => id === key.model))
+	);
+}
+
 /**
  * The current row, with its contract digest, and exact request for a derived draft, or null when
  * the row is gone or no longer accepts the draft: the browser's validation, then both pinned
@@ -482,26 +493,31 @@ export function validDerivedBody(
 	const { metadata = {}, ...top } = request.body;
 	if (!plain(metadata)) return false;
 	// Even omission needs the rule. Existing claims replay before validation.
-	const search = Object.hasOwn(metadata, "tools");
-	const seedreamText = key.model === seedreamSearchRule.model && key.operation === "text-to-image";
-	if (search || seedreamText) {
+	if (key.model === seedreamSearchRule.model || Object.hasOwn(metadata, "tools")) {
 		const { schema, sha256 } = schemas.metadata.catalog;
 		if (
-			!seedreamText ||
+			key.model !== seedreamSearchRule.model ||
 			key.route !== "POST /v1/images/generations" ||
 			request.method !== "POST" ||
 			schemas.top.catalog.sha256 !== sha256 ||
+			!plain(schema.properties) ||
+			canonicalJson(schema.properties.tools) !== canonicalJson(seedreamSearchSchema) ||
 			!boundRules(schema, { ...target, source: "catalog", sha256, rules: toapisRules }).includes(
 				seedreamSearchRule,
 			)
 		)
 			return false;
-		if (
-			search &&
-			(top.n !== 1 ||
-				Object.hasOwn(top, "image_urls") ||
-				Object.hasOwn(metadata, "sequential_image_generation") ||
-				Object.hasOwn(metadata, "sequential_image_generation_options"))
+		// All three operations share a page digest. Bind the mode even if a sibling's
+		// schema was supplied. The set rules below enforce the combined count.
+		const references = Object.hasOwn(top, "image_urls");
+		if (references && (!Array.isArray(top.image_urls) || !top.image_urls.length)) return false;
+		if (key.operation === "sequential-image-set") {
+			if (metadata.sequential_image_generation !== "auto") return false;
+		} else if (
+			top.n !== 1 ||
+			references !== (key.operation === "reference-image-edit") ||
+			Object.hasOwn(metadata, "sequential_image_generation") ||
+			Object.hasOwn(metadata, "sequential_image_generation_options")
 		)
 			return false;
 	}

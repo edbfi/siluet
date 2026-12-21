@@ -767,6 +767,10 @@ Qualify 5.0 independently for prompt optimization and [sequential sets](SPEC-mul
 
 **Seedream web search, 2026-12-20 (council).** Keep the [single-image text request](SPEC-catalog-engine.md#toapis-seedream-web-search) priced when it omits `tools`. This exception to the unresolved-default rule preserves the existing request. The guide describes enabling search explicitly, and its ordinary examples omit the field. An explicit search has no documented total, so require unknown-cost consent even with a current image rate.
 
+<a id="seedream-search-combinations"></a>
+
+**Seedream search combinations, 2026-12-20 (council).** The [5.0 guide](https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0/generation.md) lists search across generation modes and explicitly restricts the sequential controls. As with prompt optimization, allow search on edits and sets as a disclosed inference. Only text has a search example. Require fresh unknown-cost consent even when the previous request was already unpriced. Never resubmit without search. If ordinary use reveals an explicit provider rejection naming search or `tools` as incompatible with a mode, record it and hold that combination. A failed link or an unexplained failure is inconclusive. Keep existing billing and uncertain-submission rules. This decision authorizes no paid probe.
+
 ### Provider results in Jobs
 
 **Owner direction, 2026-12-15. Council approved offline implementation.** Fix Gallery when it fails and keep the provider’s link on every completed job. A creator may have paid for a file that Siluet cannot preview or save. Restarting should not cost them the chance to retrieve it.

@@ -890,7 +890,7 @@ describe("derived file edits", () => {
 	] as const;
 	for (const standard of [false, true])
 		test.each(seedreamCases)(
-			`%s %s binds prompt optimization (${standard ? "Standard" : "Model default"}) before uploading a mixed reference`,
+			`%s %s binds prompt optimization (${standard ? "Standard" : "Model default"}) and search where offered before upload`,
 			async (model, operation, resolution) => {
 				let diagnostics: Diagnostics;
 				const h = await harness({}, false, { record: (event) => diagnostics.record(event) });
@@ -904,43 +904,32 @@ describe("derived file edits", () => {
 					});
 					if (!row) throw new Error("Missing Seedream row");
 					const set = operation === "sequential-image-set";
-					const list = (generation: number, models: string[]) =>
-						h.db.use((tx) =>
-							recordSnapshot(tx, {
-								origin: "https://api.toapis.com",
-								scope: "image",
-								revision: 1,
-								generation,
-								checkedAt: Date.now(),
-								result: { outcome: "succeeded", models },
-							}),
-						);
-					await list(2, [model]);
+					const offersSearch = model === "doubao-seedream-5-0";
+					const search = offersSearch && standard;
+					await h.listModels(2, [model]);
 					const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
-					const raw = (value: unknown, review?: Reviewed) => {
+					const raw = (value: unknown, review?: Reviewed, webSearch = search) => {
 						const request = body(
 							row,
 							[remote, review?.files[0].stage ?? stage],
 							review && { token: review.token, acceptUnknown: true },
 						);
-						const draft = request.draft;
-						return {
-							...request,
-							draft: {
-								...draft,
-								options: {
-									...draft.options,
-									...(value !== undefined && { "metadata.optimize_prompt_options": value }),
-								},
-							},
-						};
+						Object.assign(request.draft.options, {
+							...(value !== undefined && { "metadata.optimize_prompt_options": value }),
+							...(webSearch && { "metadata.tools": "web_search" }),
+						});
+						return request;
 					};
 					const mode = standard ? "standard" : undefined;
 					const review = await h.api.review(h.scope, parse(raw(mode)));
 					if (!("token" in review))
 						throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
-					if (set)
-						expect(review.quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+					if (offersSearch) {
+						const reason = search ? "unsupported-input" : set ? "count-unpriced" : "missing-feed";
+						expect(review.quote).toEqual({ status: "unknown", reason, maxAttempts: 1 });
+						expect(review.acceptUnknown).toBe(false);
+						if (search) expect("wording" in review && review.wording.samePath).toMatch(/uploaded/i);
+					}
 					expect(review.requiresConsent).toBe(true);
 					const submit = parse(raw(mode, review));
 					expect(await h.api.submit(h.scope, { ...submit, acceptUnknown: false })).toEqual({
@@ -949,13 +938,40 @@ describe("derived file edits", () => {
 					expect(
 						await h.api.submit(h.scope, parse(raw(standard ? undefined : "standard", review))),
 					).toEqual({ error: "invalid" });
+					if (offersSearch)
+						expect(await h.api.submit(h.scope, parse(raw(mode, review, !search)))).toEqual({
+							error: "invalid",
+						});
 					expect(parseFileRequest(raw({ mode: "standard" }, review), "submit")).toBeNull();
+					if (search && !set) {
+						let changed = false;
+						const stale = await h.queue({
+							loadFeeds: async () => {
+								changed = true;
+								return {};
+							},
+							wording: (...args) => {
+								const bound = derivedWording(...args);
+								return changed ? { ...bound, samePath: "Search guidance removed" } : bound;
+							},
+						});
+						try {
+							expect(await stale.submit(h.scope, submit)).toEqual({ error: "stale" });
+							expect(changed).toBeTrue();
+							expect(h.uploads).toEqual([]);
+							expect(h.posts).toEqual([]);
+						} finally {
+							await stale.close();
+						}
+					}
 					// Listing every sibling still grants no access to the selected ID.
-					await list(3, [...new Set(seedreamCases.map(([id]) => id).filter((id) => id !== model))]);
+					await h.listModels(3, [
+						...new Set(seedreamCases.map(([id]) => id).filter((id) => id !== model)),
+					]);
 					expect(await h.api.submit(h.scope, submit)).toMatchObject({ error: "stale" });
 					expect(h.uploads).toEqual([]);
 					expect(h.posts).toEqual([]);
-					await list(4, [model]);
+					await h.listModels(4, [model]);
 					const fresh = await h.api.review(h.scope, parse(raw(mode)));
 					if (!("token" in fresh)) throw new Error("Missing refreshed Review");
 					const click = parse(raw(mode, fresh));
@@ -978,6 +994,7 @@ describe("derived file edits", () => {
 								watermark: false,
 								output_format: "png",
 								...(standard && { optimize_prompt_options: { mode: "standard" } }),
+								...(search && { tools: [{ type: "web_search" }] }),
 								...(set && {
 									sequential_image_generation: "auto",
 									sequential_image_generation_options: { max_images: 2 },
