@@ -4,10 +4,7 @@ import { layerOperation } from "../../shared/gallery/positioned-layers";
 import { capture } from "../services/queue/contracts/original-delivery";
 import { requiresSaveInputProof, videoInputGuard } from "../services/queue/contracts/poyo-input";
 import { isExtensionClaim } from "../services/queue/contracts/seedance-extension";
-import {
-	offlineSharedVersion,
-	sharedVersion,
-} from "../services/queue/contracts/shared-video-binding";
+import { pausedSharedVersion } from "../services/queue/contracts/shared-video-binding";
 import { validSharedClaim } from "../services/queue/contracts/shared-video-claim";
 import { isProductionOriginal } from "../services/queue/review-signature";
 import { permitsExtension } from "./extension-read";
@@ -67,8 +64,7 @@ async function releaseTrialReplacements(tx: InstallationTransaction) {
 	const sign = await availableReviewSignerIn(tx);
 	if (!sign) return;
 	for (const job of pending) {
-		if (!offlineSharedVersion(sharedVersion(job.binding)) || !validSharedClaim(job, sign, "replay"))
-			continue;
+		if (!pausedSharedVersion(job) || !validSharedClaim(job, sign, "replay")) continue;
 		await reconcileStagingCharge(tx, job.id, 0);
 	}
 }

@@ -7,7 +7,7 @@ import {
 } from "../services/gallery/original-delivery.fixture";
 import { selectedJobs } from "../services/jobs/job-snapshot";
 import { savedSets } from "../services/jobs/set-summary";
-import { sharedClosed } from "../services/queue/contracts/shared-video-binding";
+import { sharedClosed, sharedRouting } from "../services/queue/contracts/shared-video-binding";
 import { videoDispatchCheck } from "../services/queue/contracts/video-dispatch";
 import { wanTerms } from "../services/queue/contracts/wan-input";
 import { sharedReviewId, wanReviewId } from "../services/queue/review-signature";
@@ -20,7 +20,7 @@ import { sameDelivery } from "./job-delivery";
 import { historyState, memberAmounts, overviewPage, thumbnails } from "./job-overview";
 import { providerStore } from "./provider-store";
 import { saveIntentStore } from "./save-intent";
-import { offlineTrial, originalWorkEnabled } from "./set-retry";
+import { offlineTrial, originalWorkEnabled, sharedRoutingSql } from "./set-retry";
 
 test("shared delivery rejects a stale snapshot after a change to the agreement or its clocks", async () => {
 	await using f = await openDelivery();
@@ -49,12 +49,11 @@ test("shared delivery rejects a stale snapshot after a change to the agreement o
 	});
 });
 
-function deliveryFlags({
-	id,
-	binding = null,
-	contract,
-	save_outcome = null,
-}: Parameters<typeof sharedClosed>[0]) {
+function deliveryFlags(
+	{ id, binding = null, contract, save_outcome = null }: Parameters<typeof sharedClosed>[0],
+	stamp: string | null = null,
+) {
+	const { originalWorkEnabled, offlineTrial } = sharedRoutingSql(stamp);
 	return sql`WITH image_job(id,binding,contract,save_outcome) AS
 		(VALUES (${id},${binding},${contract},${save_outcome}))
 		SELECT ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial FROM image_job`;
@@ -80,6 +79,70 @@ test("SQL and Jobs enable only matching production shared versions", async () =>
 				});
 				expect(sharedClosed({ id, binding, contract })).toBe(!live);
 			}
+		}
+	});
+});
+
+test("only the owning archive routes a Pro job and keeps it out of paused cleanup", async () => {
+	await using f = await openDelivery();
+	const id = sharedReviewId(now);
+	const stamp = `${"a".repeat(40)} ${"b".repeat(40)} seedance-pro-candidate`;
+	const other = stamp.replace(/^a/, "c");
+	const binding = `original-shared-single-v6:${"d".repeat(64)}`;
+	const delivery = { version: 6, issuer: "shared-original", kind: "single-video" };
+	const contract = JSON.stringify({ candidateStamp: stamp, delivery });
+	const job = { id, binding, contract };
+	for (const route of [sharedRouting, sharedRoutingSql])
+		expect(() => route("HEAD")).toThrow("Invalid Seedance build stamp");
+	await f.db.use(async (db) => {
+		async function check(
+			build: string | null,
+			row: Parameters<typeof sharedClosed>[0],
+			enabled: boolean,
+			trial = false,
+		) {
+			const route = sharedRouting(build);
+			expect(await db.get(deliveryFlags(row, build)), row.contract ?? "missing").toEqual({
+				enabled: Number(enabled),
+				trial: Number(trial),
+			});
+			expect(route.sharedClosed(row)).toBe(!enabled);
+			expect(route.pausedSharedVersion(row)).toBe(!enabled);
+		}
+		await check(null, job, false, true);
+		await check(stamp, job, true);
+		await check(other, job, false);
+		const duplicate = `"candidateStamp" : "${other}"`;
+		for (const changed of [
+			null,
+			"{",
+			`${contract}\0`,
+			JSON.stringify({ delivery }),
+			JSON.stringify({ delivery, nested: { candidateStamp: stamp } }),
+			contract.replace(stamp, "HEAD"),
+			contract.replace('":"', '": "'),
+			contract.replace("candidateStamp", "\\u0063andidateStamp"),
+			contract.replace(stamp, `\\u0061${stamp.slice(1)}`),
+			`{${duplicate},${contract.slice(1)}`,
+			`${contract.slice(0, -1)},${duplicate}}`,
+			`${contract.slice(0, -1)},"nested":{"candidateStamp":"${stamp}"}}`,
+			contract.replace('"version":6', '"version":5'),
+			`${contract.slice(0, -1)},"kind":"video-and-last-frame"}`,
+		])
+			await check(stamp, { ...job, contract: changed }, false);
+		await check(stamp, { ...job, save_outcome: '{"pairIntent":{}}' }, false);
+		await check(stamp, { ...job, id: wanReviewId(now) }, false);
+		for (const version of [1, 2, 3, 4, 5]) {
+			await check(
+				stamp,
+				{
+					id,
+					binding: binding.replace("-v6", `-v${version}`),
+					contract: JSON.stringify({ delivery: { ...delivery, version } }),
+				},
+				version !== 1,
+				version === 1,
+			);
 		}
 	});
 });
@@ -433,17 +496,20 @@ test("a surviving member overrides both active and offline single-video profiles
 	await using f = await openDelivery();
 	const id = await completedPair(f.db, "member", sharedReviewId(now));
 	await f.db.use(async (db) => {
-		const read = sql`SELECT ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial
+		const stamp = `${"a".repeat(40)} ${"b".repeat(40)} seedance-pro-candidate`;
+		const active = sharedRoutingSql(stamp);
+		const read = sql`SELECT ${active.originalWorkEnabled} AS active, ${originalWorkEnabled} AS enabled, ${offlineTrial} AS trial
 			FROM image_job WHERE id=${id}`;
 		for (const version of [1, 4, 6]) {
 			const binding = `original-shared-single-v${version}:${"a".repeat(64)}`;
 			const contract = JSON.stringify({
+				...(version === 6 && { candidateStamp: stamp }),
 				delivery: { version, issuer: "shared-original", kind: "single-video" },
 			});
 			await db.run(
 				sql`UPDATE image_job SET binding=${binding},contract=${contract} WHERE id=${id}`,
 			);
-			expect(await db.get(read)).toEqual({ enabled: 0, trial: 0 });
+			expect(await db.get(read)).toEqual({ active: 0, enabled: 0, trial: 0 });
 		}
 	});
 });

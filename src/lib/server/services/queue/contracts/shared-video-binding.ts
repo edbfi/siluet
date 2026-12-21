@@ -1,5 +1,13 @@
 import { isSharedOriginal } from "../review-signature";
 import { contractMarker, hasPairOutcome } from "./contract-marker";
+import { seedanceStamp } from "./seedance-generation-v6";
+
+// Only a qualified offline archive can supply this constant. No active build yet.
+export const activeSeedanceStamp: string | null = null;
+
+export function checkBuildStamp(stamp: string | null) {
+	if (stamp !== null && !seedanceStamp(stamp)) throw new Error("Invalid Seedance build stamp.");
+}
 
 export const currentSharedVersion = 5;
 const versions = [6, currentSharedVersion, 4, 3, 2, 1] as const;
@@ -34,30 +42,53 @@ export const sharedSingleMarker = contractMarker("kind", "single-video");
 
 // Routing only. Match originalWorkEnabled in db/set-retry. Every privileged
 // use still requires validSharedClaim and the installation's signing key.
-export function sharedClosed(job: {
+type RoutingJob = {
 	id: string;
 	binding?: string | null;
 	contract: string | null;
 	save_outcome?: string | null;
-}) {
-	if (hasPairOutcome(job.save_outcome)) return true;
-	if (job.contract && pairMarker.test(job.contract)) return true;
-	if (!isSharedOriginal(job.id))
-		return (
-			!!job.binding?.startsWith(sharedBindingPrefix) ||
-			(!!job.contract &&
-				(sharedIssuerMarker.test(job.contract) || sharedSingleMarker.test(job.contract)))
-		);
-	const version = sharedVersion(job.binding);
-	if (!version || offlineSharedVersion(version) || !job.contract) return true;
-	try {
-		const { delivery } = JSON.parse(job.contract);
-		return (
-			delivery?.issuer !== "shared-original" ||
-			delivery.version !== version ||
-			delivery.kind !== "single-video"
-		);
-	} catch {
-		return true;
+};
+
+export function sharedRouting(stamp: string | null) {
+	checkBuildStamp(stamp);
+	function sharedClosed(job: RoutingJob) {
+		if (hasPairOutcome(job.save_outcome)) return true;
+		if (job.contract && pairMarker.test(job.contract)) return true;
+		if (!isSharedOriginal(job.id))
+			return (
+				!!job.binding?.startsWith(sharedBindingPrefix) ||
+				(!!job.contract &&
+					(sharedIssuerMarker.test(job.contract) || sharedSingleMarker.test(job.contract)))
+			);
+		const version = sharedVersion(job.binding);
+		if (!version || version === 1 || (version === 6 && !stamp) || !job.contract) return true;
+		try {
+			const { delivery, candidateStamp } = JSON.parse(job.contract);
+			if (version === 6) {
+				// The sealed contract contains no creator text. Require one compact root
+				// stamp so SQLite and JS cannot select different copies of the key.
+				const key = '"candidateStamp"';
+				if (
+					candidateStamp !== stamp ||
+					job.contract.includes("\\") ||
+					!job.contract.includes(`${key}:"${stamp}"`) ||
+					job.contract.indexOf(key) !== job.contract.lastIndexOf(key)
+				)
+					return true;
+			}
+			return (
+				delivery?.issuer !== "shared-original" ||
+				delivery.version !== version ||
+				delivery.kind !== "single-video"
+			);
+		} catch {
+			return true;
+		}
 	}
+
+	function pausedSharedVersion(job: RoutingJob) {
+		return offlineSharedVersion(sharedVersion(job.binding)) && sharedClosed(job);
+	}
+	return { sharedClosed, pausedSharedVersion };
 }
+export const { sharedClosed, pausedSharedVersion } = sharedRouting(activeSeedanceStamp);
