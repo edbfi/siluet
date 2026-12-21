@@ -42,7 +42,7 @@ async function run(browserName: "chromium" | "firefox" | "webkit") {
 	const journeys = wideCases(browserName);
 	strictEqual(
 		new Set(journeys.map(({ title }) => title)).size,
-		browserName === "chromium" ? 19 : 13,
+		browserName === "chromium" ? 20 : 13,
 	);
 	for (const journey of journeys) {
 		const invocation = crypto.randomUUID();

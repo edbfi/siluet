@@ -57,6 +57,7 @@ test("both 46 s orientations measure the same video with and without its JPEG in
 		expect(() => check({}, used)).toThrow();
 		for (const patch of [
 			{ build: "shared-control" },
+			{ thumbnail: { generationMs: 1 } },
 			{ frame: pair ? null : pairJpegPins[run.mode] },
 			{ fixture: { ...record.fixture, seconds: 45 } },
 			{ calls: { ...record.calls, status: 2 } },
@@ -73,4 +74,73 @@ test("both 46 s orientations measure the same video with and without its JPEG in
 		])
 			expect(() => check(patch)).toThrow();
 	}
+});
+
+test("the first maximum JPEG thumbnail has threefold generation margin independent of queue time", () => {
+	const titles = (engine: string) =>
+		wideCases(engine).filter((j) => j.prefix === "GALLERY-PAIR-THUMBNAIL");
+	expect(titles("firefox")).toBeEmpty();
+	expect(titles("webkit")).toBeEmpty();
+	const candidates = titles("chromium");
+	expect(candidates).toHaveLength(1);
+	const [run] = candidates;
+	const timing = {
+		thumbnailWaitMs: 2000,
+		readWaitMs: 1,
+		verificationWaitMs: 0,
+		generationMs: 1600,
+		webpBytes: 256 * 1024,
+	};
+	const record = {
+		...common,
+		attempt: "1",
+		build: "pair-candidate",
+		mode: "landscape",
+		journey: run.title,
+		fixture: {
+			...run.clip,
+			bytes: 64 * 2 ** 20,
+			moovBytes: 4 * 2 ** 20,
+			videoSamples: 2760,
+			audioSamples: 2317,
+		},
+		frame: pairJpegPins.maximum,
+		calls: { submits: 1, status: 1, downloads: 2 },
+		viewing: "frame presented",
+		posterStatus: 204,
+		statusTrigger: "manual-refresh",
+		unit: 1024,
+		serverPeakBytes: 4000,
+		offlinePeakBytes: 3000,
+		browserRSS,
+		saveElapsedMs: 10,
+		statusWaitMs: 6,
+		publicationMs: 4,
+		offlineElapsedMs: 4000,
+		thumbnail: timing,
+	};
+	const check = (patch: object) =>
+		checkWideJourney(
+			{ ...record, ...patch },
+			run,
+			{ ...metadata, attempt: "1" },
+			invocation,
+			new Set(),
+		);
+	check({});
+	for (const patch of [
+		{ frame: pairJpegPins.landscape },
+		{ thumbnail: null },
+		...[
+			{ generationMs: 1667 },
+			{ generationMs: 0 },
+			{ thumbnailWaitMs: NaN },
+			{ readWaitMs: -1 },
+			{ verificationWaitMs: undefined },
+			{ webpBytes: 256 * 1024 + 1 },
+			{ webpBytes: 0 },
+			{ readWaitMs: 1000 },
+		].map((change) => ({ thumbnail: { ...timing, ...change } })),
+	])
+		expect(() => check(patch)).toThrow();
 });

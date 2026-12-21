@@ -36,6 +36,56 @@ for (const build of ["shared-video", "pair-candidate"] as const) {
 	}
 }
 
+test("HappyWan cold thumbnail from the maximum JPEG", async ({ page, browser }) => {
+	test.setTimeout(120_000);
+	const { pair } = await pairBuild();
+	const { startStudio, sample, reportWide } = await wideRun(browser);
+	const { result, browserRSS } = await sample(() =>
+		measureSave(page, startStudio, pair, "landscape", true, true),
+	);
+	await reportWide("GALLERY-PAIR-THUMBNAIL", {
+		build: "pair-candidate",
+		mode: "landscape",
+		...result,
+		browserRSS,
+	});
+});
+
+async function coldThumbnail(
+	page: Page,
+	origin: string,
+	id: string,
+	revision: string,
+	path: string,
+) {
+	// This server has never opened the Gallery. No retained header, no grid prefetch.
+	expect(await Bun.file(path).exists()).toBe(false);
+	const response = await ownerRequest(page).get(`${origin}/gallery/${id}/thumbnail/2/${revision}`, {
+		headers: { origin },
+	});
+	expect(response.status()).toBe(200);
+	expect(response.headers()).toMatchObject({
+		"content-type": "image/webp",
+		"x-siluet-revision": revision,
+	});
+	const body = await response.body();
+	const shape = await page.evaluate(async (data) => {
+		const image = await createImageBitmap(
+			new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: "image/webp" }),
+		);
+		try {
+			return [image.width, image.height];
+		} finally {
+			image.close();
+		}
+	}, body.toString("base64"));
+	expect(shape).toEqual([640, 480]);
+	const timing = await Bun.file(path).json();
+	expect(timing).toMatchObject({ id, revision, webpBytes: body.length });
+	const { thumbnailWaitMs, readWaitMs, verificationWaitMs, generationMs, webpBytes } = timing;
+	return { thumbnailWaitMs, readWaitMs, verificationWaitMs, generationMs, webpBytes };
+}
+
 async function reopen(
 	page: Page,
 	origin: string,
@@ -83,6 +133,7 @@ async function measureSave(
 	archive: string,
 	mode: "landscape" | "portrait",
 	paired: boolean,
+	cold = false,
 ) {
 	const unit = await rssUnit();
 	const scratch = await createOwnerDirectory("siluet-pair-");
@@ -93,15 +144,16 @@ async function measureSave(
 		const { fixture, video, file } = await saveVideo(join(scratch, "input.mp4"), mode, "pair_wide");
 		expect(video.identity()).toEqual({ size: fixture.bytes, sha256: video.expectedSha256 });
 		const files = [{ bytes: fixture.bytes, sha256: fixture.sha256 }];
-		const frame = paired ? pairJpegPins[mode] : null;
+		const jpeg = cold ? "maximum" : mode;
+		const frame = paired ? pairJpegPins[jpeg] : null;
 		let image: Bun.BunFile | null = null;
 		if (frame) {
 			const root = process.env.SILUET_PAIR_JPEGS;
 			if (!root) throw new Error("Missing guarded pair JPEG fixtures.");
-			const path = join(root, `${mode}.jpg`);
+			const path = join(root, `${jpeg}.jpg`);
 			const identity = await fileIdentity(path);
 			expect(identity).toEqual({ bytes: frame.bytes, sha256: frame.sha256 });
-			expect(fixture).toMatchObject({ width: frame.width, height: frame.height });
+			if (!cold) expect(fixture).toMatchObject({ width: frame.width, height: frame.height });
 			files.push(identity);
 			image = Bun.file(path);
 		}
@@ -149,11 +201,16 @@ async function measureSave(
 		await rm(peakPath(directory));
 		const revisions = await checkSave(archive, directory, job, files);
 
-		studio = await startStudio(directory, "0", false, env, archive);
+		const path = join(scratch, "cold-thumbnail.json");
+		const offlineEnv = cold ? { ...env, SILUET_PAIR_THUMBNAIL_TIMING: path } : env;
+		studio = await startStudio(directory, "0", false, offlineEnv, archive);
 		origin = studio.origin.origin;
 		const start = performance.now();
 		await signInOwner(page, origin, password);
-		const posterStatus = await reopen(page, origin, job.id, revisions, files, fixture);
+		const thumbnail = cold
+			? await coldThumbnail(page, origin, job.id, revisions[1], path)
+			: undefined;
+		const posterStatus = await reopen(page, origin, job.id, revisions, files, frame ?? fixture);
 		const offlineElapsedMs = performance.now() - start;
 		await page.goto("about:blank");
 		await studio.stop();
@@ -164,6 +221,7 @@ async function measureSave(
 		return {
 			fixture,
 			frame,
+			thumbnail,
 			calls,
 			viewing: "frame presented",
 			posterStatus,
