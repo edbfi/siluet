@@ -140,6 +140,35 @@ const ideogram46EditPage = {
 	quote: "Reference images guide the style or content",
 } as const;
 
+// Localized edits, checked against the mirrored manual on 2026-12-20 (lines 22, 32–61,
+// 68, 74, 95–113 and 138–140). The large-mask threshold and grey/alpha handling are unspecified.
+export const ideogramMaskEvidence = {
+	model: "ideogram-v4.6-edit",
+	operation: "localized-mask-image-edit",
+	route: "POST /api/generate/submit",
+	catalog: {
+		revision: "695a32515d1b52cfe63fbdee6c81f557e9e06205",
+		sha256: "c85036a99bc04e9dea87d1210b9405fd2c8abed624804de2dfe419beb73bcf0f",
+	},
+	inputs: ideogram["ideogram-v4.6-edit"],
+	spec: "/api-manual/image-series/ideogram-v4-6-edit.json",
+	specSha256: "9ecb897970042a5da6e55f0ec96267cec46796fa95d8144b264b7512a868fb39",
+	manual: ideogram46EditPage,
+	roles: {
+		image_urls: "Exactly one source image.",
+		mask_url:
+			"Mask image with the same dimensions as the source. Black areas are edited and white areas are kept; the mask must contain both.",
+		reference_image_urls: ideogram46EditPage.quote,
+	},
+	constraints: {
+		reference_image_urls: "0 to 4 reference images, or at most 3 when `mask_url` is set.",
+		edit_precision: "`auto` requires `edit_precision: high` and `mask_url`.",
+		size: "For the Ideogram 4.6 Edit API, it is the only value allowed with `mask_url` or `edit_precision: high`.",
+		context_window:
+			"Only the region around the mask is edited. The original resolution and every pixel outside that region are kept. A mask that is too large falls back to whole-image editing.",
+	},
+} as const;
+
 /**
  * Ideogram's `reference_image_urls` on its two edit IDs. v4.6-edit's page states the role; v4.5's
  * page says only "edit one primary image with references", so its note quotes the schema alone.

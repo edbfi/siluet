@@ -877,7 +877,17 @@
 			"silent": {},
 			"roles": {
 				"ideogram-v4.6-edit": {
+					"image_urls": "Exactly one source image.",
+					"mask_url": "Mask image with the same dimensions as the source. Black areas are edited and white areas are kept; the mask must contain both.",
 					"reference_image_urls": "Reference images guide the style or content"
+				}
+			},
+			"constraints": {
+				"ideogram-v4.6-edit": {
+					"reference_image_urls": "0 to 4 reference images, or at most 3 when `mask_url` is set.",
+					"edit_precision": "`auto` requires `edit_precision: high` and `mask_url`.",
+					"size": "For the Ideogram 4.6 Edit API, it is the only value allowed with `mask_url` or `edit_precision: high`.",
+					"context_window": "Only the region around the mask is edited. The original resolution and every pixel outside that region are kept. A mask that is too large falls back to whole-image editing."
 				}
 			}
 		},

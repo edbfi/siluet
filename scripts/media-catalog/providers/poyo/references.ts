@@ -1,6 +1,7 @@
-import type {
-	ReferenceNote,
-	RoleNote,
+import {
+	ideogramMaskEvidence,
+	type ReferenceNote,
+	type RoleNote,
 } from "../../../../src/lib/server/providers/poyo/catalog/references";
 import { veoReferenceQuote } from "../../../../src/lib/server/providers/poyo/catalog/video/references";
 import { veoImageModels } from "../../../../src/lib/server/providers/poyo/catalog/video/schemas";
@@ -8,6 +9,7 @@ import {
 	maxReferenceSlots,
 	referenceCap,
 } from "../../../../src/lib/shared/image-studio/references";
+import { canonicalJson } from "../../../../src/lib/shared/media-catalog/canonical";
 import {
 	happyWanImageLimit,
 	isHappyWanReference,
@@ -18,6 +20,8 @@ import {
 	referenceOperations,
 } from "../../../../src/lib/shared/video-studio/poyo-references";
 import type { Guides, References } from "../../derived-row";
+import { sha256 } from "../../project";
+import record from "../../sources/sources.json";
 import type { BoundSchemas } from "./row-schema";
 import type { RowSources } from "./row-sources";
 import { ownDeclaration, quoted } from "./schema-fields";
@@ -50,6 +54,36 @@ export const roleBinds = (
 	(!note.page ||
 		(pages[note.page.url]?.sha256 === note.page.sha256 &&
 			pages[note.page.url]?.roles?.[note.model]?.[note.wire] === note.page.quote));
+
+/** Localized edits share the ordinary edit's guide sentence, but need their own mask evidence. */
+export function ideogramMaskSchemaProblem({
+	model,
+	row,
+	api,
+	apiSchema,
+	evidence,
+	sources,
+}: BoundSchemas) {
+	const pin = ideogramMaskEvidence;
+	if (model !== pin.model) return false;
+	const page = sources.pages?.[pin.manual.url];
+	return (
+		row.route !== pin.route ||
+		record.catalog.revision !== pin.catalog.revision ||
+		record.catalog.upstreamSha256 !== pin.catalog.sha256 ||
+		evidence.catalog?.sha256 !== pin.inputs.catalog ||
+		api?.spec !== pin.spec ||
+		api.input !== pin.inputs.rest ||
+		!apiSchema ||
+		sha256(canonicalJson(apiSchema)) !== pin.inputs.rest ||
+		sources.manifest?.[pin.spec] !== pin.specSha256 ||
+		page?.sha256 !== pin.manual.sha256 ||
+		Object.entries(pin.roles).some(([wire, quote]) => page.roles?.[model]?.[wire] !== quote) ||
+		Object.entries(pin.constraints).some(
+			([field, quote]) => page.constraints?.[model]?.[field] !== quote,
+		)
+	);
+}
 
 /**
  * One edit row's second-role input: 0 to its documented maximum, only where a bound role note

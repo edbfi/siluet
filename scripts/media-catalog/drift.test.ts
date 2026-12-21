@@ -7,6 +7,7 @@ import { frameBounds } from "../../src/lib/server/providers/poyo/catalog/frames/
 import { explicitRatios } from "../../src/lib/server/providers/poyo/catalog/frames/explicit-ratios";
 import { inputFollowing } from "../../src/lib/server/providers/poyo/catalog/frames/input-following";
 import { translator } from "../../src/lib/server/providers/poyo/catalog/image/translator";
+import { ideogramMaskEvidence } from "../../src/lib/server/providers/poyo/catalog/references";
 import { vertexVeo31 } from "../../src/lib/server/providers/poyo/example-containers";
 import { measuredFlashEvidence } from "../../src/lib/server/providers/toapis/flash-edit";
 import {
@@ -793,11 +794,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "1020e61a35efc681744319672d46d100dfaae0ad08280ad95f6f05e2fd8e6ca2",
 			note: "one output: nano-banana-2.1 text-to-image silent, nano-banana-2.1 reference-image-edit silent",
 		},
-		// G6b: the page's sentence on what Ideogram 4.6 Edit's reference images do.
+		// G6b: shared guide role, localized mask, guide count and large-mask fallback.
 		{
 			url: `${image}/ideogram-v4-6-edit.md`,
 			sha256: "486e5ffadcdac0b4340ceb57df23499519a653d64fbd06da8a2ede72fddbcd55",
-			note: "roles: ideogram-v4.6-edit reference_image_urls",
+			note: "rule constraints: ideogram-v4.6-edit reference_image_urls, ideogram-v4.6-edit edit_precision, ideogram-v4.6-edit size, ideogram-v4.6-edit context_window; roles: ideogram-v4.6-edit image_urls, ideogram-v4.6-edit mask_url, ideogram-v4.6-edit reference_image_urls",
 		},
 		// G13b: Kling Image 4.0's 8K size, PNG output and timing, which the 8K profile rests on.
 		{
@@ -1787,6 +1788,25 @@ describe("evidence source pages", () => {
 			path === mirrorPath(page.url) ? "Output length: 5 seconds." : undefined,
 		);
 		expect(changed.findings.some((finding) => finding.subject === page.url)).toBe(true);
+	});
+
+	test("Ideogram 4.6 edits share a single watched manual and OpenAPI document", () => {
+		const {
+			catalog,
+			spec,
+			specSha256,
+			manual: { url, sha256 },
+		} = ideogramMaskEvidence;
+		expect(baseline.record.catalog).toMatchObject({
+			revision: catalog.revision,
+			upstreamSha256: catalog.sha256,
+		});
+		const manual = baseline.pages.filter((page) => page.url === url);
+		expect(manual).toMatchObject([{ sha256 }]);
+		expect(JSON.parse(baseline.openapi).manifest).toContainEqual({
+			path: spec,
+			sha256: specSha256,
+		});
 	});
 
 	test("the translator OpenAPI digest is checked by the index without a second page fetch", () => {
