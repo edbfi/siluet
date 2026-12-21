@@ -145,13 +145,19 @@ export function pairOriginals(
 			await installation.use((db) => db.transaction((tx) => current(tx, expected)));
 			return expected;
 		},
-		async scan(pendingOnly = true) {
+		async scan(mode: "pending" | "original" | "prior" = "pending", includeHeld = false) {
+			const pendingOnly = mode === "pending";
 			if (!enabled()) return [];
 			return installation.use((db) =>
 				db.transaction(async (tx) => {
 					const rows: PairFile[] = [];
+					const where = pendingOnly
+						? sql`AND o.classification='pending'`
+						: mode === "prior"
+							? sql`AND o.classification='damaged' ${includeHeld ? sql.empty() : sql`AND m.due IS NOT NULL`}`
+							: sql.empty();
 					const jobs = await tx.all<{ job_id: string }>(
-						sql`SELECT DISTINCT m.job_id FROM gallery_pair_member m JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position WHERE o.available=1 ${pendingOnly ? sql`AND o.classification='pending'` : sql.empty()}`,
+						sql`SELECT DISTINCT m.job_id FROM gallery_pair_member m JOIN gallery_original o ON o.job_id=m.job_id AND o.position=m.position WHERE o.available=1 ${where}`,
 					);
 					for (const { job_id } of jobs) {
 						const work = await local(tx, job_id);
@@ -159,6 +165,11 @@ export function pairOriginals(
 						for (const member of work.members) {
 							if (
 								member.attempt ||
+								(mode === "prior" &&
+									(member.classification !== "damaged" ||
+										member.retirement ||
+										member.candidate ||
+										(!includeHeld && member.due === null))) ||
 								(pendingOnly && !member.candidate && member.classification !== "pending")
 							)
 								continue;

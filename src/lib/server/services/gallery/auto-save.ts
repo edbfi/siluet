@@ -1014,6 +1014,9 @@ export function createAutoSave(
 	const pairKey = (id: string, position: 1 | 2, generation = 1) =>
 		`pair/${id}/${generation}/${position}`;
 	const pairReview = (row: LocalPair) => `${pairKey(row.job_id, row.position)}/${row.revision}`;
+	let firstPriorScan = true;
+	const priorAfter = new Map<string, number>();
+	const inspectAfterRead = new Set<string>();
 	function beginPair(writer: PairWriter) {
 		if (!offlinePair) return;
 		const { token, job, position } = writer;
@@ -1034,6 +1037,7 @@ export function createAutoSave(
 					});
 				} else retryFill();
 			} finally {
+				if (writer.previousRevision) priorAfter.set(writer.previousRevision, 0);
 				if (!recovery.has(key)) releaseWriter(token);
 				active.delete(key);
 				captureStops.delete(key);
@@ -1041,6 +1045,54 @@ export function createAutoSave(
 			}
 		})();
 		active.set(key, { video: position === 1, token, done, missing: false, transfer: true });
+	}
+
+	// A replacement may have lost its damaged fallback while the writer ran.
+	// Check pending ranks before using them. Also settle a last failed writer
+	// and retry transient startup failures even if no rank remains.
+	async function inspectPriors(waiting: number[], time: number) {
+		const checked = new Map<string, () => Promise<boolean>>();
+		if (!localPairs || !pairs?.enabled()) return checked;
+		const previous = new Set(priorAfter.keys());
+		const rows = await localPairs.priors(firstPriorScan || previous.size > 0);
+		for (const row of rows) {
+			if (!pairs.enabled() || shutdown.signal.aborted) return checked;
+			const { revision } = row;
+			previous.delete(revision);
+			const due = priorAfter.get(revision);
+			if (!firstPriorScan && row.member.due === null && due === undefined) continue;
+			if (due !== undefined && due > time) {
+				waiting.push(due);
+				continue;
+			}
+			if (active.has(pairKey(row.job_id, row.position))) continue;
+			if (recovering.has(row.job_id)) {
+				// Even a held prior without a rank can be due during a sibling read.
+				if (due !== undefined) inspectAfterRead.add(row.job_id);
+				continue;
+			}
+			try {
+				const { unchanged } = await localPairs.inspect(row, shutdown.signal);
+				if (unchanged)
+					checked.set(revision, () =>
+						unchanged().catch(() => {
+							// Refresh the queue without blocking unrelated saves on a busy prior.
+							priorAfter.set(revision, now() + settleRetryDelay);
+							return false;
+						}),
+					);
+				priorAfter.delete(revision);
+			} catch {
+				if (!pairs.enabled() || shutdown.signal.aborted) return checked;
+				const retry = now() + settleRetryDelay;
+				priorAfter.set(revision, retry);
+				waiting.push(retry);
+			}
+		}
+		if (!pairs.enabled() || shutdown.signal.aborted) return checked;
+		for (const revision of previous) priorAfter.delete(revision);
+		firstPriorScan = false;
+		return checked;
 	}
 
 	async function scanPairs(time: number, id?: string) {
@@ -1097,6 +1149,9 @@ export function createAutoSave(
 		const pendingRows = await production.pending();
 		// After restart a candidate is already on disk. Export must not reserve it again.
 		for (const row of pendingRows) if (row.candidate) entry.captureWriters.add(row.writing_attempt);
+		const priors = await inspectPriors(waiting, time);
+		const priorReady = (member: PairSlot) =>
+			!member.previousRevision || priors.has(member.previousRevision);
 		const prune = pairs?.cleanupSnapshot();
 		const paired = pairs && (await scanPairs(time));
 		if (paired?.length && Number.isSafeInteger(time))
@@ -1259,7 +1314,11 @@ export function createAutoSave(
 					// A refused recovery may leave this damage retry without a source.
 					if (member.previousRevision && member.due > time) waiting.push(member.due);
 				}
-				if (!positions.some((m) => !m.blocked) || !canRead(job) || isReadPaused(job.pause_reason))
+				if (
+					!positions.some((m) => m.due < m.end && !m.blocked && priorReady(m)) ||
+					!canRead(job) ||
+					isReadPaused(job.pause_reason)
+				)
 					continue;
 				// Only the tracker knows whether this job was pending at startup.
 				// A recovery read covers both positions, including any in backoff.
@@ -1302,14 +1361,14 @@ export function createAutoSave(
 							.catch(retryFill)
 							.finally(() => {
 								recovering.delete(job.id);
-								if (shouldWake) wake();
+								if (inspectAfterRead.delete(job.id) || shouldWake) wake();
 							});
 						recovering.set(job.id, read);
 					}
 					continue;
 				}
 				for (const member of positions) {
-					if (member.blocked || !pairs.ready(job, member, time)) continue;
+					if (!priorReady(member) || member.blocked || !pairs.ready(job, member, time)) continue;
 					if (member.due > time) {
 						nextEligibility = Math.min(nextEligibility, member.due);
 						continue;
@@ -1331,7 +1390,7 @@ export function createAutoSave(
 			if (active.has(key) || cleaning.has(key) || !canRead(job)) return false;
 			const video = position ? position === 1 : isVideoJob(job);
 			if (member) {
-				if (!pairs?.ready(job, member, pairClock(job.id))) return false;
+				if (!priorReady(member) || !pairs?.ready(job, member, pairClock(job.id))) return false;
 			} else {
 				if (extensionDisabled(job) || (sharedClosed(job) && !staged.has(job.id))) return false;
 				if (video && !capturesFor(job.id)) return false;
@@ -1375,6 +1434,9 @@ export function createAutoSave(
 					},
 					{
 						clock: () => pairClock(job.id),
+						priorUnchanged: pair.member.previousRevision
+							? priors.get(pair.member.previousRevision)
+							: undefined,
 						limit: stagingLimit,
 						canSchedule,
 						refresh: (at, slot) =>
