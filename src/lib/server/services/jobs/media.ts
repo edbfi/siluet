@@ -1,5 +1,6 @@
 import { isExtModel } from "#lib/shared/media-catalog/seedance-ext.ts";
 import {
+	capitalised,
 	type FrameSources,
 	labelList,
 	type SlotSources,
@@ -113,6 +114,27 @@ function localMedium(job: ImageJob, kind: MediaKind) {
 		return "image";
 }
 
+function imageSources(job: ImageJob, video: boolean) {
+	if (job.operation === "localized-mask-image-edit") {
+		if (
+			video ||
+			job.file_phase ||
+			job.file_references !== null ||
+			job.provider !== "poyo" ||
+			job.model !== "ideogram-v4.6-edit"
+		)
+			return;
+	} else if (
+		!job.file_phase &&
+		(video ||
+			job.provider !== "poyo" ||
+			job.model !== "kling-4.0-image" ||
+			(job.operation !== "reference-image-edit" && job.operation !== "sequential-image-set"))
+	)
+		return;
+	return contractSources(job.contract, job.file_references, job.operation);
+}
+
 export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 	const video = isVideoJob(job);
 	const inputs = video ? videoInputs(job) : undefined;
@@ -130,13 +152,7 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 	const roles = job.file_phase ? frames : undefined;
 	const sources: SlotSources | FrameSources | undefined = roles
 		? { frames: roles }
-		: job.file_phase ||
-				(!video &&
-					job.provider === "poyo" &&
-					job.model === "kling-4.0-image" &&
-					(job.operation === "reference-image-edit" || job.operation === "sequential-image-set"))
-			? contractSources(job.contract, job.file_references, job.operation)
-			: undefined;
+		: imageSources(job, video);
 	// One upload fills every frame its file fills, so its slot names them all.
 	const shared =
 		referenceUploads?.shared ?? (roles ? contractShared(job.contract) : undefined) ?? {};
@@ -174,6 +190,13 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 	const wanVideo = referenceCount === 1 && job.provider === "poyo" && inputs?.wanVideo;
 
 	const labels = {
+		...(sources &&
+			"guides" in sources &&
+			"masks" in sources && {
+				references: Array.from({ length: 2 + sources.guides }, (_, index) =>
+					capitalised(slotLabel(index + 1, sources)),
+				),
+			}),
 		...(sources &&
 			"elementViews" in sources && {
 				references: Array.from(

@@ -146,3 +146,20 @@ test("one duplicate rule runs across both roles, by global position", () => {
 		"Reference image 2 repeats reference image 1.",
 	);
 });
+
+test("localized roles keep the mask in position two and number guides from one", () => {
+	const roles = { references: 1, masks: 1, guides: 3 };
+	expect([1, 2, 3, 4, 5, 6].map((p) => slotLabel(p, roles))).toEqual([
+		"source image",
+		"mask",
+		"guide 1",
+		"guide 2",
+		"guide 3",
+		"reference 6",
+	]);
+	expect(labelList([4, 2, 1], roles)).toBe("source image, mask and guide 2");
+	expect(repeatMessage(2, 5, roles)).toBe("Guide 3 repeats the mask.");
+	expect(slotLabel(2, { ...roles, guides: 0 })).toBe("mask");
+	expect(slotLabel(2, { ...roles, guides: 4 })).toBe("reference 2");
+	expect(slotLabel(2, { ...roles, masks: 0 })).toBe("reference 2");
+});

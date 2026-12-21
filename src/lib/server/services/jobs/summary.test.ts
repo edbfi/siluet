@@ -1379,3 +1379,31 @@ test("a local preview disk hold offers only local retry, even after expiry and k
 			retryable: false,
 		});
 });
+
+test("Jobs names localized links in order even without a file phase", () => {
+	const key = {
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		operation: "localized-mask-image-edit",
+		route: "POST /api/generate/submit",
+	} as const;
+	for (const guides of [0, 3]) {
+		const contract = imageJobContract(
+			key,
+			"a".repeat(64),
+			undefined,
+			{ references: 1, masks: 1, guides },
+			1,
+			2 + guides,
+		);
+		const job = { ...h3, ...key, contract, video_terms: null, save_seconds: null };
+		const summary = summarizeJob(job, true, now);
+		expect(summary.file).toBeUndefined();
+		expect(summary.references).toEqual(
+			["Source image", "Mask", "Guide 1", "Guide 2", "Guide 3"].slice(0, 2 + guides),
+		);
+		expect(
+			summarizeJob({ ...job, model: "ideogram-v4.5-edit" }, true, now).references,
+		).toBeUndefined();
+	}
+});

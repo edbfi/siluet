@@ -7,6 +7,7 @@ import {
 } from "../../shared/gallery/kling-image-set";
 import {
 	elementSources,
+	isLocalizedKey,
 	localReferenceLimit,
 	maxReferenceSlots,
 	referenceCap,
@@ -22,6 +23,19 @@ export type FileOperation = {
 	operation: string | null;
 	contract: string | null;
 };
+
+/** The link total is signed with the draft and retained alongside the role counts. */
+export function localizedSources(key: InventoryKey, value: unknown, total: unknown) {
+	const roles = validSources(value);
+	if (
+		roles &&
+		"masks" in roles &&
+		total === 2 + roles.guides &&
+		isLocalizedKey(key) &&
+		Object.keys(key).length === 4
+	)
+		return roles;
+}
 
 /**
  * The role counts a stored contract holds, or undefined, never throwing, for a NULL or unreadable
@@ -44,17 +58,27 @@ export function contractSources(
 			save?: unknown;
 			sources?: Record<string, unknown>;
 		};
-		if (stored.sources && "elementViews" in stored.sources) {
+		const localized =
+			operation === "localized-mask-image-edit" ||
+			stored.operationKey?.operation === "localized-mask-image-edit" ||
+			(stored.sources && "masks" in stored.sources);
+		const elements = stored.sources && "elementViews" in stored.sources;
+		if (localized || elements) {
 			const { operationKey: key, references } = stored;
 			if (
 				stored.v !== 1 ||
 				stored.adapter !== poyoImageAdapter ||
 				!key ||
-				Object.keys(key).length !== 4 ||
-				!isKlingElementKey(key) ||
 				(operation !== undefined && key.operation !== operation) ||
 				typeof references !== "number" ||
-				(total !== null && total !== references) ||
+				(total !== null && total !== references)
+			)
+				return undefined;
+			if (localized) return localizedSources(key, stored.sources, references);
+			if (
+				!stored.sources ||
+				Object.keys(key).length !== 4 ||
+				!isKlingElementKey(key) ||
 				Object.keys(stored.sources).length !== 2
 			)
 				return undefined;
@@ -75,6 +99,7 @@ export function contractSources(
 
 /** Count local slots before copy sharing. Only a grouped edit or series can use the extended layout. */
 export function validFilePositions(job: FileOperation, total: number, files: number) {
+	if (job.operation === "localized-mask-image-edit") return false;
 	if (!Number.isSafeInteger(total) || total < 1 || files > localReferenceLimit(job.provider))
 		return false;
 	if (
