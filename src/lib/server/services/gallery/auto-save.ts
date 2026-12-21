@@ -1022,6 +1022,7 @@ export function createAutoSave(
 	const inspectAfterRead = new Set<string>();
 	const removals =
 		pairs && production.originals.jointRemoval(() => pairs.enabled() && !shutdown.signal.aborted);
+	const removalRetries = new Map<string, { after: number; wake: boolean }>();
 	async function finishRemovals(waiting: number[], time: number) {
 		if (!pairs?.enabled() || !removals) return;
 		for (const { id } of await removals.pending()) {
@@ -1030,22 +1031,24 @@ export function createAutoSave(
 				waiting.push(time + settleRetryDelay);
 				continue;
 			}
-			const key = `pair/${id}/remove`;
 			// The foreground action and startup each get the first attempt.
-			if (entry.pairRemovalFailures.delete(id)) verifyAfter.set(key, time + settleRetryDelay);
-			const retry = verifyAfter.get(key);
-			if (retry !== undefined && retry > time) {
-				waiting.push(retry);
+			if (entry.pairRemovalFailures.delete(id))
+				removalRetries.set(id, { after: time + settleRetryDelay, wake: true });
+			const retry = removalRetries.get(id);
+			if (retry && retry.after > time) {
+				if (retry.wake) waiting.push(retry.after);
 				continue;
 			}
-			verifyAfter.delete(key);
+			removalRetries.delete(id);
 			entry.pairRemovals.add(id);
 			try {
-				const result = await removals.finish(id).catch(() => "quarantined");
-				if (result === "quarantined") {
-					const next = now() + settleRetryDelay;
-					verifyAfter.set(key, next);
-					waiting.push(next);
+				// A disputed receipt can be rechecked on other work. Only an I/O failure
+				// needs a timer of its own.
+				const result = await removals.finish(id).catch(() => "failed" as const);
+				if (result === "quarantined" || result === "failed") {
+					const after = now() + settleRetryDelay;
+					removalRetries.set(id, { after, wake: result === "failed" });
+					if (result === "failed") waiting.push(after);
 				}
 			} finally {
 				entry.pairRemovals.delete(id);
@@ -1775,7 +1778,7 @@ export function createAutoSave(
 		/** Remove committed its intent: cancel the positioned attempt and discard retained set members. */
 		async discard(id: string) {
 			pairs?.discard(id);
-			verifyAfter.delete(`pair/${id}/remove`);
+			removalRetries.delete(id);
 			if (pairs)
 				for (const position of [1, 2] as const) {
 					const key = pairKey(id, position);
