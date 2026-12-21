@@ -95,9 +95,10 @@ export async function recordPairStatus(
 	if (checkedAt === null || !enabled()) return;
 	const completed = update.completedObservation && update.state === "completed";
 	if (completed && (!job.task_id || !pairCompletion(reply, job.task_id))) return;
-	// Recheck the same members at the dispatch cutoff. Expiry in flight
-	// stops recovery below but must not discard the authenticated status.
-	if (recovery && !(await recoverySnapshot(tx, job.id, recovery.sent, recovery.snapshot))) return;
+	// A sweep can expire Save during a read. Record authenticated billing
+	// even if the snapshot can no longer authorize a transfer.
+	const snapshot =
+		recovery && (await recoverySnapshot(tx, job.id, recovery.sent, recovery.snapshot));
 	const first = completed && (await freshPairCompletion(tx, job));
 	// A pair deliberately carries no single result URL.
 	let note: ImageJob["pause_reason"] =
@@ -116,8 +117,8 @@ export async function recordPairStatus(
 		updated_at=${now} WHERE read_token=${token} AND ${unchanged(job)} RETURNING *`);
 	if (!row) return;
 	const recovered =
-		recovery && (completed || reply.kind === "temporary")
-			? await recoverPending(tx, row, recovery.snapshot, reply, now)
+		snapshot && (completed || reply.kind === "temporary")
+			? await recoverPending(tx, row, snapshot, reply, now)
 			: undefined;
 	if (!completed) return { checkedAt, row };
 	const armed = first ? await recordPairIntents(tx, row, reply, now) : recovered;

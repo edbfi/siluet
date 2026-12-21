@@ -623,3 +623,79 @@ test("shutdown drains the one in-flight recovery read without starting its retur
 	]);
 	await h.jobs.close();
 });
+
+test("a supported Refresh can only shorten the shared cutoff after both transfers finish", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	await h.refresh();
+	for (const position of [2, 1] as const)
+		expect(await h.jobs.capturePair?.(await h.claim(position), transport)).toBe("saved");
+	const deadline = h.controls.time + 45000;
+	h.controls.expiry = deadline;
+	await h.refresh();
+	h.controls.expiry += 120000;
+	await h.refresh();
+	expect(
+		await f.db.use((db) => db.get(sql`SELECT expires_at FROM image_job WHERE id=${h.id}`)),
+	).toEqual({ expires_at: deadline });
+	await h.jobs.close();
+});
+
+test("a recovered frame retains its shorter cutoff through deferral and a refused read", async () => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls } = h;
+	controls.item = { last_frame_url: "https://cdn.example.net/frame" };
+	await h.refresh();
+	await h.reopen();
+	const until = controls.time + 90000;
+	controls.expiry = until;
+	await h.jobs.recoverPair?.(h.id);
+	const frame = await h.claim(2);
+	const deadlines: number[] = [];
+	await h.jobs.startPair?.(frame, (source) => {
+		deadlines.push(source.expiresAt);
+	});
+	expect(deadlines).toEqual([until]);
+	frame.releaseWriter();
+	expect(await h.saves.settlePairStaged(frame, () => controls.time)).toMatchObject({
+		kind: "deferred",
+	});
+	expect(
+		await f.db.use((db) =>
+			db.get(
+				sql`SELECT json_extract(details,'$.retryUntil') AS cutoff FROM gallery_pair_member WHERE position=2`,
+			),
+		),
+	).toEqual({ cutoff: until });
+	await h.reopen();
+	const tracker = h.jobs.pairWorker;
+	if (!tracker) throw Error("missing tracker");
+	const recover = tracker.recover;
+	// The deadline wake runs during recovery, before dispatch can spend the read.
+	const entered = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	using refused = spyOn(tracker, "recover").mockImplementationOnce(async (id) => {
+		entered.resolve();
+		await resume.promise;
+		await recover(id);
+	});
+	const worker = start(f, h, transport.request);
+	await entered.promise;
+	try {
+		controls.time = until;
+		worker.recheck();
+		// Let the deadline scan finish while recovery still owns the snapshot.
+		await Bun.sleep(45);
+	} finally {
+		resume.resolve();
+	}
+	await worker.idle();
+	expect(refused).toHaveBeenCalledTimes(1);
+	expect(controls.reads).toBe(2);
+	expect(await members(f)).toMatchObject([
+		{ outcome: "missing" },
+		{ outcome: "failed", due: null, tries: 1, reason: "expired" },
+	]);
+	await h.jobs.close();
+});

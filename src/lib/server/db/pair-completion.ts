@@ -56,7 +56,8 @@ export function pairExpiry(job: ImageJob, reply: TaskObservation, first: boolean
 	return first
 		? earlier
 		: sql`CASE WHEN EXISTS (SELECT 1 FROM gallery_pair_member
-		WHERE job_id=image_job.id AND due IS NOT NULL AND hold IS NULL) THEN ${earlier} ELSE expires_at END`;
+		WHERE job_id=image_job.id AND generation=1 AND cause='completion' AND
+		hold IS NULL AND (due IS NOT NULL OR outcome='captured' OR (outcome='damaged' AND json_type(details,'$.previousRevision')='text'))) THEN ${earlier} ELSE expires_at END`;
 }
 
 // Called inside the authenticated status transaction. Jobs may retain

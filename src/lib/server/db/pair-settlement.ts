@@ -77,16 +77,19 @@ async function settle(
 		if (next !== null && !Number.isSafeInteger(next)) throw Error("Invalid pair retry time");
 		const details = original
 			? JSON.stringify({
-					retryUntil: cutoff,
+					retryUntil: Math.min(cutoff ?? Infinity, end),
 					...(!held || (typeof action !== "string" && action.cleanup) || cleanup
 						? { previousRevision: original }
 						: {}),
 				})
 			: held
 				? JSON.stringify({
+						retryUntil: cutoff ?? undefined,
 						reason: disk ? "disk" : expired ? "expired" : (reason ?? "download"),
 					})
-				: null;
+				: cutoff === null
+					? null
+					: JSON.stringify({ retryUntil: cutoff });
 		const updated =
 			await tx.get(sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL,tries=${spent},due=${next},
 			outcome=${original ? "damaged" : held ? "failed" : "pending"},hold=${held ? "failed" : null},details=${details}

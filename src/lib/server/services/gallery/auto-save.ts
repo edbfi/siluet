@@ -1179,14 +1179,21 @@ export function createAutoSave(
 		const charges: { position: number; job_id: string; pair?: PairCandidate }[] =
 			await staging.queued([...staged.keys()]);
 		if (pairs && paired) {
-			for (const { job, end, positions, readAfter } of paired) {
+			for (const { job, end, positions: all, readAfter } of paired) {
 				if (shutdown.signal.aborted) return;
 				if (time >= end) {
 					await saves.expirePairStaged(job.id, time);
 					pairs.discard(job.id);
 					continue;
 				}
-				waiting.push(end);
+				const positions = all.filter((m) => m.end > time);
+				if (
+					positions.length !== all.length &&
+					!recovering.has(job.id) &&
+					(await saves.expirePairStaged(job.id, time))
+				)
+					again = true;
+				for (const member of positions) waiting.push(member.end);
 				if (!positions.some((m) => !m.blocked) || !canRead(job) || isReadPaused(job.pause_reason))
 					continue;
 				// Only the tracker knows whether this job was pending at startup.
@@ -1213,6 +1220,7 @@ export function createAutoSave(
 								shouldWake =
 									spent ||
 									((await scanPairs(time, job.id))?.[0]?.readAfter ?? 0) > time ||
+									positions.some((member) => member.end <= now()) ||
 									pendingPairs.some(
 										(row) =>
 											row.job_id === job.id &&
