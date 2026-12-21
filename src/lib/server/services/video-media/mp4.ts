@@ -16,6 +16,7 @@ import {
 	mp4SampleByteLimit,
 	pictureFits,
 	saveProfile,
+	seedanceProPreviewTrial,
 	type VideoProfile,
 } from "./limits";
 import {
@@ -546,7 +547,10 @@ export function parseMovie(ftyp: Buffer, moov: Buffer, media: Span[], profile: V
 	const input = profile.kind === "mp4-input";
 	const cleaned = input && profile.layout === "cleaned";
 	if (profile.kind === "wide-avc-trial")
-		check(profile === happyWanPreviewTrial, "preview trial profile");
+		check(
+			profile === happyWanPreviewTrial || profile === seedanceProPreviewTrial,
+			"preview trial profile",
+		);
 	if (input && profile.extension !== undefined)
 		check(
 			!profile.mini &&
