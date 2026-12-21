@@ -5,10 +5,17 @@ import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.
 import { imageReviewGuidance } from "#lib/shared/image-studio/review-guidance.ts";
 import { seedreamChoices } from "#lib/shared/image-studio/seedream.ts";
 import type * as imageQueue from "#lib/shared/media-catalog/image-queue.ts";
-import { queueImageRows, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
+import {
+	modelGroups,
+	queueImageRows,
+	reviewOnlyImageRows,
+} from "#lib/shared/media-catalog/picker.ts";
 import { poyoLayerRow as positionedLayer } from "#lib/shared/media-catalog/poyo-layer.ts";
 import { tabulate } from "#lib/shared/media-catalog/projection-tables.ts";
-import { releasedImageOperations } from "#lib/shared/media-catalog/registry.ts";
+import {
+	releasedImageModels,
+	releasedImageOperations,
+} from "#lib/shared/media-catalog/registry.ts";
 
 /** Pack once per process before the browser mounts the composer. */
 export function prepareImageComposer({
@@ -79,7 +86,12 @@ export function prepareImageComposer({
 	return {
 		seedreamChoices,
 		imageComposer,
-		queueImageRows: queueImageRows.map(({ provider, model }) => ({ provider, model })),
+		modelGroups: modelGroups(
+			"image",
+			releasedImageModels.map((model) => ({ label: model.family, routes: [model] })),
+			queueImageRows.map(({ provider, model }) => ({ provider, model })),
+			reviewOnlyImageRows,
+		),
 		reviewOnlyImageRows,
 	};
 }

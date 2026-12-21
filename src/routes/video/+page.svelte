@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onDestroy, tick, untrack } from "svelte";
+import ModelPicker from "#lib/components/media-catalog/ModelPicker.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
 import BatchPlan from "#lib/components/studio/BatchPlan.svelte";
 import {
@@ -58,7 +59,7 @@ import {
 	pickerToken,
 	type ReviewOnlyRow,
 	reviewOnlyFamily,
-	reviewOnlyGroups,
+	videoPickerValue,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker-row.ts";
 import {
@@ -93,7 +94,7 @@ import {
 	miniMp4ProfileHeader,
 } from "#lib/shared/media-staging/descriptor.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
-import { providerIds, providerNames } from "#lib/shared/providers/connections.ts";
+import { providerNames } from "#lib/shared/providers/connections.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
 	checkVideoFields,
@@ -312,8 +313,6 @@ const shippedPoyo = new Set<string>(
 	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
 
-const derivedPickerValue = (provider: QueueKey["provider"], model: string) =>
-	provider === "poyo" ? model : pickerToken({ provider, model });
 /**
  * The derived operations a Poyo.ai model queues: a shipped model's frame and reference operations
  * only (G8, G8b).
@@ -608,11 +607,11 @@ function resetDerivedMedia() {
  */
 const extensionOperation = "video-extension";
 const extensionLabel = "Extend video";
+// A Review-only choice temporarily covers the editable draft in the picker.
+const selection = $derived(reviewOnly ?? derivedRow?.key ?? operation.key);
 const extensionHold = $derived(
 	data.extensionHolds.find(
-		(row) =>
-			row.provider === (reviewOnly?.provider ?? provider) &&
-			row.model === (reviewOnly?.model ?? currentModel),
+		(row) => row.provider === selection.provider && row.model === selection.model,
 	),
 );
 const extensionOnly = $derived(
@@ -631,9 +630,7 @@ const heldMode = $derived(
 );
 const heldReview = $derived(extensionReview ?? reviewOnly ?? heldMode);
 const firstFrame = $derived(
-	(reviewOnly?.provider ?? provider) === "poyo"
-		? data.firstFrameGuidance.get(reviewOnly?.model ?? currentModel)
-		: undefined,
+	selection.provider === "poyo" ? data.firstFrameGuidance.get(selection.model) : undefined,
 );
 const reviewOnlyFraming = $derived(reviewOnly ? firstFrame?.reviewDetail : undefined);
 const flashModel = $derived(
@@ -1159,61 +1156,28 @@ const frame = css({
 		}}
 	>
 		<header>
-			<label class={requestField}
+			<label class={requestField} for="video-model"
 				><span class={requestLabel}>Video model and provider</span>
-				<select
-					class={requestControl}
-					value={(reviewOnly && derivedPickerValue(reviewOnly.provider, reviewOnly.model)) ??
-						(derivedRow
-							? derivedPickerValue(derivedRow.key.provider, derivedRow.key.model)
-							: flashEdit
-								? derivedPickerValue(operation.key.provider, operation.key.model)
-								: operation.key.model)}
+				<ModelPicker
+					video
+					id="video-model"
+					groups={data.modelGroups}
+					value={reviewOnly || derivedRow || flashEdit
+						? videoPickerValue(selection)
+						: selection.model}
 					disabled={pending}
-					onchange={(event) => switchModel(event.currentTarget.value)}
-				>
-					{#each data.routes as family (family.label)}
-						<optgroup label={family.label}>
-							{#each family.routes as route (route.id)}
-								<option value={route.id} disabled={!!route.reason}>
-									{route.label}{route.reason ? ` (${route.reason})` : ""}
-								</option>
-							{/each}
-						</optgroup>
-					{/each}
-					{#each providerIds as id (id)}
-						<optgroup label={`${reviewOnlyFamily("video", id)} · Queue`}>
-							{#each data.queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
-								<option value={derivedPickerValue(id, row.model)}>
-									{videoRowLabel(row.model)}
-								</option>
-							{/each}
-						</optgroup>
-					{/each}
-					{#each reviewOnlyGroups(data.reviewOnlyVideoRows) as group (group.provider)}
-						<optgroup label={reviewOnlyFamily("video", group.provider)}>
-							{#each group.rows as row (row.model)}
-								<option value={derivedPickerValue(group.provider, row.model)}>
-									{row.model} (Review only: {row.reason})
-								</option>
-							{/each}
-						</optgroup>
-					{/each}
-				</select></label
+					onchange={switchModel}
+				/></label
 			>
 			<p class={style.note}>
-				{reviewOnly
-					? reviewOnlyFamily(reviewOnly.media, reviewOnly.provider)
-					: derivedRow || flashEdit
-						? reviewOnlyFamily("video", provider)
-						: model?.family}
+				{reviewOnly || derivedRow || flashEdit
+					? reviewOnlyFamily("video", selection.provider)
+					: model?.family}
 			</p>
 			<h2 class={style.heading}>
-				{reviewOnly
-					? `${reviewOnly.model} · ${providerNames[reviewOnly.provider]}`
-					: derivedRow
-						? `${derivedRow.key.model} · ${providerNames[provider]}`
-						: title}
+				{reviewOnly || derivedRow
+					? `${selection.model} · ${providerNames[selection.provider]}`
+					: title}
 			</h2>
 			{#if operationChoices.length > 1}
 				<!-- A shipped model's modes beside its derived frame operations, or a derived model's queued operations (G8). -->

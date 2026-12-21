@@ -1,4 +1,12 @@
-import type { ReviewOnlyRow } from "./picker-row";
+import { providerIds } from "../providers/connections";
+import {
+	type ModelGroup,
+	type PickerModel,
+	type PickerProvider,
+	type ReviewOnlyRow,
+	reviewOnlyFamily,
+	reviewOnlyGroups,
+} from "./picker-row";
 import poyoProjection from "./poyo-picker.json";
 import { expandRows, type Tabulated } from "./projection-tables";
 import toapisProjection from "./toapis-picker.json";
@@ -63,3 +71,38 @@ export {
 	reviewOnlyGroups,
 	videoRowLabel,
 } from "./picker-row";
+
+/** Share the page's row objects with model switching. SvelteKit sends each object once.
+ * Image groups by provider. Video lists all Queue groups before the Review-only groups. */
+export function modelGroups(
+	media: ReviewOnlyRow["media"],
+	released: readonly ModelGroup[],
+	queued: readonly PickerModel[],
+	held: readonly ReviewOnlyRow[],
+): ModelGroup[] {
+	const queue = (provider: PickerProvider) => ({
+		label: `${reviewOnlyFamily(media, provider)} · Queue`,
+		routes: queued.filter((row) => row.provider === provider),
+	});
+	const review = (provider: PickerProvider, routes: readonly ReviewOnlyRow[]) => ({
+		label: reviewOnlyFamily(media, provider),
+		routes,
+	});
+	const groups = [...released];
+	if (media === "video") {
+		groups.push(...providerIds.map(queue));
+		for (const { provider, rows } of reviewOnlyGroups(held)) groups.push(review(provider, rows));
+	} else {
+		for (const provider of providerIds) {
+			const group = queue(provider);
+			if (group.routes.length) groups.push(group);
+			groups.push(
+				review(
+					provider,
+					held.filter((row) => row.provider === provider),
+				),
+			);
+		}
+	}
+	return groups;
+}
