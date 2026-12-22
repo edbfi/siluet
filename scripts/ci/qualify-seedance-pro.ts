@@ -3,9 +3,14 @@
 import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { extractCheckout } from "../../tests/browser/prepare-offline-fixture";
 import { chunk, defaultWorkers, runBatches, summarize } from "../test";
 
+const jobs = "src/lib/server/services/jobs";
+const expected = ["completion", "receipt", "save-hold", "status", "submit"].map(
+	(name) => `${jobs}/seedance-pro-${name}.qualification.test.ts`,
+);
 const checkout = resolve(import.meta.dir, "../..");
 process.chdir(checkout);
 if (Bun.argv.length > 2) throw new Error("The Seedance Pro suite takes no arguments.");
@@ -32,11 +37,25 @@ try {
 	);
 	await symlink(join(checkout, "node_modules"), join(copy, "node_modules"), "dir");
 	const suite = new Bun.Glob("src/**/seedance-pro-*.qualification.test.ts");
-	const files = (await Array.fromAsync(suite.scan(copy))).sort().map((file) => `./${file}`);
-	if (!files.length) throw new Error("No Seedance Pro test files found.");
+	const found = await Array.fromAsync(suite.scan(copy));
+	if (!isDeepStrictEqual(found.sort(), expected))
+		throw new Error(`Expected exactly these Seedance Pro files:\n${expected.join("\n")}`);
+	const files = found.map((file) => `./${file}`);
 	if (interrupted) throw new Error(`Stopped by ${interrupted}.`);
 
-	run = runBatches({ cwd: copy, batches: chunk(files, 1), workers: defaultWorkers() });
+	run = runBatches({
+		cwd: copy,
+		batches: chunk(files, 1),
+		workers: defaultWorkers(),
+		env: {
+			...process.env,
+			// Bun refuses test.only in CI. Elsewhere it silently leaves out the other tests.
+			CI: "true",
+			// The fixture compares these with the stamp it loads. They cannot set it.
+			SILUET_SEEDANCE_PRO_COMMIT: commit,
+			SILUET_SEEDANCE_PRO_TREE: tree,
+		},
+	});
 	const { results, stopped } = await run.done;
 	if (stopped) throw new Error(`Stopped by ${stopped}.`);
 	process.exitCode = summarize(results, files.length, undefined);

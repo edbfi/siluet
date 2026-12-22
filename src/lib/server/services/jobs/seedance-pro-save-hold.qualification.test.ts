@@ -9,6 +9,7 @@ import { createAutoSave } from "../gallery/auto-save";
 import type { DeliveryFixture } from "../gallery/original-delivery.fixture";
 import { insert } from "../gallery/seedream-save.fixture";
 import { capture } from "../queue/contracts/original-delivery";
+import { sealSharedJob, validSharedClaim } from "../queue/contracts/shared-video-claim";
 import { selectedJobs } from "./job-snapshot";
 import {
 	acceptedTrial,
@@ -91,6 +92,40 @@ stampedSuite("Seedance Pro Save hold", () => {
 			await expectHeld();
 		},
 	);
+
+	test("startup keeps this build's replacement reservation and releases another build's", async () => {
+		await using f = await openDelivery();
+		const { id, sign, stamp, change, current } = await heldSave(f);
+		const attempt = crypto.randomUUID();
+		await f.db.use(async (db) => {
+			await db.run(sql`INSERT INTO gallery_original
+				(job_id,position,revision,writing_attempt,kind,size,file_identity,digest,classification,available,candidate)
+				VALUES (${id},1,${"a".repeat(32)},${attempt},'video',1,'1/2/3',${"b".repeat(64)},'pending',1,1)`);
+			await db.run(
+				sql`UPDATE gallery_staging SET attempt=${attempt},bytes=${capture.bytes} WHERE job_id=${id}`,
+			);
+		});
+		const restarted = async () => {
+			await f.reopenInstallation();
+			await saveIntentStore(f.db).recoverCrashed(due + 100);
+			return galleryStagingStore(f.db).charges();
+		};
+		expect(await restarted()).toMatchObject([{ job_id: id, attempt, bytes: capture.bytes }]);
+		// Seal the same job for another build, so only its stamp differs.
+		const job = await current();
+		const { seal: _seal, taskSeal: _taskSeal, ...stored } = JSON.parse(job.contract ?? "");
+		const contract = { ...stored, candidateStamp: `${"0".repeat(40)}${stamp.slice(40)}` };
+		const seal = sealSharedJob(sign, job, contract, "shared-single-video-claim-v1");
+		const taskSeal = sign(
+			"shared-single-video-task-v1",
+			seal,
+			job.task_id,
+			job.submission_recorded_at,
+		);
+		await change(sql`contract=${JSON.stringify({ ...contract, seal, taskSeal })}`);
+		expect(validSharedClaim(await current(), sign, "replay")).toBe(true);
+		expect(await restarted()).toMatchObject([{ job_id: id, attempt: null, bytes: 0 }]);
+	});
 
 	test("a damaged binding or another build's stamp stays out of Save", async () => {
 		await using f = await openDelivery();

@@ -94,6 +94,23 @@ assert.equal(
 	null,
 );
 assert.equal(vetoes, 0);
+for (const change of [
+	(headers: Headers) => headers.set("Authorization", "Bearer other"),
+	(headers: Headers) => headers.delete("Authorization"),
+	(headers: Headers) => headers.set("Accept", "text/plain"),
+	(headers: Headers) => headers.set("Other", "extra"),
+]) {
+	const altered = (read: CheckFetch) =>
+		submit((url, init) => {
+			const headers = new Headers(init.headers);
+			change(headers);
+			return read(url, { ...init, headers });
+		});
+	assert.equal(withSeedanceRequest(altered, allow), null);
+	assert.deepEqual(await altered(seedanceRequest), { kind: "unknown" });
+}
+assert.equal(vetoes, 0);
+assert.equal(calls, 0);
 assert.equal(
 	handoff((read) => Reflect.apply(read, undefined, ["https://api.poyo.ai/api/user/balance"])),
 	null,

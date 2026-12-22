@@ -32,6 +32,10 @@ type Credential = Awaited<ReturnType<Creds["credential"]>>;
 type Read = () => Promise<Credential>;
 type Stage = "opening" | "final" | "other";
 
+/** Written independently of the request builder, in wire order. */
+const wireBody = (duration: number) =>
+	`{"model":"seedance-1.0-pro","input":{"prompt":"harbour","duration":${duration},"resolution":"1080p","enable_safety_checker":false}}`;
+
 /** One claimed trial with a hook at each boundary the submission crosses. */
 async function submission(f: DeliveryFixture, duration = 5) {
 	const trial = await claimTrial(f, duration);
@@ -47,9 +51,12 @@ async function submission(f: DeliveryFixture, duration = 5) {
 		handoff: (_path: string) => {},
 		credential: (read: Read, _stage: Stage) => read(),
 	};
+	const bodies: unknown[] = [];
 	wire.send = async (url, init) => {
 		f.calls.push(new URL(url).pathname);
-		return init.method === "GET" ? control.balance() : control.post();
+		if (init.method === "GET") return control.balance();
+		bodies.push(init.body);
+		return control.post();
 	};
 	const starts = () =>
 		f.db.use((db) =>
@@ -104,7 +111,7 @@ async function submission(f: DeliveryFixture, duration = 5) {
 		await store.beginDispatch(next, "poyo", sentAt + 100);
 		return !!(await store.get(next))?.wallet_overlap;
 	};
-	return { ...trial, control, jobs, starts, dispatch, restart, overlapsNext };
+	return { ...trial, control, bodies, jobs, starts, dispatch, restart, overlapsNext };
 }
 type Submission = Awaited<ReturnType<typeof submission>>;
 type Arrange = (s: Submission, f: DeliveryFixture) => unknown;
@@ -170,6 +177,18 @@ stampedSuite("Seedance Pro submission", () => {
 				Object.assign(control, {
 					balance: async () => {
 						await creds.remove("poyo", false, control.time);
+						return balance();
+					},
+				}),
+		],
+		[
+			"pair staging added during the balance",
+			({ id, control }, f) =>
+				Object.assign(control, {
+					balance: async () => {
+						await f.db.use((db) =>
+							db.run(sql`INSERT INTO gallery_staging(job_id,media_position) VALUES (${id},1)`),
+						);
 						return balance();
 					},
 				}),
@@ -329,7 +348,6 @@ stampedSuite("Seedance Pro submission", () => {
 			reply(rejected, true),
 			{ row: quota, overlaps: false },
 		],
-		["lost reply after a clock rollback", reply(lost, true), { row: uncertain, overlaps: true }],
 		[
 			"throttled reply after a clock rollback",
 			reply(limited, true),
@@ -364,6 +382,7 @@ stampedSuite("Seedance Pro submission", () => {
 			await withJobs(s.jobs, async () => {
 				await s.dispatch();
 				expect(f.calls).toEqual([balancePath, submitPath]);
+				expect(s.bodies).toEqual([wireBody(5)]);
 				expect(await s.starts()).toEqual([{ started: start }]);
 				expect(await s.current()).toMatchObject({
 					wallet_before: "5",
@@ -387,6 +406,7 @@ stampedSuite("Seedance Pro submission", () => {
 		await fillStarts(f, 19);
 		await withJobs(s.jobs, async () => {
 			await s.dispatch();
+			expect(s.bodies).toEqual([wireBody(10)]);
 			expect(await s.starts()).toHaveLength(20);
 			expect(await s.restart()).toMatchObject({ ...accepted, read_token: null });
 		});

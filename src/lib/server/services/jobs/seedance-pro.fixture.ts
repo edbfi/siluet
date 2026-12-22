@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout } from "bun:test";
 import { type SQL, sql } from "drizzle-orm";
 import poyo from "../../../../../pricing/v1/poyo.json";
 import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
@@ -45,16 +45,30 @@ export const clip = { file_type: "video", file_url: resultUrl };
 export function stampedSuite(name: string, tests: () => void) {
 	describe.skipIf(activeSeedanceStamp === null)(
 		`${name} (run scripts/ci/qualify-seedance-pro.ts)`,
-		tests,
+		() => {
+			beforeEach(() => {
+				unexpected.length = 0;
+				wire.send = refuse;
+			});
+			afterEach(() => expect(unexpected).toEqual([]));
+			tests();
+		},
 	);
 }
 
-/** The only transport. Each test sets the reply. No DNS lookup or download can happen. */
-export const wire: { send: (url: string, init: RequestInit) => Promise<Response> } = {
-	send: () => Promise.reject(Error("Unexpected request")),
+type Send = (url: string, init: RequestInit) => Promise<Response>;
+const unexpected: string[] = [];
+const refuse: Send = async (url) => {
+	unexpected.push(url);
+	throw Error("Unexpected request");
 };
+/** The only transport. Each test sets its replies. No DNS lookup or download can happen. */
+export const wire = { send: refuse };
 // An unstamped run shares its process with other suites, so leave its globals alone.
 if (activeSeedanceStamp !== null) {
+	const { SILUET_SEEDANCE_PRO_COMMIT: commit, SILUET_SEEDANCE_PRO_TREE: tree } = process.env;
+	if (activeSeedanceStamp !== `${commit} ${tree} seedance-pro-candidate`)
+		throw Error("The active stamp does not match the commit under test.");
 	setDefaultTimeout(60_000);
 	process.env.SILUET_SERVER_HOST = "127.0.0.1";
 	const fetch = (url: string, init: RequestInit) => wire.send(url, init);

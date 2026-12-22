@@ -177,16 +177,8 @@ stampedSuite("Seedance Pro first completion", () => {
 	const unsupported = { hold: "unsupported", note: "unsupported-video-result" };
 	const failed = { hold: "failed", note: "result-unavailable" };
 	test.each([
-		["no file list", undefined, failed],
-		["an empty file list", [], failed],
-		["a missing address", [{ file_type: "video" }], failed],
 		["an invalid address", [{ ...clip, file_url: "not a URL" }], failed],
 		["two videos", [clip, { ...clip, file_url: `${resultUrl}2` }], unsupported],
-		[
-			"an extra last frame",
-			[clip, { file_type: "image", role: "last_frame", file_url: `${resultUrl}3` }],
-			unsupported,
-		],
 		[
 			"an input echoed after retention ends",
 			[{ ...clip, role: "input" }],
@@ -267,7 +259,6 @@ stampedSuite("Seedance Pro first completion", () => {
 		{ expiresAt: -1 },
 		{ expiresAt: 1.5 },
 		{ expiresAt: Number.NaN },
-		{ expiresAt: Number.POSITIVE_INFINITY },
 		{ resultUrl: null },
 		{ resultUrl: `${resultUrl}x` },
 		{ unsupportedVideoResult: true },

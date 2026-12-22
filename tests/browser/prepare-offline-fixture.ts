@@ -4,8 +4,9 @@ import { checkClientHeadroom } from "./client-headroom";
 
 export const offlineRefusal = "Offline qualification requires the loopback fixture transport.";
 
-/** Extract a committed tree and return the only way to patch that copy. */
+/** Extract a committed tree into an empty directory and return the only way to patch that copy. */
 export async function extractCheckout(root: string, tree: string) {
+	if ((await readdir(root)).length) throw new Error("The fixture directory is not empty.");
 	const archive = Bun.spawn(["git", "archive", tree], { stdout: "pipe", stderr: "inherit" });
 	const extract = Bun.spawn(["tar", "-x", "-C", root], {
 		stdin: archive.stdout,
@@ -26,8 +27,6 @@ export async function prepareOfflineFixture(name: string) {
 	const [destination, tree = "HEAD", mode] = Bun.argv.slice(2);
 	if (!destination) throw new Error(`Provide an empty directory for the ${name} fixture build.`);
 	const root = resolve(destination);
-	if ((await readdir(root)).length) throw new Error(`The ${name} fixture directory is not empty.`);
-
 	const replaceOnce = await extractCheckout(root, tree);
 
 	// Install the guard before any fixture changes. Never open owner storage
