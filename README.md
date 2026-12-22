@@ -119,7 +119,7 @@ The required checks are `ci-ok` and `pr-policy`. On PRs and manual **CI** runs, 
 
 Use `bun run --bun test:browser tests/browser/studio.spec.ts --project=chromium` for a specific journey. Run deferred Bun tests with `bun test --timeout 60000 .qualification.test.ts`. Use the `.qualification.test.ts` suffix for expensive fixtures and resource measurements.
 
-Run the [Seedance 1.0 Pro trial](docs/decisions.md#seedance-10-pro-text-trial) suite with `bun scripts/ci/qualify-seedance-pro.ts` from a clean checkout with dependencies installed. It copies the current commit to a temporary directory, sets the build stamp only there, runs each of its seven files in a separate process and deletes the copy. A missing or extra file, a skipped test or `test.only` fails the run. All provider replies are fixtures. Ordinary test discovery excludes these files. Without the stamp, running them directly skips every test. `qualify.sh` runs the suite on Linux x64 only.
+Run the [Seedance 1.0 Pro trial](docs/decisions.md#seedance-10-pro-text-trial) suite with `bun scripts/ci/qualify-seedance-pro.ts` from a clean checkout with dependencies installed. It copies the current commit to a temporary directory, sets the build stamp only there, runs each of its eight files in a separate process and deletes the copy. A missing or extra file, a skipped test or `test.only` fails the run. All provider replies are fixtures. Ordinary test discovery excludes these files. Without the stamp, running them directly skips every test. `qualify.sh` runs the suite on Linux x64 only.
 
 <details>
 <summary>Run the offline HappyWan storage, wide Save and mixed export checks on Linux</summary>

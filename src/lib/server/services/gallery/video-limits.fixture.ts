@@ -99,8 +99,8 @@ async function completedHappyWan(f: DeliveryFixture) {
 	return (await f.complete(result.jobId)).id;
 }
 
-/** Commit a file as the worker's transfer does. The hold stops the worker doing it for a trial. */
-async function commitCapture(f: DeliveryFixture, id: string, path: string, at: number) {
+/** Commit a file as the worker's transfer does, without checking it yet. */
+export async function commitCapture(f: DeliveryFixture, id: string, path: string, at: number) {
 	const attempt = crypto.randomUUID();
 	await f.db.use(async (db) => {
 		await db.run(

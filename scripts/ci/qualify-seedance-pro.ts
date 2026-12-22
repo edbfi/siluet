@@ -8,9 +8,16 @@ import { extractCheckout } from "../../tests/browser/prepare-offline-fixture";
 import { chunk, defaultWorkers, runBatches, summarize } from "../test";
 
 const jobs = "src/lib/server/services/jobs";
-const expected = ["completion", "limits", "lists", "receipt", "save-hold", "status", "submit"].map(
-	(name) => `${jobs}/seedance-pro-${name}.qualification.test.ts`,
-);
+const expected = [
+	"authority",
+	"completion",
+	"limits",
+	"lists",
+	"receipt",
+	"save",
+	"status",
+	"submit",
+].map((name) => `${jobs}/seedance-pro-${name}.qualification.test.ts`);
 const checkout = resolve(import.meta.dir, "../..");
 process.chdir(checkout);
 if (Bun.argv.length > 2) throw new Error("The Seedance Pro suite takes no arguments.");

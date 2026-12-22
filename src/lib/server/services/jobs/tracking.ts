@@ -196,11 +196,7 @@ export function createJobTracking(
 	const adapters = jobAdapters(installation, read);
 	const polling = createPolling(now, scheduleRead, (id) => readStatus(id, true, false));
 	function downloadClosed(job: ImageJob) {
-		return (
-			sharedVersion(job.binding) === 6 ||
-			sharedClosed(job) ||
-			(isExtensionClaim(job) && !extensionEnabled(installation))
-		);
+		return sharedClosed(job) || (isExtensionClaim(job) && !extensionEnabled(installation));
 	}
 	function statusClosed(job: ImageJob) {
 		return jobStatusClosed(job, extensionEnabled(installation));

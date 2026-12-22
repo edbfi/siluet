@@ -5,6 +5,8 @@ import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { seedanceProTextEvidence } from "../../../../../scripts/media-catalog/providers/poyo/seedance-pro-text";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { fileAttemptStore } from "../../db/file-attempt";
+import { originalRecords } from "../../db/gallery-original";
+import { galleryStagingStore } from "../../db/gallery-staging";
 import { imageJobStore } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
@@ -570,3 +572,54 @@ test.each(["waiting", "running", "completed"])(
 		expect(await imageJobStore(f.db).get(id)).toEqual(job);
 	},
 );
+
+test("the regular build never saves a completed Pro trial", async () => {
+	await using f = await openDelivery();
+	const { sign, id, time, accepted } = await signedTrial(f);
+	const day = 86_400_000;
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET state='completed',skipped=NULL,completion_seen=1,poll_deadline=${time + 300000},
+ task_id=${accepted.task_id},submission_recorded_at=${time},contract=${accepted.contract},
+ save_due=${time},save_outcome=${JSON.stringify({ retryUntil: time + day })} WHERE id=${id}`),
+	);
+	await galleryStagingStore(f.db).enqueue(id);
+	const job = await imageJobStore(f.db).get(id);
+	if (!job?.task_id) throw Error("Missing completed trial");
+	expect(sharedClaims(trial.stamp)(job, sign)).toBeTrue();
+	const refuse = async () => {
+		f.calls.push("request");
+		throw Error("Unexpected request");
+	};
+	let at = time + 5000;
+	const worker = createAutoSave(f.db, {
+		now: () => at,
+		readability: providerStore(f.db).jobReadability,
+		readForSave: refuse,
+		transport: { resolve: refuse, request: refuse },
+	});
+	f.worker = worker;
+	worker.deliver(id, {
+		jobId: id,
+		taskId: job.task_id,
+		url: "https://media.example.org/clip.mp4",
+		fallback: null,
+		observedAt: time,
+		expiresAt: time + day,
+	});
+	worker.start();
+	await worker.idle();
+	expect(await worker.retry(id)).toBeFalse();
+	expect(await worker.retryPreview(id)).toBeFalse();
+	expect(await imageJobStore(f.db).get(id)).toEqual(job);
+	// Its ordinary deadline can still close the Save locally.
+	at = time + day;
+	worker.recheck();
+	await worker.idle();
+	expect(await imageJobStore(f.db).get(id)).toMatchObject({
+		save_due: null,
+		save_hold: "unsupported",
+	});
+	expect(await worker.retry(id)).toBeFalse();
+	expect(f.calls).toEqual([]);
+	expect(await originalRecords(f.db).list(id)).toEqual([]);
+});

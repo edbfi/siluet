@@ -1,15 +1,18 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as disk from "node:fs";
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
-import { active, jobUpdate, stateText } from "../../../../routes/jobs/presentation";
-import { galleryStagingStore } from "../../db/gallery-staging";
+import { h3MaxShape } from "../../../../../tests/fixtures/video/real-clips";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
-import { createActivity } from "../activity/activity";
 import type { DeliveryFixture } from "../gallery/original-delivery.fixture";
+import { tenSeconds, writeClip } from "../gallery/video-limits.fixture";
 import {
 	acceptedTrial,
 	addDraftMember,
 	claimTrial,
+	clip,
 	day,
 	due,
 	finished,
@@ -17,49 +20,20 @@ import {
 	sentAt,
 	stampedSuite,
 	status,
-	trackJobs,
-	withJobs,
 } from "./seedance-pro.fixture";
+import {
+	beforeCommit,
+	type Completed,
+	completedTrial,
+	openSave,
+	otherStamp,
+	sealFor,
+	views,
+} from "./seedance-pro-save.fixture";
 
-/** What the job's own page, its counts, each filter and Activity say at one moment. */
-async function views(f: DeliveryFixture, id: string, at: number) {
-	const now = () => at;
-	return withJobs(trackJobs(f, now), async (jobs) => {
-		const detail = await jobs.detail(id);
-		if (!detail) throw Error("Missing job page");
-		const { job, draft } = detail;
-		expect(job).toMatchObject({ canRefresh: false, retryable: false });
-		const [group] = (await jobs.overview()).items;
-		const filters: string[] = [];
-		for (const filter of ["active", "attention", "saved"] as const)
-			if ((await jobs.overview({ filter })).total) filters.push(filter);
-		const { jobReadability } = providerStore(f.db);
-		const activity = await createActivity(
-			f.db,
-			{ read: () => undefined },
-			jobReadability,
-			now,
-		).read();
-		const counted = (counts: typeof group.counts) =>
-			Object.entries(counts).flatMap(([phase, n]) => (n ? [`${n} ${phase}`] : []));
-		if (draft) {
-			const batch = await jobs.batch(draft.batch);
-			expect(batch?.counts).toEqual(group.counts);
-		}
-		return {
-			page: [stateText(job), jobUpdate(job)].filter(Boolean).join(" · "),
-			library: job.library,
-			// The page keeps polling only while it shows work in progress.
-			busy: active(job, false),
-			counts: counted(group.counts),
-			filters,
-			activity: activity.items.map((item) => ("phase" in item ? item.phase : "dispatch")),
-			recent: activity.recent.map((ending) => ending.phase),
-		};
-	});
-}
-const quiet = {
-	library: "none" as const,
+type View = Awaited<ReturnType<typeof views>>;
+const quiet: Omit<View, "page" | "counts"> = {
+	offers: [],
 	busy: false,
 	filters: ["attention"],
 	activity: [],
@@ -80,7 +54,7 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 			if (draft) await addDraftMember(f, id);
 			expect(await views(f, id, sentAt)).toEqual({
 				page: "Submitting",
-				library: "none",
+				offers: [],
 				busy: true,
 				counts: ["1 submitting"],
 				filters: ["active"],
@@ -142,48 +116,287 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 		expect(await views(f, id, due + 1)).toEqual(failed);
 	});
 
-	test("a held Save is paused, then expired, everywhere", async () => {
+	const active: Omit<View, "page"> = {
+		offers: ["refresh"],
+		busy: true,
+		counts: ["1 saving"],
+		filters: ["active"],
+		activity: ["saving"],
+		recent: [],
+	};
+	const attention: Omit<View, "page"> = {
+		...quiet,
+		offers: ["refresh"],
+		counts: ["1 failed"],
+		recent: ["failed"],
+	};
+
+	test("a pending Save is active until its result expires, everywhere", async () => {
 		await using f = await openDelivery();
-		const { id, read, current } = await acceptedTrial(f);
-		expect(await read()).toBe(true);
-		const completed = await current();
-		expect(completed).toMatchObject({ state: "completed", save_due: due });
-		const reserved = await galleryStagingStore(f.db).charges();
+		const { id, change, current, charges } = await completedTrial(f);
+		const [completed, reserved] = [await current(), await charges()];
 		expect(reserved).toHaveLength(1);
-		const paused = {
-			...quiet,
-			page: "Completed · Download paused",
-			library: "paused" as const,
-			counts: ["1 paused"],
-		};
-		expect(await views(f, id, due)).toEqual(paused);
+		const waiting = { ...active, page: "Completed · Waiting to download" };
+		expect(await views(f, id, due)).toEqual(waiting);
 		await restart(f, due + 1);
-		expect(await views(f, id, due + 1)).toEqual(paused);
-		// The link lasts a day. The Save stays held until the result expires.
-		expect(await views(f, id, due + 2 * day)).toEqual(paused);
-		expect(await views(f, id, due + 4 * day)).toEqual({
-			...quiet,
-			page: "Completed · Not saved · the provider link has expired",
-			library: "expired",
-			counts: ["1 failed"],
-		});
+		expect(await views(f, id, due + 1)).toEqual(waiting);
 		expect(await current()).toEqual(completed);
-		expect(await galleryStagingStore(f.db).charges()).toEqual(reserved);
+		expect(await charges()).toEqual(reserved);
+		await change(sql`save_attempt='claimed',save_claimed_at=${due}`);
+		expect(await views(f, id, due + 1)).toEqual({
+			...active,
+			page: "Completed · Saving to Gallery",
+		});
+		await change(sql`save_attempt=NULL,save_claimed_at=NULL`);
+		await using s = openSave(f);
+		s.control.time = due + 4 * day;
+		await s.run();
+		expect(await views(f, id, due + 4 * day)).toEqual({
+			...attention,
+			page: "Completed · Not saved · the provider link has expired",
+			recent: ["completed"],
+		});
+	});
+
+	const original = "Completed · Original saved";
+	const outside = "Completed · Not saved · this video is outside the Gallery profile";
+	const kept = { ...quiet, offers: ["refresh"], counts: ["1 saved"], filters: ["saved"] };
+	type Saves = ReturnType<typeof openSave>;
+	const save = (s: Saves, { id, link }: Completed) => s.run(id, link);
+	const damaged = async () => new Response(h3MaxShape().subarray(0, -5000));
+	async function lose(f: DeliveryFixture, s: Saves, trial: Completed, names: RegExp) {
+		await save(s, trial);
+		for (const name of await fs.readdir(f.db.directory))
+			if (names.test(name)) await fs.rm(join(f.db.directory, name));
+		await s.worker.close();
+		await f.restart();
+	}
+	const full = () => Object.assign(Error("full"), { code: "ENOSPC" });
+	const states: [string, (f: DeliveryFixture, s: Saves, t: Completed) => Promise<unknown>, View][] =
+		[
+			[
+				"captured but unverified",
+				async (_f, s, t) => {
+					using _commit = beforeCommit(() => void s.worker.close());
+					await save(s, t);
+				},
+				{
+					...kept,
+					page: `${original} · Verification pending`,
+					busy: true,
+					filters: ["active", "saved"],
+					recent: ["completed"],
+				},
+			],
+			[
+				"verified",
+				(_f, s, t) => save(s, t),
+				{ ...kept, page: "Completed · Saved", recent: ["saved"] },
+			],
+			[
+				"outside the Pro limits",
+				async (f, s, t) => {
+					const path = await writeClip(f, tenSeconds(2206, 946));
+					s.control.media = async () => new Response(Bun.file(path));
+					await save(s, t);
+				},
+				{
+					...kept,
+					page: `${original} · Preview unavailable · Unsupported dimensions`,
+					recent: ["completed"],
+				},
+			],
+			[
+				"damaged with tries left",
+				async (_f, s, t) => {
+					s.control.media = damaged;
+					await save(s, t);
+				},
+				{
+					...active,
+					page: `${original} · Damaged · Invalid media container`,
+					filters: ["active", "saved"],
+				},
+			],
+			[
+				"damaged after every try",
+				async (_f, s, t) => {
+					s.control.media = damaged;
+					await save(s, t);
+					await s.later();
+					await s.later();
+				},
+				{
+					...kept,
+					page: `${original} · Damaged · Invalid media container`,
+					offers: ["refresh", "retry"],
+					filters: ["attention", "saved"],
+					recent: ["failed"],
+				},
+			],
+			[
+				"failed after every try",
+				async (_f, s, t) => {
+					s.control.media = async () => new Response(null, { status: 404 });
+					await save(s, t);
+					await s.later();
+					await s.later();
+				},
+				{ ...attention, page: "Completed · Download failed", offers: ["refresh", "retry"] },
+			],
+			[
+				"stopped by a full disk before capture",
+				async (f, s, t) => {
+					const space = disk.statfsSync(f.db.directory, { bigint: true });
+					using _full = spyOn(disk, "statfsSync").mockReturnValue(
+						Object.assign(Object.create(Object.getPrototypeOf(space)), space, { bavail: 0n }),
+					);
+					await save(s, t);
+				},
+				{ ...attention, page: "Completed · Download failed", offers: ["refresh", "retry"] },
+			],
+			[
+				"stopped by a full disk before preview",
+				async (_f, s, t) => {
+					const link = fs.link;
+					using _full = spyOn(fs, "link").mockImplementation(async (from, to) => {
+						if (/gallery-/.test(String(to))) throw full();
+						return link(from, to);
+					});
+					await save(s, t);
+				},
+				{
+					...kept,
+					page: `${original} · Verified`,
+					offers: ["refresh", "retry"],
+					filters: ["attention", "saved"],
+					recent: ["failed"],
+				},
+			],
+			[
+				"missing only its Gallery file",
+				(f, s, t) => lose(f, s, t, /^gallery-/),
+				{
+					...kept,
+					page: `${original} · Verified`,
+					offers: ["refresh", "retry"],
+					filters: ["attention", "saved"],
+					recent: ["completed"],
+				},
+			],
+			[
+				"missing both files",
+				(f, s, t) => lose(f, s, t, /^(gallery|original)-/),
+				{
+					...attention,
+					page: "Completed · File unavailable",
+					offers: ["refresh", "retry"],
+					recent: ["completed"],
+				},
+			],
+			[
+				"paused by a refused check",
+				async (_f, s, _t) => {
+					s.control.reply = async () => Response.json({}, { status: 401 });
+					await s.run();
+				},
+				{
+					...quiet,
+					page: "Completed · Download paused",
+					offers: ["refresh", "retry"],
+					counts: ["1 paused"],
+				},
+			],
+			[
+				"waiting for a removed key",
+				async (f, s, t) => {
+					await providerStore(f.db).remove("poyo");
+					await save(s, t);
+				},
+				{
+					...quiet,
+					page: "Completed · Download waits for the original API key",
+					counts: ["1 paused"],
+				},
+			],
+			[
+				"refused for a broken seal",
+				async (_f, s, t) => {
+					await t.change(sql`contract=replace(contract,'"targetDigest":"','"targetDigest":"0')`);
+					await save(s, t);
+				},
+				{ ...attention, page: outside },
+			],
+			[
+				"removed",
+				async (_f, s, t) => {
+					await save(s, t);
+					await s.gallery.removeOriginals(t.id, "remove");
+				},
+				{
+					...quiet,
+					page: "Completed · Removed from Gallery",
+					offers: ["refresh", "retry"],
+					counts: ["1 completed"],
+					filters: [],
+				},
+			],
+			[
+				"only partly removed",
+				async (_f, s, t) => {
+					await save(s, t);
+					const rm = fs.rm;
+					using _busy = spyOn(fs, "rm").mockImplementation(async (path, options) => {
+						if (/original-/.test(String(path))) throw Error("busy");
+						return rm(path, options);
+					});
+					await expect(s.gallery.removeOriginals(t.id, "remove")).rejects.toThrow("busy");
+				},
+				{
+					...quiet,
+					page: "Completed · File removal incomplete",
+					offers: ["refresh", "retry"],
+					counts: ["1 completed"],
+				},
+			],
+			[
+				"held for a damaged binding suffix",
+				async (_f, s, t) => {
+					await t.change(sql`binding='original-shared-single-v6:broken'`);
+					await save(s, t);
+				},
+				{ ...quiet, page: "Completed · Download paused", counts: ["1 paused"] },
+			],
+			[
+				"held for another build",
+				async (_f, s, t) => {
+					await sealFor(t, otherStamp(t.stamp));
+					await save(s, t);
+				},
+				{ ...quiet, page: "Completed · Download paused", counts: ["1 paused"] },
+			],
+		];
+	test.each(states)("a trial %s looks the same everywhere", async (_name, reach, want) => {
+		await using f = await openDelivery();
+		const trial = await completedTrial(f);
+		await using s = openSave(f);
+		await reach(f, s, trial);
+		expect(await views(f, trial.id, s.control.time)).toEqual(want);
 	});
 
 	test.each([
-		["no file", [], due, "Completed", "failed", "failed"],
-		["two files", [null, null], due, "Completed", "unsupported", "failed"],
+		["no file", [], due, "Completed · Download failed", ["refresh", "retry"], "failed"],
+		["two files", [clip, clip], due, outside, ["refresh"], "failed"],
 		[
 			"an expired file",
 			undefined,
 			due + 3 * day,
 			"Completed · Not saved · the provider link has expired",
-			"expired",
+			["refresh"],
 			"completed",
 		],
 	] as const)("a completion with %s needs attention everywhere", async (...row) => {
-		const [, files, at, page, library, ending] = row;
+		const [, files, at, page, offers, ending] = row;
 		await using f = await openDelivery();
 		const { id, control, read } = await acceptedTrial(f);
 		control.reply = async () => {
@@ -191,7 +404,7 @@ stampedSuite("Seedance Pro Jobs lists and Activity", () => {
 			return finished(files);
 		};
 		expect(await read()).toBe(true);
-		const ended = { ...quiet, page, library, counts: ["1 failed"], recent: [ending] };
+		const ended = { ...attention, page, offers: [...offers], recent: [ending] };
 		expect(await views(f, id, at)).toEqual(ended);
 		await restart(f, at + 1);
 		expect(await views(f, id, at + 1)).toEqual(ended);
