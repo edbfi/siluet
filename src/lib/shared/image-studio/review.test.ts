@@ -10,6 +10,7 @@ import { derivedWording, samePathSentence } from "./catalog-review";
 import { createDerivedDraft, validateDerivedDraft } from "./derived";
 import { guidesCaveat, queueHint, refusalNote, refusedValues } from "./derived-review";
 import { buildPoyoDerivedTemplate } from "./poyo-derived";
+import { priceCopy } from "./price-copy";
 import { createImageReview, type ReviewReference } from "./review";
 import {
 	estimateReviewPrice,
@@ -396,7 +397,7 @@ test("ToAPIs price uses the exact tier and stays unknown with unpriced options",
 		reason: "unsupported-input",
 		maxAttempts: 8,
 	});
-	expect(reviewPriceReason(estimateForPixels)).toContain("options");
+	expect(reviewPriceReason(estimateForPixels, priceCopy)).toContain("options");
 });
 
 test("Review explains missing or expired evidence and retains a verified usage-based unit rate", () => {
@@ -404,14 +405,14 @@ test("Review explains missing or expired evidence and retains a verified usage-b
 	const batch = { count: 5, retryLimit: 3 };
 	const missing = estimateReviewPrice({}, review.pricing, batch, now);
 	expect(missing).toEqual({ status: "unknown", reason: "missing-feed", maxAttempts: 20 });
-	expect(reviewPriceReason(missing)).toContain("local rate");
+	expect(reviewPriceReason(missing, priceCopy)).toContain("local rate");
 	const expiry = reviewPriceExpiry(estimateReviewPrice(feeds, review.pricing, batch, now));
 	expect(expiry).toBe(Date.parse(toapisRates.observedAt) + 30 * 24 * 60 * 60 * 1000);
 	if (expiry === undefined) throw new Error("Expected rate expiry");
 	expect(estimateReviewPrice(feeds, review.pricing, batch, expiry - 1).status).toBe("known");
 	const expired = estimateReviewPrice(feeds, review.pricing, batch, expiry);
 	expect(expired).toEqual({ status: "unknown", reason: "expired-feed", maxAttempts: 20 });
-	expect(reviewPriceReason(expired)).toContain("30 days");
+	expect(reviewPriceReason(expired, priceCopy)).toContain("30 days");
 
 	const usage = estimateReviewPrice(
 		feeds,
@@ -431,7 +432,7 @@ test("Review explains missing or expired evidence and retains a verified usage-b
 		advertisedUnitRate: { approximateCredits: "2000", unit: "million-total-tokens" },
 	});
 	expect(reviewPriceExpiry(usage)).toBe(expiry);
-	expect(reviewPriceReason(usage)).toContain("token usage");
+	expect(reviewPriceReason(usage, priceCopy)).toContain("token usage");
 });
 
 test("a maximum expires like a known quote and has no unknown reason", () => {
@@ -446,21 +447,27 @@ test("a maximum expires like a known quote and has no unknown reason", () => {
 		expiresAt: "2026-12-30T07:35:23Z",
 	} as const;
 	expect(reviewPriceExpiry(maximum)).toBe(Date.parse("2026-12-30T07:35:23Z"));
-	expect(reviewPriceReason(maximum)).toBeUndefined();
+	expect(reviewPriceReason(maximum, priceCopy)).toBeUndefined();
 	// Review and Jobs say "at most"; a known quote keeps its plain amount.
 	expect(quotedCredits(maximum, "Poyo.ai")).toBe("At most 10.58 Poyo.ai credits");
 	expect(quotedCredits({ ...maximum, status: "known" }, "Poyo.ai")).toBe("10.58 Poyo.ai credits");
 	// The reserve sentence only on a maximum whose row binds Poyo.ai's reserve.
 	const reserve = { dims: [{ tier: "size" }, "quality"], maximum: "reserve" } as const;
-	expect(reviewReserve(maximum, reserve)).toBe(
+	expect(reviewReserve(maximum, reserve, priceCopy)).toBe(
 		"Poyo.ai reserves this amount when it accepts the request. If the request succeeds, it charges the lower of this amount and the usage it measures.",
 	);
-	expect(reviewReserve(maximum, { dims: [{ tier: "size" }, "quality"] })).toBeUndefined();
-	expect(reviewReserve({ ...maximum, status: "known" }, reserve)).toBeUndefined();
 	expect(
-		reviewReserve({ status: "unknown", reason: "expired-feed", maxAttempts: 1 }, reserve),
+		reviewReserve(maximum, { dims: [{ tier: "size" }, "quality"] }, priceCopy),
 	).toBeUndefined();
-	expect(reviewReserve(undefined, reserve)).toBeUndefined();
+	expect(reviewReserve({ ...maximum, status: "known" }, reserve, priceCopy)).toBeUndefined();
+	expect(
+		reviewReserve(
+			{ status: "unknown", reason: "expired-feed", maxAttempts: 1 },
+			reserve,
+			priceCopy,
+		),
+	).toBeUndefined();
+	expect(reviewReserve(undefined, reserve, priceCopy)).toBeUndefined();
 });
 
 test("Review's line for N images adds the references charged once, so it sums to the total", () => {

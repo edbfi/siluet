@@ -9,6 +9,7 @@ import {
 } from "../pricing/estimate";
 import { parsePricingInstant } from "../pricing/feed";
 import type { PricingFeeds, PricingProvider } from "../pricing/feeds";
+import type { PriceCopy } from "./price-copy";
 
 export type ReviewPricingInput = Omit<PriceInput, "provider" | "count" | "retryLimit"> & {
 	readonly provider: PricingProvider;
@@ -41,29 +42,13 @@ export function estimateDecodedImageReviewPrice(
 	return estimateDecodedImagePrice(feeds[input.provider], { ...input, ...batch }, nowMs);
 }
 
-const priceReasons = {
-	"unsupported-provider": "Local rates do not cover this provider.",
-	"unsupported-model": "Local rates do not cover this model.",
-	"unsupported-input": "Local rates do not cover these options.",
-	"missing-feed": "No local rate feed is available.",
-	"expired-feed": "The local rate evidence is 30 days old or older.",
-	"invalid-clock": "The current time does not match the local rate evidence.",
-	"rate-unavailable": "No local rate is available for this request.",
-	"billed-seconds-unknown": "Poyo.ai publishes a rate per billed second.",
-	"delivery-count-unknown": "Delivery count unknown.",
-	"token-usage-unknown": "The total depends on token usage.",
-	"count-unpriced": "Billing for more than one image is not documented.",
-	"count-unestimated": "No local estimate is available for more than one image.",
-} satisfies Record<Extract<PriceEstimate, { status: "unknown" }>["reason"], string>;
-
-export function reviewPriceReason(estimate: PriceEstimate): string | undefined {
+export function reviewPriceReason(estimate: PriceEstimate, copy: PriceCopy): string | undefined {
 	if (estimate.status !== "unknown") return;
-	if (estimate.advertisedSecondRate?.unit === "output-second")
-		return "Poyo.ai publishes a rate per output second.";
+	if (estimate.advertisedSecondRate?.unit === "output-second") return copy["output-second"];
 	const rate = estimate.advertisedUnitRate;
 	if (rate?.unit === "delivered-image")
 		return `The global rate is $${rate.usd} (about ${rate.approximateCredits} ToAPIs credits) per delivered image.`;
-	return priceReasons[estimate.reason];
+	return copy[estimate.reason];
 }
 
 /** The per-reference charge included in a known ToAPIs edit estimate. */
@@ -106,9 +91,10 @@ export function quotedImagesLine(images: QuotedImages, providerName: string) {
 export function reviewReserve(
 	quote: PriceEstimate | null | undefined,
 	price: QueuePrice | undefined,
+	copy: PriceCopy,
 ): string | undefined {
 	if (quote?.status !== "maximum" || price?.maximum !== "reserve") return;
-	return "Poyo.ai reserves this amount when it accepts the request. If the request succeeds, it charges the lower of this amount and the usage it measures.";
+	return copy.reserve;
 }
 
 export function reviewPriceExpiry(estimate: PriceEstimate | undefined): number | undefined {

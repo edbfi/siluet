@@ -1668,6 +1668,7 @@ const frame = css({
 					{guidance}
 					clips={!!clips && !!audioCount}
 					listRates={queueNotes.listRates}
+					priceCopy={queueNotes.price}
 					{seedanceReferences}
 					{newUploads}
 					{flashBlocked}

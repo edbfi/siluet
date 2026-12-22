@@ -2,6 +2,7 @@
 import * as styles from "#lib/components/studio/review-styles.ts";
 import { klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
 import type { DerivedWording, ReviewedRow } from "#lib/shared/image-studio/derived-review.ts";
+import type { PriceCopy } from "#lib/shared/image-studio/price-copy.ts";
 import {
 	quotedCredits,
 	quotedImagesLine,
@@ -23,6 +24,7 @@ let {
 	maxAttempts,
 	uploadCount,
 	current,
+	copy,
 }: {
 	quote: PriceEstimate | null;
 	selectedProvider: PricingProvider | undefined;
@@ -32,11 +34,12 @@ let {
 	maxAttempts: number;
 	uploadCount: number;
 	current: boolean;
+	copy: PriceCopy;
 } = $props();
 
 const providerName = $derived(selectedProvider && providerNames[selectedProvider]);
 // A maximum Poyo.ai reserves states how it settles (G7c).
-const reserve = $derived(reviewReserve(quote, catalogRow?.price));
+const reserve = $derived(reviewReserve(quote, catalogRow?.price, copy));
 </script>
 
 {#snippet rateDates(sourceDate: string, expiresAt: string)}
@@ -118,7 +121,9 @@ const reserve = $derived(reviewReserve(quote, catalogRow?.price));
 			{/if}
 			{@render rateDates(quote.sourceDate, quote.expiresAt)}
 		{:else if quote?.status === "unknown"}
-			<p>{wording?.priceConsent ? "Total unknown." : "Unknown."} {reviewPriceReason(quote)}</p>
+			<p>
+				{wording?.priceConsent ? "Total unknown." : "Unknown."} {reviewPriceReason(quote, copy)}
+			</p>
 			{#if quote.advertisedUnitRate?.unit === "delivered-image"}
 				{@const rate = quote.advertisedUnitRate}
 				<a href={rate.source.url} rel="noreferrer">ToAPIs model guide</a>
