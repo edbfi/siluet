@@ -24,7 +24,7 @@ Apply [the proof gates](#proof-before-admission) with the following fixtures. Pr
 
 On both hosted Linux jobs require isolated verification within 128 MiB, automatic Save and offline delivery in Chromium after key removal and restart, byte-identical download and warned export of oversize originals. Measure playback and seek in all required engines at both extremes. Apply the [existing wide ceilings](#wide-video-memory-budgets) by orientation, workload and outcome. Keep four-stream and mixed qualification on the larger shared workload. Require council review before changing any ceiling or admitting a new refusal. Require both jobs to pass on a separate admission commit before opening 1080p in production, moving the G16 default or removing the one D blocker.
 
-**Awaiting council, 2026-12-22.** Until a build enables the trial, run its [direct tests](decisions.md#seedance-10-pro-text-trial) in a stamped disposable copy with `scripts/ci/qualify-seedance-pro.ts`. Linux x64 qualification includes them.
+**Pro trial suite, 2026-12-22 (council).** Until a build enables the trial, run its [direct tests](decisions.md#seedance-10-pro-text-trial) in a stamped disposable copy with `scripts/ci/qualify-seedance-pro.ts`. Linux x64 qualification includes them.
 
 ## What the creator sees
 
