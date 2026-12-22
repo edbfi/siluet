@@ -10,7 +10,7 @@ import type { DerivedRow } from "../../derived-row";
 import { sha256 } from "../../project";
 import type { GuidePage } from "./image-guides";
 import type { BoundSchemas } from "./row-schema";
-import { textAutoGuidesMatch } from "./text-auto";
+import { guidesMatch } from "./text-auto";
 
 const manual = (slug: string, digest: string) => ({
 	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
@@ -60,7 +60,7 @@ export function frameAutoBound({ model, api, apiSchema, evidence, sources }: Bou
 		apiSchema &&
 		sha256(canonicalJson(apiSchema)) === auto.input &&
 		evidence.catalog?.sha256 === auto.input &&
-		textAutoGuidesMatch(
+		guidesMatch(
 			auto.guides,
 			auto.guides.map(({ url }) => ({ url, sha256: sources.pages?.[url]?.sha256 }) as GuidePage),
 		)
@@ -80,7 +80,7 @@ export function withFrameAuto(
 		(row.frameAuto &&
 			row.catalog === auto.input &&
 			row.rest === auto.input &&
-			(!pages || textAutoGuidesMatch(auto.guides, pages)))
+			(!pages || guidesMatch(auto.guides, pages)))
 	)
 		return records;
 	return {

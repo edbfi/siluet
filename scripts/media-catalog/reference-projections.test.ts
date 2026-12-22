@@ -155,7 +155,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	// Five Seedance 2 frame rows offer it as a choice (8972961a… and 1caaadb5… before).
 	expect(others(server.rows)).toHaveLength(71);
 	expect(digest(others(server.rows))).toBe(
-		"8fc125e9eb965e9e1072cfd20129ff6a50f7c6405e3835dedb73ce0625aede42",
+		"5c8d5ff40429afb59a0b928d88cd9012bf38baaabdf42c59738d3b0e7b749d23",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
 		"925c9fe0f04585e301398c59563e12ca21eed6ba90997f0359acefedffcd93a3",
@@ -164,7 +164,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const withoutHosted = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => !hosted.includes(row.key.model));
 	expect(digest(withoutHosted(others(server.rows)))).toBe(
-		"e2a210c8e8e625692f782a1af15e6948889e67f19e93ada87cd22d9caa230d91",
+		"d8753ed4aef70ffa4de0c0a606bec8e3e509cd5251cbdba8defbd23dd1fc0066",
 	);
 	expect(digest(withoutHosted(others(videoQueueRows)))).toBe(
 		"9eba3cb09d3cf099a2a0ed4d81a18d899d37e81823bc3cdc7017bbd8eebd18a7",
@@ -178,7 +178,7 @@ test("the 39 text and 32 frame rows from E2 include C2’s one text setting", ()
 	const without = <Row extends { key: { model: string } }>(rows: readonly Row[]) =>
 		rows.filter((row) => ![...lifted, ...hosted].includes(row.key.model));
 	expect(digest(without(others(server.rows)))).toBe(
-		"bfa09a8e6ff15f553a76b775ad6b1be7ccccbb2d0f8ab7d53f7011de8bdc63d4",
+		"ead061d786014ca658085810eef148c85f88691d2515ad6fd548d25496e4734d",
 	);
 	expect(digest(without(others(videoQueueRows)))).toBe(
 		"e24af2f2400967bde5e19e0a98d6b9ac2e7bb852b88f93e6c16303310223583a",

@@ -120,7 +120,7 @@ export function textAutoHeld(row: DerivedRow, operation: string, bounds = frameB
 	);
 }
 
-export function textAutoGuidesMatch(
+export function guidesMatch(
 	guides: readonly { url: string; sha256: string }[],
 	pages: readonly GuidePage[],
 ) {

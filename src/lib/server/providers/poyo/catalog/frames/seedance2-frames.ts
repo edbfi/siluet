@@ -23,7 +23,9 @@ export const seedance2FrameSources: readonly (StatedSource & { sha256: string })
 		quote: [
 			`Supports specifying an available aspect ratio or ${picks}`,
 			"the first frame takes precedence and the last frame is automatically cropped to fit.",
+			"* **Seedance\\-2.0**: Default `720p`; Options `480p`, `720p`, `1080p`, `4k`",
 			"* **Seedance\\-2.0\\-fast**: Default `720p`; Options `480p`, `720p`",
+			"* **Seedance\\-2.0\\-mini**: Default `720p`; Options `480p`, `720p`",
 		].join("\n"),
 	},
 	runway(
