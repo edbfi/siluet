@@ -13,6 +13,7 @@ import { wanClipLimits, wanIntentWarning } from "#lib/shared/video-studio/wan-gu
 
 // Resolve the static guidance once in the Video page load. Only the active slots render it.
 export const referenceHints = {
+	klingEmpty: "Add a public link here to review the request.",
 	klingError:
 		"Enter public links starting with lowercase http:// or https:// and without credentials.",
 	kling:

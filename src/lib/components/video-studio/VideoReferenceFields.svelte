@@ -474,7 +474,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 						aria-describedby={viewHelpId(i, j)}
 					></label
 				>
-				<p class={helpText} id={viewHelpId(i, j)} role="status">{problem}</p>
+				<p class={helpText} id={viewHelpId(i, j)}>
+					{group[j] ? problem : hints.klingEmpty}
+				</p>
 				{@render controls(group, j, name, i ? 2 : 0)}
 			{/each}
 			{#if group.length < (i ? 4 : 1)}

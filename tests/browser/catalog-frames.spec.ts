@@ -1725,6 +1725,13 @@ test("Kling 4.0 saves a starting frame and ordered subjects beside reference ima
 			const link = field(name);
 			await expect(link).not.toHaveAccessibleDescription(/Enter public links/);
 			await expect(button).toBeDisabled();
+			// An empty starting frame or view says why Review waits, without counting as an error.
+			if (!name.startsWith("Reference image")) {
+				const empty = "Add a public link here to review the request.";
+				await expect(link).toHaveAccessibleDescription(empty);
+				await expect(link).toHaveAttribute("aria-invalid", "false");
+				await expect(button).toHaveAccessibleDescription(new RegExp(empty));
+			}
 			for (const [bad, message] of [
 				["not a link", problem],
 				["HTTPS://example.org/view", problem],
@@ -1735,6 +1742,8 @@ test("Kling 4.0 saves a starting frame and ordered subjects beside reference ima
 				await expect(link).toHaveAttribute("aria-invalid", "true");
 				await expect(link).toHaveAccessibleDescription(message);
 				await expect(button).toHaveAccessibleDescription(message);
+				// Like every other link field, it does not interrupt typing.
+				await expect(page.getByRole("status").filter({ hasText: message })).toHaveCount(0);
 				if (name.startsWith("@Element"))
 					await expect(field("Starting frame")).not.toHaveAccessibleDescription(message);
 				await expect(button).toBeDisabled();
