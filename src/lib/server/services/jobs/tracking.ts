@@ -76,6 +76,7 @@ import { type Snapshot, summarizeSnapshot } from "./job-snapshot";
 import { awaitingPrivacyHold, pendingTaskChecks, protectSubmission } from "./live-submissions";
 import { retryEvidence, statusUpdate } from "./observation";
 import { pairHandoffs } from "./pair-handoff";
+import { pairPolling } from "./pair-polling";
 import { refreshOfflinePair, unchangedPairPrior } from "./pair-status";
 import { autoTrack, createPolling, readInterval, scheduleReadTimer } from "./polling";
 import { jobAdapters, submitVideo } from "./providers/adapters";
@@ -131,6 +132,7 @@ type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "job
 type TrackingDependencies = {
 	offlinePair?: {
 		scheduleExpiry?: typeof scheduleReadTimer;
+		statusTimer?: typeof scheduleReadTimer;
 		enabled: () => boolean;
 		respond: (body: unknown) => Response | Promise<Response>;
 		status?: (taskId: string) => Response | Promise<Response>;
@@ -259,6 +261,40 @@ export function createJobTracking(
 				offlinePair.wake,
 			)
 		: undefined;
+
+	const pairTimers =
+		offlinePair?.statusTimer && offlinePair.status && handoffs
+			? pairPolling<Observed>(
+					installation,
+					now,
+					offlinePair.statusTimer,
+					() => !closed && offlinePair.enabled(),
+					supervise,
+					inFlight,
+					store.get,
+					readablePair,
+					async (job, since, clock, live, sent) => {
+						const respond = offlinePair.status;
+						if (!respond) return;
+						const changed = await refreshOfflinePair(
+							installation,
+							job,
+							(task) => {
+								sent();
+								return respond(task);
+							},
+							live,
+							clock,
+							random,
+							holdQuery,
+							{ since, readable: (db) => readablePair(job, db).catch(() => false) },
+							handoffs.committed,
+							{ kind: "automatic" },
+						);
+						if (changed) onResultLinksChanged?.();
+					},
+				)
+			: undefined;
 
 	async function afterBalance(job: ImageJob) {
 		if (!job.wallet_open || job.provider !== "poyo") return;
@@ -670,14 +706,20 @@ export function createJobTracking(
 				? `pair:${id}`
 				: id;
 		// A cancelled Save or an unsent recovery cannot satisfy a manual Refresh.
-		const shared = inFlight.get(key);
-		if (shared) {
+		while (!closed) {
+			const shared = inFlight.get(key);
+			if (!shared) break;
 			const result = await shared;
 			if (result !== "save-cancelled") return result;
+			if (key === id || !pairTimers) break;
 		}
 		if (closed) return null;
-		const result = await readStatus(id, false, false, purpose, key);
-		return result === "save-cancelled" ? null : result;
+		try {
+			const result = await readStatus(id, false, false, purpose, key);
+			return result === "save-cancelled" ? null : result;
+		} finally {
+			if (key !== id && pairTimers) await pairTimers.arm(id);
+		}
 	}
 
 	async function finishBatchWallet(id: string) {
@@ -896,7 +938,10 @@ export function createJobTracking(
 					scheduleHoldRetry();
 				}
 			}
-			if (pair) return;
+			if (pair) {
+				if (job?.task_id && pairTimers) await pairTimers.arm(id);
+				return;
+			}
 			if (job) {
 				if (job.state === "rejected") await finishBalance(job);
 				schedule(job);
@@ -1143,7 +1188,12 @@ export function createJobTracking(
 					pendingTaskChecks(installation.id).some((id) => awaitingPrivacyHold(installation.id, id))
 				)
 					scheduleHoldRetry();
-				for (const job of await store.list()) schedule(job);
+				for (const job of await store.list()) {
+					if (closed && pairTimers) return;
+					if (pairTimers && job.binding?.startsWith(pairBindingPrefix))
+						await pairTimers.arm(job.id);
+					else schedule(job);
+				}
 				for (const batch of await batches.list()) await finishBatchWallet(batch.id);
 			})();
 			return start;
@@ -1155,6 +1205,7 @@ export function createJobTracking(
 			stopCapture.abort();
 			handoffs?.clear();
 			shutdown.resolve();
+			pairTimers?.close();
 			polling.close();
 			cancelHoldRetry?.();
 			await Promise.allSettled([...dispatches, ...inFlight.values()]);

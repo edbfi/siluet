@@ -1,0 +1,265 @@
+import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import { imageJobStore } from "../../db/image-job-store";
+import { recordQueryHold } from "../../db/provider-gate";
+import { providerStore } from "../../db/provider-store";
+import { type DeliveryFixture, now, openDelivery } from "../gallery/original-delivery.fixture";
+import { pairFixture } from "../queue/happywan-pair.fixture";
+import { createJobTracking } from "./tracking";
+
+async function pendingPair(f: DeliveryFixture) {
+	const { job, dispatch } = await pairFixture(f.db);
+	const store = providerStore(f.db);
+	await store.save("toapis", dispatch.key, now, false, 0);
+	await f.db.use(async (db) => {
+		await db.run(
+			sql`INSERT INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
+		);
+		await db.run(sql`UPDATE image_job SET contract=${job.contract} WHERE id=${job.id}`);
+	});
+	const timers = new Map<() => Promise<void>, number>();
+	const c = { time: now, reads: 0, beforeReply: async () => {}, credential: async () => {} };
+	const task = { object: "generation.task", model: "happywan", id: "pair_ack" };
+	const track = () =>
+		createJobTracking(
+			f.db,
+			{
+				...store,
+				credential: async (...args) => {
+					await c.credential();
+					return store.credential(...args);
+				},
+			},
+			{
+				now: () => c.time,
+				random: () => 0,
+				scheduleRead: () => {
+					throw Error("ordinary poll");
+				},
+				offlinePair: {
+					enabled: () => true,
+					respond: () =>
+						Response.json({ ...task, status: "queued", client_business_id: "assigned" }),
+					status: async (id) => {
+						c.reads++;
+						await c.beforeReply();
+						return Response.json({ ...task, id, status: "in_progress" });
+					},
+					statusTimer: (run, delay) => {
+						timers.set(run, c.time + delay);
+						return () => timers.delete(run);
+					},
+				},
+			},
+		);
+	let jobs = track();
+	try {
+		await jobs.dispatchVideo(job.id, dispatch.key, dispatch.target, dispatch.proof);
+	} catch (e) {
+		await jobs.close();
+		throw e;
+	}
+	return {
+		id: job.id,
+		c,
+		timers,
+		get jobs() {
+			return jobs;
+		},
+		job: () => imageJobStore(f.db).get(job.id),
+		async restart() {
+			await jobs.close();
+			jobs = track();
+			await jobs.resume();
+		},
+		tick(at: number) {
+			expect([...timers.values()]).toEqual([at]);
+			const run = timers.keys().next().value;
+			if (!run) throw Error("missing wake");
+			return run;
+		},
+		async [Symbol.asyncDispose]() {
+			await jobs.close();
+		},
+	};
+}
+
+test("a paired receipt schedules the next window across restart, stale wakes and shared holds", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const initial = h.tick(now + 5000);
+	c.time += 2000;
+	await initial();
+	const stale = h.tick(now + 5000);
+	c.time = now + 600000;
+	await h.restart();
+	await stale();
+	expect(c.reads).toBe(0);
+	const wake = h.tick(now + 900000);
+	c.time = now + 900000;
+	await f.db.use((db) => recordQueryHold(db, "toapis", c.time + 5000));
+	await wake();
+	expect(c.reads).toBe(0);
+	expect((await h.job())?.next_read_at).toBe(now + 5000);
+	const retry = h.tick(c.time + 5000);
+	c.time += 5000;
+	await retry();
+	expect(c.reads).toBe(1);
+	await h.tick(c.time + 5000)();
+	expect(h.timers.size).toBe(0);
+	expect(c.reads).toBe(1);
+});
+
+test("a stale Retry cannot consume the only wake of a waiting pair", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	h.c.time += 5000;
+	const wake = h.tick(h.c.time);
+	const retry = h.jobs.retryPair?.(
+		{ id: h.id, digest: "stale", signature: "old", position: 2 },
+		new AbortController().signal,
+	);
+	await wake();
+	expect(await retry).toBeFalse();
+	await h.tick(h.c.time)();
+	expect(h.c.reads).toBe(1);
+});
+
+test.each(["timer", "Refresh"])(
+	"the %s read and its overlapping caller share one paired request",
+	async (first) => {
+		await using f = await openDelivery();
+		await using h = await pendingPair(f);
+		const { c } = h;
+		c.time += 5000;
+		const wake = h.tick(c.time);
+		const sent = Promise.withResolvers<void>(),
+			finish = Promise.withResolvers<void>();
+		c.beforeReply = () => {
+			sent.resolve();
+			return finish.promise;
+		};
+		const manual = () => h.jobs.refresh(h.id, "status");
+		const reading = first === "timer" ? wake() : manual();
+		await sent.promise;
+		const overlap = first === "timer" ? manual() : wake();
+		c.time += 100;
+		finish.resolve();
+		await Promise.all([reading, overlap]);
+		expect(c.reads).toBe(1);
+		h.tick(c.time + 5000);
+	},
+);
+
+test("Refresh still runs when an automatic credential check throws before sending", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	c.time += 5000;
+	c.credential = async () => {
+		c.credential = async () => {};
+		throw Error("unavailable");
+	};
+	const reading = h.tick(c.time)();
+	const manual = h.jobs.refresh(h.id, "status");
+	await Promise.all([manual, reading]);
+	expect(c.reads).toBe(1);
+	h.tick(c.time + 5000);
+});
+
+test("a reply that settles before its handoff time stops the timer", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	c.time += 5000;
+	const wake = h.tick(c.time);
+	c.credential = async () => {
+		c.time += 1000;
+		c.credential = async () => {};
+	};
+	c.beforeReply = async () => {
+		c.time -= 1;
+	};
+	await wake();
+	expect(c.reads).toBe(1);
+	expect(h.timers.size).toBe(0);
+});
+
+test.each(["earlier clock", "frozen clock", "removed key", "failed check"])(
+	"a wake with %s stops without a request",
+	async (change) => {
+		await using f = await openDelivery();
+		await using h = await pendingPair(f);
+		const { c } = h;
+		const wake = h.tick(now + 5000);
+		if (change === "removed key") {
+			c.time += 5000;
+			await providerStore(f.db).remove("toapis", false, c.time);
+		} else if (change === "failed check") {
+			c.time += 5000;
+			c.credential = async () => {
+				c.credential = async () => {};
+				throw Error("unavailable");
+			};
+		} else if (change === "earlier clock") c.time -= 1;
+		await wake();
+		expect(c.reads).toBe(0);
+		expect(h.timers.size).toBe(0);
+	},
+);
+
+test("Refresh sees the failure of the timer read it joined", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	c.time += 5000;
+	const wake = h.tick(c.time);
+	const sent = Promise.withResolvers<void>(),
+		finish = Promise.withResolvers<void>();
+	c.beforeReply = async () => {
+		sent.resolve();
+		await finish.promise;
+		await f.db.use((db) =>
+			db.run(
+				sql`CREATE TRIGGER refuse_status BEFORE UPDATE ON image_job BEGIN SELECT RAISE(ABORT,'refused'); END`,
+			),
+		);
+	};
+	const reading = wake();
+	await sent.promise;
+	const joined = h.jobs.refresh(h.id, "status").then(
+		() => "settled",
+		() => "failed",
+	);
+	finish.resolve();
+	expect(await joined).toBe("failed");
+	await reading;
+	expect(c.reads).toBe(1);
+	await f.db.use((db) => db.run(sql`DROP TRIGGER refuse_status`));
+});
+
+test("close drains an arming lookup and invalidates the outstanding callback", async () => {
+	await using f = await openDelivery();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const old = h.tick(now + 5000);
+	const check = Promise.withResolvers<void>(),
+		finish = Promise.withResolvers<void>();
+	c.credential = () => {
+		check.resolve();
+		return finish.promise;
+	};
+	const restarting = h.restart();
+	await check.promise;
+	let released = false;
+	const closing = h.jobs.close().then(() => expect(released).toBeTrue());
+	await Bun.sleep(0);
+	released = true;
+	finish.resolve();
+	await Promise.all([restarting, closing]);
+	c.time += 5000;
+	await old();
+	expect(h.timers.size).toBe(0);
+	expect(c.reads).toBe(0);
+});
