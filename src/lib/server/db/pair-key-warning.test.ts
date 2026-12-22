@@ -120,11 +120,12 @@ test("a finished pair warns until its files no longer need the original key", as
 	expect(await warned()).toEqual(untilCutoff);
 	// A started transfer can commit after its cutoff, but only with its key.
 	await set("pending", { due: at, attempt: crypto.randomUUID() });
-	await member(sql`claimed_at=${end - capture.totalMs}`);
+	// However long ago it started, only settling it ends the warning inside the window.
+	await member(sql`claimed_at=${cutoff - 2 * capture.totalMs}`);
 	expect(await warned()).toEqual(untilEnd);
-	// One claimed just before the window ends has its full time limit to finish.
+	// One claimed just before the window ends has twice its time limit to start and finish.
 	await member(sql`claimed_at=${end - 1}`);
-	const limit = end - 1 + capture.totalMs;
+	const limit = end - 1 + 2 * capture.totalMs;
 	expect([await needed(end), await needed(limit - 1), await needed(limit)]).toEqual([1, 1, 0]);
 	// A retry due at or after either deadline can never start.
 	await set("pending", { due: cutoff - 1 });

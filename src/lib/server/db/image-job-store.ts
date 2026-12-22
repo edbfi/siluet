@@ -456,13 +456,14 @@ export const legacyToapisJobCount = (now: number, extensionTrial: boolean) =>
 // Only the polling archive changes this.
 const warnForPollingPairs: boolean = false;
 // A waiting file must start before its cutoff. A stopped one can offer Retry until then, also
-// after a rejected replacement. A started transfer can finish after every deadline, within its
-// own time limit. A replacement awaiting its check can finish after the cutoff.
+// after a rejected replacement. A started transfer can finish after every deadline. Past the
+// result window allow twice its time limit, which also covers the handoff and publication.
+// A replacement awaiting its check can finish after the cutoff.
 // Keep warning through pauses, cooldowns and billing disputes, even if Retry is closed.
 const finishedPair = (now: number) => sql`(state='completed' AND save_hold IS NULL
 	AND EXISTS (SELECT 1 FROM gallery_pair_member m WHERE m.job_id=image_job.id AND (
-		m.claimed_at>${now - capture.totalMs} OR (${resultEnd}>${now} AND (
-			(m.outcome='damaged' AND m.due IS NULL AND m.hold IS NULL)
+		m.claimed_at>${now - 2 * capture.totalMs} OR (${resultEnd}>${now} AND (
+			m.attempt IS NOT NULL OR (m.outcome='damaged' AND m.due IS NULL AND m.hold IS NULL)
 			OR (${pairMemberInTime(now)} AND (
 				(m.due<${resultEnd} AND ${pairMemberInTime(sql`m.due`)})
 				OR (m.hold='failed' AND json_extract(m.details,'$.reason') IS NOT 'expired'))))))))`;
