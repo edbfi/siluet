@@ -78,6 +78,9 @@ export async function setup(f: DeliveryFixture) {
 	return {
 		controls,
 		id,
+		/** Record when the ToAPIs model list was last checked. */
+		checkModels: (at: number) =>
+			f.db.use((db) => db.run(sql`UPDATE provider_inventory SET checked_at=${at}`)),
 		get jobs() {
 			return jobs;
 		},

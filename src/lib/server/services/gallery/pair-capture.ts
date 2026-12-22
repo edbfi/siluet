@@ -65,13 +65,16 @@ export function pairCaptures(
 				typeof transport?.request === "function"
 			)
 				await start(writer, (source, reserveDestination, latest, done) => {
-					finish = (result, captured) => done(result, captured, latest);
+					// A refusal is final for this transfer, but must not hide its last allowed time.
+					let allowed = latest;
+					finish = (result, captured) => done(result, captured, allowed);
 					const current = () => {
 						const time = now();
 						latest =
 							enabled() && !signal.aborted && Number.isSafeInteger(time) && time >= latest
 								? time
 								: NaN;
+						if (time === latest) allowed = time;
 						return latest;
 					};
 					const access = (tx: InstallationTransaction) => readable(job, tx);

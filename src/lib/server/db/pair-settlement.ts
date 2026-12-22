@@ -10,7 +10,8 @@ import { isRuntimeInstallation, runtimeEntry } from "./runtime-installation";
 import { saveBackoff, saveTryLimit } from "./save-retry";
 
 export type PairResult =
-	{ kind: "held" | "fenced" | "released" } | { kind: "deferred"; due: number; tries: number };
+	| { kind: "held" | "fenced" | "released" }
+	| { kind: "deferred"; due: number; tries: number; settledAt: number };
 type Settlement =
 	| "expired"
 	| "interrupted"
@@ -122,7 +123,7 @@ async function settle(
 				? { kind: "held" }
 				: stop
 					? { kind: "released" }
-					: { kind: "deferred", due: next, tries: spent },
+					: { kind: "deferred", due: next, tries: spent, settledAt: now },
 		);
 	}
 	if (Object.keys(cutoffs).length) await narrowPairIntent(tx, job, members, { cutoffs });
