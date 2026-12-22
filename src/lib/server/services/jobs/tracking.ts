@@ -947,7 +947,7 @@ export function createJobTracking(
 				}
 			}
 			if (pair) {
-				if (job?.task_id && pairTimers) await pairTimers.arm(id);
+				if (job?.task_id && pairTimers) await pairTimers.start(job);
 				return;
 			}
 			if (job) {
@@ -1198,8 +1198,7 @@ export function createJobTracking(
 					scheduleHoldRetry();
 				for (const job of await store.list()) {
 					if (closed && pairTimers) return;
-					if (pairTimers && job.binding?.startsWith(pairBindingPrefix))
-						await pairTimers.arm(job.id);
+					if (pairTimers && job.binding?.startsWith(pairBindingPrefix)) await pairTimers.start(job);
 					else schedule(job);
 				}
 				for (const batch of await batches.list()) await finishBatchWallet(batch.id);
