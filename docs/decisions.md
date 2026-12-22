@@ -829,7 +829,7 @@ As each path qualifies, this supersedes D5 and D6 refusal solely for preview lim
 
 ### HappyWan generation at provider sizes
 
-**Proposed, 2026-12-18.** For [16 generation keys](SPEC-gallery-sizes.md#happywan-first), replace the earlier size holds with bounded original capture and offline export. A prompt can affect Adaptive framing, so offer it explicitly without assuming a match to the input. Require [both D8 Linux jobs](#d8--linux-and-macos-only) on the exact admission commit using the [calibrated budgets](#wide-video-measurements) before merge.
+**Admitted 2026-12-18 in [#473](https://github.com/edbfi/siluet/pull/473).** For [16 generation keys](SPEC-gallery-sizes.md#happywan-first), replace the earlier size holds with bounded original capture and offline export. A prompt can affect Adaptive framing, so offer it explicitly without assuming a match to the input. [Both D8 Linux jobs](#d8--linux-and-macos-only) [passed](https://github.com/edbfi/siluet/actions/runs/50312540476) on the admission candidate within the [calibrated budgets](#wide-video-measurements).
 
 The offline builds issued UUIDv7 jobs for the same settings. The ID alone cannot distinguish them. Bind new claims to [shared-original version 2](SPEC-gallery-sizes.md#one-delivery-contract) and the operation’s full 21-choice contract. Preserve authenticated local Queue replay of v1 and access to existing verified files. No build may grant v1 provider access or resume its work. Ordinary jobs retain their issued terms.
 
