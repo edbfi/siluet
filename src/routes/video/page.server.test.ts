@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
 	grokFrameCandidates,
 	grokReferenceCandidate,
@@ -29,6 +29,7 @@ import {
 	type TabulatedVideoComposer,
 } from "#lib/shared/media-catalog/video-cells-projection.ts";
 import { videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
+import { videoDefaults } from "#lib/shared/video-studio/seedance.ts";
 import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
 import {
 	editAcceptance,
@@ -601,6 +602,93 @@ test("stale HappyWan media evidence holds only the affected reference key in the
 	} finally {
 		note.page = previous;
 	}
+});
+
+describe("Seedance 2.5 Ext images, videos and audio", () => {
+	const model = "seedance-2.5-ext";
+	const operation = "multimodal-reference-to-video";
+	const list = `${model} ${operation}`;
+	const saved = (operation: string, seconds = 21) =>
+		({
+			v: 1,
+			provider: "toapis",
+			model,
+			operation,
+			options: { seconds, size: "9:16" },
+			text: {},
+		}) as const;
+	const open = async () => {
+		const locals = { studio: { cleaning: { read: async () => null } } };
+		const url = new URL(`http://localhost/video?model=toapis:${model}`);
+		return (await load({ locals, url } as never)) as ReturnType<typeof prepareVideoComposer>;
+	};
+
+	test("the page serves the operation with its limits and messages", async () => {
+		const data = await open();
+		expect(data.operationHolds).toEqual([]);
+		expect(data.modeNames[list]).toBe("Guide with images, videos and audio");
+		expect(data.referenceHints.lists[list]).toMatchObject({
+			images: 30,
+			max: 10,
+			legend: "Reference images, videos and audio",
+			mixed: { sounds: 10, media: "Add a reference video or audio." },
+		});
+		// The image operation keeps its own list and name.
+		expect(data.referenceHints.lists[`${model} image-reference-to-video`]).toBeUndefined();
+		expect(data.modeNames[`${model} image-reference-to-video`]).toBeUndefined();
+	});
+
+	test("Run again restores the settings with empty lists", () => {
+		const restored = videoPrefill(saved(operation), "Reeds");
+		expect(restored).toMatchObject({
+			derived: { model, operation },
+			draft: { prompt: "Reeds" },
+			options: { seconds: 21, size: "9:16" },
+			message: "Attach the files or links again. Siluet doesn't keep them.",
+		});
+	});
+
+	test("Run again resets a saved 15 seconds to the default", () => {
+		expect(videoPrefill(saved(operation, 15), "Reeds")).toMatchObject({
+			derived: { model, operation },
+			options: { seconds: 4, size: "9:16" },
+			message:
+				"Some options changed back to their defaults. Attach the files or links again. Siluet doesn't keep them.",
+		});
+		// The image operation still takes 15 seconds with up to ten images.
+		expect(videoPrefill(saved("image-reference-to-video", 15), "Reeds")).toMatchObject({
+			options: { seconds: 15 },
+		});
+	});
+
+	test("lapsed HappyWan evidence holds this operation alone, also in Run again", async () => {
+		const { happyWanCandidates } = await import("#lib/server/providers/toapis/video/happywan.ts");
+		const note = happyWanCandidates.find(
+			(row) => row.references && row.key.model === "happywan",
+		)?.mediaNote;
+		if (!note) throw Error("Missing reference note");
+		const previous = note.page;
+		try {
+			note.page = "a".repeat(64);
+			expect((await open()).operationHolds).toContainEqual({
+				provider: "toapis",
+				model,
+				media: "video",
+				operations: [operation],
+				reason: "Seedance 2.5 Ext requests with videos or audio are on hold",
+			});
+			expect(videoPrefill(saved(operation), "Reeds")).toEqual({
+				draft: { ...videoDefaults, prompt: "Reeds" },
+				message:
+					"Seedance 2.5 Ext requests with videos or audio are on hold. Your prompt is filled in.",
+			});
+			// Images alone keep their ten-link offer.
+			expect(videoPrefill(saved("image-reference-to-video"), "Reeds")).toHaveProperty("derived");
+		} finally {
+			note.page = previous;
+		}
+		expect((await open()).operationHolds).toEqual([]);
+	});
 });
 
 test("Run again restores Flash duration and watermark with a fresh starting frame slot", () => {

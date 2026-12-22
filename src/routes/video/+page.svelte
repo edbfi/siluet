@@ -44,7 +44,11 @@ import {
 	switchDraft,
 } from "#lib/components/video-studio/released.ts";
 import { shownReview, type VideoReview } from "#lib/components/video-studio/review.ts";
-import { videoBody, videoEndpoint } from "#lib/components/video-studio/submission.ts";
+import {
+	splitReferences,
+	videoBody,
+	videoEndpoint,
+} from "#lib/components/video-studio/submission.ts";
 import VideoReferenceFields, {
 	referenceHelpIds,
 } from "#lib/components/video-studio/VideoReferenceFields.svelte";
@@ -164,10 +168,12 @@ let separateClosingLink = $state(false);
 let referenceType = $state("image");
 let referenceVideo = $state("");
 let referenceAudio = $state("");
-// The last slots of a mixed list: Mini's audio, or Gemini Omni's clips, which start at none.
+// The later slots of a mixed list: Mini's audio, or the clips of Gemini Omni and Seedance 2.5 Ext,
+// which start at none. Ext's sounds follow its clips.
 const clipsOf = (row?: VideoComposerRow | null) =>
-	row?.references && data.referenceHints.omni[row.key.model];
+	row ? data.referenceHints.lists[`${row.key.model} ${row.key.operation}`] : undefined;
 let audioCount = $state(untrack(() => (clipsOf(initialDerived) ? 0 : 1)));
+let soundCount = $state(0);
 // The first list holds the optional start. Each subsequent list holds one subject's ordered views.
 let groups = $state<string[][]>([[]]);
 const extra = $derived(
@@ -447,10 +453,9 @@ const derivedErrors = $derived.by(() => {
 	if (guidance) {
 		delete template.references;
 		template.referenceVideo = referenceVideo;
-	} else if (clips && audioCount) {
-		template.references = derivedReferences.slice(0, -audioCount);
-		template.referenceVideos = derivedReferences.slice(-audioCount);
-	} else if (referenceAudio) template.referenceAudio = referenceAudio;
+	} else if (clips)
+		Object.assign(template, splitReferences(derivedReferences, audioCount, soundCount));
+	else if (referenceAudio) template.referenceAudio = referenceAudio;
 	else if (localWav && audioCount > 1) template.audioCount = audioCount;
 	const { errors } = checkVideoFields(derivedRow, { ...template, options: derivedOptions }, clips);
 	if (!draft.prompt && isPixverseV7(derivedRow.key)) delete errors.prompt;
@@ -602,6 +607,7 @@ function resetDerivedMedia() {
 	referenceVideo = "";
 	referenceAudio = "";
 	audioCount = clipsOf(derivedRow) ? 0 : 1;
+	soundCount = 0;
 	groups = [[]];
 	derivedReferences = derivedRow?.references
 		? Array.from({ length: derivedRow.references.min }, () => "")
@@ -650,7 +656,7 @@ const flashModel = $derived(
 function modeName(operation: VideoComposerRow["key"]["operation"]) {
 	return derivedRow && isToapisHappyWanReference({ ...derivedRow.key, operation })
 		? referenceHints.happyWanMode
-		: data.operationNames[operation];
+		: (data.modeNames[`${currentModel} ${operation}`] ?? data.operationNames[operation]);
 }
 const queueOperationChoices = $derived([
 	...(derivedRow && (!poyo || !shippedPoyo.has(derivedRow.key.model))
@@ -700,6 +706,7 @@ const composer = studioComposer(
 			separateClosingLink,
 			derivedReferences,
 			audioCount,
+			soundCount,
 			referenceType,
 			extra,
 			referenceVideo,
@@ -914,6 +921,7 @@ async function act(
 						references: derivedReferences,
 						audioCount,
 						clipCount: clips && audioCount,
+						soundCount,
 						extra,
 						referenceFiles: localReferenceFiles ? referenceFiles : [],
 						localVideo,
@@ -949,7 +957,9 @@ async function act(
 	try {
 		if (
 			derivedRow &&
-			(isHappyWanReference(derivedRow.key) || isToapisHappyWanReference(derivedRow.key)) &&
+			(isHappyWanReference(derivedRow.key) ||
+				isToapisHappyWanReference(derivedRow.key) ||
+				clips?.mixed) &&
 			new TextEncoder().encode(body).length > 512 * 1024
 		) {
 			notice = queueNotes.tooLarge;
@@ -966,6 +976,7 @@ async function act(
 					!!derivedRow &&
 					(isToapisHappyWanReference(derivedRow.key) ||
 						isExtReference(derivedRow.key) ||
+						!!clips?.mixed ||
 						(derivedRow.key.provider === "toapis" &&
 							derivedRow.key.operation === "text-to-video" &&
 							derivedRow.fields.some(({ wire }) => wire === "tools")))
@@ -1335,6 +1346,7 @@ const frame = css({
 									kind={seedanceReferences}
 									bind:values={derivedReferences}
 									bind:tailCount={audioCount}
+									bind:soundCount
 									bind:groups
 									kling={!!extra}
 									bind:files={referenceFiles}
@@ -1370,6 +1382,7 @@ const frame = css({
 						{/if}
 						<DerivedVideoFields
 							{guidance}
+							excluded={clips?.mixed && 15}
 							onchange={edit}
 							row={clips?.ignores && audioCount
 								? {
@@ -1635,7 +1648,7 @@ const frame = css({
 					{videoFiles}
 					{editing}
 					{guidance}
-					clips={!!clips && !!audioCount}
+					clips={audioCount || soundCount ? clips?.legend : undefined}
 					listRates={queueNotes.listRates}
 					priceCopy={queueNotes.price}
 					{seedanceReferences}

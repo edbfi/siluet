@@ -51,7 +51,13 @@ import {
 	isSeedance2Frame,
 	isSeedance2Text,
 } from "../../src/lib/shared/media-catalog/seedance-2-frames";
-import { extReferenceLimit, isExtReference } from "../../src/lib/shared/media-catalog/seedance-ext";
+import {
+	extMixedLimits,
+	extReferenceLimit,
+	isExtMedia,
+	isExtMixed,
+	isExtReference,
+} from "../../src/lib/shared/media-catalog/seedance-ext";
 import {
 	seedance25Fields,
 	seedance25Page,
@@ -95,7 +101,7 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.flatMap(({ key }) => {
  */
 const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStatusGuide.sha256) =>
 	(isDerivedSeedanceText(row.key) ? seedance2TextEvidenceProblem(row, statusGuide) : null) ??
-	(isExtReference(row.key) ? extEvidenceProblem(row, statusGuide) : null) ??
+	(isExtMedia(row.key) ? extEvidenceProblem(row, statusGuide) : null) ??
 	countNoteProblem(row, statusGuide) ??
 	containerNoteProblem(row, statusGuide) ??
 	(isFlashFrame(row.key) ? flashFrameEvidenceProblem(row, statusGuide) : null) ??
@@ -1224,6 +1230,25 @@ function documentedMediaOptions(key: VideoQueueRow["key"]) {
 		return [
 			...admittedOptions[key.model],
 			roleCount("reference_images", extReferenceLimit(key.model)),
+		];
+	// Seedance 2.5 Ext generation lines 44, 64–80 and 101. The provider refuses 15 seconds here.
+	if (isExtMixed(key))
+		return [
+			...admittedOptions[key.model].map((option) =>
+				option.field === "seconds"
+					? { ...option, domain: { values: integers(4, 30).filter((n) => n !== 15) } }
+					: option,
+			),
+			...(
+				[
+					["reference_images", extMixedLimits.image],
+					["video_with_roles", extMixedLimits.video],
+					["audio_with_roles", extMixedLimits.audio],
+				] as const
+			).map(([wire, max]) => ({
+				...roleCount(wire, max),
+				default: unresolved("each list may be left out beside another"),
+			})),
 		];
 	if (isKlingOmniReference(key))
 		return [...admittedOptions[key.model], roleCount("metadata.image_list", null)];

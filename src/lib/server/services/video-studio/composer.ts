@@ -107,7 +107,10 @@ import {
 	sourceClipHint,
 } from "#lib/shared/video-studio/source-edit.ts";
 import ledger from "../../../../../docs/media-catalog.v1.json";
-import { extReferenceRows } from "../../../shared/media-catalog/toapis-video-rows";
+import {
+	extMixedComposer,
+	extReferenceRows,
+} from "../../../shared/media-catalog/toapis-video-rows";
 import { isMuseVideoStart } from "../../../shared/video-studio/muse-video";
 import {
 	grokFrameCandidates,
@@ -128,6 +131,7 @@ import {
 import {
 	extDescriptorFor,
 	extEvidenceProblem,
+	extMixedRow,
 	qualifiedExtReferences,
 } from "../../providers/toapis/video/seedance-ext";
 import { wan26Hints } from "../queue/derived-video/review/toapis/wan26";
@@ -140,6 +144,12 @@ const operationNames: Record<VideoQueueOperation, string> = {
 	"image-reference-to-video": "Guide with reference images",
 	"video-reference-to-video": "Guide with reference videos",
 	"multimodal-reference-to-video": "Guide with images and audio",
+};
+
+/** Operations that take more or fewer kinds of input than their usual name says. */
+const modeNames: Partial<Record<string, string>> = {
+	[`${extMixedComposer.key.model} ${extMixedComposer.key.operation}`]:
+		"Guide with images, videos and audio",
 };
 
 const flashMp4 = localMp4Qualified && localFlashMp4Qualified;
@@ -400,6 +410,12 @@ export function prepareVideoComposer(
 			const row = extDescriptorFor(key);
 			return row ? extEvidenceProblem(row) : "Seedance Ext image references are on hold.";
 		}),
+		...sourceHolds([extMixedComposer], () => {
+			const row = extMixedRow();
+			return row
+				? extEvidenceProblem(row)
+				: "Seedance 2.5 Ext requests with videos or audio are on hold.";
+		}),
 		...sourceHolds([grokReferenceCandidate], grokReferenceEvidenceProblem),
 		...sourceHolds(grokFrameCandidates, grokFrameEvidenceProblem),
 		...sourceHolds(flashFrameCandidates, flashFrameEvidenceProblem),
@@ -524,6 +540,7 @@ export function prepareVideoComposer(
 	const reviews = held.length ? [...reviewRows, ...held] : reviewRows;
 	return {
 		operationNames,
+		modeNames,
 		operationHolds,
 		referenceHints,
 		frameHints: {

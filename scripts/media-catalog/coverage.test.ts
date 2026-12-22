@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { reviewedOverrides } from "../../src/lib/server/providers/poyo/catalog/overrides";
 import { reviewedRules } from "../../src/lib/server/providers/poyo/catalog/rules";
+import { seedancePricingGuide } from "../../src/lib/server/providers/toapis/flash-edit";
 import { klingOperationEvidence } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import { extensionHolds } from "../../src/lib/server/services/video-studio/extension-holds";
@@ -1075,8 +1076,8 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// Kling 2.1 Standard also leaves the frame-size question for its first-frame slice.
 	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
 	// ToAPIs adds 11 engine keys and three Phase 3 keys: a sequential set, layers and mixed media.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(539);
-	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(226);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(540);
+	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(225);
 	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(58);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
@@ -1370,7 +1371,7 @@ test("Kling v2.6 and v3 account for aliases, unsupported pairs and Phase 3", () 
 	// Frame roles clear both Seedance 2.5 keys on Poyo.ai and both Flash keys on ToAPIs (−4).
 	// Seedance 2 Standard and Fast each qualify both public frame keys (−4). Hailuo qualifies three (−3).
 	// HappyHorse qualifies one starting frame (−1), Gemini Omni Official two (−2).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(356);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(355);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2534,13 +2535,13 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 
 test("the catalog snapshot pins uncovered items and release blockers by kind", () => {
 	expect(uncovered(result.items)).toEqual({
-		pending: 1490,
+		pending: 1489,
 		envelope: 277,
-		withoutPath: 791,
+		withoutPath: 792,
 		total: 2558,
 	});
-	expect(result.tagBlocking).toBe(653);
-	expect(result.blocking).toEqual({ A: 386, B: 0, "B-local": 0, C: 111, D: 156, E: 0 });
+	expect(result.tagBlocking).toBe(652);
+	expect(result.blocking).toEqual({ A: 385, B: 0, "B-local": 0, C: 111, D: 156, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 });
 
@@ -2651,8 +2652,8 @@ test("the G7 representatives leave both G6b classes unqualified", () => {
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 277,
-		pending: 1496,
-		withoutPath: 791,
+		pending: 1495,
+		withoutPath: 792,
 		total: 2564,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -4350,7 +4351,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Qwen Image 3.0's edit and its six offered options move from contract-covered to verified.
 	// Standard Qwen text verifies negative prompt; the other three options are contract-covered.
 	expect(report).toContain(
-		"Keys: verified 76, contract-covered 297, pending 356, unsupported 20, unknown 74.",
+		"Keys: verified 76, contract-covered 298, pending 355, unsupported 20, unknown 74.",
 	);
 	// G11c's image-and-audio key adds 15 option items: nine verified, three pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -4417,7 +4418,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Localized Ideogram edits exclude background and fix context_window and edit_precision.
 	// Kling O1 and O3 edits cover elements and leave their undocumented count unknown.
 	expect(report).toContain(
-		"3976 (Poyo.ai 2363, ToAPIs 1613); verified 388, contract-covered 1460, pending 1411, unsupported 0, unknown 717.",
+		"3983 (Poyo.ai 2363, ToAPIs 1620); verified 388, contract-covered 1466, pending 1411, unsupported 0, unknown 718.",
 	);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
@@ -5137,7 +5138,6 @@ describe("G11a admission review", () => {
 				),
 			).toMatchObject({ state, values });
 		}
-		expect(tagKinds("seedance-2.5-ext", "multimodal-reference-to-video")).toEqual(["A"]);
 		const model = "seedance-2.5-ext";
 		const offered = verifiedOptions.map((entry) =>
 			entry.key.model === model && entry.key.operation === operation
@@ -5147,6 +5147,49 @@ describe("G11a admission review", () => {
 		const capped = coverage({ rows, offered });
 		expect(tagKinds(model, operation, capped)).toEqual(["C"]);
 		expect(capped.tagBlocking).toBe(result.tagBlocking + 1);
+	});
+	test("Seedance 2.5 Ext covers images, clips and sounds, and 15 seconds is not a domain", () => {
+		const model = "seedance-2.5-ext";
+		const operation = "multimodal-reference-to-video";
+		expect(keyItem(model, operation)).toMatchObject({ state: "contract-covered", slice: "G11c" });
+		expect(tagKinds(model, operation)).toEqual([]);
+		expect(
+			result.items.filter(
+				(item) => item.model === model && item.operation === operation && item.option,
+			),
+		).toMatchObject([
+			{ option: "prompt", state: "unknown", question: 10 },
+			{ option: "seconds", state: "contract-covered", values: expect.not.stringMatching(/\b15\b/) },
+			{ option: "size", state: "contract-covered" },
+			{ option: "resolution", state: "contract-covered" },
+			{ option: "reference_images", state: "contract-covered", values: "1–30" },
+			{ option: "video_with_roles", state: "contract-covered", values: "1–10" },
+			{ option: "audio_with_roles", state: "contract-covered", values: "1–10" },
+		]);
+		// The pricing page is bound by this family's own check alone.
+		const { sha256 } = seedancePricingGuide;
+		try {
+			Object.assign(seedancePricingGuide, { sha256: "0".repeat(64) });
+			const held = toapisVideoCoverageRows().find(
+				(row) => row.model === model && row.operations.includes(operation),
+			);
+			expect(held).toMatchObject({ countHeld: true, pending: [expect.stringMatching(/^G11c: /)] });
+		} finally {
+			Object.assign(seedancePricingGuide, { sha256 });
+		}
+		// A list the composer cuts short blocks the tag.
+		const capped = coverage({
+			rows,
+			contract: contractOptions(rows).map((entry) =>
+				entry.key.model === model && entry.key.operation === operation
+					? {
+							...entry,
+							offered: { ...entry.offered, audio_with_roles: { minimum: 0, maximum: 3 } },
+						}
+					: entry,
+			),
+		});
+		expect(tagKinds(model, operation, capped)).toEqual(["C"]);
 	});
 	test("Grok verifies reference mode without counting provider exclusions as Gallery holds", () => {
 		const model = "grok-video-1.5";
@@ -5669,7 +5712,7 @@ describe("G11a admission review", () => {
 			"kling-v3-omni",
 		])
 			expect(tagKinds(model, "image-reference-to-video", staleResult)).toEqual(["A"]);
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 83);
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 84);
 	});
 
 	test("only a row that fixes the last frame offers it", () => {

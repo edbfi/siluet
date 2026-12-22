@@ -1,4 +1,4 @@
-import { isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
+import { isExtMixed, isExtReference } from "#lib/shared/media-catalog/seedance-ext.ts";
 import { isFlashFrame } from "../../../shared/media-catalog/flash-frames";
 import { isGeminiOmniFrame } from "../../../shared/media-catalog/gemini-omni";
 import { isHailuoFrame, isHailuoText } from "../../../shared/media-catalog/hailuo";
@@ -68,6 +68,8 @@ function videoHoldMessage(key: QueueKey) {
 		return `Wan 2.6 ${key.operation === "text-to-video" ? "text" : "image"} requests are on hold. Your prompt is filled in.`;
 	if (isExtReference(key))
 		return "Seedance Ext image references are on hold. Your prompt is filled in.";
+	if (isExtMixed(key))
+		return "Seedance 2.5 Ext requests with videos or audio are on hold. Your prompt is filled in.";
 	if (isKlingOmniReference(key))
 		return "Kling v3 Omni image references are on hold. Your prompt is filled in.";
 	if (isKling4Reference(key))

@@ -1,6 +1,5 @@
-// Seedance 2.5 Ext images, clips and audio on ToAPIs. The operation is held in production, so these
-// tests supply its reviewed row. Expected bodies follow the guide's combined example, written here
-// by hand. All provider replies are fixtures.
+// Seedance 2.5 Ext images, clips and audio on ToAPIs. Expected bodies follow the guide's combined
+// example, written here by hand. All provider replies are fixtures.
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
@@ -13,6 +12,7 @@ import {
 	setField,
 } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { isExtMixed } from "../../../shared/media-catalog/seedance-ext";
+import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import {
 	buildToapisDerivedVideoBody,
@@ -87,10 +87,9 @@ const full = () =>
 		referenceAudioUrls: list(sound, 10),
 	});
 
-// Production keeps this operation held.
-const rows: DerivedVideoRows = {
+const withdrawn: DerivedVideoRows = {
 	...derivedVideoRows,
-	row: (value) => (isExtMixed(value) ? extMixedRow() : derivedVideoRows.row(value)),
+	row: (value) => (isExtMixed(value) ? undefined : derivedVideoRows.row(value)),
 };
 
 let now: number;
@@ -116,7 +115,7 @@ const envelope = () => ({
 	client_business_id: posts[0]?.client_business_id,
 });
 
-async function open(source: DerivedVideoRows = rows) {
+async function open(source: DerivedVideoRows = derivedVideoRows) {
 	const store = providerStore(installation);
 	const jobs = createJobTracking(installation, store, {
 		now: () => now,
@@ -281,12 +280,24 @@ const renew = (link: string) => {
 };
 const roles = (urls: string[], role: string) => urls.map((url) => ({ url, role }));
 
-describe("the held Ext operation", () => {
-	test("stays out of production Review and Queue", async () => {
-		expect(toapisVideoQueueRowFor(key)).toBeUndefined();
-		await restart(derivedVideoRows);
-		expect(await review(clipOnly)).toHaveProperty("error");
+describe("the Ext operation", () => {
+	test("production offers this exact key alone", async () => {
+		const row = toapisVideoQueueRowFor(key);
+		if (!row) throw new Error("No production row.");
+		expect(row).toEqual(extMixedRow() as typeof row);
+		expect(videoQueueRowFor(key)).toMatchObject({ key, references: { min: 0, max: 30 } });
+		for (const other of ["seedance-2-ext", "seedance-2.5-ext-global", "seedance-2-5-flash"]) {
+			expect(toapisVideoQueueRowFor({ ...key, model: other })).toBeUndefined();
+			const value = request({ model: other });
+			value.operationKey = { ...key, model: other };
+			expect(await review(value)).toHaveProperty("error");
+		}
 		expect(posts).toEqual([]);
+	});
+
+	test("Review stays closed while the row is withdrawn", async () => {
+		await restart(withdrawn);
+		expect(await review(clipOnly)).toHaveProperty("error");
 	});
 
 	test("sends images, clips and sounds in the guide's order", async () => {
@@ -418,8 +429,13 @@ describe("the held Ext operation", () => {
 		expect(made.requiresConsent).toBe(true);
 		const text = JSON.stringify(made.wording);
 		expect(text).toContain("1 image, 1 video, 2 audio files");
-		expect(text).toContain("no length, size or format for clips and sounds");
-		expect(text).toContain("from a new address, Siluet cannot tell it from a result");
+		expect(text).toContain("no length, size or format for videos and audio");
+		expect(text).toContain(
+			"from a new address, Siluet cannot tell it from a result and may save it as the result.",
+		);
+		expect(text).toContain("Videos and audio use the same request");
+		// “Clips” means results in this Review.
+		expect(text).not.toMatch(/sounds?\b|a clip or/i);
 		expect(JSON.stringify(made)).not.toContain("sentinel");
 	});
 
@@ -431,7 +447,7 @@ describe("the held Ext operation", () => {
 			});
 		const changed = extMixedRow();
 		if (!changed) throw new Error("No row.");
-		await restart({ ...rows, row: () => ({ ...changed, countNote: undefined }) });
+		await restart({ ...derivedVideoRows, row: () => ({ ...changed, countNote: undefined }) });
 		expect(await live().queue.submit("owner", made)).toEqual({ error: "stale" });
 		expect(posts).toEqual([]);
 	});
@@ -531,7 +547,7 @@ describe("a lost reply", () => {
 	test("a claimed click replays after the row is withdrawn", async () => {
 		const made = await click(clipOnly);
 		const claim = await live().queue.submit("owner", made);
-		await restart(derivedVideoRows);
+		await restart(withdrawn);
 		expect(await live().queue.submit("owner", made)).toEqual(claim);
 		expect(posts).toHaveLength(1);
 	});

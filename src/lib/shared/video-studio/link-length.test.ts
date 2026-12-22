@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseDerivedVideoRequest } from "../../server/services/queue/derived-video";
+import { isExtMixed } from "../media-catalog/seedance-ext";
 import { videoComposerRows } from "../media-catalog/video-queue";
 import {
 	checkVideoFields,
@@ -7,6 +8,7 @@ import {
 	type DerivedVideoDraft,
 	frameErrorKey,
 } from "./derived-video";
+import { extMixedRules } from "./ext-mixed";
 import { klingLink, klingLinkProblem } from "./kling-references";
 import { omniClips } from "./omni-clips";
 import { referenceErrorKey } from "./poyo-references";
@@ -38,7 +40,8 @@ function check(row: Row, draft: DerivedVideoDraft, key: string) {
 		acceptUnknown: false,
 	};
 	return {
-		error: checkVideoFields(row, draft, omniClips(row.key)).errors[key],
+		error: checkVideoFields(row, draft, isExtMixed(row.key) ? extMixedRules : omniClips(row.key))
+			.errors[key],
 		parsed: parseDerivedVideoRequest(request) !== null,
 	};
 }
@@ -81,19 +84,20 @@ test("every reference and frame slot refuses exactly the lengths the parser refu
 					(value) => ({
 						...createDerivedVideoDraft(row, "A calm sea"),
 						[field]: links.with(slot - 1, value),
+						...(isExtMixed(row.key) && { referenceVideos: [link(99)] }),
 					}),
 				);
 		}
 	expect(checked).toEqual({
 		"poyo references": 24,
 		"poyo frames": 56,
-		"toapis references": 12,
+		"toapis references": 13,
 		"toapis frames": 46,
 	});
 });
 
 test("guidance clips, Gemini Omni clips and audio links follow the same rule", () => {
-	const checked = { guidance: 0, clips: 0, audio: 0 };
+	const checked = { guidance: 0, clips: 0, audio: 0, mixed: 0 };
 	for (const row of videoComposerRows) {
 		const { references, ...draft } = createDerivedVideoDraft(row, "A calm sea", [link(8), link(9)]);
 		const base = row.frames
@@ -102,6 +106,15 @@ test("guidance clips, Gemini Omni clips and audio links follow the same rule", (
 		if (row.references && wanGuidance(row.key)) {
 			checked.guidance++;
 			checkSlot(row, "referenceVideo", 1, (referenceVideo) => ({ ...base, referenceVideo }));
+		}
+		if (isExtMixed(row.key)) {
+			checked.mixed++;
+			for (const kind of ["referenceVideos", "referenceAudioUrls"])
+				checkSlot(row, "reference-2", 1, (entry) => ({
+					...base,
+					references: [link(2)],
+					[kind]: [entry],
+				}));
 		}
 		if (omniClips(row.key)) {
 			checked.clips++;
@@ -125,7 +138,7 @@ test("guidance clips, Gemini Omni clips and audio links follow the same rule", (
 			}));
 		}
 	}
-	expect(checked).toEqual({ guidance: 2, clips: 2, audio: 5 });
+	expect(checked).toEqual({ guidance: 2, clips: 2, audio: 5, mixed: 1 });
 });
 
 test("a Kling 4.0 link is judged by its form, then its length", () => {

@@ -32,8 +32,9 @@ import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studi
 import type { VideoComposerRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { miniImageAudioMax, seedanceMediaWires } from "#lib/shared/media-catalog/toapis-mini.ts";
 import { maxWavAttachedBytes } from "#lib/shared/media-staging/limits.ts";
+import { soundLabel } from "#lib/shared/video-studio/ext-mixed.ts";
 import { klingLinkProblem, viewLabel } from "#lib/shared/video-studio/kling-references.ts";
-import { clipLabel, type OmniClips } from "#lib/shared/video-studio/omni-clips.ts";
+import { clipLabel, type ReferenceLists } from "#lib/shared/video-studio/omni-clips.ts";
 import {
 	hintDisplay,
 	poyoReferenceLabel,
@@ -62,6 +63,7 @@ let {
 	clips,
 	values = $bindable(),
 	tailCount = $bindable(),
+	soundCount = $bindable(),
 	groups = $bindable(),
 	kling,
 	files = $bindable([]),
@@ -77,10 +79,12 @@ let {
 	pixverse: boolean;
 	references: NonNullable<VideoComposerRow["references"]>;
 	kind: SeedanceReferenceKind | null;
-	/** Gemini Omni's clip limits. Its clips follow the images, as Mini's audio does. */
-	clips?: OmniClips;
+	/** Gemini Omni's or Seedance 2.5 Ext's limits. Clips follow the images, as Mini's audio does. */
+	clips?: ReferenceLists;
 	values: string[];
 	tailCount: number;
+	/** Seedance 2.5 Ext's sounds, after its clips. */
+	soundCount: number;
 	groups: string[][];
 	kling: boolean;
 	files?: (File | null)[];
@@ -99,15 +103,19 @@ const shown = $derived(kind === null ? hintDisplay(references, values.length) : 
 const labelFor = (index: number) =>
 	kind
 		? seedanceReferenceLabel(kind, index + 1, values.length, tailCount)
-		: index >= tailStart
-			? clipLabel(index - tailStart + 1)
-			: poyoReferenceLabel(index + 1);
+		: [poyoReferenceLabel, clipLabel, soundLabel][groupOf(index)](
+				index - heads[groupOf(index)] + 1,
+			);
 const helpText = [style.note, css({ _empty: { position: "absolute" } })];
 const media = $derived(kind === "video" ? "video" : "image");
 const localVideo = $derived(kind === "video" && !!copies);
 // Mini keeps audio after the ordered images. One local WAV occupies the entire audio group.
 const mixed = $derived(kind === "image-audio" || !!clips);
-const tailStart = $derived(mixed ? values.length - tailCount : values.length);
+const soundStart = $derived(values.length - soundCount);
+const tailStart = $derived(mixed ? soundStart - tailCount : values.length);
+// Where the images, the tail and Ext's sounds start, then the end of the list.
+const heads = $derived([0, tailStart, soundStart, values.length]);
+const groupOf = (index: number) => (index < tailStart ? 0 : index < soundStart ? 1 : 2);
 const imageMax = $derived(
 	clips && tailCount
 		? clips.images
@@ -121,7 +129,7 @@ const wavHold = $derived(
 const urlHint = (index: number) =>
 	imageLinkHint ??
 	(clips && index >= tailStart
-		? hints.omniLink
+		? clips.links[groupOf(index) - 1]
 		: references.httpsOnly
 			? hints.image
 			: kind === "image-audio"
@@ -147,14 +155,20 @@ async function change(list: unknown[], index = list.length, move = false) {
 }
 const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
 
-async function focusInput(index: number) {
+async function focusInput(index: number, group = 0) {
 	await tick();
-	(byId(inputId(index)) ?? byId(`${inputId(index)}-file`) ?? add)?.focus();
+	(
+		byId(inputId(index)) ??
+		byId(`${inputId(index)}-file`) ??
+		byId(`${id}-add-${group}`) ??
+		add
+	)?.focus();
 }
-async function append(tail = false) {
-	const index = tail ? values.length : tailStart;
+async function append(group = 0) {
+	const index = heads[group + 1];
 	values.splice(index, 0, "");
-	if (tail) tailCount++;
+	if (group > 1) soundCount++;
+	else if (group) tailCount++;
 	if (copies) {
 		files.splice(index, 0, null);
 		fileErrors.splice(index, 0, "");
@@ -165,11 +179,12 @@ async function append(tail = false) {
 }
 async function remove(index: number) {
 	const label = labelFor(index);
-	const tail = index >= tailStart;
+	const group = groupOf(index);
 	values.splice(index, 1);
-	if (tail) tailCount--;
-	// Without its last clip, the list needs an image again.
-	if (!values.length) values.push("");
+	if (group > 1) soundCount--;
+	else if (group) tailCount--;
+	// Without its last clip, Gemini Omni's list needs an image again.
+	if (!values.length && references.min) values.push("");
 	if (copies) {
 		files.splice(index, 1);
 		fileErrors.splice(index, 1);
@@ -177,7 +192,9 @@ async function remove(index: number) {
 	status = `${label} removed.`;
 	onchange();
 	// Focus stays on the list: the reference that took its place, the one before it, or Add.
-	await focusInput(Math.min(index, (tail ? values.length : tailStart) - 1));
+	// An emptied list of Seedance 2.5 Ext hands focus to its own Add button.
+	const emptied = clips?.mixed && heads[group] === heads[group + 1];
+	await focusInput(emptied ? -1 : Math.min(index, heads[group + 1] - 1), group);
 }
 async function move(index: number, by: -1 | 1) {
 	const target = index + by;
@@ -191,8 +208,8 @@ async function move(index: number, by: -1 | 1) {
 		files = reorder(files);
 		fileErrors = reorder(fileErrors);
 	}
-	const tail = index >= tailStart;
-	status = `${labelFor(index)} moved to position ${target + 1 - (tail ? tailStart : 0)} of ${tail ? tailCount : tailStart}.`;
+	const group = groupOf(index);
+	status = `${labelFor(index)} moved to position ${target + 1 - heads[group]} of ${heads[group + 1] - heads[group]}.`;
 	onchange(!files[index] && !files[target] && values[index] === values[target]);
 	await tick();
 	const preferred = byId(
@@ -245,10 +262,28 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		</button>
 	{/if}
 {/snippet}
+{#snippet addTail()}
+	{#if mixed &&
+		(clips
+			? tailCount < clips.max
+			: total < references.max &&
+				tailCount < seedanceMediaWires.audio.documentedMax &&
+				!files[tailStart])}
+		<button
+			id={clips?.mixed && `${id}-add-1`}
+			class={referenceAction}
+			type="button"
+			disabled={checking}
+			onclick={() => append(1)}
+		>
+			{clips ? "Add a reference video" : "Add an audio reference"}
+		</button>
+	{/if}
+{/snippet}
 
 <fieldset
 	class={[requestFieldset, css({ display: "grid", gap: "0.75rem" })]}
-	aria-describedby={kind === "video" || copies ? `${id}-count` : undefined}
+	aria-describedby={kind === "video" || copies || clips?.mixed ? `${id}-count` : undefined}
 >
 	<legend class={requestLegend}>
 		{kind === "video"
@@ -256,7 +291,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 				? "Video references"
 				: "Reference video"
 			: mixed
-				? `Reference images and ${clips ? "videos" : "audio"}`
+				? (clips?.legend ?? "Reference images and audio")
 				: "Reference images"}
 	</legend>
 	<p class={style.note} id={`${id}-count`} role={localVideo ? "status" : undefined}>
@@ -265,9 +300,10 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 			: kind === "image-audio"
 				? hints.pairCount +
 					(references.max < miniImageAudioMax ? ` Use up to ${references.max} links in total.` : "")
-				: references.min === imageMax && !copies
-					? `Add ${imageMax} public ${media} link${imageMax === 1 ? "" : "s"}.`
-					: `Add ${clips && tailCount ? 0 : references.min} to ${imageMax} public ${media} links${copies ? " or local files" : ""}, in the order to send them. ${copies ? hints.h3ReferenceFileLimits : ""}`}
+				: (clips?.mixed?.count ??
+					(references.min === imageMax && !copies
+						? `Add ${imageMax} public ${media} link${imageMax === 1 ? "" : "s"}.`
+						: `Add ${clips && tailCount ? 0 : references.min} to ${imageMax} public ${media} links${copies ? " or local files" : ""}, in the order to send them. ${copies ? hints.h3ReferenceFileLimits : ""}`))}
 		{imageGuide ?? ""}
 		{pixverse ? hints.pixverse : ""}
 		{muse ? `Use @Image1 to @Image10 in slot order. ${hints.muse}` : ""}
@@ -275,9 +311,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	</p>
 	{#each values as _, index (index)}
 		{@const label = labelFor(index)}
-		{@const tail = index >= tailStart}
-		{@const first = tail ? tailStart : 0}
-		{@const count = tail ? tailCount : tailStart}
+		{@const group = groupOf(index)}
+		{@const first = heads[group]}
+		{@const count = heads[group + 1] - first}
 		{@const local = copies && (!mixed || index === values.length - 1)}
 		{@const error = errors[referenceErrorKey(index + 1)]}
 		{@const file = local ? files[index] : null}
@@ -285,6 +321,9 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 		{@const copy = file && staged?.file === file ? staged : null}
 		{#if mixed && index === tailStart}
 			{@render addReference()}
+		{/if}
+		{#if soundCount && index === soundStart}
+			{@render addTail()}
 		{/if}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
 			{#if file}
@@ -394,7 +433,7 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 					<button
 						class={referenceAction}
 						type="button"
-						disabled={checking || (values.length <= references.min && !(clips && tail))}
+						disabled={checking || (values.length <= references.min && !(clips && group))}
 						onclick={() => remove(index)}
 						aria-label={`Remove ${label.toLowerCase()}`}
 					>
@@ -407,14 +446,12 @@ async function chooseFile(index: number, event: Event & { currentTarget: HTMLInp
 	{#if tailStart === values.length}
 		{@render addReference()}
 	{/if}
-	{#if mixed &&
-		(clips
-			? tailCount < clips.max
-			: total < references.max &&
-				tailCount < seedanceMediaWires.audio.documentedMax &&
-				!files[tailStart])}
-		<button class={referenceAction} type="button" disabled={checking} onclick={() => append(true)}>
-			{clips ? "Add a reference video" : "Add an audio reference"}
+	{#if !soundCount}
+		{@render addTail()}
+	{/if}
+	{#if clips?.mixed && soundCount < clips.mixed.sounds}
+		<button id={`${id}-add-2`} class={referenceAction} type="button" onclick={() => append(2)}>
+			Add an audio reference
 		</button>
 	{/if}
 	{#if kling}

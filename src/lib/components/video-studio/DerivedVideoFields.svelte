@@ -50,6 +50,7 @@ function optionLabel(wire: string, value: Value) {
 let {
 	row,
 	guidance = false,
+	excluded,
 	onchange,
 	options = $bindable(),
 	ratioSource = $bindable("default"),
@@ -59,6 +60,8 @@ let {
 }: {
 	row: VideoComposerRow;
 	guidance?: boolean;
+	/** A length this operation refuses. A draft that already has it keeps it and explains. */
+	excluded?: number;
 	onchange: () => void;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Value>;
@@ -299,6 +302,7 @@ const choice = css({
 									value={String(value)}
 									disabled={!toggle &&
 										((guidance && wire === "duration" && Number(value) > 15) ||
+											(wire === "seconds" && value === excluded) ||
 											!selectableValue(row, options, wire, value))}
 								>
 									{toggle ? (value ? "On" : "Off") : optionLabel(wire, value)}

@@ -1,4 +1,26 @@
-export type OmniClips = { max: number; images: number; ignores?: string };
+export type OmniClips = {
+	max: number;
+	images: number;
+	ignores?: string;
+	/** Seedance 2.5 Ext's third list and its messages. */
+	mixed?: MixedRules;
+};
+/** What the page says when a mix of images, clips and sounds cannot be sent. */
+export type MixedRules = {
+	sounds: number;
+	count: string;
+	many: string;
+	media: string;
+	alone: string;
+	seconds: string;
+	repeated: string;
+};
+/** One operation's lists as the composer shows them. The links describe a clip, then a sound. */
+export type ReferenceLists = OmniClips & {
+	legend: string;
+	links: readonly string[];
+	guide: string;
+};
 
 export const omniClipLimits = {
 	"gemini-omni-1.1-flash": { max: 1, images: 5, ignores: "duration" },

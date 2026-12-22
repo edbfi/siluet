@@ -30,6 +30,7 @@ import {
 	releasedOperations,
 	seedanceOperations,
 } from "../../src/lib/shared/media-catalog/registry";
+import { extMixedLimits, isExtMixed } from "../../src/lib/shared/media-catalog/seedance-ext";
 import { seedance25Page } from "../../src/lib/shared/media-catalog/toapis/seedance-2-5";
 import {
 	seedream55Page,
@@ -300,6 +301,10 @@ export function offeredToapisVideo(row: VideoQueueRow): Record<string, Offered> 
 	return {
 		...queueRowOffered(row),
 		...(isToapisHappyWanReference(row.key) && { audio_with_roles: { minimum: 0, maximum: 1 } }),
+		...(isExtMixed(row.key) && {
+			video_with_roles: { minimum: 0, maximum: extMixedLimits.video },
+			audio_with_roles: { minimum: 0, maximum: extMixedLimits.audio },
+		}),
 		...(isWan26Generation(row.key) &&
 			row.wanAudio && {
 				[row.wanAudio.wire]: { minimum: 0, maximum: 1 },

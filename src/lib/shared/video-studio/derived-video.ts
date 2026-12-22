@@ -48,7 +48,7 @@ import { isWan26Frame, isWan26Generation, wanAudioProblem } from "../media-catal
 import { isViduFrame } from "../media-catalog/vidu-frames";
 import { capitalised, grouped } from "../text";
 import { offersCell } from "./cells";
-import { extMixedErrors } from "./ext-mixed";
+import { extMixedErrors, extMixedRules } from "./ext-mixed";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
 import { klingStandardFrameTier } from "./kling-standard";
@@ -101,7 +101,7 @@ export type DerivedVideoDraft = KlingImages & {
 	/** Mini internal group boundary, derived from the explicit audio links. One sound is implicit. */
 	audioCount?: number;
 	referenceVideo?: string;
-	/** Gemini Omni's public clips, sent after its images. */
+	/** Gemini Omni's or Seedance 2.5 Ext's public clips, sent after its images. */
 	referenceVideos?: string[];
 	referenceAudio?: string;
 	/** The audio links of a Mini request, or Seedance 2.5 Ext's, sent after its clips. */
@@ -318,15 +318,17 @@ function validateExtMixed(row: VideoComposerRow, value: unknown): DerivedVideoVa
 		lists.some((list) => Object.hasOwn(value, list) && !strings(value[list]))
 	)
 		return { ok: false, errors: { draft: "Enter this operation's references again." } };
-	const { references: _, ...settings } = value as DerivedVideoDraft;
-	const { errors, chosen, prompt } = checkVideoFields(row, settings);
+	const { errors, chosen, prompt } = checkVideoFields(
+		row,
+		value as DerivedVideoDraft,
+		extMixedRules,
+	);
 	const trimmed = (links: unknown) => (links as string[] | undefined)?.map((link) => link.trim());
 	const links = {
 		references: trimmed(value.references) ?? [],
 		referenceVideos: trimmed(value.referenceVideos) ?? [],
 		referenceAudioUrls: trimmed(value.referenceAudioUrls) ?? [],
 	};
-	Object.assign(errors, extMixedErrors(links, chosen.seconds));
 	if (Object.keys(errors).length) return { ok: false, errors };
 	return {
 		ok: true,
@@ -347,7 +349,7 @@ function validateExtMixed(row: VideoComposerRow, value: unknown): DerivedVideoVa
 export function checkVideoFields(
 	row: VideoComposerRow,
 	value: DerivedVideoDraft,
-	/** Gemini Omni's limits, from the page in the browser. */
+	/** Gemini Omni's or Seedance 2.5 Ext's limits, from the page in the browser. */
 	omni?: OmniClips,
 ) {
 	const { options } = value;
@@ -378,6 +380,7 @@ export function checkVideoFields(
 	const wan = isWan26Generation(row.key);
 	const scalarStart = kling21StartTier(row.key);
 	const checkUnicode =
+		!!omni?.mixed ||
 		isKlingOmniReference(row.key) ||
 		wan ||
 		klingStandardFrameTier(row.key) ||
@@ -474,7 +477,8 @@ export function checkVideoFields(
 	let referenceVideo: string | undefined;
 	let referenceVideos: string[] | undefined;
 	let referenceAudio: string | undefined;
-	if (wan && Object.hasOwn(value, "referenceAudio")) {
+	if (omni?.mixed) Object.assign(errors, extMixedErrors(value, chosen.seconds, omni, omni.mixed));
+	else if (wan && Object.hasOwn(value, "referenceAudio")) {
 		if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
 		const issue = wanAudioProblem(referenceAudio, frames?.[0]);
 		if (issue) errors.referenceAudio = issue;
@@ -561,9 +565,11 @@ export function checkVideoFields(
 	row.frames?.forEach(({ role }, i) => {
 		checkLength(frameErrorKey(role), value.frames?.[i]);
 	});
-	(value.references ?? []).concat(value.referenceVideos ?? []).forEach((link, i) => {
-		checkLength(referenceErrorKey(i + 1), link);
-	});
+	[value.references, value.referenceVideos, value.referenceAudioUrls]
+		.flatMap((links) => links ?? [])
+		.forEach((link, i) => {
+			checkLength(referenceErrorKey(i + 1), link);
+		});
 	checkLength("referenceVideo", value.referenceVideo);
 	checkLength("referenceAudio", value.referenceAudio);
 	return {

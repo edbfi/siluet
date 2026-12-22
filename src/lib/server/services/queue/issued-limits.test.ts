@@ -36,7 +36,12 @@ import { createAutoSave } from "../gallery/auto-save";
 import { trial } from "../gallery/original-delivery.fixture";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
-import { issuedKlingLimits, issuedMini, issuedReferenceLimit } from "./contracts/issued-references";
+import {
+	issuedExtMixed,
+	issuedKlingLimits,
+	issuedMini,
+	issuedReferenceLimit,
+} from "./contracts/issued-references";
 import {
 	createDerivedVideoQueue,
 	derivedVideoRows,
@@ -380,6 +385,12 @@ test("no operation offers more than its issued limit", () => {
 	expect(rows.filter(({ key }) => ext.isExtReference(key)).length).toBeGreaterThan(1);
 	expect(rows.filter(({ key }) => isH3LocalReference(key))).toHaveLength(1);
 	for (const { key, references } of rows) {
+		if (ext.isExtMixed(key)) {
+			expect(references?.max).toBe(ext.extMixedLimits.image);
+			for (const medium of ["image", "video", "audio"] as const)
+				expect(issuedExtMixed[medium]).toBeGreaterThanOrEqual(ext.extMixedLimits[medium]);
+			continue;
+		}
 		const mixed = seedanceReferenceKind(key) === "image-audio";
 		expect(issuedReferenceLimit(key) + (mixed ? issuedMini.audio : 0)).toBeGreaterThanOrEqual(
 			references?.max ?? Infinity,
