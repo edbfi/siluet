@@ -63,6 +63,8 @@ export function openSave(f: DeliveryFixture) {
 		time: due + 10_000,
 		reply: async () => finished(),
 		media: async (_url: URL): Promise<Response> => new Response(h3MaxShape()),
+		/** Runs once the worker has asked for a status read or joined one already sent. */
+		reading: () => {},
 	};
 	const now = () => control.time;
 	wire.send = async (url) => {
@@ -84,7 +86,11 @@ export function openSave(f: DeliveryFixture) {
 	const worker = createAutoSave(f.db, {
 		now,
 		readability: creds.jobReadability,
-		readForSave: jobs.readForSave,
+		readForSave: (id, attempt) => {
+			const read = jobs.readForSave(id, attempt);
+			control.reading();
+			return read;
+		},
 		transport: {
 			resolve: async () => "93.184.216.34",
 			request: async (url) => {

@@ -328,8 +328,10 @@ stampedSuite("Seedance Pro automatic Save", () => {
 		s.control.reply = () => reply.promise;
 		const refresh = s.jobs.refresh(id, "status");
 		while (!s.requests.length) await Bun.sleep(1);
+		const joined = Promise.withResolvers<void>();
+		s.control.reading = joined.resolve;
 		s.worker.start();
-		await Bun.sleep(20);
+		await joined.promise;
 		reply.resolve(finished());
 		await refresh;
 		await s.worker.idle();
