@@ -1,6 +1,7 @@
 import type { ImageJob } from "../../db/image-job-store";
 import { hasLayerBinding, hasSetBinding } from "../queue/contracts/original-set-binding";
 import { isProductionOriginal, isSharedOriginal } from "../queue/review-signature";
+import type { OriginalDelivery } from "./tracking";
 
 /** Poyo.ai: "generated files stay accessible for 3 days" (task-management/status.md:653). */
 export const poyoResultWindowMs = 3 * 86_400_000;
@@ -62,4 +63,23 @@ export function saveExpiresAt(job: ImageJob & { binding?: string }) {
 export function saveExpired(job: ImageJob, now: number) {
 	const end = saveExpiresAt(job);
 	return end !== null && end <= now;
+}
+
+export function productionDelivery(
+	job: ImageJob,
+	url: string | null,
+	observedAt: number,
+	now: number,
+): OriginalDelivery | null {
+	if (!url || !job.task_id) return null;
+	const expiresAt = originalLinkExpiresAt(job, observedAt);
+	if (now >= expiresAt) return null;
+	return Object.freeze({
+		jobId: job.id,
+		taskId: job.task_id,
+		observedAt,
+		...(isSharedOriginal(job.id) && { expiresAt }),
+		url,
+		fallback: null,
+	});
 }

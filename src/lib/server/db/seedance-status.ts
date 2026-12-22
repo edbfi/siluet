@@ -11,6 +11,7 @@ import {
 } from "./image-job-store";
 import type { InstallationTransaction } from "./installation";
 import { availableReviewSignerIn } from "./review-signature";
+import { type FirstResult, recordFirstResult } from "./seedance-completion";
 import { originalWorkEnabled } from "./set-retry";
 
 type Reservation = { token: string; until: number };
@@ -64,7 +65,7 @@ async function statusSnapshot(
 	if (!distinctOutput) return;
 	const where = sql`${sameStatusRead(job)}
  AND ${originalWorkEnabled} AND ${currentCredential} AND save_claimed_at IS NULL
- AND save_tries=0 AND completion_seen=0 AND link_expires_at IS NULL
+ AND retry_state IS NULL AND save_tries=0 AND completion_seen=0 AND link_expires_at IS NULL
  AND read_token IS ${reservation?.token ?? job.read_token} AND video_observation_id IS ${reservation?.token ?? job.video_observation_id}
  AND pause_reason IS ${job.pause_reason} AND next_read_at IS ${reservation?.until ?? job.next_read_at}
  AND phase_changed_at IS ${job.phase_changed_at}
@@ -120,19 +121,25 @@ export async function recordSeedanceStatus(
 	reservation: Reservation & { sent: number; closesAt: number },
 	observed: number,
 	update: ReturnType<typeof statusUpdate>["update"],
+	first?: FirstResult,
 ) {
-	if (
-		update.completedObservation ||
-		!["waiting", "running", "failed"].includes(update.state) ||
-		!Number.isSafeInteger(update.nextReadAt)
-	)
-		return;
+	if (!Number.isSafeInteger(update.nextReadAt) || update.nextReadAt < 0) return;
 	const snapshot = await statusSnapshot(tx, job, reservation.sent, reservation);
 	if (!snapshot || snapshot.closesAt !== reservation.closesAt) return;
+	if (update.completedObservation) {
+		if (
+			update.state !== "completed" ||
+			!first ||
+			(first.primary && !snapshot.distinctOutput(first.primary.url))
+		)
+			return;
+		return recordFirstResult(tx, snapshot.where, job, observed, update, first);
+	}
+	if (!["waiting", "running", "failed"].includes(update.state)) return;
 	const failure =
 		update.state === "failed" ? sql`phase_changed_at=${observed},wallet_open=0,` : sql.empty();
-	return tx.get(sql`UPDATE image_job SET ${failure} state=${update.state},updated_at=${observed},
+	return tx.get<ImageJob>(sql`UPDATE image_job SET ${failure} state=${update.state},updated_at=${observed},
  next_read_at=${update.nextReadAt},read_failures=${update.failures},pause_reason=${update.note},
  billing=${update.billing && JSON.stringify(update.billing)},read_token=NULL
- WHERE ${snapshot.where} RETURNING id`);
+ WHERE ${snapshot.where} RETURNING *`);
 }
