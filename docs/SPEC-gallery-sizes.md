@@ -28,64 +28,73 @@ On both hosted Linux jobs require isolated verification within 128 MiB, automati
 
 ### Automatic Save for Pro trials
 
-**2026-12-22 (proposed, awaiting council).** Replace the [Save hold](decisions.md#seedance-10-pro-text-trial) with ordinary [automatic Save](decisions.md#d9--save-automatically) in the matching stamped archive. Add no worker, table or setting. `activeSeedanceStamp` stays null, so production is unchanged. Until slice 3 every completed trial stays held and paused.
+**2026-12-22 (proposed, awaiting council).** Replace the [Save hold](decisions.md#seedance-10-pro-text-trial) with ordinary [automatic Save](decisions.md#d9--save-automatically) for a build whose active stamp matches the trial. `activeSeedanceStamp` stays null in the repository, so production is unchanged. The archive builder must also set it before the archive can save a trial.
 
-**States after the first completion.** These are the ordinary page and list rules. A waiting or running trial stays paused because nothing checks it yet.
+**States after completion.** Waiting and running trials stay paused because nothing checks them.
 
-| Stored state | What moves it | Page | Lists |
-| --- | --- | --- | --- |
-| Due, or in backoff | Worker claim, using the cached link or one recovery read | Waiting to download | Active |
-| Claimed | Capture commits. Failure backs off, up to three tries | Saving to Gallery | Active |
-| Captured, unverified | Local check, also after restart | Saving to Gallery | Active and Saved |
-| Verified | Remove, or a lost file | Saved | Saved |
-| Gallery file lost | Retry, from the original if intact, otherwise a new read | File missing from Gallery | Needs attention, also Saved if the original remains |
-| Outside preview limits | Remove | Original saved · Preview unavailable | Saved |
-| Key missing or read paused | Original key, or Retry | Waits for the original API key, or Download paused | Needs attention |
-| Failed: tries spent, link a day old, or no link | Retry, with a new read | Download failed | Needs attention |
-| Unsupported: broken seal or several files | Nothing | Not saved | Needs attention |
-| Result expired | Nothing | Not saved · link expired | Needs attention |
-| Removed | Download again until expiry | Removed from Gallery | All only |
-| Damaged binding or another stamp | Nothing. Keeps its reservation | Download paused | Needs attention |
+| Stored state | What moves it | Page | Jobs filter | Activity |
+| --- | --- | --- | --- | --- |
+| Due, claimed or in backoff | Worker, up to three tries | Waiting to download, or Saving to Gallery | Active | Saving |
+| Captured, unverified | Local check | Original saved · Verification pending | Active, Saved | Completed |
+| Verified | Remove or file loss | Saved | Saved | Saved |
+| Outside limits | Remove | Original saved · Preview unavailable, with the reason | Saved | Completed |
+| Damaged | Another download while tries remain, then Retry | Original saved · Damaged | Active, then Needs attention. Also Saved | Saving, then Failed |
+| Disk full at preview | Free space, then local preview retry | Original saved · Verified | Needs attention, Saved | Failed |
+| Gallery file lost, original intact | Local Retry | Original saved · Verified | Needs attention, Saved | Completed |
+| Both files lost | Retry with a new read | File unavailable | Needs attention | Completed |
+| Read paused | Retry | Download paused | Needs attention | None |
+| Key removed or replaced | Nothing, even if the same key is entered again | Download waits for the original API key | Needs attention | None |
+| Failed, or disk full at capture | Retry with a new read, after freeing any space needed | Download failed | Needs attention | Failed |
+| Broken seal or several files | Nothing | Not saved · this video is outside the Gallery profile | Needs attention | Failed |
+| Result expired, no original | Nothing | Not saved · the provider link has expired | Needs attention | Completed |
+| Removed | Download again until the result expires | Removed from Gallery | All only | None |
+| Removal incomplete | Retry removal | File removal incomplete | Needs attention | None |
+| Damaged binding or foreign stamp | Nothing | Download paused | Needs attention | None |
 
-A crash during a claim counts one try. A clean stop, removed key or changed stamp returns the claim without one.
+A crash during a transfer costs one try. A crash after the capture commits costs none.
 
-**Authority.** Existing checks cover every step except those marked new.
+**Authority.** Existing checks cover each step unless marked new.
 
 | Step | Check |
 | --- | --- |
-| Claim | `claimStaged`: current key, then `currentOriginal` for seal, stamp and task. New: `saveIntentEnabled` admits a v6 row only when `originalWorkEnabled` does |
-| Each hop | `authorize` in `single-capture.ts` before and after DNS: claim, key, attempt, link deadline. Shutdown aborts the transfer |
-| Commit | `originalRecords.publish` repeats it in the transaction |
-| Classification, preview | `checkReview`, `currentDelivery`. New: `videoProfile` selects the Pro limits |
-| Retry, Download again | `retry` and `retryPreview` call `currentOriginal` |
-| Recovery read | `currentRead`, `ownsAttempt`, `currentStatus`. New: a Pro reader in `poyoJobs`, and `jobStatusClosed` closes v6 only before completion |
-| Remove, export | `ordinaryOwner`, `deliverCurrent`. Local, in [any build](#one-delivery-contract) |
+| Claim | `claimStaged`: current credential revision, then `currentOriginal` for seal, stamp and task. New: `saveIntentEnabled` admits v6 only when `originalWorkEnabled` does |
+| Each hop | `authorize` in `single-capture.ts`: the same, plus attempt, charge and both deadlines. Shutdown aborts the transfer |
+| Commit | `originalRecords.publish`: claim, seal, stamp, task, credential revision, attempt and charge |
+| Classification | `checkReview`, `currentDelivery`. New: `videoProfile` selects the Pro limits |
+| Retry, preview retry | `currentOriginal`. Retry also needs the original credential revision |
+| Recovery read, Refresh | `currentRead`. A Save read adds `ownsAttempt` and `currentStatus`. New: a Pro reader in `poyoJobs` |
+| Remove, export | `ordinaryOwner`, `deliverCurrent`. [Local only](#one-delivery-contract) |
 
-**Limits.** Transfer keeps the 512 MiB [capture budget](#one-delivery-contract). `seedanceProPreviewTrial` already enforces codec, displayed and coded frame, 64 MiB, 4 MiB `moov`, samples and 11 seconds. Playback adds no server limit. Level, bitrate and reference frames have no cap: Level 6.2 passes. Every fixture is Level 4.2 Constrained Baseline.
+Expiry blocks every new hop. The commit checks neither expiry nor shutdown, so a transfer that started in time may finish.
 
-Only the isolated verifier has a hosted reading: 60 MiB on arm64 in [run 51089585150](https://github.com/edbfi/siluet/actions/runs/51089585150). Its x64 job failed earlier. Pro automatic Save, playback and seeking are unmeasured on both [D8](decisions.md#d8--linux-and-macos-only) builds.
+The archive already routes every Jobs read through `seedanceRequest`. It accepts only the fixture task, key and preload, so Refresh cannot reach live Poyo.ai.
 
-**Must stay impossible.**
+**Limits.** Transfer keeps the 512 MiB [capture budget](#one-delivery-contract). `seedanceProPreviewTrial` already enforces the [Pro preview limits](#seedance-10-pro-text), and the parser allows at most 16 reference frames. There is no level or bitrate cap. A Level 6.2 pass shows only that the parser accepts it. Every Pro fixture is Level 4.2 Constrained Baseline.
 
-- *An unstamped or foreign build handles a v6 row.* Run each worker entry against both and expect no request and an unchanged row.
-- *A second transfer of a stored file.* Restart after the capture commits, repeat the handoff, and count one media request.
-- *Save without the original key.* Remove or replace it before the claim, at a redirect and during the body.
-- *A production change.* Compare the rendered null-stamp SQL with the parent commit. `saveIntentEnabled` must remain `singleSaveEnabled`.
+**Must stay impossible.** Break each guard once in a disposable copy.
 
-Break each guard once in a disposable copy.
+- *Work by another build.* Unstamped and foreign builds request and publish nothing. A foreign build may only return a claim or release a finished replacement’s reservation. An unstamped build may also count a crash or refuse the Save locally. The `s15` marker keeps production out of the directory, so excluding v6 there would change its SQL for rows it cannot open.
+- *Reading an open trial.* Polling, restart, Refresh and Retry send nothing while it waits or runs. Keep the existing test when slice 3 replaces the hold file.
+- *Crossed limits.* v6 refuses a HappyWan-only frame or length. Every other version keeps its own limits.
+- *Downloading an intact stored file again.* Restart after the commit and repeat the handoff. A damaged capture may be fetched again within its tries.
+- *Saving under another credential revision.* Change the key before the claim, at a redirect and during the body.
+- *Renewing an expired link or result.* Refresh and recovery reads never do. Explicit Retry may read again until the result expires.
+- *A production change.* The rendered null-stamp SQL matches the parent commit.
 
-**Slices.** One PR each, in order.
+Also test expiry before a redirect and during the body, shutdown after the last byte, an attempt replaced before commit, and Refresh racing the recovery read.
 
-| Slice | Production files (lines) | Tests | Open risk |
-| --- | --- | --- | --- |
-| 1. Pro limits for captured files | `auto-save.ts` (10) | Under the hold, classify the four examples, both extremes, one over each limit and a HappyWan-only frame | None reaches a user |
-| 2. Pro reader for completed tasks | `providers/poyo.ts` (15) | `poyo.test.ts`: exact task and model, other models held | Unreachable until slice 3 |
-| 3. Open Save | `tracking.ts`, `extension-trial.ts`, `set-retry.ts` (10) | Replace the hold tests. Cover every state, hop and guard above | **Only this slice lifts the hold** |
-| 4. Recovery evidence | None | Crash at each write, replacement and removal across builds | May find defects |
+**Slices.** One PR each, in order. Each slice that adds a trial test file updates the list in `qualify-seedance-pro.ts`.
 
-Slice 1 is useful and safe alone. Never lift the hold before slice 2. In a probe without the reader, a restarted worker claimed and released the job 18 times a second. Slice 3 opens hold, reads and lists together so the page and lists agree.
+| Slice | Change | Tests |
+| --- | --- | --- |
+| 1. Pro limits | `auto-save.ts` | Under the hold, classify the four examples, both extremes and one over each limit |
+| 2. Pro reader | `providers/poyo.ts` | Exact task and model. Nothing reaches it yet |
+| 3. Open Save | `set-retry.ts`, `extension-trial.ts`, `tracking.ts` | Every state and guard above. Count one claim after a restart |
+| 4. Recovery | None expected | Crash at each write, replacement and removal across builds |
 
-**Afterwards.** The archive still never sends a trial. Free work, in order: schedule `readSeedanceTrial`, issue a dispatch proof and connect `offlinePro`, then add a browser journey and Pro cases to `wideCases` for both hosted jobs. Only a paid sample needs the owner. Production admission keeps the [gates above](#seedance-10-pro-text).
+Slice 1 is safe alone. **Only slice 3 lifts the hold.** It opens the hold, completed-task reads, page and lists in one commit and updates the hold and list entries in `decisions.md`. With the hold open and reads closed, a restarted worker claims and releases the job in a loop. Without slice 2, a restarted Save pauses.
+
+**Measurement.** Before slice 3 merges, save both extremes once through the real worker locally. Before admission, measure isolated verification, automatic Save, playback and seeking on both hosted builds under the [gates above](#seedance-10-pro-text).
 
 ## What the creator sees
 
