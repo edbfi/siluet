@@ -5,8 +5,8 @@ import { maxTimerMs, type scheduleReadTimer } from "./polling";
 
 type Entry = { cancel?: () => void };
 
-// Only direct tests supply a timer. The paired reader has its own admission
-// checks and must never fall back to ordinary polling after a stale wake.
+// Direct tests and the polling archive can supply a timer. The paired reader
+// checks admission itself. A stale wake must never start ordinary polling.
 export function pairPolling<T>(
 	installation: Installation,
 	now: () => number,
