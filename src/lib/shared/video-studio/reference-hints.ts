@@ -56,5 +56,7 @@ export const referenceHints = {
 			guide:
 				"You can add up to three public clips, each up to 15 seconds. Poyo.ai does not list accepted formats or file sizes.",
 		},
-	} as Partial<Record<string, OmniClips & { guide: string }>>,
+	} satisfies Record<string, OmniClips & { guide: string }> as Partial<
+		Record<string, OmniClips & { guide: string }>
+	>,
 };

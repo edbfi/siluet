@@ -114,7 +114,7 @@ const unreadableMedia: Record<MediaKind, string | null> = {
 	"toapis-happywan-audio": "ToAPIs could not read the references.",
 	"happywan-audio": "The provider could not read a reference image or the audio clip.",
 	"wan-video": null,
-	"omni-clips": "The provider could not read one or more references.",
+	"omni-clips": null,
 	"mini-video": null,
 	"mini-image-audio": null,
 	other: null,

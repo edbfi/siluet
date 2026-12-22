@@ -10,7 +10,7 @@ import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-box
 import { videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { validateDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
-import { omniClipLimits } from "../../../shared/video-studio/omni-clips";
+import { type OmniClips, omniClipLimits } from "../../../shared/video-studio/omni-clips";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import type { CheckFetch } from "../../providers/connection-check";
@@ -39,13 +39,14 @@ let runtime: Awaited<ReturnType<typeof open>> | undefined;
 let posts: unknown[];
 let output: string;
 let media: () => Response;
+let accept: () => Response;
 
 const fetch: CheckFetch = async (url, init) => {
 	if (url.endsWith("/api/user/balance"))
 		return Response.json({ code: 200, data: { credits_amount: 10 } });
 	if (init.method === "POST") {
 		posts.push(JSON.parse(String(init.body)));
-		return Response.json({ code: 200, data: { task_id: taskId } });
+		return accept();
 	}
 	return Response.json({
 		code: 200,
@@ -101,6 +102,7 @@ beforeEach(async () => {
 	now = Date.parse(poyo.confirmedAt);
 	posts = [];
 	output = resultUrl;
+	accept = () => Response.json({ code: 200, data: { task_id: taskId } });
 	media = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
@@ -442,10 +444,11 @@ describe("Claims and Save", () => {
 			});
 			const unused = tap(value, (await reviewed(value)).token);
 			const { id, click } = await queued(value);
-			const issued = omniClipLimits[flash12];
+			const offers: Partial<Record<string, OmniClips>> = omniClipLimits;
+			const issued = offers[flash12];
 			try {
-				if (change === "lowered") omniClipLimits[flash12] = { max: 2, images: 4 };
-				else delete omniClipLimits[flash12];
+				if (change === "lowered") offers[flash12] = { max: 2, images: 4 };
+				else delete offers[flash12];
 				await runtime?.close();
 				await installation.close();
 				installation = await openRuntimeInstallation(directory);
@@ -467,8 +470,24 @@ describe("Claims and Save", () => {
 				expect(posts).toHaveLength(1);
 				expect(await finish(id)).toMatchObject({ library: "saved" });
 			} finally {
-				omniClipLimits[flash12] = issued;
+				offers[flash12] = issued;
 			}
+		},
+	);
+
+	test.each([flash11, flash12])(
+		"%s names its links and clip length when Poyo.ai refuses a reference",
+		async (model) => {
+			accept = () => Response.json({ code: 400, error: { type: "file_format_error" } });
+			for (const references of [[image(1)], []]) {
+				const { id } = await queued(request(model, { references }));
+				const job = await summary(id);
+				expect(job?.state).toBe("rejected");
+				expect(job?.message).toContain(
+					"Poyo.ai could not use a reference and created no task. Check that each link is public and each clip fits the length shown in Review.",
+				);
+			}
+			expect(posts).toHaveLength(2);
 		},
 	);
 

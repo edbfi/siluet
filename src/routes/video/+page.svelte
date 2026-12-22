@@ -1355,7 +1355,7 @@ const frame = css({
 									references={derivedRow.references}
 									kind={seedanceReferences}
 									bind:values={derivedReferences}
-									bind:audioCount
+									bind:tailCount={audioCount}
 									bind:groups
 									kling={!!extra}
 									bind:files={referenceFiles}

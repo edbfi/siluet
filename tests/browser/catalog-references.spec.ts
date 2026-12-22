@@ -772,6 +772,7 @@ for (const { model, credits, clips, input } of [
 			const duration = page.getByRole("combobox", { name: "Duration (seconds)" });
 			await references.getByRole("textbox", { name: "Reference image 1" }).fill(subject);
 			await expect(duration).toHaveValue("8");
+			await duration.selectOption("6");
 			const add = references.getByRole("button", { name: "Add a reference video" });
 			for (const [i, link] of [...links].reverse().entries()) {
 				await add.press("Enter");
@@ -782,9 +783,20 @@ for (const { model, credits, clips, input } of [
 			await expect(add).toHaveCount(0);
 			// Poyo.ai ignores the duration beside a clip on 1.1, so the choice leaves and returns.
 			await expect(duration).toHaveCount("duration" in input ? 1 : 0);
-			await references
-				.getByRole("button", { name: `Remove reference video ${clips}`, exact: true })
-				.press("Enter");
+			const remove = (label: string) =>
+				references.getByRole("button", { name: `Remove reference ${label}`, exact: true });
+			// The only clip can go even when no image is left. One empty image slot replaces it.
+			if (clips === 1) await remove("image 1").press("Enter");
+			await remove(`video ${clips}`).press("Enter");
+			const first = references.getByRole("textbox", { name: "Reference image 1" });
+			if (clips === 1) {
+				await expect(first).toBeFocused();
+				await expect(first).toHaveValue("");
+				await expect(remove("image 1")).toBeDisabled();
+				await first.fill(subject);
+			}
+			await expect(duration).toHaveValue("6");
+			await duration.selectOption("8");
 			await add.press("Enter");
 			const last = references.getByRole("textbox", { name: `Reference video ${clips}` });
 			await last.fill("ftp://clips.example.com/private.mp4");
