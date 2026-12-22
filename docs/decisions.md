@@ -636,6 +636,8 @@ Accept only exact URL strings. Copy and validate the request before calling the 
 
 An invalid start time leaves the claim unstarted. Recovery marks it unknown. A failed balance read leaves the sample unknown. A local refusal interrupts the job and withdraws any unsent start. Once sent, keep the start and settle the signed receipt even after withdrawal. Never repeat an uncertain submission. Keep status and downloads closed. A rejection closes the wallet interval without a sample. An accepted or uncertain submission can overlap later jobs indefinitely because the charge is unresolved.
 
+**Standalone Pro status in tests, 2026-12-22 (council).** Allow a direct fixture check only for an acknowledged standalone trial while its status cycle is open. Reserve the job for ten seconds from the database mark. A sent read consumes a provider start. Discard its result so a later read must observe completion again. Honor provider holds even after withdrawal. If the transaction rolls back after handoff, the start and reservation are lost. Try to hold queries for a full window and apply any longer provider hold before surfacing the error. A crash between handoff and commit or a persistent storage failure can also lose the hold. Keep this path limited to simulated requests in direct tests. No build enables it.
+
 ### Wide video measurements
 
 **Guarded calibration, 2026-12-18, with council review.** Compare [wide delivery](SPEC-gallery-sizes.md#proof-before-admission) with the control on one commit inside each D8 Linux job. Run each browser case serially in a fresh Playwright worker with its own browser, installation and server. This isolates process peaks while keeping both builds on the same runner.

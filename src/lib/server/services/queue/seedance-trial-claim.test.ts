@@ -13,6 +13,8 @@ import { createDraftBatches } from "../file-edit/draft-batches";
 import { inClaim } from "../file-edit/in-claim.fixture";
 import type { DraftTerms } from "../file-edit/numbered-copies";
 import { type DeliveryFixture, openDelivery } from "../gallery/original-delivery.fixture";
+import { queryHolds } from "../jobs/query-holds";
+import { readSeedanceTrial } from "../jobs/seedance-status";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
 import {
@@ -460,4 +462,40 @@ test("a matching Pro stamp grants only the requested use of the signed claim", a
 	]) {
 		expect(verify(pending, sign, { ...dispatch, ...change })).toBeFalse();
 	}
+
+	// Even a signed, due task cannot reach transport in the regular build.
+	await f.db.use((db) =>
+		db.run(sql`UPDATE image_job SET state='waiting',skipped=NULL,poll_deadline=${time + 300000},updated_at=${time},
+ task_id=${accepted.task_id},submission_recorded_at=${time},next_read_at=${time + 5000},
+ contract=${accepted.contract} WHERE id=${id}`),
+	);
+	const due = await imageJobStore(f.db).get(id);
+	if (!due) throw Error("Missing acknowledged job");
+	expect(verify(due, sign)).toBeTrue();
+	const attempts: string[] = [];
+	expect(
+		await readSeedanceTrial(
+			{
+				installation: f.db,
+				fixture: {
+					enabled: () => true,
+					request: () => {
+						attempts.push("request");
+						return null;
+					},
+				},
+				credential: async () => {
+					attempts.push("credential");
+					return { key: dispatch.key, revision: due.revision };
+				},
+				closed: () => false,
+				now: () => time + 5000,
+				random: () => 0,
+				holdQuery: queryHolds(),
+			},
+			due,
+		),
+	).toBeFalse();
+	expect(attempts).toEqual([]);
+	expect(await imageJobStore(f.db).get(id)).toEqual(due);
 });

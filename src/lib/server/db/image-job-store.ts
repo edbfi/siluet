@@ -58,7 +58,7 @@ import {
 	pairMarkerPresent,
 	pairOutcomePresent,
 } from "./set-retry";
-import { type CycleSpan, cycleOpenSql, readAllowedAtSql } from "./status-cycle";
+import { type CycleSpan, cycleAt, cycleOpenSql, readAllowedAtSql } from "./status-cycle";
 import { legacyToapisSlot } from "./toapis-credential";
 
 export type JobState = "submitting" | "unknown" | "rejected" | TaskState;
@@ -243,6 +243,35 @@ export function cycleSpan(
 	};
 }
 
+/** When an automatic check is due, or null if this job cannot take one. */
+export function automaticDue(job: ImageJob, now: number) {
+	const ack = job.submission_recorded_at;
+	const due = job.next_read_at;
+	if (
+		(job.state !== "waiting" && job.state !== "running") ||
+		(job.pause_reason !== null && job.pause_reason !== "temporary") ||
+		job.video_poll_deadline !== null ||
+		ack === null ||
+		!Number.isSafeInteger(ack) ||
+		ack < 0 ||
+		now < ack ||
+		due === null ||
+		!Number.isSafeInteger(due) ||
+		due < 0 ||
+		!Number.isSafeInteger(now)
+	)
+		return null;
+	return due;
+}
+
+export function automaticStatusClose(job: ImageJob, now: number) {
+	const due = automaticDue(job, now);
+	if (due === null || due > now) return null;
+	// cycleSpan uses the signed video acknowledgement and rejects an unsafe retention end.
+	const span = cycleAt(cycleSpan(job), now);
+	return span?.open ? span.closesAt : null;
+}
+
 /** A Video Queue job, in SQL over `image_job`, as `isVideoJob`. */
 export const videoJobSql = sql`(image_job.video_terms IS NOT NULL OR image_job.business_id IS NOT NULL)`;
 /** The SQL twin of jobPollDeadline over image_job. */
@@ -284,7 +313,7 @@ function sameStatusJob(job: ImageJob) {
 		AND expires_at IS ${job.expires_at} ${trial}`;
 }
 
-function sameStatusRead(job: ImageJob) {
+export function sameStatusRead(job: ImageJob) {
 	return isProductionOriginal(job.id)
 		? sql`${sameStatusJob(job)} AND save_attempt IS ${job.save_attempt} AND save_hold IS ${job.save_hold} AND save_due IS ${job.save_due} AND save_outcome IS ${job.save_outcome}`
 		: sameDelivery(job);

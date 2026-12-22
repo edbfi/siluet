@@ -32,6 +32,10 @@ export async function nextProviderStart(
 	return gate?.until ?? 0;
 }
 
+export function queryWindowEnd(at: number) {
+	return Math.min(8.64e15, at + queryWindow.span);
+}
+
 /** After handoff, keep the reply even if the adjustment or fallback hold fails. */
 export async function retimeQueryStart(
 	tx: InstallationTransaction,
@@ -49,7 +53,7 @@ export async function retimeQueryStart(
 	} catch {
 		// The original start may expire early. Block new queries for a full window.
 	}
-	await recordQueryHold(tx, provider, Math.min(8.64e15, at + queryWindow.span)).catch(() => {});
+	await recordQueryHold(tx, provider, queryWindowEnd(at)).catch(() => {});
 }
 
 export async function recordQueryHold(
