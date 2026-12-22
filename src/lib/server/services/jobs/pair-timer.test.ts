@@ -345,7 +345,16 @@ test("an early retry callback waits out the remaining delay", async () => {
 	expect(c.reads).toBe(0);
 	const wake = h.tick(at);
 	c.time = at;
+	c.credential = async () => {
+		throw Error("unavailable");
+	};
 	await wake();
+	expect(c.reads).toBe(0);
+	// Waking early does not restart the backoff.
+	c.credential = async () => {};
+	const next = h.tick(at + 2000);
+	c.time = at + 2000;
+	await next();
 	expect(c.reads).toBe(1);
 });
 
@@ -547,6 +556,32 @@ test("a restart keeps the listed cutoff when the next lookup fails", async () =>
 		f.db.use = use;
 	}
 	expect(c.reads).toBe(0);
+});
+
+test("an acknowledged pair keeps its polling window when the first lookup fails", async () => {
+	await using f = await openDelivery();
+	const { use } = f.db;
+	let storage: "ready" | "acknowledged" | "down" = "ready";
+	f.db.use = async (work) => {
+		if (storage !== "ready") throw Error("unavailable");
+		const result = await use(work);
+		// The next lookup after the receipt is the timer's own.
+		if ((result as ImageJob | undefined)?.task_id) storage = "acknowledged";
+		return result;
+	};
+	try {
+		await using h = await pendingPair(f);
+		expect(String(storage)).toBe("acknowledged");
+		const wake = h.tick(now + 1000);
+		// The checks rest from ten to fifteen minutes after the acknowledgement.
+		h.c.time = now + 599500;
+		await wake();
+		h.tick(now + 900000);
+		expect(h.c.reads).toBe(0);
+		storage = "ready";
+	} finally {
+		f.db.use = use;
+	}
 });
 
 test.each([
