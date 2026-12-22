@@ -18,7 +18,7 @@ import { acceptedTrial, due, openDelivery, stampedSuite } from "./seedance-pro.f
 
 const mib = 1024 * 1024;
 
-/** A completed trial. Its Save is held, so no worker can claim it. */
+/** A completed trial, before any worker starts. */
 async function completedTrial(f: DeliveryFixture) {
 	const { id, read } = await acceptedTrial(f);
 	expect(await read()).toBe(true);

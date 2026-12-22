@@ -112,17 +112,19 @@ export function sharedRoutingSql(stamp: string | null) {
 	const trials =
 		stamp === null ? sql`(${sharedProfile(1)} OR ${sharedProfile(6)})` : sharedProfile(1);
 	const offlineTrial = sql`(${sharedOriginal} AND ${trials} AND NOT ${pairMarkerPresent})`;
-	// A stamped archive can record Pro status before Save supports its video limits.
-	// Preserve the reservation even if the binding's digest is damaged.
-	const trialHeld = sql`(${sharedOriginal} AND coalesce(instr(image_job.binding,${sharedSinglePrefix(6)}),0)=1)`;
+	// Only the owning archive may work on a v6 row. Match the prefix, so a damaged
+	// digest or another build's stamp also keeps its Save and reservation untouched.
+	const trialRow = sql`(${sharedOriginal} AND coalesce(instr(image_job.binding,${sharedSinglePrefix(6)}),0)=1)`;
 	const saveIntentEnabled =
-		stamp === null ? singleSaveEnabled : sql`(${singleSaveEnabled} AND NOT ${trialHeld})`;
-	// Nothing checks or saves a sent trial yet, so its page shows it as paused
+		stamp === null
+			? singleSaveEnabled
+			: sql`(${singleSaveEnabled} AND (NOT ${trialRow} OR ${originalWorkEnabled}))`;
+	// Nothing checks an open trial yet, so its page shows it as paused
 	// (jobStatusClosed). Count it the same way in Jobs lists and Activity.
 	const listedWorkEnabled =
 		stamp === null
 			? originalWorkEnabled
-			: sql`(${originalWorkEnabled} AND (image_job.state='submitting' OR NOT ${trialHeld}))`;
+			: sql`(${originalWorkEnabled} AND (image_job.state IN ('submitting','completed') OR NOT ${trialRow}))`;
 	return { originalWorkEnabled, offlineTrial, saveIntentEnabled, listedWorkEnabled };
 }
 export const { originalWorkEnabled, offlineTrial, saveIntentEnabled, listedWorkEnabled } =

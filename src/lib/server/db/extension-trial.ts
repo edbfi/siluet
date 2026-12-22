@@ -16,9 +16,11 @@ export function isExtensionRead(job: ImageJob) {
 	return isExtensionClaim(job) && !wanStatusProfile(job);
 }
 
+// Keep an open Pro trial closed before a read is reserved. A refused read still
+// pauses the job and stops readSeedanceTrial, the only reader that may check it.
 export function jobStatusClosed(job: ImageJob, extensionTrial: boolean) {
 	return (
-		(sharedVersion(job.binding) === 6 ||
+		((sharedVersion(job.binding) === 6 && job.state !== "completed") ||
 			sharedClosed(job) ||
 			(!extensionTrial && isExtensionClaim(job))) &&
 		!wanStatusProfile(job)

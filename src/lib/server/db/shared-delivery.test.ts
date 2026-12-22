@@ -20,7 +20,12 @@ import { sameDelivery } from "./job-delivery";
 import { historyState, memberAmounts, overviewPage, thumbnails } from "./job-overview";
 import { providerStore } from "./provider-store";
 import { saveIntentStore } from "./save-intent";
-import { offlineTrial, originalWorkEnabled, sharedRoutingSql } from "./set-retry";
+import {
+	offlineTrial,
+	originalWorkEnabled,
+	sharedRoutingSql,
+	singleSaveEnabled,
+} from "./set-retry";
 
 test("shared delivery rejects a stale snapshot after a change to the agreement or its clocks", async () => {
 	await using f = await openDelivery();
@@ -150,53 +155,41 @@ test("only the owning archive routes a Pro job and keeps it out of paused cleanu
 	});
 });
 
-test("a stamped archive keeps even damaged Pro bindings out of ordinary Save", async () => {
+test("only the owning archive saves a completed Pro trial or lists it as open work", async () => {
 	await using f = await openDelivery();
 	const id = sharedReviewId(now);
 	const stamp = `${"a".repeat(40)} ${"b".repeat(40)} seedance-pro-candidate`;
-	const stamped = sharedRoutingSql(stamp);
-	const ordinary = sharedRoutingSql(null);
+	const other = stamp.replace(/^a/, "c");
 	const digest = "d".repeat(64);
-	await f.db.use(async (db) => {
-		for (const version of [1, 2, 3, 4, 5, 6, 7]) {
-			const contract = JSON.stringify({
-				...(version === 6 && { candidateStamp: stamp }),
-				delivery: { version, issuer: "shared-original", kind: "single-video" },
-			});
-			for (const suffix of [digest, "broken"]) {
-				const binding = `original-shared-single-v${version}:${suffix}`;
-				const result = await db.get(sql`WITH image_job(id,binding,contract,save_outcome) AS
-					(VALUES (${id},${binding},${contract},NULL))
-					SELECT ${stamped.saveIntentEnabled} AS stamped, ${ordinary.saveIntentEnabled} AS ordinary
-					FROM image_job`);
-				expect(result, binding).toEqual({ stamped: Number(version !== 6), ordinary: 1 });
-			}
-		}
-	});
-});
-
-test("only a stamped archive lists a sent Pro trial as closed work", async () => {
-	await using f = await openDelivery();
-	// Every other build keeps the ordinary rule itself, not an equivalent one.
+	// Every other build keeps the ordinary rules themselves, not equivalent ones.
 	const ordinary = sharedRoutingSql(null);
 	expect(ordinary.listedWorkEnabled).toBe(ordinary.originalWorkEnabled);
-	const stamp = `${"a".repeat(40)} ${"b".repeat(40)} seedance-pro-candidate`;
-	const { listedWorkEnabled } = sharedRoutingSql(stamp);
-	const id = sharedReviewId(now);
+	expect(ordinary.saveIntentEnabled).toBe(singleSaveEnabled);
+	const { saveIntentEnabled, listedWorkEnabled } = sharedRoutingSql(stamp);
 	await f.db.use(async (db) => {
-		for (const version of [2, 6, 7])
-			for (const state of ["submitting", "waiting", "running", "completed"]) {
-				const contract = JSON.stringify({
-					...(version === 6 && { candidateStamp: stamp }),
-					delivery: { version, issuer: "shared-original", kind: "single-video" },
-				});
-				const binding = `original-shared-single-v${version}:${"d".repeat(64)}`;
-				const row = await db.get(sql`WITH image_job(id,binding,contract,save_outcome,state) AS
-					(VALUES (${id},${binding},${contract},NULL,${state}))
-					SELECT ${listedWorkEnabled} AS listed FROM image_job`);
-				const listed = Number(version !== 6 || state === "submitting");
-				expect(row, `v${version} ${state}`).toEqual({ listed });
-			}
+		for (const version of [1, 2, 3, 4, 5, 6, 7])
+			for (const [suffix, sealed] of [
+				[digest, stamp],
+				[digest, other],
+				["broken", stamp],
+			])
+				for (const state of ["submitting", "waiting", "running", "completed"]) {
+					const contract = JSON.stringify({
+						...(version === 6 && { candidateStamp: sealed }),
+						delivery: { version, issuer: "shared-original", kind: "single-video" },
+					});
+					const binding = `original-shared-single-v${version}:${suffix}`;
+					const row = await db.get(sql`WITH image_job(id,binding,contract,save_outcome,state) AS
+						(VALUES (${id},${binding},${contract},NULL,${state}))
+						SELECT ${saveIntentEnabled} AS save, ${listedWorkEnabled} AS listed FROM image_job`);
+					const intact = suffix === digest;
+					const owned = intact && sealed === stamp;
+					const open = state === "waiting" || state === "running";
+					expect(row, `v${version} ${suffix} ${sealed} ${state}`).toEqual({
+						save: Number(version !== 6 || owned),
+						listed: Number(version === 6 ? owned && !open : intact && version !== 1),
+					});
+				}
 	});
 });
 
