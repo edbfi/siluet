@@ -129,7 +129,8 @@ async function bindPreload() {
 		"src/hooks.server.ts",
 		"requireSupportedPlatform();",
 		`const { ${bind} } = await import("../tests/fixtures/${polling ? "pair-poll" : "seedance"}-preload");
- if (!${bind}(${JSON.stringify(wideSource)}))
+ ${polling ? "" : 'const { activeSeedanceStamp } = await import("#lib/server/services/queue/contracts/shared-video-binding.ts");'}
+ if (${polling ? "" : `activeSeedanceStamp !== ${JSON.stringify(wideSource)} || `}!${bind}(${JSON.stringify(wideSource)}))
     throw new Error("${offlineRefusal} Load the matching ${trial} preload.");
  requireSupportedPlatform();`,
 	);

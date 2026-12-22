@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
@@ -50,7 +50,15 @@ async function withStudio(
 					directory,
 					"0",
 					false,
-					{ ...provider.env, XDG_CACHE_HOME: cache, ...env },
+					{
+						...provider.env,
+						XDG_CACHE_HOME: cache,
+						// Nothing listens here, so a request that used a configured proxy would fail.
+						HTTP_PROXY: "http://127.0.0.1:1",
+						NO_PROXY: "",
+						no_proxy: "",
+						...env,
+					},
 					archive,
 					cwd,
 				),
@@ -62,6 +70,10 @@ async function withStudio(
 }
 
 test("the Pro archive requires its own preload, stamp and marker", async ({ page }) => {
+	test.skip(
+		!process.env.SILUET_WIDE_CANDIDATE || !process.env.SILUET_PAIR_CANDIDATE,
+		"Also needs the guarded HappyWan builds",
+	);
 	const { pair } = await pairBuild();
 	await withStudio(page, async ({ archive, directory, provider, start }) => {
 		const stamp = await readFile(join(archive, "wide-source"), "utf8");
@@ -84,12 +96,22 @@ test("the Pro archive requires its own preload, stamp and marker", async ({ page
 		const own = await storage(archive);
 		const altered = marker.replace(/^s15 ./, marker[4] === "0" ? "s15 1" : "s15 0");
 		await expectMarkersRefused(directory, [
-			[marker, await storage(pair)],
 			[marker, await storage(process.cwd())],
 			[altered, own],
 			[`p15\n${marker.slice(-36)}`, own],
 			[`v15\n${marker.slice(-36)}`, own],
 		]);
+		// The pair archive opens only its own directories, so give it a copy in one.
+		const home = await createOwnerDirectory("siluet-pair-");
+		try {
+			const copy = join(home, "studio");
+			await cp(directory, copy, { recursive: true });
+			await chmod(copy, 0o700);
+			const other = await storage(pair);
+			await expectMarkersRefused(copy, [[marker, other]], [`p15\n${marker.slice(-36)}`, other]);
+		} finally {
+			await rm(home, { recursive: true, force: true });
+		}
 		const reopened = await own.openInstallation(directory, "recovery");
 		expect(reopened.id).toBe(marker.slice(-36));
 		await reopened.close();
@@ -116,6 +138,7 @@ async function queueFileEdit(page: Page, origin: string) {
 }
 
 test("uploads, ToAPIs Connect and its model list stop when fetch is replaced", async ({ page }) => {
+	test.skip(process.platform !== "linux", "Finding the server process needs /proc");
 	test.setTimeout(60_000);
 	await withStudio(page, async ({ provider, start }) => {
 		const studio = await start({
@@ -136,14 +159,15 @@ test("uploads, ToAPIs Connect and its model list stop when fetch is replaced", a
 			await connectProvider(page, origin, "toapis", providerFixtureKeys.toapis);
 			expect(await listModels()).toBe(true);
 			await queueFileEdit(page, origin);
-			await expect.poll(() => provider.submissions.length).toBe(1);
+			await expect.poll(() => provider.submissions.length, { timeout: 15_000 }).toBe(1);
 			for (const path of ["/poyo/upload", "/poyo/submit", "/toapis/models"])
 				expect(seen(path)).toBe(1);
 			expect(seen("/toapis/video-models")).toBe(1);
 
-			const [server] = studio.launcherPid ? await children(studio.launcherPid) : [];
-			process.kill(server, "SIGUSR2");
-			await expect.poll(() => seen("/replacement/ready")).toBe(1);
+			const servers = studio.launcherPid ? await children(studio.launcherPid) : [];
+			expect(servers).toHaveLength(1);
+			process.kill(servers[0], "SIGUSR2");
+			await expect.poll(() => seen("/replacement/ready"), { timeout: 15_000 }).toBe(1);
 			const before = provider.requests.length;
 			const lookups = seen("/dns/api.poyo.ai");
 

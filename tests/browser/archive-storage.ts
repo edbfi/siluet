@@ -21,10 +21,14 @@ export async function snapshot(directory: string) {
 export const storage = async (archive: string): Promise<Storage> =>
 	import(join(archive, "src/lib/server/db/installation.ts"));
 
-/** Each build must refuse its marker before the recovery lock and leave every file alone. */
+/**
+ * Each build must refuse its marker before the recovery lock and leave every file alone.
+ * `accepted` shows that a build reads markers in this directory at all: it gets as far as the lock.
+ */
 export async function expectMarkersRefused(
 	directory: string,
 	cases: readonly (readonly [marker: string, build: Storage])[],
+	accepted?: readonly [marker: string, build: Storage],
 ) {
 	const path = join(directory, "installation.id");
 	const original = await readFile(path, "utf8");
@@ -43,6 +47,10 @@ export async function expectMarkersRefused(
 					"Studio storage could not be verified",
 				);
 			expect(await snapshot(directory)).toEqual(before);
+		}
+		if (accepted) {
+			await writeFile(path, accepted[0]);
+			await expect(accepted[1].openInstallation(directory)).rejects.toThrow("in use");
 		}
 	} finally {
 		lock.close();
