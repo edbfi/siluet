@@ -1,5 +1,6 @@
 import type { ImageJob } from "../../db/image-job-store";
 import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
+import { resultLinkStore } from "../../db/job-result-links";
 import {
 	nextProviderStart,
 	queryWindowEnd,
@@ -10,11 +11,14 @@ import {
 import { currentSeedanceRead, recordSeedanceStatus } from "../../db/seedance-status";
 import { statusTimeoutMs, type TaskObservation } from "../../providers/image-job";
 import { readPoyoStatus } from "../../providers/poyo/status";
+import { matchesBillingOnly, observedResultLinks } from "../../providers/result-links";
 import { statusUpdate } from "./observation";
 import { readInterval } from "./polling";
 import { pollCadence } from "./providers/cadence";
 import type { queryHolds } from "./query-holds";
+import { originalLinkLifetimeMs, poyoResultWindowMs, productionDelivery } from "./result-window";
 import type { ProFixture } from "./seedance-submit";
+import type { OriginalDelivery } from "./tracking";
 
 const model = "seedance-1.0-pro";
 const hold = statusTimeoutMs + pollCadence.poyo.initial + pollCadence.poyo.jitter;
@@ -23,8 +27,58 @@ function protect(db: StudioDatabase, until: number) {
 	return db.transaction((tx) => recordQueryHold(tx, "poyo", until), { behavior: "immediate" });
 }
 
-// Direct fixture tests only. Completion needs an atomic first Save, so a
-// completed reply keeps the reservation for a later observation.
+function validExpiry(at: number | null) {
+	return at === null || (Number.isSafeInteger(at) && at >= 0);
+}
+
+function firstResult(
+	job: ImageJob,
+	observation: Extract<TaskObservation, { kind: "observed" }>,
+	distinct: (url: string) => boolean,
+	observed: number,
+) {
+	if (
+		!job.task_id ||
+		job.submission_recorded_at === null ||
+		!Number.isSafeInteger(job.submission_recorded_at + poyoResultWindowMs) ||
+		!Number.isSafeInteger(observed + originalLinkLifetimeMs) ||
+		!validExpiry(job.expires_at) ||
+		!validExpiry(observation.expiresAt) ||
+		observation.resultSet ||
+		observation.positionedLayers ||
+		observation.unsupportedLayers ||
+		observation.unsupportedImageResult ||
+		observation.multipleImageResult ||
+		observation.unsupportedImageSet
+	)
+		return;
+	// Private candidates are attached to the original adapter observation.
+	// statusUpdate can suppress a valid address when the task has expired.
+	const expected = { provider: job.provider, taskId: job.task_id, model };
+	const links = observedResultLinks(observation, expected);
+	const billingOnly = matchesBillingOnly(observation, expected);
+	if (!links && !billingOnly) return;
+	const available = links?.filter((link) => link.state === "available") ?? [];
+	const gaps = links?.filter((link) => link.state !== "available") ?? [];
+	const primary = available[0];
+	const url = observation.resultUrl;
+	if (
+		url === null
+			? available.length !== 0
+			: billingOnly ||
+				observation.unsupportedVideoResult ||
+				gaps.length !== 0 ||
+				available.length !== 1 ||
+				primary?.position !== 1 ||
+				primary.role !== "primary" ||
+				primary.url !== url ||
+				!distinct(url)
+	)
+		return;
+	return { primary, gaps, unsupported: !!observation.unsupportedVideoResult };
+}
+
+// Only direct fixture tests may supply a handoff. No build starts this reader.
 export async function readSeedanceTrial(
 	{
 		installation,
@@ -34,6 +88,7 @@ export async function readSeedanceTrial(
 		now,
 		random,
 		holdQuery,
+		deliver,
 	}: {
 		installation: Installation;
 		fixture: ProFixture;
@@ -45,6 +100,7 @@ export async function readSeedanceTrial(
 		now: () => number;
 		random: () => number;
 		holdQuery: ReturnType<typeof queryHolds>;
+		deliver?: (file: OriginalDelivery) => void;
 	},
 	input: ImageJob,
 ) {
@@ -57,6 +113,7 @@ export async function readSeedanceTrial(
 				key: string;
 				closesAt: number;
 				sent: number;
+				distinctOutput: (url: string) => boolean;
 				reply: Promise<TaskObservation>;
 		  }
 		| undefined;
@@ -129,6 +186,7 @@ export async function readSeedanceTrial(
 					pending = {
 						...reservation,
 						key: active,
+						distinctOutput: current.distinctOutput,
 						closesAt: current.closesAt,
 						sent,
 						reply: request.reply.catch(
@@ -163,30 +221,64 @@ export async function readSeedanceTrial(
 		throw failure.error;
 	}
 	if (until > holdAt) await installation.use((db) => recordQueryHold(db, "poyo", until));
-	if (
-		observed === null ||
-		!live() ||
-		(observation.kind === "observed" && observation.state === "completed")
-	)
-		return true;
+	if (observed === null || !live()) return true;
 	const read = pending;
-	const { update } = statusUpdate(job, observation, observed, interval, read.closesAt);
+	const completed = observation.kind === "observed" && observation.state === "completed";
+	const candidate = completed
+		? firstResult(job, observation, read.distinctOutput, observed)
+		: undefined;
+	if (completed && !candidate) return true;
+	const capped =
+		observation.kind === "observed" &&
+		job.expires_at !== null &&
+		observation.expiresAt !== null &&
+		observation.expiresAt > job.expires_at
+			? { ...observation, expiresAt: job.expires_at }
+			: observation;
+	const { update } = statusUpdate(job, capped, observed, interval, read.closesAt);
+	// Latch faults even when the link writer catches a failed savepoint.
+	let last: number | null = observed;
+	function sample(): number | null {
+		if (last === null || !live()) {
+			last = null;
+			return null;
+		}
+		last = clock(last);
+		if (!live()) last = null;
+		return last;
+	}
+	function tick() {
+		const at = sample();
+		if (at === null) throw refused;
+		return at;
+	}
+	const first = candidate && {
+		...candidate,
+		tick,
+		record: resultLinkStore(installation, () => sample() ?? Number.MAX_SAFE_INTEGER).record,
+	};
 	try {
-		await installation.use((db) =>
-			db.transaction(
+		await installation.use(async (db) => {
+			const saved = await db.transaction(
 				async (tx) => {
-					const start = clock(observed);
-					if (start === null || !live()) return;
+					tick();
 					const active = await currentKey(tx);
-					const mark = clock(start);
-					if (!active || active !== read.key || mark === null || !live()) return;
-					if (await recordSeedanceStatus(tx, job, read, observed, update)) {
-						if (clock(mark) === null || !live()) throw refused;
-					}
+					if (!active || active !== read.key) return;
+					tick();
+					const row = await recordSeedanceStatus(tx, job, read, observed, update, first);
+					if (row && !first) tick();
+					return row;
 				},
 				{ behavior: "immediate" },
-			),
-		);
+			);
+			// Keep the post-commit handoff serialized with removal.
+			if (saved?.save_due != null && first?.primary && deliver) {
+				const at = sample();
+				if (at === null) return;
+				const delivery = productionDelivery(saved, first.primary.url, observed, at);
+				if (delivery) deliver(delivery);
+			}
+		});
 	} catch (error) {
 		if (error !== refused) throw error;
 	}

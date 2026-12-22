@@ -83,7 +83,12 @@ import { jobAdapters, submitVideo } from "./providers/adapters";
 import { pollCadence } from "./providers/cadence";
 import { held } from "./providers/status";
 import { queryHolds } from "./query-holds";
-import { originalLinkExpiresAt, originalRetryUntil, saveExpired } from "./result-window";
+import {
+	originalLinkExpiresAt,
+	originalRetryUntil,
+	productionDelivery,
+	saveExpired,
+} from "./result-window";
 import { type ProFixture, submitSeedanceTrial } from "./seedance-submit";
 import { isActive, jobSummaryState, recoverableSavePause } from "./state";
 
@@ -154,25 +159,6 @@ type RecoveryScan = { time: number; onRollback: () => void };
 type ReadPurpose = "status" | "retry" | "pair-recovery" | { attempt?: string };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
 type Observed = { delivery: ResultDelivery | null; job: ImageJob; statusOnly: boolean } | null;
-
-function productionDelivery(
-	job: ImageJob,
-	url: string | null,
-	observedAt: number,
-	now: number,
-): OriginalDelivery | null {
-	if (!url || !job.task_id) return null;
-	const expiresAt = originalLinkExpiresAt(job, observedAt);
-	if (now >= expiresAt) return null;
-	return Object.freeze({
-		jobId: job.id,
-		taskId: job.task_id,
-		observedAt,
-		...(isSharedOriginal(job.id) && { expiresAt }),
-		url,
-		fallback: null,
-	});
-}
 
 function ownsAttempt(job: ImageJob, attempt?: string): attempt is string {
 	return (
