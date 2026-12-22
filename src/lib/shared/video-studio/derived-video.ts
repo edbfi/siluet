@@ -58,7 +58,6 @@ import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { isPoyoHailuo } from "./poyo-hailuo";
 import {
-	linkProblem,
 	maxLinkLength,
 	poyoReferenceProblem,
 	referenceErrorKey,
@@ -405,7 +404,7 @@ export function checkVideoFields(
 								? "http-or-https"
 								: "https",
 						)
-					: poyoFrameProblem(slot.role, value.frames[index]);
+					: poyoFrameProblem(slot.role, frames[index]);
 			if (problem) errors[frameErrorKey(slot.role)] = problem;
 			else if (checkUnicode && !frames[index].isWellFormed())
 				errors[frameErrorKey(slot.role)] = "Enter valid Unicode text.";
@@ -430,8 +429,7 @@ export function checkVideoFields(
 		if (issue) errors.referenceAudio = issue;
 	} else if (value.referenceVideo !== undefined) {
 		referenceVideo = value.referenceVideo.trim();
-		const problem = linkProblem(value.referenceVideo, linkError("video"));
-		if (problem) errors.referenceVideo = problem;
+		if (!parseReferenceUrl(referenceVideo)) errors.referenceVideo = linkError("video");
 		if (Number(chosen.duration) > 15) errors.duration = "Choose 2–15 seconds for video guidance.";
 	} else if (row.references && value.references) {
 		const kind = row.references.httpsOnly ? "image" : seedanceReferenceKind(row.key);
@@ -441,10 +439,9 @@ export function checkVideoFields(
 			min = 0;
 			max = omni.images;
 			referenceVideos = value.referenceVideos.map((entry) => entry.trim());
-			for (const [index, link] of value.referenceVideos.entries()) {
-				const problem = linkProblem(link, linkError("video"));
-				if (problem) errors[referenceErrorKey(references.length + index + 1)] = problem;
-			}
+			for (const [index, link] of referenceVideos.entries())
+				if (!parseReferenceUrl(link))
+					errors[referenceErrorKey(references.length + index + 1)] = linkError("video");
 		}
 		if (Object.hasOwn(value, "referenceAudio")) {
 			if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
@@ -458,8 +455,6 @@ export function checkVideoFields(
 			else if (references.includes(referenceAudio))
 				errors.referenceAudio = "Use a different link for audio and images.";
 		}
-		if (isHappyWanReference(row.key) && (value.referenceAudio ?? "").length > maxLinkLength)
-			errors.referenceAudio = tooLongError;
 		const audioCount = value.audioCount ?? 1;
 		if (
 			references.length < min ||
@@ -488,7 +483,7 @@ export function checkVideoFields(
 					"Enter a public HTTP or HTTPS image URL without credentials, up to 2,048 UTF-8 bytes."
 				: kind
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
-					: poyoReferenceProblem(index + 1, value.references[index]);
+					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
 			else if (klingOmni && !link.isWellFormed())
 				errors[referenceErrorKey(index + 1)] = "Enter valid Unicode text.";
@@ -508,6 +503,18 @@ export function checkVideoFields(
 			}
 		}
 	}
+	// The parser counts each link as entered. Shortening helps only a link with no other problem.
+	const checkLength = (key: string, link: unknown) => {
+		if (typeof link === "string" && link.length > maxLinkLength) errors[key] ??= tooLongError;
+	};
+	row.frames?.forEach(({ role }, i) => {
+		checkLength(frameErrorKey(role), value.frames?.[i]);
+	});
+	(value.references ?? []).concat(value.referenceVideos ?? []).forEach((link, i) => {
+		checkLength(referenceErrorKey(i + 1), link);
+	});
+	checkLength("referenceVideo", value.referenceVideo);
+	checkLength("referenceAudio", value.referenceAudio);
 	return {
 		errors,
 		chosen,

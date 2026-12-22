@@ -1728,6 +1728,7 @@ test("Kling 4.0 saves a starting frame and ordered subjects beside reference ima
 			for (const [bad, message] of [
 				["not a link", problem],
 				["HTTPS://example.org/view", problem],
+				["HTTPS://example.org/".padEnd(8193, "a"), problem],
 				["https://example.org/".padEnd(8193, "a"), /Shorten each link to 8,192 characters/],
 			] as const) {
 				await link.fill(bad);
@@ -1749,6 +1750,27 @@ test("Kling 4.0 saves a starting frame and ordered subjects beside reference ima
 		await press("Add subject");
 		await expect(field("@Element1 · view 1 (front)")).toBeFocused();
 		await fillLink("@Element1 · view 1 (front)", side);
+		// Each link explains its own problem, whichever was entered last.
+		const long = "Shorten each link to 8,192 characters or fewer.";
+		const first = field("Starting frame");
+		const second = field("@Element1 · view 1 (front)");
+		for (const [link, other] of [
+			[first, second],
+			[second, first],
+		]) {
+			await link.fill("https://example.org/".padEnd(8193, "a"));
+			await other.fill("not a link");
+			await expect(link).toHaveAccessibleDescription(long);
+			await expect(other).toHaveAccessibleDescription(
+				"Enter public links starting with lowercase http:// or https:// and without credentials.",
+			);
+			for (const text of [new RegExp(long), problem])
+				await expect(button).toHaveAccessibleDescription(text);
+			await expect(page.locator("#kling-help")).not.toContainText(/Enter public links|Shorten/);
+		}
+		await first.fill(start);
+		await second.fill(side);
+		for (const link of [first, second]) await expect(link).toHaveAccessibleDescription("");
 		await field("@Element1 · view 2").fill(front);
 		await press("Move up @Element1 · view 2");
 		await expect(field("@Element1 · view 1 (front)")).toBeFocused();

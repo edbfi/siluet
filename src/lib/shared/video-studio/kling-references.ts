@@ -1,5 +1,5 @@
 import { parseReferenceUrl } from "../image-studio/references";
-import { maxLinkLength } from "./poyo-references";
+import { maxLinkLength, tooLongError } from "./poyo-references";
 import { isPoyoVideoModel } from "./poyo-video";
 
 const model = "kling-4.0";
@@ -23,11 +23,14 @@ export function klingDraftKeys(keys: string[], draft: Record<string, unknown>) {
 	return keys.concat(["startImage", "subjects"].filter((name) => Object.hasOwn(draft, name)));
 }
 
+/** Why one link cannot be sent, or null. Length matters only once its form is right. */
+export function klingLinkProblem(link: string, form: string) {
+	if (!/^https?:\/\//.test(link.trim()) || !parseReferenceUrl(link)) return form;
+	return link.length > maxLinkLength ? tooLongError : null;
+}
+
 export const klingLink = (value: unknown): value is string =>
-	typeof value === "string" &&
-	value.length <= maxLinkLength &&
-	/^https?:\/\//.test(value.trim()) &&
-	!!parseReferenceUrl(value);
+	typeof value === "string" && klingLinkProblem(value, "form") === null;
 
 export function klingCounts(references: number, start: number, views: readonly number[]) {
 	const images = references + start;

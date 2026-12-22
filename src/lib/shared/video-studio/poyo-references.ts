@@ -49,20 +49,20 @@ export const poyoReferenceHint =
 export const maxLinkLength = 8192;
 export const tooLongError = "Shorten each link to 8,192 characters or fewer.";
 
-/** Why a link cannot be sent, read as entered because the parser counts it before trimming. */
-export function linkProblem(link: string, invalid: string) {
-	if (link.length > maxLinkLength) return tooLongError;
-	return parseReferenceUrl(link) ? null : invalid;
-}
-
 /** The error key of one reference slot's value, as the composer shows it beside the field. */
 export const referenceErrorKey = (position: number) => `reference-${position}`;
+
+/** Why one frame or reference is not a public link, or null. */
+export const publicLinkProblem = (label: string, value: string) =>
+	parseReferenceUrl(value)
+		? null
+		: `${label} requires a public HTTP or HTTPS URL without credentials.`;
 
 /** Why one reference value cannot be sent, or null. Nothing is fetched. */
 export function poyoReferenceProblem(position: number, value: string): string | null {
 	const label = poyoReferenceLabel(position);
 	if (!value.trim()) return `Enter a public URL for ${label.toLowerCase()}.`;
-	return linkProblem(value, `${label} requires a public HTTP or HTTPS URL without credentials.`);
+	return publicLinkProblem(label, value);
 }
 
 /** Review names each reference by its position and host; the complete URL never returns. */
