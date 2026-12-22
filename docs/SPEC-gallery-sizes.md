@@ -93,11 +93,96 @@ Also test expiry before a redirect and during the body, shutdown after the last 
 | 2. Pro reader | `providers/poyo.ts` | Exact task and model. Nothing reaches it yet |
 | 3. Open Save | `set-retry.ts`, `extension-trial.ts`, `tracking.ts` | Every state and guard above, including both kinds of damaged binding. Count one claim after a restart |
 | 4. Recovery | None expected | Crash at each write, replacement and removal across builds |
-| 5. Stamped archive | `prepare-capture-fixture-build.ts` and the archive’s runtime | The builder sets the stamp, the archive sends a trial and checks its status, and one browser journey saves it. Needs its own approved plan |
+| 5. Stamped archive | `prepare-capture-fixture-build.ts` and the archive’s runtime | The builder sets the stamp, the archive sends a trial and checks its status, and one browser journey saves it. See [its plan](#stamped-archive-for-pro-trials) |
 
 Slice 1 is safe alone. **Only slice 3 lifts the hold.** It opens the hold, completed-task reads, page and lists in one commit and updates the hold and list entries in `decisions.md`. With the hold open and reads closed, a restarted worker claims and releases the job in a loop. Without slice 2, a restarted Save pauses.
 
 **Measurement.** Before slice 3 merges, save both extremes once through the real worker locally. Before admission, use the archive from slice 5 to measure isolated verification, automatic Save, playback and seeking on both hosted builds under the [gates above](#seedance-10-pro-text).
+
+### Stamped archive for Pro trials
+
+**2026-12-22 (council).** Complete the disposable `seedance-pro-candidate` archive so one 1080p trial can go from the composer to a saved, playable file. Everything stays on the loopback fixture. Production keeps `activeSeedanceStamp` null.
+
+**What is missing.** The builder already isolates storage, binds the preload, offers 1080p in the composer and guards Connect, Jobs and media requests for Poyo.ai.
+
+| Part | Today | Needed |
+| --- | --- | --- |
+| Stamp | Reaches Queue, the preload and the marker. `activeSeedanceStamp` is null in the build | The builder replaces that constant |
+| Dispatch proof | `issueSharedClaim` withholds it, so Jobs says **Not submitted** | Issue it only when the claim’s stamp is active |
+| Draft membership | Queue makes every trial a draft member, and the send check refuses members | Claim without a member. Still check the composer’s revision, fingerprint and terms in the claim transaction, after replay. `claimDraftMember` refuses every v6 job |
+| Unsent trials | Only a draft member can show that no send began | Settle a trial with no dispatch start as interrupted, live in `finishDraftSend` and at startup in `recover`, before the general rule. Do nothing without an active stamp |
+| `offlinePro` | Not passed to Jobs | Pass the preload check and `withSeedanceRequest` |
+| Status checks | Nothing calls `readSeedanceTrial` | The timer below |
+| Page and lists | An open trial is paused | Show the ordinary checking, resting and ended states |
+| Other requests | File uploads, ToAPIs Connect and its model list use the current global `fetch` | The builder binds all three to the preload |
+
+Each Review queues one trial. A second deliberate Review may queue another.
+
+**Automatic checks.** Give `createPolling` a second instance whose callback is `readSeedanceTrial`. The [pair timer](SPEC-happywan-last-frame.md#capture-and-recovery) solves problems a trial lacks: a shared Refresh slot, model list freshness and private links for two files. The reader reports **sent**, **later** with the next eligible time, or **refused**.
+
+| Case | Behavior |
+| --- | --- |
+| Cadence and rest | [G13e](decisions.md#status-check-cycles-g13e): every 2–5 seconds for ten minutes, then five minutes’ rest and five of checks |
+| Provider limit or delay | Later, at the time the shared query limit or `Retry-After` allows. Keep the ordinary error backoff |
+| Late, early or backward clock, also during a rest | Send only if the row is due in an open span. Otherwise later, at the latest of its due time, its last update and the end of the rest |
+| 401, 404 or unknown status | Checks stop for good, also after a restart. The page gives the reason |
+| Completion, failure or three days | Checks end |
+| No authority, listed below | Refused. The timer stops. The page asks for a missing key |
+| Restart | `resume` arms the stored due time |
+| Shutdown | Cancel timers and wait for a sent check. Drop its reply. The next start reads again after the ten-second reservation |
+| Refresh | Not offered or mentioned while a trial is open. A posted Refresh sends nothing. Ordinary Refresh returns after completion |
+
+`jobStatusClosed` keeps guarding ordinary reads. The page stops using it for an intact open trial. `listedWorkEnabled` then equals `originalWorkEnabled` in every build, so remove it. Both changes land in one commit with the timer.
+
+**Stamp.** The builder writes `<commit> <tree> seedance-pro-candidate` into the constant, the preload record, the Queue option, the `wide-source` file and the `s15` marker.
+
+- *Startup.* The server refuses a malformed constant or a preload with another stamp. Storage compares the marker before opening a database. Another archive, an ordinary build and an ordinary directory are all refused.
+- *Each claim.* Dispatch, checks and Save compare the row’s sealed stamp with the constant. A foreign row inside the directory follows [the rules above](#automatic-save-for-pro-trials).
+
+**Must stay impossible.**
+
+| Never | Guard | Test |
+| --- | --- | --- |
+| A real request | Startup needs the preload and a loopback host. Every path uses the bound transport | Start without the preload. Replace `fetch` while running, then try a trial, a file upload and ToAPIs Connect |
+| A send without a fresh reviewed claim | The proof binds job, seal, key and exact request. The composer check refuses an old Review | Change each one. Queue an older composer Review, also after its tab closes |
+| A send from an unstamped build | No active stamp, no proof | Supply the trial option anyway |
+| A second send | `beginDispatch` needs an unsent row. Replay only returns the job ID | Replay Queue. Kill the server before, during and after the send |
+| An unsent trial shown as possibly sent | No dispatch start | Shut down, fail storage and crash between claim and dispatch. An ordinary job beside it stays uncertain |
+| A trial in a draft | `claimDraftMember` | Queue from the composer and from a tab without one |
+| A check without authority | `readSeedanceTrial` checks the row, key and preload | Missing, replaced or re-entered key, draft member, broken seal, damaged binding, foreign stamp, withdrawn preload, past three days |
+| A production change | The constant stays null in the repository | Compare null-stamp SQL, unstamped results and the client bundle with the parent |
+
+**Browser journeys.** Add `seedance-pro.spec.ts`, reusing `happywan-polling.spec.ts` for restarts, `verifiedH3` for playback, seeking, ranges, download and export, and the marker cases in `pair-storage.spec.ts`.
+
+1. Queue from the composer, answer not started, running, a 500 error, running and finished, and restart once while running. After Save, remove the key, restart with the provider offline, and play and export the same bytes.
+2. Return an oversize original. After key removal and a restart, make its warned export and compare the bytes.
+
+**Hosted measurements.** `measure-wide.ts` already verifies both extremes within 128 MiB. `qualify-wide.ts` must also build this archive and run:
+
+| Workload | Build | Where | Limit, landscape / portrait |
+| --- | --- | --- | --- |
+| Both journeys, unmeasured | This archive | Chromium, x64 and arm64 | Pass |
+| Automatic Save | This archive | Chromium, x64 and arm64 | Server 320 / 320 MiB |
+| Playback and seeking | Ordinary, with a seeded file | Chromium on both. Firefox and WebKit on x64 | Browser 2304 / 2208 MiB |
+
+The two measured rows join `wideCases` with the 11-second [Pro extremes](#seedance-10-pro-text) and [existing ceilings](#wide-video-memory-budgets). Raise its fixed counts from 22 to 26 in Chromium and from 15 to 17 elsewhere. Let its checks accept 660 video and 567 AAC samples, 11-second clips and two balance readings.
+
+No workflow file changes. Start [Qualification](../.github/workflows/qualification.yml) by hand on the pushed commit and report its x64 duration, which is close to the job limit.
+
+**Slices.** One PR each, in order. Checks land before sending, so no sent trial is left unchecked.
+
+| Slice | Change | Tests |
+| --- | --- | --- |
+| 5a. Stamp and transport | Archive builder | Marker cases for this, another and an ordinary build. The first row above for a file upload and ToAPIs Connect. Queue still withholds the send |
+| 5b. Checks | `tracking.ts`, `seedance-status.ts`, `job-snapshot.ts`, `rows.server.ts`, `message.ts`, `set-retry.ts` and its two list readers. Builder passes `offlinePro` | Every timer row and every refusal above. Lists agree with the page. Queue still withholds the send |
+| 5c. Send | `shared-video-claim.ts`, `derived-video.ts`, `draft-queue.ts`, `draft-batch.ts`, `draft-send.ts`, `image-job-store.ts` | The other rows above, the first row again with a trial, then both journeys |
+| 5d. Measurements | `wide-measurement.ts`, `qualify-wide.ts` and browser specs | Reject a missing, repeated or oversized reading |
+
+In `decisions.md`, 5b updates **Pro trial lists** and **Standalone Pro status in tests**, and 5c updates **Pro dispatch and tracking** and **Standalone Pro submission in tests**, whose invalid start time then settles as interrupted instead of unknown. Each also updates the matching sentences in the section above.
+
+**Accepted for this archive.** A seal broken by hand stops the timer while the page still says checking. Trials do not use the draft queue’s place limit. Production admission first needs a manual recovery check for a provider pause.
+
+All four slices are free of provider charges. Only the hosted run and any [paid sample](decisions.md#docs-first) need the owner.
 
 ## What the creator sees
 
