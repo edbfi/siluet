@@ -6,10 +6,11 @@ import sharp from "sharp";
 import { deliveryRevision } from "../../src/lib/server/db/delivery-revision";
 import { firstPairWork } from "../../src/lib/server/db/pair-completion";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
-import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { startProviderFixtures } from "../fixtures/provider-connections";
 import { fileIdentity, writeTextFrameClip } from "../fixtures/video/text-frame-mp4";
 import { startStudio } from "./built-studio";
-import { claimOwner, connectProvider, ownerRequest, signInOwner } from "./owner-session";
+import { claimOwner, ownerRequest, signInOwner } from "./owner-session";
+import { composePair, key, prompt } from "./pair-composer";
 import { loadSavedVideo, playAfterSeek, playsH264 } from "./saved-video-playback";
 import { test } from "./studio-test";
 import { pairBuild } from "./wide-qualification";
@@ -17,34 +18,9 @@ import { pairBuild } from "./wide-qualification";
 test.skip(!process.env.SILUET_PAIR_CANDIDATE, "Guarded HappyWan qualification only");
 
 const task = { object: "generation.task", model: "happywan", id: "pair_five" };
-const prompt = "Grass in the wind";
-const key = providerFixtureKeys.restricted;
 const alternateFrame = "https://cdn.example.net/alternate?sig=example%2B2#j2";
 const privateLink = /93\.184\.216\.34|example%2B2|#j2/;
 const shape = { width: 1920, height: 1080 };
-
-async function composePair(page: Page, origin: string) {
-	await connectProvider(page, origin, "toapis", key);
-	await page.goto(`${origin}/settings/providers/toapis/models`);
-	const checking = page.waitForResponse("**/providers/inventory");
-	await page.getByRole("button", { name: "Check again: video models" }).click();
-	expect((await checking).ok()).toBe(true);
-	await page.goto(`${origin}/video`);
-	await page.getByLabel("Video model and provider").selectOption("toapis:happywan");
-	await page.getByRole("radio", { name: "Text to video", exact: true }).check();
-	const frame = page.getByRole("checkbox", { name: "Save last frame as JPEG", exact: true });
-	await expect(frame).not.toBeChecked();
-	await frame.check();
-	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-	const panel = page.getByRole("region", { name: "Review", exact: true });
-	const button = page.getByRole("button", { name: "Queue 1 request" });
-	const total = panel.getByRole("checkbox", { name: "I accept the unknown total charge." });
-	const save = panel.getByRole("checkbox", {
-		name: /risk of a charge even if either file is missing/,
-	});
-	const reviewButton = page.getByRole("button", { name: "Review request" });
-	return { frame, panel, reviewButton, button, total, save };
-}
 
 async function queue(page: Page, origin: string) {
 	const { frame, panel, reviewButton, button, total, save } = await composePair(page, origin);

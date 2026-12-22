@@ -21,7 +21,7 @@ export function pairTransport(read: (url: string, init: BunFetchRequestInit) => 
 		});
 	}
 
-	// Only the disposable qualification build supplies these callbacks to the adapter.
+	// Only disposable qualification builds supply these callbacks to the adapter.
 	const callbacks = {
 		respond(body: unknown) {
 			return request(route, {
