@@ -27,7 +27,8 @@ export async function pendingPair(f: DeliveryFixture, count = 1) {
 		sent: [] as { id: string; at: number }[],
 		enabled: true,
 		beforeReply: async () => {},
-		credential: async () => {},
+		/** Null hides the saved key. */
+		credential: async (): Promise<unknown> => undefined,
 	};
 	const task = { object: "generation.task", model: "happywan" };
 	let accepted = 0;
@@ -37,7 +38,7 @@ export async function pendingPair(f: DeliveryFixture, count = 1) {
 			{
 				...store,
 				credential: async (...args) => {
-					await c.credential();
+					if ((await c.credential()) === null) return null;
 					return store.credential(...args);
 				},
 			},

@@ -33,7 +33,7 @@ export type PairFact = {
 type Db = Pick<StudioDatabase, "all" | "get">;
 type Work = Parameters<typeof preparePairMember>[0];
 
-/** A timer can stop outside Active without a write. Notice within this time. */
+/** A timer can stop, or a key or file read fail, without a write. Notice within this time. */
 const recheckMs = 60_000;
 /** Files checked on disk per filtered read, beyond those of the groups it returns. */
 const probeLimit = 256;
@@ -44,7 +44,7 @@ function fact(phase: HistoryPhase, more: Partial<PairFact> = {}): PairFact {
 	return { phase, active, attention, saved: false, resumeAt: null, recheckAt: null, ...more };
 }
 
-function checkFact(job: ImageJob, access: PairGuidance, now: number) {
+function checkFact(job: ImageJob, access: PairGuidance, now: number, keyed: boolean) {
 	const { tracking, checksResumeAt } = pairCycle(job, access, pairNote(job.pause_reason));
 	const recheckAt = now + recheckMs;
 	switch (tracking) {
@@ -61,6 +61,8 @@ function checkFact(job: ImageJob, access: PairGuidance, now: number) {
 		case "unscheduled":
 			return fact("manual", { attention: true, recheckAt });
 		default: {
+			// A saved key that could not be read just now may be readable again.
+			if (keyed && access.kind === "key") return fact("paused", { recheckAt });
 			// A record from a later clock hides the pair until that time.
 			const updated = job.updated_at ?? 0;
 			return fact("paused", updated > now ? { recheckAt: updated } : {});
@@ -94,7 +96,11 @@ export async function pairReader(
 	};
 
 	// The same rules as pairAuthority and the claim in pairStaging, which decide the transfer.
-	async function queued(work: Work, positions: (1 | 2)[], saved: boolean) {
+	async function queued(
+		work: Work,
+		positions: (1 | 2)[],
+		{ saved, recheckAt }: Pick<PairFact, "saved" | "recheckAt">,
+	) {
 		const { job, members } = work;
 		const end = resultExpiresAt(job) ?? 0;
 		const cutoffs = members
@@ -104,21 +110,15 @@ export async function pairReader(
 		if (!cutoffs.length) return;
 		const checkedAt = listedAt(snapshot, job, now);
 		const updated = job.updated_at ?? 0;
-		let retryAt = Infinity;
-		const allowed =
-			checkedAt !== null &&
-			updated <= now &&
-			!isReadPaused(job.pause_reason) &&
-			readable(job) &&
-			(await once.readable(job, db).catch(() => {
-				retryAt = now + recheckMs;
-				return false;
-			}));
+		const eligible =
+			checkedAt !== null && updated <= now && !isReadPaused(job.pause_reason) && readable(job);
+		const allowed = eligible && (await once.readable(job, db).catch(() => false));
 		return fact(allowed ? "saving" : "paused", {
 			saved,
 			recheckAt: Math.min(
 				...cutoffs,
-				retryAt,
+				recheckAt ?? Infinity,
+				eligible && !allowed ? now + recheckMs : Infinity,
 				checkedAt === null ? Infinity : checkedAt + inventoryFreshMs,
 				updated > now ? updated : Infinity,
 			),
@@ -138,18 +138,20 @@ export async function pairReader(
 		// An unsupported original is still saved, as in the ordinary lists.
 		const stored = count("verified", "unsupported", "verifying");
 		const saved = stored > 0;
-		if (waits("active").length || count("verifying")) return fact("saving", { saved });
+		// The file may be back before anything is written.
+		const recheckAt = count("changed", "unchecked") ? now + recheckMs : null;
+		if (waits("active").length || count("verifying")) return fact("saving", { saved, recheckAt });
 		const waiting = await queued(
 			work,
 			waits("queued").map((f) => f.position),
-			saved,
+			{ saved, recheckAt },
 		);
 		return (
 			waiting ??
 			fact(stored === 2 ? "saved" : saved ? "partly saved" : "failed", {
 				saved,
 				attention: count("verified") < 2,
-				recheckAt: count("unchecked") ? now + recheckMs : null,
+				recheckAt,
 			})
 		);
 	}
@@ -173,7 +175,12 @@ export async function pairReader(
 			} else if (job.task_id && (job.state === "waiting" || job.state === "running"))
 				facts.set(
 					job.id,
-					checkFact(job, await pairDetail(db, job, readable, now, once, shared), now),
+					checkFact(
+						job,
+						await pairDetail(db, job, readable, now, once, shared),
+						now,
+						readable(job),
+					),
 				);
 		}
 		const completed = jobs.filter((job) => job.state === "completed").map((job) => job.id);
@@ -246,6 +253,7 @@ export async function pairActivity(
 		UNION SELECT id,state FROM image_job INDEXED BY image_job_tracking
 			WHERE provider='toapis' AND submission_recorded_at>${now - statusCycle.endMs.toapis}
 			AND state IN ('waiting','running') AND ${pairBound} AND ${unpausedSql} AND ${resultEnd}>${now}`);
+	// This walks every pair member. With 50,000 settled pairs the whole read took under 10 ms longer.
 	const files = await db.all<{ id: string; revision: number; local: number }>(sql`
 		SELECT m.job_id AS id,image_job.revision,(m.outcome='captured' OR m.attempt IS NOT NULL
 			OR EXISTS (SELECT 1 FROM gallery_original WHERE job_id=m.job_id AND position=m.position AND candidate=1)) AS local

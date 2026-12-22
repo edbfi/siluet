@@ -38,7 +38,7 @@ function viewer(
 	f: DeliveryFixture,
 	time: () => number,
 	enabled = () => true,
-	beforeKey = async () => {},
+	beforeKey: () => Promise<unknown> = async () => {},
 ) {
 	const store = providerStore(f.db);
 	return createJobTracking(
@@ -46,7 +46,7 @@ function viewer(
 		{
 			...store,
 			credential: async (...args) => {
-				await beforeKey();
+				if ((await beforeKey()) === null) return null;
 				return store.credential(...args);
 			},
 		},
@@ -66,13 +66,13 @@ function viewer(
 	);
 }
 /** Make the chosen reads of each file fail, counting from one. */
-function busyReads(files: { path: string }[], ...fail: number[]) {
+function failReads(code: "EBUSY" | "ENOENT", files: { path: string }[], ...fail: number[]) {
 	const lstat = fs.lstat;
 	const reads = new Map(files.map(({ path }) => [path, 0]));
 	return spyOn(fs, "lstat").mockImplementation((async (path, options) => {
 		const count = (reads.get(String(path)) ?? Number.NaN) + 1;
 		if (count) reads.set(String(path), count);
-		if (fail.includes(count)) throw Object.assign(Error("busy"), { code: "EBUSY" });
+		if (fail.includes(count)) throw Object.assign(Error("unavailable"), { code });
 		return lstat(path, options);
 	}) as typeof fs.lstat);
 }
@@ -371,7 +371,10 @@ test("a resting pair that loses its timer asks for attention within a minute", a
 	expect(await total(h.jobs, "attention")).toBe(1);
 });
 
-test("a passing key error does not stay in a cached filter", async () => {
+test.each([
+	["fails", async () => Promise.reject(Error("busy"))],
+	["finds nothing", async () => null],
+])("a key read that %s once does not stay in a cached filter", async (_, miss) => {
 	await using f = await openDelivery();
 	const h = await setup(f);
 	await h.refresh();
@@ -382,7 +385,7 @@ test("a passing key error does not stay in a cached filter", async () => {
 		() => controls.time,
 		undefined,
 		async () => {
-			if (fail) throw Error("busy");
+			if (fail) return miss();
 		},
 	);
 	expect(await total(jobs, "attention")).toBe(1);
@@ -393,36 +396,87 @@ test("a passing key error does not stay in a cached filter", async () => {
 	await h.jobs.close();
 });
 
-test("a passing disk error neither splits a response nor stays in a cached filter", async () => {
+test("a check whose key could not be read once returns to Active", async () => {
 	await using f = await openDelivery();
-	const { h, files } = await savedPair(f);
-	const jobs = viewer(f, () => h.controls.time);
-	const read = async (filter: HistoryFilter) =>
-		(await jobs.overview({ filter })).items.map(({ counts }) => [counts.saved, counts.failed]);
-	{
-		// The probe sees both files. Only the authenticated check after it fails.
-		using _busy = busyReads(files, 2);
-		expect(await read("attention")).toEqual([[0, 1]]);
-	}
-	h.controls.time += 60_000;
-	expect(await read("attention")).toEqual([]);
-	expect(await read("saved")).toEqual([[1, 0]]);
-	{
-		// The cached match is wrong by the time its page is counted.
-		using _busy = busyReads(files, 2);
-		expect(await read("saved")).toEqual([]);
-	}
-	h.controls.time += 60_000;
-	expect(await read("saved")).toEqual([[1, 0]]);
-	{
-		using _busy = busyReads(files, 1, 2);
-		expect(await read("active")).toEqual([]);
-	}
-	// The probe itself saw this error, so it also notices the end of it.
-	expect(await read("saved")).toEqual([[1, 0]]);
-	await jobs.close();
-	await h.jobs.close();
+	await using h = await pendingPair(f);
+	const { c } = h;
+	const store = providerStore(f.db);
+	const { credential } = c;
+	c.credential = async () => null;
+	expect(await total(h.jobs, "attention")).toBe(1);
+	c.credential = credential;
+	c.time += 60_000;
+	expect(await total(h.jobs, "active")).toBe(1);
+	// A replaced key cannot come back, so only a write brings the pair up again.
+	await store.save("toapis", "offline-credential", c.time, false, 1);
+	expect(await total(h.jobs, "attention")).toBe(1);
+	const due = await f.db.use((db) =>
+		db.all(sql`SELECT id FROM draft_overview WHERE refresh<=${c.time + 60_000}`),
+	);
+	expect(due).toEqual([]);
 });
+
+test.each(["EBUSY", "ENOENT"] as const)(
+	"a passing %s disk error neither splits a response nor stays in a cached filter",
+	async (code) => {
+		await using f = await openDelivery();
+		const { h, files } = await savedPair(f);
+		const jobs = viewer(f, () => h.controls.time);
+		const read = async (filter: HistoryFilter) =>
+			(await jobs.overview({ filter })).items.map(({ counts }) => [counts.saved, counts.failed]);
+		{
+			// The probe sees both files. Only the authenticated check after it fails.
+			using _busy = failReads(code, files, 2);
+			expect(await read("attention")).toEqual([[0, 1]]);
+		}
+		h.controls.time += 60_000;
+		expect(await read("attention")).toEqual([]);
+		expect(await read("saved")).toEqual([[1, 0]]);
+		{
+			// The cached match is wrong by the time its page is counted.
+			using _busy = failReads(code, files, 2);
+			expect(await read("saved")).toEqual([]);
+		}
+		h.controls.time += 60_000;
+		expect(await read("saved")).toEqual([[1, 0]]);
+		{
+			using _busy = failReads(code, files, 1, 2);
+			expect(await read("active")).toEqual([]);
+		}
+		// The probe itself saw this error, so it also notices the end of it.
+		expect(await read("saved")).toEqual([[1, 0]]);
+		await jobs.close();
+		await h.jobs.close();
+	},
+);
+
+test.each(["downloading", "waiting"])(
+	"a passing disk error keeps a stored file in Saved while the other is %s",
+	async (other) => {
+		await using f = await openDelivery();
+		const { h, save, finish } = await captured(f);
+		await save(1);
+		await finish(1);
+		if (other === "waiting") {
+			await write(
+				f,
+				sql`UPDATE gallery_pair_member SET attempt=NULL,claimed_at=NULL WHERE position=2`,
+			);
+			await write(f, sql`UPDATE gallery_staging SET attempt=NULL,bytes=0 WHERE media_position=2`);
+		}
+		const jobs = viewer(f, () => h.controls.time);
+		const saving = { count: "saving", filters: ["active", "saved"] };
+		expect(await shown(jobs)).toEqual(saving);
+		{
+			using _busy = failReads("EBUSY", await originalStorage(f.db).list(h.id), 2);
+			expect(await total(jobs, "saved")).toBe(0);
+		}
+		h.controls.time += 60_000;
+		expect(await total(jobs, "saved")).toBe(1);
+		await jobs.close();
+		await h.jobs.close();
+	},
+);
 
 test("Activity does not authenticate files that wait for another key or model list", async () => {
 	await using f = await openDelivery();
