@@ -20,7 +20,7 @@ import {
 	type StatusNote,
 	skipImageSend,
 } from "../../db/image-job-store";
-import type { Installation, StudioDatabase } from "../../db/installation";
+import type { Installation, InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { deliveryIdentity } from "../../db/job-delivery";
 import { type PairDispatch, pairAllowed, validPairTime } from "../../db/pair-dispatch";
 import type { reopenedPairs } from "../../db/pair-recovery";
@@ -84,6 +84,7 @@ import { pollCadence } from "./providers/cadence";
 import { held } from "./providers/status";
 import { queryHolds } from "./query-holds";
 import { originalLinkExpiresAt, originalRetryUntil, saveExpired } from "./result-window";
+import { type ProFixture, submitSeedanceTrial } from "./seedance-submit";
 import { isActive, jobSummaryState, recoverableSavePause } from "./state";
 
 export type { JobSummary } from "./summary";
@@ -130,6 +131,7 @@ export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => u
 
 type JobCredentials = Pick<ReturnType<typeof providerStore>, "credential" | "jobReadability">;
 type TrackingDependencies = {
+	offlinePro?: ProFixture;
 	offlinePair?: {
 		scheduleExpiry?: typeof scheduleReadTimer;
 		statusTimer?: typeof scheduleReadTimer;
@@ -192,6 +194,7 @@ export function createJobTracking(
 		captureLimits,
 		fetch: read,
 		offlinePair,
+		offlinePro,
 		now = Date.now,
 		random = Math.random,
 		sleep = (delay) => new Promise((resolve) => setTimeout(resolve, delay).unref()),
@@ -845,12 +848,30 @@ export function createJobTracking(
 							enabled: () => !closed && offlinePair.enabled(),
 						}
 					: undefined;
+			if (target.provider === "poyo" && isSharedOriginal(id) && isSeedanceTrialTarget(target)) {
+				if (closed) return;
+				return submitSeedanceTrial(
+					{
+						installation,
+						store,
+						gate: gatedSend,
+						fixture: offlinePro,
+						closed: () => closed,
+						credential: originalCredential,
+						now,
+					},
+					id,
+					key,
+					target,
+					started,
+					proof,
+				);
+			}
 			const check = videoDispatchCheck(id, key, target, started, captureLimits, proof);
-			const current = async (tx: Parameters<typeof check>[0], time?: number) =>
+			const current = async (tx: InstallationTransaction, time?: number) =>
 				pair
 					? pairAllowed(tx, id, pair, started, time ?? now())
 					: !closed &&
-						!isSeedanceTrialTarget(target) &&
 						(await check(tx)) &&
 						!!(await tx.get(
 							sql`SELECT 1 FROM image_job j JOIN provider_credential c ON c.provider=j.provider AND c.revision=j.revision WHERE j.id=${id} AND j.state='submitting' AND c.ciphertext IS NOT NULL AND j.submission_recorded_at IS NULL`,

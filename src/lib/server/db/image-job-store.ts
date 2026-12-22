@@ -511,6 +511,17 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 								!(await pairAllowed(tx, id, pair, null, now)))
 						)
 							return;
+						if (provider === "poyo" && isSharedOriginal(id)) {
+							const claim = await tx.get<Pick<ImageJob, "binding" | "created_at">>(
+								sql`SELECT binding,created_at FROM image_job WHERE id=${id}`,
+							);
+							if (
+								claim &&
+								sharedVersion(claim.binding) === 6 &&
+								(!Number.isSafeInteger(now) || now < 0 || now < claim.created_at)
+							)
+								return;
+						}
 						const job = await tx.get<{ id: string }>(sql`UPDATE image_job
 						SET dispatch_started_at=${now}, updated_at=${now}, wallet_open=${Number(provider === "poyo")}
 						WHERE id=${id} AND provider=${provider} AND state='submitting' AND dispatch_started_at IS NULL
@@ -547,8 +558,12 @@ export function imageJobStore(installation: Installation, clock: () => number = 
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						if (await check(tx)) await write(tx);
-						else await skipImageSend(tx, id, "interrupted", now, null);
+						if (await check(tx)) {
+							await write(tx);
+							return true;
+						}
+						await skipImageSend(tx, id, "interrupted", now, null);
+						return false;
 					},
 					{ behavior: "immediate" },
 				),
