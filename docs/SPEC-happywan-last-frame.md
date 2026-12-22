@@ -63,7 +63,7 @@ First prove storage and preload isolation with pair work off. Then enable [autom
 
 In the automatic polling archive, show check timing in Jobs detail only for armed, eligible checks. Respect the shared query delay, polling cycle and model list freshness. Give no time while checking eligibility. Explain a missing original key only for an authenticated job. Withhold the cooldown on hidden detail. A pause can stop automatic checks while manual Refresh remains available. Keep the overview’s local refresh timing and direct active jobs to detail.
 
-**Lists while polling, 2026-12-22 (proposed, awaiting council).** In this archive, derive one fact per authenticated pair from what its own page reads (`pairFacts`). Use it for overview counts, batch counts, filters and Activity. Keep the overview’s pointer to detail and never show check times or file details in a list. Reload a list at the usual history interval while it counts a pair as submitting, tracking or saving, and when a resting pair’s checks resume.
+**Lists while polling, 2026-12-22 (proposed, awaiting council).** In this archive, derive one fact per authenticated pair from what its own page reads (`pairReader`). Within one response use the same facts for counts and filters. Use the same rule for Activity. Keep the overview’s pointer to detail and never show check times or file details in a list. Reload a list at the usual history interval while it counts a pair as submitting, tracking or saving, and when a resting pair’s checks resume.
 
 | Pair | Count | Filters | Activity |
 | --- | --- | --- | --- |
@@ -74,15 +74,25 @@ In the automatic polling archive, show check timing in Jobs detail only for arme
 | No check scheduled before the cutoff | manual | Needs attention | none |
 | Paused, original key lost or not authenticated | paused | Needs attention | none |
 | A file waiting, downloading or being verified | saving | Active, and Saved once one file is stored | saving |
-| A file waiting without access | paused | Needs attention, and Saved once one file is stored | none |
+| A file waiting that may not start | paused | Needs attention, and Saved once one file is stored | none |
 | Both files stored | saved | Saved, and Needs attention if one is unsupported | none |
 | One file stored, the other settled without one | partly saved | Saved and Needs attention | none |
 | Neither file stored | failed | Needs attention | none |
 | Removed, or completed with disputed ownership | completed | none | none |
 
-Count a damaged file as not stored. Recheck unsettled pairs on every filtered read because a timer can stop without a write. Show an authenticated failed, rejected or uncertain pair among recent Activity endings. Leave endings for finished files unqualified until a failed file records when it ended. Leave pending removal cleanup unqualified in Jobs filters. Other builds keep their current lists.
+A waiting file may start only under the transfer’s own rules. It needs the original key, a fresh successful ToAPIs model list for that key that includes HappyWan, no pause and a clock that has not moved back. Once its own cutoff or the result window passes, count it as settled without a file. A file already downloading or being checked stays saving.
 
-**Key changes while polling, 2026-12-22.** In this archive, warn before replacing or removing the current ToAPIs key while a pair is submitting, waiting or running, even when checks are resting. Recheck in the write transaction. Match the stored claim by shape, without verifying its signature, for this warning only. The match never permits work. Keep the legacy job count unchanged. The manual pair build has the same unwarned key loss. Leave it and warnings for completed pairs unqualified.
+Check files on disk as the job page does. Count a damaged, missing, changed or unreadable file as not stored. The database does not record the loss, so every filtered read also checks up to 256 stored files in turn. With more files, a filter can take several reads to notice a loss outside the page it returns.
+
+Keep a filter result until something can change it. Recheck an armed check on every filtered read because its timer can stop without a write. Recheck a waiting file at its next cutoff or when the model list goes stale. Recheck a resting or unscheduled pair, or one whose key or file could not be read, within a minute. Recheck the rest after a write, a changed key or model list, or when pair work is withdrawn, restored or closed. Always recheck the pairs on the page being returned.
+
+Select pairs for Activity and read their rows in one storage use. Leave out paused, ended and held pairs before authenticating any. If pair work is withdrawn during a read, drop everything it contributed.
+
+Show an authenticated failed, rejected or uncertain pair among recent Activity endings. Leave endings for finished files unqualified until a failed file records when it ended. Leave pending removal cleanup unqualified in Jobs filters. Other builds keep their current lists.
+
+**Key changes while polling, 2026-12-22.** In this archive, warn before replacing or removing the current ToAPIs key while a pair is submitting, waiting or running, even when checks are resting. Recheck in the write transaction. Match the stored claim by shape, without verifying its signature, for this warning only. The match never permits work. Keep the legacy job count unchanged. The manual pair build has the same unwarned key loss.
+
+**Completed pairs and the key, 2026-12-22 (proposed, awaiting council).** A completed pair also needs its original key until both files are downloaded, and for later download retries and Download again. Replacing or removing the key stops those downloads, even if the same key is entered again. Checking a first download does not need it. Accepting a downloaded replacement for a damaged file does. Nothing warns about completed pairs yet.
 
 Use claimed fixtures in valid private paths. Prove each marker refuses the other at startup and recovery before lock or database open, leaving files unchanged. Test recovery by opening storage directly through each build’s modules. Seed and reopen with the same archive. While disabled preserve pending and completed joint removal records, interrupted replacement retirements and later-generation intents without resuming transfers or releasing charges.
 
