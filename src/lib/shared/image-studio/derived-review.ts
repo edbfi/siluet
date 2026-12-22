@@ -1,4 +1,5 @@
 import { layerOperation } from "../gallery/positioned-layers";
+import { grouped } from "../text";
 // What a derived Poyo.ai image Review states and binds (catalog engine spec, "Families and
 // admission", "Gallery size limits" and condition 5). Review shows each part, and the Review
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
@@ -239,16 +240,15 @@ function referenceHelp({ key, guides }: GuidanceRow, { min, max }: QueueReferenc
 /** Limits from the model page also apply to linked references. */
 function referenceFileStatements(file: NonNullable<QueueReferences["file"]>, provider: string) {
 	const { maxBytes, minSide, maxSide, maxPixels, maxAspect } = file;
-	const number = (value: number) => value.toLocaleString("en-US");
 	const limits: string[] = [];
-	if (maxBytes !== undefined) limits.push(`up to ${number(maxBytes / 1_000_000)} MB per image`);
+	if (maxBytes !== undefined) limits.push(`up to ${grouped(maxBytes / 1_000_000)} MB per image`);
 	if (minSide !== undefined && maxSide !== undefined)
-		limits.push(`${number(minSide)}–${number(maxSide)} pixels per side`);
-	else if (minSide !== undefined) limits.push(`at least ${number(minSide)} pixels per side`);
-	else if (maxSide !== undefined) limits.push(`up to ${number(maxSide)} pixels per side`);
-	if (maxPixels !== undefined) limits.push(`up to ${number(maxPixels)} pixels total`);
+		limits.push(`${grouped(minSide)}–${grouped(maxSide)} pixels per side`);
+	else if (minSide !== undefined) limits.push(`at least ${grouped(minSide)} pixels per side`);
+	else if (maxSide !== undefined) limits.push(`up to ${grouped(maxSide)} pixels per side`);
+	if (maxPixels !== undefined) limits.push(`up to ${grouped(maxPixels)} pixels total`);
 	if (maxAspect !== undefined)
-		limits.push(`a long-to-short side ratio up to ${number(maxAspect)}:1`);
+		limits.push(`a long-to-short side ratio up to ${grouped(maxAspect)}:1`);
 	return limits.length
 		? [
 				`${provider} reference limits are ${new Intl.ListFormat("en-US").format(limits)}.`,
@@ -464,7 +464,7 @@ export function reviewGuidanceForSchema(schemaSentence: string, row: GuidanceRow
 		...setGuidance(row),
 		...fieldGuidance(row.fields),
 		...(row.saveBound?.mode === "pixels" && {
-			pixelLimit: `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `,
+			pixelLimit: `The model page limits a custom image to ${grouped(row.saveBound.maxPixels)} pixels. `,
 		}),
 		...(gifPath && { gifPath }),
 		...(series &&
@@ -520,9 +520,7 @@ export type DerivedWording = {
 
 /** A custom size's tier bounds as Review states them: "2K up to 4,194,304 pixels, otherwise 4K". */
 function boundsText({ custom }: BilledTier) {
-	const bounds = custom.upTo.map(
-		([pixels, tier]) => `${tier} up to ${pixels.toLocaleString("en-US")} pixels`,
-	);
+	const bounds = custom.upTo.map(([pixels, tier]) => `${tier} up to ${grouped(pixels)} pixels`);
 	return `${bounds.join(", ")}, otherwise ${custom.above}`;
 }
 

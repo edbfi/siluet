@@ -5,6 +5,7 @@ import {
 	seedreamOperation,
 	seedreamRoutes,
 } from "../media-catalog/registry";
+import { grouped } from "../text";
 import {
 	parseReferenceUrl,
 	publicReferenceUrlError,
@@ -168,12 +169,12 @@ export function validateSeedreamDraft(
 	} else if (provider === "poyo") {
 		const characters = Array.from(prompt).length;
 		if (characters < min || characters > max) {
-			errors.prompt = `Use ${min}–${max.toLocaleString("en-US")} characters for Poyo.ai.`;
+			errors.prompt = `Use ${min}–${grouped(max)} characters for Poyo.ai.`;
 		}
 	}
 	const overPromptLimit = provider === "toapis" && Array.from(prompt).length > toapisPromptMax;
 	if (overPromptLimit && !allowReplay)
-		errors.prompt = `Use up to ${toapisPromptMax.toLocaleString("en-US")} characters for this request.`;
+		errors.prompt = `Use up to ${grouped(toapisPromptMax)} characters for this request.`;
 
 	const references: SeedreamReference[] = [];
 	if (operation === "edit") {

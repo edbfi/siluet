@@ -1,5 +1,6 @@
 import { clipSeconds, type Mp4Facts } from "#lib/shared/media-staging/descriptor.ts";
 import { maxMp4AttachedBytes, overMiniLimit } from "#lib/shared/media-staging/limits.ts";
+import { grouped } from "#lib/shared/text.ts";
 import type { BatchReview } from "../studio/batch.ts";
 
 export const mp4FileProblem = (file: File) =>
@@ -11,7 +12,7 @@ export function mp4Summary(facts: Mp4Facts, size: number) {
 	const extra = time?.longer
 		? ` · ${Number(time.numerator) / Number(time.denominator)} seconds counted`
 		: "";
-	return `${clipSeconds(facts)} seconds${extra} · ${width} × ${height} px · H.264 · ${audio ? "AAC-LC audio" : "Video only"} · ${size.toLocaleString("en-US")} bytes`;
+	return `${clipSeconds(facts)} seconds${extra} · ${width} × ${height} px · H.264 · ${audio ? "AAC-LC audio" : "Video only"} · ${grouped(size)} bytes`;
 }
 
 // Count slots, not distinct uploads. The signed Review repeats this check on the server.

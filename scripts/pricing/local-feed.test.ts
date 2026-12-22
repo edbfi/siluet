@@ -47,6 +47,7 @@ test("the CLI estimates from a bare checkout's bundled files", async () => {
 			"src/lib/shared/media-catalog/seedance-2-frames.ts",
 			"src/lib/shared/media-catalog/toapis-mini.ts",
 			"src/lib/shared/media-catalog/toapis-nano.ts",
+			"src/lib/shared/text.ts",
 			"src/lib/shared/video-studio",
 			"src/lib/server/services/pricing",
 			"pricing/v1",

@@ -1,4 +1,5 @@
 import { parseReferenceUrl } from "../image-studio/references";
+import { grouped } from "../text";
 import { labelFrameLimits } from "./frame-limits";
 import { assetReviewDisclosure, fallbackPriceDisclosure } from "./seedance-review";
 
@@ -20,7 +21,7 @@ const maxFrameUrlBytes = 2048;
 
 export const keyframeDisclosures = [
 	assetReviewDisclosure,
-	`ToAPIs requires adaptive framing. BytePlus says the video keeps the starting frame’s aspect ratio. Siluet sends the frame links without opening them. Gallery limits the video to ${labelFrameLimits.edge.toLocaleString("en-US")} px per edge and ${labelFrameLimits.area.toLocaleString("en-US")} total pixels.`,
+	`ToAPIs requires adaptive framing. BytePlus says the video keeps the starting frame’s aspect ratio. Siluet sends the frame links without opening them. Gallery limits the video to ${grouped(labelFrameLimits.edge)} px per edge and ${grouped(labelFrameLimits.area)} total pixels.`,
 	"Use still images within ToAPIs’ 30 MB limit. BytePlus lists JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC and HEIF, 300–6,000 px per edge and a width-to-height ratio of 0.4–2.5. BytePlus refuses direct images that contain real human faces. Whether this route enforces those limits is unverified. Siluet does not check them.",
 	"Actual usage and account charges are unknown.",
 	fallbackPriceDisclosure,

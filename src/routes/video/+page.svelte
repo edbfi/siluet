@@ -51,7 +51,6 @@ import VideoReferenceFields, {
 import VideoReviewFacts from "#lib/components/video-studio/VideoReviewFacts.svelte";
 import { activityPoller } from "#lib/shared/activity/poller.ts";
 import { fileUnavailableMessage, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
-import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { observeReviewExpiry, reviewPriceExpiry } from "#lib/shared/image-studio/review-price.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import { isToapisHappyWanReference } from "#lib/shared/media-catalog/happywan-reference.ts";
@@ -96,6 +95,7 @@ import {
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised, grouped } from "#lib/shared/text.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
 	checkVideoFields,
@@ -1263,7 +1263,7 @@ const frame = css({
 					</div>
 				{/if}
 				<p class={style.note} id="prompt-help">
-					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
+					{promptError || `${size.used} of ${grouped(size.of)} ${size.unit}`}
 					{#if guidance}
 						{referenceHints.wanIntentWarning}
 					{/if}

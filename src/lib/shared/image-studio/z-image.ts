@@ -1,9 +1,10 @@
 import type { ProviderConnectionStatus } from "../providers/connections";
+import { grouped } from "../text";
 import { editDisclosure } from "./edit-disclosure";
 import { parseReferenceUrl, publicReferenceUrlError, type RemoteReference } from "./references";
 
 export const zImagePromptCharacters = 1000;
-export const zImagePromptHint = `1–${zImagePromptCharacters.toLocaleString("en-US")} characters`;
+export const zImagePromptHint = `1–${grouped(zImagePromptCharacters)} characters`;
 export const zImageSizes = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const;
 type Size = (typeof zImageSizes)[number];
 type Operation = "generate" | "edit";

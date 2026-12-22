@@ -50,7 +50,9 @@ import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-ma
 import { seedreamSearchWire } from "#lib/shared/media-catalog/seedream-search.ts";
 import { nanoStandardOperation, nanoThinkingWire } from "#lib/shared/media-catalog/toapis-nano.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised, grouped } from "#lib/shared/text.ts";
 import { css } from "#styled-system/css";
+import RatioNotice from "../media-catalog/RatioNotice.svelte";
 import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
 import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import {
@@ -154,7 +156,6 @@ const safetyFields = $derived(
 		),
 	),
 );
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const nanoStandard = $derived(nanoStandardOperation(row.key));
 const searchNames: Record<string, string> = {
 	none: "Off",
@@ -168,13 +169,13 @@ function valueLabel(field: QueueField, value: unknown) {
 		return languageLabel(value);
 	if (field.wire === "output_format") return text.toUpperCase();
 	if (field.wire === geminiOutput.mime) return expectedImageType(text, row.key)?.name;
-	if (field.wire === promptOptimizationWire) return sentence(text);
+	if (field.wire === promptOptimizationWire) return capitalised(text);
 	if (field.wire === seedreamSearchWire) return "Request web search";
 	if (nanoStandard) {
 		if (field.wire === "metadata.grounding") return searchNames[text] ?? text;
 		if (field.wire === nanoThinkingWire)
-			return text === "min" ? "Minimal" : text === "auto" ? "Automatic" : sentence(text);
-		if (field.wire === "metadata.media_resolution") return sentence(text.replace("_", " "));
+			return text === "min" ? "Minimal" : text === "auto" ? "Automatic" : capitalised(text);
+		if (field.wire === "metadata.media_resolution") return capitalised(text.replace("_", " "));
 	}
 	return text;
 }
@@ -198,7 +199,7 @@ function enumChoices(field: QueueField) {
 }
 
 const hint = $derived(
-	`${row.prompt.min.toLocaleString("en-US")}–${derivedPromptLimit(row, sources.length).toLocaleString("en-US")} characters`,
+	`${grouped(row.prompt.min)}–${grouped(derivedPromptLimit(row, sources.length))} characters`,
 );
 const providerName = $derived(providerNames[row.key.provider]);
 const references = $derived(row.references);
@@ -581,7 +582,7 @@ function change(index: number, by?: number) {
 	{#if !row.prompt.documented}
 		<p class={requestHelp}>
 			{providerName} documents no character limit for this model, so Siluet keeps its own
-			{row.prompt.max.toLocaleString("en-US")}-character limit.
+			{grouped(row.prompt.max)}-character limit.
 		</p>
 	{/if}
 {/if}
@@ -590,7 +591,7 @@ function change(index: number, by?: number) {
 		{@const wire = field.wire}
 		{@const fieldId = `${id}-${wire}`}
 		{@const helpId = `${fieldId}-help`}
-		{@const label = sentence(fieldLabel(wire))}
+		{@const label = capitalised(fieldLabel(wire))}
 		{@const current = draft.options[wire]}
 		{@const text = String(current ?? "")}
 		{@const error = errors[wire]}
@@ -743,23 +744,5 @@ function change(index: number, by?: number) {
 			</div>
 		</details>
 	{/if}
-	<p
-		class={[requestHelp, css({ _empty: { position: "absolute" } })]}
-		role="status"
-		data-option-status
-	>
-		{optionStatus}
-	</p>
-	{#if linkLine}
-		<p class={requestHelp}>{linkLine}</p>
-	{/if}
-	{#if ratio.notice}
-		{@const notice = ratio.notice}
-		<div class={css({ display: "grid", gap: "0.25rem" })}>
-			<p class={requestHelp}>{notice.text}</p>
-			<button class={referenceAction} type="button" onclick={useMatch}>
-				{notice.button}
-			</button>
-		</div>
-	{/if}
+	<RatioNotice status={optionStatus} {linkLine} {ratio} onmatch={useMatch} />
 {/if}

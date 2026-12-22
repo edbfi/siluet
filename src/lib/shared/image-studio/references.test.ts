@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import { capitalised } from "../text";
 import {
-	capitalised,
 	duplicateReferenceSlots,
 	labelList,
 	localReferenceCap,

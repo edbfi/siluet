@@ -22,6 +22,7 @@ import {
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedProviders, seedreamModel } from "#lib/shared/media-catalog/registry.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised, grouped } from "#lib/shared/text.ts";
 import { css } from "#styled-system/css";
 import type { LocalCopies } from "../studio/local-copy.svelte.ts";
 import {
@@ -264,9 +265,9 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 	operation={draft.operation}
 	error={errors.prompt}
 	hint={draft.provider === "poyo"
-		? `${poyoPromptLimits.min}–${poyoPromptLimits.max.toLocaleString("en-US")} characters`
+		? `${poyoPromptLimits.min}–${grouped(poyoPromptLimits.max)} characters`
 		: draft.provider === "toapis"
-			? `1–${toapisPromptMax.toLocaleString("en-US")} characters`
+			? `1–${grouped(toapisPromptMax)} characters`
 			: undefined}
 />
 
@@ -304,7 +305,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 				value={draft.options.background}
 				choices={seedreamBackgrounds.map((value) => ({
 					value,
-					label: value[0].toUpperCase() + value.slice(1),
+					label: capitalised(value),
 				}))}
 				onchange={setBackground}
 			/>

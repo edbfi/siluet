@@ -3,6 +3,7 @@ import { requestLink } from "#lib/components/studio/request-styles.ts";
 import * as styles from "#lib/components/studio/review-styles.ts";
 import type { ReviewOnlyRow } from "#lib/shared/media-catalog/picker-row.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised } from "#lib/shared/text.ts";
 import { css } from "#styled-system/css";
 
 let {
@@ -19,11 +20,10 @@ let {
 	heldOperation?: string;
 } = $props();
 
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 // Format names in operation IDs keep their capitals: "Image to SVG", "Text to GIF".
 const acronyms = new Set(["svg", "gif"]);
 const operationLabel = (operation: string) =>
-	sentence(
+	capitalised(
 		operation
 			.split("-")
 			.map((word) => (acronyms.has(word) ? word.toUpperCase() : word))
@@ -38,7 +38,8 @@ const providerName = $derived(providerNames[row.provider]);
 	<h2 class={styles.heading} id={headingId} tabindex="-1">{title}</h2>
 	<p role="status">
 		<strong>Review only.</strong>
-		{sentence(row.reason)}. Siluet sends nothing for this {heldOperation ? "operation" : "model"}.
+		{capitalised(row.reason)}. Siluet sends nothing for this
+		{heldOperation ? "operation" : "model"}.
 	</p>
 	{#if detail}
 		<p>{detail}</p>

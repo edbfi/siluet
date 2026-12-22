@@ -1,7 +1,8 @@
 import { sentAttemptLimit, type UploadActivity } from "#lib/shared/activity/activity.ts";
 import { activityStatus, uploadLineStatus } from "#lib/shared/activity/presentation.ts";
-import { capitalised, type SlotSources } from "#lib/shared/image-studio/references.ts";
+import type { SlotSources } from "#lib/shared/image-studio/references.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised } from "#lib/shared/text.ts";
 import type { Job } from "./presentation";
 
 export type FileSlot = NonNullable<Job["file"]>["slots"][number];

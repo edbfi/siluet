@@ -1,8 +1,8 @@
 <script lang="ts">
 import { tick, untrack } from "svelte";
+import RatioNotice from "#lib/components/media-catalog/RatioNotice.svelte";
 import { RatioFollower } from "#lib/components/media-catalog/ratio-follower.svelte.ts";
 import {
-	referenceAction,
 	requestControl,
 	requestError,
 	requestField,
@@ -26,6 +26,7 @@ import {
 	type RatioSource,
 } from "#lib/shared/media-catalog/ratio-match.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised } from "#lib/shared/text.ts";
 import {
 	boundedSeedHint,
 	chooseVideoOption,
@@ -81,7 +82,6 @@ async function useMatch() {
 	);
 	checked?.focus();
 }
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 // A short bounded integer is a list. A seed or other open integer is typed.
 function choices(field: QueueField) {
 	const { kind, min, max } = field;
@@ -97,7 +97,7 @@ function choices(field: QueueField) {
 		return Array.from({ length: max - min + 1 }, (_, index) => min + index);
 }
 function label(field: QueueField, listed: boolean) {
-	const name = sentence(fieldLabel(field.wire));
+	const name = capitalised(fieldLabel(field.wire));
 	if (!listed) return field.optional ? `${name} (optional)` : name;
 	if (field.wire === "duration") return `${name} (seconds)`;
 	if (field.wire === "size" && field.values?.every((value) => /^\d+:\d+$/.test(String(value))))
@@ -208,7 +208,7 @@ const choice = css({
 		{@const error = errors[ratioWire]}
 		{@const values = (field.values ?? []) as readonly Value[]}
 		<fieldset class={requestFieldset} aria-describedby={error ? `${name}-error` : undefined}>
-			<legend class={requestLegend}>{sentence(fieldLabel(ratioWire))}</legend>
+			<legend class={requestLegend}>{capitalised(fieldLabel(ratioWire))}</legend>
 			<div class={ratioFrame}>
 				{#each field.optional ? [undefined, ...values] : values as value (value)}
 					<label class={choice}
@@ -258,7 +258,7 @@ const choice = css({
 									? enter(field, "")
 									: choose(field, event.currentTarget.checked)}
 						>
-						{lastFrame ? "Save last frame as JPEG" : sentence(fieldLabel(wire))}</label
+						{lastFrame ? "Save last frame as JPEG" : capitalised(fieldLabel(wire))}</label
 					>
 				{:else}
 					<label for={controlId}>{label(field, !!values)}</label>
@@ -345,17 +345,5 @@ const choice = css({
 			</div>
 		{/each}
 	</div>
-	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">{status}</p>
-	{#if linkLine}
-		<p class={requestHelp}>{linkLine}</p>
-	{/if}
-	{#if ratio.notice}
-		{@const notice = ratio.notice}
-		<div class={css({ display: "grid", gap: "0.25rem" })}>
-			<p class={requestHelp}>{notice.text}</p>
-			<button class={referenceAction} type="button" onclick={useMatch}>
-				{notice.button}
-			</button>
-		</div>
-	{/if}
+	<RatioNotice {status} {linkLine} {ratio} onmatch={useMatch} />
 </div>

@@ -1,3 +1,4 @@
+import { grouped } from "../text";
 // Custom `WIDTHxHEIGHT` sizes on derived image rows: the documented range a reviewed size rule
 // quotes, checked the same way by the rule (deriver and server) and the composer (browser), and
 // the matcher a combination uses to name custom sizes. Siluet sends canonical `WxH` only: digits
@@ -51,9 +52,9 @@ export function customSizeError(range: CustomRange, value: unknown) {
 	if (range.maxAspect !== undefined && long > range.maxAspect * short)
 		return `has an aspect ratio over ${range.maxAspect}:1`;
 	if (range.minPixels !== undefined && pixels < range.minPixels)
-		return `has fewer than ${range.minPixels.toLocaleString("en-US")} pixels`;
+		return `has fewer than ${grouped(range.minPixels)} pixels`;
 	if (range.maxPixels !== undefined && pixels > range.maxPixels)
-		return `has more than ${range.maxPixels.toLocaleString("en-US")} pixels`;
+		return `has more than ${grouped(range.maxPixels)} pixels`;
 	return null;
 }
 

@@ -1,8 +1,10 @@
 // Poyo.ai frame rows' own copy (G8): role labels and the request fields a row's frame slots send.
 // Seedance's ToAPIs keyframe copy (keyframes.ts) names another provider's terms and is not reused.
+
 import { parseReferenceUrl } from "../image-studio/references";
 import type { FrameRole, FrameSlot } from "../media-catalog/frame-roles";
 import type { QueueKey, QueueRow } from "../media-catalog/queue-row";
+import { grouped } from "../text";
 import { publicLinkProblem } from "./poyo-references";
 
 /** What the composer, Review, the request preview and Jobs call each frame. */
@@ -141,7 +143,7 @@ export function frameLimitMessage(
 	const role = position === 2 ? "ending frame" : "starting frame";
 	const over =
 		typeof size === "number" && Number.isSafeInteger(size)
-			? `the ${role} is ${size.toLocaleString("en-US")} bytes (${megabytesUp(size)})`
+			? `the ${role} is ${grouped(size)} bytes (${megabytesUp(size)})`
 			: `the ${role} is larger`;
-	return `Siluet uploads frames up to ${uploadLimit.toLocaleString("en-US")} bytes (10 MB) to Poyo.ai's file service; ${over}. ${guidance?.advice ?? "Export a smaller image."}`;
+	return `Siluet uploads frames up to ${grouped(uploadLimit)} bytes (10 MB) to Poyo.ai's file service; ${over}. ${guidance?.advice ?? "Export a smaller image."}`;
 }

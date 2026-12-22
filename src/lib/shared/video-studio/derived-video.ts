@@ -46,6 +46,7 @@ import {
 } from "../media-catalog/toapis-kling4";
 import { isWan26Frame, isWan26Generation, wanAudioProblem } from "../media-catalog/toapis-wan26";
 import { isViduFrame } from "../media-catalog/vidu-frames";
+import { capitalised, grouped } from "../text";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { type KlingImages, klingDraftKeys, klingImages, klingReferences } from "./kling-references";
@@ -164,7 +165,7 @@ export const frameErrorKey = (role: string) => `frame-${role}`;
 /** Entry guidance for a seed with a documented range. */
 export function boundedSeedHint(field: QueueField): string | undefined {
 	if (field.wire !== "seed" || field.min === undefined || field.max === undefined) return;
-	return `Use a whole number seed from ${field.min.toLocaleString("en-US")} to ${field.max.toLocaleString("en-US")}, or leave it empty.`;
+	return `Use a whole number seed from ${grouped(field.min)} to ${grouped(field.max)}, or leave it empty.`;
 }
 
 /** Why one field's value is refused, or null. */
@@ -172,11 +173,11 @@ function fieldError(field: QueueField, value: unknown) {
 	const label = fieldLabel(field.wire);
 	if (field.kind === "free-text") {
 		if (typeof value === "string" && field.maxLength && [...value].length > field.maxLength)
-			return `Use at most ${field.maxLength.toLocaleString("en-US")} characters for ${label}.`;
+			return `Use at most ${grouped(field.maxLength)} characters for ${label}.`;
 		const bytes = typeof value === "string" ? new TextEncoder().encode(value).length : Infinity;
 		return bytes <= (field.maxBytes ?? 0)
 			? null
-			: `Shorten ${label} to ${(field.maxBytes ?? 0).toLocaleString("en-US")} UTF-8 bytes.`;
+			: `Shorten ${label} to ${grouped(field.maxBytes ?? 0)} UTF-8 bytes.`;
 	}
 	return scalarError(field, value, label, boundedSeedHint);
 }
@@ -310,7 +311,7 @@ export function checkVideoFields(
 	if (!prompt && row.prompt.optional) {
 		// Nothing to check.
 	} else if (!prompt || [...prompt].length < row.prompt.min)
-		errors.prompt = `Use at least ${row.prompt.min.toLocaleString("en-US")} characters for this model.`;
+		errors.prompt = `Use at least ${grouped(row.prompt.min)} characters for this model.`;
 	else if (problem) errors.prompt = problem;
 	else if (isPixverseV7(row.key) && row.key.operation === "reference-to-video") {
 		const marker = pixverseTagProblem(prompt, value.references?.length ?? 0);
@@ -712,11 +713,10 @@ export function videoChangeAnnouncement(
 	wire: string,
 	value: Value,
 ) {
-	const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 	return changes
 		.map(
 			(change) =>
-				`${sentence(fieldLabel(change.wire))} changed from ${frameValueLabel(change.wire, change.from)} to ${frameValueLabel(change.wire, change.to)}, which this model offers with ${frameValueLabel(wire, value)}.`,
+				`${capitalised(fieldLabel(change.wire))} changed from ${frameValueLabel(change.wire, change.from)} to ${frameValueLabel(change.wire, change.to)}, which this model offers with ${frameValueLabel(wire, value)}.`,
 		)
 		.join(" ");
 }

@@ -32,7 +32,6 @@ import {
 	qwenWebpProfileHeader,
 } from "#lib/shared/image-studio/local-webp.ts";
 import {
-	capitalised,
 	duplicateReferenceSlots,
 	elementLabel,
 	isLocalizedKey,
@@ -78,6 +77,7 @@ import {
 } from "#lib/shared/media-catalog/registry.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { hasRunAgain } from "#lib/shared/prompts/run-again.ts";
+import { capitalised } from "#lib/shared/text.ts";
 import { page } from "$app/state";
 import type { PageProps } from "./$types";
 

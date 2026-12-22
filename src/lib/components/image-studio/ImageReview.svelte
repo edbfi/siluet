@@ -21,7 +21,6 @@ import {
 } from "#lib/shared/image-studio/file-edit.ts";
 import { isRecraftRaster, normalizeColorOptions } from "#lib/shared/image-studio/recraft-colors.ts";
 import {
-	capitalised,
 	elementSources,
 	isGifReference,
 	isLocalizedKey,
@@ -49,6 +48,7 @@ import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-cata
 import type { PricingFeeds, PricingProvider } from "#lib/shared/pricing/feeds.ts";
 import { checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
+import { capitalised, grouped } from "#lib/shared/text.ts";
 import { beforeNavigate, goto } from "$app/navigation";
 import BatchPlan from "../studio/BatchPlan.svelte";
 import {
@@ -1042,8 +1042,8 @@ $effect(() => {
 							<p><code>Authorization: Bearer [API key hidden]</code></p>
 							<p>
 								Multipart file · {neutralFilename(stage.mime)} · {stage.mime} ·
-								{stage.size.toLocaleString("en-US")} bytes (limit
-								{referenceFileByteLimit(provider, catalogRow?.references).toLocaleString("en-US")})
+								{grouped(stage.size)} bytes (limit
+								{grouped(referenceFileByteLimit(provider, catalogRow?.references))})
 							</p>
 						{/if}
 					{/each}
