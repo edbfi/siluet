@@ -74,7 +74,12 @@ import {
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import type { C2Colour } from "../video-media/hevc-vui";
-import { happyWanPreviewTrial, saveProfile, videoByteLimit } from "../video-media/limits";
+import {
+	happyWanPreviewTrial,
+	saveProfile,
+	seedanceProPreviewTrial,
+	videoByteLimit,
+} from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { type CaptureBudget, CaptureCleanupFailed, captureDiskFull } from "./capture";
 import { captureRecovery } from "./capture-recovery";
@@ -351,13 +356,9 @@ export function createAutoSave(
 		if (isProductionH3(job.id)) return saveProfile(15);
 		// Single capture authenticates the job again at retrieval and classification.
 		if (isSharedOriginal(job.id)) {
-			// Seedance Pro has no Save profile yet. Never apply the HappyWan limits below to it.
-			if (
-				sharedVersion(job.binding) === 6 ||
-				!(await installation.use((db) => currentOriginal(db, job)))
-			)
+			if (!(await installation.use((db) => currentOriginal(db, job))))
 				throw new UnsupportedGalleryImage();
-			return happyWanPreviewTrial;
+			return sharedVersion(job.binding) === 6 ? seedanceProPreviewTrial : happyWanPreviewTrial;
 		}
 		// A malformed stored limit fails before any transfer, not after a download.
 		const c2Colour =
