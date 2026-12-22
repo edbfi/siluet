@@ -10,7 +10,7 @@
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import type { PriceForm } from "./forms/billing.ts";
 import { imageForms } from "./forms/image.ts";
-import { frameAndReferenceForms, h3MaxFrameForms } from "./forms/video-frames.ts";
+import { frameAndReferenceForms, h3MaxFrameForms, omniClipForm } from "./forms/video-frames.ts";
 import { videoInputModeForms } from "./forms/video-input.ts";
 import { outputSecondForms } from "./forms/video-output.ts";
 import { durationTableForms, singleOptionForms } from "./forms/video-request.ts";
@@ -31,6 +31,7 @@ const textVideoForms: readonly PriceForm[] = [
 
 export const priceForms: readonly PriceForm[] = [
 	...h3MaxFrameForms,
+	omniClipForm,
 	grokFrameForm,
 	...outputSecondForms,
 	...requestedSecondForms,

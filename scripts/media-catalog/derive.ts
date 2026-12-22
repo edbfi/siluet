@@ -10,7 +10,7 @@ import { sha256 } from "./project";
 import { deriveRow } from "./providers/poyo/derive-row";
 import { qualifierProblems } from "./providers/poyo/qualifiers";
 import type { CatalogEntry } from "./providers/poyo/row-sources";
-import { checkWanGuidance, crossCheck, staleBindings } from "./providers/poyo/verification";
+import { checkClipEvidence, crossCheck, staleBindings } from "./providers/poyo/verification";
 import catalog from "./sources/poyo-51e1b35.json";
 import record from "./sources/sources.json";
 import { verifiedOptions } from "./verified";
@@ -71,7 +71,7 @@ export function deriveRows(
 /** Canonical compact JSON, with the one final newline the repository's hooks expect. */
 export function renderRows() {
 	const rows = deriveRows();
-	checkWanGuidance(rows);
+	checkClipEvidence(rows);
 	return `${canonicalJson({
 		catalog: { revision: record.catalog.revision, sha256: record.catalog.projectionSha256 },
 		openapi: { date: record.openapi.date, sha256: record.openapi.projectionSha256 },

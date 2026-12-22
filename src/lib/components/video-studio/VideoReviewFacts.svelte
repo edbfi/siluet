@@ -17,6 +17,8 @@ let {
 	videoFiles,
 	editing,
 	guidance,
+	clips,
+	listRates,
 	seedanceReferences,
 	newUploads,
 	flashBlocked,
@@ -26,6 +28,8 @@ let {
 	videoFiles: { extending: boolean; localFlash: boolean; usesMp4: boolean; localVideo: boolean };
 	editing: boolean;
 	guidance: boolean;
+	clips: boolean;
+	listRates: string;
 	seedanceReferences: SeedanceReferenceKind | null;
 	newUploads: number;
 	flashBlocked: boolean;
@@ -73,14 +77,16 @@ const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}
 						? "Reference images and optional audio"
 						: isWan26Generation(operationKey)
 							? "Reference audio"
-							: "Reference images"}
+							: clips
+								? "Reference images and videos"
+								: "Reference images"}
 	>
 		{#each reviewed.references as reference (reference)}
 			<li>{reference}</li>
 		{/each}
 	</ul>
 {/if}
-<VideoEstimate quote={reviewed.quote} showApproximateCredits={!!seedanceReferences} />
+<VideoEstimate {listRates} quote={reviewed.quote} showApproximateCredits={!!seedanceReferences} />
 <details class={style.detail}>
 	<summary>Outgoing request</summary>
 	{#if newUploads && !flashBlocked}

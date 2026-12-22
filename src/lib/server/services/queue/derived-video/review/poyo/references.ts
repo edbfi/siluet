@@ -4,6 +4,7 @@ import {
 	isPoyoHappyWan,
 } from "../../../../../../shared/media-catalog/poyo-happywan";
 import type { VideoQueueRow } from "../../../../../../shared/media-catalog/queue-row";
+import { omniClips } from "../../../../../../shared/video-studio/omni-clips";
 import { hintSentence } from "../../../../../../shared/video-studio/poyo-references";
 import { referenceHints } from "../../../../../../shared/video-studio/reference-hints";
 import {
@@ -83,11 +84,16 @@ export function referenceStatements(
 	if (!references) return null;
 	const sent = input?.[references.wire];
 	const guidance = wanGuidance(row.key) && Array.isArray(input?.reference_video_urls);
+	const clips = Array.isArray(input?.reference_video_urls) && omniClips(row.key);
 	const summary = referenceSummary(
 		input,
 		guidance
 			? { videos: input?.reference_video_urls }
-			: { images: sent, audio: input?.reference_audio_urls },
+			: {
+					images: sent,
+					videos: input?.reference_video_urls,
+					audio: input?.reference_audio_urls,
+				},
 	);
 	const evidence = original
 		? input?.aspect_ratio === "adaptive"
@@ -101,11 +107,13 @@ export function referenceStatements(
 				"Queue sends the complete link to Poyo.ai. The model maker documents H.264 MP4 output. Poyo.ai may pass through a MOV source. A returned MOV can still be charged and Gallery cannot save it.",
 			]
 		: [
-				orderSentence(references),
+				(!clips || Array.isArray(sent)) && orderSentence(references),
 				hintSentence(references, Array.isArray(sent) ? sent.length : references.min),
 				isVeoImage(row.key)
 					? "Siluet sends public image links to Poyo.ai in full without opening them. References guide the content. Poyo.ai gives no naming or duplicate-acceptance guarantee. Image formats, individual file sizes and the combined limit are unknown."
 					: referenceNotes[row.key.model],
+				clips &&
+					`${referenceHints.omni[row.key.model]?.guide} Siluet cannot check a clip. Poyo.ai may refuse it, and Siluet does not resend the request.`,
 			];
 	if (isHappyWanReference(row.key)) {
 		notes.push(

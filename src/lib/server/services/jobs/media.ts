@@ -14,6 +14,7 @@ import {
 } from "../../../shared/media-catalog/registry";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import { h3LocalReferenceKey } from "../../../shared/video-studio/h3-local-references";
+import { clipLabel } from "../../../shared/video-studio/omni-clips";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import { poyoReferenceLabel } from "../../../shared/video-studio/poyo-references";
 import { seedanceReferenceLabel } from "../../../shared/video-studio/seedance-references";
@@ -21,6 +22,7 @@ import type { FileSlotRow } from "../../db/file-attempt";
 import { contractSources } from "../../db/file-positions";
 import { type ImageJob, isVideoJob } from "../../db/image-job-store";
 import {
+	contractClips,
 	contractFrames,
 	contractMediaCounts,
 	contractReferenceMedia,
@@ -42,6 +44,7 @@ export type MediaKind =
 	| "reference"
 	| "mini-image"
 	| "wan-video"
+	| "omni-clips"
 	| "toapis-happywan-audio"
 	| "happywan-audio"
 	| "mini-video"
@@ -70,6 +73,7 @@ function videoInputs(job: ImageJob) {
 		subjectViews: contractSubjectViews(contract, job),
 		referenceKind: contractSeedanceReferenceKind(contract),
 		wanVideo: contractWanVideo(contract),
+		clips: contractClips(contract),
 	};
 }
 
@@ -79,6 +83,7 @@ function mediaKind(job: ImageJob, inputs: ReturnType<typeof videoInputs> | undef
 		return inputs.referenceAudio ? "toapis-happywan-audio" : "reference";
 	if (inputs.referenceAudio) return "happywan-audio";
 	if (job.provider === "poyo" && inputs.wanVideo) return "wan-video";
+	if (job.provider === "poyo" && inputs.clips) return "omni-clips";
 	if (job.provider !== "toapis")
 		return inputs.referenceCount ? "reference" : inputs.frames ? "frame" : "other";
 	const { referenceKind } = inputs;
@@ -211,15 +216,16 @@ export function jobMedia(job: ImageJob, slots: readonly FileSlotSummary[]) {
 			frames: frames.map((role) => poyoFrameLabels[role]),
 		}),
 		// A reference job's references by position; their links never return (G8b).
-		...(referenceCount && {
+		...((referenceCount || inputs?.clips) && {
 			references: [
-				...Array.from({ length: referenceCount }, (_, index) =>
+				...Array.from({ length: referenceCount ?? 0 }, (_, index) =>
 					referenceKind
 						? seedanceReferenceLabel(referenceKind, index + 1, referenceCount)
 						: wanVideo
 							? "Reference video"
 							: poyoReferenceLabel(index + 1),
 				),
+				...Array.from({ length: inputs?.clips ?? 0 }, (_, index) => clipLabel(index + 1)),
 				...(inputs?.referenceAudio ? ["Reference audio 1"] : []),
 				...(inputs?.subjectViews?.map((n, i) => `@Element${i + 1} · ${n} views`) ?? []),
 			],

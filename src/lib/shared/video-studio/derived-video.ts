@@ -53,6 +53,7 @@ import { klingStandardFrameTier } from "./kling-standard";
 import { kling21StartTier } from "./kling21";
 import { isKling45 } from "./kling45";
 import { isMuseVideoStart } from "./muse-video";
+import { type OmniClips, omniClips } from "./omni-clips";
 import { isPixverseV7, pixverseTagProblem } from "./pixverse";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { isPoyoHailuo } from "./poyo-hailuo";
@@ -92,6 +93,8 @@ export type DerivedVideoDraft = KlingImages & {
 	/** Mini internal group boundary, derived from the explicit audio links. One sound is implicit. */
 	audioCount?: number;
 	referenceVideo?: string;
+	/** Gemini Omni's public clips, sent after its images. */
+	referenceVideos?: string[];
 	referenceAudio?: string;
 };
 
@@ -103,6 +106,7 @@ const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
 const videoDraftKeys = [...draftKeys, "referenceVideo"];
 const referenceDraftKeys = [...draftKeys, "references"];
+const videoLinkError = "Enter a public HTTP or HTTPS video URL without credentials.";
 const toapisFrameRole = { start: "first_frame", end: "last_frame" } as const;
 
 const plain = (value: unknown): value is Record<string, unknown> =>
@@ -198,6 +202,7 @@ export function validateDerivedVideoDraft(
 			!Number.isInteger(value.audioCount))
 	)
 		return { ok: false, errors: { references: seedanceImageAudioCountError } };
+	const clips = plain(value) && Object.hasOwn(value, "referenceVideos") && !!omniClips(row.key);
 	const separate =
 		row.frames && isPoyoHappyWanPair(row.key) && plain(value) && value.separateClosingLink === true;
 	const mediaKeys = separate
@@ -209,13 +214,15 @@ export function validateDerivedVideoDraft(
 				: draftKeys;
 	const keys = grouped
 		? [...referenceDraftKeys, "audioCount"]
-		: guidance
-			? videoDraftKeys
-			: audio
-				? [...mediaKeys, "referenceAudio"]
-				: row.references && plain(value) && klingReferences(row.key)
-					? klingDraftKeys(referenceDraftKeys, value)
-					: mediaKeys;
+		: clips
+			? [...referenceDraftKeys, "referenceVideos"]
+			: guidance
+				? videoDraftKeys
+				: audio
+					? [...mediaKeys, "referenceAudio"]
+					: row.references && plain(value) && klingReferences(row.key)
+						? klingDraftKeys(referenceDraftKeys, value)
+						: mediaKeys;
 	if (
 		!plain(value) ||
 		Object.keys(value).length !== keys.length ||
@@ -230,18 +237,31 @@ export function validateDerivedVideoDraft(
 		Array.isArray(items) && Array.from(items).every((item) => typeof item === "string");
 	if (row.frames && (!strings(value.frames) || value.frames.length !== row.frames.length))
 		return { ok: false, errors: { draft: "Enter this operation's frames again." } };
-	if (row.references && !guidance && !strings(value.references))
+	if (
+		row.references &&
+		!guidance &&
+		(!strings(value.references) ||
+			(clips && (!strings(value.referenceVideos) || !value.referenceVideos.length)))
+	)
 		return { ok: false, errors: { draft: "Enter this operation's references again." } };
 	if (guidance && typeof value.referenceVideo !== "string")
 		return {
 			ok: false,
-			errors: { referenceVideo: "Enter a public HTTP or HTTPS video URL without credentials." },
+			errors: { referenceVideo: videoLinkError },
 		};
 	const draft = value as DerivedVideoDraft;
 	const extra =
 		klingReferences(row.key) && draft.references ? klingImages(value, draft.references) : {};
-	const { errors, chosen, prompt, frames, references, referenceVideo, referenceAudio } =
-		checkVideoFields(row, draft);
+	const {
+		errors,
+		chosen,
+		prompt,
+		frames,
+		references,
+		referenceVideo,
+		referenceVideos,
+		referenceAudio,
+	} = checkVideoFields(row, draft, omniClips(row.key));
 	if (!extra) errors.references = "Invalid starting frame, reference images or subject views.";
 	if (Object.keys(errors).length) return { ok: false, errors };
 	return {
@@ -257,13 +277,19 @@ export function validateDerivedVideoDraft(
 			...(grouped && { audioCount: draft.audioCount }),
 			...extra,
 			...(referenceVideo && { referenceVideo }),
+			...(referenceVideos && { referenceVideos }),
 			...(referenceAudio && { referenceAudio }),
 		},
 	};
 }
 
 /** The composer already has typed slots. Check their values without shipping the wire parser. */
-export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft) {
+export function checkVideoFields(
+	row: VideoComposerRow,
+	value: DerivedVideoDraft,
+	/** Gemini Omni's limits, from the page in the browser. */
+	omni?: OmniClips,
+) {
 	const { options } = value;
 	const errors: Errors = {};
 	if (Object.keys(options).some((key) => !row.fields.some((field) => field.wire === key)))
@@ -386,6 +412,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	// row offers its own documented maximum, so H3 Max refuses a tenth.
 	let references: string[] | undefined;
 	let referenceVideo: string | undefined;
+	let referenceVideos: string[] | undefined;
 	let referenceAudio: string | undefined;
 	if (wan && Object.hasOwn(value, "referenceAudio")) {
 		if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
@@ -394,12 +421,21 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 	} else if (value.referenceVideo !== undefined) {
 		referenceVideo = value.referenceVideo.trim();
 		if (!referenceVideo || !parseReferenceUrl(referenceVideo))
-			errors.referenceVideo = "Enter a public HTTP or HTTPS video URL without credentials.";
+			errors.referenceVideo = videoLinkError;
 		if (Number(chosen.duration) > 15) errors.duration = "Choose 2–15 seconds for video guidance.";
 	} else if (row.references && value.references) {
 		const kind = row.references.httpsOnly ? "image" : seedanceReferenceKind(row.key);
 		references = value.references.map((entry) => entry.trim());
-		const { min, max } = row.references;
+		let { min, max } = row.references;
+		// The parser and both schemas cap the clips.
+		if (omni && value.referenceVideos) {
+			min = 0;
+			max = omni.images;
+			referenceVideos = value.referenceVideos.map((entry) => entry.trim());
+			for (const [index, link] of referenceVideos.entries())
+				if (!parseReferenceUrl(link))
+					errors[referenceErrorKey(references.length + index + 1)] = videoLinkError;
+		}
 		if (Object.hasOwn(value, "referenceAudio")) {
 			if (typeof value.referenceAudio === "string") referenceAudio = value.referenceAudio.trim();
 			if (!referenceAudio || !parseReferenceUrl(referenceAudio))
@@ -437,8 +473,8 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			errors.seconds =
 				"15 seconds allows at most 10 images. Choose another duration or remove images.";
 		const kling = isKling4Reference(row.key);
-		const omni = isKlingOmniReference(row.key);
-		const publicLinks = kling || omni || isGrokReference(row.key);
+		const klingOmni = isKlingOmniReference(row.key);
+		const publicLinks = kling || klingOmni || isGrokReference(row.key);
 		const seen = new Set<string>();
 		for (const [index, link] of references.entries()) {
 			const problem = publicLinks
@@ -448,7 +484,7 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 					? seedanceReferenceProblem(kind, index + 1, link, references.length, audioCount)
 					: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
-			else if (omni && !link.isWellFormed())
+			else if (klingOmni && !link.isWellFormed())
 				errors[referenceErrorKey(index + 1)] = "Enter valid Unicode text.";
 			else if (kling) {
 				const id = kling4LinkIdentity(new URL(link));
@@ -466,7 +502,16 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
 			}
 		}
 	}
-	return { errors, chosen, prompt, frames, references, referenceVideo, referenceAudio };
+	return {
+		errors,
+		chosen,
+		prompt,
+		frames,
+		references,
+		referenceVideo,
+		referenceVideos,
+		referenceAudio,
+	};
 }
 
 /**
@@ -475,9 +520,11 @@ export function checkVideoFields(row: VideoComposerRow, value: DerivedVideoDraft
  * row is closed-absent. No defaults are added.
  */
 export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft): PoyoVideoBody {
+	// A clip overrides 1.1's duration, so the request leaves it out.
+	const ignored = draft.referenceVideos && omniClips(row.key)?.ignores;
 	const options = Object.fromEntries(
 		row.fields
-			.filter((field) => Object.hasOwn(draft.options, field.wire))
+			.filter((field) => Object.hasOwn(draft.options, field.wire) && field.wire !== ignored)
 			.map((field) => [field.wire, draft.options[field.wire]]),
 	);
 	return {
@@ -493,7 +540,11 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 			// A reference row's links, in order, on its reference wire (G8b).
 			...(draft.referenceVideo !== undefined
 				? { reference_video_urls: [draft.referenceVideo] }
-				: row.references && { [row.references.wire]: draft.references ?? [] }),
+				: row.references &&
+					(!draft.referenceVideos || !!draft.references?.length) && {
+						[row.references.wire]: draft.references ?? [],
+					}),
+			...(draft.referenceVideos && { reference_video_urls: draft.referenceVideos }),
 			...(isHappyWanReference(row.key) &&
 				draft.referenceAudio && { reference_audio_urls: [draft.referenceAudio] }),
 			...(klingReferences(row.key) && {

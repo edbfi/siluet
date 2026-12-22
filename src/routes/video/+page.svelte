@@ -162,7 +162,10 @@ let separateClosingLink = $state(false);
 let referenceType = $state("image");
 let referenceVideo = $state("");
 let referenceAudio = $state("");
-let audioCount = $state(1);
+// The last slots of a mixed list: Mini's audio, or Gemini Omni's clips, which start at none.
+const clipsOf = (row?: VideoComposerRow | null) =>
+	row?.references && data.referenceHints.omni[row.key.model];
+let audioCount = $state(untrack(() => (clipsOf(initialDerived) ? 0 : 1)));
 // The first list holds the optional start. Each subsequent list holds one subject's ordered views.
 let groups = $state<string[][]>([[]]);
 const extra = $derived(
@@ -175,6 +178,7 @@ const extra = $derived(
 );
 const canGuide = $derived(!!derivedRow?.references && wanGuidance(derivedRow.key));
 const guidance = $derived(canGuide && referenceType === "video");
+const clips = $derived(clipsOf(derivedRow));
 let derivedReferences = $state<string[]>(
 	Array.from({ length: initialDerived?.references?.min ?? 0 }, () => ""),
 );
@@ -450,9 +454,12 @@ const derivedErrors = $derived.by(() => {
 	if (guidance) {
 		delete template.references;
 		template.referenceVideo = referenceVideo;
+	} else if (clips && audioCount) {
+		template.references = derivedReferences.slice(0, -audioCount);
+		template.referenceVideos = derivedReferences.slice(-audioCount);
 	} else if (referenceAudio) template.referenceAudio = referenceAudio;
 	else if (localWav && audioCount > 1) template.audioCount = audioCount;
-	const { errors } = checkVideoFields(derivedRow, { ...template, options: derivedOptions });
+	const { errors } = checkVideoFields(derivedRow, { ...template, options: derivedOptions }, clips);
 	if (!draft.prompt && isPixverseV7(derivedRow.key)) delete errors.prompt;
 	if (extra) {
 		const { klingError } = referenceHints;
@@ -536,7 +543,6 @@ function extensionControls(model: ExtensionModel) {
 // An interrupted Queue survives edits, but its body must never follow Run again.
 let prefillGeneration = 0;
 let prefillNotice = $state("");
-const checkEarlierJob = "Check Jobs for the earlier request.";
 let earlierQueue = $state("");
 let disconnected = $state<QueueKey["provider"] | null>(null);
 const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
@@ -574,7 +580,7 @@ const cancelPrefill = consumePrefill<NonNullable<PageProps["data"]["prefill"]>>(
 		seedText = controls?.seed?.toString() ?? "";
 		watermark = controls?.watermark ?? false;
 		webSearch = saved && "generation" in saved ? (saved.generation?.tools ?? "") : "";
-		if (attempt) earlierQueue = checkEarlierJob;
+		if (attempt) earlierQueue = queueNotes.earlier;
 		attempt = null;
 		clearReview();
 		prefillNotice = message;
@@ -597,7 +603,7 @@ function resetDerivedMedia() {
 	referenceType = "image";
 	referenceVideo = "";
 	referenceAudio = "";
-	audioCount = 1;
+	audioCount = clipsOf(derivedRow) ? 0 : 1;
 	groups = [[]];
 	derivedReferences = derivedRow?.references
 		? Array.from({ length: derivedRow.references.min }, () => "")
@@ -918,6 +924,7 @@ async function act(
 						frameFiles,
 						references: derivedReferences,
 						audioCount,
+						clipCount: clips && audioCount,
 						extra,
 						referenceFiles: localReferenceFiles ? referenceFiles : [],
 						localVideo,
@@ -978,7 +985,7 @@ async function act(
 			const confirmed = await composer.confirmEdits(JSON.parse(replay).batch);
 			if (!mounted || generation !== prefillGeneration) return;
 			if (!confirmed) {
-				notice = "The retry could not be confirmed. Check Jobs before queuing.";
+				notice = queueNotes.unconfirmed;
 				return;
 			}
 		}
@@ -1002,7 +1009,7 @@ async function act(
 		if (queue && response.status >= 500 && !hold) throw new Error("Queue interrupted.");
 		if (!mounted || generation !== prefillGeneration) {
 			if (queue && (response.status === 408 || (limited && !cooldown)))
-				earlierQueue = checkEarlierJob;
+				earlierQueue = queueNotes.earlier;
 			return;
 		}
 		if (!queue && revision !== composer.revision) {
@@ -1048,7 +1055,7 @@ async function act(
 		}
 		if (!response.ok) {
 			if (cooldown) {
-				notice = `Nothing sent. Provider cooldown until ${new Date(answer.until).toISOString()}. Retry this reviewed request after that time.`;
+				notice = queueNotes.cooldown.join(new Date(answer.until).toISOString());
 				return;
 			}
 			// Only the Queue service's own refusal proves that a token was never claimed.
@@ -1120,7 +1127,7 @@ async function act(
 		}
 	} catch {
 		if (generation !== prefillGeneration) {
-			if (queue) earlierQueue = checkEarlierJob;
+			if (queue) earlierQueue = queueNotes.earlier;
 			return;
 		}
 		if (queue) {
@@ -1342,7 +1349,8 @@ const frame = css({
 									hints={referenceHints}
 									muse={isMuseVideoGeneration(derivedRow.key)}
 									pixverse={isPixverseV7(derivedRow.key)}
-									imageGuide={imageHints?.guide}
+									imageGuide={imageHints?.guide ?? clips?.guide}
+									{clips}
 									imageLinkHint={imageHints?.link}
 									references={derivedRow.references}
 									kind={seedanceReferences}
@@ -1394,7 +1402,12 @@ const frame = css({
 						<DerivedVideoFields
 							{guidance}
 							onchange={edit}
-							row={derivedRow}
+							row={clips?.ignores && audioCount
+								? {
+										...derivedRow,
+										fields: derivedRow.fields.filter(({ wire }) => wire !== clips.ignores),
+									}
+								: derivedRow}
 							bind:options={derivedOptions}
 							bind:ratioSource
 							input={(derivedRow.frames && (!derivedToapisFrames || !usesFiles)) || localReferences
@@ -1548,9 +1561,7 @@ const frame = css({
 								>
 							</label>
 							<p id="seedance-seed" class={requestHelp}>
-								{invalidSeed
-									? "Invalid seed. Enter a whole number from -1 to 4,294,967,295."
-									: "Use a whole number from -1 to 4,294,967,295 or leave this blank."}
+								{queueNotes.seed[+invalidSeed]}
 							</p>
 						{/if}
 					</details>
@@ -1655,6 +1666,8 @@ const frame = css({
 					{videoFiles}
 					{editing}
 					{guidance}
+					clips={!!clips && !!audioCount}
+					listRates={queueNotes.listRates}
 					{seedanceReferences}
 					{newUploads}
 					{flashBlocked}
@@ -1774,7 +1787,7 @@ const frame = css({
 				{disconnected === provider
 					? `Connect ${providerNames[provider]} to queue.`
 					: poyo
-						? `Poyo.ai confirms account access through your balance check. ${derivedRow?.key.model ?? "H3 Max"} access for this key is unverified until Poyo.ai accepts a request.`
+						? queueNotes.access.join(` ${derivedRow?.key.model ?? "H3 Max"} `)
 						: !derivedRow && !flashEdit
 							? data.poyoVideoHint
 							: ""}

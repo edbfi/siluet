@@ -5,6 +5,7 @@ import {
 } from "../../../../../shared/media-catalog/poyo-happywan";
 import type { Body, ReviewedRule } from "../../../../../shared/media-catalog/schema";
 import { happyHorsePromptLimit } from "../../../../../shared/video-studio/prompt-limit";
+import { omniClipPins } from "../../omni-clips";
 import { kling4Rules } from "./kling4";
 import {
 	ff,
@@ -401,6 +402,28 @@ export const videoRules: readonly ReviewedRule[] = [
 			maximum: 10,
 		},
 	]),
+	// Omni clips: Siluet cannot measure a public link, so Review states the length and Poyo.ai
+	// checks it. The schema still checks the count and each link.
+	...(
+		[
+			["gemini-omni-1.1-flash", "duration from 3 to 10 seconds"],
+			["gemini-omni-1.2-flash", "each at most 15 seconds long"],
+		] as const
+	).flatMap(([model, quote]) =>
+		sources.map(
+			(source): ReviewedRule => ({
+				id: `${model}-clip-duration-${source}`,
+				model,
+				operations: [r2v],
+				source,
+				schemaSha256: omniClipPins[model][source],
+				field: "reference_video_urls",
+				constructs: ["x-video-duration-seconds"],
+				quote,
+				check: () => null,
+			}),
+		),
+	),
 	// G8: Flux 3's shared `image_urls` states each frame ID's count; the role notes type the slots.
 	...(
 		[

@@ -29,6 +29,7 @@ test("Kling 4.0 paired frames distinguish Siluet’s starting-frame limit from m
 		{
 			frameHints: { poyoUploads: {} },
 			referenceHints: { h3CombinedMediaMessage: "" },
+			queueNotes: { files: { mp4: "", wav: "", image: "", frame: "", shape: "", links: "" } },
 		},
 	);
 	expect(refusal?.message).toContain("Siluet accepts a starting frame between 2:5 and 5:2");

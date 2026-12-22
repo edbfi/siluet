@@ -3,6 +3,7 @@ import {
 	klingReferences,
 	withinKlingLimits,
 } from "../../../../shared/video-studio/kling-references";
+import { omniClips } from "../../../../shared/video-studio/omni-clips";
 import { wanGuidance } from "../../../../shared/video-studio/wan-guidance";
 import type { ImageJob } from "../../../db/image-job-store";
 
@@ -72,10 +73,16 @@ export function poyoInputSeconds(key: Key) {
 
 export const isPoyoInputV2 = (key: Key) => poyoInputSeconds(key) !== undefined;
 
+/** Ten links, or Gemini Omni's images and clips together. */
+function linkLimit(key: Key, clips: boolean) {
+	const omni = clips && omniClips(key);
+	return omni ? omni.images + omni.max : 10;
+}
+
 export function matchesInputCount(key: Key, stored: Record<string, unknown>, count: number) {
 	if (
 		!count ||
-		count > 10 ||
+		count > linkLimit(key, stored.referenceVideos !== undefined) ||
 		stored.referenceAudio !== undefined ||
 		stored.mediaCounts !== undefined
 	)
@@ -89,6 +96,26 @@ export function matchesInputCount(key: Key, stored: Record<string, unknown>, cou
 			referenceVideo === undefined &&
 			subjectViews === undefined &&
 			JSON.stringify(frames) === JSON.stringify(expected)
+		);
+	}
+	const { referenceVideos } = stored;
+	if (referenceVideos !== undefined) {
+		const omni = omniClips(key);
+		const images = references === undefined ? 0 : references;
+		return (
+			!!omni &&
+			typeof images === "number" &&
+			Number.isInteger(images) &&
+			images >= 0 &&
+			images <= omni.images &&
+			typeof referenceVideos === "number" &&
+			Number.isInteger(referenceVideos) &&
+			referenceVideos >= 1 &&
+			referenceVideos <= omni.max &&
+			count === images + referenceVideos &&
+			frames === undefined &&
+			subjectViews === undefined &&
+			referenceVideo === undefined
 		);
 	}
 	// The issuing row and schemas enforce their own maximum. A later reduction
@@ -118,6 +145,7 @@ type ExtraRoles = {
 	startImage?: string;
 	subjects?: readonly (readonly string[])[];
 	referenceVideo?: string;
+	referenceVideos?: readonly string[];
 };
 
 // Compare the media on the actual wire with the reviewed slots, including the final receipt
@@ -133,7 +161,7 @@ export function poyoWireMatches(
 		!input ||
 		typeof input !== "object" ||
 		!urls.length ||
-		urls.length > 10
+		urls.length > linkLimit(key, !!extra.referenceVideos)
 	)
 		return false;
 	const media = Object.fromEntries(
@@ -158,6 +186,13 @@ export function poyoWireMatches(
 	} else if (extra.referenceVideo !== undefined) {
 		if (!wanGuidance(key) || urls.length !== 1 || urls[0] !== extra.referenceVideo) return false;
 		expected.reference_video_urls = urls;
+	} else if (extra.referenceVideos) {
+		const clips = extra.referenceVideos;
+		const images = urls.length - clips.length;
+		if (!omniClips(key) || !clips.length || clips.some((url, i) => urls[images + i] !== url))
+			return false;
+		if (images) expected.reference_image_urls = urls.slice(0, images);
+		expected.reference_video_urls = clips;
 	} else if (
 		key.operation !== "reference-to-video" ||
 		key.model === "flux-3.1/reference-to-video" ||

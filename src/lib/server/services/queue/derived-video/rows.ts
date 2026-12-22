@@ -145,12 +145,14 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildDerivedVideoBody(row, validated.draft);
-	const { frames, startImage, references, referenceVideo, subjects } = validated.draft;
+	const { frames, startImage, references, referenceVideo, referenceVideos, subjects } =
+		validated.draft;
 	const inputUrls = [
 		...(frames ?? []),
 		...(startImage ? [startImage] : []),
 		...(references ?? []),
 		...(referenceVideo ? [referenceVideo] : []),
+		...(referenceVideos ?? []),
 		...(subjects?.flat() ?? []),
 	];
 	if (inputUrls.length && !isPoyoInput(row.key) && !isPoyoHappyWan(row.key)) return null;
@@ -261,6 +263,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		references: validated.draft.referenceVideo
 			? [validated.draft.referenceVideo]
 			: (validated.draft.references ?? []),
+		clips: referenceVideos,
 	};
 }
 

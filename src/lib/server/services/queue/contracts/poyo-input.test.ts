@@ -65,6 +65,42 @@ test.each(["kling-2.1/standard", "hailuo-2.3"])(
 	},
 );
 
+test("the Gemini Omni proof needs the stored image and clip counts to match every link", () => {
+	const key = { ...klingReferenceKey, model: "gemini-omni-1.2-flash" };
+	const sign = (...values: unknown[]) =>
+		createHmac("sha256", "test").update(JSON.stringify(values)).digest("hex");
+	const bind = (counts: Parameters<typeof videoJobContract>[2], links: number, target = key) =>
+		poyoBinding(
+			sign,
+			"job",
+			videoJobContract(target, "a".repeat(64), counts),
+			"b".repeat(64),
+			Array.from({ length: links }, (_, i) => `https://media.example.org/${i}`),
+		);
+	expect(bind({ references: 10, referenceVideos: 3 }, 13)).toStartWith("poyo2.");
+	expect(bind({ referenceVideos: 1 }, 1)).toStartWith("poyo2.");
+	for (const [counts, links] of [
+		[{ references: 10, referenceVideos: 3 }, 12],
+		[{ references: 11, referenceVideos: 2 }, 13],
+		[{ references: 9, referenceVideos: 4 }, 13],
+		[{ references: 13 }, 13],
+		[{ references: 1, referenceVideos: 1, referenceVideo: true }, 2],
+	] as const)
+		expect(() => bind(counts, links)).toThrow("Missing video input evidence.");
+	const urls = ["image", "one", "two"].map((name) => `https://media.example.org/${name}`);
+	const input = { reference_image_urls: [urls[0]], reference_video_urls: urls.slice(1) };
+	expect(poyoWireMatches(key, input, urls, { referenceVideos: urls.slice(1) })).toBeTrue();
+	expect(
+		poyoWireMatches(key, input, [urls[0], urls[2], urls[1]], { referenceVideos: urls.slice(1) }),
+	).toBeFalse();
+	expect(poyoWireMatches(key, input, urls)).toBeFalse();
+	// 1.1 allows five images beside its one clip, and Kling 4.0 takes no clip.
+	const flash11 = { ...key, model: "gemini-omni-1.1-flash" };
+	expect(bind({ references: 5, referenceVideos: 1 }, 6, flash11)).toStartWith("poyo2.");
+	expect(() => bind({ references: 6, referenceVideos: 1 }, 7, flash11)).toThrow();
+	expect(() => bind({ references: 1, referenceVideos: 1 }, 2, klingReferenceKey)).toThrow();
+});
+
 test("the Kling proof covers the start, every reference and every grouped subject view", () => {
 	const key = klingReferenceKey;
 	const urls = ["start", "scene", "side", "front"].map(

@@ -18,6 +18,7 @@ type VideoFiles = {
 type Guidance = {
 	frameHints: { poyoUploads: Record<string, ReturnType<typeof frameUploadGuidance>> };
 	referenceHints: { h3CombinedMediaMessage: string };
+	queueNotes: { files: Record<"mp4" | "wav" | "image" | "frame" | "shape" | "links", string> };
 };
 
 /**
@@ -93,8 +94,9 @@ function fileProblem(
 	{ derivedRow, localVideo, localWav, localReferences }: VideoFiles,
 	data: Guidance,
 ) {
+	const notes = data.queueNotes.files;
 	if (!derivedRow || localVideo) {
-		if (status === 413) return "The MP4 to upload exceeds 50 MB. Choose a smaller clip.";
+		if (status === 413) return notes.mp4;
 		return null;
 	}
 	if (status === 400 && answer.error === "frame-shape") {
@@ -102,21 +104,18 @@ function fileProblem(
 		if (typeof tier !== "string" || typeof width !== "number" || typeof height !== "number")
 			return null;
 		if (derivedRow.key.provider === "toapis")
-			return `The Starting frame is ${width} × ${height} px. Choose a file with an aspect ratio between 2:5 and 5:2.`;
+			return `The Starting frame is ${width} × ${height} px. ${notes.shape}`;
 		return typeof answer.message === "string" ? answer.message : null;
 	}
 	if (status === 400 && answer.error === "combined-media")
 		return data.referenceHints.h3CombinedMediaMessage;
 	if (status === 413) {
-		if (localWav)
-			return "The WAV to upload exceeds 15 MB. Attach a smaller file or turn on metadata removal in Settings.";
-		if (localReferences)
-			return `Reference image ${answer.position} exceeds Siluet's 10,000,000-byte prepared-file limit. Choose a smaller JPEG or PNG.`;
+		if (localWav) return notes.wav;
+		if (localReferences) return `Reference image ${answer.position} ${notes.image}`;
 		return derivedRow.key.provider === "toapis"
-			? "The Starting frame exceeds ToAPIs’ 30 MB upload limit. Choose a smaller file."
+			? notes.frame
 			: frameLimitMessage(answer, data.frameHints.poyoUploads[derivedRow.key.model]);
 	}
-	if (status === 400 && typeof answer.reason === "string")
-		return "This model does not take local frames yet. Use public links instead.";
+	if (status === 400 && typeof answer.reason === "string") return notes.links;
 	return null;
 }

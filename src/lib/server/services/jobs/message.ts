@@ -83,6 +83,8 @@ const mediaRejections: Record<MediaKind, string> = {
 		"Poyo.ai could not use a reference image or the audio clip and created no task. Check the public links and file limits shown in Review.",
 	"wan-video":
 		"Poyo.ai could not use the reference video and created no task. Check that the link is public and points to an MP4 or MOV clip lasting 1–15 seconds at 16 fps or more.",
+	"omni-clips":
+		"Poyo.ai could not use a reference and created no task. Check that each link is public and each clip fits the length shown in Review.",
 	frame:
 		"ToAPIs refused a frame before creating a task. Check that each URL is publicly reachable, points to a readable still image within 30 MB, and has no credentials.",
 	source:
@@ -112,6 +114,7 @@ const unreadableMedia: Record<MediaKind, string | null> = {
 	"toapis-happywan-audio": "ToAPIs could not read the references.",
 	"happywan-audio": "The provider could not read a reference image or the audio clip.",
 	"wan-video": null,
+	"omni-clips": "The provider could not read one or more references.",
 	"mini-video": null,
 	"mini-image-audio": null,
 	other: null,

@@ -20,6 +20,7 @@ import {
 } from "../../../../src/lib/server/providers/poyo/catalog/references";
 import { reviewedRules } from "../../../../src/lib/server/providers/poyo/catalog/rules";
 import { videoDispositions } from "../../../../src/lib/server/providers/poyo/catalog/video/dispositions";
+import { omniClipPins } from "../../../../src/lib/server/providers/poyo/omni-clips";
 import { wanGuidancePins } from "../../../../src/lib/server/providers/poyo/wan-guidance";
 import {
 	type DerivedVerifiedOperation,
@@ -197,14 +198,28 @@ export function crossCheck(
 	}
 }
 
-/** A re-pin must recheck the full Wan operation, including the role and cross-field prose. */
-export function checkWanGuidance(rows: readonly DerivedRow[], sources: RowSources = pinned) {
-	for (const [model, pin] of Object.entries(wanGuidancePins)) {
+const clipPins = {
+	...Object.fromEntries(
+		Object.entries(wanGuidancePins).map(([model, pin]) => [
+			model,
+			{
+				...pin,
+				catalog: "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b",
+				rest: "9997b8bed51e8cc454f1cc9c6f2304bf0f18e607c386f5eba20faaf93984887c",
+			},
+		]),
+	),
+	...omniClipPins,
+};
+
+/** A re-pin must recheck the full clip operation, including the role and cross-field prose. */
+export function checkClipEvidence(rows: readonly DerivedRow[], sources: RowSources = pinned) {
+	for (const [model, pin] of Object.entries(clipPins)) {
 		const row = rows.find((candidate) => candidate.model === model);
 		if (
 			row?.spec !== pin.spec ||
-			row.catalog !== "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b" ||
-			row.rest !== "9997b8bed51e8cc454f1cc9c6f2304bf0f18e607c386f5eba20faaf93984887c" ||
+			row.catalog !== pin.catalog ||
+			row.rest !== pin.rest ||
 			sources.manifest?.[pin.spec] !== pin.openapi ||
 			sources.pages?.[pin.page]?.sha256 !== pin.output ||
 			!row.inputs.includes("reference_video_urls")

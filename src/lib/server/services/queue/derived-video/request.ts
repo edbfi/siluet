@@ -37,6 +37,7 @@ import {
 } from "../../../../shared/video-studio/kling-references";
 import { isKling45 } from "../../../../shared/video-studio/kling45";
 import { isMuseVideoGeneration } from "../../../../shared/video-studio/muse-video";
+import { omniClips } from "../../../../shared/video-studio/omni-clips";
 import { isPixverseV7 } from "../../../../shared/video-studio/pixverse";
 import { seedanceReferenceKind } from "../../../../shared/video-studio/seedance-references";
 import { isSeedance26Text } from "../../../../shared/video-studio/seedance26";
@@ -143,6 +144,10 @@ export function parseDerivedVideoRequest(
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const guidance =
 		plain(key) && wanGuidance(key) && plain(draft) && Object.hasOwn(draft, "referenceVideo");
+	const clips =
+		plain(key) && plain(draft) && Object.hasOwn(draft, "referenceVideos")
+			? omniClips(key)
+			: undefined;
 	const happyLinks = plain(key) && isToapisHappyWanReference(key);
 	const referenced =
 		!guidance && (happyLinks || poyoReferences || imageLinks || referenceKind !== null);
@@ -228,20 +233,29 @@ export function parseDerivedVideoRequest(
 			draft,
 			guidance
 				? videoDraftKeys
-				: audio
-					? [...mediaKeys, "referenceAudio"]
-					: multiAudio
-						? multiAudioDraftKeys
-						: referenced && klingReferences(key)
-							? klingDraftKeys(referenceDraftKeys, draft)
-							: mediaKeys,
+				: clips
+					? [...referenceDraftKeys, "referenceVideos"]
+					: audio
+						? [...mediaKeys, "referenceAudio"]
+						: multiAudio
+							? multiAudioDraftKeys
+							: referenced && klingReferences(key)
+								? klingDraftKeys(referenceDraftKeys, draft)
+								: mediaKeys,
 		) ||
 		(referenced &&
 			(!Array.isArray(draft.references) ||
-				draft.references.length < 1 ||
+				draft.references.length < (clips ? 0 : 1) ||
 				draft.references.length > maxReferences ||
 				(klingReferences(key) && !klingImages(draft, draft.references)) ||
 				!Array.from(draft.references).every(
+					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
+				))) ||
+		(clips &&
+			(!Array.isArray(draft.referenceVideos) ||
+				draft.referenceVideos.length < 1 ||
+				draft.referenceVideos.length > clips.max ||
+				!Array.from(draft.referenceVideos).every(
 					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
 				))) ||
 		(framed &&
