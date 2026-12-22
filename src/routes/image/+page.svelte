@@ -202,15 +202,9 @@ function editField({ target }: Event) {
 // A Queue-eligible derived row for one operation, by its provider and exact model ID.
 const queueRow = (provider: PickerProvider, model: string, ...operations: ImageQueueOperation[]) =>
 	imageChoiceRowFor(catalog?.rows ?? [], provider, model, ...operations);
-const derivedOperations: readonly ImageQueueOperation[] = [
-	"text-to-image",
-	"reference-image-edit",
-	"localized-mask-image-edit",
-	"image-background-removal",
-	"image-translation",
-	"sequential-image-set",
-	"image-layer-decomposition",
-];
+const derivedOperations = $derived(
+	Object.keys(catalog?.review.fields.operations ?? {}) as ImageQueueOperation[],
+);
 // The picker's value: a released model's ID, or a derived row's `provider:model` token.
 const composerModel = $derived(
 	composer.model === "derived"

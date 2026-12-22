@@ -130,15 +130,6 @@ async function useMatch() {
 	await tick();
 	if (wire) document.getElementById(`${id}-${wire}`)?.focus();
 }
-const operationNames: Record<ImageQueueOperation, string> = {
-	"text-to-image": "Create image",
-	"reference-image-edit": "Edit with references",
-	"localized-mask-image-edit": "Localized mask edit",
-	"image-background-removal": "Remove background",
-	"image-translation": "Translate image",
-	"sequential-image-set": "Create image series",
-	"image-layer-decomposition": "Decompose image",
-};
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
 const visibleFields = $derived(
@@ -157,12 +148,6 @@ const safetyFields = $derived(
 	),
 );
 const nanoStandard = $derived(nanoStandardOperation(row.key));
-const searchNames: Record<string, string> = {
-	none: "Off",
-	web: "Web search",
-	image: "Image search",
-	web_image: "Web and image search",
-};
 function valueLabel(field: QueueField, value: unknown) {
 	const text = String(value);
 	if (field.wire === "source_language" || field.wire === "target_language")
@@ -172,7 +157,7 @@ function valueLabel(field: QueueField, value: unknown) {
 	if (field.wire === promptOptimizationWire) return capitalised(text);
 	if (field.wire === seedreamSearchWire) return "Request web search";
 	if (nanoStandard) {
-		if (field.wire === "metadata.grounding") return searchNames[text] ?? text;
+		if (field.wire === "metadata.grounding") return copy.search[text] ?? text;
 		if (field.wire === nanoThinkingWire)
 			return text === "min" ? "Minimal" : text === "auto" ? "Automatic" : capitalised(text);
 		if (field.wire === "metadata.media_resolution") return capitalised(text.replace("_", " "));
@@ -430,7 +415,7 @@ function change(index: number, by?: number) {
 			value={row.key.operation}
 			choices={operations.map((value) => ({
 				value,
-				label: operationNames[value],
+				label: copy.operations[value],
 				disabled: fullGuides && value === "localized-mask-image-edit",
 			}))}
 			onchange={onOperation}
@@ -449,10 +434,10 @@ function change(index: number, by?: number) {
 	{:else}
 		<div class={requestField}>
 			<span class={requestLabel}>Operation</span>
-			<span>{operationNames[row.key.operation]}</span>
+			<span>{copy.operations[row.key.operation]}</span>
 			{#if row.heldEdit}
 				<p class={requestHelp}>
-					{operationNames["reference-image-edit"]} · Review only. {row.heldEdit}
+					{copy.operations["reference-image-edit"]} · Review only. {row.heldEdit}
 				</p>
 			{/if}
 		</div>

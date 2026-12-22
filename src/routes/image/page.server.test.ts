@@ -272,6 +272,8 @@ test("Image Review packs its offline disclosures and leaves missing terms unavai
 		undefined,
 		{ ...data.review, confirm: undefined },
 		{ ...data.review, fields: undefined },
+		{ ...data.review, fields: { ...fields, operations: undefined } },
+		{ ...data.review, fields: { ...fields, search: undefined } },
 		{ ...data.review, fields: { ...fields, prompt: undefined } },
 		{ ...data.review, fields: { ...fields, prompt: { generate: fields.prompt.generate } } },
 		{ ...data.review, fields: { ...fields, prompt: { edit: fields.prompt.edit } } },

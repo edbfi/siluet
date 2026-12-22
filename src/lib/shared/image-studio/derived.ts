@@ -38,7 +38,7 @@ import {
 import { seedreamSearchWire } from "../media-catalog/seedream-search";
 import { nanoThinkingWire } from "../media-catalog/toapis-nano";
 import type { StageShape } from "../media-staging/descriptor";
-import { hasKeys } from "../pricing/feed";
+import { hasKeys, isPricingRecord as plain } from "../pricing/feed";
 import { capitalised, grouped } from "../text";
 import { fileByteLimit, isPublicReferenceUrl } from "./file-edit";
 import { colorPreference, parseColor } from "./recraft-colors";
@@ -103,11 +103,6 @@ export function referenceFileShapeError(
 }
 
 const draftKeys = ["model", "operation", "prompt", "options"];
-
-const plain = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" &&
-	value !== null &&
-	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
 const labels: Readonly<Record<string, string>> = {
 	...Object.fromEntries(

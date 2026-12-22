@@ -1,3 +1,4 @@
+import type { ImageQueueOperation } from "../media-catalog/queue-row";
 import { priceCopy } from "./price-copy";
 import { referenceCap, referenceFileHelp } from "./references";
 import { type SeedreamProvider, seedreamEligibilityNote } from "./seedream-options";
@@ -35,11 +36,30 @@ export const imageReviewGuidance = {
 		},
 		framing:
 			"With Follow references (Auto), Poyo.ai determines framing. Choose a fixed aspect ratio when framing matters.",
+		cleared: "Reference images cleared.",
+		chooseAgain: "Reference images cleared. Choose them again for this request.",
+		transparency: "Transparency requires PNG.",
 		optimization: "Model default leaves this option out. ToAPIs does not document the default.",
 		restriction:
 			"ToAPIs may use a fallback when your account and region are eligible. Fallback is unavailable in mainland China and China sales regions.",
 	},
 	fields: {
+		// In the order the composer prefers them.
+		operations: {
+			"text-to-image": "Create image",
+			"reference-image-edit": "Edit with references",
+			"localized-mask-image-edit": "Localized mask edit",
+			"image-background-removal": "Remove background",
+			"image-translation": "Translate image",
+			"sequential-image-set": "Create image series",
+			"image-layer-decomposition": "Decompose image",
+		} satisfies Record<ImageQueueOperation, string>,
+		search: {
+			none: "Off",
+			web: "Web search",
+			image: "Image search",
+			web_image: "Web and image search",
+		} as Partial<Record<string, string>>,
 		prompt: {
 			generate: {
 				example:

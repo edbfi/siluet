@@ -160,10 +160,7 @@ function select(provider: SeedreamProvider | null, operation: SeedreamOperation 
 	ratioSource = previousOptions?.source ?? "default";
 	selectionStatus = "";
 	if (draft.references.length) {
-		selectionStatus =
-			provider && operation === "edit"
-				? "Reference images cleared. Choose them again for this request."
-				: "Reference images cleared.";
+		selectionStatus = provider && operation === "edit" ? guidance.chooseAgain : guidance.cleared;
 	}
 	previewIndex = 0;
 	referenceDraft = createReferenceDraft();
@@ -321,7 +318,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 			/>
 		</div>
 		{#if draft.options.background === "transparent"}
-			<p class={[requestHelp, css({ marginTop: "0.375rem" })]}>Transparency requires PNG.</p>
+			<p class={[requestHelp, css({ marginTop: "0.375rem" })]}>{guidance.transparency}</p>
 		{/if}
 		{#if draft.provider === "toapis"}
 			{#if choices.standardPromptSupported}

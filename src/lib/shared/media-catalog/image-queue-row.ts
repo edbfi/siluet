@@ -37,7 +37,13 @@ export function expandImageComposer(catalog: {
 	const { fields, confirm } = catalog.review ?? {};
 	if (
 		// The composer reads into these groups as it mounts.
-		![fields?.prompt?.generate, fields?.prompt?.edit, confirm].every(Boolean) ||
+		![
+			fields?.prompt?.generate,
+			fields?.prompt?.edit,
+			fields?.operations,
+			fields?.search,
+			confirm,
+		].every(Boolean) ||
 		!catalog.seedreamRequirement ||
 		guidance.length !== entries.length ||
 		guidance.some(({ filtering }) => !filtering) ||
