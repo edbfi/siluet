@@ -115,6 +115,11 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 		await studio(submitted.next_read_at, async (origin) => {
 			await page.goto(`${origin}/jobs/${id}`);
 			await expect(state).toHaveAttribute("data-state", "waiting");
+			await expect(page.locator(`#job-${id}`)).toContainText("Automatic status checks are on.");
+			await expect(page.locator(`#job-${id}`)).not.toContainText(/manually|Tracking paused/);
+			await page.goto(`${origin}/jobs`);
+			await expect(page.locator("main")).toContainText("Open the job for status check details.");
+			await expect(page.locator("main")).not.toContainText(/1 paused|Tracking paused/);
 		});
 		expect(calls).toEqual([status]);
 
