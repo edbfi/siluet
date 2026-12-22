@@ -92,6 +92,7 @@ import {
 	flashMp4ProfileHeader,
 	miniMp4ProfileHeader,
 } from "#lib/shared/media-staging/descriptor.ts";
+import { postJson } from "#lib/shared/post-json.ts";
 import { consumePrefill } from "#lib/shared/prompts/consume-prefill.ts";
 import { checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
@@ -978,11 +979,7 @@ async function act(
 			}
 		}
 		const { files, route } = videoEndpoint(body, queue);
-		const response = await fetch(route, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body,
-		});
+		const response = await postJson(route, body);
 		if (queue && response.ok) activityPoller().nudge();
 		const answer = await response.json().catch(() => null);
 		if (queue && response.ok && (typeof answer?.jobId !== "string" || !answer.jobId))

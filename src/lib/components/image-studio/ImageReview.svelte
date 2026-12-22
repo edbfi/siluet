@@ -45,6 +45,7 @@ import type { expandImageComposer } from "#lib/shared/media-catalog/image-queue-
 import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
+import { postJson } from "#lib/shared/post-json.ts";
 import type { PricingFeeds, PricingProvider } from "#lib/shared/pricing/feeds.ts";
 import { checkInventory } from "#lib/shared/providers/check-inventory.ts";
 import { providerNames } from "#lib/shared/providers/connections.ts";
@@ -419,14 +420,6 @@ $effect(() => {
 	if (feedback && feedback.request !== request) feedback = null;
 });
 
-function post(path: string, body: object | string) {
-	return fetch(path, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: typeof body === "string" ? body : JSON.stringify(body),
-	});
-}
-
 // A file Review or Queue found copies stale. Listed positions are prepared again, and
 // their copies' own status describes the preparation; with none listed only the terms
 // changed, so every staged copy stays and a fresh Review is needed.
@@ -491,7 +484,7 @@ async function inspect() {
 		(!editor || editor.revision === composer.revision) &&
 		(input === request || provisional);
 	try {
-		const response = await post(input.files ? "/image/file-review" : "/image/review", {
+		const response = await postJson(input.files ? "/image/file-review" : "/image/review", {
 			...wire(input),
 			acceptUnknown: false,
 			...(editor && { batch: editor }),
@@ -586,7 +579,7 @@ async function submit(sent: Submission, input: QueueInput | null) {
 	};
 	try {
 		const { files } = sent;
-		const response = await post(files ? "/image/file-queue" : "/image/queue", sent.body);
+		const response = await postJson(files ? "/image/file-queue" : "/image/queue", sent.body);
 		const result = await response.json().catch(() => null);
 		if (response.ok) {
 			const jobId = result?.jobId;
