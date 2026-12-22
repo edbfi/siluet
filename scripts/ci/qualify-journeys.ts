@@ -18,8 +18,8 @@ for (const name of ["SILUET_WIDE_CANDIDATE", "SILUET_PAIR_CANDIDATE"])
 const scratch = await mkdtemp(join(tmpdir(), "journeys-"));
 const running = new Set<Bun.Subprocess>();
 let interrupted: string | undefined;
-// Each lane has its own process group, so one INT reaches Playwright, its browsers and the studio.
-// Stay alive until they close, then remove the scratch directory.
+// Each lane has its own process group, so one INT reaches Playwright and the studio. Playwright
+// closes its browsers. Stay alive until the lanes exit, then remove the scratch directory.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
 	process.on(signal, () => {
 		if (interrupted) return;

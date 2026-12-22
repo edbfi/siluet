@@ -3,6 +3,18 @@ import { checkPairJourneys, pairJourneys } from "./pair-journeys";
 
 type Listed = { file: string; specs: { title: string }[]; suites?: Listed[] };
 
+test("every spec file that needs a pair archive is qualified", async () => {
+	const found: string[] = [];
+	for await (const file of new Bun.Glob("*.spec.ts").scan("tests/browser"))
+		if (
+			/test\.skip\(\s*!process\.env\.SILUET_PAIR_(POLL_)?CANDIDATE\b/.test(
+				await Bun.file(`tests/browser/${file}`).text(),
+			)
+		)
+			found.push(file);
+	expect(found.sort()).toEqual(Object.keys(pairJourneys).sort());
+});
+
 test("the qualified pair journeys are exactly the ones Playwright finds", async () => {
 	const list = Bun.spawn(
 		[process.execPath, "--bun", "playwright", "test", "--list", "--project=chromium"].concat(
