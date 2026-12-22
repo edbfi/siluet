@@ -1408,66 +1408,87 @@ test("a lost link waits for the captured sibling before its one read", async () 
 	await h.jobs.close();
 });
 
-test.each(["clock", "invalid clock", "pause", "key", "cutoff", "removed", "closed"] as const)(
-	"a lost link keeps the recovery limits (%s)",
-	async (limit) => {
-		await using f = await openDelivery();
-		const h = await setup(f);
-		const { controls } = h;
-		delete controls.item.url;
-		await h.refresh();
-		controls.time += 15000;
-		// The transfer is last allowed here, after its link was handed over.
-		const at = controls.time + 30000;
-		let stopped = false;
-		const worker = start(
-			f,
-			h,
-			async (url) => {
-				if (!stopped && limit === "clock") controls.time -= 10000;
-				else if (!stopped && limit === "invalid clock") controls.time = NaN;
-				else if (!stopped) await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
-				stopped = true;
-				return success(url);
-			},
-			undefined,
-			undefined,
-			async () => {
-				if (!stopped) controls.time = at;
-				return transport.resolve();
-			},
-		);
-		await worker.idle();
-		expect((await members(f))[1]).toMatchObject({ outcome: "pending", tries: 0, attempt: null });
-		expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(true);
-		await f.db.use((db) =>
-			db.run(
-				sql`INSERT OR IGNORE INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
-			),
-		);
-		if (limit === "invalid clock") controls.time = at - 10000;
-		if (limit === "pause")
-			await f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason='unknown-status'`));
-		if (limit === "key")
-			await providerStore(f.db).save("toapis", "replacement", controls.time, false, 1);
-		if (limit === "cutoff") controls.time = controls.expiry;
-		if (limit === "removed") await worker.discard(h.id);
-		if (limit === "closed") await h.jobs.close();
-		for (let i = 0; i < 3; i++) {
-			worker.recheck();
-			await worker.idle();
-		}
-		expect(controls.reads).toBe(1);
-		if (limit.endsWith("clock")) {
+test.each([
+	"clock",
+	"refused clock",
+	"invalid clock",
+	"pause",
+	"key",
+	"cutoff",
+	"removed",
+	"closed",
+] as const)("a lost link keeps the recovery limits (%s)", async (limit) => {
+	await using f = await openDelivery();
+	const h = await setup(f);
+	const { controls } = h;
+	delete controls.item.url;
+	await h.refresh();
+	controls.time += 15000;
+	// The transfer is last allowed here, after its link was handed over.
+	const at = controls.time + 30000;
+	let stopped = false;
+	const worker = start(
+		f,
+		h,
+		async (url) => {
+			if (!stopped && limit === "clock") controls.time -= 10000;
+			else if (!stopped && limit === "refused clock") throw Error("sent after refusal");
+			else if (!stopped && limit === "invalid clock") controls.time = NaN;
+			else if (!stopped) await f.db.use((db) => db.run(sql`DELETE FROM provider_inventory`));
+			stopped = true;
+			return success(url);
+		},
+		undefined,
+		undefined,
+		async () => {
+			if (stopped) return transport.resolve();
 			controls.time = at;
-			worker.recheck();
-			await worker.idle();
-			expect(controls.reads).toBe(2);
-			expect((await members(f))[1]).toMatchObject({ outcome: "saved", tries: 0 });
-		}
-		await h.jobs.close();
-	},
-);
+			if (limit === "refused clock") {
+				// The check at this valid time refuses the list. Then the clock rolls back.
+				stopped = true;
+				await checkModels(f, 1);
+				const use = f.db.use;
+				const refusing = spyOn(f.db, "use").mockImplementationOnce(async (work) => {
+					const value = await use(work);
+					controls.time = at - 10000;
+					refusing.mockRestore();
+					return value;
+				});
+			}
+			return transport.resolve();
+		},
+	);
+	await worker.idle();
+	expect((await members(f))[1]).toMatchObject({ outcome: "pending", tries: 0, attempt: null });
+	expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(true);
+	await f.db.use((db) =>
+		db.run(
+			sql`INSERT OR IGNORE INTO provider_inventory VALUES ('toapis','https://api.toapis.com','video',1,1,${now},'succeeded','["happywan"]')`,
+		),
+	);
+	if (limit === "refused clock") await checkModels(f, now);
+	if (limit === "invalid clock") controls.time = at - 10000;
+	if (limit === "pause")
+		await f.db.use((db) => db.run(sql`UPDATE image_job SET pause_reason='unknown-status'`));
+	if (limit === "key")
+		await providerStore(f.db).save("toapis", "replacement", controls.time, false, 1);
+	if (limit === "cutoff") controls.time = controls.expiry;
+	if (limit === "removed") await worker.discard(h.id);
+	if (limit === "closed") await h.jobs.close();
+	for (let i = 0; i < 3; i++) {
+		worker.recheck();
+		await worker.idle();
+	}
+	expect(controls.reads).toBe(1);
+	if (limit.endsWith("clock")) {
+		controls.time = at;
+		worker.recheck();
+		await worker.idle();
+		expect(controls.reads).toBe(2);
+		expect((await members(f))[1]).toMatchObject({ outcome: "saved", tries: 0 });
+	}
+	await h.jobs.close();
+});
 
 test("an invalid clock costs only the stopped file its link", async () => {
 	await using f = await openDelivery();
@@ -1585,3 +1606,47 @@ test("a sibling finishing past its cutoff still moves the lost link's clock floo
 	}
 	await h.jobs.close();
 });
+
+test.each(["available", "missing"] as const)(
+	"a sibling expiring just before its sweep does not strand the lost link (%s)",
+	async (reply) => {
+		await using f = await openDelivery();
+		const h = await setup(f);
+		const { controls } = h;
+		await h.refresh();
+		const cutoff = controls.time + 20000;
+		await f.db.use((db) =>
+			db.run(
+				sql`UPDATE gallery_pair_member SET details=${JSON.stringify({ retryUntil: cutoff })} WHERE position=1`,
+			),
+		);
+		const claim = await h.claim(2);
+		const stop = async () => {
+			await checkModels(f, 1);
+			return transport.resolve();
+		};
+		expect(await h.jobs.capturePair?.(claim, { ...transport, resolve: stop })).toBe("fenced");
+		await checkModels(f, controls.time);
+		expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(false);
+		controls.time = cutoff;
+		for (const run of [...controls.timers.keys()]) await run();
+		expect(await h.jobs.pairWorker?.pendingRead(h.id)).toBe(true);
+		if (reply === "missing") delete controls.item.url;
+		// The clip's row still waits here. Only a later sweep would settle it.
+		for (let i = 0; i < 3; i++) {
+			await h.jobs.recoverPair?.(h.id);
+			expect(controls.reads).toBe(2);
+		}
+		const requests: string[] = [];
+		await start(f, h, async (url) => {
+			requests.push(url.pathname);
+			return success(url);
+		}).idle();
+		expect(requests).toEqual(["/frame"]);
+		expect(controls.reads).toBe(2);
+		const [clip, still] = await members(f);
+		expect(clip).toMatchObject({ outcome: reply === "missing" ? "missing" : "failed", due: null });
+		expect(still).toMatchObject({ outcome: "saved", tries: 0 });
+		await h.jobs.close();
+	},
+);

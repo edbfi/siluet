@@ -84,12 +84,14 @@ export function pairHandoffs(
 		// must also still own the exact rank committed for its damage retry.
 		const positions = startup.get(id);
 		startup.delete(id);
+		const at = eligible.get(id) ?? 0;
 		const accepted =
 			eligible.delete(id) &&
 			!!snapshot &&
 			snapshot.every((member) => {
 				const row = positions?.get(member.position);
-				if (!row) return member.due === null;
+				// Recovery settles a sibling that expired before the sweep reached it.
+				if (!row) return member.due === null || (member.cutoff !== null && member.cutoff <= at);
 				if (row.generation !== member.generation || row.cause !== member.cause) return false;
 				return (
 					member.due === null ||
@@ -297,7 +299,7 @@ export function pairHandoffs(
 					});
 					return;
 				}
-				if (!revision && result?.kind !== "held") {
+				if (worker && !revision && result?.kind !== "held") {
 					const { generation, cause } = snapshot;
 					entry.lost.set(position, { job_id: id, position, generation, cause, revision: null });
 				}

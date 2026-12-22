@@ -49,6 +49,8 @@ test("first pair handoff survives replacement and shares the shorter Save deadli
 		}),
 	).rejects.toThrow("writer failed");
 	expect(controls.timers.size).toBe(0);
+	// A direct caller owns its link. The tracker never sees that transfer fail.
+	expect(await jobs.pairWorker?.pendingRead(id)).toBe(false);
 	expect(got).toEqual(
 		[pairFiles.last_frame_url, pairFiles.url].map((url) => ({
 			url,
