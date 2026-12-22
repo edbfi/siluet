@@ -35,8 +35,9 @@ export function videoDispatchProof(
 	);
 }
 
-// Identify trial requests before the unsigned dispatch shortcut. The signed
-// claim still has to match every field of a permitted request.
+// Reserve every Pro 1080p operation before the unsigned dispatch shortcut.
+// Only a standalone text request can match the signed v6 claim. Even a
+// single job in the draft queue needs separate dispatch checks.
 export function isSeedanceTrialTarget(target: VideoTarget) {
 	return (
 		target.provider === "poyo" &&
