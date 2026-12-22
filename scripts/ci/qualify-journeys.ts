@@ -20,11 +20,16 @@ const running = new Set<Bun.Subprocess>();
 let interrupted: string | undefined;
 // Each lane has its own process group, so one INT reaches Playwright, its browsers and the studio.
 // Stay alive until they close, then remove the scratch directory.
-for (const signal of ["SIGINT", "SIGTERM"] as const)
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
 	process.on(signal, () => {
 		if (interrupted) return;
 		interrupted = signal;
-		for (const { pid } of running) process.kill(-pid, "SIGINT");
+		for (const { pid } of running)
+			try {
+				process.kill(-pid, "SIGINT");
+			} catch {
+				// This group has just ended. Still stop the other one.
+			}
 	});
 
 async function run(name: string, command: string[], env: object, log?: string) {
@@ -87,3 +92,5 @@ try {
 } finally {
 	await rm(scratch, { recursive: true, force: true });
 }
+// A signal can also arrive after the last journey ends.
+if (interrupted) throw new Error(`Stopped by ${interrupted}.`);

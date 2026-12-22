@@ -32,8 +32,7 @@ jobs:
           bash scripts/ci/install-linux-browser.sh firefox
           bash scripts/ci/install-linux-browser.sh webkit
       - run: |
-          # Forward cancellation to the x64 browser coordinator through Bun and its shell.
-          if [[ "$EXPECT_RUNNER" != linux/x64 ]]; then bun run --bun qualify; exit; fi
+          # Forward cancellation to the browser coordinators through Bun and its shell.
           set -m
           bun run --bun qualify &
           step=$!

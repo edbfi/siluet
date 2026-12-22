@@ -96,7 +96,7 @@ try {
 		// Standalone runs also need the ordinary build normally supplied by qualify.sh.
 		if (mode === "shared-control" && process.env[name]) continue;
 		// qualify.sh names the other two so the pair journeys can reuse them.
-		const target = process.env[name] ?? join(scratch, mode);
+		const target = process.env[name] || join(scratch, mode);
 		process.env[name] = target;
 		await mkdir(target);
 		await Bun.$`bun tests/browser/prepare-capture-fixture-build.ts ${target} ${commit} ${mode}`;
