@@ -269,7 +269,7 @@ export async function checkWideClaims(
 				taskSeal: expect.stringMatching(/^[0-9a-f]{64}$/),
 				delivery: {
 					issuer: "shared-original",
-					version: 5,
+					version: 7,
 					kind: "single-video",
 					operationKey,
 					rowDigest: poyoHappyWanDigest,

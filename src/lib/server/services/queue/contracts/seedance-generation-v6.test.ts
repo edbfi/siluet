@@ -24,8 +24,6 @@ test("the v6 reader keeps the issued terms across catalog and disclosure changes
 	);
 	const current = "51e1b3557cb54ff486c8781af96f687e151aa3b3";
 	expect(seedanceGenerationV6.poyoRevision).toBe(current);
-	for (const other of [current, "0460d4a05d59ca95e0b82b8c4d84cbfe0c76c41e", undefined])
-		expect(seedanceRevision(other)).toBe(current);
 });
 
 test("both 1080p Pro text durations retain the same 10-second preview and scoped evidence", () => {

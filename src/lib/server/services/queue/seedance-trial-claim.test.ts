@@ -101,6 +101,7 @@ test.each([5, 10])(
 		});
 		expect(stored).toMatchObject({
 			candidateStamp: trial.stamp,
+			revision: "51e1b3557cb54ff486c8781af96f687e151aa3b3",
 			delivery: { version: 6, settings: { duration } },
 			inputTags: [],
 			targetDigest: sign("shared-single-video-target-v1", id, target),
