@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { RecentPhase, RecentUpload, SaveFailure } from "../../shared/activity/activity";
 import type { ProviderId } from "../../shared/providers/connections";
+import type { PairActivity } from "../services/jobs/pair-facts";
 import { extensionWorkEnabled, jobWorkEnabled, wanStatus } from "./extension-trial";
 import type { FilePhase } from "./file-attempt";
 import { uploadLine } from "./file-line-position";
@@ -175,6 +176,7 @@ export async function activityRows(
 	windowMs: number,
 	limit: number,
 	readability: () => Promise<(job: JobCredentialScope) => boolean>,
+	pairs?: PairActivity,
 ) {
 	const { use } = installation;
 	const extensionTrial = extensionEnabled(installation);
@@ -200,6 +202,20 @@ export async function activityRows(
 	const unreadable = scopes.filter(
 		(scope) => !readable({ ...scope, video_terms: scope.video ? "" : null }),
 	);
+	const selected = (ids: readonly string[]) =>
+		sql`image_job.id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+	const columns = sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
+    image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
+    ${since} AS time, image_job.created_at, image_job.batch_id, image_job.slot,
+    image_job.attempt, image_job.video_progress AS progress`;
+	// The ordinary branches never match a pair.
+	const pairWork = pairs?.active.length
+		? sql` UNION ALL SELECT ${columns} FROM image_job WHERE ${selected(pairs.active)}
+			AND image_job.state IN ('submitting','waiting','running','completed')`
+		: sql.empty();
+	const pairEnded = pairs?.ended.length
+		? sql`(${wanStatus} OR ${selected(pairs.ended)})`
+		: wanStatus;
 	return use(async (db) => {
 		// A grant can outlive its initiating job. It keeps the group visible,
 		// but never contributes a live member or displaces a member's figure.
@@ -210,11 +226,8 @@ export async function activityRows(
 		statusEnabled,
 		now,
 		unreadable,
-		sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
-    image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
-    ${since} AS time, image_job.created_at, image_job.batch_id, image_job.slot,
-    image_job.attempt, image_job.video_progress AS progress`,
-	)} UNION ALL ${pendingDispatches(now)}
+		columns,
+	)}${pairWork} UNION ALL ${pendingDispatches(now)}
    UNION ALL SELECT image_job.id,image_job.provider,image_job.model,image_job.operation,image_job.state,image_job.file_phase,
    ${videoJobSql},c.granted_at,image_job.created_at,NULL,NULL,NULL,NULL
    FROM draft_copy c INDEXED BY draft_grants CROSS JOIN image_job
@@ -281,7 +294,7 @@ export async function activityRows(
 				image_job.phase_changed_at AS time
 			FROM image_job INDEXED BY image_job_phase_changed
 			WHERE image_job.phase_changed_at>${cutoff} AND CASE WHEN ${pairMarkerPresent}
-				THEN ${wanStatus} AND image_job.state IN ('failed','rejected','unknown','completed')
+				THEN ${pairEnded} AND image_job.state IN ('failed','rejected','unknown','completed')
 				ELSE ${ended} END
 			UNION ALL
 			SELECT batch.id, batch.provider, batch.model, NULL, batch.id, NULL, NULL, 'stopped', NULL, batch.closed_at

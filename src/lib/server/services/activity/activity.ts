@@ -18,6 +18,7 @@ import { activitySetRevision } from "../../db/gallery-set";
 import type { JobCredentialScope } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import type { UploadProgressMap } from "../file-edit/upload-progress";
+import type { PairActivity } from "../jobs/pair-facts";
 import type { JobSummary } from "../jobs/summary";
 import { uploadRole } from "../queue/contract";
 
@@ -62,6 +63,7 @@ export function createActivity(
 	progress: Pick<UploadProgressMap, "read">,
 	readability: () => Promise<(job: JobCredentialScope) => boolean>,
 	now = Date.now,
+	pairs?: (since: number) => Promise<PairActivity | undefined>,
 ) {
 	return {
 		/** Jobs reads its own active uploads when older groups fill the Activity strip. */
@@ -102,7 +104,15 @@ export function createActivity(
 			};
 		},
 		async read(): Promise<Activity> {
-			const rows = await activityRows(db, now(), recentWindowMs, activityLimit, readability);
+			const at = now();
+			const rows = await activityRows(
+				db,
+				at,
+				recentWindowMs,
+				activityLimit,
+				readability,
+				await pairs?.(at - recentWindowMs),
+			);
 			const items: ActivityItem[] = [];
 			const dispatches = new Map<string, DispatchActivity>();
 			const drafts = new Map<string, DraftActivity>();

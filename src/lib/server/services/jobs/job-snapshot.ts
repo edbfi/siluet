@@ -39,16 +39,11 @@ export type PairPolling = {
 };
 type PairHistory = { enabled: () => boolean; detail?: true; polling?: PairPolling };
 
-function activePair(job: ImageJob) {
-	return (
-		isActive(job) &&
-		job.task_id &&
-		isSharedOriginal(job.id) &&
-		job.binding?.startsWith(pairBindingPrefix)
-	);
+function timedPair(job: ImageJob) {
+	return job.task_id && isSharedOriginal(job.id) && job.binding?.startsWith(pairBindingPrefix);
 }
 
-async function pairDetail(
+export async function pairDetail(
 	db: Pick<StudioDatabase, "all" | "get">,
 	job: ImageJob,
 	readable: Readable,
@@ -168,7 +163,7 @@ export async function summarizeSnapshot(
 	const single = pairs?.detail && rows.length === 1 ? rows[0] : undefined;
 	const pair = single?.task_id && single.binding?.startsWith(pairBindingPrefix) && pairs?.enabled();
 	const detail =
-		pair && pairs?.polling && activePair(single)
+		pair && pairs?.polling && isActive(single) && timedPair(single)
 			? await pairDetail(db, single, readable, now, pairs.polling)
 			: undefined;
 	const pairRefreshAt =
@@ -200,7 +195,7 @@ export async function summarizeSnapshot(
 				inputUnverified: needsProof(job) && !videoInputGuard(job, sign)?.distinctOutput,
 				pairRefreshAt: pair && pairs?.enabled() ? (pairRefreshAt ?? null) : undefined,
 				pairGuidance:
-					pairs?.polling && pairs.enabled() && activePair(job)
+					pairs?.polling && pairs.enabled() && timedPair(job) && (isActive(job) || !pairs.detail)
 						? (detail ?? { kind: "overview" })
 						: undefined,
 			},

@@ -8,6 +8,8 @@ import {
 	historyLimit,
 	type OverviewQuery,
 } from "../../shared/jobs/history";
+import type { PairFact } from "../services/jobs/pair-facts";
+import { pairBindingPrefix } from "../services/queue/contracts/shared-video-binding";
 import { extensionMarker, extensionWorkEnabled, jobWorkEnabled } from "./extension-trial";
 import { verifyingOriginal } from "./gallery-delivery";
 import type { ImageBatch } from "./image-batch-store";
@@ -36,6 +38,7 @@ import { cycleBoundarySql, readsInSpanSql } from "./status-cycle";
 
 export type HistoryGroup = { id: string; type: "dispatch" | "draft" | "job" };
 type Group = HistoryGroup & { started: number; first: string };
+type PairFacts = ReadonlyMap<string, PairFact>;
 // A primary can already count as saved while its preview is being checked.
 export const verifyingJob = (
 	now: number,
@@ -56,6 +59,7 @@ export async function historyState(
 	readable: (scope: JobCredentialScope) => boolean,
 	now: number,
 	extensionTrial = false,
+	pairs?: (ids: string[]) => Promise<PairFacts>,
 ) {
 	const workEnabled = sql`(${originalWorkEnabled} AND ${extensionWorkEnabled(extensionTrial)})`;
 	const { credential, access } = await jobCredentialState(tx, readable);
@@ -77,6 +81,7 @@ export async function historyState(
 		saving: sql`(${workEnabled} AND ${saving})`,
 		verifying: sql`(${workEnabled} AND ${verifyingJob(now, credential)})`,
 		access,
+		pairs,
 	};
 }
 export type HistoryState = Awaited<ReturnType<typeof historyState>>;
@@ -132,9 +137,18 @@ function dispatchFilter(filter: MemberFilter, state: HistoryState) {
 	})`;
 }
 
-function groupFilters(filter: MemberFilter, state: HistoryState) {
+export const pairBound = sql`coalesce(instr(image_job.binding,${pairBindingPrefix}),0)=1`;
+const listed = (facts: PairFacts, include: (fact: PairFact) => boolean) =>
+	sql`image_job.id IN (SELECT value FROM json_each(${JSON.stringify(
+		[...facts].filter(([, fact]) => include(fact)).map(([id]) => id),
+	)}))`;
+
+function groupFilters(filter: MemberFilter, state: HistoryState, pairs?: PairFacts) {
 	const member = filter === "active" ? sql`image_job` : sql`image_job ${galleryJoin}`;
-	const match = matches(filter, state);
+	const ordinary = matches(filter, state);
+	const match = pairs?.size
+		? sql`CASE WHEN ${listed(pairs, () => true)} THEN ${listed(pairs, (fact) => fact[filter])} ELSE ${ordinary} END`
+		: ordinary;
 	return {
 		job: sql`EXISTS (SELECT 1 FROM ${member} WHERE image_job.id=d.id AND ${match})`,
 		draft: sql`EXISTS (SELECT 1 FROM draft_member m CROSS JOIN ${member}
@@ -145,12 +159,13 @@ function groupFilters(filter: MemberFilter, state: HistoryState) {
 
 // Zero means invalidated by a write. NULL means no dependence on the clock
 // or access. A manual job can still change if its key becomes unreadable.
-function nextRefresh(type: HistoryGroup["type"], now: number) {
+function nextRefresh(type: HistoryGroup["type"], now: number, pairs?: PairFacts) {
 	const manual = Number.MAX_SAFE_INTEGER;
 	// Unlink can finish after the job update, without another job or manifest write.
 	// Keep an orphan reservation due until it clears. Member changes
 	// already invalidate the anchor through the layout's triggers.
-	const next = sql`CASE WHEN ${removing} OR EXISTS(SELECT 1 FROM gallery_staging
+	const timed = pairs?.size ? sql`WHEN ${listed(pairs, (fact) => fact.live)} THEN 0` : sql.empty();
+	const next = sql`CASE ${timed} WHEN ${removing} OR EXISTS(SELECT 1 FROM gallery_staging
  WHERE job_id=image_job.id AND media_position>0 AND NOT EXISTS
  (SELECT 1 FROM gallery_pair_member WHERE job_id=image_job.id)) THEN 0
 		WHEN image_job.state='submitting' AND ${extensionMarker} THEN ${manual}
@@ -167,6 +182,16 @@ function nextRefresh(type: HistoryGroup["type"], now: number) {
 			WHERE m.batch_id=d.id AND image_job.id=m.job_id)`;
 	const id = type === "job" ? sql`image_job.id` : sql`image_job.batch_id`;
 	return sql`(SELECT MIN(${next}) FROM ${from} WHERE ${id}=d.id)`;
+}
+
+async function duePairs(tx: Tx, due: SQL) {
+	const rows = await tx.all<{ id: string }>(sql`
+		SELECT image_job.id FROM draft_overview d INDEXED BY draft_overview_refresh
+			CROSS JOIN image_job ON image_job.id=d.id WHERE ${due} AND d.type='job' AND ${pairBound}
+		UNION ALL SELECT image_job.id FROM draft_overview d INDEXED BY draft_overview_refresh
+			CROSS JOIN draft_member m ON m.batch_id=d.id CROSS JOIN image_job ON image_job.id=m.job_id
+			WHERE ${due} AND d.type='draft' AND ${pairBound}`);
+	return rows.map((row) => row.id);
 }
 
 // One connection owns the projection. Restart, a backward clock step or
@@ -201,13 +226,15 @@ async function refreshFilters(tx: Tx, state: HistoryState) {
 	const pending = await tx.all<{ type: HistoryGroup["type"] }>(
 		sql`SELECT DISTINCT type FROM draft_overview INDEXED BY draft_overview_refresh WHERE ${due}`,
 	);
+	const pairs =
+		state.pairs && pending.length ? await state.pairs(await duePairs(tx, due)) : undefined;
 	previous.delete(tx);
 	for (const { type } of pending)
 		await tx.run(sql`UPDATE draft_overview AS d INDEXED BY draft_overview_refresh
-			SET active=${groupFilters("active", state)[type]},
-				attention=${groupFilters("attention", state)[type]},
-				saved=${groupFilters("saved", state)[type]},
-				refresh=${nextRefresh(type, now)}
+			SET active=${groupFilters("active", state, pairs)[type]},
+				attention=${groupFilters("attention", state, pairs)[type]},
+				saved=${groupFilters("saved", state, pairs)[type]},
+				refresh=${nextRefresh(type, now, pairs)}
 			WHERE ${due} AND type=${type}`);
 	previous.set(tx, { now, access, extensionTrial });
 }
@@ -276,6 +303,7 @@ export type AmountRow = Pick<
 > & { video: number };
 type Member = AmountRow &
 	Pick<ImageJob, "submission_recorded_at" | "expires_at" | "next_read_at"> & {
+		job_id: string;
 		position: number;
 		phase: HistoryPhase;
 		verifying: number;
@@ -295,6 +323,15 @@ function groupFrom({ type, id }: HistoryGroup) {
 	};
 }
 
+export async function memberPairs(tx: Tx, group: HistoryGroup, { pairs }: HistoryState) {
+	if (!pairs) return;
+	const { from, where } = groupFrom(group);
+	const rows = await tx.all<{ id: string }>(
+		sql`SELECT image_job.id FROM ${from} WHERE ${where} AND ${pairBound}`,
+	);
+	return pairs(rows.map((row) => row.id));
+}
+
 const dialect = new SQLiteDialect();
 /** Stream the visible groups in task order. Each task contributes once and
  * the accumulator retains one task, even across a large batch. Numeric SQL
@@ -305,7 +342,8 @@ export function memberAmounts(
 	{ now, paused, saving, verifying, workEnabled }: HistoryState,
 ): AsyncIterable<Member> {
 	const { from, where, position } = groupFrom(group);
-	const query = dialect.sqlToQuery(sql`SELECT ${position} AS position, ${verifying} AS verifying,
+	const query =
+		dialect.sqlToQuery(sql`SELECT image_job.id AS job_id,${position} AS position, ${verifying} AS verifying,
  image_job.provider,image_job.quote,image_job.billing,image_job.state,image_job.file_phase,
  image_job.task_id,image_job.business_id,image_job.skipped,${videoJobSql} AS video,
  image_job.submission_recorded_at,${resultEnd} AS expires_at,image_job.next_read_at,${pollDeadlineSql} AS deadline,

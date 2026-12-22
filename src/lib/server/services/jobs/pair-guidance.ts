@@ -1,6 +1,7 @@
 import { isFresh } from "../../../shared/providers/inventory";
 import { automaticDue, cycleSpan, type ImageJob, isReadPaused } from "../../db/image-job-store";
 import { endOf, nextCheckAt, readsInSpan } from "../../db/status-cycle";
+import { isActive } from "./state";
 import type { JobSummary } from "./summary";
 
 export type PairGuidance =
@@ -12,6 +13,11 @@ export type PairGuidance =
 			at: number;
 			timer: number | "checking" | null;
 	  };
+
+/** A closed build's own notes do not stop a pair's checks. */
+export function pairNote(note: ImageJob["pause_reason"]) {
+	return note === "held-contract" || note === "credential-changed" ? null : note;
+}
 
 type Guidance = Pick<JobSummary, "tracking" | "checksResumeAt" | "trackingEnd"> & {
 	guidance?: string;
@@ -41,6 +47,8 @@ export function pairCycle(
 		};
 	if (paused)
 		return { ...idle, tracking: "paused", ...(access.kind === "ready" && { guidance: manual }) };
+	if (!isActive(job))
+		return { ...idle, tracking: "done", guidance: "Open the job for file and status details." };
 	if (access.kind !== "ready")
 		return { ...idle, tracking: "detail", guidance: "Open the job for status check details." };
 	const now = access.at;

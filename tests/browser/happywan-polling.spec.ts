@@ -136,6 +136,13 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 			await page.goto(`${origin}/jobs`);
 			await expect(page.locator("main")).toContainText("Open the job for status check details.");
 			await expect(page.locator("main")).not.toContainText(/1 paused|Tracking paused/);
+			// The runtime wires the same timer to the filters and Activity.
+			await page.goto(`${origin}/jobs?filter=active`);
+			await expect(page.locator(`#job-${id}`)).toBeVisible();
+			await expect(page.locator("main")).toContainText("1 tracking");
+			// Navigation discards an earlier page's reply, so read a poll made after it.
+			const activity = await page.waitForResponse(`${origin}/activity`);
+			expect((await activity.json()).items).toMatchObject([{ job: id, phase: "tracking" }]);
 		});
 		expect(calls).toEqual([status]);
 
@@ -159,6 +166,9 @@ test("a pair is checked and saved after restarts without Refresh", async ({ page
 		await studio(queued.next_read_at, async (origin) => {
 			await page.goto(`${origin}/jobs/${id}`);
 			await expect(files).toHaveText(labels, { timeout: 20_000 });
+			await page.goto(`${origin}/jobs?filter=saved`);
+			await expect(page.locator(`#job-${id}`)).toBeVisible();
+			await expect(page.locator("main")).toContainText("1 saved");
 			await page.goto(`${origin}/settings/providers/toapis`);
 			await expect(page.getByRole("button", { name: "Remove key" })).toBeVisible();
 			await expect(page.locator("#job-key-warning")).toHaveCount(0);

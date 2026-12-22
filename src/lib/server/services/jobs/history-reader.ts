@@ -22,6 +22,7 @@ import { extensionEnabled } from "../../db/runtime-installation";
 import { batchHistory } from "./batch-history";
 import { groupTotals } from "./group-totals";
 import { type PairPolling, type Readable, selectedJobs } from "./job-snapshot";
+import { type PairFact, pairActivity, pairFacts } from "./pair-facts";
 
 export function createHistoryReader(
 	db: Installation,
@@ -30,6 +31,15 @@ export function createHistoryReader(
 	offlinePair?: () => boolean,
 	polling?: PairPolling,
 ) {
+	const timed = polling && offlinePair ? { polling, enabled: offlinePair } : undefined;
+	/** Filters and counts share these facts. Other builds have none and keep their own rules. */
+	function facts(tx: StudioDatabase, readable: Readable, at: number) {
+		if (!timed) return;
+		return async (ids: string[]) =>
+			timed.enabled()
+				? pairFacts(tx, ids, readable, at, timed.polling)
+				: new Map<string, PairFact>();
+	}
 	async function read<T>(
 		work: (
 			tx: StudioDatabase,
@@ -49,9 +59,15 @@ export function createHistoryReader(
 		resultMetadata(ids: readonly string[]) {
 			return db.use((tx) => results.metadata(tx, ids));
 		},
+		pairActivity: timed
+			? (since: number) =>
+					read(async (tx, readable, at) =>
+						timed.enabled() ? pairActivity(tx, since, readable, at, timed.polling) : undefined,
+					)
+			: undefined,
 		overview(query: OverviewQuery = {}) {
 			return read(async (tx, readable, at, extensionTrial) => {
-				const state = await historyState(tx, readable, at, extensionTrial);
+				const state = await historyState(tx, readable, at, extensionTrial, facts(tx, readable, at));
 				const page = await overviewPage(tx, query, state);
 				const jobs = await selectedJobs(
 					tx,
@@ -117,7 +133,7 @@ export function createHistoryReader(
 				const totals = await groupTotals(
 					tx,
 					{ type: "draft", id: batch },
-					await historyState(tx, readable, at, extensionTrial),
+					await historyState(tx, readable, at, extensionTrial, facts(tx, readable, at)),
 				);
 				const { total } = totals;
 				const page = await draftMembers(tx, batch, membersAfter);
