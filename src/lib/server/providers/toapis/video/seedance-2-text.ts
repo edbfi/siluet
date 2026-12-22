@@ -28,7 +28,7 @@ import {
 } from "./frame-evidence";
 import { seedance2Generation } from "./seedance-mini";
 
-// BytePlus 2.0 column, 498–568. At 1080p 4:3 and 3:4 use 2,076,672 pixels,
+// BytePlus 2.0 column, 504–576. At 1080p 4:3 and 3:4 use 2,076,672 pixels,
 // and 21:9 uses 2,206 × 946. Neither edition qualifies Adaptive by inference.
 function heldSizes(model: string) {
 	const resolution = model === "seedance-2" ? ["480p", "720p", "1080p", "4k"] : ["480p", "720p"];
@@ -90,8 +90,8 @@ export const seedance2TextDescriptorFor = (key: QueueKey) =>
 const pins: Readonly<Record<string, string>> = {
 	"seedance-2-mini": "954663123a95cc335edd8854fb1a0a5c37742087db542a2de086ab92a7338d39",
 	"seedance-2-5-flash": "15498a13afb6f4c8041b0f2d022ab27536296ddacfc17e1f6b1ad5eb8dc8dfe5",
-	"seedance-2": "b04ea4ae0f3d10e1b84c1fcf3ea8b52bc8040b07e703e15ed20489c692b2a310",
-	"seedance-2-fast": "a7ec2ed15540a7ef2af3c5331dd32cac336f688a346813a01998228ee36172e6",
+	"seedance-2": "415971dedcaa96e28123f449d02b3d94d4152292a42fc7c33e0da963c47a1a7e",
+	"seedance-2-fast": "660f5fafdbdc93d5e1e48dcfd130551126abd81a5be0d7883522096d77d74aee",
 };
 export function isDerivedSeedanceText(key: QueueKey) {
 	return (

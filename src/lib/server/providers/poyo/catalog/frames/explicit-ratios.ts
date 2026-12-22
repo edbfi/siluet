@@ -29,7 +29,7 @@ function seedanceReferenceRatio(tiers: string) {
 		"create-video-generation-task-api",
 		[
 			tiers,
-			"|Task type | |Dreamina\\\\-Seedance\\\\-2.6 and Dreamina\\\\-Seedance\\\\-2.5 series |Dreamina\\\\-Seedance\\\\-2.0 series |",
+			"|Task type | |Dreamina\\\\-Seedance\\\\-2.6 series and Dreamina\\\\-Seedance\\\\-2.5 series |Dreamina\\\\-Seedance\\\\-2.0 series |",
 			"|Omni reference\\\\-to\\\\-video |Video editing \\u002F video extension |",
 			`||Reference\\\\-to\\\\-video |${cell}${cell}`,
 		].join("\n"),
@@ -250,7 +250,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	},
 	// Poyo.ai's paired example sends a ratio (also in the Seedance 2 manual, 130–144).
 	// BytePlus permits a fixed ratio for 2.0 and crops a mismatched last frame to the first
-	// (create-video-generation-task-api.md, 532–535 and 265). Runway instead uses the ratio
+	// (create-video-generation-task-api.md, 540–543 and 271). Runway instead uses the ratio
 	// only for the tier with keyframes (api.md, 817). Poyo.ai leaves precedence unclear.
 	{
 		model: "seedance-2",

@@ -48,7 +48,7 @@ export const ratioPage = (slug: string, sha256: string, quote: string): FrameEvi
  */
 export const byteplusPage = (slug: string, quote: string): StatedSource => ({
 	url: `https://docs.byteplus.com/en/docs/modelark/${slug}`,
-	accessedAt: "2026-12-19",
+	accessedAt: "2026-12-22",
 	quote,
 });
 

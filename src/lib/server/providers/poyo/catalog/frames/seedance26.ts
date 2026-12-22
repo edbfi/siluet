@@ -8,8 +8,8 @@ export const standardManual = {
 	sha256: "13bca728aa44f1c5dfb2ccc7e72d4aaad631d0efe2ef13d928fcee6aa4242c7b",
 };
 
-// BytePlus groups 2.6 and 2.5 in the first column (543–556). Only
-// the 720p rows apply here. 1080p and 4K use 10-bit HEVC (504).
+// BytePlus groups 2.6 and 2.5 in the first column (551–564). Only
+// the 720p rows apply here. 1080p and 4K use 10-bit HEVC (510).
 export const standardFrames: readonly StatedFrame[] = (
 	[
 		["16:9", 1280, 720],

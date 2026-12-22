@@ -1,0 +1,12 @@
+{
+	"date": "2026-12-22",
+	"check": "seedance-2.5-c2.check.json",
+	"canonicalCheckSha256": "c3ad54de6e70b9125ea5d26732011df84a0ce96d19ca2614bc4459903d0097fa",
+	"drift": "Since the December 21 example price update, Runware added a link to Seedance 2.6 Flash in the model family list. Nothing else on the page changed.",
+	"host": {
+		"url": "https://runware.ai/docs/models/bytedance-seedance-2-5.md",
+		"sha256": "5be74b878d1b12ae66442ae022ddc89577cc507a67bb5f13638e1ca1251183cd"
+	},
+	"reason": "The reviewed dimensions table for bytedance:seedance@2.5 still lists 1920x1080 at 1080p (16:9). Replace only the host pin. The original Poyo.ai sample establishes the codec and colour.",
+	"admissionRowSha256": "a48912ffbb4affa9b7c57de4d9020eb079b33006b2cdc31357baae5146dd635b"
+}
