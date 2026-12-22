@@ -102,7 +102,14 @@ export function createQueueDrafts(
 		 * plan must be visible to the next db.use caller. */
 		claim<
 			T extends
-				| { key: string; quoteExpiry?: number; listedAt?: number; currentEvidence?: () => boolean }
+				| {
+						key: string;
+						quoteExpiry?: number;
+						listedAt?: number;
+						currentEvidence?: () => boolean;
+						/** Check the composer without joining its draft or taking a dispatch place. */
+						standalone?: boolean;
+				  }
 				| { error: string }
 				| { jobId: string },
 		>(
@@ -111,8 +118,6 @@ export function createQueueDrafts(
 			job: string,
 			draft: RequestDraft | null,
 			insert: (tx: InstallationTransaction) => Promise<T>,
-			/** Check the composer without joining its draft or taking a dispatch place. */
-			standalone = false,
 		) {
 			return db.use(async (connection) => {
 				let plan: Exclude<ReturnType<QueueDrafts["batches"]["prepare"]>, string> | undefined;
@@ -137,7 +142,7 @@ export function createQueueDrafts(
 							if (!editor) {
 								// A tab without a composer can only create an isolated single job.
 								// Its signed job ID fixes the batch and it still takes a dispatch place.
-								if (drafts && !standalone)
+								if (drafts && !value.standalone)
 									await claimDraftMember(tx, drafts.runtime, job, job, [], now);
 								return checked();
 							}
@@ -150,7 +155,7 @@ export function createQueueDrafts(
 							);
 							if (prepared === "changed") throw new Changed();
 							if (prepared === "busy") throw new DraftDispatchFull();
-							if (standalone) {
+							if (value.standalone) {
 								prepared.abort();
 								return checked();
 							}

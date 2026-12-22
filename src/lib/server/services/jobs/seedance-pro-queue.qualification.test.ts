@@ -3,11 +3,13 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { seedancePreloadReady } from "../../../../../tests/fixtures/seedance-preload";
 import { withSeedanceRequest } from "../../../../../tests/fixtures/seedance-request";
+import { fileDispatchLimit } from "../../../shared/activity/activity";
 import { claimDraftMember, DraftContractChanged } from "../../db/draft-batch";
 import { fileAttemptStore } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { createDraftBatches } from "../file-edit/draft-batches";
+import type { ResolvedDraft } from "../file-edit/draft-identity";
 import type { DraftTerms } from "../file-edit/numbered-copies";
 import type { DeliveryFixture } from "../gallery/original-delivery.fixture";
 import { activeSeedanceStamp } from "../queue/contracts/shared-video-binding";
@@ -240,6 +242,45 @@ stampedSuite("Seedance Pro Queue", () => {
 		);
 		await expect(join()).rejects.toThrow(DraftContractChanged);
 		expect(await members(f)).toEqual([]);
+	});
+
+	test("a trial takes no place, but composers that hold every place refuse one from a tab", async () => {
+		await using f = await openDelivery();
+		await using s = await openQueue(f);
+		const { batches } = s.drafts;
+		const other = { ...composer(), owner: "owner", composer: "other" };
+		const draft: ResolvedDraft = {
+			provider: "toapis",
+			credentialRevision: 1,
+			model: "model",
+			route: "POST /submit",
+			operation: "text",
+			contract: "contract",
+			prompt: "prompt",
+			options: {},
+			cleaning: { enabled: true, revision: 1 },
+			slots: [],
+		};
+		for (let n = 1; n <= fileDispatchLimit; n++) {
+			const review = batches.review(other, draft);
+			if (typeof review === "string") throw Error(review);
+			const plan = batches.prepare(other, draft, review.terms, `other-${n}`);
+			if (typeof plan === "string") throw Error(plan);
+			plan.commit();
+		}
+		const tab = await reviewed(s, composer());
+		expect(await tab.click()).toEqual({ error: "dispatch-full" });
+		expect(await row(f, tab.id)).toBeUndefined();
+		expect(s.requests).toEqual([]);
+		const single = await reviewed(s);
+		expect(await single.click()).toEqual({ jobId: single.id });
+		batches.release("other-1");
+		expect(await tab.click()).toEqual({ jobId: tab.id });
+		expect(s.bodies).toHaveLength(2);
+		// The trial gave its place back at once, so another request can still take the last one.
+		const last = batches.review(other, draft);
+		if (typeof last === "string") throw Error(last);
+		expect(typeof batches.prepare(other, draft, last.terms, "other-21")).toBe("object");
 	});
 
 	test("another build's trial option gets no proof and sends nothing", async () => {
