@@ -1,7 +1,6 @@
 import { isFilePlaceholderHost, slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
 import { sameQueueKey } from "../../../shared/media-catalog/queue-row";
-import { seedanceMediaWires } from "../../../shared/media-catalog/toapis-mini";
 import { miniImageAudioKey } from "../../../shared/media-catalog/toapis-video-rows";
 import {
 	parseWavStageDescriptor,
@@ -21,6 +20,7 @@ import { isRecord } from "../../providers/connection-check";
 import { usableUploadUrl } from "../../providers/file-upload";
 import type { ToapisFileVideoRequest } from "../../providers/toapis/file-edit";
 import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
+import { issuedMini } from "../queue/contracts/issued-references";
 import {
 	type DerivedVideoRequest,
 	type DerivedVideoRows,
@@ -77,7 +77,7 @@ export function parseMiniWav(value: unknown, action: "review" | "submit"): MiniW
 		Object.hasOwn(value.draft, "referenceAudio") ||
 		!Array.isArray(references) ||
 		references.length < 2 ||
-		references.length > seedanceMediaWires.image.documentedMax + 1
+		references.length > issuedMini.image + 1
 	)
 		return null;
 	const audio = references.at(-1);

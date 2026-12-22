@@ -11,6 +11,7 @@ export const h3LocalReferenceKey = {
 
 export const isH3LocalReference = (key: Partial<Record<keyof QueueKey, unknown>>) =>
 	isPoyoVideoModel(key, model) && key.operation === "reference-to-video";
+/** The most references ever issued with a local file. The row holds today's limit, so never lower this. */
 export const h3ReferenceLimit = 9;
 
 export const h3ReferenceFileLimits =

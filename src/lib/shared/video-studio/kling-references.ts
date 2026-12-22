@@ -34,28 +34,44 @@ export function klingCounts(references: number, start: number, views: readonly n
 	return { assets: images + views.length, links: images + views.reduce((a, b) => a + b, 0) };
 }
 
+/** Today's limits, for new claims. */
+export const klingLimits = { images: 10, subjects: 7, views: 4, assets: 15, links: 10 };
+export type KlingLimits = Readonly<typeof klingLimits>;
+
 // Poyo counts each subject once. Siluet separately caps every linked image including its views.
-export function providerCounts(references: number, start: number, views: readonly number[]) {
+export function providerCounts(
+	references: number,
+	start: number,
+	views: readonly number[],
+	limits: KlingLimits = klingLimits,
+) {
 	return (
 		Number.isInteger(references) &&
 		references >= 1 &&
 		(start === 0 || start === 1) &&
-		references + start <= 10 &&
-		views.length <= 7 &&
-		klingCounts(references, start, views).assets <= 15 &&
-		views.every((n) => Number.isInteger(n) && n >= 2 && n <= 4)
+		references + start <= limits.images &&
+		views.length <= limits.subjects &&
+		klingCounts(references, start, views).assets <= limits.assets &&
+		views.every((n) => Number.isInteger(n) && n >= 2 && n <= limits.views)
 	);
 }
 
-export function withinKlingLimits(references: number, start: number, views: readonly number[]) {
+export function withinKlingLimits(
+	references: number,
+	start: number,
+	views: readonly number[],
+	limits: KlingLimits = klingLimits,
+) {
 	return (
-		providerCounts(references, start, views) && klingCounts(references, start, views).links <= 10
+		providerCounts(references, start, views, limits) &&
+		klingCounts(references, start, views).links <= limits.links
 	);
 }
 
 export function klingImages(
 	draft: Record<string, unknown>,
 	references: string[],
+	limits: KlingLimits = klingLimits,
 ): KlingImages | null {
 	const start = Object.hasOwn(draft, "startImage");
 	const groups = Object.hasOwn(draft, "subjects");
@@ -65,9 +81,12 @@ export function klingImages(
 		groups &&
 		(!Array.isArray(subjects) ||
 			!subjects.length ||
-			subjects.length > 7 ||
+			subjects.length > limits.subjects ||
 			!Array.from(subjects).every(
-				(group) => Array.isArray(group) && group.length <= 4 && Array.from(group).every(klingLink),
+				(group) =>
+					Array.isArray(group) &&
+					group.length <= limits.views &&
+					Array.from(group).every(klingLink),
 			))
 	)
 		return null;
@@ -76,7 +95,8 @@ export function klingImages(
 	if (Array.isArray(subjects) && groups)
 		images.subjects = subjects.map((group: string[]) => group.map((url) => url.trim()));
 	const views = images.subjects?.map((group) => group.length) ?? [];
-	return references.every(klingLink) && withinKlingLimits(references.length, Number(start), views)
+	return references.every(klingLink) &&
+		withinKlingLimits(references.length, Number(start), views, limits)
 		? images
 		: null;
 }
